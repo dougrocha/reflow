@@ -57,7 +57,7 @@ def convert(
     output: Annotated[Path, typer.Option("-o", "--output", help="Output directory.")] = Path("out"),
     password: Annotated[str, typer.Option(help="Password for encrypted PDFs.")] = "",
     page_images: Annotated[bool, typer.Option(help="Render page images for \"view original\".")] = True,
-    engine: Annotated[str, typer.Option(help="Layout engine: heuristic, or docling (needs the docling extra).")] = "heuristic",
+    engine: Annotated[str, typer.Option(help="Layout engine: heuristic; docling (ML models, needs the docling extra); or hybrid (heuristic, with docling on hard pages).")] = "heuristic",
     device: Annotated[str, typer.Option(help="Device for docling: cuda, cpu or auto.")] = "cuda",
     alt_text: Annotated[str, typer.Option(
         "--alt-text", help="Figure descriptions: claude (Anthropic API, needs ANTHROPIC_API_KEY), "
@@ -97,6 +97,10 @@ def convert(
                   f"{s['tables']} tables; "
                   f"index.html {s['index_bytes'] // 1024} KB, "
                   f"largest chunk {s['largest_chunk_bytes'] // 1024} KB")
+    if s["docling_pages"]:
+        reasons = Counter(r for rs in s["docling_pages"].values() for r in rs)
+        console.print(f"Docling ran on {len(s['docling_pages'])} of {s['pages']} pages ("
+                      + ", ".join(f"{k} {v}" for k, v in reasons.most_common()) + ")")
     a = s["alt_text"]
     if s["figures"]:
         console.print(f"Alt text ({a['provider']}): {a['described']} described, {a['cached']} from "

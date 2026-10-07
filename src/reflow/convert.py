@@ -42,6 +42,7 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
     provider can't run (e.g. no API key)."""
     provider = make_provider(alt_text)
     progress = on_progress or (lambda *_: None)
+    routed: dict[int, list[str]] = {}
     timings: dict[str, float] = {}
 
     def timed(name: str, start: float) -> None:
@@ -63,6 +64,20 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
         nodes = analyze_docling(working, device=device)
         timed("docling", t)
         t = time.perf_counter()
+    elif engine == "hybrid":
+        from reflow.analyze.hybrid import analyze_hybrid
+        t = time.perf_counter()
+        pages = []
+        for page in extract_pages(working):
+            pages.append(page)
+            progress("Extracting text", page.number, len(doc.pages))
+        tables = find_tables(working, candidate_pages({p.number: p.drawings for p in pages}))
+        timed("extract", t)
+        t = time.perf_counter()
+        progress(f"Layout + Docling on hard pages ({device})", 0, None)
+        nodes, routing = analyze_hybrid(working, pages, tables, doc.pages, device=device)
+        routed = routing.hard
+        timed("layout", t)
     elif engine == "heuristic":
         t = time.perf_counter()
         pages = []
@@ -123,5 +138,6 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
                          **{k: v for k, v in alt_stats.items() if k != "errors"}},
             "alt_text_errors": alt_stats["errors"],
             "engine": engine,
+            "docling_pages": routed,
             "tables": sum(1 for n in doc.root.walk() if n.role == Role.TABLE),
             **summary, "seconds": timings}
