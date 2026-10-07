@@ -89,10 +89,71 @@ CONF_FIGURE_NO_ALT = 0.2
 CONF_TABLE = 0.6  # structure from ruling lines; header row is a guess
 
 
+BULLET_GLYPHS = "•◦▪▫●○■□‣⁃"  # unambiguous bullets: a list on their own
+ROMAN_VALUES = {"i": 1, "v": 5, "x": 10}
+
+
+@dataclass(frozen=True)
+class Marker:
+    """A list-marker-looking start of a line. `value` orders numbers and letters, so that
+    1./2./3. or a./b./c. in consecutive blocks make a run."""
+    kind: str  # "bullet", "dash", "num", "alpha" or "roman"
+    text: str  # as printed: "3.", "(b)", "•"
+    value: int = 0
+    initial: bool = False  # a single letter then a capitalized word: "R. M. Hazen"
+
+
+def _ends_hyphenated(text: str) -> bool:
+    """A line that ends in a hyphen after a letter or digit: "ResNet-", "de-". Extraction
+    turns a line-end hyphen into a soft hyphen, so both spellings count."""
+    t = text.rstrip()
+    return len(t) >= 2 and t[-1] in "-" + SOFT_HYPHEN and t[-2].isalnum()
+
+
+def _roman(s: str) -> int:
+    vals = [ROMAN_VALUES[c] for c in s]
+    return sum(-v if i + 1 < len(vals) and v < vals[i + 1] else v for i, v in enumerate(vals))
+
+
+def marker_of(text: str, prev: str = "") -> Marker | None:
+    """The list marker that starts `text`, or None. `prev` is the text of the line before it:
+    a number that finishes a hyphenated word ("ResNet-" / "34. Right") is not a marker."""
+    t = text.strip()
+    m = LIST_MARKER.match(t + " ")
+    if not m:
+        return None
+    token = m[1]
+    if prev and _ends_hyphenated(prev):
+        return None
+    if token in BULLET_GLYPHS:
+        return Marker("bullet", token)
+    if token in "-–—*·":
+        return Marker("dash", token)
+    core = token.strip("().")
+    if core.isdigit():
+        return Marker("num", token, int(core))
+    letters = core.lower()
+    initial = bool(re.match(r"\s+[A-Z]", t[len(token):]))
+    if len(letters) == 1:
+        return Marker("alpha", token, ord(letters) - ord("a") + 1, initial)
+    return Marker("roman", token, _roman(letters))
+
+
+def _follows(prev: Marker, cur: Marker) -> bool:
+    """Whether `cur` continues the sequence `prev` started: 2. after 1., b. after a."""
+    if prev.kind != cur.kind:
+        return False
+    if cur.kind in ("bullet", "dash"):
+        return prev.text == cur.text
+    return cur.value == prev.value + 1
+
+
 @dataclass
 class Block:
     lines: list[Line] = field(default_factory=list)
     why: str | None = None  # why this block starts where it does (see break_reason)
+    marker: Marker | None = None  # the list-marker-looking start of the block, if any
+    item: bool = False  # a list item: its marker has list context (see _list_items)
 
     @property
     def first(self) -> Line: return self.lines[0]
@@ -465,8 +526,10 @@ def _split_around_spanning(lines: list[Line], gutter: tuple[float, float],
 
 # --- blocks ------------------------------------------------------------------------------
 
-def break_reason(prev: Line, line: Line) -> str | None:
-    """Why `line` starts a new block after `prev`, or None if it continues the block."""
+def break_reason(prev: Line, line: Line, starts: bool | None = None) -> str | None:
+    """Why `line` starts a new block after `prev`, or None if it continues the block.
+    `starts` says whether the line begins with a list marker (make_blocks decides that
+    with the line before it; by default the marker alone decides)."""
     if is_contents_entry(line.text):
         return "contents entry"
     if is_contents_entry(prev.text):
@@ -482,22 +545,53 @@ def break_reason(prev: Line, line: Line) -> str | None:
         return "jumps back up the page (new column)"
     if line.top >= prev.top + 0.5 * prev.height and line.x0 - prev.x0 > 0.8 * max(prev.size, line.size):
         return "first-line indent"
-    if LIST_MARKER.match(line.text):
+    if starts is None:
+        starts = LIST_MARKER.match(line.text) is not None
+    if starts:
         return "starts with a list marker"
     return None
 
 
 def make_blocks(lines: list[Line]) -> list[Block]:
+    """Group lines into blocks. A line that starts with a list marker begins a block; whether
+    that block is a list item is decided afterwards, from the blocks around it."""
     blocks: list[Block] = []
+    prev_text = ""
     for line in lines:
         if not line.text.strip():
             continue
-        reason = break_reason(blocks[-1].lines[-1], line) if blocks else "first line of the region"
+        marker = marker_of(line.text, prev_text)
+        prev_text = line.text
+        if blocks:
+            reason = break_reason(blocks[-1].lines[-1], line, starts=marker is not None)
+        else:
+            reason = "first line of the region"
         if reason is None:
             blocks[-1].lines.append(line)
         else:
-            blocks.append(Block([line], why=reason))
+            blocks.append(Block([line], why=reason, marker=marker))
+    _list_items(blocks)
     return blocks
+
+
+def _list_items(blocks: list[Block]) -> None:
+    """Mark the blocks that are list items. A marker is a list only with list context: it
+    runs with the next or previous block's consecutive marker (1. 2. / a. b.), or it is
+    followed by a hanging indent (its wrapped lines sit right of the marker). Bullet glyphs
+    stand alone. Initials ("R. M. Hazen") and section numbers need a run of their own."""
+    for i, b in enumerate(blocks):
+        m = b.marker
+        if m is None:
+            continue
+        prev = blocks[i - 1].marker if i else None
+        nxt = blocks[i + 1].marker if i + 1 < len(blocks) else None
+        run = (prev is not None and _follows(prev, m)) or (nxt is not None and _follows(m, nxt))
+        hanging = (len(b.lines) >= 2
+                   and b.lines[1].x0 > b.lines[0].x0 + 0.5 * b.lines[0].size)
+        if m.kind == "bullet" or run or (hanging and not m.initial):
+            b.item = True
+        elif b.why == "starts with a list marker":
+            b.why = "starts like a list marker, but no list context follows"
 
 
 def attach_continued(blocks: list[Block], artifacts: list[Line]) -> list[Block]:
@@ -903,7 +997,7 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
         role = HEADING_ROLES[levels[style] - 1]
         conf = CONF_SIZE_HEADING if style[0] >= body * HEADING_SCALE else CONF_BOLD_HEADING
         why.append(f"heading: {heading_why}")
-    elif LIST_MARKER.match(text):
+    elif block.item:
         role, conf = Role.LI, CONF_PARAGRAPH
         why.append("list item: starts with a list marker")
     elif CAPTION.match(text):
