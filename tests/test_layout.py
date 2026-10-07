@@ -199,6 +199,31 @@ def test_a_line_at_the_marker_ends_the_list(tmp_path):
     assert nodes[1].text.startswith("Braille-Ready File (BRF).")
 
 
+def test_a_word_split_across_an_item_end_stays_in_the_item(tmp_path):
+    nodes = layout(tmp_path, [[
+        (60, 100, 10, "• You are ultimately responsi-"),
+        (50, 112, 10, "ble for providing the information."),
+        (60, 124, 10, "Next paragraph text."),
+    ]])
+    assert [n.role for n in nodes] == [Role.LIST, Role.P]
+    assert [c.text for c in nodes[0].children] == [
+        "You are ultimately responsible for providing the information."]
+
+
+def test_an_outdented_sentence_continuation_stays_in_the_item(tmp_path):
+    nodes = layout(tmp_path, [[
+        (44, 100, 10, "3. Real estate transactions. You must sign the certification. You may"),
+        (36, 112, 10, "cross out item 2 of the certification."),
+        (44, 124, 10, "4. Other payments. You must give your correct TIN."),
+        (36, 136, 10, "Next paragraph text."),
+    ]])
+    lists = [n for n in nodes if n.role == Role.LIST]
+    assert [c.text for c in lists[0].children][0] == (
+        "Real estate transactions. You must sign the certification. You may "
+        "cross out item 2 of the certification.")
+    assert nodes[-1].role == Role.P and nodes[-1].text == "Next paragraph text."
+
+
 def test_number_finishing_a_hyphenated_word_is_not_a_marker(tmp_path):
     nodes = layout(tmp_path, [[
         body(100, "The bottleneck block is shown for ResNet-"),
