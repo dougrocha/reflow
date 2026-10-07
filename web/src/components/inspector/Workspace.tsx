@@ -1,7 +1,9 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
+import { useGroupRef, usePanelRef } from "react-resizable-panels";
+import { WorkspaceHeader } from "@/components/app/workspace-header";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -11,42 +13,20 @@ import { styleFor, type InspectNode, type InspectTrace, type ReviewBar } from "@
 import { PagePanel, type Zoom } from "./PagePanel";
 import { TEXT_SCALES, TranscriptPanel } from "./TranscriptPanel";
 import { DetailsPanel } from "./DetailsPanel";
-import { TopBar } from "./TopBar";
+import { Help, InspectorToolbar, MoreMenu } from "./TopBar";
 import { PANEL_LABELS, PANEL_ORDER, type PanelId } from "./panels";
+import { DEFAULT_LAYOUT, LAYOUT_KEY, migrateLayout, validLayout } from "./layout-state";
 
-const PANELS_KEY = "reflow:inspect-panels";
 const TEXT_KEY = "reflow:inspect-text-size";
-const DEFAULT_SIZE: Record<PanelId, number> = { page: 50, transcript: 30, details: 20 };
 
-type PanelConfig = { visible: PanelId[]; sizes: Partial<Record<PanelId, number>> };
-const DEFAULT_PANELS: PanelConfig = { visible: ["page", "transcript", "details"], sizes: { ...DEFAULT_SIZE } };
-
-// The stored panel set: at least one panel, and any sizes that are sensible percentages.
-function validPanels(raw: unknown): PanelConfig | null {
-  if (typeof raw !== "object" || raw === null) return null;
-  const r = raw as { visible?: unknown; sizes?: unknown };
-  const stored = Array.isArray(r.visible) ? r.visible : [];
-  const visible = PANEL_ORDER.filter((p) => stored.includes(p));
-  if (visible.length === 0) return null;
-  const sizes: Partial<Record<PanelId, number>> = {};
-  if (typeof r.sizes === "object" && r.sizes !== null) {
-    for (const p of PANEL_ORDER) {
-      const v = (r.sizes as Record<string, unknown>)[p];
-      if (typeof v === "number" && v > 0 && v < 100) sizes[p] = v;
-    }
-  }
-  return { visible, sizes };
-}
+// Details' collapsed height (the header row) and the least a body needs.
+const DETAILS_COLLAPSED_PX = 44;
+const DETAILS_MIN_PX = 120;
+// Details fits its content up to this share of the side column.
+const DETAILS_MAX_SHARE = 0.4;
 
 function validScale(raw: unknown): number | null {
   return typeof raw === "number" && (TEXT_SCALES as number[]).includes(raw) ? raw : null;
-}
-
-// The sizes for the shown panels, scaled to 100%.
-function layoutFor(visible: PanelId[], sizes: Partial<Record<PanelId, number>>): Record<string, number> {
-  const picked = visible.map((id) => [id, sizes[id] ?? DEFAULT_SIZE[id]] as const);
-  const total = picked.reduce((sum, [, s]) => sum + s, 0);
-  return Object.fromEntries(picked.map(([id, s]) => [id, (s / total) * 100]));
 }
 
 const DESKTOP = "(min-width: 48rem)";
@@ -56,6 +36,18 @@ function subscribeDesktop(onChange: () => void) {
   return () => mq.removeEventListener("change", onChange);
 }
 const readDesktop = () => window.matchMedia(DESKTOP).matches;
+
+// The height of an element, kept current by a ResizeObserver. 0 until the element is mounted.
+function useElementHeight(el: HTMLElement | null): number {
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    if (!el) return;
+    const observer = new ResizeObserver(() => setHeight(el.clientHeight));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [el]);
+  return el ? height : 0;
+}
 
 export type WorkspaceProps = {
   slug: string;
@@ -74,15 +66,15 @@ export type WorkspaceProps = {
   prevPageHref: string | null;
   nextPageHref: string | null;
   pagesWithIssues: { page: number; count: number; label: string | null }[];
-  backHref: string;
   viewerHref: string;
 };
 
 export function InspectorWorkspace(props: WorkspaceProps) {
-  const { slug, title, base, page, pageCount, pageText, width, height, image, nodes, trace, selectedId, review } = props;
+  const { slug, title, base, page, pageCount, pageText, width, height, image, nodes, trace, selectedId, review, pagesWithIssues, prevPageHref, nextPageHref, viewerHref } = props;
   const router = useRouter();
 
-  const [panels, setPanels] = usePersisted(PANELS_KEY, DEFAULT_PANELS, validPanels);
+  const [layout, setLayout] = usePersisted(LAYOUT_KEY, DEFAULT_LAYOUT, validLayout);
+  useEffect(() => { migrateLayout(); }, []);
   const [textScale, setTextScale] = usePersisted(TEXT_KEY, 1, validScale);
   const isDesktop = useSyncExternalStore(subscribeDesktop, readDesktop, () => true);
 
@@ -129,8 +121,8 @@ export function InspectorWorkspace(props: WorkspaceProps) {
       const href =
         e.key === "j" ? review.nextIssueHref
         : e.key === "k" ? review.prevIssueHref
-        : e.key === "]" ? props.nextPageHref
-        : e.key === "[" ? props.prevPageHref
+        : e.key === "]" ? nextPageHref
+        : e.key === "[" ? prevPageHref
         : null;
       if (!href) return;
       e.preventDefault();
@@ -138,114 +130,203 @@ export function InspectorWorkspace(props: WorkspaceProps) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [router, review.nextIssueHref, review.prevIssueHref, props.nextPageHref, props.prevPageHref]);
+  }, [router, review.nextIssueHref, review.prevIssueHref, nextPageHref, prevPageHref]);
 
-  const visible = panels.visible;
+  // The panels on show. Details and Transcript share the side column; Page is the left column.
+  const { visible } = layout;
+  const showPage = visible.includes("page");
+  const showTranscript = visible.includes("transcript");
+  const showDetails = visible.includes("details");
+  const showSide = showTranscript || showDetails;
   const shown = PANEL_ORDER.filter((p) => visible.includes(p));
   const activeTab = shown.includes(tab) ? tab : shown[0];
+
   const selectedNode = nodes.find((n) => n.id === selected) ?? null;
-  const issue = review.pageIssues.find((i) => i.id === selected)?.label ?? null;
+  const pageIssue = review.pageIssues.find((i) => i.id === selected) ?? null;
+  const issue = pageIssue?.label ?? null;
+  const issueSeverity = pageIssue ? (pageIssue.error ? "error" : "warning") : null;
 
   const togglePanel = (id: PanelId) => {
     const next = visible.includes(id)
       ? visible.filter((p) => p !== id)
       : PANEL_ORDER.filter((p) => p === id || visible.includes(p));
     if (next.length === 0) return;
-    setPanels({ visible: next, sizes: panels.sizes });
+    setLayout({ ...layout, visible: next });
   };
 
-  const renderPanel = (id: PanelId) => {
-    if (id === "page") {
-      return (
-        <PagePanel
-          title={title}
-          pageText={pageText}
-          image={image}
-          width={width}
-          height={height}
-          nodes={nodes}
-          trace={trace}
-          selected={selected}
-          onSelect={select}
-          hidden={hidden}
-          onToggleRole={toggleRole}
-          showLines={showLines}
-          onToggleLines={() => setShowLines((v) => !v)}
-          zoom={zoom}
-          setZoom={setZoom}
-        />
-      );
+  const horizontal = useGroupRef();
+  const detailsRef = usePanelRef();
+  const detailsContentRef = useRef<HTMLDivElement>(null);
+  const [sideEl, setSideEl] = useState<HTMLDivElement | null>(null);
+  const sideHeight = useElementHeight(sideEl);
+  const effectiveCollapsed = !selectedNode || layout.detailsCollapsed;
+
+  // The saved split is applied to the live group. defaultLayout is read only on mount, and the saved
+  // value arrives after hydration, so it cannot be relied on for a reload or a reset.
+  useLayoutEffect(() => {
+    if (showPage && showSide) horizontal.current?.setLayout({ page: layout.columns.page, side: layout.columns.side });
+  }, [horizontal, showPage, showSide, layout.columns.page, layout.columns.side]);
+
+  const resetLayout = () => setLayout(DEFAULT_LAYOUT);
+
+  // Collapsed when nothing is selected or the user collapsed it. Otherwise Details takes the size
+  // the user dragged to; until they drag, it fits its content, at most 40% of the column.
+  useLayoutEffect(() => {
+    const panel = detailsRef.current;
+    if (!panel) return;
+    if (effectiveCollapsed) {
+      if (!panel.isCollapsed()) panel.collapse();
+      return;
     }
-    if (id === "transcript") {
-      return (
-        <TranscriptPanel
-          base={base}
-          page={page}
-          pageText={pageText}
-          nodes={nodes}
-          selected={selected}
-          onSelect={select}
-          textScale={textScale}
-          onTextScale={setTextScale}
-        />
-      );
+    if (panel.isCollapsed()) panel.expand();
+    if (layout.detailsSize !== null) {
+      panel.resize(`${layout.detailsSize}%`);
+      return;
     }
-    return <DetailsPanel node={selectedNode} issue={issue} />;
-  };
+    const content = detailsContentRef.current;
+    if (!content || sideHeight === 0) return;
+    const want = DETAILS_COLLAPSED_PX + content.offsetHeight;
+    panel.resize(Math.max(DETAILS_MIN_PX, Math.min(want, sideHeight * DETAILS_MAX_SHARE)));
+  }, [effectiveCollapsed, selected, layout.detailsSize, sideHeight, sideEl, detailsRef]);
+
+  const renderPage = () => (
+    <PagePanel
+      title={title}
+      pageText={pageText}
+      image={image}
+      width={width}
+      height={height}
+      nodes={nodes}
+      trace={trace}
+      selected={selected}
+      onSelect={select}
+      hidden={hidden}
+      onToggleRole={toggleRole}
+      showLines={showLines}
+      onToggleLines={() => setShowLines((v) => !v)}
+      zoom={zoom}
+      setZoom={setZoom}
+    />
+  );
+
+  const renderTranscript = () => (
+    <TranscriptPanel
+      base={base}
+      page={page}
+      pageText={pageText}
+      nodes={nodes}
+      selected={selected}
+      onSelect={select}
+      textScale={textScale}
+      onTextScale={setTextScale}
+    />
+  );
+
+  // In the side column, Details can collapse to its header row. Alone (phones, or with the
+  // Transcript hidden) it is always open.
+  const details = (collapsible: boolean) => (
+    <DetailsPanel
+      node={selectedNode}
+      issue={issue}
+      issueSeverity={issueSeverity}
+      collapsible={collapsible}
+      collapsed={collapsible && effectiveCollapsed}
+      onToggleCollapsed={() => setLayout({ ...layout, detailsCollapsed: !layout.detailsCollapsed })}
+      contentRef={detailsContentRef}
+    />
+  );
+
+  // The side column: Details above Transcript, with a vertical handle between them. Never beside it.
+  const sideColumn =
+    showTranscript && showDetails ? (
+      <div ref={setSideEl} className="h-full min-h-0">
+        <ResizablePanelGroup
+          orientation="vertical"
+          onLayoutChanged={(l, meta) => {
+            if (!meta?.isUserInteraction) return; // our own resize or collapse calls
+            if (detailsRef.current?.isCollapsed()) {
+              if (selectedNode) setLayout({ ...layout, detailsCollapsed: true });
+            } else if (typeof l.details === "number") {
+              setLayout({ ...layout, detailsSize: l.details, detailsCollapsed: false });
+            }
+          }}
+        >
+          <ResizablePanel id="details" panelRef={detailsRef} collapsible collapsedSize={DETAILS_COLLAPSED_PX} minSize={DETAILS_MIN_PX} maxSize="85%" defaultSize="35%" className="min-h-0">
+            {details(true)}
+          </ResizablePanel>
+          <ResizableHandle withHandle disabled={!selectedNode} />
+          <ResizablePanel id="transcript" minSize={DETAILS_MIN_PX} className="min-h-0">
+            {renderTranscript()}
+          </ResizablePanel>
+        </ResizablePanelGroup>
+      </div>
+    ) : showDetails ? details(false) : showTranscript ? renderTranscript() : null;
+
+  const desktopBody = (
+    <ResizablePanelGroup
+      key={`${showPage}-${showSide}`}
+      groupRef={horizontal}
+      orientation="horizontal"
+      defaultLayout={showPage && showSide ? { page: layout.columns.page, side: layout.columns.side } : undefined}
+      onLayoutChanged={(l, meta) => {
+        if (meta?.isUserInteraction && typeof l.page === "number" && typeof l.side === "number") {
+          setLayout({ ...layout, columns: { page: l.page, side: l.side } });
+        }
+      }}
+      className="h-full"
+    >
+      {showPage ? <ResizablePanel id="page" minSize="30%" className="min-w-0">{renderPage()}</ResizablePanel> : null}
+      {showPage && showSide ? <ResizableHandle withHandle /> : null}
+      {showSide ? <ResizablePanel id="side" minSize={280} className="min-w-0">{sideColumn}</ResizablePanel> : null}
+    </ResizablePanelGroup>
+  );
+
+  // Phones keep the tabs. Details here is the full panel, or the hint when nothing is selected.
+  const phoneBody = (
+    <Tabs value={activeTab} onValueChange={(v) => setTab(v as PanelId)} className="h-full gap-0">
+      <TabsList className="m-2 self-start">
+        {shown.map((id) => (
+          <TabsTrigger key={id} value={id}>{PANEL_LABELS[id]}</TabsTrigger>
+        ))}
+      </TabsList>
+      {shown.map((id) => (
+        <TabsContent key={id} value={id} className="min-h-0 flex-1">
+          {id === "page" ? renderPage() : id === "transcript" ? renderTranscript() : details(false)}
+        </TabsContent>
+      ))}
+    </Tabs>
+  );
 
   return (
     <TooltipProvider>
-      <div className="flex h-dvh flex-col bg-background text-foreground">
-        <TopBar
+      <WorkspaceHeader slug={slug} title={title} current="inspect" viewHref={viewerHref} inspectHref={inspectUrl({ slug, page })}>
+        <Help />
+        <MoreMenu
+          className="md:hidden"
           slug={slug}
-          title={title}
-          backHref={props.backHref}
-          viewerHref={props.viewerHref}
           page={page}
-          pageCount={pageCount}
+          pagesWithIssues={pagesWithIssues}
+          visible={visible}
+          onTogglePanel={togglePanel}
+          onResetLayout={resetLayout}
+        />
+      </WorkspaceHeader>
+      <main id="main" tabIndex={-1} className="flex min-h-0 flex-1 flex-col focus:outline-none">
+        <InspectorToolbar
+          slug={slug}
+          page={page}
           pageText={pageText}
-          prevPageHref={props.prevPageHref}
-          nextPageHref={props.nextPageHref}
-          pagesWithIssues={props.pagesWithIssues}
+          pageCount={pageCount}
+          prevPageHref={prevPageHref}
+          nextPageHref={nextPageHref}
+          pagesWithIssues={pagesWithIssues}
           review={review}
           visible={visible}
           onTogglePanel={togglePanel}
+          onResetLayout={resetLayout}
         />
-
-        <div className="min-h-0 flex-1">
-          {isDesktop ? (
-            <ResizablePanelGroup
-              key={shown.join(",")}
-              orientation="horizontal"
-              defaultLayout={layoutFor(shown, panels.sizes)}
-              onLayoutChanged={(layout) => setPanels({ visible, sizes: { ...panels.sizes, ...layout } })}
-              className="h-full"
-            >
-              {shown.map((id, i) => (
-                <Fragment key={id}>
-                  {i > 0 ? <ResizableHandle withHandle /> : null}
-                  <ResizablePanel id={id} minSize={15} className="min-w-0">
-                    {renderPanel(id)}
-                  </ResizablePanel>
-                </Fragment>
-              ))}
-            </ResizablePanelGroup>
-          ) : (
-            <Tabs value={activeTab} onValueChange={(v) => setTab(v as PanelId)} className="h-full gap-0">
-              <TabsList className="m-2 self-start">
-                {shown.map((id) => (
-                  <TabsTrigger key={id} value={id}>{PANEL_LABELS[id]}</TabsTrigger>
-                ))}
-              </TabsList>
-              {shown.map((id) => (
-                <TabsContent key={id} value={id} className="min-h-0 flex-1">
-                  {renderPanel(id)}
-                </TabsContent>
-              ))}
-            </Tabs>
-          )}
-        </div>
-      </div>
+        <div className="min-h-0 flex-1">{isDesktop ? desktopBody : phoneBody}</div>
+      </main>
     </TooltipProvider>
   );
 }

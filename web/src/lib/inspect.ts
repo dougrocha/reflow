@@ -35,23 +35,25 @@ export type ReviewBar = {
 
 // One colour per role, so the page reads at a glance. Table cells are off by default:
 // they sit inside the table box and would hide it.
+// All at least 4.9:1 on the white page image (WCAG 1.4.11 needs 3:1). Boxes are drawn on bg-white
+// in both themes, so one palette serves both.
 export const ROLE_STYLE: Record<string, { label: string; color: string; on: boolean }> = {
-  h1: { label: "Heading 1", color: "#2563eb", on: true },
-  h2: { label: "Heading 2", color: "#2563eb", on: true },
-  h3: { label: "Heading 3", color: "#2563eb", on: true },
-  p: { label: "Paragraph", color: "#16a34a", on: true },
-  figure: { label: "Figure", color: "#9333ea", on: true },
-  caption: { label: "Caption", color: "#0891b2", on: true },
-  table: { label: "Table", color: "#ea580c", on: true },
-  tr: { label: "Table row", color: "#ea580c", on: false },
-  th: { label: "Table header cell", color: "#ea580c", on: false },
-  td: { label: "Table cell", color: "#ea580c", on: false },
-  list: { label: "List", color: "#ca8a04", on: true },
-  li: { label: "List item", color: "#ca8a04", on: true },
-  artifact: { label: "Page furniture (dropped)", color: "#6b7280", on: true },
+  h1: { label: "Heading 1", color: "#1d4ed8", on: true },
+  h2: { label: "Heading 2", color: "#1d4ed8", on: true },
+  h3: { label: "Heading 3", color: "#1d4ed8", on: true },
+  p: { label: "Paragraph", color: "#15803d", on: true },
+  figure: { label: "Figure", color: "#7e22ce", on: true },
+  caption: { label: "Caption", color: "#0e7490", on: true },
+  table: { label: "Table", color: "#c2410c", on: true },
+  tr: { label: "Table row", color: "#c2410c", on: false },
+  th: { label: "Table header cell", color: "#c2410c", on: false },
+  td: { label: "Table cell", color: "#c2410c", on: false },
+  list: { label: "List", color: "#a16207", on: true },
+  li: { label: "List item", color: "#a16207", on: true },
+  artifact: { label: "Page furniture (dropped)", color: "#57534e", on: true },
 };
 
-const FALLBACK = { label: "Other", color: "#db2777", on: true };
+const FALLBACK = { label: "Other", color: "#be185d", on: true };
 
 export function styleFor(role: string): { label: string; color: string; on: boolean } {
   return ROLE_STYLE[role] ?? { ...FALLBACK, label: role };
