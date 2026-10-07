@@ -1,52 +1,37 @@
 import { ReflowLinks } from "@/reflow/react";
-import { SAMPLE_DOCS, docBase, pdfHref } from "@/docs";
-import { DocumentDashboard } from "@/components/DocumentDashboard";
-import { DocumentsTable } from "@/components/DocumentsTable";
-import { pageCount, reviewItems } from "@/lib/docs-data";
+import { PageHeader } from "@/components/app/page-header";
+import { DocumentsTable, type DocumentRow } from "@/components/DocumentsTable";
+import { HashRedirect } from "@/components/home/hash-redirect";
+import { documentSummaries } from "@/lib/documents";
 
 export const metadata = { title: "Documents" };
 
 export default async function Home() {
-  const docs = await Promise.all(
-    SAMPLE_DOCS.map(async (d) => {
-      const pages = await pageCount(d.slug);
-      return { ...d, pages, items: pages ? await reviewItems(d.slug) : null };
-    }),
-  );
-  const converted = Object.fromEntries(docs.filter((d) => d.pages).map((d) => [pdfHref(d), docBase(d)]));
-  const rows = docs.map((d) => {
-    const items = d.items ?? [];
-    return {
-      slug: d.slug,
-      title: d.title,
-      description: d.description,
-      pdfHref: pdfHref(d),
-      pages: d.pages,
-      errors: items.filter((i) => i.severity === "error").length,
-      warnings: items.filter((i) => i.severity === "warning").length,
-    };
-  });
+  const docs = await documentSummaries();
+  // PDF link → reflow output, for the documents that have been converted.
+  const converted = Object.fromEntries(docs.filter((d) => d.pages).map((d) => [d.pdfHref, d.base]));
+  const rows: DocumentRow[] = docs.map((d) => ({
+    slug: d.slug,
+    title: d.title,
+    description: d.description,
+    pdfHref: d.pdfHref,
+    pages: d.pages,
+    errors: d.errors,
+    warnings: d.warnings,
+    inspectHref: d.firstIssueHref ?? `/inspect/${d.slug}`,
+  }));
 
   return (
     <>
-      <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">Public documents</h1>
-      <p className="mt-4 max-w-2xl text-lg text-muted-foreground">
-        A library of public documents, the way a city or agency site lists them. Links to PDFs
-        that reflow has converted open an accessible transcript; without JavaScript they still
-        download the PDF.
-      </p>
+      <HashRedirect slugs={docs.map((d) => d.slug)} />
+      <PageHeader
+        display
+        title="Public documents"
+        lead="Public documents, listed the way a city or agency site lists them. Select a title to read its accessible transcript. Without JavaScript, the link downloads the PDF."
+      />
       <ReflowLinks documents={converted}>
-        <div className="mt-10">
-          <DocumentsTable rows={rows} />
-        </div>
+        <DocumentsTable rows={rows} />
       </ReflowLinks>
-
-      <section aria-labelledby="dashboard-heading" className="mt-16">
-        <h2 id="dashboard-heading" className="mb-4">Dashboard</h2>
-        <DocumentDashboard
-          docs={docs.map((d) => ({ slug: d.slug, title: d.title, pages: d.pages, items: d.items }))}
-        />
-      </section>
     </>
   );
 }
