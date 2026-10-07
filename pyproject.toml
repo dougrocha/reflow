@@ -7,7 +7,14 @@ authors = [
     { name = "Douglas Rocha", email = "79188161+dougrocha@users.noreply.github.com" }
 ]
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "jinja2>=3.1.6",
+    "pdfplumber>=0.11.10",
+    "pikepdf>=10.16.0",
+    "pypdfium2>=5.14.0",
+    "rich>=15.0.0",
+    "typer>=0.27.3",
+]
 
 [project.scripts]
 reflow = "reflow:main"
@@ -15,3 +22,8 @@ reflow = "reflow:main"
 [build-system]
 requires = ["uv_build>=0.12.23,<0.13.0"]
 build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+]
