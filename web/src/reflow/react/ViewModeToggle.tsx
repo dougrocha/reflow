@@ -3,7 +3,13 @@
 import type { ReactNode } from "react";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
-export type ViewModeOption<T extends string> = { value: T; label: string; icon?: ReactNode };
+export type ViewModeOption<T extends string> = {
+  value: T;
+  label: string;
+  /** Shorter text for narrow screens. The accessible name is always `label`. */
+  shortLabel?: string;
+  icon?: ReactNode;
+};
 
 /**
  * Picks one view of a document. Used by the viewer (transcript or original) and the
@@ -25,7 +31,7 @@ export function ViewModeToggle<T extends string>({
     <ToggleGroup
       aria-label={label}
       variant="outline"
-      size="sm"
+      size="default"
       spacing={0}
       value={[value]}
       onValueChange={(next) => {
@@ -34,9 +40,14 @@ export function ViewModeToggle<T extends string>({
       }}
     >
       {options.map((o) => (
-        <ToggleGroupItem key={o.value} value={o.value}>
+        <ToggleGroupItem key={o.value} value={o.value} aria-label={o.label}>
           {o.icon}
-          {o.label}
+          {o.shortLabel ? (
+            <>
+              <span aria-hidden="true" className="sm:hidden">{o.shortLabel}</span>
+              <span aria-hidden="true" className="hidden sm:inline">{o.label}</span>
+            </>
+          ) : o.label}
         </ToggleGroupItem>
       ))}
     </ToggleGroup>
