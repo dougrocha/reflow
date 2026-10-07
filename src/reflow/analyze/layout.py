@@ -57,8 +57,8 @@ UNIT_REST = re.compile(r"^#?[0-9A-Z][0-9A-Za-z-]*$")
 CAPTION = re.compile(r"^(figure|fig\.|chart|exhibit|image|table)\s+[0-9]+[a-z]?\b", re.I)
 # A caption sets its label apart: "Table 3. Error rates", "Figure 5: ...". "Table 3 shows
 # that ..." is body text that mentions a table. (CAPTION above also finds figure labels.)
-CAPTION_BLOCK = re.compile(r"^(figure|fig\.|chart|exhibit|image|table)\s+[0-9]+[a-z]?\s*[.:]",
-                           re.I)
+CAPTION_BLOCK = re.compile(r"^(figure|fig\.|chart|exhibit|image|table)\s+[0-9]+(-[0-9]+)?[a-z]?"
+                           r"\s*[.:]", re.I)
 TABLE_CAPTION = re.compile(r"^table\b", re.I)
 
 # Images smaller than this share of the page are decorations (bullets, rules, logos).
