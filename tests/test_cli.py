@@ -34,3 +34,19 @@ def test_inspect_not_a_pdf(tmp_path):
     junk = tmp_path / "junk.pdf"
     junk.write_text("not a pdf")
     assert runner.invoke(app, ["inspect", str(junk)]).exit_code == 1
+
+
+def test_convert_writes_a_site(tmp_path):
+    from conftest import make_text_pdf
+    pdf = make_text_pdf(tmp_path / "doc.pdf", [
+        [(72, 60, 20, "Annual Report", "B"), (72, 100, 10, "The year in review.")],
+        [(72, 60, 14, "Finances", "B"), (72, 100, 10, "Revenue grew.")],
+    ])
+    out = tmp_path / "out"
+    result = runner.invoke(app, ["convert", str(pdf), "-o", str(out)])
+    assert result.exit_code == 0, result.output
+    for name in ("index.html", "original.pdf", "toc.json", "review.json", "document.json",
+                 "assets/viewer.js", "assets/viewer.css", "pages/0001.webp", "pages/0002.webp"):
+        assert (out / name).exists(), name
+    index = (out / "index.html").read_text()
+    assert "<h1>Annual Report</h1>" in index and "Revenue grew." in index

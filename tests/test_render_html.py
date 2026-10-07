@@ -1,0 +1,74 @@
+import json
+import re
+
+from reflow.model import Document, Node, PageInfo, Role
+from reflow.render import html as render
+from reflow.render.html import render_html
+
+
+def doc_with(nodes, pages=2):
+    return Document(root=Node(Role.DOC, children=nodes),
+                    pages=[PageInfo(n, 612, 792) for n in range(1, pages + 1)],
+                    meta={"lang": "en-US"})
+
+
+def write(tmp_path, doc, **kw):
+    summary = render_html(doc, "Annual Report", tmp_path, **kw)
+    return summary, (tmp_path / "index.html").read_text()
+
+
+def test_shell_has_one_h1_lang_and_page_markers(tmp_path):
+    doc = doc_with([
+        Node(Role.H1, page=1, text="Cover title"),  # promoted title: printed once, as h1
+        Node(Role.H2, page=1, text="Overview"),
+        Node(Role.P, page=1, text="Text <with> & markup"),
+        Node(Role.ARTIFACT, page=1, text="Page 1"),
+        Node(Role.P, page=2, text="More."),
+    ])
+    _, index = write(tmp_path, doc)
+    assert '<html lang="en-US">' in index
+    assert len(re.findall(r"<h1[ >]", index)) == 1
+    assert "Text &lt;with&gt; &amp; markup" in index
+    assert 'id="p1"' in index and 'id="p2"' in index
+    assert "Page 1</p>" not in index  # artifacts aren't rendered as content
+    assert "View original page 1" in index
+
+
+def test_chunks_split_at_sections_and_stay_valid_pages(tmp_path, monkeypatch):
+    monkeypatch.setattr(render, "MIN_BYTES", 10)
+    doc = doc_with([Node(Role.H2, page=1, text="One"), Node(Role.P, page=1, text="a"),
+                    Node(Role.H2, page=2, text="Two"), Node(Role.P, page=2, text="b")])
+    summary, index = write(tmp_path, doc)
+    assert summary["chunks"] == 2
+    chunk2 = (tmp_path / "chunks" / "0002.html").read_text()
+    assert len(re.findall(r"<h1[ >]", chunk2)) == 1
+    assert '<div class="chunk-content">' in chunk2
+    assert 'href="chunks/0002.html"' in index  # no-JS link to the standalone page
+    toc = json.loads((tmp_path / "toc.json").read_text())
+    assert [(e["text"], e["href"].split("#")[0]) for e in toc] == [
+        ("One", "chunks/0001.html"), ("Two", "chunks/0002.html")]
+
+
+def test_lists_use_native_numbering(tmp_path):
+    def items(*markers):
+        return [Node(Role.LI, page=1, text=f"item {m}", attrs={"marker": m}) for m in markers]
+    doc = doc_with([
+        Node(Role.LIST, page=1, attrs={"ordered": False}, children=items("•", "•")),
+        Node(Role.LIST, page=1, attrs={"ordered": True}, children=items("a.", "b.")),
+        Node(Role.LIST, page=1, attrs={"ordered": True}, children=items("3.", "4.")),
+    ], pages=1)
+    _, index = write(tmp_path, doc)
+    assert "<ul><li>item •</li>" in index
+    assert '<ol type="a"><li>item a.</li>' in index
+    assert '<ol start="3">' in index
+
+
+def test_figures_without_alt_get_a_placeholder_and_go_to_review(tmp_path):
+    fig = Node(Role.FIGURE, page=1, bbox=(0, 0, 10, 10), confidence=0.2,
+               attrs={"needs": "alt"})
+    doc = doc_with([fig], pages=1)
+    _, index = write(tmp_path, doc, figures={fig.id: ("f.webp", 20, 20)})
+    assert 'alt="Figure on page 1: description needed"' in index
+    assert 'width="20" height="20"' in index
+    review = json.loads((tmp_path / "review.json").read_text())
+    assert [r["needs"] for r in review] == ["alt"]

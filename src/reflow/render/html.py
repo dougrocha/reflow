@@ -1,0 +1,225 @@
+"""Render the document model as chunked, accessible HTML (spec §6).
+
+Output layout (paths relative to the output directory):
+    index.html          shell: title, contents, first chunk inline, a slot per chunk
+    chunks/0001.html    each chunk as a full standalone page (works without JS)
+    toc.json            every heading → chunk + anchor
+    review.json         nodes below the confidence threshold, for a person to check
+    assets/             viewer.css, viewer.js
+Page images (pages/) and figures (figures/) are written by render.pages.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+from dataclasses import dataclass, field
+from importlib import resources
+from pathlib import Path
+
+from jinja2 import Environment, PackageLoader, select_autoescape
+from markupsafe import Markup, escape
+
+from reflow.model import Document, Node, Role
+from reflow.render.pages import page_filename
+
+# Chunks are whole pages. Start a new chunk at a page boundary once the current one
+# reaches TARGET_BYTES, or at a page that opens a top-level section once it has MIN_BYTES.
+MIN_BYTES = 40_000
+TARGET_BYTES = 250_000
+# Headings up to this level appear in the inline contents; toc.json has all of them.
+TOC_DEPTH = 3
+TOC_MAX_INLINE = 400  # past this many entries, inline contents only lists h2
+REVIEW_THRESHOLD = 0.5
+
+HEADINGS = {Role.H1: 1, Role.H2: 2, Role.H3: 3, Role.H4: 4, Role.H5: 5, Role.H6: 6}
+ROMAN = re.compile(r"^[ivxlcdm]+$")
+
+
+@dataclass
+class Chunk:
+    number: int
+    pages: list[int] = field(default_factory=list)
+    html: str = ""
+    first_heading: str | None = None
+
+    @property
+    def href(self) -> str:
+        return f"chunks/{self.number:04d}.html"
+
+    @property
+    def page_range(self) -> str:
+        return (str(self.pages[0]) if len(self.pages) == 1
+                else f"{self.pages[0]}–{self.pages[-1]}")
+
+
+def anchor(node: Node) -> str:
+    """Stable HTML id from the node id ("12:ab12cd" → "n12-ab12cd")."""
+    return "n" + re.sub(r"[^0-9a-zA-Z_-]", "-", node.id)
+
+
+class NodeRenderer:
+    def __init__(self, figures: dict[str, tuple[str, int, int]], labels: dict[int, str]):
+        self.figures = figures  # node id → (filename, width, height)
+        self.labels = labels
+
+    def render(self, node: Node) -> str:
+        role = node.role
+        text = escape(node.text or "")
+        if role in HEADINGS:
+            if role == Role.H1:
+                return ""  # the title; printed once as the page's h1
+            n = HEADINGS[role]
+            return f'<h{n} id="{anchor(node)}">{text}</h{n}>'
+        if role == Role.LIST:
+            return self._list(node)
+        if role == Role.FIGURE:
+            return self._figure(node)
+        if role == Role.CAPTION:
+            return f'<p class="caption">{text}</p>'
+        css = ' class="i"' if node.attrs.get("italic") else ""
+        return f"<p{css}>{text}</p>"
+
+    def _list(self, node: Node) -> str:
+        items = "".join(f"<li>{escape(c.text or '')}</li>" for c in node.children)
+        if not node.attrs.get("ordered"):
+            return f"<ul>{items}</ul>"
+        attrs = ""
+        marker = (node.children[0].attrs.get("marker", "") if node.children else "").strip("().")
+        if marker.isdigit():
+            if marker != "1":
+                attrs = f' start="{int(marker)}"'
+        elif ROMAN.match(marker.lower()) and marker.lower() in ("i", "v", "x"):
+            attrs = ' type="i"' if marker.islower() else ' type="I"'
+        elif len(marker) == 1 and marker.isalpha():
+            attrs = ' type="a"' if marker.islower() else ' type="A"'
+            if marker.lower() != "a":
+                attrs += f' start="{ord(marker.lower()) - 96}"'
+        return f"<ol{attrs}>{items}</ol>"
+
+    def _figure(self, node: Node) -> str:
+        caption = next((c for c in node.children if c.role == Role.CAPTION), None)
+        alt = node.attrs.get("alt")
+        if not alt:
+            label = self.labels.get(node.page or 0, str(node.page))
+            alt = (caption.text[:200] if caption and caption.text
+                   else f"Figure on page {label}: description needed")
+        img = ""
+        if node.id in self.figures:
+            name, w, h = self.figures[node.id]
+            img = (f'<img src="figures/{name}" alt="{escape(alt)}" width="{w}" height="{h}" '
+                   f'loading="lazy" decoding="async">')
+        cap = f"<figcaption>{escape(caption.text or '')}</figcaption>" if caption else ""
+        return f'<figure id="{anchor(node)}">{img}{cap}</figure>'
+
+
+def _page_html(number: int, label: str, nodes: list[Node], r: NodeRenderer,
+               has_image: bool) -> str:
+    view = (f' <a href="pages/{page_filename(number)}">View original page {escape(label)}</a>'
+            if has_image else "")
+    body = "".join(r.render(n) for n in nodes)
+    return (f'<div class="pg" id="p{number}" data-page="{number}">'
+            f'<p class="pg-label"><span>Page {escape(label)}</span>{view}</p>{body}</div>')
+
+
+def make_chunks(doc: Document, r: NodeRenderer, has_images: bool) -> list[Chunk]:
+    by_page: dict[int, list[Node]] = {p.number: [] for p in doc.pages}
+    for node in doc.root.children:
+        if node.role != Role.ARTIFACT and node.page in by_page:
+            by_page[node.page].append(node)
+
+    chunks = [Chunk(1)]
+    size = 0
+    for number, nodes in by_page.items():
+        opens_section = bool(nodes) and nodes[0].role == Role.H2
+        if chunks[-1].pages and (size >= TARGET_BYTES or (opens_section and size >= MIN_BYTES)):
+            chunks.append(Chunk(len(chunks) + 1))
+            size = 0
+        html = _page_html(number, r.labels.get(number, str(number)), nodes, r, has_images)
+        chunk = chunks[-1]
+        chunk.pages.append(number)
+        chunk.html += html
+        size += len(html)
+        if chunk.first_heading is None:
+            chunk.first_heading = next((n.text for n in nodes
+                                        if n.role in HEADINGS and n.role != Role.H1), None)
+    return chunks
+
+
+def toc_entries(doc: Document, chunks: list[Chunk]) -> list[dict]:
+    chunk_of = {p: c for c in chunks for p in c.pages}
+    return [{"level": HEADINGS[n.role], "text": n.text, "id": anchor(n), "page": n.page,
+             "href": f"{chunk_of[n.page].href}#{anchor(n)}"}
+            for n in doc.root.children
+            if n.role in HEADINGS and n.role != Role.H1 and n.page in chunk_of]
+
+
+def review_items(doc: Document) -> list[dict]:
+    items = []
+    for node in doc.root.walk():
+        if node.role == Role.ARTIFACT or node.confidence >= REVIEW_THRESHOLD:
+            continue
+        items.append({"id": node.id, "role": node.role.value, "page": node.page,
+                      "confidence": node.confidence, "needs": node.attrs.get("needs"),
+                      "text": (node.text or "")[:200]})
+    return items
+
+
+def _nest(entries: list[dict]) -> list[dict]:
+    """Flat headings → nested list for the contents <ol>."""
+    root: list[dict] = []
+    stack: list[tuple[int, list[dict]]] = [(1, root)]
+    for e in entries:
+        while stack[-1][0] >= e["level"]:
+            stack.pop()
+        item = {**e, "children": []}
+        stack[-1][1].append(item)
+        stack.append((e["level"], item["children"]))
+    return root
+
+
+def render_html(doc: Document, title: str, out_dir: Path, *,
+                figures: dict[str, tuple[str, int, int]] | None = None,
+                labels: dict[int, str] | None = None, has_page_images: bool = True,
+                original_pdf: str | None = "original.pdf") -> dict:
+    """Write the HTML output. Returns a summary (chunk count, sizes, review count)."""
+    r = NodeRenderer(figures or {}, labels or {})
+    chunks = make_chunks(doc, r, has_page_images)
+    toc = toc_entries(doc, chunks)
+    inline = [e for e in toc if e["level"] <= TOC_DEPTH]
+    if len(inline) > TOC_MAX_INLINE:
+        inline = [e for e in toc if e["level"] == 2]
+
+    env = Environment(loader=PackageLoader("reflow.render", "templates"),
+                      autoescape=select_autoescape(["html"]), trim_blocks=True,
+                      lstrip_blocks=True)
+    lang = doc.meta.get("lang") or "en"
+    common = dict(title=title, lang=lang, page_count=len(doc.pages), original_pdf=original_pdf)
+
+    (out_dir / "chunks").mkdir(parents=True, exist_ok=True)
+    for i, chunk in enumerate(chunks):
+        page = env.get_template("chunk.html").render(
+            **common, chunk=chunk, content=Markup(chunk.html),
+            prev=chunks[i - 1] if i else None,
+            next=chunks[i + 1] if i + 1 < len(chunks) else None)
+        (out_dir / chunk.href).write_text(page, encoding="utf-8")
+
+    index = env.get_template("index.html").render(
+        **common, chunks=chunks, first=Markup(chunks[0].html), toc=_nest(inline),
+        toc_complete=len(inline) == len(toc))
+    (out_dir / "index.html").write_text(index, encoding="utf-8")
+    (out_dir / "toc.json").write_text(json.dumps(toc, ensure_ascii=False), encoding="utf-8")
+    review = review_items(doc)
+    (out_dir / "review.json").write_text(json.dumps(review, ensure_ascii=False, indent=1),
+                                         encoding="utf-8")
+
+    assets = out_dir / "assets"
+    assets.mkdir(exist_ok=True)
+    for name in ("viewer.css", "viewer.js"):
+        with resources.as_file(resources.files("reflow.viewer") / name) as src:
+            shutil.copyfile(src, assets / name)
+
+    return {"chunks": len(chunks), "index_bytes": len(index.encode()),
+            "largest_chunk_bytes": max(len(c.html.encode()) for c in chunks),
+            "headings": len(toc), "review": len(review)}

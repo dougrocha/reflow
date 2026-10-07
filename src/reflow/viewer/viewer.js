@@ -1,0 +1,114 @@
+// reflow viewer: loads chunks into their slots as the reader nears them, and on
+// contents/deep-link jumps. Loaded chunks stay in the DOM (no virtualization), so
+// screen-reader browse mode, heading navigation and Ctrl+F keep working.
+(() => {
+  "use strict";
+  const slots = [...document.querySelectorAll(".chunk[data-src]")];
+  const status = document.getElementById("status");
+  const pending = new Map();
+
+  const say = (msg) => { if (status) status.textContent = msg; };
+  const isLoaded = (slot) => slot.dataset.loaded === "1";
+
+  function load(slot) {
+    if (isLoaded(slot)) return Promise.resolve();
+    if (pending.has(slot)) return pending.get(slot);
+    slot.setAttribute("aria-busy", "true");
+    const p = fetch(slot.dataset.src)
+      .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.text(); })
+      .then((html) => {
+        const doc = new DOMParser().parseFromString(html, "text/html");
+        const content = doc.querySelector(".chunk-content");
+        if (!content) throw new Error("no content");
+        slot.replaceChildren(...[...content.childNodes].map((n) => document.adoptNode(n)));
+        slot.dataset.loaded = "1";
+      })
+      .catch(() => {
+        slot.dataset.failed = "1"; // the stub link still works
+      })
+      .finally(() => {
+        slot.removeAttribute("aria-busy");
+        pending.delete(slot);
+      });
+    pending.set(slot, p);
+    return p;
+  }
+
+  // Load ahead of the reader.
+  if ("IntersectionObserver" in window) {
+    const io = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        if (e.isIntersecting) { io.unobserve(e.target); load(e.target); }
+      }
+    }, { rootMargin: "2000px 0px" });
+    slots.filter((s) => !isLoaded(s)).forEach((s) => io.observe(s));
+  }
+
+  function focusTarget(el) {
+    if (!el) return;
+    if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
+    el.scrollIntoView({ block: "start" });
+    el.focus({ preventScroll: true });
+  }
+
+  async function go(slot, hash) {
+    if (!isLoaded(slot)) {
+      say("Loading…");
+      await load(slot);
+      say(isLoaded(slot) ? "" : "This section could not be loaded.");
+    }
+    if (!isLoaded(slot)) return false;
+    const target = hash ? document.getElementById(hash) : slot.querySelector("h2, h3, h4, h5, h6, .pg");
+    focusTarget(target);
+    if (hash) history.replaceState(null, "", `#${hash}`);
+    return Boolean(target);
+  }
+
+  // Contents and "continue reading" links point at standalone chunk pages; with JS,
+  // load the chunk in place instead.
+  document.addEventListener("click", (event) => {
+    const a = event.target.closest('a[href^="chunks/"]');
+    if (!a || event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) return;
+    const [path, hash] = a.getAttribute("href").split("#");
+    const slot = slots.find((s) => s.dataset.src === path);
+    if (!slot) return;
+    event.preventDefault();
+    go(slot, hash).then((ok) => { if (!ok) location.href = a.href; });
+  });
+
+  // Deep links: #p37 (page) or a heading anchor.
+  async function openHash() {
+    const hash = decodeURIComponent(location.hash.slice(1));
+    if (!hash || document.getElementById(hash)) return;
+    const page = /^p(\d+)$/.exec(hash);
+    let slot;
+    if (page) {
+      const n = Number(page[1]);
+      slot = slots.find((s) => Number(s.dataset.first) <= n && n <= Number(s.dataset.last));
+    } else {
+      try {
+        const toc = await (await fetch("toc.json")).json();
+        const entry = toc.find((e) => e.id === hash);
+        if (entry) slot = slots.find((s) => s.dataset.src === entry.href.split("#")[0]);
+      } catch { /* no toc: nothing to do */ }
+    }
+    if (slot) go(slot, hash);
+  }
+  window.addEventListener("hashchange", openHash);
+  openHash();
+
+  // Everything at once, for find-in-page and screen-reader heading lists.
+  const all = document.getElementById("load-all");
+  if (all && slots.some((s) => !isLoaded(s))) {
+    all.hidden = false;
+    all.addEventListener("click", async () => {
+      all.disabled = true;
+      say("Loading the entire document…");
+      for (const s of slots) await load(s);
+      const failed = slots.filter((s) => !isLoaded(s)).length;
+      say(failed ? `Loaded, but ${failed} sections could not be loaded.` : "The entire document is loaded.");
+      all.hidden = !failed;
+      all.disabled = false;
+    });
+  }
+})();
