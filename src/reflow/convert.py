@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -188,6 +189,10 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
                           labels=page_labels_with_inference(working, pages),
                           has_page_images=page_images)
     (out_dir / "document.json").write_text(doc.to_json(indent=None), encoding="utf-8")
+    # Drop the trace of an earlier conversion first: a re-run with fewer pages, or with an
+    # engine that writes no trace, must not leave stale files behind.
+    (out_dir / "trace.json").unlink(missing_ok=True)
+    shutil.rmtree(out_dir / "trace", ignore_errors=True)
     if trace:
         (out_dir / "trace").mkdir(exist_ok=True)
         for number, page_trace in trace.get("pages", {}).items():
