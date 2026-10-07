@@ -1,5 +1,7 @@
 """Dot leaders on contents pages: detection, the text cleanup, breaks, lists and HTML."""
 
+import re
+
 from reflow.analyze.layout import analyze, break_reason
 from reflow.extract import Line, PageContent
 from reflow.leaders import normalize_document, normalize_text, parse_contents_entry
@@ -102,8 +104,8 @@ def test_contents_entries_render_title_then_linked_page_number(tmp_path):
     render_html(_contents_doc(), "Budget", tmp_path, has_page_images=False)
     html = (tmp_path / "chunks" / "0001.html").read_text(encoding="utf-8")
 
-    assert '<li>Judicial Branch <a href="#p5">5</a></li>' in html  # page 5 is in this chunk
-    assert "<li>Lost Pages 99</li>" in html  # no page 99 in the document: plain text
+    assert '<li>Judicial Branch <a href="#p5">5</a></li>' in re.sub(r' data-node="[^"]*"', "", html)  # page 5 is in this chunk
+    assert "<li>Lost Pages 99</li>" in re.sub(r' data-node="[^"]*"', "", html)  # no page 99 in the document: plain text
     assert FFFD not in html and "\x00" not in html
     assert "....." not in html  # the dots are gone from the rendered entries
 

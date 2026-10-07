@@ -12,6 +12,11 @@ def doc_with(nodes, pages=2):
                     meta={"lang": "en-US"})
 
 
+def strip_nodes(markup):
+    """The markup without data-node, for tests that check the rest of a block."""
+    return re.sub(r' data-node="[^"]*"', "", markup)
+
+
 def write(tmp_path, doc, **kw):
     summary = render_html(doc, "Annual Report", tmp_path, **kw)
     return summary, (tmp_path / "index.html").read_text()
@@ -58,9 +63,9 @@ def test_lists_use_native_numbering(tmp_path):
         Node(Role.LIST, page=1, attrs={"ordered": True}, children=items("3.", "4.")),
     ], pages=1)
     _, index = write(tmp_path, doc)
-    assert "<ul><li>item •</li>" in index
-    assert '<ol type="a"><li>item a.</li>' in index
-    assert '<ol start="3">' in index
+    assert "<ul><li>item •</li>" in strip_nodes(index)
+    assert '<ol type="a"><li>item a.</li>' in strip_nodes(index)
+    assert '<ol start="3">' in strip_nodes(index)
 
 
 def test_figures_without_alt_get_a_placeholder_and_go_to_review(tmp_path):
@@ -245,7 +250,7 @@ def test_status_follows_heading_and_paragraph_text():
     p = Node(Role.P, page=1, text="Dyer, Kim", attrs={"status": "Not Accepting New Patients"})
     assert r.render(h).endswith('Hasley, Patricia, ANP (F) '
                                 '<span class="status">— Accepting New Patients</span></h3>')
-    assert r.render(p) == ('<p>Dyer, Kim '
+    assert strip_nodes(r.render(p)) == ('<p>Dyer, Kim '
                            '<span class="status">— Not Accepting New Patients</span></p>')
     assert "status" not in r.render(Node(Role.P, page=1, text="Plain"))
 
@@ -255,6 +260,22 @@ def test_address_lines_render_with_line_breaks():
     node = Node(Role.P, page=1, text="1 Main St Gilbert, AZ 85295 (480) 827-5780",
                 attrs={"lines": ["1 Main St", "Gilbert, AZ 85295", "(480) 827-5780",
                                  "Website: www.example.com <b>"]})
-    assert r.render(node) == (
+    assert strip_nodes(r.render(node)) == (
         '<p>1 Main St<br>Gilbert, AZ 85295<br><a href="tel:+14808275780">(480) 827-5780</a>'
         '<br>Website: <a href="https://www.example.com">www.example.com</a> &lt;b&gt;</p>')
+
+
+def test_blocks_carry_their_node_id(tmp_path):
+    # The inspector maps a box to its transcript block by data-node; the id="n…" headings and
+    # tables keep their existing anchors.
+    doc = doc_with([
+        Node(Role.H2, id="7:abc123", page=1, text="Overview"),
+        Node(Role.P, id="8:def456", page=1, text="Body text."),
+        Node(Role.LIST, id="9:ghi789", page=1,
+             children=[Node(Role.LI, id="10:jkl012", page=1, text="One")]),
+    ])
+    _, index = write(tmp_path, doc)
+    assert 'id="n7-abc123" data-node="7:abc123"' in index
+    assert 'data-node="8:def456"' in index
+    assert 'data-node="9:ghi789"' in index
+    assert '<li data-node="10:jkl012">One</li>' in index
