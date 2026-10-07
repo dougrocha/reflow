@@ -113,6 +113,56 @@ def test_phone_area_codes_are_not_list_markers(tmp_path):
     assert content(nodes) == [(Role.P, "(520) 887-0095 Website: www.example.com")]
 
 
+def test_initials_are_not_list_markers(tmp_path):
+    nodes = layout(tmp_path, [[
+        body(100, "R. M. HAZEN, Director of Engineering"),
+        body(112, "E. H. CHAMBERLIN, Executive Officer"),
+        body(124, "Ordinary paragraph text follows the names."),
+    ]])
+    assert not [n for n in nodes if n.role == Role.LI]
+    assert "E. H. CHAMBERLIN" in nodes[1].text
+
+
+def test_a_lone_numbered_line_is_not_a_list(tmp_path):
+    nodes = layout(tmp_path, [[
+        body(100, "Intro paragraph text here."),
+        body(112, "3. Some sentence that stands alone"),
+        body(150, "More text after a gap."),
+    ]])
+    assert [n.role for n in nodes] == [Role.P, Role.P, Role.P]
+
+
+def test_letters_in_sequence_make_a_list(tmp_path):
+    nodes = layout(tmp_path, [[
+        body(100, "a. You can claim it"),
+        body(112, "b. You must include it"),
+    ]])
+    lists = [n for n in nodes if n.role == Role.LIST]
+    assert [c.attrs["marker"] for c in lists[0].children] == ["a.", "b."]
+
+
+def test_section_numbers_in_separate_blocks_are_not_a_list(tmp_path):
+    nodes = layout(tmp_path, [[
+        body(100, "1. UNITS"),
+        body(120, "Some prose describing the units at some length here."),
+        body(200, "2. SYMBOLS"),
+        body(220, "More prose describing the symbols at some length."),
+    ]])
+    assert not [n for n in nodes if n.role == Role.LI]
+    assert [n.text for n in nodes] == [
+        "1. UNITS", "Some prose describing the units at some length here.",
+        "2. SYMBOLS", "More prose describing the symbols at some length."]
+
+
+def test_number_finishing_a_hyphenated_word_is_not_a_marker(tmp_path):
+    nodes = layout(tmp_path, [[
+        body(100, "The bottleneck block is shown for ResNet-"),
+        body(112, "34. Right: a bottleneck block for ResNet-50."),
+    ]])
+    assert [n.role for n in nodes] == [Role.P]
+    assert "34. Right" in nodes[0].text
+
+
 def test_sibling_headings_share_a_level():
     from reflow.analyze.layout import fix_heading_levels
     from reflow.model import Node
