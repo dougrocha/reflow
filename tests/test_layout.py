@@ -81,3 +81,8 @@ def test_lists(tmp_path):
     assert [l.attrs["ordered"] for l in lists] == [False, True]
     assert [c.text for c in lists[0].children] == ["Photo ID", "Proof of address"]
     assert [c.attrs["marker"] for c in lists[1].children] == ["1.", "2."]
+
+
+def test_phone_area_codes_are_not_list_markers(tmp_path):
+    nodes = layout(tmp_path, [[body(100, "(520) 887-0095 Website: www.example.com")]])
+    assert content(nodes) == [(Role.P, "(520) 887-0095 Website: www.example.com")]

@@ -103,6 +103,7 @@ def _chars(page: pdfium.PdfPage) -> Iterator[_Char | None]:
     """Yield characters in pdfium's order; None marks a line break."""
     left, _, _, top_edge = page.get_cropbox()
     fonts = _FontCache()
+    matrix = pdfium_c.FS_MATRIX()
     textpage = page.get_textpage()
     try:
         space = False
@@ -124,7 +125,7 @@ def _chars(page: pdfium.PdfPage) -> Iterator[_Char | None]:
             angle = pdfium_c.FPDFText_GetCharAngle(textpage, i) % (2 * math.pi)
             yield _Char(
                 ch=ch, x0=x0 - left, top=top_edge - y1, x1=x1 - left, bottom=top_edge - y0,
-                size=round(pdfium_c.FPDFText_GetFontSize(textpage, i), 1),
+                size=_font_size(textpage, i, matrix),
                 bold=bold, italic=italic, font=font, space_before=space,
                 unicode_error=bool(pdfium_c.FPDFText_HasUnicodeMapError(textpage, i)),
                 rotated=min(angle, 2 * math.pi - angle) > 0.05,
@@ -132,6 +133,16 @@ def _chars(page: pdfium.PdfPage) -> Iterator[_Char | None]:
             space = False
     finally:
         textpage.close()
+
+
+def _font_size(textpage, i: int, matrix) -> float:
+    """Font size as rendered. pdfium's FPDFText_GetFontSize ignores the text matrix, so
+    PDFs that set `1 Tf` and scale with `Tm` (common in generated reports) all read as
+    size 1. Scale by the matrix: size × sqrt(|det|)."""
+    size = pdfium_c.FPDFText_GetFontSize(textpage, i)
+    if pdfium_c.FPDFText_GetMatrix(textpage, i, ctypes.byref(matrix)):
+        size *= abs(matrix.a * matrix.d - matrix.b * matrix.c) ** 0.5
+    return round(size, 1)
 
 
 def _starts_new_line(cur: list[_Char], c: _Char) -> bool:
