@@ -1,4 +1,4 @@
-# pdf508 — Product Spec (draft v0.2)
+# reflow — Product Spec (draft v0.2)
 
 > v0.2 change: the primary output is now an **accessible HTML version** of each PDF
 > (DocAccess-style). Tagged PDF/UA export moves to a later phase.
@@ -10,7 +10,7 @@ WCAG 2.1 AA), or **EN 301 549** have to publish accessible documents. Most publi
 PDFs are untagged, tagged badly, or scanned images, and fixing them by hand in Acrobat
 Pro takes 15 minutes to several hours per document.
 
-**pdf508** ingests PDFs and produces an accessible, WCAG 2.1 AA conformant HTML version
+**reflow** ingests PDFs and produces an accessible, WCAG 2.1 AA conformant HTML version
 of each one. It is fast to read on any device, including for 1,000+ page documents.
 Automation does most of the work and people review only what the machine isn't
 confident about. Producing a tagged PDF/UA file is a later phase.
@@ -56,7 +56,7 @@ Upload ─▶ Ingest ─▶ Classify ─▶ OCR ─▶ Layout ─▶ Semantic �
 3. **OCR:** OCRmyPDF/Tesseract on scanned pages only.
 4. **Layout analysis:** Docling (and/or heuristics) for blocks, columns, reading order,
    headings, lists, tables, figures, captions, headers/footers/page numbers (→ artifacts).
-5. **Semantic model:** one normalized document tree (`pdf508.model`), see §5.
+5. **Semantic model:** one normalized document tree (`reflow.model`), see §5.
 6. **AI enrichment (pluggable, optional):** vision LLM drafts alt text, decides
    decorative vs. informative, fixes heading levels, fills in table headers and summaries
    for complex tables, and turns forms into accessible descriptions.
@@ -73,7 +73,7 @@ Upload ─▶ Ingest ─▶ Classify ─▶ OCR ─▶ Layout ─▶ Semantic �
 ## 4. Phases
 
 ### Phase 0: Ingest & inspect
-- Loader, page classification, document model, `pdf508 inspect file.pdf` → JSON.
+- Loader, page classification, document model, `reflow inspect file.pdf` → JSON.
 
 ### Phase 1: Audit the source PDF (still useful by itself)
 - Matterhorn/WCAG-mapped checks on the *original* PDF (see §7, "source checks").
@@ -82,12 +82,12 @@ Upload ─▶ Ingest ─▶ Classify ─▶ OCR ─▶ Layout ─▶ Semantic �
 
 ### Phase 2: HTML generation, born-digital PDFs (first shippable product)
 - Layout → model → chunked semantic HTML + page images.
-- Static viewer (§6) you can open locally: `pdf508 convert file.pdf -o out/`.
+- Static viewer (§6) you can open locally: `reflow convert file.pdf -o out/`.
 - axe-core validation in the pipeline.
 
 ### Phase 3: Scanned docs, AI enrichment, confidence
 - OCR, LLM alt text and heading/table repair, confidence scoring.
-- Review queue persisted as a sidecar `file.pdf508.json` (overrides keyed by node ID).
+- Review queue persisted as a sidecar `file.reflow.json` (overrides keyed by node ID).
 
 ### Phase 4: Review UI + service
 - FastAPI service: upload, job status, review queue, publish.
@@ -221,7 +221,7 @@ Only if editing/annotation features are added later: consider **PDFium-in-WASM**
 ## 8. Architecture & package layout
 
 ```
-src/pdf508/
+src/reflow/
   cli.py              # typer: inspect | audit | convert | review | serve | doctor
   model.py            # Node tree (§5) + (de)serialization
   ingest/             # pikepdf load/repair/linearize, page classification
@@ -250,7 +250,7 @@ tests/
 
 | Concern | Choice | Notes |
 |---|---|---|
-| Env / packaging | **uv**, Python ≥ 3.12 | `uv run pdf508`, `uv tool install` |
+| Env / packaging | **uv**, Python ≥ 3.12 | `uv run reflow`, `uv tool install` |
 | PDF object access | **pikepdf** (qpdf) | MPL-2.0; repair, linearize, read tags/metadata |
 | Text extraction | **pdfplumber / pdfminer.six** | MIT |
 | Page rasterization | **pypdfium2** | Apache/BSD; fast; avoids PyMuPDF's AGPL |
@@ -277,7 +277,7 @@ tests/
 4. **Legal positioning of HTML alternates** (see §1 caveat). Mitigation: legal review;
    Phase 5 PDF/UA export.
 5. **System deps** (Tesseract, Ghostscript, Java for veraPDF, Chromium for Playwright).
-   Mitigation: `pdf508 doctor` + Docker image.
+   Mitigation: `reflow doctor` + Docker image.
 
 ## 11. Success metrics
 
@@ -290,7 +290,7 @@ tests/
 ## 12. POC scope & assumptions
 
 This is a **proof of concept**. Defaults until we decide otherwise:
-- Local CLI only (`pdf508 convert file.pdf -o out/`) plus a static viewer opened from disk/`python -m http.server`.
+- Local CLI only (`reflow convert file.pdf -o out/`) plus a static viewer opened from disk/`python -m http.server`.
 - Born-digital PDFs first; OCR and AI enrichment are stretch goals.
 - No review UI, service, auth, or storage; low-confidence items are just listed in the output.
 - WCAG 2.1 AA as the target; legal positioning is deferred.
@@ -310,7 +310,7 @@ This is a **proof of concept**. Defaults until we decide otherwise:
 ## 13. First milestone
 
 1. `uv add pikepdf pdfplumber pypdfium2 typer rich jinja2`
-2. `model.py`, `ingest/`, `pdf508 inspect`.
+2. `model.py`, `ingest/`, `reflow inspect`.
 3. Heuristic layout for simple born-digital docs → `render/html.py` → chunked output + page images.
 4. Minimal viewer: shell, TOC, chunk loader, `content-visibility`, page markers.
 5. Playwright + axe-core check on the output; generate a 1,000-page synthetic fixture
