@@ -97,3 +97,18 @@ def test_row_headers_and_rowspan(tmp_path):
     _, index = write(tmp_path, doc_with([t], pages=1))
     assert '<th scope="row" rowspan="2">ResNet</th>' in index
     assert '<thead><tr><th scope="col">Model</th>' in index
+
+
+def test_manifest_lists_pages_chunks_and_contents(tmp_path):
+    doc = doc_with([Node(Role.H2, page=1, text="Overview"), Node(Role.P, page=2, text="x")])
+    render_html(doc, "Annual Report", tmp_path, labels={1: "i", 2: "1"})
+    m = json.loads((tmp_path / "manifest.json").read_text())
+    assert (m["title"], m["lang"], m["pageCount"]) == ("Annual Report", "en-US", 2)
+    assert m["pages"][0] == {"n": 1, "label": "i", "w": 612, "h": 792,
+                             "image": "pages/0001.webp", "chunk": "chunks/0001.html"}
+    assert m["chunks"] == [{"href": "chunks/0001.html", "first": 1, "last": 2,
+                            "heading": "Overview"}]
+    assert m["toc"][0]["text"] == "Overview" and m["toc"][0]["page"] == 1
+
+    render_html(doc, "Annual Report", tmp_path, has_page_images=False)
+    assert json.loads((tmp_path / "manifest.json").read_text())["pages"][1]["image"] is None

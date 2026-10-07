@@ -184,6 +184,26 @@ def toc_entries(doc: Document, chunks: list[Chunk]) -> list[dict]:
             if n.role in HEADINGS and n.role != Role.H1 and n.page in chunk_of]
 
 
+def make_manifest(doc: Document, title: str, chunks: list[Chunk], toc: list[dict],
+                  labels: dict[int, str], has_page_images: bool) -> dict:
+    """Compact index of the output for other front ends (e.g. a web app): pages with
+    their size in points, label, image and chunk; chunks; and the contents."""
+    chunk_of = {p: c.href for c in chunks for p in c.pages}
+    return {
+        "title": title,
+        "lang": doc.meta.get("lang") or "en",
+        "pageCount": len(doc.pages),
+        "pages": [{"n": p.number, "label": labels.get(p.number, str(p.number)),
+                   "w": p.width, "h": p.height,
+                   "image": f"pages/{page_filename(p.number)}" if has_page_images else None,
+                   "chunk": chunk_of.get(p.number)} for p in doc.pages],
+        "chunks": [{"href": c.href, "first": c.pages[0], "last": c.pages[-1],
+                    "heading": c.first_heading} for c in chunks],
+        "toc": [{"level": e["level"], "text": e["text"], "href": e["href"], "page": e["page"]}
+                for e in toc],
+    }
+
+
 def review_items(doc: Document) -> list[dict]:
     items = []
     for node in doc.root.walk():
@@ -239,6 +259,9 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
         toc_complete=len(inline) == len(toc))
     (out_dir / "index.html").write_text(index, encoding="utf-8")
     (out_dir / "toc.json").write_text(json.dumps(toc, ensure_ascii=False), encoding="utf-8")
+    manifest = make_manifest(doc, title, chunks, toc, labels or {}, has_page_images)
+    (out_dir / "manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     review = review_items(doc)
     (out_dir / "review.json").write_text(json.dumps(review, ensure_ascii=False, indent=1),
                                          encoding="utf-8")
