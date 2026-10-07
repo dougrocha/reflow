@@ -115,13 +115,12 @@ def test_manifest_lists_pages_chunks_and_contents(tmp_path):
                             "heading": "Overview"}]
     assert m["toc"][0]["text"] == "Overview" and m["toc"][0]["page"] == 1
 
-    render_html(doc, "Annual Report", tmp_path, has_page_images=False)
-    m2 = json.loads((tmp_path / "manifest.json").read_text())
-    # With no images, pages with no image should have image: null in overrides
-    assert "1" in m2["pages"]  # Page 1 has label override
-    if "2" in m2["pages"]:  # Page 2 might be there only for the image override
-        assert m2["pages"]["2"]["image"] is None or "image" not in m2["pages"]["2"]
+    assert m["labelOffset"] == -1 and m["images"] is True  # page 2 prints "1"
+    assert "2" not in m["pages"]
 
+    render_html(doc, "Annual Report", tmp_path, labels={1: "3", 2: "4"}, has_page_images=False)
+    m2 = json.loads((tmp_path / "manifest.json").read_text())
+    assert m2["labelOffset"] == 2 and m2["images"] is False and m2["pages"] == {}
 
 def test_manifest_holds_top_level_contents_only_when_large(tmp_path, monkeypatch):
     monkeypatch.setattr(render, "TOC_MAX_INLINE", 3)
