@@ -122,6 +122,13 @@ def linkify(text: str) -> str:
     return Markup(html_text)
 
 
+def status(node: Node) -> str:
+    """What a status icon beside the node's text means, from the page's legend
+    ("Accepting New Patients"); see reflow.analyze.layout.find_legend."""
+    value = node.attrs.get("status")
+    return f' <span class="status">— {escape(value)}</span>' if value else ""
+
+
 class NodeRenderer:
     def __init__(self, figures: dict[str, tuple[str, int, int]], labels: dict[int, str]):
         self.figures = figures  # node id → (filename, width, height)
@@ -134,7 +141,7 @@ class NodeRenderer:
             if role == Role.H1:
                 return ""  # the title; printed once as the page's h1
             n = HEADINGS[role]
-            return f'<h{n} id="{anchor(node)}">{text}</h{n}>'
+            return f'<h{n} id="{anchor(node)}">{text}{status(node)}</h{n}>'
         if role == Role.LIST:
             return self._list(node)
         if role == Role.FIGURE:
@@ -152,10 +159,10 @@ class NodeRenderer:
         # Linkify paragraphs but not headings
         text = linkify(node.text or "")
         css = ' class="i"' if node.attrs.get("italic") else ""
-        return f"<p{css}>{text}</p>"
+        return f"<p{css}>{text}{status(node)}</p>"
 
     def _list(self, node: Node) -> str:
-        items = "".join(f"<li>{linkify(c.text or '')}</li>" for c in node.children)
+        items = "".join(f"<li>{linkify(c.text or '')}{status(c)}</li>" for c in node.children)
         if not node.attrs.get("ordered"):
             return f"<ul>{items}</ul>"
         attrs = ""
