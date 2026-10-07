@@ -1008,8 +1008,11 @@ def _attach_tables(nodes: list[Node], tables: list[TableData]) -> list[Node]:
             at = nodes.index(cap)
             node.children.insert(0, nodes.pop(at))
         else:
-            at = next((i for i, n in enumerate(nodes) if n.bbox and n.bbox[1] >= t.bbox[1]
-                       and min(n.bbox[2], t.bbox[2]) > max(n.bbox[0], t.bbox[0])), len(nodes))
+            in_column = [i for i, n in enumerate(nodes) if n.bbox
+                         and min(n.bbox[2], t.bbox[2]) > max(n.bbox[0], t.bbox[0])]
+            above = [i for i in in_column if nodes[i].bbox[3] <= t.bbox[1] + 1]
+            below = [i for i in in_column if nodes[i].bbox[1] >= t.bbox[1]]
+            at = above[-1] + 1 if above else below[0] if below else len(nodes)
         nodes.insert(at, node)
     return nodes
 
