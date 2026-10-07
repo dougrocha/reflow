@@ -37,6 +37,7 @@ LIST_MARKER = re.compile(r"^([•◦▪▫●○■□‣⁃\-–—*·]|[0-9]{1
                          r"|\(?[ivx]{1,4}[.)])\s+", re.I)
 # Repeated context at the top of a page ("CARDIOLOGY (continued)"): not a new section.
 CONTINUED = re.compile(r"\(\s*continued\s*\)\s*$", re.I)
+BARE_CONTINUED = re.compile(r"^\(\s*continued\s*\)$", re.I)
 # Address and contact blocks keep their line breaks. Strong cues: a line ending in a
 # state + ZIP, a line that is only a formatted phone number, or a contact label.
 STATE_ZIP = re.compile(r"\b[A-Z]{2}\s+\d{5}(-\d{4})?$")
@@ -479,6 +480,30 @@ def make_blocks(lines: list[Line]) -> list[Block]:
     return blocks
 
 
+def attach_continued(blocks: list[Block], artifacts: list[Line]) -> list[Block]:
+    """Give a "(continued)" set on its own line back to the heading right above it: the
+    previous block (a centered suffix reads as an indent and breaks the block), or a
+    running-header line already taken out as an artifact."""
+    out: list[Block] = []
+    for block in blocks:
+        if not BARE_CONTINUED.match(block.text):
+            out.append(block)
+            continue
+        first = block.first
+
+        def above(l: Line) -> bool:
+            return (abs(l.size - first.size) <= 0.5 and l.bold == first.bold
+                    and -l.height < first.top - l.bottom <= 0.5 * l.size
+                    and l.x0 < first.x1 and first.x0 < l.x1)
+
+        if out and above(out[-1].lines[-1]):
+            out[-1].lines.extend(block.lines)
+        else:
+            head = [l for l in artifacts if above(l)]
+            out.append(Block(head[-1:] + block.lines))
+    return out
+
+
 # --- classification ------------------------------------------------------------------
 
 def body_size(pages: Iterable[PageContent]) -> float:
@@ -661,7 +686,8 @@ def analyze(pages: list[PageContent],
                               for t in page_tables)]
         content = [l for l in lines if not any(_inside(l.bbox, f, slack=6) for f in figures)]
         ordered, columns = xy_cut(merge_list_markers(content), body * 1.2)
-        blocks = make_blocks(ordered)
+        blocks = attach_continued(make_blocks(ordered),
+                                  [l for l in page.lines if id(l) in artifacts])
         if info is not None:
             info.setdefault("pages", {})[page.number] = {
                 "split": columns, "figures": len(figures), "tables": len(page_tables),
@@ -685,7 +711,7 @@ def analyze(pages: list[PageContent],
                       for b in blocks]
         page_nodes = _attach_tables(page_nodes, page_tables)
         page_nodes = _attach_figures(page_nodes, figures, page.number)
-        nodes += _group_lists(page_nodes)
+        nodes += merge_context(_group_lists(page_nodes))
 
     fix_heading_levels(nodes)
     return nodes
@@ -720,6 +746,41 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
         text = " ".join(lines)
     return Node(role, page=page, bbox=block.bbox, text=text, attrs=attrs, confidence=conf,
                 source=Source.HEURISTIC)
+
+
+def _context_label(text: str) -> str:
+    """ "FAMILY NURSE PRACTITIONER (continued)" → "Family Nurse Practitioner"."""
+    label = CONTINUED.sub("", text).strip()
+    if label.isupper():
+        label = re.sub(r"[A-Za-z]+('[A-Za-z]+)?", lambda m: m[0].capitalize(), label)
+    return label
+
+
+def merge_context(nodes: list[Node]) -> list[Node]:
+    """Fold the "X (continued)" context paragraphs that open a page into one breadcrumb,
+    "Continued: Non-Physicians › Family Nurse Practitioner › Gilbert". When the page then
+    starts with something other than a heading (addresses of a provider named on the
+    previous page), say so. Context paragraphs further down keep their own line."""
+    lead = 0
+    while lead < len(nodes) and nodes[lead].attrs.get("context"):
+        lead += 1
+    for node in nodes[lead:]:
+        if node.attrs.get("context"):
+            node.text = f"Continued: {_context_label(node.text or '')}"
+    if not lead:
+        return nodes
+    head, rest = nodes[:lead], nodes[lead:]
+    trail = [label for n in head if (label := _context_label(n.text or ""))]
+    text = "Continued: " + " › ".join(trail)
+    if rest and rest[0].role not in HEADING_ROLES:
+        text += " (continued from the previous page)"
+    boxes = [n.bbox for n in head if n.bbox]
+    bbox = ((min(b[0] for b in boxes), min(b[1] for b in boxes),
+             max(b[2] for b in boxes), max(b[3] for b in boxes)) if boxes else None)
+    crumb = Node(Role.P, page=head[0].page, bbox=bbox, text=text,
+                 attrs={"context": True, "trail": trail},
+                 confidence=min(n.confidence for n in head), source=Source.HEURISTIC)
+    return [crumb, *rest]
 
 
 def _attach_figures(nodes: list[Node], figures: list[BBox], page: int) -> list[Node]:
