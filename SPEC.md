@@ -225,7 +225,7 @@ src/reflow/
   cli.py              # typer: inspect | audit | convert | review | serve | doctor
   model.py            # Node tree (§5) + (de)serialization
   ingest/             # pikepdf load/repair/linearize, page classification
-  extract/            # text runs, fonts, images (pdfplumber/pdfminer)
+  extract/            # text lines, fonts, images (pypdfium2)
   analyze/
     ocr.py            # OCRmyPDF wrapper
     layout.py         # Docling adapter + heuristics → Node tree
@@ -252,7 +252,7 @@ tests/
 |---|---|---|
 | Env / packaging | **uv**, Python ≥ 3.12 | `uv run reflow`, `uv tool install` |
 | PDF object access | **pikepdf** (qpdf) | MPL-2.0; repair, linearize, read tags/metadata |
-| Text extraction | **pdfplumber / pdfminer.six** | MIT |
+| Text extraction | **pypdfium2**; pdfplumber kept for table detection | ~6x faster than pdfplumber (19 vs 124 ms/page on p17) |
 | Page rasterization | **pypdfium2** | Apache/BSD; fast; avoids PyMuPDF's AGPL |
 | Layout analysis | **Docling** | MIT; reading order, tables, headings |
 | OCR | **OCRmyPDF** + Tesseract | system deps |
