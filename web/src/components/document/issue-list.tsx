@@ -20,7 +20,11 @@ export function IssueList({ slug, title, items }: { slug: string; title: string;
         <section key={type} aria-labelledby={`${baseId}-${g}`} className="flex flex-col gap-3">
           <h3 id={`${baseId}-${g}`} className="flex items-center gap-2 type-h3">
             {type}
-            <Badge variant="secondary" className="h-6 px-2 type-caption tabular-nums">{group.length}</Badge>
+            <span className="sr-only">, </span>
+            <Badge variant="secondary" className="h-6 px-2 type-caption tabular-nums">
+              {group.length}
+              <span className="sr-only"> {group.length === 1 ? "issue" : "issues"}</span>
+            </Badge>
           </h3>
           <ul role="list" className="divide-y overflow-hidden rounded-xl ring-1 ring-foreground/10">
             {group.map((item) => {
