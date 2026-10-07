@@ -55,6 +55,10 @@ URL_REST = re.compile(r"^[a-z0-9][a-z0-9./_-]*$")
 UNIT_END = re.compile(r"\b(ste|suite|bldg|building|unit|apt|rm|room|fl|floor|#)\.?$", re.I)
 UNIT_REST = re.compile(r"^#?[0-9A-Z][0-9A-Za-z-]*$")
 CAPTION = re.compile(r"^(figure|fig\.|chart|exhibit|image|table)\s+[0-9]+[a-z]?\b", re.I)
+# A caption sets its label apart: "Table 3. Error rates", "Figure 5: ...". "Table 3 shows
+# that ..." is body text that mentions a table. (CAPTION above also finds figure labels.)
+CAPTION_BLOCK = re.compile(r"^(figure|fig\.|chart|exhibit|image|table)\s+[0-9]+[a-z]?\s*[.:]",
+                           re.I)
 TABLE_CAPTION = re.compile(r"^table\b", re.I)
 
 # Images smaller than this share of the page are decorations (bullets, rules, logos).
@@ -1025,7 +1029,7 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
     elif block.item:
         role, conf = Role.LI, CONF_PARAGRAPH
         why.append("list item: starts with a list marker")
-    elif CAPTION.match(text):
+    elif CAPTION_BLOCK.match(text):
         role, conf = Role.CAPTION, CONF_PARAGRAPH
         why.append("caption: starts with Figure, Table or Chart and a number")
     else:
