@@ -1,10 +1,10 @@
 from conftest import make_text_pdf
-from reflow.extract import SOFT_HYPHEN, extract_lines
+from reflow.extract import SOFT_HYPHEN, extract_pages
 
 
 def lines_of(tmp_path, items):
-    [page] = extract_lines(make_text_pdf(tmp_path / "t.pdf", [items]))
-    return page
+    [page] = extract_pages(make_text_pdf(tmp_path / "t.pdf", [items]))
+    return page.lines
 
 
 def test_line_text_size_and_style(tmp_path):
@@ -44,3 +44,10 @@ def test_line_end_hyphen_becomes_soft_hyphen(tmp_path):
                                         (72, 114, 10, "ing framework")])
     assert first.text == "residual learn" + SOFT_HYPHEN
     assert second.text == "ing framework"
+
+
+def test_page_images(mixed_pdf):
+    text, scan, *_ = extract_pages(mixed_pdf)
+    assert text.images == []
+    assert scan.images == [(0, 0, 612, 792)]
+    assert (scan.width, scan.height) == (612, 792)
