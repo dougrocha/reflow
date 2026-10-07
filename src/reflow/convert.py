@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pypdfium2 as pdfium
 
+from reflow.analyze.enrich import enrich_figures, make_provider
 from reflow.analyze.layout import analyze, choose_title
 from reflow.extract import extract_pages
 from reflow.extract.tables import candidate_pages, find_tables
@@ -30,12 +31,16 @@ def page_labels(pdf: Path) -> dict[int, str]:
 
 
 def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool = True,
-            engine: str = "heuristic", device: str = "cuda",
+            engine: str = "heuristic", device: str = "cuda", alt_text: str = "claude",
             on_progress: Progress | None = None) -> dict:
     """Convert `pdf` into `out_dir`. Returns a summary of what was produced.
 
     `engine` is "heuristic" (pypdfium2 + pdfplumber tables) or "docling" (ML models,
-    needs the docling extra; `device` is "cuda", "cpu" or "auto")."""
+    needs the docling extra; `device` is "cuda", "cpu" or "auto").
+    `alt_text` is the figure description provider: "claude", "local" or "none"
+    (see reflow.analyze.enrich). Raises ProviderUnavailable before doing any work if the
+    provider can't run (e.g. no API key)."""
+    provider = make_provider(alt_text)
     progress = on_progress or (lambda *_: None)
     timings: dict[str, float] = {}
 
@@ -86,6 +91,15 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
     names = [(n.page, n.bbox, f"p{n.page:04d}-{i}.webp") for i, n in enumerate(figure_nodes)]
     sizes = render_figures(working, names, out_dir / "figures") if names else {}
     figures = {n.id: (name, *sizes[name]) for n, (_, _, name) in zip(figure_nodes, names)}
+    timed("figures", t)
+
+    t = time.perf_counter()
+    alt_stats = enrich_figures(
+        doc, {node_id: out_dir / "figures" / f[0] for node_id, f in figures.items()},
+        provider, cache_path=out_dir / "alt-text-cache.json",
+        on_progress=lambda d, n: progress(f"Describing figures ({provider.name})", d, n))
+    timed("alt_text", t)
+    t = time.perf_counter()
     if page_images:
         done = 0
 
@@ -105,6 +119,9 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
     timed("html", t)
 
     return {"title": title, "pages": len(doc.pages), "figures": len(figure_nodes),
+            "alt_text": {"provider": provider.name,
+                         **{k: v for k, v in alt_stats.items() if k != "errors"}},
+            "alt_text_errors": alt_stats["errors"],
             "engine": engine,
             "tables": sum(1 for n in doc.root.walk() if n.role == Role.TABLE),
             **summary, "seconds": timings}

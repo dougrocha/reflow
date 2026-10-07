@@ -130,7 +130,9 @@ class NodeRenderer:
     def _figure(self, node: Node) -> str:
         caption = next((c for c in node.children if c.role == Role.CAPTION), None)
         alt = node.attrs.get("alt")
-        if not alt:
+        if node.attrs.get("decorative"):
+            alt = ""
+        elif not alt:
             label = self.labels.get(node.page or 0, str(node.page))
             alt = (caption.text[:200] if caption and caption.text
                    else f"Figure on page {label}: description needed")
@@ -140,7 +142,10 @@ class NodeRenderer:
             img = (f'<img src="figures/{name}" alt="{escape(alt)}" width="{w}" height="{h}" '
                    f'loading="lazy" decoding="async">')
         cap = f"<figcaption>{escape(caption.text or '')}</figcaption>" if caption else ""
-        return f'<figure id="{anchor(node)}">{img}{cap}</figure>'
+        desc = node.attrs.get("description")
+        details = (f"<details><summary>Image description</summary><p>{escape(desc)}</p></details>"
+                   if desc and not node.attrs.get("decorative") else "")
+        return f'<figure id="{anchor(node)}">{img}{cap}{details}</figure>'
 
 
 def _page_html(number: int, label: str, nodes: list[Node], r: NodeRenderer,
@@ -205,13 +210,30 @@ def make_manifest(doc: Document, title: str, chunks: list[Chunk], toc: list[dict
 
 
 def review_items(doc: Document) -> list[dict]:
+    """Things a person should look at. Nothing here blocks publishing.
+
+    severity "error": something is missing (a figure with no alt text).
+    severity "warning": published as is, worth a second look (AI descriptions of charts
+    and diagrams, uncertain answers, low-confidence structure).
+    """
     items = []
     for node in doc.root.walk():
-        if node.role == Role.ARTIFACT or node.confidence >= REVIEW_THRESHOLD:
+        if node.role == Role.ARTIFACT:
             continue
-        items.append({"id": node.id, "role": node.role.value, "page": node.page,
-                      "confidence": node.confidence, "needs": node.attrs.get("needs"),
-                      "text": (node.text or "")[:200]})
+        needs, warn = node.attrs.get("needs"), node.attrs.get("warn")
+        if needs:
+            severity = "error"
+        elif warn or node.confidence < REVIEW_THRESHOLD:
+            severity = "warning"
+        else:
+            continue
+        item = {"id": node.id, "severity": severity, "role": node.role.value,
+                "page": node.page, "confidence": node.confidence, "source": node.source.value,
+                "needs": needs, "warn": warn, "text": (node.text or "")[:200]}
+        if node.role == Role.FIGURE:
+            item["alt"] = node.attrs.get("alt")
+            item["description"] = node.attrs.get("description")
+        items.append(item)
     return items
 
 
@@ -274,4 +296,6 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
 
     return {"chunks": len(chunks), "index_bytes": len(index.encode()),
             "largest_chunk_bytes": max(len(c.html.encode()) for c in chunks),
-            "headings": len(toc), "review": len(review)}
+            "headings": len(toc),
+            "errors": sum(r["severity"] == "error" for r in review),
+            "warnings": sum(r["severity"] == "warning" for r in review)}
