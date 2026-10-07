@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+@plugin "@tailwindcss/typography";
 
 /* Dark mode follows the OS setting, the same as the transcripts. */
 @custom-variant dark (@media (prefers-color-scheme: dark));
@@ -78,8 +79,6 @@
   }
 }
 html, body { margin: 0; }
-a { color: var(--link); }
-:focus-visible { outline: 3px solid #b4530a; outline-offset: 2px; }
 
 @theme inline {
   --font-sans: "Geist", "Geist Fallback", ui-sans-serif, system-ui, sans-serif;
@@ -136,13 +135,23 @@ a { color: var(--link); }
   html {
     @apply font-sans;
   }
+  a {
+    color: var(--link);
+  }
+  :focus-visible {
+    outline: 3px solid #b4530a;
+    outline-offset: 2px;
+  }
   h1 {
-    @apply text-3xl font-semibold;
+    @apply text-3xl font-semibold tracking-tight text-balance sm:text-4xl;
   }
   h2 {
-    @apply text-2xl font-semibold;
+    @apply text-2xl font-semibold tracking-tight text-balance sm:text-3xl;
   }
   h3 {
-    @apply text-xl font-semibold;
+    @apply text-xl font-semibold tracking-tight;
+  }
+  h4 {
+    @apply text-lg font-semibold tracking-tight;
   }
 }
