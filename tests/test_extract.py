@@ -73,3 +73,19 @@ def test_objects_inside_form_xobjects_use_page_coordinates(tmp_path):
     [content] = extract_pages(path)
     # page space x 100..300, y 200..400 → top-left: top = 792 - 400, bottom = 792 - 200
     assert content.images == [(100, 392, 300, 592)]
+
+
+def test_font_size_includes_text_matrix_scale(tmp_path):
+    # "1 Tf" scaled 10x by Tm, as many report generators write it.
+    pdf = pikepdf.new()
+    font = pdf.make_indirect(Dictionary(Type=Name.Font, Subtype=Name.Type1,
+                                        BaseFont=Name.Helvetica))
+    page = pdf.add_blank_page(page_size=(612, 792))
+    page.Resources = Dictionary(Font=Dictionary(F1=font))
+    page.Contents = pdf.make_stream(b"BT /F1 1 Tf 10 0 0 10 72 700 Tm (9525 E Old Spanish Trail) Tj ET")
+    path = tmp_path / "tm.pdf"
+    pdf.save(path)
+    [content] = extract_pages(path)
+    [line] = content.lines
+    assert line.size == 10
+    assert line.text == "9525 E Old Spanish Trail"

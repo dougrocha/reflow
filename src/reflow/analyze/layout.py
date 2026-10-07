@@ -27,8 +27,10 @@ HEADING_SCALE = 1.15
 HEADING_MAX_CHARS = 200
 BOLD_HEADING_MAX_CHARS = 120
 
-LIST_MARKER = re.compile(r"^([•◦▪▫●○■□‣⁃\-–—*·]|\(?[0-9]{1,3}[.)]|\(?[a-z][.)]|\(?[ivx]{1,4}[.)])\s+",
-                         re.I)
+# Bullets, "1." / "12)", "(1)", "a." / "(a)", "iv." / "(iv)". Parenthesized numbers stop
+# at two digits so phone area codes like "(520) 555-0100" aren't list markers.
+LIST_MARKER = re.compile(r"^([•◦▪▫●○■□‣⁃\-–—*·]|[0-9]{1,3}[.)]|\([0-9]{1,2}\)|\(?[a-z][.)]"
+                         r"|\(?[ivx]{1,4}[.)])\s+", re.I)
 CAPTION = re.compile(r"^(figure|fig\.|chart|exhibit|image)\s+[0-9]+[a-z]?\b", re.I)
 
 # Images smaller than this share of the page are decorations (bullets, rules, logos).
