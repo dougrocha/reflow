@@ -27,7 +27,8 @@ from reflow.render.pages import page_filename
 # Chunks are whole pages. Start a new chunk at a page boundary once the current one
 # reaches TARGET_BYTES, or at a page that opens a top-level section once it has MIN_BYTES.
 MIN_BYTES = 40_000
-TARGET_BYTES = 250_000
+# 150 KB keeps the first load (shell or manifest + first chunk) under the 200 KB budget.
+TARGET_BYTES = 150_000
 # Headings up to this level appear in the inline contents; toc.json has all of them.
 TOC_DEPTH = 3
 TOC_MAX_INLINE = 400  # past this many entries, inline contents only lists h2
@@ -282,7 +283,10 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
         toc_complete=len(inline) == len(toc))
     (out_dir / "index.html").write_text(index, encoding="utf-8")
     (out_dir / "toc.json").write_text(json.dumps(toc, ensure_ascii=False), encoding="utf-8")
-    manifest = make_manifest(doc, title, chunks, toc, labels or {}, has_page_images)
+    # The manifest carries the same top-level contents as the inline list; the full
+    # contents (every provider in a directory) stays in toc.json.
+    manifest = make_manifest(doc, title, chunks, inline, labels or {}, has_page_images)
+    manifest["tocComplete"] = len(inline) == len(toc)
     (out_dir / "manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     review = review_items(doc)

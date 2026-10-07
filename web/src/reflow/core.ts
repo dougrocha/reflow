@@ -34,6 +34,8 @@ export type Manifest = {
   pages: ManifestPage[];
   chunks: ManifestChunk[];
   toc: TocEntry[];
+  /** False when `toc` lists only top-level sections (the full list is in toc.json). */
+  tocComplete: boolean;
 };
 
 /** Join a document base ("/docs/resnet/") and a relative path from its output. */
@@ -74,6 +76,7 @@ export function normalizeManifest(raw: Raw): Manifest {
     original: (pick(raw, "original", "original_pdf") as string | null) ?? "original.pdf",
     pages,
     chunks,
+    tocComplete: raw.tocComplete !== false,
     toc: ((raw.toc as Raw[]) ?? []).map((e) => ({
       level: Number(e.level),
       text: String(e.text),

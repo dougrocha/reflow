@@ -196,3 +196,26 @@ def test_section_title_repeated_on_its_pages_is_kept_once(tmp_path):
     titles = [n for n in nodes if n.text == "Hospitals and Laboratories"]
     assert [n.role == Role.ARTIFACT for n in titles] == [False] + [True] * 9
     assert titles[0].page == 11 and titles[0].role.startswith("h")
+
+
+def test_names_in_separate_columns_are_still_headings(tmp_path):
+    # Bold provider names that line up across the columns of a directory page.
+    cols = (40, 220, 400)
+    items = []
+    for i, name in enumerate(["Teekamdas, Roma, MD", "Tontsch, Chandra, MD", "Vanood, Sophia, MD"]):
+        x = cols[i]
+        items += [(x, 100, 11, name, "B"), (x, 114, 11, "4530 E Muirwood Dr"),
+                  (x, 127, 11, "Phoenix, AZ 85048")]
+    for row in range(4):  # enough lines per column for a clean column split
+        items += [(x, 160 + 13 * row, 11, f"Language: English {row}") for x in cols]
+    nodes = layout(tmp_path, [items])
+    headings = [n.text for n in nodes if n.role.startswith("h")]
+    assert headings == ["Teekamdas, Roma, MD", "Tontsch, Chandra, MD", "Vanood, Sophia, MD"]
+
+
+def test_addresses_at_the_top_of_columns_are_not_running_headers(tmp_path):
+    # Different addresses with the same shape at the top margin on many pages.
+    pages = [[(72, 40, 10, f"{4100 + n} N {100 + n}th Ave, Ste {n}"), body(120, "Listing.")]
+             for n in range(15)]
+    nodes = layout(tmp_path, pages)
+    assert not any(n.role == Role.ARTIFACT and "Ave" in (n.text or "") for n in nodes)
