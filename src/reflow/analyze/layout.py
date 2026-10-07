@@ -65,6 +65,11 @@ MIN_FIGURE_AREA = 0.01
 MIN_DRAWING_PATHS = 8
 MIN_DRAWING_AREA = 0.01
 MAX_DRAWING_TEXT = 0.3
+# A drawing at the left page edge is a side tab or banner (directory pages put the county name
+# in one). Such a drawing never swallows this many lines with two or more words: those lines
+# stay text. Diagrams with labels inside boxes are not at the edge and keep their boxes.
+MAX_FIGURE_WORD_LINES = 8
+SIDE_BANNER_EDGE = 2.0  # points from the left edge
 # Short lines (labels) this close to a vector figure belong to it.
 LABEL_DISTANCE = 12.0
 LABEL_MAX_CHARS = 20
@@ -648,12 +653,17 @@ def _area(b: BBox) -> float:
     return max(b[2] - b[0], 0) * max(b[3] - b[1], 0)
 
 
-def figure_boxes(page: PageContent, lines: list[Line], body: float | None = None) -> list[BBox]:
+def figure_boxes(page: PageContent, lines: list[Line], body: float | None = None,
+                 why: dict[BBox, str] | None = None) -> list[BBox]:
     """Raster images and vector drawings that look like figures, with the text labels
     next to them (axis labels, legends) folded into the figure's box. `body` is the body
-    text size; labels are no larger than it."""
+    text size; labels are no larger than it. If `why` is given, it's filled with the reason
+    each box counts as a figure, keyed by box."""
     area = page.width * page.height
     boxes = [b for b in page.images if MIN_FIGURE_AREA * area <= _area(b) < 0.9 * area]
+    for b in boxes:
+        if why is not None:
+            why[b] = f"raster image, {round(b[2] - b[0])}×{round(b[3] - b[1])} pt"
     for d in page.drawings:
         box = d.bbox
         # Only rules (table lines, underlines): never a picture. Its text stays text,
@@ -666,7 +676,19 @@ def figure_boxes(page: PageContent, lines: list[Line], body: float | None = None
         if sum(1 for l in inside if len(l.text.strip()) >= PROSE_CHARS) >= PROSE_LINES:
             continue  # a backdrop: its text is content and stays text
         if sum(_area(l.bbox) for l in inside) < MAX_DRAWING_TEXT * _area(box):
-            boxes.append(_with_labels(box, lines, body))
+            grown = _with_labels(box, lines, body)
+            edge = grown[0] <= SIDE_BANNER_EDGE
+            words = sum(1 for l in lines if _inside(l.bbox, grown, slack=6)
+                        and len(l.text.split()) >= 2)
+            if edge and words >= MAX_FIGURE_WORD_LINES:
+                continue  # a side banner with text on it: its lines stay text
+            boxes.append(grown)
+            if why is not None:
+                size = f"{round(grown[2] - grown[0])}×{round(grown[3] - grown[1])} pt"
+                why[grown] = (f"vector drawing of {d.paths} paths, {size}, "
+                              + ("not a side banner: fewer than "
+                                 f"{MAX_FIGURE_WORD_LINES} lines of words inside" if edge
+                                 else "not at the page's left edge"))
     return boxes
 
 
@@ -794,7 +816,8 @@ def analyze(pages: list[PageContent],
     marks: dict[int, str] = {}  # id(line) → what the icon beside it means
 
     # First pass: blocks per page, so heading styles can be ranked across the document.
-    page_blocks: list[tuple[PageContent, list[Block], list[BBox], list[TableData], bool]] = []
+    page_blocks: list[tuple[PageContent, list[Block], list[BBox], list[TableData], int,
+                            dict[BBox, str]]] = []
     styles: Counter[tuple[float, bool]] = Counter()
     for page in pages:
         if legend:
@@ -808,7 +831,8 @@ def analyze(pages: list[PageContent],
         lines = [l for l in page.lines if id(l) not in artifacts
                  and not any(_inside(l.bbox, t.bbox, slack=2) for t in page_tables)]
         # A table's rules are drawings too; they mustn't become a picture of the table.
-        figures = [f for f in figure_boxes(page, lines, body)
+        fig_why: dict[BBox, str] = {}
+        figures = [f for f in figure_boxes(page, lines, body, fig_why)
                    if not any(_overlap(f, t.bbox) > 0.5 * min(_area(f), _area(t.bbox))
                               for t in page_tables)]
         content = [l for l in lines if not any(_inside(l.bbox, f, slack=6) for f in figures)]
@@ -830,14 +854,14 @@ def analyze(pages: list[PageContent],
                 "gutters": [list(g) for g in _gaps([(l.x0, l.x1) for l in content], MIN_GUTTER)]
                 if content else [],
             }
-        page_blocks.append((page, blocks, figures, page_tables, columns))
+        page_blocks.append((page, blocks, figures, page_tables, columns, fig_why))
         styles.update(s for b in blocks if (s := heading_style(b, body, blocks)))
     levels = heading_levels(styles)
     if info is not None:
         info["body"], info["levels"] = body, levels
 
     nodes: list[Node] = []
-    for page, blocks, figures, page_tables, columns in page_blocks:
+    for page, blocks, figures, page_tables, columns, fig_why in page_blocks:
         for line in page.lines:
             if id(line) in artifacts:
                 nodes.append(Node(Role.ARTIFACT, page=page.number, bbox=line.bbox,
@@ -848,7 +872,7 @@ def analyze(pages: list[PageContent],
         if marks:
             _apply_marks(blocks, page_nodes, marks)
         page_nodes = _attach_tables(page_nodes, page_tables)
-        page_nodes = _attach_figures(page_nodes, figures, page.number)
+        page_nodes = _attach_figures(page_nodes, figures, page.number, fig_why)
         nodes += merge_context(_group_lists(page_nodes))
 
     fix_heading_levels(nodes)
@@ -946,12 +970,16 @@ def merge_context(nodes: list[Node]) -> list[Node]:
     return [crumb, *rest]
 
 
-def _attach_figures(nodes: list[Node], figures: list[BBox], page: int) -> list[Node]:
+def _attach_figures(nodes: list[Node], figures: list[BBox], page: int,
+                    why: dict[BBox, str] | None = None) -> list[Node]:
     """Place each figure in reading order: at its caption if it has one, else before the
     first block below it in the same column. The caption becomes the figure's child."""
     for fig in figures:
+        attrs: dict = {"needs": "alt"}
+        if why and fig in why:
+            attrs["why"] = [f"figure: {why[fig]}"]
         node = Node(Role.FIGURE, page=page, bbox=fig, confidence=CONF_FIGURE_NO_ALT,
-                    attrs={"needs": "alt"})
+                    attrs=attrs)
         cap = _caption_for(fig, nodes, table=False)
         if cap is not None:
             at = nodes.index(cap)
