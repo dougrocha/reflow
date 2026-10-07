@@ -1,26 +1,32 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { ViewerWithInspect } from "@/components/ViewerWithInspect";
-import { SAMPLE_DOCS, docBase } from "@/docs";
+import { WorkspaceHeader } from "@/components/app/workspace-header";
+import { WorkspaceSkeleton } from "@/components/app/workspace-skeleton";
+import { NotConvertedNotice } from "@/components/app/not-converted";
+import { SAMPLE_DOCS, docBase, pdfHref } from "@/docs";
+import { pageCount } from "@/lib/docs-data";
+import { inspectUrl, viewerUrl } from "@/lib/review";
 
 export function generateStaticParams() {
   return SAMPLE_DOCS.map((d) => ({ slug: d.slug }));
 }
 
+export async function generateMetadata(props: PageProps<"/view/[slug]">) {
+  const { slug } = await props.params;
+  const doc = SAMPLE_DOCS.find((d) => d.slug === slug);
+  return { title: doc ? `${doc.title}: transcript` : "Document not found" };
+}
+
 export default function ViewPage(props: PageProps<"/view/[slug]">) {
   return (
-    <main id="main" tabIndex={-1} className="min-h-0 flex-1 focus:outline-none">
-      <Suspense fallback={<p className="p-8 text-muted-foreground">Loading document…</p>}>
-        <Viewer params={props.params} searchParams={props.searchParams} />
-      </Suspense>
-    </main>
+    <Suspense fallback={<WorkspaceSkeleton variant="view" />}>
+      <Viewer params={props.params} searchParams={props.searchParams} />
+    </Suspense>
   );
 }
 
-async function Viewer({
-  params,
-  searchParams,
-}: {
+async function Viewer({ params, searchParams }: {
   params: PageProps<"/view/[slug]">["params"];
   searchParams: PageProps<"/view/[slug]">["searchParams"];
 }) {
@@ -28,11 +34,23 @@ async function Viewer({
   const { page } = await searchParams;
   const doc = SAMPLE_DOCS.find((d) => d.slug === slug);
   if (!doc) notFound();
+
+  if (!(await pageCount(slug))) {
+    return (
+      <>
+        <WorkspaceHeader slug={slug} title={doc.title} current="view" viewHref={viewerUrl({ slug })} inspectHref={inspectUrl({ slug })} />
+        <main id="main" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto p-4 focus:outline-none sm:p-8">
+          <div className="mx-auto max-w-2xl">
+            <h2 className="sr-only">Not converted yet</h2>
+            <NotConvertedNotice slug={slug} pdfHref={pdfHref(doc)} />
+          </div>
+        </main>
+      </>
+    );
+  }
+
   const pageParam = Number(Array.isArray(page) ? page[0] : page);
   return (
-    <>
-      <h1 className="sr-only">{doc.title}: accessible transcript</h1>
-      <ViewerWithInspect slug={slug} base={docBase(doc)} initialPage={pageParam > 0 ? pageParam : undefined} />
-    </>
+    <ViewerWithInspect slug={slug} title={doc.title} base={docBase(doc)} initialPage={pageParam > 0 ? pageParam : undefined} />
   );
 }
