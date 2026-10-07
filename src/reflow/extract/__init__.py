@@ -9,15 +9,17 @@ Coordinates follow the model: PDF points, top-left origin, relative to the crop 
 from __future__ import annotations
 
 import ctypes
+import math
 import re
 from collections import Counter
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
+from reflow.extract.objects import to_top_left, walk_objects
 from reflow.model import BBox
 
 # Characters further apart than this many font sizes start a new segment, so text
@@ -26,6 +28,8 @@ SEGMENT_GAP = 1.5
 # A character overlapping the current line vertically by less than this fraction of
 # its height starts a new line, even when pdfium didn't insert a line break.
 MIN_LINE_OVERLAP = 0.3
+# Drawing operations closer than this many points belong to the same figure.
+MERGE_GAP = 4.0
 
 SOFT_HYPHEN = "­"
 ITALIC_FLAG = 1 << 6  # PDF font descriptor flag
@@ -43,6 +47,7 @@ class Line:
     italic: bool
     font: str
     unicode_errors: int = 0  # chars pdfium couldn't map to Unicode (SRC-TXT-002)
+    rotated: bool = False  # vertical/rotated text, e.g. the arXiv stamp in the margin
 
     @property
     def x0(self) -> float: return self.bbox[0]
@@ -69,6 +74,7 @@ class _Char:
     font: str
     space_before: bool
     unicode_error: bool
+    rotated: bool
 
 
 class _FontCache:
@@ -115,11 +121,13 @@ def _chars(page: pdfium.PdfPage) -> Iterator[_Char | None]:
                 ch = SOFT_HYPHEN
             x0, y0, x1, y1 = textpage.get_charbox(i, loose=True)
             font, bold, italic = fonts.lookup(textpage, i)
+            angle = pdfium_c.FPDFText_GetCharAngle(textpage, i) % (2 * math.pi)
             yield _Char(
                 ch=ch, x0=x0 - left, top=top_edge - y1, x1=x1 - left, bottom=top_edge - y0,
                 size=round(pdfium_c.FPDFText_GetFontSize(textpage, i), 1),
                 bold=bold, italic=italic, font=font, space_before=space,
                 unicode_error=bool(pdfium_c.FPDFText_HasUnicodeMapError(textpage, i)),
+                rotated=min(angle, 2 * math.pi - angle) > 0.05,
             )
             space = False
     finally:
@@ -153,25 +161,71 @@ def _make_line(page: int, chars: list[_Char]) -> Line:
         italic=italic,
         font=Counter(c.font for c in chars).most_common(1)[0][0],
         unicode_errors=sum(c.unicode_error for c in chars),
+        rotated=chars[0].rotated,
     )
 
 
 def page_lines(page: pdfium.PdfPage, number: int) -> list[Line]:
     lines: list[Line] = []
     cur: list[_Char] = []
-    for c in _chars(page):
-        if c is None:
-            if cur:
-                lines.append(_make_line(number, cur))
-                cur = []
-            continue
-        if cur and _starts_new_line(cur, c):
+    broke = False  # pdfium inserted a line break since the last char
+
+    def flush() -> None:
+        nonlocal cur
+        if cur:
             lines.append(_make_line(number, cur))
             cur = []
+
+    for c in _chars(page):
+        if c is None:
+            broke = True
+            continue
+        if cur and c.rotated != cur[0].rotated:
+            flush()
+        elif cur and c.rotated:
+            pass  # rotated runs stay one line; our row geometry doesn't apply to them
+        elif cur and _starts_new_line(cur, c):
+            flush()
+        elif cur and broke and c.x0 < cur[-1].x1 - 0.5:
+            flush()  # a real break: the text went back left
+        elif cur and broke:
+            c.space_before = True  # pdfium broke the line mid-row (e.g. after a superscript)
+        broke = False
         cur.append(c)
-    if cur:
-        lines.append(_make_line(number, cur))
+    flush()
     return lines
+
+
+def page_drawings(page: pdfium.PdfPage, max_paths: int = 5000) -> list[tuple[BBox, int]]:
+    """Clusters of vector drawing operations (charts, diagrams, rules), as (bbox, count).
+
+    Boxes within MERGE_GAP points of each other are merged. Pages with more than
+    `max_paths` paths are clustered from the first `max_paths` only, to bound the cost.
+    """
+    clusters: list[list[float]] = []  # [x0, top, x1, bottom, count]
+    for k, (_, box) in enumerate(walk_objects(page, {pdfium_c.FPDF_PAGEOBJ_PATH})):
+        if k >= max_paths:
+            break
+        clusters.append([*to_top_left(page, box), 1])
+
+    merged = True
+    while merged:
+        merged = False
+        out: list[list[float]] = []
+        for c in clusters:
+            for o in out:
+                if (c[0] <= o[2] + MERGE_GAP and o[0] <= c[2] + MERGE_GAP
+                        and c[1] <= o[3] + MERGE_GAP and o[1] <= c[3] + MERGE_GAP):
+                    o[0], o[1] = min(o[0], c[0]), min(o[1], c[1])
+                    o[2], o[3] = max(o[2], c[2]), max(o[3], c[3])
+                    o[4] += c[4]
+                    merged = True
+                    break
+            else:
+                out.append(c)
+        clusters = out
+    return [((round(c[0], 2), round(c[1], 2), round(c[2], 2), round(c[3], 2)), int(c[4]))
+            for c in clusters]
 
 
 @dataclass
@@ -181,16 +235,12 @@ class PageContent:
     height: float
     lines: list[Line]
     images: list[BBox]  # image objects on the page, top-left coordinates
+    drawings: list[tuple[BBox, int]] = field(default_factory=list)  # (bbox, path count)
 
 
 def page_images(page: pdfium.PdfPage) -> list[BBox]:
-    left, _, _, top_edge = page.get_cropbox()
-    boxes = []
-    for obj in page.get_objects(filter=[pdfium_c.FPDF_PAGEOBJ_IMAGE]):
-        x0, y0, x1, y1 = obj.get_bounds()
-        boxes.append((round(x0 - left, 2), round(top_edge - y1, 2),
-                      round(x1 - left, 2), round(top_edge - y0, 2)))
-    return boxes
+    return [to_top_left(page, box)
+            for _, box in walk_objects(page, {pdfium_c.FPDF_PAGEOBJ_IMAGE})]
 
 
 def extract_pages(path: Path) -> Iterator[PageContent]:
@@ -202,7 +252,7 @@ def extract_pages(path: Path) -> Iterator[PageContent]:
             try:
                 width, height = page.get_size()
                 yield PageContent(i + 1, width, height, page_lines(page, i + 1),
-                                  page_images(page))
+                                  page_images(page), page_drawings(page))
             finally:
                 page.close()
     finally:

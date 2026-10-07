@@ -1,3 +1,6 @@
+import pikepdf
+from pikepdf import Dictionary, Name
+
 from conftest import make_text_pdf
 from reflow.extract import SOFT_HYPHEN, extract_pages
 
@@ -51,3 +54,22 @@ def test_page_images(mixed_pdf):
     assert text.images == []
     assert scan.images == [(0, 0, 612, 792)]
     assert (scan.width, scan.height) == (612, 792)
+
+
+def test_objects_inside_form_xobjects_use_page_coordinates(tmp_path):
+    # An image drawn inside a form XObject that is scaled 2x and moved to (100, 200).
+    pdf = pikepdf.new()
+    image = pikepdf.Stream(pdf, bytes(4), Type=Name.XObject, Subtype=Name.Image, Width=2,
+                           Height=2, ColorSpace=Name.DeviceGray, BitsPerComponent=8)
+    form = pikepdf.Stream(pdf, b"q 100 0 0 100 0 0 cm /Im0 Do Q", Type=Name.XObject,
+                          Subtype=Name.Form, BBox=[0, 0, 100, 100],
+                          Resources=Dictionary(XObject=Dictionary(Im0=image)))
+    page = pdf.add_blank_page(page_size=(612, 792))
+    page.Resources = Dictionary(XObject=Dictionary(Fm0=form))
+    page.Contents = pdf.make_stream(b"q 2 0 0 2 100 200 cm /Fm0 Do Q")
+    path = tmp_path / "form.pdf"
+    pdf.save(path)
+
+    [content] = extract_pages(path)
+    # page space x 100..300, y 200..400 → top-left: top = 792 - 400, bottom = 792 - 200
+    assert content.images == [(100, 392, 300, 592)]
