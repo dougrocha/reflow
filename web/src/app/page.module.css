@@ -1,6 +1,6 @@
 .main { max-width: 52rem; margin: 0 auto; padding: 2rem 1rem 4rem; }
-.lede { color: var(--muted); max-width: 42rem; }
+.lede { color: var(--muted-foreground); max-width: 42rem; }
 .list { padding-left: 1.2rem; }
 .list li { margin: .9rem 0; }
-.meta { color: var(--muted); font-size: .95rem; }
+.meta { color: var(--muted-foreground); font-size: .95rem; }
 .dashboard { margin-top: 3rem; }
