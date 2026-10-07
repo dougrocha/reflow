@@ -89,3 +89,20 @@ def test_font_size_includes_text_matrix_scale(tmp_path):
     [line] = content.lines
     assert line.size == 10
     assert line.text == "9525 E Old Spanish Trail"
+
+
+def test_fill_and_stroke_text_counts_as_bold(tmp_path):
+    # Regular Arial drawn with render mode 2 (fill + stroke), as in the AZ Blue directories.
+    pdf = pikepdf.new()
+    font = pdf.make_indirect(Dictionary(Type=Name.Font, Subtype=Name.Type1,
+                                        BaseFont=Name.Helvetica))
+    page = pdf.add_blank_page(page_size=(612, 792))
+    page.Resources = Dictionary(Font=Dictionary(F1=font))
+    page.Contents = pdf.make_stream(
+        b"BT 2 Tr /F1 11 Tf 72 700 Td (Tamburro, Larry S, MD) Tj ET\n"
+        b"BT 0 Tr /F1 11 Tf 72 680 Td (4600 E Shea Blvd) Tj ET")
+    path = tmp_path / "fakebold.pdf"
+    pdf.save(path)
+    [content] = extract_pages(path)
+    name, address = content.lines
+    assert name.bold and not address.bold
