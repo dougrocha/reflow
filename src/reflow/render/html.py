@@ -83,6 +83,8 @@ class NodeRenderer:
             return f'<p class="caption">{text}</p>'
         if role == Role.NOTE:
             return f'<p class="note">{text}</p>'
+        if node.attrs.get("context"):
+            return f'<p class="continued">{text}</p>'
         css = ' class="i"' if node.attrs.get("italic") else ""
         return f"<p{css}>{text}</p>"
 
