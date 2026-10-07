@@ -16,6 +16,7 @@ from reflow.analyze.page_numbers import infer_printed_labels
 from reflow.extract import extract_pages
 from reflow.extract.tables import candidate_pages, find_tables
 from reflow.ingest import ingest, normalize
+from reflow.leaders import normalize_document
 from reflow.model import Role
 from reflow.render.html import render_html
 from reflow.render.pages import render_figures, render_pages
@@ -155,6 +156,8 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
         raise ValueError(f"unknown engine: {engine!r}")
     title = choose_title(nodes, doc.meta.get("title")) or pdf.stem
     doc.root.children = nodes
+    # One cleanup for every engine: no U+FFFD reaches the output text (see reflow.leaders).
+    unicode_stats = normalize_document(doc)
     doc.ensure_unique_ids()
     timed("layout", t)
 
@@ -205,6 +208,7 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
                          **{k: v for k, v in alt_stats.items() if k != "errors"}},
             "alt_text_errors": alt_stats["errors"],
             "engine": engine,
+            "unicode": unicode_stats,
             "docling_pages": routed,
             "tables": sum(1 for n in doc.root.walk() if n.role == Role.TABLE),
             **summary, "seconds": timings}

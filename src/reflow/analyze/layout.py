@@ -15,6 +15,7 @@ from statistics import median
 
 from reflow.extract import SOFT_HYPHEN, Icon, Line, PageContent
 from reflow.extract.tables import TableData
+from reflow.leaders import is_contents_entry, parse_contents_entry
 from reflow.model import BBox, Node, Role, Source
 
 # Running headers/footers live in the outer MARGIN fraction of the page height.
@@ -461,6 +462,10 @@ def _split_around_spanning(lines: list[Line], gutter: tuple[float, float],
 
 def break_reason(prev: Line, line: Line) -> str | None:
     """Why `line` starts a new block after `prev`, or None if it continues the block."""
+    if is_contents_entry(line.text):
+        return "contents entry"
+    if is_contents_entry(prev.text):
+        return "after a contents entry"
     if abs(prev.size - line.size) > 0.5:
         return f"font size changes from {prev.size:g} to {line.size:g} pt"
     if prev.bold != line.bold:
@@ -859,6 +864,12 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
         why.append(f"new block: {block.why}")
     if columns:
         why.append(f"reading order: {SPLIT_NAMES[columns]}")
+    if len(block.lines) == 1 and (entry := parse_contents_entry(text)):
+        title, page_ref = entry
+        return Node(Role.LI, page=page, bbox=block.bbox, text=title,
+                    attrs={"contents": True, "page_ref": page_ref,
+                           "why": why + ["contents entry: title, dot leader and page number"]},
+                    confidence=CONF_PARAGRAPH, source=Source.HEURISTIC)
     if style and CONTINUED.search(text):
         # Emit continued headings as context paragraphs, not as artifacts
         return Node(Role.P, page=page, bbox=block.bbox, text=text,
@@ -1015,13 +1026,18 @@ def _group_lists(nodes: list[Node]) -> list[Node]:
         if node.role != Role.LI:
             out.append(node)
             continue
-        marker = LIST_MARKER.match(node.text)
-        node.attrs["marker"] = marker[1]
-        node.text = node.text[marker.end():]
-        ordered = marker[1] not in BULLETS
+        contents = bool(node.attrs.get("contents"))  # contents entries have no marker
+        ordered = False
+        if not contents:
+            marker = LIST_MARKER.match(node.text)
+            node.attrs["marker"] = marker[1]
+            node.text = node.text[marker.end():]
+            ordered = marker[1] not in BULLETS
         if not (out and out[-1].role == Role.LIST and out[-1].page == node.page
-                and out[-1].attrs["ordered"] == ordered):
+                and out[-1].attrs["ordered"] == ordered
+                and bool(out[-1].attrs.get("contents")) == contents):
             out.append(Node(Role.LIST, page=node.page, bbox=node.bbox,
-                            confidence=node.confidence, attrs={"ordered": ordered}))
+                            confidence=node.confidence,
+                            attrs={"ordered": ordered, "contents": contents}))
         out[-1].children.append(node)
     return out

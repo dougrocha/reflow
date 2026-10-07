@@ -130,10 +130,17 @@ def status(node: Node) -> str:
     return f' <span class="status">— {escape(value)}</span>' if value else ""
 
 
+# A contents page number links to its page with a placeholder, filled in by resolve_links once
+# the chunks exist (the chunk a page lands in is only known after rendering).
+PAGE_LINK = re.compile("\x00p(\\d+)\x00")
+
+
 class NodeRenderer:
-    def __init__(self, figures: dict[str, tuple[str, int, int]], labels: dict[int, str]):
+    def __init__(self, figures: dict[str, tuple[str, int, int]], labels: dict[int, str],
+                 page_of_label: dict[str, int] | None = None):
         self.figures = figures  # node id → (filename, width, height)
         self.labels = labels
+        self.page_of_label = page_of_label or {}  # printed page label → page number
 
     def render(self, node: Node) -> str:
         role = node.role
@@ -164,8 +171,17 @@ class NodeRenderer:
         css = ' class="i"' if node.attrs.get("italic") else ""
         return f"<p{css}>{text}{status(node)}</p>"
 
+    def _item(self, node: Node) -> str:
+        if not node.attrs.get("contents"):
+            return f"<li>{linkify(node.text or '')}{status(node)}</li>"
+        # A contents entry: the title, then its page number (linked when it is a page here).
+        ref = node.attrs.get("page_ref", "")
+        target = self.page_of_label.get(ref)
+        number = f'<a href="\x00p{target}\x00">{escape(ref)}</a>' if target else escape(ref)
+        return f"<li>{escape(node.text or '')} {number}</li>"
+
     def _list(self, node: Node) -> str:
-        items = "".join(f"<li>{linkify(c.text or '')}{status(c)}</li>" for c in node.children)
+        items = "".join(self._item(c) for c in node.children)
         if not node.attrs.get("ordered"):
             return f"<ul>{items}</ul>"
         attrs = ""
@@ -234,6 +250,21 @@ def _page_html(number: int, label: str, nodes: list[Node], r: NodeRenderer,
     body = "".join(r.render(n) for n in nodes)
     return (f'<div class="pg" id="p{number}" data-page="{number}">'
             f'<p class="pg-label"><span>Page {escape(label)}</span>{view}</p>{body}</div>')
+
+
+def resolve_links(html: str, chunk_of_page: dict[int, Chunk], own: Chunk | None) -> str:
+    """Point the page-number placeholders at the chunk file holding each page. From a chunk
+    file (own is that chunk) the link is relative to chunks/; from index.html (own is None)
+    it is chunks/NNNN.html."""
+    def link(match: re.Match[str]) -> str:
+        page = int(match.group(1))
+        target = chunk_of_page[page]
+        if own is None:
+            return f"{target.href}#p{page}"
+        if target is own:
+            return f"#p{page}"
+        return f"{target.href.split('/')[-1]}#p{page}"
+    return PAGE_LINK.sub(link, html)
 
 
 def make_chunks(doc: Document, r: NodeRenderer, has_images: bool) -> list[Chunk]:
@@ -367,8 +398,13 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
                 labels: dict[int, str] | None = None, has_page_images: bool = True,
                 original_pdf: str | None = "original.pdf") -> dict:
     """Write the HTML output. Returns a summary (chunk count, sizes, review count)."""
-    r = NodeRenderer(figures or {}, labels or {})
+    labels = labels or {}
+    page_of_label: dict[str, int] = {}
+    for page in doc.pages:
+        page_of_label.setdefault(labels.get(page.number, str(page.number)), page.number)
+    r = NodeRenderer(figures or {}, labels, page_of_label)
     chunks = make_chunks(doc, r, has_page_images)
+    chunk_of_page = {number: chunk for chunk in chunks for number in chunk.pages}
     toc = toc_entries(doc, chunks)
     inline = [e for e in toc if e["level"] <= TOC_DEPTH]
     if len(inline) > TOC_MAX_INLINE:
@@ -383,13 +419,14 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
     (out_dir / "chunks").mkdir(parents=True, exist_ok=True)
     for i, chunk in enumerate(chunks):
         page = env.get_template("chunk.html").render(
-            **common, chunk=chunk, content=Markup(chunk.html),
+            **common, chunk=chunk, content=Markup(resolve_links(chunk.html, chunk_of_page, chunk)),
             prev=chunks[i - 1] if i else None,
             next=chunks[i + 1] if i + 1 < len(chunks) else None)
         (out_dir / chunk.href).write_text(page, encoding="utf-8")
 
     index = env.get_template("index.html").render(
-        **common, chunks=chunks, first=Markup(chunks[0].html), toc=_nest(inline),
+        **common, chunks=chunks, first=Markup(resolve_links(chunks[0].html, chunk_of_page, None)),
+        toc=_nest(inline),
         toc_complete=len(inline) == len(toc))
     (out_dir / "index.html").write_text(index, encoding="utf-8")
     (out_dir / "toc.json").write_text(json.dumps(toc, ensure_ascii=False), encoding="utf-8")
