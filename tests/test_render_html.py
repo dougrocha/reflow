@@ -237,3 +237,13 @@ def test_table_cells_with_urls_are_linkified(tmp_path):
     doc = doc_with([t], pages=1)
     _, index = write(tmp_path, doc)
     assert '<a href="https://example.com">https://example.com</a>' in index
+
+
+def test_address_lines_render_with_line_breaks():
+    r = render.NodeRenderer({}, {})
+    node = Node(Role.P, page=1, text="1 Main St Gilbert, AZ 85295 (480) 827-5780",
+                attrs={"lines": ["1 Main St", "Gilbert, AZ 85295", "(480) 827-5780",
+                                 "Website: www.example.com <b>"]})
+    assert r.render(node) == (
+        '<p>1 Main St<br>Gilbert, AZ 85295<br><a href="tel:+14808275780">(480) 827-5780</a>'
+        '<br>Website: <a href="https://www.example.com">www.example.com</a> &lt;b&gt;</p>')
