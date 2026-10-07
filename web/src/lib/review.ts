@@ -16,6 +16,8 @@ export type ReviewItem = {
   text: string;
   alt?: string | null;
   description?: string | null;
+  /** The number the document prints on that page, when it differs from the PDF page index. */
+  pageLabel?: string | null;
   bbox: number[] | null;
   pageSize: number[] | null;
 };

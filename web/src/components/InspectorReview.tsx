@@ -7,6 +7,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { inspectUrl } from "@/lib/review";
+import { pageText } from "@/lib/pages";
 import { cn } from "@/lib/utils";
 
 // The review state of the page being inspected, computed on the server from the review
@@ -15,7 +16,7 @@ export type ReviewBar = {
   total: number;
   /** 1-based position of the selected item in the walk order, or null. */
   position: number | null;
-  current: { type: string; page: number | null } | null;
+  current: { type: string; page: string | null } | null;
   prevIssueHref: string | null;
   nextIssueHref: string | null;
   pageIssues: { id: string; label: string; href: string; selected: boolean }[];
@@ -79,6 +80,7 @@ export function IssueBar({ review }: { review: ReviewBar }) {
 export function PageNav({
   slug,
   page,
+  pageLabel,
   pageCount,
   prevPageHref,
   nextPageHref,
@@ -86,10 +88,12 @@ export function PageNav({
 }: {
   slug: string;
   page: number;
+  /** The number the document prints on this page, when it differs. */
+  pageLabel: string | null;
   pageCount: number;
   prevPageHref: string | null;
   nextPageHref: string | null;
-  pagesWithIssues: { page: number; count: number }[];
+  pagesWithIssues: { page: number; count: number; label: string | null }[];
 }) {
   const router = useRouter();
   const id = useId();
@@ -116,14 +120,14 @@ export function PageNav({
         {prevPageHref ? (
           <Link href={prevPageHref} className={buttonVariants({ variant: "outline", size: "sm" })}>Previous page</Link>
         ) : null}
-        <span className="text-sm text-muted-foreground">Page {page} of {pageCount}</span>
+        <span className="text-sm text-muted-foreground">Page {pageText(page, pageLabel)} of {pageCount}</span>
         {nextPageHref ? (
           <Link href={nextPageHref} className={buttonVariants({ variant: "outline", size: "sm" })}>Next page</Link>
         ) : null}
       </nav>
 
       <form onSubmit={submit} noValidate className="flex flex-wrap items-start gap-2">
-        <Label htmlFor={`${id}-page`} className="sr-only">Go to page</Label>
+        <Label htmlFor={`${id}-page`} className="sr-only">Go to PDF page number</Label>
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-2">
             <Input
@@ -162,7 +166,7 @@ export function PageNav({
             {!onList ? <option value="">Choose a page</option> : null}
             {pagesWithIssues.map((p) => (
               <option key={p.page} value={String(p.page)}>
-                Page {p.page}: {p.count} {p.count === 1 ? "issue" : "issues"}
+                Page {pageText(p.page, p.label)}: {p.count} {p.count === 1 ? "issue" : "issues"}
               </option>
             ))}
           </select>

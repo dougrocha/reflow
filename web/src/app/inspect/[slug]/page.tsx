@@ -3,12 +3,13 @@ import { join } from "node:path";
 import Link from "next/link";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
-import { LayoutInspector, type InspectNode, type InspectTrace } from "@/components/LayoutInspector";
+import { LayoutInspector, type InspectTrace } from "@/components/LayoutInspector";
 import type { ReviewBar } from "@/components/InspectorReview";
 import { buttonVariants } from "@/components/ui/button";
 import { SAMPLE_DOCS, docBase } from "@/docs";
-import { reviewItems } from "@/lib/docs-data";
+import { documentIndex, printedLabels, reviewItems } from "@/lib/docs-data";
 import { inspectUrl, issueType, orderedItems, viewerUrl } from "@/lib/review";
+import { pageText } from "@/lib/pages";
 
 export function generateStaticParams() {
   return SAMPLE_DOCS.map((d) => ({ slug: d.slug }));
@@ -16,44 +17,12 @@ export function generateStaticParams() {
 
 // Every node of document.json that sits on one page and has a box, flattened. The tree is
 // what reflow decided: the role, which engine made it, its confidence and its attributes.
-//
-// Cost: this parses the whole document.json for each page that is not cached yet. That is
-// fine for the sample set, but the largest files are tens of MB; a per-page layout file
-// written by docs:build would make this a small read.
+// The document is parsed once per server process (documentIndex); this only reads the page.
 async function pageLayout(slug: string, page: number) {
   "use cache";
-  const document = JSON.parse(
-    await readFile(join(process.cwd(), "public/docs", slug, "document.json"), "utf8"),
-  );
-  const size = document.pages.find((p: { number: number }) => p.number === page);
+  const index = await documentIndex(slug);
+  const size = index.pages.get(page);
   if (!size) return null;
-
-  const nodes: InspectNode[] = [];
-  const walk = (node: {
-    id: string;
-    role: string;
-    page?: number | null;
-    bbox?: number[];
-    source?: string;
-    confidence?: number;
-    text?: string;
-    attrs?: Record<string, unknown>;
-    children?: unknown[];
-  }) => {
-    if (node.page === page && node.bbox) {
-      nodes.push({
-        id: node.id,
-        role: node.role,
-        bbox: node.bbox,
-        source: node.source ?? "unknown",
-        confidence: node.confidence ?? 0,
-        text: node.text ?? "",
-        attrs: node.attrs ?? {},
-      });
-    }
-    for (const child of node.children ?? []) walk(child as typeof node);
-  };
-  walk(document.root);
 
   // trace/NNNN.json (written by the heuristic engine) holds one page's lines, with the reason
   // each was dropped, plus the reading-order split. Output from before the trace is null.
@@ -65,10 +34,10 @@ async function pageLayout(slug: string, page: number) {
     .catch(() => null);
 
   return {
-    pageCount: document.pages.length,
-    width: size.width as number,
-    height: size.height as number,
-    nodes,
+    pageCount: index.pageCount,
+    width: size.width,
+    height: size.height,
+    nodes: size.nodes,
     trace,
   };
 }
@@ -108,6 +77,8 @@ async function Inspector({
 
   const layout = await pageLayout(slug, requested).catch(() => null);
   if (!layout) notFound();
+  const labels = await printedLabels(slug);
+  const labelOf = (page: number) => labels[page - 1] ?? null;
 
   const hrefOf = (i: (typeof ordered)[number]) => inspectUrl({ slug, page: i.page, item: i.id });
   const pageItems = ordered.filter((i) => i.page === requested);
@@ -115,7 +86,7 @@ async function Inspector({
   const review: ReviewBar = {
     total: ordered.length,
     position: index >= 0 ? index + 1 : null,
-    current: selectedItem ? { type: issueType(selectedItem), page: selectedItem.page } : null,
+    current: selectedItem ? { type: issueType(selectedItem), page: selectedItem.page ? pageText(selectedItem.page, selectedItem.pageLabel) : null } : null,
     // Walking from no selection: Next goes to the first issue on this page, else the first.
     prevIssueHref: index > 0 ? hrefOf(ordered[index - 1]) : null,
     nextIssueHref:
@@ -133,7 +104,7 @@ async function Inspector({
   const counts = new Map<number, number>();
   for (const i of ordered) if (i.page) counts.set(i.page, (counts.get(i.page) ?? 0) + 1);
   const pagesWithIssues = [...counts]
-    .map(([page, count]) => ({ page, count }))
+    .map(([page, count]) => ({ page, count, label: labelOf(page) }))
     .sort((a, b) => a.page - b.page);
 
   return (
@@ -168,6 +139,7 @@ async function Inspector({
           prevPageHref={requested > 1 ? inspectUrl({ slug, page: requested - 1 }) : null}
           nextPageHref={requested < layout.pageCount ? inspectUrl({ slug, page: requested + 1 }) : null}
           pagesWithIssues={pagesWithIssues}
+          pageLabel={labelOf(requested)}
         />
       </div>
     </>
