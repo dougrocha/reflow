@@ -287,7 +287,16 @@ tests/
 - Viewer meets §6 budgets on the 1,000-page synthetic fixture (Playwright perf test in CI).
 - Screen-reader smoke tests (NVDA + Chrome, VoiceOver + Safari) pass for every release.
 
-## 12. Open questions
+## 12. POC scope & assumptions
+
+This is a **proof of concept**. Defaults until we decide otherwise:
+- Local CLI only (`pdf508 convert file.pdf -o out/`) plus a static viewer opened from disk/`python -m http.server`.
+- Born-digital PDFs first; OCR and AI enrichment are stretch goals.
+- No review UI, service, auth, or storage; low-confidence items are just listed in the output.
+- WCAG 2.1 AA as the target; legal positioning is deferred.
+- Success = a 1,000-page PDF converts to HTML that passes axe-core and meets the §6 budgets.
+
+### Deferred questions (post-POC)
 
 1. **Deployment:** CLI/library only, or a hosted multi-tenant service from day one?
 2. **AI:** external LLM allowed, or local-only models required?
