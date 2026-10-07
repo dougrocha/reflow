@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import type { InspectTrace, ReviewBar } from "@/lib/inspect";
 import { InspectorWorkspace } from "@/components/inspector/Workspace";
 import { SAMPLE_DOCS, docBase } from "@/docs";
-import { documentIndex, printedLabels, reviewItems } from "@/lib/docs-data";
+import { DOCS_ROOT, docSlug, documentIndex, printedLabels, reviewItems } from "@/lib/docs-data";
 import { inspectUrl, issueType, orderedItems, viewerUrl } from "@/lib/review";
 import { pageText } from "@/lib/pages";
 
@@ -25,7 +25,7 @@ async function pageLayout(slug: string, page: number) {
   // trace/NNNN.json (written by the heuristic engine) holds one page's lines, with the reason
   // each was dropped, plus the reading-order split. Output from before the trace is null.
   const trace: InspectTrace | null = await readFile(
-    join(process.cwd(), "public/docs", slug, "trace", `${String(page).padStart(4, "0")}.json`),
+    join(DOCS_ROOT, docSlug(slug), "trace", `${String(page).padStart(4, "0")}.json`),
     "utf8",
   )
     .then((t): InspectTrace => JSON.parse(t))
