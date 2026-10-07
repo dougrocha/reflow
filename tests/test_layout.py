@@ -126,11 +126,61 @@ def test_sibling_headings_share_a_level():
 def test_continued_headings_are_artifacts(tmp_path):
     nodes = layout(tmp_path, [[(72, 100, 14, "CARDIOLOGY (continued)", "B"),
                                body(130, "Dr. Example, 1 Main St")]])
-    # Continued headings are now emitted as context paragraphs, not artifacts
-    assert content(nodes) == [(Role.P, "CARDIOLOGY (continued)"),
-                              (Role.P, "Dr. Example, 1 Main St")]
-    # Check that the first one has the context attribute
+    # Continued headings are emitted as a context paragraph, not as artifacts
+    assert content(nodes) == [
+        (Role.P, "Continued: Cardiology (continued from the previous page)"),
+        (Role.P, "Dr. Example, 1 Main St")]
     assert nodes[0].attrs.get("context") is True
+
+
+def test_continued_context_at_page_start_becomes_one_breadcrumb(tmp_path):
+    nodes = layout(tmp_path, [[
+        (72, 100, 14, "NON-PHYSICIANS (continued)", "B"),
+        (72, 130, 14, "FAMILY NURSE", "B"),
+        (72, 146, 14, "PRACTITIONER", "B"),
+        (90, 162, 14, "(continued)", "B"),
+        (72, 190, 12, "Gilbert (continued)", "B"),
+        (72, 220, 10, "Hobbs, Michael T, FNP (M)", "B"),
+        body(232, "6343 S Higley Rd"),
+        body(244, "Gilbert, AZ 85298"),
+        body(256, "Website: www.nextcare.com"),
+        (72, 400, 12, "Mesa (continued)", "B"),
+        (72, 430, 10, "Smith, Ann, FNP (F)", "B"),
+    ]])
+    nodes = [n for n in nodes if n.role != Role.ARTIFACT]
+    assert nodes[0].text == ("Continued: Non-Physicians › Family Nurse Practitioner › "
+                             "Gilbert")
+    assert nodes[0].attrs["context"] is True
+    assert nodes[0].attrs["trail"] == ["Non-Physicians", "Family Nurse Practitioner",
+                                       "Gilbert"]
+    assert nodes[1].role.startswith("h")
+    later = [n for n in nodes[1:] if n.attrs.get("context")]
+    assert [n.text for n in later] == ["Continued: Mesa"]
+
+
+def test_merge_context_flags_orphan_content():
+    from reflow.analyze.layout import merge_context
+    from reflow.model import Node
+    nodes = merge_context([Node(Role.P, page=3, text="CARDIOLOGY (continued)",
+                                attrs={"context": True}),
+                           Node(Role.P, page=3, text="Phoenix (continued)",
+                                attrs={"context": True}),
+                           Node(Role.P, page=3, text="1 Main St Phoenix, AZ 85004")])
+    assert [n.text for n in nodes] == [
+        "Continued: Cardiology › Phoenix (continued from the previous page)",
+        "1 Main St Phoenix, AZ 85004"]
+    assert merge_context([]) == []
+
+
+def test_bare_continued_joins_the_running_header_above(tmp_path):
+    from reflow.analyze.layout import Block, attach_continued
+    from reflow.extract import Line
+    header = Line(page=1, bbox=(65, 68, 191, 84), text="NON-PHYSICIANS", size=14.0,
+                  bold=True, italic=False, font="F")
+    bare = Line(page=1, bbox=(91, 84, 166, 101), text="(continued)", size=14.0, bold=True,
+                italic=False, font="F")
+    [block] = attach_continued([Block([bare])], [header])
+    assert block.text == "NON-PHYSICIANS (continued)"
 
 
 def test_rule_only_drawings_are_never_figures():
