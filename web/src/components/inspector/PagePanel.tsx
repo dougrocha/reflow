@@ -230,7 +230,9 @@ export function PagePanel({
         </div>
       </header>
 
-      <div ref={scroller} className="min-h-0 flex-1 overflow-auto p-4">
+      {/* The gutter is always reserved: fit width reads clientWidth, and a scrollbar that
+          comes and goes would resize the page, toggle the scrollbar again, and loop. */}
+      <div ref={scroller} className="min-h-0 flex-1 overflow-auto p-4 [scrollbar-gutter:stable]">
         <div
           ref={surface}
           className="relative mx-auto overflow-hidden rounded-md bg-white shadow-sm ring-1 ring-foreground/10"
