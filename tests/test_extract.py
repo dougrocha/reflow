@@ -1,3 +1,5 @@
+import struct
+
 import pikepdf
 from pikepdf import Dictionary, Name
 
@@ -149,3 +151,83 @@ def test_sheared_text_is_not_rotated(tmp_path):
     [content] = extract_pages(path)
     assert [(l.text, l.rotated) for l in content.lines] == [("FAMILY NURSE", False),
                                                            ("PRACTITIONER", False)]
+
+
+def _page_with_font(tmp_path, base_font, ops, flags=None, angle=None):
+    """One page with font F1 (non-embedded, optionally with a descriptor) and `ops`."""
+    pdf = pikepdf.new()
+    font = Dictionary(Type=Name.Font, Subtype=Name.TrueType, BaseFont=Name("/" + base_font),
+                      Encoding=Name.WinAnsiEncoding)
+    if flags is not None:
+        font.FontDescriptor = pdf.make_indirect(Dictionary(
+            Type=Name.FontDescriptor, FontName=Name("/" + base_font), Flags=flags,
+            FontBBox=[0, -200, 1000, 900], ItalicAngle=angle, Ascent=900, Descent=-200,
+            CapHeight=700, StemV=80))
+    page = pdf.add_blank_page(page_size=(612, 792))
+    page.Resources = Dictionary(Font=Dictionary(F1=pdf.make_indirect(font)))
+    page.Contents = pdf.make_stream(ops)
+    path = tmp_path / "font.pdf"
+    pdf.save(path)
+    [content] = extract_pages(path)
+    return content.lines
+
+
+UPRIGHT = b"BT /F1 11 Tf 72 700 Td (Gokhale, Sankalp S, MD) Tj ET"
+
+
+def test_italic_flag_with_absurd_angle_is_not_italic(tmp_path):
+    # Generated directories set flag 64 and ItalicAngle -120 on upright Arial entries.
+    [line] = _page_with_font(tmp_path, "Arial", UPRIGHT, flags=96, angle=-120)
+    assert line.text == "Gokhale, Sankalp S, MD"
+    assert not line.italic
+
+
+def test_italic_flag_with_sane_angle_is_italic(tmp_path):
+    [line] = _page_with_font(tmp_path, "Arial", UPRIGHT, flags=96, angle=-12)
+    assert line.italic
+
+
+def test_italic_name_is_italic_without_flags(tmp_path):
+    [line] = _page_with_font(tmp_path, "Arial-ItalicMT", UPRIGHT)
+    assert line.italic
+
+
+def test_sheared_matrix_is_italic_and_upright_text_is_not(tmp_path):
+    # Fake italic: the same face drawn with a 4.2/14 shear, then the same face upright.
+    ops = (b"BT /F1 1 Tf 14 0 4.2 14 72 700 Tm (Sheared heading) Tj ET\n"
+           b"BT /F1 1 Tf 14 0 0 14 72 680 Tm (Upright heading) Tj ET")
+    sheared, upright = _page_with_font(tmp_path, "Arial", ops)
+    assert sheared.italic and not upright.italic
+
+
+def test_drawn_lean_ignores_rotation_and_reads_shear():
+    from types import SimpleNamespace as M
+
+    from reflow.extract import drawn_lean
+    assert drawn_lean(M(a=14, b=0, c=0, d=14)) == 0
+    assert round(drawn_lean(M(a=14, b=0, c=4.2, d=14)), 1) == 16.7  # leans right
+    assert abs(drawn_lean(M(a=0, b=14, c=-14, d=0))) < 1e-9  # rotated 90 degrees, upright
+
+
+def _truetype(tables):
+    """A TrueType header with the given {tag: bytes} tables; enough for table lookups."""
+    header = struct.pack(">IHHHH", 0x00010000, len(tables), 0, 0, 0)
+    offset = 12 + 16 * len(tables)
+    directory, body = b"", b""
+    for tag, data in tables.items():
+        directory += struct.pack(">4sIII", tag, 0, offset + len(body), len(data))
+        body += data
+    return header + directory + body
+
+
+def test_program_style_reads_embedded_weight_and_slant():
+    from reflow.extract import program_style
+    os2 = bytearray(96)
+    struct.pack_into(">H", os2, 4, 700)  # usWeightClass
+    struct.pack_into(">H", os2, 62, 0)   # fsSelection: upright
+    head = bytearray(54)
+    struct.pack_into(">H", head, 44, 0)  # macStyle
+    assert program_style(_truetype({b"OS/2": bytes(os2), b"head": bytes(head)})) == (700, False)
+    struct.pack_into(">H", head, 44, 2)  # macStyle italic bit
+    assert program_style(_truetype({b"OS/2": bytes(os2), b"head": bytes(head)})) == (700, True)
+    assert program_style(b"OTTO-CFF-not-truetype") == (None, False)

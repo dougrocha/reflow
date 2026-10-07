@@ -12,6 +12,7 @@ import ctypes
 import hashlib
 import math
 import re
+import struct
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -40,6 +41,9 @@ ICON_MAX_SIDE = 16.0
 SOFT_HYPHEN = "­"
 ITALIC_FLAG = 1 << 6  # PDF font descriptor flag
 FAKE_BOLD_MODES = (2, 6)  # text render modes: fill+stroke, fill+stroke+clip
+# Glyphs leaning right by this many degrees (after removing rotation) are drawn italic.
+FAKE_ITALIC_MIN = 5.0
+FAKE_ITALIC_MAX = 35.0
 BOLD_NAME = re.compile(r"bold|black|heavy|semibold|demi|-medi|\.b$|,b$", re.I)
 ITALIC_NAME = re.compile(r"italic|oblique|-ital|-it$", re.I)
 
@@ -84,31 +88,105 @@ class _Char:
     rotated: bool
 
 
+def program_style(data: bytes) -> tuple[int | None, bool]:
+    """(weight class, italic) from an embedded TrueType program's OS/2 and head tables.
+
+    Generators often embed a subset of the real Arial Bold or Arial Italic under the same
+    name and a regular-looking descriptor, so the font program is the only place the drawn
+    weight and slant are recorded. CFF and Type 1 programs carry no such tables: (None, False).
+    """
+    if data[:4] not in (b"\x00\x01\x00\x00", b"true"):
+        return None, False
+    try:
+        count = struct.unpack_from(">H", data, 4)[0]
+        tables = {}
+        for k in range(count):
+            tag, _, offset, _ = struct.unpack_from(">4sIII", data, 12 + 16 * k)
+            tables[tag] = offset
+        weight, italic = None, False
+        if b"OS/2" in tables:
+            os2 = tables[b"OS/2"]
+            weight = struct.unpack_from(">H", data, os2 + 4)[0]
+            italic = bool(struct.unpack_from(">H", data, os2 + 62)[0] & 1)  # fsSelection
+        if b"head" in tables:
+            italic = italic or bool(struct.unpack_from(">H", data, tables[b"head"] + 44)[0] & 2)
+        return weight, italic
+    except struct.error:  # truncated or damaged program: no evidence either way
+        return None, False
+
+
+def drawn_lean(matrix) -> float:
+    """How far the glyphs lean right, in degrees, after removing any rotation. The text
+    matrix maps the glyph's up direction to (c, d); upright text gives 0 and a sheared
+    (fake italic) matrix gives a positive angle, while text set in an italic face keeps an
+    upright matrix and is judged by its font program or name instead."""
+    n = math.hypot(matrix.a, matrix.b)
+    if n == 0:
+        return 0.0
+    along = (matrix.c * matrix.a + matrix.d * matrix.b) / n
+    across = (matrix.a * matrix.d - matrix.b * matrix.c) / n
+    return math.degrees(math.atan2(along, across))
+
+
 class _FontCache:
-    """FPDFText_GetFontInfo is a per-char FFI call that copies a string; cache by name."""
+    """Style per font object. FPDFText_GetFontInfo and FPDFText_GetFontWeight are per-char
+    FFI calls, and the base name is shared by different font objects ("Arial" can be a
+    regular subset and a bold one), so the cache is keyed by the font handle."""
 
     def __init__(self) -> None:
         self.buf = ctypes.create_string_buffer(256)
         self.flags = ctypes.c_int()
-        self.styles: dict[tuple[str, int], tuple[bool, bool]] = {}
+        self.styles: dict[object, tuple[str, bool, bool]] = {}
 
-    def lookup(self, textpage, i: int) -> tuple[str, bool, bool]:
+    def _static_style(self, name: str, font, flags: int) -> tuple[bool, bool]:
+        """(bold, italic) from the font itself, not from any one character's drawing."""
+        program = _font_program(font)
+        weight, italic = program_style(program) if program else (None, False)
+        if weight is None:
+            weight = pdfium_c.FPDFFont_GetWeight(font) if font else 0
+        bold = weight >= 600 or bool(BOLD_NAME.search(name))
+        if not italic:
+            # The descriptor's italic flag is trusted only with a sane ItalicAngle: generators
+            # set flag 64 on upright text with angles like -120, which is not a slant.
+            angle = ctypes.c_int()
+            if font and pdfium_c.FPDFFont_GetItalicAngle(font, ctypes.byref(angle)):
+                italic = bool(flags & ITALIC_FLAG) and -30 <= angle.value <= -3
+            else:
+                italic = bool(flags & ITALIC_FLAG)  # no font handle: nothing better to go on
+        return bold, italic or bool(ITALIC_NAME.search(name))
+
+    def lookup(self, textpage, i: int, matrix) -> tuple[str, bool, bool]:
+        """(name, bold, italic) for the character at index i."""
         pdfium_c.FPDFText_GetFontInfo(textpage, i, self.buf, len(self.buf),
                                       ctypes.byref(self.flags))
-        name = self.buf.value.decode("utf-8", "replace")
-        weight = pdfium_c.FPDFText_GetFontWeight(textpage, i)
-        key = (name, weight)
+        obj = pdfium_c.FPDFText_GetTextObject(textpage, i)
+        font = pdfium_c.FPDFTextObj_GetFont(obj) if obj else None
+        key = ctypes.cast(font, ctypes.c_void_p).value if font else self.buf.value
         if key not in self.styles:
-            bold = weight >= 600 or bool(BOLD_NAME.search(name))
-            italic = bool(self.flags.value & ITALIC_FLAG) or bool(ITALIC_NAME.search(name))
-            self.styles[key] = (bold, italic)
-        bold, italic = self.styles[key]
+            name = self.buf.value.decode("utf-8", "replace")
+            bold, italic = self._static_style(name, font, self.flags.value)
+            self.styles[key] = (name, bold, italic)
+        name, bold, italic = self.styles[key]
         if not bold:
             # "Fake bold": a regular font drawn with fill + stroke (text render modes 2
             # and 6), common in generated directories and reports.
-            obj = pdfium_c.FPDFText_GetTextObject(textpage, i)
             bold = bool(obj) and pdfium_c.FPDFTextObj_GetTextRenderMode(obj) in FAKE_BOLD_MODES
+        if not italic and pdfium_c.FPDFText_GetMatrix(textpage, i, ctypes.byref(matrix)):
+            # Fake italic: a regular face drawn with a sheared text matrix.
+            italic = FAKE_ITALIC_MIN <= drawn_lean(matrix) <= FAKE_ITALIC_MAX
         return name, bold, italic
+
+
+def _font_program(font) -> bytes | None:
+    """The embedded font file, or None when the font is not embedded."""
+    if not pdfium_c.FPDFFont_GetIsEmbedded(font):
+        return None
+    size = ctypes.c_ulong()
+    if not pdfium_c.FPDFFont_GetFontData(font, None, 0, ctypes.byref(size)) or not size.value:
+        return None
+    buf = (ctypes.c_ubyte * size.value)()
+    pdfium_c.FPDFFont_GetFontData(font, buf, size.value, ctypes.byref(size))
+    return bytes(buf)
 
 
 def _chars(page: pdfium.PdfPage) -> Iterator[_Char | None]:
@@ -133,7 +211,7 @@ def _chars(page: pdfium.PdfPage) -> Iterator[_Char | None]:
                 # the layout step can rejoin the word ("learn-" + "ing").
                 ch = SOFT_HYPHEN
             x0, y0, x1, y1 = textpage.get_charbox(i, loose=True)
-            font, bold, italic = fonts.lookup(textpage, i)
+            font, bold, italic = fonts.lookup(textpage, i, matrix)
             angle = _char_angle(textpage, i, matrix)
             yield _Char(
                 ch=ch, x0=x0 - left, top=top_edge - y1, x1=x1 - left, bottom=top_edge - y0,
