@@ -13,7 +13,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from statistics import median
 
-from reflow.extract import SOFT_HYPHEN, Line, PageContent
+from reflow.extract import SOFT_HYPHEN, Icon, Line, PageContent
 from reflow.extract.tables import TableData
 from reflow.model import BBox, Node, Role, Source
 
@@ -206,9 +206,6 @@ def find_artifacts(pages: list[PageContent], body: float | None = None) -> set[i
                 continue
             if not any(ch.isalnum() for ch in line.text):
                 artifacts.add(id(line))  # rules and icons drawn with text: "____", "!"
-                continue
-            # Keep legend text visible (icons meaning "Accepting New Patients" / "Not Accepting")
-            if line.text.strip() in ("Accepting New Patients", "Not Accepting New Patients"):
                 continue
             key = _margin_key(line, page.height)
             if key is None:
@@ -572,6 +569,91 @@ def _with_labels(box: BBox, lines: list[Line], body: float | None = None) -> BBo
     return (x0, top, x1, bottom)
 
 
+# --- icon legends ------------------------------------------------------------------------
+
+# A legend entry is an icon with a short label right after it: "✓ Accepting New Patients".
+LEGEND_MAX_CHARS = 40
+LEGEND_GAP = 1.0  # label starts within this many icon widths of the icon's right edge
+# The icon → label pair repeats on this many pages (a legend in every page's footer)...
+LEGEND_MIN_PAGES = 3
+# ...and is this many times more common than any other label beside that icon.
+LEGEND_DOMINANCE = 3
+# An icon marks the text line on its row within this many icon widths, on either side.
+ICON_REACH = 1.5
+
+
+def _same_row(icon: BBox, line: Line) -> bool:
+    overlap = min(icon[3], line.bottom) - max(icon[1], line.top)
+    return overlap >= 0.5 * min(icon[3] - icon[1], line.height)
+
+
+def _label_after(icon: Icon, lines: list[Line]) -> Line | None:
+    """The short line starting just right of the icon on its row, if any."""
+    reach = LEGEND_GAP * icon.width
+    best = min((l for l in lines if -1 <= l.x0 - icon.bbox[2] <= reach
+                and _same_row(icon.bbox, l)), key=lambda l: l.x0, default=None)
+    if best is None or len(best.text.strip()) > LEGEND_MAX_CHARS:
+        return None
+    return best
+
+
+def find_legend(pages: list[PageContent]) -> dict[str, str]:
+    """Icon key → meaning, from legend entries: an icon followed by a short label.
+
+    A pair counts when it repeats on LEGEND_MIN_PAGES pages, or appears at least once
+    while the icon also marks other text elsewhere; either way the label must be at
+    least LEGEND_DOMINANCE times as common (in pages) as any other text after that icon,
+    so icons that simply precede names ("✓ Smith, Jane") don't become a legend.
+    """
+    pairs: dict[str, dict[str, set[int]]] = {}
+    uses: Counter[str] = Counter()
+    labelled: Counter[str] = Counter()
+    for page in pages:
+        for icon in page.icons:
+            uses[icon.key] += 1
+            label = _label_after(icon, page.lines)
+            if label is not None:
+                labelled[icon.key] += 1
+                text = " ".join(label.text.split())
+                pairs.setdefault(icon.key, {}).setdefault(text, set()).add(page.number)
+    legend = {}
+    for key, labels in pairs.items():
+        ranked = sorted(labels.items(), key=lambda kv: -len(kv[1]))
+        text, on = ranked[0]
+        runner_up = len(ranked[1][1]) if len(ranked) > 1 else 0
+        if len(on) < LEGEND_DOMINANCE * runner_up:
+            continue
+        if len(on) >= LEGEND_MIN_PAGES or uses[key] > labelled[key]:
+            legend[key] = text
+    return legend
+
+
+def mark_icons(page: PageContent, legend: dict[str, str]) -> tuple[dict[int, str], set[int]]:
+    """Apply the legend to one page. Returns (id(line) → meaning) for text lines that a
+    legend icon marks, and the ids of the legend's own label lines."""
+    marks: dict[int, str] = {}
+    legend_lines: set[int] = set()
+    for icon in page.icons:
+        meaning = legend.get(icon.key)
+        if meaning is None:
+            continue
+        label = _label_after(icon, page.lines)
+        if label is not None and " ".join(label.text.split()) == meaning:
+            legend_lines.add(id(label))  # the legend entry itself
+            continue
+        reach = ICON_REACH * icon.width
+        near = [(max(l.x0 - icon.bbox[2], icon.bbox[0] - l.x1), l) for l in page.lines
+                if _same_row(icon.bbox, l)]
+        near = [(gap, l) for gap, l in near if -1 <= gap <= reach]
+        if near:
+            marks.setdefault(id(min(near, key=lambda g: g[0])[1]), meaning)
+    # A legend entry's label is never a provider's line, even when another legend icon
+    # sits right after it ("✓ Accepting New Patients ✖ Not Accepting New Patients").
+    for line_id in legend_lines:
+        marks.pop(line_id, None)
+    return marks, legend_lines
+
+
 # --- driver ---------------------------------------------------------------------------
 
 def analyze(pages: list[PageContent],
@@ -585,11 +667,18 @@ def analyze(pages: list[PageContent],
     tables = tables or {}
     body = body_size(pages)
     artifacts = find_artifacts(pages, body)
+    legend = find_legend(pages)
+    marks: dict[int, str] = {}  # id(line) → what the icon beside it means
 
     # First pass: blocks per page, so heading styles can be ranked across the document.
     page_blocks: list[tuple[PageContent, list[Block], list[BBox], list[TableData], bool]] = []
     styles: Counter[tuple[float, bool]] = Counter()
     for page in pages:
+        if legend:
+            page_marks, legend_lines = mark_icons(page, legend)
+            marks |= page_marks
+            # Each marked line now carries the meaning; the legend itself is redundant.
+            artifacts |= legend_lines
         page_tables = tables.get(page.number, [])
         lines = [l for l in page.lines if id(l) not in artifacts
                  and not any(_inside(l.bbox, t.bbox, slack=2) for t in page_tables)]
@@ -621,6 +710,8 @@ def analyze(pages: list[PageContent],
                                   text=line.text.replace(SOFT_HYPHEN, "")))
         page_nodes = [_block_node(b, blocks, page.number, body, levels, columns)
                       for b in blocks]
+        if marks:
+            _apply_marks(blocks, page_nodes, marks)
         page_nodes = _attach_tables(page_nodes, page_tables)
         page_nodes = _attach_figures(page_nodes, figures, page.number)
         nodes += _group_lists(page_nodes)
@@ -655,6 +746,15 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
         attrs["style_level"] = levels[style]  # before fix_heading_levels normalizes it
     return Node(role, page=page, bbox=block.bbox, text=text, attrs=attrs, confidence=conf,
                 source=Source.HEURISTIC)
+
+
+def _apply_marks(blocks: list[Block], nodes: list[Node], marks: dict[int, str]) -> None:
+    """Give each block's node the meaning of a legend icon beside one of its lines
+    (attrs["status"], e.g. "Accepting New Patients")."""
+    for block, node in zip(blocks, nodes):
+        status = next((marks[id(l)] for l in block.lines if id(l) in marks), None)
+        if status is not None:
+            node.attrs["status"] = status
 
 
 def _attach_figures(nodes: list[Node], figures: list[BBox], page: int) -> list[Node]:

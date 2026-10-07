@@ -166,6 +166,96 @@ def _line(x0, top, text, size=10.0):
     return Line(1, (x0, top, x0 + 6 * len(text), top + size * 1.2), text, size, False, False, "Helvetica")
 
 
+# --- icon legends ----------------------------------------------------------------------
+
+OK, NO = "ok-key", "no-key"
+
+
+def _icon(key, x0, top, side=11.0):
+    from reflow.extract import Icon
+    return Icon((x0, top, x0 + side, top + side), key)
+
+
+def _directory_page(number, providers, legend=True):
+    """A directory page: bold provider names, each followed by an icon on its right and
+    an address below, and a footer legend "[ok] Accepting New Patients [no] Not ..."."""
+    from reflow.extract import Line, PageContent
+    lines, icons = [], []
+    for i, (name, key) in enumerate(providers):
+        top = 100 + 60 * i
+        lines.append(Line(number, (40, top, 40 + 6 * len(name), top + 12), name, 11, True,
+                          False, "Helvetica"))
+        lines.append(Line(number, (40, top + 13, 160, top + 25), "6343 S Higley Rd", 11,
+                          False, False, "Helvetica"))
+        icons.append(_icon(key, 40 + 6 * len(name) + 1, top))
+    if legend:
+        lines.append(Line(number, (166, 744, 283, 756), "Accepting New Patients", 11, False,
+                          False, "Helvetica"))
+        lines.append(Line(number, (311, 744, 447, 756), "Not Accepting New Patients", 11,
+                          False, False, "Helvetica"))
+        icons += [_icon(OK, 152, 744), _icon(NO, 297, 744)]
+    return PageContent(number, 612, 792, lines, images=[i.bbox for i in icons], icons=icons)
+
+
+def _directory():
+    return [_directory_page(1, [("Hasley, Patricia, ANP (F)", OK), ("Dyer, Kim, FNP (F)", NO)]),
+            _directory_page(2, [("Hobbs, Michael T, FNP (M)", OK)]),
+            _directory_page(3, [("Ibe, Geoff R, FNP (M)", NO), ("Huston, Amy, FNP (F)", OK)])]
+
+
+def test_legend_from_footer_repeated_on_pages():
+    from reflow.analyze.layout import find_legend
+    assert find_legend(_directory()) == {OK: "Accepting New Patients",
+                                         NO: "Not Accepting New Patients"}
+
+
+def test_legend_icons_mark_the_text_beside_them():
+    nodes = analyze(_directory())
+    status = {n.text: n.attrs.get("status") for n in nodes
+              if n.role != Role.ARTIFACT and "Higley" not in n.text}
+    assert status == {
+        "Hasley, Patricia, ANP (F)": "Accepting New Patients",
+        "Dyer, Kim, FNP (F)": "Not Accepting New Patients",
+        "Hobbs, Michael T, FNP (M)": "Accepting New Patients",
+        "Ibe, Geoff R, FNP (M)": "Not Accepting New Patients",
+        "Huston, Amy, FNP (F)": "Accepting New Patients",
+    }
+    # Each provider carries the meaning, so the legend needn't repeat on every page.
+    legend = [n for n in nodes if "Accepting New Patients" in (n.text or "")]
+    assert len(legend) == 6 and all(n.role == Role.ARTIFACT for n in legend)
+    assert not any(n.role == Role.FIGURE for n in nodes)  # icons are never figures
+
+
+def test_one_legend_counts_when_its_icon_marks_text_elsewhere():
+    from reflow.analyze.layout import find_legend
+    used = [_directory_page(1, [("Hasley, Patricia, ANP (F)", OK)]),
+            _directory_page(2, [("Hobbs, Michael T, FNP (M)", OK)], legend=False)]
+    assert find_legend(used) == {OK: "Accepting New Patients"}
+    assert find_legend([_directory_page(1, [])]) == {}  # once, and nothing else uses it
+
+
+def test_icons_before_names_are_not_a_legend():
+    from reflow.analyze.layout import find_legend
+    from reflow.extract import PageContent
+    pages = []
+    for n in range(1, 6):
+        names = [_line(60, 100 + 40 * i, f"Provider {n}-{i}") for i in range(4)]
+        icons = [_icon(OK, 45, 100 + 40 * i) for i in range(4)]
+        pages.append(PageContent(n, 612, 792, names, images=[], icons=icons))
+    assert find_legend(pages) == {}
+
+
+def test_paragraph_beside_a_legend_icon_gets_the_status():
+    from reflow.extract import Line
+    pages = _directory()
+    pages[0].lines.append(Line(1, (40, 300, 160, 312), "Clinic open Saturdays", 11, False,
+                               False, "Helvetica"))
+    pages[0].icons.append(_icon(OK, 162, 300))
+    [node] = [n for n in analyze(pages) if n.text == "Clinic open Saturdays"]
+    assert node.role == Role.P
+    assert node.attrs["status"] == "Accepting New Patients"
+
+
 def test_shapes_behind_prose_are_backdrops_not_figures():
     from reflow.analyze.layout import figure_boxes
     from reflow.extract import Drawing, PageContent
