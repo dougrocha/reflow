@@ -147,6 +147,9 @@ def find_artifacts(pages: list[PageContent], body: float | None = None) -> set[i
             if not any(ch.isalnum() for ch in line.text):
                 artifacts.add(id(line))  # rules and icons drawn with text: "____", "!"
                 continue
+            # Keep legend text visible (icons meaning "Accepting New Patients" / "Not Accepting")
+            if line.text.strip() in ("Accepting New Patients", "Not Accepting New Patients"):
+                continue
             key = _margin_key(line, page.height)
             if key is None:
                 continue
