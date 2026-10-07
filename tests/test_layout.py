@@ -458,8 +458,9 @@ def test_a_sentence_that_mentions_a_table_or_figure_is_not_a_caption(tmp_path):
         body(100, "Table 3 shows that all three options are better than the plain one."),
         body(130, "Fig. 6 (middle) shows the behaviors of the deeper networks."),
         body(160, "Table 4. Error rates of the single-model results."),
+        body(190, "Table 6-1. Rules for the sale of property."),
     ]])
-    assert [n.role for n in nodes] == [Role.P, Role.P, Role.CAPTION]
+    assert [n.role for n in nodes] == [Role.P, Role.P, Role.CAPTION, Role.CAPTION]
 
 
 def test_join_wrapped_rejoins_url_with_dot():
