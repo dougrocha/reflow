@@ -65,11 +65,10 @@ MIN_FIGURE_AREA = 0.01
 MIN_DRAWING_PATHS = 8
 MIN_DRAWING_AREA = 0.01
 MAX_DRAWING_TEXT = 0.3
-# A drawing at the left page edge is a side tab or banner (directory pages put the county name
-# in one). Such a drawing never swallows this many lines with two or more words: those lines
-# stay text. Diagrams with labels inside boxes are not at the edge and keep their boxes.
-MAX_FIGURE_WORD_LINES = 8
-SIDE_BANNER_EDGE = 2.0  # points from the left edge
+# Solid shapes with no outlines (banners, backdrops, bars) with this many lines of words on
+# them are text on a background, not a picture: the lines stay text. Diagrams and charts have
+# strokes (box outlines, arrows, axes) and are never fill-only.
+BACKDROP_WORD_LINES = 2
 # Short lines (labels) this close to a vector figure belong to it.
 LABEL_DISTANCE = 12.0
 LABEL_MAX_CHARS = 20
@@ -675,20 +674,15 @@ def figure_boxes(page: PageContent, lines: list[Line], body: float | None = None
         inside = [l for l in lines if _inside(l.bbox, box, slack=6)]
         if sum(1 for l in inside if len(l.text.strip()) >= PROSE_CHARS) >= PROSE_LINES:
             continue  # a backdrop: its text is content and stays text
+        if d.fill_only and sum(1 for l in inside if len(l.text.split()) >= 2) >= BACKDROP_WORD_LINES:
+            continue  # solid fills with text on top: a banner, not a picture
         if sum(_area(l.bbox) for l in inside) < MAX_DRAWING_TEXT * _area(box):
             grown = _with_labels(box, lines, body)
-            edge = grown[0] <= SIDE_BANNER_EDGE
-            words = sum(1 for l in lines if _inside(l.bbox, grown, slack=6)
-                        and len(l.text.split()) >= 2)
-            if edge and words >= MAX_FIGURE_WORD_LINES:
-                continue  # a side banner with text on it: its lines stay text
             boxes.append(grown)
             if why is not None:
                 size = f"{round(grown[2] - grown[0])}×{round(grown[3] - grown[1])} pt"
-                why[grown] = (f"vector drawing of {d.paths} paths, {size}, "
-                              + ("not a side banner: fewer than "
-                                 f"{MAX_FIGURE_WORD_LINES} lines of words inside" if edge
-                                 else "not at the page's left edge"))
+                why[grown] = (f"vector drawing of {d.paths} paths ({d.outlines} outlined), "
+                              f"{size}, with outlines, not a solid backdrop")
     return boxes
 
 
