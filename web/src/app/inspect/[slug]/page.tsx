@@ -4,7 +4,6 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { LayoutInspector, type InspectNode, type InspectTrace } from "@/components/LayoutInspector";
 import { SAMPLE_DOCS } from "@/docs";
-import styles from "./page.module.css";
 
 export function generateStaticParams() {
   return SAMPLE_DOCS.map((d) => ({ slug: d.slug }));
@@ -71,8 +70,8 @@ async function pageLayout(slug: string, page: number) {
 
 export default function InspectPage(props: PageProps<"/inspect/[slug]">) {
   return (
-    <main className={styles.main}>
-      <Suspense fallback={<p>Loading layout…</p>}>
+    <main className="mx-auto max-w-[74rem] px-4 py-12">
+      <Suspense fallback={<p className="text-muted-foreground">Loading layout…</p>}>
         <Inspector params={props.params} searchParams={props.searchParams} />
       </Suspense>
     </main>
@@ -97,22 +96,24 @@ async function Inspector({
 
   return (
     <>
-      <h1>{doc.title}: layout inspector</h1>
-      <p className={styles.lede}>
+      <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">{doc.title}: layout inspector</h1>
+      <p className="mt-4 max-w-2xl text-lg text-muted-foreground">
         Each box is a piece of the page as reflow read it. Colours are roles; the details panel
         shows the engine, the confidence and the attributes behind each decision.
       </p>
-      <LayoutInspector
-        slug={slug}
-        title={doc.title}
-        page={requested}
-        pageCount={layout.pageCount}
-        width={layout.width}
-        height={layout.height}
-        image={`/docs/${slug}/pages/${String(requested).padStart(4, "0")}.webp`}
-        nodes={layout.nodes}
-        trace={layout.trace}
-      />
+      <div className="mt-8">
+        <LayoutInspector
+          slug={slug}
+          title={doc.title}
+          page={requested}
+          pageCount={layout.pageCount}
+          width={layout.width}
+          height={layout.height}
+          image={`/docs/${slug}/pages/${String(requested).padStart(4, "0")}.webp`}
+          nodes={layout.nodes}
+          trace={layout.trace}
+        />
+      </div>
     </>
   );
 }
