@@ -224,6 +224,21 @@ def test_an_outdented_sentence_continuation_stays_in_the_item(tmp_path):
     assert nodes[-1].role == Role.P and nodes[-1].text == "Next paragraph text."
 
 
+def test_an_indented_paragraph_after_a_bullet_item_is_not_part_of_it(tmp_path):
+    nodes = layout(tmp_path, [[
+        (60, 100, 10, "• First bullet that wraps"),
+        (72, 112, 10, "onto a second line."),
+        (60, 124, 10, "• Second bullet."),
+        (66, 140, 10, "An indented paragraph after the list."),
+        (60, 152, 10, "Its wrapped line returns to the margin."),
+    ]])
+    lists = [n for n in nodes if n.role == Role.LIST]
+    assert [c.text for c in lists[0].children] == [
+        "First bullet that wraps onto a second line.", "Second bullet."]
+    assert [n.text for n in nodes if n.role == Role.P] == [
+        "An indented paragraph after the list. Its wrapped line returns to the margin."]
+
+
 def test_number_finishing_a_hyphenated_word_is_not_a_marker(tmp_path):
     nodes = layout(tmp_path, [[
         body(100, "The bottleneck block is shown for ResNet-"),

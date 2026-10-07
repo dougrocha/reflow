@@ -97,6 +97,11 @@ BULLET_GLYPHS = "•◦▪▫●○■□‣⁃"  # unambiguous bullets: a list 
 # A wrapped line of a list item sits right of its marker by this many font sizes or more
 # (the hanging indent). A line at or left of the marker, with no marker, ends the item.
 HANGING_MIN = 0.5
+# A line belongs to a list item when it sits at the item's text x (the x of the first character
+# after the marker), within this share of the font size. Right of the marker is not enough: a
+# paragraph's first line can be indented just past the marker, and its later lines fall back.
+ALIGN_TOL = 0.3
+MIN_WRAPS = 2  # wrapped lines that must agree on an item text offset at one marker x
 ROMAN_VALUES = {"i": 1, "v": 5, "x": 10}
 
 
@@ -115,10 +120,6 @@ def _ends_hyphenated(text: str) -> bool:
     turns a line-end hyphen into a soft hyphen, so both spellings count."""
     t = text.rstrip()
     return len(t) >= 2 and t[-1] in "-" + SOFT_HYPHEN and t[-2].isalnum()
-
-
-def _ends_sentence(text: str) -> bool:
-    return text.rstrip()[-1:] in (".", "!", "?", ":", ";")
 
 
 def _roman(s: str) -> int:
@@ -552,13 +553,65 @@ def _split_around_spanning(lines: list[Line], gutter: tuple[float, float],
 
 # --- blocks ------------------------------------------------------------------------------
 
+def _at(x: float, text_x: float, size: float) -> bool:
+    """Whether x sits at a list item's text x (see ALIGN_TOL)."""
+    return abs(x - text_x) <= ALIGN_TOL * size
+
+
+def _wrap_offsets(lines: list[Line]) -> Counter[tuple[int, float]]:
+    """Hanging indents, counted by (marker x, offset): the distance from a marker line to the
+    line set right under it. A paragraph's first line just past a list's last item counts as a
+    stray, so no single page is trusted: the document's counts decide (see _text_offset)."""
+    offsets: Counter[tuple[int, float]] = Counter()
+    for prev, nxt in zip(lines, lines[1:]):
+        if not prev.text.strip() or not nxt.text.strip() or marker_of(prev.text) is None:
+            continue
+        d = nxt.x0 - prev.x0
+        if (HANGING_MIN * prev.size < d <= 3 * prev.size
+                and 0 <= nxt.top - prev.top <= 2 * prev.height):
+            offsets[(round(prev.x0), round(d * 2) / 2)] += 1
+    return offsets
+
+
+def _text_offset(marker_x: float, counts: Counter[tuple[int, float]]) -> float | None:
+    """How far a list item's text starts right of its marker at marker_x: the most common
+    hanging indent of items with a marker at that x across the document, when MIN_WRAPS lines
+    agree (one list keeps its tab stop); else the most common across all items; None when no
+    item wraps anywhere."""
+    at: Counter[float] = Counter()
+    everyone: Counter[float] = Counter()
+    for (x, d), n in counts.items():
+        everyone[d] += n
+        if x == round(marker_x):
+            at[d] += n
+    if at and at.most_common(1)[0][1] >= MIN_WRAPS:
+        return at.most_common(1)[0][0]
+    return everyone.most_common(1)[0][0] if everyone else None
+
+
+def _leaves_item(piece: Block, line: Line, text_x: float | None) -> bool:
+    """Whether `line` is no longer the text of the list item `piece`. It stays when it sits at
+    the item's text x, or when it starts in lowercase directly under the item and in the same
+    column (a sentence the layout carried on). Anything else (a first-line indent, a line left
+    of the marker) starts the next paragraph."""
+    last = piece.lines[-1]
+    if text_x is not None and _at(line.x0, text_x, piece.first.size):
+        return False
+    gap = line.top - last.bottom
+    under = (-last.height < gap <= 0.5 * last.size
+             and line.x0 < last.x1 and last.x0 < line.x1)
+    return not (line.text.strip()[:1].islower() and under)
+
+
 def break_reason(prev: Line, line: Line, starts: bool | None = None,
-                 marker_x: float | None = None) -> str | None:
+                 text_x: float | None = None, item: bool = False) -> str | None:
     """Why `line` starts a new block after `prev`, or None if it continues the block.
     `starts` says whether the line begins with a list marker (make_blocks decides that
-    with the line before it; by default the marker alone decides). `marker_x` is the x of
-    the marker that opens prev's block, when that block may be a list item: a line set
-    right of it is the item's hanging indent, not the first-line indent of a new paragraph."""
+    with the line before it; by default the marker alone decides). `text_x` is the x where
+    the text of the list item that prev's block may open starts: a line set at that x is the
+    item's hanging indent, not the first-line indent of a new paragraph. `item` says prev's
+    block opens with a marker: a lowercase line set directly under it carries its sentence on
+    (its x is checked later, see _leaves_item)."""
     if is_contents_entry(line.text):
         return "contents entry"
     if is_contents_entry(prev.text):
@@ -572,8 +625,11 @@ def break_reason(prev: Line, line: Line, starts: bool | None = None,
         return f"gap of {gap:.1f} pt is more than half the font size"
     if gap < -prev.height:
         return "jumps back up the page (new column)"
-    hanging = marker_x is not None and line.x0 > marker_x + HANGING_MIN * prev.size
-    if (not hanging and line.top >= prev.top + 0.5 * prev.height
+    hanging = text_x is not None and _at(line.x0, text_x, prev.size)
+    carried = (item and line.text.strip()[:1].islower()
+               and -prev.height < gap <= 0.5 * prev.size
+               and line.x0 < prev.x1 and prev.x0 < line.x1)
+    if (not hanging and not carried and line.top >= prev.top + 0.5 * prev.height
             and line.x0 - prev.x0 > 0.8 * max(prev.size, line.size)):
         return "first-line indent"
     if starts is None:
@@ -583,9 +639,13 @@ def break_reason(prev: Line, line: Line, starts: bool | None = None,
     return None
 
 
-def make_blocks(lines: list[Line]) -> list[Block]:
+def make_blocks(lines: list[Line], counts: Counter[tuple[int, float]] | None = None
+                ) -> list[Block]:
     """Group lines into blocks. A line that starts with a list marker begins a block; whether
-    that block is a list item is decided afterwards, from the blocks around it."""
+    that block is a list item is decided afterwards, from the blocks around it. `counts` is
+    the document's hanging indents (see _wrap_offsets); by default this page's own."""
+    if counts is None:
+        counts = _wrap_offsets(lines)
     blocks: list[Block] = []
     prev_text = ""
     for line in lines:
@@ -595,24 +655,26 @@ def make_blocks(lines: list[Line]) -> list[Block]:
         prev_text = line.text
         if blocks:
             head = blocks[-1]
+            offset = _text_offset(head.first.x0, counts) if head.marker else None
+            text_x = head.first.x0 + offset if offset is not None else None
             reason = break_reason(head.lines[-1], line, starts=marker is not None,
-                                  marker_x=head.first.x0 if head.marker else None)
+                                  text_x=text_x, item=head.marker is not None)
         else:
             reason = "first line of the region"
         if reason is None:
             blocks[-1].lines.append(line)
         else:
             blocks.append(Block([line], why=reason, marker=marker))
-    return _list_items(blocks)
+    return _list_items(blocks, counts)
 
 
-def _list_items(blocks: list[Block]) -> list[Block]:
+def _list_items(blocks: list[Block], counts: Counter[tuple[int, float]]) -> list[Block]:
     """Mark the blocks that are list items, and end each item where its list ends. A marker
     is a list only with list context: it runs with the next or previous block's consecutive
-    marker (1. 2. / a. b.), or it is followed by a hanging indent (its wrapped lines sit
-    right of the marker). Bullet glyphs stand alone. Initials ("R. M. Hazen") and section
-    numbers need a run of their own. Inside an item, a line at or left of the marker with
-    no marker of its own is the next paragraph, not part of the item."""
+    marker (1. 2. / a. b.), or it is followed by a hanging indent (its wrapped lines sit at
+    the item's text x, see _text_offset, right of the marker). Bullet glyphs stand alone. Initials
+    ("R. M. Hazen") and section numbers need a run of their own. Inside an item, only lines
+    at the item's text x (or a lowercase line carried on directly under it) belong to it."""
     # Chains of consecutive markers: each follows the one before it, with at most one other
     # block between (a body paragraph under each numbered heading, a column's fragment).
     chains: list[list[int]] = []
@@ -629,8 +691,9 @@ def _list_items(blocks: list[Block]) -> list[Block]:
     for i in cands:
         b, m = blocks[i], blocks[i].marker
         run = in_chain[i] >= 2
-        hanging = (len(b.lines) >= 2
-                   and b.lines[1].x0 > b.lines[0].x0 + HANGING_MIN * b.lines[0].size)
+        offset = _text_offset(b.first.x0, counts)
+        hanging = (len(b.lines) >= 2 and offset is not None
+                   and _at(b.lines[1].x0, b.first.x0 + offset, b.first.size))
         # "R. M. Hazen" is an initial, never a marker, unless a run of three spells out a
         # sequence (a worksheet's lines A to E); "a. You" needs its run.
         if m.initial and m.text.strip("().").isupper():
@@ -662,17 +725,15 @@ def _list_items(blocks: list[Block]) -> list[Block]:
         if not b.item:
             out.append(b)
             continue
+        offset = _text_offset(b.first.x0, counts)
+        text_x = b.first.x0 + offset if offset is not None else None
         piece = Block([b.lines[0]], why=b.why, marker=b.marker, item=True)
         for line in b.lines[1:]:
-            ends = line.x0 <= b.first.x0 + HANGING_MIN * b.first.size
-            # A line after one that does not end a sentence goes on with it, wherever it sits
-            # (the rest of a hyphenated word, a sentence the item's layout outdents)
-            carries_on = (line.text.strip()[:1].islower()
-                          or not _ends_sentence(piece.lines[-1].text))
-            if (piece.item and ends and not carries_on
-                    and piece.text[len(b.marker.text):].strip()):
+            if piece.item and _leaves_item(piece, line, text_x):
+                if not piece.text[len(b.marker.text):].strip():
+                    piece.item = False  # a marker with no words after it is a paragraph
                 out.append(piece)
-                piece = Block([line], why="ends the list item: a line at the marker's x")
+                piece = Block([line], why="ends the list item: not at the item's text x")
             else:
                 piece.lines.append(line)
         out.append(piece)
@@ -993,6 +1054,11 @@ def analyze(pages: list[PageContent],
     artifacts = set(reasons)
     legend = find_legend(pages)
     marks: dict[int, str] = {}  # id(line) → what the icon beside it means
+    # Hanging indents across the whole document, by marker x (see _text_offset).
+    document_offsets: Counter[tuple[int, float]] = Counter()
+    for page in pages:
+        lines = [l for l in page.lines if id(l) not in artifacts]
+        document_offsets += _wrap_offsets(xy_cut(merge_list_markers(lines), body * 1.2)[0])
 
     # First pass: blocks per page, so heading styles can be ranked across the document.
     page_blocks: list[tuple[PageContent, list[Block], list[BBox], list[TableData], int,
@@ -1016,7 +1082,7 @@ def analyze(pages: list[PageContent],
                               for t in page_tables)]
         content = [l for l in lines if not any(_inside(l.bbox, f, slack=6) for f in figures)]
         ordered, columns = xy_cut(merge_list_markers(content), body * 1.2)
-        blocks = attach_continued(make_blocks(ordered),
+        blocks = attach_continued(make_blocks(ordered, document_offsets),
                                   [l for l in page.lines if id(l) in artifacts])
         if info is not None:
             info.setdefault("pages", {})[page.number] = {
