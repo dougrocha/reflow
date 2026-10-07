@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { normalizeManifest } from "@/reflow/core";
 import type { ReviewItem } from "@/lib/review";
-import type { InspectNode } from "@/components/LayoutInspector";
+import type { InspectNode } from "@/lib/inspect";
 
 // Reads of the converted documents in public/docs/<slug>/. The output only changes when
 // `bun run docs:build` runs, so each read is cached; restart `next dev` after rebuilding.
