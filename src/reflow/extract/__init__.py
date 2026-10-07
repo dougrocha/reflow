@@ -174,14 +174,35 @@ def page_lines(page: pdfium.PdfPage, number: int) -> list[Line]:
     return lines
 
 
-def extract_lines(path: Path) -> Iterator[list[Line]]:
-    """Yield the lines of each page, in page order."""
+@dataclass
+class PageContent:
+    number: int
+    width: float
+    height: float
+    lines: list[Line]
+    images: list[BBox]  # image objects on the page, top-left coordinates
+
+
+def page_images(page: pdfium.PdfPage) -> list[BBox]:
+    left, _, _, top_edge = page.get_cropbox()
+    boxes = []
+    for obj in page.get_objects(filter=[pdfium_c.FPDF_PAGEOBJ_IMAGE]):
+        x0, y0, x1, y1 = obj.get_bounds()
+        boxes.append((round(x0 - left, 2), round(top_edge - y1, 2),
+                      round(x1 - left, 2), round(top_edge - y0, 2)))
+    return boxes
+
+
+def extract_pages(path: Path) -> Iterator[PageContent]:
+    """Yield each page's lines and image boxes, in page order."""
     doc = pdfium.PdfDocument(path)
     try:
         for i in range(len(doc)):
             page = doc[i]
             try:
-                yield page_lines(page, i + 1)
+                width, height = page.get_size()
+                yield PageContent(i + 1, width, height, page_lines(page, i + 1),
+                                  page_images(page))
             finally:
                 page.close()
     finally:
