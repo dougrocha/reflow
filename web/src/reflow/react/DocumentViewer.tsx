@@ -1,15 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import Link from "next/link";
-import { BookOpenText, ChevronDown, Download, FileText, Printer } from "lucide-react";
-import { resolve, type ManifestPage } from "../core";
+import { BookOpenText, Download, FileText, ListTree, Printer, X } from "lucide-react";
+import { resolve, type ManifestPage, type TocEntry } from "../core";
 import { useReflowDocument, type ViewMode } from "./useReflowDocument";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { ErrorState } from "@/components/app/error-state";
 import { cn } from "@/lib/utils";
 import { pageText } from "@/lib/pages";
 import { CARD_CLASS as CARD, TRANSCRIPT_CLASS as TRANSCRIPT } from "./transcript-style";
@@ -18,33 +18,35 @@ import { ViewModeToggle } from "./ViewModeToggle";
 type Props = {
   /** URL of a reflow output directory, e.g. "/docs/resnet/". */
   base: string;
-  /** Show a close button (when the viewer is in a dialog). */
+  /** Dialog mode: shows a title row with the document title (titleId) and a Close button. */
   onClose?: () => void;
-  /** id for the document title, so a dialog can use it as its accessible name. */
+  /** id for the dialog's accessible name. Only used in dialog mode. */
   titleId?: string;
   /** Page to jump to once the document has loaded (the /view page's ?page=N). */
   initialPage?: number;
-  /**
-   * Link to the inspector for a page. Optional, so the viewer stays reusable: when it is
-   * not given, the toolbar has no inspector link. A function cannot cross from a server
-   * component, so a client wrapper passes it.
-   */
-  inspectHref?: (page: number) => string;
+  /** Called when the page at the reading line changes. */
+  onPageChange?: (page: number) => void;
 };
 
-// Outline depth shown in the side panel.
+// Outline depth shown in the contents.
 const OUTLINE_DEPTH = 3;
 
-export function DocumentViewer({ base, onClose, titleId, initialPage, inspectHref }: Props) {
+export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChange }: Props) {
   const doc = useReflowDocument(base);
   const { manifest, error, pages, ensurePage, loadAll, mode, setMode } = doc;
   const fallbackId = useId();
   const headingId = titleId ?? `${fallbackId}-title`;
+  const contentsId = `${fallbackId}-contents`;
   const scroller = useRef<HTMLDivElement>(null);
-  const [current, setCurrent] = useState(1);
+  const [current, setCurrent] = useState(initialPage ?? 1);
   const [status, setStatus] = useState("");
   const [loadingAll, setLoadingAll] = useState(false);
+  const [contentsOpen, setContentsOpen] = useState(false);
+  const pickedFromSheet = useRef(false);
   const initialDone = useRef(false);
+
+  // Tell the page (the workspace header's view switch) which page is at the reading line.
+  useEffect(() => { onPageChange?.(current); }, [current, onPageChange]);
 
   // Load chunks as their pages come near, and track the page at the reading line.
   useEffect(() => {
@@ -108,10 +110,31 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, inspectHre
     }
   };
 
+  // Choosing an entry in the sheet jumps to it; the sheet must not then return focus to its
+  // trigger, because goTo has moved focus to the page label.
+  const pickFromSheet = (page: number, id: string) => {
+    pickedFromSheet.current = true;
+    setContentsOpen(false);
+    goTo(page, id);
+  };
+
   if (error) {
     return (
-      <div className="flex h-full min-h-0 flex-col bg-background text-foreground">
-        <p role="alert" className="p-8 text-destructive">This document could not be loaded ({error}).</p>
+      <div className="flex min-h-0 flex-1 flex-col bg-background text-foreground">
+        {onClose ? (
+          <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b px-3">
+            <h2 id={headingId} className="truncate type-label font-semibold">Document unavailable</h2>
+            <Button type="button" variant="outline" onClick={onClose}><X aria-hidden="true" />Close</Button>
+          </div>
+        ) : null}
+        <div className="grid flex-1 place-items-center p-6">
+          <ErrorState
+            title="This document could not be loaded"
+            description={`Its transcript files did not load (${error}). Try again in a moment.`}
+            onRetry={() => window.location.reload()}
+            homeHref={onClose ? undefined : "/"}
+          />
+        </div>
       </div>
     );
   }
@@ -120,95 +143,137 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, inspectHre
   const transcript = resolve(base, "index.html");
   const outline = manifest?.toc.filter((e) => e.level <= OUTLINE_DEPTH) ?? [];
   const allLoaded = manifest ? manifest.pages.every((p) => p.number in pages) : false;
+  const contentsProps = {
+    pageCount: manifest?.pageCount ?? null,
+    outline,
+    tocComplete: manifest?.tocComplete ?? true,
+    original,
+    transcript,
+    allLoaded,
+    loadingAll,
+    onLoadAll,
+  };
 
   return (
-    <div lang={manifest?.lang} className="flex h-full min-h-0 flex-col bg-background text-foreground">
+    <div lang={manifest?.lang} className="relative flex min-h-0 flex-1 flex-col bg-background text-foreground">
+      {onClose ? (
+        <div className="flex h-12 shrink-0 items-center gap-2 border-b px-3">
+          <h2 id={headingId} className="min-w-0 flex-1 truncate type-label font-semibold">{manifest?.title ?? "Loading…"}</h2>
+          <Button type="button" variant="outline" onClick={onClose}>
+            <X aria-hidden="true" />
+            Close<span className="sr-only"> document viewer</span>
+          </Button>
+        </div>
+      ) : null}
+
       <div role="toolbar" aria-label="Document view"
-           className="sticky top-0 z-10 flex flex-wrap items-center gap-x-6 gap-y-2 border-b bg-background px-4 py-2">
+           className="flex h-11 shrink-0 items-center gap-2 border-b bg-background px-2 sm:px-3">
+        <Sheet
+          open={contentsOpen}
+          onOpenChange={(open) => { if (open) pickedFromSheet.current = false; setContentsOpen(open); }}
+        >
+          <SheetTrigger
+            render={<Button variant="outline" size="icon-lg" aria-label="Contents" className="lg:hidden" />}
+          >
+            <ListTree aria-hidden="true" />
+          </SheetTrigger>
+          <SheetContent
+            side="left"
+            className="!w-[min(22rem,90vw)] gap-0 overflow-y-auto p-5"
+            finalFocus={() => !pickedFromSheet.current}
+          >
+            <SheetHeader className="p-0 pb-3">
+              <SheetTitle className="type-h4">Contents</SheetTitle>
+            </SheetHeader>
+            <Contents {...contentsProps} onPick={pickFromSheet} />
+          </SheetContent>
+        </Sheet>
         <ViewModeToggle<ViewMode>
           value={mode}
           onChange={setMode}
           options={[
-            { value: "transcript", label: "Accessible transcript", icon: <BookOpenText aria-hidden="true" /> },
-            { value: "original", label: "Original pages", icon: <FileText aria-hidden="true" /> },
+            { value: "transcript", label: "Accessible transcript", shortLabel: "Transcript", icon: <BookOpenText aria-hidden="true" /> },
+            { value: "original", label: "Original pages", shortLabel: "Pages", icon: <FileText aria-hidden="true" /> },
           ]}
         />
         <PageJump current={current} count={manifest?.pageCount ?? 0} onGo={goTo} />
-        {inspectHref && (
-          <Link href={inspectHref(current)} className={buttonVariants({ variant: "outline", size: "sm" })}>
-            Inspect this page
-          </Link>
-        )}
-        {onClose && (
-          <Button type="button" variant="outline" size="sm" className="ml-auto" onClick={onClose}>
-            Close<span className="sr-only"> document viewer</span>
-          </Button>
-        )}
       </div>
 
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_20rem] grid-rows-[minmax(0,1fr)] max-[52rem]:grid-cols-[minmax(0,1fr)] max-[52rem]:grid-rows-[auto_minmax(0,1fr)]">
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] lg:grid-cols-[18rem_minmax(0,1fr)]">
+        <aside aria-labelledby={contentsId} className="relative hidden min-h-0 flex-col overflow-y-auto border-r bg-card p-5 lg:flex">
+          <h2 id={contentsId} className="type-h4 mb-3">Contents</h2>
+          <Contents {...contentsProps} onPick={(page, id) => goTo(page, id)} />
+        </aside>
+
+        {/* relative: the sr-only labels inside must not escape this scroller (that would scroll the window). */}
         <div ref={scroller} tabIndex={-1}
-             className="flex min-h-0 flex-col gap-6 overflow-y-auto bg-muted/40 px-[clamp(.5rem,3vw,2rem)] pt-4 pb-16 focus:outline-none">
+             className="relative flex min-h-0 flex-col gap-6 overflow-y-auto bg-muted/40 px-2 pt-4 pb-16 focus:outline-none sm:px-4 lg:px-8">
           {!manifest && <p aria-busy="true" className="p-8 text-muted-foreground">Loading document…</p>}
           {manifest?.pages.map((p) => (
             <PageCard key={p.number} page={p} base={base} mode={mode}
                       html={pages[p.number]} count={manifest.pageCount} />
           ))}
         </div>
+      </div>
 
-        <aside aria-labelledby={headingId}
-               className="flex min-h-0 flex-col overflow-y-auto border-l bg-card p-5 max-[52rem]:order-first max-[52rem]:max-h-[40vh] max-[52rem]:border-x-0 max-[52rem]:border-t-0 max-[52rem]:border-b">
-          <h2 id={headingId} className="text-lg leading-snug font-semibold">{manifest?.title ?? "Loading…"}</h2>
-          {manifest && <p className="mt-1 text-sm text-muted-foreground">{manifest.pageCount} pages</p>}
+      {/* Always mounted (outside the aside and the sheet), so announcements are never lost. */}
+      <p className="sr-only" role="status" aria-live="polite">{status}</p>
+    </div>
+  );
+}
 
-          {outline.length > 0 && (
-            <>
-              <Separator className="my-4" />
-              <Collapsible defaultOpen>
-                <CollapsibleTrigger
-                  render={<Button variant="ghost" className="group w-full justify-between px-2 font-semibold" />}
-                >
-                  Document outline
-                  <ChevronDown aria-hidden="true" className="transition-transform group-aria-expanded:rotate-180 motion-reduce:transition-none" />
-                </CollapsibleTrigger>
-                <CollapsibleContent>
-                  <ol role="list" className="mt-2 space-y-1 text-sm">
-                    {outline.map((e) => (
-                      <li key={e.id} style={{ paddingLeft: `${(e.level - 2) * 0.9}rem` }}>
-                        <a href={`#${e.id}`} onClick={(ev) => { ev.preventDefault(); goTo(e.page, e.id); }}>
-                          {e.text}
-                        </a>
-                      </li>
-                    ))}
-                  </ol>
-                  {!manifest?.tocComplete && (
-                    <p className="mt-3 text-sm text-muted-foreground">Only the main sections are listed. Use “Load entire document” and your browser’s find, or a screen reader’s heading list, to reach every entry.</p>
-                  )}
-                </CollapsibleContent>
-              </Collapsible>
-            </>
-          )}
-
-          <Separator className="my-4" />
-          <div className="grid gap-2">
-            {original && (
-              <a className={buttonVariants({ variant: "default" })} href={original} download>
-                <Download aria-hidden="true" />
-                Download original PDF
-              </a>
-            )}
-            <a className={buttonVariants({ variant: "outline" })} href={transcript} target="_blank" rel="noopener">
-              <Printer aria-hidden="true" />
-              Open printable transcript<span className="sr-only"> (opens in a new tab)</span>
-            </a>
-            {manifest && !allLoaded && (
-              <Button type="button" variant="outline" onClick={onLoadAll} disabled={loadingAll}>
-                Load entire document
-              </Button>
-            )}
-          </div>
-          <p className="sr-only" role="status" aria-live="polite">{status}</p>
-        </aside>
+function Contents({
+  pageCount, outline, tocComplete, original, transcript, allLoaded, loadingAll, onLoadAll, onPick,
+}: {
+  pageCount: number | null;
+  outline: TocEntry[];
+  tocComplete: boolean;
+  original: string | null;
+  transcript: string;
+  allLoaded: boolean;
+  loadingAll: boolean;
+  onLoadAll: () => void;
+  onPick: (page: number, id: string) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-4">
+      {pageCount ? <p className="type-small text-muted-foreground">{pageCount.toLocaleString("en-US")} pages</p> : null}
+      {outline.length > 0 ? (
+        <nav aria-label="Document outline">
+          <ol role="list" className="space-y-0.5 type-small">
+            {outline.map((e) => (
+              <li key={e.id} style={{ paddingLeft: `${Math.max(0, e.level - 2) * 0.9}rem` }}>
+                <a href={`#${e.id}`} className="inline-block rounded-sm py-1 underline-offset-4 hover:underline"
+                   onClick={(ev) => { ev.preventDefault(); onPick(e.page, e.id); }}>
+                  {e.text}
+                </a>
+              </li>
+            ))}
+          </ol>
+          {!tocComplete ? (
+            <p className="mt-3 type-small text-muted-foreground">
+              Only the main sections are listed. Use &ldquo;Load entire document&rdquo; and your browser&rsquo;s find, or a screen reader&rsquo;s heading list, to reach every entry.
+            </p>
+          ) : null}
+        </nav>
+      ) : null}
+      <Separator />
+      <div className="grid gap-2">
+        {original ? (
+          <a className={buttonVariants()} href={original} download>
+            <Download aria-hidden="true" />
+            Download PDF
+          </a>
+        ) : null}
+        <a className={buttonVariants({ variant: "outline" })} href={transcript} target="_blank" rel="noopener">
+          <Printer aria-hidden="true" />
+          Printable transcript<span className="sr-only"> (opens in a new tab)</span>
+        </a>
+        {pageCount && !allLoaded ? (
+          <Button type="button" variant="outline" onClick={onLoadAll} disabled={loadingAll}>
+            Load entire document
+          </Button>
+        ) : null}
       </div>
     </div>
   );
@@ -218,13 +283,13 @@ function PageJump({ current, count, onGo }: { current: number; count: number; on
   const [value, setValue] = useState("");
   const id = useId();
   return (
-    <form className="flex items-center gap-1.5 text-sm"
+    <form className="flex items-center gap-1.5 whitespace-nowrap"
           onSubmit={(e) => { e.preventDefault(); const n = parseInt(value, 10); if (n) onGo(n); setValue(""); }}>
       <Label htmlFor={id} className="sr-only">Go to PDF page number</Label>
       <Input id={id} inputMode="numeric" pattern="[0-9]*" placeholder={String(current)}
              value={value} onChange={(e) => setValue(e.target.value)}
-             className="h-7 w-16 text-right tabular-nums" />
-      <span aria-hidden="true">/ {count}</span>
+             className="h-8 w-16 text-right tabular-nums" />
+      <span aria-hidden="true" className="type-small text-muted-foreground tabular-nums">of {count}</span>
       <span className="sr-only">of {count}. Current PDF page {current}.</span>
     </form>
   );
@@ -235,9 +300,10 @@ function PageCard({ page, base, mode, html, count }: {
 }) {
   const ratio = `${page.width} / ${page.height}`;
   return (
-    <div className="mx-auto w-full max-w-[50rem] [content-visibility:auto]" data-page={page.number}
+    <div className={cn("mx-auto w-full [content-visibility:auto]", mode === "original" ? "max-w-[64rem]" : "max-w-[48rem]")}
+         data-page={page.number}
          style={{ containIntrinsicSize: `auto ${mode === "original" ? 1000 : 700}px` }}>
-      <p className="mb-2 scroll-mt-4 text-center text-sm text-muted-foreground" data-page-label>
+      <p className="mb-2 scroll-mt-4 text-center type-small text-muted-foreground" data-page-label>
         Page {pageText(page.number, page.label)}<span className="sr-only"> of {count}</span>
       </p>
       {mode === "original" ? (
