@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { Suspense } from "react";
 import { notFound } from "next/navigation";
-import { LayoutInspector, type InspectNode } from "@/components/LayoutInspector";
+import { LayoutInspector, type InspectNode, type InspectTrace } from "@/components/LayoutInspector";
 import { SAMPLE_DOCS } from "@/docs";
 import styles from "./page.module.css";
 
@@ -11,6 +12,10 @@ export function generateStaticParams() {
 
 // Every node of document.json that sits on one page and has a box, flattened. The tree is
 // what reflow decided: the role, which engine made it, its confidence and its attributes.
+//
+// Cost: this parses the whole document.json for each page that is not cached yet. That is
+// fine for the sample set, but the largest files are tens of MB; a per-page layout file
+// written by docs:build would make this a small read.
 async function pageLayout(slug: string, page: number) {
   "use cache";
   const document = JSON.parse(
@@ -46,17 +51,43 @@ async function pageLayout(slug: string, page: number) {
   };
   walk(document.root);
 
+  // trace.json (written by the heuristic engine) holds every line of the page, with the
+  // reason it was dropped, plus the reading-order split. Older output has no trace.
+  const trace: InspectTrace | null = await readFile(
+    join(process.cwd(), "public/docs", slug, "trace.json"), "utf8",
+  )
+    .then((t) => JSON.parse(t).pages?.[String(page)] ?? null)
+    .then((p: InspectTrace | null) => (p ? { lines: p.lines, split: p.split, gutters: p.gutters } : null))
+    .catch(() => null);
+
   return {
     pageCount: document.pages.length,
     width: size.width as number,
     height: size.height as number,
     nodes,
+    trace,
   };
 }
 
-export default async function InspectPage(props: PageProps<"/inspect/[slug]">) {
-  const { slug } = await props.params;
-  const { page: pageParam } = await props.searchParams;
+export default function InspectPage(props: PageProps<"/inspect/[slug]">) {
+  return (
+    <main className={styles.main}>
+      <Suspense fallback={<p>Loading layout…</p>}>
+        <Inspector params={props.params} searchParams={props.searchParams} />
+      </Suspense>
+    </main>
+  );
+}
+
+async function Inspector({
+  params,
+  searchParams,
+}: {
+  params: PageProps<"/inspect/[slug]">["params"];
+  searchParams: PageProps<"/inspect/[slug]">["searchParams"];
+}) {
+  const { slug } = await params;
+  const { page: pageParam } = await searchParams;
   const doc = SAMPLE_DOCS.find((d) => d.slug === slug);
   if (!doc) notFound();
 
@@ -65,7 +96,7 @@ export default async function InspectPage(props: PageProps<"/inspect/[slug]">) {
   if (!layout) notFound();
 
   return (
-    <main className={styles.main}>
+    <>
       <h1>{doc.title}: layout inspector</h1>
       <p className={styles.lede}>
         Each box is a piece of the page as reflow read it. Colours are roles; the details panel
@@ -80,7 +111,8 @@ export default async function InspectPage(props: PageProps<"/inspect/[slug]">) {
         height={layout.height}
         image={`/docs/${slug}/pages/${String(requested).padStart(4, "0")}.webp`}
         nodes={layout.nodes}
+        trace={layout.trace}
       />
-    </main>
+    </>
   );
 }
