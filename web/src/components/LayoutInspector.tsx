@@ -234,7 +234,7 @@ export function LayoutInspector({
                 {active.text ? <p className="whitespace-pre-wrap">{active.text}</p> : null}
                 {Array.isArray(active.attrs.why) ? (
                   <div>
-                    <h3 className="mb-1 font-medium">Why</h3>
+                    <h3 className="mb-1 text-sm font-medium">Why</h3>
                     <ul className="list-disc space-y-1 pl-5">
                       {(active.attrs.why as string[]).map((reason) => (
                         <li key={reason}>{reason}</li>

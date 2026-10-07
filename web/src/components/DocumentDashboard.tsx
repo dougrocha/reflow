@@ -162,7 +162,7 @@ function DocumentCard({ doc }: { doc: DashboardDoc }) {
     <Card>
       <CardHeader>
         <CardTitle>
-          <h3>{doc.title}</h3>
+          <h3 className="text-base leading-snug font-medium">{doc.title}</h3>
         </CardTitle>
         <CardDescription>
           {doc.pages ? `${doc.pages} pages` : "Not converted yet"}
@@ -196,7 +196,7 @@ function DocumentCard({ doc }: { doc: DashboardDoc }) {
                   <h4 className="mb-1 flex items-center gap-2 font-medium">
                     {type} <Badge variant="outline">{group.length}</Badge>
                   </h4>
-                  <ul className="space-y-2 text-sm">
+                  <ul role="list" className="space-y-2 text-sm">
                     {group.map((item) => (
                       <li key={item.id} className="flex flex-wrap items-center gap-2">
                         <span>
