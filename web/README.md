@@ -5,7 +5,7 @@ wrapped by `<ReflowLinks>`, opens converted PDFs in the viewer.
 
 ```sh
 bun install
-REFLOW_ALT_TEXT=none bun run docs:build resnet fw9   # convert samples into public/docs/
+bun run docs:build resnet fw9   # convert samples into public/docs/
 bun run dev
 ```
 
