@@ -17,6 +17,7 @@ from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
+from statistics import median
 
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
@@ -27,6 +28,8 @@ from reflow.model import BBox
 # Characters further apart than this many font sizes start a new segment, so text
 # side by side in columns or table cells isn't glued into one line.
 SEGMENT_GAP = 1.5
+# Characters on each side of a gap that are sampled for the run's letter spacing.
+TRACK_WINDOW = 4
 # A character overlapping the current line vertically by less than this fraction of
 # its height starts a new line, even when pdfium didn't insert a line break.
 MIN_LINE_OVERLAP = 0.3
@@ -86,6 +89,7 @@ class _Char:
     space_before: bool
     unicode_error: bool
     rotated: bool
+    run: int | None  # the text object (one show operator) this character belongs to
 
 
 def program_style(data: bytes) -> tuple[int | None, bool]:
@@ -213,12 +217,14 @@ def _chars(page: pdfium.PdfPage) -> Iterator[_Char | None]:
             x0, y0, x1, y1 = textpage.get_charbox(i, loose=True)
             font, bold, italic = fonts.lookup(textpage, i, matrix)
             angle = _char_angle(textpage, i, matrix)
+            obj = pdfium_c.FPDFText_GetTextObject(textpage, i)
             yield _Char(
                 ch=ch, x0=x0 - left, top=top_edge - y1, x1=x1 - left, bottom=top_edge - y0,
                 size=_font_size(textpage, i, matrix),
                 bold=bold, italic=italic, font=font, space_before=space,
                 unicode_error=bool(pdfium_c.FPDFText_HasUnicodeMapError(textpage, i)),
                 rotated=min(angle, 2 * math.pi - angle) > 0.05,
+                run=ctypes.cast(obj, ctypes.c_void_p).value if obj else None,
             )
             space = False
     finally:
@@ -244,9 +250,35 @@ def _font_size(textpage, i: int, matrix) -> float:
     return round(size, 1)
 
 
-def _starts_new_line(cur: list[_Char], c: _Char) -> bool:
+def _tracking(chars: list[_Char | None], i: int) -> float:
+    """The run's own letter spacing (tracking, the PDF Tc operator) near chars[i]: the median
+    gap between neighbouring characters of the same text object on the same line, leaving out
+    the gap being judged. Tracking is set per show operator, so gaps between separate text
+    objects (a row of separately placed tick labels) never count. Untracked text is near zero."""
+    here = chars[i]
+    prev = chars[i - 1] if i else None
+    if here is None or prev is None or prev.run is None or prev.run != here.run:
+        return 0.0  # the gap being judged crosses text objects: no run to take spacing from
+    gaps = []
+    for k in range(max(1, i - TRACK_WINDOW), min(len(chars), i + TRACK_WINDOW + 1)):
+        a, b = chars[k - 1], chars[k]
+        if k == i or a is None or b is None or a.rotated or b.rotated:
+            continue
+        if a.run != here.run or b.run != here.run:
+            continue
+        if min(a.bottom, b.bottom) - max(a.top, b.top) <= 0:
+            continue  # not on the same line
+        gap = b.x0 - a.x1
+        if gap >= -0.5 * max(a.size, b.size, 1.0):
+            gaps.append(gap)
+    return max(median(gaps), 0.0) if gaps else 0.0
+
+
+def _starts_new_line(cur: list[_Char], c: _Char, tracking: float = 0.0) -> bool:
     prev = cur[-1]
-    if c.x0 - prev.x1 > SEGMENT_GAP * max(c.size, prev.size, 1.0):
+    # Tracking widens every gap by Tc, and a word gap by about twice that, so the limit
+    # grows with the run's spacing instead of staying at a fixed fraction of the font size.
+    if c.x0 - prev.x1 > SEGMENT_GAP * max(c.size, prev.size, 1.0) + 2 * tracking:
         return True
     top = min(ch.top for ch in cur)
     bottom = max(ch.bottom for ch in cur)
@@ -287,7 +319,8 @@ def page_lines(page: pdfium.PdfPage, number: int) -> list[Line]:
             lines.append(_make_line(number, cur))
             cur = []
 
-    for c in _chars(page):
+    chars = list(_chars(page))
+    for i, c in enumerate(chars):
         if c is None:
             broke = True
             continue
@@ -295,7 +328,7 @@ def page_lines(page: pdfium.PdfPage, number: int) -> list[Line]:
             flush()
         elif cur and c.rotated:
             pass  # rotated runs stay one line; our row geometry doesn't apply to them
-        elif cur and _starts_new_line(cur, c):
+        elif cur and _starts_new_line(cur, c, _tracking(chars, i)):
             flush()
         elif cur and broke and c.x0 < cur[-1].x1 - 0.5:
             flush()  # a real break: the text went back left
