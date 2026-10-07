@@ -119,6 +119,9 @@ def find_artifacts(pages: list[PageContent]) -> set[int]:
             if line.rotated:
                 artifacts.add(id(line))
                 continue
+            if not any(ch.isalnum() for ch in line.text):
+                artifacts.add(id(line))  # rules and icons drawn with text: "____", "!"
+                continue
             key = _margin_key(line, page.height)
             if key is not None and (running(key) or PAGE_NUMBER.match(line.text.strip())):
                 artifacts.add(id(line))
@@ -328,28 +331,66 @@ def heading_style(block: Block, body: float, blocks: list[Block]) -> tuple[float
     return None
 
 
-def heading_levels(styles: Iterable[tuple[float, bool]]) -> dict[tuple[float, bool], int]:
-    """Rank heading styles: larger first, bold before regular at the same size. 1 = top."""
-    ranked = sorted(set(styles), key=lambda s: (-s[0], not s[1]))
-    return {s: min(i + 1, 6) for i, s in enumerate(ranked)}
+HEADING_ROLES = [Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6]
+# A heading style gets its own level only if this share of headings (and at least 2)
+# use it; one-off cover text and decorative numbers would otherwise take the top levels.
+FREQUENT_STYLE = 0.002
+MIN_HEADINGS_FOR_FILTER = 20  # short documents: every style counts
+
+
+def heading_levels(styles: Counter) -> dict[tuple[float, bool], int]:
+    """Map heading styles to levels 2-6 (level 1 is reserved for the document title).
+    Frequent styles are ranked larger first, bold before regular at the same size;
+    rare styles take the level of the frequent style closest in size."""
+    total = sum(styles.values())
+    min_uses = max(2, FREQUENT_STYLE * total) if total >= MIN_HEADINGS_FOR_FILTER else 1
+    frequent = sorted((st for st, n in styles.items() if n >= min_uses),
+                      key=lambda st: (-st[0], not st[1]))
+    levels = {st: min(i + 2, 6) for i, st in enumerate(frequent)}
+    for st in styles:
+        if st not in levels:
+            nearest = min(frequent, key=lambda f: (abs(f[0] - st[0]), f[0] < st[0]),
+                          default=None)
+            levels[st] = levels[nearest] if nearest else 2
+    return levels
 
 
 def fix_heading_levels(nodes: list[Node]) -> None:
-    """No skipped levels (OUT-H-001): a heading may go at most one level deeper than the
-    previous one. Only the first heading may stay at level 1."""
-    heading_roles = [Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6]
-    prev = 0
-    seen_h1 = False
+    """No skipped levels (OUT-H-001), with siblings kept level.
+
+    Each heading's current level is its "natural" level. A stack holds the natural levels
+    of the open sections; a heading closes every section at its level or deeper, opens
+    its own, and its output level is its depth in the stack (h2 at the top, under the
+    h1 title). So natural levels 2, 3, 5, 5 come out as h2, h3, h4, h4.
+    """
+    stack: list[int] = []
     for node in nodes:
-        if node.role not in heading_roles:
+        if node.role not in HEADING_ROLES:
             continue
-        level = heading_roles.index(node.role) + 1
-        if level == 1 and seen_h1:
-            level = 2
-        level = min(level, prev + 1)
-        seen_h1 = seen_h1 or level == 1
-        node.role = heading_roles[level - 1]
-        prev = level
+        if node.role == Role.H1:  # the title, from choose_title
+            stack = []
+            continue
+        natural = max(HEADING_ROLES.index(node.role) + 1, 2)
+        while stack and stack[-1] >= natural:
+            stack.pop()
+        stack.append(natural)
+        node.role = HEADING_ROLES[min(len(stack) + 1, 6) - 1]
+
+
+def choose_title(nodes: list[Node], meta_title: str | None) -> str | None:
+    """The document's h1. Use the metadata title if there is one (the renderer prints it);
+    otherwise promote the largest heading on the first page that has headings."""
+    if meta_title:
+        return meta_title
+    headings = [n for n in nodes if n.role in HEADING_ROLES]
+    if not headings:
+        return None
+    first_page = headings[0].page
+    title = max((n for n in headings if n.page == first_page),
+                key=lambda n: n.attrs.get("font_size", 0))
+    title.role = Role.H1
+    fix_heading_levels(nodes)  # the headings under the title move up a level
+    return title.text
 
 
 # --- figures ---------------------------------------------------------------------------
@@ -401,7 +442,7 @@ def analyze(pages: list[PageContent]) -> list[Node]:
 
     # First pass: blocks per page, so heading styles can be ranked across the document.
     page_blocks: list[tuple[PageContent, list[Block], list[BBox], bool]] = []
-    styles = []
+    styles: Counter[tuple[float, bool]] = Counter()
     for page in pages:
         lines = [l for l in page.lines if id(l) not in artifacts]
         figures = figure_boxes(page, lines)
@@ -409,7 +450,7 @@ def analyze(pages: list[PageContent]) -> list[Node]:
         ordered, columns = xy_cut(merge_list_markers(content), body * 1.2)
         blocks = make_blocks(ordered)
         page_blocks.append((page, blocks, figures, columns))
-        styles += [s for b in blocks if (s := heading_style(b, body, blocks))]
+        styles.update(s for b in blocks if (s := heading_style(b, body, blocks)))
     levels = heading_levels(styles)
 
     nodes: list[Node] = []
@@ -432,7 +473,7 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
     text = block.text
     style = heading_style(block, body, blocks)
     if style:
-        role = [Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6][levels[style] - 1]
+        role = HEADING_ROLES[levels[style] - 1]
         conf = CONF_SIZE_HEADING if style[0] >= body * HEADING_SCALE else CONF_BOLD_HEADING
     elif LIST_MARKER.match(text):
         role, conf = Role.LI, CONF_PARAGRAPH
@@ -442,7 +483,9 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
         role, conf = Role.P, CONF_PARAGRAPH
     if columns:
         conf = min(conf, CONF_COLUMNS)
-    attrs = {"italic": True} if all(l.italic for l in block.lines) else {}
+    attrs: dict = {"italic": True} if all(l.italic for l in block.lines) else {}
+    if style:
+        attrs["font_size"] = style[0]
     return Node(role, page=page, bbox=block.bbox, text=text, attrs=attrs, confidence=conf,
                 source=Source.HEURISTIC)
 
