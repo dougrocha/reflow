@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -15,6 +16,14 @@ export type InspectNode = {
   confidence: number;
   text: string;
   attrs: Record<string, unknown>;
+};
+
+// What the line pass saw on the page (trace.json): every text line, why it was dropped if it
+// was, the reading-order split, and the top-level gutters between columns.
+export type InspectTrace = {
+  lines: { bbox: number[]; text: string; size: number; artifact: string | null }[];
+  split: string;
+  gutters: number[][];
 };
 
 // One colour per role, so the page reads at a glance. Table cells are off by default:
@@ -50,6 +59,7 @@ export function LayoutInspector({
   height,
   image,
   nodes,
+  trace,
 }: {
   slug: string;
   title: string;
@@ -59,7 +69,9 @@ export function LayoutInspector({
   height: number;
   image: string;
   nodes: InspectNode[];
+  trace: InspectTrace | null;
 }) {
+  const [showLines, setShowLines] = useState(false);
   const roles = [...new Set(nodes.map((n) => n.role))];
   const [hidden, setHidden] = useState<Set<string>>(
     () => new Set(roles.filter((r) => !styleFor(r).on)),
@@ -76,28 +88,40 @@ export function LayoutInspector({
 
   const shown = nodes.filter((n) => !hidden.has(n.role));
   const active = nodes.find((n) => n.id === selected) ?? null;
+  const bySource: Record<string, number> = {};
+  for (const n of nodes) bySource[n.source] = (bySource[n.source] ?? 0) + 1;
 
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_20rem]">
       <div className="min-w-0 space-y-4">
         <nav aria-label="Pages" className="flex flex-wrap items-center gap-2">
           {page > 1 ? (
-            <a href={`?page=${page - 1}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+            <Link href={`?page=${page - 1}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
               Previous page
-            </a>
+            </Link>
           ) : null}
           <span className="text-sm text-muted-foreground">
             Page {page} of {pageCount}
           </span>
           {page < pageCount ? (
-            <a href={`?page=${page + 1}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+            <Link href={`?page=${page + 1}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
               Next page
-            </a>
+            </Link>
           ) : null}
         </nav>
 
         <fieldset className="flex flex-wrap gap-2">
           <legend className="mb-2 text-sm font-medium">Show roles</legend>
+          <Button
+            variant={showLines ? "secondary" : "outline"}
+            size="sm"
+            aria-pressed={showLines}
+            disabled={!trace}
+            onClick={() => setShowLines((v) => !v)}
+          >
+            Text lines
+            <Badge variant="outline">{trace ? trace.lines.length : "no trace"}</Badge>
+          </Button>
           {roles.map((role) => {
             const style = styleFor(role);
             const on = !hidden.has(role);
@@ -124,6 +148,38 @@ export function LayoutInspector({
         <div className="relative overflow-hidden rounded-md border bg-white">
           {/* eslint-disable-next-line @next/next/no-img-element -- static page images in public/ */}
           <img src={image} alt={`Page ${page} of ${title}`} className="block h-auto w-full" />
+          {trace && showLines
+            ? trace.gutters.map(([lo, hi]) => (
+                <div
+                  key={`gutter-${lo}`}
+                  aria-hidden="true"
+                  className="absolute inset-y-0 bg-yellow-500/15"
+                  style={{ left: `${(lo / width) * 100}%`, width: `${((hi - lo) / width) * 100}%` }}
+                />
+              ))
+            : null}
+          {trace && showLines
+            ? trace.lines.map((line, i) => {
+                const [x0, top, x1, bottom] = line.bbox;
+                return (
+                  <div
+                    key={`line-${i}`}
+                    title={line.artifact ? `Dropped: ${line.artifact}` : line.text}
+                    className={
+                      line.artifact
+                        ? "absolute border border-dashed border-slate-400"
+                        : "absolute border border-slate-500/70"
+                    }
+                    style={{
+                      left: `${(x0 / width) * 100}%`,
+                      top: `${(top / height) * 100}%`,
+                      width: `${((x1 - x0) / width) * 100}%`,
+                      height: `${((bottom - top) / height) * 100}%`,
+                    }}
+                  />
+                );
+              })
+            : null}
           {shown.map((node) => {
             const [x0, top, x1, bottom] = node.bbox;
             const style = styleFor(node.role);
@@ -149,8 +205,12 @@ export function LayoutInspector({
           })}
         </div>
         <p className="text-sm text-muted-foreground">
-          {shown.length} of {nodes.length} boxes shown. Select a box for its details. Source for this
-          document: {nodes[0]?.source ?? "none"}.
+          {trace && showLines ? `Reading order: ${trace.split}. ` : null}
+          {shown.length} of {nodes.length} boxes shown. Engines on this page:{" "}
+          {Object.entries(bySource)
+            .map(([source, n]) => `${source} ${n}`)
+            .join(", ") || "none"}
+          .
         </p>
       </div>
 
@@ -170,9 +230,19 @@ export function LayoutInspector({
                   Box (points, top-left origin): {active.bbox.map((v) => Math.round(v)).join(", ")}
                 </p>
                 {active.text ? <p className="whitespace-pre-wrap">{active.text}</p> : null}
-                {Object.keys(active.attrs).length > 0 ? (
+                {Array.isArray(active.attrs.why) ? (
+                  <div>
+                    <h3 className="mb-1 font-medium">Why</h3>
+                    <ul className="list-disc space-y-1 pl-5">
+                      {(active.attrs.why as string[]).map((reason) => (
+                        <li key={reason}>{reason}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+                {Object.entries(active.attrs).some(([key]) => key !== "why") ? (
                   <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-                    {Object.entries(active.attrs).map(([key, value]) => (
+                    {Object.entries(active.attrs).filter(([key]) => key !== "why").map(([key, value]) => (
                       <div key={key} className="contents">
                         <dt className="text-muted-foreground">{key}</dt>
                         <dd>{JSON.stringify(value)}</dd>
@@ -183,7 +253,8 @@ export function LayoutInspector({
               </>
             ) : (
               <p className="text-muted-foreground">
-                Pick a box on the page, or a role button above, to see how it was read.
+                Select a box on the page to see how it was read. The role buttons above show or
+                hide each kind of box.
               </p>
             )}
             <p>

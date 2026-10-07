@@ -152,6 +152,9 @@ function DocumentCard({ doc }: { doc: DashboardDoc }) {
   const [open, setOpen] = useState(false);
   const [viewing, setViewing] = useState<number | null>(null);
   const items = doc.items ?? [];
+  // The list is grouped by type, so the viewer walks the same order: Previous and Next
+  // never jump to another group.
+  const ordered = groupByType(items).flatMap(([, group]) => group);
   const errors = items.filter((i) => i.severity === "error").length;
   const warnings = items.length - errors;
 
@@ -199,11 +202,16 @@ function DocumentCard({ doc }: { doc: DashboardDoc }) {
                         <span>
                           Page {item.page ?? "?"} · {item.role} ·{" "}
                           {Math.round(item.confidence * 100)}% confidence
+                          {item.description || item.alt || item.text ? (
+                            <span className="block text-muted-foreground">
+                              {item.description || item.alt || item.text}
+                            </span>
+                          ) : null}
                         </span>
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={() => setViewing(items.indexOf(item))}
+                          onClick={() => setViewing(ordered.indexOf(item))}
                         >
                           View page
                         </Button>
@@ -219,7 +227,7 @@ function DocumentCard({ doc }: { doc: DashboardDoc }) {
 
       <Dialog open={viewing !== null} onOpenChange={(next) => !next && setViewing(null)}>
         {viewing !== null ? (
-          <PageViewer doc={doc} items={items} index={viewing} onNavigate={setViewing} />
+          <PageViewer doc={doc} items={ordered} index={viewing} onNavigate={setViewing} />
         ) : null}
       </Dialog>
     </Card>
