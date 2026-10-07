@@ -9,7 +9,8 @@ from pathlib import Path
 import pypdfium2 as pdfium
 
 from reflow.analyze.enrich import enrich_figures, make_provider
-from reflow.analyze.layout import analyze, choose_title
+from reflow.analyze.layout import analyze, choose_title, collect_page_number_candidates
+from reflow.analyze.page_numbers import infer_printed_labels
 from reflow.extract import extract_pages
 from reflow.extract.tables import candidate_pages, find_tables
 from reflow.ingest import ingest, normalize
@@ -30,6 +31,57 @@ def page_labels(pdf: Path) -> dict[int, str]:
         doc.close()
 
 
+def _has_real_labels(labels: dict[int, str], page_count: int) -> bool:
+    """Check if a PDF has real page labels (not just default 1, 2, 3, ...)."""
+    if not labels:
+        return False
+    # Check if any label differs from the default page number string.
+    for i in range(1, page_count + 1):
+        label = labels.get(i, str(i))
+        if label != str(i):
+            return True
+    return False
+
+
+def page_labels_with_inference(pdf: Path, pages: list | None = None) -> dict[int, str]:
+    """Get page labels, inferring from printed page numbers if needed.
+
+    Args:
+        pdf: Path to the PDF file.
+        pages: List of extracted PageContent objects (optional). If provided and the PDF
+               has no real labels, these are used to infer labels from printed page numbers.
+
+    Returns:
+        Dictionary mapping 1-based page number to label string.
+    """
+    labels = page_labels(pdf)
+    doc = pdfium.PdfDocument(pdf)
+    try:
+        page_count = len(doc)
+    finally:
+        doc.close()
+
+    if _has_real_labels(labels, page_count):
+        return labels
+
+    # Try to infer labels from printed page numbers.
+    if pages is None:
+        return labels
+
+    candidates = collect_page_number_candidates(pages)
+    if not candidates:
+        return labels
+
+    inferred = infer_printed_labels(candidates, page_count)
+    if not inferred:
+        return labels
+
+    # Merge inferred labels with original labels (prefer inferred).
+    result = labels.copy()
+    result.update(inferred)
+    return result
+
+
 def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool = True,
             engine: str = "heuristic", device: str = "cuda", alt_text: str = "none",
             on_progress: Progress | None = None) -> dict:
@@ -45,6 +97,7 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
     progress = on_progress or (lambda *_: None)
     routed: dict[int, list[str]] = {}
     timings: dict[str, float] = {}
+    pages = None  # Will be set for heuristic and hybrid engines.
 
     def timed(name: str, start: float) -> None:
         timings[name] = round(time.perf_counter() - start, 2)
@@ -129,7 +182,8 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
 
     t = time.perf_counter()
     progress("Writing HTML", 0, None)
-    summary = render_html(doc, title, out_dir, figures=figures, labels=page_labels(working),
+    summary = render_html(doc, title, out_dir, figures=figures,
+                          labels=page_labels_with_inference(working, pages),
                           has_page_images=page_images)
     (out_dir / "document.json").write_text(doc.to_json(indent=None), encoding="utf-8")
     timed("html", t)

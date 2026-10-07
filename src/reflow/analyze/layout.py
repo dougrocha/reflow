@@ -220,6 +220,26 @@ def find_artifacts(pages: list[PageContent], body: float | None = None) -> set[i
     return artifacts
 
 
+def collect_page_number_candidates(pages: list[PageContent]) -> dict[int, list[str]]:
+    """Collect page-number-like strings from page margins.
+
+    Returns a dict mapping 1-based page number to list of candidate strings
+    found in the top or bottom margin.
+    """
+    candidates: dict[int, list[str]] = {}
+    for page in pages:
+        page_candidates = []
+        for line in page.lines:
+            if _margin_key(line, page.height) is None:
+                continue
+            # Check if this line looks like a page number.
+            if PAGE_NUMBER.match(line.text.strip()):
+                page_candidates.append(line.text.strip())
+        if page_candidates:
+            candidates[page.number] = page_candidates
+    return candidates
+
+
 # --- columns and reading order ---------------------------------------------------------
 
 # Vertical whitespace at least this wide, crossed by no line, separates columns.
