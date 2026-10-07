@@ -51,13 +51,13 @@ async function pageLayout(slug: string, page: number) {
   };
   walk(document.root);
 
-  // trace.json (written by the heuristic engine) holds every line of the page, with the
-  // reason it was dropped, plus the reading-order split. Older output has no trace.
+  // trace/NNNN.json (written by the heuristic engine) holds one page's lines, with the reason
+  // each was dropped, plus the reading-order split. Output from before the trace is null.
   const trace: InspectTrace | null = await readFile(
-    join(process.cwd(), "public/docs", slug, "trace.json"), "utf8",
+    join(process.cwd(), "public/docs", slug, "trace", `${String(page).padStart(4, "0")}.json`),
+    "utf8",
   )
-    .then((t) => JSON.parse(t).pages?.[String(page)] ?? null)
-    .then((p: InspectTrace | null) => (p ? { lines: p.lines, split: p.split, gutters: p.gutters } : null))
+    .then((t): InspectTrace => JSON.parse(t))
     .catch(() => null);
 
   return {
