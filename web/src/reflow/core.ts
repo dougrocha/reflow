@@ -1,0 +1,114 @@
+// Headless core: loads a reflow output directory (manifest.json + chunk pages) with no
+// UI and no framework. React bindings live in ./react; a plain-script embed could reuse
+// this file as is.
+
+export type ManifestPage = {
+  number: number;
+  label: string;
+  width: number; // points
+  height: number; // points
+  image: string | null; // relative to the document base
+  chunk: string; // relative href of the chunk page that holds this page
+};
+
+export type ManifestChunk = {
+  href: string;
+  first: number;
+  last: number;
+  heading: string | null;
+};
+
+export type TocEntry = {
+  level: number;
+  text: string;
+  id: string;
+  page: number;
+  href: string;
+};
+
+export type Manifest = {
+  title: string;
+  lang: string;
+  pageCount: number;
+  original: string | null;
+  pages: ManifestPage[];
+  chunks: ManifestChunk[];
+  toc: TocEntry[];
+};
+
+/** Join a document base ("/docs/resnet/") and a relative path from its output. */
+export function resolve(base: string, path: string): string {
+  return new URL(path, new URL(base, "http://x")).pathname;
+}
+
+/** Load and normalize manifest.json from a reflow output directory. */
+export async function loadManifest(base: string, signal?: AbortSignal): Promise<Manifest> {
+  const res = await fetch(resolve(base, "manifest.json"), { signal });
+  if (!res.ok) throw new Error(`manifest.json: HTTP ${res.status}`);
+  return normalizeManifest(await res.json());
+}
+
+// The Python side writes compact keys (n, w, h); accept the long forms too.
+type Raw = Record<string, unknown>;
+const pick = (o: Raw, ...keys: string[]) => keys.map((k) => o[k]).find((v) => v !== undefined);
+
+export function normalizeManifest(raw: Raw): Manifest {
+  const pages = ((raw.pages as Raw[]) ?? []).map((p) => ({
+    number: Number(pick(p, "n", "number")),
+    label: String(pick(p, "label", "n", "number")),
+    width: Number(pick(p, "w", "width") ?? 612),
+    height: Number(pick(p, "h", "height") ?? 792),
+    image: (pick(p, "image") as string | null) ?? null,
+    chunk: String(pick(p, "chunk", "chunk_href", "href") ?? ""),
+  }));
+  const chunks = ((raw.chunks as Raw[]) ?? []).map((c) => ({
+    href: String(c.href),
+    first: Number(pick(c, "first", "first_page")),
+    last: Number(pick(c, "last", "last_page")),
+    heading: (pick(c, "heading", "first_heading") as string | null) ?? null,
+  }));
+  return {
+    title: String(raw.title ?? ""),
+    lang: String(raw.lang ?? "en"),
+    pageCount: Number(pick(raw, "pageCount", "page_count") ?? pages.length),
+    original: (pick(raw, "original", "original_pdf") as string | null) ?? "original.pdf",
+    pages,
+    chunks,
+    toc: ((raw.toc as Raw[]) ?? []).map((e) => ({
+      level: Number(e.level),
+      text: String(e.text),
+      page: Number(e.page),
+      href: String(e.href),
+      id: String(e.id ?? String(e.href).split("#")[1] ?? ""),
+    })),
+  };
+}
+
+/**
+ * Fetch a chunk page and split it into per-page HTML. Relative URLs (figures, page
+ * images) are rewritten against `base`, and our static "Page N" label is dropped: the
+ * viewer draws its own page separators.
+ */
+export async function loadChunkPages(base: string, href: string,
+                                     signal?: AbortSignal): Promise<Map<number, string>> {
+  const res = await fetch(resolve(base, href), { signal });
+  if (!res.ok) throw new Error(`${href}: HTTP ${res.status}`);
+  const doc = new DOMParser().parseFromString(await res.text(), "text/html");
+  const pages = new Map<number, string>();
+  for (const pg of doc.querySelectorAll<HTMLElement>(".chunk-content .pg")) {
+    pg.querySelector(".pg-label")?.remove();
+    for (const el of pg.querySelectorAll<HTMLElement>("[src], [href]")) {
+      for (const attr of ["src", "href"]) {
+        const v = el.getAttribute(attr);
+        if (v && !/^([a-z]+:|\/|#)/i.test(v)) el.setAttribute(attr, resolve(base, v));
+      }
+    }
+    pages.set(Number(pg.dataset.page), pg.innerHTML);
+  }
+  return pages;
+}
+
+/** The chunk that holds `page`. */
+export function chunkFor(manifest: Manifest, page: number): ManifestChunk | undefined {
+  return manifest.chunks.find((c) => c.first <= page && page <= c.last);
+}
