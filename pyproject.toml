@@ -1,0 +1,17 @@
+[project]
+name = "pdf508"
+version = "0.1.0"
+description = "Turn PDFs into accessible (WCAG 2.1 AA / Section 508) HTML, with optional PDF/UA export"
+readme = "README.md"
+authors = [
+    { name = "Douglas Rocha", email = "79188161+dougrocha@users.noreply.github.com" }
+]
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+pdf508 = "pdf508:main"
+
+[build-system]
+requires = ["uv_build>=0.12.23,<0.13.0"]
+build-backend = "uv_build"

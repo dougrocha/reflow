@@ -1,0 +1,308 @@
+# pdf508 — Product Spec (draft v0.2)
+
+> v0.2 change: the primary output is now an **accessible HTML version** of each PDF
+> (DocAccess-style). Tagged PDF/UA export moves to a later phase.
+
+## 1. Problem
+
+Organizations covered by **Section 508**, **ADA Title II** (DOJ rule, 28 CFR Part 35,
+WCAG 2.1 AA), or **EN 301 549** have to publish accessible documents. Most published
+PDFs are untagged, tagged badly, or scanned images, and fixing them by hand in Acrobat
+Pro takes 15 minutes to several hours per document.
+
+**pdf508** ingests PDFs and produces an accessible, WCAG 2.1 AA conformant HTML version
+of each one. It is fast to read on any device, including for 1,000+ page documents.
+Automation does most of the work and people review only what the machine isn't
+confident about. Producing a tagged PDF/UA file is a later phase.
+
+### Why HTML first
+- Generating semantic HTML from a document model is much simpler and more reliable than
+  rewriting tags inside existing PDF content streams.
+- HTML works better with screen readers, reflow/zoom (WCAG 1.4.10), mobile, and search.
+- Validation tooling (axe-core, Pa11y) is mature.
+
+### ⚠️ Compliance caveat (needs legal review)
+WCAG allows a *conforming alternate version*. The DOJ Title II rule appears to allow
+alternate versions **only when making the original accessible isn't possible for
+technical or legal reasons**. So an HTML alternative alone may not satisfy every customer.
+The product should (a) make the HTML version the main, linked-first experience and
+(b) keep PDF/UA export on the roadmap (Phase 5). Confirm with counsel before making any
+compliance claims in marketing.
+
+## 2. Users
+
+| User | Need |
+|---|---|
+| Accessibility coordinator | Bulk-ingest a document library, track status, see what's waiting for review |
+| Content author / admin staff | Upload a PDF, get an accessible version published, answer a few questions |
+| Reviewer (internal or vendor specialist) | Work quickly through a queue of low-confidence items |
+| End reader (incl. screen reader users) | Read, navigate, and search a large document quickly and accessibly |
+| Developer / integrator | API + embeddable viewer to drop into a CMS / agenda / records portal |
+
+## 3. Pipeline
+
+```
+Upload ─▶ Ingest ─▶ Classify ─▶ OCR ─▶ Layout ─▶ Semantic ─▶ AI enrich ─▶ Confidence ─▶ Review ─▶ Render ─▶ Validate ─▶ Publish
+          (repair,   (born-     (scanned  (blocks,  model      (alt text,   scoring      queue     HTML     axe-core   CDN
+          linearize) digital/   pages)    order,    (one       headings,                (humans)   chunks,  + custom
+                     scanned)             tables)   tree)      tables)                             page     checks
+                                                                                                   images
+```
+
+1. **Ingest:** open with pikepdf (repair if damaged, decrypt with a known password),
+   `qpdf --linearize` a copy for fast web viewing, compute a content hash for
+   dedupe/caching.
+2. **Classify:** per page, decide born-digital / scanned / mixed.
+3. **OCR:** OCRmyPDF/Tesseract on scanned pages only.
+4. **Layout analysis:** Docling (and/or heuristics) for blocks, columns, reading order,
+   headings, lists, tables, figures, captions, headers/footers/page numbers (→ artifacts).
+5. **Semantic model:** one normalized document tree (`pdf508.model`), see §5.
+6. **AI enrichment (pluggable, optional):** vision LLM drafts alt text, decides
+   decorative vs. informative, fixes heading levels, fills in table headers and summaries
+   for complex tables, and turns forms into accessible descriptions.
+7. **Confidence scoring:** every node gets a `confidence` value and `source`
+   (`heuristic|docling|ocr|llm|human`). Anything below the threshold goes to review.
+8. **Human review:** side-by-side UI (page image ↔ generated HTML) for only the flagged
+   items. Decisions are saved as overrides, so re-runs are deterministic.
+9. **Render:** semantic HTML, chunked (see §6), plus per-page WebP images of the original.
+10. **Validate:** axe-core over every chunk, plus custom structural checks (§7). Publishing
+    is blocked on failures.
+11. **Publish:** static assets to object storage/CDN. Pages are immutable and
+    content-addressed.
+
+## 4. Phases
+
+### Phase 0: Ingest & inspect
+- Loader, page classification, document model, `pdf508 inspect file.pdf` → JSON.
+
+### Phase 1: Audit the source PDF (still useful by itself)
+- Matterhorn/WCAG-mapped checks on the *original* PDF (see §7, "source checks").
+- JSON/Markdown/HTML report; non-zero exit code for CI; optional veraPDF merge.
+- Lets customers measure their backlog before converting anything.
+
+### Phase 2: HTML generation, born-digital PDFs (first shippable product)
+- Layout → model → chunked semantic HTML + page images.
+- Static viewer (§6) you can open locally: `pdf508 convert file.pdf -o out/`.
+- axe-core validation in the pipeline.
+
+### Phase 3: Scanned docs, AI enrichment, confidence
+- OCR, LLM alt text and heading/table repair, confidence scoring.
+- Review queue persisted as a sidecar `file.pdf508.json` (overrides keyed by node ID).
+
+### Phase 4: Review UI + service
+- FastAPI service: upload, job status, review queue, publish.
+- Reviewer UI: page image with overlaid boxes, reading-order numbers, tag type,
+  editable alt text and table headers; keyboard-first.
+- Embeddable viewer + share links; API for CMS integrations.
+
+### Phase 5: Tagged PDF/UA export
+- Write the struct tree/MCIDs back into the original PDF using the *same* model the
+  HTML came from, or render the HTML to a tagged PDF (e.g. WeasyPrint PDF/UA output)
+  as a simpler path that doesn't preserve the original layout.
+- Validate with veraPDF PDF/UA-1.
+
+### Out of scope (for now)
+- Non-PDF inputs (DOCX/PPTX); this could come later through the same model.
+- Automatically fixing problems that need human judgment (color-only meaning,
+  meaningful sequence in ambiguous designs). We **flag** these and don't claim to fix them.
+
+## 5. Document model (sketch)
+
+```python
+class Node:
+    id: str                 # stable: f"{page}:{hash(bbox, text)}" so overrides survive re-runs
+    role: Literal["doc", "section", "h1".."h6", "p", "list", "li", "table", "tr", "th",
+                  "td", "figure", "caption", "link", "note", "form", "field", "artifact"]
+    page: int
+    bbox: tuple[float, float, float, float]
+    text: str | None
+    attrs: dict             # alt, lang, scope, colspan, href, level...
+    children: list["Node"]
+    confidence: float       # 0..1
+    source: str             # heuristic | docling | ocr | llm | human
+```
+
+Every stage reads and writes this tree. The HTML renderer, PDF/UA writer, audit
+checks, and review UI are all consumers of it, so detection, decisions, and output stay
+decoupled and testable.
+
+## 6. Web viewer & performance (1,000+ page documents)
+
+### Principles
+- **Do the heavy work at processing time, not in the browser.** The browser receives
+  pre-split static HTML and images, not a PDF it has to parse.
+- **Don't list-virtualize the accessible view.** Windowing (only visible rows exist in
+  the DOM) breaks screen-reader browse mode, heading navigation, and Ctrl+F, which defeats
+  the purpose. Keep content in the DOM and let the browser skip rendering it instead.
+
+### Accessible HTML view (primary)
+- **Chunking:** split server-side by section (fallback: every ~25 pages), aiming for
+  ~100–300 KB HTML per chunk. Output:
+  ```
+  out/
+    index.html          # shell: title, lang, skip link, TOC, search box, first chunk inline
+    toc.json            # full heading tree → chunk + anchor
+    chunks/0001.html …  # semantic fragments
+    pages/0001.webp …   # original page renders (multiple widths via srcset)
+    search/             # prebuilt index (e.g. Pagefind) or server-side search endpoint
+    original.pdf        # linearized copy for download
+  ```
+- **Loading:** first chunk inlined for fast first paint. Next chunks prefetched when
+  the reader nears the end of the current one (IntersectionObserver sentinel). Jumping
+  through the TOC or search loads the target chunk directly. Chunks stay in the DOM once loaded.
+- **`content-visibility: auto`** + `contain-intrinsic-size` per page wrapper, so
+  off-screen content costs almost nothing to render but stays in the DOM and in the
+  accessibility tree.
+- **Page parity:** each page is wrapped with a marker such as
+  `<div class="pg" id="p37"><span class="pg-label" role="note">Page 37</span>…`, so
+  "see page 37" works and `#p37` deep links work.
+- **Search:** full-document search with a prebuilt static index (Pagefind; works on a
+  CDN, no server) or a backend endpoint. Results deep-link to `#p37` / heading anchors.
+- **Images:** `loading="lazy"`, explicit width/height (no layout shift), alt text from the model.
+- **Progressive enhancement:** without JS, the TOC links to standalone chunk pages
+  (each chunk is also served as a full HTML page). JS adds continuous scrolling.
+- **Accessibility of the shell:** landmarks, skip link, focus management when a chunk
+  loads from TOC/search (move focus to the target heading), `aria-live` only for
+  status messages, reflow at 320 CSS px, respects `prefers-reduced-motion`.
+
+### "View original" (secondary)
+Default: **page images.** We already render each page during analysis, so we keep them
+as WebP and show them lazily. That means no PDF engine in the browser, instant scrolling,
+and CDN-friendly delivery.
+
+Optional: **PDF.js** for true PDF rendering/zoom:
+- serve the linearized PDF with HTTP range requests (`Accept-Ranges`),
+- `disableAutoFetch: true` (and `disableStream` as needed) so only bytes for the pages being viewed load,
+- use the PDF.js viewer's built-in lazy page rendering and canvas recycling.
+
+Only if editing/annotation features are added later: consider **PDFium-in-WASM**
+(EmbedPDF, or commercial Nutrient/Apryse) for faster rendering of complex pages.
+
+### Performance budgets (1,000-page reference document)
+| Metric | Budget |
+|---|---|
+| Time to first readable content (4G) | < 1.5 s |
+| Initial transfer (shell + first chunk) | < 200 KB |
+| Main-thread work per chunk append | < 50 ms |
+| Memory after scrolling the full document | < 300 MB |
+| TOC/search jump to any page | < 1 s |
+
+## 7. Checks
+
+### Source checks (Phase 1, on the original PDF)
+| ID | Check | WCAG |
+|---|---|---|
+| SRC-META-001 | Tagged (`MarkInfo/Marked`, StructTreeRoot) | 1.3.1 |
+| SRC-META-002 | Title present + `DisplayDocTitle` | 2.4.2 |
+| SRC-META-003 | Language set | 3.1.1 |
+| SRC-META-004 | Security doesn't block assistive tech | 4.1.2 |
+| SRC-TXT-001 | Real text present (not image-only) | 1.4.5 |
+| SRC-TXT-002 | Fonts embedded + Unicode-mapped | 1.3.1 |
+| SRC-FIG-001 | Figures have alt text | 1.1.1 |
+| SRC-TBL-001 | Tables have header cells | 1.3.1 |
+| SRC-FRM-001 | Form fields have tooltips | 4.1.2 |
+
+(Map each to Matterhorn Protocol 1.1 checkpoint IDs during implementation.)
+
+### Output checks (Phase 2+, on generated HTML; block publishing)
+| ID | Check | WCAG |
+|---|---|---|
+| OUT-AXE | axe-core passes (wcag2a, wcag2aa, wcag21aa tags) on every chunk | various |
+| OUT-H-001 | Exactly one h1; no skipped heading levels | 1.3.1 / 2.4.6 |
+| OUT-IMG-001 | Every informative image has non-empty, non-filename alt; decorative = `alt=""` | 1.1.1 |
+| OUT-TBL-001 | Data tables have `<th>` with `scope`/`headers`; complex tables have a caption/summary | 1.3.1 |
+| OUT-LNK-001 | Link text is descriptive (no "click here"/raw URLs without context) | 2.4.4 |
+| OUT-LANG-001 | `lang` on `<html>`, `lang` on foreign-language passages | 3.1.1 / 3.1.2 |
+| OUT-ORD-001 | Reading order confidence ≥ threshold or human-approved | 1.3.2 |
+| OUT-CLR-001 | Text contrast ≥ 4.5:1 in our CSS | 1.4.3 |
+| OUT-RFL-001 | No horizontal scroll at 320 px (Playwright screenshot test) | 1.4.10 |
+| OUT-REV-001 | Zero unresolved review items | — |
+
+## 8. Architecture & package layout
+
+```
+src/pdf508/
+  cli.py              # typer: inspect | audit | convert | review | serve | doctor
+  model.py            # Node tree (§5) + (de)serialization
+  ingest/             # pikepdf load/repair/linearize, page classification
+  extract/            # text runs, fonts, images (pdfplumber/pdfminer)
+  analyze/
+    ocr.py            # OCRmyPDF wrapper
+    layout.py         # Docling adapter + heuristics → Node tree
+    enrich.py         # LLM alt text / headings / tables (pluggable provider, offline no-op)
+    confidence.py
+  checks/
+    source/           # Phase 1 PDF checks
+    output/           # HTML checks (axe-core via Playwright)
+  render/
+    html.py           # Node tree → chunked semantic HTML (Jinja2)
+    pages.py          # page → WebP (pypdfium2) at multiple widths
+    search.py         # Pagefind index build
+    templates/        # shell, chunk, standalone chunk page
+  viewer/             # small vanilla JS + CSS (no framework); chunk loader, TOC, search
+  review/             # overrides sidecar + FastAPI review app (Phase 4)
+  export/pdfua.py     # Phase 5
+tests/
+  fixtures/           # untagged, scanned, 2-column, tables, forms, 1,000-page synthetic doc
+```
+
+## 9. Technology choices
+
+| Concern | Choice | Notes |
+|---|---|---|
+| Env / packaging | **uv**, Python ≥ 3.12 | `uv run pdf508`, `uv tool install` |
+| PDF object access | **pikepdf** (qpdf) | MPL-2.0; repair, linearize, read tags/metadata |
+| Text extraction | **pdfplumber / pdfminer.six** | MIT |
+| Page rasterization | **pypdfium2** | Apache/BSD; fast; avoids PyMuPDF's AGPL |
+| Layout analysis | **Docling** | MIT; reading order, tables, headings |
+| OCR | **OCRmyPDF** + Tesseract | system deps |
+| AI enrichment | Claude vision via `anthropic` SDK | optional; must support fully offline mode |
+| HTML templating | **Jinja2** | |
+| Search | **Pagefind** | static index, CDN-friendly |
+| Viewer | vanilla JS + CSS, no framework | small, fast, easy to audit for a11y |
+| "View original" | page WebP images; optional **PDF.js** | range requests, `disableAutoFetch` |
+| Validation | **axe-core** via **Playwright**; veraPDF (Phase 1/5) | |
+| Service (Phase 4) | FastAPI + job queue (e.g. arq/RQ) + S3-compatible storage | |
+| Tests | pytest, golden HTML snapshots, Playwright perf/a11y tests | |
+
+## 10. Key risks
+
+1. **Reading order & complex tables.** This is where automated tools fail. Mitigation:
+   confidence scoring, review queue, and never silently guessing on low confidence.
+2. **AI alt-text quality / hallucination.** Mitigation: constrained prompts that use
+   surrounding text, confidence thresholds, human approval for charts/diagrams, and a
+   stored `source=llm` so edits can be audited.
+3. **Data sensitivity.** Customer PDFs may contain PII/CUI. Mitigation: provider is
+   pluggable, local-only mode, no training on customer data, retention controls.
+4. **Legal positioning of HTML alternates** (see §1 caveat). Mitigation: legal review;
+   Phase 5 PDF/UA export.
+5. **System deps** (Tesseract, Ghostscript, Java for veraPDF, Chromium for Playwright).
+   Mitigation: `pdf508 doctor` + Docker image.
+
+## 11. Success metrics
+
+- Phase 2: 100% of born-digital fixtures pass axe-core with zero violations; HTML is
+  judged faithful to the source in manual spot checks.
+- Phase 3: ≥ 85% of nodes auto-accepted (above threshold); median review time < 5 min/doc.
+- Viewer meets §6 budgets on the 1,000-page synthetic fixture (Playwright perf test in CI).
+- Screen-reader smoke tests (NVDA + Chrome, VoiceOver + Safari) pass for every release.
+
+## 12. Open questions
+
+1. **Deployment:** CLI/library only, or a hosted multi-tenant service from day one?
+2. **AI:** external LLM allowed, or local-only models required?
+3. **Corpus:** what do the real inputs look like (agendas/minutes, scanned forms, long
+   reports, financial statements)? This sets which analyzers to build first.
+4. **Review staffing:** do customers review their own docs, or do we provide specialists
+   (as DocAccess does)?
+5. **Legal:** confirm the positioning of HTML alternates vs. remediated PDFs for target customers.
+6. **Standard target:** WCAG 2.1 AA now; WCAG 2.2 AA too?
+
+## 13. First milestone
+
+1. `uv add pikepdf pdfplumber pypdfium2 typer rich jinja2`
+2. `model.py`, `ingest/`, `pdf508 inspect`.
+3. Heuristic layout for simple born-digital docs → `render/html.py` → chunked output + page images.
+4. Minimal viewer: shell, TOC, chunk loader, `content-visibility`, page markers.
+5. Playwright + axe-core check on the output; generate a 1,000-page synthetic fixture
+   and measure against §6 budgets.
