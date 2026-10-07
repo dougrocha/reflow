@@ -3,3 +3,4 @@
 .list { padding-left: 1.2rem; }
 .list li { margin: .9rem 0; }
 .meta { color: var(--muted); font-size: .95rem; }
+.dashboard { margin-top: 3rem; }

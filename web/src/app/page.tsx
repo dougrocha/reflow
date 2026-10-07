@@ -3,6 +3,7 @@ import { join } from "node:path";
 import Link from "next/link";
 import { ReflowLinks } from "@/reflow/react";
 import { SAMPLE_DOCS, docBase, pdfHref } from "@/docs";
+import { DocumentDashboard, type ReviewItem } from "@/components/DocumentDashboard";
 import styles from "./page.module.css";
 
 // Which samples have been converted (public/docs/<slug>/manifest.json exists). The
@@ -18,8 +19,24 @@ async function pageCount(slug: string): Promise<number | null> {
   }
 }
 
+// The items reflow could not finish on its own (public/docs/<slug>/review.json), or null
+// when the document has not been converted.
+async function reviewItems(slug: string): Promise<ReviewItem[] | null> {
+  "use cache";
+  try {
+    return JSON.parse(await readFile(join(process.cwd(), "public/docs", slug, "review.json"), "utf8"));
+  } catch {
+    return null;
+  }
+}
+
 export default async function Home() {
-  const docs = await Promise.all(SAMPLE_DOCS.map(async (d) => ({ ...d, pages: await pageCount(d.slug) })));
+  const docs = await Promise.all(
+    SAMPLE_DOCS.map(async (d) => {
+      const pages = await pageCount(d.slug);
+      return { ...d, pages, items: pages ? await reviewItems(d.slug) : null };
+    }),
+  );
   const converted = Object.fromEntries(docs.filter((d) => d.pages).map((d) => [pdfHref(d), docBase(d)]));
 
   return (
@@ -47,6 +64,13 @@ export default async function Home() {
           ))}
         </ul>
       </ReflowLinks>
+
+      <section aria-labelledby="dashboard-heading" className={styles.dashboard}>
+        <h2 id="dashboard-heading">Dashboard</h2>
+        <DocumentDashboard
+          docs={docs.map((d) => ({ slug: d.slug, title: d.title, pages: d.pages, items: d.items }))}
+        />
+      </section>
     </main>
   );
 }
