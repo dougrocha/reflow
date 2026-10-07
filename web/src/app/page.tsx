@@ -77,7 +77,7 @@ export default async function Home() {
               <span className={styles.meta}>
                 (PDF{d.pages ? `, ${d.pages} pages` : ""}) · {d.description}
                 {d.pages ? (
-                  <> · <Link href={`/view/${d.slug}`}>full-page viewer</Link></>
+                  <> · <Link href={`/view/${d.slug}`}>full-page viewer</Link> · <Link href={`/inspect/${d.slug}`}>layout inspector</Link></>
                 ) : (
                   <> · <em>not converted yet: run <code>bun run docs:build {d.slug}</code></em></>
                 )}
