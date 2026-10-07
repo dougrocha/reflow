@@ -207,6 +207,9 @@ def find_artifacts(pages: list[PageContent], body: float | None = None) -> set[i
             if not any(ch.isalnum() for ch in line.text):
                 artifacts.add(id(line))  # rules and icons drawn with text: "____", "!"
                 continue
+            # Keep legend text visible (icons meaning "Accepting New Patients" / "Not Accepting")
+            if line.text.strip() in ("Accepting New Patients", "Not Accepting New Patients"):
+                continue
             key = _margin_key(line, page.height)
             if key is None:
                 continue
@@ -631,8 +634,10 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
     text = block.text
     style = heading_style(block, body, blocks)
     if style and CONTINUED.search(text):
-        return Node(Role.ARTIFACT, page=page, bbox=block.bbox, text=text,
-                    attrs={"reason": "continued"})
+        # Emit continued headings as context paragraphs, not as artifacts
+        return Node(Role.P, page=page, bbox=block.bbox, text=text,
+                    attrs={"context": True}, confidence=CONF_PARAGRAPH,
+                    source=Source.HEURISTIC)
     if style:
         role = HEADING_ROLES[levels[style] - 1]
         conf = CONF_SIZE_HEADING if style[0] >= body * HEADING_SCALE else CONF_BOLD_HEADING

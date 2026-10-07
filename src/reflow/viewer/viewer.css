@@ -71,6 +71,7 @@ h5, h6 { font-size: 1rem; }
 p, ul, ol { margin: 0 0 .9em; }
 .i { font-style: italic; }
 .caption, figcaption { color: var(--muted); font-size: .95rem; }
+.continued { color: var(--muted); font-size: .95rem; font-style: italic; }
 figure { margin: 1.5rem 0; }
 .table-wrap { overflow-x: auto; margin: 1.5rem 0; }
 table { border-collapse: collapse; font-size: .95rem; }

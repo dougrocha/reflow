@@ -126,7 +126,11 @@ def test_sibling_headings_share_a_level():
 def test_continued_headings_are_artifacts(tmp_path):
     nodes = layout(tmp_path, [[(72, 100, 14, "CARDIOLOGY (continued)", "B"),
                                body(130, "Dr. Example, 1 Main St")]])
-    assert content(nodes) == [(Role.P, "Dr. Example, 1 Main St")]
+    # Continued headings are now emitted as context paragraphs, not artifacts
+    assert content(nodes) == [(Role.P, "CARDIOLOGY (continued)"),
+                              (Role.P, "Dr. Example, 1 Main St")]
+    # Check that the first one has the context attribute
+    assert nodes[0].attrs.get("context") is True
 
 
 def test_rule_only_drawings_are_never_figures():
