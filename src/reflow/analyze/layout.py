@@ -232,22 +232,37 @@ def join_wrapped(prev: str, nxt: str) -> str:
 
 
 def join_lines(texts: list[str]) -> str:
-    """Join lines into running text, rejoining words split by a line-end soft hyphen.
+    """Join lines into running text, rejoining words split at a line end.
 
-    Uses join_wrapped to intelligently handle URL/email wrapping without inserting spaces.
+    A hyphen at a line end (extraction marks it as a soft hyphen) is a word break when the
+    next line goes on in lowercase: "de-" + "pendent" is "dependent". Otherwise it is part
+    of the word and stays: "ResNet-" + "34." is "ResNet-34.", "well-" + "Known" is
+    "well-Known". Wrapped URLs and emails go through join_wrapped.
     """
     out = ""
     for t in texts:
         t = t.strip()
         if not t:
             continue
-        if out.endswith(SOFT_HYPHEN):
-            # Soft hyphen: remove it and rejoin without a space
-            out = out[:-len(SOFT_HYPHEN)] + t
+        if out and _ends_hyphenated(out):
+            stem = out.rstrip()[:-1]
+            if _is_url_like(out.split()[-1]):
+                # A wrapped URL keeps its hyphen: a URL is not hyphenated by typesetting
+                out = join_wrapped(f"{stem}-", t)
+            elif t[0].islower():
+                out = stem + t  # the hyphen only broke the word
+            elif t[0].isalnum():
+                out = f"{stem}-{t}"  # a compound that wrapped at its hyphen
+            else:
+                out = f"{stem}- {t}"
         else:
             # Normal case: use join_wrapped for intelligent spacing
             out = join_wrapped(out, t) if out else t
     return out.replace(SOFT_HYPHEN, "")
+
+
+def _is_url_like(token: str) -> bool:
+    return bool(re.match(r"(https?://|www\.)", token, re.I)) or "@" in token
 
 
 def visual_lines(texts: list[str]) -> list[str]:

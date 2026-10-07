@@ -21,6 +21,18 @@ def test_join_lines_rejoins_hyphenated_words():
     assert join_lines(["one", " two "]) == "one two"
 
 
+def test_line_end_hyphen_joins_a_split_word_only_before_lowercase():
+    assert join_lines(["your tax both ways on sep" + SOFT_HYPHEN, "arate returns"]) == (
+        "your tax both ways on separate returns")
+    assert join_lines(["the de-", "pendent care"]) == "the dependent care"
+    assert join_lines(["the bottleneck for ResNet" + SOFT_HYPHEN, "34. Right"]) == (
+        "the bottleneck for ResNet-34. Right")
+    assert join_lines(["a well" + SOFT_HYPHEN, "Known rule"]) == "a well-Known rule"
+    assert join_lines(["a well" + SOFT_HYPHEN, "(see below)"]) == "a well- (see below)"
+    assert join_lines(["Visit www.arizona" + SOFT_HYPHEN, "urology.com today"]) == (
+        "Visit www.arizona-urology.com today")
+
+
 def test_headings_paragraphs_and_levels(tmp_path):
     pages = [[
         (72, 60, 20, "Annual Report", "B"),
