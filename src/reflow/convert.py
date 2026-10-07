@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -111,6 +112,7 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
     doc.meta["filename"] = pdf.name
     timed("ingest", t)
 
+    trace: dict = {}  # what the heuristic layout saw, line by line (see trace.json)
     if engine == "docling":
         from reflow.analyze.docling_layout import analyze_docling
         t = time.perf_counter()
@@ -147,7 +149,7 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
 
         t = time.perf_counter()
         progress("Analyzing layout", 0, None)
-        nodes = analyze(pages, tables)
+        nodes = analyze(pages, tables, trace=trace)
     else:
         raise ValueError(f"unknown engine: {engine!r}")
     title = choose_title(nodes, doc.meta.get("title")) or pdf.stem
@@ -186,6 +188,9 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
                           labels=page_labels_with_inference(working, pages),
                           has_page_images=page_images)
     (out_dir / "document.json").write_text(doc.to_json(indent=None), encoding="utf-8")
+    if trace:
+        (out_dir / "trace.json").write_text(json.dumps(trace, ensure_ascii=False, indent=None),
+                                            encoding="utf-8")
     timed("html", t)
 
     return {"title": title, "pages": len(doc.pages), "figures": len(figure_nodes),

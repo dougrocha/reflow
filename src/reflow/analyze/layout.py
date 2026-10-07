@@ -86,6 +86,7 @@ CONF_TABLE = 0.6  # structure from ruling lines; header row is a guess
 @dataclass
 class Block:
     lines: list[Line] = field(default_factory=list)
+    why: str | None = None  # why this block starts where it does (see break_reason)
 
     @property
     def first(self) -> Line: return self.lines[0]
@@ -240,7 +241,13 @@ def _margin_key(line: Line, page_height: float) -> str | None:
 
 
 def find_artifacts(pages: list[PageContent], body: float | None = None) -> set[int]:
-    """ids of Line objects that are running headers/footers, page numbers or rotated.
+    """ids of Line objects that are running headers/footers, page numbers or rotated."""
+    return set(artifact_reasons(pages, body))
+
+
+def artifact_reasons(pages: list[PageContent], body: float | None = None) -> dict[int, str]:
+    """id(Line) → why the line is dropped: running header/footer, page number, rotated or
+    no letters or digits (see find_artifacts for the rules).
 
     A margin line (digits ignored) is running text if it repeats on REPEAT_SHARE of all
     pages, on most pages between its first and last appearance (chapter footers), or
@@ -261,26 +268,26 @@ def find_artifacts(pages: list[PageContent], body: float | None = None) -> set[i
         return (len(nums) >= REPEAT_SHARE * len(pages) or len(nums) >= 0.5 * span
                 or len(nums) >= MIN_RUNNING_REPEATS)
 
-    artifacts = set()
+    reasons: dict[int, str] = {}
     for page in pages:
         for line in page.lines:
             if line.rotated:
-                artifacts.add(id(line))
+                reasons[id(line)] = "rotated text (margin stamp)"
                 continue
             if not any(ch.isalnum() for ch in line.text):
-                artifacts.add(id(line))  # rules and icons drawn with text: "____", "!"
+                reasons[id(line)] = "rule or icon, no letters or digits"  # "____", "!"
                 continue
             key = _margin_key(line, page.height)
             if key is None:
                 continue
             if PAGE_NUMBER.match(line.text.strip()):
-                artifacts.add(id(line))
+                reasons[id(line)] = "page number"
             elif running(key):
                 first = seen[key][0] == page.number
                 if first and body is not None and line.size >= body * HEADING_SCALE:
                     continue  # the section's opening title: keep it once
-                artifacts.add(id(line))
-    return artifacts
+                reasons[id(line)] = f"running header or footer, repeats on {len(seen[key])} pages"
+    return reasons
 
 
 def collect_page_number_candidates(pages: list[PageContent]) -> dict[int, list[str]]:
@@ -356,6 +363,8 @@ def _gaps(intervals: list[tuple[float, float]], min_gap: float) -> list[tuple[fl
 
 # How a region's reading order was found (xy_cut's second result; the max over regions).
 SPLIT_NONE, SPLIT_COLUMNS, SPLIT_SOFT = 0, 1, 2
+SPLIT_NAMES = {SPLIT_NONE: "single reading order", SPLIT_COLUMNS: "columns (clean gutters)",
+               SPLIT_SOFT: "columns (soft gutter, crossed by a few lines)"}
 
 
 def xy_cut(lines: list[Line], line_height: float) -> tuple[list[Line], int]:
@@ -450,19 +459,22 @@ def _split_around_spanning(lines: list[Line], gutter: tuple[float, float],
 
 # --- blocks ------------------------------------------------------------------------------
 
-def _breaks_block(prev: Line, line: Line) -> bool:
-    size = max(prev.size, line.size)
-    if abs(prev.size - line.size) > 0.5 or prev.bold != line.bold:
-        return True
+def break_reason(prev: Line, line: Line) -> str | None:
+    """Why `line` starts a new block after `prev`, or None if it continues the block."""
+    if abs(prev.size - line.size) > 0.5:
+        return f"font size changes from {prev.size:g} to {line.size:g} pt"
+    if prev.bold != line.bold:
+        return "bold changes"
     gap = line.top - prev.bottom
-    if gap > 0.5 * size or gap < -prev.height:  # big gap, or jumped back up (new column)
-        return True
-    if line.top >= prev.top + 0.5 * prev.height and line.x0 - prev.x0 > 0.8 * size:
-        # first-line indent starts a paragraph
-        return True
+    if gap > 0.5 * max(prev.size, line.size):
+        return f"gap of {gap:.1f} pt is more than half the font size"
+    if gap < -prev.height:
+        return "jumps back up the page (new column)"
+    if line.top >= prev.top + 0.5 * prev.height and line.x0 - prev.x0 > 0.8 * max(prev.size, line.size):
+        return "first-line indent"
     if LIST_MARKER.match(line.text):
-        return True
-    return False
+        return "starts with a list marker"
+    return None
 
 
 def make_blocks(lines: list[Line]) -> list[Block]:
@@ -470,10 +482,11 @@ def make_blocks(lines: list[Line]) -> list[Block]:
     for line in lines:
         if not line.text.strip():
             continue
-        if blocks and not _breaks_block(blocks[-1].lines[-1], line):
+        reason = break_reason(blocks[-1].lines[-1], line) if blocks else "first line of the region"
+        if reason is None:
             blocks[-1].lines.append(line)
         else:
-            blocks.append(Block([line]))
+            blocks.append(Block([line], why=reason))
     return blocks
 
 
@@ -529,17 +542,32 @@ def _has_row_twin(block: Block, blocks: list[Block]) -> bool:
     return False
 
 
-def heading_style(block: Block, body: float, blocks: list[Block]) -> tuple[float, bool] | None:
-    """(size, bold) if this block looks like a heading, else None."""
+def heading_decision(block: Block, body: float,
+                     blocks: list[Block]) -> tuple[tuple[float, bool] | None, str]:
+    """(style, why): the (size, bold) style if this block looks like a heading, else None,
+    and the reason either way."""
     text = block.text
-    if len(block.lines) > 3 or not text or _has_row_twin(block, blocks):
-        return None
+    if len(block.lines) > 3:
+        return None, "more than 3 lines"
+    if not text:
+        return None, "no text"
+    if _has_row_twin(block, blocks):
+        return None, "same style beside it on the row (a grid of names or labels)"
     if block.size >= body * HEADING_SCALE and len(text) <= HEADING_MAX_CHARS:
-        return (block.size, block.bold)
+        return (block.size, block.bold), f"{block.size:g} pt is {block.size / body:.2f}× body text ({body:g} pt)"
     if (block.bold and block.size >= body - 0.5 and len(text) <= BOLD_HEADING_MAX_CHARS
             and not text.endswith((".", ",", ";"))):
-        return (block.size, True)
-    return None
+        return (block.size, True), f"bold, short, at body size ({block.size:g} pt)"
+    if block.size >= body * HEADING_SCALE:
+        return None, f"longer than {HEADING_MAX_CHARS} characters"
+    if block.bold and block.size >= body - 0.5:
+        return None, f"bold but longer than {BOLD_HEADING_MAX_CHARS} characters or ends with punctuation"
+    return None, f"{block.size:g} pt is body text ({body:g} pt)"
+
+
+def heading_style(block: Block, body: float, blocks: list[Block]) -> tuple[float, bool] | None:
+    """(size, bold) if this block looks like a heading, else None."""
+    return heading_decision(block, body, blocks)[0]
 
 
 HEADING_ROLES = [Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6]
@@ -745,15 +773,18 @@ def mark_icons(page: PageContent, legend: dict[str, str]) -> tuple[dict[int, str
 
 def analyze(pages: list[PageContent],
             tables: dict[int, list[TableData]] | None = None,
-            info: dict | None = None) -> list[Node]:
+            info: dict | None = None, trace: dict | None = None) -> list[Node]:
     """Turn extracted pages into content nodes in reading order (artifacts included).
     `tables` (from reflow.extract.tables) replaces the text inside each table's box.
     If `info` is given, it's filled with the body size, the heading-style → level map,
     and per-page signals (reading-order split, figures, tables, blocks, short blocks)
-    for callers that route hard pages elsewhere (reflow.analyze.hybrid)."""
+    for callers that route hard pages elsewhere (reflow.analyze.hybrid). If `trace` is
+    given, it's filled with what each step saw: every line of each page, why it was dropped
+    if it was, the reading-order split and its gutters, and the figure boxes."""
     tables = tables or {}
     body = body_size(pages)
-    artifacts = find_artifacts(pages, body)
+    reasons = artifact_reasons(pages, body)
+    artifacts = set(reasons)
     legend = find_legend(pages)
     marks: dict[int, str] = {}  # id(line) → what the icon beside it means
 
@@ -766,6 +797,8 @@ def analyze(pages: list[PageContent],
             marks |= page_marks
             # Each marked line now carries the meaning; the legend itself is redundant.
             artifacts |= legend_lines
+            for lid in legend_lines:
+                reasons.setdefault(lid, "icon legend, its meaning is kept on the line it marks")
         page_tables = tables.get(page.number, [])
         lines = [l for l in page.lines if id(l) not in artifacts
                  and not any(_inside(l.bbox, t.bbox, slack=2) for t in page_tables)]
@@ -784,6 +817,16 @@ def analyze(pages: list[PageContent],
                 "rules": sum(d.rules for d in page.drawings), "blocks": len(blocks),
                 "short_blocks": sum(1 for b in blocks if len(b.text.split()) <= SHORT_BLOCK_WORDS),
             }
+        if trace is not None:
+            trace.setdefault("pages", {})[page.number] = {
+                "lines": [{"bbox": list(l.bbox), "text": l.text, "size": l.size, "bold": l.bold,
+                           "italic": l.italic, "artifact": reasons.get(id(l))}
+                          for l in page.lines],
+                "split": SPLIT_NAMES[columns],
+                "gutters": [list(g) for g in _gaps([(l.x0, l.x1) for l in content], MIN_GUTTER)]
+                if content else [],
+                "figures": [list(f) for f in figures],
+            }
         page_blocks.append((page, blocks, figures, page_tables, columns))
         styles.update(s for b in blocks if (s := heading_style(b, body, blocks)))
     levels = heading_levels(styles)
@@ -795,7 +838,8 @@ def analyze(pages: list[PageContent],
         for line in page.lines:
             if id(line) in artifacts:
                 nodes.append(Node(Role.ARTIFACT, page=page.number, bbox=line.bbox,
-                                  text=line.text.replace(SOFT_HYPHEN, "")))
+                                  text=line.text.replace(SOFT_HYPHEN, ""),
+                                  attrs={"why": [f"dropped: {reasons.get(id(line), 'running text')}"]}))
         page_nodes = [_block_node(b, blocks, page.number, body, levels, columns)
                       for b in blocks]
         if marks:
@@ -809,23 +853,32 @@ def analyze(pages: list[PageContent],
 
 
 def _block_node(block: Block, blocks: list[Block], page: int, body: float, levels: dict,
-                columns: bool) -> Node:
+                columns: int) -> Node:
     text = block.text
-    style = heading_style(block, body, blocks)
+    style, heading_why = heading_decision(block, body, blocks)
+    why: list[str] = []
+    if block.why:
+        why.append(f"new block: {block.why}")
+    if columns:
+        why.append(f"reading order: {SPLIT_NAMES[columns]}")
     if style and CONTINUED.search(text):
         # Emit continued headings as context paragraphs, not as artifacts
         return Node(Role.P, page=page, bbox=block.bbox, text=text,
-                    attrs={"context": True}, confidence=CONF_PARAGRAPH,
-                    source=Source.HEURISTIC)
+                    attrs={"context": True, "why": why + ["'(continued)' heading kept as a paragraph"]},
+                    confidence=CONF_PARAGRAPH, source=Source.HEURISTIC)
     if style:
         role = HEADING_ROLES[levels[style] - 1]
         conf = CONF_SIZE_HEADING if style[0] >= body * HEADING_SCALE else CONF_BOLD_HEADING
+        why.append(f"heading: {heading_why}")
     elif LIST_MARKER.match(text):
         role, conf = Role.LI, CONF_PARAGRAPH
+        why.append("list item: starts with a list marker")
     elif CAPTION.match(text):
         role, conf = Role.CAPTION, CONF_PARAGRAPH
+        why.append("caption: starts with Figure, Table or Chart and a number")
     else:
         role, conf = Role.P, CONF_PARAGRAPH
+        why.append(f"paragraph: not a heading ({heading_why})")
     if columns:
         conf = min(conf, CONF_COLUMNS)
     attrs: dict = {"italic": True} if all(l.italic for l in block.lines) else {}
@@ -835,6 +888,7 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
     if role == Role.P and (lines := address_lines(block)):
         attrs["lines"] = lines
         text = " ".join(lines)
+    attrs["why"] = why
     return Node(role, page=page, bbox=block.bbox, text=text, attrs=attrs, confidence=conf,
                 source=Source.HEURISTIC)
 
