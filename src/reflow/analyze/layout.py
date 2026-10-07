@@ -609,32 +609,65 @@ def _list_items(blocks: list[Block]) -> list[Block]:
     right of the marker). Bullet glyphs stand alone. Initials ("R. M. Hazen") and section
     numbers need a run of their own. Inside an item, a line at or left of the marker with
     no marker of its own is the next paragraph, not part of the item."""
+    # Chains of consecutive markers: each follows the one before it, with at most one other
+    # block between (a body paragraph under each numbered heading, a column's fragment).
+    chains: list[list[int]] = []
     for i, b in enumerate(blocks):
         m = b.marker
-        if m is None:
-            continue
-        prev = blocks[i - 1].marker if i else None
-        nxt = blocks[i + 1].marker if i + 1 < len(blocks) else None
-        run = (prev is not None and _follows(prev, m)) or (nxt is not None and _follows(m, nxt))
+        if m is None or not b.text[len(m.text):].strip():
+            continue  # a marker with no words after it is not an item (a stray bullet)
+        if chains and i - chains[-1][-1] <= 2 and _follows(blocks[chains[-1][-1]].marker, m):
+            chains[-1].append(i)
+        else:
+            chains.append([i])
+    in_chain = {i: len(chain) for chain in chains for i in chain}
+    cands = sorted(in_chain)  # blocks that start with a marker that has words after it
+    for i in cands:
+        b, m = blocks[i], blocks[i].marker
+        run = in_chain[i] >= 2
         hanging = (len(b.lines) >= 2
                    and b.lines[1].x0 > b.lines[0].x0 + HANGING_MIN * b.lines[0].size)
-        if m.kind == "bullet" or run or (hanging and not m.initial):
-            b.item = True
-        elif b.why == "starts with a list marker":
+        # "R. M. Hazen" is an initial, never a marker, unless a run of three spells out a
+        # sequence (a worksheet's lines A to E); "a. You" needs its run.
+        if m.initial and m.text.strip("().").isupper():
+            b.item = in_chain[i] >= 3
+        else:
+            b.item = m.kind == "bullet" or run or (hanging and not m.initial)
+    # Nested lists: a letter indented under an item is its sub-item, and a number that
+    # is followed by an item one level deeper (its "a." sub-list) is the item it leads.
+    for _ in range(2):
+        for k, i in enumerate(cands):
+            b, m = blocks[i], blocks[i].marker
+            if b.item or (m.initial and m.text.strip("().").isupper()):
+                continue
+            indent = HANGING_MIN * b.first.size
+            prev = cands[k - 1] if k else None
+            nxt = cands[k + 1] if k + 1 < len(cands) else None
+            under = (prev is not None and blocks[prev].item and i - prev <= 2
+                     and m.kind == "alpha" and b.first.x0 > blocks[prev].first.x0 + indent)
+            leads = (nxt is not None and blocks[nxt].item and nxt - i <= 2
+                     and blocks[nxt].marker.kind != m.kind
+                     and blocks[nxt].first.x0 > b.first.x0 + indent)
+            b.item = under or leads
+    for i in cands:
+        b = blocks[i]
+        if not b.item and b.why == "starts with a list marker":
             b.why = "starts like a list marker, but no list context follows"
     out: list[Block] = []
     for b in blocks:
         if not b.item:
             out.append(b)
             continue
-        item = Block([b.lines[0]], why=b.why, marker=b.marker, item=True)
+        piece = Block([b.lines[0]], why=b.why, marker=b.marker, item=True)
         for line in b.lines[1:]:
-            if line.x0 <= b.first.x0 + HANGING_MIN * b.first.size:
-                out.append(item)
-                item = Block([line], why="ends the list item: a line at the marker's x")
+            ends = line.x0 <= b.first.x0 + HANGING_MIN * b.first.size
+            if (piece.item and ends
+                    and piece.text[len(b.marker.text):].strip()):
+                out.append(piece)
+                piece = Block([line], why="ends the list item: a line at the marker's x")
             else:
-                item.lines.append(line)
-        out.append(item)
+                piece.lines.append(line)
+        out.append(piece)
     return out
 
 
