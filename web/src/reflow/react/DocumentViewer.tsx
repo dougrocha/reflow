@@ -128,6 +128,9 @@ export function DocumentViewer({ base, onClose, titleId }: Props) {
                   </li>
                 ))}
               </ol>
+              {!manifest?.tocComplete && (
+                <p className={styles.meta}>Only the main sections are listed. Use “Load entire document” and your browser’s find, or a screen reader’s heading list, to reach every entry.</p>
+              )}
             </details>
           )}
 

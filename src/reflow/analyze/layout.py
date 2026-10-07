@@ -22,10 +22,12 @@ MARGIN = 0.1
 # A margin line repeating (digits ignored) on this share of pages is a running header.
 REPEAT_SHARE = 0.25
 MIN_RUNNING_REPEATS = 10
+MAX_DIGIT_SHARE = 0.3  # see _margin_key
 PAGE_NUMBER = re.compile(r"^(page\s*)?([0-9]+|[ivxlcdm]+)(\s*(of|/)\s*[0-9]+)?$", re.I)
 
 # Headings: at least this much larger than body text, or bold and short.
 HEADING_SCALE = 1.15
+TWIN_GAP = 3.0  # see _has_row_twin
 HEADING_MAX_CHARS = 200
 BOLD_HEADING_MAX_CHARS = 120
 
@@ -100,9 +102,18 @@ def join_lines(texts: list[str]) -> str:
 # --- artifacts -------------------------------------------------------------------------
 
 def _margin_key(line: Line, page_height: float) -> str | None:
+    """Key for comparing margin lines across pages. Digits are ignored only in mostly
+    alphabetic lines ("Page 12 of 142 · Fileid ..."); otherwise every address of the same
+    shape ("4150 N 108th Ave, Ste 142") at the top of a column would look like one
+    running header."""
     if line.top > page_height * MARGIN and line.bottom < page_height * (1 - MARGIN):
         return None
-    return re.sub(r"\d+", "#", " ".join(line.text.lower().split()))
+    text = " ".join(line.text.lower().split())
+    digits = sum(c.isdigit() for c in text)
+    letters = sum(c.isalpha() for c in text)
+    if digits <= MAX_DIGIT_SHARE * (digits + letters):
+        text = re.sub(r"\d+", "#", text)
+    return text
 
 
 def find_artifacts(pages: list[PageContent], body: float | None = None) -> set[int]:
@@ -334,13 +345,18 @@ def body_size(pages: Iterable[PageContent]) -> float:
 
 
 def _has_row_twin(block: Block, blocks: list[Block]) -> bool:
-    """Another block in the same style beside this one on the same row: a grid of names
-    or labels (e.g. a paper's author list), not a heading."""
+    """Another block in the same style right beside this one on the same row: a grid of
+    names or labels (e.g. a paper's author list), not a heading. Blocks further apart
+    than TWIN_GAP font sizes are in separate columns (directory listings) and don't
+    count."""
     top, bottom = block.bbox[1], block.bbox[3]
     for other in blocks:
         if other is block or other.size != block.size or other.bold != block.bold:
             continue
         o = other.bbox
+        gap = max(o[0] - block.bbox[2], block.bbox[0] - o[2])
+        if gap > TWIN_GAP * block.size:
+            continue
         if min(bottom, o[3]) - max(top, o[1]) > 0.5 * (bottom - top):
             return True
     return False

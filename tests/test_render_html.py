@@ -112,3 +112,14 @@ def test_manifest_lists_pages_chunks_and_contents(tmp_path):
 
     render_html(doc, "Annual Report", tmp_path, has_page_images=False)
     assert json.loads((tmp_path / "manifest.json").read_text())["pages"][1]["image"] is None
+
+
+def test_manifest_holds_top_level_contents_only_when_large(tmp_path, monkeypatch):
+    monkeypatch.setattr(render, "TOC_MAX_INLINE", 3)
+    nodes = [Node(Role.H2, page=1, text="Section")] + [
+        Node(Role.H3, page=1, text=f"Provider {i}") for i in range(5)]
+    write(tmp_path, doc_with(nodes, pages=1))
+    manifest = json.loads((tmp_path / "manifest.json").read_text())
+    assert [e["text"] for e in manifest["toc"]] == ["Section"]
+    assert manifest["tocComplete"] is False
+    assert len(json.loads((tmp_path / "toc.json").read_text())) == 6
