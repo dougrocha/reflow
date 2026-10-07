@@ -9,6 +9,7 @@ from __future__ import annotations
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
+from reflow.extract.objects import to_top_left, walk_objects
 from reflow.model import PageInfo, PageKind
 
 # A page with images over at least this fraction of its area and no text is a scan.
@@ -21,10 +22,10 @@ OCR_LAYER_MIN_COVERAGE = 0.9
 def image_coverage(page: pdfium.PdfPage, width: float, height: float) -> float:
     """Fraction of the page covered by image objects (overlaps double-count; capped at 1)."""
     area = 0.0
-    for obj in page.get_objects(filter=[pdfium_c.FPDF_PAGEOBJ_IMAGE]):
-        left, bottom, right, top = obj.get_bounds()
+    for _, box in walk_objects(page, {pdfium_c.FPDF_PAGEOBJ_IMAGE}):
+        left, top, right, bottom = to_top_left(page, box)
         w = min(right, width) - max(left, 0)
-        h = min(top, height) - max(bottom, 0)
+        h = min(bottom, height) - max(top, 0)
         if w > 0 and h > 0:
             area += w * h
     return min(area / (width * height), 1.0) if width and height else 0.0
