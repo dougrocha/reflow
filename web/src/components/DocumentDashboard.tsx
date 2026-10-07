@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,25 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-
-// One entry of public/docs/<slug>/review.json (see render_html.review_items in the reflow CLI),
-// plus the node's box and the page size from document.json (added by the page loader).
-// Boxes are [x0, top, x1, bottom] in PDF points with the origin at the top-left.
-export type ReviewItem = {
-  id: string;
-  severity: "error" | "warning";
-  role: string;
-  page: number | null;
-  confidence: number;
-  source: string;
-  needs: string | null;
-  warn: string | null;
-  text: string;
-  alt?: string | null;
-  description?: string | null;
-  bbox: number[] | null;
-  pageSize: number[] | null;
-};
+import { groupByType, inspectUrl, issueType, orderedItems, type ReviewItem, viewerUrl } from "@/lib/review";
 
 export type DashboardDoc = {
   slug: string;
@@ -39,29 +22,6 @@ export type DashboardDoc = {
   pages: number | null;
   items: ReviewItem[] | null;
 };
-
-const WARNING_LABELS: Record<string, string> = {
-  "suggested-alt": "Suggested alt text to check",
-  "suggested-description": "Suggested description to check",
-  "suggested-alt-uncertain": "Uncertain suggested alt text",
-};
-
-// The type of problem an item reports, used to group items in the "View more" panel.
-function issueType(item: ReviewItem): string {
-  if (item.needs === "alt") return "Figure missing alt text";
-  if (item.needs) return `Needs ${item.needs}`;
-  if (item.warn) return WARNING_LABELS[item.warn] ?? item.warn;
-  return "Low-confidence structure";
-}
-
-function groupByType(items: ReviewItem[]): [string, ReviewItem[]][] {
-  const groups = new Map<string, ReviewItem[]>();
-  for (const item of items) {
-    const type = issueType(item);
-    groups.set(type, [...(groups.get(type) ?? []), item]);
-  }
-  return [...groups];
-}
 
 // The page image with every flagged box on that page drawn over it. The current item is
 // solid, the others on the same page are dashed.
@@ -133,6 +93,18 @@ function PageViewer({
       </div>
 
       <DialogFooter>
+        <Link
+          href={viewerUrl({ slug: doc.slug, page })}
+          className={buttonVariants({ variant: "outline" })}
+        >
+          Open in viewer
+        </Link>
+        <Link
+          href={inspectUrl({ slug: doc.slug, page, item: item.id })}
+          className={buttonVariants({ variant: "outline" })}
+        >
+          Inspect this page
+        </Link>
         <Button variant="outline" disabled={index === 0} onClick={() => onNavigate(index - 1)}>
           Previous
         </Button>
@@ -151,15 +123,28 @@ function PageViewer({
 function DocumentCard({ doc }: { doc: DashboardDoc }) {
   const [open, setOpen] = useState(false);
   const [viewing, setViewing] = useState<number | null>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
   const items = doc.items ?? [];
   // The list is grouped by type, so the viewer walks the same order: Previous and Next
   // never jump to another group.
-  const ordered = groupByType(items).flatMap(([, group]) => group);
+  const ordered = orderedItems(items);
+
+  // A link to #<slug> (from the inspector's "Back to dashboard") opens this card and brings
+  // it into view.
+  useEffect(() => {
+    if (window.location.hash !== `#${doc.slug}`) return;
+    // In a frame, so the card is laid out before it opens and scrolls.
+    const frame = requestAnimationFrame(() => {
+      setOpen(true);
+      cardRef.current?.scrollIntoView({ block: "start" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [doc.slug]);
   const errors = items.filter((i) => i.severity === "error").length;
   const warnings = items.length - errors;
 
   return (
-    <Card>
+    <Card id={doc.slug} ref={cardRef}>
       <CardHeader>
         <CardTitle>
           <h3 className="text-base leading-snug font-medium">{doc.title}</h3>
@@ -208,13 +193,21 @@ function DocumentCard({ doc }: { doc: DashboardDoc }) {
                             </span>
                           ) : null}
                         </span>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setViewing(ordered.indexOf(item))}
-                        >
-                          View page
-                        </Button>
+                        <div className="flex gap-1">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setViewing(ordered.indexOf(item))}
+                          >
+                            View page
+                          </Button>
+                          <Link
+                            href={inspectUrl({ slug: doc.slug, page: item.page, item: item.id })}
+                            className={buttonVariants({ variant: "ghost", size: "sm" })}
+                          >
+                            Inspect
+                          </Link>
+                        </div>
                       </li>
                     ))}
                   </ul>

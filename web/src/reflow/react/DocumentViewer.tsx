@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import Link from "next/link";
 import { BookOpenText, ChevronDown, Download, FileText, Printer } from "lucide-react";
 import { resolve, type ManifestPage } from "../core";
 import { useReflowDocument, type ViewMode } from "./useReflowDocument";
@@ -9,8 +10,9 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
+import { CARD_CLASS as CARD, TRANSCRIPT_CLASS as TRANSCRIPT } from "./transcript-style";
+import { ViewModeToggle } from "./ViewModeToggle";
 
 type Props = {
   /** URL of a reflow output directory, e.g. "/docs/resnet/". */
@@ -19,36 +21,20 @@ type Props = {
   onClose?: () => void;
   /** id for the document title, so a dialog can use it as its accessible name. */
   titleId?: string;
+  /** Page to jump to once the document has loaded (the /view page's ?page=N). */
+  initialPage?: number;
+  /**
+   * Link to the inspector for a page. Optional, so the viewer stays reusable: when it is
+   * not given, the toolbar has no inspector link. A function cannot cross from a server
+   * component, so a client wrapper passes it.
+   */
+  inspectHref?: (page: number) => string;
 };
 
 // Outline depth shown in the side panel.
 const OUTLINE_DEPTH = 3;
 
-// A white-on-muted card, used for page images and transcript pages alike.
-const CARD = "rounded-xl bg-card text-card-foreground shadow-sm ring-1 ring-foreground/10";
-
-// Transcript HTML from reflow: the typography plugin's defaults, plus the classes reflow
-// writes (.i, .continued, .caption, .note, .table-wrap) and bordered table cells. Colours
-// come from the theme, so they follow the OS scheme.
-const TRANSCRIPT = [
-  "prose prose-neutral dark:prose-invert max-w-none break-words [overflow-wrap:anywhere]",
-  "[&_a]:[color:var(--link)]",
-  "[&_.i]:italic",
-  "[&_.continued]:text-[0.9rem] [&_.continued]:text-muted-foreground [&_.continued]:italic",
-  "[&_.caption]:text-[0.92rem] [&_.caption]:text-muted-foreground",
-  "[&_figcaption]:text-[0.92rem] [&_figcaption]:text-muted-foreground",
-  "[&_.note]:text-[0.92rem] [&_.note]:text-muted-foreground",
-  "[&_.table-wrap]:my-5 [&_.table-wrap]:overflow-x-auto",
-  "[&_table]:text-[0.92rem]",
-  "[&_caption]:pb-1.5 [&_caption]:text-left [&_caption]:text-muted-foreground",
-  "[&_th]:border [&_th]:border-border [&_th]:px-2.5 [&_th]:py-1.5 [&_th]:text-left [&_th]:align-top",
-  "[&_td]:border [&_td]:border-border [&_td]:px-2.5 [&_td]:py-1.5 [&_td]:text-left [&_td]:align-top",
-  "[&_figure]:my-5 [&_figure_img]:h-auto [&_figure_img]:max-w-full [&_figure_img]:rounded [&_figure_img]:bg-white",
-  "[&_details]:mt-2",
-  "[&_:is(h2,h3,h4,h5,h6)]:scroll-mt-4",
-].join(" ");
-
-export function DocumentViewer({ base, onClose, titleId }: Props) {
+export function DocumentViewer({ base, onClose, titleId, initialPage, inspectHref }: Props) {
   const doc = useReflowDocument(base);
   const { manifest, error, pages, ensurePage, loadAll, mode, setMode } = doc;
   const fallbackId = useId();
@@ -57,6 +43,7 @@ export function DocumentViewer({ base, onClose, titleId }: Props) {
   const [current, setCurrent] = useState(1);
   const [status, setStatus] = useState("");
   const [loadingAll, setLoadingAll] = useState(false);
+  const initialDone = useRef(false);
 
   // Load chunks as their pages come near, and track the page at the reading line.
   useEffect(() => {
@@ -100,6 +87,13 @@ export function DocumentViewer({ base, onClose, titleId }: Props) {
     });
   }, [manifest, ensurePage, mode]);
 
+  // Jump to the requested page once, when the manifest is in.
+  useEffect(() => {
+    if (!manifest || initialPage === undefined || initialDone.current) return;
+    initialDone.current = true;
+    goTo(initialPage);
+  }, [manifest, initialPage, goTo]);
+
   const onLoadAll = async () => {
     setLoadingAll(true);
     setStatus("Loading the entire document…");
@@ -130,8 +124,20 @@ export function DocumentViewer({ base, onClose, titleId }: Props) {
     <div lang={manifest?.lang} className="flex h-full min-h-0 flex-col bg-background text-foreground">
       <div role="toolbar" aria-label="Document view"
            className="sticky top-0 z-10 flex flex-wrap items-center gap-x-6 gap-y-2 border-b bg-background px-4 py-2">
-        <ModeSwitch mode={mode} setMode={setMode} />
+        <ViewModeToggle<ViewMode>
+          value={mode}
+          onChange={setMode}
+          options={[
+            { value: "transcript", label: "Accessible transcript", icon: <BookOpenText aria-hidden="true" /> },
+            { value: "original", label: "Original pages", icon: <FileText aria-hidden="true" /> },
+          ]}
+        />
         <PageJump current={current} count={manifest?.pageCount ?? 0} onGo={goTo} />
+        {inspectHref && (
+          <Link href={inspectHref(current)} className={buttonVariants({ variant: "outline", size: "sm" })}>
+            Inspect this page
+          </Link>
+        )}
         {onClose && (
           <Button type="button" variant="outline" size="sm" className="ml-auto" onClick={onClose}>
             Close<span className="sr-only"> document viewer</span>
@@ -204,33 +210,6 @@ export function DocumentViewer({ base, onClose, titleId }: Props) {
         </aside>
       </div>
     </div>
-  );
-}
-
-function ModeSwitch({ mode, setMode }: { mode: ViewMode; setMode: (m: ViewMode) => void }) {
-  return (
-    <ToggleGroup
-      aria-label="View"
-      variant="outline"
-      size="sm"
-      spacing={0}
-      value={[mode]}
-      // A single-select group reports [] when the pressed item is pressed again. Ignore that,
-      // so one view always stays selected.
-      onValueChange={(next) => {
-        const picked = next[0];
-        if (picked) setMode(picked as ViewMode);
-      }}
-    >
-      <ToggleGroupItem value="transcript">
-        <BookOpenText aria-hidden="true" />
-        Accessible transcript
-      </ToggleGroupItem>
-      <ToggleGroupItem value="original">
-        <FileText aria-hidden="true" />
-        Original pages
-      </ToggleGroupItem>
-    </ToggleGroup>
   );
 }
 
