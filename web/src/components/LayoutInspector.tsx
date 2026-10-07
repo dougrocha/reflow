@@ -162,13 +162,15 @@ export function LayoutInspector({
             ? trace.lines.map((line, i) => {
                 const [x0, top, x1, bottom] = line.bbox;
                 return (
+                  // Decorative: the node buttons above take the clicks, and a dropped line's
+                  // reason is in its node's "Why" list.
                   <div
                     key={`line-${i}`}
-                    title={line.artifact ? `Dropped: ${line.artifact}` : line.text}
+                    aria-hidden="true"
                     className={
                       line.artifact
-                        ? "absolute border border-dashed border-slate-400"
-                        : "absolute border border-slate-500/70"
+                        ? "pointer-events-none absolute border border-dashed border-slate-400"
+                        : "pointer-events-none absolute border border-slate-500/70"
                     }
                     style={{
                       left: `${(x0 / width) * 100}%`,
