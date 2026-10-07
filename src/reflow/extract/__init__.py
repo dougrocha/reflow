@@ -35,6 +35,7 @@ RULE_THICKNESS = 1.5
 
 SOFT_HYPHEN = "­"
 ITALIC_FLAG = 1 << 6  # PDF font descriptor flag
+FAKE_BOLD_MODES = (2, 6)  # text render modes: fill+stroke, fill+stroke+clip
 BOLD_NAME = re.compile(r"bold|black|heavy|semibold|demi|-medi|\.b$|,b$", re.I)
 ITALIC_NAME = re.compile(r"italic|oblique|-ital|-it$", re.I)
 
@@ -98,6 +99,11 @@ class _FontCache:
             italic = bool(self.flags.value & ITALIC_FLAG) or bool(ITALIC_NAME.search(name))
             self.styles[key] = (bold, italic)
         bold, italic = self.styles[key]
+        if not bold:
+            # "Fake bold": a regular font drawn with fill + stroke (text render modes 2
+            # and 6), common in generated directories and reports.
+            obj = pdfium_c.FPDFText_GetTextObject(textpage, i)
+            bold = bool(obj) and pdfium_c.FPDFTextObj_GetTextRenderMode(obj) in FAKE_BOLD_MODES
         return name, bold, italic
 
 
