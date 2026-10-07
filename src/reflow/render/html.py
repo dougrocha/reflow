@@ -147,6 +147,8 @@ class NodeRenderer:
         if role == Role.NOTE:
             text = linkify(node.text or "")
             return f'<p class="note">{text}</p>'
+        if node.attrs.get("context"):
+            return f'<p class="continued">{text}</p>'
         # Linkify paragraphs but not headings
         text = linkify(node.text or "")
         css = ' class="i"' if node.attrs.get("italic") else ""
