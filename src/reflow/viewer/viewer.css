@@ -54,7 +54,9 @@ button {
 
 .toc { border-block: 1px solid var(--rule); margin-block: 1rem; }
 .toc h2 { font-size: 1.2rem; }
-.toc ol { padding-left: 1.2rem; }
+/* Headings often carry their own numbers ("3.1."), so the list doesn't add more. */
+.toc ol { list-style: none; padding-left: 1.2rem; }
+.toc > ol { padding-left: 0; }
 .toc li { margin: .2rem 0; }
 .toc-note { color: var(--muted); font-size: .95rem; }
 .pager ul { display: flex; flex-wrap: wrap; gap: 1rem; list-style: none; padding: 0; }

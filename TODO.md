@@ -20,3 +20,18 @@
 - [ ] Report empty pages, and "blank" pages whose only text is a page number, by page
       number in `inspect` (today they only appear in the JSON, and the latter count as
       born_digital).
+- [ ] Layout gaps found on the samples (step 3):
+      - **Tables:** ruled tables (resnet.pdf Tables 3-5) are detected as vector figures
+        and output as images (fails WCAG 1.4.5); unruled tables (p17.pdf, fw9.pdf) come out
+        as jumbled paragraphs and their titles as headings. Needs real table detection
+        (pdfplumber's table finder, or Docling) and `<table>` output with `<th scope>`.
+      - **Split figures:** side-by-side diagram columns (resnet.pdf Figure 3) become
+        several figures; merge vector clusters that share a caption.
+      - **Complex multi-column pages** (p17.pdf: 3 columns with tables and callouts that
+        span columns) still read partly out of order.
+      - **Form fields** (fw9.pdf) become headings ("Sign", "Here"); forms need their own
+        handling.
+      - **Footnotes** stay inline where they fall on the page.
+- [ ] Page images: 2,616 pages take ~300 MB at quality 60 / 1000 px; tune size or
+      render on demand.
+- [ ] Step 5: Playwright + axe-core checks on the output, and the §6 performance budgets.
