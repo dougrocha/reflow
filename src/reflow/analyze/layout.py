@@ -37,6 +37,21 @@ LIST_MARKER = re.compile(r"^([•◦▪▫●○■□‣⁃\-–—*·]|[0-9]{1
                          r"|\(?[ivx]{1,4}[.)])\s+", re.I)
 # Repeated context at the top of a page ("CARDIOLOGY (continued)"): not a new section.
 CONTINUED = re.compile(r"\(\s*continued\s*\)\s*$", re.I)
+# Address and contact blocks keep their line breaks. Strong cues: a line ending in a
+# state + ZIP, a line that is only a formatted phone number, or a contact label.
+STATE_ZIP = re.compile(r"\b[A-Z]{2}\s+\d{5}(-\d{4})?$")
+PHONE_LINE = re.compile(r"^(\+?1[-.\s])?(\(\d{3}\)\s?|\d{3}[-.])\d{3}[-.]\d{4}$")
+CONTACT_LABEL = re.compile(r"^(website|phone|fax|languages?|e-?mail|hours)\s*:", re.I)
+# Prose: most lines run (nearly) the full block width and wrap after a lowercase word.
+PROSE_WIDTH = 0.85
+PROSE_END = re.compile(r"(^|\s)[a-z]+[.,;:]?$")
+# Inside an address block a lone lowercase token after a line ending in "." or "/" is the
+# rest of a wrapped web address ("Website: www." + "example." + "com"), and a line that
+# ends in a unit word continues on the next ("Bldg 2, Ste" + "203").
+URL_TAIL = re.compile(r"(^|\s)\S*([a-z0-9-]{3,}\.|/)$")
+URL_REST = re.compile(r"^[a-z0-9][a-z0-9./_-]*$")
+UNIT_END = re.compile(r"\b(ste|suite|bldg|building|unit|apt|rm|room|fl|floor|#)\.?$", re.I)
+UNIT_REST = re.compile(r"^#?[0-9A-Z][0-9A-Za-z-]*$")
 CAPTION = re.compile(r"^(figure|fig\.|chart|exhibit|image|table)\s+[0-9]+[a-z]?\b", re.I)
 TABLE_CAPTION = re.compile(r"^table\b", re.I)
 
@@ -157,6 +172,53 @@ def join_lines(texts: list[str]) -> str:
             # Normal case: use join_wrapped for intelligent spacing
             out = join_wrapped(out, t) if out else t
     return out.replace(SOFT_HYPHEN, "")
+
+
+def visual_lines(texts: list[str]) -> list[str]:
+    """Lines of an address block as printed, except that a line wrapped mid-token (a URL
+    that join_wrapped or URL_REST rejoins, a word split by a soft hyphen) is rejoined with
+    the next one, and a suite number wrapped after "Ste" or a value wrapped after its label
+    ("Website:") goes back on its line."""
+    out: list[str] = []
+    for t in (t.strip() for t in texts):
+        if not t:
+            continue
+        prev = out[-1] if out else ""
+        if prev.endswith(SOFT_HYPHEN):
+            out[-1] = prev[:-len(SOFT_HYPHEN)] + t
+        elif prev and (join_wrapped(prev, t) == prev + t
+                       or (URL_TAIL.search(prev) and URL_REST.match(t))):
+            out[-1] = prev + t
+        elif prev and ((UNIT_END.search(prev) and UNIT_REST.match(t))
+                       or ((m := CONTACT_LABEL.match(prev)) and m.end() == len(prev))):
+            out[-1] = f"{prev} {t}"
+        else:
+            out.append(t)
+    return [t.replace(SOFT_HYPHEN, "") for t in out]
+
+
+def address_lines(block: Block) -> list[str] | None:
+    """The visual lines of an address or contact block, or None for anything else.
+
+    Conservative: two or more lines with a strong cue (state + ZIP, a phone-only line, a
+    "Website:"-style label), and not shaped like wrapped prose."""
+    if len(block.lines) < 2:
+        return None
+    texts = [l.text.replace(SOFT_HYPHEN, "").strip() for l in block.lines]
+    if not any(STATE_ZIP.search(t) or PHONE_LINE.match(t) or CONTACT_LABEL.match(t)
+               for t in texts):
+        return None
+    x0, _, x1, _ = block.bbox
+    width = max(x1 - x0, 1.0)
+    # The last line of a paragraph is short, and a "Website: www.example.com" line can be
+    # the widest one; judge the shape on the other lines.
+    shape = list(zip(block.lines, texts))[:-1]
+    prose = sum(1 for l, t in shape if (l.x1 - l.x0) >= PROSE_WIDTH * width
+                and PROSE_END.search(t) and not CONTACT_LABEL.match(t))
+    if 2 * prose >= len(shape):
+        return None
+    lines = visual_lines([l.text for l in block.lines])
+    return lines if len(lines) >= 2 else None
 
 
 # --- artifacts -------------------------------------------------------------------------
@@ -653,6 +715,9 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
     if style:
         attrs["font_size"] = style[0]
         attrs["style_level"] = levels[style]  # before fix_heading_levels normalizes it
+    if role == Role.P and (lines := address_lines(block)):
+        attrs["lines"] = lines
+        text = " ".join(lines)
     return Node(role, page=page, bbox=block.bbox, text=text, attrs=attrs, confidence=conf,
                 source=Source.HEURISTIC)
 

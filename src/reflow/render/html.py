@@ -150,7 +150,9 @@ class NodeRenderer:
         if node.attrs.get("context"):
             return f'<p class="continued">{text}</p>'
         # Linkify paragraphs but not headings
-        text = linkify(node.text or "")
+        lines = node.attrs.get("lines")
+        text = (Markup("<br>").join(linkify(l) for l in lines) if lines
+                else linkify(node.text or ""))
         css = ' class="i"' if node.attrs.get("italic") else ""
         return f"<p{css}>{text}</p>"
 

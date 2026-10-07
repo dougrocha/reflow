@@ -287,3 +287,43 @@ def test_join_lines_with_url_wrapping():
     # Mixed: normal text and URL
     result = join_lines(["Visit www.banner.", "health.com or Dr.", "Smith"])
     assert result == "Visit www.banner.health.com or Dr. Smith"
+
+
+def test_address_blocks_keep_their_lines(tmp_path):
+    nodes = layout(tmp_path, [[
+        (72, 100, 10, "Ibe, Geoff R, FNP (M)", "B"),
+        body(112, "3126 S Higley Rd, Ste 109"),
+        body(124, "Gilbert, AZ 85295"),
+        body(136, "(480) 827-5780"),
+        body(148, "Website: www.bannerhealth."),
+        body(160, "com"),
+        body(172, "Languages: English, Spanish"),
+    ]])
+    address = [n for n in nodes if n.role == Role.P][0]
+    assert address.attrs["lines"] == ["3126 S Higley Rd, Ste 109", "Gilbert, AZ 85295",
+                                      "(480) 827-5780", "Website: www.bannerhealth.com",
+                                      "Languages: English, Spanish"]
+    assert address.text == " ".join(address.attrs["lines"])
+
+
+def test_wrapped_web_addresses_and_suites_stay_on_one_line():
+    from reflow.analyze.layout import visual_lines
+    assert visual_lines(["Website: www.", "optimalreliefandwellness.", "com",
+                         "Language: English"]) == [
+        "Website: www.optimalreliefandwellness.com", "Language: English"]
+    assert visual_lines(["Website:", "example.com"]) == ["Website: example.com"]
+    assert visual_lines(["3303 E Baseline Rd Bldg 2, Ste", "203", "Gilbert, AZ 85234"]) == [
+        "3303 E Baseline Rd Bldg 2, Ste 203", "Gilbert, AZ 85234"]
+    assert visual_lines(["learn" + SOFT_HYPHEN, "ing"]) == ["learning"]
+
+
+def test_prose_and_single_lines_are_not_addresses(tmp_path):
+    nodes = layout(tmp_path, [[
+        body(100, "Send the completed form to our office in Phoenix, AZ 85004"),
+        body(112, "and allow two weeks for processing before you call us about"),
+        body(124, "the status of your application or any missing documents."),
+        body(150, "Phone: (480) 555-0100"),
+        body(176, "Gilbert is a town in Maricopa County with a population"),
+        body(188, "of about 270,000 residents."),
+    ]])
+    assert [n for n in nodes if "lines" in n.attrs] == []
