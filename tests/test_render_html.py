@@ -236,3 +236,15 @@ def test_table_cells_with_urls_are_linkified(tmp_path):
     doc = doc_with([t], pages=1)
     _, index = write(tmp_path, doc)
     assert '<a href="https://example.com">https://example.com</a>' in index
+
+
+def test_status_follows_heading_and_paragraph_text():
+    r = render.NodeRenderer({}, {})
+    h = Node(Role.H3, page=1, text="Hasley, Patricia, ANP (F)",
+             attrs={"status": "Accepting New Patients"})
+    p = Node(Role.P, page=1, text="Dyer, Kim", attrs={"status": "Not Accepting New Patients"})
+    assert r.render(h).endswith('Hasley, Patricia, ANP (F) '
+                                '<span class="status">— Accepting New Patients</span></h3>')
+    assert r.render(p) == ('<p>Dyer, Kim '
+                           '<span class="status">— Not Accepting New Patients</span></p>')
+    assert "status" not in r.render(Node(Role.P, page=1, text="Plain"))
