@@ -149,7 +149,7 @@ class NodeRenderer:
             if role == Role.H1:
                 return ""  # the title; printed once as the page's h1
             n = HEADINGS[role]
-            return f'<h{n} id="{anchor(node)}">{text}{status(node)}</h{n}>'
+            return f'<h{n} id="{anchor(node)}" data-node="{escape(node.id)}">{text}{status(node)}</h{n}>'
         if role == Role.LIST:
             return self._list(node)
         if role == Role.FIGURE:
@@ -158,32 +158,32 @@ class NodeRenderer:
             return self._table(node)
         if role == Role.CAPTION:
             text = linkify(node.text or "")
-            return f'<p class="caption">{text}</p>'
+            return f'<p class="caption" data-node="{escape(node.id)}">{text}</p>'
         if role == Role.NOTE:
             text = linkify(node.text or "")
-            return f'<p class="note">{text}</p>'
+            return f'<p class="note" data-node="{escape(node.id)}">{text}</p>'
         if node.attrs.get("context"):
-            return f'<p class="continued">{text}</p>'
+            return f'<p class="continued" data-node="{escape(node.id)}">{text}</p>'
         # Linkify paragraphs but not headings
         lines = node.attrs.get("lines")
         text = (Markup("<br>").join(linkify(l) for l in lines) if lines
                 else linkify(node.text or ""))
         css = ' class="i"' if node.attrs.get("italic") else ""
-        return f"<p{css}>{text}{status(node)}</p>"
+        return f'<p{css} data-node="{escape(node.id)}">{text}{status(node)}</p>'
 
     def _item(self, node: Node) -> str:
         if not node.attrs.get("contents"):
-            return f"<li>{linkify(node.text or '')}{status(node)}</li>"
+            return f'<li data-node="{escape(node.id)}">{linkify(node.text or "")}{status(node)}</li>'
         # A contents entry: the title, then its page number (linked when it is a page here).
         ref = node.attrs.get("page_ref", "")
         target = self.page_of_label.get(ref)
         number = f'<a href="\x00p{target}\x00">{escape(ref)}</a>' if target else escape(ref)
-        return f"<li>{escape(node.text or '')} {number}</li>"
+        return f'<li data-node="{escape(node.id)}">{escape(node.text or "")} {number}</li>'
 
     def _list(self, node: Node) -> str:
         items = "".join(self._item(c) for c in node.children)
         if not node.attrs.get("ordered"):
-            return f"<ul>{items}</ul>"
+            return f'<ul data-node="{escape(node.id)}">{items}</ul>'
         attrs = ""
         marker = (node.children[0].attrs.get("marker", "") if node.children else "").strip("().")
         if marker.isdigit():
@@ -195,7 +195,7 @@ class NodeRenderer:
             attrs = ' type="a"' if marker.islower() else ' type="A"'
             if marker.lower() != "a":
                 attrs += f' start="{ord(marker.lower()) - 96}"'
-        return f"<ol{attrs}>{items}</ol>"
+        return f'<ol{attrs} data-node="{escape(node.id)}">{items}</ol>'
 
     def _table(self, node: Node) -> str:
         caption = next((c for c in node.children if c.role == Role.CAPTION), None)
@@ -220,7 +220,7 @@ class NodeRenderer:
         body = f"<tbody>{''.join(row_html(r) for r in rows[len(header):])}</tbody>"
         # Wide tables scroll inside their own region, which must be keyboard-focusable.
         return (f'<div class="table-wrap" role="region" aria-label="{escape(label[:120])}" '
-                f'tabindex="0"><table id="{anchor(node)}">{cap}{head}{body}</table></div>')
+                f'tabindex="0"><table id="{anchor(node)}" data-node="{escape(node.id)}">{cap}{head}{body}</table></div>')
 
     def _figure(self, node: Node) -> str:
         caption = next((c for c in node.children if c.role == Role.CAPTION), None)
@@ -240,7 +240,7 @@ class NodeRenderer:
         desc = node.attrs.get("description")
         details = (f"<details><summary>Image description</summary><p>{escape(desc)}</p></details>"
                    if desc and not node.attrs.get("decorative") else "")
-        return f'<figure id="{anchor(node)}">{img}{cap}{details}</figure>'
+        return f'<figure id="{anchor(node)}" data-node="{escape(node.id)}">{img}{cap}{details}</figure>'
 
 
 def _page_html(number: int, label: str, nodes: list[Node], r: NodeRenderer,
