@@ -84,3 +84,16 @@ def test_tables_render_with_caption_header_scope_and_colspan(tmp_path):
     assert '<thead><tr><th scope="col">Year</th><th scope="col">Revenue</th></tr></thead>' in index
     assert '<td colspan="2">Total</td>' in index
     assert 'role="region" aria-label="Table 1. Revenue" tabindex="0"' in index
+
+
+def test_row_headers_and_rowspan(tmp_path):
+    t = Node(Role.TABLE, page=1, children=[
+        Node(Role.TR, page=1, text="r0", children=[
+            Node(Role.TH, page=1, text="Model"), Node(Role.TH, page=1, text="Error")]),
+        Node(Role.TR, page=1, text="r1", children=[
+            Node(Role.TH, page=1, text="ResNet", attrs={"scope": "row", "rowspan": 2}),
+            Node(Role.TD, page=1, text="3.57")]),
+    ])
+    _, index = write(tmp_path, doc_with([t], pages=1))
+    assert '<th scope="row" rowspan="2">ResNet</th>' in index
+    assert '<thead><tr><th scope="col">Model</th>' in index

@@ -56,6 +56,8 @@ def convert(
     output: Annotated[Path, typer.Option("-o", "--output", help="Output directory.")] = Path("out"),
     password: Annotated[str, typer.Option(help="Password for encrypted PDFs.")] = "",
     page_images: Annotated[bool, typer.Option(help="Render page images for \"view original\".")] = True,
+    engine: Annotated[str, typer.Option(help="Layout engine: heuristic, or docling (needs the docling extra).")] = "heuristic",
+    device: Annotated[str, typer.Option(help="Device for docling: cuda, cpu or auto.")] = "cuda",
 ) -> None:
     """Convert a PDF into an accessible HTML site in the output directory."""
     try:
@@ -68,7 +70,7 @@ def convert(
                 progress.update(tasks[stage], completed=done, total=total)
 
             summary = run_convert(pdf, output, password=password, page_images=page_images,
-                                  on_progress=update)
+                                  engine=engine, device=device, on_progress=update)
     except pikepdf.PasswordError:
         err.print(f"[red]{pdf} is encrypted; pass --password.[/red]")
         raise typer.Exit(2)
@@ -78,7 +80,8 @@ def convert(
 
     console = Console()
     s = summary
-    console.print(f"[bold]{s['title']}[/bold]: {s['pages']} pages → {output}/index.html")
+    console.print(f"[bold]{s['title']}[/bold]: {s['pages']} pages → {output}/index.html "
+                  f"(engine: {s['engine']})")
     console.print(f"{s['chunks']} chunks, {s['headings']} headings, {s['figures']} figures, "
                   f"{s['tables']} tables; "
                   f"index.html {s['index_bytes'] // 1024} KB, "
