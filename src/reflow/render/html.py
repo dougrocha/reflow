@@ -192,17 +192,48 @@ def toc_entries(doc: Document, chunks: list[Chunk]) -> list[dict]:
 
 def make_manifest(doc: Document, title: str, chunks: list[Chunk], toc: list[dict],
                   labels: dict[int, str], has_page_images: bool) -> dict:
-    """Compact index of the output for other front ends (e.g. a web app): pages with
-    their size in points, label, image and chunk; chunks; and the contents."""
-    chunk_of = {p: c.href for c in chunks for p in c.pages}
+    """Compact index of the output for other front ends (e.g. a web app).
+
+    v2 format: uses the most common page size as default and only includes page
+    entries for pages that differ. Page→chunk mapping is derived from chunks.
+    """
+    # Find the most common page size (rounded to 0.1 pt)
+    sizes = [(round(p.width, 1), round(p.height, 1)) for p in doc.pages]
+    size_counts = {}
+    for size in sizes:
+        size_counts[size] = size_counts.get(size, 0) + 1
+    page_size = max(size_counts, key=size_counts.get)
+
+    # Build sparse pages object: only include entries with overrides
+    pages = {}
+    for p in doc.pages:
+        overrides = {}
+        size_matches = round(p.width, 1) == page_size[0] and round(p.height, 1) == page_size[1]
+        if not size_matches:
+            overrides["w"] = p.width
+            overrides["h"] = p.height
+        label = labels.get(p.number, str(p.number))
+        if label != str(p.number):
+            overrides["label"] = label
+        # Image: include only if it differs from the default
+        default_image = f"pages/{page_filename(p.number)}"
+        if has_page_images:
+            image = default_image
+        else:
+            image = None
+        if image != default_image:
+            overrides["image"] = image
+        # Only add to pages dict if there are overrides
+        if overrides:
+            pages[str(p.number)] = overrides
+
     return {
+        "v": 2,
         "title": title,
         "lang": doc.meta.get("lang") or "en",
         "pageCount": len(doc.pages),
-        "pages": [{"n": p.number, "label": labels.get(p.number, str(p.number)),
-                   "w": p.width, "h": p.height,
-                   "image": f"pages/{page_filename(p.number)}" if has_page_images else None,
-                   "chunk": chunk_of.get(p.number)} for p in doc.pages],
+        "pageSize": list(page_size),
+        "pages": pages,
         "chunks": [{"href": c.href, "first": c.pages[0], "last": c.pages[-1],
                     "heading": c.first_heading} for c in chunks],
         "toc": [{"level": e["level"], "text": e["text"], "href": e["href"], "page": e["page"]}
