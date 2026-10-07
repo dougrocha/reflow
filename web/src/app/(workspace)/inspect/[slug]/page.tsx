@@ -2,10 +2,14 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
+import type { Metadata } from "next";
 import type { InspectTrace, ReviewBar } from "@/lib/inspect";
 import { InspectorWorkspace } from "@/components/inspector/Workspace";
-import { SAMPLE_DOCS, docBase } from "@/docs";
-import { DOCS_ROOT, docSlug, documentIndex, printedLabels, reviewItems } from "@/lib/docs-data";
+import { WorkspaceHeader } from "@/components/app/workspace-header";
+import { WorkspaceSkeleton } from "@/components/app/workspace-skeleton";
+import { NotConvertedNotice } from "@/components/app/not-converted";
+import { SAMPLE_DOCS, docBase, pdfHref } from "@/docs";
+import { DOCS_ROOT, docSlug, documentIndex, pageCount, printedLabels, reviewItems } from "@/lib/docs-data";
 import { inspectUrl, issueType, orderedItems, viewerUrl } from "@/lib/review";
 import { pageText } from "@/lib/pages";
 
@@ -44,13 +48,18 @@ function firstParam(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
 }
 
+export async function generateMetadata(props: PageProps<"/inspect/[slug]">): Promise<Metadata> {
+  const { slug } = await props.params;
+  const doc = SAMPLE_DOCS.find((d) => d.slug === slug);
+  return doc ? { title: `${doc.title}: inspector` } : {};
+}
+
 export default function InspectPage(props: PageProps<"/inspect/[slug]">) {
+  // No <main> here: the workspace renders the header and the one main landmark.
   return (
-    <main id="main" tabIndex={-1} className="min-h-0 flex-1 focus:outline-none">
-      <Suspense fallback={<p className="p-6 text-muted-foreground">Loading layout…</p>}>
-        <Inspector params={props.params} searchParams={props.searchParams} />
-      </Suspense>
-    </main>
+    <Suspense fallback={<WorkspaceSkeleton variant="inspect" />}>
+      <Inspector params={props.params} searchParams={props.searchParams} />
+    </Suspense>
   );
 }
 
@@ -65,6 +74,20 @@ async function Inspector({
   const query = await searchParams;
   const doc = SAMPLE_DOCS.find((d) => d.slug === slug);
   if (!doc) notFound();
+
+  if (!(await pageCount(slug))) {
+    return (
+      <>
+        <WorkspaceHeader slug={slug} title={doc.title} current="inspect" viewHref={viewerUrl({ slug })} inspectHref={inspectUrl({ slug })} />
+        <main id="main" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto p-4 focus:outline-none sm:p-8">
+          <div className="mx-auto max-w-2xl">
+            <h2 className="sr-only">Not converted yet</h2>
+            <NotConvertedNotice slug={slug} pdfHref={pdfHref(doc)} />
+          </div>
+        </main>
+      </>
+    );
+  }
 
   // The review walk: the same order as the dashboard. ?item= selects one item; without ?page=,
   // the item's page is shown.
@@ -124,7 +147,6 @@ async function Inspector({
       prevPageHref={requested > 1 ? inspectUrl({ slug, page: requested - 1 }) : null}
       nextPageHref={requested < layout.pageCount ? inspectUrl({ slug, page: requested + 1 }) : null}
       pagesWithIssues={pagesWithIssues}
-      backHref={`/#${slug}`}
       viewerHref={viewerUrl({ slug, page: requested })}
     />
   );
