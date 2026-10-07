@@ -63,6 +63,7 @@ export function ReflowLinks({ documents, children }: Props) {
       <Dialog open={!!base} onOpenChange={(open) => { if (!open) clearHash(); }}>
         <DialogContent
           showCloseButton={false}
+          overlayClassName="bg-black/50"
           aria-labelledby={titleId}
           className="grid h-[calc(100dvh_-_2rem)] w-[min(100vw_-_2rem,90rem)] max-w-none grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-0 overflow-hidden rounded-xl p-0 sm:max-w-none max-[40rem]:h-dvh max-[40rem]:w-screen max-[40rem]:rounded-none"
         >
