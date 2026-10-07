@@ -51,6 +51,7 @@ MAX_ROW_GAP = 2.5     # rows further apart than this many row heights end a tabl
 MIN_TABLE_ROWS = 3
 MIN_WORD_TABLE_ROWS = 5  # a table of words only (no numbers): a header and at least four rows
 MIN_NUMBER_CELLS = 2  # a numeric column needs this many numbers to count
+MIN_FILL = 0.4  # share of a table's cells that hold text or numbers (sparse schedules stay)
 MAX_CELL_WORDS = 8  # average words in a label cell of an unruled table: more is running text
 MAX_WRAPPED_SHARE = 0.2  # rows starting mid-sentence, in a table of words
 MAX_JUNK_SHARE = 0.2  # cells that are a mark or a fragment, not text or a number
@@ -379,11 +380,24 @@ def _runs(page: int, units: list[_Row], rules: Sequence[BBox]) -> list[TableData
             if current:
                 runs.append(current)
             current = []
+        if _is_schedule_header(row) and sum(r.kind == "table" for r in current) >= 2:
+            runs.append(current)  # a new schedule, with its own columns
+            current = []
         current.append(row)
         prev = row
     if current:
         runs.append(current)
     return [t for run in runs if (t := _table(page, run, rules)) is not None]
+
+
+SCHEDULE_HEAD = re.compile(r"(\bactual|\best\.?|\benacted)$|^identification code", re.I)
+
+
+def _is_schedule_header(row: _Row) -> bool:
+    """The heading row of a schedule: "Identification code …" and the year labels above its
+    columns. A schedule is one table, so a new heading starts a new one."""
+    return not any(c.numeric for c in row.cells) and any(
+        SCHEDULE_HEAD.search(c.text) for c in row.cells)
 
 
 def _table(page: int, run: list[_Row], rules: Sequence[BBox]) -> TableData | None:
@@ -403,7 +417,11 @@ def _table(page: int, run: list[_Row], rules: Sequence[BBox]) -> TableData | Non
     # A number column is a column of figures: filled in a fair share of the rows. Stray
     # numbers at a line end (footnotes, years, list numbers) don't make one.
     need = max(MIN_NUMBER_CELLS + 1, MIN_NUMBER_SHARE * table_rows)
-    columns = [c for c in columns if c.kind == "text" or len(c.cells) >= need]
+    # A sparse number column is kept when the heading row labels it (a year with few values).
+    heading = [c for c in run[0].cells if not c.numeric] if not any(
+        c.numeric for c in run[0].cells) else []
+    columns = [c for c in columns if c.kind == "text" or len(c.cells) >= need
+               or any(h.x1 >= c.lo - HEADER_TOL and h.x0 <= c.hi + HEADER_TOL for h in heading)]
     if not columns:
         return None
     placed: list[dict[int, list[_Cell]]] = []
@@ -432,8 +450,12 @@ def _table(page: int, run: list[_Row], rules: Sequence[BBox]) -> TableData | Non
             line[index[k]] = " ".join(c.text for c in sorted(cs, key=lambda c: c.x0))
             boxes += [c.line.bbox for c in cs]
         grid.append(line)
-    if _looks_like_prose(run, grid):
+    if _looks_like_prose(run, grid) or _looks_like_contacts(grid) or _looks_like_index(grid) \
+            or _looks_like_bullets(grid):
         return None
+    cells_total = sum(len(line) for line in grid)
+    if cells_total and sum(1 for line in grid for t in line if t) < MIN_FILL * cells_total:
+        return None  # mostly empty cells: a layout of text blocks, not a table
     words = [len(t.split()) for line in grid for t in line if t and not _looks_numeric(t)]
     if words and sum(words) / len(words) > MAX_CELL_WORDS:
         return None  # long sentences in columns: running text, not a table
@@ -446,7 +468,8 @@ def _table(page: int, run: list[_Row], rules: Sequence[BBox]) -> TableData | Non
             break
     if header_rows == 0 and grid and not any(_looks_numeric(v) for v in grid[0]):
         header_rows = 1
-    if numeric and header_rows == 0:
+    labelled = any(grid[0][i] and cols[i].kind == "num" for i in range(len(cols))) if grid else False
+    if numeric and (header_rows == 0 or not labelled):
         return None  # figures with no label above them: not a table of figures
     bbox = (round(min(b[0] for b in boxes), 2), round(min(b[1] for b in boxes), 2),
             round(max(b[2] for b in boxes), 2), round(max(b[3] for b in boxes), 2))
@@ -472,6 +495,35 @@ def _looks_like_prose(run: list[_Row], grid: list[list[str | None]]) -> bool:
     cells = [t for line in grid for t in line if t]
     junk = sum(1 for t in cells if not NUMBER.match(t) and sum(ch.isalnum() for ch in t) < 2)
     return bool(cells) and junk > MAX_JUNK_SHARE * len(cells)
+
+
+# Contact and provider text: phone numbers, ZIP codes after a state, credentials in brackets,
+# web addresses. A directory of these is a list of listings, not a table.
+CONTACT_CELL = re.compile(
+    r"\(\d{3}\)\s?\d{3}-\d{4}|\b[A-Z]{2} \d{5}\b|\bwebsite:|\blanguage:|\bwww\.|"
+    r"\.(com|org|gov)\b|\b(MD|DO|ANP|GNP|FNP|PA|NP|DDS|PhD|PharmD|RN)\s?\([FM]\)",
+    re.I)
+MAX_CONTACT_SHARE = 0.08  # share of a table's cells that may be contact text
+
+
+def _looks_like_contacts(grid: list[list[str | None]]) -> bool:
+    cells = [t for line in grid for t in line if t]
+    hits = sum(1 for t in cells if CONTACT_CELL.search(t))
+    return hits >= 2 and hits > MAX_CONTACT_SHARE * len(cells)
+
+
+INDEX_LEADER = re.compile(r"\.\s?\.\s?\.")  # a dot leader left inside a cell: an index entry
+
+
+def _looks_like_index(grid: list[list[str | None]]) -> bool:
+    """An index or listing: entries with dot leaders and page numbers. Leaders at the end of a
+    label are cut before the cell is built, so a leader still in a cell is an entry, not data."""
+    return any(t and INDEX_LEADER.search(t) for line in grid for t in line)
+
+
+def _looks_like_bullets(grid: list[list[str | None]]) -> bool:
+    """Bulleted items in the cells: a list of sentences beside other text, not a table."""
+    return sum(1 for line in grid for t in line if t and t.startswith("•")) >= 2
 
 
 def _looks_numeric(text: str | None) -> bool:

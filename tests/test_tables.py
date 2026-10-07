@@ -116,3 +116,29 @@ def test_aligned_table_outside_ruled_tables_is_added():
     ruled = TableData(1, (100, 100, 300, 200), [["a", "b"], ["1", "2"]])
     other = TableData(1, (100, 400, 300, 500), [["c", "d"], ["3", "4"]], method="aligned")
     assert merge_tables([ruled], [other]) == [ruled, other]
+
+
+def _listing(x, top, name, address, phone, n=4):
+    """A provider listing: a name, an address, and a phone number, one under another."""
+    lines = []
+    for i in range(n):
+        y = top + 30 * i
+        lines += [_text(x, y, f"{name} {i}, MD (M)", size=9.0),
+                  _text(x, y + 10, address, size=9.0),
+                  _text(x, y + 20, f"(520) 555-01{i}2", size=9.0)]
+    return lines
+
+
+def test_directory_listings_are_not_a_table():
+    lines = _listing(40.0, 100.0, "Zhang", "2200 S Houghton Rd Tucson, AZ 85748", None)
+    lines += _listing(300.0, 100.0, "Irwin", "1521 E Tangerine Rd Oro Valley, AZ 85755", None)
+    assert aligned_tables(1, lines, PAGE_WIDTH) == []
+
+
+def test_index_entries_with_dot_leaders_are_not_a_table():
+    lines = []
+    for i in range(6):
+        y = 100.0 + 12 * i
+        lines.append(_text(40.0, y, f"Abrams, Madison G, PA . . . . . . . . 24{i}", size=9.0))
+        lines.append(_text(300.0, y, f"Amend, Rance , FNP . . . . . . . . 7{i}", size=9.0))
+    assert aligned_tables(1, lines, PAGE_WIDTH) == []
