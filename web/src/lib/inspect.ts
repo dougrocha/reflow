@@ -1,0 +1,58 @@
+// Shared types and look of the inspector. A plain module: the server page computes these, and
+// the client workspace draws them.
+
+// A node of document.json on this page: what the converter decided, with its box.
+// Boxes are [x0, top, x1, bottom] in PDF points with the origin at the top-left.
+export type InspectNode = {
+  id: string;
+  role: string;
+  bbox: number[];
+  source: string;
+  confidence: number;
+  text: string;
+  attrs: Record<string, unknown>;
+};
+
+// What the line pass saw on the page (trace.json): every text line, why it was dropped if it
+// was, the reading-order split, and the top-level gutters between columns.
+export type InspectTrace = {
+  lines: { bbox: number[]; text: string; size: number; artifact: string | null }[];
+  split: string;
+  gutters: number[][];
+};
+
+// The review walk, computed on the server: where the selected issue sits in the walk order,
+// and the links that move through it. Every link is a URL, so the state is shareable.
+export type ReviewBar = {
+  total: number;
+  /** 1-based position of the selected item in the walk order, or null. */
+  position: number | null;
+  current: { type: string; page: string | null } | null;
+  prevIssueHref: string | null;
+  nextIssueHref: string | null;
+  pageIssues: { id: string; label: string; href: string; selected: boolean; error: boolean }[];
+};
+
+// One colour per role, so the page reads at a glance. Table cells are off by default:
+// they sit inside the table box and would hide it.
+export const ROLE_STYLE: Record<string, { label: string; color: string; on: boolean }> = {
+  h1: { label: "Heading 1", color: "#2563eb", on: true },
+  h2: { label: "Heading 2", color: "#2563eb", on: true },
+  h3: { label: "Heading 3", color: "#2563eb", on: true },
+  p: { label: "Paragraph", color: "#16a34a", on: true },
+  figure: { label: "Figure", color: "#9333ea", on: true },
+  caption: { label: "Caption", color: "#0891b2", on: true },
+  table: { label: "Table", color: "#ea580c", on: true },
+  tr: { label: "Table row", color: "#ea580c", on: false },
+  th: { label: "Table header cell", color: "#ea580c", on: false },
+  td: { label: "Table cell", color: "#ea580c", on: false },
+  list: { label: "List", color: "#ca8a04", on: true },
+  li: { label: "List item", color: "#ca8a04", on: true },
+  artifact: { label: "Page furniture (dropped)", color: "#6b7280", on: true },
+};
+
+const FALLBACK = { label: "Other", color: "#db2777", on: true };
+
+export function styleFor(role: string): { label: string; color: string; on: boolean } {
+  return ROLE_STYLE[role] ?? { ...FALLBACK, label: role };
+}

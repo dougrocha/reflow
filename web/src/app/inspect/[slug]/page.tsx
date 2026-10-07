@@ -1,11 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import Link from "next/link";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
-import { LayoutInspector, type InspectTrace } from "@/components/LayoutInspector";
-import type { ReviewBar } from "@/components/InspectorReview";
-import { buttonVariants } from "@/components/ui/button";
+import type { InspectTrace, ReviewBar } from "@/lib/inspect";
+import { InspectorWorkspace } from "@/components/inspector/Workspace";
 import { SAMPLE_DOCS, docBase } from "@/docs";
 import { documentIndex, printedLabels, reviewItems } from "@/lib/docs-data";
 import { inspectUrl, issueType, orderedItems, viewerUrl } from "@/lib/review";
@@ -48,8 +46,8 @@ function firstParam(value: string | string[] | undefined): string | undefined {
 
 export default function InspectPage(props: PageProps<"/inspect/[slug]">) {
   return (
-    <main className="mx-auto max-w-[74rem] px-4 py-12">
-      <Suspense fallback={<p className="text-muted-foreground">Loading layout…</p>}>
+    <main className="h-dvh">
+      <Suspense fallback={<p className="p-6 text-muted-foreground">Loading layout…</p>}>
         <Inspector params={props.params} searchParams={props.searchParams} />
       </Suspense>
     </main>
@@ -98,6 +96,7 @@ async function Inspector({
       label: `${i.severity === "error" ? "Error" : "Warning"}: ${issueType(i)}`,
       href: hrefOf(i),
       selected: i.id === itemId,
+      error: i.severity === "error",
     })),
   };
 
@@ -108,40 +107,25 @@ async function Inspector({
     .sort((a, b) => a.page - b.page);
 
   return (
-    <>
-      <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">{doc.title}: layout inspector</h1>
-      <p className="mt-4 max-w-2xl text-lg text-muted-foreground">
-        Each box is a piece of the page as reflow read it. Colours are roles; the details panel
-        shows the engine, the confidence and the attributes behind each decision.
-      </p>
-      <div className="mt-6 flex flex-wrap gap-2">
-        <Link href={`/#${slug}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
-          Back to dashboard
-        </Link>
-        <Link href={viewerUrl({ slug, page: requested })} className={buttonVariants({ variant: "outline", size: "sm" })}>
-          Open in viewer
-        </Link>
-      </div>
-      <div className="mt-8">
-        <LayoutInspector
-          slug={slug}
-          base={docBase(doc)}
-          title={doc.title}
-          page={requested}
-          pageCount={layout.pageCount}
-          width={layout.width}
-          height={layout.height}
-          image={`/docs/${slug}/pages/${String(requested).padStart(4, "0")}.webp`}
-          nodes={layout.nodes}
-          trace={layout.trace}
-          selectedId={itemId && layout.nodes.some((n) => n.id === itemId) ? itemId : null}
-          review={review}
-          prevPageHref={requested > 1 ? inspectUrl({ slug, page: requested - 1 }) : null}
-          nextPageHref={requested < layout.pageCount ? inspectUrl({ slug, page: requested + 1 }) : null}
-          pagesWithIssues={pagesWithIssues}
-          pageLabel={labelOf(requested)}
-        />
-      </div>
-    </>
+    <InspectorWorkspace
+      slug={slug}
+      title={doc.title}
+      base={docBase(doc)}
+      page={requested}
+      pageCount={layout.pageCount}
+      pageText={pageText(requested, labelOf(requested))}
+      width={layout.width}
+      height={layout.height}
+      image={`/docs/${slug}/pages/${String(requested).padStart(4, "0")}.webp`}
+      nodes={layout.nodes}
+      trace={layout.trace}
+      selectedId={itemId && layout.nodes.some((n) => n.id === itemId) ? itemId : null}
+      review={review}
+      prevPageHref={requested > 1 ? inspectUrl({ slug, page: requested - 1 }) : null}
+      nextPageHref={requested < layout.pageCount ? inspectUrl({ slug, page: requested + 1 }) : null}
+      pagesWithIssues={pagesWithIssues}
+      backHref={`/#${slug}`}
+      viewerHref={viewerUrl({ slug, page: requested })}
+    />
   );
 }
