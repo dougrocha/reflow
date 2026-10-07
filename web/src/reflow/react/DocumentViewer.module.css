@@ -104,6 +104,7 @@
 .content > :global(:first-child) { margin-top: 0; }
 .content :global(p), .content :global(ul), .content :global(ol) { margin: 0 0 .8em; }
 .content :global(.i) { font-style: italic; }
+.content :global(.continued) { color: var(--muted); font-size: .9rem; font-style: italic; }
 .content :global(.caption), .content :global(figcaption), .content :global(.note) { color: var(--muted); font-size: .92rem; }
 .content :global(figure) { margin: 1.25rem 0; }
 .content :global(figure img) { max-width: 100%; height: auto; background: #fff; border-radius: .25rem; }
