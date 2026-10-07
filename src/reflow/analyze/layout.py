@@ -117,6 +117,10 @@ def _ends_hyphenated(text: str) -> bool:
     return len(t) >= 2 and t[-1] in "-" + SOFT_HYPHEN and t[-2].isalnum()
 
 
+def _ends_sentence(text: str) -> bool:
+    return text.rstrip()[-1:] in (".", "!", "?", ":", ";")
+
+
 def _roman(s: str) -> int:
     vals = [ROMAN_VALUES[c] for c in s]
     return sum(-v if i + 1 < len(vals) and v < vals[i + 1] else v for i, v in enumerate(vals))
@@ -661,7 +665,11 @@ def _list_items(blocks: list[Block]) -> list[Block]:
         piece = Block([b.lines[0]], why=b.why, marker=b.marker, item=True)
         for line in b.lines[1:]:
             ends = line.x0 <= b.first.x0 + HANGING_MIN * b.first.size
-            if (piece.item and ends
+            # A line after one that does not end a sentence goes on with it, wherever it sits
+            # (the rest of a hyphenated word, a sentence the item's layout outdents)
+            carries_on = (line.text.strip()[:1].islower()
+                          or not _ends_sentence(piece.lines[-1].text))
+            if (piece.item and ends and not carries_on
                     and piece.text[len(b.marker.text):].strip()):
                 out.append(piece)
                 piece = Block([line], why="ends the list item: a line at the marker's x")
