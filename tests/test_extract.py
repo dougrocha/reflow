@@ -1,0 +1,46 @@
+from conftest import make_text_pdf
+from reflow.extract import SOFT_HYPHEN, extract_lines
+
+
+def lines_of(tmp_path, items):
+    [page] = extract_lines(make_text_pdf(tmp_path / "t.pdf", [items]))
+    return page
+
+
+def test_line_text_size_and_style(tmp_path):
+    heading, body, note = lines_of(tmp_path, [
+        (72, 72, 18, "Annual Report", "B"),
+        (72, 110, 10, "The year in review."),
+        (72, 130, 10, "See appendix", "I"),
+    ])
+    assert (heading.text, heading.size, heading.bold) == ("Annual Report", 18, True)
+    assert (body.text, body.size, body.bold, body.italic) == ("The year in review.", 10, False, False)
+    assert note.italic
+    assert heading.page == 1
+
+
+def test_coordinates_are_top_left(tmp_path):
+    [line] = lines_of(tmp_path, [(100, 200, 12, "Hello")])
+    assert 98 < line.x0 < 102
+    assert 190 < line.top < 210  # loose boxes include ascent, so allow some slack
+    assert line.bottom > line.top
+
+
+def test_columns_side_by_side_are_separate_lines(tmp_path):
+    lines = lines_of(tmp_path, [
+        (72, 100, 10, "Left column text"),
+        (320, 100, 10, "Right column text"),
+    ])
+    assert sorted(l.text for l in lines) == ["Left column text", "Right column text"]
+
+
+def test_lines_at_different_heights_split(tmp_path):
+    lines = lines_of(tmp_path, [(72, 100, 10, "first"), (72, 114, 10, "second")])
+    assert [l.text for l in lines] == ["first", "second"]
+
+
+def test_line_end_hyphen_becomes_soft_hyphen(tmp_path):
+    first, second = lines_of(tmp_path, [(72, 100, 10, "residual learn-"),
+                                        (72, 114, 10, "ing framework")])
+    assert first.text == "residual learn" + SOFT_HYPHEN
+    assert second.text == "ing framework"
