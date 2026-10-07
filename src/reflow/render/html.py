@@ -325,6 +325,7 @@ def review_items(doc: Document) -> list[dict]:
     local model, low-confidence structure).
     """
     items = []
+    sizes = {p.number: [p.width, p.height] for p in doc.pages}
     for node in doc.root.walk():
         if node.role == Role.ARTIFACT:
             continue
@@ -337,7 +338,10 @@ def review_items(doc: Document) -> list[dict]:
             continue
         item = {"id": node.id, "severity": severity, "role": node.role.value,
                 "page": node.page, "confidence": node.confidence, "source": node.source.value,
-                "needs": needs, "warn": warn, "text": (node.text or "")[:200]}
+                "needs": needs, "warn": warn, "text": (node.text or "")[:200],
+                # Where to draw it: [x0, top, x1, bottom] in points, and the page size.
+                "bbox": list(node.bbox) if node.bbox else None,
+                "pageSize": sizes.get(node.page)}
         if node.role == Role.FIGURE:
             item["alt"] = node.attrs.get("alt")
             item["description"] = node.attrs.get("description")
