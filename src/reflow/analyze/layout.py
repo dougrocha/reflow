@@ -94,11 +94,22 @@ def _margin_key(line: Line, page_height: float) -> str | None:
 
 
 def find_artifacts(pages: list[PageContent]) -> set[int]:
-    """ids of Line objects that are running headers/footers or page numbers."""
-    counts: Counter[str] = Counter()
+    """ids of Line objects that are running headers/footers, page numbers or rotated.
+
+    A margin line (digits ignored) is running text if it repeats on REPEAT_SHARE of all
+    pages, or on most pages between its first and last appearance (chapter footers).
+    """
+    seen: dict[str, list[int]] = {}
     for page in pages:
-        counts.update({k for l in page.lines if (k := _margin_key(l, page.height))})
-    min_repeats = max(3, REPEAT_SHARE * len(pages))
+        for key in {k for l in page.lines if (k := _margin_key(l, page.height))}:
+            seen.setdefault(key, []).append(page.number)
+
+    def running(key: str) -> bool:
+        nums = seen.get(key, [])
+        if len(nums) < 3:
+            return False
+        span = nums[-1] - nums[0] + 1
+        return len(nums) >= REPEAT_SHARE * len(pages) or len(nums) >= 0.5 * span
 
     artifacts = set()
     for page in pages:
@@ -107,51 +118,147 @@ def find_artifacts(pages: list[PageContent]) -> set[int]:
                 artifacts.add(id(line))
                 continue
             key = _margin_key(line, page.height)
-            if key is None:
-                continue
-            if counts[key] >= min_repeats or PAGE_NUMBER.match(line.text.strip()):
+            if key is not None and (running(key) or PAGE_NUMBER.match(line.text.strip())):
                 artifacts.add(id(line))
     return artifacts
 
 
 # --- columns and reading order ---------------------------------------------------------
 
-def find_gutter(lines: list[Line], width: float) -> float | None:
-    """x of a vertical gap between two columns, or None for a single-column page."""
-    if len(lines) < 10:
-        return None
-    best, best_crossing = None, len(lines)
-    for x in range(int(width * 0.3), int(width * 0.7)):
-        crossing = sum(1 for l in lines if l.x0 < x < l.x1)
-        if crossing < best_crossing:
-            best, best_crossing = x, crossing
-    if best is None:
-        return None
-    left = sum(1 for l in lines if l.x1 <= best)
-    right = sum(1 for l in lines if l.x0 >= best)
-    if left >= 5 and right >= 5 and best_crossing <= 0.15 * len(lines):
-        return float(best)
-    return None
+# Vertical whitespace at least this wide, crossed by no line, separates columns.
+MIN_GUTTER = 8.0
+# Horizontal whitespace at least this many body-line heights tall separates bands.
+MIN_BAND_GAP = 1.2
+# A gutter still counts when at most this share of lines crosses it (wide table headers).
+MAX_SPANNING = 0.15
 
 
-def reading_order(lines: list[Line], gutter: float | None) -> list[Line]:
-    """Top to bottom; with a gutter, full-width lines split the page into bands and each
-    band reads its left column before its right column."""
-    lines = sorted(lines, key=lambda l: (l.top, l.x0))
-    if gutter is None:
+def merge_list_markers(lines: list[Line]) -> list[Line]:
+    """Join a bare list marker ("1.", "•") to the text beside it on the same row.
+    Hanging indents put a tab-sized gap after the marker, which splits the line."""
+    markers = [l for l in lines if LIST_MARKER.match(l.text.strip() + " ")
+               and LIST_MARKER.match(l.text.strip() + " ").end() >= len(l.text.strip())]
+    if not markers:
         return lines
-    ordered: list[Line] = []
+    used: set[int] = set()
+    out = []
+    for line in lines:
+        if id(line) in used:
+            continue
+        if line in markers:
+            mate = min((m for m in lines if m is not line and id(m) not in used
+                        and 0 <= m.x0 - line.x1 < 4 * line.size
+                        and abs(m.top - line.top) < 0.5 * line.height),
+                       key=lambda m: m.x0, default=None)
+            if mate is not None:
+                used.add(id(mate))
+                line = Line(line.page, (line.x0, min(line.top, mate.top), mate.x1,
+                                        max(line.bottom, mate.bottom)),
+                            f"{line.text.strip()} {mate.text}", mate.size, mate.bold,
+                            mate.italic, mate.font, line.unicode_errors + mate.unicode_errors)
+        out.append(line)
+    return out
+
+
+def _gaps(intervals: list[tuple[float, float]], min_gap: float) -> list[tuple[float, float]]:
+    """Empty stretches between the union of `intervals`, at least `min_gap` wide."""
+    gaps = []
+    intervals = sorted(intervals)
+    end = intervals[0][1]
+    for start, stop in intervals[1:]:
+        if start - end >= min_gap:
+            gaps.append((end, start))
+        end = max(end, stop)
+    return gaps
+
+
+def xy_cut(lines: list[Line], line_height: float) -> tuple[list[Line], bool]:
+    """Recursive XY-cut: columns (left to right) before bands (top to bottom).
+    Returns the lines in reading order and whether any column split happened."""
+    if len(lines) <= 1:
+        return lines, False
+    cols = _gaps([(l.x0, l.x1) for l in lines], MIN_GUTTER)
+    if cols:
+        # Split at the widest gutter; recursion handles the others.
+        lo, hi = max(cols, key=lambda g: g[1] - g[0])
+        left = [l for l in lines if l.x1 <= lo + 0.01]
+        right = [l for l in lines if l.x0 >= hi - 0.01]
+        a, _ = xy_cut(left, line_height)
+        b, _ = xy_cut(right, line_height)
+        return a + b, True
+    bands = _gaps([(l.top, l.bottom) for l in lines], MIN_BAND_GAP * line_height)
+    if bands:
+        out, split = [], False
+        edges = [g[0] for g in bands] + [float("inf")]
+        start = float("-inf")
+        for edge in edges:
+            part = [l for l in lines if start <= l.top and l.bottom <= edge + 0.01]
+            ordered, s = xy_cut(part, line_height)
+            out += ordered
+            split = split or s
+            start = edge
+        return out, split
+    soft = _soft_gutter(lines)
+    if soft:
+        return _split_around_spanning(lines, soft, line_height), True
+    return sorted(lines, key=lambda l: (round(l.top), l.x0)), False
+
+
+def _soft_gutter(lines: list[Line]) -> tuple[float, float] | None:
+    """A gutter that a few lines (a table header, a full-width note) cross: the widest
+    vertical strip, away from the region's edges, covered by at most MAX_SPANNING of
+    the lines."""
+    if len(lines) < 6:
+        return None
+    x_min = int(min(l.x0 for l in lines))
+    x_max = int(max(l.x1 for l in lines)) + 1
+    coverage = [0] * (x_max - x_min + 2)
+    for l in lines:
+        coverage[int(l.x0) - x_min + 1] += 1
+        coverage[int(l.x1) - x_min] -= 1
+    limit = MAX_SPANNING * len(lines)
+    best: tuple[float, float] | None = None
+    run_start, level = None, 0
+    for i in range(1, len(coverage) - 1):
+        level += coverage[i]
+        if level <= limit:
+            if run_start is None:
+                run_start = i
+            continue
+        if run_start is not None and run_start > 1:  # skip a run touching the left edge
+            lo, hi = run_start + x_min, i + x_min - 1
+            if hi - lo >= MIN_GUTTER and (best is None or hi - lo > best[1] - best[0]):
+                if (sum(1 for l in lines if l.x1 <= lo + 1) >= 3
+                        and sum(1 for l in lines if l.x0 >= hi - 1) >= 3):
+                    best = (lo, hi)
+        run_start = None
+    return best
+
+
+def _split_around_spanning(lines: list[Line], gutter: tuple[float, float],
+                           line_height: float) -> list[Line]:
+    """Lines crossing the gutter split the region into bands; each band reads its left
+    side, then its right side."""
+    lo, hi = gutter
+    out: list[Line] = []
     left: list[Line] = []
     right: list[Line] = []
-    for line in lines:
-        if line.x0 < gutter < line.x1:
-            ordered += left + right + [line]
-            left, right = [], []
-        elif line.x1 <= gutter:
+
+    def flush() -> None:
+        nonlocal left, right
+        out.extend(xy_cut(left, line_height)[0] + xy_cut(right, line_height)[0])
+        left, right = [], []
+
+    for line in sorted(lines, key=lambda l: (l.top, l.x0)):
+        if line.x1 <= lo + 1:
             left.append(line)
-        else:
+        elif line.x0 >= hi - 1:
             right.append(line)
-    return ordered + left + right
+        else:
+            flush()
+            out.append(line)
+    flush()
+    return out
 
 
 # --- blocks ------------------------------------------------------------------------------
@@ -297,9 +404,9 @@ def analyze(pages: list[PageContent]) -> list[Node]:
         lines = [l for l in page.lines if id(l) not in artifacts]
         figures = figure_boxes(page, lines)
         content = [l for l in lines if not any(_inside(l.bbox, f, slack=6) for f in figures)]
-        gutter = find_gutter(content, page.width)
-        blocks = make_blocks(reading_order(content, gutter))
-        page_blocks.append((page, blocks, figures, gutter is not None))
+        ordered, columns = xy_cut(merge_list_markers(content), body * 1.2)
+        blocks = make_blocks(ordered)
+        page_blocks.append((page, blocks, figures, columns))
         styles += [s for b in blocks if (s := heading_style(b, body, blocks))]
     levels = heading_levels(styles)
 
