@@ -29,8 +29,10 @@ SEGMENT_GAP = 1.5
 # A character overlapping the current line vertically by less than this fraction of
 # its height starts a new line, even when pdfium didn't insert a line break.
 MIN_LINE_OVERLAP = 0.3
-# Drawing operations closer than this many points belong to the same figure.
-MERGE_GAP = 4.0
+# Drawing operations closer than this many points belong to the same figure. Only shapes that
+# touch (or nearly do) are one drawing: a side tab 4 pt from a banner is a separate shape, not
+# part of its box (directory pages put the county tab next to the category banners).
+MERGE_GAP = 1.0
 # A path no thicker than this (points) in one direction is a rule, not a shape.
 RULE_THICKNESS = 1.5
 # Images no larger than this (points) on both sides are icons: status marks, checkboxes,
@@ -235,10 +237,20 @@ class Drawing:
     bbox: BBox
     paths: int
     rules: int  # paths that are thin horizontal or vertical strokes (table/underline rules)
+    fills: int = 0  # paths with a fill
+    strokes: int = 0  # paths drawn with a stroke (outlines, rules, arrows, axes)
+    outlines: int = 0  # stroked paths that are not rules: box outlines, arrows, curves
 
     @property
     def only_rules(self) -> bool:
         return self.rules == self.paths
+
+    @property
+    def fill_only(self) -> bool:
+        """Solid shapes with no outlines: banners, backdrops, bars. Rules (thin lines, such
+        as the underlines of directory headings) don't count as outlines; diagrams and charts
+        have outlines, arrows and curves."""
+        return self.outlines == 0 and self.fills > 0
 
 
 def page_drawings(page: pdfium.PdfPage, max_paths: int = 5000) -> list[Drawing]:
@@ -247,13 +259,20 @@ def page_drawings(page: pdfium.PdfPage, max_paths: int = 5000) -> list[Drawing]:
     Boxes within MERGE_GAP points of each other are merged. Pages with more than
     `max_paths` paths are clustered from the first `max_paths` only, to bound the cost.
     """
-    clusters: list[list[float]] = []  # [x0, top, x1, bottom, paths, rules]
-    for k, (_, box) in enumerate(walk_objects(page, {pdfium_c.FPDF_PAGEOBJ_PATH})):
+    clusters: list[list[float]] = []  # [x0, top, x1, bottom, paths, rules, fills, strokes, outlines]
+    for k, (obj, box) in enumerate(iter_objects(page, {pdfium_c.FPDF_PAGEOBJ_PATH})):
         if k >= max_paths:
             break
         x0, top, x1, bottom = to_top_left(page, box)
-        rule = min(x1 - x0, bottom - top) <= RULE_THICKNESS
-        clusters.append([x0, top, x1, bottom, 1, int(rule)])
+        fill_mode, stroke = ctypes.c_int(), ctypes.c_int()
+        pdfium_c.FPDFPath_GetDrawMode(obj.raw, ctypes.byref(fill_mode), ctypes.byref(stroke))
+        is_stroke = stroke.value != 0
+        # A single straight segment (move + line) is a rule however wide its stroke: the box
+        # includes the stroke width, so a 5 pt separator line looks like a 10 pt tall shape.
+        straight = is_stroke and pdfium_c.FPDFPath_CountSegments(obj.raw) <= 2
+        rule = straight or min(x1 - x0, bottom - top) <= RULE_THICKNESS
+        clusters.append([x0, top, x1, bottom, 1, int(rule), int(fill_mode.value != 0),
+                         int(is_stroke), int(is_stroke and not rule)])
 
     merged = True
     while merged:
@@ -267,13 +286,16 @@ def page_drawings(page: pdfium.PdfPage, max_paths: int = 5000) -> list[Drawing]:
                     o[2], o[3] = max(o[2], c[2]), max(o[3], c[3])
                     o[4] += c[4]
                     o[5] += c[5]
+                    o[6] += c[6]
+                    o[7] += c[7]
+                    o[8] += c[8]
                     merged = True
                     break
             else:
                 out.append(c)
         clusters = out
     return [Drawing((round(c[0], 2), round(c[1], 2), round(c[2], 2), round(c[3], 2)),
-                    int(c[4]), int(c[5])) for c in clusters]
+                    int(c[4]), int(c[5]), int(c[6]), int(c[7]), int(c[8])) for c in clusters]
 
 
 @dataclass
