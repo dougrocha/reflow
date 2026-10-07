@@ -141,6 +141,8 @@ MIN_GUTTER = 8.0
 MIN_BAND_GAP = 1.2
 # A gutter still counts when at most this share of lines crosses it (wide table headers).
 MAX_SPANNING = 0.15
+# Blocks this short (words) are fragments: table cells, form labels, chart labels.
+SHORT_BLOCK_WORDS = 3
 
 
 def merge_list_markers(lines: list[Line]) -> list[Line]:
@@ -182,36 +184,41 @@ def _gaps(intervals: list[tuple[float, float]], min_gap: float) -> list[tuple[fl
     return gaps
 
 
-def xy_cut(lines: list[Line], line_height: float) -> tuple[list[Line], bool]:
+# How a region's reading order was found (xy_cut's second result; the max over regions).
+SPLIT_NONE, SPLIT_COLUMNS, SPLIT_SOFT = 0, 1, 2
+
+
+def xy_cut(lines: list[Line], line_height: float) -> tuple[list[Line], int]:
     """Recursive XY-cut: columns (left to right) before bands (top to bottom).
-    Returns the lines in reading order and whether any column split happened."""
+    Returns the lines in reading order and how they were split: SPLIT_NONE, SPLIT_COLUMNS
+    (clean gutters), or SPLIT_SOFT (a gutter crossed by a few lines, the least reliable)."""
     if len(lines) <= 1:
-        return lines, False
+        return lines, SPLIT_NONE
     cols = _gaps([(l.x0, l.x1) for l in lines], MIN_GUTTER)
     if cols:
         # Split at the widest gutter; recursion handles the others.
         lo, hi = max(cols, key=lambda g: g[1] - g[0])
         left = [l for l in lines if l.x1 <= lo + 0.01]
         right = [l for l in lines if l.x0 >= hi - 0.01]
-        a, _ = xy_cut(left, line_height)
-        b, _ = xy_cut(right, line_height)
-        return a + b, True
+        a, ma = xy_cut(left, line_height)
+        b, mb = xy_cut(right, line_height)
+        return a + b, max(SPLIT_COLUMNS, ma, mb)
     bands = _gaps([(l.top, l.bottom) for l in lines], MIN_BAND_GAP * line_height)
     if bands:
-        out, split = [], False
+        out, split = [], SPLIT_NONE
         edges = [g[0] for g in bands] + [float("inf")]
         start = float("-inf")
         for edge in edges:
             part = [l for l in lines if start <= l.top and l.bottom <= edge + 0.01]
             ordered, s = xy_cut(part, line_height)
             out += ordered
-            split = split or s
+            split = max(split, s)
             start = edge
         return out, split
     soft = _soft_gutter(lines)
     if soft:
-        return _split_around_spanning(lines, soft, line_height), True
-    return sorted(lines, key=lambda l: (round(l.top), l.x0)), False
+        return _split_around_spanning(lines, soft, line_height), SPLIT_SOFT
+    return sorted(lines, key=lambda l: (round(l.top), l.x0)), SPLIT_NONE
 
 
 def _soft_gutter(lines: list[Line]) -> tuple[float, float] | None:
@@ -446,9 +453,13 @@ def _with_labels(box: BBox, lines: list[Line]) -> BBox:
 # --- driver ---------------------------------------------------------------------------
 
 def analyze(pages: list[PageContent],
-            tables: dict[int, list[TableData]] | None = None) -> list[Node]:
+            tables: dict[int, list[TableData]] | None = None,
+            info: dict | None = None) -> list[Node]:
     """Turn extracted pages into content nodes in reading order (artifacts included).
-    `tables` (from reflow.extract.tables) replaces the text inside each table's box."""
+    `tables` (from reflow.extract.tables) replaces the text inside each table's box.
+    If `info` is given, it's filled with the body size, the heading-style → level map,
+    and per-page signals (reading-order split, figures, tables, blocks, short blocks)
+    for callers that route hard pages elsewhere (reflow.analyze.hybrid)."""
     tables = tables or {}
     artifacts = find_artifacts(pages)
     body = body_size(pages)
@@ -467,9 +478,17 @@ def analyze(pages: list[PageContent],
         content = [l for l in lines if not any(_inside(l.bbox, f, slack=6) for f in figures)]
         ordered, columns = xy_cut(merge_list_markers(content), body * 1.2)
         blocks = make_blocks(ordered)
+        if info is not None:
+            info.setdefault("pages", {})[page.number] = {
+                "split": columns, "figures": len(figures), "tables": len(page_tables),
+                "rules": sum(d.rules for d in page.drawings), "blocks": len(blocks),
+                "short_blocks": sum(1 for b in blocks if len(b.text.split()) <= SHORT_BLOCK_WORDS),
+            }
         page_blocks.append((page, blocks, figures, page_tables, columns))
         styles.update(s for b in blocks if (s := heading_style(b, body, blocks)))
     levels = heading_levels(styles)
+    if info is not None:
+        info["body"], info["levels"] = body, levels
 
     nodes: list[Node] = []
     for page, blocks, figures, page_tables, columns in page_blocks:
@@ -508,6 +527,7 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
     attrs: dict = {"italic": True} if all(l.italic for l in block.lines) else {}
     if style:
         attrs["font_size"] = style[0]
+        attrs["style_level"] = levels[style]  # before fix_heading_levels normalizes it
     return Node(role, page=page, bbox=block.bbox, text=text, attrs=attrs, confidence=conf,
                 source=Source.HEURISTIC)
 
