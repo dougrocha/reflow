@@ -90,6 +90,9 @@ CONF_TABLE = 0.6  # structure from ruling lines; header row is a guess
 
 
 BULLET_GLYPHS = "•◦▪▫●○■□‣⁃"  # unambiguous bullets: a list on their own
+# A wrapped line of a list item sits right of its marker by this many font sizes or more
+# (the hanging indent). A line at or left of the marker, with no marker, ends the item.
+HANGING_MIN = 0.5
 ROMAN_VALUES = {"i": 1, "v": 5, "x": 10}
 
 
@@ -526,10 +529,13 @@ def _split_around_spanning(lines: list[Line], gutter: tuple[float, float],
 
 # --- blocks ------------------------------------------------------------------------------
 
-def break_reason(prev: Line, line: Line, starts: bool | None = None) -> str | None:
+def break_reason(prev: Line, line: Line, starts: bool | None = None,
+                 marker_x: float | None = None) -> str | None:
     """Why `line` starts a new block after `prev`, or None if it continues the block.
     `starts` says whether the line begins with a list marker (make_blocks decides that
-    with the line before it; by default the marker alone decides)."""
+    with the line before it; by default the marker alone decides). `marker_x` is the x of
+    the marker that opens prev's block, when that block may be a list item: a line set
+    right of it is the item's hanging indent, not the first-line indent of a new paragraph."""
     if is_contents_entry(line.text):
         return "contents entry"
     if is_contents_entry(prev.text):
@@ -543,7 +549,9 @@ def break_reason(prev: Line, line: Line, starts: bool | None = None) -> str | No
         return f"gap of {gap:.1f} pt is more than half the font size"
     if gap < -prev.height:
         return "jumps back up the page (new column)"
-    if line.top >= prev.top + 0.5 * prev.height and line.x0 - prev.x0 > 0.8 * max(prev.size, line.size):
+    hanging = marker_x is not None and line.x0 > marker_x + HANGING_MIN * prev.size
+    if (not hanging and line.top >= prev.top + 0.5 * prev.height
+            and line.x0 - prev.x0 > 0.8 * max(prev.size, line.size)):
         return "first-line indent"
     if starts is None:
         starts = LIST_MARKER.match(line.text) is not None
@@ -563,22 +571,25 @@ def make_blocks(lines: list[Line]) -> list[Block]:
         marker = marker_of(line.text, prev_text)
         prev_text = line.text
         if blocks:
-            reason = break_reason(blocks[-1].lines[-1], line, starts=marker is not None)
+            head = blocks[-1]
+            reason = break_reason(head.lines[-1], line, starts=marker is not None,
+                                  marker_x=head.first.x0 if head.marker else None)
         else:
             reason = "first line of the region"
         if reason is None:
             blocks[-1].lines.append(line)
         else:
             blocks.append(Block([line], why=reason, marker=marker))
-    _list_items(blocks)
-    return blocks
+    return _list_items(blocks)
 
 
-def _list_items(blocks: list[Block]) -> None:
-    """Mark the blocks that are list items. A marker is a list only with list context: it
-    runs with the next or previous block's consecutive marker (1. 2. / a. b.), or it is
-    followed by a hanging indent (its wrapped lines sit right of the marker). Bullet glyphs
-    stand alone. Initials ("R. M. Hazen") and section numbers need a run of their own."""
+def _list_items(blocks: list[Block]) -> list[Block]:
+    """Mark the blocks that are list items, and end each item where its list ends. A marker
+    is a list only with list context: it runs with the next or previous block's consecutive
+    marker (1. 2. / a. b.), or it is followed by a hanging indent (its wrapped lines sit
+    right of the marker). Bullet glyphs stand alone. Initials ("R. M. Hazen") and section
+    numbers need a run of their own. Inside an item, a line at or left of the marker with
+    no marker of its own is the next paragraph, not part of the item."""
     for i, b in enumerate(blocks):
         m = b.marker
         if m is None:
@@ -587,11 +598,25 @@ def _list_items(blocks: list[Block]) -> None:
         nxt = blocks[i + 1].marker if i + 1 < len(blocks) else None
         run = (prev is not None and _follows(prev, m)) or (nxt is not None and _follows(m, nxt))
         hanging = (len(b.lines) >= 2
-                   and b.lines[1].x0 > b.lines[0].x0 + 0.5 * b.lines[0].size)
+                   and b.lines[1].x0 > b.lines[0].x0 + HANGING_MIN * b.lines[0].size)
         if m.kind == "bullet" or run or (hanging and not m.initial):
             b.item = True
         elif b.why == "starts with a list marker":
             b.why = "starts like a list marker, but no list context follows"
+    out: list[Block] = []
+    for b in blocks:
+        if not b.item:
+            out.append(b)
+            continue
+        item = Block([b.lines[0]], why=b.why, marker=b.marker, item=True)
+        for line in b.lines[1:]:
+            if line.x0 <= b.first.x0 + HANGING_MIN * b.first.size:
+                out.append(item)
+                item = Block([line], why="ends the list item: a line at the marker's x")
+            else:
+                item.lines.append(line)
+        out.append(item)
+    return out
 
 
 def attach_continued(blocks: list[Block], artifacts: list[Line]) -> list[Block]:

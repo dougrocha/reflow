@@ -154,6 +154,32 @@ def test_section_numbers_in_separate_blocks_are_not_a_list(tmp_path):
         "2. SYMBOLS", "More prose describing the symbols at some length."]
 
 
+def test_wrapped_lines_of_a_list_item_stay_in_the_item(tmp_path):
+    nodes = layout(tmp_path, [[
+        (60, 100, 10, "1. Your tax rate is generally higher than on a"),
+        (72, 112, 10, "joint return."),
+        (60, 124, 10, "2. Your exemption amount is half that allowed"),
+        (72, 136, 10, "on a joint return."),
+    ]])
+    lists = [n for n in nodes if n.role == Role.LIST]
+    assert [n.role for n in nodes] == [Role.LIST]
+    assert [c.text for c in lists[0].children] == [
+        "Your tax rate is generally higher than on a joint return.",
+        "Your exemption amount is half that allowed on a joint return."]
+
+
+def test_a_line_at_the_marker_ends_the_list(tmp_path):
+    nodes = layout(tmp_path, [[
+        (60, 100, 10, "1. Certification instructions. You must cross out"),
+        (72, 112, 10, "item 2 above."),
+        (60, 124, 10, "Braille-Ready File (BRF). Go to the IRS site for more."),
+    ]])
+    assert [n.role for n in nodes] == [Role.LIST, Role.P]
+    assert [c.text for c in nodes[0].children] == [
+        "Certification instructions. You must cross out item 2 above."]
+    assert nodes[1].text.startswith("Braille-Ready File (BRF).")
+
+
 def test_number_finishing_a_hyphenated_word_is_not_a_marker(tmp_path):
     nodes = layout(tmp_path, [[
         body(100, "The bottleneck block is shown for ResNet-"),
