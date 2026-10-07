@@ -76,6 +76,8 @@ class NodeRenderer:
             return self._list(node)
         if role == Role.FIGURE:
             return self._figure(node)
+        if role == Role.TABLE:
+            return self._table(node)
         if role == Role.CAPTION:
             return f'<p class="caption">{text}</p>'
         css = ' class="i"' if node.attrs.get("italic") else ""
@@ -97,6 +99,29 @@ class NodeRenderer:
             if marker.lower() != "a":
                 attrs += f' start="{ord(marker.lower()) - 96}"'
         return f"<ol{attrs}>{items}</ol>"
+
+    def _table(self, node: Node) -> str:
+        caption = next((c for c in node.children if c.role == Role.CAPTION), None)
+        rows = [c for c in node.children if c.role == Role.TR]
+        header = rows[:1] if rows and all(c.role == Role.TH for c in rows[0].children) else []
+
+        def row_html(tr: Node) -> str:
+            out = []
+            for c in tr.children:
+                span = f' colspan="{c.attrs["colspan"]}"' if c.attrs.get("colspan") else ""
+                tag = "th" if c.role == Role.TH else "td"
+                scope = ' scope="col"' if tag == "th" else ""
+                out.append(f"<{tag}{scope}{span}>{escape(c.text or '')}</{tag}>")
+            return f"<tr>{''.join(out)}</tr>"
+
+        label = (caption.text if caption and caption.text
+                 else f"Table on page {self.labels.get(node.page or 0, node.page)}")
+        cap = f"<caption>{escape(caption.text or '')}</caption>" if caption else ""
+        head = f"<thead>{''.join(row_html(r) for r in header)}</thead>" if header else ""
+        body = f"<tbody>{''.join(row_html(r) for r in rows[len(header):])}</tbody>"
+        # Wide tables scroll inside their own region, which must be keyboard-focusable.
+        return (f'<div class="table-wrap" role="region" aria-label="{escape(label[:120])}" '
+                f'tabindex="0"><table id="{anchor(node)}">{cap}{head}{body}</table></div>')
 
     def _figure(self, node: Node) -> str:
         caption = next((c for c in node.children if c.role == Role.CAPTION), None)

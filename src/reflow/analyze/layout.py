@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from statistics import median
 
 from reflow.extract import SOFT_HYPHEN, Line, PageContent
+from reflow.extract.tables import TableData
 from reflow.model import BBox, Node, Role, Source
 
 # Running headers/footers live in the outer MARGIN fraction of the page height.
@@ -33,7 +34,8 @@ LIST_MARKER = re.compile(r"^([•◦▪▫●○■□‣⁃\-–—*·]|[0-9]{1
                          r"|\(?[ivx]{1,4}[.)])\s+", re.I)
 # Repeated context at the top of a page ("CARDIOLOGY (continued)"): not a new section.
 CONTINUED = re.compile(r"\(\s*continued\s*\)\s*$", re.I)
-CAPTION = re.compile(r"^(figure|fig\.|chart|exhibit|image)\s+[0-9]+[a-z]?\b", re.I)
+CAPTION = re.compile(r"^(figure|fig\.|chart|exhibit|image|table)\s+[0-9]+[a-z]?\b", re.I)
+TABLE_CAPTION = re.compile(r"^table\b", re.I)
 
 # Images smaller than this share of the page are decorations (bullets, rules, logos).
 MIN_FIGURE_AREA = 0.01
@@ -55,6 +57,7 @@ CONF_BOLD_HEADING = 0.6
 CONF_PARAGRAPH = 0.9
 CONF_COLUMNS = 0.7  # reading order on multi-column pages
 CONF_FIGURE_NO_ALT = 0.2
+CONF_TABLE = 0.6  # structure from ruling lines; header row is a guess
 
 
 @dataclass
@@ -411,8 +414,13 @@ def figure_boxes(page: PageContent, lines: list[Line]) -> list[BBox]:
     inside them (axis labels, legends) folded into the figure's box."""
     area = page.width * page.height
     boxes = [b for b in page.images if MIN_FIGURE_AREA * area <= _area(b) < 0.9 * area]
-    for box, count in page.drawings:
-        if count < MIN_DRAWING_PATHS or not MIN_DRAWING_AREA * area <= _area(box) < 0.9 * area:
+    for d in page.drawings:
+        box = d.bbox
+        # Only rules (table lines, underlines): never a picture. Its text stays text,
+        # even if the table itself wasn't recognized.
+        if d.only_rules or d.paths < MIN_DRAWING_PATHS:
+            continue
+        if not MIN_DRAWING_AREA * area <= _area(box) < 0.9 * area:
             continue
         inside = [l for l in lines if _inside(l.bbox, box, slack=6)]
         if sum(_area(l.bbox) for l in inside) < MAX_DRAWING_TEXT * _area(box):
@@ -437,32 +445,41 @@ def _with_labels(box: BBox, lines: list[Line]) -> BBox:
 
 # --- driver ---------------------------------------------------------------------------
 
-def analyze(pages: list[PageContent]) -> list[Node]:
-    """Turn extracted pages into content nodes in reading order (artifacts included)."""
+def analyze(pages: list[PageContent],
+            tables: dict[int, list[TableData]] | None = None) -> list[Node]:
+    """Turn extracted pages into content nodes in reading order (artifacts included).
+    `tables` (from reflow.extract.tables) replaces the text inside each table's box."""
+    tables = tables or {}
     artifacts = find_artifacts(pages)
     body = body_size(pages)
 
     # First pass: blocks per page, so heading styles can be ranked across the document.
-    page_blocks: list[tuple[PageContent, list[Block], list[BBox], bool]] = []
+    page_blocks: list[tuple[PageContent, list[Block], list[BBox], list[TableData], bool]] = []
     styles: Counter[tuple[float, bool]] = Counter()
     for page in pages:
-        lines = [l for l in page.lines if id(l) not in artifacts]
-        figures = figure_boxes(page, lines)
+        page_tables = tables.get(page.number, [])
+        lines = [l for l in page.lines if id(l) not in artifacts
+                 and not any(_inside(l.bbox, t.bbox, slack=2) for t in page_tables)]
+        # A table's rules are drawings too; they mustn't become a picture of the table.
+        figures = [f for f in figure_boxes(page, lines)
+                   if not any(_overlap(f, t.bbox) > 0.5 * min(_area(f), _area(t.bbox))
+                              for t in page_tables)]
         content = [l for l in lines if not any(_inside(l.bbox, f, slack=6) for f in figures)]
         ordered, columns = xy_cut(merge_list_markers(content), body * 1.2)
         blocks = make_blocks(ordered)
-        page_blocks.append((page, blocks, figures, columns))
+        page_blocks.append((page, blocks, figures, page_tables, columns))
         styles.update(s for b in blocks if (s := heading_style(b, body, blocks)))
     levels = heading_levels(styles)
 
     nodes: list[Node] = []
-    for page, blocks, figures, columns in page_blocks:
+    for page, blocks, figures, page_tables, columns in page_blocks:
         for line in page.lines:
             if id(line) in artifacts:
                 nodes.append(Node(Role.ARTIFACT, page=page.number, bbox=line.bbox,
                                   text=line.text.replace(SOFT_HYPHEN, "")))
         page_nodes = [_block_node(b, blocks, page.number, body, levels, columns)
                       for b in blocks]
+        page_nodes = _attach_tables(page_nodes, page_tables)
         page_nodes = _attach_figures(page_nodes, figures, page.number)
         nodes += _group_lists(page_nodes)
 
@@ -501,7 +518,7 @@ def _attach_figures(nodes: list[Node], figures: list[BBox], page: int) -> list[N
     for fig in figures:
         node = Node(Role.FIGURE, page=page, bbox=fig, confidence=CONF_FIGURE_NO_ALT,
                     attrs={"needs": "alt"})
-        cap = _caption_for(fig, nodes)
+        cap = _caption_for(fig, nodes, table=False)
         if cap is not None:
             at = nodes.index(cap)
             node.children.append(nodes.pop(at))
@@ -512,10 +529,50 @@ def _attach_figures(nodes: list[Node], figures: list[BBox], page: int) -> list[N
     return nodes
 
 
-def _caption_for(fig: BBox, nodes: list[Node]) -> Node | None:
+def _attach_tables(nodes: list[Node], tables: list[TableData]) -> list[Node]:
+    """Place each table at its caption ("Table 3. ..."), else before the first block
+    below it in the same column."""
+    for t in tables:
+        node = table_node(t)
+        cap = _caption_for(t.bbox, nodes, table=True)
+        if cap is not None:
+            at = nodes.index(cap)
+            node.children.insert(0, nodes.pop(at))
+        else:
+            at = next((i for i, n in enumerate(nodes) if n.bbox and n.bbox[1] >= t.bbox[1]
+                       and min(n.bbox[2], t.bbox[2]) > max(n.bbox[0], t.bbox[0])), len(nodes))
+        nodes.insert(at, node)
+    return nodes
+
+
+def table_node(t: TableData) -> Node:
+    """Table → TABLE/TR/TH/TD nodes. The first row is taken as the header row (a guess,
+    hence the confidence). A None cell is merged into the cell on its left (colspan)."""
+    table = Node(Role.TABLE, page=t.page, bbox=t.bbox, confidence=CONF_TABLE,
+                 source=Source.HEURISTIC)
+    for i, row in enumerate(t.rows):
+        tr = Node(Role.TR, page=t.page, text=f"row {i}")
+        for cell in row:
+            if cell is None and tr.children:
+                prev = tr.children[-1]
+                prev.attrs["colspan"] = prev.attrs.get("colspan", 1) + 1
+                continue
+            tr.children.append(Node(Role.TH if i == 0 else Role.TD, page=t.page,
+                                    text=cell or "", confidence=CONF_TABLE))
+        table.children.append(tr)
+    return table
+
+
+def _overlap(a: BBox, b: BBox) -> float:
+    return _area((max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])))
+
+
+def _caption_for(fig: BBox, nodes: list[Node], table: bool) -> Node | None:
     best, best_dist = None, CAPTION_DISTANCE
     for n in nodes:
         if n.role != Role.CAPTION or not n.bbox:
+            continue
+        if bool(TABLE_CAPTION.match(n.text or "")) != table:
             continue
         if min(n.bbox[2], fig[2]) <= max(n.bbox[0], fig[0]):
             continue  # no horizontal overlap

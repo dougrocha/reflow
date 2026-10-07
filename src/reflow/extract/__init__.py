@@ -30,6 +30,8 @@ SEGMENT_GAP = 1.5
 MIN_LINE_OVERLAP = 0.3
 # Drawing operations closer than this many points belong to the same figure.
 MERGE_GAP = 4.0
+# A path no thicker than this (points) in one direction is a rule, not a shape.
+RULE_THICKNESS = 1.5
 
 SOFT_HYPHEN = "­"
 ITALIC_FLAG = 1 << 6  # PDF font descriptor flag
@@ -208,17 +210,31 @@ def page_lines(page: pdfium.PdfPage, number: int) -> list[Line]:
     return lines
 
 
-def page_drawings(page: pdfium.PdfPage, max_paths: int = 5000) -> list[tuple[BBox, int]]:
-    """Clusters of vector drawing operations (charts, diagrams, rules), as (bbox, count).
+@dataclass
+class Drawing:
+    """A cluster of vector drawing operations (chart, diagram, table rules)."""
+    bbox: BBox
+    paths: int
+    rules: int  # paths that are thin horizontal or vertical strokes (table/underline rules)
+
+    @property
+    def only_rules(self) -> bool:
+        return self.rules == self.paths
+
+
+def page_drawings(page: pdfium.PdfPage, max_paths: int = 5000) -> list[Drawing]:
+    """Cluster the page's vector drawing operations.
 
     Boxes within MERGE_GAP points of each other are merged. Pages with more than
     `max_paths` paths are clustered from the first `max_paths` only, to bound the cost.
     """
-    clusters: list[list[float]] = []  # [x0, top, x1, bottom, count]
+    clusters: list[list[float]] = []  # [x0, top, x1, bottom, paths, rules]
     for k, (_, box) in enumerate(walk_objects(page, {pdfium_c.FPDF_PAGEOBJ_PATH})):
         if k >= max_paths:
             break
-        clusters.append([*to_top_left(page, box), 1])
+        x0, top, x1, bottom = to_top_left(page, box)
+        rule = min(x1 - x0, bottom - top) <= RULE_THICKNESS
+        clusters.append([x0, top, x1, bottom, 1, int(rule)])
 
     merged = True
     while merged:
@@ -231,13 +247,14 @@ def page_drawings(page: pdfium.PdfPage, max_paths: int = 5000) -> list[tuple[BBo
                     o[0], o[1] = min(o[0], c[0]), min(o[1], c[1])
                     o[2], o[3] = max(o[2], c[2]), max(o[3], c[3])
                     o[4] += c[4]
+                    o[5] += c[5]
                     merged = True
                     break
             else:
                 out.append(c)
         clusters = out
-    return [((round(c[0], 2), round(c[1], 2), round(c[2], 2), round(c[3], 2)), int(c[4]))
-            for c in clusters]
+    return [Drawing((round(c[0], 2), round(c[1], 2), round(c[2], 2), round(c[3], 2)),
+                    int(c[4]), int(c[5])) for c in clusters]
 
 
 @dataclass
@@ -247,7 +264,7 @@ class PageContent:
     height: float
     lines: list[Line]
     images: list[BBox]  # image objects on the page, top-left coordinates
-    drawings: list[tuple[BBox, int]] = field(default_factory=list)  # (bbox, path count)
+    drawings: list[Drawing] = field(default_factory=list)
 
 
 def page_images(page: pdfium.PdfPage) -> list[BBox]:
