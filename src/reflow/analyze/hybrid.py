@@ -5,9 +5,13 @@ pages of most documents are plain running text the heuristics handle well, so on
 pages where they're known to be weak go to Docling:
 
   * reading order needed a "soft" gutter (columns that tables or callouts span),
-  * tables: detected ruled tables, or enough ruling strokes to hold an unruled one,
-  * vector/raster figures (labels and split diagrams; Docling groups them better),
+  * detected (ruled) tables: TableFormer recovers headers and spans,
+  * vector figures (charts, diagrams): the heuristics split them and lose labels,
   * fragmented pages: many very short blocks (forms, tables without rules).
+
+Ruling strokes alone aren't a signal: callout boxes and decorative rules are common on
+ordinary text pages (samples/p17.pdf: median 16 per page). Raster images aren't either:
+the heuristics place those fine (the provider directories have logos on 51 of 684 pages).
 
 Scanned and empty pages are left alone (no OCR here yet).
 
@@ -29,8 +33,7 @@ from reflow.model import BBox, Node, PageInfo, PageKind, Role
 
 # Routing rules (see the module docstring).
 ROUTE_SOFT_SPLIT = True
-MIN_RULES = 12          # ruling strokes that suggest a table even when none was detected
-MIN_FIGURES = 1
+MIN_VECTOR_FIGURES = 1
 MIN_BLOCKS_FOR_FRAGMENTS = 12
 MAX_SHORT_SHARE = 0.5   # share of blocks with <= SHORT_BLOCK_WORDS words
 # A line belongs to a heading when this share of its area lies inside the heading's box.
@@ -57,10 +60,8 @@ def route(info: dict, page_infos: list[PageInfo]) -> Routing:
             reasons.append("soft-columns")
         if s["tables"]:
             reasons.append("tables")
-        elif s["rules"] >= MIN_RULES:
-            reasons.append("rules")
-        if s["figures"] >= MIN_FIGURES:
-            reasons.append("figures")
+        if s.get("vector_figures", 0) >= MIN_VECTOR_FIGURES:
+            reasons.append("vector-figures")
         if s["blocks"] >= MIN_BLOCKS_FOR_FRAGMENTS and \
                 s["short_blocks"] >= MAX_SHORT_SHARE * s["blocks"]:
             reasons.append("fragments")
@@ -69,24 +70,26 @@ def route(info: dict, page_infos: list[PageInfo]) -> Routing:
     return routing
 
 
-def runs(pages: list[int]) -> list[tuple[int, int]]:
-    """[3, 4, 5, 9] → [(3, 5), (9, 9)]: contiguous page ranges, inclusive."""
-    out: list[tuple[int, int]] = []
-    for n in sorted(pages):
-        if out and n == out[-1][1] + 1:
-            out[-1] = (out[-1][0], n)
-        else:
-            out.append((n, n))
-    return out
-
-
 def docling_nodes(pdf: Path, pages: list[int], converter) -> list[Node]:
-    """Docling's nodes for the given pages, one conversion per contiguous run."""
+    """Docling's nodes for the given pages. The pages are copied into one sub-PDF
+    (one conversion instead of one per contiguous run) and renumbered back."""
+    import tempfile
+
+    import pikepdf
+
     from reflow.analyze.docling_layout import to_nodes
-    nodes: list[Node] = []
-    for first, last in runs(pages):
-        result = converter.convert(pdf, page_range=(first, last))
-        nodes += to_nodes(result.document)
+    pages = sorted(pages)
+    with tempfile.TemporaryDirectory() as tmp:
+        subset = Path(tmp) / "hard-pages.pdf"
+        with pikepdf.open(pdf) as src, pikepdf.new() as dst:
+            for n in pages:
+                dst.pages.append(src.pages[n - 1])
+            dst.save(subset)
+        nodes = to_nodes(converter.convert(subset).document)
+    for node in nodes:
+        for n in node.walk():
+            if n.page is not None:
+                n.page = pages[n.page - 1]
     return nodes
 
 

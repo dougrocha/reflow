@@ -481,6 +481,7 @@ def analyze(pages: list[PageContent],
         if info is not None:
             info.setdefault("pages", {})[page.number] = {
                 "split": columns, "figures": len(figures), "tables": len(page_tables),
+                "vector_figures": sum(1 for f in figures if f not in page.images),
                 "rules": sum(d.rules for d in page.drawings), "blocks": len(blocks),
                 "short_blocks": sum(1 for b in blocks if len(b.text.split()) <= SHORT_BLOCK_WORDS),
             }
