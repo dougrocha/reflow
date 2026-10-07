@@ -88,16 +88,18 @@ export function normalizeManifest(raw: Raw): Manifest {
     // v2 format: sparse object with page number as key
     const pageSize = (raw.pageSize as [number, number]) ?? [612, 792];
     const pagesObj = rawPages as Record<string, Raw> | undefined;
+    const labelOffset = Number(raw.labelOffset ?? 0);
+    const hasImages = raw.images !== false;
     pages = [];
     for (let n = 1; n <= pageCount; n++) {
       const overrides = (pagesObj?.[String(n)] ?? {}) as Raw;
       const defaultImage = `pages/${String(n).padStart(4, "0")}.webp`;
       pages.push({
         number: n,
-        label: String(overrides.label ?? String(n)),
+        label: String(overrides.label ?? String(n + labelOffset)),
         width: Number(overrides.w ?? pageSize[0]),
         height: Number(overrides.h ?? pageSize[1]),
-        image: "image" in overrides ? (overrides.image as string | null) : defaultImage,
+        image: hasImages ? defaultImage : null,
         chunk: chunkFor.get(n) ?? "",
       });
     }

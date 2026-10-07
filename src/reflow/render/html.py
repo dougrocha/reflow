@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+from collections import Counter
 from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
@@ -272,26 +273,21 @@ def make_manifest(doc: Document, title: str, chunks: list[Chunk], toc: list[dict
         size_counts[size] = size_counts.get(size, 0) + 1
     page_size = max(size_counts, key=size_counts.get)
 
+    # Printed numbering usually runs at a fixed offset from the PDF page number
+    # (page 310 prints "308"), so labels are stored only where they break that pattern.
+    offsets = Counter(int(v) - n for n, v in labels.items() if v.isdigit())
+    label_offset = offsets.most_common(1)[0][0] if offsets else 0
+
     # Build sparse pages object: only include entries with overrides
     pages = {}
     for p in doc.pages:
         overrides = {}
-        size_matches = round(p.width, 1) == page_size[0] and round(p.height, 1) == page_size[1]
-        if not size_matches:
+        if (round(p.width, 1), round(p.height, 1)) != page_size:
             overrides["w"] = p.width
             overrides["h"] = p.height
         label = labels.get(p.number, str(p.number))
-        if label != str(p.number):
+        if label != str(p.number + label_offset):
             overrides["label"] = label
-        # Image: include only if it differs from the default
-        default_image = f"pages/{page_filename(p.number)}"
-        if has_page_images:
-            image = default_image
-        else:
-            image = None
-        if image != default_image:
-            overrides["image"] = image
-        # Only add to pages dict if there are overrides
         if overrides:
             pages[str(p.number)] = overrides
 
@@ -301,6 +297,8 @@ def make_manifest(doc: Document, title: str, chunks: list[Chunk], toc: list[dict
         "lang": doc.meta.get("lang") or "en",
         "pageCount": len(doc.pages),
         "pageSize": list(page_size),
+        "labelOffset": label_offset,
+        "images": has_page_images,  # each page's image is pages/NNNN.webp
         "pages": pages,
         "chunks": [{"href": c.href, "first": c.pages[0], "last": c.pages[-1],
                     "heading": c.first_heading} for c in chunks],
