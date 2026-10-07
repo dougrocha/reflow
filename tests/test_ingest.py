@@ -1,8 +1,9 @@
+import pdfplumber
 import pikepdf
 import pytest
 
 from conftest import make_pdf
-from reflow.ingest import ingest, linearize
+from reflow.ingest import ingest, normalize
 from reflow.model import PageKind
 
 
@@ -54,9 +55,35 @@ def test_progress_callback(mixed_pdf):
     assert calls == [(1, 4), (2, 4), (3, 4), (4, 4)]
 
 
-def test_linearize(mixed_pdf, tmp_path):
+def test_normalize_linearizes(mixed_pdf, tmp_path):
     out = tmp_path / "web.pdf"
-    linearize(mixed_pdf, out)
+    normalize(mixed_pdf, out)
     with pikepdf.open(out) as pdf:
         assert pdf.is_linearized
         assert len(pdf.pages) == 4
+
+
+def test_normalize_decrypts(tmp_path):
+    out = tmp_path / "open.pdf"
+    normalize(make_pdf(tmp_path / "locked.pdf", ["text"], password="pw"), out, "pw")
+    with pikepdf.open(out) as pdf:
+        assert not pdf.is_encrypted
+
+
+def test_normalize_makes_junk_prefixed_pdf_readable_by_pdfplumber(mixed_pdf, tmp_path):
+    # Same shape as samples/naca-ocr.pdf: a linearized file behind a 436-byte wrapper.
+    # pdfminer trusts the linearized xref, whose offsets are now wrong, and finds no
+    # pages; a non-linearized file with the same junk is recovered by its fallback scan.
+    linearized = tmp_path / "lin.pdf"
+    with pikepdf.open(mixed_pdf) as pdf:
+        pdf.save(linearized, linearize=True)
+    junk = tmp_path / "junk.pdf"
+    junk.write_bytes(b"\x00" * 436 + linearized.read_bytes())
+    with pdfplumber.open(junk) as pdf:
+        assert len(pdf.pages) == 0  # the bug this guards against
+
+    out = tmp_path / "clean.pdf"
+    normalize(junk, out)
+    with pdfplumber.open(out) as pdf:
+        assert len(pdf.pages) == 4
+        assert "Hello accessible world" in pdf.pages[0].extract_text()

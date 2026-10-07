@@ -8,10 +8,10 @@ from pathlib import Path
 import pypdfium2 as pdfium
 
 from reflow.ingest.classify import page_info
-from reflow.ingest.load import linearize, open_pdf, read_meta, sha256_file
+from reflow.ingest.load import normalize, open_pdf, read_meta, sha256_file
 from reflow.model import Document, Node, Role
 
-__all__ = ["ingest", "linearize"]
+__all__ = ["ingest", "normalize"]
 
 
 def ingest(

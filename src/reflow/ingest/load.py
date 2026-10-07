@@ -66,7 +66,12 @@ def open_pdf(path: Path, password: str = "") -> pikepdf.Pdf:
     return pikepdf.open(path, password=password)
 
 
-def linearize(src: Path, dst: Path, password: str = "") -> None:
-    """Write a linearized ("fast web view") copy, decrypted, for serving with range requests."""
+def normalize(src: Path, dst: Path, password: str = "") -> None:
+    """Write the canonical working copy: repaired by qpdf, decrypted, and linearized.
+
+    Every stage after ingest reads this copy, never the original. qpdf tolerates damage
+    that other readers don't (e.g. pdfplumber sees 0 pages when junk precedes `%PDF-`),
+    and linearizing makes the same file servable with HTTP range requests.
+    """
     with open_pdf(src, password) as pdf:
         pdf.save(dst, linearize=True)
