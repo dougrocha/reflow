@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useId, useSyncExternalStore, type ReactNode } from "react";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { DocumentViewer } from "./DocumentViewer";
-import styles from "./ReflowLinks.module.css";
 
 type Props = {
   /** PDF link href (pathname) → reflow output directory for that PDF. */
@@ -35,19 +35,11 @@ function openPdf(): string | null {
  * behave as usual.
  */
 export function ReflowLinks({ documents, children }: Props) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const pdf = useSyncExternalStore(subscribeHash, openPdf, () => null);
   const base = pdf ? documents[pdf] : undefined;
 
-  // Keep the native dialog in step with the URL.
-  useEffect(() => {
-    const d = dialog.current;
-    if (!d) return;
-    if (base && !d.open) d.showModal();
-    if (!base && d.open) d.close();
-  }, [base]);
-
+  // Closing the dialog (Escape, outside click, or the viewer's Close button) clears the hash.
   const clearHash = useCallback(() => {
     if (!openPdf()) return;
     history.replaceState(null, "", location.pathname + location.search);
@@ -68,9 +60,15 @@ export function ReflowLinks({ documents, children }: Props) {
     <>
       {/* Click delegation only: the links inside stay the focusable controls. */}
       <div onClick={onClick}>{children}</div>
-      <dialog ref={dialog} className={styles.dialog} aria-labelledby={titleId} onClose={clearHash}>
-        {base && <DocumentViewer key={base} base={base} onClose={() => dialog.current?.close()} titleId={titleId} />}
-      </dialog>
+      <Dialog open={!!base} onOpenChange={(open) => { if (!open) clearHash(); }}>
+        <DialogContent
+          showCloseButton={false}
+          aria-labelledby={titleId}
+          className="grid h-[calc(100dvh_-_2rem)] w-[min(100vw_-_2rem,90rem)] max-w-none grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-0 overflow-hidden rounded-xl p-0 sm:max-w-none max-[40rem]:h-dvh max-[40rem]:w-screen max-[40rem]:rounded-none"
+        >
+          {base && <DocumentViewer key={base} base={base} onClose={clearHash} titleId={titleId} />}
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
