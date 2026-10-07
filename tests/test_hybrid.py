@@ -1,6 +1,6 @@
 from conftest import make_text_pdf
 from reflow.analyze import hybrid
-from reflow.analyze.hybrid import analyze_hybrid, merge, route, runs
+from reflow.analyze.hybrid import analyze_hybrid, merge, route
 from reflow.analyze.layout import SPLIT_COLUMNS, SPLIT_SOFT
 from reflow.extract import extract_pages
 from reflow.model import Node, PageInfo, PageKind, Role, Source
@@ -17,21 +17,16 @@ def test_routing_rules():
         2: signals(split=SPLIT_COLUMNS),                # clean columns: heuristics are fine
         3: signals(split=SPLIT_SOFT),
         4: signals(tables=1),
-        5: signals(rules=20),
-        6: signals(figures=1),
+        5: signals(rules=200),                          # rules alone: not hard
+        6: signals(figures=2, vector_figures=1),
         7: signals(blocks=20, short_blocks=12),
         8: signals(tables=1),                           # but scanned
     }}
     pages = [PageInfo(n, 612, 792, kind=PageKind.SCANNED if n == 8 else PageKind.BORN_DIGITAL)
              for n in range(1, 9)]
     r = route(info, pages)
-    assert r.hard == {3: ["soft-columns"], 4: ["tables"], 5: ["rules"], 6: ["figures"],
+    assert r.hard == {3: ["soft-columns"], 4: ["tables"], 6: ["vector-figures"],
                       7: ["fragments"]}
-
-
-def test_runs():
-    assert runs([9, 3, 4, 5]) == [(3, 5), (9, 9)]
-    assert runs([]) == []
 
 
 def test_merge_takes_docling_pages_and_keeps_heuristic_if_docling_found_nothing():
@@ -66,3 +61,22 @@ def test_hybrid_maps_docling_headings_onto_heuristic_levels(tmp_path, monkeypatc
     assert heads == [("Chapter One", Role.H2), ("Chapter Two", Role.H2),
                      ("A subsection", Role.H3)]
     assert [n.source for n in nodes if n.page == 2] == [Source.DOCLING] * 3
+
+
+def test_docling_runs_once_on_a_subset_and_page_numbers_map_back(mixed_pdf, monkeypatch):
+    import pikepdf
+    from reflow.analyze import docling_layout
+    seen = {}
+
+    class FakeConverter:
+        def convert(self, path):
+            with pikepdf.open(path) as pdf:
+                seen["pages"] = len(pdf.pages)
+            return type("R", (), {"document": None})()
+
+    monkeypatch.setattr(docling_layout, "to_nodes", lambda doc: [
+        Node(Role.P, page=1, text="a"), Node(Role.LIST, page=2, children=[
+            Node(Role.LI, page=2, text="b")])])
+    nodes = hybrid.docling_nodes(mixed_pdf, [4, 2], FakeConverter())
+    assert seen["pages"] == 2
+    assert [n.page for n in nodes] == [2, 4] and nodes[1].children[0].page == 4
