@@ -7,7 +7,7 @@ import { useCallback, useMemo, useSyncExternalStore } from "react";
 // same key. localStorage can throw (private windows, blocked storage), so every access is
 // wrapped: the fallback is used and nothing breaks.
 
-const EVENT = "reflow:persist";
+export const PERSIST_EVENT = "reflow:persist";
 
 function readRaw(key: string): string | null {
   try {
@@ -22,10 +22,10 @@ function subscribe(key: string) {
     const handler = (e: Event) => {
       if (e instanceof CustomEvent && e.detail === key) onChange();
     };
-    window.addEventListener(EVENT, handler);
+    window.addEventListener(PERSIST_EVENT, handler);
     window.addEventListener("storage", onChange);
     return () => {
-      window.removeEventListener(EVENT, handler);
+      window.removeEventListener(PERSIST_EVENT, handler);
       window.removeEventListener("storage", onChange);
     };
   };
@@ -53,7 +53,7 @@ export function usePersisted<T>(key: string, fallback: T, validate: (raw: unknow
     } catch {
       /* storage unavailable: the setting lasts for this visit only */
     }
-    window.dispatchEvent(new CustomEvent(EVENT, { detail: key }));
+    window.dispatchEvent(new CustomEvent(PERSIST_EVENT, { detail: key }));
   }, [key]);
 
   return [value, set] as const;
