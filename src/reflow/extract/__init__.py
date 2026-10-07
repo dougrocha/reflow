@@ -1,0 +1,188 @@
+"""Text extraction: characters → lines with font size, weight, style and position.
+
+Uses pypdfium2 (about 6x faster than pdfplumber on samples/p17.pdf). Always run it on
+the normalized copy from `reflow.ingest.normalize`, never the original.
+
+Coordinates follow the model: PDF points, top-left origin, relative to the crop box.
+"""
+
+from __future__ import annotations
+
+import ctypes
+import re
+from collections import Counter
+from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import Path
+
+import pypdfium2 as pdfium
+import pypdfium2.raw as pdfium_c
+
+from reflow.model import BBox
+
+# Characters further apart than this many font sizes start a new segment, so text
+# side by side in columns or table cells isn't glued into one line.
+SEGMENT_GAP = 1.5
+# A character overlapping the current line vertically by less than this fraction of
+# its height starts a new line, even when pdfium didn't insert a line break.
+MIN_LINE_OVERLAP = 0.3
+
+SOFT_HYPHEN = "­"
+ITALIC_FLAG = 1 << 6  # PDF font descriptor flag
+BOLD_NAME = re.compile(r"bold|black|heavy|semibold|demi|-medi|\.b$|,b$", re.I)
+ITALIC_NAME = re.compile(r"italic|oblique|-ital|-it$", re.I)
+
+
+@dataclass
+class Line:
+    page: int
+    bbox: BBox
+    text: str
+    size: float  # most common font size, points
+    bold: bool
+    italic: bool
+    font: str
+    unicode_errors: int = 0  # chars pdfium couldn't map to Unicode (SRC-TXT-002)
+
+    @property
+    def x0(self) -> float: return self.bbox[0]
+    @property
+    def top(self) -> float: return self.bbox[1]
+    @property
+    def x1(self) -> float: return self.bbox[2]
+    @property
+    def bottom(self) -> float: return self.bbox[3]
+    @property
+    def height(self) -> float: return self.bbox[3] - self.bbox[1]
+
+
+@dataclass
+class _Char:
+    ch: str
+    x0: float
+    top: float
+    x1: float
+    bottom: float
+    size: float
+    bold: bool
+    italic: bool
+    font: str
+    space_before: bool
+    unicode_error: bool
+
+
+class _FontCache:
+    """FPDFText_GetFontInfo is a per-char FFI call that copies a string; cache by name."""
+
+    def __init__(self) -> None:
+        self.buf = ctypes.create_string_buffer(256)
+        self.flags = ctypes.c_int()
+        self.styles: dict[tuple[str, int], tuple[bool, bool]] = {}
+
+    def lookup(self, textpage, i: int) -> tuple[str, bool, bool]:
+        pdfium_c.FPDFText_GetFontInfo(textpage, i, self.buf, len(self.buf),
+                                      ctypes.byref(self.flags))
+        name = self.buf.value.decode("utf-8", "replace")
+        weight = pdfium_c.FPDFText_GetFontWeight(textpage, i)
+        key = (name, weight)
+        if key not in self.styles:
+            bold = weight >= 600 or bool(BOLD_NAME.search(name))
+            italic = bool(self.flags.value & ITALIC_FLAG) or bool(ITALIC_NAME.search(name))
+            self.styles[key] = (bold, italic)
+        bold, italic = self.styles[key]
+        return name, bold, italic
+
+
+def _chars(page: pdfium.PdfPage) -> Iterator[_Char | None]:
+    """Yield characters in pdfium's order; None marks a line break."""
+    left, _, _, top_edge = page.get_cropbox()
+    fonts = _FontCache()
+    textpage = page.get_textpage()
+    try:
+        space = False
+        for i in range(textpage.count_chars()):
+            ch = chr(pdfium_c.FPDFText_GetUnicode(textpage, i))
+            if ch in "\r\n":
+                yield None
+                space = False
+                continue
+            if ch.isspace() or ch == "\x00":
+                space = True
+                continue
+            if pdfium_c.FPDFText_IsHyphen(textpage, i):
+                # pdfium reports a line-end hyphen as \x02. Keep it as a soft hyphen so
+                # the layout step can rejoin the word ("learn-" + "ing").
+                ch = SOFT_HYPHEN
+            x0, y0, x1, y1 = textpage.get_charbox(i, loose=True)
+            font, bold, italic = fonts.lookup(textpage, i)
+            yield _Char(
+                ch=ch, x0=x0 - left, top=top_edge - y1, x1=x1 - left, bottom=top_edge - y0,
+                size=round(pdfium_c.FPDFText_GetFontSize(textpage, i), 1),
+                bold=bold, italic=italic, font=font, space_before=space,
+                unicode_error=bool(pdfium_c.FPDFText_HasUnicodeMapError(textpage, i)),
+            )
+            space = False
+    finally:
+        textpage.close()
+
+
+def _starts_new_line(cur: list[_Char], c: _Char) -> bool:
+    prev = cur[-1]
+    if c.x0 - prev.x1 > SEGMENT_GAP * max(c.size, prev.size, 1.0):
+        return True
+    top = min(ch.top for ch in cur)
+    bottom = max(ch.bottom for ch in cur)
+    overlap = min(bottom, c.bottom) - max(top, c.top)
+    return overlap < MIN_LINE_OVERLAP * max(c.bottom - c.top, 0.1)
+
+
+def _make_line(page: int, chars: list[_Char]) -> Line:
+    text = "".join((" " if c.space_before and i else "") + c.ch for i, c in enumerate(chars))
+    weights = Counter()
+    for c in chars:
+        weights[c.size] += 1
+    bold = sum(c.bold for c in chars) / len(chars) >= 0.6
+    italic = sum(c.italic for c in chars) / len(chars) >= 0.6
+    return Line(
+        page=page,
+        bbox=(round(min(c.x0 for c in chars), 2), round(min(c.top for c in chars), 2),
+              round(max(c.x1 for c in chars), 2), round(max(c.bottom for c in chars), 2)),
+        text=text,
+        size=weights.most_common(1)[0][0],
+        bold=bold,
+        italic=italic,
+        font=Counter(c.font for c in chars).most_common(1)[0][0],
+        unicode_errors=sum(c.unicode_error for c in chars),
+    )
+
+
+def page_lines(page: pdfium.PdfPage, number: int) -> list[Line]:
+    lines: list[Line] = []
+    cur: list[_Char] = []
+    for c in _chars(page):
+        if c is None:
+            if cur:
+                lines.append(_make_line(number, cur))
+                cur = []
+            continue
+        if cur and _starts_new_line(cur, c):
+            lines.append(_make_line(number, cur))
+            cur = []
+        cur.append(c)
+    if cur:
+        lines.append(_make_line(number, cur))
+    return lines
+
+
+def extract_lines(path: Path) -> Iterator[list[Line]]:
+    """Yield the lines of each page, in page order."""
+    doc = pdfium.PdfDocument(path)
+    try:
+        for i in range(len(doc)):
+            page = doc[i]
+            try:
+                yield page_lines(page, i + 1)
+            finally:
+                page.close()
+    finally:
+        doc.close()

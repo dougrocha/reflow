@@ -40,6 +40,34 @@ def make_pdf(path: Path, pages: list[str], *, title=None, lang=None, tagged=Fals
     return path
 
 
+FONTS = {"R": "Helvetica", "B": "Helvetica-Bold", "I": "Helvetica-Oblique"}
+
+
+def make_text_pdf(path: Path, pages: list[list[tuple]], size=LETTER) -> Path:
+    """Each page is a list of (x, top, font_size, text) or (x, top, font_size, text, style),
+    with style "R", "B" or "I". `top` is measured from the top of the page, like the model.
+    """
+    pdf = pikepdf.new()
+    fonts = Dictionary({
+        f"/F{k}": pdf.make_indirect(Dictionary(Type=Name.Font, Subtype=Name.Type1,
+                                               BaseFont=Name("/" + base),
+                                               Encoding=Name.WinAnsiEncoding))
+        for k, base in FONTS.items()
+    })
+    for items in pages:
+        page = pdf.add_blank_page(page_size=size)
+        page.Resources = Dictionary(Font=fonts)
+        ops = []
+        for x, top, pt, text, *style in items:
+            baseline = size[1] - top - pt  # place the glyph box roughly at `top`
+            escaped = text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+            ops.append(f"BT /F{style[0] if style else 'R'} {pt} Tf {x} {baseline} Td "
+                       f"({escaped}) Tj ET")
+        page.Contents = pdf.make_stream("\n".join(ops).encode("cp1252"))
+    pdf.save(path)
+    return path
+
+
 @pytest.fixture
 def mixed_pdf(tmp_path):
     return make_pdf(tmp_path / "mixed.pdf", ["text", "scan", "scan+text", "empty"],
