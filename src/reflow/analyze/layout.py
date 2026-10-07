@@ -85,17 +85,77 @@ class Block:
     def text(self) -> str: return join_lines([l.text for l in self.lines])
 
 
+def join_wrapped(prev: str, nxt: str) -> str:
+    """Join two text fragments, handling wrapped URLs/emails without inserting spaces.
+
+    When `prev`'s last token looks URL-like (starts with http(s)://|www. or contains @)
+    and ends with special characters (. / - _), and `nxt` starts with a domain-like token,
+    join without a space. Otherwise join with a space.
+    """
+    if not prev or not nxt:
+        return f"{prev}{nxt}" if not prev or not nxt else f"{prev} {nxt}"
+
+    # Don't join if nxt starts with uppercase letter (likely a new sentence)
+    if nxt and nxt[0].isupper():
+        return f"{prev} {nxt}"
+
+    # Split tokens
+    prev_tokens = prev.split()
+    nxt_tokens = nxt.split()
+    if not prev_tokens or not nxt_tokens:
+        return f"{prev} {nxt}"
+
+    prev_last = prev_tokens[-1]
+    nxt_first = nxt_tokens[0]
+
+    # Check if prev_last looks URL-like
+    is_url_like = (
+        re.match(r'(https?://|www\.)\S*', prev_last) is not None or
+        '@' in prev_last
+    )
+
+    if not is_url_like:
+        return f"{prev} {nxt}"
+
+    # Check if prev_last ends with URL-relevant characters
+    ends_with_relevant = prev_last and prev_last[-1] in './-_'
+    if not ends_with_relevant:
+        return f"{prev} {nxt}"
+
+    # Check if nxt_first looks like a domain continuation
+    # Match: lowercase/digits/hyphen, optionally followed by / or .
+    if re.match(r'^[a-z0-9-]+(\.com|\.org|\.gov|\.net|\.edu|/|$)', nxt_first, re.IGNORECASE):
+        # More strict: must be mostly lowercase letters/digits/hyphens
+        if re.match(r'^[a-z0-9][a-z0-9.-]*[a-z0-9]$|^[a-z0-9]$', nxt_first, re.IGNORECASE):
+            return f"{prev}{nxt}"
+        # Or a path-like start (e.g., "path/to/resource")
+        if nxt_first[0].isalpha() and '/' in nxt:
+            return f"{prev}{nxt}"
+
+    # Check for common TLDs or domain-like patterns
+    tld_pattern = r'^([a-z0-9-]+\.[a-z]{2,}|[a-z0-9-]+(?:/|$)|com|org|gov|net|edu|info|biz)'
+    if re.match(tld_pattern, nxt_first, re.IGNORECASE):
+        return f"{prev}{nxt}"
+
+    return f"{prev} {nxt}"
+
+
 def join_lines(texts: list[str]) -> str:
-    """Join lines into running text, rejoining words split by a line-end soft hyphen."""
+    """Join lines into running text, rejoining words split by a line-end soft hyphen.
+
+    Uses join_wrapped to intelligently handle URL/email wrapping without inserting spaces.
+    """
     out = ""
     for t in texts:
         t = t.strip()
         if not t:
             continue
         if out.endswith(SOFT_HYPHEN):
-            out = out[:-1] + t
+            # Soft hyphen: remove it and rejoin without a space
+            out = out[:-len(SOFT_HYPHEN)] + t
         else:
-            out = f"{out} {t}" if out else t
+            # Normal case: use join_wrapped for intelligent spacing
+            out = join_wrapped(out, t) if out else t
     return out.replace(SOFT_HYPHEN, "")
 
 

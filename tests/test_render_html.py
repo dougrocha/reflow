@@ -3,7 +3,7 @@ import re
 
 from reflow.model import Document, Node, PageInfo, Role
 from reflow.render import html as render
-from reflow.render.html import render_html
+from reflow.render.html import render_html, linkify
 
 
 def doc_with(nodes, pages=2):
@@ -132,3 +132,108 @@ def test_manifest_holds_top_level_contents_only_when_large(tmp_path, monkeypatch
     assert [e["text"] for e in manifest["toc"]] == ["Section"]
     assert manifest["tocComplete"] is False
     assert len(json.loads((tmp_path / "toc.json").read_text())) == 6
+
+
+def test_linkify_urls():
+    """Linkify should convert URLs to <a> tags."""
+    html = linkify("Visit https://example.com for more")
+    assert '<a href="https://example.com">https://example.com</a>' in str(html)
+
+    html = linkify("Check out www.example.org")
+    assert '<a href="https://www.example.org">www.example.org</a>' in str(html)
+
+
+def test_linkify_urls_with_paths():
+    """URLs with paths should be linkified correctly."""
+    html = linkify("See https://example.com/path/to/resource")
+    assert '<a href="https://example.com/path/to/resource">https://example.com/path/to/resource</a>' in str(html)
+
+
+def test_linkify_urls_trailing_punctuation():
+    """Trailing punctuation should not be part of the link."""
+    html = linkify("Visit https://example.com.")
+    assert '<a href="https://example.com">https://example.com</a>.' in str(html)
+
+    html = linkify("See https://example.com, it's great")
+    assert '<a href="https://example.com">https://example.com</a>,' in str(html)
+
+
+def test_linkify_emails():
+    """Linkify should convert emails to mailto: links."""
+    html = linkify("Contact us at support@example.com")
+    assert '<a href="mailto:support@example.com">support@example.com</a>' in str(html)
+
+
+def test_linkify_phone_numbers():
+    """Linkify should convert phone numbers to tel: links."""
+    html = linkify("Call (480) 827-5780")
+    assert '<a href="tel:+14808275780">(480) 827-5780</a>' in str(html)
+
+    html = linkify("Phone: 480-827-5780")
+    assert '<a href="tel:+14808275780">480-827-5780</a>' in str(html)
+
+    html = linkify("Dial 1-800-555-1212")
+    assert '<a href="tel:+18005551212">1-800-555-1212</a>' in str(html)
+
+
+def test_linkify_escapes_html():
+    """Text should be properly escaped for HTML."""
+    html = linkify("Text <with> & markup")
+    assert "&lt;with&gt;" in str(html)
+    assert "&amp;" in str(html)
+
+
+def test_linkify_does_not_linkify_in_isolation():
+    """Linkify should not create partial links for common abbreviations."""
+    # These should NOT be converted to links because they don't start with a URL pattern
+    html = linkify("Dr. Smith")
+    assert "<a" not in str(html)  # No links created
+
+    html = linkify("Suite 100")
+    assert "<a" not in str(html)
+
+
+def test_linkify_mixed_content():
+    """Linkify should handle mixed content with URLs, emails, and text."""
+    html = linkify("Email support@example.com or visit www.example.com for help")
+    assert '<a href="mailto:support@example.com">support@example.com</a>' in str(html)
+    assert '<a href="https://www.example.com">www.example.com</a>' in str(html)
+    assert "for help" in str(html)
+
+
+def test_linkify_returns_markup():
+    """Linkify should return a Markup object (safe HTML)."""
+    from markupsafe import Markup
+    html = linkify("Visit https://example.com")
+    assert isinstance(html, Markup)
+
+
+def test_paragraph_with_url_is_linkified(tmp_path):
+    """Paragraphs with URLs should have them linkified in rendered HTML."""
+    doc = doc_with([Node(Role.P, page=1, text="Visit https://example.com for more")], pages=1)
+    _, index = write(tmp_path, doc)
+    assert '<a href="https://example.com">https://example.com</a>' in index
+
+
+def test_list_items_with_urls_are_linkified(tmp_path):
+    """List items with URLs should have them linkified."""
+    doc = doc_with([
+        Node(Role.LIST, page=1, attrs={"ordered": False}, children=[
+            Node(Role.LI, page=1, text="Visit https://example.com", attrs={"marker": "•"})
+        ])
+    ], pages=1)
+    _, index = write(tmp_path, doc)
+    assert '<a href="https://example.com">https://example.com</a>' in index
+
+
+def test_table_cells_with_urls_are_linkified(tmp_path):
+    """Table cells with URLs should have them linkified."""
+    t = Node(Role.TABLE, page=1, children=[
+        Node(Role.TR, page=1, text="r0", children=[
+            Node(Role.TH, page=1, text="Website"), Node(Role.TH, page=1, text="Link")]),
+        Node(Role.TR, page=1, text="r1", children=[
+            Node(Role.TD, page=1, text="Example"), Node(Role.TD, page=1, text="https://example.com")]),
+    ])
+    doc = doc_with([t], pages=1)
+    _, index = write(tmp_path, doc)
+    assert '<a href="https://example.com">https://example.com</a>' in index

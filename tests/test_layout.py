@@ -1,5 +1,5 @@
 from conftest import make_text_pdf
-from reflow.analyze.layout import analyze, choose_title, join_lines
+from reflow.analyze.layout import analyze, choose_title, join_lines, join_wrapped
 from reflow.extract import SOFT_HYPHEN, extract_pages
 from reflow.model import Role
 
@@ -219,3 +219,67 @@ def test_addresses_at_the_top_of_columns_are_not_running_headers(tmp_path):
              for n in range(15)]
     nodes = layout(tmp_path, pages)
     assert not any(n.role == Role.ARTIFACT and "Ave" in (n.text or "") for n in nodes)
+
+
+def test_join_wrapped_rejoins_url_with_dot():
+    """URLs wrapped at dots should be joined without spaces."""
+    assert join_wrapped("www.example.", "com") == "www.example.com"
+    assert join_wrapped("www.banner.", "health.com") == "www.banner.health.com"
+
+
+def test_join_wrapped_rejoins_url_with_slash():
+    """URLs wrapped at slashes should be joined without spaces."""
+    assert join_wrapped("http://example.com/", "path") == "http://example.com/path"
+    assert join_wrapped("https://example.com/", "path/to/resource") == "https://example.com/path/to/resource"
+
+
+def test_join_wrapped_rejoins_url_with_hyphen():
+    """Domain names with hyphens should be joined without spaces."""
+    assert join_wrapped("www.", "arizona-urology.com") == "www.arizona-urology.com"
+    assert join_wrapped("https://example.", "api-key") == "https://example.api-key"
+
+
+def test_join_wrapped_rejoins_email():
+    """Emails wrapped should be joined without spaces."""
+    assert join_wrapped("user@example.", "com") == "user@example.com"
+    assert join_wrapped("contact@domain.", "org") == "contact@domain.org"
+
+
+def test_join_wrapped_preserves_normal_spacing():
+    """Normal text should still have spaces."""
+    assert join_wrapped("Dr.", "Smith") == "Dr. Smith"
+    assert join_wrapped("Ste.", "100") == "Ste. 100"
+    assert join_wrapped("e.g.", "this") == "e.g. this"
+    assert join_wrapped("U.S.", "government") == "U.S. government"
+
+
+def test_join_wrapped_respects_uppercase_starts():
+    """Don't join if next fragment starts with uppercase (new sentence)."""
+    assert join_wrapped("www.example.", "Com") == "www.example. Com"
+    assert join_wrapped("http://example.", "Org") == "http://example. Org"
+
+
+def test_join_wrapped_empty_inputs():
+    """Empty inputs should be handled gracefully."""
+    assert join_wrapped("", "test") == "test"
+    assert join_wrapped("test", "") == "test"
+    assert join_wrapped("", "") == ""
+
+
+def test_join_lines_with_url_wrapping():
+    """join_lines should use join_wrapped to handle URLs across lines."""
+    # Simple URL wrapping
+    result = join_lines(["Visit www.example.", "com for more"])
+    assert result == "Visit www.example.com for more"
+
+    # URL with path
+    result = join_lines(["See https://example.com/", "path"])
+    assert result == "See https://example.com/path"
+
+    # Normal text should still space correctly
+    result = join_lines(["Dr.", "Smith"])
+    assert result == "Dr. Smith"
+
+    # Mixed: normal text and URL
+    result = join_lines(["Visit www.banner.", "health.com or Dr.", "Smith"])
+    assert result == "Visit www.banner.health.com or Dr. Smith"

@@ -60,6 +60,71 @@ def anchor(node: Node) -> str:
     return "n" + re.sub(r"[^0-9a-zA-Z_-]", "-", node.id)
 
 
+def linkify(text: str) -> str:
+    """Convert URLs, emails, and phone numbers in text to HTML links, escaping the rest."""
+    if not text:
+        return escape(text)
+
+    # Soft hyphens should be preserved
+    from reflow.extract import SOFT_HYPHEN
+
+    # Process each match: URLs, emails, phone numbers
+    result = []
+    last_end = 0
+
+    # Pattern for URLs: http(s):// or www.
+    # Match: http(s)://anything that's not whitespace or closing paren
+    # Or: www.anything that's not whitespace
+    url_pattern = r'https?://[^\s)]+|www\.[^\s)]*[^\s).,;:?!]'
+
+    # Pattern for emails
+    email_pattern = r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}'
+
+    # Pattern for US phone numbers: (480) 827-5780, 480-827-5780, 1-800-555-1212
+    phone_pattern = r'(?:\+?1[-.\s]?)?\(?([0-9]{3})\)?[-.\s]?([0-9]{3})[-.\s]?([0-9]{4})'
+
+    # Combine patterns
+    combined_pattern = f'({url_pattern})|({email_pattern})|({phone_pattern})'
+
+    for match in re.finditer(combined_pattern, text):
+        # Add text before match
+        result.append(escape(text[last_end:match.start()]))
+
+        url_match = match.group(1)
+        email_match = match.group(2)
+        phone_match = match.group(3)
+
+        if url_match:
+            # Strip trailing punctuation (but be careful with URLs that might have it)
+            url = url_match
+            while url and url[-1] in '.,;:)?!':
+                url = url[:-1]
+            trailing = url_match[len(url):]
+            # Ensure http(s):// prefix for href
+            href = url if url.startswith('http') else f'https://{url}'
+            result.append(f'<a href="{escape(href)}">{escape(url)}</a>{escape(trailing)}')
+            last_end = match.start() + len(url_match)
+        elif email_match:
+            result.append(f'<a href="mailto:{escape(email_match)}">{escape(email_match)}</a>')
+            last_end = match.end()
+        elif phone_match:
+            # Extract phone number without formatting for tel: link
+            # Groups are: 4=area, 5=exchange, 6=subscriber
+            area = match.group(4) or ""
+            exchange = match.group(5) or ""
+            subscriber = match.group(6) or ""
+            tel_number = f'+1{area}{exchange}{subscriber}'
+            result.append(f'<a href="tel:{escape(tel_number)}">{escape(phone_match)}</a>')
+            last_end = match.end()
+
+    # Add remaining text
+    result.append(escape(text[last_end:]))
+
+    # Preserve soft hyphens
+    html_text = ''.join(result)
+    return Markup(html_text)
+
+
 class NodeRenderer:
     def __init__(self, figures: dict[str, tuple[str, int, int]], labels: dict[int, str]):
         self.figures = figures  # node id → (filename, width, height)
@@ -80,14 +145,18 @@ class NodeRenderer:
         if role == Role.TABLE:
             return self._table(node)
         if role == Role.CAPTION:
+            text = linkify(node.text or "")
             return f'<p class="caption">{text}</p>'
         if role == Role.NOTE:
+            text = linkify(node.text or "")
             return f'<p class="note">{text}</p>'
+        # Linkify paragraphs but not headings
+        text = linkify(node.text or "")
         css = ' class="i"' if node.attrs.get("italic") else ""
         return f"<p{css}>{text}</p>"
 
     def _list(self, node: Node) -> str:
-        items = "".join(f"<li>{escape(c.text or '')}</li>" for c in node.children)
+        items = "".join(f"<li>{linkify(c.text or '')}</li>" for c in node.children)
         if not node.attrs.get("ordered"):
             return f"<ul>{items}</ul>"
         attrs = ""
@@ -116,12 +185,12 @@ class NodeRenderer:
                                if c.attrs.get(k))
                 tag = "th" if c.role == Role.TH else "td"
                 scope = f' scope="{c.attrs.get("scope", "col")}"' if tag == "th" else ""
-                out.append(f"<{tag}{scope}{span}>{escape(c.text or '')}</{tag}>")
+                out.append(f"<{tag}{scope}{span}>{linkify(c.text or '')}</{tag}>")
             return f"<tr>{''.join(out)}</tr>"
 
         label = (caption.text if caption and caption.text
                  else f"Table on page {self.labels.get(node.page or 0, node.page)}")
-        cap = f"<caption>{escape(caption.text or '')}</caption>" if caption else ""
+        cap = f"<caption>{linkify(caption.text or '')}</caption>" if caption else ""
         head = f"<thead>{''.join(row_html(r) for r in header)}</thead>" if header else ""
         body = f"<tbody>{''.join(row_html(r) for r in rows[len(header):])}</tbody>"
         # Wide tables scroll inside their own region, which must be keyboard-focusable.
