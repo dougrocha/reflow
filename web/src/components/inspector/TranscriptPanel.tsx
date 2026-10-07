@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type MouseEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { chunkFor, loadChunkPages, loadManifest, type Manifest } from "@/reflow/core";
 import { CARD_CLASS, TRANSCRIPT_CLASS, transcriptAnchor } from "@/reflow/react/transcript-style";
@@ -101,17 +101,18 @@ export function TranscriptPanel({
 
   const smaller = TEXT_SCALES.filter((s) => s < textScale).at(-1);
   const larger = TEXT_SCALES.find((s) => s > textScale);
+  const headingId = useId();
 
   return (
-    <section aria-label="Transcript" className="flex h-full min-h-0 flex-col bg-card">
-      <header className="flex items-center justify-between gap-2 border-b px-3 py-2">
-        <span className="text-sm text-muted-foreground">Transcript</span>
+    <section aria-labelledby={headingId} className="flex h-full min-h-0 flex-col bg-card">
+      <header className="flex h-11 shrink-0 items-center justify-between gap-2 border-b px-3">
+        <h2 id={headingId} className="type-label font-semibold">Transcript</h2>
         <div className="flex items-center gap-1">
-          <Button variant="outline" size="icon-sm" aria-label="Smaller text" disabled={smaller === undefined}
+          <Button variant="outline" size="icon" aria-label="Smaller text" disabled={smaller === undefined}
                   onClick={() => smaller !== undefined && onTextScale(smaller)}>
             <span aria-hidden="true" className="text-xs">A−</span>
           </Button>
-          <Button variant="outline" size="icon-sm" aria-label="Larger text" disabled={larger === undefined}
+          <Button variant="outline" size="icon" aria-label="Larger text" disabled={larger === undefined}
                   onClick={() => larger !== undefined && onTextScale(larger)}>
             <span aria-hidden="true" className="text-sm">A+</span>
           </Button>

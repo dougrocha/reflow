@@ -1,6 +1,11 @@
-import type { ReactNode } from "react";
-import { Badge } from "@/components/ui/badge";
+"use client";
+
+import { useId, type ReactNode, type Ref } from "react";
+import { ChevronsDownUp, ChevronsUpDown, Info } from "lucide-react";
+import { SeverityBadge } from "@/components/app/severity-badge";
+import { Button } from "@/components/ui/button";
 import { styleFor, type InspectNode } from "@/lib/inspect";
+import { cn } from "@/lib/utils";
 
 // An attribute's label: "table_rows" → "Table rows".
 function label(key: string): string {
@@ -65,74 +70,137 @@ function Fields({ fields, depth = 0 }: { fields: Record<string, unknown>; depth?
   );
 }
 
+// The selected box's details. In the side column it sits above the transcript, and its header row
+// is the one row that stays when the body is collapsed. On phones it is a tab, never collapsible.
 export function DetailsPanel({
   node,
   issue,
+  issueSeverity,
+  collapsible,
+  collapsed,
+  onToggleCollapsed,
+  contentRef,
 }: {
   node: InspectNode | null;
   /** The review item this node is, as "Error: Figure missing alt text", or null. */
   issue: string | null;
+  issueSeverity: "error" | "warning" | null;
+  /** In the side column: a header-row collapse toggle, and the empty state is the one-line hint. */
+  collapsible: boolean;
+  collapsed: boolean;
+  onToggleCollapsed?: () => void;
+  contentRef?: Ref<HTMLDivElement>;
 }) {
-  if (!node) {
-    return (
-      <section aria-label="Details" className="flex h-full min-h-0 flex-col bg-card">
+  const bodyId = useId();
+  const headingId = useId();
+  const style = node ? styleFor(node.role) : null;
+
+  return (
+    <section aria-labelledby={headingId} className="flex h-full min-h-0 flex-col bg-card">
+      <header className="flex h-11 shrink-0 items-center gap-2 border-b px-3">
+        {node && style ? (
+          <>
+            <span aria-hidden="true" className="inline-block size-3 shrink-0 rounded-sm ring-1 ring-foreground/25" style={{ backgroundColor: style.color }} />
+            <h2 id={headingId} className="max-w-[50%] shrink-0 truncate type-label font-semibold">{style.label}</h2>
+            <span className="min-w-0 shrink truncate type-small text-muted-foreground">
+              · {Math.round(node.confidence * 100)}% · {node.source}
+            </span>
+            {issueSeverity ? <SeverityBadge severity={issueSeverity} className="shrink-0" /> : null}
+          </>
+        ) : collapsible ? (
+          <>
+            <h2 id={headingId} className="sr-only">Details</h2>
+            <p className="flex min-w-0 items-center gap-2 type-small text-muted-foreground">
+              <Info aria-hidden="true" className="size-4 shrink-0" />
+              <span className="truncate">Select a box on the page or a block in the transcript.</span>
+            </p>
+          </>
+        ) : (
+          <h2 id={headingId} className="type-label font-semibold">Details</h2>
+        )}
+        {collapsible && node ? (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="ml-auto shrink-0"
+            aria-expanded={!collapsed}
+            aria-controls={bodyId}
+            aria-label={collapsed ? "Expand details" : "Collapse details"}
+            onClick={onToggleCollapsed}
+          >
+            {collapsed ? <ChevronsUpDown aria-hidden="true" /> : <ChevronsDownUp aria-hidden="true" />}
+          </Button>
+        ) : null}
+      </header>
+
+      {node ? (
+        <div id={bodyId} hidden={collapsed} className="min-h-0 flex-1 overflow-y-auto">
+          <NodeBody node={node} issue={issue} issueSeverity={issueSeverity} contentRef={contentRef} />
+        </div>
+      ) : !collapsible ? (
         <div className="flex flex-1 items-center justify-center p-6 text-center text-muted-foreground">
           Select a box on the page or a block in the transcript.
         </div>
-      </section>
-    );
-  }
-  const style = styleFor(node.role);
+      ) : null}
+    </section>
+  );
+}
+
+function NodeBody({
+  node,
+  issue,
+  issueSeverity,
+  contentRef,
+}: {
+  node: InspectNode;
+  issue: string | null;
+  issueSeverity: "error" | "warning" | null;
+  contentRef?: Ref<HTMLDivElement>;
+}) {
   const why = Array.isArray(node.attrs.why) ? (node.attrs.why as unknown[]).map(String) : null;
   const rest = Object.fromEntries(Object.entries(node.attrs).filter(([k]) => k !== "why"));
   const [x0, top, x1, bottom] = node.bbox.map((v) => Math.round(v));
 
   return (
-    <section aria-label="Details" className="flex h-full min-h-0 flex-col bg-card">
-      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
-        {issue ? (
-          <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm">
-            <p className="font-medium">Review issue</p>
-            <p>{issue}</p>
-          </div>
-        ) : null}
+    <div ref={contentRef} className="space-y-4 p-4">
+      {issue ? (
+        <div
+          className={cn(
+            "rounded-lg border p-3 type-small",
+            issueSeverity === "error"
+              ? "border-severity-error/40 bg-severity-error-subtle"
+              : "border-severity-warning/40 bg-severity-warning-subtle",
+          )}
+        >
+          <p className="font-medium">Review issue</p>
+          <p>{issue}</p>
+        </div>
+      ) : null}
 
-        <header className="space-y-2">
-          <h2 className="flex items-center gap-2 text-lg leading-snug font-semibold">
-            <span aria-hidden="true" className="inline-block size-3 shrink-0 rounded-sm" style={{ backgroundColor: style.color }} />
-            {style.label}
-          </h2>
-          <div className="flex flex-wrap gap-2">
-            <Badge variant="secondary">{Math.round(node.confidence * 100)}% confidence</Badge>
-            <Badge variant="outline">Engine: {node.source}</Badge>
-          </div>
-        </header>
+      {node.text ? (
+        <p className="whitespace-pre-wrap break-words leading-relaxed">{node.text}</p>
+      ) : null}
 
-        {node.text ? (
-          <p className="whitespace-pre-wrap break-words leading-relaxed">{node.text}</p>
-        ) : null}
+      {why && why.length > 0 ? (
+        <section aria-labelledby="why-heading">
+          <h3 id="why-heading" className="mb-2 type-label font-semibold">Why</h3>
+          <ul className="list-disc space-y-1 pl-5 text-sm">
+            {why.map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
-        {why && why.length > 0 ? (
-          <section aria-labelledby="why-heading">
-            <h3 id="why-heading" className="mb-2 text-sm font-semibold">Why</h3>
-            <ul className="list-disc space-y-1 pl-5 text-sm">
-              {why.map((reason) => (
-                <li key={reason}>{reason}</li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
+      {Object.keys(rest).length > 0 ? (
+        <section aria-label="Attributes">
+          <Fields fields={rest} />
+        </section>
+      ) : null}
 
-        {Object.keys(rest).length > 0 ? (
-          <section aria-label="Attributes">
-            <Fields fields={rest} />
-          </section>
-        ) : null}
-
-        <p className="text-xs text-muted-foreground tabular-nums">
-          Box (points, from top-left): {x0}, {top}, {x1}, {bottom}
-        </p>
-      </div>
-    </section>
+      <p className="type-caption text-muted-foreground tabular-nums">
+        Box (points, from top-left): {x0}, {top}, {x1}, {bottom}
+      </p>
+    </div>
   );
 }
