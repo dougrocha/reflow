@@ -1,11 +1,8 @@
 import json
-from types import SimpleNamespace
-
 import pytest
 
 from reflow.analyze import enrich
-from reflow.analyze.enrich import (AltResult, ClaudeProvider, FigureContext, ProviderError,
-                                   ProviderUnavailable, enrich_figures, first_json_object,
+from reflow.analyze.enrich import (AltResult, ProviderError, enrich_figures, first_json_object,
                                    make_provider, parse_result)
 from reflow.model import Document, Node, PageInfo, Role, Source
 from reflow.render.html import render_html, review_items
@@ -54,7 +51,7 @@ CHART = AltResult("chart", False, "Line chart of training error by depth",
 DECOR = AltResult("other", True, "", "", False)
 
 
-def test_results_are_applied_with_warnings_for_complex_images(tmp_path):
+def test_suggestions_are_applied_and_every_one_is_flagged_for_checking(tmp_path):
     photo, chart, decor = figure("Photo"), figure("Figure 1. Error"), figure("Border")
     doc, images = setup(tmp_path, photo, chart, decor)
     provider = FakeProvider({"Photo": PHOTO, "Figure 1. Error": CHART, "Border": DECOR})
@@ -62,15 +59,15 @@ def test_results_are_applied_with_warnings_for_complex_images(tmp_path):
     assert (stats["described"], stats["decorative"], stats["failed"]) == (3, 1, 0)
 
     assert photo.attrs["alt"] == PHOTO.alt and "needs" not in photo.attrs
-    assert photo.source == Source.LLM and "warn" not in photo.attrs
+    assert photo.source == Source.LLM and photo.attrs["warn"] == "suggested-alt"
     assert chart.attrs["description"] == CHART.description
-    assert chart.attrs["warn"] == "check-description"
+    assert chart.attrs["warn"] == "suggested-description"
     assert decor.attrs["decorative"] is True and decor.attrs["alt"] == ""
     # context passed to the model
     assert provider.calls[0].heading == "Results" and provider.calls[0].paragraph == "Error drops."
 
     review = {r["id"]: r["severity"] for r in review_items(doc)}
-    assert review == {chart.id: "warning"}  # published; only a warning to double-check
+    assert review == {photo.id: "warning", chart.id: "warning", decor.id: "warning"}
 
 
 def test_failures_keep_the_placeholder_and_are_errors(tmp_path):
@@ -102,7 +99,7 @@ def test_render_uses_alt_description_and_decorative(tmp_path):
     assert f'alt="{PHOTO.alt}"' in index
     assert 'alt=""' in index  # decorative
     assert "<details><summary>Image description</summary><p>Two lines;" in index
-    assert (summary["errors"], summary["warnings"]) == (0, 1)
+    assert (summary["errors"], summary["warnings"]) == (0, 3)
 
 
 def test_parse_result_validates_and_trims():
@@ -123,42 +120,16 @@ def test_first_json_object_from_free_text():
         first_json_object("no json here")
 
 
-def test_claude_is_the_default_and_needs_a_key(monkeypatch):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    with pytest.raises(ProviderUnavailable, match="--alt-text local"):
-        make_provider("claude")
+def test_default_is_none_and_only_none_or_local_exist():
     assert make_provider("none").name == "none"
-    with pytest.raises(ValueError):
-        make_provider("gpt")
+    for name in ("claude", "cloud", "gpt"):
+        with pytest.raises(ValueError):
+            make_provider(name)
 
 
-def test_claude_request_shape():
-    answer = {"kind": "chart", "decorative": False, "alt": "Bar chart of revenue",
-              "description": "Revenue rises each year.", "uncertain": False}
-    sent = {}
-
-    def create(**kw):
-        sent.update(kw)
-        return SimpleNamespace(stop_reason="end_turn",
-                               content=[SimpleNamespace(type="thinking"),
-                                        SimpleNamespace(type="text", text=json.dumps(answer))])
-
-    client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=create)))
-    provider = ClaudeProvider(client=client)
-    ctx = FigureContext(3, "Figure 2. Revenue", "Finances", "Revenue grew.")
-    result = provider.describe(b"\x89PNG", "image/png", ctx)
-    assert result.alt == "Bar chart of revenue" and result.kind == "chart"
-    assert sent["model"] == "claude-opus-5-5"
-    assert sent["fallbacks"] == "default"
-    assert sent["output_config"]["format"]["schema"] == enrich.SCHEMA
-    image, text = sent["messages"][0]["content"]
-    assert image["source"]["media_type"] == "image/png" and image["source"]["data"] == "iVBORw=="
-    assert "Caption: Figure 2. Revenue" in text["text"]
-
-
-def test_claude_refusal_is_a_per_figure_error():
-    refused = SimpleNamespace(stop_reason="refusal", content=[])
-    client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(
-        create=lambda **kw: refused)))
-    with pytest.raises(ProviderError, match="declined"):
-        ClaudeProvider(client=client).describe(b"x", "image/png", FigureContext(1, "", "", ""))
+def test_none_provider_leaves_figures_flagged(tmp_path):
+    fig = figure("Photo")
+    doc, images = setup(tmp_path, fig)
+    stats = enrich_figures(doc, images, make_provider("none"))
+    assert stats["described"] == 0 and fig.attrs == {"needs": "alt"}
+    assert review_items(doc)[0]["severity"] == "error"

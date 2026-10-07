@@ -31,15 +31,16 @@ def page_labels(pdf: Path) -> dict[int, str]:
 
 
 def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool = True,
-            engine: str = "heuristic", device: str = "cuda", alt_text: str = "claude",
+            engine: str = "heuristic", device: str = "cuda", alt_text: str = "none",
             on_progress: Progress | None = None) -> dict:
     """Convert `pdf` into `out_dir`. Returns a summary of what was produced.
 
     `engine` is "heuristic" (pypdfium2 + pdfplumber tables) or "docling" (ML models,
     needs the docling extra; `device` is "cuda", "cpu" or "auto").
-    `alt_text` is the figure description provider: "claude", "local" or "none"
-    (see reflow.analyze.enrich). Raises ProviderUnavailable before doing any work if the
-    provider can't run (e.g. no API key)."""
+    `alt_text` is "none" (default: figures without alt text are listed in review.json)
+    or "local" (draft suggestions with an on-device model, for a person to check; see
+    reflow.analyze.enrich). Raises ProviderUnavailable before doing any work if the
+    provider can't run."""
     provider = make_provider(alt_text)
     progress = on_progress or (lambda *_: None)
     routed: dict[int, list[str]] = {}

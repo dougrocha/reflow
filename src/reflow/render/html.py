@@ -212,9 +212,10 @@ def make_manifest(doc: Document, title: str, chunks: list[Chunk], toc: list[dict
 def review_items(doc: Document) -> list[dict]:
     """Things a person should look at. Nothing here blocks publishing.
 
-    severity "error": something is missing (a figure with no alt text).
-    severity "warning": published as is, worth a second look (AI descriptions of charts
-    and diagrams, uncertain answers, low-confidence structure).
+    severity "error": something is missing that a person has to add (a figure with no
+    alt text).
+    severity "warning": present but worth checking (suggested alt text from the optional
+    local model, low-confidence structure).
     """
     items = []
     for node in doc.root.walk():
