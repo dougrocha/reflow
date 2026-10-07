@@ -20,11 +20,33 @@ async function pageCount(slug: string): Promise<number | null> {
 }
 
 // The items reflow could not finish on its own (public/docs/<slug>/review.json), or null
-// when the document has not been converted.
+// when the document has not been converted. Each item gets its node's box and its page size
+// from document.json, so the dashboard can draw it on the page image.
 async function reviewItems(slug: string): Promise<ReviewItem[] | null> {
   "use cache";
+  const dir = join(process.cwd(), "public/docs", slug);
   try {
-    return JSON.parse(await readFile(join(process.cwd(), "public/docs", slug, "review.json"), "utf8"));
+    const review: Omit<ReviewItem, "bbox" | "pageSize">[] = JSON.parse(
+      await readFile(join(dir, "review.json"), "utf8"),
+    );
+    const document = JSON.parse(await readFile(join(dir, "document.json"), "utf8"));
+    const sizes = new Map<number, number[]>(
+      document.pages.map((p: { number: number; width: number; height: number }) => [
+        p.number,
+        [p.width, p.height],
+      ]),
+    );
+    const boxes = new Map<string, number[]>();
+    const walk = (node: { id: string; bbox?: number[]; children?: unknown[] }) => {
+      if (node.bbox) boxes.set(node.id, node.bbox);
+      for (const child of node.children ?? []) walk(child as typeof node);
+    };
+    walk(document.root);
+    return review.map((item) => ({
+      ...item,
+      bbox: boxes.get(item.id) ?? null,
+      pageSize: item.page ? (sizes.get(item.page) ?? null) : null,
+    }));
   } catch {
     return null;
   }
