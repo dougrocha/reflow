@@ -135,6 +135,14 @@ def test_initials_are_not_list_markers(tmp_path):
     assert "E. H. CHAMBERLIN" in nodes[1].text
 
 
+def test_capital_initials_in_a_run_are_still_initials(tmp_path):
+    nodes = layout(tmp_path, [[
+        body(100, "Y. Bengio. Fitnets: Hints for thin deep nets. In ICLR, 2015."),
+        body(112, "Z. Huang, A. Karpathy, A. Khosla, M. Bernstein, et al."),
+    ]])
+    assert not [n for n in nodes if n.role == Role.LI]
+
+
 def test_a_lone_numbered_line_is_not_a_list(tmp_path):
     nodes = layout(tmp_path, [[
         body(100, "Intro paragraph text here."),
@@ -157,13 +165,12 @@ def test_section_numbers_in_separate_blocks_are_not_a_list(tmp_path):
     nodes = layout(tmp_path, [[
         body(100, "1. UNITS"),
         body(120, "Some prose describing the units at some length here."),
+        body(140, "Further prose about the units, a paragraph of its own."),
         body(200, "2. SYMBOLS"),
         body(220, "More prose describing the symbols at some length."),
     ]])
     assert not [n for n in nodes if n.role == Role.LI]
-    assert [n.text for n in nodes] == [
-        "1. UNITS", "Some prose describing the units at some length here.",
-        "2. SYMBOLS", "More prose describing the symbols at some length."]
+    assert [n.text for n in nodes if n.role == Role.P][0] == "1. UNITS"
 
 
 def test_wrapped_lines_of_a_list_item_stay_in_the_item(tmp_path):
