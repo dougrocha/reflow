@@ -130,7 +130,7 @@ def _chars(page: pdfium.PdfPage) -> Iterator[_Char | None]:
                 ch = SOFT_HYPHEN
             x0, y0, x1, y1 = textpage.get_charbox(i, loose=True)
             font, bold, italic = fonts.lookup(textpage, i)
-            angle = pdfium_c.FPDFText_GetCharAngle(textpage, i) % (2 * math.pi)
+            angle = _char_angle(textpage, i, matrix)
             yield _Char(
                 ch=ch, x0=x0 - left, top=top_edge - y1, x1=x1 - left, bottom=top_edge - y0,
                 size=_font_size(textpage, i, matrix),
@@ -141,6 +141,15 @@ def _chars(page: pdfium.PdfPage) -> Iterator[_Char | None]:
             space = False
     finally:
         textpage.close()
+
+
+def _char_angle(textpage, i: int, matrix) -> float:
+    """Rotation of a character's baseline in [0, 2π). pdfium's FPDFText_GetCharAngle
+    folds shear into the angle, so oblique text drawn with a skewed matrix (fake italic)
+    reads as rotated; take the angle of the matrix's x axis instead."""
+    if pdfium_c.FPDFText_GetMatrix(textpage, i, ctypes.byref(matrix)):
+        return math.atan2(matrix.b, matrix.a) % (2 * math.pi)
+    return pdfium_c.FPDFText_GetCharAngle(textpage, i) % (2 * math.pi)
 
 
 def _font_size(textpage, i: int, matrix) -> float:
