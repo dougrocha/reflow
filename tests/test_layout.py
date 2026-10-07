@@ -441,6 +441,15 @@ def test_addresses_at_the_top_of_columns_are_not_running_headers(tmp_path):
     assert not any(n.role == Role.ARTIFACT and "Ave" in (n.text or "") for n in nodes)
 
 
+def test_a_sentence_that_mentions_a_table_or_figure_is_not_a_caption(tmp_path):
+    nodes = layout(tmp_path, [[
+        body(100, "Table 3 shows that all three options are better than the plain one."),
+        body(130, "Fig. 6 (middle) shows the behaviors of the deeper networks."),
+        body(160, "Table 4. Error rates of the single-model results."),
+    ]])
+    assert [n.role for n in nodes] == [Role.P, Role.P, Role.CAPTION]
+
+
 def test_join_wrapped_rejoins_url_with_dot():
     """URLs wrapped at dots should be joined without spaces."""
     assert join_wrapped("www.example.", "com") == "www.example.com"
