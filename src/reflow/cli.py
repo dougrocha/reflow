@@ -79,7 +79,8 @@ def convert(
     console = Console()
     s = summary
     console.print(f"[bold]{s['title']}[/bold]: {s['pages']} pages → {output}/index.html")
-    console.print(f"{s['chunks']} chunks, {s['headings']} headings, {s['figures']} figures; "
+    console.print(f"{s['chunks']} chunks, {s['headings']} headings, {s['figures']} figures, "
+                  f"{s['tables']} tables; "
                   f"index.html {s['index_bytes'] // 1024} KB, "
                   f"largest chunk {s['largest_chunk_bytes'] // 1024} KB")
     if s["review"]:

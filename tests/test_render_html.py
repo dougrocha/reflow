@@ -72,3 +72,15 @@ def test_figures_without_alt_get_a_placeholder_and_go_to_review(tmp_path):
     assert 'width="20" height="20"' in index
     review = json.loads((tmp_path / "review.json").read_text())
     assert [r["needs"] for r in review] == ["alt"]
+
+
+def test_tables_render_with_caption_header_scope_and_colspan(tmp_path):
+    from reflow.analyze.layout import table_node
+    from reflow.extract.tables import TableData
+    t = table_node(TableData(1, (0, 0, 10, 10), [["Year", "Revenue"], ["Total", None]]))
+    t.children.insert(0, Node(Role.CAPTION, page=1, text="Table 1. Revenue"))
+    _, index = write(tmp_path, doc_with([t], pages=1))
+    assert '<caption>Table 1. Revenue</caption>' in index
+    assert '<thead><tr><th scope="col">Year</th><th scope="col">Revenue</th></tr></thead>' in index
+    assert '<td colspan="2">Total</td>' in index
+    assert 'role="region" aria-label="Table 1. Revenue" tabindex="0"' in index

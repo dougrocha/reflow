@@ -10,6 +10,7 @@ import pypdfium2 as pdfium
 
 from reflow.analyze.layout import analyze, choose_title
 from reflow.extract import extract_pages
+from reflow.extract.tables import candidate_pages, find_tables
 from reflow.ingest import ingest, normalize
 from reflow.model import Role
 from reflow.render.html import render_html
@@ -54,8 +55,13 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
     timed("extract", t)
 
     t = time.perf_counter()
+    progress("Finding tables", 0, None)
+    tables = find_tables(working, candidate_pages({p.number: p.drawings for p in pages}))
+    timed("tables", t)
+
+    t = time.perf_counter()
     progress("Analyzing layout", 0, None)
-    nodes = analyze(pages)
+    nodes = analyze(pages, tables)
     title = choose_title(nodes, doc.meta.get("title")) or pdf.stem
     doc.root.children = nodes
     doc.ensure_unique_ids()
@@ -85,4 +91,5 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
     timed("html", t)
 
     return {"title": title, "pages": len(doc.pages), "figures": len(figure_nodes),
+            "tables": sum(len(v) for v in tables.values()),
             **summary, "seconds": timings}

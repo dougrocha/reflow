@@ -127,3 +127,31 @@ def test_continued_headings_are_artifacts(tmp_path):
     nodes = layout(tmp_path, [[(72, 100, 14, "CARDIOLOGY (continued)", "B"),
                                body(130, "Dr. Example, 1 Main St")]])
     assert content(nodes) == [(Role.P, "Dr. Example, 1 Main St")]
+
+
+def test_rule_only_drawings_are_never_figures():
+    from reflow.analyze.layout import figure_boxes
+    from reflow.extract import Drawing, PageContent
+    rules = Drawing((72, 100, 540, 300), paths=12, rules=12)    # booktabs-style table
+    chart = Drawing((72, 400, 540, 600), paths=40, rules=10)    # curves and boxes
+    page = PageContent(1, 612, 792, lines=[], images=[], drawings=[rules, chart])
+    assert figure_boxes(page, []) == [(72, 400, 540, 600)]
+
+
+def test_tables_replace_their_text_and_take_their_caption(tmp_path):
+    from reflow.extract.tables import TableData
+    pages = list(extract_pages(make_text_pdf(tmp_path / "t.pdf", [[
+        body(80, "Table 1. Revenue by year."),
+        body(100, "Year"), (200, 100, 10, "Revenue"),
+        body(114, "2024"), (200, 114, 10, "$10"),
+        body(150, "After the table."),
+    ]])))
+    table = TableData(1, (60, 95, 300, 130), [["Year", "Revenue"], ["2024", "$10"], ["Total", None]])
+    nodes = analyze(pages, {1: [table]})
+    assert [n.role for n in nodes if n.role != Role.ARTIFACT] == [Role.TABLE, Role.P]
+    t = nodes[0]
+    assert t.children[0].role == Role.CAPTION and t.children[0].text == "Table 1. Revenue by year."
+    header, row, total = t.children[1:]
+    assert [c.role for c in header.children] == [Role.TH, Role.TH]
+    assert [c.text for c in row.children] == ["2024", "$10"]
+    assert total.children[0].attrs["colspan"] == 2
