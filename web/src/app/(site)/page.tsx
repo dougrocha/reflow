@@ -4,6 +4,8 @@ import { DocumentDashboard } from "@/components/DocumentDashboard";
 import { DocumentsTable } from "@/components/DocumentsTable";
 import { pageCount, reviewItems } from "@/lib/docs-data";
 
+export const metadata = { title: "Documents" };
+
 export default async function Home() {
   const docs = await Promise.all(
     SAMPLE_DOCS.map(async (d) => {
@@ -26,7 +28,7 @@ export default async function Home() {
   });
 
   return (
-    <main className="mx-auto max-w-4xl px-4 py-12">
+    <>
       <h1 className="text-4xl font-bold tracking-tight sm:text-5xl">Public documents</h1>
       <p className="mt-4 max-w-2xl text-lg text-muted-foreground">
         A library of public documents, the way a city or agency site lists them. Links to PDFs
@@ -45,6 +47,6 @@ export default async function Home() {
           docs={docs.map((d) => ({ slug: d.slug, title: d.title, pages: d.pages, items: d.items }))}
         />
       </section>
-    </main>
+    </>
   );
 }
