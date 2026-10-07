@@ -46,7 +46,7 @@ function firstParam(value: string | string[] | undefined): string | undefined {
 
 export default function InspectPage(props: PageProps<"/inspect/[slug]">) {
   return (
-    <main className="h-dvh">
+    <main id="main" tabIndex={-1} className="min-h-0 flex-1 focus:outline-none">
       <Suspense fallback={<p className="p-6 text-muted-foreground">Loading layout…</p>}>
         <Inspector params={props.params} searchParams={props.searchParams} />
       </Suspense>

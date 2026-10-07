@@ -64,3 +64,13 @@ export function inspectUrl({ slug, page, item }: { slug: string; page?: number |
 export function viewerUrl({ slug, page }: { slug: string; page?: number | null }): string {
   return page ? `/view/${slug}?page=${page}` : `/view/${slug}`;
 }
+
+/** The document overview page. */
+export function overviewUrl(slug: string): string {
+  return `/docs/${slug}`;
+}
+
+/** Plural-aware count: count(1, "error") → "1 error", count(3, "error") → "3 errors". */
+export function count(n: number, noun: string): string {
+  return `${n} ${n === 1 ? noun : `${noun}s`}`;
+}
