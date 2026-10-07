@@ -112,7 +112,7 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
     doc.meta["filename"] = pdf.name
     timed("ingest", t)
 
-    trace: dict = {}  # what the heuristic layout saw, line by line (see trace.json)
+    trace: dict = {}  # what the heuristic layout saw, line by line (one file per page)
     if engine == "docling":
         from reflow.analyze.docling_layout import analyze_docling
         t = time.perf_counter()
@@ -189,8 +189,10 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
                           has_page_images=page_images)
     (out_dir / "document.json").write_text(doc.to_json(indent=None), encoding="utf-8")
     if trace:
-        (out_dir / "trace.json").write_text(json.dumps(trace, ensure_ascii=False, indent=None),
-                                            encoding="utf-8")
+        (out_dir / "trace").mkdir(exist_ok=True)
+        for number, page_trace in trace.get("pages", {}).items():
+            (out_dir / "trace" / f"{number:04d}.json").write_text(
+                json.dumps(page_trace, ensure_ascii=False, indent=None), encoding="utf-8")
     timed("html", t)
 
     return {"title": title, "pages": len(doc.pages), "figures": len(figure_nodes),
