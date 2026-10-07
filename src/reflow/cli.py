@@ -12,16 +12,12 @@ from rich.console import Console
 from rich.progress import Progress
 from rich.table import Table
 
+from reflow.convert import convert as run_convert
 from reflow.ingest import ingest
 from reflow.model import Document
 
 app = typer.Typer(no_args_is_help=True, help="Turn PDFs into accessible HTML.")
 err = Console(stderr=True)
-
-
-@app.callback()
-def _main() -> None:
-    """Keeps `inspect` a subcommand even while it is the only one."""
 
 
 @app.command()
@@ -52,6 +48,43 @@ def inspect(
         print(doc.to_json())
     elif not output:
         _print_summary(doc)
+
+
+@app.command()
+def convert(
+    pdf: Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)],
+    output: Annotated[Path, typer.Option("-o", "--output", help="Output directory.")] = Path("out"),
+    password: Annotated[str, typer.Option(help="Password for encrypted PDFs.")] = "",
+    page_images: Annotated[bool, typer.Option(help="Render page images for \"view original\".")] = True,
+) -> None:
+    """Convert a PDF into an accessible HTML site in the output directory."""
+    try:
+        with Progress(console=err, transient=True) as progress:
+            tasks: dict[str, int] = {}
+
+            def update(stage: str, done: int, total: int | None) -> None:
+                if stage not in tasks:
+                    tasks[stage] = progress.add_task(stage, total=total)
+                progress.update(tasks[stage], completed=done, total=total)
+
+            summary = run_convert(pdf, output, password=password, page_images=page_images,
+                                  on_progress=update)
+    except pikepdf.PasswordError:
+        err.print(f"[red]{pdf} is encrypted; pass --password.[/red]")
+        raise typer.Exit(2)
+    except pikepdf.PdfError as e:
+        err.print(f"[red]Could not open {pdf}: {e}[/red]")
+        raise typer.Exit(1)
+
+    console = Console()
+    s = summary
+    console.print(f"[bold]{s['title']}[/bold]: {s['pages']} pages → {output}/index.html")
+    console.print(f"{s['chunks']} chunks, {s['headings']} headings, {s['figures']} figures; "
+                  f"index.html {s['index_bytes'] // 1024} KB, "
+                  f"largest chunk {s['largest_chunk_bytes'] // 1024} KB")
+    if s["review"]:
+        console.print(f"[yellow]{s['review']} items need review[/yellow] (see {output}/review.json)")
+    console.print("Time: " + ", ".join(f"{k} {v}s" for k, v in s["seconds"].items()))
 
 
 def _print_summary(doc: Document) -> None:
