@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState, type FormEvent } from "react";
-import { ChevronLeft, ChevronRight, ArrowLeft } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Ellipsis } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
@@ -12,7 +12,11 @@ import {
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuGroup,
+  DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Label } from "@/components/ui/label";
@@ -23,6 +27,10 @@ import type { ReviewBar } from "@/lib/inspect";
 import type { PanelId } from "./panels";
 import { PANEL_LABELS, PANEL_ORDER } from "./panels";
 
+type Pages = { page: number; count: number; label: string | null }[];
+
+// Two bars. From md up, one row holds everything. Below md, the first row is Back, the title,
+// the issue navigator and More; the second (44px) is the page picker and help.
 export function TopBar({
   slug,
   title,
@@ -47,49 +55,81 @@ export function TopBar({
   pageText: string;
   prevPageHref: string | null;
   nextPageHref: string | null;
-  pagesWithIssues: { page: number; count: number; label: string | null }[];
+  pagesWithIssues: Pages;
   review: ReviewBar;
   visible: PanelId[];
   onTogglePanel: (id: PanelId) => void;
 }) {
+  const picker = (withSelect: boolean) => (
+    <PagePicker
+      slug={slug}
+      page={page}
+      pageText={pageText}
+      pageCount={pageCount}
+      prevPageHref={prevPageHref}
+      nextPageHref={nextPageHref}
+      pagesWithIssues={withSelect ? pagesWithIssues : []}
+    />
+  );
+
   return (
-    <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b bg-background px-3 py-2">
-      <div className="flex min-w-0 items-center gap-2 md:max-w-[22rem]">
-        <Link href={backHref} className={buttonVariants({ variant: "ghost", size: "icon-sm" })} aria-label="Back to dashboard">
-          <ArrowLeft aria-hidden="true" />
-        </Link>
-        <h1 className="truncate text-sm font-semibold">{title}</h1>
-      </div>
+    <>
+      <header className="border-b bg-background md:hidden">
+        <div className="flex h-11 items-center gap-2 px-2">
+          <Link href={backHref} className={buttonVariants({ variant: "ghost", size: "icon-sm" })} aria-label="Back to dashboard">
+            <ArrowLeft aria-hidden="true" />
+          </Link>
+          <h1 className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</h1>
+          <IssueNav review={review} compact />
+          <MoreMenu
+            viewerHref={viewerHref}
+            pagesWithIssues={pagesWithIssues}
+            page={page}
+            slug={slug}
+            visible={visible}
+            onTogglePanel={onTogglePanel}
+          />
+        </div>
+        <div className="flex h-11 items-center gap-2 border-t px-2">
+          {picker(false)}
+          <Help />
+        </div>
+      </header>
 
-      <IssueNav review={review} />
+      <header className="hidden flex-wrap items-center gap-x-4 gap-y-2 border-b bg-background px-3 py-2 md:flex">
+        <div className="flex min-w-0 items-center gap-2 md:max-w-[22rem]">
+          <Link href={backHref} className={buttonVariants({ variant: "ghost", size: "icon-sm" })} aria-label="Back to dashboard">
+            <ArrowLeft aria-hidden="true" />
+          </Link>
+          <h1 className="truncate text-sm font-semibold">{title}</h1>
+        </div>
 
-      <div className="ml-auto flex flex-wrap items-center gap-2">
-        <PagePicker
-          slug={slug}
-          page={page}
-          pageText={pageText}
-          pageCount={pageCount}
-          prevPageHref={prevPageHref}
-          nextPageHref={nextPageHref}
-          pagesWithIssues={pagesWithIssues}
-        />
-        <Link href={viewerHref} className={buttonVariants({ variant: "outline", size: "sm" })}>
-          Open in viewer
-        </Link>
-        <PanelsMenu visible={visible} onToggle={onTogglePanel} />
-        <Help />
-      </div>
-    </header>
+        <IssueNav review={review} />
+
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {picker(true)}
+          <Link href={viewerHref} className={buttonVariants({ variant: "outline", size: "sm" })}>
+            Open in viewer
+          </Link>
+          <PanelsMenu visible={visible} onToggle={onTogglePanel} />
+          <Help />
+        </div>
+      </header>
+    </>
   );
 }
 
-// "Issue 2 / 7" with the previous and next links, the issue's type and its page.
-function IssueNav({ review }: { review: ReviewBar }) {
+// "Issue 2 / 7" with the previous and next links, the issue's type and its page. Compact
+// (‹ 2/7 ›) on phones, where the type is in the menu's label instead.
+function IssueNav({ review, compact = false }: { review: ReviewBar; compact?: boolean }) {
   if (review.total === 0) {
-    return <p className="text-sm text-muted-foreground">No issues in this document.</p>;
+    return compact ? null : <p className="text-sm text-muted-foreground">No issues in this document.</p>;
   }
+  const count = review.position
+    ? compact ? `${review.position}/${review.total}` : `Issue ${review.position} / ${review.total}`
+    : `${review.total} issues`;
   return (
-    <nav aria-label="Issues" className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
+    <nav aria-label="Issues" className={compact ? "flex shrink-0 items-center gap-0.5 text-sm" : "flex min-w-0 flex-wrap items-center gap-2 text-sm"}>
       {review.prevIssueHref ? (
         <Link href={review.prevIssueHref} className={buttonVariants({ variant: "outline", size: "icon-sm" })} aria-label="Previous issue">
           <ChevronLeft aria-hidden="true" />
@@ -97,9 +137,7 @@ function IssueNav({ review }: { review: ReviewBar }) {
       ) : (
         <Button variant="outline" size="icon-sm" disabled aria-label="Previous issue"><ChevronLeft aria-hidden="true" /></Button>
       )}
-      <span className="tabular-nums" aria-live="polite">
-        {review.position ? `Issue ${review.position} / ${review.total}` : `${review.total} issues`}
-      </span>
+      <span className="tabular-nums" aria-live="polite">{count}</span>
       {review.nextIssueHref ? (
         <Link href={review.nextIssueHref} className={buttonVariants({ variant: "outline", size: "icon-sm" })} aria-label="Next issue">
           <ChevronRight aria-hidden="true" />
@@ -107,16 +145,14 @@ function IssueNav({ review }: { review: ReviewBar }) {
       ) : (
         <Button variant="outline" size="icon-sm" disabled aria-label="Next issue"><ChevronRight aria-hidden="true" /></Button>
       )}
-      {review.current ? (
-        <>
-          <Badge variant="secondary" className="max-w-[16rem] truncate">{review.current.type}</Badge>
-        </>
+      {review.current && !compact ? (
+        <Badge variant="secondary" className="max-w-[16rem] truncate">{review.current.type}</Badge>
       ) : null}
     </nav>
   );
 }
 
-// ‹ Page [input] of N › and the pages with issues, with printed labels.
+// ‹ Page [input] of N › and, on wide screens, the pages with issues.
 function PagePicker({
   slug,
   page,
@@ -132,7 +168,7 @@ function PagePicker({
   pageCount: number;
   prevPageHref: string | null;
   nextPageHref: string | null;
-  pagesWithIssues: { page: number; count: number; label: string | null }[];
+  pagesWithIssues: Pages;
 }) {
   const router = useRouter();
   const id = useId();
@@ -153,7 +189,7 @@ function PagePicker({
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex items-center gap-2">
       <nav aria-label="Pages" className="flex items-center gap-1">
         {prevPageHref ? (
           <Link href={prevPageHref} className={buttonVariants({ variant: "outline", size: "icon-sm" })} aria-label="Previous page">
@@ -213,27 +249,89 @@ function PagePicker({
   );
 }
 
+// Phones: the things that do not fit the bar, in one menu. Pages with issues is a radio group,
+// so the current page is the checked one.
+function MoreMenu({
+  slug,
+  page,
+  viewerHref,
+  pagesWithIssues,
+  visible,
+  onTogglePanel,
+}: {
+  slug: string;
+  page: number;
+  viewerHref: string;
+  pagesWithIssues: Pages;
+  visible: PanelId[];
+  onTogglePanel: (id: PanelId) => void;
+}) {
+  const router = useRouter();
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<Button variant="outline" size="icon-sm" aria-label="More" />}>
+        <Ellipsis aria-hidden="true" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-56">
+        <DropdownMenuGroup>
+          <DropdownMenuItem render={<Link href={viewerHref} />}>Open in viewer</DropdownMenuItem>
+        </DropdownMenuGroup>
+        {pagesWithIssues.length > 0 ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>Pages with issues</DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                value={String(page)}
+                onValueChange={(v) => { if (v !== String(page)) router.push(inspectUrl({ slug, page: Number(v) })); }}
+              >
+                {pagesWithIssues.map((p) => (
+                  <DropdownMenuRadioItem key={p.page} value={String(p.page)}>
+                    {`Page ${formatPage(p.page, p.label)}: ${p.count}`}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuGroup>
+          </>
+        ) : null}
+        <DropdownMenuSeparator />
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>Panels</DropdownMenuLabel>
+          {PANEL_ORDER.map((id) => {
+            const on = visible.includes(id);
+            return (
+              <DropdownMenuCheckboxItem key={id} checked={on} disabled={on && visible.length === 1} onCheckedChange={() => onTogglePanel(id)}>
+                {PANEL_LABELS[id]}
+              </DropdownMenuCheckboxItem>
+            );
+          })}
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 function PanelsMenu({ visible, onToggle }: { visible: PanelId[]; onToggle: (id: PanelId) => void }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>Panels</DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-48">
         <DropdownMenuGroup>
-        <DropdownMenuLabel>Show</DropdownMenuLabel>
-        {PANEL_ORDER.map((id) => {
-          const on = visible.includes(id);
-          return (
-            <DropdownMenuCheckboxItem
-              key={id}
-              checked={on}
-              // At least one panel stays on.
-              disabled={on && visible.length === 1}
-              onCheckedChange={() => onToggle(id)}
-            >
-              {PANEL_LABELS[id]}
-            </DropdownMenuCheckboxItem>
-          );
-        })}
+          <DropdownMenuLabel>Show</DropdownMenuLabel>
+          {PANEL_ORDER.map((id) => {
+            const on = visible.includes(id);
+            return (
+              <DropdownMenuCheckboxItem
+                key={id}
+                checked={on}
+                // At least one panel stays on.
+                disabled={on && visible.length === 1}
+                onCheckedChange={() => onToggle(id)}
+              >
+                {PANEL_LABELS[id]}
+              </DropdownMenuCheckboxItem>
+            );
+          })}
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
