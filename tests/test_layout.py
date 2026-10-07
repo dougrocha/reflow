@@ -1,5 +1,5 @@
 from conftest import make_text_pdf
-from reflow.analyze.layout import analyze, join_lines
+from reflow.analyze.layout import analyze, choose_title, join_lines
 from reflow.extract import SOFT_HYPHEN, extract_pages
 from reflow.model import Role
 
@@ -22,7 +22,7 @@ def test_join_lines_rejoins_hyphenated_words():
 
 
 def test_headings_paragraphs_and_levels(tmp_path):
-    nodes = layout(tmp_path, [[
+    pages = [[
         (72, 60, 20, "Annual Report", "B"),
         (72, 100, 14, "Overview", "B"),
         body(125, "The council met twelve times this year and"),
@@ -30,7 +30,9 @@ def test_headings_paragraphs_and_levels(tmp_path):
         body(160, "Turnout at public hearings doubled."),
         (72, 190, 10, "Next steps", "B"),
         body(210, "Staff will publish the plan in March."),
-    ]])
+    ]]
+    nodes = layout(tmp_path, pages)
+    assert choose_title(nodes, None) == "Annual Report"
     assert content(nodes) == [
         (Role.H1, "Annual Report"),
         (Role.H2, "Overview"),
@@ -47,7 +49,30 @@ def test_heading_levels_never_skip(tmp_path):
         (72, 100, 12, "Small heading straight after the title", "B"),
         body(125, "Text."),
     ]])
+    choose_title(nodes, None)
     assert [n.role for n in nodes if n.role.startswith("h")] == [Role.H1, Role.H2]
+
+
+def test_metadata_title_leaves_content_headings_below_h1(tmp_path):
+    nodes = layout(tmp_path, [[(72, 60, 24, "Cover text", "B"), body(100, "Text.")]])
+    assert choose_title(nodes, "Annual Report 2025") == "Annual Report 2025"
+    assert [n.role for n in nodes if n.role.startswith("h")] == [Role.H2]
+
+
+def test_one_off_huge_text_does_not_push_headings_down(tmp_path):
+    pages = [[(72, 200, 90, "2026", "B")]] + [
+        [(72, 100 + 120 * j, 14, f"Section {i}.{j}", "B"), body(130 + 120 * j, "Text."),
+         (72, 160 + 120 * j, 11, f"Item {i}.{j}", "B"), body(180 + 120 * j, "More text.")]
+        for i in range(6) for j in range(4)]
+    nodes = layout(tmp_path, pages)
+    roles = {n.text: n.role for n in nodes if n.role.startswith("h")}
+    assert roles["2026"] == Role.H2  # rare style: nearest frequent level
+    assert roles["Section 0.0"] == Role.H2 and roles["Item 0.0"] == Role.H3
+
+
+def test_decorative_text_is_an_artifact(tmp_path):
+    nodes = layout(tmp_path, [[body(100, "Address line"), body(115, "____")]])
+    assert content(nodes) == [(Role.P, "Address line")]
 
 
 def test_two_columns_read_left_then_right(tmp_path):
@@ -86,3 +111,13 @@ def test_lists(tmp_path):
 def test_phone_area_codes_are_not_list_markers(tmp_path):
     nodes = layout(tmp_path, [[body(100, "(520) 887-0095 Website: www.example.com")]])
     assert content(nodes) == [(Role.P, "(520) 887-0095 Website: www.example.com")]
+
+
+def test_sibling_headings_share_a_level():
+    from reflow.analyze.layout import fix_heading_levels
+    from reflow.model import Node
+    nodes = [Node(Role(r), text=t) for r, t in
+             [("h2", "Specialty"), ("h3", "City"), ("h5", "Provider A"), ("h5", "Provider B"),
+              ("h3", "Next city"), ("h5", "Provider C")]]
+    fix_heading_levels(nodes)
+    assert [n.role.value for n in nodes] == ["h2", "h3", "h4", "h4", "h3", "h4"]
