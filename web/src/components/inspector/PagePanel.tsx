@@ -242,7 +242,7 @@ export function PagePanel({
         </div>
       </div>
 
-      <footer className="border-t bg-background px-3 py-2 text-sm text-muted-foreground">
+      <footer className="border-t bg-background px-3 py-2 text-right text-sm text-muted-foreground">
         {shown.length} of {nodes.length} boxes shown
         {Object.keys(bySource).length > 0 ? ` · engines: ${Object.entries(bySource).map(([s, n]) => `${s} ${n}`).join(", ")}` : ""}
         {trace && showLines ? ` · reading order: ${trace.split}` : null}
