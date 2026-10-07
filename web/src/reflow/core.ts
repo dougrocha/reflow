@@ -55,24 +55,58 @@ type Raw = Record<string, unknown>;
 const pick = (o: Raw, ...keys: string[]) => keys.map((k) => o[k]).find((v) => v !== undefined);
 
 export function normalizeManifest(raw: Raw): Manifest {
-  const pages = ((raw.pages as Raw[]) ?? []).map((p) => ({
-    number: Number(pick(p, "n", "number")),
-    label: String(pick(p, "label", "n", "number")),
-    width: Number(pick(p, "w", "width") ?? 612),
-    height: Number(pick(p, "h", "height") ?? 792),
-    image: (pick(p, "image") as string | null) ?? null,
-    chunk: String(pick(p, "chunk", "chunk_href", "href") ?? ""),
-  }));
+  const pageCount = Number(pick(raw, "pageCount", "page_count") ?? 0);
   const chunks = ((raw.chunks as Raw[]) ?? []).map((c) => ({
     href: String(c.href),
     first: Number(pick(c, "first", "first_page")),
     last: Number(pick(c, "last", "last_page")),
     heading: (pick(c, "heading", "first_heading") as string | null) ?? null,
   }));
+
+  // Build chunk lookup for deriving page→chunk mapping
+  const chunkFor = new Map<number, string>();
+  for (const chunk of chunks) {
+    for (let p = chunk.first; p <= chunk.last; p++) {
+      chunkFor.set(p, chunk.href);
+    }
+  }
+
+  // Handle v2 format (sparse pages object) and v1 format (pages array)
+  let pages: ManifestPage[];
+  const rawPages = raw.pages;
+  if (Array.isArray(rawPages)) {
+    // v1 format: array of pages
+    pages = rawPages.map((p) => ({
+      number: Number(pick(p, "n", "number")),
+      label: String(pick(p, "label", "n", "number")),
+      width: Number(pick(p, "w", "width") ?? 612),
+      height: Number(pick(p, "h", "height") ?? 792),
+      image: (pick(p, "image") as string | null) ?? null,
+      chunk: String(pick(p, "chunk", "chunk_href", "href") ?? ""),
+    }));
+  } else {
+    // v2 format: sparse object with page number as key
+    const pageSize = (raw.pageSize as [number, number]) ?? [612, 792];
+    const pagesObj = rawPages as Record<string, Raw> | undefined;
+    pages = [];
+    for (let n = 1; n <= pageCount; n++) {
+      const overrides = (pagesObj?.[String(n)] ?? {}) as Raw;
+      const defaultImage = `pages/${String(n).padStart(4, "0")}.webp`;
+      pages.push({
+        number: n,
+        label: String(overrides.label ?? String(n)),
+        width: Number(overrides.w ?? pageSize[0]),
+        height: Number(overrides.h ?? pageSize[1]),
+        image: "image" in overrides ? (overrides.image as string | null) : defaultImage,
+        chunk: chunkFor.get(n) ?? "",
+      });
+    }
+  }
+
   return {
     title: String(raw.title ?? ""),
     lang: String(raw.lang ?? "en"),
-    pageCount: Number(pick(raw, "pageCount", "page_count") ?? pages.length),
+    pageCount: pageCount || pages.length,
     original: (pick(raw, "original", "original_pdf") as string | null) ?? "original.pdf",
     pages,
     chunks,

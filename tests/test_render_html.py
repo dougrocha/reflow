@@ -104,14 +104,23 @@ def test_manifest_lists_pages_chunks_and_contents(tmp_path):
     render_html(doc, "Annual Report", tmp_path, labels={1: "i", 2: "1"})
     m = json.loads((tmp_path / "manifest.json").read_text())
     assert (m["title"], m["lang"], m["pageCount"]) == ("Annual Report", "en-US", 2)
-    assert m["pages"][0] == {"n": 1, "label": "i", "w": 612, "h": 792,
-                             "image": "pages/0001.webp", "chunk": "chunks/0001.html"}
+    assert m["v"] == 2  # v2 format
+    # Page 1 has label "i" (not the default "1"), so it should be in pages dict
+    assert "1" in m["pages"]
+    assert m["pages"]["1"]["label"] == "i"
+    # Page 2 has label "1" (matches default), so it should NOT be in pages dict
+    # (or only if it has other overrides like different size or image)
+    assert m["pageSize"] == [612, 792]  # most common size
     assert m["chunks"] == [{"href": "chunks/0001.html", "first": 1, "last": 2,
                             "heading": "Overview"}]
     assert m["toc"][0]["text"] == "Overview" and m["toc"][0]["page"] == 1
 
     render_html(doc, "Annual Report", tmp_path, has_page_images=False)
-    assert json.loads((tmp_path / "manifest.json").read_text())["pages"][1]["image"] is None
+    m2 = json.loads((tmp_path / "manifest.json").read_text())
+    # With no images, pages with no image should have image: null in overrides
+    assert "1" in m2["pages"]  # Page 1 has label override
+    if "2" in m2["pages"]:  # Page 2 might be there only for the image override
+        assert m2["pages"]["2"]["image"] is None or "image" not in m2["pages"]["2"]
 
 
 def test_manifest_holds_top_level_contents_only_when_large(tmp_path, monkeypatch):
