@@ -167,9 +167,9 @@ export function PagePanel({
 
   return (
     <section aria-label={`Page ${pageText}`} className="flex h-full min-h-0 flex-col bg-muted/40">
-      <header className="flex flex-wrap items-center gap-2 border-b bg-background px-3 py-2">
+      <header className="flex min-h-11 flex-wrap items-center gap-2 border-b bg-background px-3 py-1.5">
         <DropdownMenu>
-          <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
+          <DropdownMenuTrigger render={<Button variant="outline" />}>
             Layers
             <ChevronDown aria-hidden="true" />
           </DropdownMenuTrigger>
@@ -184,7 +184,7 @@ export function PagePanel({
                   checked={!hidden.has(role)}
                   onCheckedChange={() => onToggleRole(role)}
                 >
-                  <span aria-hidden="true" className="inline-block size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: style.color }} />
+                  <span aria-hidden="true" className="inline-block size-3 shrink-0 rounded-sm ring-1 ring-foreground/25" style={{ backgroundColor: style.color }} />
                   {style.label}
                   <span className="ml-auto pl-4 text-muted-foreground tabular-nums">
                     {nodes.filter((n) => n.role === role).length}
@@ -202,15 +202,15 @@ export function PagePanel({
         </DropdownMenu>
 
         <div className="ml-auto flex items-center gap-1.5">
-          <Button variant={zoom.fit === "width" ? "secondary" : "outline"} size="sm" aria-pressed={zoom.fit === "width"}
+          <Button variant={zoom.fit === "width" ? "secondary" : "outline"} aria-pressed={zoom.fit === "width"}
                   onClick={() => setZoom({ fit: "width", percent: 100 })}>
             Fit width
           </Button>
-          <Button variant={zoom.fit === "page" ? "secondary" : "outline"} size="sm" aria-pressed={zoom.fit === "page"}
+          <Button variant={zoom.fit === "page" ? "secondary" : "outline"} aria-pressed={zoom.fit === "page"}
                   onClick={() => setZoom({ fit: "page", percent: 100 })}>
             Fit page
           </Button>
-          <Button variant="outline" size="icon-sm" aria-label="Zoom out" onClick={() => stepZoom(-1)} disabled={percent <= ZOOM_MIN}>
+          <Button variant="outline" size="icon" aria-label="Zoom out" onClick={() => stepZoom(-1)} disabled={percent <= ZOOM_MIN}>
             <Minus />
           </Button>
           <label className="sr-only" htmlFor="zoom-select">Zoom</label>
@@ -218,13 +218,13 @@ export function PagePanel({
             id="zoom-select"
             value={String(percent)}
             onChange={(e) => setZoom({ fit: "custom", percent: Number(e.target.value) })}
-            className="h-7 rounded-lg border border-input bg-transparent px-2 text-sm tabular-nums outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring dark:bg-input/30"
+            className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm tabular-nums outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring dark:bg-input/30"
           >
             {options.map((o) => (
               <option key={o} value={o}>{o}%</option>
             ))}
           </select>
-          <Button variant="outline" size="icon-sm" aria-label="Zoom in" onClick={() => stepZoom(1)} disabled={percent >= ZOOM_MAX}>
+          <Button variant="outline" size="icon" aria-label="Zoom in" onClick={() => stepZoom(1)} disabled={percent >= ZOOM_MAX}>
             <Plus />
           </Button>
         </div>
@@ -252,7 +252,7 @@ export function PagePanel({
         </div>
       </div>
 
-      <footer className="border-t bg-background px-3 py-2 text-right text-sm text-muted-foreground">
+      <footer className="border-t bg-background px-3 py-2 text-right type-small text-muted-foreground">
         {shown.length} of {nodes.length} boxes shown
         {Object.keys(bySource).length > 0 ? ` · engines: ${Object.entries(bySource).map(([s, n]) => `${s} ${n}`).join(", ")}` : ""}
         {trace && showLines ? ` · reading order: ${trace.split}` : null}
@@ -351,15 +351,16 @@ const BoxButton = memo(function BoxButton({
       aria-label={`${style.label}: ${preview}`}
       aria-pressed={active}
       onClick={() => onSelect(node.id)}
-      className="absolute cursor-pointer focus-visible:outline-2 focus-visible:outline-ring"
+      className="absolute cursor-pointer focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-ring"
       style={{
         left: `${(x0 / width) * 100}%`,
         top: `${(top / height) * 100}%`,
         width: `${((x1 - x0) / width) * 100}%`,
         height: `${((bottom - top) / height) * 100}%`,
+        // Selection is near-black, offset from the box, so it differs from the orange focus ring.
         border: `${active ? 3 : 1.5}px solid ${style.color}`,
-        backgroundColor: active ? `${style.color}33` : undefined,
-        outline: active ? "3px solid var(--ring)" : undefined,
+        backgroundColor: active ? `${style.color}26` : undefined,
+        outline: active ? "2px solid #111827" : undefined,
         outlineOffset: active ? 2 : undefined,
         zIndex: active ? 2 : undefined,
       }}
