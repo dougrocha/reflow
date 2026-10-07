@@ -106,3 +106,21 @@ def test_fill_and_stroke_text_counts_as_bold(tmp_path):
     [content] = extract_pages(path)
     name, address = content.lines
     assert name.bold and not address.bold
+
+
+def test_sheared_text_is_not_rotated(tmp_path):
+    # Fake-italic headings drawn with a skewed text matrix, as in the AZ Blue directories.
+    # pdfium reports a char angle for the shear; the lines must still split per row.
+    pdf = pikepdf.new()
+    font = pdf.make_indirect(Dictionary(Type=Name.Font, Subtype=Name.Type1,
+                                        BaseFont=Name.Helvetica))
+    page = pdf.add_blank_page(page_size=(612, 792))
+    page.Resources = Dictionary(Font=Dictionary(F1=font))
+    page.Contents = pdf.make_stream(
+        b"BT /F1 1 Tf 14 0 4.2 14 72 700 Tm (FAMILY NURSE) Tj ET\n"
+        b"BT /F1 1 Tf 14 0 4.2 14 72 684 Tm (PRACTITIONER) Tj ET")
+    path = tmp_path / "sheared.pdf"
+    pdf.save(path)
+    [content] = extract_pages(path)
+    assert [(l.text, l.rotated) for l in content.lines] == [("FAMILY NURSE", False),
+                                                           ("PRACTITIONER", False)]
