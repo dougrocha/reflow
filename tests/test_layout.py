@@ -21,6 +21,18 @@ def test_join_lines_rejoins_hyphenated_words():
     assert join_lines(["one", " two "]) == "one two"
 
 
+def test_line_end_hyphen_joins_a_split_word_only_before_lowercase():
+    assert join_lines(["your tax both ways on sep" + SOFT_HYPHEN, "arate returns"]) == (
+        "your tax both ways on separate returns")
+    assert join_lines(["the de-", "pendent care"]) == "the dependent care"
+    assert join_lines(["the bottleneck for ResNet" + SOFT_HYPHEN, "34. Right"]) == (
+        "the bottleneck for ResNet-34. Right")
+    assert join_lines(["a well" + SOFT_HYPHEN, "Known rule"]) == "a well-Known rule"
+    assert join_lines(["a well" + SOFT_HYPHEN, "(see below)"]) == "a well- (see below)"
+    assert join_lines(["Visit www.arizona" + SOFT_HYPHEN, "urology.com today"]) == (
+        "Visit www.arizona-urology.com today")
+
+
 def test_headings_paragraphs_and_levels(tmp_path):
     pages = [[
         (72, 60, 20, "Annual Report", "B"),
@@ -111,6 +123,129 @@ def test_lists(tmp_path):
 def test_phone_area_codes_are_not_list_markers(tmp_path):
     nodes = layout(tmp_path, [[body(100, "(520) 887-0095 Website: www.example.com")]])
     assert content(nodes) == [(Role.P, "(520) 887-0095 Website: www.example.com")]
+
+
+def test_initials_are_not_list_markers(tmp_path):
+    nodes = layout(tmp_path, [[
+        body(100, "R. M. HAZEN, Director of Engineering"),
+        body(112, "E. H. CHAMBERLIN, Executive Officer"),
+        body(124, "Ordinary paragraph text follows the names."),
+    ]])
+    assert not [n for n in nodes if n.role == Role.LI]
+    assert "E. H. CHAMBERLIN" in nodes[1].text
+
+
+def test_capital_initials_in_a_run_are_still_initials(tmp_path):
+    nodes = layout(tmp_path, [[
+        body(100, "Y. Bengio. Fitnets: Hints for thin deep nets. In ICLR, 2015."),
+        body(112, "Z. Huang, A. Karpathy, A. Khosla, M. Bernstein, et al."),
+    ]])
+    assert not [n for n in nodes if n.role == Role.LI]
+
+
+def test_a_lone_numbered_line_is_not_a_list(tmp_path):
+    nodes = layout(tmp_path, [[
+        body(100, "Intro paragraph text here."),
+        body(112, "3. Some sentence that stands alone"),
+        body(150, "More text after a gap."),
+    ]])
+    assert [n.role for n in nodes] == [Role.P, Role.P, Role.P]
+
+
+def test_letters_in_sequence_make_a_list(tmp_path):
+    nodes = layout(tmp_path, [[
+        body(100, "a. You can claim it"),
+        body(112, "b. You must include it"),
+    ]])
+    lists = [n for n in nodes if n.role == Role.LIST]
+    assert [c.attrs["marker"] for c in lists[0].children] == ["a.", "b."]
+
+
+def test_section_numbers_in_separate_blocks_are_not_a_list(tmp_path):
+    nodes = layout(tmp_path, [[
+        body(100, "1. UNITS"),
+        body(120, "Some prose describing the units at some length here."),
+        body(140, "Further prose about the units, a paragraph of its own."),
+        body(200, "2. SYMBOLS"),
+        body(220, "More prose describing the symbols at some length."),
+    ]])
+    assert not [n for n in nodes if n.role == Role.LI]
+    assert [n.text for n in nodes if n.role == Role.P][0] == "1. UNITS"
+
+
+def test_wrapped_lines_of_a_list_item_stay_in_the_item(tmp_path):
+    nodes = layout(tmp_path, [[
+        (60, 100, 10, "1. Your tax rate is generally higher than on a"),
+        (72, 112, 10, "joint return."),
+        (60, 124, 10, "2. Your exemption amount is half that allowed"),
+        (72, 136, 10, "on a joint return."),
+    ]])
+    lists = [n for n in nodes if n.role == Role.LIST]
+    assert [n.role for n in nodes] == [Role.LIST]
+    assert [c.text for c in lists[0].children] == [
+        "Your tax rate is generally higher than on a joint return.",
+        "Your exemption amount is half that allowed on a joint return."]
+
+
+def test_a_line_at_the_marker_ends_the_list(tmp_path):
+    nodes = layout(tmp_path, [[
+        (60, 100, 10, "1. Certification instructions. You must cross out"),
+        (72, 112, 10, "item 2 above."),
+        (60, 124, 10, "Braille-Ready File (BRF). Go to the IRS site for more."),
+    ]])
+    assert [n.role for n in nodes] == [Role.LIST, Role.P]
+    assert [c.text for c in nodes[0].children] == [
+        "Certification instructions. You must cross out item 2 above."]
+    assert nodes[1].text.startswith("Braille-Ready File (BRF).")
+
+
+def test_a_word_split_across_an_item_end_stays_in_the_item(tmp_path):
+    nodes = layout(tmp_path, [[
+        (60, 100, 10, "• You are ultimately responsi-"),
+        (50, 112, 10, "ble for providing the information."),
+        (60, 124, 10, "Next paragraph text."),
+    ]])
+    assert [n.role for n in nodes] == [Role.LIST, Role.P]
+    assert [c.text for c in nodes[0].children] == [
+        "You are ultimately responsible for providing the information."]
+
+
+def test_an_outdented_sentence_continuation_stays_in_the_item(tmp_path):
+    nodes = layout(tmp_path, [[
+        (44, 100, 10, "3. Real estate transactions. You must sign the certification. You may"),
+        (36, 112, 10, "cross out item 2 of the certification."),
+        (44, 124, 10, "4. Other payments. You must give your correct TIN."),
+        (36, 136, 10, "Next paragraph text."),
+    ]])
+    lists = [n for n in nodes if n.role == Role.LIST]
+    assert [c.text for c in lists[0].children][0] == (
+        "Real estate transactions. You must sign the certification. You may "
+        "cross out item 2 of the certification.")
+    assert nodes[-1].role == Role.P and nodes[-1].text == "Next paragraph text."
+
+
+def test_an_indented_paragraph_after_a_bullet_item_is_not_part_of_it(tmp_path):
+    nodes = layout(tmp_path, [[
+        (60, 100, 10, "• First bullet that wraps"),
+        (72, 112, 10, "onto a second line."),
+        (60, 124, 10, "• Second bullet."),
+        (66, 140, 10, "An indented paragraph after the list."),
+        (60, 152, 10, "Its wrapped line returns to the margin."),
+    ]])
+    lists = [n for n in nodes if n.role == Role.LIST]
+    assert [c.text for c in lists[0].children] == [
+        "First bullet that wraps onto a second line.", "Second bullet."]
+    assert [n.text for n in nodes if n.role == Role.P] == [
+        "An indented paragraph after the list. Its wrapped line returns to the margin."]
+
+
+def test_number_finishing_a_hyphenated_word_is_not_a_marker(tmp_path):
+    nodes = layout(tmp_path, [[
+        body(100, "The bottleneck block is shown for ResNet-"),
+        body(112, "34. Right: a bottleneck block for ResNet-50."),
+    ]])
+    assert [n.role for n in nodes] == [Role.P]
+    assert "34. Right" in nodes[0].text
 
 
 def test_sibling_headings_share_a_level():
@@ -329,16 +464,16 @@ def test_label_absorption_does_not_chain_through_short_lines():
     assert box[3] == label.bottom  # took the axis label, not the column below it
 
 
-def test_section_title_repeated_on_its_pages_is_kept_once(tmp_path):
-    # An 18pt section title on every third page of a 60-page document: 10 copies, which
-    # is under a quarter of the pages and under half of its 28-page span, but enough
-    # repeats to be running text. The first copy stays, as the section's heading.
+def test_section_title_repeated_on_some_of_its_pages_is_content(tmp_path):
+    # An 18pt section title on every third page of a 60-page document: 10 copies, under a
+    # quarter of the pages and under half of its 28-page span. A count alone does not make
+    # running text, so each copy stays and the first is the section's heading.
     pages = [[body(100, f"Listing {n}.")] for n in range(60)]
     for n in range(10, 40, 3):
         pages[n].insert(0, (72, 25, 18, "Hospitals and Laboratories", "B"))
     nodes = layout(tmp_path, pages)
     titles = [n for n in nodes if n.text == "Hospitals and Laboratories"]
-    assert [n.role == Role.ARTIFACT for n in titles] == [False] + [True] * 9
+    assert [n.role == Role.ARTIFACT for n in titles] == [False] * 10
     assert titles[0].page == 11 and titles[0].role.startswith("h")
 
 
@@ -363,6 +498,16 @@ def test_addresses_at_the_top_of_columns_are_not_running_headers(tmp_path):
              for n in range(15)]
     nodes = layout(tmp_path, pages)
     assert not any(n.role == Role.ARTIFACT and "Ave" in (n.text or "") for n in nodes)
+
+
+def test_a_sentence_that_mentions_a_table_or_figure_is_not_a_caption(tmp_path):
+    nodes = layout(tmp_path, [[
+        body(100, "Table 3 shows that all three options are better than the plain one."),
+        body(130, "Fig. 6 (middle) shows the behaviors of the deeper networks."),
+        body(160, "Table 4. Error rates of the single-model results."),
+        body(190, "Table 6-1. Rules for the sale of property."),
+    ]])
+    assert [n.role for n in nodes] == [Role.P, Role.P, Role.CAPTION, Role.CAPTION]
 
 
 def test_join_wrapped_rejoins_url_with_dot():

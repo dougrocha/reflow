@@ -230,11 +230,21 @@ export function PagePanel({
         </div>
       </header>
 
-      <div ref={scroller} className="min-h-0 flex-1 overflow-auto p-4">
+      {/* The gutter is always reserved: fit width reads clientWidth, and a scrollbar that
+          comes and goes would resize the page, toggle the scrollbar again, and loop. */}
+      <div ref={scroller} className="min-h-0 flex-1 overflow-auto p-4 [scrollbar-gutter:stable]">
         <div
           ref={surface}
           className="relative mx-auto overflow-hidden rounded-md bg-white shadow-sm ring-1 ring-foreground/10"
-          style={{ width: surfaceWidth, aspectRatio: `${width} / ${height}` }}
+          style={{
+            width: surfaceWidth,
+            aspectRatio: `${width} / ${height}`,
+            // Room to scroll past the page's far edges, so a point near the bottom or right can
+            // stay under the cursor while zooming. Only when the page overflows, so a page that
+            // fits stays centred.
+            marginRight: surfaceWidth + PAD > box.w ? box.w : undefined,
+            marginBottom: box.h,
+          }}
         >
           <PageImage key={image} src={image} alt={`Page ${pageText} of ${title}`} />
           {trace && showLines ? <LinesLayer trace={trace} width={width} height={height} /> : null}
@@ -242,7 +252,7 @@ export function PagePanel({
         </div>
       </div>
 
-      <footer className="border-t bg-background px-3 py-2 text-sm text-muted-foreground">
+      <footer className="border-t bg-background px-3 py-2 text-right text-sm text-muted-foreground">
         {shown.length} of {nodes.length} boxes shown
         {Object.keys(bySource).length > 0 ? ` · engines: ${Object.entries(bySource).map(([s, n]) => `${s} ${n}`).join(", ")}` : ""}
         {trace && showLines ? ` · reading order: ${trace.split}` : null}

@@ -1,17 +1,30 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { SAMPLE_DOCS } from "@/docs";
 import { normalizeManifest } from "@/reflow/core";
 import type { ReviewItem } from "@/lib/review";
 import type { InspectNode } from "@/lib/inspect";
 
 // Reads of the converted documents in public/docs/<slug>/. The output only changes when
 // `bun run docs:build` runs, so each read is cached; restart `next dev` after rebuilding.
+//
+// Every read names its file literally, and the slug is checked against SAMPLE_DOCS first. The
+// bundler traces the files a server module reads: with literal file names it traces just those
+// files, not the whole of public/docs.
+
+export const DOCS_ROOT = join(process.cwd(), "public", "docs");
+
+/** The slug, if it is one of the sample documents; throws otherwise. */
+export function docSlug(slug: string): string {
+  if (!SAMPLE_DOCS.some((d) => d.slug === slug)) throw new Error(`unknown document: ${slug}`);
+  return slug;
+}
 
 /** Page count of a converted document, or null when the sample has not been converted. */
 export async function pageCount(slug: string): Promise<number | null> {
   "use cache";
   try {
-    const m = JSON.parse(await readFile(join(process.cwd(), "public/docs", slug, "manifest.json"), "utf8"));
+    const m = JSON.parse(await readFile(join(DOCS_ROOT, docSlug(slug), "manifest.json"), "utf8"));
     return Number(m.page_count ?? m.pageCount ?? m.pages?.length) || null;
   } catch {
     return null;
@@ -33,10 +46,9 @@ export async function reviewItems(slug: string): Promise<ReviewItem[] | null> {
 }
 
 async function reviewItemsRaw(slug: string): Promise<ReviewItem[] | null> {
-  const dir = join(process.cwd(), "public/docs", slug);
   let review: Omit<ReviewItem, "bbox" | "pageSize">[];
   try {
-    review = JSON.parse(await readFile(join(dir, "review.json"), "utf8"));
+    review = JSON.parse(await readFile(join(DOCS_ROOT, docSlug(slug), "review.json"), "utf8"));
   } catch {
     return null;
   }
@@ -46,7 +58,7 @@ async function reviewItemsRaw(slug: string): Promise<ReviewItem[] | null> {
   // Older output: document.json holds the boxes. Missing or unreadable, the items stay
   // without a box, so the dashboard still lists them.
   try {
-    const document = JSON.parse(await readFile(join(dir, "document.json"), "utf8"));
+    const document = JSON.parse(await readFile(join(DOCS_ROOT, docSlug(slug), "document.json"), "utf8"));
     const sizes = new Map<number, number[]>(
       document.pages.map((p: { number: number; width: number; height: number }) => [
         p.number,
@@ -76,7 +88,7 @@ async function reviewItemsRaw(slug: string): Promise<ReviewItem[] | null> {
 export async function printedLabels(slug: string): Promise<string[]> {
   "use cache";
   try {
-    const raw = JSON.parse(await readFile(join(process.cwd(), "public/docs", slug, "manifest.json"), "utf8"));
+    const raw = JSON.parse(await readFile(join(DOCS_ROOT, docSlug(slug), "manifest.json"), "utf8"));
     return normalizeManifest(raw).pages.map((p) => p.label);
   } catch {
     return [];
@@ -102,7 +114,7 @@ export function documentIndex(slug: string): Promise<DocumentIndex> {
 }
 
 async function buildDocumentIndex(slug: string): Promise<DocumentIndex> {
-  const document = JSON.parse(await readFile(join(process.cwd(), "public/docs", slug, "document.json"), "utf8"));
+  const document = JSON.parse(await readFile(join(DOCS_ROOT, docSlug(slug), "document.json"), "utf8"));
   const pages: DocumentIndex["pages"] = new Map();
   for (const p of document.pages as { number: number; width: number; height: number }[]) {
     pages.set(p.number, { width: p.width, height: p.height, nodes: [] });
