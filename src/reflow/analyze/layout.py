@@ -31,6 +31,8 @@ BOLD_HEADING_MAX_CHARS = 120
 # at two digits so phone area codes like "(520) 555-0100" aren't list markers.
 LIST_MARKER = re.compile(r"^([•◦▪▫●○■□‣⁃\-–—*·]|[0-9]{1,3}[.)]|\([0-9]{1,2}\)|\(?[a-z][.)]"
                          r"|\(?[ivx]{1,4}[.)])\s+", re.I)
+# Repeated context at the top of a page ("CARDIOLOGY (continued)"): not a new section.
+CONTINUED = re.compile(r"\(\s*continued\s*\)\s*$", re.I)
 CAPTION = re.compile(r"^(figure|fig\.|chart|exhibit|image)\s+[0-9]+[a-z]?\b", re.I)
 
 # Images smaller than this share of the page are decorations (bullets, rules, logos).
@@ -472,6 +474,9 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
                 columns: bool) -> Node:
     text = block.text
     style = heading_style(block, body, blocks)
+    if style and CONTINUED.search(text):
+        return Node(Role.ARTIFACT, page=page, bbox=block.bbox, text=text,
+                    attrs={"reason": "continued"})
     if style:
         role = HEADING_ROLES[levels[style] - 1]
         conf = CONF_SIZE_HEADING if style[0] >= body * HEADING_SCALE else CONF_BOLD_HEADING

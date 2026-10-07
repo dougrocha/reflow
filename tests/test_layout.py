@@ -121,3 +121,9 @@ def test_sibling_headings_share_a_level():
               ("h3", "Next city"), ("h5", "Provider C")]]
     fix_heading_levels(nodes)
     assert [n.role.value for n in nodes] == ["h2", "h3", "h4", "h4", "h3", "h4"]
+
+
+def test_continued_headings_are_artifacts(tmp_path):
+    nodes = layout(tmp_path, [[(72, 100, 14, "CARDIOLOGY (continued)", "B"),
+                               body(130, "Dr. Example, 1 Main St")]])
+    assert content(nodes) == [(Role.P, "Dr. Example, 1 Main St")]
