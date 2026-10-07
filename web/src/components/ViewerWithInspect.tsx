@@ -1,16 +1,27 @@
 "use client";
 
+import { useState } from "react";
 import { DocumentViewer } from "@/reflow/react";
-import { inspectUrl } from "@/lib/review";
+import { WorkspaceHeader } from "@/components/app/workspace-header";
+import { inspectUrl, viewerUrl } from "@/lib/review";
 
-// The /view page's viewer, with the optional inspector link. A function cannot be passed from
-// a server component, so the link is built here.
-export function ViewerWithInspect({ slug, base, initialPage }: { slug: string; base: string; initialPage?: number }) {
+// The /view page: the workspace header (whose view switch follows the page being read) and the viewer.
+export function ViewerWithInspect({ slug, title, base, initialPage }: {
+  slug: string; title: string; base: string; initialPage?: number;
+}) {
+  const [current, setCurrent] = useState(initialPage ?? 1);
   return (
-    <DocumentViewer
-      base={base}
-      initialPage={initialPage}
-      inspectHref={(page) => inspectUrl({ slug, page })}
-    />
+    <>
+      <WorkspaceHeader
+        slug={slug}
+        title={title}
+        current="view"
+        viewHref={viewerUrl({ slug, page: current })}
+        inspectHref={inspectUrl({ slug, page: current })}
+      />
+      <main id="main" tabIndex={-1} className="flex min-h-0 flex-1 flex-col focus:outline-none">
+        <DocumentViewer base={base} initialPage={initialPage} onPageChange={setCurrent} />
+      </main>
+    </>
   );
 }
