@@ -65,9 +65,6 @@ def linkify(text: str) -> str:
     if not text:
         return escape(text)
 
-    # Soft hyphens should be preserved
-    from reflow.extract import SOFT_HYPHEN
-
     # Process each match: URLs, emails, phone numbers
     result = []
     last_end = 0
@@ -81,7 +78,8 @@ def linkify(text: str) -> str:
     email_pattern = r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}'
 
     # Pattern for US phone numbers: (480) 827-5780, 480-827-5780, 1-800-555-1212
-    phone_pattern = r'(?:\+?1[-.\s]?)?\(?([0-9]{3})\)?[-.\s]?([0-9]{3})[-.\s]?([0-9]{4})'
+    # Formatted numbers only, so plain 10-digit figures (budget amounts, IDs) stay text.
+    phone_pattern = r'(?<![\d-])(?:\+?1[-.\s])?(?:\(([0-9]{3})\)\s?|([0-9]{3})[-.])([0-9]{3})[-.]([0-9]{4})(?![\d-])'
 
     # Combine patterns
     combined_pattern = f'({url_pattern})|({email_pattern})|({phone_pattern})'
@@ -109,10 +107,10 @@ def linkify(text: str) -> str:
             last_end = match.end()
         elif phone_match:
             # Extract phone number without formatting for tel: link
-            # Groups are: 4=area, 5=exchange, 6=subscriber
-            area = match.group(4) or ""
-            exchange = match.group(5) or ""
-            subscriber = match.group(6) or ""
+            # Groups are: 4/5=area (with or without parentheses), 6=exchange, 7=subscriber
+            area = match.group(4) or match.group(5)
+            exchange = match.group(6)
+            subscriber = match.group(7)
             tel_number = f'+1{area}{exchange}{subscriber}'
             result.append(f'<a href="tel:{escape(tel_number)}">{escape(phone_match)}</a>')
             last_end = match.end()
@@ -120,7 +118,6 @@ def linkify(text: str) -> str:
     # Add remaining text
     result.append(escape(text[last_end:]))
 
-    # Preserve soft hyphens
     html_text = ''.join(result)
     return Markup(html_text)
 
