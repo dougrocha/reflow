@@ -80,6 +80,8 @@ class NodeRenderer:
             return self._table(node)
         if role == Role.CAPTION:
             return f'<p class="caption">{text}</p>'
+        if role == Role.NOTE:
+            return f'<p class="note">{text}</p>'
         css = ' class="i"' if node.attrs.get("italic") else ""
         return f"<p{css}>{text}</p>"
 
@@ -103,14 +105,16 @@ class NodeRenderer:
     def _table(self, node: Node) -> str:
         caption = next((c for c in node.children if c.role == Role.CAPTION), None)
         rows = [c for c in node.children if c.role == Role.TR]
-        header = rows[:1] if rows and all(c.role == Role.TH for c in rows[0].children) else []
+        header = rows[:1] if rows and all(c.role == Role.TH and "scope" not in c.attrs
+                                          for c in rows[0].children) else []
 
         def row_html(tr: Node) -> str:
             out = []
             for c in tr.children:
-                span = f' colspan="{c.attrs["colspan"]}"' if c.attrs.get("colspan") else ""
+                span = "".join(f' {k}="{int(c.attrs[k])}"' for k in ("colspan", "rowspan")
+                               if c.attrs.get(k))
                 tag = "th" if c.role == Role.TH else "td"
-                scope = ' scope="col"' if tag == "th" else ""
+                scope = f' scope="{c.attrs.get("scope", "col")}"' if tag == "th" else ""
                 out.append(f"<{tag}{scope}{span}>{escape(c.text or '')}</{tag}>")
             return f"<tr>{''.join(out)}</tr>"
 

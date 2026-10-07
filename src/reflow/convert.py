@@ -30,8 +30,12 @@ def page_labels(pdf: Path) -> dict[int, str]:
 
 
 def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool = True,
+            engine: str = "heuristic", device: str = "cuda",
             on_progress: Progress | None = None) -> dict:
-    """Convert `pdf` into `out_dir`. Returns a summary of what was produced."""
+    """Convert `pdf` into `out_dir`. Returns a summary of what was produced.
+
+    `engine` is "heuristic" (pypdfium2 + pdfplumber tables) or "docling" (ML models,
+    needs the docling extra; `device` is "cuda", "cpu" or "auto")."""
     progress = on_progress or (lambda *_: None)
     timings: dict[str, float] = {}
 
@@ -47,21 +51,31 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
     doc.meta["filename"] = pdf.name
     timed("ingest", t)
 
-    t = time.perf_counter()
-    pages = []
-    for page in extract_pages(working):
-        pages.append(page)
-        progress("Extracting text", page.number, len(doc.pages))
-    timed("extract", t)
+    if engine == "docling":
+        from reflow.analyze.docling_layout import analyze_docling
+        t = time.perf_counter()
+        progress(f"Docling ({device})", 0, None)
+        nodes = analyze_docling(working, device=device)
+        timed("docling", t)
+        t = time.perf_counter()
+    elif engine == "heuristic":
+        t = time.perf_counter()
+        pages = []
+        for page in extract_pages(working):
+            pages.append(page)
+            progress("Extracting text", page.number, len(doc.pages))
+        timed("extract", t)
 
-    t = time.perf_counter()
-    progress("Finding tables", 0, None)
-    tables = find_tables(working, candidate_pages({p.number: p.drawings for p in pages}))
-    timed("tables", t)
+        t = time.perf_counter()
+        progress("Finding tables", 0, None)
+        tables = find_tables(working, candidate_pages({p.number: p.drawings for p in pages}))
+        timed("tables", t)
 
-    t = time.perf_counter()
-    progress("Analyzing layout", 0, None)
-    nodes = analyze(pages, tables)
+        t = time.perf_counter()
+        progress("Analyzing layout", 0, None)
+        nodes = analyze(pages, tables)
+    else:
+        raise ValueError(f"unknown engine: {engine!r}")
     title = choose_title(nodes, doc.meta.get("title")) or pdf.stem
     doc.root.children = nodes
     doc.ensure_unique_ids()
@@ -91,5 +105,6 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
     timed("html", t)
 
     return {"title": title, "pages": len(doc.pages), "figures": len(figure_nodes),
-            "tables": sum(len(v) for v in tables.values()),
+            "engine": engine,
+            "tables": sum(1 for n in doc.root.walk() if n.role == Role.TABLE),
             **summary, "seconds": timings}
