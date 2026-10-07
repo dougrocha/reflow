@@ -22,7 +22,7 @@
 <nav class="toc" aria-labelledby="toc-heading">
   <h2 id="toc-heading">Contents</h2>
   {% macro entries(items) %}
-  <ol>
+  <ol role="list">
   {% for e in items %}
     <li><a href="{{ e.href }}">{{ e.text }}</a>{% if e.children %}{{ entries(e.children) }}{% endif %}</li>
   {% endfor %}
