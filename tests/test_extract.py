@@ -75,6 +75,31 @@ def test_objects_inside_form_xobjects_use_page_coordinates(tmp_path):
     assert content.images == [(100, 392, 300, 592)]
 
 
+def test_tiny_images_are_keyed_icons(tmp_path):
+    # Two different 2x2 bitmaps; the first drawn twice at icon size, plus a large image.
+    pdf = pikepdf.new()
+
+    def image(data):
+        return pikepdf.Stream(pdf, data, Type=Name.XObject, Subtype=Name.Image, Width=2,
+                              Height=2, ColorSpace=Name.DeviceGray, BitsPerComponent=8)
+
+    page = pdf.add_blank_page(page_size=(612, 792))
+    page.Resources = Dictionary(XObject=Dictionary(Ok=image(bytes(4)),
+                                                   No=image(b"\xff\x00\x00\xff")))
+    page.Contents = pdf.make_stream(b"q 11 0 0 11 100 700 cm /Ok Do Q "
+                                    b"q 11 0 0 11 100 600 cm /Ok Do Q "
+                                    b"q 11 0 0 11 100 500 cm /No Do Q "
+                                    b"q 200 0 0 200 100 100 cm /Ok Do Q")
+    path = tmp_path / "icons.pdf"
+    pdf.save(path)
+
+    [content] = extract_pages(path)
+    assert len(content.images) == 4
+    a, b, c = content.icons  # the large image is not an icon
+    assert a.bbox == (100, 81, 111, 92)
+    assert a.key == b.key != c.key
+
+
 def test_font_size_includes_text_matrix_scale(tmp_path):
     # "1 Tf" scaled 10x by Tm, as many report generators write it.
     pdf = pikepdf.new()

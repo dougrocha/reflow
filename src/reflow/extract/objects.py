@@ -19,6 +19,13 @@ type RawBox = tuple[float, float, float, float]
 def walk_objects(page: pdfium.PdfPage, types: set[int], max_depth: int = 8,
                  ) -> Iterator[tuple[int, RawBox]]:
     """Yield (object type, page-space bounds) for every object of `types`."""
+    for obj, box in iter_objects(page, types, max_depth):
+        yield obj.type, box
+
+
+def iter_objects(page: pdfium.PdfPage, types: set[int], max_depth: int = 8,
+                 ) -> Iterator[tuple[pdfium.PdfObject, RawBox]]:
+    """Yield (object, page-space bounds) for every object of `types`."""
 
     def walk(form, matrix: pdfium.PdfMatrix | None, depth: int):
         for obj in page.get_objects(form=form, max_depth=0):
@@ -38,7 +45,7 @@ def walk_objects(page: pdfium.PdfPage, types: set[int], max_depth: int = 8,
                     xs.append(px)
                     ys.append(py)
                 x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
-            yield obj.type, (x0, y0, x1, y1)
+            yield obj, (x0, y0, x1, y1)
 
     yield from walk(None, None, 0)
 
