@@ -60,8 +60,9 @@ def convert(
     engine: Annotated[str, typer.Option(help="Layout engine: heuristic; docling (ML models, needs the docling extra); or hybrid (heuristic, with docling on hard pages).")] = "heuristic",
     device: Annotated[str, typer.Option(help="Device for docling: cuda, cpu or auto.")] = "cuda",
     alt_text: Annotated[str, typer.Option(
-        "--alt-text", help="Figure descriptions: claude (Anthropic API, needs ANTHROPIC_API_KEY), "
-                           "local (on-device model on the GPU, needs the docling extra) or none.")] = "claude",
+        "--alt-text", help="none (default): figures without alt text are listed in review.json "
+                           "for you to fix. local: also draft suggestions with an on-device "
+                           "model (GPU, docling extra) for you to check.")] = "none",
 ) -> None:
     """Convert a PDF into an accessible HTML site in the output directory."""
     try:
@@ -102,16 +103,18 @@ def convert(
         console.print(f"Docling ran on {len(s['docling_pages'])} of {s['pages']} pages ("
                       + ", ".join(f"{k} {v}" for k, v in reasons.most_common()) + ")")
     a = s["alt_text"]
-    if s["figures"]:
-        console.print(f"Alt text ({a['provider']}): {a['described']} described, {a['cached']} from "
-                      f"cache, {a['decorative']} decorative, {a['failed']} failed")
+    if s["figures"] and a["provider"] != "none":
+        console.print(f"Suggested alt text ({a['provider']}): {a['described']} drafted, "
+                      f"{a['cached']} from cache, {a['decorative']} marked decorative, "
+                      f"{a['failed']} failed")
     for e in s["alt_text_errors"][:5]:
         err.print(f"[yellow]  {e}[/yellow]")
     if s["errors"]:
-        console.print(f"[red]{s['errors']} errors[/red] (figures without alt text; "
-                      f"see {output}/review.json)")
+        console.print(f"[red]{s['errors']} figures have no alt text[/red]: add it by hand "
+                      f"(see {output}/review.json)")
     if s["warnings"]:
-        console.print(f"[yellow]{s['warnings']} warnings[/yellow] (see {output}/review.json)")
+        console.print(f"[yellow]{s['warnings']} warnings[/yellow] to check, including suggested "
+                      f"alt text (see {output}/review.json)")
     console.print("Time: " + ", ".join(f"{k} {v}s" for k, v in s["seconds"].items()))
 
 

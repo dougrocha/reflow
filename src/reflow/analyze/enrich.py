@@ -1,27 +1,24 @@
-"""AI alt text for figures (spec §3 step 6, "AI enrichment").
+"""Alt text for figures.
 
-Providers:
-    claude  Claude vision through the Anthropic API (the default; needs ANTHROPIC_API_KEY)
-    local   Qwen3-VL-8B on the local GPU, so documents never leave the machine
-            (needs the docling extra, which brings torch/transformers, and ~17 GB of VRAM)
-    none    no alt text; figures are reported as errors in review.json
+reflow assumes nothing about alt text. By default (provider "none") every figure
+without alt text is reported in review.json for a person to write it.
+
+Optionally, `--alt-text local` drafts suggestions with an on-device vision model
+(Qwen3-VL-8B on the GPU; documents never leave the machine; needs the docling extra,
+which brings torch/transformers, and ~17 GB of VRAM). Suggestions are a starting point
+for manual review, not a finished result: every suggested figure is still listed in
+review.json as a warning to check.
 
 Each figure is described from its cropped image plus context: its caption and the
-nearest preceding heading and paragraph. AI alt text is published as is. Charts,
-diagrams and answers the model marks as uncertain are also reported as warnings in
-review.json so a person can double-check them; nothing blocks on review.
-
-Results are cached in the output directory by image + context + provider + prompt
-version, so re-running a conversion doesn't call the model again.
+nearest preceding heading and paragraph. Suggestions are cached in the output directory
+by image + context + model + prompt version, so re-running doesn't run the model again.
 """
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import io
 import json
-import os
 import re
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -32,17 +29,15 @@ from typing import Protocol
 from reflow.model import Document, Node, Role, Source
 
 PROMPT_VERSION = 1
-CLAUDE_MODEL = "claude-opus-5-5"
 LOCAL_MODEL = "Qwen/Qwen3-VL-8B-Instruct"  # Apache-2.0
 
 KINDS = ["photo", "logo", "chart", "diagram", "map", "table", "text", "other"]
-# Kinds whose description a person should double-check (warning in review.json).
+# Kinds whose suggested description especially needs checking (noted in review.json).
 COMPLEX_KINDS = {"chart", "diagram", "map", "table", "other"}
 MAX_ALT = 150
 CONTEXT_CHARS = 600
 
-CONF_CLAUDE = 0.85
-CONF_LOCAL = 0.75
+CONF_LOCAL = 0.5
 
 SYSTEM_PROMPT = """You write alternative text for images taken from PDF documents, for people \
 using screen readers (WCAG 2.1 success criterion 1.1.1).
@@ -75,16 +70,8 @@ SCHEMA = {
     "additionalProperties": False,
 }
 
-MISSING_KEY = (
-    "AI alt text uses Claude and needs an Anthropic API key. Set ANTHROPIC_API_KEY "
-    "(bash: export ANTHROPIC_API_KEY=sk-ant-...; fish: set -x ANTHROPIC_API_KEY sk-ant-...), "
-    "or run with --alt-text local (on-device model; needs the docling extra and a GPU) "
-    "or --alt-text none (no alt text; figures are reported in review.json)."
-)
-
-
 class ProviderUnavailable(Exception):
-    """The provider can't run at all (missing key, missing packages): stop the conversion."""
+    """The provider can't run at all (missing packages): stop the conversion."""
 
 
 class ProviderError(Exception):
@@ -165,56 +152,6 @@ class NoneProvider:
         raise ProviderError("no provider")
 
 
-class ClaudeProvider:
-    name = "claude"
-    confidence = CONF_CLAUDE
-    workers = 8
-
-    def __init__(self, model: str = CLAUDE_MODEL, client=None):
-        self.model = model
-        self.cache_id = f"claude:{model}"
-        if client is None:
-            if not os.environ.get("ANTHROPIC_API_KEY"):
-                raise ProviderUnavailable(MISSING_KEY)
-            import anthropic
-            client = anthropic.Anthropic()
-        self.client = client
-
-    def describe(self, image: bytes, media_type: str, ctx: FigureContext) -> AltResult:
-        import anthropic
-        try:
-            response = self.client.beta.messages.create(
-                model=self.model,
-                max_tokens=8000,
-                # On a safety decline, the API re-runs the request on a fallback model.
-                betas=["server-side-fallback-2026-07-01"],
-                fallbacks="default",
-                system=SYSTEM_PROMPT,
-                output_config={"effort": "low",
-                               "format": {"type": "json_schema", "schema": SCHEMA}},
-                messages=[{"role": "user", "content": [
-                    {"type": "image", "source": {"type": "base64", "media_type": media_type,
-                                                 "data": base64.standard_b64encode(image).decode()}},
-                    {"type": "text", "text": ctx.as_text()},
-                ]}],
-            )
-        except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as e:
-            raise ProviderUnavailable(f"Anthropic API rejected the key: {e.message}") from e
-        except anthropic.APIStatusError as e:
-            raise ProviderError(f"API error {e.status_code}: {e.message}") from e
-        except anthropic.APIConnectionError as e:
-            raise ProviderError(f"connection error: {e}") from e
-        if response.stop_reason == "refusal":
-            raise ProviderError("the model declined to describe this image")
-        if response.stop_reason == "max_tokens":
-            raise ProviderError("answer was cut off")
-        text = next((b.text for b in response.content if b.type == "text"), "")
-        try:
-            return parse_result(json.loads(text))
-        except json.JSONDecodeError as e:
-            raise ProviderError(f"invalid JSON: {e}") from e
-
-
 class LocalProvider:
     """Qwen3-VL-8B through transformers on CUDA. Loads lazily (~2.5 min the first time
     from the Hugging Face cache, ~17 GB VRAM), then ~4 s per figure on an RTX 3090."""
@@ -263,13 +200,11 @@ class LocalProvider:
 
 
 def make_provider(name: str, **kw) -> Provider:
-    if name == "claude":
-        return ClaudeProvider(**kw)
     if name == "local":
         return LocalProvider(**kw)
     if name == "none":
         return NoneProvider()
-    raise ValueError(f"unknown alt-text provider: {name!r} (use claude, local or none)")
+    raise ValueError(f"unknown alt-text provider: {name!r} (use none or local)")
 
 
 # --- applying results -------------------------------------------------------------------
@@ -302,10 +237,13 @@ def apply_result(node: Node, result: AltResult, confidence: float) -> None:
         node.attrs.pop("description", None)
     node.source = Source.LLM
     node.confidence = confidence
-    if not result.decorative and result.kind in COMPLEX_KINDS:
-        node.attrs["warn"] = "check-description"
-    elif result.uncertain:
-        node.attrs["warn"] = "uncertain"
+    # Always a suggestion for a person to check; say what makes it worth a closer look.
+    if result.uncertain:
+        node.attrs["warn"] = "suggested-alt-uncertain"
+    elif not result.decorative and result.kind in COMPLEX_KINDS:
+        node.attrs["warn"] = "suggested-description"
+    else:
+        node.attrs["warn"] = "suggested-alt"
 
 
 def cache_key(image: bytes, ctx: FigureContext, provider: Provider) -> str:
@@ -317,7 +255,7 @@ def cache_key(image: bytes, ctx: FigureContext, provider: Provider) -> str:
 def enrich_figures(doc: Document, images: dict[str, Path], provider: Provider,
                    cache_path: Path | None = None,
                    on_progress: Callable[[int, int], None] | None = None) -> dict:
-    """Describe every figure that has an image. Returns counts of what happened."""
+    """Draft alt text for every figure that has an image. Returns counts of what happened."""
     stats = {"described": 0, "decorative": 0, "cached": 0, "failed": 0, "errors": []}
     if isinstance(provider, NoneProvider):
         return stats

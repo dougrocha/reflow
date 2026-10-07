@@ -43,7 +43,7 @@ def test_convert_writes_a_site(tmp_path):
         [(72, 60, 14, "Finances", "B"), (72, 100, 10, "Revenue grew.")],
     ])
     out = tmp_path / "out"
-    result = runner.invoke(app, ["convert", str(pdf), "-o", str(out), "--alt-text", "none"])
+    result = runner.invoke(app, ["convert", str(pdf), "-o", str(out)])
     assert result.exit_code == 0, result.output
     for name in ("index.html", "original.pdf", "toc.json", "review.json", "document.json",
                  "assets/viewer.js", "assets/viewer.css", "pages/0001.webp", "pages/0002.webp"):
@@ -52,12 +52,10 @@ def test_convert_writes_a_site(tmp_path):
     assert "<h1>Annual Report</h1>" in index and "Revenue grew." in index
 
 
-def test_convert_without_api_key_explains_how_to_fix(tmp_path, monkeypatch):
+def test_convert_rejects_unknown_alt_text_provider(tmp_path):
     from conftest import make_text_pdf
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     pdf = make_text_pdf(tmp_path / "doc.pdf", [[(72, 60, 12, "Hello")]])
-    result = runner.invoke(app, ["convert", str(pdf), "-o", str(tmp_path / "out")])
+    result = runner.invoke(app, ["convert", str(pdf), "-o", str(tmp_path / "out"),
+                                 "--alt-text", "cloud"])
     assert result.exit_code == 2
-    text = " ".join(result.output.split())
-    assert "ANTHROPIC_API_KEY" in text and "--alt-text local" in text and "--alt-text none" in text
-    assert not (tmp_path / "out").exists()  # failed before doing any work
+    assert not (tmp_path / "out").exists()
