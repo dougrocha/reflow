@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from statistics import median
 
 from reflow.extract import SOFT_HYPHEN, Icon, Line, PageContent
-from reflow.extract.tables import TableData
+from reflow.extract.tables import TableData, aligned_tables, merge_tables
 from reflow.leaders import is_contents_entry, parse_contents_entry
 from reflow.model import BBox, Node, Role, Source
 
@@ -86,6 +86,7 @@ CONF_PARAGRAPH = 0.9
 CONF_COLUMNS = 0.7  # reading order on multi-column pages
 CONF_FIGURE_NO_ALT = 0.2
 CONF_TABLE = 0.6  # structure from ruling lines; header row is a guess
+CONF_ALIGNED_TABLE = 0.5  # structure from text alignment alone: a guess at every column
 
 
 @dataclass
@@ -821,12 +822,24 @@ def analyze(pages: list[PageContent],
             artifacts |= legend_lines
             for lid in legend_lines:
                 reasons.setdefault(lid, "icon legend, its meaning is kept on the line it marks")
-        page_tables = tables.get(page.number, [])
+        ruled = tables.get(page.number, [])
         lines = [l for l in page.lines if id(l) not in artifacts
-                 and not any(_inside(l.bbox, t.bbox, slack=2) for t in page_tables)]
+                 and not any(_inside(l.bbox, t.bbox, slack=2) for t in ruled)]
         # A table's rules are drawings too; they mustn't become a picture of the table.
         fig_why: dict[BBox, str] = {}
         figures = [f for f in figure_boxes(page, lines, body, fig_why)
+                   if not any(_overlap(f, t.bbox) > 0.5 * min(_area(f), _area(t.bbox))
+                              for t in ruled)]
+        # Tables with no full grid: found from the text alignment outside figures and ruled tables.
+        # Dashes and other lines with no letters or digits are artifacts, but a table's
+        # "–" placeholder is cell text: they stay visible to the alignment step.
+        glyphs = [l for l in page.lines if id(l) in artifacts
+                  and reasons.get(id(l)) == "rule or icon, no letters or digits"]
+        text = [l for l in lines + glyphs if not any(_inside(l.bbox, f, slack=6) for f in figures)]
+        rules = [d.bbox for d in page.drawings if d.rules]
+        page_tables = merge_tables(ruled, aligned_tables(page.number, text, page.width, rules))
+        lines = [l for l in lines if not any(_inside(l.bbox, t.bbox, slack=2) for t in page_tables)]
+        figures = [f for f in figures
                    if not any(_overlap(f, t.bbox) > 0.5 * min(_area(f), _area(t.bbox))
                               for t in page_tables)]
         content = [l for l in lines if not any(_inside(l.bbox, f, slack=6) for f in figures)]
@@ -986,8 +999,8 @@ def _attach_figures(nodes: list[Node], figures: list[BBox], page: int,
 
 
 def _attach_tables(nodes: list[Node], tables: list[TableData]) -> list[Node]:
-    """Place each table at its caption ("Table 3. ..."), else before the first block
-    below it in the same column."""
+    """Place each table at its caption ("Table 3. ..."), else in reading order by position:
+    after the last block above it in its column, else before the first block below it."""
     for t in tables:
         node = table_node(t)
         cap = _caption_for(t.bbox, nodes, table=True)
@@ -1002,19 +1015,29 @@ def _attach_tables(nodes: list[Node], tables: list[TableData]) -> list[Node]:
 
 
 def table_node(t: TableData) -> Node:
-    """Table → TABLE/TR/TH/TD nodes. The first row is taken as the header row (a guess,
-    hence the confidence). A None cell is merged into the cell on its left (colspan)."""
-    table = Node(Role.TABLE, page=t.page, bbox=t.bbox, confidence=CONF_TABLE,
-                 source=Source.HEURISTIC)
+    """Table → TABLE/TR/TH/TD nodes. The leading rows (t.header_rows) are header rows (TH),
+    a guess hence the confidence. A None cell is merged into the cell on its left (colspan).
+    The table's attrs record how it was found: ruled lines or text alignment, its size and
+    its header rows."""
+    columns = max((len(r) for r in t.rows), default=0)
+    why = t.why or f"{t.method} table"
+    table = Node(Role.TABLE, page=t.page, bbox=t.bbox,
+                 confidence=CONF_TABLE if t.method == "ruled" else CONF_ALIGNED_TABLE,
+                 source=Source.HEURISTIC,
+                 attrs={"method": t.method, "rows": len(t.rows), "columns": columns,
+                        "header_rows": t.header_rows, "why": [why]})
     for i, row in enumerate(t.rows):
+        header = i < t.header_rows
         tr = Node(Role.TR, page=t.page, text=f"row {i}")
-        for cell in row:
+        for j, cell in enumerate(row):
             if cell is None and tr.children:
                 prev = tr.children[-1]
                 prev.attrs["colspan"] = prev.attrs.get("colspan", 1) + 1
                 continue
-            tr.children.append(Node(Role.TH if i == 0 else Role.TD, page=t.page,
-                                    text=cell or "", confidence=CONF_TABLE))
+            where = f"{'header' if header else 'data'} cell, row {i + 1}, column {j + 1}"
+            tr.children.append(Node(Role.TH if header else Role.TD, page=t.page,
+                                    text=cell or "", confidence=CONF_TABLE,
+                                    attrs={"why": [f"{t.method} table, {where}"]}))
         table.children.append(tr)
     return table
 
