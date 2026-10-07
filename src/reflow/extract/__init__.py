@@ -149,7 +149,8 @@ def _make_line(page: int, chars: list[_Char]) -> Line:
     weights = Counter()
     for c in chars:
         weights[c.size] += 1
-    bold = sum(c.bold for c in chars) / len(chars) >= 0.6
+    # Nearly all bold, so a run-in bold lead-in ("Note. The rest...") is not a bold line.
+    bold = sum(c.bold for c in chars) / len(chars) >= 0.9
     italic = sum(c.italic for c in chars) / len(chars) >= 0.6
     return Line(
         page=page,
