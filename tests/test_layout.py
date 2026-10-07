@@ -329,16 +329,16 @@ def test_label_absorption_does_not_chain_through_short_lines():
     assert box[3] == label.bottom  # took the axis label, not the column below it
 
 
-def test_section_title_repeated_on_its_pages_is_kept_once(tmp_path):
-    # An 18pt section title on every third page of a 60-page document: 10 copies, which
-    # is under a quarter of the pages and under half of its 28-page span, but enough
-    # repeats to be running text. The first copy stays, as the section's heading.
+def test_section_title_repeated_on_some_of_its_pages_is_content(tmp_path):
+    # An 18pt section title on every third page of a 60-page document: 10 copies, under a
+    # quarter of the pages and under half of its 28-page span. A count alone does not make
+    # running text, so each copy stays and the first is the section's heading.
     pages = [[body(100, f"Listing {n}.")] for n in range(60)]
     for n in range(10, 40, 3):
         pages[n].insert(0, (72, 25, 18, "Hospitals and Laboratories", "B"))
     nodes = layout(tmp_path, pages)
     titles = [n for n in nodes if n.text == "Hospitals and Laboratories"]
-    assert [n.role == Role.ARTIFACT for n in titles] == [False] + [True] * 9
+    assert [n.role == Role.ARTIFACT for n in titles] == [False] * 10
     assert titles[0].page == 11 and titles[0].role.startswith("h")
 
 

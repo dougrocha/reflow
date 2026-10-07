@@ -20,11 +20,29 @@ from reflow.model import BBox, Node, Role, Source
 
 # Running headers/footers live in the outer MARGIN fraction of the page height.
 MARGIN = 0.1
-# A margin line repeating (digits ignored) on this share of pages is a running header.
+# A margin line (digits ignored) is running text when it repeats on this share of all pages,
+# or on this share of the pages between its first and last appearance (chapter headers).
 REPEAT_SHARE = 0.25
-MIN_RUNNING_REPEATS = 10
+CHAPTER_SHARE = 0.5
+MIN_REPEATS = 3
+# ...and sits at the same height: this share of its appearances lie within POSITION_TOLERANCE
+# points of the median top. A section title or table row repeats without that.
+POSITION_SHARE = 0.9
+POSITION_TOLERANCE = 2.0
+# A line this close (in font sizes) to a body line in its column is text of that column, not
+# furniture: a column heading, a section banner or a table row sits right against its body.
+TIGHT_GAP = 0.5
+# A running head or foot is one or two lines; a longer stack of tight margin lines is a table
+# header or a list, which is text.
+MAX_HEADER_LINES = 2
+# A page number follows the page index: another page within PAGE_CHAIN pages prints the same
+# offset (printed value - page index).
+PAGE_CHAIN = 2
+PAGE_TOP_TOLERANCE = 1.0  # × the line's height: a folio sits at the same height from page to page
 MAX_DIGIT_SHARE = 0.3  # see _margin_key
 PAGE_NUMBER = re.compile(r"^(page\s*)?([0-9]+|[ivxlcdm]+)(\s*(of|/)\s*[0-9]+)?$", re.I)
+# "Page 12 of 142 · Fileid …": the folio leads a longer running line.
+PAGE_OF_PREFIX = re.compile(r"^page\s+([0-9]+)\s+of\s+[0-9]+\b", re.I)
 
 # Headings: at least this much larger than body text, or bold and short.
 HEADING_SCALE = 1.15
@@ -251,48 +269,149 @@ def find_artifacts(pages: list[PageContent], body: float | None = None) -> set[i
     return set(artifact_reasons(pages, body))
 
 
+def _numeral(text: str) -> int:
+    """The value of a printed page number: "12", or a roman numeral (PAGE_NUMBER lets only
+    the letters i, v, x, l, c, d, m through)."""
+    if text.isdigit():
+        return int(text)
+    values = {"i": 1, "v": 5, "x": 10, "l": 50, "c": 100, "d": 500, "m": 1000}
+    total, prev = 0, 0
+    for ch in reversed(text.lower()):
+        v = values[ch]
+        total += -v if v < prev else v
+        prev = max(prev, v)
+    return total
+
+
+def _shares_row(line: Line, page: PageContent) -> bool:
+    """Whether body text (not margin text: a footer beside the number is furniture too) sits
+    on the same row, in any column, as the line."""
+    return any(o is not line and o.top < line.bottom and line.top < o.bottom
+               and _margin_key(o, page.height) is None for o in page.lines)
+
+
+def _page_number_ids(pages: list[PageContent]) -> set[int]:
+    """ids of the lines that print their own page's number. A page-number-shaped margin line
+    alone on its row counts only if its value follows the page index: another page within
+    PAGE_CHAIN pages prints the same offset (value - page) at the same height and edge
+    distance. A table cell "1" or a stray publication number "501" on one page has no such
+    partner."""
+    # (page, offset, edge, line, bare): a folio-shaped margin line alone on its row. bare means
+    # the line is nothing but the number, so only a bare one can be dropped as a page number.
+    # edge is its distance from the nearer outer side, so facing pages' mirrored folios match.
+    found: list[tuple[int, int, float, Line, bool]] = []
+    for page in pages:
+        for line in page.lines:
+            if _margin_key(line, page.height) is None or _shares_row(line, page):
+                continue
+            edge = min(line.x0, page.width - line.x1)
+            text = line.text.strip()
+            if m := PAGE_NUMBER.match(text):
+                found.append((page.number, _numeral(m.group(2)) - page.number, edge, line, True))
+            elif m := PAGE_OF_PREFIX.match(text):
+                found.append((page.number, int(m.group(1)) - page.number, edge, line, False))
+    by_offset: dict[int, list[tuple[int, float, Line]]] = {}  # offset → (page, edge, line)
+    for number, offset, edge, line, _ in found:
+        by_offset.setdefault(offset, []).append((number, edge, line))
+
+    def tracks(number: int, offset: int, edge: float, line: Line) -> bool:
+        # The partner sits where the folio sits: same height and same edge distance, to a line.
+        tol = PAGE_TOP_TOLERANCE * line.height
+        return any(other != number and abs(other - number) <= PAGE_CHAIN
+                   and abs(p_line.top - line.top) <= tol and abs(p_edge - edge) <= tol
+                   for other, p_edge, p_line in by_offset[offset])
+
+    return {id(line) for number, offset, edge, line, bare in found
+            if bare and tracks(number, offset, edge, line)}
+
+
+def _repeats_in_place(occurrences: list[tuple[PageContent, Line]], page_count: int) -> bool:
+    """Whether a margin line repeats as page furniture: its text (digits ignored) appears on
+    REPEAT_SHARE of all pages or on CHAPTER_SHARE of the pages from its first to its last
+    appearance, and in each half of the page (a header and a footer may both repeat) it sits
+    at the same height on POSITION_SHARE of its appearances. A count alone is not enough: a
+    section title or a table row can repeat many times."""
+    nums = sorted({page.number for page, _ in occurrences})
+    span = nums[-1] - nums[0] + 1
+    if len(nums) < MIN_REPEATS:
+        return False
+    if len(nums) < REPEAT_SHARE * page_count and len(nums) < CHAPTER_SHARE * span:
+        return False
+    tops = [[line.top for page, line in occurrences if line.top < page.height / 2],
+            [line.top for page, line in occurrences if line.top >= page.height / 2]]
+    for group in tops:
+        if not group:
+            continue
+        mode = median(group)
+        in_place = sum(abs(top - mode) <= POSITION_TOLERANCE for top in group)
+        if in_place < POSITION_SHARE * len(group):
+            return False
+    return True
+
+
+def _tight(a: Line, b: Line) -> bool:
+    """Whether b sits within TIGHT_GAP of a's font size above or below a, in the same column."""
+    if b.x0 >= a.x1 or b.x1 <= a.x0:
+        return False
+    return max(b.top - a.bottom, a.top - b.bottom) <= TIGHT_GAP * a.size
+
+
+def _is_text_block(page: PageContent, line: Line) -> bool:
+    """Whether a margin line is part of text rather than furniture: a body line sits right
+    against it in its column, or the stack of margin lines it sits in is longer than
+    MAX_HEADER_LINES (a table's header or a list, not a running head or foot)."""
+    stack, frontier = {id(line)}, [line]
+    while frontier:
+        current = frontier.pop()
+        for other in page.lines:
+            if id(other) in stack or not _tight(current, other):
+                continue
+            if _margin_key(other, page.height) is None:
+                return True  # body text right against the stack
+            stack.add(id(other))
+            frontier.append(other)
+    return len(stack) > MAX_HEADER_LINES
+
+
 def artifact_reasons(pages: list[PageContent], body: float | None = None) -> dict[int, str]:
     """id(Line) → why the line is dropped: running header/footer, page number, rotated or
     no letters or digits (see find_artifacts for the rules).
 
-    A margin line (digits ignored) is running text if it repeats on REPEAT_SHARE of all
-    pages, on most pages between its first and last appearance (chapter footers), or
-    at least MIN_RUNNING_REPEATS times (section titles repeated on a section's pages).
-    The first appearance of a heading-sized running line stays content: it is where
-    that section starts, so it belongs in the outline once.
+    A margin line (digits ignored) is running text when it repeats at the same height (see
+    _repeats_in_place) and is not text of its own column (see _is_text_block). Its first
+    appearance stays content when it is heading-sized: that is where the section starts, so
+    it belongs in the outline once. A page number is dropped only when its value follows the
+    page index (see _page_number_ids).
     """
-    seen: dict[str, list[int]] = {}
+    margin: dict[str, list[tuple[PageContent, Line]]] = {}
     for page in pages:
-        for key in {k for l in page.lines if (k := _margin_key(l, page.height))}:
-            seen.setdefault(key, []).append(page.number)
+        for line in page.lines:
+            if (key := _margin_key(line, page.height)) is not None:
+                margin.setdefault(key, []).append((page, line))
 
-    def running(key: str) -> bool:
-        nums = seen.get(key, [])
-        if len(nums) < 3:
-            return False
-        span = nums[-1] - nums[0] + 1
-        return (len(nums) >= REPEAT_SHARE * len(pages) or len(nums) >= 0.5 * span
-                or len(nums) >= MIN_RUNNING_REPEATS)
+    running: dict[int, str] = {}  # id(line) → reason, for repeating margin lines
+    for occurrences in margin.values():
+        if not _repeats_in_place(occurrences, len(pages)):
+            continue
+        first = min(page.number for page, _ in occurrences)
+        repeats = len({page.number for page, _ in occurrences})
+        for page, line in occurrences:
+            if page.number == first and body is not None and line.size >= body * HEADING_SCALE:
+                continue  # the section's opening title: keep it once
+            running[id(line)] = f"running header or footer, repeats on {repeats} pages"
 
+    numbers = _page_number_ids(pages)
     reasons: dict[int, str] = {}
     for page in pages:
         for line in page.lines:
             if line.rotated:
                 reasons[id(line)] = "rotated text (margin stamp)"
-                continue
-            if not any(ch.isalnum() for ch in line.text):
+            elif not any(ch.isalnum() for ch in line.text):
                 reasons[id(line)] = "rule or icon, no letters or digits"  # "____", "!"
-                continue
-            key = _margin_key(line, page.height)
-            if key is None:
-                continue
-            if PAGE_NUMBER.match(line.text.strip()):
+            elif id(line) in numbers:
                 reasons[id(line)] = "page number"
-            elif running(key):
-                first = seen[key][0] == page.number
-                if first and body is not None and line.size >= body * HEADING_SCALE:
-                    continue  # the section's opening title: keep it once
-                reasons[id(line)] = f"running header or footer, repeats on {len(seen[key])} pages"
+            elif id(line) in running and not _is_text_block(page, line):
+                reasons[id(line)] = running[id(line)]
     return reasons
 
 
