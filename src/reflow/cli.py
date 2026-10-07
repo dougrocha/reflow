@@ -12,6 +12,7 @@ from rich.console import Console
 from rich.progress import Progress
 from rich.table import Table
 
+from reflow.analyze.enrich import ProviderUnavailable
 from reflow.convert import convert as run_convert
 from reflow.ingest import ingest
 from reflow.model import Document
@@ -58,6 +59,9 @@ def convert(
     page_images: Annotated[bool, typer.Option(help="Render page images for \"view original\".")] = True,
     engine: Annotated[str, typer.Option(help="Layout engine: heuristic, or docling (needs the docling extra).")] = "heuristic",
     device: Annotated[str, typer.Option(help="Device for docling: cuda, cpu or auto.")] = "cuda",
+    alt_text: Annotated[str, typer.Option(
+        "--alt-text", help="Figure descriptions: claude (Anthropic API, needs ANTHROPIC_API_KEY), "
+                           "local (on-device model on the GPU, needs the docling extra) or none.")] = "claude",
 ) -> None:
     """Convert a PDF into an accessible HTML site in the output directory."""
     try:
@@ -70,7 +74,14 @@ def convert(
                 progress.update(tasks[stage], completed=done, total=total)
 
             summary = run_convert(pdf, output, password=password, page_images=page_images,
-                                  engine=engine, device=device, on_progress=update)
+                                  engine=engine, device=device, alt_text=alt_text,
+                                  on_progress=update)
+    except ProviderUnavailable as e:
+        err.print(f"[red]{e}[/red]")
+        raise typer.Exit(2)
+    except ValueError as e:
+        err.print(f"[red]{e}[/red]")
+        raise typer.Exit(2)
     except pikepdf.PasswordError:
         err.print(f"[red]{pdf} is encrypted; pass --password.[/red]")
         raise typer.Exit(2)
@@ -86,8 +97,17 @@ def convert(
                   f"{s['tables']} tables; "
                   f"index.html {s['index_bytes'] // 1024} KB, "
                   f"largest chunk {s['largest_chunk_bytes'] // 1024} KB")
-    if s["review"]:
-        console.print(f"[yellow]{s['review']} items need review[/yellow] (see {output}/review.json)")
+    a = s["alt_text"]
+    if s["figures"]:
+        console.print(f"Alt text ({a['provider']}): {a['described']} described, {a['cached']} from "
+                      f"cache, {a['decorative']} decorative, {a['failed']} failed")
+    for e in s["alt_text_errors"][:5]:
+        err.print(f"[yellow]  {e}[/yellow]")
+    if s["errors"]:
+        console.print(f"[red]{s['errors']} errors[/red] (figures without alt text; "
+                      f"see {output}/review.json)")
+    if s["warnings"]:
+        console.print(f"[yellow]{s['warnings']} warnings[/yellow] (see {output}/review.json)")
     console.print("Time: " + ", ".join(f"{k} {v}s" for k, v in s["seconds"].items()))
 
 
