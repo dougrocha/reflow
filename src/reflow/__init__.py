@@ -1,2 +1,1 @@
-def main() -> None:
-    print("Hello from reflow!")
+"""reflow: turn PDFs into accessible HTML."""

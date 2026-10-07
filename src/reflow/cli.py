@@ -1,0 +1,85 @@
+"""Command-line interface."""
+
+from __future__ import annotations
+
+from collections import Counter
+from pathlib import Path
+from typing import Annotated
+
+import pikepdf
+import typer
+from rich.console import Console
+from rich.progress import Progress
+from rich.table import Table
+
+from reflow.ingest import ingest
+from reflow.model import Document
+
+app = typer.Typer(no_args_is_help=True, help="Turn PDFs into accessible HTML.")
+err = Console(stderr=True)
+
+
+@app.callback()
+def _main() -> None:
+    """Keeps `inspect` a subcommand even while it is the only one."""
+
+
+@app.command()
+def inspect(
+    pdf: Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)],
+    password: Annotated[str, typer.Option(help="Password for encrypted PDFs.")] = "",
+    as_json: Annotated[bool, typer.Option("--json", help="Print the document model as JSON.")] = False,
+    output: Annotated[Path | None, typer.Option("-o", "--output", help="Write JSON to a file.")] = None,
+) -> None:
+    """Read a PDF's metadata and classify each page."""
+    try:
+        with Progress(console=err, transient=True) as progress:
+            task = progress.add_task("Reading pages", total=None)
+            doc = ingest(pdf, password,
+                         on_page=lambda done, total: progress.update(task, completed=done,
+                                                                     total=total))
+    except pikepdf.PasswordError:
+        err.print(f"[red]{pdf} is encrypted; pass --password.[/red]")
+        raise typer.Exit(2)
+    except pikepdf.PdfError as e:
+        err.print(f"[red]Could not open {pdf}: {e}[/red]")
+        raise typer.Exit(1)
+
+    if output:
+        output.write_text(doc.to_json(), encoding="utf-8")
+        err.print(f"Wrote {output}")
+    if as_json:
+        print(doc.to_json())
+    elif not output:
+        _print_summary(doc)
+
+
+def _print_summary(doc: Document) -> None:
+    m = doc.meta
+    console = Console()
+
+    def yes_no(ok: bool) -> str:
+        return "[green]yes[/green]" if ok else "[red]no[/red]"
+
+    def value(v: object) -> str:
+        return str(v) if v else "[red]missing[/red]"
+
+    table = Table(title=m["filename"], show_header=False, title_justify="left")
+    table.add_column(style="bold")
+    table.add_column()
+    table.add_row("Title", value(m["title"]))
+    table.add_row("Language", value(m["lang"]))
+    table.add_row("Pages", str(m["page_count"]))
+    table.add_row("PDF version", m["pdf_version"])
+    table.add_row("Producer", m["producer"] or "-")
+    table.add_row("Tagged", yes_no(m["tagged"]))
+    table.add_row("Structure tree", yes_no(m["has_struct_tree"]))
+    table.add_row("Shows title in window", yes_no(m["display_doc_title"]))
+    table.add_row("Encrypted", "yes" if m["encrypted"] else "no")
+    table.add_row("Assistive tech allowed", yes_no(m["allows_accessibility"]))
+    if m["repair_warnings"]:
+        table.add_row("Repair warnings", f"[yellow]{m['repair_warnings']}[/yellow]")
+    console.print(table)
+
+    kinds = Counter(p.kind.value for p in doc.pages)
+    console.print("Pages by kind: " + ", ".join(f"{k} {n}" for k, n in kinds.most_common()))
