@@ -1,6 +1,7 @@
 from reflow.extract import Line
 from reflow.extract.tables import (
     TableData,
+    _is_entry_box,
     aligned_tables,
     merge_tables,
 )
@@ -70,6 +71,17 @@ def test_two_columns_of_words_without_rules_are_not_a_table():
     lines += [_text(320.0, 100.0 + 12 * i, f"Right column line {i} of running text", size=10.0)
               for i in range(5)]
     assert aligned_tables(1, lines, PAGE_WIDTH) == []
+
+
+def test_empty_form_boxes_are_dropped():
+    ssn = [["Social security number"], ["", "", "", "", "", "", "", "", ""]]
+    ein = [["Employer identification number", None, None], ["", "–", ""]]
+    assert _is_entry_box(ssn)
+    assert _is_entry_box(ein)
+
+
+def test_a_table_with_data_is_kept():
+    assert not _is_entry_box([["Year", "Revenue"], ["2024", "$10"], ["Total", ""]])
 
 
 def test_table_node_records_how_the_table_was_found():

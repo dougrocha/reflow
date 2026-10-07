@@ -528,6 +528,8 @@ def find_tables(path: Path, pages: Iterable[int]) -> dict[int, list[TableData]]:
                         continue
                     if not any(c for row in rows for c in row):
                         continue
+                    if _is_entry_box(rows):
+                        continue  # form boxes for digits: no data to tabulate
                     x0, top, x1, bottom = table.bbox
                     cols = max(len(r) for r in rows)
                     found.setdefault(n, []).append(TableData(
@@ -537,6 +539,15 @@ def find_tables(path: Path, pages: Iterable[int]) -> dict[int, list[TableData]]:
             finally:
                 page.close()
     return found
+
+
+def _is_entry_box(rows: list[list[str | None]]) -> bool:
+    """A form's entry boxes (SSN or EIN digits): at most a label, and empty cells below it.
+    A dash in a box is a separator between digit groups, not data."""
+    def empty(c: str | None) -> bool:
+        return not c or set(c) <= set("-–—−")
+    filled = [c for row in rows for c in row if not empty(c)]
+    return len(filled) <= 1 or all(empty(c) for row in rows[1:] for c in row)
 
 
 def _clean(cell: str | None) -> str | None:
