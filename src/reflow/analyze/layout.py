@@ -21,6 +21,7 @@ from reflow.model import BBox, Node, Role, Source
 MARGIN = 0.1
 # A margin line repeating (digits ignored) on this share of pages is a running header.
 REPEAT_SHARE = 0.25
+MIN_RUNNING_REPEATS = 10
 PAGE_NUMBER = re.compile(r"^(page\s*)?([0-9]+|[ivxlcdm]+)(\s*(of|/)\s*[0-9]+)?$", re.I)
 
 # Headings: at least this much larger than body text, or bold and short.
@@ -48,6 +49,10 @@ MAX_DRAWING_TEXT = 0.3
 # Short lines (labels) this close to a vector figure belong to it.
 LABEL_DISTANCE = 12.0
 LABEL_MAX_CHARS = 20
+# A shape with this many prose-length lines (≥ PROSE_CHARS) inside is a backdrop behind
+# text (shaded boxes, header bars, side tabs), not a figure.
+PROSE_LINES = 3
+PROSE_CHARS = 20
 # A caption this close above or below a figure (and overlapping it horizontally) is its.
 CAPTION_DISTANCE = 40.0
 
@@ -100,11 +105,14 @@ def _margin_key(line: Line, page_height: float) -> str | None:
     return re.sub(r"\d+", "#", " ".join(line.text.lower().split()))
 
 
-def find_artifacts(pages: list[PageContent]) -> set[int]:
+def find_artifacts(pages: list[PageContent], body: float | None = None) -> set[int]:
     """ids of Line objects that are running headers/footers, page numbers or rotated.
 
     A margin line (digits ignored) is running text if it repeats on REPEAT_SHARE of all
-    pages, or on most pages between its first and last appearance (chapter footers).
+    pages, on most pages between its first and last appearance (chapter footers), or
+    at least MIN_RUNNING_REPEATS times (section titles repeated on a section's pages).
+    The first appearance of a heading-sized running line stays content: it is where
+    that section starts, so it belongs in the outline once.
     """
     seen: dict[str, list[int]] = {}
     for page in pages:
@@ -116,7 +124,8 @@ def find_artifacts(pages: list[PageContent]) -> set[int]:
         if len(nums) < 3:
             return False
         span = nums[-1] - nums[0] + 1
-        return len(nums) >= REPEAT_SHARE * len(pages) or len(nums) >= 0.5 * span
+        return (len(nums) >= REPEAT_SHARE * len(pages) or len(nums) >= 0.5 * span
+                or len(nums) >= MIN_RUNNING_REPEATS)
 
     artifacts = set()
     for page in pages:
@@ -128,7 +137,14 @@ def find_artifacts(pages: list[PageContent]) -> set[int]:
                 artifacts.add(id(line))  # rules and icons drawn with text: "____", "!"
                 continue
             key = _margin_key(line, page.height)
-            if key is not None and (running(key) or PAGE_NUMBER.match(line.text.strip())):
+            if key is None:
+                continue
+            if PAGE_NUMBER.match(line.text.strip()):
+                artifacts.add(id(line))
+            elif running(key):
+                first = seen[key][0] == page.number
+                if first and body is not None and line.size >= body * HEADING_SCALE:
+                    continue  # the section's opening title: keep it once
                 artifacts.add(id(line))
     return artifacts
 
@@ -416,9 +432,10 @@ def _area(b: BBox) -> float:
     return max(b[2] - b[0], 0) * max(b[3] - b[1], 0)
 
 
-def figure_boxes(page: PageContent, lines: list[Line]) -> list[BBox]:
+def figure_boxes(page: PageContent, lines: list[Line], body: float | None = None) -> list[BBox]:
     """Raster images and vector drawings that look like figures, with the text labels
-    inside them (axis labels, legends) folded into the figure's box."""
+    next to them (axis labels, legends) folded into the figure's box. `body` is the body
+    text size; labels are no larger than it."""
     area = page.width * page.height
     boxes = [b for b in page.images if MIN_FIGURE_AREA * area <= _area(b) < 0.9 * area]
     for d in page.drawings:
@@ -430,21 +447,27 @@ def figure_boxes(page: PageContent, lines: list[Line]) -> list[BBox]:
         if not MIN_DRAWING_AREA * area <= _area(box) < 0.9 * area:
             continue
         inside = [l for l in lines if _inside(l.bbox, box, slack=6)]
+        if sum(1 for l in inside if len(l.text.strip()) >= PROSE_CHARS) >= PROSE_LINES:
+            continue  # a backdrop: its text is content and stays text
         if sum(_area(l.bbox) for l in inside) < MAX_DRAWING_TEXT * _area(box):
-            boxes.append(_with_labels(box, lines))
+            boxes.append(_with_labels(box, lines, body))
     return boxes
 
 
-def _with_labels(box: BBox, lines: list[Line]) -> BBox:
-    """Grow a vector figure's box to take in nearby short labels (axis names, arrows)."""
+def _with_labels(box: BBox, lines: list[Line], body: float | None = None) -> BBox:
+    """Grow a vector figure's box to take in nearby short labels (axis names, arrows).
+    Distances are measured from the drawing itself, never from the grown box, so the
+    box can't chain through a column of short lines (phone numbers, "Language: ...")."""
     x0, top, x1, bottom = box
     for line in lines:
         text = line.text.strip()
         if len(text) > LABEL_MAX_CHARS or CAPTION.match(text):
             continue
+        if body is not None and line.size > body:
+            continue
         l = line.bbox
-        dx = max(x0 - l[2], l[0] - x1, 0)
-        dy = max(top - l[3], l[1] - bottom, 0)
+        dx = max(box[0] - l[2], l[0] - box[2], 0)
+        dy = max(box[1] - l[3], l[1] - box[3], 0)
         if dx <= LABEL_DISTANCE and dy <= LABEL_DISTANCE:
             x0, top, x1, bottom = min(x0, l[0]), min(top, l[1]), max(x1, l[2]), max(bottom, l[3])
     return (x0, top, x1, bottom)
@@ -461,8 +484,8 @@ def analyze(pages: list[PageContent],
     and per-page signals (reading-order split, figures, tables, blocks, short blocks)
     for callers that route hard pages elsewhere (reflow.analyze.hybrid)."""
     tables = tables or {}
-    artifacts = find_artifacts(pages)
     body = body_size(pages)
+    artifacts = find_artifacts(pages, body)
 
     # First pass: blocks per page, so heading styles can be ranked across the document.
     page_blocks: list[tuple[PageContent, list[Block], list[BBox], list[TableData], bool]] = []
@@ -472,7 +495,7 @@ def analyze(pages: list[PageContent],
         lines = [l for l in page.lines if id(l) not in artifacts
                  and not any(_inside(l.bbox, t.bbox, slack=2) for t in page_tables)]
         # A table's rules are drawings too; they mustn't become a picture of the table.
-        figures = [f for f in figure_boxes(page, lines)
+        figures = [f for f in figure_boxes(page, lines, body)
                    if not any(_overlap(f, t.bbox) > 0.5 * min(_area(f), _area(t.bbox))
                               for t in page_tables)]
         content = [l for l in lines if not any(_inside(l.bbox, f, slack=6) for f in figures)]

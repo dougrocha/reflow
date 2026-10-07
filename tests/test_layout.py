@@ -155,3 +155,44 @@ def test_tables_replace_their_text_and_take_their_caption(tmp_path):
     assert [c.role for c in header.children] == [Role.TH, Role.TH]
     assert [c.text for c in row.children] == ["2024", "$10"]
     assert total.children[0].attrs["colspan"] == 2
+
+
+def _line(x0, top, text, size=10.0):
+    from reflow.extract import Line
+    return Line(1, (x0, top, x0 + 6 * len(text), top + size * 1.2), text, size, False, False, "Helvetica")
+
+
+def test_shapes_behind_prose_are_backdrops_not_figures():
+    from reflow.analyze.layout import figure_boxes
+    from reflow.extract import Drawing, PageContent
+    backdrop = Drawing((30, 60, 330, 400), paths=8, rules=0)   # header bars and side tab
+    lines = [_line(40, 190 + 13 * i, text) for i, text in enumerate([
+        "Tamburro, Larry S, MD (M)", "4600 E Shea Blvd, Ste 100", "Phoenix, AZ 85028",
+        "(602) 955-8700", "Website: www.theintracare.com", "Language: Spanish"])]
+    page = PageContent(1, 612, 792, lines=lines, images=[], drawings=[backdrop])
+    assert figure_boxes(page, lines, body=10.0) == []
+
+
+def test_label_absorption_does_not_chain_through_short_lines():
+    from reflow.analyze.layout import figure_boxes
+    from reflow.extract import Drawing, PageContent
+    chart = Drawing((100, 100, 300, 250), paths=30, rules=4)
+    label = _line(120, 255, "iter. (1e4)")                       # 5pt below the chart
+    column = [_line(120, 268 + 13 * i, t) for i, t in enumerate(  # each 1pt below the last
+        ["Phoenix, AZ 85029", "(602) 569-5437", "com", "Language: English"])]
+    page = PageContent(1, 612, 792, lines=[label, *column], images=[], drawings=[chart])
+    [box] = figure_boxes(page, page.lines, body=10.0)
+    assert box[3] == label.bottom  # took the axis label, not the column below it
+
+
+def test_section_title_repeated_on_its_pages_is_kept_once(tmp_path):
+    # An 18pt section title on every third page of a 60-page document: 10 copies, which
+    # is under a quarter of the pages and under half of its 28-page span, but enough
+    # repeats to be running text. The first copy stays, as the section's heading.
+    pages = [[body(100, f"Listing {n}.")] for n in range(60)]
+    for n in range(10, 40, 3):
+        pages[n].insert(0, (72, 25, 18, "Hospitals and Laboratories", "B"))
+    nodes = layout(tmp_path, pages)
+    titles = [n for n in nodes if n.text == "Hospitals and Laboratories"]
+    assert [n.role == Role.ARTIFACT for n in titles] == [False] + [True] * 9
+    assert titles[0].page == 11 and titles[0].role.startswith("h")
