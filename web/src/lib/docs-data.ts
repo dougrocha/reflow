@@ -1,6 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { normalizeManifest } from "@/reflow/core";
 import type { ReviewItem } from "@/lib/review";
+import type { InspectNode } from "@/components/LayoutInspector";
 
 // Reads of the converted documents in public/docs/<slug>/. The output only changes when
 // `bun run docs:build` runs, so each read is cached; restart `next dev` after rebuilding.
@@ -21,6 +23,16 @@ export async function pageCount(slug: string): Promise<number | null> {
 // size; for older output they are read from document.json, only when there are items.
 export async function reviewItems(slug: string): Promise<ReviewItem[] | null> {
   "use cache";
+  const items = await reviewItemsRaw(slug);
+  if (!items) return null;
+  const labels = await printedLabels(slug);
+  return items.map((item) => ({
+    ...item,
+    pageLabel: item.page ? (labels[item.page - 1] ?? null) : null,
+  }));
+}
+
+async function reviewItemsRaw(slug: string): Promise<ReviewItem[] | null> {
   const dir = join(process.cwd(), "public/docs", slug);
   let review: Omit<ReviewItem, "bbox" | "pageSize">[];
   try {
@@ -55,4 +67,71 @@ export async function reviewItems(slug: string): Promise<ReviewItem[] | null> {
   } catch {
     return review.map((item) => ({ ...item, bbox: null, pageSize: null }));
   }
+}
+
+/**
+ * The number each page prints, in page order (index 0 is page 1). The manifest gives the
+ * label of every page; the empty list means the manifest is missing.
+ */
+export async function printedLabels(slug: string): Promise<string[]> {
+  "use cache";
+  try {
+    const raw = JSON.parse(await readFile(join(process.cwd(), "public/docs", slug, "manifest.json"), "utf8"));
+    return normalizeManifest(raw).pages.map((p) => p.label);
+  } catch {
+    return [];
+  }
+}
+
+// document.json is parsed once per document and kept for the life of the server process: the
+// largest sample is 12 MB, and parsing it for every page the inspector shows cost ~0.14 s a page.
+export type DocumentIndex = {
+  pageCount: number;
+  pages: Map<number, { width: number; height: number; nodes: InspectNode[] }>;
+};
+const documentIndexes = new Map<string, Promise<DocumentIndex>>();
+
+export function documentIndex(slug: string): Promise<DocumentIndex> {
+  let pending = documentIndexes.get(slug);
+  if (!pending) {
+    pending = buildDocumentIndex(slug);
+    documentIndexes.set(slug, pending);
+    pending.catch(() => documentIndexes.delete(slug)); // allow a retry
+  }
+  return pending;
+}
+
+async function buildDocumentIndex(slug: string): Promise<DocumentIndex> {
+  const document = JSON.parse(await readFile(join(process.cwd(), "public/docs", slug, "document.json"), "utf8"));
+  const pages: DocumentIndex["pages"] = new Map();
+  for (const p of document.pages as { number: number; width: number; height: number }[]) {
+    pages.set(p.number, { width: p.width, height: p.height, nodes: [] });
+  }
+  const walk = (node: {
+    id: string;
+    role: string;
+    page?: number | null;
+    bbox?: number[];
+    source?: string;
+    confidence?: number;
+    text?: string;
+    attrs?: Record<string, unknown>;
+    children?: unknown[];
+  }) => {
+    const page = node.page != null ? pages.get(node.page) : undefined;
+    if (page && node.bbox) {
+      page.nodes.push({
+        id: node.id,
+        role: node.role,
+        bbox: node.bbox,
+        source: node.source ?? "unknown",
+        confidence: node.confidence ?? 0,
+        text: node.text ?? "",
+        attrs: node.attrs ?? {},
+      });
+    }
+    for (const child of node.children ?? []) walk(child as typeof node);
+  };
+  walk(document.root);
+  return { pageCount: document.pages.length, pages };
 }

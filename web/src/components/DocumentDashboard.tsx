@@ -15,6 +15,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { groupByType, inspectUrl, issueType, orderedItems, type ReviewItem, viewerUrl } from "@/lib/review";
+import { pageText } from "@/lib/pages";
 
 export type DashboardDoc = {
   slug: string;
@@ -46,7 +47,7 @@ function PageViewer({
     <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
       <DialogHeader>
         <DialogTitle>
-          {doc.title}, page {page}
+          {doc.title}, page {pageText(page, item.pageLabel)}
         </DialogTitle>
         <DialogDescription>
           {issueType(item)} · item {index + 1} of {items.length}
@@ -84,7 +85,7 @@ function PageViewer({
 
       <div className="space-y-1 text-sm">
         <p>
-          Page {item.page ?? "?"} · {item.role} · {Math.round(item.confidence * 100)}% confidence ·{" "}
+          Page {item.page ? pageText(item.page, item.pageLabel) : "?"} · {item.role} · {Math.round(item.confidence * 100)}% confidence ·{" "}
           {item.source}
         </p>
         {item.description || item.alt || item.text ? (
@@ -185,7 +186,7 @@ function DocumentCard({ doc }: { doc: DashboardDoc }) {
                     {group.map((item) => (
                       <li key={item.id} className="flex flex-wrap items-center gap-2">
                         <span>
-                          Page {item.page ?? "?"} · {item.role} ·{" "}
+                          Page {item.page ? pageText(item.page, item.pageLabel) : "?"} · {item.role} ·{" "}
                           {Math.round(item.confidence * 100)}% confidence
                           {item.description || item.alt || item.text ? (
                             <span className="block text-muted-foreground">

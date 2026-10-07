@@ -103,6 +103,7 @@ export function LayoutInspector({
   prevPageHref,
   nextPageHref,
   pagesWithIssues,
+  pageLabel,
 }: {
   slug: string;
   /** Output directory of the document, for the transcript, e.g. "/docs/resnet/". */
@@ -120,7 +121,8 @@ export function LayoutInspector({
   review: ReviewBar;
   prevPageHref: string | null;
   nextPageHref: string | null;
-  pagesWithIssues: { page: number; count: number }[];
+  pagesWithIssues: { page: number; count: number; label: string | null }[];
+  pageLabel: string | null;
 }) {
   const router = useRouter();
   const [showLines, setShowLines] = useState(false);
@@ -175,6 +177,7 @@ export function LayoutInspector({
           <PageNav
             slug={slug}
             page={page}
+            pageLabel={pageLabel}
             pageCount={pageCount}
             prevPageHref={prevPageHref}
             nextPageHref={nextPageHref}

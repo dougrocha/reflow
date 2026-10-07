@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
+import { pageText } from "@/lib/pages";
 import { CARD_CLASS as CARD, TRANSCRIPT_CLASS as TRANSCRIPT } from "./transcript-style";
 import { ViewModeToggle } from "./ViewModeToggle";
 
@@ -219,12 +220,12 @@ function PageJump({ current, count, onGo }: { current: number; count: number; on
   return (
     <form className="flex items-center gap-1.5 text-sm"
           onSubmit={(e) => { e.preventDefault(); const n = parseInt(value, 10); if (n) onGo(n); setValue(""); }}>
-      <Label htmlFor={id} className="sr-only">Go to page</Label>
+      <Label htmlFor={id} className="sr-only">Go to PDF page number</Label>
       <Input id={id} inputMode="numeric" pattern="[0-9]*" placeholder={String(current)}
              value={value} onChange={(e) => setValue(e.target.value)}
              className="h-7 w-16 text-right tabular-nums" />
       <span aria-hidden="true">/ {count}</span>
-      <span className="sr-only">of {count}. Current page {current}.</span>
+      <span className="sr-only">of {count}. Current PDF page {current}.</span>
     </form>
   );
 }
@@ -237,7 +238,7 @@ function PageCard({ page, base, mode, html, count }: {
     <div className="mx-auto w-full max-w-[50rem] [content-visibility:auto]" data-page={page.number}
          style={{ containIntrinsicSize: `auto ${mode === "original" ? 1000 : 700}px` }}>
       <p className="mb-2 scroll-mt-4 text-center text-sm text-muted-foreground" data-page-label>
-        Page {page.label}<span className="sr-only"> of {count}</span>
+        Page {pageText(page.number, page.label)}<span className="sr-only"> of {count}</span>
       </p>
       {mode === "original" ? (
         page.image ? (
@@ -245,10 +246,10 @@ function PageCard({ page, base, mode, html, count }: {
           <img className={cn("block h-auto w-full bg-white", CARD)} src={resolve(base, page.image)}
                style={{ aspectRatio: ratio }}
                width={page.width} height={page.height} loading="lazy" decoding="async"
-               alt={`Image of original page ${page.label}. Switch to the accessible transcript view to read its text.`} />
+               alt={`Image of original page ${pageText(page.number, page.label)}. Switch to the accessible transcript view to read its text.`} />
         ) : <p className={cn("m-0 p-6 text-muted-foreground italic", CARD)}>No image of this page.</p>
       ) : html === undefined ? (
-        <div aria-busy="true" className={cn("min-h-96", CARD)}><span className="sr-only">Loading page {page.label}…</span></div>
+        <div aria-busy="true" className={cn("min-h-96", CARD)}><span className="sr-only">Loading page {pageText(page.number, page.label)}…</span></div>
       ) : html.trim() ? (
         <div className={cn(CARD, "p-[clamp(1rem,4vw,2.25rem)]", TRANSCRIPT)} dangerouslySetInnerHTML={{ __html: html }} />
       ) : (
