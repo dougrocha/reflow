@@ -231,3 +231,19 @@ def test_program_style_reads_embedded_weight_and_slant():
     struct.pack_into(">H", head, 44, 2)  # macStyle italic bit
     assert program_style(_truetype({b"OS/2": bytes(os2), b"head": bytes(head)})) == (700, True)
     assert program_style(b"OTTO-CFF-not-truetype") == (None, False)
+
+
+def test_tracked_text_is_not_split_into_characters(tmp_path):
+    # 16 pt of letter spacing on 8 pt type: every gap is wider than 1.5 font sizes, but the
+    # run's own spacing is the norm, so the heading stays one line.
+    [line] = _page_with_font(tmp_path, "Helvetica",
+                             b"BT /F1 8 Tf 16 Tc 72 700 Td (Schedule A Form 1040) Tj ET")
+    assert line.text == "Schedule A Form 1040"
+
+
+def test_gap_between_separate_text_objects_still_splits(tmp_path):
+    # Two separately placed labels, 23 pt apart: tracking only comes from one show operator.
+    first, second = _page_with_font(
+        tmp_path, "Helvetica",
+        b"BT /F1 8 Tf 72 700 Td (0) Tj ET\nBT /F1 8 Tf 100 700 Td (1) Tj ET")
+    assert (first.text, second.text) == ("0", "1")
