@@ -234,7 +234,15 @@ export function PagePanel({
         <div
           ref={surface}
           className="relative mx-auto overflow-hidden rounded-md bg-white shadow-sm ring-1 ring-foreground/10"
-          style={{ width: surfaceWidth, aspectRatio: `${width} / ${height}` }}
+          style={{
+            width: surfaceWidth,
+            aspectRatio: `${width} / ${height}`,
+            // Room to scroll past the page's far edges, so a point near the bottom or right can
+            // stay under the cursor while zooming. Only when the page overflows, so a page that
+            // fits stays centred.
+            marginRight: surfaceWidth + PAD > box.w ? box.w : undefined,
+            marginBottom: box.h,
+          }}
         >
           <PageImage key={image} src={image} alt={`Page ${pageText} of ${title}`} />
           {trace && showLines ? <LinesLayer trace={trace} width={width} height={height} /> : null}
