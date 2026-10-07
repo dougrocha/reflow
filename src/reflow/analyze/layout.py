@@ -819,13 +819,11 @@ def analyze(pages: list[PageContent],
             }
         if trace is not None:
             trace.setdefault("pages", {})[page.number] = {
-                "lines": [{"bbox": list(l.bbox), "text": l.text, "size": l.size, "bold": l.bold,
-                           "italic": l.italic, "artifact": reasons.get(id(l))}
-                          for l in page.lines],
+                "lines": [{"bbox": list(l.bbox), "text": l.text, "size": l.size,
+                           "artifact": reasons.get(id(l))} for l in page.lines],
                 "split": SPLIT_NAMES[columns],
                 "gutters": [list(g) for g in _gaps([(l.x0, l.x1) for l in content], MIN_GUTTER)]
                 if content else [],
-                "figures": [list(f) for f in figures],
             }
         page_blocks.append((page, blocks, figures, page_tables, columns))
         styles.update(s for b in blocks if (s := heading_style(b, body, blocks)))
