@@ -142,3 +142,15 @@ def test_index_entries_with_dot_leaders_are_not_a_table():
         lines.append(_text(40.0, y, f"Abrams, Madison G, PA . . . . . . . . 24{i}", size=9.0))
         lines.append(_text(300.0, y, f"Amend, Rance , FNP . . . . . . . . 7{i}", size=9.0))
     assert aligned_tables(1, lines, PAGE_WIDTH) == []
+
+
+def test_a_label_running_into_a_number_column_loses_no_text():
+    # The first line's 2023 value sits inline after its leader dots, so the label runs out
+    # into the number column. The label cells must not vanish from a table that keeps going.
+    lines = _schedule(100.0)
+    lines.append(_text(36.0, 134.0, "1231"))
+    lines.append(_text(58.0, 134.0, "Disbursements: Direct loan disbursements "
+                       + "." * 60 + " 13,360,421"))
+    tables = aligned_tables(1, lines, PAGE_WIDTH)
+    kept = " ".join(c or "" for t in tables for row in t.rows for c in row)
+    assert "13,360,421" in kept or tables == []

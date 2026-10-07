@@ -431,6 +431,8 @@ def _table(page: int, run: list[_Row], rules: Sequence[BBox]) -> TableData | Non
             k = _assign(cell, columns)
             if k is not None:
                 by.setdefault(k, []).append(cell)
+            elif any(ch.isalnum() for ch in cell.text):
+                return None  # text in no column would vanish from the page: keep it as prose
         placed.append(by)
     used = sorted({k for by in placed for k in by})
     cols = [columns[k] for k in used]
