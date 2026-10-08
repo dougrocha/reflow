@@ -37,7 +37,40 @@ TOC_MAX_INLINE = 400  # past this many entries, inline contents only lists h2
 REVIEW_THRESHOLD = 0.5
 
 HEADINGS = {Role.H1: 1, Role.H2: 2, Role.H3: 3, Role.H4: 4, Role.H5: 5, Role.H6: 6}
-ROMAN = re.compile(r"^[ivxlcdm]+$")
+# Roman numerals up to 39 (the list markers the layout reads: "i" to "xxxix").
+ROMAN_NUMERAL = re.compile(r"^x{0,3}(ix|iv|v?i{0,3})$", re.I)
+ROMAN_VALUE = {"i": 1, "v": 5, "x": 10}
+
+
+def _is_legal_label(marker: str) -> bool:
+    """A parenthesized label as printed: "(a)", "(1)", "(A)", "(ii)"."""
+    return marker.startswith("(") and marker.endswith(")")
+
+
+def _roman_value(token: str) -> int | None:
+    """The value of a roman numeral token ("iv" is 4), or None when it is not one."""
+    if not token or not ROMAN_NUMERAL.match(token):
+        return None
+    vals = [ROMAN_VALUE[c] for c in token.lower()]
+    return sum(-v if i + 1 < len(vals) and v < vals[i + 1] else v for i, v in enumerate(vals))
+
+
+def _ordered_attrs(markers: list[str]) -> str:
+    """The type and start of an ordered list from its printed markers: "3." starts at 3, "iv."
+    is roman from 4, "c." is the letter from 3. A lone "i" is a letter unless "ii" follows it."""
+    token = (markers[0] if markers else "").strip("().")
+    if token.isdigit():
+        return f' start="{int(token)}"' if token != "1" else ""
+    value = _roman_value(token)
+    if value is not None and (len(token) > 1 or (len(markers) > 1 and
+                                                  _roman_value(markers[1].strip("().")) == 2)):
+        kind = "i" if token.islower() else "I"
+        return f' type="{kind}"' + (f' start="{value}"' if value != 1 else "")
+    if len(token) == 1 and token.isalpha():
+        kind = "a" if token.islower() else "A"
+        start = ord(token.lower()) - 96
+        return f' type="{kind}"' + (f' start="{start}"' if start != 1 else "")
+    return ""
 
 
 @dataclass
@@ -182,12 +215,15 @@ class NodeRenderer:
         dir_attr = self._dir(node.text or " ".join(lines or []))
         return f'<p{css}{dir_attr} data-node="{escape(node.id)}">{text}{status(node)}</p>'
 
-    def _item(self, node: Node) -> str:
-        # An item may hold a nested list: its sub-entries, or lettered sub-items.
+    def _item(self, node: Node, label: bool = False) -> str:
+        # An item may hold a nested list: its sub-entries, or lettered sub-items. In a legal
+        # list (see _list) the item shows its printed label as text, so "(ii)" stays "(ii)".
         nested = "".join(self._list(c) for c in node.children if c.role == Role.LIST)
         if not node.attrs.get("contents"):
+            shown = (f'<span class="marker">{escape(node.attrs.get("marker", ""))}</span> '
+                     if label and node.attrs.get("marker") else "")
             return (f'<li{self._dir(node.text or "")} data-node="{escape(node.id)}">'
-                    f'{linkify(node.text or "")}{status(node)}{nested}</li>')
+                    f'{shown}{linkify(node.text or "")}{status(node)}{nested}</li>')
         # A contents entry: the title, then its page number (linked when it is a page here).
         ref = node.attrs.get("page_ref", "")
         target = self.page_of_label.get(ref)
@@ -195,21 +231,17 @@ class NodeRenderer:
         return f'<li data-node="{escape(node.id)}">{escape(node.text or "")} {number}{nested}</li>'
 
     def _list(self, node: Node) -> str:
-        items = "".join(self._item(c) for c in node.children if c.role == Role.LI)
         if not node.attrs.get("ordered"):
+            items = "".join(self._item(c) for c in node.children if c.role == Role.LI)
             return f'<ul data-node="{escape(node.id)}">{items}</ul>'
-        attrs = ""
-        marker = (node.children[0].attrs.get("marker", "") if node.children else "").strip("().")
-        if marker.isdigit():
-            if marker != "1":
-                attrs = f' start="{int(marker)}"'
-        elif ROMAN.match(marker.lower()) and marker.lower() in ("i", "v", "x"):
-            attrs = ' type="i"' if marker.islower() else ' type="I"'
-        elif len(marker) == 1 and marker.isalpha():
-            attrs = ' type="a"' if marker.islower() else ' type="A"'
-            if marker.lower() != "a":
-                attrs += f' start="{ord(marker.lower()) - 96}"'
-        return f'<ol{attrs} data-node="{escape(node.id)}">{items}</ol>'
+        markers = [c.attrs.get("marker", "") for c in node.children if c.role == Role.LI]
+        if markers and _is_legal_label(markers[0]):
+            # A legal list keeps each label as printed, shown as text (see _item): the browser
+            # would number "(a)" as "a." and "(1)" as "1.", and would not restart a nested run.
+            items = "".join(self._item(c, label=True) for c in node.children if c.role == Role.LI)
+            return f'<ol class="legal" role="list" data-node="{escape(node.id)}">{items}</ol>'
+        items = "".join(self._item(c) for c in node.children if c.role == Role.LI)
+        return f'<ol{_ordered_attrs(markers)} data-node="{escape(node.id)}">{items}</ol>'
 
     def _table(self, node: Node) -> str:
         caption = next((c for c in node.children if c.role == Role.CAPTION), None)

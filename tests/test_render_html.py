@@ -322,6 +322,48 @@ def test_a_list_item_renders_its_nested_list_inside_it(tmp_path):
     assert '<li>If you lived with<ol type="a"><li>You can&#39;t claim</li></ol></li>' in markup
 
 
+def test_legal_labels_are_shown_as_printed(tmp_path):
+    # Rule 4(a): (a) > (1) > (A). The browser would number these "a.", "1.", "A.", so each label
+    # is text in the item, and the list draws no numbers of its own.
+    def item(marker, text, *children):
+        return Node(Role.LI, page=1, text=text, attrs={"marker": marker}, children=list(children))
+    lettered = Node(Role.LIST, page=1, attrs={"ordered": True}, children=[
+        item("(A)", "name the court;"), item("(B)", "be directed to the defendant.")])
+    doc = doc_with([
+        Node(Role.LIST, page=1, attrs={"ordered": True}, children=[
+            item("(a)", "Contents.", Node(Role.LIST, page=1, attrs={"ordered": True}, children=[
+                item("(1)", "A summons must:", lettered)]))]),
+        Node(Role.LIST, page=1, attrs={"ordered": True}, children=[
+            item("(ii)", "a copy of the document;"), item("(iii)", "a computation of damages;")]),
+    ], pages=1)
+    _, index = write(tmp_path, doc)
+    markup = strip_nodes(index)
+    assert ('<ol class="legal" role="list"><li><span class="marker">(a)</span> Contents.'
+            '<ol class="legal" role="list"><li><span class="marker">(1)</span> A summons must:'
+            '<ol class="legal" role="list"><li><span class="marker">(A)</span> name the court;</li>'
+            '<li><span class="marker">(B)</span> be directed to the defendant.</li></ol>'
+            '</li></ol></li></ol>') in markup
+    assert ('<ol class="legal" role="list"><li><span class="marker">(ii)</span> a copy of the document;'
+            '</li><li><span class="marker">(iii)</span> a computation of damages;</li></ol>') in markup
+
+
+def test_roman_and_letter_runs_get_the_right_type_and_start(tmp_path):
+    def items(*markers):
+        return [Node(Role.LI, page=1, text=f"item {m}", attrs={"marker": m}) for m in markers]
+    doc = doc_with([
+        Node(Role.LIST, page=1, attrs={"ordered": True}, children=items("ii.", "iii.")),
+        Node(Role.LIST, page=1, attrs={"ordered": True}, children=items("i.", "ii.", "iii.")),
+        Node(Role.LIST, page=1, attrs={"ordered": True}, children=items("i.", "j.")),
+        Node(Role.LIST, page=1, attrs={"ordered": True}, children=items("IV.", "V.")),
+    ], pages=1)
+    _, index = write(tmp_path, doc)
+    markup = strip_nodes(index)
+    assert '<ol type="i" start="2"><li>item ii.</li>' in markup
+    assert '<ol type="i"><li>item i.</li>' in markup
+    assert '<ol type="a" start="9"><li>item i.</li>' in markup
+    assert '<ol type="I" start="4"><li>item IV.</li>' in markup
+
+
 def test_a_charts_folded_labels_stay_readable_text(tmp_path):
     fig = Node(Role.FIGURE, page=1, bbox=(0, 0, 10, 10), confidence=0.2,
                attrs={"needs": "alt", "labels": ["Mortality", "20 <5%"]})
