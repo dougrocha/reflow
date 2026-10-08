@@ -127,6 +127,29 @@ def test_manifest_lists_pages_chunks_and_contents(tmp_path):
     m2 = json.loads((tmp_path / "manifest.json").read_text())
     assert m2["labelOffset"] == 2 and m2["images"] is False and m2["pages"] == {}
 
+def test_manifest_gives_each_page_its_transcript_size(tmp_path):
+    """"text" holds [characters, blocks, lines] per page: list items and table rows are
+    blocks, a paragraph that breaks its lines counts each line, the H1 title and artifacts
+    are not printed, and a page with no text is [0, 0, 0]."""
+    table = Node(Role.TABLE, page=3, children=[
+        Node(Role.CAPTION, page=3, text="Fees"),
+        Node(Role.TR, page=3, children=[Node(Role.TD, page=3, text="ab"),
+                                        Node(Role.TD, page=3, text="c")])])
+    doc = doc_with([
+        Node(Role.H1, page=1, text="Title"),
+        Node(Role.H2, page=1, text="Overview"),
+        Node(Role.P, page=1, text="ab cd", attrs={"lines": ["ab", "cd"]}),
+        Node(Role.ARTIFACT, page=1, text="Page 1"),
+        Node(Role.LIST, page=2, attrs={"ordered": False}, children=[
+            Node(Role.LI, page=2, text="xy", attrs={"marker": "•"}),
+            Node(Role.LI, page=2, text="z", attrs={"marker": "•"})]),
+        table,
+    ], pages=4)
+    render_html(doc, "Annual Report", tmp_path)
+    m = json.loads((tmp_path / "manifest.json").read_text())
+    assert m["text"] == [[13, 2, 3], [3, 2, 2], [7, 2, 2], [0, 0, 0]]
+
+
 def test_manifest_holds_top_level_contents_only_when_large(tmp_path, monkeypatch):
     monkeypatch.setattr(render, "TOC_MAX_INLINE", 3)
     nodes = [Node(Role.H2, page=1, text="Section")] + [

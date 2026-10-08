@@ -31,6 +31,43 @@ type Props = {
 // Outline depth shown in the contents.
 const OUTLINE_DEPTH = 3;
 
+// Page cards reserve their height before the page loads, so the scrollbar is honest. The
+// estimate is the card's whole height, page label included, as its contain-intrinsic-size.
+// The browser keeps the real height once a card has rendered (the `auto` keyword). Cards are
+// shrink-0: a skipped card would otherwise shrink to 0 in the flex column.
+const ORIGINAL_MAX_PX = 1024; // 64rem: the width of an original page
+const TRANSCRIPT_MAX_PX = 768; // 48rem: the width of the transcript column
+const LABEL_PX = 28; // the page label: a 20px line and its 8px margin
+// Transcript height, fitted on 40 rendered pages (20 each from p17 and pima-directory): a
+// body line is 16px at line-height 1.75; text takes wrapPx × characters ÷ the column's inner
+// width; each block adds blockPx; restPx is the fitted intercept with the card padding taken
+// out (negative, because the line count already covers part of what the wrap term measures).
+const TRANSCRIPT_MODEL = { linePx: 28, wrapPx: 213, blockPx: 11, restPx: -310, minPx: 120 };
+// The fixed transcript height used before per-page sizes existed (manifests without "text").
+const FALLBACK_TRANSCRIPT_PX = 700;
+// The skeleton's lines: a few, spread over the estimated height.
+const SKELETON_WIDTHS = [100, 96, 91, 100, 58, 100, 94, 88, 100, 72];
+const SKELETON_MAX_LINES = 10;
+
+/** Estimated height of a page card in px, page label included. */
+function estimateCardHeight(page: ManifestPage, mode: ViewMode, contentWidth: number): number {
+  if (mode === "original") {
+    // The image has the page's own aspect ratio, so this is exact once the card is laid out.
+    const width = Math.min(ORIGINAL_MAX_PX, contentWidth || ORIGINAL_MAX_PX);
+    return Math.round(LABEL_PX + width * (page.height / page.width));
+  }
+  if (!page.text) return FALLBACK_TRANSCRIPT_PX;
+  const m = TRANSCRIPT_MODEL;
+  // The card's padding is clamp(1rem, 4vw, 2.25rem).
+  const viewport = typeof window === "undefined" ? 1280 : window.innerWidth;
+  const pad = Math.min(36, Math.max(16, viewport * 0.04));
+  const column = Math.min(TRANSCRIPT_MAX_PX, contentWidth || TRANSCRIPT_MAX_PX);
+  const inner = column - 2 * pad;
+  const { chars, blocks, lines } = page.text;
+  const px = 2 * pad + m.linePx * lines + (m.wrapPx * chars) / inner + m.blockPx * blocks + m.restPx;
+  return Math.max(m.minPx, Math.round(px));
+}
+
 export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChange }: Props) {
   const doc = useReflowDocument(base);
   const { manifest, error, pages, ensurePage, loadAll, mode, setMode } = doc;
@@ -44,9 +81,19 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
   const [contentsOpen, setContentsOpen] = useState(false);
   const pickedFromSheet = useRef(false);
   const initialDone = useRef(false);
+  // The width of the scroller's content: page cards estimate their height from it.
+  const [contentWidth, setContentWidth] = useState(0);
 
   // Tell the page (the workspace header's view switch) which page is at the reading line.
   useEffect(() => { onPageChange?.(current); }, [current, onPageChange]);
+
+  useEffect(() => {
+    const root = scroller.current;
+    if (!root) return;
+    const sizer = new ResizeObserver(([entry]) => setContentWidth(Math.round(entry.contentRect.width)));
+    sizer.observe(root);
+    return () => sizer.disconnect();
+  }, []);
 
   // Load chunks as their pages come near, and track the page at the reading line.
   useEffect(() => {
@@ -211,7 +258,7 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
           {!manifest && <p aria-busy="true" className="p-8 text-muted-foreground">Loading document…</p>}
           {manifest?.pages.map((p) => (
             <PageCard key={p.number} page={p} base={base} mode={mode}
-                      html={pages[p.number]} count={manifest.pageCount} />
+                      html={pages[p.number]} count={manifest.pageCount} contentWidth={contentWidth} />
           ))}
         </div>
       </div>
@@ -295,16 +342,38 @@ function PageJump({ current, count, onGo }: { current: number; count: number; on
   );
 }
 
-function PageCard({ page, base, mode, html, count }: {
+/**
+ * A few grey lines, in the box a page's transcript will take. The pulse is motion, so it
+ * runs only when the user has not asked for reduced motion.
+ */
+function PageSkeleton({ height, label }: { height: number; label: string }) {
+  const lines = Math.max(3, Math.min(SKELETON_MAX_LINES, Math.floor((height - 32) / 28)));
+  return (
+    <div aria-busy="true" className={cn("overflow-hidden p-[clamp(1rem,4vw,2.25rem)]", CARD)} style={{ height }}>
+      <span className="sr-only">Loading page {label}…</span>
+      <div aria-hidden="true" className="flex flex-col gap-3.5 motion-safe:animate-pulse">
+        {Array.from({ length: lines }, (_, i) => (
+          <span key={i} className="block h-3 rounded bg-muted"
+                style={{ width: `${SKELETON_WIDTHS[i % SKELETON_WIDTHS.length]}%` }} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function PageCard({ page, base, mode, html, count, contentWidth }: {
   page: ManifestPage; base: string; mode: ViewMode; html: string | undefined; count: number;
+  contentWidth: number;
 }) {
   const ratio = `${page.width} / ${page.height}`;
+  const estimate = estimateCardHeight(page, mode, contentWidth);
+  const label = pageText(page.number, page.label);
   return (
-    <div className={cn("mx-auto w-full [content-visibility:auto]", mode === "original" ? "max-w-[64rem]" : "max-w-[48rem]")}
+    <div className={cn("mx-auto w-full shrink-0 [content-visibility:auto]", mode === "original" ? "max-w-[64rem]" : "max-w-[48rem]")}
          data-page={page.number}
-         style={{ containIntrinsicSize: `auto ${mode === "original" ? 1000 : 700}px` }}>
+         style={{ containIntrinsicSize: `auto ${estimate}px` }}>
       <p className="mb-2 scroll-mt-4 text-center type-small text-muted-foreground" data-page-label>
-        Page {pageText(page.number, page.label)}<span className="sr-only"> of {count}</span>
+        Page {label}<span className="sr-only"> of {count}</span>
       </p>
       {mode === "original" ? (
         page.image ? (
@@ -312,10 +381,10 @@ function PageCard({ page, base, mode, html, count }: {
           <img className={cn("block h-auto w-full bg-white", CARD)} src={resolve(base, page.image)}
                style={{ aspectRatio: ratio }}
                width={page.width} height={page.height} loading="lazy" decoding="async"
-               alt={`Image of original page ${pageText(page.number, page.label)}. Switch to the accessible transcript view to read its text.`} />
+               alt={`Image of original page ${label}. Switch to the accessible transcript view to read its text.`} />
         ) : <p className={cn("m-0 p-6 text-muted-foreground italic", CARD)}>No image of this page.</p>
       ) : html === undefined ? (
-        <div aria-busy="true" className={cn("min-h-96", CARD)}><span className="sr-only">Loading page {pageText(page.number, page.label)}…</span></div>
+        <PageSkeleton height={estimate - LABEL_PX} label={label} />
       ) : html.trim() ? (
         <div className={cn(CARD, "p-[clamp(1rem,4vw,2.25rem)]", TRANSCRIPT)} dangerouslySetInnerHTML={{ __html: html }} />
       ) : (
