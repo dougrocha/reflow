@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { BookOpenText, Download, FileText, ListTree, Printer, X } from "lucide-react";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { ArrowLeft, BookOpenText, Download, FileText, Keyboard, ListTree, Printer, X } from "lucide-react";
 import { resolve, type ManifestPage, type TocEntry } from "../core";
 import { useReflowDocument, type ViewMode } from "./useReflowDocument";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -12,8 +13,14 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/co
 import { ErrorState } from "@/components/app/error-state";
 import { cn } from "@/lib/utils";
 import { pageText } from "@/lib/pages";
+import { boxPercent, sectionRegion, type PageSource, type SourceRegion } from "@/lib/source-region";
 import { CARD_CLASS as CARD, TRANSCRIPT_CLASS as TRANSCRIPT } from "./transcript-style";
 import { ViewModeToggle } from "./ViewModeToggle";
+import { ShortcutsDialog } from "./ShortcutsDialog";
+import { FindBar } from "./FindBar";
+import { useFind } from "./useFind";
+import { clearMarks, markMatch } from "./find";
+import { shortcutFor } from "./shortcuts";
 
 type Props = {
   /** URL of a reflow output directory, e.g. "/docs/resnet/". */
@@ -26,10 +33,22 @@ type Props = {
   initialPage?: number;
   /** Called when the page at the reading line changes. */
   onPageChange?: (page: number) => void;
+  /**
+   * Where one page's layout comes from (see /api/source). When given, every transcript heading
+   * gets a "Show on page" button. Without it the buttons are left out.
+   */
+  pageSourceUrl?: (page: number) => string;
 };
+
+/** A section shown on its page image: the heading it came from and its region, if known. */
+type SourceView = { page: number; nodeId: string; text: string; region: SourceRegion | null };
+/** What the next view switch should do besides keeping the page. */
+type SwitchIntent = { say?: string; focusBack?: boolean; focusHeading?: boolean };
 
 // Outline depth shown in the contents.
 const OUTLINE_DEPTH = 3;
+// How long a heading stays outlined after a jump to it.
+const JUMP_MARK_MS = 1800;
 
 // Page cards reserve their height before the page loads, so the scrollbar is honest. The
 // estimate is the card's whole height, page label included, as its contain-intrinsic-size.
@@ -68,17 +87,33 @@ function estimateCardHeight(page: ManifestPage, mode: ViewMode, contentWidth: nu
   return Math.max(m.minPx, Math.round(px));
 }
 
-export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChange }: Props) {
+export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChange, pageSourceUrl }: Props) {
   const doc = useReflowDocument(base);
-  const { manifest, error, pages, ensurePage, loadAll, mode, setMode } = doc;
+  const { manifest, error, pages, ensurePage, readChunk, loadAll, mode, setMode } = doc;
   const fallbackId = useId();
   const headingId = titleId ?? `${fallbackId}-title`;
   const contentsId = `${fallbackId}-contents`;
   const scroller = useRef<HTMLDivElement>(null);
   const [current, setCurrent] = useState(initialPage ?? 1);
-  const [status, setStatus] = useState("");
+  // The live region's message. Setting the same text twice would change nothing in the DOM and
+  // so be silent; a trailing no-break space on every second message makes it a new announcement.
+  const [announcement, setAnnouncement] = useState({ text: "", n: 0 });
+  const say = useCallback((text: string) => setAnnouncement((a) => ({ text, n: a.n + 1 })), []);
+  // The heading just jumped to, outlined for a moment.
+  const jumpMark = useRef<{ el: HTMLElement; timer: number } | null>(null);
   const [loadingAll, setLoadingAll] = useState(false);
   const [contentsOpen, setContentsOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [findQuery, setFindQuery] = useState("");
+  const [findOpen, setFindOpen] = useState(false);
+  const [findFocus, setFindFocus] = useState(0);
+  const findInputRef = useRef<HTMLInputElement>(null);
+  const [source, setSource] = useState<SourceView | null>(null);
+  const intent = useRef<SwitchIntent | null>(null);
+  const sourceCache = useRef(new Map<number, Promise<PageSource | null>>());
+  const asideRef = useRef<HTMLElement>(null);
+  const pageInputRef = useRef<HTMLInputElement>(null);
   const pickedFromSheet = useRef(false);
   const initialDone = useRef(false);
   // The width of the scroller's content: page cards estimate their height from it.
@@ -102,22 +137,6 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
     events.forEach((e) => root.addEventListener(e, release, { passive: true }));
     return () => events.forEach((e) => root.removeEventListener(e, release));
   }, []);
-
-  // Switching between the transcript and the original pages keeps the page being read. The
-  // two views' cards differ in height, so the old scroll offset would land on another page;
-  // this runs before paint, so the wrong page is never shown. Focus stays on the switch.
-  useLayoutEffect(() => {
-    if (shownMode.current === mode) return;
-    shownMode.current = mode;
-    const root = scroller.current;
-    const page = currentRef.current;
-    const label = root?.querySelector<HTMLElement>(`[data-page="${page}"] [data-page-label]`);
-    if (!root || !label) return;
-    pinned.current = page;
-    label.scrollIntoView({ block: "start" });
-    ensurePage(page).catch(() => {});
-    setStatus(`${mode === "original" ? "Original pages" : "Accessible transcript"}, page ${page}.`);
-  }, [mode, ensurePage]);
 
   useEffect(() => {
     const root = scroller.current;
@@ -145,31 +164,175 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
     return () => { loader.disconnect(); reader.disconnect(); };
   }, [manifest, ensurePage]);
 
-  const goTo = useCallback(async (page: number, anchor?: string) => {
+  // Outline the heading just jumped to for ~1.8 s. The mark is an attribute on the heading
+  // (styled in transcript-style.ts): an outline plus a tint, still when motion is reduced.
+  const markJump = useCallback((el: HTMLElement) => {
+    if (jumpMark.current) {
+      window.clearTimeout(jumpMark.current.timer);
+      jumpMark.current.el.removeAttribute("data-jump");
+    }
+    el.setAttribute("data-jump", "");
+    const timer = window.setTimeout(() => {
+      el.removeAttribute("data-jump");
+      jumpMark.current = null;
+    }, JUMP_MARK_MS);
+    jumpMark.current = { el, timer };
+  }, []);
+  useEffect(() => () => {
+    if (jumpMark.current) window.clearTimeout(jumpMark.current.timer);
+  }, []);
+
+  // Switching between the transcript and the original pages keeps the page being read. The
+  // two views' cards differ in height, so the old scroll offset would land on another page;
+  // this runs before paint, so the wrong page is never shown. Focus stays on the switch,
+  // unless the switch came from "Show on page" or "Back to transcript".
+  useLayoutEffect(() => {
+    if (shownMode.current === mode) return;
+    shownMode.current = mode;
+    const root = scroller.current;
+    const intended = intent.current;
+    intent.current = null;
+    // Coming back from a section shown on its page: return to that page and its heading.
+    const back = mode === "transcript" ? source : null;
+    const page = back ? back.page : currentRef.current;
+    const label = root?.querySelector<HTMLElement>(`[data-page="${page}"] [data-page-label]`);
+    if (!root || !label) return;
+    pinned.current = page;
+    currentRef.current = page;
+    setCurrent(page);
+    label.scrollIntoView({ block: "start" });
+    ensurePage(page).catch(() => {});
+    const view = mode === "original" ? "Original pages" : "Accessible transcript";
+    if (mode === "original" && source) {
+      root.querySelector<HTMLElement>("[data-source-overlay]")?.scrollIntoView({ block: "center" });
+      if (intended?.focusBack) root.querySelector<HTMLElement>("[data-source-back]")?.focus({ preventScroll: true });
+      say(intended?.say ?? `${view}, page ${page}.`);
+      return;
+    }
+    if (back) {
+      const heading = root.querySelector<HTMLElement>(`[data-page="${back.page}"] [data-node="${CSS.escape(back.nodeId)}"]`);
+      setSource(null);
+      if (heading) {
+        heading.scrollIntoView({ block: "start" });
+        markJump(heading);
+        if (intended?.focusHeading) {
+          if (!heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1");
+          heading.focus({ preventScroll: true });
+        }
+        say(`Back to ${back.text} in the accessible transcript, page ${page}.`);
+        return;
+      }
+    }
+    say(`${view}, page ${page}.`);
+  }, [mode, source, ensurePage, say, markJump]);
+
+  const goTo = useCallback(async (page: number, anchor?: string, label?: string) => {
     if (!manifest) return;
     const target = Math.min(Math.max(page, 1), manifest.pageCount);
-    setStatus(`Going to page ${target}…`);
+    say(`Going to page ${target}…`);
     try {
       await ensurePage(target);
     } catch {
-      setStatus(`Page ${target} could not be loaded.`);
+      say(`Page ${target} could not be loaded.`);
       return;
     }
     // Wait a frame so the loaded HTML is in the DOM.
     requestAnimationFrame(() => {
       const root = scroller.current;
       if (!root) return;
-      const el = (anchor && mode === "transcript" && root.querySelector<HTMLElement>(`#${CSS.escape(anchor)}`))
-        || root.querySelector<HTMLElement>(`[data-page="${target}"] [data-page-label]`);
+      const heading = anchor && mode === "transcript"
+        ? root.querySelector<HTMLElement>(`#${CSS.escape(anchor)}`)
+        : null;
+      const el = heading || root.querySelector<HTMLElement>(`[data-page="${target}"] [data-page-label]`);
       if (!el) return;
       if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
       pinned.current = target;
       setCurrent(target);
       el.scrollIntoView({ block: "start" });
       el.focus({ preventScroll: true });
-      setStatus("");
+      if (heading) markJump(heading);
+      // After a contents pick the heading is announced; a plain page jump needs no message,
+      // because focus has moved to the page label, which reads "Page N of M".
+      if (label) say(heading ? `Jumped to ${label}` : `Jumped to ${label}, page ${target}`);
+      else say("");
     });
-  }, [manifest, ensurePage, mode]);
+  }, [manifest, ensurePage, mode, say, markJump]);
+
+  // "Show on page": switch to the original pages at the heading's page, with the section's
+  // region outlined on the page image. Layout comes from pageSourceUrl, one page at a time.
+  const showSource = useCallback(async (page: number, nodeId: string, text: string) => {
+    if (!pageSourceUrl) return;
+    say(`Finding ${text} on page ${page}…`);
+    let region: SourceRegion | null = null;
+    try {
+      let pending = sourceCache.current.get(page);
+      if (!pending) {
+        pending = fetch(pageSourceUrl(page)).then((r) => (r.ok ? (r.json() as Promise<PageSource>) : null));
+        sourceCache.current.set(page, pending);
+        pending.catch(() => sourceCache.current.delete(page));
+      }
+      const layout = await pending;
+      region = layout ? sectionRegion(layout, nodeId) : null;
+    } catch { /* the page shows without an outline */ }
+    // Committed before the view switches, so the switch finds the overlay in place.
+    flushSync(() => setSource({ page, nodeId, text, region }));
+    currentRef.current = page;
+    intent.current = {
+      focusBack: true,
+      say: region
+        ? `Showing ${text} on page ${page}. Press Back to transcript to return.`
+        : `Showing page ${page}. The outline for ${text} is not available.`,
+    };
+    setMode("original");
+  }, [pageSourceUrl, say, setMode]);
+
+  const backToTranscript = useCallback(() => {
+    intent.current = { focusHeading: true };
+    setMode("transcript");
+  }, [setMode]);
+
+  // Find in the whole transcript (useFind reads every chunk's text, not into the page).
+  const getStartPage = useCallback(() => currentRef.current, []);
+  const find = useFind({ manifest, readChunk, query: findQuery, getStartPage, onAnnounce: say });
+
+  // Show the current match: on its page, in the transcript, wrapped in <mark>. Find searches the
+  // transcript, so a match found while the original pages are showing switches the view first.
+  const matchPage = find.position?.page;
+  const matchHtml = matchPage ? pages[matchPage] : undefined;
+  useEffect(() => {
+    const root = scroller.current;
+    if (!root) return;
+    clearMarks(root);
+    const pos = find.position;
+    if (!pos || !find.query) return;
+    if (mode !== "transcript") return;
+    if (matchHtml === undefined) { ensurePage(pos.page).catch(() => {}); return; }
+    const card = root.querySelector<HTMLElement>(`[data-page="${pos.page}"] [data-transcript]`);
+    const mark = card && markMatch(card, find.query, pos.nth);
+    if (!mark) return;
+    // A match inside a closed <details> would be hidden.
+    for (let d = mark.closest("details"); d; d = d.parentElement?.closest("details") ?? null) d.open = true;
+    pinned.current = pos.page;
+    currentRef.current = pos.page;
+    setCurrent(pos.page);
+    mark.scrollIntoView({ block: "center" });
+  }, [find.position, find.query, mode, matchHtml, ensurePage]);
+
+  // Find searches the transcript: typing or stepping while the original pages show switches back
+  // to it (the highlight is in the transcript's text). Switching by hand leaves the match alone.
+  const findInTranscript = useCallback(() => { if (mode !== "transcript") setMode("transcript"); }, [mode, setMode]);
+  const barFind = {
+    ...find,
+    next: () => { findInTranscript(); find.next(); },
+    prev: () => { findInTranscript(); find.prev(); },
+  };
+
+  // The find shortcut moves focus to the box once it is showing.
+  useEffect(() => {
+    if (!findFocus) return;
+    findInputRef.current?.focus();
+    findInputRef.current?.select();
+  }, [findFocus]);
 
   // Jump to the requested page once, when the manifest is in.
   useEffect(() => {
@@ -180,24 +343,117 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
 
   const onLoadAll = async () => {
     setLoadingAll(true);
-    setStatus("Loading the entire document…");
+    say("Loading the entire document…");
     try {
       await loadAll();
-      setStatus("The entire document is loaded. Find in page now searches all of it.");
+      say("The entire document is loaded. Find in page now searches all of it.");
     } catch {
-      setStatus("Some pages could not be loaded.");
+      say("Some pages could not be loaded.");
     } finally {
       setLoadingAll(false);
     }
   };
 
+  // The transcript as one file you can keep: every page's HTML in a single document with the
+  // stylesheet inlined. (The printable index.html is a shell that fills in chunks as you scroll,
+  // so on its own it would download as just a table of contents.) Page images and figures stay
+  // links to this site, so they need a connection.
+  const downloadTranscript = async () => {
+    if (!manifest || downloading) return;
+    setDownloading(true);
+    say("Preparing the transcript download…");
+    try {
+      const sections: string[] = [];
+      for (const chunk of manifest.chunks) {
+        for (const [n, html] of await readChunk(chunk.href)) {
+          const label = pageText(n, manifest.pages[n - 1]?.label);
+          sections.push(`<section id="p${n}" data-page="${n}"><h2 class="pg-label">Page ${label}</h2>${html}</section>`);
+        }
+      }
+      const css = await fetch(resolve(base, "assets/viewer.css")).then((r) => (r.ok ? r.text() : "")).catch(() => "");
+      const title = manifest.title.replace(/[<&]/g, (c) => (c === "<" ? "&lt;" : "&amp;"));
+      const body = sections.join("\n").replace(/(src|href)="\/(?!\/)/g, `$1="${location.origin}/`);
+      const file = `<!doctype html>\n<html lang="${manifest.lang}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${title}</title>\n<style>${css}</style>\n</head>\n<body>\n<main id="content">\n<h1>${title}</h1>\n${body}\n</main>\n</body>\n</html>\n`;
+      const url = URL.createObjectURL(new Blob([file], { type: "text/html" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${base.split("/").filter(Boolean).pop() ?? "document"}-transcript.html`;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      say("The transcript download has started.");
+    } catch {
+      say("The transcript could not be prepared. Some pages did not load.");
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   // Choosing an entry in the sheet jumps to it; the sheet must not then return focus to its
   // trigger, because goTo has moved focus to the page label.
-  const pickFromSheet = (page: number, id: string) => {
+  const pickFromSheet = (page: number, id: string, text: string) => {
     pickedFromSheet.current = true;
     setContentsOpen(false);
-    goTo(page, id);
+    goTo(page, id, text);
   };
+
+  const outline = manifest?.toc.filter((e) => e.level <= OUTLINE_DEPTH) ?? [];
+
+  // Keyboard shortcuts (see shortcuts.ts). Alt+Shift chords only, matched on e.code. In a text
+  // field only the ones that move focus away still work. Shortcuts pause while a dialog or the
+  // contents sheet is open: they would act on the page behind it.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const shortcut = shortcutFor(e);
+      if (!shortcut || !manifest || helpOpen || contentsOpen) return;
+      const t = e.target as HTMLElement | null;
+      const typing = !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+      if (typing && !shortcut.inFields) return;
+      e.preventDefault();
+      switch (shortcut.id) {
+        case "view":
+          setMode(mode === "transcript" ? "original" : "transcript");
+          break;
+        case "page":
+          pageInputRef.current?.focus();
+          pageInputRef.current?.select();
+          break;
+        case "outline": {
+          const aside = asideRef.current;
+          if (aside && aside.offsetParent !== null) {
+            // The contents column is on screen: land on the entry for the page being read.
+            const links = [...aside.querySelectorAll<HTMLElement>("nav a")];
+            let at = -1;
+            outline.forEach((entry, i) => { if (entry.page <= current) at = i; });
+            (links[Math.max(0, at)] ?? aside.querySelector<HTMLElement>("a, button"))?.focus();
+          } else {
+            setContentsOpen(true);
+          }
+          break;
+        }
+        case "next":
+        case "prev": {
+          const target = current + (shortcut.id === "next" ? 1 : -1);
+          if (target < 1 || target > manifest.pageCount) {
+            say(shortcut.id === "next" ? `This is the last page, page ${current}.` : `This is the first page, page ${current}.`);
+          } else {
+            goTo(target);
+          }
+          break;
+        }
+        case "find":
+          setFindOpen(true);
+          setFindFocus((n) => n + 1);
+          break;
+        case "help":
+          setHelpOpen(true);
+          break;
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
   if (error) {
     return (
@@ -222,7 +478,6 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
 
   const original = manifest?.original ? resolve(base, manifest.original) : null;
   const transcript = resolve(base, "index.html");
-  const outline = manifest?.toc.filter((e) => e.level <= OUTLINE_DEPTH) ?? [];
   const allLoaded = manifest ? manifest.pages.every((p) => p.number in pages) : false;
   const contentsProps = {
     pageCount: manifest?.pageCount ?? null,
@@ -233,6 +488,9 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
     allLoaded,
     loadingAll,
     onLoadAll,
+    mode,
+    downloading,
+    onDownloadTranscript: downloadTranscript,
   };
 
   return (
@@ -248,7 +506,7 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
       ) : null}
 
       <div role="toolbar" aria-label="Document view"
-           className="flex h-11 shrink-0 items-center gap-2 border-b bg-background px-2 sm:px-3">
+           className="flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b bg-background px-2 py-1 sm:px-3">
         <Sheet
           open={contentsOpen}
           onOpenChange={(open) => { if (open) pickedFromSheet.current = false; setContentsOpen(open); }}
@@ -277,13 +535,22 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
             { value: "original", label: "Original pages", shortLabel: "Pages", icon: <FileText aria-hidden="true" /> },
           ]}
         />
-        <PageJump current={current} count={manifest?.pageCount ?? 0} onGo={goTo} />
+        <PageJump current={current} count={manifest?.pageCount ?? 0} onGo={goTo} inputRef={pageInputRef} />
+        <FindBar value={findQuery} find={barFind}
+                 onChange={(v) => { if (v.trim()) findInTranscript(); setFindQuery(v); }}
+                 open={findOpen} onOpenChange={setFindOpen} inputRef={findInputRef} />
+        <Button type="button" variant="outline" size="icon-lg" className="ml-auto"
+                aria-label="Keyboard shortcuts" aria-keyshortcuts="Alt+Shift+K"
+                onClick={() => setHelpOpen(true)}>
+          <Keyboard aria-hidden="true" />
+        </Button>
       </div>
+      <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} />
 
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] lg:grid-cols-[18rem_minmax(0,1fr)]">
-        <aside aria-labelledby={contentsId} className="relative hidden min-h-0 flex-col overflow-y-auto border-r bg-card p-5 lg:flex">
+        <aside ref={asideRef} aria-labelledby={contentsId} className="relative hidden min-h-0 flex-col overflow-y-auto border-r bg-card p-5 lg:flex">
           <h2 id={contentsId} className="type-h4 mb-3">Contents</h2>
-          <Contents {...contentsProps} onPick={(page, id) => goTo(page, id)} />
+          <Contents {...contentsProps} onPick={(page, id, text) => goTo(page, id, text)} />
         </aside>
 
         {/* relative: the sr-only labels inside must not escape this scroller (that would scroll the window). */}
@@ -292,19 +559,24 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
           {!manifest && <p aria-busy="true" className="p-8 text-muted-foreground">Loading document…</p>}
           {manifest?.pages.map((p) => (
             <PageCard key={p.number} page={p} base={base} mode={mode}
-                      html={pages[p.number]} count={manifest.pageCount} contentWidth={contentWidth} />
+                      html={pages[p.number]} count={manifest.pageCount} contentWidth={contentWidth}
+                      canShowSource={!!pageSourceUrl}
+                      onShowSource={showSource}
+                      source={source?.page === p.number ? source : null}
+                      onBack={backToTranscript} />
           ))}
         </div>
       </div>
 
       {/* Always mounted (outside the aside and the sheet), so announcements are never lost. */}
-      <p className="sr-only" role="status" aria-live="polite">{status}</p>
+      <p className="sr-only" role="status" aria-live="polite">{announcement.text}{announcement.n % 2 ? "\u00a0" : ""}</p>
     </div>
   );
 }
 
 function Contents({
   pageCount, outline, tocComplete, original, transcript, allLoaded, loadingAll, onLoadAll, onPick,
+  mode, downloading, onDownloadTranscript,
 }: {
   pageCount: number | null;
   outline: TocEntry[];
@@ -314,7 +586,10 @@ function Contents({
   allLoaded: boolean;
   loadingAll: boolean;
   onLoadAll: () => void;
-  onPick: (page: number, id: string) => void;
+  mode: ViewMode;
+  downloading: boolean;
+  onDownloadTranscript: () => void;
+  onPick: (page: number, id: string, text: string) => void;
 }) {
   return (
     <div className="flex flex-col gap-4">
@@ -325,7 +600,7 @@ function Contents({
             {outline.map((e) => (
               <li key={e.id} style={{ paddingLeft: `${Math.max(0, e.level - 2) * 0.9}rem` }}>
                 <a href={`#${e.id}`} className="inline-block rounded-sm py-1 underline-offset-4 hover:underline"
-                   onClick={(ev) => { ev.preventDefault(); onPick(e.page, e.id); }}>
+                   onClick={(ev) => { ev.preventDefault(); onPick(e.page, e.id, e.text); }}>
                   {e.text}
                 </a>
               </li>
@@ -339,17 +614,31 @@ function Contents({
         </nav>
       ) : null}
       <Separator />
+      {/* The actions follow the view: what you are reading is what you download or print. */}
       <div className="grid gap-2">
-        {original ? (
-          <a className={buttonVariants()} href={original} download>
-            <Download aria-hidden="true" />
-            Download PDF
-          </a>
+        {mode === "transcript" ? (
+          <>
+            <Button type="button" onClick={onDownloadTranscript} disabled={downloading || !pageCount}>
+              <Download aria-hidden="true" />
+              Download transcript (HTML)
+            </Button>
+            <a className={buttonVariants({ variant: "outline" })} href={transcript} target="_blank" rel="noopener">
+              <Printer aria-hidden="true" />
+              Print transcript (HTML)<span className="sr-only">, opens the printable transcript in a new tab</span>
+            </a>
+          </>
+        ) : original ? (
+          <>
+            <a className={buttonVariants()} href={original} download>
+              <Download aria-hidden="true" />
+              Download original PDF
+            </a>
+            <a className={buttonVariants({ variant: "outline" })} href={original} target="_blank" rel="noopener">
+              <Printer aria-hidden="true" />
+              Print PDF<span className="sr-only">, opens the PDF in a new tab, where you can print it</span>
+            </a>
+          </>
         ) : null}
-        <a className={buttonVariants({ variant: "outline" })} href={transcript} target="_blank" rel="noopener">
-          <Printer aria-hidden="true" />
-          Printable transcript<span className="sr-only"> (opens in a new tab)</span>
-        </a>
         {pageCount && !allLoaded ? (
           <Button type="button" variant="outline" onClick={onLoadAll} disabled={loadingAll}>
             Load entire document
@@ -360,14 +649,16 @@ function Contents({
   );
 }
 
-function PageJump({ current, count, onGo }: { current: number; count: number; onGo: (p: number) => void }) {
+function PageJump({ current, count, onGo, inputRef }: {
+  current: number; count: number; onGo: (p: number) => void; inputRef: React.Ref<HTMLInputElement>;
+}) {
   const [value, setValue] = useState("");
   const id = useId();
   return (
     <form className="flex items-center gap-1.5 whitespace-nowrap"
           onSubmit={(e) => { e.preventDefault(); const n = parseInt(value, 10); if (n) onGo(n); setValue(""); }}>
       <Label htmlFor={id} className="sr-only">Go to PDF page number</Label>
-      <Input id={id} inputMode="numeric" pattern="[0-9]*" placeholder={String(current)}
+      <Input ref={inputRef} id={id} aria-keyshortcuts="Alt+Shift+G" inputMode="numeric" pattern="[0-9]*" placeholder={String(current)}
              value={value} onChange={(e) => setValue(e.target.value)}
              className="h-8 w-16 text-right tabular-nums" />
       <span aria-hidden="true" className="type-small text-muted-foreground tabular-nums">of {count}</span>
@@ -395,13 +686,48 @@ function PageSkeleton({ height, label }: { height: number; label: string }) {
   );
 }
 
-function PageCard({ page, base, mode, html, count, contentWidth }: {
+const SHOW_SOURCE_LABEL = "Show on page";
+
+const PageCard = memo(function PageCard({ page, base, mode, html, count, contentWidth, canShowSource, onShowSource, source, onBack }: {
   page: ManifestPage; base: string; mode: ViewMode; html: string | undefined; count: number;
   contentWidth: number;
+  canShowSource: boolean;
+  onShowSource: (page: number, nodeId: string, text: string) => void;
+  /** The section being shown on this page's image, if any. */
+  source: SourceView | null;
+  onBack: () => void;
 }) {
   const ratio = `${page.width} / ${page.height}`;
   const estimate = estimateCardHeight(page, mode, contentWidth);
   const label = pageText(page.number, page.label);
+  const body = useRef<HTMLDivElement>(null);
+  const showButtons = canShowSource && !!page.image;
+
+  // A "Show on page" button after each heading, added to the transcript HTML once it is
+  // mounted. It is a sibling of the heading, not inside it, so the heading's accessible name
+  // and the text find searches stay as they were. The HTML is React's (dangerouslySetInnerHTML)
+  // and is replaced whenever the card re-mounts, so this runs again then.
+  useLayoutEffect(() => {
+    const root = body.current;
+    if (!root || !showButtons) return;
+    for (const h of root.querySelectorAll<HTMLElement>("h2[data-node], h3[data-node], h4[data-node], h5[data-node], h6[data-node]")) {
+      if (h.nextElementSibling?.hasAttribute("data-show-source")) continue;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.showSource = h.dataset.node;
+      button.textContent = SHOW_SOURCE_LABEL;
+      button.setAttribute("aria-label", `${SHOW_SOURCE_LABEL}: ${(h.textContent ?? "").trim().slice(0, 80)}`);
+      h.after(button);
+    }
+  }, [html, mode, showButtons]);
+
+  const onTranscriptClick = (e: React.MouseEvent) => {
+    const button = (e.target as Element).closest<HTMLElement>("[data-show-source]");
+    const id = button?.dataset.showSource;
+    if (!button || !id) return;
+    onShowSource(page.number, id, (button.previousElementSibling?.textContent ?? "").trim());
+  };
+
   return (
     <div className={cn("mx-auto w-full shrink-0 [content-visibility:auto]", mode === "original" ? "max-w-[64rem]" : "max-w-[48rem]")}
          data-page={page.number}
@@ -410,20 +736,45 @@ function PageCard({ page, base, mode, html, count, contentWidth }: {
         Page {label}<span className="sr-only"> of {count}</span>
       </p>
       {mode === "original" ? (
-        page.image ? (
-          // eslint-disable-next-line @next/next/no-img-element -- static page images, sized by the manifest
-          <img className={cn("block h-auto w-full bg-white", CARD)} src={resolve(base, page.image)}
-               style={{ aspectRatio: ratio }}
-               width={page.width} height={page.height} loading="lazy" decoding="async"
-               alt={`Image of original page ${label}. Switch to the accessible transcript view to read its text.`} />
-        ) : <p className={cn("m-0 p-6 text-muted-foreground italic", CARD)}>No image of this page.</p>
+        <>
+          {source ? (
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2">
+              <p className="min-w-0 type-small">
+                {source.region ? "Outlined on the page: " : "Outline not available for "}
+                <span className="font-medium">{source.text}</span>
+              </p>
+              <Button type="button" variant="outline" data-source-back onClick={onBack}>
+                <ArrowLeft aria-hidden="true" />
+                Back to transcript
+              </Button>
+            </div>
+          ) : null}
+          {page.image ? (
+            <div className="relative">
+              {/* eslint-disable-next-line @next/next/no-img-element -- static page images, sized by the manifest */}
+              <img className={cn("block h-auto w-full bg-white", CARD)} src={resolve(base, page.image)}
+                   style={{ aspectRatio: ratio }}
+                   width={page.width} height={page.height} loading="lazy" decoding="async"
+                   alt={`Image of original page ${label}. Switch to the accessible transcript view to read its text.`} />
+              {source?.region ? (
+                // Decoration: the section's text is in the transcript, so nothing here is read out.
+                // A dark line with a white halo reads on any page, and the tint adds a second cue.
+                <div aria-hidden="true" data-source-overlay
+                     className="pointer-events-none absolute rounded-[3px] border-[3px] border-solid border-[#111827] bg-[#facc15]/20 outline-2 outline-white"
+                     style={boxPercent(source.region.bbox, source.region.width, source.region.height)} />
+              ) : null}
+            </div>
+          ) : <p className={cn("m-0 p-6 text-muted-foreground italic", CARD)}>No image of this page.</p>}
+        </>
       ) : html === undefined ? (
         <PageSkeleton height={estimate - LABEL_PX} label={label} />
       ) : html.trim() ? (
-        <div className={cn(CARD, "p-[clamp(1rem,4vw,2.25rem)]", TRANSCRIPT)} dangerouslySetInnerHTML={{ __html: html }} />
+        // Click delegation only: the injected buttons are the focusable controls.
+        <div ref={body} data-transcript onClick={onTranscriptClick}
+             className={cn(CARD, "p-[clamp(1rem,4vw,2.25rem)]", TRANSCRIPT)} dangerouslySetInnerHTML={{ __html: html }} />
       ) : (
         <p className={cn("m-0 p-6 text-muted-foreground italic", CARD)}>This page has no text.</p>
       )}
     </div>
   );
-}
+});

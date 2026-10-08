@@ -20,7 +20,8 @@ export function ViewerWithInspect({ slug, title, base, initialPage }: {
         inspectHref={inspectUrl({ slug, page: current })}
       />
       <main id="main" tabIndex={-1} className="flex min-h-0 flex-1 flex-col focus:outline-none">
-        <DocumentViewer base={base} initialPage={initialPage} onPageChange={setCurrent} />
+        <DocumentViewer base={base} initialPage={initialPage} onPageChange={setCurrent}
+                        pageSourceUrl={(page) => `/api/source/${slug}/${page}`} />
       </main>
     </>
   );
