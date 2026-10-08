@@ -201,6 +201,13 @@ def _font_program(font) -> bytes | None:
     return bytes(buf)
 
 
+def join_surrogates(high: int, low: int) -> int | None:
+    """The code point of a UTF-16 surrogate pair, or None if the two don't form one."""
+    if 0xD800 <= high <= 0xDBFF and 0xDC00 <= low <= 0xDFFF:
+        return 0x10000 + ((high - 0xD800) << 10) + (low - 0xDC00)
+    return None
+
+
 def _chars(page: pdfium.PdfPage) -> Iterator[_Char | None]:
     """Yield characters in pdfium's order; None marks a line break."""
     left, bottom, right, top_edge = page.get_cropbox()
@@ -210,8 +217,23 @@ def _chars(page: pdfium.PdfPage) -> Iterator[_Char | None]:
     textpage = page.get_textpage()
     try:
         space = False
-        for i in range(textpage.count_chars()):
-            ch = chr(pdfium_c.FPDFText_GetUnicode(textpage, i))
+        count = textpage.count_chars()
+        pair_low = False  # the previous char was a high surrogate joined with this one
+        for i in range(count):
+            if pair_low:
+                pair_low = False
+                continue
+            code = pdfium_c.FPDFText_GetUnicode(textpage, i)
+            # pdfium gives characters outside the BMP as two UTF-16 surrogates, one per
+            # index. Join a pair into its real character; drop a lone half, which can't be
+            # written as UTF-8.
+            if 0xD800 <= code <= 0xDBFF and i + 1 < count:
+                joined = join_surrogates(code, pdfium_c.FPDFText_GetUnicode(textpage, i + 1))
+                if joined is not None:
+                    code, pair_low = joined, True
+            if 0xD800 <= code <= 0xDFFF:
+                continue
+            ch = chr(code)
             if ch in "\r\n":
                 yield None
                 space = False

@@ -32,3 +32,10 @@ build-backend = "uv_build"
 dev = [
     "pytest>=9.1.1",
 ]
+
+[tool.pytest.ini_options]
+markers = [
+    "golden: golden-page regression tests on the sample PDFs (slow; run with -m golden)",
+]
+# The golden suite converts the sample PDFs, which takes minutes, so it is opt-in.
+addopts = "-m 'not golden'"

@@ -1,0 +1,22 @@
+{
+  "doc": "fw9",
+  "page": 5,
+  "description": "Form W-9 page 5: Part II headings, the two account/TIN tables side by side, the identity-theft bullets.",
+  "assertions": [
+    {"min_recall": 97.0},
+    {"no_text": ["�"]},
+    {"heading": {"text": "Part II. Certification", "levels": [3, 3]}},
+    {"heading": {"text": "What Name and Number To Give the Requester", "levels": [3, 3]}},
+    {"heading": {"text": "Secure Your Tax Records From Identity Theft", "levels": [3, 3]}},
+    {"tables": 2},
+    {"table": {"rows": 9, "cols": 2, "cells": ["For this type of account:", "Give name and SSN of:", "1. Individual", "The individual", "6. Sole proprietorship or disregarded entity owned by an individual"]}},
+    {"table": {"rows": 9, "cols": 2, "cells": ["Give name and EIN of:", "The corporation", "The organization", "The trust"]}},
+    {"same_block": [["1. Individual", "The individual"], ["12. Partnership or multi-member LLC", "The partnership"]]},
+    {"list_items": {"ordered": false, "items": [
+      "Protect your SSN,",
+      "Ensure your employer is protecting your SSN, and",
+      "Be careful when choosing a tax return preparer."
+    ]}},
+    {"contains_in_order": ["Part II. Certification", "What Name and Number To Give the Requester", "Secure Your Tax Records From Identity Theft", "For more information, see Pub. 5027"]}
+  ]
+}

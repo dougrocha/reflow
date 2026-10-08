@@ -331,3 +331,12 @@ def test_text_written_up_the_page_is_rotated_rows(tmp_path):
     rows = sorted((l for l in content.lines if l.rotated), key=lambda l: l.x0)
     assert [(l.text, l.turn) for l in rows] == [("first row of words", 1),
                                                 ("second row of words", 1)]
+
+
+def test_a_surrogate_pair_joins_into_one_character():
+    from reflow.extract import join_surrogates
+    assert chr(join_surrogates(0xD835, 0xDC3A)) == "\U0001D43A"  # MATHEMATICAL ITALIC CAPITAL G
+    assert join_surrogates(0xD835, 0x0041) is None  # a lone high surrogate is not a pair
+    assert join_surrogates(0x0041, 0xDC3A) is None
+
+
