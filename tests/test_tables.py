@@ -376,6 +376,9 @@ def test_a_row_of_figures_read_as_one_line_stays_in_its_table():
             lines.append(_line_at(numbers[0] - first, top, " ".join(values), x1=numbers[-1]))
         else:
             lines += [_text(0, top, v, size=9.0, right=r) for v, r in zip(values, numbers)]
+    # A footnote under the table runs on into the figure columns: it is not a wrapped label.
+    lines.append(_line_at(76, 578, "a Gross emissions totals do not include CH4 and N2O emissions "
+                                   "from LULUCF.", x1=480))
     [table] = aligned_tables(1, lines)  # one layout column: a few lines only
     assert [r[0] for r in table.rows] == ["Gas/Source", "CO2", "CH4", "HFCs", "PFCs"]
     assert table.rows[1][1:] == ["5,131.6", "6,126.9", "5,362.2", "5,234.5", "4,689.0",
