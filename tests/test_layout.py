@@ -708,3 +708,15 @@ def test_a_ruled_table_is_read_row_by_row():
     plain, _ = xy_cut(lines, 12.0)
     assert [l.text for l in plain][:2] == ["cell alpha 0 has several words",
                                            "cell alpha 1 has several words"]
+
+
+def test_short_contact_lines_form_columns_across_a_heading():
+    # A directory page: two-word contact lines (a city and state, a website) in two columns,
+    # with a heading across both. Two words a line is still a column, not table cells.
+    tops = [100 + 12 * i for i in range(3)] + [136 + 12 * i for i in range(4)]
+    left = [_span(40, 190, t, f"addr {i}") for i, t in enumerate(tops)]
+    right = [_span(306, 460, t, f"phone {i}") for i, t in enumerate(tops)]
+    heading = _span(40, 460, 128, "Full width heading")
+    assert _order(left + right + [heading]) == (
+        [f"addr {i}" for i in range(3)] + [f"phone {i}" for i in range(3)] + ["Full width heading"]
+        + [f"addr {i}" for i in range(3, 7)] + [f"phone {i}" for i in range(3, 7)])
