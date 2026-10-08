@@ -8,8 +8,9 @@ later stages (and people) know what to double-check.
 from __future__ import annotations
 
 import re
+from bisect import bisect_right
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from statistics import median
 
@@ -525,12 +526,27 @@ def collect_page_number_candidates(pages: list[PageContent]) -> dict[int, list[s
 
 # --- columns and reading order ---------------------------------------------------------
 
-# Vertical whitespace at least this wide, crossed by no line, separates columns.
-MIN_GUTTER = 8.0
+# Vertical whitespace crossed by no line separates columns when it is this wide (points): the
+# 8 pt of earlier versions, less a margin for rounding of the glyph boxes. A narrower gap (down
+# to MIN_GUTTER_EM font sizes: a directory's narrow columns) must have text on both sides, since
+# table cells sit just as close together.
+WIDE_GUTTER = 7.5
+MIN_GUTTER_EM = 0.5
 # Horizontal whitespace at least this many body-line heights tall separates bands.
 MIN_BAND_GAP = 1.2
-# A gutter still counts when at most this share of lines crosses it (wide table headers).
-MAX_SPANNING = 0.15
+# Lines whose left edges sit this close (points) share a column's left edge.
+COLUMN_EDGE_TOL = 1.0
+# A column run (the lines between the lines crossing a soft gutter) needs this many lines
+# on each side of the gutter. A soft gutter needs this many lines on its smaller side,
+# counted over its column runs.
+MIN_RUN_SIDE = 3
+MIN_COLUMN_SIDE = 4
+# Column text has sentences on each side: a side whose lines have fewer words (median) is a
+# table's cells (numbers, labels), which read row by row.
+MIN_COLUMN_WORDS = 3
+# A drawing with this many rules (table grid, boxed table) is a ruled table: its text is read
+# row by row, never split into columns.
+MIN_RULED_RULES = 4
 # Blocks this short (words) are fragments: table cells, form labels, chart labels.
 SHORT_BLOCK_WORDS = 3
 
@@ -562,6 +578,26 @@ def merge_list_markers(lines: list[Line]) -> list[Line]:
     return out
 
 
+def min_gutter(lines: list[Line]) -> float:
+    """The narrowest gutter that separates columns among these lines (see MIN_GUTTER_EM)."""
+    return MIN_GUTTER_EM * median(l.size for l in lines) if lines else 0.0
+
+
+def _column_gutter(lines: list[Line], gaps: list[tuple[float, float]]
+                   ) -> tuple[float, float] | None:
+    """The widest of the clear gaps that separates two columns of text (see WIDE_GUTTER)."""
+    best: tuple[float, float] | None = None
+    for lo, hi in gaps:
+        if hi - lo < WIDE_GUTTER:
+            left = [l for l in lines if l.x1 <= lo + 0.01]
+            right = [l for l in lines if l.x0 >= hi - 0.01]
+            if min(_median_words(left), _median_words(right)) < MIN_COLUMN_WORDS:
+                continue
+        if best is None or hi - lo > best[1] - best[0]:
+            best = (lo, hi)
+    return best
+
+
 def _gaps(intervals: list[tuple[float, float]], min_gap: float) -> list[tuple[float, float]]:
     """Empty stretches between the union of `intervals`, at least `min_gap` wide."""
     gaps = []
@@ -580,20 +616,56 @@ SPLIT_NAMES = {SPLIT_NONE: "single reading order", SPLIT_COLUMNS: "columns (clea
                SPLIT_SOFT: "columns (soft gutter, crossed by a few lines)"}
 
 
-def xy_cut(lines: list[Line], line_height: float) -> tuple[list[Line], int]:
+def _in_ruled(line: Line, ruled: Sequence[BBox]) -> bool:
+    """Whether the middle of `line` sits inside one of the ruled boxes."""
+    cx, cy = (line.x0 + line.x1) / 2, (line.top + line.bottom) / 2
+    return any(b[0] - 2 <= cx <= b[2] + 2 and b[1] - 2 <= cy <= b[3] + 2 for b in ruled)
+
+
+def _gutter_runs(lines: list[Line], lo: float, hi: float, ruled: Sequence[BBox] = ()
+                 ) -> tuple[list[Line], list[list[Line]]]:
+    """The lines that cross the strip (lo, hi) or sit in a ruled table, in reading order, and
+    the runs of the other lines between them: run k holds the lines whose middle sits below k
+    of those lines. Each run is a stretch of the region where the strip is clear."""
+    def crossing(line: Line) -> bool:
+        return (line.x1 > lo + 1 and line.x0 < hi - 1) or _in_ruled(line, ruled)
+
+    spanning = sorted((l for l in lines if crossing(l)), key=lambda l: (l.bottom, l.top))
+    bottoms = [l.bottom for l in spanning]
+    runs: list[list[Line]] = [[] for _ in range(len(spanning) + 1)]
+    for line in lines:
+        if not crossing(line):
+            runs[bisect_right(bottoms, (line.top + line.bottom) / 2)].append(line)
+    return spanning, runs
+
+
+def _is_column_run(run: list[Line], lo: float, hi: float) -> bool:
+    """Whether a run of the strip (lo, hi) is two columns: enough lines on each side."""
+    return (sum(1 for l in run if l.x1 <= lo + 1) >= MIN_RUN_SIDE
+            and sum(1 for l in run if l.x0 >= hi - 1) >= MIN_RUN_SIDE)
+
+
+def _median_words(lines: list[Line]) -> float:
+    return median(len(l.text.split()) for l in lines) if lines else 0.0
+
+
+def xy_cut(lines: list[Line], line_height: float, ruled: Sequence[BBox] = ()
+           ) -> tuple[list[Line], int]:
     """Recursive XY-cut: columns (left to right) before bands (top to bottom).
     Returns the lines in reading order and how they were split: SPLIT_NONE, SPLIT_COLUMNS
-    (clean gutters), or SPLIT_SOFT (a gutter crossed by a few lines, the least reliable)."""
+    (clean gutters), or SPLIT_SOFT (a gutter crossed by a few lines, the least reliable).
+    `ruled` are the boxes of ruled tables (see MIN_RULED_RULES): their text is never split into
+    columns by a soft gutter."""
     if len(lines) <= 1:
         return lines, SPLIT_NONE
-    cols = _gaps([(l.x0, l.x1) for l in lines], MIN_GUTTER)
-    if cols:
+    column = _column_gutter(lines, _gaps([(l.x0, l.x1) for l in lines], min_gutter(lines)))
+    if column:
         # Split at the widest gutter; recursion handles the others.
-        lo, hi = max(cols, key=lambda g: g[1] - g[0])
+        lo, hi = column
         left = [l for l in lines if l.x1 <= lo + 0.01]
         right = [l for l in lines if l.x0 >= hi - 0.01]
-        a, ma = xy_cut(left, line_height)
-        b, mb = xy_cut(right, line_height)
+        a, ma = xy_cut(left, line_height, ruled)
+        b, mb = xy_cut(right, line_height, ruled)
         return a + b, max(SPLIT_COLUMNS, ma, mb)
     bands = _gaps([(l.top, l.bottom) for l in lines], MIN_BAND_GAP * line_height)
     if bands:
@@ -602,71 +674,72 @@ def xy_cut(lines: list[Line], line_height: float) -> tuple[list[Line], int]:
         start = float("-inf")
         for edge in edges:
             part = [l for l in lines if start <= l.top and l.bottom <= edge + 0.01]
-            ordered, s = xy_cut(part, line_height)
+            ordered, s = xy_cut(part, line_height, ruled)
             out += ordered
             split = max(split, s)
             start = edge
         return out, split
-    soft = _soft_gutter(lines)
+    soft = _soft_gutter(lines, ruled)
     if soft:
-        return _split_around_spanning(lines, soft, line_height), SPLIT_SOFT
+        return _split_around_spanning(lines, soft, line_height, ruled), SPLIT_SOFT
     return sorted(lines, key=lambda l: (round(l.top), l.x0)), SPLIT_NONE
 
 
-def _soft_gutter(lines: list[Line]) -> tuple[float, float] | None:
-    """A gutter that a few lines (a table header, a full-width note) cross: the widest
-    vertical strip, away from the region's edges, covered by at most MAX_SPANNING of
-    the lines."""
-    if len(lines) < 6:
+def _soft_gutter(lines: list[Line], ruled: Sequence[BBox] = ()) -> tuple[float, float] | None:
+    """A gutter that other lines cross, in some stretch of the region. Candidates: a column
+    starts at a left edge that several lines share (hi), and the gutter starts after a line's
+    right edge (lo). A candidate counts the lines in its column runs (see _gutter_runs), not
+    all of them: a form or a full-width heading above a two-column text crosses the gutter, but
+    the text below it is still two columns. Both sides must hold enough lines of text: the
+    candidate with the most lines on its smaller side wins (a sidebar's edge has many on one
+    side only)."""
+    if len(lines) < 2 * MIN_COLUMN_SIDE:
         return None
-    x_min = int(min(l.x0 for l in lines))
-    x_max = int(max(l.x1 for l in lines)) + 1
-    coverage = [0] * (x_max - x_min + 2)
-    for l in lines:
-        coverage[int(l.x0) - x_min + 1] += 1
-        coverage[int(l.x1) - x_min] -= 1
-    limit = MAX_SPANNING * len(lines)
+    xs0 = sorted(l.x0 for l in lines)
+    edges = sorted({v for i, v in enumerate(xs0)
+                    if bisect_right(xs0, v + COLUMN_EDGE_TOL) - i >= MIN_RUN_SIDE})
+    rights = sorted({l.x1 for l in lines})
+    gutter = min_gutter(lines)
     best: tuple[float, float] | None = None
-    run_start, level = None, 0
-    for i in range(1, len(coverage) - 1):
-        level += coverage[i]
-        if level <= limit:
-            if run_start is None:
-                run_start = i
+    best_key = (0, 0.0)  # (smaller side, width): the most columns, then the widest
+    for hi in edges:
+        # The gutter starts after the rightmost line that ends clear of it: a line that ends
+        # inside the gutter's reach counts as spanning, one that ends before it does not.
+        ends = [x for x in rights if x <= hi - gutter]
+        if not ends:
             continue
-        if run_start is not None and run_start > 1:  # skip a run touching the left edge
-            lo, hi = run_start + x_min, i + x_min - 1
-            if hi - lo >= MIN_GUTTER and (best is None or hi - lo > best[1] - best[0]):
-                if (sum(1 for l in lines if l.x1 <= lo + 1) >= 3
-                        and sum(1 for l in lines if l.x0 >= hi - 1) >= 3):
-                    best = (lo, hi)
-        run_start = None
+        lo = ends[-1]
+        _, runs = _gutter_runs(lines, lo, hi, ruled)
+        column = [run for run in runs if _is_column_run(run, lo, hi)]
+        left = [l for run in column for l in run if l.x1 <= lo + 1]
+        right = [l for run in column for l in run if l.x0 >= hi - 1]
+        if min(len(left), len(right)) < MIN_COLUMN_SIDE:
+            continue
+        if min(_median_words(left), _median_words(right)) < MIN_COLUMN_WORDS:
+            continue
+        key = (min(len(left), len(right)), hi - lo)
+        if key > best_key:
+            best, best_key = (lo, hi), key
     return best
 
 
 def _split_around_spanning(lines: list[Line], gutter: tuple[float, float],
-                           line_height: float) -> list[Line]:
-    """Lines crossing the gutter split the region into bands; each band reads its left
-    side, then its right side."""
+                           line_height: float, ruled: Sequence[BBox] = ()) -> list[Line]:
+    """Lines crossing the gutter sit between runs (see _gutter_runs). A column run reads its
+    left side, then its right side; any other run keeps the reading order of its own region."""
     lo, hi = gutter
+    spanning, runs = _gutter_runs(lines, lo, hi, ruled)
     out: list[Line] = []
-    left: list[Line] = []
-    right: list[Line] = []
-
-    def flush() -> None:
-        nonlocal left, right
-        out.extend(xy_cut(left, line_height)[0] + xy_cut(right, line_height)[0])
-        left, right = [], []
-
-    for line in sorted(lines, key=lambda l: (l.top, l.x0)):
-        if line.x1 <= lo + 1:
-            left.append(line)
-        elif line.x0 >= hi - 1:
-            right.append(line)
-        else:
-            flush()
-            out.append(line)
-    flush()
+    for k, run in enumerate(runs):
+        if run and _is_column_run(run, lo, hi):
+            out += xy_cut([l for l in run if l.x1 <= lo + 1], line_height, ruled)[0]
+            out += xy_cut([l for l in run if l.x0 >= hi - 1], line_height, ruled)[0]
+        elif len(run) == len(lines):  # no line crosses the strip: nothing to split on
+            out += sorted(run, key=lambda l: (round(l.top), l.x0))
+        elif run:
+            out += xy_cut(run, line_height, ruled)[0]
+        if k < len(spanning):
+            out.append(spanning[k])
     return out
 
 
@@ -1207,7 +1280,8 @@ def analyze(pages: list[PageContent],
                    if not any(_overlap(f, t.bbox) > 0.5 * min(_area(f), _area(t.bbox))
                               for t in page_tables)]
         content = [l for l in lines if not any(_inside(l.bbox, f, slack=6) for f in figures)]
-        ordered, columns = xy_cut(merge_list_markers(content), body * 1.2)
+        ruled = [d.bbox for d in page.drawings if d.rules >= MIN_RULED_RULES]
+        ordered, columns = xy_cut(merge_list_markers(content), body * 1.2, ruled)
         blocks = attach_continued(make_blocks(ordered, document_offsets),
                                   [l for l in page.lines if id(l) in artifacts])
         if info is not None:
@@ -1222,7 +1296,8 @@ def analyze(pages: list[PageContent],
                 "lines": [{"bbox": list(l.bbox), "text": l.text, "size": l.size,
                            "artifact": reasons.get(id(l))} for l in page.lines],
                 "split": SPLIT_NAMES[columns],
-                "gutters": [list(g) for g in _gaps([(l.x0, l.x1) for l in content], MIN_GUTTER)]
+                "gutters": [list(g) for g in _gaps([(l.x0, l.x1) for l in content],
+                                                   min_gutter(content))]
                 if content else [],
             }
         page_blocks.append((page, blocks, figures, page_tables, columns, fig_why))
