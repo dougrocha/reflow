@@ -42,6 +42,10 @@ RULE_THICKNESS = 1.5
 # Images no larger than this (points) on both sides are icons: status marks, checkboxes,
 # bullets. They get a content key so the layout step can match them to a legend.
 ICON_MAX_SIDE = 16.0
+# Glyphs drawn smaller than this (points, after the text matrix) are invisible: no viewer
+# shows them. Generators leave such hidden copies behind (p17 repeats its publication numbers
+# at 0.01 pt in white). Dropped only where the page has visible text, see _visible_chars.
+INVISIBLE_SIZE = 0.5
 
 SOFT_HYPHEN = "­"
 ITALIC_FLAG = 1 << 6  # PDF font descriptor flag
@@ -310,6 +314,16 @@ def _make_line(page: int, chars: list[_Char]) -> Line:
     )
 
 
+def _visible_chars(chars: list[_Char | None]) -> list[_Char | None]:
+    """Drop the glyphs no reader can see: tiny ones (see INVISIBLE_SIZE). Invisible text is
+    removed only when the page also has visible text, so a page whose only text is tiny stays
+    as it is. Text in render mode 3 (invisible, as in a scan's OCR layer) is never dropped:
+    on a scanned page the OCR layer is the only text there is."""
+    if not any(c is not None and c.size >= INVISIBLE_SIZE for c in chars):
+        return chars
+    return [c for c in chars if c is None or c.size >= INVISIBLE_SIZE]
+
+
 def page_lines(page: pdfium.PdfPage, number: int) -> list[Line]:
     lines: list[Line] = []
     cur: list[_Char] = []
@@ -321,7 +335,7 @@ def page_lines(page: pdfium.PdfPage, number: int) -> list[Line]:
             lines.append(_make_line(number, cur))
             cur = []
 
-    chars = list(_chars(page))
+    chars = _visible_chars(list(_chars(page)))
     for i, c in enumerate(chars):
         if c is None:
             broke = True
