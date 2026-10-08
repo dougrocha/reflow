@@ -118,3 +118,11 @@ def test_page_links_point_at_the_chunk_that_holds_the_page(tmp_path):
     html = f'<a href="\x00p5\x00">5</a>'
     assert resolve_links(html, chunk_of_page, own) == '<a href="0002.html#p5">5</a>'
     assert resolve_links(html, chunk_of_page, None) == '<a href="chunks/0002.html#p5">5</a>'
+
+
+def test_a_budget_row_with_a_line_code_is_a_table_row_not_an_entry():
+    # A row code opens a schedule's row, leaders or not; a year or a short number still opens an entry.
+    assert parse_contents_entry("235999 Total guaranteed loan reestimates ........ 172") is None
+    assert parse_contents_entry("3510 Budget authority ................ 412") is None
+    assert parse_contents_entry("2024 Annual Report ........ 5") == ("2024 Annual Report", "5")
+    assert parse_contents_entry("12 Appendix ........ 5") == ("12 Appendix", "5")

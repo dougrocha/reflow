@@ -56,6 +56,14 @@ MAX_CELL_WORDS = 8  # average words in a label cell of an unruled table: more is
 MAX_WRAPPED_SHARE = 0.2  # rows starting mid-sentence, in a table of words
 MAX_JUNK_SHARE = 0.2  # cells that are a mark or a fragment, not text or a number
 MIN_NUMBER_SHARE = 0.4  # ... and to fill this share of the table's rows
+# A table with no heading above its figures is kept when this many rows (and this share of its
+# rows) open with a budget line code: the rows continue a schedule whose headings are a page back.
+MIN_CODED_ROWS = 3
+MIN_CODED_SHARE = 0.5
+# A year heading inside a table's body ("2025 est.", "2023 actual") means two schedules' headings
+# have run together: a header-less table of figures is not kept then.
+YEAR_HEADING_ANY = re.compile(r"\b(est\.?|actual)(\s|$)", re.I)
+CODE_CELL = re.compile(r"^(?!(?:19|20)\d{2}$)\d{4,6}$")  # a budget line code (not a year)
 
 
 @dataclass
@@ -66,6 +74,7 @@ class TableData:
     method: str = "ruled"  # "ruled" (pdfplumber lines) or "aligned" (text alignment)
     header_rows: int = 1  # leading rows that are headers (TH)
     why: str | None = None  # how the table was found, for the review trace
+    cells: list[BBox] = field(default_factory=list)  # the boxes of the text lines in its cells
 
 
 @dataclass
@@ -428,6 +437,17 @@ def _is_schedule_header(row: _Row) -> bool:
         SCHEDULE_HEAD.search(c.text) for c in row.cells)
 
 
+def _coded_rows(run: list[_Row]) -> int:
+    """Table rows that open with a budget line code ("234011 Guaranteed …", "3510 Budget
+    authority …"): a schedule continued from the page before, whose column headings are not on
+    this page. The code is the leftmost cell of the row, so a figure further right is not one."""
+    count = 0
+    for row in run:
+        if row.kind == "table" and CODE_CELL.match(min(row.cells, key=lambda c: c.x0).text):
+            count += 1
+    return count
+
+
 def _table(page: int, run: list[_Row], rules: Sequence[BBox]) -> TableData | None:
     # A heading ending in a colon ("Total:") over the figures labels them.
     lead_label = bool(run) and run[0].kind == "sub" and run[0].cells[0].text.endswith(":")
@@ -509,14 +529,17 @@ def _table(page: int, run: list[_Row], rules: Sequence[BBox]) -> TableData | Non
     if header_rows == 0 and grid and not any(_looks_numeric(v) for v in grid[0]):
         header_rows = 1
     labelled = any(grid[0][i] and cols[i].kind == "num" for i in range(len(cols))) if grid else False
-    if numeric and not lead_label and (header_rows == 0 or not labelled):
+    coded = _coded_rows(run)
+    headless_ok = (coded >= MIN_CODED_ROWS and coded >= MIN_CODED_SHARE * table_rows
+                   and not any(YEAR_HEADING_ANY.search(t) for line in grid for t in line if t))
+    if numeric and not lead_label and (header_rows == 0 or not labelled) and not headless_ok:
         return None  # figures with no label above them: not a table of figures
     bbox = (round(min(b[0] for b in boxes), 2), round(min(b[1] for b in boxes), 2),
             round(max(b[2] for b in boxes), 2), round(max(b[3] for b in boxes), 2))
     framed = any(_overlap(bbox, r) >= 0.5 * _area(bbox) for r in rules)
     if not numeric and not framed:
         return None  # words in columns with no rules around them: a directory, not a table
-    return TableData(page, bbox, grid, method="aligned", header_rows=header_rows,
+    return TableData(page, bbox, grid, method="aligned", header_rows=header_rows, cells=boxes,
                      why=_describe(grid, cols, header_rows))
 
 
