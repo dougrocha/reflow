@@ -20,6 +20,7 @@ from pathlib import Path
 from statistics import median
 from typing import NamedTuple
 
+import pikepdf
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
@@ -213,18 +214,152 @@ def join_surrogates(high: int, low: int) -> int | None:
     return None
 
 
-def _chars(page: pdfium.PdfPage) -> Iterator[_Char | None]:
-    """Yield characters in pdfium's order; None marks a line break."""
+# The letters of each Unicode ligature code point (U+FB00-FB06). The long-s-t ligatures
+# are written as "st", as the text reads.
+LIGATURE_CODEPOINTS = {
+    "ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi", "ﬄ": "ffl",
+    "ﬅ": "st", "ﬆ": "st",
+}
+# Glyph names (PostScript and Adobe Glyph List style) of the ligatures a font may draw.
+LIGATURE_GLYPHS = {
+    "ff": "ff", "f_f": "ff", "fi": "fi", "f_i": "fi", "fl": "fl", "f_l": "fl",
+    "ffi": "ffi", "f_f_i": "ffi", "ffl": "ffl", "f_f_l": "ffl", "st": "st", "s_t": "st",
+}
+
+
+def ligature_letters(glyph: str) -> str | None:
+    """The letters a ligature glyph draws ("f_i.liga" → "fi"), or None for any other glyph."""
+    return LIGATURE_GLYPHS.get(glyph.split(".", 1)[0])
+
+
+def _same_box(a: BBox, b: BBox) -> bool:
+    return all(abs(x - y) < 0.05 for x, y in zip(a, b))
+
+
+def _centre_inside(box: BBox, outer: BBox) -> bool:
+    cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+    return outer[0] < cx < outer[2] and outer[1] < cy < outer[3]
+
+
+class _GlyphNames:
+    """Glyph names for characters pdfium cannot map to Unicode.
+
+    pdfium reports such a character with its raw code in the font, and a simple font's
+    /Encoding /Differences names the glyph for each code. pdfium drops the subset tag from
+    a font's name, so the font dictionary is matched by its embedded font program instead.
+    A glyph is named only when every matching dictionary on the page agrees on it.
+    The PDF is opened on first use, so a document without such characters costs nothing.
+    """
+
+    def __init__(self, path: Path) -> None:
+        self._path = path
+        self._pdf: pikepdf.Pdf | None = None
+        self._pages: dict[int, dict[str, list[dict[int, str]]]] = {}
+
+    def close(self) -> None:
+        if self._pdf is not None:
+            self._pdf.close()
+            self._pdf = None
+
+    def _page_fonts(self, number: int) -> dict[str, list[dict[int, str]]]:
+        """Program hash → each font dictionary's Differences, for the fonts on one page,
+        including the fonts of the form XObjects it draws (a form has its own resources)."""
+        if number not in self._pages:
+            fonts: dict[str, list[dict[int, str]]] = {}
+            try:
+                if self._pdf is None:
+                    self._pdf = pikepdf.open(self._path)
+                _collect_fonts(self._pdf.pages[number - 1].obj.get("/Resources", {}), fonts, 0)
+            except (pikepdf.PdfError, AttributeError, IndexError, KeyError, TypeError, ValueError):
+                fonts = {}  # a PDF pikepdf can't read gives no glyph names
+            self._pages[number] = fonts
+        return self._pages[number]
+
+    def letters(self, number: int, obj, code: int) -> str | None:
+        """The ligature letters the text object's glyph at `code` draws, or None."""
+        font = pdfium_c.FPDFTextObj_GetFont(obj) if obj else None
+        if not font or not 0 <= code <= 255:
+            return None
+        program = _font_program(font)
+        if program:
+            key = hashlib.sha1(program).hexdigest()
+        else:  # not embedded: the base name is the font
+            buf = ctypes.create_string_buffer(256)
+            pdfium_c.FPDFFont_GetBaseFontName(font, buf, len(buf))
+            key = _name_key(buf.value.decode("latin-1"))
+        names = {d.get(code) for d in self._page_fonts(number).get(key, [])}
+        glyph = names.pop() if len(names) == 1 else None
+        return ligature_letters(glyph) if glyph else None
+
+
+def _name_key(base_font: str) -> str:
+    """Key for a font with no embedded program: its base name, without any subset tag."""
+    return "name:" + base_font.split("+", 1)[-1]
+
+
+MAX_FORM_DEPTH = 8  # nesting of form XObjects followed when collecting fonts
+
+
+def _collect_fonts(resources, fonts: dict[str, list[dict[int, str]]], depth: int) -> None:
+    """Add the fonts in a resources dictionary, and in the forms it draws, to `fonts`."""
+    for font in resources.get("/Font", {}).values():
+        key = _program_hash(font) or _name_key(str(font.get("/BaseFont", ""))[1:])
+        fonts.setdefault(key, []).append(_differences(font.get("/Encoding")))
+    if depth >= MAX_FORM_DEPTH:
+        return
+    for xobject in resources.get("/XObject", {}).values():
+        if xobject.get("/Subtype") == "/Form" and "/Resources" in xobject:
+            _collect_fonts(xobject["/Resources"], fonts, depth + 1)
+
+
+def _program_hash(font) -> str | None:
+    """SHA-1 of a font dictionary's embedded program, as pdfium's _font_program gives it."""
+    desc = font.get("/FontDescriptor")
+    if desc is None:
+        return None
+    for key in ("/FontFile", "/FontFile2", "/FontFile3"):
+        if key in desc:
+            return hashlib.sha1(desc[key].read_bytes()).hexdigest()
+    return None
+
+
+def _differences(encoding) -> dict[int, str]:
+    """Code → glyph name from an /Encoding dictionary's /Differences array."""
+    names: dict[int, str] = {}
+    if not isinstance(encoding, pikepdf.Dictionary) or "/Differences" not in encoding:
+        return names
+    code = 0
+    for item in encoding["/Differences"]:
+        if isinstance(item, pikepdf.Name):
+            names[code] = str(item)[1:]
+            code += 1
+        else:
+            code = int(item)
+    return names
+
+
+def _chars(page: pdfium.PdfPage, glyphs: _GlyphNames | None = None,
+           number: int = 0) -> Iterator[_Char | None]:
+    """Yield characters in pdfium's order; None marks a line break. `glyphs` names the
+    ligature glyphs of characters pdfium cannot map (see _GlyphNames)."""
     left, bottom, right, top_edge = page.get_cropbox()
     rotation = page.get_rotation()
     fonts = _FontCache()
     matrix = pdfium_c.FS_MATRIX()
     inks: dict[int, float] = {}  # text object address → ink, one fill colour call per object
     textpage = page.get_textpage()
+
+    def box_of(i: int) -> BBox:
+        x0, y0, x1, y1 = textpage.get_charbox(i, loose=True)
+        return displayed((x0 - left, top_edge - y1, x1 - left, top_edge - y0),
+                         right - left, top_edge - bottom, rotation)
+
     try:
         space = False
         count = textpage.count_chars()
         pair_low = False  # the previous char was a high surrogate joined with this one
+        prev_ch, prev_box = "", None  # the last character written, and its box
+        lig_box = None  # the box of the ligature glyph the last character was drawn in
         for i in range(count):
             if pair_low:
                 pair_low = False
@@ -243,33 +378,50 @@ def _chars(page: pdfium.PdfPage) -> Iterator[_Char | None]:
             if ch in "\r\n":
                 yield None
                 space = False
+                prev_ch, prev_box, lig_box = "", None, None
                 continue
-            if ch.isspace() or ch == "\x00":
+            obj = pdfium_c.FPDFText_GetTextObject(textpage, i)
+            unicode_error = bool(pdfium_c.FPDFText_HasUnicodeMapError(textpage, i))
+            # The letters of a ligature: a Unicode ligature code point, or a glyph with no
+            # mapping whose font program names a ligature. Checked before the spaces: such a
+            # glyph comes out of pdfium as a control character (U+001F reads as a space).
+            letters = LIGATURE_CODEPOINTS.get(ch)
+            if letters is None and unicode_error and glyphs is not None:
+                letters = glyphs.letters(number, obj, code)
+            if letters is None and (ch.isspace() or ch == "\x00"):
+                # pdfium reports the gap a ligature glyph leaves after its advance as a
+                # space drawn over that glyph. Inside a ligature it is not a word gap.
+                if lig_box is not None and _centre_inside(box_of(i), lig_box):
+                    continue
                 space = True
                 continue
             if pdfium_c.FPDFText_IsHyphen(textpage, i):
                 # pdfium reports a line-end hyphen as \x02. Keep it as a soft hyphen so
                 # the layout step can rejoin the word ("learn-" + "ing").
                 ch = SOFT_HYPHEN
-            x0, y0, x1, y1 = textpage.get_charbox(i, loose=True)
-            box = displayed((x0 - left, top_edge - y1, x1 - left, top_edge - y0),
-                            right - left, top_edge - bottom, rotation)
+            box = box_of(i)
+            # pdfium draws an "fi" pair as two characters in one box (the ligature glyph's
+            # advance); the second letter continues the first's glyph.
+            continues = (letters is None and prev_ch == "f" and ch in "fil"
+                         and prev_box is not None and _same_box(box, prev_box))
             font, bold, italic = fonts.lookup(textpage, i, matrix)
             angle = displayed_angle(_char_angle(textpage, i, matrix), rotation)
-            obj = pdfium_c.FPDFText_GetTextObject(textpage, i)
-            key = ctypes.cast(obj, ctypes.c_void_p).value if obj else None
-            if key not in inks:
-                inks[key] = _ink(obj) if obj else 1.0
-            yield _Char(
-                ch=ch, x0=box[0], top=box[1], x1=box[2], bottom=box[3],
-                size=_font_size(textpage, i, matrix),
-                bold=bold, italic=italic, font=font, space_before=space,
-                unicode_error=bool(pdfium_c.FPDFText_HasUnicodeMapError(textpage, i)),
-                rotated=min(angle, 2 * math.pi - angle) > 0.05,
-                run=ctypes.cast(obj, ctypes.c_void_p).value if obj else None,
-                angle=angle, ink=inks[key],
-            )
-            space = False
+            size = _font_size(textpage, i, matrix)
+            rotated = min(angle, 2 * math.pi - angle) > 0.05
+            run = ctypes.cast(obj, ctypes.c_void_p).value if obj else None
+            if run not in inks:
+                inks[run] = _ink(obj) if obj else 1.0
+            for piece in (letters if letters is not None else ch):
+                yield _Char(
+                    ch=piece, x0=box[0], top=box[1], x1=box[2], bottom=box[3],
+                    size=size, bold=bold, italic=italic, font=font, space_before=space,
+                    unicode_error=unicode_error and letters is None,
+                    rotated=rotated, run=run, angle=angle, ink=inks[run],
+                )
+                space = False
+                prev_ch = piece
+            prev_box = box
+            lig_box = box if letters is not None or continues else None
     finally:
         textpage.close()
 
@@ -403,7 +555,7 @@ def _visible_chars(chars: list[_Char | None]) -> list[_Char | None]:
     return [c for c in chars if c is None or c.size >= INVISIBLE_SIZE]
 
 
-def page_lines(page: pdfium.PdfPage, number: int) -> list[Line]:
+def page_lines(page: pdfium.PdfPage, number: int, glyphs: _GlyphNames | None = None) -> list[Line]:
     lines: list[Line] = []
     cur: list[_Char] = []
     broke = False  # pdfium inserted a line break since the last char
@@ -414,7 +566,7 @@ def page_lines(page: pdfium.PdfPage, number: int) -> list[Line]:
             lines.append(_make_line(number, cur))
             cur = []
 
-    chars = _visible_chars(list(_chars(page)))
+    chars = _visible_chars(list(_chars(page, glyphs, number)))
     for i, c in enumerate(chars):
         if c is None:
             broke = True
@@ -712,6 +864,7 @@ def extract_pages(path: Path, first: int = 1, last: int | None = None) -> Iterat
     its own, with no state carried from one to the next, so a page's content is the same
     whichever run it is extracted in."""
     doc = pdfium.PdfDocument(path)
+    glyphs = _GlyphNames(path)
     try:
         stop = len(doc) if last is None else min(last, len(doc))
         for i in range(max(first, 1) - 1, stop):
@@ -719,9 +872,10 @@ def extract_pages(path: Path, first: int = 1, last: int | None = None) -> Iterat
             try:
                 width, height = page.get_size()
                 images, icons = page_images_and_icons(page)
-                yield PageContent(i + 1, width, height, page_lines(page, i + 1),
+                yield PageContent(i + 1, width, height, page_lines(page, i + 1, glyphs),
                                   images, page_drawings(page), icons)
             finally:
                 page.close()
     finally:
+        glyphs.close()
         doc.close()
