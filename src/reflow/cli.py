@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections import Counter
 from pathlib import Path
 from typing import Annotated
@@ -63,6 +64,10 @@ def convert(
         "--alt-text", help="none (default): figures without alt text are listed in review.json "
                            "for you to fix. local: also draft suggestions with an on-device "
                            "model (GPU, docling extra) for you to check.")] = "none",
+    jobs: Annotated[int, typer.Option(
+        "--jobs", "-j", min=1,
+        help="Worker processes for text extraction and table finding (default: CPU count "
+             "minus 2, at least 1). 1 runs everything in this process.")] = max(1, (os.cpu_count() or 1) - 2),
 ) -> None:
     """Convert a PDF into an accessible HTML site in the output directory."""
     try:
@@ -75,7 +80,7 @@ def convert(
                 progress.update(tasks[stage], completed=done, total=total)
 
             summary = run_convert(pdf, output, password=password, page_images=page_images,
-                                  engine=engine, device=device, alt_text=alt_text,
+                                  engine=engine, device=device, alt_text=alt_text, jobs=jobs,
                                   on_progress=update)
     except ProviderUnavailable as e:
         err.print(f"[red]{e}[/red]")
