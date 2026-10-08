@@ -139,6 +139,10 @@ HANGING_MIN = 0.5
 # paragraph's first line can be indented just past the marker, and its later lines fall back.
 ALIGN_TOL = 0.3
 MIN_WRAPS = 2  # wrapped lines that must agree on an item text offset at one marker x
+# A sentence that ends this many font sizes short of its column's right edge ends its paragraph
+PARAGRAPH_GAP = 5.0
+# An item indented at least this many font sizes past its parent is nested under it
+NEST_INDENT = 0.5
 ROMAN_VALUES = {"i": 1, "v": 5, "x": 10}
 
 
@@ -974,11 +978,12 @@ def break_reason(prev: Line, line: Line, starts: bool | None = None,
     return None
 
 
-def make_blocks(lines: list[Line], counts: Counter[tuple[int, float]] | None = None
-                ) -> list[Block]:
+def make_blocks(lines: list[Line], counts: Counter[tuple[int, float]] | None = None,
+                index: bool = False) -> list[Block]:
     """Group lines into blocks. A line that starts with a list marker begins a block; whether
     that block is a list item is decided afterwards, from the blocks around it. `counts` is
-    the document's hanging indents (see _wrap_offsets); by default this page's own."""
+    the document's hanging indents (see _wrap_offsets); by default this page's own. On an
+    index page (`index`) each entry is a block of its own, and the entries are items."""
     if counts is None:
         counts = _wrap_offsets(lines)
     blocks: list[Block] = []
@@ -992,15 +997,78 @@ def make_blocks(lines: list[Line], counts: Counter[tuple[int, float]] | None = N
             head = blocks[-1]
             offset = _text_offset(head.first.x0, counts) if head.marker else None
             text_x = head.first.x0 + offset if offset is not None else None
-            reason = break_reason(head.lines[-1], line, starts=marker is not None,
+            # A bare number ("519.") with no words after it continues the sentence above it.
+            starts = marker is not None and bool(line.text.strip()[len(marker.text):].strip())
+            reason = break_reason(head.lines[-1], line, starts=starts,
                                   text_x=text_x, item=head.marker is not None)
+            if index and reason in ("first-line indent", "bold changes") \
+                    and _carries_on(head.lines[-1], line):
+                reason = None  # a wrapped index entry: a hanging indent, or a bracket in roman type
+            if reason is None and index and _entry_starts(head.lines[-1], line, lines):
+                reason = "a new index entry"
+            if reason is None and _paragraph_ends(head.lines[-1], line, lines):
+                reason = "a short last line ends the paragraph"
         else:
             reason = "first line of the region"
         if reason is None:
             blocks[-1].lines.append(line)
         else:
             blocks.append(Block([line], why=reason, marker=marker))
+    if index:
+        return _index_items(blocks)
     return _list_items(blocks, counts)
+
+
+def _column_right(line: Line, lines: Sequence[Line]) -> float:
+    """The right edge of the column `line` sits in: the furthest right of the lines beside it."""
+    return max([l.x1 for l in lines if l is not line and _shares_column(l, line)] or [line.x1])
+
+
+def _line_fills(line: Line, lines: Sequence[Line]) -> bool:
+    """Whether a line runs to the edge of its column, so that the text went on to the next line
+    rather than ending there."""
+    return line.x1 >= _column_right(line, lines) - 4 * line.size
+
+
+def _carries_on(prev: Line, line: Line) -> bool:
+    """Whether `line` goes on with `prev` in an index: it opens in lower case or in brackets,
+    or `prev` leaves a bracket open ("Estimated tax (See this heading:" / "Underpayment ...)")."""
+    return (line.text.strip()[:1] in ("(",) or line.text.strip()[:1].islower()
+            or prev.text.count("(") > prev.text.count(")"))
+
+
+def _entry_starts(prev: Line, line: Line, lines: Sequence[Line]) -> bool:
+    """Whether `line` begins a new index entry after `prev`. An entry starts with a capital.
+    A lower-case line, or one in brackets, carries the entry on; so does a capital that
+    wraps a long title, a line that has not reached the column edge, and does not end the
+    entry (no page number, no colon)."""
+    if _carries_on(prev, line) or not line.text.strip()[:1].isupper():
+        return False
+    if INDEX_REFERENCE.search(prev.text) or prev.text.rstrip().endswith(":"):
+        return True
+    return not _line_fills(prev, lines)
+
+
+def _paragraph_ends(prev: Line, line: Line, lines: Sequence[Line]) -> bool:
+    """Whether a short last line ends the paragraph: a sentence ends it well short of the column
+    edge, and the next line starts a new sentence at the same indent. ("…sign the return." is
+    set short, then "Nonresident alien…" starts a paragraph.)"""
+    if not (prev.text.rstrip().endswith((".", "?", "!")) and line.text.strip()[:1].isupper()):
+        return False
+    if abs(line.x0 - prev.x0) > 1.0 or not _shares_column(prev, line):
+        return False
+    return _column_right(prev, lines) - prev.x1 > PARAGRAPH_GAP * prev.size
+
+
+def _index_items(blocks: list[Block]) -> list[Block]:
+    """On an index page every entry is a list item (its sub-entries nest under it, see
+    _group_lists). A lone letter or symbol ("A", "Q") is a heading mark, not an entry."""
+    for b in blocks:
+        if len(re.sub(r"[^\w]", "", b.text)) >= 2 and not b.first.text.strip()[:1] in BULLET_GLYPHS:
+            b.item = True
+            b.entry = True
+            b.why = "index entry"
+    return blocks
 
 
 def _list_items(blocks: list[Block], counts: Counter[tuple[int, float]]) -> list[Block]:
@@ -1149,7 +1217,10 @@ def _has_row_twin(block: Block, blocks: list[Block]) -> bool:
         gap = max(o[0] - block.bbox[2], block.bbox[0] - o[2])
         if gap > TWIN_GAP * block.size:
             continue
-        if min(bottom, o[3]) - max(top, o[1]) > 0.5 * (bottom - top):
+        # The row is the line a name sits on: a name joined with a second line ("(F)") does not
+        # move the row of the names beside it.
+        first = other.first
+        if min(bottom, first.bottom) - max(top, first.top) > 0.5 * (bottom - top):
             return True
     return False
 
@@ -1308,6 +1379,20 @@ def nxt_word(block: Block) -> bool:
     """Whether a block that opens with a bracket goes on in words ("(ATIN)", "(F)") rather
     than a number ("(877) 276-9637" is a phone number, a line of its own)."""
     return block.first.text.strip()[1:2].isalpha()
+
+
+INDEX_LINE_SHARE = 0.4  # on an index page, this share of the lines end in page numbers
+INDEX_PAGE_LINES = 10  # and at least this many lines do: a short page of figures is not one
+# An index line ends in a page number of two or more digits ("Losses 23", "Tax 62-66, 76")
+INDEX_LINE = re.compile(r"^[A-Za-z][^()]*\s\d{2}[\d,\s–-]*$")
+
+
+def _is_index_lines(lines: Sequence[Line]) -> bool:
+    """Whether a page is an index, by its lines: most end in page numbers, with or without
+    dot leaders ("Losses 23", "Emergency Fund ....1201")."""
+    refs = sum(1 for l in lines if INDEX_LINE.search(l.text.strip())
+               or PAGE_REFERENCE.search(l.text))
+    return refs >= INDEX_PAGE_LINES and refs >= INDEX_LINE_SHARE * len(lines)
 
 
 def _index_page(blocks: list[Block]) -> bool:
@@ -1639,7 +1724,7 @@ def analyze(pages: list[PageContent],
         content = [l for l in lines if not any(_inside(l.bbox, f, slack=6) for f in figures)]
         ruled = [d.bbox for d in page.drawings if d.rules >= MIN_RULED_RULES]
         ordered, columns = xy_cut(merge_list_markers(content), body * 1.2, ruled)
-        blocks = attach_continued(make_blocks(ordered, document_offsets),
+        blocks = attach_continued(make_blocks(ordered, document_offsets, _is_index_lines(ordered)),
                                   [l for l in page.lines if id(l) in artifacts])
         # Ruled boxes that are not tables: the form areas that labels may sit in (see heading_decision).
         form = [d.bbox for d in page.drawings if d.rules >= MIN_RULED_RULES
@@ -1698,7 +1783,8 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
     if len(block.lines) == 1 and (entry := parse_contents_entry(text)):
         title, page_ref = entry
         return Node(Role.LI, page=page, bbox=block.bbox, text=title,
-                    attrs={"contents": True, "page_ref": page_ref,
+                    attrs={"contents": True, "page_ref": page_ref, "size": block.size,
+                           "x": block.first.x0,
                            "why": why + ["contents entry: title, dot leader and page number"]},
                     confidence=CONF_PARAGRAPH, source=Source.HEURISTIC)
     if style and CONTINUED.search(text):
@@ -1712,7 +1798,8 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
         why.append(f"heading: {heading_why}")
     elif block.item:
         role, conf = Role.LI, CONF_PARAGRAPH
-        why.append("list item: starts with a list marker")
+        why.append("index entry: one item, its sub-entries nest under it" if block.entry
+                   else "list item: starts with a list marker")
     elif CAPTION_BLOCK.match(text):
         role, conf = Role.CAPTION, CONF_PARAGRAPH
         why.append("caption: starts with Figure, Table or Chart and a number")
@@ -1725,6 +1812,12 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
     if style:
         attrs["font_size"] = style[0]
         attrs["style_level"] = levels[style]  # before fix_heading_levels normalizes it
+    if role == Role.LI:
+        # The nesting of items reads each item's first line: its indent and size (see _nest_items)
+        attrs["size"] = block.size
+        attrs["x"] = block.first.x0
+        if block.entry:
+            attrs["index"] = True  # an index entry: its text carries no list marker
     if role == Role.P and (lines := address_lines(block)):
         attrs["lines"] = lines
         text = " ".join(lines)
@@ -1868,7 +1961,8 @@ BULLETS = "•◦▪▫●○■□‣⁃-–—*·"
 
 
 def _group_lists(nodes: list[Node]) -> list[Node]:
-    """Wrap runs of list items in a list node; strip each item's marker into attrs."""
+    """Wrap runs of list items in a list node; strip each item's marker into attrs. Then nest
+    the items that are indented under the item above them (see _nest_items)."""
     out: list[Node] = []
     for node in nodes:
         if node.role != Role.LI:
@@ -1876,11 +1970,12 @@ def _group_lists(nodes: list[Node]) -> list[Node]:
             continue
         contents = bool(node.attrs.get("contents"))  # contents entries have no marker
         ordered = False
-        if not contents:
+        if not contents and not node.attrs.get("index"):
             marker = LIST_MARKER.match(node.text)
-            node.attrs["marker"] = marker[1]
-            node.text = node.text[marker.end():]
-            ordered = marker[1] not in BULLETS
+            if marker is not None:
+                node.attrs["marker"] = marker[1]
+                node.text = node.text[marker.end():]
+                ordered = marker[1] not in BULLETS
         if not (out and out[-1].role == Role.LIST and out[-1].page == node.page
                 and out[-1].attrs["ordered"] == ordered
                 and bool(out[-1].attrs.get("contents")) == contents):
@@ -1888,4 +1983,37 @@ def _group_lists(nodes: list[Node]) -> list[Node]:
                             confidence=node.confidence,
                             attrs={"ordered": ordered, "contents": contents}))
         out[-1].children.append(node)
+    for lst in out:
+        if lst.role == Role.LIST:
+            lst.children = _nest_items(lst.children, lst.attrs["ordered"], lst.attrs["contents"])
     return out
+
+
+def _nest_items(items: list[Node], ordered: bool, contents: bool) -> list[Node]:
+    """Nest each item under the item above it when it is indented past that item's text (a
+    lettered sub-item under "8.", a sub-entry under an index heading). Only the items of one
+    column nest: a new column (the next item starts higher up) starts again at the top."""
+    top: list[Node] = []
+    stack: list[Node] = []  # the open items, outermost first
+    for item in items:
+        x = item.attrs.get("x", 0.0)
+        size = item.attrs.get("size", 10.0)
+        if stack and item.bbox and stack[-1].bbox and item.bbox[1] < stack[-1].bbox[1] - size:
+            stack = []  # a new column
+        while stack and x < stack[-1].attrs.get("x", 0.0) + NEST_INDENT * size:
+            stack.pop()
+        if not stack:
+            top.append(item)
+        else:
+            parent = stack[-1]
+            subs = [c for c in parent.children if c.role == Role.LIST]
+            if not subs:
+                sub = Node(Role.LIST, page=parent.page, bbox=item.bbox,
+                           confidence=parent.confidence,
+                           attrs={"ordered": ordered, "contents": contents})
+                parent.children.append(sub)
+            else:
+                sub = subs[-1]
+            sub.children.append(item)
+        stack.append(item)
+    return top
