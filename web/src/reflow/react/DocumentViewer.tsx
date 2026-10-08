@@ -74,7 +74,7 @@ function estimateCardHeight(page: ManifestPage, mode: ViewMode, contentWidth: nu
 
 export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChange }: Props) {
   const doc = useReflowDocument(base);
-  const { manifest, error, pages, ensurePage, loadAll, mode, setMode } = doc;
+  const { manifest, error, pages, ensurePage, readChunk, loadAll, mode, setMode } = doc;
   const fallbackId = useId();
   const headingId = titleId ?? `${fallbackId}-title`;
   const contentsId = `${fallbackId}-contents`;
@@ -89,6 +89,7 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
   const [loadingAll, setLoadingAll] = useState(false);
   const [contentsOpen, setContentsOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const asideRef = useRef<HTMLElement>(null);
   const pageInputRef = useRef<HTMLInputElement>(null);
   const pickedFromSheet = useRef(false);
@@ -227,6 +228,42 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
     }
   };
 
+  // The transcript as one file you can keep: every page's HTML in a single document with the
+  // stylesheet inlined. (The printable index.html is a shell that fills in chunks as you scroll,
+  // so on its own it would download as just a table of contents.) Page images and figures stay
+  // links to this site, so they need a connection.
+  const downloadTranscript = async () => {
+    if (!manifest || downloading) return;
+    setDownloading(true);
+    say("Preparing the transcript download…");
+    try {
+      const sections: string[] = [];
+      for (const chunk of manifest.chunks) {
+        for (const [n, html] of await readChunk(chunk.href)) {
+          const label = pageText(n, manifest.pages[n - 1]?.label);
+          sections.push(`<section id="p${n}" data-page="${n}"><h2 class="pg-label">Page ${label}</h2>${html}</section>`);
+        }
+      }
+      const css = await fetch(resolve(base, "assets/viewer.css")).then((r) => (r.ok ? r.text() : "")).catch(() => "");
+      const title = manifest.title.replace(/[<&]/g, (c) => (c === "<" ? "&lt;" : "&amp;"));
+      const body = sections.join("\n").replace(/(src|href)="\/(?!\/)/g, `$1="${location.origin}/`);
+      const file = `<!doctype html>\n<html lang="${manifest.lang}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${title}</title>\n<style>${css}</style>\n</head>\n<body>\n<main id="content">\n<h1>${title}</h1>\n${body}\n</main>\n</body>\n</html>\n`;
+      const url = URL.createObjectURL(new Blob([file], { type: "text/html" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${base.split("/").filter(Boolean).pop() ?? "document"}-transcript.html`;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      say("The transcript download has started.");
+    } catch {
+      say("The transcript could not be prepared. Some pages did not load.");
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   // Choosing an entry in the sheet jumps to it; the sheet must not then return focus to its
   // trigger, because goTo has moved focus to the page label.
   const pickFromSheet = (page: number, id: string, text: string) => {
@@ -321,6 +358,9 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
     allLoaded,
     loadingAll,
     onLoadAll,
+    mode,
+    downloading,
+    onDownloadTranscript: downloadTranscript,
   };
 
   return (
@@ -399,6 +439,7 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
 
 function Contents({
   pageCount, outline, tocComplete, original, transcript, allLoaded, loadingAll, onLoadAll, onPick,
+  mode, downloading, onDownloadTranscript,
 }: {
   pageCount: number | null;
   outline: TocEntry[];
@@ -408,6 +449,9 @@ function Contents({
   allLoaded: boolean;
   loadingAll: boolean;
   onLoadAll: () => void;
+  mode: ViewMode;
+  downloading: boolean;
+  onDownloadTranscript: () => void;
   onPick: (page: number, id: string, text: string) => void;
 }) {
   return (
@@ -433,17 +477,31 @@ function Contents({
         </nav>
       ) : null}
       <Separator />
+      {/* The actions follow the view: what you are reading is what you download or print. */}
       <div className="grid gap-2">
-        {original ? (
-          <a className={buttonVariants()} href={original} download>
-            <Download aria-hidden="true" />
-            Download PDF
-          </a>
+        {mode === "transcript" ? (
+          <>
+            <Button type="button" onClick={onDownloadTranscript} disabled={downloading || !pageCount}>
+              <Download aria-hidden="true" />
+              Download transcript (HTML)
+            </Button>
+            <a className={buttonVariants({ variant: "outline" })} href={transcript} target="_blank" rel="noopener">
+              <Printer aria-hidden="true" />
+              Print transcript (HTML)<span className="sr-only">, opens the printable transcript in a new tab</span>
+            </a>
+          </>
+        ) : original ? (
+          <>
+            <a className={buttonVariants()} href={original} download>
+              <Download aria-hidden="true" />
+              Download original PDF
+            </a>
+            <a className={buttonVariants({ variant: "outline" })} href={original} target="_blank" rel="noopener">
+              <Printer aria-hidden="true" />
+              Print PDF<span className="sr-only">, opens the PDF in a new tab, where you can print it</span>
+            </a>
+          </>
         ) : null}
-        <a className={buttonVariants({ variant: "outline" })} href={transcript} target="_blank" rel="noopener">
-          <Printer aria-hidden="true" />
-          Printable transcript<span className="sr-only"> (opens in a new tab)</span>
-        </a>
         {pageCount && !allLoaded ? (
           <Button type="button" variant="outline" onClick={onLoadAll} disabled={loadingAll}>
             Load entire document
