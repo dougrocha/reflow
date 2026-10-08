@@ -27,6 +27,14 @@ def walk_objects(page: pdfium.PdfPage, types: set[int], max_depth: int = 8,
 def iter_objects(page: pdfium.PdfPage, types: set[int], max_depth: int = 8,
                  ) -> Iterator[tuple[pdfium.PdfObject, RawBox]]:
     """Yield (object, page-space bounds) for every object of `types`."""
+    for obj, box, _ in iter_placed(page, types, max_depth):
+        yield obj, box
+
+
+def iter_placed(page: pdfium.PdfPage, types: set[int], max_depth: int = 8,
+                ) -> Iterator[tuple[pdfium.PdfObject, RawBox, pdfium.PdfMatrix]]:
+    """Like iter_objects, and also the matrix that maps the object's own coordinates (its path
+    points, say) onto the page: its own matrix, then the forms' matrices."""
 
     def walk(form, matrix: pdfium.PdfMatrix | None, depth: int):
         for obj in page.get_objects(form=form, max_depth=0):
@@ -46,7 +54,8 @@ def iter_objects(page: pdfium.PdfPage, types: set[int], max_depth: int = 8,
                     xs.append(px)
                     ys.append(py)
                 x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
-            yield obj, (x0, y0, x1, y1)
+            own = obj.get_matrix()
+            yield obj, (x0, y0, x1, y1), own if matrix is None else own.multiply(matrix)
 
     yield from walk(None, None, 0)
 
