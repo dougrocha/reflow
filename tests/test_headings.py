@@ -51,10 +51,36 @@ def test_index_entries_bold_and_smaller_than_body_are_not_headings():
     assert heading([body, colon, refs], index=2) is None
 
 
-def test_bold_label_ending_in_a_colon_is_not_a_heading():
-    label = Block([line(100, "Payments you receive will be subject to backup withholding if:",
-                        bold=True)])
-    assert heading([label]) is None
+def test_a_section_label_ending_in_a_colon_stays_a_heading():
+    # budget p5: "Detailed Budget Estimates by Agency:" and "Other Materials:" are labels of a
+    # table of contents; their entries have no page numbers in the text, so nothing indexes them.
+    label = Block([line(100, "Detailed Budget Estimates by Agency:", size=10.0, bold=True)])
+    entry = Block([line(116, "Explanation of Estimates ........", size=10.0, x0=99.0)])
+    assert heading([label, entry]) == (10.0, True)
+
+
+def test_a_colon_label_over_indented_sub_entries_with_page_numbers_is_not_a_heading():
+    # budget p1285: "Nuclear Regulatory Commission:" over "Office of Inspector General ....496"
+    label = Block([line(100, "Nuclear Regulatory Commission:", size=8.0, x0=30.0)])
+    sub = Block([line(110, "Office of Inspector General ................................496",
+                      size=8.0, x0=42.0)])
+    assert heading([label, sub]) is None
+    assert "indented sub-entries" in heading_decision(label, 6.5, [label, sub])[1]
+
+
+def test_a_colon_label_on_an_index_page_is_not_a_heading():
+    # Many lines of the page end in page references, so the page is an index.
+    label = Block([line(100, "Surface Transportation Board:", size=8.0, x0=30.0)])
+    lines = [Block([line(100 + 10 * k, f"Entry number {k} ........................{k}",
+                         size=8.0, x0=30.0)]) for k in range(1, 8)]
+    assert heading([label, *lines]) is None
+
+
+def test_a_bold_colon_line_running_on_in_lowercase_is_not_a_heading():
+    # A run-in lead: the sentence goes on in the next block, in lowercase.
+    lead = Block([line(100, "Note that the rules apply to:", bold=True)])
+    rest = Block([line(112, "employers and payers of income for each year.")])
+    assert heading([lead, rest]) is None
 
 
 def test_single_characters_and_symbols_are_never_headings():

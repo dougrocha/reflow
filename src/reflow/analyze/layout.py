@@ -49,6 +49,12 @@ HEADING_SCALE = 1.15
 TWIN_GAP = 3.0  # see _has_row_twin
 HEADING_MAX_CHARS = 200
 BOLD_HEADING_MAX_CHARS = 120
+# A page reference at the end of a line: "Emergency Fund ....1201", "Tax ..... 3, 10, 15".
+PAGE_REFERENCE = re.compile(r"\.{3,}\s*\d[\d,\s–-]*$")
+# A page is an index when at least this many of its blocks end in page references, and at least
+# this share of them do.
+INDEX_PAGE_MIN = 5
+INDEX_PAGE_SHARE = 0.25
 # Dot leaders: "Office for Civil Rights ........ 339" in an index or a table of contents.
 DOT_LEADER = re.compile(r"\.{4,}|(\.\s){4,}")
 # A lone roman numeral: a folio ("i") or a list letter, never a heading.
@@ -962,6 +968,23 @@ def _is_fragment(block: Block, blocks: list[Block]) -> str | None:
     return None
 
 
+def _index_evidence(block: Block, blocks: list[Block]) -> str | None:
+    """Why a candidate that ends in a colon is an index entry rather than a heading, or None.
+    A label such as "Requirements:" or "Detailed Budget Estimates by Agency:" stays a heading.
+    Evidence: its indented sub-entries end in page references ("Emergency Fund ....1201"), or
+    the page is an index (many of its lines end in page references)."""
+    idx = next((k for k, b in enumerate(blocks) if b is block), None)
+    if idx is not None and idx + 1 < len(blocks):
+        nxt = blocks[idx + 1]
+        if (nxt.first.x0 > block.first.x0 + HANGING_MIN * block.size
+                and PAGE_REFERENCE.search(nxt.text)):
+            return "its indented sub-entries end in page references"
+    refs = sum(1 for b in blocks if PAGE_REFERENCE.search(b.text))
+    if refs >= INDEX_PAGE_MIN and refs >= INDEX_PAGE_SHARE * len(blocks):
+        return "the page is an index: many of its lines end in page references"
+    return None
+
+
 def heading_decision(block: Block, body: float,
                      blocks: list[Block]) -> tuple[tuple[float, bool] | None, str]:
     """(style, why): the (size, bold) style if this block looks like a heading, else None,
@@ -981,8 +1004,8 @@ def heading_decision(block: Block, body: float,
         return None, why
     if DOT_LEADER.search(text):
         return None, "dot leaders: an index or table of contents entry"
-    if text.endswith(":"):
-        return None, "ends with a colon: it introduces content, as in an index entry"
+    if text.endswith(":") and (why := _index_evidence(block, blocks)) is not None:
+        return None, f"ends with a colon and {why}"
     if _has_row_twin(block, blocks):
         return None, "same style beside it on the row (a grid of names or labels)"
     if block.size >= body * HEADING_SCALE and len(text) <= HEADING_MAX_CHARS:
