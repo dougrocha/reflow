@@ -71,6 +71,8 @@ class Line:
     unicode_errors: int = 0  # chars pdfium couldn't map to Unicode (SRC-TXT-002)
     rotated: bool = False  # vertical/rotated text, e.g. the arXiv stamp in the margin
     turn: int = 0  # rotated text's reading direction: 1 upward, -1 downward, 2 upside down
+    angle: float = 0.0  # the baseline's direction in [0, 2π), counter-clockwise (rotated text)
+    ink: float = 1.0  # how dark the glyphs look on white: 1 black, 0 white (see _ink)
 
     @property
     def x0(self) -> float: return self.bbox[0]
@@ -100,6 +102,7 @@ class _Char:
     rotated: bool
     run: int | None  # the text object (one show operator) this character belongs to
     angle: float = 0.0  # the baseline's direction in [0, 2π), counter-clockwise from the x axis
+    ink: float = 1.0  # the glyphs' darkness on white (see _ink)
 
 
 def program_style(data: bytes) -> tuple[int | None, bool]:
@@ -216,6 +219,7 @@ def _chars(page: pdfium.PdfPage) -> Iterator[_Char | None]:
     rotation = page.get_rotation()
     fonts = _FontCache()
     matrix = pdfium_c.FS_MATRIX()
+    inks: dict[int, float] = {}  # text object address → ink, one fill colour call per object
     textpage = page.get_textpage()
     try:
         space = False
@@ -253,6 +257,9 @@ def _chars(page: pdfium.PdfPage) -> Iterator[_Char | None]:
             font, bold, italic = fonts.lookup(textpage, i, matrix)
             angle = displayed_angle(_char_angle(textpage, i, matrix), rotation)
             obj = pdfium_c.FPDFText_GetTextObject(textpage, i)
+            key = ctypes.cast(obj, ctypes.c_void_p).value if obj else None
+            if key not in inks:
+                inks[key] = _ink(obj) if obj else 1.0
             yield _Char(
                 ch=ch, x0=box[0], top=box[1], x1=box[2], bottom=box[3],
                 size=_font_size(textpage, i, matrix),
@@ -260,11 +267,22 @@ def _chars(page: pdfium.PdfPage) -> Iterator[_Char | None]:
                 unicode_error=bool(pdfium_c.FPDFText_HasUnicodeMapError(textpage, i)),
                 rotated=min(angle, 2 * math.pi - angle) > 0.05,
                 run=ctypes.cast(obj, ctypes.c_void_p).value if obj else None,
-                angle=angle,
+                angle=angle, ink=inks[key],
             )
             space = False
     finally:
         textpage.close()
+
+
+def _ink(obj) -> float:
+    """How dark a text object's glyphs look on a white page: the fill colour's lightness scaled by
+    its opacity. Black is 1, white 0, and a transparent watermark (black at 15% opacity) is 0.15.
+    A text object with no fill colour of its own is black."""
+    r, g, b, a = (ctypes.c_uint() for _ in range(4))
+    if not pdfium_c.FPDFPageObj_GetFillColor(obj, r, g, b, a):
+        return 1.0
+    lightness = (0.2126 * r.value + 0.7152 * g.value + 0.0722 * b.value) / 255
+    return round(a.value / 255 * (1 - lightness), 3)
 
 
 def _char_angle(textpage, i: int, matrix) -> float:
@@ -342,6 +360,8 @@ def _make_line(page: int, chars: list[_Char]) -> Line:
         unicode_errors=sum(c.unicode_error for c in chars),
         rotated=chars[0].rotated,
         turn=_turn(chars[0].angle) if chars[0].rotated else 0,
+        angle=chars[0].angle,
+        ink=round(median(c.ink for c in chars), 3),
     )
 
 
