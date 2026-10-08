@@ -60,6 +60,7 @@ MIN_NUMBER_SHARE = 0.4  # ... and to fill this share of the table's rows
 # rows) open with a budget line code: the rows continue a schedule whose headings are a page back.
 MIN_CODED_ROWS = 3
 MIN_CODED_SHARE = 0.5
+MIN_HEADLESS_YEARS = 3  # a schedule's year columns: actual, then two estimates
 # A year heading inside a table's body ("2025 est.", "2023 actual") means two schedules' headings
 # have run together: a header-less table of figures is not kept then.
 YEAR_HEADING_ANY = re.compile(r"\b(est\.?|actual)(\s|$)", re.I)
@@ -537,6 +538,11 @@ def _table(page: int, run: list[_Row], rules: Sequence[BBox], width: float = 0.0
     # Two schedules side by side are never one table: a header-less schedule lies in one column.
     headless_ok = headless_ok and not (width and min(b[0] for b in boxes) < width / 2
                                        < max(b[2] for b in boxes))
+    # With no year headings, a figure's year is known only when every year has its column: a
+    # schedule with an empty year column would read its figures one year off.
+    years = sum(col.kind == "num" and not all(CODE_CELL.match(c.text) for c in col.cells)
+                for col in cols)
+    headless_ok = headless_ok and years >= MIN_HEADLESS_YEARS
     if numeric and not lead_label and (header_rows == 0 or not labelled) and not headless_ok:
         return None  # figures with no label above them: not a table of figures
     bbox = (round(min(b[0] for b in boxes), 2), round(min(b[1] for b in boxes), 2),

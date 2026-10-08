@@ -327,3 +327,18 @@ def test_a_header_less_schedule_across_the_page_centre_is_not_a_table():
     _, lines = _coded_block()
     shifted = [replace(l, bbox=(l.x0 - 240, l.top, l.x1 - 240, l.bottom)) for l in lines]
     assert aligned_tables(1, shifted, PAGE_WIDTH) == []
+
+
+def test_a_header_less_schedule_missing_a_year_column_is_not_a_table():
+    # Budget p379: Status of Direct Loans with "2023 actual" empty in every row. With no year
+    # headings, two columns of figures can't say which years they are: the first would read as
+    # 2023 when it is 2024, so the rows stay as text.
+    rows = [("1231", "Disbursements: Direct loan disbursements", ("478", "3,473")),
+            ("1261", "Adjustments: Capitalized interest", ("9", "89")),
+            ("1290", "Outstanding, end of year", ("487", "4,049"))]
+    lines = []
+    for i, (code, label, values) in enumerate(rows):
+        y = 100.0 + 9 * i
+        lines += [_text(336.0, y, code, size=6.5), _text(360.0, y, label + " " + "." * 30, size=6.5)]
+        lines += [_text(0, y, v, right=r) for v, r in zip(values, (563.0, 596.0))]
+    assert aligned_tables(1, lines, PAGE_WIDTH) == []
