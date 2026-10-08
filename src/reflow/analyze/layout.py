@@ -541,9 +541,10 @@ COLUMN_EDGE_TOL = 1.0
 # counted over its column runs.
 MIN_RUN_SIDE = 3
 MIN_COLUMN_SIDE = 4
-# Column text has sentences on each side: a side whose lines have fewer words (median) is a
-# table's cells (numbers, labels), which read row by row.
-MIN_COLUMN_WORDS = 3
+# Column text has words on each side: a side whose lines have fewer words (median) is a
+# table's cells (numbers, single labels), which read row by row. Two-word lines are not: the
+# address and contact lines of a directory ("Phoenix, AZ", "Website: www.x.com") are columns.
+MIN_COLUMN_WORDS = 2
 # A drawing with this many rules (table grid, boxed table) is a ruled table: its text is read
 # row by row, never split into columns.
 MIN_RULED_RULES = 4
