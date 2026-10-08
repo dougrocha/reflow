@@ -50,6 +50,17 @@ HEADING_SCALE = 1.15
 TWIN_GAP = 3.0  # see _has_row_twin
 HEADING_MAX_CHARS = 200
 BOLD_HEADING_MAX_CHARS = 120
+# A page reference at the end of a line: "Emergency Fund ....1201", "Tax ..... 3, 10, 15".
+PAGE_REFERENCE = re.compile(r"\.{3,}\s*\d[\d,\s–-]*$")
+# A page is an index when at least this many of its blocks end in page references, and at least
+# this share of them do.
+INDEX_PAGE_MIN = 5
+INDEX_PAGE_SHARE = 0.25
+# Dot leaders: "Office for Civil Rights ........ 339" in an index or a table of contents.
+DOT_LEADER = re.compile(r"\.{4,}|(\.\s){4,}")
+# A lone roman numeral: a folio ("i") or a list letter, never a heading.
+ROMAN_ONLY = re.compile(r"^(?=[ivxlcdm])m{0,4}(cm|cd|d?c{0,3})(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})[.)]?$",
+                        re.I)
 
 # Bullets, "1." / "12)", "(1)", "a." / "(a)", "iv." / "(iv)". Parenthesized numbers stop
 # at two digits so phone area codes like "(520) 555-0100" aren't list markers.
@@ -933,6 +944,32 @@ def _list_items(blocks: list[Block], counts: Counter[tuple[int, float]]) -> list
     return out
 
 
+def _join_banner_stacks(blocks: list[Block]) -> list[Block]:
+    """Join the lines of a page-top banner that wraps onto several lines: "PSYCHIATRIC NURSE"
+    over "PRACTITIONER (continued)" is one banner, so one breadcrumb. Only bold banners at the
+    top of the column, one directly above a "(continued)" banner of the same size, are joined;
+    a text block whose line breaks differently (an indent) would otherwise split the banner."""
+    blocks = list(blocks)
+    merged = True
+    while merged:
+        merged = False
+        for i in range(len(blocks) - 1):
+            top, nxt = blocks[i], blocks[i + 1]
+            if i and not (blocks[i - 1].bold and CONTINUED.search(blocks[i - 1].text)):
+                break  # the banner stack starts at the top of the column
+            if not (top.bold and nxt.bold and CONTINUED.search(nxt.text)
+                    and not CONTINUED.search(top.text) and top.size == nxt.size):
+                continue
+            gap = nxt.first.top - top.lines[-1].bottom
+            if not (-top.lines[-1].height < gap <= 0.5 * top.size
+                    and top.bbox[0] < nxt.bbox[2] and nxt.bbox[0] < top.bbox[2]):
+                continue
+            blocks[i:i + 2] = [Block(top.lines + nxt.lines, why=top.why)]
+            merged = True
+            break
+    return blocks
+
+
 def attach_continued(blocks: list[Block], artifacts: list[Line]) -> list[Block]:
     """Give a "(continued)" set on its own line back to the heading right above it: the
     previous block (a centered suffix reads as an indent and breaks the block), or a
@@ -954,7 +991,8 @@ def attach_continued(blocks: list[Block], artifacts: list[Line]) -> list[Block]:
         else:
             head = [l for l in artifacts if above(l)]
             out.append(Block(head[-1:] + block.lines))
-    return out
+    # After the bare "(continued)" lines have joined their banners, so each banner is whole.
+    return _join_banner_stacks(out)
 
 
 # --- classification ------------------------------------------------------------------
@@ -985,6 +1023,42 @@ def _has_row_twin(block: Block, blocks: list[Block]) -> bool:
     return False
 
 
+def _is_fragment(block: Block, blocks: list[Block]) -> str | None:
+    """Why this block is part of a sentence rather than a heading: it ends in a line-end
+    hyphen (its word goes on in the next line), or the block right under it, in the same
+    column, starts in lowercase (a bold lead-in or a split word: "Getting tax forms and
+    publica" / "tions. Go to IRS.gov"). None when it stands on its own."""
+    last = block.lines[-1]
+    if _ends_hyphenated(last.text):
+        return "ends in a hyphenated split: the word goes on below"
+    idx = next((k for k, b in enumerate(blocks) if b is block), None)
+    if idx is None or idx + 1 >= len(blocks):
+        return None
+    nxt = blocks[idx + 1].first
+    gap = nxt.top - last.bottom
+    if (nxt.text.strip()[:1].islower() and -last.height < gap <= 0.5 * last.size
+            and nxt.x0 < last.x1 and last.x0 < nxt.x1):
+        return "the next line goes on in lowercase: a run-in lead or a split sentence"
+    return None
+
+
+def _index_evidence(block: Block, blocks: list[Block]) -> str | None:
+    """Why a candidate that ends in a colon is an index entry rather than a heading, or None.
+    A label such as "Requirements:" or "Detailed Budget Estimates by Agency:" stays a heading.
+    Evidence: its indented sub-entries end in page references ("Emergency Fund ....1201"), or
+    the page is an index (many of its lines end in page references)."""
+    idx = next((k for k, b in enumerate(blocks) if b is block), None)
+    if idx is not None and idx + 1 < len(blocks):
+        nxt = blocks[idx + 1]
+        if (nxt.first.x0 > block.first.x0 + HANGING_MIN * block.size
+                and PAGE_REFERENCE.search(nxt.text)):
+            return "its indented sub-entries end in page references"
+    refs = sum(1 for b in blocks if PAGE_REFERENCE.search(b.text))
+    if refs >= INDEX_PAGE_MIN and refs >= INDEX_PAGE_SHARE * len(blocks):
+        return "the page is an index: many of its lines end in page references"
+    return None
+
+
 def heading_decision(block: Block, body: float,
                      blocks: list[Block]) -> tuple[tuple[float, bool] | None, str]:
     """(style, why): the (size, bold) style if this block looks like a heading, else None,
@@ -994,12 +1068,26 @@ def heading_decision(block: Block, body: float,
         return None, "more than 3 lines"
     if not text:
         return None, "no text"
+    if text.lstrip()[:1] in BULLET_GLYPHS:
+        return None, "starts with a bullet"
+    if len(re.sub(r"[^\w]", "", text)) < 2:
+        return None, "a single character or symbol"
+    if ROMAN_ONLY.match(text.strip()):
+        return None, "a lone roman numeral (a folio or a list letter)"
+    if (why := _is_fragment(block, blocks)) is not None:
+        return None, why
+    if DOT_LEADER.search(text):
+        return None, "dot leaders: an index or table of contents entry"
+    if text.endswith(":") and (why := _index_evidence(block, blocks)) is not None:
+        return None, f"ends with a colon and {why}"
     if _has_row_twin(block, blocks):
         return None, "same style beside it on the row (a grid of names or labels)"
     if block.size >= body * HEADING_SCALE and len(text) <= HEADING_MAX_CHARS:
         return (block.size, block.bold), f"{block.size:g} pt is {block.size / body:.2f}× body text ({body:g} pt)"
     if (block.bold and block.size >= body - 0.5 and len(text) <= BOLD_HEADING_MAX_CHARS
             and not text.endswith((".", ",", ";"))):
+        if block.size < body and not text.isupper():  # capitals are a section title, not an entry
+            return None, f"bold but smaller than body text ({block.size:g} pt): an index entry"
         return (block.size, True), f"bold, short, at body size ({block.size:g} pt)"
     if block.size >= body * HEADING_SCALE:
         return None, f"longer than {HEADING_MAX_CHARS} characters"
@@ -1017,6 +1105,10 @@ HEADING_ROLES = [Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6]
 # A heading style gets its own level only if this share of headings (and at least 2)
 # use it; one-off cover text and decorative numbers would otherwise take the top levels.
 FREQUENT_STYLE = 0.002
+# The share is capped at this many uses. Without the cap, a large document needs more uses of a
+# style than a smaller one to give it a level, so one extra style (18 pt plan names: 96 uses in
+# maricopa, 12 in pima) moved every smaller style down a level in one directory and not the other.
+FREQUENT_USES = 10
 MIN_HEADINGS_FOR_FILTER = 20  # short documents: every style counts
 
 
@@ -1025,7 +1117,7 @@ def heading_levels(styles: Counter) -> dict[tuple[float, bool], int]:
     Frequent styles are ranked larger first, bold before regular at the same size;
     rare styles take the level of the frequent style closest in size."""
     total = sum(styles.values())
-    min_uses = max(2, FREQUENT_STYLE * total) if total >= MIN_HEADINGS_FOR_FILTER else 1
+    min_uses = max(2, min(FREQUENT_STYLE * total, FREQUENT_USES)) if total >= MIN_HEADINGS_FOR_FILTER else 1
     frequent = sorted((st for st, n in styles.items() if n >= min_uses),
                       key=lambda st: (-st[0], not st[1]))
     levels = {st: min(i + 2, 6) for i, st in enumerate(frequent)}

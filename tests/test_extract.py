@@ -247,3 +247,50 @@ def test_gap_between_separate_text_objects_still_splits(tmp_path):
         tmp_path, "Helvetica",
         b"BT /F1 8 Tf 72 700 Td (0) Tj ET\nBT /F1 8 Tf 100 700 Td (1) Tj ET")
     assert (first.text, second.text) == ("0", "1")
+
+
+def _raw_pdf(tmp_path, ops):
+    """One page with the given content-stream operators, in Helvetica as /F1."""
+    pdf = pikepdf.new()
+    page = pdf.add_blank_page(page_size=(612, 792))
+    font = pdf.make_indirect(Dictionary(Type=Name.Font, Subtype=Name.Type1,
+                                        BaseFont=Name.Helvetica))
+    page.Resources = Dictionary(Font=Dictionary(F1=font))
+    page.Contents = pdf.make_stream("\n".join(ops).encode("latin-1"))
+    path = tmp_path / "raw.pdf"
+    pdf.save(path)
+    return path
+
+
+def _texts(path):
+    [page] = extract_pages(path)
+    return [l.text for l in page.lines]
+
+
+def test_tiny_hidden_text_is_dropped_next_to_visible_text(tmp_path):
+    # p17 page 94 repeats publication numbers at 0.01 pt in white beside the real ones.
+    path = _raw_pdf(tmp_path, [
+        "BT /F1 10 Tf 72 700 Td (Publication 501) Tj ET",
+        "BT /F1 0.01 Tf 1 1 1 rg 258 600 Td (501) Tj ET",
+    ])
+    assert _texts(path) == ["Publication 501"]
+
+
+def test_a_page_of_only_tiny_text_keeps_it(tmp_path):
+    path = _raw_pdf(tmp_path, ["BT /F1 0.01 Tf 258 600 Td (501) Tj ET"])
+    assert "".join(_texts(path)).replace(" ", "") == "501"
+
+
+def test_ocr_text_layer_in_render_mode_3_is_kept(tmp_path):
+    # A scan's OCR layer is invisible (render mode 3) and is the only text on the page.
+    path = _raw_pdf(tmp_path, ["BT 3 Tr /F1 10 Tf 72 700 Td (Scanned page text) Tj ET"])
+    assert _texts(path) == ["Scanned page text"]
+
+
+def test_invisible_mode_3_text_beside_visible_text_is_kept(tmp_path):
+    # Only size-invisible glyphs are dropped; render mode alone is not evidence.
+    path = _raw_pdf(tmp_path, [
+        "BT /F1 10 Tf 72 700 Td (Visible) Tj ET",
+        "BT 3 Tr /F1 10 Tf 72 680 Td (Hidden OCR) Tj ET",
+    ])
+    assert sorted(_texts(path)) == ["Hidden OCR", "Visible"]
