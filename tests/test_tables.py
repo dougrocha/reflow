@@ -281,7 +281,7 @@ def test_figures_under_a_colon_heading_need_no_year_labels():
 def _coded_block(codes=True, leaders=True):
     """The right-hand reestimate block of a budget page, its year headings a page back: rows that
     open with a line code (or, without `codes`, with a label), dot leaders, figures right-aligned.
-    The block sits right of the page's centre, as the real one does."""
+    The block sits right of the page's centre, as the real one does (within one half of the page)."""
     rows = [("234011", "Guaranteed 502 Single Family Housing", ("–57", "–80", "–154")),
             ("234999", "Total subsidy outlays", ("–64", "–88", "–161")),
             ("235001", "Guaranteed 502 Single Family Housing, Purchase", ("19", "–45", "")),
@@ -291,10 +291,10 @@ def _coded_block(codes=True, leaders=True):
     for i, (code, label, values) in enumerate(rows):
         y = 100.0 + 9 * i
         if codes:
-            lines.append(_text(300.0, y, code, size=6.5))
-        lines.append(_text(324.0 if codes else 300.0, y,
+            lines.append(_text(336.0, y, code, size=6.5))
+        lines.append(_text(360.0 if codes else 336.0, y,
                            label + (" " + "." * 30 if leaders else ""), size=6.5))
-        lines += [_text(0, y, v, right=r) for v, r in zip(values, (494.0, 527.0, 560.0))]
+        lines += [_text(0, y, v, right=r) for v, r in zip(values, (530.0, 563.0, 596.0))]
     return rows, lines
 
 
@@ -318,3 +318,12 @@ def test_a_table_records_the_boxes_of_its_cells():
     _, lines = _coded_block()
     [table] = aligned_tables(1, lines, PAGE_WIDTH)
     assert len(table.cells) == len([l for l in lines if l.text])
+
+
+def test_a_header_less_schedule_across_the_page_centre_is_not_a_table():
+    # Two schedules side by side are never one table: the same rows, moved so that they straddle
+    # the page's centre line, are not a header-less table.
+    from dataclasses import replace
+    _, lines = _coded_block()
+    shifted = [replace(l, bbox=(l.x0 - 240, l.top, l.x1 - 240, l.bottom)) for l in lines]
+    assert aligned_tables(1, shifted, PAGE_WIDTH) == []
