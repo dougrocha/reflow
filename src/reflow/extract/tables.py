@@ -270,7 +270,7 @@ def aligned_tables(page: int, lines: Sequence[Line], width: float = 0.0,
     usable = [l for l in lines if l.text.strip() and not l.rotated]
     tables: list[TableData] = []
     for region in _layout_regions(usable, width):
-        tables += _region_tables(page, region, rules)
+        tables += _region_tables(page, region, rules, width)
     return tables
 
 
@@ -307,7 +307,8 @@ def _split_codes(lines: list[Line]) -> list[Line]:
     return out
 
 
-def _region_tables(page: int, lines: list[Line], rules: Sequence[BBox]) -> list[TableData]:
+def _region_tables(page: int, lines: list[Line], rules: Sequence[BBox], width: float = 0.0
+                   ) -> list[TableData]:
     lines = [l for l in _split_codes(lines) if not is_contents_entry(l.text)]  # TOC lines: prose
     cells = [c for c in (_cell(l) for l in lines) if c is not None]
     rows = _rows(cells)
@@ -331,7 +332,7 @@ def _region_tables(page: int, lines: list[Line], rules: Sequence[BBox]) -> list[
         else:
             row.kind = "prose"
         units.append(row)
-    return _runs(page, units, rules)
+    return _runs(page, units, rules, width)
 
 
 def _label(row: _Row) -> _Cell | None:
@@ -401,7 +402,8 @@ def _is_continuation(row: _Row, prev: _Row) -> bool:
     return not label.text.rstrip().endswith((":", ".", ")", ";"))
 
 
-def _runs(page: int, units: list[_Row], rules: Sequence[BBox]) -> list[TableData]:
+def _runs(page: int, units: list[_Row], rules: Sequence[BBox], width: float = 0.0
+          ) -> list[TableData]:
     """Split the rows into runs: consecutive rows with no prose between them and no large gap.
     Each run is one candidate table, with its own columns."""
     runs: list[list[_Row]] = []
@@ -424,7 +426,7 @@ def _runs(page: int, units: list[_Row], rules: Sequence[BBox]) -> list[TableData
         prev = row
     if current:
         runs.append(current)
-    return [t for run in runs if (t := _table(page, run, rules)) is not None]
+    return [t for run in runs if (t := _table(page, run, rules, width)) is not None]
 
 
 SCHEDULE_HEAD = re.compile(r"(\bactual|\best\.?|\benacted)$|^identification code", re.I)
@@ -448,7 +450,7 @@ def _coded_rows(run: list[_Row]) -> int:
     return count
 
 
-def _table(page: int, run: list[_Row], rules: Sequence[BBox]) -> TableData | None:
+def _table(page: int, run: list[_Row], rules: Sequence[BBox], width: float = 0.0) -> TableData | None:
     # A heading ending in a colon ("Total:") over the figures labels them.
     lead_label = bool(run) and run[0].kind == "sub" and run[0].cells[0].text.endswith(":")
     while run and run[0].kind == "sub":
@@ -532,6 +534,9 @@ def _table(page: int, run: list[_Row], rules: Sequence[BBox]) -> TableData | Non
     coded = _coded_rows(run)
     headless_ok = (coded >= MIN_CODED_ROWS and coded >= MIN_CODED_SHARE * table_rows
                    and not any(YEAR_HEADING_ANY.search(t) for line in grid for t in line if t))
+    # Two schedules side by side are never one table: a header-less schedule lies in one column.
+    headless_ok = headless_ok and not (width and min(b[0] for b in boxes) < width / 2
+                                       < max(b[2] for b in boxes))
     if numeric and not lead_label and (header_rows == 0 or not labelled) and not headless_ok:
         return None  # figures with no label above them: not a table of figures
     bbox = (round(min(b[0] for b in boxes), 2), round(min(b[1] for b in boxes), 2),
