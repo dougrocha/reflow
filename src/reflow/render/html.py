@@ -172,16 +172,19 @@ class NodeRenderer:
         return f'<p{css} data-node="{escape(node.id)}">{text}{status(node)}</p>'
 
     def _item(self, node: Node) -> str:
+        # An item may hold a nested list: its sub-entries, or lettered sub-items.
+        nested = "".join(self._list(c) for c in node.children if c.role == Role.LIST)
         if not node.attrs.get("contents"):
-            return f'<li data-node="{escape(node.id)}">{linkify(node.text or "")}{status(node)}</li>'
+            return (f'<li data-node="{escape(node.id)}">{linkify(node.text or "")}'
+                    f'{status(node)}{nested}</li>')
         # A contents entry: the title, then its page number (linked when it is a page here).
         ref = node.attrs.get("page_ref", "")
         target = self.page_of_label.get(ref)
         number = f'<a href="\x00p{target}\x00">{escape(ref)}</a>' if target else escape(ref)
-        return f'<li data-node="{escape(node.id)}">{escape(node.text or "")} {number}</li>'
+        return f'<li data-node="{escape(node.id)}">{escape(node.text or "")} {number}{nested}</li>'
 
     def _list(self, node: Node) -> str:
-        items = "".join(self._item(c) for c in node.children)
+        items = "".join(self._item(c) for c in node.children if c.role == Role.LI)
         if not node.attrs.get("ordered"):
             return f'<ul data-node="{escape(node.id)}">{items}</ul>'
         attrs = ""
@@ -316,10 +319,16 @@ def page_text_sizes(doc: Document) -> dict[int, list[int]]:
             continue
         size = sizes[node.page]
         if node.role == Role.LIST:
-            for item in node.children:
+            stack = list(node.children)
+            while stack:  # items, and the items of any list nested in them
+                item = stack.pop()
+                if item.role == Role.LIST:
+                    stack.extend(item.children)
+                    continue
                 size[0] += len(item.text or "")
                 size[1] += 1
                 size[2] += _lines(item)
+                stack.extend(c for c in item.children if c.role == Role.LIST)
         elif node.role == Role.TABLE:
             for row in node.children:
                 if row.role == Role.TR:

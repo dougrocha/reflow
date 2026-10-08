@@ -1,0 +1,19 @@
+{
+  "doc": "resnet",
+  "page": 3,
+  "description": "ResNet paper page 3: section 3 headings and body text in two columns; no tables or figures.",
+  "assertions": [
+    {"min_recall": 93.0},
+    {"no_text": ["�"]},
+    {"heading": {"text": "3. Deep Residual Learning", "levels": [2, 2]}},
+    {"heading": {"text": "3.1. Residual Learning", "levels": [3, 3]}},
+    {"heading": {"text": "3.2. Identity Mapping by Shortcuts", "levels": [3, 3]}},
+    {"heading": {"text": "3.3. Network Architectures", "levels": [3, 3]}},
+    {"max_headings": 4},
+    {"tables": 0},
+    {"figures": 0},
+    {"not_heading": ["Plain Network.", "Here x and y are the input and output vectors of the layers considered."]},
+    {"contains_in_order": ["way networks have not demonstrated accuracy gains", "3. Deep Residual Learning", "3.2. Identity Mapping by Shortcuts", "This hypothesis, however, is still an open question.", "3.3. Network Architectures", "Plain Network.", "The total number of weighted layers is 34"]},
+    {"same_block": [["Here x and y are the input and output vectors", "The function F(x, {Wi}) represents the"]]}
+  ]
+}

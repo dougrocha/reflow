@@ -1,0 +1,91 @@
+# Golden-page regression tests
+
+The golden suite checks the converter's output on the sample PDFs in `samples/`, one page at
+a time. It converts real documents, so it is slow and opt-in: the default `uv run pytest`
+skips it.
+
+    uv run pytest -m golden                     # every golden page (converts every document)
+    uv run pytest -m golden -k fw9              # only pages whose id contains "fw9" (converts fw9 only)
+    uv run pytest -m golden -k "p17-138"        # one page
+    uv run python tests/golden/report.py        # pass / xfail / fail table per page
+    uv run python tests/golden/report.py -v pima   # with the message for each failure and xfail
+
+## What a golden page is
+
+`pages/<doc>-<page>.json` describes one page of one sample document:
+
+```json
+{
+  "doc": "fw9",
+  "page": 1,
+  "description": "...",
+  "assertions": [
+    {"min_recall": 96.5},
+    {"heading": {"text": "Part II Certification", "levels": [3, 3]}},
+    {"xfail": "why this is a known open defect",
+     "contains_in_order": ["Signature of", "U.S. person", "Date", "General Instructions"]}
+  ]
+}
+```
+
+Each assertion is one test. The assertions check structure and words, not markup, so a
+legitimate improvement does not break them. The check kinds are:
+
+| check | holds when |
+|---|---|
+| `min_recall` | word recall of the page transcript against the PDF text layer (pypdfium2) is at least the value |
+| `contains` | each snippet is on the page |
+| `contains_in_order` | the snippets are on the page, each after the previous one, in reading order |
+| `no_text` | none of the strings is on the page (use for `�`, letter-spaced junk, dropped words) |
+| `same_block` | each pair is in one paragraph, list item, table cell or table row |
+| `separate_blocks` | each pair is not in one block (two index entries that were merged) |
+| `same_entry` | a heading holding the name is followed, before the next heading, by the text (a directory entry: name, then its address) |
+| `heading` | a heading with that text (exact, or `"contains": true`) is at a level in `levels` (default 1-6) |
+| `not_heading` | none of the texts is a heading |
+| `max_headings` | the page has at most that many headings |
+| `table` | some table has at least `rows` rows and `cols` columns, and holds every cell in `cells` (exact cell text) |
+| `tables`, `figures` | the page has exactly that many tables / figures |
+| `list_items` | a `ul` (or `ol` when `"ordered"` is set) holds the items, in order (exact item text) |
+| `nested_list` | the list item starting with `parent` has a nested list holding `items` in order |
+
+Text is compared after whitespace is collapsed and curly quotes are folded to straight ones.
+Matching is case-sensitive. Expected text is taken from the page image, and the PDF text layer
+must agree with it.
+
+## Known open defects (xfail)
+
+An assertion with an `"xfail": "reason"` key is a known defect. It is strict: the test must
+fail. When a fix makes it pass, pytest reports XPASS and the run fails. Then remove the
+`xfail` key from that assertion, so the fix is guarded from now on. `report.py` shows the
+same state as `XPASS`.
+
+Assertions with no `xfail` key must pass. A failing one is a regression.
+
+Failures in the converter are not the only failures: a missing page, a conversion error or
+a bad snippet in a spec all fail as errors, because xfail only accepts assertion failures.
+
+## Conversions are cached
+
+Each document is converted once per code and PDF version, into
+`.pytest_cache/reflow-golden/<doc>/<hash>/`. The hash covers every `src/reflow/**/*.py` file and
+the PDF bytes. A run with unchanged code reuses that output. Only the documents whose pages
+are selected are converted.
+
+Conversions run without page images (`--no-page-images`), which changes nothing in the
+transcript.
+
+## Floors and recall
+
+`min_recall` floors sit about 1.5 points below the value measured on main when the spec was
+written. Recall uses pypdfium2's text layer, which reads some ligatures and hyphenated words
+differently from pdftotext, so these numbers are lower than the pdftotext figures in the QA
+notes. Raise a floor when a fix raises the recall; never lower one to make a test pass.
+
+## Adding a page
+
+1. Convert the document (`uv run reflow convert samples/<file>.pdf -o /tmp/out --no-page-images`)
+   and look at the page image, which is in `web/public/docs/<slug>/pages/NNNN.webp` after a
+   site build.
+2. Write the spec. Assert what is correct on the image. Use `xfail` for a real defect, with a
+   reason that names it.
+3. Run `uv run python tests/golden/report.py -v <id>` until it shows only `pass` and `xfail`.
