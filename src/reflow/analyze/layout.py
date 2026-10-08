@@ -864,6 +864,32 @@ def _list_items(blocks: list[Block], counts: Counter[tuple[int, float]]) -> list
     return out
 
 
+def _join_banner_stacks(blocks: list[Block]) -> list[Block]:
+    """Join the lines of a page-top banner that wraps onto several lines: "PSYCHIATRIC NURSE"
+    over "PRACTITIONER (continued)" is one banner, so one breadcrumb. Only bold banners at the
+    top of the column, one directly above a "(continued)" banner of the same size, are joined;
+    a text block whose line breaks differently (an indent) would otherwise split the banner."""
+    blocks = list(blocks)
+    merged = True
+    while merged:
+        merged = False
+        for i in range(len(blocks) - 1):
+            top, nxt = blocks[i], blocks[i + 1]
+            if i and not (blocks[i - 1].bold and CONTINUED.search(blocks[i - 1].text)):
+                break  # the banner stack starts at the top of the column
+            if not (top.bold and nxt.bold and CONTINUED.search(nxt.text)
+                    and not CONTINUED.search(top.text) and top.size == nxt.size):
+                continue
+            gap = nxt.first.top - top.lines[-1].bottom
+            if not (-top.lines[-1].height < gap <= 0.5 * top.size
+                    and top.bbox[0] < nxt.bbox[2] and nxt.bbox[0] < top.bbox[2]):
+                continue
+            blocks[i:i + 2] = [Block(top.lines + nxt.lines, why=top.why)]
+            merged = True
+            break
+    return blocks
+
+
 def attach_continued(blocks: list[Block], artifacts: list[Line]) -> list[Block]:
     """Give a "(continued)" set on its own line back to the heading right above it: the
     previous block (a centered suffix reads as an indent and breaks the block), or a
@@ -885,7 +911,8 @@ def attach_continued(blocks: list[Block], artifacts: list[Line]) -> list[Block]:
         else:
             head = [l for l in artifacts if above(l)]
             out.append(Block(head[-1:] + block.lines))
-    return out
+    # After the bare "(continued)" lines have joined their banners, so each banner is whole.
+    return _join_banner_stacks(out)
 
 
 # --- classification ------------------------------------------------------------------

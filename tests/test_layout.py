@@ -612,3 +612,40 @@ def test_prose_and_single_lines_are_not_addresses(tmp_path):
         body(188, "of about 270,000 residents."),
     ]])
     assert [n for n in nodes if "lines" in n.attrs] == []
+
+
+def test_a_banner_wrapped_over_two_lines_is_one_breadcrumb(tmp_path):
+    # maricopa p2258: the banner "PSYCHIATRIC NURSE / PRACTITIONER (continued)" wraps onto two
+    # lines, and "Phoenix (continued)" is a second banner under it.
+    nodes = layout(tmp_path, [[
+        (72, 100, 14, "PSYCHIATRIC NURSE", "B"),
+        (72, 116, 14, "PRACTITIONER (continued)", "B"),
+        (72, 140, 12, "Phoenix (continued)", "B"),
+        (72, 170, 10, "Smith, Ann, FNP (F)", "B"),
+        body(182, "1 Main St, Phoenix, AZ 85004. Office hours are Monday through Friday."),
+        body(194, "Accepting new patients under most plans, including the Blue plans."),
+    ]])
+    nodes = [n for n in nodes if n.role != Role.ARTIFACT]
+    assert nodes[0].text == "Continued: Psychiatric Nurse Practitioner › Phoenix"
+    assert nodes[0].attrs["trail"] == ["Psychiatric Nurse Practitioner", "Phoenix"]
+    assert nodes[1].role.startswith("h") and nodes[1].text == "Smith, Ann, FNP (F)"
+
+
+def test_a_centred_banner_with_bare_continued_lines_is_one_breadcrumb(tmp_path):
+    # maricopa p2258: each line of the black banner sits at its own indent, and "(continued)"
+    # is set on a line of its own under "PRACTITIONER" and under "Phoenix".
+    nodes = layout(tmp_path, [[
+        (72, 100, 14, "PSYCHIATRIC NURSE", "B"),
+        (84, 116, 14, "PRACTITIONER", "B"),
+        (96, 132, 14, "(continued)", "B"),
+        (88, 160, 12, "Phoenix", "B"),
+        (96, 176, 12, "(continued)", "B"),
+        (72, 210, 10, "Smith, Ann, FNP (F)", "B"),
+        body(222, "1 Main St, Phoenix, AZ 85004. Office hours are Monday through Friday."),
+        body(234, "Accepting new patients under most plans, including the Blue plans."),
+    ]])
+    nodes = [n for n in nodes if n.role != Role.ARTIFACT]
+    assert nodes[0].text == "Continued: Psychiatric Nurse Practitioner › Phoenix"
+    assert nodes[0].attrs["trail"] == ["Psychiatric Nurse Practitioner", "Phoenix"]
+    assert all("Continued: Practitioner" != n.text and "Continued: Phoenix" != n.text
+               for n in nodes)
