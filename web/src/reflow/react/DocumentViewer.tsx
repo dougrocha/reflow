@@ -30,6 +30,8 @@ type Props = {
 
 // Outline depth shown in the contents.
 const OUTLINE_DEPTH = 3;
+// How long a heading stays outlined after a jump to it.
+const JUMP_MARK_MS = 1800;
 
 // Page cards reserve their height before the page loads, so the scrollbar is honest. The
 // estimate is the card's whole height, page label included, as its contain-intrinsic-size.
@@ -76,7 +78,12 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
   const contentsId = `${fallbackId}-contents`;
   const scroller = useRef<HTMLDivElement>(null);
   const [current, setCurrent] = useState(initialPage ?? 1);
-  const [status, setStatus] = useState("");
+  // The live region's message. Setting the same text twice would change nothing in the DOM and
+  // so be silent; a trailing no-break space on every second message makes it a new announcement.
+  const [announcement, setAnnouncement] = useState({ text: "", n: 0 });
+  const say = useCallback((text: string) => setAnnouncement((a) => ({ text, n: a.n + 1 })), []);
+  // The heading just jumped to, outlined for a moment.
+  const jumpMark = useRef<{ el: HTMLElement; timer: number } | null>(null);
   const [loadingAll, setLoadingAll] = useState(false);
   const [contentsOpen, setContentsOpen] = useState(false);
   const pickedFromSheet = useRef(false);
@@ -116,8 +123,8 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
     pinned.current = page;
     label.scrollIntoView({ block: "start" });
     ensurePage(page).catch(() => {});
-    setStatus(`${mode === "original" ? "Original pages" : "Accessible transcript"}, page ${page}.`);
-  }, [mode, ensurePage]);
+    say(`${mode === "original" ? "Original pages" : "Accessible transcript"}, page ${page}.`);
+  }, [mode, ensurePage, say]);
 
   useEffect(() => {
     const root = scroller.current;
@@ -145,31 +152,55 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
     return () => { loader.disconnect(); reader.disconnect(); };
   }, [manifest, ensurePage]);
 
-  const goTo = useCallback(async (page: number, anchor?: string) => {
+  // Outline the heading just jumped to for ~1.8 s. The mark is an attribute on the heading
+  // (styled in transcript-style.ts): an outline plus a tint, still when motion is reduced.
+  const markJump = useCallback((el: HTMLElement) => {
+    if (jumpMark.current) {
+      window.clearTimeout(jumpMark.current.timer);
+      jumpMark.current.el.removeAttribute("data-jump");
+    }
+    el.setAttribute("data-jump", "");
+    const timer = window.setTimeout(() => {
+      el.removeAttribute("data-jump");
+      jumpMark.current = null;
+    }, JUMP_MARK_MS);
+    jumpMark.current = { el, timer };
+  }, []);
+  useEffect(() => () => {
+    if (jumpMark.current) window.clearTimeout(jumpMark.current.timer);
+  }, []);
+
+  const goTo = useCallback(async (page: number, anchor?: string, label?: string) => {
     if (!manifest) return;
     const target = Math.min(Math.max(page, 1), manifest.pageCount);
-    setStatus(`Going to page ${target}…`);
+    say(`Going to page ${target}…`);
     try {
       await ensurePage(target);
     } catch {
-      setStatus(`Page ${target} could not be loaded.`);
+      say(`Page ${target} could not be loaded.`);
       return;
     }
     // Wait a frame so the loaded HTML is in the DOM.
     requestAnimationFrame(() => {
       const root = scroller.current;
       if (!root) return;
-      const el = (anchor && mode === "transcript" && root.querySelector<HTMLElement>(`#${CSS.escape(anchor)}`))
-        || root.querySelector<HTMLElement>(`[data-page="${target}"] [data-page-label]`);
+      const heading = anchor && mode === "transcript"
+        ? root.querySelector<HTMLElement>(`#${CSS.escape(anchor)}`)
+        : null;
+      const el = heading || root.querySelector<HTMLElement>(`[data-page="${target}"] [data-page-label]`);
       if (!el) return;
       if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
       pinned.current = target;
       setCurrent(target);
       el.scrollIntoView({ block: "start" });
       el.focus({ preventScroll: true });
-      setStatus("");
+      if (heading) markJump(heading);
+      // After a contents pick the heading is announced; a plain page jump needs no message,
+      // because focus has moved to the page label, which reads "Page N of M".
+      if (label) say(heading ? `Jumped to ${label}` : `Jumped to ${label}, page ${target}`);
+      else say("");
     });
-  }, [manifest, ensurePage, mode]);
+  }, [manifest, ensurePage, mode, say, markJump]);
 
   // Jump to the requested page once, when the manifest is in.
   useEffect(() => {
@@ -180,12 +211,12 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
 
   const onLoadAll = async () => {
     setLoadingAll(true);
-    setStatus("Loading the entire document…");
+    say("Loading the entire document…");
     try {
       await loadAll();
-      setStatus("The entire document is loaded. Find in page now searches all of it.");
+      say("The entire document is loaded. Find in page now searches all of it.");
     } catch {
-      setStatus("Some pages could not be loaded.");
+      say("Some pages could not be loaded.");
     } finally {
       setLoadingAll(false);
     }
@@ -193,10 +224,10 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
 
   // Choosing an entry in the sheet jumps to it; the sheet must not then return focus to its
   // trigger, because goTo has moved focus to the page label.
-  const pickFromSheet = (page: number, id: string) => {
+  const pickFromSheet = (page: number, id: string, text: string) => {
     pickedFromSheet.current = true;
     setContentsOpen(false);
-    goTo(page, id);
+    goTo(page, id, text);
   };
 
   if (error) {
@@ -283,7 +314,7 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] lg:grid-cols-[18rem_minmax(0,1fr)]">
         <aside aria-labelledby={contentsId} className="relative hidden min-h-0 flex-col overflow-y-auto border-r bg-card p-5 lg:flex">
           <h2 id={contentsId} className="type-h4 mb-3">Contents</h2>
-          <Contents {...contentsProps} onPick={(page, id) => goTo(page, id)} />
+          <Contents {...contentsProps} onPick={(page, id, text) => goTo(page, id, text)} />
         </aside>
 
         {/* relative: the sr-only labels inside must not escape this scroller (that would scroll the window). */}
@@ -298,7 +329,7 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
       </div>
 
       {/* Always mounted (outside the aside and the sheet), so announcements are never lost. */}
-      <p className="sr-only" role="status" aria-live="polite">{status}</p>
+      <p className="sr-only" role="status" aria-live="polite">{announcement.text}{announcement.n % 2 ? "\u00a0" : ""}</p>
     </div>
   );
 }
@@ -314,7 +345,7 @@ function Contents({
   allLoaded: boolean;
   loadingAll: boolean;
   onLoadAll: () => void;
-  onPick: (page: number, id: string) => void;
+  onPick: (page: number, id: string, text: string) => void;
 }) {
   return (
     <div className="flex flex-col gap-4">
@@ -325,7 +356,7 @@ function Contents({
             {outline.map((e) => (
               <li key={e.id} style={{ paddingLeft: `${Math.max(0, e.level - 2) * 0.9}rem` }}>
                 <a href={`#${e.id}`} className="inline-block rounded-sm py-1 underline-offset-4 hover:underline"
-                   onClick={(ev) => { ev.preventDefault(); onPick(e.page, e.id); }}>
+                   onClick={(ev) => { ev.preventDefault(); onPick(e.page, e.id, e.text); }}>
                   {e.text}
                 </a>
               </li>
