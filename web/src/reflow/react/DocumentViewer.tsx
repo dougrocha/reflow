@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { BookOpenText, Download, FileText, Keyboard, ListTree, Printer, X } from "lucide-react";
+import { flushSync } from "react-dom";
+import { ArrowLeft, BookOpenText, Download, FileText, Keyboard, ListTree, Printer, X } from "lucide-react";
 import { resolve, type ManifestPage, type TocEntry } from "../core";
 import { useReflowDocument, type ViewMode } from "./useReflowDocument";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -12,6 +13,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/co
 import { ErrorState } from "@/components/app/error-state";
 import { cn } from "@/lib/utils";
 import { pageText } from "@/lib/pages";
+import { boxPercent, sectionRegion, type PageSource, type SourceRegion } from "@/lib/source-region";
 import { CARD_CLASS as CARD, TRANSCRIPT_CLASS as TRANSCRIPT } from "./transcript-style";
 import { ViewModeToggle } from "./ViewModeToggle";
 import { ShortcutsDialog } from "./ShortcutsDialog";
@@ -28,7 +30,17 @@ type Props = {
   initialPage?: number;
   /** Called when the page at the reading line changes. */
   onPageChange?: (page: number) => void;
+  /**
+   * Where one page's layout comes from (see /api/source). When given, every transcript heading
+   * gets a "Show on page" button. Without it the buttons are left out.
+   */
+  pageSourceUrl?: (page: number) => string;
 };
+
+/** A section shown on its page image: the heading it came from and its region, if known. */
+type SourceView = { page: number; nodeId: string; text: string; region: SourceRegion | null };
+/** What the next view switch should do besides keeping the page. */
+type SwitchIntent = { say?: string; focusBack?: boolean; focusHeading?: boolean };
 
 // Outline depth shown in the contents.
 const OUTLINE_DEPTH = 3;
@@ -72,7 +84,7 @@ function estimateCardHeight(page: ManifestPage, mode: ViewMode, contentWidth: nu
   return Math.max(m.minPx, Math.round(px));
 }
 
-export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChange }: Props) {
+export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChange, pageSourceUrl }: Props) {
   const doc = useReflowDocument(base);
   const { manifest, error, pages, ensurePage, readChunk, loadAll, mode, setMode } = doc;
   const fallbackId = useId();
@@ -90,6 +102,9 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
   const [contentsOpen, setContentsOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [source, setSource] = useState<SourceView | null>(null);
+  const intent = useRef<SwitchIntent | null>(null);
+  const sourceCache = useRef(new Map<number, Promise<PageSource | null>>());
   const asideRef = useRef<HTMLElement>(null);
   const pageInputRef = useRef<HTMLInputElement>(null);
   const pickedFromSheet = useRef(false);
@@ -115,22 +130,6 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
     events.forEach((e) => root.addEventListener(e, release, { passive: true }));
     return () => events.forEach((e) => root.removeEventListener(e, release));
   }, []);
-
-  // Switching between the transcript and the original pages keeps the page being read. The
-  // two views' cards differ in height, so the old scroll offset would land on another page;
-  // this runs before paint, so the wrong page is never shown. Focus stays on the switch.
-  useLayoutEffect(() => {
-    if (shownMode.current === mode) return;
-    shownMode.current = mode;
-    const root = scroller.current;
-    const page = currentRef.current;
-    const label = root?.querySelector<HTMLElement>(`[data-page="${page}"] [data-page-label]`);
-    if (!root || !label) return;
-    pinned.current = page;
-    label.scrollIntoView({ block: "start" });
-    ensurePage(page).catch(() => {});
-    say(`${mode === "original" ? "Original pages" : "Accessible transcript"}, page ${page}.`);
-  }, [mode, ensurePage, say]);
 
   useEffect(() => {
     const root = scroller.current;
@@ -176,6 +175,50 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
     if (jumpMark.current) window.clearTimeout(jumpMark.current.timer);
   }, []);
 
+  // Switching between the transcript and the original pages keeps the page being read. The
+  // two views' cards differ in height, so the old scroll offset would land on another page;
+  // this runs before paint, so the wrong page is never shown. Focus stays on the switch,
+  // unless the switch came from "Show on page" or "Back to transcript".
+  useLayoutEffect(() => {
+    if (shownMode.current === mode) return;
+    shownMode.current = mode;
+    const root = scroller.current;
+    const intended = intent.current;
+    intent.current = null;
+    // Coming back from a section shown on its page: return to that page and its heading.
+    const back = mode === "transcript" ? source : null;
+    const page = back ? back.page : currentRef.current;
+    const label = root?.querySelector<HTMLElement>(`[data-page="${page}"] [data-page-label]`);
+    if (!root || !label) return;
+    pinned.current = page;
+    currentRef.current = page;
+    setCurrent(page);
+    label.scrollIntoView({ block: "start" });
+    ensurePage(page).catch(() => {});
+    const view = mode === "original" ? "Original pages" : "Accessible transcript";
+    if (mode === "original" && source) {
+      root.querySelector<HTMLElement>("[data-source-overlay]")?.scrollIntoView({ block: "center" });
+      if (intended?.focusBack) root.querySelector<HTMLElement>("[data-source-back]")?.focus({ preventScroll: true });
+      say(intended?.say ?? `${view}, page ${page}.`);
+      return;
+    }
+    if (back) {
+      const heading = root.querySelector<HTMLElement>(`[data-page="${back.page}"] [data-node="${CSS.escape(back.nodeId)}"]`);
+      setSource(null);
+      if (heading) {
+        heading.scrollIntoView({ block: "start" });
+        markJump(heading);
+        if (intended?.focusHeading) {
+          if (!heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1");
+          heading.focus({ preventScroll: true });
+        }
+        say(`Back to ${back.text} in the accessible transcript, page ${page}.`);
+        return;
+      }
+    }
+    say(`${view}, page ${page}.`);
+  }, [mode, source, ensurePage, say, markJump]);
+
   const goTo = useCallback(async (page: number, anchor?: string, label?: string) => {
     if (!manifest) return;
     const target = Math.min(Math.max(page, 1), manifest.pageCount);
@@ -207,6 +250,39 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
       else say("");
     });
   }, [manifest, ensurePage, mode, say, markJump]);
+
+  // "Show on page": switch to the original pages at the heading's page, with the section's
+  // region outlined on the page image. Layout comes from pageSourceUrl, one page at a time.
+  const showSource = useCallback(async (page: number, nodeId: string, text: string) => {
+    if (!pageSourceUrl) return;
+    say(`Finding ${text} on page ${page}…`);
+    let region: SourceRegion | null = null;
+    try {
+      let pending = sourceCache.current.get(page);
+      if (!pending) {
+        pending = fetch(pageSourceUrl(page)).then((r) => (r.ok ? (r.json() as Promise<PageSource>) : null));
+        sourceCache.current.set(page, pending);
+        pending.catch(() => sourceCache.current.delete(page));
+      }
+      const layout = await pending;
+      region = layout ? sectionRegion(layout, nodeId) : null;
+    } catch { /* the page shows without an outline */ }
+    // Committed before the view switches, so the switch finds the overlay in place.
+    flushSync(() => setSource({ page, nodeId, text, region }));
+    currentRef.current = page;
+    intent.current = {
+      focusBack: true,
+      say: region
+        ? `Showing ${text} on page ${page}. Press Back to transcript to return.`
+        : `Showing page ${page}. The outline for ${text} is not available.`,
+    };
+    setMode("original");
+  }, [pageSourceUrl, say, setMode]);
+
+  const backToTranscript = useCallback(() => {
+    intent.current = { focusHeading: true };
+    setMode("transcript");
+  }, [setMode]);
 
   // Jump to the requested page once, when the manifest is in.
   useEffect(() => {
@@ -426,7 +502,11 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
           {!manifest && <p aria-busy="true" className="p-8 text-muted-foreground">Loading document…</p>}
           {manifest?.pages.map((p) => (
             <PageCard key={p.number} page={p} base={base} mode={mode}
-                      html={pages[p.number]} count={manifest.pageCount} contentWidth={contentWidth} />
+                      html={pages[p.number]} count={manifest.pageCount} contentWidth={contentWidth}
+                      canShowSource={!!pageSourceUrl}
+                      onShowSource={showSource}
+                      source={source?.page === p.number ? source : null}
+                      onBack={backToTranscript} />
           ))}
         </div>
       </div>
@@ -549,13 +629,48 @@ function PageSkeleton({ height, label }: { height: number; label: string }) {
   );
 }
 
-function PageCard({ page, base, mode, html, count, contentWidth }: {
+const SHOW_SOURCE_LABEL = "Show on page";
+
+function PageCard({ page, base, mode, html, count, contentWidth, canShowSource, onShowSource, source, onBack }: {
   page: ManifestPage; base: string; mode: ViewMode; html: string | undefined; count: number;
   contentWidth: number;
+  canShowSource: boolean;
+  onShowSource: (page: number, nodeId: string, text: string) => void;
+  /** The section being shown on this page's image, if any. */
+  source: SourceView | null;
+  onBack: () => void;
 }) {
   const ratio = `${page.width} / ${page.height}`;
   const estimate = estimateCardHeight(page, mode, contentWidth);
   const label = pageText(page.number, page.label);
+  const body = useRef<HTMLDivElement>(null);
+  const showButtons = canShowSource && !!page.image;
+
+  // A "Show on page" button after each heading, added to the transcript HTML once it is
+  // mounted. It is a sibling of the heading, not inside it, so the heading's accessible name
+  // and the text find searches stay as they were. The HTML is React's (dangerouslySetInnerHTML)
+  // and is replaced whenever the card re-mounts, so this runs again then.
+  useLayoutEffect(() => {
+    const root = body.current;
+    if (!root || !showButtons) return;
+    for (const h of root.querySelectorAll<HTMLElement>("h2[data-node], h3[data-node], h4[data-node], h5[data-node], h6[data-node]")) {
+      if (h.nextElementSibling?.hasAttribute("data-show-source")) continue;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.showSource = h.dataset.node;
+      button.textContent = SHOW_SOURCE_LABEL;
+      button.setAttribute("aria-label", `${SHOW_SOURCE_LABEL}: ${(h.textContent ?? "").trim().slice(0, 80)}`);
+      h.after(button);
+    }
+  }, [html, mode, showButtons]);
+
+  const onTranscriptClick = (e: React.MouseEvent) => {
+    const button = (e.target as Element).closest<HTMLElement>("[data-show-source]");
+    const id = button?.dataset.showSource;
+    if (!button || !id) return;
+    onShowSource(page.number, id, (button.previousElementSibling?.textContent ?? "").trim());
+  };
+
   return (
     <div className={cn("mx-auto w-full shrink-0 [content-visibility:auto]", mode === "original" ? "max-w-[64rem]" : "max-w-[48rem]")}
          data-page={page.number}
@@ -564,17 +679,42 @@ function PageCard({ page, base, mode, html, count, contentWidth }: {
         Page {label}<span className="sr-only"> of {count}</span>
       </p>
       {mode === "original" ? (
-        page.image ? (
-          // eslint-disable-next-line @next/next/no-img-element -- static page images, sized by the manifest
-          <img className={cn("block h-auto w-full bg-white", CARD)} src={resolve(base, page.image)}
-               style={{ aspectRatio: ratio }}
-               width={page.width} height={page.height} loading="lazy" decoding="async"
-               alt={`Image of original page ${label}. Switch to the accessible transcript view to read its text.`} />
-        ) : <p className={cn("m-0 p-6 text-muted-foreground italic", CARD)}>No image of this page.</p>
+        <>
+          {source ? (
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2">
+              <p className="min-w-0 type-small">
+                {source.region ? "Outlined on the page: " : "Outline not available for "}
+                <span className="font-medium">{source.text}</span>
+              </p>
+              <Button type="button" variant="outline" data-source-back onClick={onBack}>
+                <ArrowLeft aria-hidden="true" />
+                Back to transcript
+              </Button>
+            </div>
+          ) : null}
+          {page.image ? (
+            <div className="relative">
+              {/* eslint-disable-next-line @next/next/no-img-element -- static page images, sized by the manifest */}
+              <img className={cn("block h-auto w-full bg-white", CARD)} src={resolve(base, page.image)}
+                   style={{ aspectRatio: ratio }}
+                   width={page.width} height={page.height} loading="lazy" decoding="async"
+                   alt={`Image of original page ${label}. Switch to the accessible transcript view to read its text.`} />
+              {source?.region ? (
+                // Decoration: the section's text is in the transcript, so nothing here is read out.
+                // A dark line with a white halo reads on any page, and the tint adds a second cue.
+                <div aria-hidden="true" data-source-overlay
+                     className="pointer-events-none absolute rounded-[3px] border-[3px] border-solid border-[#111827] bg-[#facc15]/20 outline-2 outline-white"
+                     style={boxPercent(source.region.bbox, source.region.width, source.region.height)} />
+              ) : null}
+            </div>
+          ) : <p className={cn("m-0 p-6 text-muted-foreground italic", CARD)}>No image of this page.</p>}
+        </>
       ) : html === undefined ? (
         <PageSkeleton height={estimate - LABEL_PX} label={label} />
       ) : html.trim() ? (
-        <div className={cn(CARD, "p-[clamp(1rem,4vw,2.25rem)]", TRANSCRIPT)} dangerouslySetInnerHTML={{ __html: html }} />
+        // Click delegation only: the injected buttons are the focusable controls.
+        <div ref={body} onClick={onTranscriptClick}
+             className={cn(CARD, "p-[clamp(1rem,4vw,2.25rem)]", TRANSCRIPT)} dangerouslySetInnerHTML={{ __html: html }} />
       ) : (
         <p className={cn("m-0 p-6 text-muted-foreground italic", CARD)}>This page has no text.</p>
       )}

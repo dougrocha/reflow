@@ -26,6 +26,11 @@ export const TRANSCRIPT_CLASS = [
   "[&_ol.legal]:list-none [&_ol.legal]:pl-0 [&_li>ol.legal]:pl-6 [&_ol.legal>li]:pl-0",
   "[&_ol.legal_.marker]:inline-block [&_ol.legal_.marker]:min-w-[2.2em]",
   "[&_:is(h2,h3,h4,h5,h6)]:scroll-mt-4",
+  // "Show on page", added after each heading by the viewer: small, quiet, and at least 24px tall.
+  "[&_[data-show-source]]:-mt-1 [&_[data-show-source]]:mb-3 [&_[data-show-source]]:block [&_[data-show-source]]:min-h-6 [&_[data-show-source]]:cursor-pointer",
+  "[&_[data-show-source]]:rounded-md [&_[data-show-source]]:border [&_[data-show-source]]:border-border [&_[data-show-source]]:bg-card [&_[data-show-source]]:px-2",
+  "[&_[data-show-source]]:text-xs [&_[data-show-source]]:text-muted-foreground [&_[data-show-source]:hover]:bg-accent [&_[data-show-source]:hover]:text-foreground",
+  "[&_[data-show-source]:focus-visible]:outline-2 [&_[data-show-source]:focus-visible]:outline-offset-2 [&_[data-show-source]:focus-visible]:outline-ring print:[&_[data-show-source]]:hidden",
   // The heading a contents pick just jumped to: an outline (a shape, so it does not rely on
   // colour) and a tint, for a moment. Nothing animates, so reduced motion needs no override.
   "[&_[data-jump]]:rounded-sm [&_[data-jump]]:bg-accent [&_[data-jump]]:outline-3 [&_[data-jump]]:outline-offset-4 [&_[data-jump]]:outline-foreground",
