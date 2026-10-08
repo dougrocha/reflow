@@ -11,6 +11,7 @@ from pikepdf import Dictionary, Name
 
 from reflow.analyze.layout import analyze, figure_boxes
 from reflow.extract import Drawing, Line, PageContent, SubPath, chart_marks, extract_pages
+from reflow.extract.tables import TableData, chart_grid, find_tables
 from reflow.model import Role
 
 H = 792.0  # LETTER height: PDF y is measured from the bottom
@@ -271,3 +272,87 @@ def test_a_panel_of_tiled_cells_with_words_is_not_a_figure(tmp_path):
 
     assert all(not d.marks for d in page.drawings)
     assert figure_boxes(page, page.lines, body=10.0) == []
+
+
+def test_a_chart_with_gridlines_is_a_figure_and_its_sparse_grid_is_no_table(tmp_path):
+    # A bar chart whose gridlines pdfplumber took for a ruled table: most of the grid's cells are
+    # empty (the chart's labels sit outside them) and it is coloured (`coloured`, counted from the
+    # page's objects by find_tables). The table is dropped before the figure is weighed, so the
+    # chart stands as a figure and its labels move into it.
+    widths = [300, 240, 180, 150, 120, 90]
+    names = ["Heart disease", "Cancer deaths", "Stroke events", "Lung disease",
+             "Accidents injury", "Diabetes cases"]
+    ops = [_rect(100, 140 + 20 * i, 100 + w, 154 + 20 * i, gray=0.4) for i, w in enumerate(widths)]
+    ops += [_text(104, 141 + 20 * i, name, pt=9) for i, name in enumerate(names)]
+    ops += [_line(100, 136, 100, 300), _line(100, 300, 400, 300)]
+    ops += [_line(100, top, 400, top) for top in (150, 190, 230, 270)]  # gridlines
+    ops += [_text(100, 312, "Figure 1. Deaths by cause, 2020"),
+            _text(100, 330, "Source: National Center for Health Statistics", pt=9)]
+    page = _pdf_page(tmp_path, ops)
+    rows = [["", ""], ["", ""], ["", "5"], ["", ""]]
+    table = TableData(page.number, (95.0, 130.0, 405.0, 300.0), rows, method="ruled", coloured=12)
+
+    nodes = analyze([page], {page.number: [table]})
+
+    assert not [n for n in nodes if n.role == Role.TABLE]
+    (figure,) = [n for n in nodes if n.role == Role.FIGURE]
+    assert figure.attrs["why"][0].startswith("figure: chart: 6 repeated bars")
+    assert figure.attrs["labels"] == names
+    assert "Figure 1. Deaths by cause, 2020" in _all_text(nodes)
+
+
+BLUE = "0 0.4 0.8"  # a saturated colour, as a chart's series and gridlines are drawn
+
+
+def _line_chart_with_grid(tmp_path):
+    """A line chart over a ruled grid (its gridlines are rules to pdfplumber), with ticks on the
+    axis. Every stroke is blue, and three labels sit in the grid's cells."""
+    ops = [f"{BLUE} RG {BLUE} rg 0.8 w"]
+    ops += [f"100 {H - top} m 400 {H - top} l S" for top in (130, 170, 210, 250, 290)]
+    ops += [f"{x} {H - 130} m {x} {H - 290} l S" for x in (100, 160, 220, 280, 340, 400)]
+    ops += [f"{x} {H - 290} m {x} {H - 294} l S" for x in range(110, 400, 25)]  # 12 ticks
+    points = [(110, 240), (160, 220), (220, 200), (280, 180), (340, 160), (400, 150)]
+    ops += [f"{points[0][0]} {H - points[0][1]} m"]
+    ops += [f"{x} {H - top} l" for x, top in points[1:]] + ["S"]  # the series
+    ops += [_text(104, 134, "Percent", pt=8), _text(164, 262, "2020", pt=8),
+            _text(104, 254, "10", pt=8)]
+    return _pdf_page(tmp_path, ops)
+
+
+def test_a_line_chart_with_gridlines_is_a_figure_not_a_table(tmp_path):
+    # The real extraction: pdfplumber finds the chart's grid as a ruled table whose few filled
+    # cells sit among blue strokes (`coloured`, counted by find_tables). The chart stands as a figure.
+    page = _line_chart_with_grid(tmp_path)
+    tables = find_tables(tmp_path / "drawn.pdf", [page.number])
+    (table,) = tables[page.number]
+    assert table.coloured >= 10
+
+    nodes = analyze([page], tables)
+
+    assert not [n for n in nodes if n.role == Role.TABLE]
+    (figure,) = [n for n in nodes if n.role == Role.FIGURE]
+    assert figure.attrs["why"][0].startswith("figure: vector drawing of 24 paths")
+    # The grid's own text (in its cells) moves into the figure: no text is left only in a picture.
+    assert {"Percent", "2020", "10"} <= set(figure.attrs["labels"])
+
+
+def test_a_black_and_white_ruled_table_is_kept_with_its_text(tmp_path):
+    # A real table: a full grid of black rules, every cell with text. Not coloured, not sparse.
+    ops = ["0 G 0.8 w"]
+    ops += [f"100 {H - top} m 400 {H - top} l S" for top in (130, 150, 170, 190)]
+    ops += [f"{x} {H - 130} m {x} {H - 190} l S" for x in (100, 200, 300, 400)]
+    cells = [[f"Item {r}", f"{r * 3}.5", f"{r * 7}.0"] for r in range(3)]
+    for r, row in enumerate(cells):
+        for c, text in enumerate(row):
+            ops.append(_text(104 + 100 * c, 134 + 20 * r, text, pt=9))
+    page = _pdf_page(tmp_path, ops)
+    tables = find_tables(tmp_path / "drawn.pdf", [page.number])
+    (table,) = tables[page.number]
+    assert table.coloured == 0
+    assert chart_grid(table, page.drawings) is None
+
+    nodes = analyze([page], tables)
+
+    (kept,) = [n for n in nodes if n.role == Role.TABLE]
+    assert "Item 1" in _all_text([kept]) and "7.0" in _all_text([kept])
+    assert not [n for n in nodes if n.role == Role.FIGURE]

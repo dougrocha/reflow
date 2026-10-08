@@ -82,6 +82,8 @@ class TableData:
     # A ruled table's cell boxes, laid out like `rows` (None where the grid has no cell there).
     # With them, the lines that no cell holds can be found (see unheld_lines).
     grid: list[list[BBox | None]] = field(default_factory=list)
+    # Saturated-colour rules and fills inside a ruled table's box (a chart's colour, chart_grid).
+    coloured: int = 0
 
 
 @dataclass
@@ -905,6 +907,55 @@ def _overlap(a: BBox, b: BBox) -> float:
 
 # --- ruled tables --------------------------------------------------------------------------
 
+# Chart marks that make a grid a chart's, with the count each needs. Ticks and bars do not: a
+# real table's cell rules are short strokes too (an IRS tax table has over a hundred), and a
+# zebra-shaded table has repeated bars (EPA p789). Seven small icons in a legend table are
+# dots too (Pub 17 p7), so dots need more than a chart_marks' four.
+CHART_GRID_MARKS = {"dots": 10, "wedges": 3}
+MIN_COLOURED = 10  # saturated-colour rules and fills in a sparse grid: a chart's colour
+
+
+def _saturated(color: object) -> bool:
+    """An RGB or CMYK colour whose channels differ widely: a colour, not grey or black."""
+    if not isinstance(color, (list, tuple)) or len(color) not in (3, 4):
+        return False
+    return max(color[:3]) - min(color[:3]) >= 0.25
+
+
+def _coloured(page, box: BBox) -> int:
+    """The saturated-colour rules, lines and fills whose boxes lie inside `box`."""
+    x0, top, x1, bottom = box
+    return sum(1 for o in (*page.rects, *page.curves, *page.lines)
+               if o["x0"] >= x0 - 2 and o["x1"] <= x1 + 2 and o["top"] >= top - 2
+               and o["bottom"] <= bottom + 2
+               and (_saturated(o.get("non_stroking_color")) or _saturated(o.get("stroking_color"))))
+
+
+def chart_grid(table: TableData, drawings: Sequence[Drawing]) -> str | None:
+    """Why a ruled table is a chart's gridlines rather than a table, or None. Two kinds of
+    evidence make it a chart's (EVIDENCE r4b1 section 4; each is checked on the corpus):
+    - a drawing with dots or wedges (chart marks, see CHART_GRID_MARKS) around it: a chart's
+      own small table of values (census pp 23 and 27: their cells are not sparse);
+    - a sparse grid (fill below MIN_FILL, the test the aligned tables pass) with coloured
+      rules and fills inside it: a coloured chart whose labels sit outside the grid (census
+      pp 13, 19, 20, 22 and 25). A sparse worksheet in black and white is kept (Pub 17 p33:
+      fill 0.38, no colour); so is a zebra-shaded table (EPA p789: bars, no colour)."""
+    if table.method != "ruled":
+        return None
+    cells = [c for row in table.rows for c in row if c is not None]  # None: a merged cell
+    fill = sum(1 for c in cells if c) / len(cells) if cells else 1.0
+    sparse = fill < MIN_FILL
+    area = _area(table.bbox)
+    marks = [m for d in drawings if area and _overlap(table.bbox, d.bbox) >= 0.9 * area
+             for m in d.marks if m[0] in CHART_GRID_MARKS and m[1] >= CHART_GRID_MARKS[m[0]]]
+    if marks:
+        return f"gridlines inside a chart ({', '.join(f'{n} {k}' for k, n in marks)})"
+    if sparse and table.coloured >= MIN_COLOURED:
+        return (f"gridlines of a chart: {round(100 * fill)}% of its cells hold text, "
+                f"{table.coloured} coloured rules and fills")
+    return None
+
+
 def candidate_pages(drawings_by_page: dict[int, list[Drawing]]) -> list[int]:
     return [n for n, drawings in drawings_by_page.items()
             if sum(d.rules for d in drawings) >= MIN_PATHS]
@@ -931,6 +982,7 @@ def find_tables(path: Path, pages: Iterable[int]) -> dict[int, list[TableData]]:
                     found.setdefault(n, []).append(TableData(
                         n, (round(x0, 2), round(top, 2), round(x1, 2), round(bottom, 2)), rows,
                         method="ruled", header_rows=1, grid=grid,
+                        coloured=_coloured(page, table.bbox),
                         why=f"ruled lines: {len(rows)} rows × {cols} columns, 1 header row"))
             finally:
                 page.close()
