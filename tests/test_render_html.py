@@ -320,3 +320,11 @@ def test_a_list_item_renders_its_nested_list_inside_it(tmp_path):
     markup = strip_nodes(index)
     assert "<li>Passive activity:<ul><li>Losses 23</li></ul></li>" in markup
     assert '<li>If you lived with<ol type="a"><li>You can&#39;t claim</li></ol></li>' in markup
+
+
+def test_a_charts_folded_labels_stay_readable_text(tmp_path):
+    fig = Node(Role.FIGURE, page=1, bbox=(0, 0, 10, 10), confidence=0.2,
+               attrs={"needs": "alt", "labels": ["Mortality", "20 <5%"]})
+    _, index = write(tmp_path, doc_with([fig], pages=1), figures={fig.id: ("f.webp", 20, 20)})
+    assert ("<details><summary>Text in the figure</summary>"
+            "<ul><li>Mortality</li><li>20 &lt;5%</li></ul></details>") in index

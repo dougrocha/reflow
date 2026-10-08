@@ -1708,11 +1708,14 @@ def _area(b: BBox) -> float:
 
 
 def figure_boxes(page: PageContent, lines: list[Line], body: float | None = None,
-                 why: dict[BBox, str] | None = None) -> list[BBox]:
+                 why: dict[BBox, str] | None = None,
+                 labels: dict[BBox, list[Line]] | None = None) -> list[BBox]:
     """Raster images and vector drawings that look like figures, with the text labels
     next to them (axis labels, legends) folded into the figure's box. `body` is the body
     text size; labels are no larger than it. If `why` is given, it's filled with the reason
-    each box counts as a figure, keyed by box."""
+    each box counts as a figure, keyed by box. A chart (a drawing with chart marks, see
+    chart_marks) that a backdrop gate would reject is accepted; then `labels` gets the lines
+    that move into it, keyed by box. Its caption, notes and source stay in the flow."""
     area = page.width * page.height
     boxes = [b for b in page.images if MIN_FIGURE_AREA * area <= _area(b) < 0.9 * area]
     for b in boxes:
@@ -1727,18 +1730,80 @@ def figure_boxes(page: PageContent, lines: list[Line], body: float | None = None
         if not MIN_DRAWING_AREA * area <= _area(box) < 0.9 * area:
             continue
         inside = [l for l in lines if _inside(l.bbox, box, slack=6)]
-        if sum(1 for l in inside if len(l.text.strip()) >= PROSE_CHARS) >= PROSE_LINES:
-            continue  # a backdrop: its text is content and stays text
-        if d.fill_only and sum(1 for l in inside if len(l.text.split()) >= 2) >= BACKDROP_WORD_LINES:
-            continue  # solid fills with text on top: a banner, not a picture
+        # A backdrop (prose on a shape, or words on solid fills) is text, not a picture, unless
+        # the shape has chart marks: repeated bars, dots, wedges or ticks (see extract.chart_marks).
+        prose_backdrop = sum(1 for l in inside if len(l.text.strip()) >= PROSE_CHARS) >= PROSE_LINES
+        solid_backdrop = (d.fill_only
+                          and sum(1 for l in inside if len(l.text.split()) >= 2) >= BACKDROP_WORD_LINES)
+        if (prose_backdrop or solid_backdrop) and not d.marks:
+            continue  # its text is content and stays text (prose), or a banner (solid fills)
         if sum(_area(l.bbox) for l in inside) < MAX_DRAWING_TEXT * _area(box):
             grown = _with_labels(box, lines, body)
             boxes.append(grown)
-            if why is not None:
-                size = f"{round(grown[2] - grown[0])}×{round(grown[3] - grown[1])} pt"
+            if prose_backdrop or solid_backdrop:
+                if why is not None:
+                    why[grown] = (f"chart: {_mark_text(d.marks)}, {_size_text(grown)}, "
+                                  f"not a {'prose' if prose_backdrop else 'solid'} backdrop")
+                if labels is not None:
+                    labels[grown] = _chart_labels(grown, lines)
+            elif why is not None:
                 why[grown] = (f"vector drawing of {d.paths} paths ({d.outlines} outlined), "
-                              f"{size}, with outlines, not a solid backdrop")
+                              f"{_size_text(grown)}, with outlines, not a solid backdrop")
     return boxes
+
+
+MARK_WORDS = {"bars": "repeated bars", "dots": "dots of one size",
+              "wedges": "wedges sharing a centre", "ticks": "axis ticks"}
+
+
+def _mark_text(marks: tuple[tuple[str, int], ...]) -> str:
+    return " + ".join(f"{n} {MARK_WORDS.get(kind, kind)}" for kind, n in marks)
+
+
+def _size_text(b: BBox) -> str:
+    return f"{round(b[2] - b[0])}×{round(b[3] - b[1])} pt"
+
+
+# Lines that stay in the text flow when they sit inside a chart: its caption (with the title and
+# subtitle set under it, which may be larger), its notes and source (with the lines set directly
+# against them: a wrapped note, or a footnote just above). Everything else inside the chart is a label.
+CAPTION_KEPT = re.compile(r"^(figure|fig\.|chart|exhibit|image|table)\s+[A-Z]?-?[0-9]+(-[0-9]+)?[a-z]?\s*[.:]",
+                          re.I)  # "Figure D-1." too (CAPTION_BLOCK has digits only)
+NOTE_KEPT = re.compile(r"^(notes?|sources?)\s*[:.]", re.I)
+
+
+def _stacked(prev: Line, line: Line, same_size: bool = True) -> bool:
+    """Whether `line` is set directly under `prev` (the caller also checks the reverse): a gap
+    under half the font size, overlapping columns, and, unless `same_size` is False, the same size."""
+    height = prev.bbox[3] - prev.bbox[1]
+    gap = line.bbox[1] - prev.bbox[3]
+    return (-height < gap <= 0.5 * prev.size and (not same_size or abs(line.size - prev.size) <= 0.5)
+            and min(line.bbox[2], prev.bbox[2]) > max(line.bbox[0], prev.bbox[0]))
+
+
+def _chart_labels(box: BBox, lines: Sequence[Line]) -> list[Line]:
+    """The lines inside a chart's box that move into the figure as its labels (its axis names,
+    category and value labels). The caption, with the title and subtitle set under it, and the
+    notes and source, with the lines set against them, stay in the flow (see CAPTION_KEPT)."""
+    inside = sorted((l for l in lines if _inside(l.bbox, box, slack=6)),
+                    key=lambda l: (l.bbox[1], l.bbox[0]))
+    caption = [l for l in inside if CAPTION_KEPT.match(l.text.strip())]
+    notes = [l for l in inside if NOTE_KEPT.match(l.text.strip())]
+    grew = True
+    while grew:
+        grew = False
+        for l in inside:
+            if any(l is k for k in caption + notes):
+                continue
+            # A caption's title is often set larger than the caption, so its run ignores size.
+            if any(_stacked(k, l, same_size=False) or _stacked(l, k, same_size=False) for k in caption):
+                caption.append(l)
+            elif any(_stacked(k, l) or _stacked(l, k) for k in notes):
+                notes.append(l)
+            else:
+                continue
+            grew = True
+    return [l for l in inside if not any(l is k for k in caption + notes)]
 
 
 def _with_labels(box: BBox, lines: list[Line], body: float | None = None) -> BBox:
@@ -1965,7 +2030,8 @@ def analyze(pages: list[PageContent],
                  and not any(_inside(l.bbox, t.bbox, slack=2) for t in ruled)]
         # A table's rules are drawings too; they mustn't become a picture of the table.
         fig_why: dict[BBox, str] = {}
-        figures = [f for f in figure_boxes(page, lines, body, fig_why)
+        fig_labels: dict[BBox, list[Line]] = {}
+        figures = [f for f in figure_boxes(page, lines, body, fig_why, fig_labels)
                    if not any(_overlap(f, t.bbox) > 0.5 * min(_area(f), _area(t.bbox))
                               for t in ruled)]
         # Tables with no full grid: found from the text alignment outside figures. Lines inside
@@ -1983,7 +2049,7 @@ def analyze(pages: list[PageContent],
         figures = [f for f in figures
                    if not any(_overlap(f, t.bbox) > 0.5 * min(_area(f), _area(t.bbox))
                               for t in page_tables)]
-        content = [l for l in lines if not any(_inside(l.bbox, f, slack=6) for f in figures)]
+        content = [l for l in lines if not _leaves_flow(l, figures, fig_labels)]
         ruled = [d.bbox for d in page.drawings if d.rules >= MIN_RULED_RULES]
         ordered, columns = xy_cut(merge_list_markers(content), body * 1.2, ruled)
         blocks = attach_continued(make_blocks(ordered, document_offsets, _is_index_lines(ordered)),
@@ -2008,14 +2074,14 @@ def analyze(pages: list[PageContent],
                                                    min_gutter(content))]
                 if content else [],
             }
-        page_blocks.append((page, blocks, figures, page_tables, columns, fig_why, form))
+        page_blocks.append((page, blocks, figures, page_tables, columns, fig_why, fig_labels, form))
         styles.update(s for b in blocks if (s := heading_style(b, body, blocks, form)))
     levels = heading_levels(styles)
     if info is not None:
         info["body"], info["levels"] = body, levels
 
     nodes: list[Node] = []
-    for page, blocks, figures, page_tables, columns, fig_why, form in page_blocks:
+    for page, blocks, figures, page_tables, columns, fig_why, fig_labels, form in page_blocks:
         for line in page.lines:
             if id(line) in artifacts:
                 nodes.append(Node(Role.ARTIFACT, page=page.number, bbox=line.bbox,
@@ -2026,7 +2092,7 @@ def analyze(pages: list[PageContent],
         if marks:
             _apply_marks(blocks, page_nodes, marks)
         page_nodes = _attach_tables(page_nodes, page_tables)
-        page_nodes = _attach_figures(page_nodes, figures, page.number, fig_why)
+        page_nodes = _attach_figures(page_nodes, figures, page.number, fig_why, fig_labels)
         page_nodes = _place_rotated(page_nodes, _rotated_nodes(page, artifacts))
         nodes += merge_context(_group_lists(page_nodes))
 
@@ -2133,14 +2199,26 @@ def merge_context(nodes: list[Node]) -> list[Node]:
     return [crumb, *rest]
 
 
+def _leaves_flow(line: Line, figures: Sequence[BBox], labels: dict[BBox, list[Line]]) -> bool:
+    """Whether a line's text moves into a figure. A line inside a chart stays in the flow unless
+    it is one of the chart's labels, which the figure keeps (see figure_boxes and _attach_figures)."""
+    return any(_inside(line.bbox, f, slack=6)
+               and (f not in labels or any(line is l for l in labels[f]))
+               for f in figures)
+
+
 def _attach_figures(nodes: list[Node], figures: list[BBox], page: int,
-                    why: dict[BBox, str] | None = None) -> list[Node]:
+                    why: dict[BBox, str] | None = None,
+                    labels: dict[BBox, list[Line]] | None = None) -> list[Node]:
     """Place each figure in reading order: at its caption if it has one, else before the
-    first block below it in the same column. The caption becomes the figure's child."""
+    first block below it in the same column. The caption becomes the figure's child. A chart's
+    labels (see figure_boxes) are kept on the figure as attrs["labels"], in reading order."""
     for fig in figures:
         attrs: dict = {"needs": "alt"}
         if why and fig in why:
             attrs["why"] = [f"figure: {why[fig]}"]
+        if labels and labels.get(fig):
+            attrs["labels"] = [l.text.replace(SOFT_HYPHEN, "") for l in labels[fig]]
         node = Node(Role.FIGURE, page=page, bbox=fig, confidence=CONF_FIGURE_NO_ALT,
                     attrs=attrs)
         cap = _caption_for(fig, nodes, table=False)
