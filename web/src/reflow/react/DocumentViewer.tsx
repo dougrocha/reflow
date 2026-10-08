@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { BookOpenText, Download, FileText, ListTree, Printer, X } from "lucide-react";
+import { BookOpenText, Download, FileText, Keyboard, ListTree, Printer, X } from "lucide-react";
 import { resolve, type ManifestPage, type TocEntry } from "../core";
 import { useReflowDocument, type ViewMode } from "./useReflowDocument";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -14,6 +14,8 @@ import { cn } from "@/lib/utils";
 import { pageText } from "@/lib/pages";
 import { CARD_CLASS as CARD, TRANSCRIPT_CLASS as TRANSCRIPT } from "./transcript-style";
 import { ViewModeToggle } from "./ViewModeToggle";
+import { ShortcutsDialog } from "./ShortcutsDialog";
+import { shortcutFor } from "./shortcuts";
 
 type Props = {
   /** URL of a reflow output directory, e.g. "/docs/resnet/". */
@@ -86,6 +88,9 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
   const jumpMark = useRef<{ el: HTMLElement; timer: number } | null>(null);
   const [loadingAll, setLoadingAll] = useState(false);
   const [contentsOpen, setContentsOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const asideRef = useRef<HTMLElement>(null);
+  const pageInputRef = useRef<HTMLInputElement>(null);
   const pickedFromSheet = useRef(false);
   const initialDone = useRef(false);
   // The width of the scroller's content: page cards estimate their height from it.
@@ -230,6 +235,59 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
     goTo(page, id, text);
   };
 
+  const outline = manifest?.toc.filter((e) => e.level <= OUTLINE_DEPTH) ?? [];
+
+  // Keyboard shortcuts (see shortcuts.ts). Alt+Shift chords only, matched on e.code. In a text
+  // field only the ones that move focus away still work. Shortcuts pause while a dialog or the
+  // contents sheet is open: they would act on the page behind it.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const shortcut = shortcutFor(e);
+      if (!shortcut || !manifest || helpOpen || contentsOpen) return;
+      const t = e.target as HTMLElement | null;
+      const typing = !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+      if (typing && !shortcut.inFields) return;
+      e.preventDefault();
+      switch (shortcut.id) {
+        case "view":
+          setMode(mode === "transcript" ? "original" : "transcript");
+          break;
+        case "page":
+          pageInputRef.current?.focus();
+          pageInputRef.current?.select();
+          break;
+        case "outline": {
+          const aside = asideRef.current;
+          if (aside && aside.offsetParent !== null) {
+            // The contents column is on screen: land on the entry for the page being read.
+            const links = [...aside.querySelectorAll<HTMLElement>("nav a")];
+            let at = -1;
+            outline.forEach((entry, i) => { if (entry.page <= current) at = i; });
+            (links[Math.max(0, at)] ?? aside.querySelector<HTMLElement>("a, button"))?.focus();
+          } else {
+            setContentsOpen(true);
+          }
+          break;
+        }
+        case "next":
+        case "prev": {
+          const target = current + (shortcut.id === "next" ? 1 : -1);
+          if (target < 1 || target > manifest.pageCount) {
+            say(shortcut.id === "next" ? `This is the last page, page ${current}.` : `This is the first page, page ${current}.`);
+          } else {
+            goTo(target);
+          }
+          break;
+        }
+        case "help":
+          setHelpOpen(true);
+          break;
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
   if (error) {
     return (
       <div className="flex min-h-0 flex-1 flex-col bg-background text-foreground">
@@ -253,7 +311,6 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
 
   const original = manifest?.original ? resolve(base, manifest.original) : null;
   const transcript = resolve(base, "index.html");
-  const outline = manifest?.toc.filter((e) => e.level <= OUTLINE_DEPTH) ?? [];
   const allLoaded = manifest ? manifest.pages.every((p) => p.number in pages) : false;
   const contentsProps = {
     pageCount: manifest?.pageCount ?? null,
@@ -279,7 +336,7 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
       ) : null}
 
       <div role="toolbar" aria-label="Document view"
-           className="flex h-11 shrink-0 items-center gap-2 border-b bg-background px-2 sm:px-3">
+           className="flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b bg-background px-2 py-1 sm:px-3">
         <Sheet
           open={contentsOpen}
           onOpenChange={(open) => { if (open) pickedFromSheet.current = false; setContentsOpen(open); }}
@@ -308,11 +365,17 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
             { value: "original", label: "Original pages", shortLabel: "Pages", icon: <FileText aria-hidden="true" /> },
           ]}
         />
-        <PageJump current={current} count={manifest?.pageCount ?? 0} onGo={goTo} />
+        <PageJump current={current} count={manifest?.pageCount ?? 0} onGo={goTo} inputRef={pageInputRef} />
+        <Button type="button" variant="outline" size="icon-lg" className="ml-auto"
+                aria-label="Keyboard shortcuts" aria-keyshortcuts="Alt+Shift+K"
+                onClick={() => setHelpOpen(true)}>
+          <Keyboard aria-hidden="true" />
+        </Button>
       </div>
+      <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} />
 
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] lg:grid-cols-[18rem_minmax(0,1fr)]">
-        <aside aria-labelledby={contentsId} className="relative hidden min-h-0 flex-col overflow-y-auto border-r bg-card p-5 lg:flex">
+        <aside ref={asideRef} aria-labelledby={contentsId} className="relative hidden min-h-0 flex-col overflow-y-auto border-r bg-card p-5 lg:flex">
           <h2 id={contentsId} className="type-h4 mb-3">Contents</h2>
           <Contents {...contentsProps} onPick={(page, id, text) => goTo(page, id, text)} />
         </aside>
@@ -391,14 +454,16 @@ function Contents({
   );
 }
 
-function PageJump({ current, count, onGo }: { current: number; count: number; onGo: (p: number) => void }) {
+function PageJump({ current, count, onGo, inputRef }: {
+  current: number; count: number; onGo: (p: number) => void; inputRef: React.Ref<HTMLInputElement>;
+}) {
   const [value, setValue] = useState("");
   const id = useId();
   return (
     <form className="flex items-center gap-1.5 whitespace-nowrap"
           onSubmit={(e) => { e.preventDefault(); const n = parseInt(value, 10); if (n) onGo(n); setValue(""); }}>
       <Label htmlFor={id} className="sr-only">Go to PDF page number</Label>
-      <Input id={id} inputMode="numeric" pattern="[0-9]*" placeholder={String(current)}
+      <Input ref={inputRef} id={id} aria-keyshortcuts="Alt+Shift+G" inputMode="numeric" pattern="[0-9]*" placeholder={String(current)}
              value={value} onChange={(e) => setValue(e.target.value)}
              className="h-8 w-16 text-right tabular-nums" />
       <span aria-hidden="true" className="type-small text-muted-foreground tabular-nums">of {count}</span>

@@ -1,9 +1,12 @@
 import { PageHeader } from "@/components/app/page-header";
 import { Kbd } from "@/components/ui/kbd";
+import { VIEWER_SHORTCUTS, shortcutKeys } from "@/reflow/react/shortcuts";
 
 export const metadata = { title: "About" };
 
 const SHORTCUTS: { keys: string[]; action: string; where: string }[] = [
+  // The transcript viewer's own list, also shown by its Keyboard shortcuts button.
+  ...VIEWER_SHORTCUTS.map((s) => ({ keys: shortcutKeys(s), action: s.action, where: "Transcript" })),
   { keys: ["j"], action: "Next issue", where: "Inspector" },
   { keys: ["k"], action: "Previous issue", where: "Inspector" },
   { keys: ["]"], action: "Next page", where: "Inspector" },
@@ -56,7 +59,9 @@ export default function AboutPage() {
 
         <section id="keyboard" aria-labelledby="keys" className="flex flex-col gap-4">
           <h2 id="keys">Keyboard shortcuts</h2>
-          <p className="text-muted-foreground">Single-key shortcuts do nothing while you type in a field.</p>
+          <p className="text-muted-foreground">
+            The transcript&rsquo;s shortcuts are Alt and Shift with a letter (Option and Shift on a Mac), so they never replace typing; only the ones that move you out of a field work while you type. The inspector&rsquo;s single-key shortcuts do nothing while you type in a field.
+          </p>
           <div className="overflow-hidden rounded-xl ring-1 ring-foreground/10">
             <table className="w-full text-left type-small">
               <caption className="sr-only">Keyboard shortcuts</caption>
@@ -70,7 +75,7 @@ export default function AboutPage() {
               <tbody>
                 {SHORTCUTS.map((s) => (
                   <tr key={s.action} className="border-t">
-                    <td className="px-4 py-3"><span className="flex flex-wrap gap-1">{s.keys.map((k) => <Kbd key={k}>{k}</Kbd>)}</span></td>
+                    <td className="px-4 py-3"><span className="flex flex-wrap items-center gap-1">{s.keys.map((k, i) => <span key={k} className="inline-flex items-center gap-1">{i > 0 && s.keys.length === 3 ? <span aria-hidden="true">+</span> : null}<Kbd>{k}</Kbd></span>)}</span></td>
                     <td className="px-4 py-3">{s.action}</td>
                     <td className="px-4 py-3 text-muted-foreground">{s.where}</td>
                   </tr>
