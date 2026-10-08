@@ -302,3 +302,21 @@ def test_blocks_carry_their_node_id(tmp_path):
     assert 'data-node="8:def456"' in index
     assert 'data-node="9:ghi789"' in index
     assert '<li data-node="10:jkl012">One</li>' in index
+
+
+def test_a_list_item_renders_its_nested_list_inside_it(tmp_path):
+    # An index heading with its sub-entries, and a numbered item with lettered sub-items.
+    doc = doc_with([
+        Node(Role.LIST, page=1, attrs={"ordered": False}, children=[
+            Node(Role.LI, page=1, text="Passive activity:", attrs={}, children=[
+                Node(Role.LIST, page=1, attrs={"ordered": False}, children=[
+                    Node(Role.LI, page=1, text="Losses 23", attrs={})])])]),
+        Node(Role.LIST, page=1, attrs={"ordered": True}, children=[
+            Node(Role.LI, page=1, text="If you lived with", attrs={"marker": "8."}, children=[
+                Node(Role.LIST, page=1, attrs={"ordered": True}, children=[
+                    Node(Role.LI, page=1, text="You can't claim", attrs={"marker": "a."})])])]),
+    ], pages=1)
+    _, index = write(tmp_path, doc)
+    markup = strip_nodes(index)
+    assert "<li>Passive activity:<ul><li>Losses 23</li></ul></li>" in markup
+    assert '<li>If you lived with<ol type="a"><li>You can&#39;t claim</li></ol></li>' in markup
