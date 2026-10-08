@@ -1001,6 +1001,107 @@ def test_lettered_sub_items_nest_under_their_number(tmp_path):
     assert [s.attrs["marker"] for s in lst.children[1].children[0].children] == ["a.", "b."]
 
 
+def _long(text: str) -> str:
+    """Pads a legal item's first line to the column edge, so the layout sees it fill the line."""
+    return text + " " + "word " * max(0, 44 - len(text.split()))
+
+
+def test_legal_enumerations_nest_by_level(tmp_path):
+    # Rule 26(a)(1)(A) and (B): (a) > (1) > (A) > (i), with (B) a sibling of (A) and (i)-(ii)
+    # under (A). Each level indents further, and the wrapped lines of (i) return to the margin.
+    nodes = layout(tmp_path, [[
+        (156, 100, 9, "(a) Required disclosures."),
+        (174, 112, 9, "(1) Initial disclosure."),
+        (192, 124, 9, _long("(A) In general. Except as exempted a party must provide")),
+        (183, 136, 9, "to the other parties the following information:"),
+        (210, 148, 9, _long("(i) the name and address of each individual likely to")),
+        (201, 160, 9, "have discoverable information, and the subjects of it;"),
+        (210, 172, 9, _long("(ii) a copy of all documents and tangible things")),
+        (192, 184, 9, _long("(B) Proceedings exempt from initial disclosure. The following")),
+        (210, 196, 9, _long("(i) an action for review on an administrative record;")),
+    ]])
+    (top,) = [n for n in nodes if n.role == Role.LIST]
+    (a,) = top.children
+    assert a.attrs["marker"] == "(a)" and a.text == "Required disclosures."
+    (one,) = [c for c in a.children if c.role == Role.LIST]
+    (lvl1,) = one.children
+    assert lvl1.attrs["marker"] == "(1)"
+    (lst1,) = [c for c in lvl1.children if c.role == Role.LIST]
+    assert [c.attrs["marker"] for c in lst1.children] == ["(A)", "(B)"]
+    a_item, b_item = lst1.children
+    assert a_item.text.endswith("to the other parties the following information:")
+    (sub_a,) = [c for c in a_item.children if c.role == Role.LIST]
+    assert [c.attrs["marker"] for c in sub_a.children] == ["(i)", "(ii)"]
+    assert sub_a.children[0].text.endswith("have discoverable information, and the subjects of it;")
+    (sub_b,) = [c for c in b_item.children if c.role == Role.LIST]
+    assert [c.attrs["marker"] for c in sub_b.children] == ["(i)"]
+
+
+def test_a_roman_run_is_numerals_and_a_letter_run_is_letters(tmp_path):
+    # "(i)" after "(h)" is a letter; "(i)" before "(ii)", and "(v)" after "(iv)", are numerals.
+    letters = layout(tmp_path, [[
+        body(100, "(g) first letter item here"),
+        body(112, "(h) second letter item here"),
+        body(124, "(i) third letter item here"),
+        body(136, "(j) fourth letter item here"),
+    ]])
+    (lst,) = [n for n in letters if n.role == Role.LIST]
+    assert [c.attrs["marker"] for c in lst.children] == ["(g)", "(h)", "(i)", "(j)"]
+    (tmp_path / "r").mkdir()
+    romans = layout(tmp_path / "r", [[
+        body(100, "(iii) first numeral item here"),
+        body(112, "(iv) second numeral item here"),
+        body(124, "(v) third numeral item here"),
+        body(136, "(vi) fourth numeral item here"),
+    ]])
+    (lst,) = [n for n in romans if n.role == Role.LIST]
+    assert [c.attrs["marker"] for c in lst.children] == ["(iii)", "(iv)", "(v)", "(vi)"]
+
+
+def test_a_roman_run_starting_at_i_is_numerals(tmp_path):
+    # Rule 26(a)(1)(B): "(i)" before "(ii)" is the numeral one, under a lettered item.
+    nodes = layout(tmp_path, [[
+        body(100, "(B) Proceedings exempt from initial disclosure, which are these:"),
+        (90, 112, 10, "(i) an action for review on an administrative record;"),
+        (90, 124, 10, "(ii) a forfeiture action in rem arising from a federal statute;"),
+        (90, 136, 10, "(iii) a petition for habeas corpus or any other proceeding;"),
+    ]])
+    (top,) = [n for n in nodes if n.role == Role.LIST]
+    (b,) = top.children
+    (sub,) = [c for c in b.children if c.role == Role.LIST]
+    assert [c.attrs["marker"] for c in sub.children] == ["(i)", "(ii)", "(iii)"]
+
+
+def test_capital_letter_before_a_roman_run_is_still_its_sibling(tmp_path):
+    # "(H)" then the indented numerals (i)-(iii), then "(I)" back at the level of "(H)": the
+    # letter guard must not read "(H)" as the letter before "(i)".
+    from reflow.analyze.layout import make_blocks
+    from reflow.extract import extract_pages
+    page = [[
+        (192, 100, 10, _long("(H) Proceedings exempt from initial disclosure, which are these:")),
+        (210, 112, 10, _long("(i) an action for review on an administrative record;")),
+        (210, 124, 10, _long("(ii) a forfeiture action in rem arising from a federal statute;")),
+        (210, 136, 10, _long("(iii) a petition for habeas corpus or any other proceeding;")),
+        (192, 148, 10, _long("(I) a different matter that stands at the same level;")),
+    ]]
+    # The numerals are roman, not letters: (i) follows an upper-case (H), not a lower-case (h).
+    blocks = make_blocks(next(extract_pages(make_text_pdf(tmp_path / "b.pdf", page))).lines)
+    kinds = {b.text[:4]: b.marker.kind for b in blocks if b.marker and b.text[:1] == "("}
+    assert kinds["(i) "] == kinds["(ii)"] == kinds["(iii"] == "roman"
+    assert kinds["(I) "] == "alpha"
+    (tmp_path / "l").mkdir()
+    nodes = layout(tmp_path / "l", page)
+    (top,) = [n for n in nodes if n.role == Role.LIST]
+    assert [c.attrs["marker"] for c in top.children] == ["(H)", "(I)"]
+    (sub,) = [c for c in top.children[0].children if c.role == Role.LIST]
+    assert [c.attrs["marker"] for c in sub.children] == ["(i)", "(ii)", "(iii)"]
+
+
+def test_a_legal_label_is_never_an_initial(tmp_path):
+    assert marker_of("(A) In General. Except as exempted").initial is False
+    assert marker_of("R. M. Hazen wrote").initial is True
+
+
 def test_a_bare_number_continues_the_sentence_above_it(tmp_path):
     # p17 p25: "See chapter 1 of Pub." / "519." is one sentence, not an orphan number.
     nodes = layout(tmp_path, [[
