@@ -551,7 +551,7 @@ COLUMN_EDGE_TOL = 1.0
 # on each side of the gutter. A soft gutter needs this many lines on its smaller side,
 # counted over its column runs.
 MIN_RUN_SIDE = 3
-MIN_COLUMN_SIDE = 4
+MIN_COLUMN_SIDE = 3
 # Column text has words on each side: a side whose lines have fewer words (median) is a
 # table's cells (numbers, single labels), which read row by row. Two-word lines are not: the
 # address and contact lines of a directory ("Phoenix, AZ", "Website: www.x.com") are columns.
@@ -559,6 +559,17 @@ MIN_COLUMN_WORDS = 2
 # A drawing with this many rules (table grid, boxed table) is a ruled table: its text is read
 # row by row, never split into columns.
 MIN_RULED_RULES = 4
+# A crossing line this share of the region's width is a full-width break between bands; a
+# shorter one is text of a column (a title, a form row), kept with the column it mostly overlaps.
+FULL_WIDTH_SHARE = 0.6
+# Lines whose middles sit within this many points of each other form a centred block (a title).
+CENTRE_TOL = 3.0
+# A centred block is set larger than the body text (a title or a heading).
+CENTRED_SIZE = 1.15
+# A gutter that partial lines cross (lines that are neither full-width breaks nor part of a band)
+# is not a gutter: column text does not run across one, so a form or a table whose text crosses
+# a strip at many places is not split there.
+MAX_PARTIAL_CROSS = 0.1
 # Blocks this short (words) are fragments: table cells, form labels, chart labels.
 SHORT_BLOCK_WORDS = 3
 
@@ -635,26 +646,108 @@ def _in_ruled(line: Line, ruled: Sequence[BBox]) -> bool:
 
 
 def _gutter_runs(lines: list[Line], lo: float, hi: float, ruled: Sequence[BBox] = ()
-                 ) -> tuple[list[Line], list[list[Line]]]:
-    """The lines that cross the strip (lo, hi) or sit in a ruled table, in reading order, and
-    the runs of the other lines between them: run k holds the lines whose middle sits below k
-    of those lines. Each run is a stretch of the region where the strip is clear."""
+                 ) -> tuple[list[list[Line]], list[list[Line]], dict[int, str]]:
+    """The lines that cross the strip (lo, hi) or sit in a ruled table, grouped into breaks,
+    and the runs of the other lines between the breaks: run k holds the lines whose middle sits
+    below k breaks. A break is a full-width line (see FULL_WIDTH_SHARE), a line of a ruled
+    table, or a band of consecutive crossing lines (a multi-line title). Any other crossing line
+    mostly overlaps one column: it stays in that column's run, and `sides` maps its id to "L" or
+    "R". Each run is a stretch of the region where the strip is clear."""
     def crossing(line: Line) -> bool:
-        return (line.x1 > lo + 1 and line.x0 < hi - 1) or _in_ruled(line, ruled)
+        return line.x1 > lo + 1 and line.x0 < hi - 1
 
-    spanning = sorted((l for l in lines if crossing(l)), key=lambda l: (l.bottom, l.top))
-    bottoms = [l.bottom for l in spanning]
-    runs: list[list[Line]] = [[] for _ in range(len(spanning) + 1)]
+    crossers = sorted((l for l in lines if crossing(l)), key=lambda l: (l.top, l.x0))
+    x_min = min(l.x0 for l in lines)
+    x_max = max(l.x1 for l in lines)
+    gap = MIN_BAND_GAP * median(l.height for l in lines)
+    # A crossing line with a crossing neighbour close above or below is part of a band.
+    near = set()
+    for a, b in zip(crossers, crossers[1:]):
+        if b.top - a.bottom <= gap:
+            near.update((id(a), id(b)))
+    centred = _centred_lines(lines, gap)
+    sides: dict[int, str] = {}
+    is_break: dict[int, bool] = {}
+    for l in crossers:
+        full = l.x1 - l.x0 >= FULL_WIDTH_SHARE * (x_max - x_min)
+        if full or id(l) in near:
+            is_break[id(l)] = True
+        else:
+            is_break[id(l)] = False
+            left = max(0.0, min(l.x1, lo) - max(l.x0, x_min))
+            right = max(0.0, min(l.x1, x_max) - max(l.x0, hi))
+            sides[id(l)] = "L" if left >= right else "R"
+    for l in lines:
+        if id(l) in centred:
+            is_break[id(l)] = True
+    # Consecutive breaks in reading order, close together vertically, form one unit.
+    ordered = sorted((l for l in lines if id(l) in is_break and is_break[id(l)]),
+                     key=lambda l: (l.top, l.x0))
+    units: list[list[Line]] = []
+    prev: Line | None = None
+    for l in ordered:
+        if prev is not None and l.top - prev.bottom <= gap:
+            units[-1].append(l)
+        else:
+            units.append([l])
+        prev = l
+    bottoms = [max(u.bottom for u in unit) for unit in units]
+    runs: list[list[Line]] = [[] for _ in range(len(units) + 1)]
     for line in lines:
-        if not crossing(line):
+        if not (id(line) in is_break and is_break[id(line)]):
             runs[bisect_right(bottoms, (line.top + line.bottom) / 2)].append(line)
-    return spanning, runs
+    return units, runs, sides
 
 
-def _is_column_run(run: list[Line], lo: float, hi: float) -> bool:
+def _centred_lines(lines: list[Line], gap: float) -> set[int]:
+    """Ids of lines that form a centred block: lines whose middles sit on one axis, close
+    together vertically, with different left edges, and at least two of them set larger than the
+    body text: a multi-line title with its sub-line. Body text is not centred."""
+    out: set[int] = set()
+    body = median(l.size for l in lines)
+    by_centre = sorted(lines, key=lambda l: (l.x0 + l.x1) / 2)
+    cluster: list[Line] = []
+    clusters: list[list[Line]] = []
+    for l in by_centre:
+        if cluster and (l.x0 + l.x1) / 2 - (cluster[-1].x0 + cluster[-1].x1) / 2 > CENTRE_TOL:
+            clusters.append(cluster)
+            cluster = []
+        cluster.append(l)
+    if cluster:
+        clusters.append(cluster)
+    for cl in clusters:
+        cl.sort(key=lambda l: l.top)
+        block: list[Line] = []
+        for l in cl + [None]:  # type: ignore[list-item]
+            if l is not None and (not block or l.top - block[-1].bottom <= gap):
+                block.append(l)
+                continue
+            large = sum(1 for b in block if b.size >= CENTRED_SIZE * body)
+            if (len(block) >= 2 and large >= 2
+                    and max(b.x0 for b in block) - min(b.x0 for b in block) > CENTRE_TOL):
+                out.update(id(b) for b in block)
+            block = [l] if l is not None else []
+    return out
+
+
+def _side(line: Line, lo: float, hi: float, sides: dict[int, str]) -> str | None:
+    """"L" or "R": the column a line of a gutter run belongs to, or None."""
+    if id(line) in sides:
+        return sides[id(line)]
+    if line.x1 <= lo + 1:
+        return "L"
+    if line.x0 >= hi - 1:
+        return "R"
+    return None
+
+
+def _is_column_run(run: list[Line], lo: float, hi: float, sides: dict[int, str]) -> bool:
     """Whether a run of the strip (lo, hi) is two columns: enough lines on each side."""
-    return (sum(1 for l in run if l.x1 <= lo + 1) >= MIN_RUN_SIDE
-            and sum(1 for l in run if l.x0 >= hi - 1) >= MIN_RUN_SIDE)
+    left = [l for l in run if _side(l, lo, hi, sides) == "L"]
+    right = [l for l in run if _side(l, lo, hi, sides) == "R"]
+    return (len(left) >= MIN_RUN_SIDE and len(right) >= MIN_RUN_SIDE
+            # Cells beside labels (a worksheet's values, a table's numbers) read row by row.
+            and min(_median_words(left), _median_words(right)) >= MIN_COLUMN_WORDS)
 
 
 def _median_words(lines: list[Line]) -> float:
@@ -713,7 +806,7 @@ def _soft_gutter(lines: list[Line], ruled: Sequence[BBox] = ()) -> tuple[float, 
     rights = sorted({l.x1 for l in lines})
     gutter = min_gutter(lines)
     best: tuple[float, float] | None = None
-    best_key = (0, 0.0)  # (smaller side, width): the most columns, then the widest
+    best_key: tuple[int, int, float] = (0, 0, 0.0)  # (smaller side, breaks, width)
     for hi in edges:
         # The gutter starts after the rightmost line that ends clear of it: a line that ends
         # inside the gutter's reach counts as spanning, one that ends before it does not.
@@ -721,15 +814,19 @@ def _soft_gutter(lines: list[Line], ruled: Sequence[BBox] = ()) -> tuple[float, 
         if not ends:
             continue
         lo = ends[-1]
-        _, runs = _gutter_runs(lines, lo, hi, ruled)
-        column = [run for run in runs if _is_column_run(run, lo, hi)]
-        left = [l for run in column for l in run if l.x1 <= lo + 1]
-        right = [l for run in column for l in run if l.x0 >= hi - 1]
+        units, runs, sides = _gutter_runs(lines, lo, hi, ruled)
+        if len(sides) > MAX_PARTIAL_CROSS * len(lines):
+            continue
+        column = [run for run in runs if _is_column_run(run, lo, hi, sides)]
+        left = [l for run in column for l in run if _side(l, lo, hi, sides) == "L"]
+        right = [l for run in column for l in run if _side(l, lo, hi, sides) == "R"]
         if min(len(left), len(right)) < MIN_COLUMN_SIDE:
             continue
         if min(_median_words(left), _median_words(right)) < MIN_COLUMN_WORDS:
             continue
-        key = (min(len(left), len(right)), hi - lo)
+        # Ties on the smaller side go to the strip that cuts through the most breaks: a title
+        # across the gutter is then one unit, not split from the text beside it.
+        key = (min(len(left), len(right)), sum(len(u) for u in units), hi - lo)
         if key > best_key:
             best, best_key = (lo, hi), key
     return best
@@ -740,18 +837,20 @@ def _split_around_spanning(lines: list[Line], gutter: tuple[float, float],
     """Lines crossing the gutter sit between runs (see _gutter_runs). A column run reads its
     left side, then its right side; any other run keeps the reading order of its own region."""
     lo, hi = gutter
-    spanning, runs = _gutter_runs(lines, lo, hi, ruled)
+    breaks, runs, sides = _gutter_runs(lines, lo, hi, ruled)
     out: list[Line] = []
     for k, run in enumerate(runs):
-        if run and _is_column_run(run, lo, hi):
-            out += xy_cut([l for l in run if l.x1 <= lo + 1], line_height, ruled)[0]
-            out += xy_cut([l for l in run if l.x0 >= hi - 1], line_height, ruled)[0]
+        if run and _is_column_run(run, lo, hi, sides):
+            out += xy_cut([l for l in run if _side(l, lo, hi, sides) == "L"],
+                          line_height, ruled)[0]
+            out += xy_cut([l for l in run if _side(l, lo, hi, sides) == "R"],
+                          line_height, ruled)[0]
         elif len(run) == len(lines):  # no line crosses the strip: nothing to split on
             out += sorted(run, key=lambda l: (round(l.top), l.x0))
         elif run:
             out += xy_cut(run, line_height, ruled)[0]
-        if k < len(spanning):
-            out.append(spanning[k])
+        if k < len(breaks):
+            out += sorted(breaks[k], key=lambda l: (round(l.top), l.x0))
     return out
 
 
@@ -807,6 +906,11 @@ def _leaves_item(piece: Block, line: Line, text_x: float | None) -> bool:
     return not (line.text.strip()[:1].islower() and under)
 
 
+def _shares_column(a: Line, b: Line) -> bool:
+    """Whether two lines overlap horizontally: the same column of text, not two columns."""
+    return min(a.x1, b.x1) - max(a.x0, b.x0) > 0
+
+
 def break_reason(prev: Line, line: Line, starts: bool | None = None,
                  text_x: float | None = None, item: bool = False) -> str | None:
     """Why `line` starts a new block after `prev`, or None if it continues the block.
@@ -820,6 +924,9 @@ def break_reason(prev: Line, line: Line, starts: bool | None = None,
         return "contents entry"
     if is_contents_entry(prev.text):
         return "after a contents entry"
+    if _ends_hyphenated(prev.text) and not _shares_column(prev, line):
+        # "afford-" at the end of a column is not "afford" + the next column's "rural".
+        return "a hyphenated line ends and the next line is in another column"
     if abs(prev.size - line.size) > 0.5:
         return f"font size changes from {prev.size:g} to {line.size:g} pt"
     if prev.bold != line.bold:
