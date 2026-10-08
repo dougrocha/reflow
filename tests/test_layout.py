@@ -614,6 +614,111 @@ def test_prose_and_single_lines_are_not_addresses(tmp_path):
     assert [n for n in nodes if "lines" in n.attrs] == []
 
 
+
+# --- reading order: gutters ---------------------------------------------------------------
+
+def _span(x0, x1, top, text, size=10.0):
+    from reflow.extract import Line
+    return Line(1, (x0, top, x1, top + size * 1.2), text, size, False, False, "Helvetica")
+
+
+def _order(lines):
+    from reflow.analyze.layout import xy_cut
+    ordered, _ = xy_cut(lines, 10.0 * 1.2)
+    return [l.text for l in ordered]
+
+
+def test_narrow_gutter_separates_two_columns():
+    # A 6 pt gutter at 10 pt type (0.6 em): narrower than 8 pt, so the text on both sides must
+    # be prose for it to count as a gutter.
+    left = [_span(40, 190, 100 + 12 * i, f"left column line {i} of prose") for i in range(6)]
+    right = [_span(196, 340, 100 + 12 * i, f"right column line {i} of prose") for i in range(6)]
+    assert _order(left + right) == ([f"left column line {i} of prose" for i in range(6)]
+                                    + [f"right column line {i} of prose" for i in range(6)])
+
+
+def test_narrow_gutter_separates_three_columns():
+    cols = [
+        [_span(40, 190, 100 + 12 * i, f"one column line {i} of prose") for i in range(5)],
+        [_span(197, 350, 100 + 12 * i, f"two column line {i} of prose") for i in range(5)],
+        [_span(357, 520, 100 + 12 * i, f"three column line {i} of prose") for i in range(5)],
+    ]
+    text = _order([l for col in cols for l in col])
+    assert text == [f"{c} column line {i} of prose" for c in ("one", "two", "three") for i in range(5)]
+
+
+def test_heading_across_the_gutter_splits_the_columns():
+    # Two columns; a heading across both sits between their third and fourth lines.
+    tops = [100 + 12 * i for i in range(3)] + [136 + 12 * i for i in range(4)]
+    left = [_span(40, 290, t, f"left column line {i} of prose") for i, t in enumerate(tops)]
+    right = [_span(306, 540, t, f"right column line {i} of prose") for i, t in enumerate(tops)]
+    heading = _span(40, 540, 128, "Full width heading")
+    assert _order(left + right + [heading]) == (
+        [f"left column line {i} of prose" for i in range(3)]
+        + [f"right column line {i} of prose" for i in range(3)] + ["Full width heading"]
+        + [f"left column line {i} of prose" for i in range(3, 7)]
+        + [f"right column line {i} of prose" for i in range(3, 7)])
+
+
+def test_form_rows_across_the_gutter_do_not_hide_the_columns():
+    # Rows that run across the gutter sit above a two-column text: the text is still read
+    # column by column, and the rows keep their order.
+    rows = [_span(40, 420, 100 + 12 * i, f"form row {i} with a field label") for i in range(4)]
+    left = [_span(40, 290, 160 + 12 * i, f"left column line {i} of prose") for i in range(6)]
+    right = [_span(306, 560, 160 + 12 * i, f"right column line {i} of prose") for i in range(6)]
+    assert _order(rows + left + right) == (
+        [f"form row {i} with a field label" for i in range(4)]
+        + [f"left column line {i} of prose" for i in range(6)]
+        + [f"right column line {i} of prose" for i in range(6)])
+
+
+def test_single_column_with_ragged_lines_keeps_its_order():
+    lines = [_span(72, 72 + 6 * (30 + 25 * (i % 4)), 100 + 12 * i, f"line {i}") for i in range(12)]
+    lines.append(_span(300, 420, 100 + 12 * 12, "a note on the right"))
+    assert _order(lines) == [f"line {i}" for i in range(12)] + ["a note on the right"]
+
+
+def test_numeric_cells_beside_labels_read_row_by_row():
+    # A table without rules: labels on the left, one number per row on the right. Short cells
+    # are not two columns of text, so the rows keep their order.
+    heading = _span(40, 540, 100, "Table heading across the page")
+    rows = []
+    for i in range(5):
+        rows.append(_span(40, 200, 120 + 12 * i, f"row label {i} here"))
+        rows.append(_span(380, 400, 120 + 12 * i, f"{i}.0"))
+    rows.append(_span(40, 540, 120 + 12 * 5, "Totals are shown after the rows"))
+    text = _order([heading] + rows)
+    assert text[:3] == ["Table heading across the page", "row label 0 here", "0.0"]
+    assert text.index("row label 1 here") < text.index("1.0") < text.index("row label 2 here")
+
+
+def test_a_ruled_box_does_not_reorder_its_cells():
+    from reflow.analyze.layout import xy_cut
+    # Two columns of prose cells, with one cell across both (so no clean gutter), in a ruled box.
+    # The box does not make every line a separate break: a form's boxes are read cell by cell,
+    # as the same lines read without the box.
+    lines = []
+    for i in range(4):
+        lines += [_span(40, 290, 100 + 12 * i, f"cell alpha {i} has several words"),
+                  _span(306, 540, 100 + 12 * i, f"cell beta {i} has several words")]
+    lines.append(_span(40, 540, 100 + 12 * 4, "a cell across both columns of the table"))
+    ruled = [(30, 90, 550, 160)]
+    boxed, _ = xy_cut(lines, 12.0, ruled)
+    plain, _ = xy_cut(lines, 12.0)
+    assert [l.text for l in boxed] == [l.text for l in plain]
+
+
+def test_short_contact_lines_form_columns_across_a_heading():
+    # A directory page: two-word contact lines (a city and state, a website) in two columns,
+    # with a heading across both. Two words a line is still a column, not table cells.
+    tops = [100 + 12 * i for i in range(3)] + [136 + 12 * i for i in range(4)]
+    left = [_span(40, 190, t, f"addr {i}") for i, t in enumerate(tops)]
+    right = [_span(306, 460, t, f"phone {i}") for i, t in enumerate(tops)]
+    heading = _span(40, 460, 128, "Full width heading")
+    assert _order(left + right + [heading]) == (
+        [f"addr {i}" for i in range(3)] + [f"phone {i}" for i in range(3)] + ["Full width heading"]
+        + [f"addr {i}" for i in range(3, 7)] + [f"phone {i}" for i in range(3, 7)])
+
 def test_a_banner_wrapped_over_two_lines_is_one_breadcrumb(tmp_path):
     # maricopa p2258: the banner "PSYCHIATRIC NURSE / PRACTITIONER (continued)" wraps onto two
     # lines, and "Phoenix (continued)" is a second banner under it.
@@ -649,3 +754,31 @@ def test_a_centred_banner_with_bare_continued_lines_is_one_breadcrumb(tmp_path):
     assert nodes[0].attrs["trail"] == ["Psychiatric Nurse Practitioner", "Phoenix"]
     assert all("Continued: Practitioner" != n.text and "Continued: Phoenix" != n.text
                for n in nodes)
+
+
+def test_a_title_across_a_form_header_stays_one_unit_beside_the_columns():
+    # A form header: a column of small labels on the left, a box on the right, and a two-line
+    # title in the middle, set larger. The title reads as one unit, never woven into the labels.
+    labels = [_span(40, 150, 34 + 12 * i, f"label {i}", 8) for i in range(5)]
+    box = [_span(470, 560, 40 + 12 * i, f"box line {i}", 8) for i in range(4)]
+    title = [_span(200, 440, 36, "Request for Taxpayer", 14),
+             _span(180, 460, 54, "Identification Number", 14)]
+    left = [_span(40, 290, 110 + 12 * i, f"left column line {i} of prose", 8) for i in range(6)]
+    right = [_span(306, 560, 110 + 12 * i, f"right column line {i} of prose", 8) for i in range(6)]
+    text = _order(labels + box + title + left + right)
+    at = text.index("Request for Taxpayer")
+    assert text[at + 1] == "Identification Number"
+    assert not any(t.startswith(("label", "box line")) for t in text[at:at + 2])
+    assert text.index("left column line 0 of prose") > at + 1
+    assert sorted(text) == sorted(t.text for t in labels + box + title + left + right)
+
+
+def test_a_hyphen_at_a_line_end_does_not_join_the_line_of_another_column():
+    # "afford-" ends a line of the left column; the next line in reading order is in the right
+    # column. The word is not rejoined across the columns.
+    from reflow.analyze.layout import make_blocks
+    left = _span(40, 290, 100, "help make afford-", 10)
+    right = _span(306, 540, 100, "rural homes for people", 10)
+    blocks = make_blocks([left, right])
+    assert [[l.text for l in b.lines] for b in blocks] == [["help make afford-"],
+                                                          ["rural homes for people"]]
