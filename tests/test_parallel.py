@@ -2,7 +2,7 @@ import hashlib
 from pathlib import Path
 
 from conftest import make_pdf
-from reflow.convert import convert
+from reflow.convert import convert, convert_many
 from reflow.extract import extract_pages
 from reflow.extract.parallel import chunk_ranges, extract_chunk, extract_document
 
@@ -58,3 +58,68 @@ def test_jobs_2_output_is_identical_to_jobs_1_on_fw9(tmp_path):
     assert one.keys() == two.keys()
     assert {k for k in one if one[k] != two[k]} == set()
     assert "document.json" in one
+
+
+def test_convert_many_matches_convert_per_document(tmp_path):
+    a = make_pdf(tmp_path / "a.pdf", [f"alpha {i}" for i in range(1, 6)])
+    b = SAMPLES / "fw9.pdf"
+    convert(a, tmp_path / "ref-a", jobs=1)  # page images included: they must match too
+    convert(b, tmp_path / "ref-b", jobs=1)
+    events = []
+    results = convert_many([(a, tmp_path / "a"), (b, tmp_path / "b")], jobs=2, chunk_pages=2,
+                           on_done=lambda i, r: events.append(i))
+    assert [r.ok for r in results] == [True, True]
+    assert sorted(events) == [0, 1]
+    for name in ("a", "b"):
+        got, ref = _digests(tmp_path / name), _digests(tmp_path / f"ref-{name}")
+        assert got == ref
+        assert any(k.startswith("pages/") for k in got)
+
+
+def test_convert_many_one_failure_does_not_stop_the_other(tmp_path):
+    good = make_pdf(tmp_path / "good.pdf", ["one", "two", "three"])
+    bad = tmp_path / "bad.pdf"
+    bad.write_text("this is not a pdf")
+    results = convert_many([(bad, tmp_path / "bad"), (good, tmp_path / "good")], jobs=2,
+                           chunk_pages=1, page_images=False)
+    assert not results[0].ok and results[0].error is not None
+    assert results[1].ok and results[1].summary["pages"] == 3
+    assert (tmp_path / "good" / "manifest.json").exists()
+
+
+def test_convert_many_cli(tmp_path):
+    from typer.testing import CliRunner
+
+    from reflow.cli import app
+    good = make_pdf(tmp_path / "good.pdf", ["one", "two"])
+    bad = tmp_path / "bad.pdf"
+    bad.write_text("nope")
+    runner = CliRunner()
+    r = runner.invoke(app, ["convert-many", str(good), str(tmp_path / "g"), str(bad),
+                            str(tmp_path / "b"), "-j", "2", "--no-page-images"])
+    assert r.exit_code == 1, r.output
+    lines = [ln.split("\t") for ln in r.output.splitlines() if "\t" in ln]
+    assert any(ln[:2] == ["ok", str(tmp_path / "g")] for ln in lines)
+    assert any(ln[0] == "FAILED" and ln[1] == str(tmp_path / "b") for ln in lines)
+    assert runner.invoke(app, ["convert-many", str(good)]).exit_code == 2
+
+
+def test_a_crashed_worker_gets_the_later_documents_a_fresh_pool():
+    import os
+    from concurrent.futures.process import BrokenProcessPool
+
+    import pytest
+
+    from reflow.convert import _PoolHolder
+    holder = _PoolHolder(1)
+    try:
+        broken = holder.get()
+        with pytest.raises(BrokenProcessPool):
+            broken.submit(os._exit, 1).result()
+        holder.replace(broken)
+        holder.replace(broken)  # a second document reporting the same pool is harmless
+        fresh = holder.get()
+        assert fresh is not broken
+        assert fresh.submit(int, "3").result() == 3
+    finally:
+        holder.close()

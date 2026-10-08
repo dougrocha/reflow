@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-import os
+import sys
+import threading
 from collections import Counter
 from pathlib import Path
 from typing import Annotated
@@ -14,6 +15,7 @@ from rich.progress import Progress
 from rich.table import Table
 
 from reflow.analyze.enrich import ProviderUnavailable
+from reflow.convert import DocResult, convert_many, default_jobs
 from reflow.convert import convert as run_convert
 from reflow.ingest import ingest
 from reflow.model import Document
@@ -67,7 +69,7 @@ def convert(
     jobs: Annotated[int, typer.Option(
         "--jobs", "-j", min=1,
         help="Worker processes for text extraction and table finding (default: CPU count "
-             "minus 2, at least 1). 1 runs everything in this process.")] = max(1, (os.cpu_count() or 1) - 2),
+             "minus 2, at least 1). 1 runs everything in this process.")] = default_jobs(),
 ) -> None:
     """Convert a PDF into an accessible HTML site in the output directory."""
     try:
@@ -121,6 +123,66 @@ def convert(
         console.print(f"[yellow]{s['warnings']} warnings[/yellow] to check, including suggested "
                       f"alt text (see {output}/review.json)")
     console.print("Time: " + ", ".join(f"{k} {v}s" for k, v in s["seconds"].items()))
+
+
+@app.command("convert-many")
+def convert_many_cmd(
+    pairs: Annotated[list[Path], typer.Argument(
+        help="PDF and output directory, alternating: <pdf> <out> [<pdf> <out> ...].")],
+    jobs: Annotated[int, typer.Option(
+        "--jobs", "-j", min=1,
+        help="Worker processes in the one pool shared by all documents (default: CPU count "
+             "minus 2, at least 1).")] = default_jobs(),
+    max_docs: Annotated[int, typer.Option(
+        min=1, help="Documents converted at the same time.")] = 2,
+    page_images: Annotated[bool, typer.Option(help="Render page images for \"view original\".")] = True,
+    engine: Annotated[str, typer.Option(help="Layout engine: heuristic, docling or hybrid.")] = "heuristic",
+    device: Annotated[str, typer.Option(help="Device for docling: cuda, cpu or auto.")] = "cuda",
+    alt_text: Annotated[str, typer.Option("--alt-text", help="none (default) or local.")] = "none",
+) -> None:
+    """Convert several PDFs at once on one shared process pool.
+
+    Prints one `start`, then one `ok` or `FAILED` line per document (tab-separated: status,
+    output directory, details); one failing document does not stop the others. Exits 1 if any
+    failed. The output of each is the same as `reflow convert --jobs 1` of that PDF."""
+    if len(pairs) % 2 or not pairs:
+        err.print("[red]Give PDF and output directory in pairs.[/red]")
+        raise typer.Exit(2)
+    docs = list(zip(pairs[0::2], pairs[1::2]))
+    for pdf, _ in docs:
+        if not pdf.is_file():
+            err.print(f"[red]{pdf}: no such file.[/red]")
+            raise typer.Exit(2)
+    lock = threading.Lock()
+    stages: dict[int, str] = {}
+
+    def say(*parts: str) -> None:
+        with lock:
+            print(*parts, sep="\t", flush=True)
+
+    def on_progress(i: int, stage: str, done: int, total: int | None) -> None:
+        if stages.get(i) != stage:  # one line per stage change, not per page
+            stages[i] = stage
+            with lock:
+                print(f"  {docs[i][1].name}: {stage}", file=sys.stderr, flush=True)
+
+    def on_done(i: int, r: DocResult) -> None:
+        if r.ok:
+            s = r.summary
+            say("ok", str(r.out_dir), f"{s['pages']} pages, {s['figures']} figures, "
+                f"{s['tables']} tables, {sum(s['seconds'].values()):.0f}s")
+        else:
+            say("FAILED", str(r.out_dir), f"{type(r.error).__name__}: {r.error}")
+
+    results = convert_many(docs, jobs=jobs, max_docs=max_docs,
+                           on_start=lambda i: say("start", str(docs[i][1]), docs[i][0].name),
+                           on_done=on_done, on_progress=on_progress,
+                           page_images=page_images, engine=engine, device=device,
+                           alt_text=alt_text)
+    failed = sum(not r.ok for r in results)
+    if failed:
+        err.print(f"[red]{failed} of {len(results)} documents failed.[/red]")
+        raise typer.Exit(1)
 
 
 def _print_summary(doc: Document) -> None:

@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from concurrent.futures import Executor, ThreadPoolExecutor
+from concurrent.futures.process import BrokenProcessPool, ProcessPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 
 import pypdfium2 as pdfium
@@ -13,7 +18,7 @@ import pypdfium2 as pdfium
 from reflow.analyze.enrich import enrich_figures, make_provider
 from reflow.analyze.layout import analyze, choose_title, collect_page_number_candidates
 from reflow.analyze.page_numbers import infer_printed_labels
-from reflow.extract.parallel import CHUNK_PAGES, extract_document
+from reflow.extract.parallel import CHUNK_PAGES, extract_document, make_pool
 from reflow.ingest import ingest, normalize
 from reflow.leaders import normalize_document
 from reflow.model import Role
@@ -22,6 +27,16 @@ from reflow.render.pages import render_figures, render_pages
 
 # on_progress(stage, done, total); total is None when unknown.
 type Progress = Callable[[str, int, int | None], None]
+
+# pdfium is not thread-safe. convert_many runs several documents' serial steps on threads of
+# the parent process, so every direct pdfium use in the parent (reading pages, labels, figure
+# crops) takes this lock. Page-chunk work in the pool's worker processes needs no lock.
+PDFIUM_LOCK = threading.RLock()
+
+
+def default_jobs() -> int:
+    """Worker processes when the caller doesn't say: CPU count minus 2, at least 1."""
+    return max(1, (os.cpu_count() or 1) - 2)
 
 
 def page_labels(pdf: Path) -> dict[int, str]:
@@ -86,7 +101,7 @@ def page_labels_with_inference(pdf: Path, pages: list | None = None) -> dict[int
 
 def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool = True,
             engine: str = "heuristic", device: str = "cuda", alt_text: str = "none", jobs: int = 1,
-            chunk_pages: int = CHUNK_PAGES,
+            chunk_pages: int = CHUNK_PAGES, executor: Executor | None = None,
             on_progress: Progress | None = None) -> dict:
     """Convert `pdf` into `out_dir`. Returns a summary of what was produced.
 
@@ -98,7 +113,9 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
     provider can't run.
 
     `jobs` > 1 extracts text and finds ruled tables on chunks of pages in that many worker
-    processes (same output as jobs=1); the cross-page steps stay in this process."""
+    processes (same output as jobs=1); the cross-page steps stay in this process.
+    With `executor` (a process pool, see convert_many) the page chunks and page images go to
+    that pool instead of one made for this call, and `jobs` is not used."""
     provider = make_provider(alt_text)
     progress = on_progress or (lambda *_: None)
     routed: dict[int, list[str]] = {}
@@ -113,7 +130,8 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
 
     t = time.perf_counter()
     normalize(pdf, working, password)  # every later stage reads this copy
-    doc = ingest(pdf, password, on_page=lambda d, n: progress("Reading pages", d, n))
+    with PDFIUM_LOCK:
+        doc = ingest(pdf, password, on_page=lambda d, n: progress("Reading pages", d, n))
     doc.meta["filename"] = pdf.name
     timed("ingest", t)
 
@@ -127,7 +145,7 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
             progress("Extracting text and tables", done, len(doc.pages))
 
         return extract_document(working, len(doc.pages), jobs=jobs, chunk_pages=chunk_pages,
-                                 on_pages=pages_done)
+                                 executor=executor, on_pages=pages_done)
 
     trace: dict = {}  # what the heuristic layout saw, line by line (one file per page)
     if engine == "docling":
@@ -167,7 +185,8 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
     t = time.perf_counter()
     figure_nodes = [n for n in doc.root.walk() if n.role == Role.FIGURE and n.bbox]
     names = [(n.page, n.bbox, f"p{n.page:04d}-{i}.webp") for i, n in enumerate(figure_nodes)]
-    sizes = render_figures(working, names, out_dir / "figures") if names else {}
+    with PDFIUM_LOCK:
+        sizes = render_figures(working, names, out_dir / "figures") if names else {}
     figures = {n.id: (name, *sizes[name]) for n, (_, _, name) in zip(figure_nodes, names)}
     timed("figures", t)
 
@@ -186,13 +205,15 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
             done += k
             progress("Rendering page images", done, len(doc.pages))
 
-        render_pages(working, out_dir / "pages", len(doc.pages), on_done=page_done)
+        render_pages(working, out_dir / "pages", len(doc.pages), on_done=page_done,
+                     executor=executor, workers=jobs if executor is None and jobs > 1 else None)
     timed("images", t)
 
     t = time.perf_counter()
     progress("Writing HTML", 0, None)
-    summary = render_html(doc, title, out_dir, figures=figures,
-                          labels=page_labels_with_inference(working, pages),
+    with PDFIUM_LOCK:
+        labels = page_labels_with_inference(working, pages)
+    summary = render_html(doc, title, out_dir, figures=figures, labels=labels,
                           has_page_images=page_images)
     (out_dir / "document.json").write_text(doc.to_json(indent=None), encoding="utf-8")
     # Drop the trace of an earlier conversion first: a re-run with fewer pages, or with an
@@ -215,3 +236,106 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
             "docling_pages": routed,
             "tables": sum(1 for n in doc.root.walk() if n.role == Role.TABLE),
             **summary, "seconds": timings}
+
+
+class _PoolHolder:
+    """The one shared process pool, replaced if a worker crash breaks it."""
+
+    def __init__(self, jobs: int) -> None:
+        self._jobs = jobs
+        self._lock = threading.Lock()
+        self._pool: ProcessPoolExecutor | None = make_pool(jobs)
+        self._retired: list[ProcessPoolExecutor] = []
+
+    def get(self) -> ProcessPoolExecutor:
+        with self._lock:
+            if self._pool is None:
+                self._pool = make_pool(self._jobs)
+            return self._pool
+
+    def replace(self, broken: Executor | None) -> None:
+        with self._lock:
+            if self._pool is broken:  # another document may have replaced it already
+                self._retired.append(self._pool)
+                self._pool = None
+
+    def close(self) -> None:
+        with self._lock:
+            for pool in [self._pool, *self._retired]:
+                if pool is not None:
+                    pool.shutdown(wait=True, cancel_futures=True)
+
+
+@dataclass
+class DocResult:
+    """The outcome of one document in convert_many: `summary` on success, else `error`."""
+    pdf: Path
+    out_dir: Path
+    summary: dict | None = None
+    error: BaseException | None = None
+
+    @property
+    def ok(self) -> bool:
+        return self.error is None
+
+
+def convert_many(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_docs: int = 2,
+                 on_start: Callable[[int], None] | None = None,
+                 on_done: Callable[[int, DocResult], None] | None = None,
+                 on_progress: Callable[[int, str, int, int | None], None] | None = None,
+                 **options) -> list[DocResult]:
+    """Convert several (pdf, out_dir) pairs, up to `max_docs` at a time, on ONE process pool.
+
+    The pool has `jobs` worker processes (spawn) and every running document submits its page
+    chunks (text, tables) and its page images to it, so the process count stays at about
+    `jobs` however many documents run. A document runs in a thread of this process; the thread
+    does the serial steps (reading, cross-page layout, HTML) and waits on its chunks, so while
+    one document is in a serial step the other keeps the workers busy. Those steps are plain
+    Python, so two of them at once share the GIL: fine, since no more CPU is needed than serial
+    and the pool is what scales. Threads were chosen over interleaving by hand because each
+    document's `convert` stays an ordinary straight-line call; the only shared non-thread-safe
+    resource, pdfium in this process, is guarded by PDFIUM_LOCK.
+
+    `options` are the keyword arguments of `convert` (password, page_images, engine, device,
+    alt_text, chunk_pages). One document failing never stops the others: it comes back as a
+    DocResult with `error`. Results are in input order and each output is byte-identical to
+    `convert(..., jobs=1)` (except original.pdf, which qpdf rewrites with a fresh /ID).
+    `on_start(i)` / `on_done(i, result)` / `on_progress(i, stage, done, total)` are called from
+    the document threads, `i` being the index in `docs`."""
+    results: list[DocResult | None] = [None] * len(docs)
+    if options.get("engine", "heuristic") != "heuristic" or options.get("alt_text", "none") != "none":
+        max_docs = 1  # models in the parent (GPU memory, pdfium) are not made for two at once
+    holder = _PoolHolder(jobs) if jobs > 1 else None
+
+    def run(i: int) -> None:
+        pdf, out_dir = docs[i]
+        if on_start:
+            on_start(i)
+        pool = holder.get() if holder else None
+        try:
+            progress = (lambda *a: on_progress(i, *a)) if on_progress else None
+            summary = convert(pdf, out_dir, jobs=jobs, executor=pool, on_progress=progress,
+                              **options)
+            result = DocResult(pdf, out_dir, summary=summary)
+        except Exception as e:  # noqa: BLE001 - reported per document
+            if isinstance(e, BrokenProcessPool) and holder:
+                # A worker died (crash, out of memory). The pool is unusable for everyone who
+                # was on it; the documents that start later get a fresh one.
+                holder.replace(pool)
+                e = BrokenProcessPool(f"a worker process crashed while converting {pdf.name}: {e}")
+            result = DocResult(pdf, out_dir, error=e)
+        results[i] = result
+        if on_done:
+            on_done(i, result)
+
+    if holder is None:
+        for i in range(len(docs)):
+            run(i)
+    else:
+        try:
+            with ThreadPoolExecutor(max_workers=max(1, max_docs)) as threads:
+                for f in [threads.submit(run, i) for i in range(len(docs))]:
+                    f.result()
+        finally:
+            holder.close()
+    return results  # type: ignore[return-value]
