@@ -7,6 +7,7 @@ later stages (and people) know what to double-check.
 
 from __future__ import annotations
 
+import math
 import re
 from bisect import bisect_right
 from collections import Counter
@@ -591,6 +592,65 @@ def _rotated_stamps(pages: list[PageContent]) -> set[int]:
     return stamps
 
 
+# A watermark is text drawn faint (its ink on white below WATERMARK_INK: a pale or transparent
+# fill, see extract._ink) or at a diagonal (more than DIAGONAL_MARGIN degrees from every axis).
+# It repeats on the same pages at the same place (see _watermarks), and it is not a label on a
+# filled drawing or an image: white or pale text on a banner is content.
+WATERMARK_INK = 0.3
+DIAGONAL_MARGIN = math.radians(15)
+
+
+def _is_diagonal(line: Line) -> bool:
+    """Whether a line's text runs at a diagonal: rotated, and not within DIAGONAL_MARGIN of a
+    level, upright, or vertical reading."""
+    if not line.rotated:
+        return False
+    a = line.angle % (math.pi / 2)
+    return DIAGONAL_MARGIN < a < math.pi / 2 - DIAGONAL_MARGIN
+
+
+def _on_backdrop(line: Line, page: PageContent) -> bool:
+    """Whether a line sits on a filled drawing or an image: a label on a banner, not a watermark."""
+    return (any(d.fills and _inside(line.bbox, d.bbox, slack=1) for d in page.drawings)
+            or any(_inside(line.bbox, box, slack=1) for box in page.images))
+
+
+def _watermarks(pages: list[PageContent]) -> dict[int, str]:
+    """id(Line) → reason for the lines that are watermarks. A faint or diagonal line is a
+    watermark when its text (digits ignored) repeats across the pages (see _repeats_across) and
+    sits at the same centre on POSITION_SHARE of its appearances. A rotated line with other
+    rotated lines beside it is a block (a table's sideways headers), which is content."""
+    occurrences: dict[str, list[tuple[PageContent, Line, str]]] = {}
+    for page in pages:
+        for line in page.lines:
+            if not any(ch.isalnum() for ch in line.text):
+                continue
+            diagonal = _is_diagonal(line)
+            faint = line.ink < WATERMARK_INK and not _on_backdrop(line, page)
+            if not (diagonal or faint):
+                continue
+            if line.rotated and any(o is not line and o.rotated and _near(o, line, 2 * line.size)
+                                    for o in page.lines):
+                continue
+            kind = "diagonal" if diagonal else "faint"
+            occurrences.setdefault(_rotated_key(line.text), []).append((page, line, kind))
+
+    marks: dict[int, str] = {}
+    for occ in occurrences.values():
+        if not _repeats_across([(page, line) for page, line, _ in occ], len(pages)):
+            continue
+        centres = [((line.x0 + line.x1) / 2, (line.top + line.bottom) / 2) for _, line, _ in occ]
+        mx, my = median(c[0] for c in centres), median(c[1] for c in centres)
+        in_place = sum(abs(cx - mx) <= POSITION_TOLERANCE and abs(cy - my) <= POSITION_TOLERANCE
+                       for cx, cy in centres)
+        if in_place < POSITION_SHARE * len(occ):
+            continue
+        repeats = len({page.number for page, _, _ in occ})
+        for _, line, kind in occ:
+            marks[id(line)] = f"watermark: {kind} text repeated on {repeats} pages"
+    return marks
+
+
 def artifact_reasons(pages: list[PageContent], body: float | None = None) -> dict[int, str]:
     """id(Line) → why the line is dropped: running header/footer, page number, rotated or
     no letters or digits (see find_artifacts for the rules).
@@ -619,6 +679,7 @@ def artifact_reasons(pages: list[PageContent], body: float | None = None) -> dic
             running[id(line)] = f"running header or footer, repeats on {repeats} pages"
 
     stamps = _rotated_stamps(pages)
+    marks = _watermarks(pages)
 
     numbers = _page_number_ids(pages, running)
     reasons: dict[int, str] = {}
@@ -632,6 +693,8 @@ def artifact_reasons(pages: list[PageContent], body: float | None = None) -> dic
                 reasons[id(line)] = "page number"
             elif id(line) in running and not _is_text_block(page, line):
                 reasons[id(line)] = running[id(line)]
+            elif id(line) in marks:
+                reasons[id(line)] = marks[id(line)]
     return reasons
 
 
@@ -1244,6 +1307,15 @@ def _index_items(blocks: list[Block]) -> list[Block]:
     return blocks
 
 
+# A number this large leads a list only in a run of its own (461. 462.): alone it is a page
+# or line reference wrapped to the start of a line ("582 U. S. 449," / "462. Moreover").
+MAX_LONE_NUMBER = 99
+
+
+def _large_number(m: Marker) -> bool:
+    return m.kind == "num" and m.value > MAX_LONE_NUMBER
+
+
 def _list_items(blocks: list[Block], counts: Counter[tuple[int, float]]) -> list[Block]:
     """Mark the blocks that are list items, and end each item where its list ends. A marker
     is a list only with list context: it runs with the next or previous block's consecutive
@@ -1274,6 +1346,8 @@ def _list_items(blocks: list[Block], counts: Counter[tuple[int, float]]) -> list
         # sequence (a worksheet's lines A to E); "a. You" needs its run.
         if m.initial and m.text.strip("().").isupper():
             b.item = in_chain[i] >= 3
+        elif _large_number(m) and not run:
+            b.item = False
         else:
             b.item = m.kind == "bullet" or run or (hanging and not m.initial)
     # Nested lists: a letter indented under an item is its sub-item, and a number that
@@ -1281,7 +1355,7 @@ def _list_items(blocks: list[Block], counts: Counter[tuple[int, float]]) -> list
     for _ in range(2):
         for k, i in enumerate(cands):
             b, m = blocks[i], blocks[i].marker
-            if b.item or (m.initial and m.text.strip("().").isupper()):
+            if b.item or (m.initial and m.text.strip("().").isupper()) or _large_number(m):
                 continue
             indent = HANGING_MIN * b.first.size
             prev = cands[k - 1] if k else None
