@@ -782,3 +782,86 @@ def test_a_hyphen_at_a_line_end_does_not_join_the_line_of_another_column():
     blocks = make_blocks([left, right])
     assert [[l.text for l in b.lines] for b in blocks] == [["help make afford-"],
                                                           ["rural homes for people"]]
+
+
+# --- form rows and rotated margin text -----------------------------------------------------
+
+def test_form_row_label_on_the_right_reads_with_its_left_piece():
+    # A field line crosses the gutter (a soft gutter), and a signature line sits below the columns:
+    # "U.S. person" on the left and "Date" on the right, on one baseline. The date reads right after
+    # its label, not after the whole right column.
+    crossing = _span(40, 330, 100, "a field line that partly crosses the gutter")
+    left = [_span(40, 290, 124 + 12 * i, f"left column line {i} of prose") for i in range(8)]
+    right = [_span(316, 560, 124 + 12 * i, f"right column line {i} of prose") for i in range(6)]
+    sign = [_span(40, 110, 216, "U.S. person"), _span(400, 430, 216, "Date")]
+    assert _order([crossing] + left + right + sign) == (
+        ["a field line that partly crosses the gutter"]
+        + [f"left column line {i} of prose" for i in range(8)]
+        + ["U.S. person", "Date"]
+        + [f"right column line {i} of prose" for i in range(6)])
+
+
+def test_form_row_across_a_clean_gutter_reads_together():
+    # Two columns with no line crossing the gutter, and a signature line at the foot of the right one:
+    # "U.S. person" and "Date" read as one row, not after the whole left column.
+    left = [_span(40, 290, 124 + 12 * i, f"left column line {i} of prose") for i in range(8)]
+    right = [_span(316, 560, 124 + 12 * i, f"right column line {i} of prose") for i in range(6)]
+    sign = [_span(40, 110, 216, "U.S. person"), _span(400, 430, 216, "Date")]
+    assert _order(left + right + sign) == (
+        [f"left column line {i} of prose" for i in range(8)] + ["U.S. person", "Date"]
+        + [f"right column line {i} of prose" for i in range(6)])
+
+
+def test_directory_rows_across_the_gutter_keep_their_columns():
+    # Short lines of two directory columns share baselines, but each right line has a right-hand
+    # neighbour above and below it: no row is joined, the columns read one after the other.
+    crossing = _span(40, 330, 100, "a heading line that partly crosses the gutter")
+    left = [_span(40, 120, 124 + 12 * i, f"city {i}") for i in range(8)]
+    right = [_span(316, 380, 124 + 12 * i, f"phone {i}") for i in range(8)]
+    assert _order([crossing] + left + right) == (
+        ["a heading line that partly crosses the gutter"]
+        + [f"city {i}" for i in range(8)] + [f"phone {i}" for i in range(8)])
+
+
+def _page(number, lines):
+    from reflow.extract import PageContent
+    return PageContent(number, 612.0, 792.0, lines, images=[], drawings=[])
+
+
+def _rotated(number, x0, top, text):
+    from reflow.extract import Line
+    return Line(number, (x0, top, x0 + 9.0, top + 9.0 * len(text) * 0.5), text, 8.0, False,
+                False, "Helvetica", rotated=True, turn=1)
+
+
+def test_rotated_side_tab_repeated_on_every_page_is_furniture():
+    from reflow.analyze.layout import artifact_reasons
+    pages = [_page(n, [_rotated(n, 20, 300, "Pima County"), _span(72, 100, 100, f"body {n}")])
+             for n in range(1, 5)]
+    tabs = [l for p in pages for l in p.lines if l.rotated]
+    reasons = artifact_reasons(pages)
+    assert [reasons[id(l)] for l in tabs] == ["rotated text (margin stamp)"] * 4
+
+
+def test_rotated_instruction_on_one_page_is_content_read_in_its_place():
+    from reflow.analyze.layout import analyze, artifact_reasons
+    stamp = _rotated(1, 34, 154, "Print or type. See Specific Instructions on page 3.")
+    page = _page(1, [_span(72, 300, 100, "1 Name of entity"), stamp,
+                     _span(72, 300, 200, "3a Check the appropriate box")])
+    assert id(stamp) not in artifact_reasons([page])
+    text = [n.text for n in analyze([page]) if n.role != Role.ARTIFACT]
+    instruction = text.index("Print or type. See Specific Instructions on page 3.")
+    assert text.index("1 Name of entity") < instruction < text.index("3a Check the appropriate box")
+
+
+def test_a_block_of_rotated_rows_repeating_on_every_page_is_content():
+    # A sideways table printed the same way on several pages: its rows are a block, not a stamp,
+    # so none is dropped, and the rows read in their turned order (here, left to right).
+    from reflow.analyze.layout import analyze, artifact_reasons
+    pages = []
+    for n in range(1, 5):
+        rows = [_rotated(n, 100 + 12 * i, 150, f"row {i} of the table") for i in range(8)]
+        pages.append(_page(n, rows))
+    assert artifact_reasons(pages) == {}
+    text = " ".join(x.text for x in analyze(pages[:1]) if x.role != Role.ARTIFACT)
+    assert text == " ".join(f"row {i} of the table" for i in range(8))
