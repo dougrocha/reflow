@@ -115,8 +115,11 @@ if (jobs.length) {
       await fail(j);
     }
   }
-  for await (const chunk of proc.stdout) {
-    buffer += decoder.decode(chunk, { stream: true });
+  const reader = proc.stdout.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
     let nl: number;
     while ((nl = buffer.indexOf("\n")) >= 0) {
       await handle(buffer.slice(0, nl));
