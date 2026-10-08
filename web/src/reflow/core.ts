@@ -2,6 +2,13 @@
 // UI and no framework. React bindings live in ./react; a plain-script embed could reuse
 // this file as is.
 
+/** How much transcript text a page has, for estimating how tall its transcript is. */
+export type PageText = {
+  chars: number; // characters of text
+  blocks: number; // paragraphs, headings, list items, table rows, figures, captions
+  lines: number; // rows of text: a paragraph that breaks its lines counts each line
+};
+
 export type ManifestPage = {
   number: number;
   label: string;
@@ -9,6 +16,8 @@ export type ManifestPage = {
   height: number; // points
   image: string | null; // relative to the document base
   chunk: string; // relative href of the chunk page that holds this page
+  /** Absent in manifests written before the text sizes were added. */
+  text?: PageText;
 };
 
 export type ManifestChunk = {
@@ -90,10 +99,13 @@ export function normalizeManifest(raw: Raw): Manifest {
     const pagesObj = rawPages as Record<string, Raw> | undefined;
     const labelOffset = Number(raw.labelOffset ?? 0);
     const hasImages = raw.images !== false;
+    // "text" is a parallel array: [characters, blocks, lines] for each page, in page order.
+    const textSizes = Array.isArray(raw.text) ? (raw.text as unknown[]) : [];
     pages = [];
     for (let n = 1; n <= pageCount; n++) {
       const overrides = (pagesObj?.[String(n)] ?? {}) as Raw;
       const defaultImage = `pages/${String(n).padStart(4, "0")}.webp`;
+      const size = textSizes[n - 1];
       pages.push({
         number: n,
         label: String(overrides.label ?? String(n + labelOffset)),
@@ -101,6 +113,9 @@ export function normalizeManifest(raw: Raw): Manifest {
         height: Number(overrides.h ?? pageSize[1]),
         image: hasImages ? defaultImage : null,
         chunk: chunkFor.get(n) ?? "",
+        ...(Array.isArray(size)
+          ? { text: { chars: Number(size[0]), blocks: Number(size[1]), lines: Number(size[2]) } }
+          : {}),
       });
     }
   }
