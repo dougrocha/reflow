@@ -534,11 +534,16 @@ def page_images_and_icons(page: pdfium.PdfPage) -> tuple[list[BBox], list[Icon]]
     return images, icons
 
 
-def extract_pages(path: Path) -> Iterator[PageContent]:
-    """Yield each page's lines, image boxes, icons and drawings, in page order."""
+def extract_pages(path: Path, first: int = 1, last: int | None = None) -> Iterator[PageContent]:
+    """Yield each page's lines, image boxes, icons and drawings, in page order.
+
+    `first` and `last` (1-based, inclusive) select a run of pages; every page is extracted on
+    its own, with no state carried from one to the next, so a page's content is the same
+    whichever run it is extracted in."""
     doc = pdfium.PdfDocument(path)
     try:
-        for i in range(len(doc)):
+        stop = len(doc) if last is None else min(last, len(doc))
+        for i in range(max(first, 1) - 1, stop):
             page = doc[i]
             try:
                 width, height = page.get_size()
