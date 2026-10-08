@@ -989,7 +989,7 @@ def heading_decision(block: Block, body: float,
         return (block.size, block.bold), f"{block.size:g} pt is {block.size / body:.2f}× body text ({body:g} pt)"
     if (block.bold and block.size >= body - 0.5 and len(text) <= BOLD_HEADING_MAX_CHARS
             and not text.endswith((".", ",", ";"))):
-        if block.size < body:
+        if block.size < body and not text.isupper():  # capitals are a section title, not an entry
             return None, f"bold but smaller than body text ({block.size:g} pt): an index entry"
         return (block.size, True), f"bold, short, at body size ({block.size:g} pt)"
     if block.size >= body * HEADING_SCALE:

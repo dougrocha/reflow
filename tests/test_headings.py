@@ -92,3 +92,17 @@ def test_a_style_gets_the_same_level_in_a_small_and_a_large_directory():
     assert small[(11.0, False)] == large[(11.0, False)]
     assert small[(14.0, True)] == large[(14.0, True)]
     assert small[(12.0, True)] == large[(12.0, True)]
+
+
+def test_a_capitalised_section_title_slightly_below_body_size_is_a_heading():
+    # naca p4: "TECHNICAL COMMITTEES" is set at 9.8 pt under 10.3 pt body text
+    title = Block([line(100, "TECHNICAL COMMITTEES", size=9.8, bold=True)])
+    body = Block([line(120, "A paragraph of ordinary body text, at the usual size.", size=10.3)])
+    assert heading([title, body], body=10.3) == (9.8, True)
+
+
+def test_a_mixed_case_bold_entry_below_body_size_is_not_a_heading():
+    # p17 p138: an index entry set in bold at 7.5 pt under 8 pt body text
+    entry = Block([line(100, "Privacy Act and Paperwork", size=7.5, bold=True)])
+    body = Block([line(120, "A paragraph of ordinary body text, at the usual size.", size=8.0)])
+    assert heading([entry, body], body=8.0) is None
