@@ -1062,12 +1062,22 @@ def _paragraph_ends(prev: Line, line: Line, lines: Sequence[Line]) -> bool:
 
 def _index_items(blocks: list[Block]) -> list[Block]:
     """On an index page every entry is a list item (its sub-entries nest under it, see
-    _group_lists). A lone letter or symbol ("A", "Q") is a heading mark, not an entry."""
+    _group_lists). A lone letter or symbol ("A", "Q") is a heading mark, not an entry. So is a
+    title: a block set larger than the page's text, or a bold line with no page number or colon
+    ("Table of Contents", "Alphabetical Index of Network Providers")."""
+    body = Counter(round(b.size, 1) for b in blocks).most_common(1)[0][0] if blocks else 0.0
     for b in blocks:
-        if len(re.sub(r"[^\w]", "", b.text)) >= 2 and not b.first.text.strip()[:1] in BULLET_GLYPHS:
-            b.item = True
-            b.entry = True
-            b.why = "index entry"
+        if len(re.sub(r"[^\w]", "", b.text)) < 2 or b.first.text.strip()[:1] in BULLET_GLYPHS:
+            continue
+        if b.size > body + 0.5:
+            continue
+        labelled = bool(INDEX_REFERENCE.search(b.text) or PAGE_REFERENCE.search(b.text)
+                        or b.text.rstrip().endswith(":"))
+        if b.bold and not labelled:
+            continue
+        b.item = True
+        b.entry = True
+        b.why = "index entry"
     return blocks
 
 
@@ -1422,7 +1432,8 @@ def _wrap_kind(top: Block, nxt: Block, body: float, blocks: list[Block],
         return None  # a contents entry: its own path (see reflow.leaders)
     if not _fills_line(top, blocks) or _heading_style(top, body, blocks, ruled, False)[0] is None:
         return None
-    if (indexy and not top.text.rstrip().endswith(TERMINAL) and len(nxt.text.split()) <= 4
+    if (indexy and top.size <= body + 0.5 and not top.text.rstrip().endswith(TERMINAL)
+            and len(nxt.text.split()) <= 4
             and ENTRY_REFERENCE.search(nxt.text) and not re.search(r"\(\s*cont", top.text, re.I)):
         return "index"
     head = nxt.first.text.strip()[:1]

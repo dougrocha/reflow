@@ -851,3 +851,12 @@ def test_a_short_last_line_ends_the_paragraph(tmp_path):
         "This is a long line of body text that runs across the full width of the column here. "
         "Short last line ends here.",
         "Nonresident alien starts the next paragraph and runs on."]
+
+
+def test_a_title_on_an_index_like_page_stays_a_heading(tmp_path):
+    # pima / maricopa: a contents page whose entries end in page numbers still has its title
+    # set larger than the entries, and a bold line without a page number is not an entry.
+    entries = [(72, 100, 16, "Table of Contents"), (72, 120, 8, "Passive activity: Losses 23")]
+    entries += [(72, 130 + 10 * k, 8, f"Entry number {k} {40 + k}") for k in range(12)]
+    nodes = layout(tmp_path, [entries])
+    assert [n.text for n in nodes if n.role.startswith("h")] == ["Table of Contents"]
