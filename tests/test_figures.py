@@ -4,11 +4,13 @@ The tests draw real PDFs (filled rectangles, outlines, arrows, text) and run ext
 layout on them, so the drawing clusters come from pdfium, not from hand-made boxes.
 """
 
+import math
+
 import pikepdf
 from pikepdf import Dictionary, Name
 
 from reflow.analyze.layout import analyze, figure_boxes
-from reflow.extract import Drawing, Line, PageContent, extract_pages
+from reflow.extract import Drawing, Line, PageContent, SubPath, chart_marks, extract_pages
 from reflow.model import Role
 
 H = 792.0  # LETTER height: PDF y is measured from the bottom
@@ -153,3 +155,119 @@ def test_figure_boxes_records_reasons_by_box():
     boxes = figure_boxes(page, [], 10.0, why)
 
     assert boxes and why[boxes[0]].startswith("vector drawing of 12 paths")
+
+
+def _wedge(cx, cy_top, r, a0, a1):
+    """A filled pie wedge from the centre, its arc one Bezier curve (angles in degrees)."""
+    cy = H - cy_top
+    k = 4 / 3 * math.tan(math.radians(a1 - a0) / 4) * r
+    p0 = (cx + r * math.cos(math.radians(a0)), cy + r * math.sin(math.radians(a0)))
+    p1 = (cx + r * math.cos(math.radians(a1)), cy + r * math.sin(math.radians(a1)))
+    c1 = (p0[0] - k * math.sin(math.radians(a0)), p0[1] + k * math.cos(math.radians(a0)))
+    c2 = (p1[0] + k * math.sin(math.radians(a1)), p1[1] - k * math.cos(math.radians(a1)))
+    pts = [cx, cy, *p0, *c1, *c2, *p1, cx, cy]
+    return f"{' '.join(f'{v:.2f}' for v in pts[:2])} m {' '.join(f'{v:.2f}' for v in pts[2:4])} l " \
+           f"{' '.join(f'{v:.2f}' for v in pts[4:10])} c {cx} {cy} l h 0.5 g f"
+
+
+def test_a_pie_chart_is_a_figure_and_keeps_its_labels_on_it(tmp_path):
+    # Eight wedges share the centre (300, 400); their labels sit on the pie, two words each.
+    ops = [_wedge(300, 400, 100, 45 * i, 45 * i + 45) for i in range(8)]
+    labels = ["Health care", "Chronic conditions", "Mortality rate"]
+    ops += [_text(250, 330 + 25 * i, name) for i, name in enumerate(labels)]
+    ops += [_text(200, 510, "Figure 2. Causes of death")]
+    page = _pdf_page(tmp_path, ops)
+
+    nodes = analyze([page])
+
+    (figure,) = [n for n in nodes if n.role == Role.FIGURE]
+    assert figure.attrs["why"][0].startswith("figure: chart: 8 wedges sharing a centre")
+    assert figure.attrs["labels"] == labels
+    assert "Figure 2. Causes of death" in _all_text(nodes)
+    assert "Figure 2. Causes of death" not in figure.attrs["labels"]
+
+
+def test_a_bar_chart_keeps_its_caption_and_notes_and_folds_its_labels(tmp_path):
+    # Six bars of one height and six lengths, each named on the bar; the caption and the source
+    # sit inside the frame rule at the bottom.
+    widths = [300, 240, 180, 150, 120, 90]
+    names = ["Heart disease", "Cancer deaths", "Stroke events", "Lung disease",
+             "Accidents injury", "Diabetes cases"]
+    ops = [_rect(100, 140 + 20 * i, 100 + w, 154 + 20 * i, gray=0.4) for i, w in enumerate(widths)]
+    ops += [_text(104, 141 + 20 * i, name, pt=9) for i, name in enumerate(names)]
+    ops += [_line(100, 136, 100, 300),  # the value axis joins the bars into one drawing
+            _line(100, 300, 400, 300),
+            _text(100, 262, "Figure 1. Deaths by cause, 2020"),
+            _text(100, 280, "Source: National Center for Health Statistics", pt=9)]
+    page = _pdf_page(tmp_path, ops)
+
+    nodes = analyze([page])
+
+    (figure,) = [n for n in nodes if n.role == Role.FIGURE]
+    assert figure.attrs["why"][0].startswith("figure: chart: 6 repeated bars")
+    assert figure.attrs["labels"] == names
+    text = _all_text(nodes)
+    assert "Figure 1. Deaths by cause, 2020" in text
+    assert "Source: National Center for Health Statistics" in text
+    assert not any(t.startswith(("Figure 1", "Source")) for t in figure.attrs["labels"])
+
+
+def _sub(kind, x0, top, x1, bottom, fill=True, nline=4, ncurve=0, vertices=()):
+    return SubPath(kind, (x0, top, x1, bottom), fill, nline, ncurve, vertices)
+
+
+def test_chart_marks_count_repeated_bars_dots_wedges_and_ticks():
+    bars = [_sub("rect", 100, 100 + 20 * i, 100 + w, 112 + 20 * i)
+            for i, w in enumerate([300, 240, 180, 150])]
+    assert chart_marks(bars) == (("bars", 4),)
+    dots = [_sub("curve", 50 + 20 * i, 300, 58 + 20 * i, 308, fill=False, nline=0, ncurve=4)
+            for i in range(4)]
+    assert chart_marks(dots) == (("dots", 4),)
+    ticks = [_sub("line", 100 + 9 * i, 400, 100 + 9 * i, 406, fill=False, nline=1) for i in range(10)]
+    assert chart_marks(ticks) == (("ticks", 10),)
+    wedges = [_sub("curve", 200, 300, 400, 500, nline=2, ncurve=1,
+                   vertices=((300.0, 400.0), (200.0 + 10 * i, 350.0))) for i in range(8)]
+    assert chart_marks(wedges) == (("wedges", 8),)
+
+
+def test_chart_marks_reject_a_zebra_band_table_cells_and_polygons_that_are_not_curves():
+    zebra = [_sub("rect", 30, 100 + 20 * i, 330, 118 + 20 * i) for i in range(6)]
+    assert chart_marks(zebra) == ()  # one length along the bands: not bars
+    tiles = [_sub("rect", 100 + sum([30, 22, 38][:c]), 300 + 14 * r,
+                  100 + sum([30, 22, 38][:c + 1]), 311 + 14 * r)
+             for r in range(4) for c in range(3)]
+    assert chart_marks(tiles) == ()  # table cells tile each row (they touch end to end)
+    wide_rows = [_sub("rect", 100 + 40 * c + 3 * r, 300 + 14 * r, 124 + 40 * c + 3 * r, 311 + 14 * r)
+                 for r in range(3) for c in range(5)]
+    assert chart_marks(wide_rows) == ()  # five cells to a row: more than grouped bars have series
+    rules = [_sub("rect", 60, 200 + 6 * i, 60 + 40 * (i + 1), 200.5 + 6 * i) for i in range(6)]
+    assert chart_marks(rules) == ()  # thin filled rules, not bars
+    polygons = [_sub("polyline", 200, 300, 400, 500, nline=3,
+                     vertices=((300.0, 400.0), (200.0 + 10 * i, 350.0))) for i in range(8)]
+    assert chart_marks(polygons) == ()  # shared vertex, but no curves: not wedges
+
+
+def test_a_banner_whose_bands_have_two_lengths_is_still_a_backdrop(tmp_path):
+    # Eight adjoining solid bands of two lengths (the near-miss of a chart: too few lengths for
+    # bars), two-word lines on them. No chart marks, so the solid backdrop gate still rejects it.
+    ops = [_rect(100, 100 + 20 * i, 100 + (300 if i % 2 else 240), 120 + 20 * i, gray=0.85)
+           for i in range(8)]
+    ops += [_text(108, 104 + 20 * i, f"Panel {i} Heading") for i in range(8)]
+    page = _pdf_page(tmp_path, ops)
+
+    assert all(not d.marks for d in page.drawings)
+    assert figure_boxes(page, page.lines, body=10.0) == []
+
+
+def test_a_panel_of_tiled_cells_with_words_is_not_a_figure(tmp_path):
+    # Four rows of three cells that tile each row end to end, a word in each cell: table cells,
+    # which must not be read as bars even though they have three lengths and repeat.
+    widths = [30, 22, 38]
+    ops = [_rect(100 + sum(widths[:c]), 300 + 14 * r, 100 + sum(widths[:c + 1]), 314 + 14 * r, gray=0.9)
+           for r in range(4) for c in range(3)]
+    ops += [_text(102 + sum(widths[:c]), 302 + 14 * r, f"Cell {r} {c}", pt=6)
+            for r in range(4) for c in range(3)]
+    page = _pdf_page(tmp_path, ops)
+
+    assert all(not d.marks for d in page.drawings)
+    assert figure_boxes(page, page.lines, body=10.0) == []
