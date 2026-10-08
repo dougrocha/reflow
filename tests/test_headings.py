@@ -132,3 +132,119 @@ def test_a_mixed_case_bold_entry_below_body_size_is_not_a_heading():
     entry = Block([line(100, "Privacy Act and Paperwork", size=7.5, bold=True)])
     body = Block([line(120, "A paragraph of ordinary body text, at the usual size.", size=8.0)])
     assert heading([entry, body], body=8.0) is None
+
+
+def index_page(top=300.0):
+    """Five entries that end in page numbers: the page around a wrapped entry is an index."""
+    return [Block([line(top + 10 * k, f"Index entry number {k} {10 + k}", size=8.0, width=120)])
+            for k in range(5)]
+
+
+def joined(blocks, body=8.0, ruled=()):
+    from reflow.analyze.layout import join_wrapped_headings
+    return join_wrapped_headings(blocks, body, ruled)
+
+
+def test_a_name_wrapped_onto_a_second_line_in_the_same_style_is_one_heading():
+    # pima p445: "Felix Tacoronte, Carmen L, MD" over "(F)", both bold
+    name = Block([line(100, "Felix Tacoronte, Carmen L, MD", size=10.0, bold=True, width=120)])
+    rest = Block([line(112, "(F)", size=10.0, bold=True, width=20)])
+    blocks = joined([name, rest], body=8.0)
+    assert len(blocks) == 1
+    assert blocks[0].text == "Felix Tacoronte, Carmen L, MD (F)"
+    assert heading(blocks, body=8.0) == (10.0, True)
+
+
+def test_a_run_in_lead_that_runs_on_in_another_style_is_not_a_heading():
+    # p17 p15: a bold lead "Adoption taxpayer identification number" over regular "(ATIN). If you..."
+    lead = Block([line(100, "Adoption taxpayer identification number", size=8.0, bold=True)])
+    rest = Block([line(110, "(ATIN). If you are in the process of adopting a child.", size=8.0)])
+    blocks = joined([lead, rest], body=8.0)
+    assert len(blocks) == 2
+    assert heading(blocks, body=8.0) is None
+    assert "bracket" in heading_decision(blocks[0], 8.0, blocks)[1]
+
+
+def test_a_title_that_reads_as_a_sentence_is_not_a_heading():
+    # p17 p130: "Employers can register to use" (bold) over "Business Services Online. The ..."
+    lead = Block([line(100, "Employers can register to use", size=8.0, bold=True)])
+    rest = Block([line(110, "Business Services Online. The IRS offers an online service.", size=8.0)])
+    blocks = joined([lead, rest], body=8.0)
+    assert heading(blocks, body=8.0) is None
+
+
+def test_a_wrapped_index_entry_and_its_page_number_are_one_entry_not_a_heading():
+    # budget p1292: "Telecommunications Relay Services Fund, Federal Communications" / "Commission 1163"
+    head = Block([line(100, "Telecommunications Relay Services Fund, Federal Communications",
+                       size=8.0, bold=True, width=160)])
+    rest = Block([line(110, "Commission 1163", size=8.0, width=60)])
+    blocks = joined([head, rest, *index_page()], body=8.0)
+    assert blocks[0].entry and blocks[0].text.endswith("Commission 1163")
+    assert len(blocks) == 6
+    assert heading(blocks, body=8.0) is None
+
+
+def test_a_section_heading_over_a_short_line_with_a_number_is_not_an_index_entry():
+    # Outside an index, "Line 1" under a bold heading is a second heading, not a page number.
+    head = Block([line(100, "Specific Instructions", size=10.0, bold=True, width=120)])
+    rest = Block([line(112, "Line 1", size=10.0, bold=True, width=30)])
+    blocks = joined([head, rest], body=8.0)
+    assert len(blocks) == 2
+
+
+def test_a_wrapped_index_entry_is_one_block_even_when_its_title_is_a_heading_style():
+    # budget p1285: "North Atlantic Treaty Organization Security Investment" / "Program 274"
+    head = Block([line(100, "North Atlantic Treaty Organization Security Investment", size=8.0,
+                       bold=True, width=190)])
+    rest = Block([line(110, "Program 274", size=8.0, width=50)])
+    blocks = joined([head, rest, *index_page()], body=8.0)
+    assert len(blocks) == 6
+    assert blocks[0].text == "North Atlantic Treaty Organization Security Investment Program 274"
+
+
+def test_a_short_label_inside_a_ruled_form_area_is_not_a_heading():
+    # fw9 p1: "Sign" and "Here" in the signature box, "or" between two boxes
+    box = (35.0, 575.2, 577.0, 600.9)
+    sign = Block([line(576.6, "Sign", size=10.0, bold=True, x0=36.0, width=21.0)])
+    assert heading([sign]) == (10.0, True)
+    assert heading_decision(sign, 8.0, [sign], [box])[0] is None
+    assert "ruled form area" in heading_decision(sign, 8.0, [sign], [box])[1]
+
+
+def test_a_lone_column_header_beside_a_larger_heading_is_not_a_heading():
+    # budget p5: "Page" set at the right of "TABLE OF CONTENTS"
+    title = Block([line(100, "TABLE OF CONTENTS", size=13.0, bold=True, x0=200.0, width=160.0)])
+    page = Block([line(102, "Page", size=10.0, x0=500.0, width=30.0)])
+    assert heading([title, page], body=8.0, index=1) is None
+    assert heading([title], body=8.0) == (13.0, True)
+
+
+def test_a_two_word_heading_away_from_any_form_or_title_is_still_a_heading():
+    body = Block([line(100, "Who Must File", size=12.0, bold=True)])
+    assert heading([body], body=8.0) == (12.0, True)
+
+
+def test_a_name_followed_by_a_phone_number_is_still_a_heading():
+    # pima p542: "Sound Medical Supply" over "(253) 274-5000": a number is not a continuation
+    name = Block([line(100, "Sound Medical Supply", size=11.0, bold=True)])
+    phone = Block([line(112, "(253) 274-5000", size=11.0)])
+    blocks = joined([name, phone], body=11.0)
+    assert len(blocks) == 2
+    assert heading(blocks, body=11.0) == (11.0, True)
+
+
+def test_a_section_label_above_a_heading_in_a_ruled_box_is_a_heading():
+    # pima p44: "GENERAL PRACTICE" in a ruled box, with the city heading "Marana" under it
+    box = (30.0, 90.0, 300.0, 130.0)
+    label = Block([line(100, "GENERAL PRACTICE", size=11.0, bold=True, width=120)])
+    city = Block([line(118, "Marana", size=11.0, bold=True, width=60)])
+    assert heading_decision(label, 8.0, [label, city], [box])[0] == (11.0, True)
+
+
+def test_a_section_title_with_a_sentence_under_it_in_a_ruled_box_stays_a_heading():
+    # fw9 p43: "Start Here" over a question in a shaded box
+    box = (30.0, 90.0, 300.0, 160.0)
+    label = Block([line(100, "Start Here", size=8.1, bold=True, width=50)])
+    question = Block([line(110, "Will you owe $1,000 or more for 2026 after withholding?",
+                           size=8.0, width=200)])
+    assert heading_decision(label, 8.0, [label, question], [box])[0] == (8.1, True)
