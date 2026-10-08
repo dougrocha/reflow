@@ -692,22 +692,20 @@ def test_numeric_cells_beside_labels_read_row_by_row():
     assert text.index("row label 1 here") < text.index("1.0") < text.index("row label 2 here")
 
 
-def test_a_ruled_table_is_read_row_by_row():
+def test_a_ruled_box_does_not_reorder_its_cells():
     from reflow.analyze.layout import xy_cut
     # Two columns of prose cells, with one cell across both (so no clean gutter), in a ruled box.
+    # The box does not make every line a separate break: a form's boxes are read cell by cell,
+    # as the same lines read without the box.
     lines = []
     for i in range(4):
         lines += [_span(40, 290, 100 + 12 * i, f"cell alpha {i} has several words"),
                   _span(306, 540, 100 + 12 * i, f"cell beta {i} has several words")]
     lines.append(_span(40, 540, 100 + 12 * 4, "a cell across both columns of the table"))
     ruled = [(30, 90, 550, 160)]
-    ordered, _ = xy_cut(lines, 12.0, ruled)
-    text = [l.text for l in ordered]
-    assert text[:2] == ["cell alpha 0 has several words", "cell beta 0 has several words"]
-    # Without the box, the same lines are two columns of text.
+    boxed, _ = xy_cut(lines, 12.0, ruled)
     plain, _ = xy_cut(lines, 12.0)
-    assert [l.text for l in plain][:2] == ["cell alpha 0 has several words",
-                                           "cell alpha 1 has several words"]
+    assert [l.text for l in boxed] == [l.text for l in plain]
 
 
 def test_short_contact_lines_form_columns_across_a_heading():
@@ -756,3 +754,31 @@ def test_a_centred_banner_with_bare_continued_lines_is_one_breadcrumb(tmp_path):
     assert nodes[0].attrs["trail"] == ["Psychiatric Nurse Practitioner", "Phoenix"]
     assert all("Continued: Practitioner" != n.text and "Continued: Phoenix" != n.text
                for n in nodes)
+
+
+def test_a_title_across_a_form_header_stays_one_unit_beside_the_columns():
+    # A form header: a column of small labels on the left, a box on the right, and a two-line
+    # title in the middle, set larger. The title reads as one unit, never woven into the labels.
+    labels = [_span(40, 150, 34 + 12 * i, f"label {i}", 8) for i in range(5)]
+    box = [_span(470, 560, 40 + 12 * i, f"box line {i}", 8) for i in range(4)]
+    title = [_span(200, 440, 36, "Request for Taxpayer", 14),
+             _span(180, 460, 54, "Identification Number", 14)]
+    left = [_span(40, 290, 110 + 12 * i, f"left column line {i} of prose", 8) for i in range(6)]
+    right = [_span(306, 560, 110 + 12 * i, f"right column line {i} of prose", 8) for i in range(6)]
+    text = _order(labels + box + title + left + right)
+    at = text.index("Request for Taxpayer")
+    assert text[at + 1] == "Identification Number"
+    assert not any(t.startswith(("label", "box line")) for t in text[at:at + 2])
+    assert text.index("left column line 0 of prose") > at + 1
+    assert sorted(text) == sorted(t.text for t in labels + box + title + left + right)
+
+
+def test_a_hyphen_at_a_line_end_does_not_join_the_line_of_another_column():
+    # "afford-" ends a line of the left column; the next line in reading order is in the right
+    # column. The word is not rejoined across the columns.
+    from reflow.analyze.layout import make_blocks
+    left = _span(40, 290, 100, "help make afford-", 10)
+    right = _span(306, 540, 100, "rural homes for people", 10)
+    blocks = make_blocks([left, right])
+    assert [[l.text for l in b.lines] for b in blocks] == [["help make afford-"],
+                                                          ["rural homes for people"]]
