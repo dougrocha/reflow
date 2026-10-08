@@ -14,15 +14,17 @@ import math
 import re
 import struct
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from statistics import median
+from typing import NamedTuple
 
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
-from reflow.extract.objects import displayed, displayed_angle, iter_objects, to_top_left, walk_objects
+from reflow.extract.objects import (displayed, displayed_angle, iter_objects, iter_placed, to_top_left,
+                                    walk_objects)
 from reflow.model import BBox
 
 # Characters further apart than this many font sizes start a new segment, so text
@@ -423,6 +425,8 @@ class Drawing:
     fills: int = 0  # paths with a fill
     strokes: int = 0  # paths drawn with a stroke (outlines, rules, arrows, axes)
     outlines: int = 0  # stroked paths that are not rules: box outlines, arrows, curves
+    # Chart evidence (see chart_marks): (kind, count) pairs such as ("bars", 6). Plain data.
+    marks: tuple[tuple[str, int], ...] = ()
 
     @property
     def only_rules(self) -> bool:
@@ -436,14 +440,154 @@ class Drawing:
         return self.outlines == 0 and self.fills > 0
 
 
+class SubPath(NamedTuple):
+    """One subpath of a path object, in top-left page points. Plain data, so it pickles."""
+    kind: str  # line, rect, polyline, curve or point (see _kind)
+    box: BBox
+    fill: bool
+    nline: int
+    ncurve: int
+    vertices: tuple[tuple[float, float], ...] = ()  # filled rects, polylines, curves: grid points
+
+
+# A cluster needs this many paths before it is checked for chart marks: the smallest mark
+# (four bars, four dots) takes four.
+MARK_MIN_PATHS = 4
+MARK_GRID = 0.5  # points: sizes and vertices closer than this are one value
+TICK_MAX = 12.0  # a straight stroke this short (points) is an axis tick
+DOT_MAX = 15.0  # a curve this small, and nearly square, is a dot
+MAX_BARS_PER_ROW = 3  # one category's series side by side (grouped bars); more is a table row
+TILE_GAP = 1.0  # points: cells this close end to end tile a row
+
+
+def _grid(v: float) -> float:
+    return round(v / MARK_GRID) * MARK_GRID
+
+
+def _kind(pts: list[tuple[float, float]], nline: int, ncurve: int) -> str:
+    """Classify one subpath by its segments (pts are its points, the first being its move)."""
+    if ncurve:
+        return "curve"
+    grid = [(_grid(x), _grid(y)) for x, y in pts]
+    if len(set(grid)) <= 1:
+        return "point"
+    if nline == 1 and len(set(grid)) == 2:
+        return "line"
+    xs = {p[0] for p in grid}
+    ys = {p[1] for p in grid}
+    if nline >= 3 and len(xs) <= 2 and len(ys) <= 2:
+        return "rect"
+    if nline == 1 and len(set(grid)) <= 2:
+        return "line"
+    return "polyline"
+
+
+def _subpaths(obj: pdfium.PdfObject, matrix: pdfium.PdfMatrix,
+              to_top: Callable[[float, float], tuple[float, float]]) -> list[SubPath]:
+    """The subpaths of one path object, with its points mapped to the page by `matrix`."""
+    fill_mode, stroke = ctypes.c_int(), ctypes.c_int()
+    pdfium_c.FPDFPath_GetDrawMode(obj.raw, ctypes.byref(fill_mode), ctypes.byref(stroke))
+    fill = fill_mode.value != 0
+    groups: list[list[tuple[int, float, float]]] = []
+    for i in range(pdfium_c.FPDFPath_CountSegments(obj.raw)):
+        seg = pdfium_c.FPDFPath_GetPathSegment(obj.raw, i)
+        x, y = ctypes.c_float(), ctypes.c_float()
+        pdfium_c.FPDFPathSegment_GetPoint(seg, ctypes.byref(x), ctypes.byref(y))
+        typ = pdfium_c.FPDFPathSegment_GetType(seg)
+        if typ == pdfium_c.FPDF_SEGMENT_MOVETO or not groups:
+            groups.append([])
+        groups[-1].append((typ, *to_top(*matrix.on_point(x.value, y.value))))
+    subs = []
+    for g in groups:
+        nline = sum(1 for t, _, _ in g if t == pdfium_c.FPDF_SEGMENT_LINETO)
+        ncurve = sum(1 for t, _, _ in g if t == pdfium_c.FPDF_SEGMENT_BEZIERTO)
+        pts = [(x, y) for _, x, y in g]
+        kind = _kind(pts, nline, ncurve)
+        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+        vertices = ()
+        if fill and kind in ("curve", "polyline", "rect"):
+            vertices = tuple({(_grid(x), _grid(y)) for x, y in pts})
+        subs.append(SubPath(kind, (min(xs), min(ys), max(xs), max(ys)), fill, nline, ncurve, vertices))
+    return subs
+
+
+def _bars(rects: Sequence[SubPath], same: int, vary: int) -> int:
+    """Filled rectangles sharing one size (box index `same`: 3 = height, 2 = width), at least
+    three distinct lengths along the other, and in rows of at most MAX_BARS_PER_ROW along the
+    stacking axis (a row is one category, or one category's series side by side). Table cells
+    are not bars: cells tile a row (they touch end to end), and a table row holds more cells than
+    a chart has series. A zebra band has one length; thin rules are no bars."""
+    groups: dict[float, list[SubPath]] = {}
+    for s in rects:
+        size = s.box[same] - s.box[same - 2]
+        if size > RULE_THICKNESS:
+            groups.setdefault(_grid(size), []).append(s)
+    if not groups:
+        return 0
+    members = max(groups.values(), key=len)
+    lengths = {_grid(s.box[vary] - s.box[vary - 2]) for s in members}
+    rows: dict[float, list[SubPath]] = {}
+    for s in members:
+        rows.setdefault(_grid(s.box[same - 2]), []).append(s)
+    if len(members) < 4 or len(lengths) < 3 or len(members) > MAX_BARS_PER_ROW * len(rows):
+        return 0
+    for row in rows.values():
+        row.sort(key=lambda s: s.box[vary - 2])
+        if any(b.box[vary - 2] - a.box[vary] <= TILE_GAP for a, b in zip(row, row[1:])):
+            return 0
+    return len(members)
+
+
+def chart_marks(subs: Sequence[SubPath]) -> tuple[tuple[str, int], ...]:
+    """The chart marks in one drawing cluster, as (kind, count) pairs (EVIDENCE.md section 3):
+    bars: >= 4 filled rectangles sharing a height or width, with >= 3 lengths along the other;
+    dots: >= 4 small, nearly square curves of one size;
+    wedges: >= 3 filled subpaths sharing a vertex, >= 2 of them curves (a pie's wedges share
+    its centre);
+    ticks: >= 10 straight strokes of at most TICK_MAX points.
+    A banner or backdrop has none of these: its rectangles are few, and its lines are words."""
+    marks: list[tuple[str, int]] = []
+    rects = [s for s in subs if s.kind == "rect" and s.fill]
+    bars = max(_bars(rects, 3, 2), _bars(rects, 2, 3))
+    if bars:
+        marks.append(("bars", bars))
+    dots = Counter((_grid(s.box[2] - s.box[0]), _grid(s.box[3] - s.box[1])) for s in subs
+                   if s.kind == "curve" and abs((s.box[2] - s.box[0]) - (s.box[3] - s.box[1])) <= 1.0
+                   and s.box[2] - s.box[0] <= DOT_MAX)
+    if dots and dots.most_common(1)[0][1] >= 4:
+        marks.append(("dots", dots.most_common(1)[0][1]))
+    sharing: dict[tuple[float, float], list[SubPath]] = {}
+    for s in subs:
+        for p in s.vertices:
+            sharing.setdefault(p, []).append(s)
+    wedges = max((len(m) for m in sharing.values()
+                  if len(m) >= 3 and sum(1 for s in m if s.kind == "curve") >= 2), default=0)
+    if wedges:
+        marks.append(("wedges", wedges))
+    ticks = sum(1 for s in subs if s.kind == "line"
+                and max(s.box[2] - s.box[0], s.box[3] - s.box[1]) <= TICK_MAX)
+    if ticks >= 10:
+        marks.append(("ticks", ticks))
+    return tuple(marks)
+
+
 def page_drawings(page: pdfium.PdfPage, max_paths: int = 5000) -> list[Drawing]:
     """Cluster the page's vector drawing operations.
 
     Boxes within MERGE_GAP points of each other are merged. Pages with more than
     `max_paths` paths are clustered from the first `max_paths` only, to bound the cost.
     """
-    clusters: list[list[float]] = []  # [x0, top, x1, bottom, paths, rules, fills, strokes, outlines]
-    for k, (obj, box) in enumerate(iter_objects(page, {pdfium_c.FPDF_PAGEOBJ_PATH})):
+    # [x0, top, x1, bottom, paths, rules, fills, strokes, outlines, members]: members are the
+    # (path object, matrix to the page) pairs whose subpaths give the cluster's chart marks.
+    clusters: list[list] = []
+    left, bottom_edge, right, top_edge = page.get_cropbox()
+    rotation = page.get_rotation()
+
+    def to_top(x: float, y: float) -> tuple[float, float]:
+        return displayed((x - left, top_edge - y, x - left, top_edge - y),
+                         right - left, top_edge - bottom_edge, rotation)[:2]
+
+    for k, (obj, box, matrix) in enumerate(iter_placed(page, {pdfium_c.FPDF_PAGEOBJ_PATH})):
         if k >= max_paths:
             break
         x0, top, x1, bottom = to_top_left(page, box)
@@ -455,7 +599,7 @@ def page_drawings(page: pdfium.PdfPage, max_paths: int = 5000) -> list[Drawing]:
         straight = is_stroke and pdfium_c.FPDFPath_CountSegments(obj.raw) <= 2
         rule = straight or min(x1 - x0, bottom - top) <= RULE_THICKNESS
         clusters.append([x0, top, x1, bottom, 1, int(rule), int(fill_mode.value != 0),
-                         int(is_stroke), int(is_stroke and not rule)])
+                         int(is_stroke), int(is_stroke and not rule), [(obj, matrix)]])
 
     merged = True
     while merged:
@@ -472,13 +616,20 @@ def page_drawings(page: pdfium.PdfPage, max_paths: int = 5000) -> list[Drawing]:
                     o[6] += c[6]
                     o[7] += c[7]
                     o[8] += c[8]
+                    o[9].extend(c[9])
                     merged = True
                     break
             else:
                 out.append(c)
         clusters = out
-    return [Drawing((round(c[0], 2), round(c[1], 2), round(c[2], 2), round(c[3], 2)),
-                    int(c[4]), int(c[5]), int(c[6]), int(c[7]), int(c[8])) for c in clusters]
+    drawings = []
+    for c in clusters:
+        marks: tuple[tuple[str, int], ...] = ()
+        if c[4] >= MARK_MIN_PATHS and c[5] < c[4]:  # enough paths, and not only rules
+            marks = chart_marks([s for obj, matrix in c[9] for s in _subpaths(obj, matrix, to_top)])
+        drawings.append(Drawing((round(c[0], 2), round(c[1], 2), round(c[2], 2), round(c[3], 2)),
+                                int(c[4]), int(c[5]), int(c[6]), int(c[7]), int(c[8]), marks=marks))
+    return drawings
 
 
 @dataclass
