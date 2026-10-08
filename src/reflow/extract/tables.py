@@ -491,7 +491,7 @@ def _table(page: int, run: list[_Row], rules: Sequence[BBox]) -> TableData | Non
             boxes += [c.line.bbox for c in cs]
         grid.append(line)
     if _looks_like_prose(run, grid) or _looks_like_contacts(grid) or _looks_like_index(grid) \
-            or _looks_like_bullets(grid):
+            or _looks_like_bullets(grid) or _looks_like_merged_values(grid):
         return None
     cells_total = sum(len(line) for line in grid)
     if cells_total and sum(1 for line in grid for t in line if t) < MIN_FILL * cells_total:
@@ -559,6 +559,17 @@ def _looks_like_index(grid: list[list[str | None]]) -> bool:
     """An index or listing: entries with dot leaders and page numbers. Leaders at the end of a
     label are cut before the cell is built, so a leader still in a cell is an entry, not data."""
     return any(t and INDEX_LEADER.search(t) for line in grid for t in line)
+
+
+def _looks_like_merged_values(grid: list[list[str | None]]) -> bool:
+    """A cell that holds several figures and nothing else ("41.5 48.4 49.9 51.1 53.8"): the
+    columns of a row were read as one line, so the table's structure is not known."""
+    for line in grid:
+        for t in line:
+            words = t.split() if t else []
+            if len(words) >= 3 and all(NUMBER.match(w) for w in words):
+                return True
+    return False
 
 
 def _looks_like_bullets(grid: list[list[str | None]]) -> bool:
