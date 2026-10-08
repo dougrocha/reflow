@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import Executor, ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 import pypdfium2 as pdfium
@@ -43,12 +43,28 @@ def _render_batch(pdf: str, numbers: list[int], out_dir: str, width: int,
 
 def render_pages(pdf: Path, out_dir: Path, page_count: int, *, width: int = PAGE_WIDTH,
                  quality: int = QUALITY, workers: int | None = None,
-                 on_done: Callable[[int], None] | None = None) -> None:
-    """Write out_dir/0001.webp... for every page. `on_done(n)` reports pages finished."""
+                 on_done: Callable[[int], None] | None = None,
+                 executor: Executor | None = None) -> None:
+    """Write out_dir/0001.webp... for every page. `on_done(n)` reports pages finished.
+    With `executor` (a shared process pool) the batches go there instead of to a pool made here.
+    Each page is rendered and encoded on its own, so the files don't depend on the batching."""
     out_dir.mkdir(parents=True, exist_ok=True)
     batches = [list(range(i, min(i + BATCH, page_count + 1)))
                for i in range(1, page_count + 1, BATCH)]
     workers = workers or min(os.cpu_count() or 1, len(batches)) or 1
+    if executor is not None:
+        futures = [executor.submit(_render_batch, str(pdf), b, str(out_dir), width, quality)
+                   for b in batches]
+        try:
+            for f in as_completed(futures):
+                done = f.result()
+                if on_done:
+                    on_done(len(done))
+        except BaseException:
+            for f in futures:
+                f.cancel()
+            raise
+        return
     if workers == 1:
         for b in batches:
             _render_batch(str(pdf), b, str(out_dir), width, quality)
