@@ -1,0 +1,129 @@
+"""The document's language and text direction, for <html lang> and dir.
+
+The PDF's /Lang is whatever its author typed: "en-US", "EN", "en_US", "Korean" or nothing.
+A well-formed BCP 47 tag is kept as written, a language name is mapped to its tag, and
+when neither works the letters of the text decide: Hangul, Arabic or Hebrew script each
+name one language unambiguously. Anything else keeps the old default, "en".
+"""
+
+from __future__ import annotations
+
+import re
+from collections import Counter
+from collections.abc import Iterable
+
+from reflow.model import Document, Role
+
+DEFAULT_LANG = "en"
+
+# A primary language subtag of two or three letters (ISO 639), then subtags of up to eight
+# characters. Five-to-eight-letter primary subtags ("Korean") are registered-only, so they
+# are not tags: they fall through to the name table.
+_TAG = re.compile(r"^[a-z]{2,3}(?:-[a-z0-9]{1,8})*$", re.IGNORECASE)
+
+# English names of common languages, as they appear in /Lang values.
+LANGUAGE_NAMES = {
+    "arabic": "ar", "bengali": "bn", "burmese": "my", "chinese": "zh", "czech": "cs",
+    "danish": "da", "dutch": "nl", "english": "en", "farsi": "fa", "filipino": "fil",
+    "finnish": "fi", "french": "fr", "german": "de", "greek": "el", "haitian creole": "ht",
+    "hebrew": "he", "hindi": "hi", "hungarian": "hu", "indonesian": "id", "italian": "it",
+    "japanese": "ja", "khmer": "km", "korean": "ko", "lao": "lo", "malay": "ms",
+    "norwegian": "no", "persian": "fa", "polish": "pl", "portuguese": "pt",
+    "punjabi": "pa", "romanian": "ro", "russian": "ru", "serbian": "sr", "somali": "so",
+    "spanish": "es", "swahili": "sw", "swedish": "sv", "tagalog": "tl", "tamil": "ta",
+    "thai": "th", "turkish": "tr", "ukrainian": "uk", "urdu": "ur", "vietnamese": "vi",
+    "yiddish": "yi",
+}
+
+# Scripts are matched per letter by code point range. The first range that holds a letter
+# names its script; letters outside every range count as "latin" (they are alphabetic,
+# and Latin is the script of everything else in practice).
+_SCRIPT_RANGES = [
+    ("hangul", ((0x1100, 0x11FF), (0x3130, 0x318F), (0xA960, 0xA97F), (0xAC00, 0xD7FF))),
+    ("arabic", ((0x0600, 0x06FF), (0x0750, 0x077F), (0x08A0, 0x08FF),
+                (0xFB50, 0xFDFF), (0xFE70, 0xFEFF))),
+    ("hebrew", ((0x0590, 0x05FF), (0xFB1D, 0xFB4F))),
+    ("syriac", ((0x0700, 0x074F),)),
+    ("thaana", ((0x0780, 0x07BF),)),
+    ("greek", ((0x0370, 0x03FF), (0x1F00, 0x1FFF))),
+    ("cyrillic", ((0x0400, 0x04FF),)),
+    ("thai", ((0x0E00, 0x0E7F),)),
+    ("devanagari", ((0x0900, 0x097F),)),
+    ("kana", ((0x3040, 0x30FF),)),
+    ("han", ((0x3400, 0x4DBF), (0x4E00, 0x9FFF))),
+]
+
+# Right-to-left scripts, and the languages that are written in them.
+RTL_SCRIPTS = frozenset({"arabic", "hebrew", "syriac", "thaana"})
+RTL_LANGS = frozenset({"ar", "ckb", "dv", "fa", "he", "iw", "ps", "sd", "syr", "ug", "ur", "yi"})
+
+# A script that names one language when a document has no usable /Lang.
+SCRIPT_LANG = {"hangul": "ko", "arabic": "ar", "hebrew": "he"}
+
+
+def normalize_tag(value: str | None) -> str | None:
+    """A BCP 47 tag for a /Lang value, or None when it names no language.
+
+    Well-formed tags are kept as written ("en-US" stays "en-US"). Underscores and spaces
+    stand in for hyphens ("en_US" becomes "en-US"). A language name maps to its tag, with
+    any parenthesised qualifier dropped ("Korean (South Korea)" becomes "ko").
+    """
+    if not value:
+        return None
+    s = value.strip()
+    if not s:
+        return None
+    name = re.sub(r"\s*\(.*\)$", "", s).strip().lower()
+    if name in LANGUAGE_NAMES:
+        return LANGUAGE_NAMES[name]
+    s = re.sub(r"[\s_]+", "-", s)
+    return s if _TAG.match(s) else None
+
+
+def script_of(ch: str) -> str | None:
+    """The script of a letter, or None for anything that is not a letter."""
+    if not ch.isalpha():
+        return None
+    code = ord(ch)
+    for name, ranges in _SCRIPT_RANGES:
+        if any(lo <= code <= hi for lo, hi in ranges):
+            return name
+    return "latin"
+
+
+def count_scripts(texts: Iterable[str]) -> Counter:
+    counts: Counter = Counter()
+    for text in texts:
+        for ch in text:
+            script = script_of(ch)
+            if script:
+                counts[script] += 1
+    return counts
+
+
+def is_rtl_text(text: str) -> bool:
+    """True when the text's letters are mainly in a right-to-left script."""
+    counts = count_scripts([text])
+    rtl = sum(counts[s] for s in RTL_SCRIPTS)
+    return rtl > 0 and rtl > sum(counts.values()) - rtl
+
+
+def _text_of(doc: Document) -> Iterable[str]:
+    for node in doc.root.walk():
+        if node.role == Role.ARTIFACT:
+            continue
+        text = node.text or " ".join(node.attrs.get("lines") or [])
+        if text:
+            yield text
+
+
+def document_language(doc: Document) -> tuple[str, bool]:
+    """(BCP 47 tag for <html lang>, whether the document is right-to-left overall)."""
+    counts = count_scripts(_text_of(doc))
+    dominant = counts.most_common(1)[0][0] if counts else None
+    lang = normalize_tag(doc.meta.get("lang"))
+    if lang is None:
+        lang = SCRIPT_LANG.get(dominant, DEFAULT_LANG)
+    primary = lang.split("-", 1)[0].lower()
+    rtl = primary in RTL_LANGS or dominant in RTL_SCRIPTS
+    return lang, rtl
