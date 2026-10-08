@@ -1,0 +1,13 @@
+{
+  "doc": "fw9",
+  "page": 6,
+  "description": "Form W-9 page 6: identity-theft and phishing text, and the Privacy Act Notice heading in the right column.",
+  "assertions": [
+    {"min_recall": 96.5},
+    {"no_text": ["�"]},
+    {"heading": {"text": "Privacy Act Notice", "levels": [2, 3]}},
+    {"max_headings": 1},
+    {"not_heading": ["Protect yourself from suspicious emails or phishing schemes."]},
+    {"contains_in_order": ["Victims of identity theft", "Protect yourself from suspicious emails or phishing schemes.", "Go to www.irs.gov/IdentityTheft", "Privacy Act Notice", "Section 6109 of the Internal Revenue Code"]}
+  ]
+}
