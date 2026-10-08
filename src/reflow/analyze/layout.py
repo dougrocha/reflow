@@ -949,7 +949,9 @@ def _form_rows(run: list[Line], lines: list[Line], lo: float, hi: float,
     short label on the left and a short label on the right on one baseline ("U.S. person" and
     "Date" of a signature line). The right piece must stand alone on its side of `lines` (no
     right-side line sits right above or below it): a directory's columns run beside each other
-    line by line, and their rows must not be joined."""
+    line by line, and their rows must not be joined. The left piece must end its block (no
+    left-side line right below it): a flowchart's "No" beside a box would otherwise be read in
+    the middle of the box's sentence (p17 p43)."""
     def label(line: Line) -> bool:
         # A short label of words in running type: not a figure, not a capitalised banner or
         # heading, and not a row of labels on its own baseline (a table's year headings "2024 est.
@@ -963,7 +965,10 @@ def _form_rows(run: list[Line], lines: list[Line], lo: float, hi: float,
     for piece in run:
         if _side(piece, lo, hi, sides) != "R" or not label(piece):
             continue
-        mates = [a for a in left if _same_baseline(a, piece) and abs(a.size - piece.size) < 0.5]
+        mates = [a for a in left if _same_baseline(a, piece) and abs(a.size - piece.size) < 0.5
+                 and not any(o is not a and _side(o, lo, hi, sides) == "L" and o.top > a.top
+                             and o.x0 < a.x1 and a.x0 < o.x1
+                             and _gap(o, a) <= FORM_ROW_GAP * a.size for o in lines)]
         if not mates or any(o is not piece and _side(o, lo, hi, sides) == "R"
                             and (_same_baseline(o, piece) or _gap(o, piece) <= FORM_ROW_GAP * piece.size)
                             for o in lines):
