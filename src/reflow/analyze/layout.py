@@ -16,8 +16,8 @@ from dataclasses import dataclass, field, replace
 from statistics import median
 
 from reflow.extract import SOFT_HYPHEN, Icon, Line, PageContent
-from reflow.extract.tables import (CODE_START, NUMBER, TableData, aligned_tables, merge_tables,
-                                   repair_ruled, unheld_lines)
+from reflow.extract.tables import (CODE_START, NUMBER, TableData, aligned_tables, chart_grid,
+                                   merge_tables, repair_ruled, unheld_lines)
 from reflow.leaders import is_contents_entry, parse_contents_entry
 from reflow.model import BBox, Node, Role, Source, make_id
 
@@ -2096,6 +2096,7 @@ def analyze(pages: list[PageContent],
     page_blocks: list[tuple[PageContent, list[Block], list[BBox], list[TableData], int,
                             dict[BBox, str], list[BBox]]] = []
     guarded: dict[int, str] = {}  # lines the table text-loss guard kept in the text
+    chart_grids: dict[int, list[dict]] = {}  # ruled tables vetoed as chart gridlines, per page
     styles: Counter[tuple[float, bool]] = Counter()
     for page in pages:
         if legend:
@@ -2105,7 +2106,18 @@ def analyze(pages: list[PageContent],
             artifacts |= legend_lines
             for lid in legend_lines:
                 reasons.setdefault(lid, "icon legend, its meaning is kept on the line it marks")
-        ruled = tables.get(page.number, [])
+        # A chart's gridlines are not a table (see chart_grid). The veto runs here, before the
+        # figures are weighed against the tables, so the chart can stand as a figure; the
+        # lines it drops stay in the text (or become the figure's labels).
+        ruled = []
+        grids: list[BBox] = []  # the vetoed chart gridlines' boxes
+        for t in tables.get(page.number, []):
+            why = chart_grid(t, page.drawings)
+            if why is None:
+                ruled.append(t)
+            else:
+                grids.append(t.bbox)
+                chart_grids.setdefault(page.number, []).append({"bbox": list(t.bbox), "why": why})
         lines = [l for l in page.lines if id(l) not in artifacts and not l.rotated
                  and not any(_inside(l.bbox, t.bbox, slack=2) for t in ruled)]
         # A table's rules are drawings too; they mustn't become a picture of the table.
@@ -2114,6 +2126,12 @@ def analyze(pages: list[PageContent],
         figures = [f for f in figure_boxes(page, lines, body, fig_why, fig_labels)
                    if not any(_overlap(f, t.bbox) > 0.5 * min(_area(f), _area(t.bbox))
                               for t in ruled)]
+        # The text of a vetoed grid lies in its chart. Whichever route took the chart, its labels
+        # move into the figure (as a rescued chart's do), so no text is left only in a picture.
+        for f in figures:
+            if f not in fig_labels and any(_overlap(f, g) > 0.5 * min(_area(f), _area(g))
+                                           for g in grids):
+                fig_labels[f] = _chart_labels(f, lines)
         # Tables with no full grid: found from the text alignment outside figures. Lines inside
         # a ruled table stay in: a ruled table that is only partly ruled (its other columns
         # unruled) is completed by the aligned table that covers it (see merge_tables).
@@ -2162,6 +2180,7 @@ def analyze(pages: list[PageContent],
                            **({"kept_in_text": UNHELD_WHY} if id(l) in unheld else {})}
                           for l in page.lines],
                 "split": SPLIT_NAMES[columns],
+                "chart_grids": chart_grids.get(page.number, []),
                 "gutters": [list(g) for g in _gaps([(l.x0, l.x1) for l in content],
                                                    min_gutter(content))]
                 if content else [],
