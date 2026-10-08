@@ -1,7 +1,9 @@
 """Which margin lines are page furniture (artifact_reasons), built from synthetic lines."""
 
+import math
+
 from reflow.analyze.layout import artifact_reasons
-from reflow.extract import Line, PageContent
+from reflow.extract import Drawing, Line, PageContent
 
 WIDTH, HEIGHT = 612.0, 792.0
 BODY = 10.0
@@ -130,3 +132,75 @@ def test_folio_beside_a_words_only_running_head_is_dropped():
                 line(n, 34, str(n), x0=573, width=12, size=11)]
     pages = document(40, build)
     assert reason_of(pages, "7") == ["page number"]
+
+
+WATERMARK = "Page Proof Pending Publication"
+
+
+def drawn(page, top, text, *, x0=150.0, width=300.0, size=21.7, ink=1.0, angle=0.0):
+    """A line with the text's drawn look: ink (1 black, 0.15 a transparent watermark) and the
+    baseline angle in radians. rotated means the angle is off the horizontal."""
+    rotated = min(angle, 2 * math.pi - angle) > 0.05
+    return Line(page=page, bbox=(x0, top, x0 + width, top + size * 1.2), text=text, size=size,
+                bold=False, italic=False, font="Helvetica", rotated=rotated, angle=angle,
+                ink=ink)
+
+
+def test_faint_watermark_repeated_on_every_page_is_an_artifact():
+    def build(n):
+        return [line(n, 300, "Body text of the opinion."),
+                drawn(n, 380, WATERMARK, ink=0.15)]
+    pages = document(20, build)
+    assert reason_of(pages, WATERMARK) == [f"watermark: faint text repeated on 20 pages"] * 20
+    assert reason_of(pages, "Body text of the opinion.") == [None] * 20
+
+
+def test_diagonal_watermark_repeated_on_every_page_is_an_artifact():
+    def build(n):
+        return [line(n, 300, "Body text of the opinion."),
+                drawn(n, 380, WATERMARK, x0=200, width=250, angle=math.radians(40))]
+    pages = document(20, build)
+    assert reason_of(pages, WATERMARK) == ["watermark: diagonal text repeated on 20 pages"] * 20
+    assert reason_of(pages, "Body text of the opinion.") == [None] * 20
+
+
+def test_single_diagonal_line_on_one_page_is_content():
+    def build(n):
+        lines = [line(n, 300, "Body text of the opinion.")]
+        if n == 5:
+            lines.append(drawn(n, 380, WATERMARK, x0=200, width=250, angle=math.radians(40)))
+        return lines
+    pages = document(20, build)
+    assert reason_of(pages, WATERMARK) == [None]
+
+
+def test_faint_label_at_varying_positions_is_content():
+    # A pale "Website:" label that moves from page to page is text, not a watermark.
+    def build(n):
+        return [line(n, 300, "Body text of the listing."),
+                drawn(n, 340 + 9 * (n % 7), "Website: example.org", ink=0.15, width=150)]
+    pages = document(20, build)
+    assert reason_of(pages, "Website: example.org") == [None] * 20
+
+
+def test_sideways_table_headers_in_a_block_are_content():
+    # Three diagonal headers side by side on every page form a block: content, not a stamp.
+    def build(n):
+        return [line(n, 300, "Body text of the table."),
+                drawn(n, 120, "Total revenue", x0=100, width=80, angle=math.radians(45)),
+                drawn(n, 124, "Net income", x0=130, width=80, angle=math.radians(45)),
+                drawn(n, 128, "Budget", x0=160, width=60, angle=math.radians(45))]
+    pages = document(20, build)
+    assert reason_of(pages, "Total revenue") == [None] * 20
+
+
+def test_pale_text_on_a_filled_banner_is_content():
+    # White text on a dark banner reads as faint ink; the banner makes it a label, not a watermark.
+    def build(n):
+        return [line(n, 300, "Body text of the opinion."),
+                drawn(n, 110, "Summary of the case", x0=80, width=200, size=12, ink=0.0)]
+    pages = document(20, build)
+    banner = Drawing(bbox=(72.0, 100.0, 540.0, 130.0), paths=4, rules=0, fills=4)
+    for page in pages:
+        page.drawings = [banner]
+    assert reason_of(pages, "Summary of the case") == [None] * 20
