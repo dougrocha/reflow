@@ -22,7 +22,7 @@ from statistics import median
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
-from reflow.extract.objects import iter_objects, to_top_left, walk_objects
+from reflow.extract.objects import displayed, displayed_angle, iter_objects, to_top_left, walk_objects
 from reflow.model import BBox
 
 # Characters further apart than this many font sizes start a new segment, so text
@@ -68,6 +68,7 @@ class Line:
     font: str
     unicode_errors: int = 0  # chars pdfium couldn't map to Unicode (SRC-TXT-002)
     rotated: bool = False  # vertical/rotated text, e.g. the arXiv stamp in the margin
+    turn: int = 0  # rotated text's reading direction: 1 upward, -1 downward, 2 upside down
 
     @property
     def x0(self) -> float: return self.bbox[0]
@@ -96,6 +97,7 @@ class _Char:
     unicode_error: bool
     rotated: bool
     run: int | None  # the text object (one show operator) this character belongs to
+    angle: float = 0.0  # the baseline's direction in [0, 2π), counter-clockwise from the x axis
 
 
 def program_style(data: bytes) -> tuple[int | None, bool]:
@@ -208,7 +210,8 @@ def join_surrogates(high: int, low: int) -> int | None:
 
 def _chars(page: pdfium.PdfPage) -> Iterator[_Char | None]:
     """Yield characters in pdfium's order; None marks a line break."""
-    left, _, _, top_edge = page.get_cropbox()
+    left, bottom, right, top_edge = page.get_cropbox()
+    rotation = page.get_rotation()
     fonts = _FontCache()
     matrix = pdfium_c.FS_MATRIX()
     textpage = page.get_textpage()
@@ -243,16 +246,19 @@ def _chars(page: pdfium.PdfPage) -> Iterator[_Char | None]:
                 # the layout step can rejoin the word ("learn-" + "ing").
                 ch = SOFT_HYPHEN
             x0, y0, x1, y1 = textpage.get_charbox(i, loose=True)
+            box = displayed((x0 - left, top_edge - y1, x1 - left, top_edge - y0),
+                            right - left, top_edge - bottom, rotation)
             font, bold, italic = fonts.lookup(textpage, i, matrix)
-            angle = _char_angle(textpage, i, matrix)
+            angle = displayed_angle(_char_angle(textpage, i, matrix), rotation)
             obj = pdfium_c.FPDFText_GetTextObject(textpage, i)
             yield _Char(
-                ch=ch, x0=x0 - left, top=top_edge - y1, x1=x1 - left, bottom=top_edge - y0,
+                ch=ch, x0=box[0], top=box[1], x1=box[2], bottom=box[3],
                 size=_font_size(textpage, i, matrix),
                 bold=bold, italic=italic, font=font, space_before=space,
                 unicode_error=bool(pdfium_c.FPDFText_HasUnicodeMapError(textpage, i)),
                 rotated=min(angle, 2 * math.pi - angle) > 0.05,
                 run=ctypes.cast(obj, ctypes.c_void_p).value if obj else None,
+                angle=angle,
             )
             space = False
     finally:
@@ -333,7 +339,36 @@ def _make_line(page: int, chars: list[_Char]) -> Line:
         font=Counter(c.font for c in chars).most_common(1)[0][0],
         unicode_errors=sum(c.unicode_error for c in chars),
         rotated=chars[0].rotated,
+        turn=_turn(chars[0].angle) if chars[0].rotated else 0,
     )
+
+
+def _turn(angle: float) -> int:
+    """Reading direction of rotated text from its baseline angle: 1 upward (about 90°), -1
+    downward (about 270°), 2 upside down (about 180°), 0 for any other angle."""
+    if math.pi / 4 < angle < 3 * math.pi / 4:
+        return 1
+    if 5 * math.pi / 4 < angle < 7 * math.pi / 4:
+        return -1
+    if 3 * math.pi / 4 <= angle <= 5 * math.pi / 4:
+        return 2
+    return 0
+
+
+def _starts_rotated_line(cur: list[_Char], c: _Char) -> bool:
+    """Whether a rotated character starts a new row of rotated text. Rotated text runs along its
+    baseline, so rows are side by side: a character starts a row when it lies outside the
+    row's columns, or when it sits beyond the row's end along the baseline (another run)."""
+    lo, hi = min(ch.x0 for ch in cur), max(ch.x1 for ch in cur)
+    if min(hi, c.x1) - max(lo, c.x0) < MIN_LINE_OVERLAP * max(c.x1 - c.x0, 0.1):
+        return True
+    prev = cur[-1]
+    dx, dy = math.cos(c.angle), -math.sin(c.angle)  # reading direction in top-left coordinates
+    pcx, pcy = (prev.x0 + prev.x1) / 2, (prev.top + prev.bottom) / 2
+    ccx, ccy = (c.x0 + c.x1) / 2, (c.top + c.bottom) / 2
+    extent = lambda ch: abs(dx) * (ch.x1 - ch.x0) + abs(dy) * (ch.bottom - ch.top)  # noqa: E731
+    gap = (ccx - pcx) * dx + (ccy - pcy) * dy - (extent(prev) + extent(c)) / 2
+    return gap > SEGMENT_GAP * max(c.size, prev.size, 1.0)
 
 
 def _visible_chars(chars: list[_Char | None]) -> list[_Char | None]:
@@ -365,7 +400,8 @@ def page_lines(page: pdfium.PdfPage, number: int) -> list[Line]:
         if cur and c.rotated != cur[0].rotated:
             flush()
         elif cur and c.rotated:
-            pass  # rotated runs stay one line; our row geometry doesn't apply to them
+            if _starts_rotated_line(cur, c):
+                flush()  # rotated text: a row is a column of its own, see _starts_rotated_line
         elif cur and _starts_new_line(cur, c, _tracking(chars, i)):
             flush()
         elif cur and broke and c.x0 < cur[-1].x1 - 0.5:

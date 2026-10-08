@@ -7,6 +7,7 @@ charts and images in the wrong place (usually the bottom-left corner).
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterator
 
 import pypdfium2 as pdfium
@@ -50,9 +51,34 @@ def iter_objects(page: pdfium.PdfPage, types: set[int], max_depth: int = 8,
     yield from walk(None, None, 0)
 
 
+def displayed(box: tuple[float, float, float, float], width: float, height: float,
+              rotation: int) -> tuple[float, float, float, float]:
+    """A box (x0, top, x1, bottom) in the crop box's top-left frame, turned to the page as it is
+    displayed. /Rotate turns the page clockwise by `rotation` degrees; `width` and `height` are
+    the crop box's own, before the turn. A page with /Rotate 90 (a landscape table on a portrait
+    sheet) has its text upright on screen, so its boxes must be read in the turned frame."""
+    x0, top, x1, bottom = box
+    match rotation % 360:
+        case 90:
+            return (height - bottom, x0, height - top, x1)
+        case 180:
+            return (width - x1, height - bottom, width - x0, height - top)
+        case 270:
+            return (top, width - x1, bottom, width - x0)
+        case _:
+            return box
+
+
+def displayed_angle(angle: float, rotation: int) -> float:
+    """A baseline angle (radians, counter-clockwise) turned to the displayed page."""
+    return (angle - math.radians(rotation)) % (2 * math.pi)
+
+
 def to_top_left(page: pdfium.PdfPage, box: RawBox) -> tuple[float, float, float, float]:
-    """Convert to the model's coordinates: top-left origin, relative to the crop box."""
-    left, _, _, top_edge = page.get_cropbox()
+    """Convert to the model's coordinates: top-left origin, relative to the crop box, as the
+    page is displayed (see displayed)."""
+    left, bottom, right, top_edge = page.get_cropbox()
     x0, y0, x1, y1 = box
-    return (round(x0 - left, 2), round(top_edge - y1, 2),
-            round(x1 - left, 2), round(top_edge - y0, 2))
+    turned = displayed((x0 - left, top_edge - y1, x1 - left, top_edge - y0),
+                       right - left, top_edge - bottom, page.get_rotation())
+    return tuple(round(v, 2) for v in turned)

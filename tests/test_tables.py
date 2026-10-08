@@ -276,3 +276,69 @@ def test_figures_under_a_colon_heading_need_no_year_labels():
     assert table.rows[0] == ["4030", "Federal sources", "–211", "–325", "–331"]
     assert table.rows[2] == ["4180", "Budget authority, net (total)", "9,943", "9,866", "10,563"]
     assert table.header_rows == 0
+
+
+def _coded_block(codes=True, leaders=True):
+    """The right-hand reestimate block of a budget page, its year headings a page back: rows that
+    open with a line code (or, without `codes`, with a label), dot leaders, figures right-aligned.
+    The block sits right of the page's centre, as the real one does (within one half of the page)."""
+    rows = [("234011", "Guaranteed 502 Single Family Housing", ("–57", "–80", "–154")),
+            ("234999", "Total subsidy outlays", ("–64", "–88", "–161")),
+            ("235001", "Guaranteed 502 Single Family Housing, Purchase", ("19", "–45", "")),
+            ("235011", "Guaranteed 502 Single Family Housing", ("138", "–535", "")),
+            ("3510", "Budget authority", ("412", "412", "412"))]
+    lines = []
+    for i, (code, label, values) in enumerate(rows):
+        y = 100.0 + 9 * i
+        if codes:
+            lines.append(_text(336.0, y, code, size=6.5))
+        lines.append(_text(360.0 if codes else 336.0, y,
+                           label + (" " + "." * 30 if leaders else ""), size=6.5))
+        lines += [_text(0, y, v, right=r) for v, r in zip(values, (530.0, 563.0, 596.0))]
+    return rows, lines
+
+
+def test_budget_rows_with_line_codes_form_a_table_without_headings():
+    # The rows carry leaders and figures, but a row code makes them rows of a schedule: they reach
+    # table detection instead of reading as running text.
+    rows, lines = _coded_block()
+    [table] = aligned_tables(1, lines, PAGE_WIDTH)
+    assert table.rows == [[code, label, *values] for code, label, values in rows]
+    assert table.header_rows == 0
+
+
+def test_figures_with_leaders_and_no_codes_or_headings_are_not_a_table():
+    _, lines = _coded_block(codes=False)
+    assert aligned_tables(1, lines, PAGE_WIDTH) == []
+
+
+def test_a_table_records_the_boxes_of_its_cells():
+    # The analysis drops the lines that are cells, not every line inside the table's box: a prose
+    # line beside a schedule keeps its text. Empty values are not cells.
+    _, lines = _coded_block()
+    [table] = aligned_tables(1, lines, PAGE_WIDTH)
+    assert len(table.cells) == len([l for l in lines if l.text])
+
+
+def test_a_header_less_schedule_across_the_page_centre_is_not_a_table():
+    # Two schedules side by side are never one table: the same rows, moved so that they straddle
+    # the page's centre line, are not a header-less table.
+    from dataclasses import replace
+    _, lines = _coded_block()
+    shifted = [replace(l, bbox=(l.x0 - 240, l.top, l.x1 - 240, l.bottom)) for l in lines]
+    assert aligned_tables(1, shifted, PAGE_WIDTH) == []
+
+
+def test_a_header_less_schedule_missing_a_year_column_is_not_a_table():
+    # Budget p379: Status of Direct Loans with "2023 actual" empty in every row. With no year
+    # headings, two columns of figures can't say which years they are: the first would read as
+    # 2023 when it is 2024, so the rows stay as text.
+    rows = [("1231", "Disbursements: Direct loan disbursements", ("478", "3,473")),
+            ("1261", "Adjustments: Capitalized interest", ("9", "89")),
+            ("1290", "Outstanding, end of year", ("487", "4,049"))]
+    lines = []
+    for i, (code, label, values) in enumerate(rows):
+        y = 100.0 + 9 * i
+        lines += [_text(336.0, y, code, size=6.5), _text(360.0, y, label + " " + "." * 30, size=6.5)]
+        lines += [_text(0, y, v, right=r) for v, r in zip(values, (563.0, 596.0))]
+    assert aligned_tables(1, lines, PAGE_WIDTH) == []

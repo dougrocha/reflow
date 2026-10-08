@@ -296,8 +296,47 @@ def test_invisible_mode_3_text_beside_visible_text_is_kept(tmp_path):
     assert sorted(_texts(path)) == ["Hidden OCR", "Visible"]
 
 
+def _rotatable_pdf(tmp_path, name, ops, rotate=0):
+    pdf = pikepdf.new()
+    font = pdf.make_indirect(Dictionary(Type=Name.Font, Subtype=Name.Type1,
+                                        BaseFont=Name.Helvetica))
+    page = pdf.add_blank_page(page_size=(612, 792))
+    page.Resources = Dictionary(Font=Dictionary(F1=font))
+    if rotate:
+        page.Rotate = rotate
+    page.Contents = pdf.make_stream(ops)
+    path = tmp_path / name
+    pdf.save(path)
+    return path
+
+
+def test_text_on_a_page_rotated_by_rotate_reads_upright_as_displayed(tmp_path):
+    # /Rotate 90 turns the page clockwise: text written up the portrait sheet (a 90° baseline) is
+    # upright on screen, so it is an ordinary line of the displayed landscape page.
+    path = _rotatable_pdf(tmp_path, "rot90.pdf",
+                          b"BT /F1 10 Tf 0 1 -1 0 100 600 Tm (Displayed upright) Tj ET", rotate=90)
+    [content] = extract_pages(path)
+    assert (content.width, content.height) == (792, 612)
+    [line] = content.lines
+    assert line.text == "Displayed upright" and not line.rotated
+    assert 90 <= line.top <= 115 and line.x0 > 150
+
+
+def test_text_written_up_the_page_is_rotated_rows(tmp_path):
+    # Two rows of upward text side by side: each is a line of its own, reading upward (turn 1).
+    path = _rotatable_pdf(tmp_path, "sideways.pdf",
+                          b"BT /F1 8 Tf 0 1 -1 0 300 100 Tm (first row of words) Tj ET\n"
+                          b"BT /F1 8 Tf 0 1 -1 0 310 100 Tm (second row of words) Tj ET")
+    [content] = extract_pages(path)
+    rows = sorted((l for l in content.lines if l.rotated), key=lambda l: l.x0)
+    assert [(l.text, l.turn) for l in rows] == [("first row of words", 1),
+                                                ("second row of words", 1)]
+
+
 def test_a_surrogate_pair_joins_into_one_character():
     from reflow.extract import join_surrogates
     assert chr(join_surrogates(0xD835, 0xDC3A)) == "\U0001D43A"  # MATHEMATICAL ITALIC CAPITAL G
     assert join_surrogates(0xD835, 0x0041) is None  # a lone high surrogate is not a pair
     assert join_surrogates(0x0041, 0xDC3A) is None
+
+

@@ -15,6 +15,9 @@ from reflow.model import Document, Node
 REPLACEMENT = "�"
 FILL = "�.·…_"
 _FILL = f"[{re.escape(FILL)}]"
+# A budget line code opens a table row: four to six digits, not a year ("3510 Budget authority",
+# "234011 Guaranteed 502 …"). Years ("2024 Annual Report … 5") stay contents entries.
+ROW_CODE = re.compile(r"^(?!(?:19|20)\d{2}\s)\d{4,6}\s+(?=\S)")
 # A run of at least three fill characters, spaces allowed between them.
 LEADER = re.compile(rf"{_FILL}(?:[ \t]*{_FILL}){{2,}}")
 # TITLE LEADER PAGE, with the page label at the very end. The title ends on a character that
@@ -29,9 +32,10 @@ ENTRY = re.compile(
 
 def parse_contents_entry(text: str) -> tuple[str, str] | None:
     """(title, page label) if `text` is a contents entry, else None. A title needs a letter,
-    so "1...2" is not an entry."""
+    so "1...2" is not an entry. A line that opens with a budget line code ("235999 Total guaranteed
+    loan reestimates ........ 172") is a table row, with leaders or not: it is never an entry."""
     match = ENTRY.match(text)
-    if not match or not re.search(r"[A-Za-z]", match["title"]):
+    if not match or not re.search(r"[A-Za-z]", match["title"]) or ROW_CODE.match(text):
         return None
     return match["title"], match["page"]
 

@@ -11,13 +11,13 @@ import re
 from bisect import bisect_right
 from collections import Counter
 from collections.abc import Collection, Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from statistics import median
 
 from reflow.extract import SOFT_HYPHEN, Icon, Line, PageContent
 from reflow.extract.tables import CODE_START, NUMBER, TableData, aligned_tables, merge_tables
 from reflow.leaders import is_contents_entry, parse_contents_entry
-from reflow.model import BBox, Node, Role, Source
+from reflow.model import BBox, Node, Role, Source, make_id
 
 # Running headers/footers live in the outer MARGIN fraction of the page height.
 MARGIN = 0.1
@@ -376,6 +376,12 @@ def _margin_key(line: Line, page_height: float) -> str | None:
     return text
 
 
+def _rotated_key(text: str) -> str:
+    """Key for comparing rotated lines across pages: lower case, digits ignored ("Page 3" and
+    "Page 4" are one stamp)."""
+    return re.sub(r"\d+", "#", " ".join(text.lower().split()))
+
+
 def find_artifacts(pages: list[PageContent], body: float | None = None) -> set[int]:
     """ids of Line objects that are running headers/footers, page numbers or rotated."""
     return set(artifact_reasons(pages, body))
@@ -453,21 +459,34 @@ def _page_number_ids(pages: list[PageContent], furniture: Collection[int] = ()) 
             if bare and tracks(number, offset, edge, line)}
 
 
+def _repeats_across(occurrences: list[tuple[PageContent, Line]], page_count: int) -> bool:
+    """Whether a text appears on enough pages to be furniture: REPEAT_SHARE of all pages, or
+    CHAPTER_SHARE of the pages from its first to its last appearance. Position is not checked (a
+    side tab sits at a different height on each page)."""
+    nums = sorted({page.number for page, _ in occurrences})
+    span = nums[-1] - nums[0] + 1
+    if len(nums) < MIN_REPEATS:
+        return False
+    return len(nums) >= REPEAT_SHARE * page_count or len(nums) >= CHAPTER_SHARE * span
+
+
 def _repeats_in_place(occurrences: list[tuple[PageContent, Line]], page_count: int) -> bool:
     """Whether a margin line repeats as page furniture: its text (digits ignored) appears on
     REPEAT_SHARE of all pages or on CHAPTER_SHARE of the pages from its first to its last
     appearance, and in each half of the page (a header and a footer may both repeat) it sits
     at the same height on POSITION_SHARE of its appearances. A count alone is not enough: a
-    section title or a table row can repeat many times."""
+    section title or a table row can repeat many times. A sideways copy (the footer of a
+    landscape page, read as displayed) is compared only with the other sideways copies."""
     nums = sorted({page.number for page, _ in occurrences})
     span = nums[-1] - nums[0] + 1
     if len(nums) < MIN_REPEATS:
         return False
     if len(nums) < REPEAT_SHARE * page_count and len(nums) < CHAPTER_SHARE * span:
         return False
-    tops = [[line.top for page, line in occurrences if line.top < page.height / 2],
-            [line.top for page, line in occurrences if line.top >= page.height / 2]]
-    for group in tops:
+    groups: dict[tuple[bool, bool], list[float]] = {}
+    for page, line in occurrences:
+        groups.setdefault((line.rotated, line.top < page.height / 2), []).append(line.top)
+    for group in groups.values():
         if not group:
             continue
         mode = median(group)
@@ -501,6 +520,55 @@ def _is_text_block(page: PageContent, line: Line) -> bool:
     return len(stack) > MAX_HEADER_LINES
 
 
+# A rotated stamp is a short line at the page edge (a side tab, a running head set sideways): no
+# longer than this share of the page's longer side, and within this share of the shorter side
+# from an edge. Rotated text in a block (a sideways table's rows) is content, never a stamp.
+STAMP_MAX_SHARE = 0.5
+STAMP_EDGE_SHARE = 0.15
+
+
+def _near(a: Line, b: Line, gap: float) -> bool:
+    """Whether two boxes lie within `gap` points of each other."""
+    return max(a.x0 - b.x1, b.x0 - a.x1, a.top - b.bottom, b.top - a.bottom) < gap
+
+
+# A side tab is a rotated line of at most this many words whose centre sits within this share of
+# the page width from an edge ("Pima County", a section tab): furniture even on a few pages.
+TAB_MAX_WORDS = 3
+TAB_EDGE_SHARE = 0.10
+
+
+def _rotated_stamps(pages: list[PageContent]) -> set[int]:
+    """ids of the rotated lines that are furniture. A side tab (see TAB_MAX_WORDS) is furniture
+    wherever it appears. Otherwise a short, isolated margin line is furniture when its text repeats
+    across the pages (see _repeats_across). A block of sideways lines (a table's rows) and longer
+    sideways text are content, read where they sit."""
+    stamps: set[int] = set()
+    occurrences: dict[str, list[tuple[PageContent, Line]]] = {}
+    for page in pages:
+        longer, shorter = max(page.width, page.height), min(page.width, page.height)
+        for line in page.lines:
+            if not line.rotated:
+                continue
+            if any(o is not line and o.rotated and _near(o, line, 2 * line.size)
+                   for o in page.lines):
+                continue  # part of a block of sideways lines: content
+            length = max(line.x1 - line.x0, line.bottom - line.top)
+            if length > STAMP_MAX_SHARE * longer:
+                continue
+            centre = (line.x0 + line.x1) / 2
+            if (len(line.text.split()) <= TAB_MAX_WORDS
+                    and min(centre, page.width - centre) <= TAB_EDGE_SHARE * page.width):
+                stamps.add(id(line))
+                continue
+            edge = min(line.x0, page.width - line.x1, line.top, page.height - line.bottom)
+            if edge <= STAMP_EDGE_SHARE * shorter:
+                occurrences.setdefault(_rotated_key(line.text), []).append((page, line))
+    stamps |= {id(line) for occ in occurrences.values()
+               if _repeats_across(occ, len(pages)) for _, line in occ}
+    return stamps
+
+
 def artifact_reasons(pages: list[PageContent], body: float | None = None) -> dict[int, str]:
     """id(Line) → why the line is dropped: running header/footer, page number, rotated or
     no letters or digits (see find_artifacts for the rules).
@@ -528,11 +596,13 @@ def artifact_reasons(pages: list[PageContent], body: float | None = None) -> dic
                 continue  # the section's opening title: keep it once
             running[id(line)] = f"running header or footer, repeats on {repeats} pages"
 
+    stamps = _rotated_stamps(pages)
+
     numbers = _page_number_ids(pages, running)
     reasons: dict[int, str] = {}
     for page in pages:
         for line in page.lines:
-            if line.rotated:
+            if id(line) in stamps:
                 reasons[id(line)] = "rotated text (margin stamp)"
             elif not any(ch.isalnum() for ch in line.text):
                 reasons[id(line)] = "rule or icon, no letters or digits"  # "____", "!"
@@ -600,6 +670,11 @@ CENTRED_SIZE = 1.15
 MAX_PARTIAL_CROSS = 0.1
 # Blocks this short (words) are fragments: table cells, form labels, chart labels.
 SHORT_BLOCK_WORDS = 3
+# A form row: two short labels on one baseline, one on each side of a gutter. Tops and bottoms
+# agree within this share of the line height. The right label must have no right-side text
+# within FORM_ROW_GAP font sizes above or below it (it stands alone in its column).
+FORM_ROW_TOL = 0.25
+FORM_ROW_GAP = 0.5
 
 
 def merge_list_markers(lines: list[Line]) -> list[Line]:
@@ -799,7 +874,8 @@ def xy_cut(lines: list[Line], line_height: float, ruled: Sequence[BBox] = ()
         right = [l for l in lines if l.x0 >= hi - 0.01]
         a, ma = xy_cut(left, line_height, ruled)
         b, mb = xy_cut(right, line_height, ruled)
-        return a + b, max(SPLIT_COLUMNS, ma, mb)
+        rows = _form_rows(lines, lines, lo, hi, {})
+        return _join_form_rows(a, b, rows), max(SPLIT_COLUMNS, ma, mb)
     bands = _gaps([(l.top, l.bottom) for l in lines], MIN_BAND_GAP * line_height)
     if bands:
         out, split = [], SPLIT_NONE
@@ -860,19 +936,84 @@ def _soft_gutter(lines: list[Line], ruled: Sequence[BBox] = ()) -> tuple[float, 
     return best
 
 
+def _same_baseline(a: Line, b: Line) -> bool:
+    """Whether two lines sit on one baseline: their tops and bottoms agree to a fraction of the
+    line height."""
+    tol = FORM_ROW_TOL * min(a.height, b.height)
+    return abs(a.top - b.top) <= tol and abs(a.bottom - b.bottom) <= tol
+
+
+def _form_rows(run: list[Line], lines: list[Line], lo: float, hi: float,
+               sides: dict[int, str]) -> dict[int, list[Line]]:
+    """Form rows in a column run: id(left piece) → the right pieces on its baseline. A row is a
+    short label on the left and a short label on the right on one baseline ("U.S. person" and
+    "Date" of a signature line). The right piece must stand alone on its side of `lines` (no
+    right-side line sits right above or below it): a directory's columns run beside each other
+    line by line, and their rows must not be joined. The left piece must end its block (no
+    left-side line right below it): a flowchart's "No" beside a box would otherwise be read in
+    the middle of the box's sentence (p17 p43)."""
+    def label(line: Line) -> bool:
+        # A short label of words in running type: not a figure, not a capitalised banner or
+        # heading, and not a row of labels on its own baseline (a table's year headings "2024 est.
+        # 2025 est." are a header row, not a form row).
+        return (_words(line) <= SHORT_BLOCK_WORDS and sum(ch.isalpha() for ch in line.text) >= 2
+                and not any(ch.isdigit() for ch in line.text) and not line.text.isupper()
+                and not line.bold)
+
+    left = [l for l in run if _side(l, lo, hi, sides) == "L" and label(l)]
+    rows: dict[int, list[Line]] = {}
+    for piece in run:
+        if _side(piece, lo, hi, sides) != "R" or not label(piece):
+            continue
+        mates = [a for a in left if _same_baseline(a, piece) and abs(a.size - piece.size) < 0.5
+                 and not any(o is not a and _side(o, lo, hi, sides) == "L" and o.top > a.top
+                             and o.x0 < a.x1 and a.x0 < o.x1
+                             and _gap(o, a) <= FORM_ROW_GAP * a.size for o in lines)]
+        if not mates or any(o is not piece and _side(o, lo, hi, sides) == "R"
+                            and (_same_baseline(o, piece) or _gap(o, piece) <= FORM_ROW_GAP * piece.size)
+                            for o in lines):
+            continue
+        rows.setdefault(id(max(mates, key=lambda a: a.x1)), []).append(piece)
+    return rows
+
+
+def _words(line: Line) -> int:
+    return len(line.text.split())
+
+
+def _gap(a: Line, b: Line) -> float:
+    """Vertical space between two lines (negative when they overlap)."""
+    return max(a.top - b.bottom, b.top - a.bottom)
+
+
+def _join_form_rows(left: list[Line], right: list[Line], rows: dict[int, list[Line]]
+                    ) -> list[Line]:
+    """A column run in reading order: the left column, with each form row's right piece read
+    right after its left piece, then the rest of the right column."""
+    attached = {id(p) for pieces in rows.values() for p in pieces}
+    out: list[Line] = []
+    for line in left:
+        out.append(line)
+        out += sorted(rows.get(id(line), []), key=lambda l: l.x0)
+    out += [l for l in right if id(l) not in attached]
+    return out
+
+
 def _split_around_spanning(lines: list[Line], gutter: tuple[float, float],
                            line_height: float, ruled: Sequence[BBox] = ()) -> list[Line]:
     """Lines crossing the gutter sit between runs (see _gutter_runs). A column run reads its
-    left side, then its right side; any other run keeps the reading order of its own region."""
+    left side, then its right side (form rows joined, see _form_rows); any other run keeps the
+    reading order of its own region."""
     lo, hi = gutter
     breaks, runs, sides = _gutter_runs(lines, lo, hi, ruled)
     out: list[Line] = []
     for k, run in enumerate(runs):
         if run and _is_column_run(run, lo, hi, sides):
-            out += xy_cut([l for l in run if _side(l, lo, hi, sides) == "L"],
-                          line_height, ruled)[0]
-            out += xy_cut([l for l in run if _side(l, lo, hi, sides) == "R"],
-                          line_height, ruled)[0]
+            left = [l for l in run if _side(l, lo, hi, sides) == "L"]
+            right = [l for l in run if _side(l, lo, hi, sides) == "R"]
+            out += _join_form_rows(xy_cut(left, line_height, ruled)[0],
+                                   xy_cut(right, line_height, ruled)[0],
+                                   _form_rows(run, lines, lo, hi, sides))
         elif len(run) == len(lines):  # no line crosses the strip: nothing to split on
             out += sorted(run, key=lambda l: (round(l.top), l.x0))
         elif run:
@@ -1526,6 +1667,16 @@ def choose_title(nodes: list[Node], meta_title: str | None) -> str | None:
 
 # --- figures ---------------------------------------------------------------------------
 
+def _in_table(line: Line, table: TableData) -> bool:
+    """Whether a line is one of the table's cells. A table's box can hold other text (a prose
+    line beside a schedule), which stays text; a table with no cell boxes uses its box."""
+    if not table.cells:
+        return _inside(line.bbox, table.bbox, slack=2)
+    # A line split into cells (a row code and its label) overlaps them: most of its box is a cell.
+    area = _area(line.bbox)
+    return any(_overlap(line.bbox, cell) >= 0.5 * area for cell in table.cells)
+
+
 def _inside(inner: BBox, outer: BBox, slack: float = 2.0) -> bool:
     return (inner[0] >= outer[0] - slack and inner[1] >= outer[1] - slack
             and inner[2] <= outer[2] + slack and inner[3] <= outer[3] + slack)
@@ -1675,6 +1826,80 @@ def mark_icons(page: PageContent, legend: dict[str, str]) -> tuple[dict[int, str
 
 # --- driver ---------------------------------------------------------------------------
 
+# Turning a box of rotated text to upright: the text's baseline direction (Line.turn) gives the
+# frame the lines read in. Turned lines are laid out as a page of their own (see _rotated_nodes).
+def _turn_box(box: BBox, turn: int, width: float, height: float) -> BBox:
+    """Box of the page turned so that the text reads left to right: upward text (turn 1) turns
+    the page clockwise, downward text (turn -1) counter-clockwise, upside-down text (turn 2)
+    half a turn."""
+    x0, top, x1, bottom = box
+    if turn == 1:
+        return (height - bottom, x0, height - top, x1)
+    if turn == -1:
+        return (top, width - x1, bottom, width - x0)
+    return (width - x1, height - bottom, width - x0, height - top)
+
+
+def _unturn_box(box: BBox, turn: int, width: float, height: float) -> BBox:
+    """The inverse of _turn_box: a box in the turned frame (X, Y), back on the page (x, y)."""
+    x0, y0, x1, y1 = box
+    corners = []
+    for big_x, big_y in ((x0, y0), (x1, y1)):
+        if turn == 1:  # X = height - y, Y = x
+            corners.append((big_y, height - big_x))
+        elif turn == -1:  # X = y, Y = width - x
+            corners.append((width - big_y, big_x))
+        else:  # X = width - x, Y = height - y
+            corners.append((width - big_x, height - big_y))
+    xs = [c[0] for c in corners]
+    ys = [c[1] for c in corners]
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
+def _turned_frame(turn: int, width: float, height: float) -> tuple[float, float]:
+    """(width, height) of the frame a turn reads in: a quarter turn swaps the sides."""
+    return (height, width) if turn in (1, -1) else (width, height)
+
+
+SIDEWAYS_HEADINGS = {Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6}
+
+
+def _rotated_nodes(page: PageContent, artifacts: set[int]) -> list[Node]:
+    """Nodes of the page's rotated text. Each direction of reading is laid out as a page of its
+    own, turned upright, so a sideways table reads row by row in its own order; the nodes come
+    back with boxes on the page. Sideways text is never a heading: on a pseudo-page of a few
+    lines a chart's axis label ("std") would pass for one, and the outline is the page's."""
+    nodes: list[Node] = []
+    for turn in (1, -1, 2):
+        # A rotated line with no direction of its own reads upward, as the most common turn.
+        group = [l for l in page.lines if l.rotated and (l.turn or 1) == turn
+                 and id(l) not in artifacts]
+        if not group:
+            continue
+        width, height = _turned_frame(turn, page.width, page.height)
+        upright = [replace(l, bbox=_turn_box(l.bbox, turn, page.width, page.height),
+                           rotated=False, turn=0) for l in group]
+        pseudo = PageContent(page.number, width, height, upright, images=[], drawings=[])
+        for node in analyze([pseudo]):
+            if node.bbox is not None:
+                node.bbox = _unturn_box(node.bbox, turn, page.width, page.height)
+                node.id = make_id(node.page, node.bbox, node.text)
+            if node.role in SIDEWAYS_HEADINGS:
+                node.role = Role.P
+            nodes.append(node)
+    return nodes
+
+
+def _place_rotated(nodes: list[Node], rotated: list[Node]) -> list[Node]:
+    """Place the rotated text's nodes in the page's reading order: before the first node that
+    starts below them, else after the page's last node."""
+    if not rotated:
+        return nodes
+    top = min((n.bbox[1] for n in rotated if n.bbox), default=0.0)
+    at = next((i for i, n in enumerate(nodes) if n.bbox and n.bbox[1] > top), len(nodes))
+    return nodes[:at] + rotated + nodes[at:]
+
+
 def analyze(pages: list[PageContent],
             tables: dict[int, list[TableData]] | None = None,
             info: dict | None = None, trace: dict | None = None) -> list[Node]:
@@ -1694,7 +1919,7 @@ def analyze(pages: list[PageContent],
     # Hanging indents across the whole document, by marker x (see _text_offset).
     document_offsets: Counter[tuple[int, float]] = Counter()
     for page in pages:
-        lines = [l for l in page.lines if id(l) not in artifacts]
+        lines = [l for l in page.lines if id(l) not in artifacts and not l.rotated]
         document_offsets += _wrap_offsets(xy_cut(merge_list_markers(lines), body * 1.2)[0])
 
     # First pass: blocks per page, so heading styles can be ranked across the document.
@@ -1710,7 +1935,7 @@ def analyze(pages: list[PageContent],
             for lid in legend_lines:
                 reasons.setdefault(lid, "icon legend, its meaning is kept on the line it marks")
         ruled = tables.get(page.number, [])
-        lines = [l for l in page.lines if id(l) not in artifacts
+        lines = [l for l in page.lines if id(l) not in artifacts and not l.rotated
                  and not any(_inside(l.bbox, t.bbox, slack=2) for t in ruled)]
         # A table's rules are drawings too; they mustn't become a picture of the table.
         fig_why: dict[BBox, str] = {}
@@ -1724,11 +1949,11 @@ def analyze(pages: list[PageContent],
         # "–" placeholder is cell text: they stay visible to the alignment step.
         glyphs = [l for l in page.lines if id(l) in artifacts
                   and reasons.get(id(l)) == "rule or icon, no letters or digits"]
-        text = [l for l in page.lines if id(l) not in artifacts] + glyphs
+        text = [l for l in page.lines if id(l) not in artifacts and not l.rotated] + glyphs
         text = [l for l in text if not any(_inside(l.bbox, f, slack=6) for f in figures)]
         rules = [d.bbox for d in page.drawings if d.rules]
         page_tables = merge_tables(ruled, aligned_tables(page.number, text, page.width, rules))
-        lines = [l for l in lines if not any(_inside(l.bbox, t.bbox, slack=2) for t in page_tables)]
+        lines = [l for l in lines if not any(_in_table(l, t) for t in page_tables)]
         figures = [f for f in figures
                    if not any(_overlap(f, t.bbox) > 0.5 * min(_area(f), _area(t.bbox))
                               for t in page_tables)]
@@ -1776,6 +2001,7 @@ def analyze(pages: list[PageContent],
             _apply_marks(blocks, page_nodes, marks)
         page_nodes = _attach_tables(page_nodes, page_tables)
         page_nodes = _attach_figures(page_nodes, figures, page.number, fig_why)
+        page_nodes = _place_rotated(page_nodes, _rotated_nodes(page, artifacts))
         nodes += merge_context(_group_lists(page_nodes))
 
     fix_heading_levels(nodes)
@@ -1916,6 +2142,16 @@ def _attach_tables(nodes: list[Node], tables: list[TableData]) -> list[Node]:
                          and min(n.bbox[2], t.bbox[2]) > max(n.bbox[0], t.bbox[0])]
             above = [i for i in in_column if nodes[i].bbox[3] <= t.bbox[1] + 1]
             below = [i for i in in_column if nodes[i].bbox[1] >= t.bbox[1]]
+            # A block above that reaches well left of the table spans the columns (a page
+            # heading): a table at the top of a later column follows the columns left of it, so
+            # it goes before the first block below it instead. Only when every block between
+            # lies wholly left of the table: a wide title over a narrow table is not a column.
+            span = 0.25 * (t.bbox[2] - t.bbox[0])
+            if above and below and below[0] > above[-1] + 1 \
+                    and nodes[above[-1]].bbox[0] < t.bbox[0] - span \
+                    and all(n.bbox is None or n.bbox[2] <= t.bbox[0] + 1
+                            for n in nodes[above[-1] + 1:below[0]]):
+                above = []
             at = above[-1] + 1 if above else below[0] if below else len(nodes)
         nodes.insert(at, node)
     return nodes

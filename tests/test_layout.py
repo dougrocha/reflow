@@ -784,6 +784,138 @@ def test_a_hyphen_at_a_line_end_does_not_join_the_line_of_another_column():
                                                           ["rural homes for people"]]
 
 
+# --- form rows and rotated margin text -----------------------------------------------------
+
+def test_form_row_label_on_the_right_reads_with_its_left_piece():
+    # A field line crosses the gutter (a soft gutter), and a signature line sits below the columns:
+    # "U.S. person" on the left and "Date" on the right, on one baseline. The date reads right after
+    # its label, not after the whole right column.
+    crossing = _span(40, 330, 100, "a field line that partly crosses the gutter")
+    left = [_span(40, 290, 124 + 12 * i, f"left column line {i} of prose") for i in range(8)]
+    right = [_span(316, 560, 124 + 12 * i, f"right column line {i} of prose") for i in range(6)]
+    sign = [_span(40, 110, 216, "U.S. person"), _span(400, 430, 216, "Date")]
+    assert _order([crossing] + left + right + sign) == (
+        ["a field line that partly crosses the gutter"]
+        + [f"left column line {i} of prose" for i in range(8)]
+        + ["U.S. person", "Date"]
+        + [f"right column line {i} of prose" for i in range(6)])
+
+
+def test_form_row_across_a_clean_gutter_reads_together():
+    # Two columns with no line crossing the gutter, and a signature line at the foot of the right one:
+    # "U.S. person" and "Date" read as one row, not after the whole left column.
+    left = [_span(40, 290, 124 + 12 * i, f"left column line {i} of prose") for i in range(8)]
+    right = [_span(316, 560, 124 + 12 * i, f"right column line {i} of prose") for i in range(6)]
+    sign = [_span(40, 110, 216, "U.S. person"), _span(400, 430, 216, "Date")]
+    assert _order(left + right + sign) == (
+        [f"left column line {i} of prose" for i in range(8)] + ["U.S. person", "Date"]
+        + [f"right column line {i} of prose" for i in range(6)])
+
+
+def test_a_label_beside_a_wrapped_line_is_not_read_inside_the_sentence():
+    # p17 p43: a flowchart's "No" sits on the baseline of a box's wrapped line "withholding and
+    # refundable", but the box's sentence goes on below it: "No" is not read in its middle.
+    left = [_span(40, 290, 124 + 12 * i, f"left column line {i} of prose") for i in range(8)]
+    right = [_span(316, 560, 124 + 12 * i, f"right column line {i} of prose") for i in range(6)]
+    box = [_span(40, 160, 216, "withholding and refundable"), _span(40, 150, 228, "credits be at least")]
+    order = _order(left + right + box + [_span(400, 412, 216, "No")])
+    assert order.index("credits be at least") == order.index("withholding and refundable") + 1
+
+
+def test_directory_rows_across_the_gutter_keep_their_columns():
+    # Short lines of two directory columns share baselines, but each right line has a right-hand
+    # neighbour above and below it: no row is joined, the columns read one after the other.
+    crossing = _span(40, 330, 100, "a heading line that partly crosses the gutter")
+    left = [_span(40, 120, 124 + 12 * i, f"city {i}") for i in range(8)]
+    right = [_span(316, 380, 124 + 12 * i, f"phone {i}") for i in range(8)]
+    assert _order([crossing] + left + right) == (
+        ["a heading line that partly crosses the gutter"]
+        + [f"city {i}" for i in range(8)] + [f"phone {i}" for i in range(8)])
+
+
+def _page(number, lines):
+    from reflow.extract import PageContent
+    return PageContent(number, 612.0, 792.0, lines, images=[], drawings=[])
+
+
+def _rotated(number, x0, top, text):
+    from reflow.extract import Line
+    return Line(number, (x0, top, x0 + 9.0, top + 9.0 * len(text) * 0.5), text, 8.0, False,
+                False, "Helvetica", rotated=True, turn=1)
+
+
+def test_rotated_side_tab_repeated_on_every_page_is_furniture():
+    from reflow.analyze.layout import artifact_reasons
+    pages = [_page(n, [_rotated(n, 20, 300, "Pima County"), _span(72, 100, 100, f"body {n}")])
+             for n in range(1, 5)]
+    tabs = [l for p in pages for l in p.lines if l.rotated]
+    reasons = artifact_reasons(pages)
+    assert [reasons[id(l)] for l in tabs] == ["rotated text (margin stamp)"] * 4
+
+
+def test_rotated_instruction_on_one_page_is_content_read_in_its_place():
+    from reflow.analyze.layout import analyze, artifact_reasons
+    stamp = _rotated(1, 34, 154, "Print or type. See Specific Instructions on page 3.")
+    page = _page(1, [_span(72, 300, 100, "1 Name of entity"), stamp,
+                     _span(72, 300, 200, "3a Check the appropriate box")])
+    assert id(stamp) not in artifact_reasons([page])
+    text = [n.text for n in analyze([page]) if n.role != Role.ARTIFACT]
+    instruction = text.index("Print or type. See Specific Instructions on page 3.")
+    assert text.index("1 Name of entity") < instruction < text.index("3a Check the appropriate box")
+
+
+def test_a_block_of_rotated_rows_repeating_on_every_page_is_content():
+    # A sideways table printed the same way on several pages: its rows are a block, not a stamp,
+    # so none is dropped, and the rows read in their turned order (here, left to right).
+    from reflow.analyze.layout import analyze, artifact_reasons
+    pages = []
+    for n in range(1, 5):
+        rows = [_rotated(n, 100 + 12 * i, 150, f"row {i} of the table") for i in range(8)]
+        pages.append(_page(n, rows))
+    assert artifact_reasons(pages) == {}
+    text = " ".join(x.text for x in analyze(pages[:1]) if x.role != Role.ARTIFACT)
+    assert text == " ".join(f"row {i} of the table" for i in range(8))
+
+
+def test_a_running_footer_turned_on_landscape_pages_is_still_furniture():
+    # census: 10 portrait pages print the footer at the same height; 3 landscape pages, read as
+    # displayed, carry it sideways mid-way down the edge. Both kinds are page furniture.
+    from reflow.analyze.layout import artifact_reasons
+    footer = "Income and Poverty in the United States: 2020"
+    pages = [_page(n, [_span(72, 300, 100, f"body {n}"), _span(400, 560, 746, f"{footer} {n}")])
+             for n in range(1, 11)]
+    for n in range(11, 14):
+        page = _page(n, [_span(72, 300, 100, f"body {n}"), _rotated(n, 760, 336, f"{footer} {n}")])
+        page.width, page.height = 792.0, 612.0
+        pages.append(page)
+    footers = [l for p in pages for l in p.lines if l.text.startswith(footer)]
+    reasons = artifact_reasons(pages)
+    assert all(id(l) in reasons for l in footers)
+    assert all(reasons[id(l)].startswith("running header or footer") for l in footers
+               if not l.rotated)
+
+
+def test_a_sideways_axis_label_is_not_a_heading():
+    # resnet p8: rotated axis labels, "error (%)" at 5 pt and "std" at 6 pt. On their own
+    # pseudo-page "std" is the larger type, yet it is a chart label, not a heading.
+    from reflow.analyze.layout import analyze
+    from reflow.extract import Line
+
+    def label(x0, top, bottom, text, size):
+        return Line(1, (x0, top, x0 + 4.6, bottom), text, size, False, False, "Times-Roman",
+                    rotated=True, turn=1)
+
+    page = _page(1, [_span(72, 300, 400 + 12 * i, f"body line {i} of the page text")
+                     for i in range(6)]
+                 + [label(100.6, 109, 127.7, "error (%)", 5.0),
+                    label(264.2, 109, 127.8, "error (%)", 5.0),
+                    label(417.8, 109, 127.8, "error (%)", 5.0),
+                    label(62.2, 290.8, 297.8, "std", 6.0), label(62.2, 232.1, 239.1, "std", 6.0)])
+    nodes = [n for n in analyze([page]) if n.role != Role.ARTIFACT]
+    assert any("std" in n.text for n in nodes)
+    assert not any(n.role.startswith("h") for n in nodes)
+
+
 def _index(entries):
     """An index page: (x, top, text) entries at 8 pt, enough of them end in page numbers."""
     return [(x, top, 8, text) for x, top, text in entries]
@@ -860,3 +992,59 @@ def test_a_title_on_an_index_like_page_stays_a_heading(tmp_path):
     entries += [(72, 130 + 10 * k, 8, f"Entry number {k} {40 + k}") for k in range(12)]
     nodes = layout(tmp_path, [entries])
     assert [n.text for n in nodes if n.role.startswith("h")] == ["Table of Contents"]
+
+
+
+
+def test_a_short_side_tab_is_furniture_even_on_one_page():
+    # "Pima County" in the outer margin: three words or fewer at the page edge is a tab, however
+    # few pages it appears on. A longer sideways instruction is content (see the test above).
+    from reflow.analyze.layout import artifact_reasons
+    tab = _rotated(1, 8, 300, "Pima County")
+    assert artifact_reasons([_page(1, [tab, _span(72, 100, 100, "body")])])[id(tab)] == (
+        "rotated text (margin stamp)")
+
+
+def test_a_table_atop_the_right_column_follows_the_left_column():
+    # Budget p473: a page heading across both columns, then the left column's text; the right
+    # column opens with a schedule continued from the page before. The table belongs after the
+    # left column, not between the page heading and the left column's first paragraph.
+    from reflow.analyze.layout import _attach_tables
+    from reflow.extract.tables import TableData
+    from reflow.model import Node
+    heading = Node(Role.H2, page=1, bbox=(200, 40, 410, 56), text="DEPARTMENT OF HOMELAND SECURITY")
+    left = [Node(Role.P, page=1, bbox=(36, 70 + 40 * i, 300, 100 + 40 * i), text=f"Left {i}")
+            for i in range(3)]
+    right = Node(Role.P, page=1, bbox=(312, 300, 576, 330), text="Right column text")
+    table = TableData(1, (312, 70, 576, 280), [["3200", "Obligated balance", "185", "98", "75"]] * 3,
+                      method="aligned", header_rows=0)
+    nodes = _attach_tables([heading, *left, right], [table])
+    assert [n.text if n.role != Role.TABLE else "table" for n in nodes] == [
+        heading.text, "Left 0", "Left 1", "Left 2", "table", "Right column text"]
+
+
+def test_a_table_under_a_heading_in_one_column_stays_under_it():
+    from reflow.analyze.layout import _attach_tables
+    from reflow.extract.tables import TableData
+    from reflow.model import Node
+    heading = Node(Role.H2, page=1, bbox=(36, 40, 300, 56), text="Schedule")
+    after = Node(Role.P, page=1, bbox=(36, 300, 576, 330), text="After")
+    table = TableData(1, (150, 70, 576, 280), [["3200", "Obligated balance", "185", "98", "75"]] * 3,
+                      method="aligned", header_rows=0)
+    nodes = _attach_tables([heading, after], [table])
+    assert [n.text if n.role != Role.TABLE else "table" for n in nodes] == ["Schedule", "table", "After"]
+
+
+def test_a_table_under_a_wide_title_stays_under_it_when_text_sits_beside_it():
+    # Census p34: a title wider than its table, and a label to the right of the table (not an
+    # earlier column): the table stays under its title.
+    from reflow.analyze.layout import _attach_tables
+    from reflow.extract.tables import TableData
+    from reflow.model import Node
+    title = Node(Role.H4, page=1, bbox=(53, 55, 320, 78), text="Title")
+    beside = Node(Role.P, page=1, bbox=(331, 82, 370, 92), text="Beside")
+    after = Node(Role.P, page=1, bbox=(57, 91, 381, 475), text="After")
+    table = TableData(1, (153, 80, 319, 475), [["1984", "160.2"]] * 3, method="aligned", header_rows=0)
+    nodes = _attach_tables([title, beside, after], [table])
+    assert [n.text if n.role != Role.TABLE else "table" for n in nodes] == [
+        "Title", "table", "Beside", "After"]
