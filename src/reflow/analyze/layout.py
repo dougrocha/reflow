@@ -447,6 +447,17 @@ def _page_number_ids(pages: list[PageContent], furniture: Collection[int] = ()) 
             if bare and tracks(number, offset, edge, line)}
 
 
+def _repeats_across(occurrences: list[tuple[PageContent, Line]], page_count: int) -> bool:
+    """Whether a text appears on enough pages to be furniture: REPEAT_SHARE of all pages, or
+    CHAPTER_SHARE of the pages from its first to its last appearance. Position is not checked (a
+    side tab sits at a different height on each page)."""
+    nums = sorted({page.number for page, _ in occurrences})
+    span = nums[-1] - nums[0] + 1
+    if len(nums) < MIN_REPEATS:
+        return False
+    return len(nums) >= REPEAT_SHARE * page_count or len(nums) >= CHAPTER_SHARE * span
+
+
 def _repeats_in_place(occurrences: list[tuple[PageContent, Line]], page_count: int) -> bool:
     """Whether a margin line repeats as page furniture: its text (digits ignored) appears on
     REPEAT_SHARE of all pages or on CHAPTER_SHARE of the pages from its first to its last
@@ -526,7 +537,7 @@ def _rotated_stamps(pages: list[PageContent]) -> set[int]:
                 continue
             occurrences.setdefault(_rotated_key(line.text), []).append((page, line))
     return {id(line) for occ in occurrences.values()
-            if _repeats_in_place(occ, len(pages)) for _, line in occ}
+            if _repeats_across(occ, len(pages)) for _, line in occ}
 
 
 def artifact_reasons(pages: list[PageContent], body: float | None = None) -> dict[int, str]:
@@ -911,16 +922,19 @@ def _form_rows(run: list[Line], lines: list[Line], lo: float, hi: float,
     right-side line sits right above or below it): a directory's columns run beside each other
     line by line, and their rows must not be joined."""
     def label(line: Line) -> bool:
-        # A short label of words: not a figure, and not a row of labels on its own baseline
-        # (a table's year headings "2024 est. 2025 est." are a header row, not a form row).
-        return _words(line) <= SHORT_BLOCK_WORDS and sum(ch.isalpha() for ch in line.text) >= 2
+        # A short label of words in running type: not a figure, not a capitalised banner or
+        # heading, and not a row of labels on its own baseline (a table's year headings "2024 est.
+        # 2025 est." are a header row, not a form row).
+        return (_words(line) <= SHORT_BLOCK_WORDS and sum(ch.isalpha() for ch in line.text) >= 2
+                and not any(ch.isdigit() for ch in line.text) and not line.text.isupper()
+                and not line.bold)
 
     left = [l for l in run if _side(l, lo, hi, sides) == "L" and label(l)]
     rows: dict[int, list[Line]] = {}
     for piece in run:
         if _side(piece, lo, hi, sides) != "R" or not label(piece):
             continue
-        mates = [a for a in left if _same_baseline(a, piece)]
+        mates = [a for a in left if _same_baseline(a, piece) and abs(a.size - piece.size) < 0.5]
         if not mates or any(o is not piece and _side(o, lo, hi, sides) == "R"
                             and (_same_baseline(o, piece) or _gap(o, piece) <= FORM_ROW_GAP * piece.size)
                             for o in lines):
