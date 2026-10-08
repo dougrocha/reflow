@@ -209,7 +209,8 @@ def marker_of(text: str, prev: str = "") -> Marker | None:
     if core.isdigit():
         return Marker("num", token, int(core))
     letters = core.lower()
-    initial = bool(re.match(r"\s+[A-Z]", t[len(token):]))
+    # "R. M. Hazen" is an initial; "(A) In General" is a legal label, never an initial.
+    initial = not token.startswith("(") and bool(re.match(r"\s+[A-Z]", t[len(token):]))
     if len(letters) == 1:
         return Marker("alpha", token, ord(letters) - ord("a") + 1, initial)
     return Marker("roman", token, _roman(letters))
@@ -1146,18 +1147,26 @@ def _text_offset(marker_x: float, counts: Counter[tuple[int, float]]) -> float |
     return everyone.most_common(1)[0][0] if everyone else None
 
 
-def _leaves_item(piece: Block, line: Line, text_x: float | None) -> bool:
+def _leaves_item(piece: Block, line: Line, text_x: float | None,
+                 lines: Sequence[Line] = ()) -> bool:
     """Whether `line` is no longer the text of the list item `piece`. It stays when it sits at
     the item's text x, or when it starts in lowercase directly under the item and in the same
-    column (a sentence the layout carried on). Anything else (a first-line indent, a line left
-    of the marker) starts the next paragraph."""
+    column (a sentence the layout carried on). A legal item ("(2) at a place") also keeps a line
+    that wraps back to the margin, left of its label, when the item's line above ran to the
+    column's edge. Anything else (a first-line indent, a line left of the marker) starts the
+    next paragraph."""
     last = piece.lines[-1]
     if text_x is not None and _at(line.x0, text_x, piece.first.size):
         return False
     gap = line.top - last.bottom
     under = (-last.height < gap <= 0.5 * last.size
              and line.x0 < last.x1 and last.x0 < line.x1)
-    return not (line.text.strip()[:1].islower() and under)
+    if line.text.strip()[:1].islower() and under:
+        return False
+    if (under and lines and _legal(piece.marker) and line.x0 < piece.first.x0
+            and _line_fills(last, lines)):
+        return False
+    return True
 
 
 def _shares_column(a: Line, b: Line) -> bool:
@@ -1242,7 +1251,7 @@ def make_blocks(lines: list[Line], counts: Counter[tuple[int, float]] | None = N
             blocks.append(Block([line], why=reason, marker=marker))
     if index:
         return _index_items(blocks)
-    return _list_items(blocks, counts)
+    return _list_items(blocks, counts, lines)
 
 
 def _column_right(line: Line, lines: Sequence[Line]) -> float:
@@ -1316,13 +1325,69 @@ def _large_number(m: Marker) -> bool:
     return m.kind == "num" and m.value > MAX_LONE_NUMBER
 
 
-def _list_items(blocks: list[Block], counts: Counter[tuple[int, float]]) -> list[Block]:
+def _legal(m: Marker) -> bool:
+    """A legal label, parenthesized as printed: "(a)", "(1)", "(A)", "(ii)"."""
+    return m.text.startswith("(") and m.text.endswith(")")
+
+
+def _neighbour_marker(blocks: list[Block], i: int, step: int) -> Marker | None:
+    """The list marker of the block one or two places before (step -1) or after (step 1) block i,
+    if that block starts with a marker that has words after it."""
+    for j in (i + step, i + 2 * step):
+        if 0 <= j < len(blocks) and blocks[j].marker is not None:
+            m = blocks[j].marker
+            if blocks[j].text[len(m.text):].strip():
+                return m
+    return None
+
+
+def _resolve_romans(blocks: list[Block]) -> None:
+    """A single i, v or x is a roman numeral or a list letter. "(i)" after "(h)" is the letter;
+    "(i)" before "(ii)", or "(v)" after "(iv)", is the numeral. Decided by the markers beside it."""
+    for i, b in enumerate(blocks):
+        m = b.marker
+        if m is None or m.kind != "alpha" or m.initial:
+            continue
+        letter = m.text.strip("().").lower()
+        if letter not in ROMAN_VALUES:
+            continue
+        before, after = _neighbour_marker(blocks, i, -1), _neighbour_marker(blocks, i, 1)
+        value = ROMAN_VALUES[letter]
+        if before is not None and before.kind == "alpha" and before.value == m.value - 1:
+            continue  # "(h)" then "(i)": the letters run on
+        if (after is not None and after.kind == "roman" and after.value == value + 1) or \
+                (before is not None and before.kind == "roman" and before.value == value - 1):
+            b.marker = Marker("roman", m.text, _roman(letter))
+
+
+def _sibling_above(blocks: list[Block], i: int) -> bool:
+    """Whether block i is the next legal sibling of an item above it: "(B)" after "(A)", with the
+    sub-items of "(A)" (indented under it) between them. Blocks in between must be deeper, and
+    the sibling must share the column."""
+    b = blocks[i]
+    m = b.marker
+    if m is None or not _legal(m):
+        return False
+    x, indent = b.first.x0, HANGING_MIN * b.first.size
+    for j in range(i - 1, -1, -1):
+        p = blocks[j]
+        if p.marker is not None and abs(p.first.x0 - x) <= ALIGN_TOL * b.first.size:
+            return (p.item and p.marker.kind == m.kind and p.marker.value == m.value - 1
+                    and _shares_column(p.first, b.first))
+        if p.first.x0 < x + indent:
+            return False  # a block at this level or outside it: no sibling above
+    return False
+
+
+def _list_items(blocks: list[Block], counts: Counter[tuple[int, float]],
+                lines: Sequence[Line] = ()) -> list[Block]:
     """Mark the blocks that are list items, and end each item where its list ends. A marker
     is a list only with list context: it runs with the next or previous block's consecutive
     marker (1. 2. / a. b.), or it is followed by a hanging indent (its wrapped lines sit at
     the item's text x, see _text_offset, right of the marker). Bullet glyphs stand alone. Initials
     ("R. M. Hazen") and section numbers need a run of their own. Inside an item, only lines
     at the item's text x (or a lowercase line carried on directly under it) belong to it."""
+    _resolve_romans(blocks)
     # Chains of consecutive markers: each follows the one before it, with at most one other
     # block between (a body paragraph under each numbered heading, a column's fragment).
     chains: list[list[int]] = []
@@ -1330,8 +1395,12 @@ def _list_items(blocks: list[Block], counts: Counter[tuple[int, float]]) -> list
         m = b.marker
         if m is None or not b.text[len(m.text):].strip():
             continue  # a marker with no words after it is not an item (a stray bullet)
-        if chains and i - chains[-1][-1] <= 2 and _follows(blocks[chains[-1][-1]].marker, m):
-            chains[-1].append(i)
+        # The chain it continues: the nearest one that ended within two blocks, so a stray
+        # marker in between ("U. S., at 450." reads as an initial) does not break a run.
+        for chain in reversed(chains):
+            if i - chain[-1] <= 2 and _follows(blocks[chain[-1]].marker, m):
+                chain.append(i)
+                break
         else:
             chains.append([i])
     in_chain = {i: len(chain) for chain in chains for i in chain}
@@ -1352,7 +1421,10 @@ def _list_items(blocks: list[Block], counts: Counter[tuple[int, float]]) -> list
             b.item = m.kind == "bullet" or run or (hanging and not m.initial)
     # Nested lists: a letter indented under an item is its sub-item, and a number that
     # is followed by an item one level deeper (its "a." sub-list) is the item it leads.
-    for _ in range(2):
+    # Repeat until nothing changes: "(a)" leads "(1)", which leads "(A)" only once "(A)" is an
+    # item, and a pass in document order sees "(A)" after "(a)".
+    for _ in range(len(cands)):
+        before = sum(blocks[i].item for i in cands)
         for k, i in enumerate(cands):
             b, m = blocks[i], blocks[i].marker
             if b.item or (m.initial and m.text.strip("().").isupper()) or _large_number(m):
@@ -1365,7 +1437,9 @@ def _list_items(blocks: list[Block], counts: Counter[tuple[int, float]]) -> list
             leads = (nxt is not None and blocks[nxt].item and nxt - i <= 2
                      and blocks[nxt].marker.kind != m.kind
                      and blocks[nxt].first.x0 > b.first.x0 + indent)
-            b.item = under or leads
+            b.item = under or leads or _sibling_above(blocks, i)
+        if sum(blocks[i].item for i in cands) == before:
+            break
     for i in cands:
         b = blocks[i]
         if not b.item and b.why == "starts with a list marker":
@@ -1379,7 +1453,7 @@ def _list_items(blocks: list[Block], counts: Counter[tuple[int, float]]) -> list
         text_x = b.first.x0 + offset if offset is not None else None
         piece = Block([b.lines[0]], why=b.why, marker=b.marker, item=True)
         for line in b.lines[1:]:
-            if piece.item and _leaves_item(piece, line, text_x):
+            if piece.item and _leaves_item(piece, line, text_x, lines):
                 if not piece.text[len(b.marker.text):].strip():
                     piece.item = False  # a marker with no words after it is a paragraph
                 out.append(piece)
@@ -1387,6 +1461,27 @@ def _list_items(blocks: list[Block], counts: Counter[tuple[int, float]]) -> list
             else:
                 piece.lines.append(line)
         out.append(piece)
+    return _join_legal_wraps(out, lines)
+
+
+def _join_legal_wraps(blocks: list[Block], lines: Sequence[Line]) -> list[Block]:
+    """Join a block that wraps back to the margin under a legal item: "(2) at a place ... of the
+    United States," / "States, in any manner ..." is one item, and so is "(1) ... 406 U. S., at"
+    / "218. Whether ...". The block must sit left of the label, under a line that ran to the
+    column's edge, at the same size, and not be a list item of its own."""
+    out: list[Block] = []
+    for b in blocks:
+        prev = out[-1] if out else None
+        if prev is not None and prev.item and not b.item and _legal(prev.marker) and lines:
+            last, line = prev.lines[-1], b.first
+            gap = line.top - last.bottom
+            under = (-last.height < gap <= 0.5 * last.size
+                     and line.x0 < last.x1 and last.x0 < line.x1)
+            if (under and line.x0 < prev.first.x0 and line.bold == last.bold
+                    and abs(line.size - last.size) < 0.5 and _line_fills(last, lines)):
+                prev.lines.extend(b.lines)
+                continue
+        out.append(b)
     return out
 
 
