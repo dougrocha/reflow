@@ -91,3 +91,42 @@ def test_number_in_the_text_is_content():
         return lines
     pages = document(40, build)
     assert reason_of(pages, "501", page_number=20) == [None]
+
+
+def test_table_row_figure_in_the_bottom_band_is_content():
+    # A budget row in the bottom band: its figure equals the page number and follows the page
+    # index on the neighbouring pages, but the row also carries a label, so it is a figure.
+    def build(n):
+        label = "4000 Budget authority, line " + "".join("abcdefghij"[int(d)] for d in str(n))
+        return [line(n, 300, "Body text of the report."),
+                line(n, 723, label, x0=36, width=180, size=7),
+                line(n, 723, str(n), x0=573, width=12, size=7)]
+    pages = document(40, build)
+    figures = [l for p in pages for l in p.lines if l.text.isdigit() and l.top == 723]
+    reasons = artifact_reasons(pages, body=BODY)
+    assert [reasons.get(id(l)) for l in figures] == [None] * 40
+
+
+def test_folio_beside_a_running_footer_is_dropped():
+    # The footer's text repeats in place, so it is furniture: the folio beside it is alone on
+    # its row and still a page number.
+    def build(n):
+        return [line(n, 300, "Body text of the report."),
+                line(n, 760, "Publication 17 (2025)", x0=72, width=150, size=8),
+                line(n, 760, str(n), x0=540, width=12, size=8)]
+    pages = document(40, build)
+    assert reason_of(pages, "7") == ["page number"]
+    assert reason_of(pages, "Publication 17 (2025)") == [
+        "running header or footer, repeats on 40 pages"] * 40
+
+
+def test_folio_beside_a_words_only_running_head_is_dropped():
+    # A page's own running head ("Federal Funds—Continued", its words vary from page to page)
+    # sits on the folio's row: words without figures are furniture, not a table row.
+    def build(n):
+        head = "Section " + "".join("abcdefghij"[int(d)] for d in str(n)) + " continued"
+        return [line(n, 300, "Body text of the report."),
+                line(n, 34, head, x0=36, width=200, size=9),
+                line(n, 34, str(n), x0=573, width=12, size=11)]
+    pages = document(40, build)
+    assert reason_of(pages, "7") == ["page number"]
