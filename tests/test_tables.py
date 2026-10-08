@@ -1,9 +1,14 @@
+from dataclasses import replace
+
 from reflow.extract import Line
 from reflow.extract.tables import (
     TableData,
     _is_entry_box,
+    adopt_unheld,
     aligned_tables,
     merge_tables,
+    repair_ruled,
+    unheld_lines,
 )
 from reflow.model import Role
 
@@ -342,3 +347,106 @@ def test_a_header_less_schedule_missing_a_year_column_is_not_a_table():
         lines += [_text(336.0, y, code, size=6.5), _text(360.0, y, label + " " + "." * 30, size=6.5)]
         lines += [_text(0, y, v, right=r) for v, r in zip(values, (563.0, 596.0))]
     assert aligned_tables(1, lines, PAGE_WIDTH) == []
+
+
+# --- rows read as one line, and ruled tables that lose lines ------------------------------
+
+def _line_at(x0, top, text, size=9.0, x1=None):
+    width = sum(0.28 if ch in ". " else 0.55 for ch in text) * size
+    return Line(1, (x0, top, x1 if x1 is not None else x0 + width, top + size), text, size,
+                False, False, "Helvetica")
+
+
+def test_a_row_of_figures_read_as_one_line_stays_in_its_table():
+    # Table ES-2 of the EPA inventory: the CO2 row came out as one line of seven figures, and
+    # the table was refused for it, so its rows (CO2, PFCs, LULUCF ...) were lost.
+    numbers = (247.8, 288.3, 328.9, 369.3, 409.9, 450.3, 490.9)
+    lines = [_line_at(76, 518, "Gas/Source")]
+    lines += [_text(0, 518, y, size=9.0, right=r)
+              for y, r in zip(("1990", "2005", "2018", "2019", "2020", "2021", "2022"), numbers)]
+    rows = [("CO2", ("5,131.6", "6,126.9", "5,362.2", "5,234.5", "4,689.0", "5,017.2", "5,053.0")),
+            ("CH4", ("871.7", "795.4", "771.5", "754.3", "735.3", "720.5", "702.4")),
+            ("HFCs", ("47.7", "121.7", "163.9", "168.2", "170.3", "177.0", "182.8")),
+            ("PFCs", ("39.5", "10.2", "7.4", "7.3", "6.6", "6.3", "6.7"))]
+    for i, (label, values) in enumerate(rows):
+        top = 530 + 12 * i
+        lines.append(_line_at(76, top, label))
+        if label == "CO2":  # one line, as the extractor read it
+            first = sum(0.5 if ch.isdigit() else 0.25 for ch in values[0]) * 9.0
+            lines.append(_line_at(numbers[0] - first, top, " ".join(values), x1=numbers[-1]))
+        else:
+            lines += [_text(0, top, v, size=9.0, right=r) for v, r in zip(values, numbers)]
+    # A footnote under the table runs on into the figure columns: it is not a wrapped label.
+    lines.append(_line_at(76, 578, "a Gross emissions totals do not include CH4 and N2O emissions "
+                                   "from LULUCF.", x1=480))
+    [table] = aligned_tables(1, lines)  # one layout column: a few lines only
+    assert [r[0] for r in table.rows] == ["Gas/Source", "CO2", "CH4", "HFCs", "PFCs"]
+    assert table.rows[1][1:] == ["5,131.6", "6,126.9", "5,362.2", "5,234.5", "4,689.0",
+                                 "5,017.2", "5,053.0"]
+
+
+def _ruled(rows, grid, bbox=(100, 100, 400, 160)):
+    return TableData(1, bbox, rows, method="ruled", grid=grid)
+
+
+def test_unheld_lines_finds_a_line_no_cell_holds():
+    grid = [[(100, 100, 250, 130), (250, 100, 400, 130)],
+            [(100, 130, 250, 160), (250, 130, 400, 160)]]
+    table = _ruled([["Item", "Cost"], ["Pens", ""]], grid)
+    held = _line_at(110, 105, "Item")
+    lost = _line_at(260, 135, "12.50")  # the grid's text extraction left this one out
+    assert unheld_lines(table, [held, lost]) == [lost]
+    assert unheld_lines(replace(table, grid=[]), [held, lost]) == []  # no cell boxes: all held
+
+
+def test_a_spanning_heading_outside_the_cells_is_added_with_a_colspan():
+    # Census table A-7: "Full-time, year-round workers" sits right of the only cell of its
+    # row ("Total workers"), over columns the rules do not reach.
+    grid = [[(100, 100, 250, 120), None, None, None],
+            [(100, 120, 175, 140), (175, 120, 250, 140), (250, 120, 325, 140), (325, 120, 400, 140)]]
+    table = _ruled([["Total workers", None, None, None], ["a", "b", "c", "d"]], grid,
+                   bbox=(100, 100, 400, 140))
+    heading = _line_at(270, 104, "Full-time, year-round workers", x1=390)
+    assert unheld_lines(table, [heading]) == [heading]
+    fixed = repair_ruled(table, [heading])
+    assert fixed.rows[0] == ["Total workers", None, "Full-time, year-round workers", None]
+    assert unheld_lines(fixed, [heading]) == []
+    assert "Full-time, year-round workers" in fixed.why
+
+
+def test_a_line_whose_cell_is_taken_is_not_forced_into_it():
+    grid = [[(100, 100, 250, 130), (250, 100, 400, 130)]]
+    table = _ruled([["Item", "Cost"]], grid, bbox=(100, 100, 400, 130))
+    stray = _line_at(260, 110, "extra")
+    assert adopt_unheld(table, [stray]).rows == [["Item", "Cost"]]  # stays in the text flow
+
+
+def test_an_aligned_table_replaces_a_ruled_one_that_loses_its_rows():
+    # pdfplumber's grid had cells only in some rows: its text came out in a few cells.
+    lines = [_line_at(110, 105 + 12 * i, t) for i, t in enumerate(["CO2", "CH4", "HFCs", "PFCs"])]
+    grid = [[(100, 100, 250, 112), (250, 100, 400, 112)]] + [[None, None]] * 3
+    ruled = _ruled([["CO2", ""], [None, None], [None, None], [None, None]], grid,
+                   bbox=(100, 100, 400, 150))
+    aligned = TableData(1, (105, 100, 400, 150), [["CO2"], ["CH4"], ["HFCs"], ["PFCs"]],
+                        method="aligned", cells=[l.bbox for l in lines])
+    assert merge_tables([ruled], [aligned]) == [ruled]  # no lines to judge by: ruled wins
+    assert merge_tables([ruled], [aligned], lines) == [aligned]
+
+
+def test_a_ruled_table_that_loses_many_lines_is_filled_again_by_column():
+    # EPA p130: the grid had cells only in some rows (shaded rows), so most figures were lost.
+    # The widest row gives the columns; every line goes to its row and column.
+    cols = [(100, 150), (150, 200), (200, 250)]
+    grid = [[(lo, 100 + 12 * i, hi, 112 + 12 * i) for lo, hi in cols] for i in range(1)]
+    grid += [[(100, 112 + 12 * i, 250, 124 + 12 * i), None, None] for i in range(3)]
+    rows = [["Gas", "1990", "2005"], ["CO2", None, None], ["CH4", None, None], ["HFCs", None, None]]
+    table = _ruled(rows, grid, bbox=(100, 100, 250, 148))
+    lines = [_line_at(102, 102, "Gas"), _line_at(170, 102, "1990"), _line_at(220, 102, "2005")]
+    for i, (label, a, b) in enumerate([("CO2", "5.1", "6.1"), ("CH4", "0.9", "0.8"), ("HFCs", "4.7", "12")]):
+        top = 114 + 12 * i
+        lines += [_line_at(102, top, label), _line_at(172, top, a), _line_at(222, top, b)]
+    assert len(unheld_lines(table, lines)) == 6
+    fixed = repair_ruled(table, lines)
+    assert fixed.rows == [["Gas", "1990", "2005"], ["CO2", "5.1", "6.1"], ["CH4", "0.9", "0.8"],
+                          ["HFCs", "4.7", "12"]]
+    assert unheld_lines(fixed, lines) == []

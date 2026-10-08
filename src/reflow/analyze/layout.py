@@ -15,7 +15,8 @@ from dataclasses import dataclass, field, replace
 from statistics import median
 
 from reflow.extract import SOFT_HYPHEN, Icon, Line, PageContent
-from reflow.extract.tables import CODE_START, NUMBER, TableData, aligned_tables, merge_tables
+from reflow.extract.tables import (CODE_START, NUMBER, TableData, aligned_tables, merge_tables,
+                                   repair_ruled, unheld_lines)
 from reflow.leaders import is_contents_entry, parse_contents_entry
 from reflow.model import BBox, Node, Role, Source, make_id
 
@@ -1688,14 +1689,18 @@ def choose_title(nodes: list[Node], meta_title: str | None) -> str | None:
 
 # --- figures ---------------------------------------------------------------------------
 
+UNHELD_WHY = "kept in the text: the table's cells did not hold this line"
+
+
 def _in_table(line: Line, table: TableData) -> bool:
     """Whether a line is one of the table's cells. A table's box can hold other text (a prose
     line beside a schedule), which stays text; a table with no cell boxes uses its box."""
     if not table.cells:
         return _inside(line.bbox, table.bbox, slack=2)
-    # A line split into cells (a row code and its label) overlaps them: most of its box is a cell.
+    # A line split into cells (a row code and its label, a row of figures) overlaps them: most of
+    # its box is in cells.
     area = _area(line.bbox)
-    return any(_overlap(line.bbox, cell) >= 0.5 * area for cell in table.cells)
+    return sum(_overlap(line.bbox, cell) for cell in table.cells) >= 0.5 * area
 
 
 def _inside(inner: BBox, outer: BBox, slack: float = 2.0) -> bool:
@@ -2016,6 +2021,7 @@ def analyze(pages: list[PageContent],
     # First pass: blocks per page, so heading styles can be ranked across the document.
     page_blocks: list[tuple[PageContent, list[Block], list[BBox], list[TableData], int,
                             dict[BBox, str], list[BBox]]] = []
+    guarded: dict[int, str] = {}  # lines the table text-loss guard kept in the text
     styles: Counter[tuple[float, bool]] = Counter()
     for page in pages:
         if legend:
@@ -2044,8 +2050,17 @@ def analyze(pages: list[PageContent],
         text = [l for l in page.lines if id(l) not in artifacts and not l.rotated] + glyphs
         text = [l for l in text if not any(_inside(l.bbox, f, slack=6) for f in figures)]
         rules = [d.bbox for d in page.drawings if d.rules]
-        page_tables = merge_tables(ruled, aligned_tables(page.number, text, page.width, rules))
-        lines = [l for l in lines if not any(_in_table(l, t) for t in page_tables)]
+        page_tables = merge_tables(ruled, aligned_tables(page.number, text, page.width, rules),
+                                   text)
+        # The text-loss guard: a line inside a table's box that no cell holds stays in the
+        # text flow, so it can't vanish from the page.
+        kept = [l for l in page.lines if id(l) not in artifacts and not l.rotated]
+        # A ruled table whose cells lost lines gets them back where it can (see repair_ruled).
+        page_tables = [repair_ruled(t, kept, glyphs) if t.method == "ruled" else t
+                       for t in page_tables]
+        unheld = {id(l): t for t in page_tables for l in unheld_lines(t, kept)}
+        lines = [l for l in kept if id(l) in unheld
+                 or not any(_in_table(l, t) for t in page_tables)]
         figures = [f for f in figures
                    if not any(_overlap(f, t.bbox) > 0.5 * min(_area(f), _area(t.bbox))
                               for t in page_tables)]
@@ -2065,10 +2080,13 @@ def analyze(pages: list[PageContent],
                 "rules": sum(d.rules for d in page.drawings), "blocks": len(blocks),
                 "short_blocks": sum(1 for b in blocks if len(b.text.split()) <= SHORT_BLOCK_WORDS),
             }
+        guarded.update({id(l): UNHELD_WHY for l in kept if id(l) in unheld})
         if trace is not None:
             trace.setdefault("pages", {})[page.number] = {
                 "lines": [{"bbox": list(l.bbox), "text": l.text, "size": l.size,
-                           "artifact": reasons.get(id(l))} for l in page.lines],
+                           "artifact": reasons.get(id(l)),
+                           **({"kept_in_text": UNHELD_WHY} if id(l) in unheld else {})}
+                          for l in page.lines],
                 "split": SPLIT_NAMES[columns],
                 "gutters": [list(g) for g in _gaps([(l.x0, l.x1) for l in content],
                                                    min_gutter(content))]
@@ -2089,6 +2107,9 @@ def analyze(pages: list[PageContent],
                                   attrs={"why": [f"dropped: {reasons.get(id(line), 'running text')}"]}))
         page_nodes = [_block_node(b, blocks, page.number, body, levels, columns, form)
                       for b in blocks]
+        for b, node in zip(blocks, page_nodes):
+            if any(id(l) in guarded for l in b.lines):
+                node.attrs.setdefault("why", []).append(UNHELD_WHY)
         if marks:
             _apply_marks(blocks, page_nodes, marks)
         page_nodes = _attach_tables(page_nodes, page_tables)
