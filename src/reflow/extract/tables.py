@@ -782,50 +782,66 @@ def adopt_unheld(table: TableData, lost: Sequence[Line]) -> TableData:
 
 def refill_ruled(table: TableData, lines: Sequence[Line]) -> TableData | None:
     """A ruled table whose cell text came out wrong (see unheld_lines), filled again from the
-    page's own text lines: each line goes to the cell of the grid it lies in. A line of figures
-    that runs over several cells is cut into its figures first (see _split_merged). A line over
-    several cells becomes a heading with a colspan, when those cells hold nothing else; a line
-    that fits no cell stays out of the table. None when the table has no grid."""
+    page's own text lines. The rows are the grid's rows; the columns are those of the grid's
+    widest row, the same for every row (the grid's cells differ from row to row where its rules
+    do). Each line goes to the cell it lies in; a line of figures that runs over several cells
+    is cut into its figures first (see _split_merged). A line over several columns becomes a
+    heading with a colspan, when those cells hold nothing else; a line that fits no row stays
+    out of the table. None when the table has no grid."""
     if not table.grid:
         return None
     bands, starts = _grid_geometry(table)
+    widest = max(table.grid, key=lambda boxes: sum(b is not None for b in boxes))
+    columns = sorted((b[0], b[2]) for b in widest if b is not None)
+    if len(columns) < 2:
+        return None
+    last = len(columns) - 1
     put: dict[tuple[int, int], list[Line]] = {}
     spanning: list[tuple[int, list[int], Line]] = []
     for line in _split_merged([l for l in lines if _inside_box(l.bbox, table.bbox)],
                               minimum=2, flags=True):
-        at = _locate(table, bands, starts, line)
-        if at is None:
+        cy = (line.top + line.bottom) / 2
+        holding = [(band[1] - band[0], i) for i, band in enumerate(bands)
+                   if band and band[0] <= cy <= band[1]]
+        if not holding:
             continue
-        i, j = at
-        covered = _covered_cells(line, table.grid[i])
-        if len(covered) > 1:
-            spanning.append((i, covered, line))  # a heading over several columns
-        else:
-            put.setdefault((i, j), []).append(line)
-    # A line over several cells becomes a cell with a colspan, when those cells hold nothing else.
+        i = min(holding)[1]
+        width = max(line.x1 - line.x0, 1e-6)
+        over = [j for j, (lo, hi) in enumerate(columns)
+                if min(hi, line.x1) - max(lo, line.x0) >= width / 3]
+        if len(over) > 1:
+            spanning.append((i, over, line))  # a heading over several columns
+            continue
+        cx = (line.x0 + line.x1) / 2
+        j = next((j for j, (lo, hi) in enumerate(columns) if lo <= cx <= hi), None)
+        if j is None:
+            j = max((j for j, (lo, _) in enumerate(columns) if lo <= cx), default=0)
+        put.setdefault((i, min(j, last)), []).append(line)
+    # A line over several columns becomes a cell with a colspan, when those cells hold nothing else.
     merged: set[tuple[int, int]] = set()
-    for i, covered, line in spanning:
-        if not any((i, j) in put for j in covered):
-            put[(i, covered[0])] = [line]
-            merged |= {(i, j) for j in covered[1:]}
+    for i, over, line in spanning:
+        if not any((i, j) in put or (i, j) in merged for j in over):
+            put[(i, over[0])] = [line]
+            merged |= {(i, j) for j in over[1:]}
     rows: list[list[str | None]] = []
     grid: list[list[BBox | None]] = []
-    for i, (boxes, row) in enumerate(zip(table.grid, table.rows)):
+    for i, band in enumerate(bands):
+        top, bottom = band if band else (table.bbox[1], table.bbox[1])
         out: list[str | None] = []
         out_boxes: list[BBox | None] = []
-        for j, (box, old) in enumerate(zip(boxes, row)):
+        for j, (lo, hi) in enumerate(columns):
             found = put.get((i, j))
             if found:
                 found.sort(key=lambda l: (round(l.top), l.x0))
                 out.append(" ".join(" ".join(l.text.split()) for l in found))
-                out_boxes.append(box or (min(l.x0 for l in found), min(l.top for l in found),
-                                         max(l.x1 for l in found), max(l.bottom for l in found)))
+                right = max(hi, max(l.x1 for l in found))
+                out_boxes.append((lo, top, right, bottom))
             elif (i, j) in merged:
                 out.append(None)
-                out_boxes.append(box)
+                out_boxes.append(None)
             else:
-                out.append(None if box is None and old is None else "")
-                out_boxes.append(box)
+                out.append("")
+                out_boxes.append((lo, top, hi, bottom))
         rows.append(out)
         grid.append(out_boxes)
     return replace(table, rows=rows, grid=grid, why=(table.why or "ruled table") +

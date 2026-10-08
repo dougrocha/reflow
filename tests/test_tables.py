@@ -428,3 +428,22 @@ def test_an_aligned_table_replaces_a_ruled_one_that_loses_its_rows():
                         method="aligned", cells=[l.bbox for l in lines])
     assert merge_tables([ruled], [aligned]) == [ruled]  # no lines to judge by: ruled wins
     assert merge_tables([ruled], [aligned], lines) == [aligned]
+
+
+def test_a_ruled_table_that_loses_many_lines_is_filled_again_by_column():
+    # EPA p130: the grid had cells only in some rows (shaded rows), so most figures were lost.
+    # The widest row gives the columns; every line goes to its row and column.
+    cols = [(100, 150), (150, 200), (200, 250)]
+    grid = [[(lo, 100 + 12 * i, hi, 112 + 12 * i) for lo, hi in cols] for i in range(1)]
+    grid += [[(100, 112 + 12 * i, 250, 124 + 12 * i), None, None] for i in range(3)]
+    rows = [["Gas", "1990", "2005"], ["CO2", None, None], ["CH4", None, None], ["HFCs", None, None]]
+    table = _ruled(rows, grid, bbox=(100, 100, 250, 148))
+    lines = [_line_at(102, 102, "Gas"), _line_at(170, 102, "1990"), _line_at(220, 102, "2005")]
+    for i, (label, a, b) in enumerate([("CO2", "5.1", "6.1"), ("CH4", "0.9", "0.8"), ("HFCs", "4.7", "12")]):
+        top = 114 + 12 * i
+        lines += [_line_at(102, top, label), _line_at(172, top, a), _line_at(222, top, b)]
+    assert len(unheld_lines(table, lines)) == 6
+    fixed = repair_ruled(table, lines)
+    assert fixed.rows == [["Gas", "1990", "2005"], ["CO2", "5.1", "6.1"], ["CH4", "0.9", "0.8"],
+                          ["HFCs", "4.7", "12"]]
+    assert unheld_lines(fixed, lines) == []
