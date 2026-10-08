@@ -885,6 +885,27 @@ def test_a_running_footer_turned_on_landscape_pages_is_still_furniture():
                if not l.rotated)
 
 
+def test_a_sideways_axis_label_is_not_a_heading():
+    # resnet p8: rotated axis labels, "error (%)" at 5 pt and "std" at 6 pt. On their own
+    # pseudo-page "std" is the larger type, yet it is a chart label, not a heading.
+    from reflow.analyze.layout import analyze
+    from reflow.extract import Line
+
+    def label(x0, top, bottom, text, size):
+        return Line(1, (x0, top, x0 + 4.6, bottom), text, size, False, False, "Times-Roman",
+                    rotated=True, turn=1)
+
+    page = _page(1, [_span(72, 300, 400 + 12 * i, f"body line {i} of the page text")
+                     for i in range(6)]
+                 + [label(100.6, 109, 127.7, "error (%)", 5.0),
+                    label(264.2, 109, 127.8, "error (%)", 5.0),
+                    label(417.8, 109, 127.8, "error (%)", 5.0),
+                    label(62.2, 290.8, 297.8, "std", 6.0), label(62.2, 232.1, 239.1, "std", 6.0)])
+    nodes = [n for n in analyze([page]) if n.role != Role.ARTIFACT]
+    assert any("std" in n.text for n in nodes)
+    assert not any(n.role.startswith("h") for n in nodes)
+
+
 def _index(entries):
     """An index page: (x, top, text) entries at 8 pt, enough of them end in page numbers."""
     return [(x, top, 8, text) for x, top, text in entries]
