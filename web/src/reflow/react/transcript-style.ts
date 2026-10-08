@@ -22,6 +22,9 @@ export const TRANSCRIPT_CLASS = [
   "[&_td]:border [&_td]:border-border [&_td]:px-2.5 [&_td]:py-1.5 [&_td]:text-left [&_td]:align-top",
   "[&_figure]:my-5 [&_figure_img]:h-auto [&_figure_img]:max-w-full [&_figure_img]:rounded [&_figure_img]:bg-white",
   "[&_details]:mt-2",
+  // A legal list prints its own labels ("(a)", "(ii)"), so the browser's numbers are hidden.
+  "[&_ol.legal]:list-none [&_ol.legal]:pl-0 [&_li>ol.legal]:pl-6 [&_ol.legal>li]:pl-0",
+  "[&_ol.legal_.marker]:inline-block [&_ol.legal_.marker]:min-w-[2.2em]",
   "[&_:is(h2,h3,h4,h5,h6)]:scroll-mt-4",
 ].join(" ");
 
