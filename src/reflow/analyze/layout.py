@@ -530,26 +530,41 @@ def _near(a: Line, b: Line, gap: float) -> bool:
     return max(a.x0 - b.x1, b.x0 - a.x1, a.top - b.bottom, b.top - a.bottom) < gap
 
 
+# A side tab is a rotated line of at most this many words whose centre sits within this share of
+# the page width from an edge ("Pima County", a section tab): furniture even on a few pages.
+TAB_MAX_WORDS = 3
+TAB_EDGE_SHARE = 0.10
+
+
 def _rotated_stamps(pages: list[PageContent]) -> set[int]:
-    """ids of the rotated lines that are furniture: short, isolated margin lines that repeat in
-    place (see _repeats_in_place). A rotated line is content otherwise, even when its text
-    repeats: a block of sideways lines (a table's rows) is read where it sits."""
+    """ids of the rotated lines that are furniture. A side tab (see TAB_MAX_WORDS) is furniture
+    wherever it appears. Otherwise a short, isolated margin line is furniture when its text repeats
+    across the pages (see _repeats_across). A block of sideways lines (a table's rows) and longer
+    sideways text are content, read where they sit."""
+    stamps: set[int] = set()
     occurrences: dict[str, list[tuple[PageContent, Line]]] = {}
     for page in pages:
         longer, shorter = max(page.width, page.height), min(page.width, page.height)
         for line in page.lines:
             if not line.rotated:
                 continue
-            length = max(line.x1 - line.x0, line.bottom - line.top)
-            edge = min(line.x0, page.width - line.x1, line.top, page.height - line.bottom)
-            if length > STAMP_MAX_SHARE * longer or edge > STAMP_EDGE_SHARE * shorter:
-                continue
             if any(o is not line and o.rotated and _near(o, line, 2 * line.size)
                    for o in page.lines):
+                continue  # part of a block of sideways lines: content
+            length = max(line.x1 - line.x0, line.bottom - line.top)
+            if length > STAMP_MAX_SHARE * longer:
                 continue
-            occurrences.setdefault(_rotated_key(line.text), []).append((page, line))
-    return {id(line) for occ in occurrences.values()
-            if _repeats_across(occ, len(pages)) for _, line in occ}
+            centre = (line.x0 + line.x1) / 2
+            if (len(line.text.split()) <= TAB_MAX_WORDS
+                    and min(centre, page.width - centre) <= TAB_EDGE_SHARE * page.width):
+                stamps.add(id(line))
+                continue
+            edge = min(line.x0, page.width - line.x1, line.top, page.height - line.bottom)
+            if edge <= STAMP_EDGE_SHARE * shorter:
+                occurrences.setdefault(_rotated_key(line.text), []).append((page, line))
+    stamps |= {id(line) for occ in occurrences.values()
+               if _repeats_across(occ, len(pages)) for _, line in occ}
+    return stamps
 
 
 def artifact_reasons(pages: list[PageContent], body: float | None = None) -> dict[int, str]:
