@@ -475,16 +475,18 @@ def _repeats_in_place(occurrences: list[tuple[PageContent, Line]], page_count: i
     REPEAT_SHARE of all pages or on CHAPTER_SHARE of the pages from its first to its last
     appearance, and in each half of the page (a header and a footer may both repeat) it sits
     at the same height on POSITION_SHARE of its appearances. A count alone is not enough: a
-    section title or a table row can repeat many times."""
+    section title or a table row can repeat many times. A sideways copy (the footer of a
+    landscape page, read as displayed) is compared only with the other sideways copies."""
     nums = sorted({page.number for page, _ in occurrences})
     span = nums[-1] - nums[0] + 1
     if len(nums) < MIN_REPEATS:
         return False
     if len(nums) < REPEAT_SHARE * page_count and len(nums) < CHAPTER_SHARE * span:
         return False
-    tops = [[line.top for page, line in occurrences if line.top < page.height / 2],
-            [line.top for page, line in occurrences if line.top >= page.height / 2]]
-    for group in tops:
+    groups: dict[tuple[bool, bool], list[float]] = {}
+    for page, line in occurrences:
+        groups.setdefault((line.rotated, line.top < page.height / 2), []).append(line.top)
+    for group in groups.values():
         if not group:
             continue
         mode = median(group)

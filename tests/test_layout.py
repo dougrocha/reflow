@@ -867,6 +867,24 @@ def test_a_block_of_rotated_rows_repeating_on_every_page_is_content():
     assert text == " ".join(f"row {i} of the table" for i in range(8))
 
 
+def test_a_running_footer_turned_on_landscape_pages_is_still_furniture():
+    # census: 10 portrait pages print the footer at the same height; 3 landscape pages, read as
+    # displayed, carry it sideways mid-way down the edge. Both kinds are page furniture.
+    from reflow.analyze.layout import artifact_reasons
+    footer = "Income and Poverty in the United States: 2020"
+    pages = [_page(n, [_span(72, 300, 100, f"body {n}"), _span(400, 560, 746, f"{footer} {n}")])
+             for n in range(1, 11)]
+    for n in range(11, 14):
+        page = _page(n, [_span(72, 300, 100, f"body {n}"), _rotated(n, 760, 336, f"{footer} {n}")])
+        page.width, page.height = 792.0, 612.0
+        pages.append(page)
+    footers = [l for p in pages for l in p.lines if l.text.startswith(footer)]
+    reasons = artifact_reasons(pages)
+    assert all(id(l) in reasons for l in footers)
+    assert all(reasons[id(l)].startswith("running header or footer") for l in footers
+               if not l.rotated)
+
+
 def _index(entries):
     """An index page: (x, top, text) entries at 8 pt, enough of them end in page numbers."""
     return [(x, top, 8, text) for x, top, text in entries]
