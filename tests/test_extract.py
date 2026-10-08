@@ -294,3 +294,10 @@ def test_invisible_mode_3_text_beside_visible_text_is_kept(tmp_path):
         "BT 3 Tr /F1 10 Tf 72 680 Td (Hidden OCR) Tj ET",
     ])
     assert sorted(_texts(path)) == ["Hidden OCR", "Visible"]
+
+
+def test_a_surrogate_pair_joins_into_one_character():
+    from reflow.extract import join_surrogates
+    assert chr(join_surrogates(0xD835, 0xDC3A)) == "\U0001D43A"  # MATHEMATICAL ITALIC CAPITAL G
+    assert join_surrogates(0xD835, 0x0041) is None  # a lone high surrogate is not a pair
+    assert join_surrogates(0x0041, 0xDC3A) is None
