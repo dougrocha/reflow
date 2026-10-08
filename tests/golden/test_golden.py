@@ -30,8 +30,15 @@ def _params():
 
 
 @pytest.fixture(scope="session")
-def corpus() -> Corpus:
-    return Corpus()
+def corpus(request: pytest.FixtureRequest) -> Corpus:
+    c = Corpus()
+    # Convert everything the selected tests need up front, two documents at a time on one
+    # shared pool, instead of one by one on first use (`-k fw9` converts only fw9).
+    needed = [SPECS[item.callspec.params["spec_id"]].doc
+              for item in request.session.items
+              if getattr(item, "originalname", None) == "test_golden" and hasattr(item, "callspec")]
+    c.prepare(needed)
+    return c
 
 
 @pytest.mark.parametrize("spec_id,index", list(_params()))
