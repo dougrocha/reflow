@@ -1856,10 +1856,14 @@ def _turned_frame(turn: int, width: float, height: float) -> tuple[float, float]
     return (height, width) if turn in (1, -1) else (width, height)
 
 
+SIDEWAYS_HEADINGS = {Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6}
+
+
 def _rotated_nodes(page: PageContent, artifacts: set[int]) -> list[Node]:
     """Nodes of the page's rotated text. Each direction of reading is laid out as a page of its
     own, turned upright, so a sideways table reads row by row in its own order; the nodes come
-    back with boxes on the page."""
+    back with boxes on the page. Sideways text is never a heading: on a pseudo-page of a few
+    lines a chart's axis label ("std") would pass for one, and the outline is the page's."""
     nodes: list[Node] = []
     for turn in (1, -1, 2):
         # A rotated line with no direction of its own reads upward, as the most common turn.
@@ -1875,6 +1879,8 @@ def _rotated_nodes(page: PageContent, artifacts: set[int]) -> list[Node]:
             if node.bbox is not None:
                 node.bbox = _unturn_box(node.bbox, turn, page.width, page.height)
                 node.id = make_id(node.page, node.bbox, node.text)
+            if node.role in SIDEWAYS_HEADINGS:
+                node.role = Role.P
             nodes.append(node)
     return nodes
 
