@@ -13,8 +13,7 @@ import pypdfium2 as pdfium
 from reflow.analyze.enrich import enrich_figures, make_provider
 from reflow.analyze.layout import analyze, choose_title, collect_page_number_candidates
 from reflow.analyze.page_numbers import infer_printed_labels
-from reflow.extract import extract_pages
-from reflow.extract.tables import candidate_pages, find_tables
+from reflow.extract.parallel import extract_document
 from reflow.ingest import ingest, normalize
 from reflow.leaders import normalize_document
 from reflow.model import Role
@@ -86,7 +85,7 @@ def page_labels_with_inference(pdf: Path, pages: list | None = None) -> dict[int
 
 
 def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool = True,
-            engine: str = "heuristic", device: str = "cuda", alt_text: str = "none",
+            engine: str = "heuristic", device: str = "cuda", alt_text: str = "none", jobs: int = 1,
             on_progress: Progress | None = None) -> dict:
     """Convert `pdf` into `out_dir`. Returns a summary of what was produced.
 
@@ -95,7 +94,10 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
     `alt_text` is "none" (default: figures without alt text are listed in review.json)
     or "local" (draft suggestions with an on-device model, for a person to check; see
     reflow.analyze.enrich). Raises ProviderUnavailable before doing any work if the
-    provider can't run."""
+    provider can't run.
+
+    `jobs` > 1 extracts text and finds ruled tables on chunks of pages in that many worker
+    processes (same output as jobs=1); the cross-page steps stay in this process."""
     provider = make_provider(alt_text)
     progress = on_progress or (lambda *_: None)
     routed: dict[int, list[str]] = {}
@@ -114,6 +116,17 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
     doc.meta["filename"] = pdf.name
     timed("ingest", t)
 
+    def extract_all():
+        # Text, drawings and ruled tables, page by page; "extract" covers both stages.
+        done = 0
+
+        def pages_done(k: int) -> None:
+            nonlocal done
+            done += k
+            progress("Extracting text and tables", done, len(doc.pages))
+
+        return extract_document(working, len(doc.pages), jobs=jobs, on_pages=pages_done)
+
     trace: dict = {}  # what the heuristic layout saw, line by line (one file per page)
     if engine == "docling":
         from reflow.analyze.docling_layout import analyze_docling
@@ -125,11 +138,7 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
     elif engine == "hybrid":
         from reflow.analyze.hybrid import analyze_hybrid
         t = time.perf_counter()
-        pages = []
-        for page in extract_pages(working):
-            pages.append(page)
-            progress("Extracting text", page.number, len(doc.pages))
-        tables = find_tables(working, candidate_pages({p.number: p.drawings for p in pages}))
+        pages, tables = extract_all()
         timed("extract", t)
         t = time.perf_counter()
         progress(f"Layout + Docling on hard pages ({device})", 0, None)
@@ -138,16 +147,8 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
         timed("layout", t)
     elif engine == "heuristic":
         t = time.perf_counter()
-        pages = []
-        for page in extract_pages(working):
-            pages.append(page)
-            progress("Extracting text", page.number, len(doc.pages))
+        pages, tables = extract_all()
         timed("extract", t)
-
-        t = time.perf_counter()
-        progress("Finding tables", 0, None)
-        tables = find_tables(working, candidate_pages({p.number: p.drawings for p in pages}))
-        timed("tables", t)
 
         t = time.perf_counter()
         progress("Analyzing layout", 0, None)
