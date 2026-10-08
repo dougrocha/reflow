@@ -1086,3 +1086,24 @@ def test_a_table_under_a_wide_title_stays_under_it_when_text_sits_beside_it():
     nodes = _attach_tables([title, beside, after], [table])
     assert [n.text if n.role != Role.TABLE else "table" for n in nodes] == [
         "Title", "table", "Beside", "After"]
+
+
+def test_a_line_no_table_cell_holds_stays_in_the_text(tmp_path):
+    # The text-loss guard: the grid's cells hold "Year" and "Revenue" only; the line
+    # "Note: unaudited" lies inside the table's box and in no cell, so it must not vanish.
+    from reflow.extract.tables import TableData
+    pages = list(extract_pages(make_text_pdf(tmp_path / "t.pdf", [[
+        body(100, "Year"), (200, 100, 10, "Revenue"),
+        body(114, "2024"), (200, 114, 10, "$10"),
+        body(128, "Note: unaudited"),
+    ]])))
+    grid = [[(60, 95, 190, 110), (190, 95, 300, 110)],
+            [(60, 110, 190, 124), (190, 110, 300, 124)]]
+    table = TableData(1, (60, 95, 300, 140), [["Year", "Revenue"], ["2024", "$10"]],
+                      method="ruled", grid=grid)
+    nodes = analyze(pages, {1: [table]})
+    kept = [n for n in nodes if n.role == Role.P]
+    assert [n.text for n in kept] == ["Note: unaudited"]
+    assert "kept in the text" in kept[0].attrs["why"][-1]
+    assert nodes[0].role == Role.TABLE
+    assert [c.text for tr in nodes[0].children for c in tr.children] == ["Year", "Revenue", "2024", "$10"]

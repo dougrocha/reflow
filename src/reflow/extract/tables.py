@@ -14,6 +14,7 @@ merge into one table.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -35,6 +36,8 @@ LEADER_TAIL = re.compile(r"(?:\s*[.·…_�]){3,}\s*$")
 NUMBER = re.compile(r"^[(\[]?[-–—−+]?\$?\d[\d,]*(?:\.\d+)?%?[)\]]?[*†‡§]?\d?$|^[-–—−]$")
 # A value with a note in brackets: "7.54 (7.72±0.16)". The value is what lines up.
 NUMBER_WITH_NOTE = re.compile(r"^([-–—−+]?\d[\d,]*(?:\.\d+)?%?)\s*\([^()]*\)$")
+MIN_LOSS_SHARE = 0.1  # a ruled table that loses this share of its lines is read again
+MIN_MERGED_FIGURES = 3  # a line of this many figures only is a row read as one line
 MIN_GLYPH_WIDTH = 1.5  # a single character narrower than this (points) is a kerning fragment
 RIGHT_TOL = 3.0       # numbers that share a right edge within this are one column (points)
 LEFT_TOL = 3.0        # labels that share a left edge within this are one column
@@ -76,6 +79,9 @@ class TableData:
     header_rows: int = 1  # leading rows that are headers (TH)
     why: str | None = None  # how the table was found, for the review trace
     cells: list[BBox] = field(default_factory=list)  # the boxes of the text lines in its cells
+    # A ruled table's cell boxes, laid out like `rows` (None where the grid has no cell there).
+    # With them, the lines that no cell holds can be found (see unheld_lines).
+    grid: list[list[BBox | None]] = field(default_factory=list)
 
 
 @dataclass
@@ -127,6 +133,12 @@ class _Column:
 def _ink(text: str) -> float:
     """Rough width of a string in em: dots and spaces are narrow."""
     return sum(0.28 if ch in ". ·…_" else 0.55 for ch in text)
+
+
+def _figure_width(text: str) -> float:
+    """Width of a figure in em, between a proportional and a Helvetica-like font: digits are
+    wider than the commas and points between them."""
+    return sum(0.26 if ch in ".,%" else 0.53 for ch in text)
 
 
 def _cell(line: Line) -> _Cell | None:
@@ -308,9 +320,40 @@ def _split_codes(lines: list[Line]) -> list[Line]:
     return out
 
 
+# A footnote flag standing for a missing figure: "N" (not available), "X", "NA", "S".
+FLAG = re.compile(r"^[A-Z]{1,2}$")
+
+
+def _split_merged(lines: list[Line], minimum: int = MIN_MERGED_FIGURES,
+                  flags: bool = False) -> list[Line]:
+    """A line that holds a row's figures only ("5,131.6 6,126.9 5,362.2"): the extractor ran the
+    columns of the row together. It is cut into one line per figure. Each figure is as wide as
+    its characters; the gaps between them share what is left of the line's width."""
+    out: list[Line] = []
+    for line in lines:
+        words = line.text.split()
+        if len(words) < minimum or line.rotated or not all(
+                NUMBER.match(w) or (flags and FLAG.match(w)) for w in words) \
+                or not any(NUMBER.match(w) for w in words):
+            out.append(line)
+            continue
+        widths = [_figure_width(w) * line.size for w in words]
+        gap = (line.x1 - line.x0 - sum(widths)) / (len(words) - 1)
+        if gap < 0.5 * line.size:  # no room for column gaps: one figure per word is a guess
+            out.append(line)
+            continue
+        x = line.x0
+        for word, w in zip(words, widths):
+            out.append(replace(line, bbox=(round(x, 2), line.top, round(x + w, 2), line.bottom),
+                               text=word))
+            x += w + gap
+    return out
+
+
 def _region_tables(page: int, lines: list[Line], rules: Sequence[BBox], width: float = 0.0
                    ) -> list[TableData]:
-    lines = [l for l in _split_codes(lines) if not is_contents_entry(l.text)]  # TOC lines: prose
+    lines = [l for l in _split_codes(_split_merged(lines))
+             if not is_contents_entry(l.text)]  # TOC lines: prose
     cells = [c for c in (_cell(l) for l in lines) if c is not None]
     rows = _rows(cells)
     units: list[_Row] = []  # rows that can belong to a table, and the rows that end one
@@ -622,10 +665,14 @@ def _describe(grid: list[list[str | None]], cols: list[_Column], header_rows: in
     return f"aligned columns: {len(grid)} rows × {len(cols)} columns, {headers}{right}"
 
 
-def merge_tables(ruled: list[TableData], aligned: list[TableData]) -> list[TableData]:
+def merge_tables(ruled: list[TableData], aligned: list[TableData],
+                 lines: Sequence[Line] = ()) -> list[TableData]:
     """Ruled tables, with aligned tables where they add to them. An aligned table that
     covers a ruled one and is clearly larger (a partly ruled table, its other columns
-    unruled) replaces it. Otherwise the ruled table wins where the two overlap."""
+    unruled) replaces it. So does one that holds more of the text lines inside the ruled
+    table than the ruled table's own cells do (`lines` are the page's text lines: a ruled
+    grid whose cells came out empty or garbled). Otherwise the ruled table wins where the
+    two overlap."""
     kept = list(ruled)
     for a in aligned:
         overlapping = [r for r in kept if _overlap(a.bbox, r.bbox) > 0]
@@ -633,9 +680,200 @@ def merge_tables(ruled: list[TableData], aligned: list[TableData]) -> list[Table
             kept.append(a)
             continue
         if all(_area(a.bbox) >= 1.2 * _area(r.bbox)
-               and _overlap(a.bbox, r.bbox) >= 0.8 * _area(r.bbox) for r in overlapping):
+               and _overlap(a.bbox, r.bbox) >= 0.8 * _area(r.bbox) for r in overlapping) \
+                or (lines and all(_holds_more(a, r, lines) for r in overlapping)):
             kept = [r for r in kept if r not in overlapping] + [a]
     return sorted(kept, key=lambda t: (t.bbox[1], t.bbox[0]))
+
+
+def _holds_more(aligned: TableData, ruled: TableData, lines: Sequence[Line]) -> bool:
+    """Whether the aligned table holds more of the text lines in the ruled table's box than
+    the ruled table does, and covers most of the box."""
+    if not ruled.grid or _overlap(aligned.bbox, ruled.bbox) < 0.8 * _area(ruled.bbox):
+        return False
+    inside = [l for l in lines if _inside_box(l.bbox, ruled.bbox)]
+    lost = len(unheld_lines(ruled, inside))
+    theirs = sum(1 for l in inside if any(_overlap(l.bbox, c) >= 0.5 * _area(l.bbox)
+                                          for c in aligned.cells))
+    return theirs > len(inside) - lost
+
+
+def repair_ruled(table: TableData, lines: Sequence[Line], glyphs: Sequence[Line] = ()
+                 ) -> TableData:
+    """A ruled table with what its cells lost put back, as far as it can be: the lines no cell
+    holds are added to empty cells (adopt_unheld); a table that loses a large share of its
+    lines is filled again from the lines (refill_ruled), if that holds more. `lines` are the
+    page's text lines, `glyphs` further marks (dashes) that a cell may hold."""
+    lost = unheld_lines(table, lines)
+    if not lost:
+        return table
+    best = adopt_unheld(table, lost)
+    left = unheld_lines(best, lines)
+    inside = sum(1 for l in lines if _inside_box(l.bbox, table.bbox))
+    if left and len(left) >= MIN_LOSS_SHARE * inside:
+        again = refill_ruled(table, [*lines, *glyphs])
+        if again is not None and len(unheld_lines(again, lines)) < len(left):
+            best = again
+    return best
+
+
+def _grid_geometry(table: TableData) -> tuple[list[tuple[float, float] | None], list[tuple[float, int]]]:
+    """The vertical band of each row of a ruled table's grid (None for a row with no cell), and
+    the left edge of each column of its widest row (the columns a line is placed in)."""
+    bands: list[tuple[float, float] | None] = []
+    for boxes in table.grid:
+        have = [b for b in boxes if b is not None]
+        bands.append((min(b[1] for b in have), max(b[3] for b in have)) if have else None)
+    widest = max(table.grid, key=lambda boxes: sum(b is not None for b in boxes))
+    return bands, [(b[0], j) for j, b in enumerate(widest) if b is not None]
+
+
+def _locate(table: TableData, bands: list[tuple[float, float] | None],
+            starts: list[tuple[float, int]], line: Line) -> tuple[int, int] | None:
+    """The row and column of a ruled table's grid that a line belongs to: the row whose band
+    holds the line's centre, and the cell of that row it lies in, else the column of the
+    widest row at that x."""
+    cx, cy = (line.x0 + line.x1) / 2, (line.top + line.bottom) / 2
+    holding = [(band[1] - band[0], i) for i, band in enumerate(bands)
+               if band and band[0] <= cy <= band[1]]
+    if not holding:
+        return None
+    i = min(holding)[1]  # a tall cell spanning rows holds the line too: the thinnest row wins
+    j = next((j for j, b in enumerate(table.grid[i]) if b is not None and b[0] <= cx <= b[2]),
+             None)
+    if j is None:
+        # No cell of this row there: the line starts a cell right of the last cell before it
+        # (a heading over the columns the rules do not reach), else at the grid's column at x.
+        before = [b[2] for b in table.grid[i] if b is not None and b[2] <= cx + 1]
+        edge = max(before) - 1 if before else None
+        j = next((j for x, j in starts if edge is not None and edge <= x <= cx), None)
+        if j is None:
+            j = max(((x, j) for x, j in starts if x <= cx + 1), default=(0, None))[1]
+    return None if j is None else (i, j)
+
+
+def adopt_unheld(table: TableData, lost: Sequence[Line]) -> TableData:
+    """A ruled table with the lines its cells did not hold added where they belong: a heading
+    that sits beside the grid's own cells (a spanning heading over columns the rules do not
+    reach), or a figure the cell text left out. A line is added to a cell that is empty (or
+    merged into the cell on its left, where it starts a cell of its own); a line whose cell
+    holds other text stays out of the table, in the text flow."""
+    if not table.grid or not lost:
+        return table
+    bands, starts = _grid_geometry(table)
+    rows = [list(r) for r in table.rows]
+    grid = [list(r) for r in table.grid]
+    added: list[str] = []
+    for line in lost:
+        at = _locate(table, bands, starts, line)
+        if at is None:
+            continue
+        i, j = at
+        if rows[i][j] or j >= len(rows[i]):
+            continue
+        rows[i][j] = " ".join(line.text.split())
+        grid[i][j] = line.bbox
+        added.append(rows[i][j])
+    if not added:
+        return table
+    return replace(table, rows=rows, grid=grid,
+                   why=(table.why or "ruled table") + f"; text outside the cells added: {added}")
+
+
+def refill_ruled(table: TableData, lines: Sequence[Line]) -> TableData | None:
+    """A ruled table whose cell text came out wrong (see unheld_lines), filled again from the
+    page's own text lines: each line goes to the cell of the grid it lies in. A line of figures
+    that runs over several cells is cut into its figures first (see _split_merged). A line over
+    several cells becomes a heading with a colspan, when those cells hold nothing else; a line
+    that fits no cell stays out of the table. None when the table has no grid."""
+    if not table.grid:
+        return None
+    bands, starts = _grid_geometry(table)
+    put: dict[tuple[int, int], list[Line]] = {}
+    spanning: list[tuple[int, list[int], Line]] = []
+    for line in _split_merged([l for l in lines if _inside_box(l.bbox, table.bbox)],
+                              minimum=2, flags=True):
+        at = _locate(table, bands, starts, line)
+        if at is None:
+            continue
+        i, j = at
+        covered = _covered_cells(line, table.grid[i])
+        if len(covered) > 1:
+            spanning.append((i, covered, line))  # a heading over several columns
+        else:
+            put.setdefault((i, j), []).append(line)
+    # A line over several cells becomes a cell with a colspan, when those cells hold nothing else.
+    merged: set[tuple[int, int]] = set()
+    for i, covered, line in spanning:
+        if not any((i, j) in put for j in covered):
+            put[(i, covered[0])] = [line]
+            merged |= {(i, j) for j in covered[1:]}
+    rows: list[list[str | None]] = []
+    grid: list[list[BBox | None]] = []
+    for i, (boxes, row) in enumerate(zip(table.grid, table.rows)):
+        out: list[str | None] = []
+        out_boxes: list[BBox | None] = []
+        for j, (box, old) in enumerate(zip(boxes, row)):
+            found = put.get((i, j))
+            if found:
+                found.sort(key=lambda l: (round(l.top), l.x0))
+                out.append(" ".join(" ".join(l.text.split()) for l in found))
+                out_boxes.append(box or (min(l.x0 for l in found), min(l.top for l in found),
+                                         max(l.x1 for l in found), max(l.bottom for l in found)))
+            elif (i, j) in merged:
+                out.append(None)
+                out_boxes.append(box)
+            else:
+                out.append(None if box is None and old is None else "")
+                out_boxes.append(box)
+        rows.append(out)
+        grid.append(out_boxes)
+    return replace(table, rows=rows, grid=grid, why=(table.why or "ruled table") +
+                   "; cell text read again from the page's text lines")
+
+
+def _covered_cells(line: Line, boxes: list[BBox | None]) -> list[int]:
+    """The cells of a row that a line lies over, by at least a third of its width each."""
+    width = max(line.x1 - line.x0, 1e-6)
+    return [j for j, b in enumerate(boxes)
+            if b is not None and min(b[2], line.x1) - max(b[0], line.x0) >= width / 3]
+
+
+def _inside_box(inner: BBox, outer: BBox, slack: float = 2.0) -> bool:
+    return (inner[0] >= outer[0] - slack and inner[1] >= outer[1] - slack
+            and inner[2] <= outer[2] + slack and inner[3] <= outer[3] + slack)
+
+
+def _alnum(text: str) -> Counter[str]:
+    return Counter(ch for ch in text if ch.isalnum())
+
+
+def unheld_lines(table: TableData, lines: Sequence[Line]) -> list[Line]:
+    """The text lines inside a ruled table's box that none of its cells holds: the grid's
+    text extraction left them out (a cell the grid does not have, a row read as one line,
+    a spanning header). Each line must find its letters and digits in the cells it lies on.
+    A table with no cell boxes holds all."""
+    if not table.grid:
+        return []
+    cells = [(box, " ".join(t.split()) if t else "")
+             for boxes, row in zip(table.grid, table.rows) for box, t in zip(boxes, row)
+             if box is not None]
+    have_in = [_alnum(t) for _, t in cells]
+    lost: list[Line] = []
+    for line in sorted((l for l in lines if _inside_box(l.bbox, table.bbox)),
+                       key=lambda l: (l.top, l.x0)):
+        need = _alnum(line.text)
+        if not need:
+            continue
+        cy = (line.top + line.bottom) / 2
+        on = [i for i, (box, _) in enumerate(cells)
+              if box[1] <= cy <= box[3] and min(box[2], line.x1) - max(box[0], line.x0) > 0]
+        have: Counter[str] = Counter()
+        for i in on:
+            have += have_in[i]
+        if any(need[ch] > have[ch] for ch in need):
+            lost.append(line)
+    return lost
 
 
 def _area(b: BBox) -> float:
@@ -669,9 +907,11 @@ def find_tables(path: Path, pages: Iterable[int]) -> dict[int, list[TableData]]:
                         continue  # form boxes for digits: no data to tabulate
                     x0, top, x1, bottom = table.bbox
                     cols = max(len(r) for r in rows)
+                    grid = [[None if c is None else tuple(round(v, 2) for v in c) for c in row.cells]
+                            for row in table.rows]
                     found.setdefault(n, []).append(TableData(
                         n, (round(x0, 2), round(top, 2), round(x1, 2), round(bottom, 2)), rows,
-                        method="ruled", header_rows=1,
+                        method="ruled", header_rows=1, grid=grid,
                         why=f"ruled lines: {len(rows)} rows × {cols} columns, 1 header row"))
             finally:
                 page.close()
