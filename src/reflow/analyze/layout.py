@@ -49,6 +49,8 @@ HEADING_SCALE = 1.15
 TWIN_GAP = 3.0  # see _has_row_twin
 HEADING_MAX_CHARS = 200
 BOLD_HEADING_MAX_CHARS = 120
+# Dot leaders: "Office for Civil Rights ........ 339" in an index or a table of contents.
+DOT_LEADER = re.compile(r"\.{4,}|(\.\s){4,}")
 # A lone roman numeral: a folio ("i") or a list letter, never a heading.
 ROMAN_ONLY = re.compile(r"^(?=[ivxlcdm])m{0,4}(cm|cd|d?c{0,3})(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})[.)]?$",
                         re.I)
@@ -950,6 +952,10 @@ def heading_decision(block: Block, body: float,
         return None, "a lone roman numeral (a folio or a list letter)"
     if (why := _is_fragment(block, blocks)) is not None:
         return None, why
+    if DOT_LEADER.search(text):
+        return None, "dot leaders: an index or table of contents entry"
+    if text.endswith(":"):
+        return None, "ends with a colon: it introduces content, as in an index entry"
     if _has_row_twin(block, blocks):
         return None, "same style beside it on the row (a grid of names or labels)"
     if block.size >= body * HEADING_SCALE and len(text) <= HEADING_MAX_CHARS:
@@ -958,8 +964,6 @@ def heading_decision(block: Block, body: float,
             and not text.endswith((".", ",", ";"))):
         if block.size < body:
             return None, f"bold but smaller than body text ({block.size:g} pt): an index entry"
-        if text.endswith(":"):
-            return None, "ends with a colon: it introduces content, as in an index entry"
         return (block.size, True), f"bold, short, at body size ({block.size:g} pt)"
     if block.size >= body * HEADING_SCALE:
         return None, f"longer than {HEADING_MAX_CHARS} characters"
@@ -977,6 +981,10 @@ HEADING_ROLES = [Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6]
 # A heading style gets its own level only if this share of headings (and at least 2)
 # use it; one-off cover text and decorative numbers would otherwise take the top levels.
 FREQUENT_STYLE = 0.002
+# The share is capped at this many uses. Without the cap, a large document needs more uses of a
+# style than a smaller one to give it a level, so one extra style (18 pt plan names: 96 uses in
+# maricopa, 12 in pima) moved every smaller style down a level in one directory and not the other.
+FREQUENT_USES = 10
 MIN_HEADINGS_FOR_FILTER = 20  # short documents: every style counts
 
 
@@ -985,7 +993,7 @@ def heading_levels(styles: Counter) -> dict[tuple[float, bool], int]:
     Frequent styles are ranked larger first, bold before regular at the same size;
     rare styles take the level of the frequent style closest in size."""
     total = sum(styles.values())
-    min_uses = max(2, FREQUENT_STYLE * total) if total >= MIN_HEADINGS_FOR_FILTER else 1
+    min_uses = max(2, min(FREQUENT_STYLE * total, FREQUENT_USES)) if total >= MIN_HEADINGS_FOR_FILTER else 1
     frequent = sorted((st for st, n in styles.items() if n >= min_uses),
                       key=lambda st: (-st[0], not st[1]))
     levels = {st: min(i + 2, 6) for i, st in enumerate(frequent)}

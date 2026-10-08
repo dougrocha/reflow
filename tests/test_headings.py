@@ -76,3 +76,19 @@ def test_roman_letters_inside_words_are_still_headings():
     for text in ("Civil Procedure", "Mild", "Dim"):
         block = Block([line(100, text, size=14.0, bold=True)])
         assert heading([block]) == (14.0, True), text
+
+
+def test_a_style_gets_the_same_level_in_a_small_and_a_large_directory():
+    # pima (12 plan-name headings) and maricopa (96) have the same styles in the same order.
+    # Their provider names must get the same level, whatever the size of the directory.
+    from collections import Counter
+
+    from reflow.analyze.layout import heading_levels
+    pima = Counter({(18.0, True): 12, (14.0, True): 250, (12.0, True): 313,
+                    (11.0, False): 4827})
+    maricopa = Counter({(18.0, True): 96, (14.0, True): 689, (12.0, True): 1451,
+                        (11.0, False): 25531})
+    small, large = heading_levels(pima), heading_levels(maricopa)
+    assert small[(11.0, False)] == large[(11.0, False)]
+    assert small[(14.0, True)] == large[(14.0, True)]
+    assert small[(12.0, True)] == large[(12.0, True)]
