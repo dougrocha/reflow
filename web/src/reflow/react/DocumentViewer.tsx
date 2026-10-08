@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { BookOpenText, Download, FileText, ListTree, Printer, X } from "lucide-react";
 import { resolve, type ManifestPage, type TocEntry } from "../core";
 import { useReflowDocument, type ViewMode } from "./useReflowDocument";
@@ -83,9 +83,41 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
   const initialDone = useRef(false);
   // The width of the scroller's content: page cards estimate their height from it.
   const [contentWidth, setContentWidth] = useState(0);
+  // The page at the reading line, readable in a layout effect before the observers catch up.
+  const currentRef = useRef(current);
+  // A page the view was just moved to: it stays the current page until the reader scrolls, so
+  // a short page above the reading line doesn't hand "current" to the page after it.
+  const pinned = useRef<number | null>(null);
+  const shownMode = useRef(mode);
 
   // Tell the page (the workspace header's view switch) which page is at the reading line.
-  useEffect(() => { onPageChange?.(current); }, [current, onPageChange]);
+  useEffect(() => { currentRef.current = current; onPageChange?.(current); }, [current, onPageChange]);
+
+  // The reader's own scrolling (wheel, touch, keys, the scrollbar) releases a pinned page.
+  useEffect(() => {
+    const root = scroller.current;
+    if (!root) return;
+    const release = () => { pinned.current = null; };
+    const events = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
+    events.forEach((e) => root.addEventListener(e, release, { passive: true }));
+    return () => events.forEach((e) => root.removeEventListener(e, release));
+  }, []);
+
+  // Switching between the transcript and the original pages keeps the page being read. The
+  // two views' cards differ in height, so the old scroll offset would land on another page;
+  // this runs before paint, so the wrong page is never shown. Focus stays on the switch.
+  useLayoutEffect(() => {
+    if (shownMode.current === mode) return;
+    shownMode.current = mode;
+    const root = scroller.current;
+    const page = currentRef.current;
+    const label = root?.querySelector<HTMLElement>(`[data-page="${page}"] [data-page-label]`);
+    if (!root || !label) return;
+    pinned.current = page;
+    label.scrollIntoView({ block: "start" });
+    ensurePage(page).catch(() => {});
+    setStatus(`${mode === "original" ? "Original pages" : "Accessible transcript"}, page ${page}.`);
+  }, [mode, ensurePage]);
 
   useEffect(() => {
     const root = scroller.current;
@@ -107,7 +139,7 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
     }, { root, rootMargin: "1500px 0px" });
     const reader = new IntersectionObserver((entries) => {
       const hit = entries.find((e) => e.isIntersecting);
-      if (hit) setCurrent(Number((hit.target as HTMLElement).dataset.page));
+      if (hit && pinned.current === null) setCurrent(Number((hit.target as HTMLElement).dataset.page));
     }, { root, rootMargin: "-30% 0px -69% 0px" });
     cards.forEach((c) => { loader.observe(c); reader.observe(c); });
     return () => { loader.disconnect(); reader.disconnect(); };
@@ -131,6 +163,8 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
         || root.querySelector<HTMLElement>(`[data-page="${target}"] [data-page-label]`);
       if (!el) return;
       if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
+      pinned.current = target;
+      setCurrent(target);
       el.scrollIntoView({ block: "start" });
       el.focus({ preventScroll: true });
       setStatus("");
