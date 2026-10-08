@@ -102,3 +102,24 @@ def test_convert_many_cli(tmp_path):
     assert any(ln[:2] == ["ok", str(tmp_path / "g")] for ln in lines)
     assert any(ln[0] == "FAILED" and ln[1] == str(tmp_path / "b") for ln in lines)
     assert runner.invoke(app, ["convert-many", str(good)]).exit_code == 2
+
+
+def test_a_crashed_worker_gets_the_later_documents_a_fresh_pool():
+    import os
+    from concurrent.futures.process import BrokenProcessPool
+
+    import pytest
+
+    from reflow.convert import _PoolHolder
+    holder = _PoolHolder(1)
+    try:
+        broken = holder.get()
+        with pytest.raises(BrokenProcessPool):
+            broken.submit(os._exit, 1).result()
+        holder.replace(broken)
+        holder.replace(broken)  # a second document reporting the same pool is harmless
+        fresh = holder.get()
+        assert fresh is not broken
+        assert fresh.submit(int, "3").result() == 3
+    finally:
+        holder.close()

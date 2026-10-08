@@ -8,13 +8,14 @@
 //
 //   --parallel N   documents converted at the same time (default 2)
 //   --out DIR      where the converted sites go (default web/public/docs; env REFLOW_DOCS_OUT)
-//   --pdfs DIR     where the PDF copies go (default web/public/pdfs; env REFLOW_PDFS_OUT)
+//   --pdfs DIR     where the PDF copies go (default web/public/pdfs; env REFLOW_PDFS_OUT;
+//                  with a custom --out, default <parent of --out>/pdfs)
 //
 // Env: REFLOW_ENGINE (heuristic | docling | hybrid) and REFLOW_ALT_TEXT are passed to
 // `reflow convert-many` when set; otherwise the CLI defaults apply.
 
 import { copyFile, mkdir, rename, rm } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { SAMPLE_DOCS } from "../src/docs";
 
 const web = resolve(import.meta.dir, "..");
@@ -22,7 +23,7 @@ const repo = resolve(web, "..");
 
 let parallel = 2;
 let outRoot = process.env.REFLOW_DOCS_OUT ?? join(web, "public/docs");
-let pdfsRoot = process.env.REFLOW_PDFS_OUT ?? join(web, "public/pdfs");
+let pdfsRoot: string | undefined = process.env.REFLOW_PDFS_OUT;
 const slugs: string[] = [];
 const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) {
@@ -40,7 +41,9 @@ if (!Number.isInteger(parallel) || parallel < 1) {
   process.exit(2);
 }
 outRoot = resolve(outRoot);
-pdfsRoot = resolve(pdfsRoot);
+// With a custom output root the PDF copies go next to it, never into the real public/pdfs.
+const customOut = outRoot !== resolve(join(web, "public/docs"));
+pdfsRoot = resolve(pdfsRoot ?? (customOut ? join(dirname(outRoot), "pdfs") : join(web, "public/pdfs")));
 
 const only = new Set(slugs);
 const unknown = slugs.filter((s) => !SAMPLE_DOCS.some((d) => d.slug === s));
