@@ -945,3 +945,12 @@ def test_a_title_on_an_index_like_page_stays_a_heading(tmp_path):
     assert [n.text for n in nodes if n.role.startswith("h")] == ["Table of Contents"]
 
 
+
+
+def test_a_short_side_tab_is_furniture_even_on_one_page():
+    # "Pima County" in the outer margin: three words or fewer at the page edge is a tab, however
+    # few pages it appears on. A longer sideways instruction is content (see the test above).
+    from reflow.analyze.layout import artifact_reasons
+    tab = _rotated(1, 8, 300, "Pima County")
+    assert artifact_reasons([_page(1, [tab, _span(72, 100, 100, "body")])])[id(tab)] == (
+        "rotated text (margin stamp)")
