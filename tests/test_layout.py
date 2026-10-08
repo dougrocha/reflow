@@ -286,6 +286,75 @@ def test_number_finishing_a_hyphenated_word_is_not_a_marker(tmp_path):
     assert "34. Right" in nodes[0].text
 
 
+def test_worksheet_line_numbers_are_list_items_not_headings(tmp_path):
+    # A worksheet: bold line numbers down the margin, text beside each, and an amount on the right.
+    nodes = layout(tmp_path, [[
+        (45, 100, 9, "1", "B"), (64, 100, 9, "Deductions for qualified tips and loan interest."),
+        (64, 112, 9, "a Qualified tips. If your income is low, enter"),
+        (480, 112, 9, "1a $"),
+        (45, 130, 9, "2", "B"), (64, 130, 9, "Add lines 1a and 1b. Enter the result here"),
+        (480, 130, 9, "2 $"),
+        (45, 150, 9, "3", "B"), (64, 150, 9, "Seniors age 65 or older. Enter the amount here"),
+        (45, 170, 9, "4", "B"), (64, 170, 9, "Add lines 2 and 3. Enter the result here"),
+        (480, 170, 9, "4 $"),
+    ]])
+    assert [n.role for n in nodes] == [Role.LIST]
+    items = nodes[0].children
+    assert [c.attrs["marker"] for c in items] == ["1", "2", "3", "4"]
+    assert nodes[0].attrs["ordered"] is True
+    assert items[0].text.startswith("Deductions for qualified tips") and "1a $" in items[0].text
+    assert items[1].text == "Add lines 1a and 1b. Enter the result here 2 $"
+
+
+def test_bullets_under_a_worksheet_line_follow_it_and_the_numbering_goes_on(tmp_path):
+    nodes = layout(tmp_path, [[
+        (45, 100, 9, "1", "B"), (64, 100, 9, "Deductions for qualified tips."),
+        (45, 120, 9, "2", "B"), (64, 120, 9, "Enter:"),
+        (100, 134, 9, "• first choice"), (100, 146, 9, "• second choice"),
+        (45, 170, 9, "3", "B"), (64, 170, 9, "Add lines 1 and 2. Enter the result here"),
+    ]])
+    assert [n.role for n in nodes] == [Role.LIST, Role.LIST, Role.LIST]
+    numbered, bullets, last = nodes
+    assert [c.attrs["marker"] for c in numbered.children] == ["1", "2"]
+    assert numbered.attrs["ordered"] is True and bullets.attrs["ordered"] is False
+    assert [c.attrs["marker"] for c in last.children] == ["3"]
+    assert [c.text for c in bullets.children] == ["first choice", "second choice"]
+
+
+def test_a_bracket_belongs_to_the_number_its_middle_sits_beside(tmp_path):
+    # The bracket's top is above number 2's row, but its middle is beside number 2.
+    nodes = layout(tmp_path, [[
+        (45, 100, 9, "1", "B"), (64, 100, 9, "Deductions for qualified tips."),
+        (45, 120, 9, "2", "B"), (64, 120, 9, "Enter:"),
+        (100, 112, 9, "{ • first choice"),
+        (45, 170, 9, "3", "B"), (64, 170, 9, "Add lines 1 and 2. Enter the result here"),
+    ]])
+    assert [n.role for n in nodes] == [Role.LIST, Role.P, Role.LIST]
+    assert [c.attrs["marker"] for c in nodes[0].children] == ["1", "2"]
+    assert nodes[1].text.startswith("{ • first choice")
+    assert [c.attrs["marker"] for c in nodes[2].children] == ["3"]
+
+
+def test_a_table_column_of_numbers_is_not_a_worksheet(tmp_path):
+    # Rows of a table: a label, then a middle column of 1, 2, 3 with another cell well to its right.
+    nodes = layout(tmp_path, [[
+        (64, 100, 9, "Collected obligations for the year"), (200, 100, 9, "1"), (260, 100, 9, "7"),
+        (64, 120, 9, "Uncollected balance brought forward"), (200, 120, 9, "2"), (260, 120, 9, "8"),
+        (64, 140, 9, "Net budget authority for the year"), (200, 140, 9, "3"), (260, 140, 9, "9"),
+    ]])
+    assert not any(n.role == Role.LIST for n in nodes)
+
+
+def test_bold_numbers_without_a_run_beside_text_stay_paragraphs(tmp_path):
+    nodes = layout(tmp_path, [[
+        (45, 100, 9, "5", "B"), (64, 100, 9, "Enter the amount of your savings here"),
+        (45, 130, 9, "9", "B"), (64, 130, 9, "Enter the amount of your other income"),
+        (45, 160, 9, "12", "B"), (64, 160, 9, "Enter the total of the lines above"),
+    ]])
+    assert not any(n.role == Role.LIST for n in nodes)
+    assert "5" in [n.text for n in nodes]
+
+
 def test_sibling_headings_share_a_level():
     from reflow.analyze.layout import fix_heading_levels
     from reflow.model import Node
