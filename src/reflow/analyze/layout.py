@@ -69,9 +69,30 @@ TERMINAL = (".", ":", ";", "?", "!", ",")
 ROMAN_ONLY = re.compile(r"^(?=[ivxlcdm])m{0,4}(cm|cd|d?c{0,3})(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})[.)]?$",
                         re.I)
 
+# Symbol and Wingdings draw bullets from the Private Use Area: the page shows a bullet, but the
+# text layer holds U+F0xx, which Unicode leaves undefined. Each code point maps to the bullet it
+# shows. F0B7 and F0D8 are confirmed on NASA p47. The others are from the Symbol and Wingdings
+# charts and are unverified against a sample.
+PUA_BULLETS = {
+    0xF0B7: "•",  # Symbol bullet
+    0xF0A7: "▪",  # Wingdings small square
+    0xF0D8: "➢",  # Wingdings arrowhead
+    0xF0FC: "✓",  # Wingdings check mark
+    0xF06C: "●",  # Wingdings filled circle
+    0xF06E: "■",  # Wingdings filled square
+    0xF075: "◆",  # Wingdings filled diamond
+    0xF0A8: "◦",  # outline bullet (Symbol/Wingdings)
+    0xF076: "❖",  # Wingdings diamond with plus
+    0xF0D7: "➔",  # Wingdings heavy arrow
+    0xF0E0: "⇨",  # Wingdings arrow
+    0xF0F0: "⇨",  # Wingdings arrow
+    0xF0B2: "▫",  # Wingdings small outline square
+}
+
 # Bullets, "1." / "12)", "(1)", "a." / "(a)", "iv." / "(iv)". Parenthesized numbers stop
-# at two digits so phone area codes like "(520) 555-0100" aren't list markers.
-LIST_MARKER = re.compile(r"^([•◦▪▫●○■□‣⁃\-–—*·]|[0-9]{1,3}[.)]|\([0-9]{1,2}\)|\(?[a-z][.)]"
+# at two digits so phone area codes like "(520) 555-0100" aren't list markers. The bullet
+# set includes every glyph in PUA_BULLETS.
+LIST_MARKER = re.compile(r"^([•◦▪▫●○■□‣⁃➢✓◆❖➔⇨\-–—*·]|[0-9]{1,3}[.)]|\([0-9]{1,2}\)|\(?[a-z][.)]"
                          r"|\(?[ivx]{1,4}[.)])\s+", re.I)
 # Repeated context at the top of a page ("CARDIOLOGY (continued)"): not a new section.
 CONTINUED = re.compile(r"\(\s*continued\s*\)\s*$", re.I)
@@ -130,7 +151,7 @@ CONF_TABLE = 0.6  # structure from ruling lines; header row is a guess
 CONF_ALIGNED_TABLE = 0.5  # structure from text alignment alone: a guess at every column
 
 
-BULLET_GLYPHS = "•◦▪▫●○■□‣⁃"  # unambiguous bullets: a list on their own
+BULLET_GLYPHS = "•◦▪▫●○■□‣⁃➢✓◆❖➔⇨"  # unambiguous bullets: a list on their own
 # A wrapped line of a list item sits right of its marker by this many font sizes or more
 # (the hanging indent). A line at or left of the marker, with no marker, ends the item.
 HANGING_MIN = 0.5
@@ -1686,6 +1707,11 @@ def analyze(pages: list[PageContent],
     given, it's filled with what each step saw: every line of each page, why it was dropped
     if it was, the reading-order split and its gutters, and the figure boxes."""
     tables = tables or {}
+    # Map PUA bullets to the bullets they show before anything reads the text. Other PUA
+    # characters have no mapping, so they stay as they are.
+    for page in pages:
+        for line in page.lines:
+            line.text = line.text.translate(PUA_BULLETS)
     body = body_size(pages)
     reasons = artifact_reasons(pages, body)
     artifacts = set(reasons)
@@ -1943,7 +1969,8 @@ def table_node(t: TableData) -> Node:
                 continue
             where = f"{'header' if header else 'data'} cell, row {i + 1}, column {j + 1}"
             tr.children.append(Node(Role.TH if header else Role.TD, page=t.page,
-                                    text=cell or "", confidence=CONF_TABLE,
+                                    text=(cell or "").translate(PUA_BULLETS),
+                                    confidence=CONF_TABLE,
                                     attrs={"why": [f"{t.method} table, {where}"]}))
         table.children.append(tr)
     return table
@@ -1968,7 +1995,7 @@ def _caption_for(fig: BBox, nodes: list[Node], table: bool) -> Node | None:
     return best
 
 
-BULLETS = "•◦▪▫●○■□‣⁃-–—*·"
+BULLETS = "•◦▪▫●○■□‣⁃➢✓◆❖➔⇨-–—*·"
 
 
 def _group_lists(nodes: list[Node]) -> list[Node]:
