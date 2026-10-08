@@ -1,11 +1,12 @@
 from dataclasses import replace
 
-from reflow.extract import Line
+from reflow.extract import Drawing, Line
 from reflow.extract.tables import (
     TableData,
     _is_entry_box,
     adopt_unheld,
     aligned_tables,
+    chart_grid,
     merge_tables,
     repair_ruled,
     unheld_lines,
@@ -450,3 +451,52 @@ def test_a_ruled_table_that_loses_many_lines_is_filled_again_by_column():
     assert fixed.rows == [["Gas", "1990", "2005"], ["CO2", "5.1", "6.1"], ["CH4", "0.9", "0.8"],
                           ["HFCs", "4.7", "12"]]
     assert unheld_lines(fixed, lines) == []
+
+
+def _grid_table(fill_cells, coloured=0):
+    """A ruled table of two columns and four rows (eight cells), `fill_cells` of them with text."""
+    flat = ["x"] * fill_cells + [""] * (8 - fill_cells)
+    rows = [flat[i:i + 2] for i in range(0, 8, 2)]
+    return TableData(1, (100, 100, 400, 220), rows, method="ruled", coloured=coloured)
+
+
+def _chart(marks=(), paths=12):
+    return Drawing((90.0, 90.0, 410.0, 230.0), paths=paths, rules=0, fills=6, strokes=6,
+                   outlines=6, marks=marks)
+
+
+def test_a_sparse_grid_with_coloured_rules_inside_is_a_chart_gridline():
+    # A coloured chart: its labels sit outside a grid with most cells empty.
+    table = _grid_table(fill_cells=1, coloured=40)
+    assert chart_grid(table, []).startswith("gridlines of a chart")
+
+
+def test_a_sparse_worksheet_in_black_and_white_is_a_table():
+    # A worksheet's answer boxes: sparse, no colour, no chart marks (census p33, Pub 17).
+    table = _grid_table(fill_cells=3, coloured=0)
+    assert chart_grid(table, [_chart(marks=(("ticks", 24),))]) is None
+
+
+def test_a_filled_table_is_a_table_whatever_its_colour():
+    table = _grid_table(fill_cells=8, coloured=3)
+    assert chart_grid(table, []) is None
+
+
+def test_a_grid_inside_a_drawing_with_dots_is_a_chart_gridline():
+    # A chart's own small table of values: full cells, but dots around them.
+    table = _grid_table(fill_cells=8, coloured=0)
+    assert chart_grid(table, [_chart(marks=(("dots", 33),))]).startswith("gridlines inside a chart")
+
+
+def test_a_legend_table_with_a_few_icons_and_zebra_bars_is_a_table():
+    # Seven icons (dots) in a legend table, and a zebra-shaded table's repeated bars: tables.
+    table = _grid_table(fill_cells=8, coloured=0)
+    assert chart_grid(table, [_chart(marks=(("dots", 7),))]) is None
+    assert chart_grid(table, [_chart(marks=(("bars", 11), ("ticks", 120)))]) is None
+    sparse = _grid_table(fill_cells=3, coloured=0)
+    assert chart_grid(sparse, [_chart(marks=(("bars", 11),))]) is None
+
+
+def test_a_grid_outside_any_drawing_is_never_a_chart_by_marks_alone():
+    table = _grid_table(fill_cells=8, coloured=0)
+    assert chart_grid(table, [_chart(marks=(("wedges", 2),))]) is None
