@@ -23,6 +23,7 @@ from jinja2 import Environment, PackageLoader, select_autoescape
 from markupsafe import Markup, escape
 
 from reflow.model import Document, Node, Role
+from reflow.render.language import document_language, is_rtl_text
 from reflow.render.pages import page_filename
 
 # Chunks are whole pages. Start a new chunk at a page boundary once the current one
@@ -137,10 +138,15 @@ PAGE_LINK = re.compile("\x00p(\\d+)\x00")
 
 class NodeRenderer:
     def __init__(self, figures: dict[str, tuple[str, int, int]], labels: dict[int, str],
-                 page_of_label: dict[str, int] | None = None):
+                 page_of_label: dict[str, int] | None = None, rtl_document: bool = False):
         self.figures = figures  # node id → (filename, width, height)
         self.labels = labels
         self.page_of_label = page_of_label or {}  # printed page label → page number
+        self.rtl_document = rtl_document  # the whole document is right-to-left: no per-block dir
+
+    def _dir(self, text: str) -> str:
+        """dir="rtl" on a block whose text is mainly right-to-left, in a left-to-right document."""
+        return ' dir="rtl"' if not self.rtl_document and is_rtl_text(text) else ""
 
     def render(self, node: Node) -> str:
         role = node.role
@@ -149,7 +155,8 @@ class NodeRenderer:
             if role == Role.H1:
                 return ""  # the title; printed once as the page's h1
             n = HEADINGS[role]
-            return f'<h{n} id="{anchor(node)}" data-node="{escape(node.id)}">{text}{status(node)}</h{n}>'
+            return (f'<h{n} id="{anchor(node)}"{self._dir(node.text or "")} '
+                    f'data-node="{escape(node.id)}">{text}{status(node)}</h{n}>')
         if role == Role.LIST:
             return self._list(node)
         if role == Role.FIGURE:
@@ -158,25 +165,29 @@ class NodeRenderer:
             return self._table(node)
         if role == Role.CAPTION:
             text = linkify(node.text or "")
-            return f'<p class="caption" data-node="{escape(node.id)}">{text}</p>'
+            return (f'<p class="caption"{self._dir(node.text or "")} '
+                    f'data-node="{escape(node.id)}">{text}</p>')
         if role == Role.NOTE:
             text = linkify(node.text or "")
-            return f'<p class="note" data-node="{escape(node.id)}">{text}</p>'
+            return (f'<p class="note"{self._dir(node.text or "")} '
+                    f'data-node="{escape(node.id)}">{text}</p>')
         if node.attrs.get("context"):
-            return f'<p class="continued" data-node="{escape(node.id)}">{text}</p>'
+            return (f'<p class="continued"{self._dir(node.text or "")} '
+                    f'data-node="{escape(node.id)}">{text}</p>')
         # Linkify paragraphs but not headings
         lines = node.attrs.get("lines")
         text = (Markup("<br>").join(linkify(l) for l in lines) if lines
                 else linkify(node.text or ""))
         css = ' class="i"' if node.attrs.get("italic") else ""
-        return f'<p{css} data-node="{escape(node.id)}">{text}{status(node)}</p>'
+        dir_attr = self._dir(node.text or " ".join(lines or []))
+        return f'<p{css}{dir_attr} data-node="{escape(node.id)}">{text}{status(node)}</p>'
 
     def _item(self, node: Node) -> str:
         # An item may hold a nested list: its sub-entries, or lettered sub-items.
         nested = "".join(self._list(c) for c in node.children if c.role == Role.LIST)
         if not node.attrs.get("contents"):
-            return (f'<li data-node="{escape(node.id)}">{linkify(node.text or "")}'
-                    f'{status(node)}{nested}</li>')
+            return (f'<li{self._dir(node.text or "")} data-node="{escape(node.id)}">'
+                    f'{linkify(node.text or "")}{status(node)}{nested}</li>')
         # A contents entry: the title, then its page number (linked when it is a page here).
         ref = node.attrs.get("page_ref", "")
         target = self.page_of_label.get(ref)
@@ -391,7 +402,7 @@ def make_manifest(doc: Document, title: str, chunks: list[Chunk], toc: list[dict
     return {
         "v": 2,
         "title": title,
-        "lang": doc.meta.get("lang") or "en",
+        "lang": document_language(doc)[0],
         "pageCount": len(doc.pages),
         "pageSize": list(page_size),
         "labelOffset": label_offset,
@@ -460,7 +471,8 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
     page_of_label: dict[str, int] = {}
     for page in doc.pages:
         page_of_label.setdefault(labels.get(page.number, str(page.number)), page.number)
-    r = NodeRenderer(figures or {}, labels, page_of_label)
+    lang, rtl = document_language(doc)
+    r = NodeRenderer(figures or {}, labels, page_of_label, rtl_document=rtl)
     chunks = make_chunks(doc, r, has_page_images)
     chunk_of_page = {number: chunk for chunk in chunks for number in chunk.pages}
     toc = toc_entries(doc, chunks)
@@ -471,8 +483,8 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
     env = Environment(loader=PackageLoader("reflow.render", "templates"),
                       autoescape=select_autoescape(["html"]), trim_blocks=True,
                       lstrip_blocks=True)
-    lang = doc.meta.get("lang") or "en"
-    common = dict(title=title, lang=lang, page_count=len(doc.pages), original_pdf=original_pdf)
+    common = dict(title=title, lang=lang, rtl=rtl, page_count=len(doc.pages),
+                  original_pdf=original_pdf)
 
     (out_dir / "chunks").mkdir(parents=True, exist_ok=True)
     for i, chunk in enumerate(chunks):
