@@ -299,17 +299,58 @@ def toc_entries(doc: Document, chunks: list[Chunk]) -> list[dict]:
             if n.role in HEADINGS and n.role != Role.H1 and n.page in chunk_of]
 
 
+def _lines(node: Node) -> int:
+    """Rows of text a block takes: a paragraph that breaks its lines counts each line."""
+    lines = node.attrs.get("lines")
+    return len(lines) if lines else 1
+
+
+def page_text_sizes(doc: Document) -> dict[int, list[int]]:
+    """Per page: [characters, blocks, lines] of the transcript text, so a front end can
+    estimate how tall the page's transcript is before it loads. A block is a paragraph,
+    heading, caption, note, figure, list item or table row; the H1 title and artifacts are
+    not printed, so they are not counted."""
+    sizes = {p.number: [0, 0, 0] for p in doc.pages}
+    for node in doc.root.children:
+        if node.role in (Role.ARTIFACT, Role.H1) or node.page not in sizes:
+            continue
+        size = sizes[node.page]
+        if node.role == Role.LIST:
+            for item in node.children:
+                size[0] += len(item.text or "")
+                size[1] += 1
+                size[2] += _lines(item)
+        elif node.role == Role.TABLE:
+            for row in node.children:
+                if row.role == Role.TR:
+                    size[0] += sum(len(cell.text or "") for cell in row.children)
+                    size[1] += 1
+                    size[2] += 1
+                elif row.role == Role.CAPTION:
+                    size[0] += len(row.text or "")
+                    size[1] += 1
+                    size[2] += 1
+        else:
+            size[0] += len(node.text or "")
+            size[1] += 1
+            size[2] += _lines(node)
+    return sizes
+
+
 def make_manifest(doc: Document, title: str, chunks: list[Chunk], toc: list[dict],
                   labels: dict[int, str], has_page_images: bool) -> dict:
     """Compact index of the output for other front ends (e.g. a web app).
 
     v2 format: uses the most common page size as default and only includes page
     entries for pages that differ. Page→chunk mapping is derived from chunks.
+    "text" is one [characters, blocks, lines] triple per page, in page order (see
+    page_text_sizes); it is a parallel array rather than page entries, because every page
+    has one.
     """
     # Find the most common page size (rounded to 0.1 pt)
-    sizes = [(round(p.width, 1), round(p.height, 1)) for p in doc.pages]
+    page_dims = [(round(p.width, 1), round(p.height, 1)) for p in doc.pages]
     size_counts = {}
-    for size in sizes:
+    for size in page_dims:
         size_counts[size] = size_counts.get(size, 0) + 1
     page_size = max(size_counts, key=size_counts.get)
 
@@ -317,6 +358,8 @@ def make_manifest(doc: Document, title: str, chunks: list[Chunk], toc: list[dict
     # (page 310 prints "308"), so labels are stored only where they break that pattern.
     offsets = Counter(int(v) - n for n, v in labels.items() if v.isdigit())
     label_offset = offsets.most_common(1)[0][0] if offsets else 0
+
+    sizes = page_text_sizes(doc)
 
     # Build sparse pages object: only include entries with overrides
     pages = {}
@@ -344,6 +387,7 @@ def make_manifest(doc: Document, title: str, chunks: list[Chunk], toc: list[dict
                     "heading": c.first_heading} for c in chunks],
         "toc": [{"level": e["level"], "text": e["text"], "href": e["href"], "page": e["page"]}
                 for e in toc],
+        "text": [sizes[p.number] for p in doc.pages],
     }
 
 
