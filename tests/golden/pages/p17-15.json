@@ -7,8 +7,7 @@
     {"no_text": ["�"]},
     {"heading": {"text": "Social Security Number (SSN)", "levels": [2, 4]}},
     {"not_heading": ["Nonresident alien spouse.", "Exception.", "No SSN."]},
-    {"xfail": "Run-in bold leads of a paragraph ('Adoption taxpayer identification number (ATIN).' and the ITIN one) are promoted to h4 headings, and the rest of the lead ('(ATIN).') starts the paragraph below.",
-     "not_heading": ["Adoption taxpayer identification number", "Individual taxpayer identification number"]},
+    {"not_heading": ["Adoption taxpayer identification number", "Individual taxpayer identification number"]},
     {"list_items": {"ordered": false, "items": [
       "You have a child living with you who was placed in your home for legal adoption.",
       "You can’t get the child’s existing SSN even though you have made a reasonable attempt to get it from the birth parents, the placement agency, and other persons.",

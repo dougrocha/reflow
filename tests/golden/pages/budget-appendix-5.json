@@ -8,8 +8,7 @@
     {"heading": {"text": "TABLE OF CONTENTS", "levels": [1, 2]}},
     {"heading": {"text": "Detailed Budget Estimates by Agency:", "levels": [2, 3]}},
     {"heading": {"text": "Other Materials:", "levels": [2, 3]}},
-    {"xfail": "The 'Page' column label above the entries is a heading (h3); it is a label, not a section.",
-     "not_heading": ["Page"]},
+    {"not_heading": ["Page"]},
     {"list_items": {"ordered": false, "items": [
       "Explanation of Estimates 1",
       "General Provisions Government-Wide 7",

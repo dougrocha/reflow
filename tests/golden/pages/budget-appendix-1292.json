@@ -7,7 +7,6 @@
     {"no_text": ["�"]},
     {"tables": 0},
     {"contains_in_order": ["Surface Transportation Board:", "Telecommunications Relay Services Fund", "Temporary Student Loan Purchase Authority", "Tennessee Valley Authority:", "Title 17 Innovative Technology", "Trade and Development Agency", "Transfers from the Patient-Centered Outcomes", "Transportation, Department of:"]},
-    {"xfail": "Index entries that wrap onto a second line are headings (h4), but the entries are plain text on the image. Their continuation line becomes a list item, so the entry name is cut in two.",
-     "not_heading": ["Telecommunications Relay Services Fund, Federal Communications", "Temporary Student Loan Purchase Authority Conduit Financing", "Title 17 Innovative Technology Guaranteed Loan Financing", "Transfers from the Patient-Centered Outcomes Research Trust", "Capital and Debt Service Grants to the National Railroad Passenger"]}
+    {"not_heading": ["Telecommunications Relay Services Fund, Federal Communications", "Temporary Student Loan Purchase Authority Conduit Financing", "Title 17 Innovative Technology Guaranteed Loan Financing", "Transfers from the Patient-Centered Outcomes Research Trust", "Capital and Debt Service Grants to the National Railroad Passenger"]}
   ]
 }
