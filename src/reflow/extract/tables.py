@@ -439,6 +439,9 @@ def _is_continuation(row: _Row, prev: _Row) -> bool:
         return False  # a heading ("Outlays, gross:") is a row of its own
     if prev.kind not in ("table", "sub", "cont") or cell.text[:1].isdigit():
         return False  # a new numbered or coded row is never wrapped text
+    values = _values(prev)
+    if values and cell.x1 > min(v.x0 for v in values):
+        return False  # a wrapped label stays left of the figures: this line is a footnote
     if cell.text[:1].islower():
         return True
     label = max((c for c in prev.cells if not c.numeric), key=lambda c: len(c.text),
