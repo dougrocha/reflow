@@ -232,6 +232,7 @@ class Block:
     marker: Marker | None = None  # the list-marker-looking start of the block, if any
     item: bool = False  # a list item: its marker has list context (see _list_items)
     entry: bool = False  # a wrapped index entry and its page number (see join_wrapped_headings)
+    label: str | None = None  # a worksheet line number: lines[0] is the number (see worksheet_rows)
 
     @property
     def first(self) -> Line: return self.lines[0]
@@ -244,7 +245,9 @@ class Block:
     @property
     def bold(self) -> bool: return all(l.bold for l in self.lines)
     @property
-    def text(self) -> str: return join_lines([l.text for l in self.lines])
+    def text(self) -> str:
+        lines = self.lines[1:] if self.label is not None else self.lines  # the number is not text
+        return join_lines([l.text for l in lines])
 
 
 def join_wrapped(prev: str, nxt: str) -> str:
@@ -790,6 +793,121 @@ def merge_list_markers(lines: list[Line]) -> list[Line]:
     return out
 
 
+# A worksheet's line numbers: bare numbers down the left margin, each starting a line item whose
+# text (and amount, on the right) sits on the same rows, up to the next number. The numbers are
+# set apart from their text, so they are lines of their own; a run of consecutive numbers with
+# text beside them is a worksheet, not a page reference or a year.
+WORKSHEET_LABEL = re.compile(r"[0-9]{1,2}")
+WORKSHEET_MIN_RUN = 3
+WORKSHEET_EDGE_TOL = 1.5  # the numbers' right edges agree (a 10 and a 9 are both right-aligned)
+WORKSHEET_ROW_TOL = 0.5  # × font size: lines this close in height share a row
+WORKSHEET_SUB_START = BULLET_GLYPHS + "{}"  # a bullet or a bracket: a sub-list, its own block
+
+
+def _on_row(label: Line, line: Line) -> bool:
+    return (abs(line.top - label.top) <= WORKSHEET_ROW_TOL * label.size
+            and bool(line.text.strip()) and not line.rotated
+            and not WORKSHEET_LABEL.fullmatch(line.text.strip()))
+
+
+def _hangs(label: Line, lines: list[Line]) -> bool:
+    """Whether a worksheet number starts its row: text sits just right of it (within two font
+    sizes, the hanging gap), and nothing is to its left. A table's amount in a middle column,
+    with cells on its left, is not one."""
+    row = [l for l in lines if l is not label and _on_row(label, l)]
+    return (any(0 < l.x0 - label.x1 <= 2 * label.size for l in row)
+            and not any(l.x1 <= label.x0 for l in row))
+
+
+def _label_runs(lines: list[Line]) -> list[list[Line]]:
+    """Runs of consecutive worksheet line numbers, top to bottom: each run's numbers go 1, 2,
+    3… with one right edge, and most of them have text beside them."""
+    labels = sorted((l for l in lines
+                     if not l.rotated and WORKSHEET_LABEL.fullmatch(l.text.strip())),
+                    key=lambda l: l.top)
+    runs: list[list[Line]] = []
+    for label in labels:
+        value = int(label.text.strip())
+        for run in runs:
+            last = run[-1]
+            if (int(last.text.strip()) + 1 == value
+                    and abs(last.x1 - label.x1) <= WORKSHEET_EDGE_TOL and label.top > last.top):
+                run.append(label)
+                break
+        else:
+            runs.append([label])
+    out = []
+    for run in runs:
+        if len(run) < WORKSHEET_MIN_RUN:
+            continue
+        hanging = sum(_hangs(label, lines) for label in run)
+        if 3 * hanging >= 2 * len(run):
+            out.append(run)
+    return out
+
+
+def _row_order(lines: list[Line]) -> list[Line]:
+    """Lines in reading order by row: lines on one row (their tops within a font size) read
+    left to right, so a row's amount ("1a $") comes after its text."""
+    out: list[Line] = []
+    row: list[Line] = []
+    for line in sorted(lines, key=lambda l: (l.top, l.x0)):
+        if row and line.top - row[0].top > WORKSHEET_ROW_TOL * row[0].size:
+            out += sorted(row, key=lambda l: l.x0)
+            row = []
+        row.append(line)
+    return out + sorted(row, key=lambda l: l.x0)
+
+
+def worksheet_rows(lines: list[Line]) -> tuple[list[Line], dict[int, str], set[int]]:
+    """Gather each worksheet line item in one piece: its number, then the lines below it down to
+    the next number, in the rows of the item's band. Returns the lines in that order, the number
+    text of each line number by id(line), and the ids of the lines that belong to a band. A line
+    in the band that is left of the text, smaller, or outside the band stays where it was."""
+    runs = _label_runs(lines)
+    if not runs:
+        return lines, {}, set()
+    labels: dict[int, str] = {}
+    members: set[int] = set()
+    chunks: dict[int, list[Line]] = {}
+    claimed: set[int] = set()
+    numbers = {id(label) for run in runs for label in run}
+    for run in runs:
+        starts = [label.top - WORKSHEET_ROW_TOL * label.size for label in run]
+        pitch = median(b.top - a.top for a, b in zip(run, run[1:]))
+        ends = starts[1:] + [starts[-1] + pitch]
+        bands: list[list[Line]] = [[] for _ in run]
+        for line in lines:
+            if id(line) in claimed or id(line) in numbers or line.rotated or not line.text.strip():
+                continue
+            # A bracket is tall: it belongs to the number its middle sits beside, not its top.
+            at = ((line.top + line.bottom) / 2 if line.text.strip()[:1] in WORKSHEET_SUB_START
+                  else line.top)
+            for i, label in enumerate(run):
+                if starts[i] <= at < ends[i]:
+                    if line.x0 > label.x1 and line.size >= 0.9 * label.size:
+                        bands[i].append(line)
+                    break
+        chunk: list[Line] = []
+        for i, label in enumerate(run):
+            labels[id(label)] = label.text.strip()
+            members |= {id(l) for l in bands[i]}
+            # The item's own rows first; a bullet or bracket under it comes after, as its sub-list.
+            text = [l for l in bands[i] if l.text.strip()[:1] not in WORKSHEET_SUB_START]
+            subs = sorted((l for l in bands[i] if l.text.strip()[:1] in WORKSHEET_SUB_START),
+                          key=lambda l: (l.top, l.x0))
+            chunk += _row_order([label] + text) + subs
+            claimed |= {id(label)} | {id(l) for l in bands[i]}
+        chunks[id(run[0])] = chunk
+    out: list[Line] = []
+    for line in lines:
+        if id(line) in chunks:
+            out += chunks[id(line)]
+        elif id(line) not in claimed:
+            out.append(line)
+    return out, labels, members
+
+
 def min_gutter(lines: list[Line]) -> float:
     """The narrowest gutter that separates columns among these lines (see MIN_GUTTER_EM)."""
     return MIN_GUTTER_EM * median(l.size for l in lines) if lines else 0.0
@@ -1221,11 +1339,26 @@ def make_blocks(lines: list[Line], counts: Counter[tuple[int, float]] | None = N
     index page (`index`) each entry is a block of its own, and the entries are items."""
     if counts is None:
         counts = _wrap_offsets(lines)
+    labels: dict[int, str] = {}
+    members: set[int] = set()
+    if not index:
+        lines, labels, members = worksheet_rows(lines)
     blocks: list[Block] = []
     prev_text = ""
+    row_open = False  # the block is a worksheet line item, and its band goes on
     for line in lines:
         if not line.text.strip():
             continue
+        if id(line) in labels:
+            blocks.append(Block([line], why="worksheet line number", label=labels[id(line)]))
+            row_open = True
+            prev_text = line.text
+            continue
+        if row_open and id(line) in members and line.text.strip()[:1] not in WORKSHEET_SUB_START:
+            blocks[-1].lines.append(line)
+            prev_text = line.text
+            continue
+        row_open = False
         marker = marker_of(line.text, prev_text)
         prev_text = line.text
         if blocks:
@@ -1249,6 +1382,9 @@ def make_blocks(lines: list[Line], counts: Counter[tuple[int, float]] | None = N
             blocks[-1].lines.append(line)
         else:
             blocks.append(Block([line], why=reason, marker=marker))
+    for b in blocks:
+        if b.label is not None and len(b.lines) == 1:
+            b.label = None  # a number with no text beside it is a paragraph of its own
     if index:
         return _index_items(blocks)
     return _list_items(blocks, counts, lines)
@@ -1325,9 +1461,10 @@ def _large_number(m: Marker) -> bool:
     return m.kind == "num" and m.value > MAX_LONE_NUMBER
 
 
-def _legal(m: Marker) -> bool:
-    """A legal label, parenthesized as printed: "(a)", "(1)", "(A)", "(ii)"."""
-    return m.text.startswith("(") and m.text.endswith(")")
+def _legal(m: Marker | None) -> bool:
+    """A legal label, parenthesized as printed: "(a)", "(1)", "(A)", "(ii)". A worksheet line
+    item has no marker on its block, so it is not one."""
+    return m is not None and m.text.startswith("(") and m.text.endswith(")")
 
 
 def _neighbour_marker(blocks: list[Block], i: int, step: int) -> Marker | None:
@@ -1390,6 +1527,9 @@ def _list_items(blocks: list[Block], counts: Counter[tuple[int, float]],
     ("R. M. Hazen") and section numbers need a run of their own. Inside an item, only lines
     at the item's text x (or a lowercase line carried on directly under it) belong to it."""
     _resolve_romans(blocks)
+    for b in blocks:
+        if b.label is not None:
+            b.item = True  # a worksheet line item: its number is the list's, see worksheet_rows
     # Chains of consecutive markers: each follows the one before it, with at most one other
     # block between (a body paragraph under each numbered heading, a column's fragment).
     chains: list[list[int]] = []
@@ -1448,8 +1588,8 @@ def _list_items(blocks: list[Block], counts: Counter[tuple[int, float]],
             b.why = "starts like a list marker, but no list context follows"
     out: list[Block] = []
     for b in blocks:
-        if not b.item:
-            out.append(b)
+        if not b.item or b.label is not None:
+            out.append(b)  # a worksheet line item is whole: its lines are its text
             continue
         offset = _text_offset(b.first.x0, counts)
         text_x = b.first.x0 + offset if offset is not None else None
@@ -1668,6 +1808,8 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
     checks that need the blocks around the candidate are made here, so a candidate that a
     wrapped-heading join would complete is judged in the same context."""
     text = block.text
+    if block.label is not None:
+        return None, "a worksheet line number: a list item, not a heading"
     if len(block.lines) > 3:
         return None, "more than 3 lines"
     if not text:
@@ -2339,6 +2481,7 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
     elif block.item:
         role, conf = Role.LI, CONF_PARAGRAPH
         why.append("index entry: one item, its sub-entries nest under it" if block.entry
+                   else "worksheet line item: its number is the list's" if block.label is not None
                    else "list item: starts with a list marker")
     elif CAPTION_BLOCK.match(text):
         role, conf = Role.CAPTION, CONF_PARAGRAPH
@@ -2356,6 +2499,10 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
         # The nesting of items reads each item's first line: its indent and size (see _nest_items)
         attrs["size"] = block.size
         attrs["x"] = block.first.x0
+        if block.label is not None:
+            # The number's right edge: worksheet numbers are right-aligned, so the items nest alike
+            attrs["x"] = block.first.x1
+            attrs["marker"] = block.label
         if block.entry:
             attrs["index"] = True  # an index entry: its text carries no list marker
     if role == Role.P and (lines := address_lines(block)):
@@ -2535,7 +2682,9 @@ def _group_lists(nodes: list[Node]) -> list[Node]:
         ordered = False
         if not contents and not node.attrs.get("index"):
             marker = LIST_MARKER.match(node.text)
-            if marker is not None:
+            if "marker" in node.attrs:
+                ordered = True  # a worksheet line number, already off the text (see worksheet_rows)
+            elif marker is not None:
                 node.attrs["marker"] = marker[1]
                 node.text = node.text[marker.end():]
                 ordered = marker[1] not in BULLETS
