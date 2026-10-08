@@ -1086,3 +1086,19 @@ def test_a_table_under_a_wide_title_stays_under_it_when_text_sits_beside_it():
     nodes = _attach_tables([title, beside, after], [table])
     assert [n.text if n.role != Role.TABLE else "table" for n in nodes] == [
         "Title", "table", "Beside", "After"]
+
+
+def test_a_wrapped_page_reference_does_not_lead_a_list(tmp_path):
+    # SCOTUS p6: "582 U. S. 449," / "462. Moreover, ..." is a citation's page wrapped to the start
+    # of a line. The indented "(d)" and "(1)" items below don't make "462." the head of a list.
+    nodes = layout(tmp_path, [[
+        (72, 100, 10, "See Trinity Lutheran Church v. Comer, 582 U. S. 449,"),
+        (72, 112, 10, "462. Moreover, the burden here is of the same character."),
+        (90, 128, 10, "(d) Having concluded that the parents are likely to succeed,"),
+        (108, 140, 10, "the Court turns to the remaining factors here."),
+        (108, 156, 10, "(1) In most circumstances, the government is free to act,"),
+        (126, 168, 10, "though not where it burdens the parents' exercise."),
+    ]])
+    heads = [n.children[0].attrs.get("marker") for n in nodes if n.role == Role.LIST]
+    assert "462." not in heads
+    assert any(n.role == Role.P and "462. Moreover" in (n.text or "") for n in nodes)

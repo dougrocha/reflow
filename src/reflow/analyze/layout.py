@@ -1306,6 +1306,15 @@ def _index_items(blocks: list[Block]) -> list[Block]:
     return blocks
 
 
+# A number this large leads a list only in a run of its own (461. 462.): alone it is a page
+# or line reference wrapped to the start of a line ("582 U. S. 449," / "462. Moreover").
+MAX_LONE_NUMBER = 99
+
+
+def _large_number(m: Marker) -> bool:
+    return m.kind == "num" and m.value > MAX_LONE_NUMBER
+
+
 def _list_items(blocks: list[Block], counts: Counter[tuple[int, float]]) -> list[Block]:
     """Mark the blocks that are list items, and end each item where its list ends. A marker
     is a list only with list context: it runs with the next or previous block's consecutive
@@ -1336,6 +1345,8 @@ def _list_items(blocks: list[Block], counts: Counter[tuple[int, float]]) -> list
         # sequence (a worksheet's lines A to E); "a. You" needs its run.
         if m.initial and m.text.strip("().").isupper():
             b.item = in_chain[i] >= 3
+        elif _large_number(m) and not run:
+            b.item = False
         else:
             b.item = m.kind == "bullet" or run or (hanging and not m.initial)
     # Nested lists: a letter indented under an item is its sub-item, and a number that
@@ -1343,7 +1354,7 @@ def _list_items(blocks: list[Block], counts: Counter[tuple[int, float]]) -> list
     for _ in range(2):
         for k, i in enumerate(cands):
             b, m = blocks[i], blocks[i].marker
-            if b.item or (m.initial and m.text.strip("().").isupper()):
+            if b.item or (m.initial and m.text.strip("().").isupper()) or _large_number(m):
                 continue
             indent = HANGING_MIN * b.first.size
             prev = cands[k - 1] if k else None
