@@ -26,6 +26,9 @@ export const TRANSCRIPT_CLASS = [
   "[&_ol.legal]:list-none [&_ol.legal]:pl-0 [&_li>ol.legal]:pl-6 [&_ol.legal>li]:pl-0",
   "[&_ol.legal_.marker]:inline-block [&_ol.legal_.marker]:min-w-[2.2em]",
   "[&_:is(h2,h3,h4,h5,h6)]:scroll-mt-4",
+  // The heading a contents pick just jumped to: an outline (a shape, so it does not rely on
+  // colour) and a tint, for a moment. Nothing animates, so reduced motion needs no override.
+  "[&_[data-jump]]:rounded-sm [&_[data-jump]]:bg-accent [&_[data-jump]]:outline-3 [&_[data-jump]]:outline-offset-4 [&_[data-jump]]:outline-foreground",
 ].join(" ");
 
 /**
