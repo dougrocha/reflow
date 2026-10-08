@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from statistics import median
 
 from reflow.extract import SOFT_HYPHEN, Icon, Line, PageContent
-from reflow.extract.tables import TableData, aligned_tables, merge_tables
+from reflow.extract.tables import CODE_START, NUMBER, TableData, aligned_tables, merge_tables
 from reflow.leaders import is_contents_entry, parse_contents_entry
 from reflow.model import BBox, Node, Role, Source
 
@@ -371,26 +371,42 @@ def _numeral(text: str) -> int:
     return total
 
 
-def _shares_row(line: Line, page: PageContent) -> bool:
-    """Whether body text (not margin text: a footer beside the number is furniture too) sits
-    on the same row, in any column, as the line."""
+def _is_table_text(line: Line) -> bool:
+    """Margin text that is a table's, not a running head's: a figure (a value, a dash) or a
+    row that starts with a row code ("4000 Budget authority, gross"). "Chapter 13 How To…" and
+    "REPORT NO. 914 …" are running heads."""
+    text = " ".join(line.text.split())
+    return bool(NUMBER.match(text)) or bool(CODE_START.match(text))
+
+
+def _shares_row(line: Line, page: PageContent, furniture: Collection[int]) -> bool:
+    """Whether other text sits on the same row as the line, in any column: body text, or margin
+    text that is a table's (see _is_table_text: a value or a row code, as in a table row in the
+    bottom band, "4000 Budget authority … 7"). Running headers and footers (`furniture`), other
+    margin text (a page's own running head, which varies from page to page), rules, icons and
+    rotated stamps don't count."""
     return any(o is not line and o.top < line.bottom and line.top < o.bottom
-               and _margin_key(o, page.height) is None for o in page.lines)
+               and not o.rotated and any(ch.isalnum() for ch in o.text)
+               and id(o) not in furniture
+               and (_margin_key(o, page.height) is None or _is_table_text(o))
+               for o in page.lines)
 
 
-def _page_number_ids(pages: list[PageContent]) -> set[int]:
+def _page_number_ids(pages: list[PageContent], furniture: Collection[int] = ()) -> set[int]:
     """ids of the lines that print their own page's number. A page-number-shaped margin line
     alone on its row counts only if its value follows the page index: another page within
     PAGE_CHAIN pages prints the same offset (value - page) at the same height and edge
     distance. A table cell "1" or a stray publication number "501" on one page has no such
-    partner."""
+    partner. A number on a row with other text (a table row in the margin, "4000 Budget
+    authority, gross ... 7") is content, never a folio. `furniture` holds the ids of the
+    running headers and footers, which do not count as other text on the row."""
     # (page, offset, edge, line, bare): a folio-shaped margin line alone on its row. bare means
     # the line is nothing but the number, so only a bare one can be dropped as a page number.
     # edge is its distance from the nearer outer side, so facing pages' mirrored folios match.
     found: list[tuple[int, int, float, Line, bool]] = []
     for page in pages:
         for line in page.lines:
-            if _margin_key(line, page.height) is None or _shares_row(line, page):
+            if _margin_key(line, page.height) is None or _shares_row(line, page, furniture):
                 continue
             edge = min(line.x0, page.width - line.x1)
             text = line.text.strip()
@@ -488,7 +504,7 @@ def artifact_reasons(pages: list[PageContent], body: float | None = None) -> dic
                 continue  # the section's opening title: keep it once
             running[id(line)] = f"running header or footer, repeats on {repeats} pages"
 
-    numbers = _page_number_ids(pages)
+    numbers = _page_number_ids(pages, running)
     reasons: dict[int, str] = {}
     for page in pages:
         for line in page.lines:
