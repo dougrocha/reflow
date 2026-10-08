@@ -5,7 +5,7 @@
 // turned off or remapped, and a chord with modifiers is exempt. They match on KeyboardEvent.code
 // (the physical key), because Alt+Shift changes `key` on macOS (Option+V types a lozenge).
 
-export type ViewerShortcutId = "view" | "page" | "outline" | "next" | "prev" | "help";
+export type ViewerShortcutId = "view" | "page" | "outline" | "next" | "prev" | "find" | "help";
 
 export type ViewerShortcut = {
   id: ViewerShortcutId;
@@ -24,6 +24,7 @@ export const VIEWER_SHORTCUTS: ViewerShortcut[] = [
   { id: "outline", code: "KeyO", letter: "O", action: "Move to the contents (opens it on small screens)", inFields: true },
   { id: "next", code: "KeyN", letter: "N", action: "Next page", inFields: false },
   { id: "prev", code: "KeyB", letter: "B", action: "Previous page", inFields: false },
+  { id: "find", code: "KeyF", letter: "F", action: "Find in the document: move to the find box", inFields: true },
   { id: "help", code: "KeyK", letter: "K", action: "Show these keyboard shortcuts", inFields: true },
 ];
 
