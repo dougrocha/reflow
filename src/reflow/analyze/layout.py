@@ -2142,6 +2142,16 @@ def _attach_tables(nodes: list[Node], tables: list[TableData]) -> list[Node]:
                          and min(n.bbox[2], t.bbox[2]) > max(n.bbox[0], t.bbox[0])]
             above = [i for i in in_column if nodes[i].bbox[3] <= t.bbox[1] + 1]
             below = [i for i in in_column if nodes[i].bbox[1] >= t.bbox[1]]
+            # A block above that reaches well left of the table spans the columns (a page
+            # heading): a table at the top of a later column follows the columns left of it, so
+            # it goes before the first block below it instead. Only when every block between
+            # lies wholly left of the table: a wide title over a narrow table is not a column.
+            span = 0.25 * (t.bbox[2] - t.bbox[0])
+            if above and below and below[0] > above[-1] + 1 \
+                    and nodes[above[-1]].bbox[0] < t.bbox[0] - span \
+                    and all(n.bbox is None or n.bbox[2] <= t.bbox[0] + 1
+                            for n in nodes[above[-1] + 1:below[0]]):
+                above = []
             at = above[-1] + 1 if above else below[0] if below else len(nodes)
         nodes.insert(at, node)
     return nodes

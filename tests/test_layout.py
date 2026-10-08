@@ -1003,3 +1003,48 @@ def test_a_short_side_tab_is_furniture_even_on_one_page():
     tab = _rotated(1, 8, 300, "Pima County")
     assert artifact_reasons([_page(1, [tab, _span(72, 100, 100, "body")])])[id(tab)] == (
         "rotated text (margin stamp)")
+
+
+def test_a_table_atop_the_right_column_follows_the_left_column():
+    # Budget p473: a page heading across both columns, then the left column's text; the right
+    # column opens with a schedule continued from the page before. The table belongs after the
+    # left column, not between the page heading and the left column's first paragraph.
+    from reflow.analyze.layout import _attach_tables
+    from reflow.extract.tables import TableData
+    from reflow.model import Node
+    heading = Node(Role.H2, page=1, bbox=(200, 40, 410, 56), text="DEPARTMENT OF HOMELAND SECURITY")
+    left = [Node(Role.P, page=1, bbox=(36, 70 + 40 * i, 300, 100 + 40 * i), text=f"Left {i}")
+            for i in range(3)]
+    right = Node(Role.P, page=1, bbox=(312, 300, 576, 330), text="Right column text")
+    table = TableData(1, (312, 70, 576, 280), [["3200", "Obligated balance", "185", "98", "75"]] * 3,
+                      method="aligned", header_rows=0)
+    nodes = _attach_tables([heading, *left, right], [table])
+    assert [n.text if n.role != Role.TABLE else "table" for n in nodes] == [
+        heading.text, "Left 0", "Left 1", "Left 2", "table", "Right column text"]
+
+
+def test_a_table_under_a_heading_in_one_column_stays_under_it():
+    from reflow.analyze.layout import _attach_tables
+    from reflow.extract.tables import TableData
+    from reflow.model import Node
+    heading = Node(Role.H2, page=1, bbox=(36, 40, 300, 56), text="Schedule")
+    after = Node(Role.P, page=1, bbox=(36, 300, 576, 330), text="After")
+    table = TableData(1, (150, 70, 576, 280), [["3200", "Obligated balance", "185", "98", "75"]] * 3,
+                      method="aligned", header_rows=0)
+    nodes = _attach_tables([heading, after], [table])
+    assert [n.text if n.role != Role.TABLE else "table" for n in nodes] == ["Schedule", "table", "After"]
+
+
+def test_a_table_under_a_wide_title_stays_under_it_when_text_sits_beside_it():
+    # Census p34: a title wider than its table, and a label to the right of the table (not an
+    # earlier column): the table stays under its title.
+    from reflow.analyze.layout import _attach_tables
+    from reflow.extract.tables import TableData
+    from reflow.model import Node
+    title = Node(Role.H4, page=1, bbox=(53, 55, 320, 78), text="Title")
+    beside = Node(Role.P, page=1, bbox=(331, 82, 370, 92), text="Beside")
+    after = Node(Role.P, page=1, bbox=(57, 91, 381, 475), text="After")
+    table = TableData(1, (153, 80, 319, 475), [["1984", "160.2"]] * 3, method="aligned", header_rows=0)
+    nodes = _attach_tables([title, beside, after], [table])
+    assert [n.text if n.role != Role.TABLE else "table" for n in nodes] == [
+        "Title", "table", "Beside", "After"]
