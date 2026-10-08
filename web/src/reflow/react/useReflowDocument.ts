@@ -12,6 +12,11 @@ export type ReflowDocument = {
   pages: Record<number, string>;
   /** Load the chunk holding `page` (no-op if loaded or loading). Resolves when ready. */
   ensurePage: (page: number) => Promise<void>;
+  /**
+   * The per-page HTML of one chunk, fetched once and kept. Unlike ensurePage it does not put
+   * the pages on screen: find and the transcript download read chunks without mounting them.
+   */
+  readChunk: (href: string) => Promise<Map<number, string>>;
   /** Load every chunk, for find-in-page and screen-reader heading lists. */
   loadAll: () => Promise<void>;
   mode: ViewMode;
@@ -64,10 +69,20 @@ export function useReflowDocument(base: string): ReflowDocument {
     window.dispatchEvent(new Event(MODE_EVENT));
   }, []);
 
+  const chunkCache = useRef(new Map<string, Promise<Map<number, string>>>());
+  const readChunk = useCallback((href: string): Promise<Map<number, string>> => {
+    const cached = chunkCache.current.get(href);
+    if (cached) return cached;
+    const p = loadChunkPages(base, href);
+    chunkCache.current.set(href, p);
+    p.catch(() => chunkCache.current.delete(href)); // allow a retry
+    return p;
+  }, [base]);
+
   const loadChunk = useCallback((href: string): Promise<void> => {
     const existing = pending.current.get(href);
     if (existing) return existing;
-    const p = loadChunkPages(base, href)
+    const p = readChunk(href)
       .then((map) => setPages((prev) => ({ ...prev, ...Object.fromEntries(map) })))
       .catch((e) => {
         pending.current.delete(href); // allow a retry
@@ -75,7 +90,7 @@ export function useReflowDocument(base: string): ReflowDocument {
       });
     pending.current.set(href, p);
     return p;
-  }, [base]);
+  }, [readChunk]);
 
   const ensurePage = useCallback(async (page: number) => {
     const m = manifestRef.current;
@@ -89,5 +104,5 @@ export function useReflowDocument(base: string): ReflowDocument {
     for (const c of m.chunks) await loadChunk(c.href);
   }, [loadChunk]);
 
-  return { manifest, error, pages, ensurePage, loadAll, mode, setMode };
+  return { manifest, error, pages, ensurePage, readChunk, loadAll, mode, setMode };
 }
