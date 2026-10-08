@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { ArrowLeft, BookOpenText, Download, FileText, Keyboard, ListTree, Printer, X } from "lucide-react";
 import { resolve, type ManifestPage, type TocEntry } from "../core";
@@ -17,6 +17,9 @@ import { boxPercent, sectionRegion, type PageSource, type SourceRegion } from "@
 import { CARD_CLASS as CARD, TRANSCRIPT_CLASS as TRANSCRIPT } from "./transcript-style";
 import { ViewModeToggle } from "./ViewModeToggle";
 import { ShortcutsDialog } from "./ShortcutsDialog";
+import { FindBar } from "./FindBar";
+import { useFind } from "./useFind";
+import { clearMarks, markMatch } from "./find";
 import { shortcutFor } from "./shortcuts";
 
 type Props = {
@@ -102,6 +105,10 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
   const [contentsOpen, setContentsOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [findQuery, setFindQuery] = useState("");
+  const [findOpen, setFindOpen] = useState(false);
+  const [findFocus, setFindFocus] = useState(0);
+  const findInputRef = useRef<HTMLInputElement>(null);
   const [source, setSource] = useState<SourceView | null>(null);
   const intent = useRef<SwitchIntent | null>(null);
   const sourceCache = useRef(new Map<number, Promise<PageSource | null>>());
@@ -284,6 +291,49 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
     setMode("transcript");
   }, [setMode]);
 
+  // Find in the whole transcript (useFind reads every chunk's text, not into the page).
+  const getStartPage = useCallback(() => currentRef.current, []);
+  const find = useFind({ manifest, readChunk, query: findQuery, getStartPage, onAnnounce: say });
+
+  // Show the current match: on its page, in the transcript, wrapped in <mark>. Find searches the
+  // transcript, so a match found while the original pages are showing switches the view first.
+  const matchPage = find.position?.page;
+  const matchHtml = matchPage ? pages[matchPage] : undefined;
+  useEffect(() => {
+    const root = scroller.current;
+    if (!root) return;
+    clearMarks(root);
+    const pos = find.position;
+    if (!pos || !find.query) return;
+    if (mode !== "transcript") return;
+    if (matchHtml === undefined) { ensurePage(pos.page).catch(() => {}); return; }
+    const card = root.querySelector<HTMLElement>(`[data-page="${pos.page}"] [data-transcript]`);
+    const mark = card && markMatch(card, find.query, pos.nth);
+    if (!mark) return;
+    // A match inside a closed <details> would be hidden.
+    for (let d = mark.closest("details"); d; d = d.parentElement?.closest("details") ?? null) d.open = true;
+    pinned.current = pos.page;
+    currentRef.current = pos.page;
+    setCurrent(pos.page);
+    mark.scrollIntoView({ block: "center" });
+  }, [find.position, find.query, mode, matchHtml, ensurePage]);
+
+  // Find searches the transcript: typing or stepping while the original pages show switches back
+  // to it (the highlight is in the transcript's text). Switching by hand leaves the match alone.
+  const findInTranscript = useCallback(() => { if (mode !== "transcript") setMode("transcript"); }, [mode, setMode]);
+  const barFind = {
+    ...find,
+    next: () => { findInTranscript(); find.next(); },
+    prev: () => { findInTranscript(); find.prev(); },
+  };
+
+  // The find shortcut moves focus to the box once it is showing.
+  useEffect(() => {
+    if (!findFocus) return;
+    findInputRef.current?.focus();
+    findInputRef.current?.select();
+  }, [findFocus]);
+
   // Jump to the requested page once, when the manifest is in.
   useEffect(() => {
     if (!manifest || initialPage === undefined || initialDone.current) return;
@@ -392,6 +442,10 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
           }
           break;
         }
+        case "find":
+          setFindOpen(true);
+          setFindFocus((n) => n + 1);
+          break;
         case "help":
           setHelpOpen(true);
           break;
@@ -482,6 +536,9 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
           ]}
         />
         <PageJump current={current} count={manifest?.pageCount ?? 0} onGo={goTo} inputRef={pageInputRef} />
+        <FindBar value={findQuery} find={barFind}
+                 onChange={(v) => { if (v.trim()) findInTranscript(); setFindQuery(v); }}
+                 open={findOpen} onOpenChange={setFindOpen} inputRef={findInputRef} />
         <Button type="button" variant="outline" size="icon-lg" className="ml-auto"
                 aria-label="Keyboard shortcuts" aria-keyshortcuts="Alt+Shift+K"
                 onClick={() => setHelpOpen(true)}>
@@ -631,7 +688,7 @@ function PageSkeleton({ height, label }: { height: number; label: string }) {
 
 const SHOW_SOURCE_LABEL = "Show on page";
 
-function PageCard({ page, base, mode, html, count, contentWidth, canShowSource, onShowSource, source, onBack }: {
+const PageCard = memo(function PageCard({ page, base, mode, html, count, contentWidth, canShowSource, onShowSource, source, onBack }: {
   page: ManifestPage; base: string; mode: ViewMode; html: string | undefined; count: number;
   contentWidth: number;
   canShowSource: boolean;
@@ -713,11 +770,11 @@ function PageCard({ page, base, mode, html, count, contentWidth, canShowSource, 
         <PageSkeleton height={estimate - LABEL_PX} label={label} />
       ) : html.trim() ? (
         // Click delegation only: the injected buttons are the focusable controls.
-        <div ref={body} onClick={onTranscriptClick}
+        <div ref={body} data-transcript onClick={onTranscriptClick}
              className={cn(CARD, "p-[clamp(1rem,4vw,2.25rem)]", TRANSCRIPT)} dangerouslySetInnerHTML={{ __html: html }} />
       ) : (
         <p className={cn("m-0 p-6 text-muted-foreground italic", CARD)}>This page has no text.</p>
       )}
     </div>
   );
-}
+});
