@@ -1,6 +1,6 @@
 from conftest import make_text_pdf
-from reflow.analyze.layout import analyze, choose_title, join_lines, join_wrapped
-from reflow.extract import SOFT_HYPHEN, extract_pages
+from reflow.analyze.layout import PUA_BULLETS, analyze, choose_title, join_lines, join_wrapped, marker_of
+from reflow.extract import SOFT_HYPHEN, PageContent, extract_pages
 from reflow.model import Role
 
 
@@ -118,6 +118,44 @@ def test_lists(tmp_path):
     assert [l.attrs["ordered"] for l in lists] == [False, True]
     assert [c.text for c in lists[0].children] == ["Photo ID", "Proof of address"]
     assert [c.attrs["marker"] for c in lists[1].children] == ["1.", "2."]
+
+
+def test_symbol_and_wingdings_bullets_start_list_items():
+    nodes = analyze([PageContent(1, 612, 792, images=[], lines=[
+        _line(72, 100, " Perform the check"),
+        _line(72, 114, " Resolve the issues"),
+        _line(72, 128, " Update the plan"),
+    ])])
+    lists = [n for n in nodes if n.role == Role.LIST]
+    assert [c.text for c in lists[0].children] == [
+        "Perform the check", "Resolve the issues", "Update the plan"]
+    assert [c.attrs["marker"] for c in lists[0].children] == ["➢", "➢", "•"]
+    assert not lists[0].attrs["ordered"]
+
+
+def test_no_mapped_pua_bullet_survives_in_the_text():
+    nodes = analyze([PageContent(1, 612, 792, images=[], lines=[
+        _line(72, 100, "Tasks include  planning  review"),
+        _line(72, 114, "Unmapped  glyph stays put"),
+    ])])
+    texts = _texts(nodes)
+    assert not any("" in t for t in texts)
+    assert any("planning • review" in t for t in texts)
+    assert any("Unmapped  glyph stays put" in t for t in texts)
+
+
+def test_every_mapped_pua_glyph_is_a_bullet_marker():
+    for glyph in PUA_BULLETS.values():
+        marker = marker_of(f"{glyph} an item")
+        assert marker is not None and marker.kind == "bullet", glyph
+
+
+def _texts(nodes):
+    out = []
+    for n in nodes:
+        out += [n.text] if n.text else []
+        out += _texts(n.children)
+    return out
 
 
 def test_phone_area_codes_are_not_list_markers(tmp_path):
