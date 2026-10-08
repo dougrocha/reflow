@@ -9,6 +9,7 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from concurrent.futures import Executor, ThreadPoolExecutor
+from concurrent.futures.process import BrokenProcessPool, ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -237,6 +238,34 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
             **summary, "seconds": timings}
 
 
+class _PoolHolder:
+    """The one shared process pool, replaced if a worker crash breaks it."""
+
+    def __init__(self, jobs: int) -> None:
+        self._jobs = jobs
+        self._lock = threading.Lock()
+        self._pool: ProcessPoolExecutor | None = make_pool(jobs)
+        self._retired: list[ProcessPoolExecutor] = []
+
+    def get(self) -> ProcessPoolExecutor:
+        with self._lock:
+            if self._pool is None:
+                self._pool = make_pool(self._jobs)
+            return self._pool
+
+    def replace(self, broken: Executor | None) -> None:
+        with self._lock:
+            if self._pool is broken:  # another document may have replaced it already
+                self._retired.append(self._pool)
+                self._pool = None
+
+    def close(self) -> None:
+        with self._lock:
+            for pool in [self._pool, *self._retired]:
+                if pool is not None:
+                    pool.shutdown(wait=True, cancel_futures=True)
+
+
 @dataclass
 class DocResult:
     """The outcome of one document in convert_many: `summary` on success, else `error`."""
@@ -274,31 +303,39 @@ def convert_many(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_docs: int 
     `on_start(i)` / `on_done(i, result)` / `on_progress(i, stage, done, total)` are called from
     the document threads, `i` being the index in `docs`."""
     results: list[DocResult | None] = [None] * len(docs)
+    if options.get("engine", "heuristic") != "heuristic" or options.get("alt_text", "none") != "none":
+        max_docs = 1  # models in the parent (GPU memory, pdfium) are not made for two at once
+    holder = _PoolHolder(jobs) if jobs > 1 else None
 
-    def run(i: int, executor: Executor | None) -> None:
+    def run(i: int) -> None:
         pdf, out_dir = docs[i]
         if on_start:
             on_start(i)
+        pool = holder.get() if holder else None
         try:
             progress = (lambda *a: on_progress(i, *a)) if on_progress else None
-            summary = convert(pdf, out_dir, jobs=jobs, executor=executor, on_progress=progress,
+            summary = convert(pdf, out_dir, jobs=jobs, executor=pool, on_progress=progress,
                               **options)
             result = DocResult(pdf, out_dir, summary=summary)
         except Exception as e:  # noqa: BLE001 - reported per document
+            if isinstance(e, BrokenProcessPool) and holder:
+                # A worker died (crash, out of memory). The pool is unusable for everyone who
+                # was on it; the documents that start later get a fresh one.
+                holder.replace(pool)
+                e = BrokenProcessPool(f"a worker process crashed while converting {pdf.name}: {e}")
             result = DocResult(pdf, out_dir, error=e)
         results[i] = result
         if on_done:
             on_done(i, result)
 
-    if jobs <= 1:
+    if holder is None:
         for i in range(len(docs)):
-            run(i, None)
+            run(i)
     else:
-        pool = make_pool(jobs)
         try:
             with ThreadPoolExecutor(max_workers=max(1, max_docs)) as threads:
-                for f in [threads.submit(run, i, pool) for i in range(len(docs))]:
+                for f in [threads.submit(run, i) for i in range(len(docs))]:
                     f.result()
         finally:
-            pool.shutdown(wait=True, cancel_futures=True)
+            holder.close()
     return results  # type: ignore[return-value]
