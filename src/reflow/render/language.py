@@ -84,6 +84,8 @@ def script_of(ch: str) -> str | None:
     """The script of a letter, or None for anything that is not a letter."""
     if not ch.isalpha():
         return None
+    if ch < "Ͱ":  # below every script range in _SCRIPT_RANGES
+        return "latin"
     code = ord(ch)
     for name, ranges in _SCRIPT_RANGES:
         if any(lo <= code <= hi for lo, hi in ranges):
@@ -91,9 +93,15 @@ def script_of(ch: str) -> str | None:
     return "latin"
 
 
+_ASCII_LETTER = re.compile(r"[A-Za-z]")
+
+
 def count_scripts(texts: Iterable[str]) -> Counter:
     counts: Counter = Counter()
     for text in texts:
+        if text.isascii():  # most blocks: count their letters without a per-character loop
+            counts["latin"] += len(_ASCII_LETTER.findall(text))
+            continue
         for ch in text:
             script = script_of(ch)
             if script:
@@ -103,6 +111,8 @@ def count_scripts(texts: Iterable[str]) -> Counter:
 
 def is_rtl_text(text: str) -> bool:
     """True when the text's letters are mainly in a right-to-left script."""
+    if text.isascii():
+        return False
     counts = count_scripts([text])
     rtl = sum(counts[s] for s in RTL_SCRIPTS)
     return rtl > 0 and rtl > sum(counts.values()) - rtl
