@@ -782,3 +782,72 @@ def test_a_hyphen_at_a_line_end_does_not_join_the_line_of_another_column():
     blocks = make_blocks([left, right])
     assert [[l.text for l in b.lines] for b in blocks] == [["help make afford-"],
                                                           ["rural homes for people"]]
+
+
+def _index(entries):
+    """An index page: (x, top, text) entries at 8 pt, enough of them end in page numbers."""
+    return [(x, top, 8, text) for x, top, text in entries]
+
+
+def test_index_sub_entries_nest_under_their_main_entry(tmp_path):
+    # Main entries at x=72, sub-entries indented under them (p17 p138).
+    entries = [(72, 100, "Passive activity:"), (84, 110, "Losses 23"),
+               (72, 120, "Patents:"), (84, 130, "Royalties 72"), (84, 140, "Infringement 74"),
+               (72, 150, "Pass-through entities 102")]
+    entries += [(72, 160 + 10 * k, f"Entry number {k} {40 + k}") for k in range(6)]
+    nodes = layout(tmp_path, [_index(entries)])
+    (index,) = [n for n in nodes if n.role == Role.LIST]
+    assert [c.text for c in index.children][:3] == ["Passive activity:", "Patents:",
+                                                    "Pass-through entities 102"]
+    passive, patents = index.children[0], index.children[1]
+    assert [c.text for c in passive.children[0].children] == ["Losses 23"]
+    assert [c.text for c in patents.children[0].children] == ["Royalties 72", "Infringement 74"]
+
+
+def test_a_wrapped_index_entry_is_one_item(tmp_path):
+    # p17 p138: "Decedent's unrecovered" / "investment in 14" is one entry at the hanging indent.
+    entries = [(72, 100, "Decedent's unrecovered"), (84, 110, "investment in 14"),
+               (72, 120, "Benefits from previous"), (84, 130, "employer's plan 80")]
+    entries += [(72, 140 + 10 * k, f"Entry number {k} {40 + k}") for k in range(8)]
+    nodes = layout(tmp_path, [_index(entries)])
+    (index,) = [n for n in nodes if n.role == Role.LIST]
+    assert index.children[0].text == "Decedent's unrecovered investment in 14"
+    assert index.children[1].text == "Benefits from previous employer's plan 80"
+
+
+def test_lettered_sub_items_nest_under_their_number(tmp_path):
+    # p17 p25: 8. with lettered a./b. indented under it, then 9. with its own a./b.
+    nodes = layout(tmp_path, [[
+        (60, 100, 10, "8. If you lived with your spouse at any time"),
+        (72, 112, 10, "a. You can't claim the credit for the elderly, and"),
+        (72, 124, 10, "b. You must include in income a greater percentage."),
+        (60, 136, 10, "9. The following credits are reduced at income levels."),
+        (72, 148, 10, "a. The child tax credit and the credit for other dependents."),
+        (72, 160, 10, "b. The retirement savings contributions credit."),
+    ]])
+    (lst,) = [n for n in nodes if n.role == Role.LIST]
+    assert [c.attrs["marker"] for c in lst.children] == ["8.", "9."]
+    assert [s.attrs["marker"] for s in lst.children[0].children[0].children] == ["a.", "b."]
+    assert [s.attrs["marker"] for s in lst.children[1].children[0].children] == ["a.", "b."]
+
+
+def test_a_bare_number_continues_the_sentence_above_it(tmp_path):
+    # p17 p25: "See chapter 1 of Pub." / "519." is one sentence, not an orphan number.
+    nodes = layout(tmp_path, [[
+        body(100, "for the entire tax year. See chapter 1 of Pub."),
+        body(112, "519."),
+    ]])
+    assert [n.text for n in nodes] == ["for the entire tax year. See chapter 1 of Pub. 519."]
+
+
+def test_a_short_last_line_ends_the_paragraph(tmp_path):
+    # p17 p25: "...the return." is set short; "Nonresident alien..." starts a new paragraph.
+    nodes = layout(tmp_path, [[
+        body(100, "This is a long line of body text that runs across the full width of the column here."),
+        body(112, "Short last line ends here."),
+        body(124, "Nonresident alien starts the next paragraph and runs on."),
+    ]])
+    assert [n.text for n in nodes] == [
+        "This is a long line of body text that runs across the full width of the column here. "
+        "Short last line ends here.",
+        "Nonresident alien starts the next paragraph and runs on."]
