@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import shutil
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -119,35 +120,63 @@ class DocOutput:
 
 
 class Corpus:
-    """Converts documents on first use and keeps the results for the session."""
+    """Converts documents (all the ones a run needs at once, in `prepare`) and keeps the
+    results for the session."""
 
     def __init__(self) -> None:
         self._docs: dict[str, DocOutput] = {}
+        self._errors: dict[str, BaseException] = {}
 
     def doc(self, slug: str) -> DocOutput:
         if slug not in self._docs:
-            self._docs[slug] = DocOutput(slug, self.convert(slug))
+            if slug not in self._errors and not self._cached(slug):
+                self.prepare([slug])
+            if slug in self._errors:
+                raise RuntimeError(f"{slug}: conversion failed") from self._errors[slug]
+            self._docs[slug] = DocOutput(slug, self._path(slug))
         return self._docs[slug]
 
-    def convert(self, slug: str) -> Path:
-        """Return the cached conversion of `slug`, converting it first if the code or the
-        PDF has changed since it was made."""
-        from reflow.convert import convert as run_convert
-
-        pdf = REPO / DOCUMENTS[slug]
+    @staticmethod
+    def _key(slug: str) -> str:
         h = hashlib.sha256(code_hash().encode())
-        h.update(pdf.read_bytes())
-        key = h.hexdigest()[:16]
-        slug_dir = CACHE_ROOT / slug
-        out = slug_dir / key
-        if (out / "manifest.json").exists():
-            return out
-        tmp = slug_dir / f".{key}.tmp-{os.getpid()}"
-        shutil.rmtree(tmp, ignore_errors=True)
-        run_convert(pdf, tmp, page_images=False)
-        shutil.rmtree(out, ignore_errors=True)
-        tmp.rename(out)
-        for old in slug_dir.iterdir():
-            if old.is_dir() and old.name != key and not old.name.startswith("."):
-                shutil.rmtree(old, ignore_errors=True)
-        return out
+        h.update((REPO / DOCUMENTS[slug]).read_bytes())
+        return h.hexdigest()[:16]
+
+    def _path(self, slug: str) -> Path:
+        return CACHE_ROOT / slug / self._key(slug)
+
+    def _cached(self, slug: str) -> bool:
+        return (self._path(slug) / "manifest.json").exists()
+
+    def prepare(self, slugs: Iterable[str], *, jobs: int | None = None, max_docs: int = 2) -> None:
+        """Convert every document in `slugs` that is not cached (the cache is keyed by the code
+        and the PDF), `max_docs` at a time on one shared process pool. A document that fails is
+        remembered and raised when its tests ask for it, so the others still run."""
+        from reflow.convert import convert_many, default_jobs
+
+        todo = [s for s in dict.fromkeys(slugs) if s not in self._errors and not self._cached(s)]
+        if not todo:
+            return
+        # Biggest first, so the long documents don't start last and run alone at the end.
+        todo.sort(key=lambda s: (REPO / DOCUMENTS[s]).stat().st_size, reverse=True)
+        tmps = {}
+        for slug in todo:
+            slug_dir = CACHE_ROOT / slug
+            slug_dir.mkdir(parents=True, exist_ok=True)
+            tmps[slug] = slug_dir / f".{self._key(slug)}.tmp-{os.getpid()}"
+            shutil.rmtree(tmps[slug], ignore_errors=True)
+        results = convert_many([(REPO / DOCUMENTS[s], tmps[s]) for s in todo],
+                               jobs=jobs or default_jobs(), max_docs=max_docs, page_images=False)
+        for slug, result in zip(todo, results):
+            if not result.ok:
+                self._errors[slug] = result.error
+                shutil.rmtree(tmps[slug], ignore_errors=True)
+                continue
+            key = self._key(slug)
+            slug_dir = CACHE_ROOT / slug
+            out = slug_dir / key
+            shutil.rmtree(out, ignore_errors=True)
+            tmps[slug].rename(out)
+            for old in slug_dir.iterdir():
+                if old.is_dir() and old.name != key and not old.name.startswith("."):
+                    shutil.rmtree(old, ignore_errors=True)
