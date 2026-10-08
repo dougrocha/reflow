@@ -439,8 +439,9 @@ def _table(page: int, run: list[_Row], rules: Sequence[BBox]) -> TableData | Non
     if words_only and any(r.kind == "sub" for r in run):
         return None  # a line of its own inside a block of words: a list or a layout, not a table
     table_rows = sum(r.kind == "table" for r in run)
-    # Two lines of figures under a heading with a colon ("Total:") are a table: the heading
-    # labels them, so they need no year labels above them.
+    # Figures under a heading with a colon ("Total:", "Offsets against gross budget authority
+    # and outlays:") are a table: the heading labels them, so they need no year labels above
+    # them (a schedule that continues into the next column has none).
     short_block = lead_label and table_rows == 2 and len(run) == 2
     if len(run) < (2 if short_block else MIN_TABLE_ROWS) or table_rows < 2:
         return None
@@ -508,7 +509,7 @@ def _table(page: int, run: list[_Row], rules: Sequence[BBox]) -> TableData | Non
     if header_rows == 0 and grid and not any(_looks_numeric(v) for v in grid[0]):
         header_rows = 1
     labelled = any(grid[0][i] and cols[i].kind == "num" for i in range(len(cols))) if grid else False
-    if numeric and not short_block and (header_rows == 0 or not labelled):
+    if numeric and not lead_label and (header_rows == 0 or not labelled):
         return None  # figures with no label above them: not a table of figures
     bbox = (round(min(b[0] for b in boxes), 2), round(min(b[1] for b in boxes), 2),
             round(max(b[2] for b in boxes), 2), round(max(b[3] for b in boxes), 2))

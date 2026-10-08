@@ -255,3 +255,24 @@ def test_resnet_architecture_table_keeps_all_four_columns():
     assert rows == [["output map size", "32×32", "16×16", "8×8"],
                     ["# layers", "1+2n", "2n", "2n"],
                     ["# filters", "16", "32", "64"]]
+
+
+def test_figures_under_a_colon_heading_need_no_year_labels():
+    # A schedule that continues into the next column: no year labels above it, only the
+    # heading ending in a colon ("Offsets against gross budget authority and outlays:").
+    # A wide line across the page keeps the gap between the figure columns from reading as a
+    # layout gutter (see test_schedule_with_wrapped_label).
+    lines = [_text(36.0, 80.0, "Operating schedule of the agency, with its figures stated in millions of dollars for each year"),
+             _text(36.0, 88.0, "Operating schedule of the agency, with its figures stated in millions of dollars for each year")]
+    lines.append(_text(40.0, 100.0, "Offsets against gross budget authority and outlays:"))
+    rows = [("4030", "Federal sources", ("–211", "–325", "–331")),
+            ("4040", "Offsets, total", ("–301", "–325", "–331")),
+            ("4180", "Budget authority, net (total)", ("9,943", "9,866", "10,563"))]
+    for i, (code, label, values) in enumerate(rows):
+        y = 110.0 + 8 * i
+        lines += [_text(36.0, y, code), _text(58.0, y, label)]
+        lines += [_text(0, y, v, right=r) for v, r in zip(values, (234.0, 267.0, 300.0))]
+    [table] = aligned_tables(1, lines, PAGE_WIDTH)
+    assert table.rows[0] == ["4030", "Federal sources", "–211", "–325", "–331"]
+    assert table.rows[2] == ["4180", "Budget authority, net (total)", "9,943", "9,866", "10,563"]
+    assert table.header_rows == 0
