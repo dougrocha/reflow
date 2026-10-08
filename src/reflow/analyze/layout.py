@@ -1210,12 +1210,15 @@ def analyze(pages: list[PageContent],
         figures = [f for f in figure_boxes(page, lines, body, fig_why)
                    if not any(_overlap(f, t.bbox) > 0.5 * min(_area(f), _area(t.bbox))
                               for t in ruled)]
-        # Tables with no full grid: found from the text alignment outside figures and ruled tables.
+        # Tables with no full grid: found from the text alignment outside figures. Lines inside
+        # a ruled table stay in: a ruled table that is only partly ruled (its other columns
+        # unruled) is completed by the aligned table that covers it (see merge_tables).
         # Dashes and other lines with no letters or digits are artifacts, but a table's
         # "–" placeholder is cell text: they stay visible to the alignment step.
         glyphs = [l for l in page.lines if id(l) in artifacts
                   and reasons.get(id(l)) == "rule or icon, no letters or digits"]
-        text = [l for l in lines + glyphs if not any(_inside(l.bbox, f, slack=6) for f in figures)]
+        text = [l for l in page.lines if id(l) not in artifacts] + glyphs
+        text = [l for l in text if not any(_inside(l.bbox, f, slack=6) for f in figures)]
         rules = [d.bbox for d in page.drawings if d.rules]
         page_tables = merge_tables(ruled, aligned_tables(page.number, text, page.width, rules))
         lines = [l for l in lines if not any(_inside(l.bbox, t.bbox, slack=2) for t in page_tables)]
