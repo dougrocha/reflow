@@ -1072,6 +1072,31 @@ def test_a_roman_run_starting_at_i_is_numerals(tmp_path):
     assert [c.attrs["marker"] for c in sub.children] == ["(i)", "(ii)", "(iii)"]
 
 
+def test_capital_letter_before_a_roman_run_is_still_its_sibling(tmp_path):
+    # "(H)" then the indented numerals (i)-(iii), then "(I)" back at the level of "(H)": the
+    # letter guard must not read "(H)" as the letter before "(i)".
+    from reflow.analyze.layout import make_blocks
+    from reflow.extract import extract_pages
+    page = [[
+        (192, 100, 10, _long("(H) Proceedings exempt from initial disclosure, which are these:")),
+        (210, 112, 10, _long("(i) an action for review on an administrative record;")),
+        (210, 124, 10, _long("(ii) a forfeiture action in rem arising from a federal statute;")),
+        (210, 136, 10, _long("(iii) a petition for habeas corpus or any other proceeding;")),
+        (192, 148, 10, _long("(I) a different matter that stands at the same level;")),
+    ]]
+    # The numerals are roman, not letters: (i) follows an upper-case (H), not a lower-case (h).
+    blocks = make_blocks(next(extract_pages(make_text_pdf(tmp_path / "b.pdf", page))).lines)
+    kinds = {b.text[:4]: b.marker.kind for b in blocks if b.marker and b.text[:1] == "("}
+    assert kinds["(i) "] == kinds["(ii)"] == kinds["(iii"] == "roman"
+    assert kinds["(I) "] == "alpha"
+    (tmp_path / "l").mkdir()
+    nodes = layout(tmp_path / "l", page)
+    (top,) = [n for n in nodes if n.role == Role.LIST]
+    assert [c.attrs["marker"] for c in top.children] == ["(H)", "(I)"]
+    (sub,) = [c for c in top.children[0].children if c.role == Role.LIST]
+    assert [c.attrs["marker"] for c in sub.children] == ["(i)", "(ii)", "(iii)"]
+
+
 def test_a_legal_label_is_never_an_initial(tmp_path):
     assert marker_of("(A) In General. Except as exempted").initial is False
     assert marker_of("R. M. Hazen wrote").initial is True

@@ -1353,8 +1353,10 @@ def _resolve_romans(blocks: list[Block]) -> None:
             continue
         before, after = _neighbour_marker(blocks, i, -1), _neighbour_marker(blocks, i, 1)
         value = ROMAN_VALUES[letter]
-        if before is not None and before.kind == "alpha" and before.value == m.value - 1:
-            continue  # "(h)" then "(i)": the letters run on
+        same_case = before is not None and (before.text.strip("().").isupper()
+                                            == m.text.strip("().").isupper())
+        if same_case and before.kind == "alpha" and before.value == m.value - 1:
+            continue  # "(h)" then "(i)": the letters run on; "(H)" then "(i)" does not
         if (after is not None and after.kind == "roman" and after.value == value + 1) or \
                 (before is not None and before.kind == "roman" and before.value == value - 1):
             b.marker = Marker("roman", m.text, _roman(letter))
