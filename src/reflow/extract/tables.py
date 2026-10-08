@@ -163,15 +163,15 @@ def _cluster(values: Iterable[float], tol: float) -> list[list[float]]:
     return groups
 
 
-def _columns(cells: list[_Cell]) -> list[_Column]:
+def _columns(cells: list[_Cell], min_numbers: int = MIN_NUMBER_CELLS) -> list[_Column]:
     """Columns from the edges that repeat: right edges of numbers, left edges of labels. A
-    column needs at least two cells. Only cells of multi-cell rows define columns, so prose
-    lines don't make a column of their own."""
+    column needs at least two cells (`min_numbers` numbers, for a number column). Only cells of
+    multi-cell rows define columns, so prose lines don't make a column of their own."""
     columns: list[_Column] = []
     num = [c for c in cells if c.numeric]
     for group in _cluster((c.x1 for c in num), RIGHT_TOL):
         members = [c for c in num if group[0] - RIGHT_TOL <= c.x1 <= group[-1] + RIGHT_TOL]
-        if len(members) >= MIN_NUMBER_CELLS:
+        if len(members) >= min_numbers:
             columns.append(_Column("num", group, members))
     text = [c for c in cells if not c.numeric]
     for group in _cluster((c.x0 for c in text), LABEL_GROUP):
@@ -284,6 +284,8 @@ def _split_codes(lines: list[Line]) -> list[Line]:
         m = CODE_START.match(" ".join(line.text.split()))
         if m and YEAR_HEADING.match(" ".join(line.text.split())[m.end():]):
             m = None  # "2023 actual": a column heading, not a row code
+        if m and not " ".join(line.text.split())[m.end():][:1].isupper():
+            m = None  # "1992 and beyond …", "504 very low-income": running text, not a row
         if m and any(abs(line.x0 - e) <= CODE_COLUMN_TOL for e in edges):
             code = m.group(1)
             x1 = round(line.x0 + 0.56 * len(code) * line.size, 2)
@@ -323,19 +325,45 @@ def _region_tables(page: int, lines: list[Line], rules: Sequence[BBox]) -> list[
     return _runs(page, units, rules)
 
 
+def _label(row: _Row) -> _Cell | None:
+    """The row's label: its leftmost cell that is text, not a number (a row code is a number)."""
+    return min((c for c in row.cells if not c.numeric), key=lambda c: c.x0, default=None)
+
+
+def _values(row: _Row) -> list[_Cell]:
+    """Numbers to the right of the label: the figures of the row. A row code sits left of it."""
+    label = _label(row)
+    return [c for c in row.cells if c.numeric and label is not None and c.x0 > label.x1]
+
+
 def _wraps_row(row: _Row, above: _Row) -> bool:
-    """A row whose label starts in lower case, right under a row with a label at the same left
-    edge: the second line of that label, with values beside it."""
-    lead = min(row.cells, key=lambda c: c.x0)
-    above_lead = min(above.cells, key=lambda c: c.x0)
-    if not lead.text[:1].islower() or LIST_LABEL.match(lead.text):
+    """A row that is the second line of the label above it, with its values beside it. Two
+    shapes: a line that starts in lower case under a label (values or not), or, with values on
+    this line only, a label that starts in capitals under a label-only row of the table (a
+    label that wraps before its figures: "Section 514 … Revitalization" / "Modifications 8")."""
+    label, above_label = _label(row), _label(above)
+    if label is None or above_label is None or LIST_LABEL.match(label.text):
         return False  # "b. So-called trust …" is a list item, not a wrapped label
-    if above.kind not in ("table", "sub", "cont") or above_lead.numeric:
+    if above.kind not in ("table", "sub", "cont"):
         return False
-    if abs(lead.x0 - above_lead.x0) > LABEL_GROUP:
+    if abs(label.x0 - above_label.x0) > LABEL_GROUP:
         return False
     gap = row.top - above.bottom
-    return gap <= 0.6 * max(lead.height, above.height)
+    if gap > 0.6 * max(label.height, above.height):
+        return False
+    lead_above = min(above.cells, key=lambda c: c.x0)
+    if label.text[:1].islower():
+        # A lower-case line continues a label. Under a row with figures, only a label of its own does.
+        return not lead_above.numeric or not _values(above)
+    # Capitals: only under a label-only table row (a row code and a label, no figures), when
+    # this line has the figures and no row code of its own (a code starts a new row), and the
+    # first line does not end a clause.
+    if above.kind != "table" or any(c.x0 > above_label.x1 for c in above.cells) \
+            or not _values(row):
+        return False  # the row above has no cell beside its label
+    if any(c.numeric and c.x0 < label.x0 for c in row.cells):
+        return False
+    return not above_label.text.rstrip().endswith((":", ".", ";"))
 
 
 def _is_heading(cell: _Cell) -> bool:
@@ -401,6 +429,8 @@ def _is_schedule_header(row: _Row) -> bool:
 
 
 def _table(page: int, run: list[_Row], rules: Sequence[BBox]) -> TableData | None:
+    # A heading ending in a colon ("Total:") over the figures labels them.
+    lead_label = bool(run) and run[0].kind == "sub" and run[0].cells[0].text.endswith(":")
     while run and run[0].kind == "sub":
         run = run[1:]
     while run and run[-1].kind == "sub":
@@ -408,15 +438,23 @@ def _table(page: int, run: list[_Row], rules: Sequence[BBox]) -> TableData | Non
     words_only = not any(c.numeric for r in run for c in r.cells)
     if words_only and any(r.kind == "sub" for r in run):
         return None  # a line of its own inside a block of words: a list or a layout, not a table
-    if len(run) < MIN_TABLE_ROWS or sum(r.kind == "table" for r in run) < 2:
+    table_rows = sum(r.kind == "table" for r in run)
+    # Figures under a heading with a colon ("Total:", "Offsets against gross budget authority
+    # and outlays:") are a table: the heading labels them, so they need no year labels above
+    # them (a schedule that continues into the next column has none).
+    short_block = lead_label and table_rows == 2 and len(run) == 2
+    if len(run) < (2 if short_block else MIN_TABLE_ROWS) or table_rows < 2:
         return None
     if words_only and len(run) < MIN_WORD_TABLE_ROWS:
         return None  # a short block of words in two columns is a layout, not a table
-    table_rows = sum(r.kind == "table" for r in run)
-    columns = _columns([c for r in run if r.kind == "table" for c in r.cells])
+    # Figures on a wrapped line of a row (its extra cells) define columns too: a label that
+    # wraps before its figures puts them on the wrapped line.
+    columns = _columns([c for r in run if r.kind == "table"
+                        for c in r.cells + [e for e in r.extra if e.numeric]])
     # A number column is a column of figures: filled in a fair share of the rows. Stray
     # numbers at a line end (footnotes, years, list numbers) don't make one.
-    need = max(MIN_NUMBER_CELLS + 1, MIN_NUMBER_SHARE * table_rows)
+    need = MIN_NUMBER_CELLS if short_block else max(MIN_NUMBER_CELLS + 1,
+                                                   MIN_NUMBER_SHARE * table_rows)
     # A sparse number column is kept when the heading row labels it (a year with few values).
     heading = [c for c in run[0].cells if not c.numeric] if not any(
         c.numeric for c in run[0].cells) else []
@@ -453,7 +491,7 @@ def _table(page: int, run: list[_Row], rules: Sequence[BBox]) -> TableData | Non
             boxes += [c.line.bbox for c in cs]
         grid.append(line)
     if _looks_like_prose(run, grid) or _looks_like_contacts(grid) or _looks_like_index(grid) \
-            or _looks_like_bullets(grid):
+            or _looks_like_bullets(grid) or _looks_like_merged_values(grid):
         return None
     cells_total = sum(len(line) for line in grid)
     if cells_total and sum(1 for line in grid for t in line if t) < MIN_FILL * cells_total:
@@ -471,7 +509,7 @@ def _table(page: int, run: list[_Row], rules: Sequence[BBox]) -> TableData | Non
     if header_rows == 0 and grid and not any(_looks_numeric(v) for v in grid[0]):
         header_rows = 1
     labelled = any(grid[0][i] and cols[i].kind == "num" for i in range(len(cols))) if grid else False
-    if numeric and (header_rows == 0 or not labelled):
+    if numeric and not lead_label and (header_rows == 0 or not labelled):
         return None  # figures with no label above them: not a table of figures
     bbox = (round(min(b[0] for b in boxes), 2), round(min(b[1] for b in boxes), 2),
             round(max(b[2] for b in boxes), 2), round(max(b[3] for b in boxes), 2))
@@ -521,6 +559,17 @@ def _looks_like_index(grid: list[list[str | None]]) -> bool:
     """An index or listing: entries with dot leaders and page numbers. Leaders at the end of a
     label are cut before the cell is built, so a leader still in a cell is an entry, not data."""
     return any(t and INDEX_LEADER.search(t) for line in grid for t in line)
+
+
+def _looks_like_merged_values(grid: list[list[str | None]]) -> bool:
+    """A cell that holds several figures and nothing else ("41.5 48.4 49.9 51.1 53.8"): the
+    columns of a row were read as one line, so the table's structure is not known."""
+    for line in grid:
+        for t in line:
+            words = t.split() if t else []
+            if len(words) >= 3 and all(NUMBER.match(w) for w in words):
+                return True
+    return False
 
 
 def _looks_like_bullets(grid: list[list[str | None]]) -> bool:

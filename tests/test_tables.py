@@ -154,3 +154,125 @@ def test_a_label_running_into_a_number_column_loses_no_text():
     tables = aligned_tables(1, lines, PAGE_WIDTH)
     kept = " ".join(c or "" for t in tables for row in t.rows for c in row)
     assert "13,360,421" in kept or tables == []
+
+
+def _schedule_with_wrapped_label(next_line_code=False):
+    """A schedule whose row 0004 wraps: its label's first line holds no figures, and its second
+    line ("Activities") carries them. Row spacing is 8 points, as in _schedule. With
+    `next_line_code`, the second line is a row of its own ("0005") and 0004 keeps no figures."""
+    # A heading line across the table keeps the gap between the 2023 and 2024 columns from
+    # reading as a layout gutter (a schedule's dot leaders do that in print).
+    lines = [_text(36.0, 90.0, "Operating schedule of the agency, with its figures stated in millions of dollars for each year")]
+    lines += [_text(36.0, 100.0, "Identification code 017–1106")]
+    lines += [_text(0, 100.0, h, right=r) for h, r in zip(("2023 actual", "2024 est.", "2025 est."),
+                                                          (234.0, 267.0, 300.0))]
+    lines += [_text(36.0, 110.0, "0001"), _text(58.0, 110.0, "Operating forces")]
+    lines += [_text(0, 110.0, v, right=r) for v, r in zip(("8,268", "8,569", "8,869"),
+                                                          (234.0, 267.0, 300.0))]
+    lines += [_text(36.0, 118.0, "0004"), _text(58.0, 118.0, "Administration and Service-wide")]
+    if next_line_code:
+        lines += [_text(36.0, 126.0, "0005"), _text(58.0, 126.0, "Training and recruiting")]
+        lines += [_text(0, 126.0, v, right=r) for v, r in zip(("1,082", "1,129", "1,090"),
+                                                              (234.0, 267.0, 300.0))]
+    else:
+        lines.append(_text(62.0, 126.0, "Activities"))
+        lines += [_text(0, 126.0, v, right=r) for v, r in zip(("612", "585", "603"),
+                                                              (234.0, 267.0, 300.0))]
+    return lines
+
+
+def test_wrapped_label_takes_the_figures_of_its_second_line():
+    [table] = aligned_tables(1, _schedule_with_wrapped_label(), PAGE_WIDTH)
+    rows = table.rows
+    assert ["0004", "Administration and Service-wide Activities", "612", "585", "603"] in rows
+    # The first line of the label holds no figure, so nothing is left on a row of its own.
+    assert all(any(c for c in row) for row in rows)
+
+
+def test_a_row_code_on_the_next_line_starts_a_new_row():
+    # "0005" starts its own row, so the label above keeps no figures and stays a row of its own.
+    [table] = aligned_tables(1, _schedule_with_wrapped_label(next_line_code=True), PAGE_WIDTH)
+    rows = table.rows
+    assert ["0004", "Administration and Service-wide", "", "", ""] in rows
+    assert any(row[0] == "0005" for row in rows)
+
+
+def test_heading_with_a_colon_labels_two_lines_of_figures():
+    # A "Total:" block: two lines of figures under a heading, with no year labels above them.
+    lines = [_text(40.0, 100.0, "Total:")]
+    lines.append(_text(50.0, 110.0, "Budget Authority " + "." * 30))
+    lines.append(_text(50.0, 120.0, "Outlays " + "." * 30))
+    for y, values in ((110.0, ("755", "1,018", "1,855")), (120.0, ("732", "1,024", "1,789"))):
+        lines += [_text(0, y, v, right=r) for v, r in zip(values, (234.0, 267.0, 300.0))]
+    [table] = aligned_tables(1, lines, PAGE_WIDTH)
+    assert table.rows == [["Budget Authority", "755", "1,018", "1,855"],
+                          ["Outlays", "732", "1,024", "1,789"]]
+
+
+def test_two_figure_lines_without_a_heading_are_not_a_table():
+    lines = [_text(50.0, 110.0, "Budget Authority " + "." * 30)]
+    lines.append(_text(50.0, 120.0, "Outlays " + "." * 30))
+    for y, values in ((110.0, ("755", "1,018", "1,855")), (120.0, ("732", "1,024", "1,789"))):
+        lines += [_text(0, y, v, right=r) for v, r in zip(values, (234.0, 267.0, 300.0))]
+    assert aligned_tables(1, lines, PAGE_WIDTH) == []
+
+
+def test_running_text_that_starts_with_a_number_is_not_a_row_code():
+    # "1992 and beyond …" in running text: the line is prose, not a row with a code.
+    lines = [_text(40.0, 100.0 + 10 * i, f"1992 and beyond line {i}", size=7.0)
+             for i in range(3)]
+    lines += [_text(40.0, 130.0, "Object Classification", size=7.0)]
+    from reflow.extract.tables import _split_codes
+    split = _split_codes(lines)
+    assert [l.text for l in split] == [l.text for l in lines]
+
+
+def test_resnet_architecture_table_keeps_all_four_columns():
+    # Synthetic copy of the layout of resnet p.7 (positions from the page): a label column and
+    # three figure columns, with no rules of its own. A partial ruled table (2 × 2, from its
+    # vertical rules) covers the middle of it; the aligned table covers the whole grid and
+    # replaces the ruled one. Lost columns here mean the aligned lines were withheld.
+    from reflow.analyze.layout import analyze
+    from reflow.extract import Drawing, PageContent
+    from reflow.model import Role
+    # (x0, x1, top, text), size 9
+    cells = [(82.17, 138.95, 635.30, "output map size"), (155.29, 180.39, 634.70, "32×32"),
+             (196.73, 221.83, 634.70, "16×16"), (238.17, 254.30, 634.70, "8×8"),
+             (96.49, 124.63, 647.76, "# layers"), (158.05, 177.63, 647.66, "1+2n"),
+             (204.26, 214.30, 647.66, "2n"), (241.22, 251.26, 647.66, "2n"),
+             (96.99, 124.14, 659.81, "# filters"), (163.36, 172.33, 659.80, "16"),
+             (204.80, 213.76, 659.86, "32"), (241.75, 250.72, 659.80, "64")]
+    lines = [Line(1, (x0, top, x1, top + 8.07), text, 9.0, False, False, "Helvetica")
+             for x0, x1, top, text in cells]
+    ruled = TableData(1, (147.12, 632.79, 230.0, 669.75),
+                      [["32×32", "16×16"], ["1+2n 16", "2n 32"]], method="ruled")
+    # The page's rules frame the grid (its horizontal rules): a words-and-figures table with
+    # no numbers in full columns counts only when rules frame it.
+    rules = [Drawing((82.0, 633.0, 255.0, 669.0), paths=6, rules=6)]
+    page = PageContent(1, PAGE_WIDTH, 792.0, lines, [], rules)
+    [table] = [n for n in analyze([page], {1: [ruled]}) if n.role == Role.TABLE]
+    rows = [[c.text for c in tr.children] for tr in table.children]
+    assert rows == [["output map size", "32×32", "16×16", "8×8"],
+                    ["# layers", "1+2n", "2n", "2n"],
+                    ["# filters", "16", "32", "64"]]
+
+
+def test_figures_under_a_colon_heading_need_no_year_labels():
+    # A schedule that continues into the next column: no year labels above it, only the
+    # heading ending in a colon ("Offsets against gross budget authority and outlays:").
+    # A wide line across the page keeps the gap between the figure columns from reading as a
+    # layout gutter (see test_schedule_with_wrapped_label).
+    lines = [_text(36.0, 80.0, "Operating schedule of the agency, with its figures stated in millions of dollars for each year"),
+             _text(36.0, 88.0, "Operating schedule of the agency, with its figures stated in millions of dollars for each year")]
+    lines.append(_text(40.0, 100.0, "Offsets against gross budget authority and outlays:"))
+    rows = [("4030", "Federal sources", ("–211", "–325", "–331")),
+            ("4040", "Offsets, total", ("–301", "–325", "–331")),
+            ("4180", "Budget authority, net (total)", ("9,943", "9,866", "10,563"))]
+    for i, (code, label, values) in enumerate(rows):
+        y = 110.0 + 8 * i
+        lines += [_text(36.0, y, code), _text(58.0, y, label)]
+        lines += [_text(0, y, v, right=r) for v, r in zip(values, (234.0, 267.0, 300.0))]
+    [table] = aligned_tables(1, lines, PAGE_WIDTH)
+    assert table.rows[0] == ["4030", "Federal sources", "–211", "–325", "–331"]
+    assert table.rows[2] == ["4180", "Budget authority, net (total)", "9,943", "9,866", "10,563"]
+    assert table.header_rows == 0
