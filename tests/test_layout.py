@@ -812,6 +812,16 @@ def test_form_row_across_a_clean_gutter_reads_together():
         + [f"right column line {i} of prose" for i in range(6)])
 
 
+def test_a_label_beside_a_wrapped_line_is_not_read_inside_the_sentence():
+    # p17 p43: a flowchart's "No" sits on the baseline of a box's wrapped line "withholding and
+    # refundable", but the box's sentence goes on below it: "No" is not read in its middle.
+    left = [_span(40, 290, 124 + 12 * i, f"left column line {i} of prose") for i in range(8)]
+    right = [_span(316, 560, 124 + 12 * i, f"right column line {i} of prose") for i in range(6)]
+    box = [_span(40, 160, 216, "withholding and refundable"), _span(40, 150, 228, "credits be at least")]
+    order = _order(left + right + box + [_span(400, 412, 216, "No")])
+    assert order.index("credits be at least") == order.index("withholding and refundable") + 1
+
+
 def test_directory_rows_across_the_gutter_keep_their_columns():
     # Short lines of two directory columns share baselines, but each right line has a right-hand
     # neighbour above and below it: no row is joined, the columns read one after the other.
