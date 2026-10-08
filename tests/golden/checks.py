@@ -1,0 +1,364 @@
+"""Assertion checks for golden pages.
+
+A golden page is a converted page of HTML (the `<div class="pg" data-page=N>` element
+written by reflow) plus the page's text layer from the PDF. Checks are deliberately
+about structure and words, never about exact markup, so a legitimate improvement only
+breaks the goldens that describe what was wrong before.
+
+Stdlib only: the HTML is parsed with html.parser into a small tree of Node objects.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import dataclass
+from html.parser import HTMLParser
+from typing import Callable, Iterator
+
+VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta",
+        "source", "track", "wbr"}
+# Inline elements do not separate words; every other element does.
+INLINE = {"a", "abbr", "b", "bdi", "bdo", "cite", "code", "data", "dfn", "em", "i", "kbd",
+          "mark", "q", "s", "samp", "small", "span", "strong", "sub", "sup", "time", "u",
+          "var"}
+# Elements that count as one "block" for same_block: the words of one cell, line or
+# paragraph. Rows (tr) are checked separately so a table row is one block too.
+BLOCK = {"p", "li", "h1", "h2", "h3", "h4", "h5", "h6", "td", "th", "caption", "figcaption",
+         "dt", "dd"}
+HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
+
+
+class Node:
+    __slots__ = ("tag", "attrs", "children")
+
+    def __init__(self, tag: str, attrs: dict[str, str]):
+        self.tag = tag
+        self.attrs = attrs
+        self.children: list[Node | str] = []
+
+    def walk(self) -> Iterator["Node"]:
+        """Every element below this one, in document order."""
+        for c in self.children:
+            if isinstance(c, Node):
+                yield c
+                yield from c.walk()
+
+    def find_all(self, *tags: str) -> list["Node"]:
+        return [n for n in self.walk() if n.tag in tags]
+
+    def has_class(self, name: str) -> bool:
+        return name in self.attrs.get("class", "").split()
+
+
+class _Builder(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.root = Node("#root", {})
+        self.stack = [self.root]
+
+    def handle_starttag(self, tag, attrs):
+        node = Node(tag, {k: (v or "") for k, v in attrs})
+        self.stack[-1].children.append(node)
+        if tag not in VOID:
+            self.stack.append(node)
+
+    def handle_startendtag(self, tag, attrs):
+        self.stack[-1].children.append(Node(tag, {k: (v or "") for k, v in attrs}))
+
+    def handle_endtag(self, tag):
+        for i in range(len(self.stack) - 1, 0, -1):
+            if self.stack[i].tag == tag:
+                del self.stack[i:]
+                return
+        # An end tag with no open element is ignored, as browsers do.
+
+    def handle_data(self, data):
+        self.stack[-1].children.append(data)
+
+
+def parse_html(html: str) -> Node:
+    b = _Builder()
+    b.feed(html)
+    b.close()
+    return b.root
+
+
+_QUOTES = str.maketrans({"‘": "'", "’": "'", "“": '"', "”": '"'})
+
+
+def norm(s: str) -> str:
+    """Whitespace-collapsed, quote-folded form used for every text comparison."""
+    s = unicodedata.normalize("NFC", s).translate(_QUOTES)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def text_of(node: Node, skip: Callable[[Node], bool] | None = None) -> str:
+    """Words of a node. Block elements are separated by spaces, inline ones are not."""
+    pieces: list[str] = []
+
+    def walk(n: Node) -> None:
+        for c in n.children:
+            if isinstance(c, str):
+                pieces.append(c)
+            elif skip is None or not skip(c):
+                if c.tag in INLINE:
+                    walk(c)
+                else:
+                    pieces.append(" ")
+                    walk(c)
+                    pieces.append(" ")
+
+    walk(node)
+    return norm("".join(pieces))
+
+
+def _is_label(n: Node) -> bool:
+    return n.has_class("pg-label")
+
+
+def page_text(pg: Node) -> str:
+    return text_of(pg, skip=_is_label)
+
+
+def page_tokens(text: str) -> list[str]:
+    """Word tokens, as used for word recall: NFKC, soft hyphens and line-end hyphens removed."""
+    s = unicodedata.normalize("NFKC", text).replace("­", "")
+    # A word hyphenated at a line end is one word; pdfium writes CRLF line ends.
+    s = re.sub(r"-\r?\n", "", s).replace("\r", "\n")
+    return re.findall(r"[^\W_]+", s.lower())
+
+
+def recall(pdf_text: str, html_text: str) -> float:
+    """Share of the PDF's words that the page transcript contains (multiset overlap)."""
+    from collections import Counter
+
+    pt = page_tokens(pdf_text)
+    if not pt:
+        return 100.0
+    hc = Counter(page_tokens(html_text))
+    pc = Counter(pt)
+    return round(sum((pc & hc).values()) / len(pt) * 100, 2)
+
+
+def _block_contains(block: Node, *needles: str) -> bool:
+    t = text_of(block, skip=_is_label)
+    return all(n in t for n in needles)
+
+
+@dataclass
+class Assertion:
+    """One check from a spec file. `xfail` holds the reason when the check is a known open
+    defect; the runner then expects it to fail (strict xfail), so a fix shows as XPASS."""
+
+    check: str
+    value: object
+    xfail: str | None = None
+    why: str | None = None
+    index: int = 0
+    spec_id: str = ""
+
+
+class CheckFailed(AssertionError):
+    pass
+
+
+def _fail(msg: str) -> None:
+    raise CheckFailed(msg)
+
+
+def run_check(a: Assertion, pg: Node, pdf_text: Callable[[], str]) -> None:
+    """Raise CheckFailed (an AssertionError) unless the assertion holds on the page."""
+    fn = CHECKS.get(a.check)
+    if fn is None:
+        raise ValueError(f"unknown check {a.check!r}")
+    fn(a.value, pg, pdf_text)
+
+
+def _min_recall(value, pg, pdf_text):
+    got = recall(pdf_text(), page_text(pg))
+    if got < float(value):
+        _fail(f"word recall {got} < floor {value}")
+
+
+def _contains(values, pg, pdf_text):
+    t = page_text(pg)
+    for s in values:
+        if norm(s) not in t:
+            _fail(f"text not on page: {s!r}")
+
+
+def _contains_in_order(values, pg, pdf_text):
+    t = page_text(pg)
+    pos = 0
+    prev = None
+    for s in values:
+        i = t.find(norm(s), pos)
+        if i < 0:
+            if t.find(norm(s)) >= 0:
+                _fail(f"out of order: {s!r} is on the page only before {prev!r}")
+            _fail(f"text not on page: {s!r}" + (f" (after {prev!r})" if prev else ""))
+        pos = i + len(norm(s))
+        prev = s
+
+
+def _no_text(values, pg, pdf_text):
+    t = page_text(pg)
+    for s in values:
+        if norm(s) in t:
+            i = t.find(norm(s))
+            _fail(f"forbidden text {s!r} at: ...{t[max(0, i - 40):i + len(s) + 40]}...")
+
+
+def _same_block(pairs, pg, pdf_text):
+    blocks = [n for n in pg.walk() if n.tag in BLOCK or n.tag == "tr"]
+    for a, b in pairs:
+        a, b = norm(a), norm(b)
+        if not any(_block_contains(n, a, b) for n in blocks):
+            where = [n for n in blocks if _block_contains(n, a)]
+            hint = (f"{a!r} is in {len(where)} block(s) but none holds {b!r} too"
+                    if where else f"{a!r} is not in any block")
+            _fail(f"not in one block/row: {a!r} / {b!r} ({hint})")
+
+
+def _same_entry(pairs, pg, pdf_text):
+    """A heading that holds `name` is followed, before the next heading, by `text`. This is
+    the "same entry" test for a directory listing: the provider's name (a heading) and its
+    address (the paragraphs under it) belong together, even though they are separate blocks."""
+    flow = [n for n in pg.walk() if n.tag in BLOCK or n.tag == "tr"]
+    sections: list[tuple[str, list[str]]] = []
+    for n in flow:
+        if n.tag in HEADINGS:
+            sections.append((norm(text_of(n, _is_label)), []))
+        elif sections:
+            sections[-1][1].append(text_of(n, _is_label))
+    for name, text in pairs:
+        name, text = norm(name), norm(text)
+        heads = [s for s in sections if name in s[0]]
+        if not heads:
+            _fail(f"no heading holds {name!r}")
+        if not any(text in " ".join(body) for _, body in heads):
+            _fail(f"{text!r} does not follow the heading {name!r} before the next heading")
+
+
+def _separate_blocks(pairs, pg, pdf_text):
+    blocks = [n for n in pg.walk() if n.tag in BLOCK or n.tag == "tr"]
+    for a, b in pairs:
+        a, b = norm(a), norm(b)
+        if any(_block_contains(n, a, b) for n in blocks):
+            _fail(f"{a!r} and {b!r} share one block, but they are separate entries")
+
+
+def _heading(spec, pg, pdf_text):
+    """A heading whose text equals `text` (or contains it, with "contains": true), at a level
+    in `levels`."""
+    text = norm(spec["text"])
+    lo, hi = spec.get("levels", [1, 6])
+    if spec.get("contains"):
+        hits = [n for n in pg.find_all(*HEADINGS) if text in norm(text_of(n, _is_label))]
+    else:
+        hits = [n for n in pg.find_all(*HEADINGS) if norm(text_of(n, _is_label)) == text]
+    if not hits:
+        _fail(f"no heading with text {text!r}")
+    levels = [int(n.tag[1]) for n in hits]
+    if not any(lo <= lv <= hi for lv in levels):
+        _fail(f"heading {text!r} is at level {levels}, expected {lo}-{hi}")
+
+
+def _not_heading(values, pg, pdf_text):
+    heads = {norm(text_of(n, _is_label)) for n in pg.find_all(*HEADINGS)}
+    for s in values:
+        if norm(s) in heads:
+            _fail(f"{norm(s)!r} is a heading but must be body text")
+
+
+def _max_headings(value, pg, pdf_text):
+    n = len(pg.find_all(*HEADINGS))
+    if n > int(value):
+        _fail(f"{n} headings, at most {value} expected")
+
+
+def _count(tag: str, label: str):
+    def check(value, pg, pdf_text):
+        n = len(pg.find_all(tag))
+        if n != int(value):
+            _fail(f"{n} {label} on the page, expected {value}")
+    return check
+
+
+def _table(spec, pg, pdf_text):
+    rows_min, cols_min = spec.get("rows", 1), spec.get("cols", 1)
+    cells = [norm(c) for c in spec.get("cells", [])]
+    tables = pg.find_all("table")
+    if not tables:
+        _fail("no table on the page")
+    best = None
+    for t in tables:
+        trs = t.find_all("tr")
+        cols = max((len([c for c in tr.children if isinstance(c, Node)
+                         and c.tag in ("td", "th")]) for tr in trs), default=0)
+        texts = {norm(text_of(c)) for c in t.find_all("td", "th")}
+        missing = [c for c in cells if c not in texts]
+        ok_shape = len(trs) >= rows_min and cols >= cols_min
+        if ok_shape and not missing:
+            return
+        if best is None or len(missing) < len(best[2]):
+            best = (len(trs), cols, missing)
+    rows, cols, missing = best
+    _fail(f"no table with {rows_min}x{cols_min} holding all cells; closest: {rows} rows, "
+          f"{cols} cols, missing cells {missing}")
+
+
+def _list_items(spec, pg, pdf_text):
+    items = [norm(s) for s in spec["items"]]
+    want = spec.get("ordered")
+    for lst in pg.find_all("ul", "ol"):
+        if want is not None and (lst.tag == "ol") != bool(want):
+            continue
+        lis = [norm(text_of(li)) for li in lst.children if isinstance(li, Node) and li.tag == "li"]
+        if _is_subsequence(items, lis):
+            return
+    _fail(f"no list with items {items} in order")
+
+
+def _nested_list(spec, pg, pdf_text):
+    parent, items = norm(spec["parent"]), [norm(s) for s in spec["items"]]
+    for li in pg.find_all("li"):
+        own = text_of(li, skip=lambda c: c.tag in ("ul", "ol"))
+        if not own.startswith(parent):
+            continue
+        for sub in li.children:
+            if isinstance(sub, Node) and sub.tag in ("ul", "ol"):
+                lis = [norm(text_of(x)) for x in sub.children
+                       if isinstance(x, Node) and x.tag == "li"]
+                if _is_subsequence(items, lis):
+                    return
+    _fail(f"no list item starting {parent!r} with nested items {items}")
+
+
+def _is_subsequence(want: list[str], have: list[str]) -> bool:
+    it = iter(have)
+    return all(any(h == w for h in it) for w in want)
+
+
+def _figures(value, pg, pdf_text):
+    _count("figure", "figures")(value, pg, pdf_text)
+
+
+CHECKS: dict[str, Callable] = {
+    "min_recall": _min_recall,
+    "contains": _contains,
+    "contains_in_order": _contains_in_order,
+    "no_text": _no_text,
+    "same_block": _same_block,
+    "separate_blocks": _separate_blocks,
+    "same_entry": _same_entry,
+    "heading": _heading,
+    "not_heading": _not_heading,
+    "max_headings": _max_headings,
+    "table": _table,
+    "list_items": _list_items,
+    "nested_list": _nested_list,
+    "figures": _figures,
+    "tables": _count("table", "tables"),
+}
