@@ -49,6 +49,9 @@ HEADING_SCALE = 1.15
 TWIN_GAP = 3.0  # see _has_row_twin
 HEADING_MAX_CHARS = 200
 BOLD_HEADING_MAX_CHARS = 120
+# A lone roman numeral: a folio ("i") or a list letter, never a heading.
+ROMAN_ONLY = re.compile(r"^(?=[ivxlcdm])m{0,4}(cm|cd|d?c{0,3})(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})[.)]?$",
+                        re.I)
 
 # Bullets, "1." / "12)", "(1)", "a." / "(a)", "iv." / "(iv)". Parenthesized numbers stop
 # at two digits so phone area codes like "(520) 555-0100" aren't list markers.
@@ -911,6 +914,25 @@ def _has_row_twin(block: Block, blocks: list[Block]) -> bool:
     return False
 
 
+def _is_fragment(block: Block, blocks: list[Block]) -> str | None:
+    """Why this block is part of a sentence rather than a heading: it ends in a line-end
+    hyphen (its word goes on in the next line), or the block right under it, in the same
+    column, starts in lowercase (a bold lead-in or a split word: "Getting tax forms and
+    publica" / "tions. Go to IRS.gov"). None when it stands on its own."""
+    last = block.lines[-1]
+    if _ends_hyphenated(last.text):
+        return "ends in a hyphenated split: the word goes on below"
+    idx = next((k for k, b in enumerate(blocks) if b is block), None)
+    if idx is None or idx + 1 >= len(blocks):
+        return None
+    nxt = blocks[idx + 1].first
+    gap = nxt.top - last.bottom
+    if (nxt.text.strip()[:1].islower() and -last.height < gap <= 0.5 * last.size
+            and nxt.x0 < last.x1 and last.x0 < nxt.x1):
+        return "the next line goes on in lowercase: a run-in lead or a split sentence"
+    return None
+
+
 def heading_decision(block: Block, body: float,
                      blocks: list[Block]) -> tuple[tuple[float, bool] | None, str]:
     """(style, why): the (size, bold) style if this block looks like a heading, else None,
@@ -920,12 +942,24 @@ def heading_decision(block: Block, body: float,
         return None, "more than 3 lines"
     if not text:
         return None, "no text"
+    if text.lstrip()[:1] in BULLET_GLYPHS:
+        return None, "starts with a bullet"
+    if len(re.sub(r"[^\w]", "", text)) < 2:
+        return None, "a single character or symbol"
+    if ROMAN_ONLY.match(text.strip()):
+        return None, "a lone roman numeral (a folio or a list letter)"
+    if (why := _is_fragment(block, blocks)) is not None:
+        return None, why
     if _has_row_twin(block, blocks):
         return None, "same style beside it on the row (a grid of names or labels)"
     if block.size >= body * HEADING_SCALE and len(text) <= HEADING_MAX_CHARS:
         return (block.size, block.bold), f"{block.size:g} pt is {block.size / body:.2f}× body text ({body:g} pt)"
     if (block.bold and block.size >= body - 0.5 and len(text) <= BOLD_HEADING_MAX_CHARS
             and not text.endswith((".", ",", ";"))):
+        if block.size < body:
+            return None, f"bold but smaller than body text ({block.size:g} pt): an index entry"
+        if text.endswith(":"):
+            return None, "ends with a colon: it introduces content, as in an index entry"
         return (block.size, True), f"bold, short, at body size ({block.size:g} pt)"
     if block.size >= body * HEADING_SCALE:
         return None, f"longer than {HEADING_MAX_CHARS} characters"
