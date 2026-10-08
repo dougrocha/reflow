@@ -33,8 +33,9 @@ def extract_chunk(path: Path, first: int, last: int
                   ) -> tuple[list[PageContent], dict[int, list[TableData]]]:
     """Extract pages first..last and find the ruled tables on those that have rules."""
     pages = list(extract_pages(path, first, last))
-    tables = find_tables(path, candidate_pages({p.number: p.drawings for p in pages}))
-    return pages, tables
+    candidates = candidate_pages({p.number: p.drawings for p in pages})
+    # find_tables opens the whole PDF in pdfplumber: skip that for a run with no ruled pages.
+    return pages, (find_tables(path, candidates) if candidates else {})
 
 
 def make_pool(jobs: int) -> ProcessPoolExecutor:
@@ -42,25 +43,28 @@ def make_pool(jobs: int) -> ProcessPoolExecutor:
 
 
 def extract_document(path: Path, page_count: int, *, jobs: int = 1,
+                     chunk_pages: int = CHUNK_PAGES,
                      executor: Executor | None = None,
                      on_pages: Callable[[int], None] | None = None
                      ) -> tuple[list[PageContent], dict[int, list[TableData]]]:
     """All pages' content and ruled tables, in page order.
 
-    jobs == 1 (and no executor) is the serial path: one run over the whole document, in this
-    process. Otherwise chunks go to `executor`, or to a pool made here for the call.
+    jobs == 1, or a document of a single chunk (with no executor), is the serial path: one run
+    over the whole document, in this process. Otherwise chunks go to `executor`, or to a pool
+    made here for the call (no larger than the number of chunks).
     `on_pages(n)` is called with the page count of each chunk as it is collected."""
-    if executor is None and jobs <= 1:
+    ranges = chunk_ranges(page_count, chunk_pages)
+    if executor is None and (jobs <= 1 or len(ranges) <= 1):
         pages, tables = extract_chunk(path, 1, page_count)
         if on_pages:
             on_pages(len(pages))
         return pages, tables
 
     own = executor is None
-    pool = executor or make_pool(jobs)
+    pool = executor or make_pool(min(jobs, len(ranges)))
     futures = []
     try:
-        futures = [pool.submit(extract_chunk, path, a, b) for a, b in chunk_ranges(page_count)]
+        futures = [pool.submit(extract_chunk, path, a, b) for a, b in ranges]
         pages: list[PageContent] = []
         tables: dict[int, list[TableData]] = {}
         for future in futures:  # in submission order, so pages come back in page order
