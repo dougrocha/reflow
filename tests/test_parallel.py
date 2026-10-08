@@ -38,10 +38,10 @@ def test_chunks_reassemble_in_page_order(tmp_path):
 def test_extract_document_in_a_pool_matches_serial(tmp_path):
     pdf = make_pdf(tmp_path / "p.pdf", [f"page {i}" for i in range(1, 8)])
     seen = []
-    pages, tables = extract_document(pdf, 7, jobs=2, on_pages=seen.append)
+    pages, tables = extract_document(pdf, 7, jobs=2, chunk_pages=2, on_pages=seen.append)
     assert (pages, tables) == extract_document(pdf, 7, jobs=1)
     assert [p.number for p in pages] == list(range(1, 8))
-    assert sum(seen) == 7
+    assert seen == [2, 2, 2, 1]
 
 
 def _digests(root: Path) -> dict[str, str]:
@@ -53,7 +53,7 @@ def _digests(root: Path) -> dict[str, str]:
 def test_jobs_2_output_is_identical_to_jobs_1_on_fw9(tmp_path):
     pdf = SAMPLES / "fw9.pdf"
     convert(pdf, tmp_path / "one", page_images=False, jobs=1)
-    convert(pdf, tmp_path / "two", page_images=False, jobs=2)
+    convert(pdf, tmp_path / "two", page_images=False, jobs=2, chunk_pages=2)
     one, two = _digests(tmp_path / "one"), _digests(tmp_path / "two")
     assert one.keys() == two.keys()
     assert {k for k in one if one[k] != two[k]} == set()

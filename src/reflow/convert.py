@@ -13,7 +13,7 @@ import pypdfium2 as pdfium
 from reflow.analyze.enrich import enrich_figures, make_provider
 from reflow.analyze.layout import analyze, choose_title, collect_page_number_candidates
 from reflow.analyze.page_numbers import infer_printed_labels
-from reflow.extract.parallel import extract_document
+from reflow.extract.parallel import CHUNK_PAGES, extract_document
 from reflow.ingest import ingest, normalize
 from reflow.leaders import normalize_document
 from reflow.model import Role
@@ -86,6 +86,7 @@ def page_labels_with_inference(pdf: Path, pages: list | None = None) -> dict[int
 
 def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool = True,
             engine: str = "heuristic", device: str = "cuda", alt_text: str = "none", jobs: int = 1,
+            chunk_pages: int = CHUNK_PAGES,
             on_progress: Progress | None = None) -> dict:
     """Convert `pdf` into `out_dir`. Returns a summary of what was produced.
 
@@ -125,7 +126,8 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
             done += k
             progress("Extracting text and tables", done, len(doc.pages))
 
-        return extract_document(working, len(doc.pages), jobs=jobs, on_pages=pages_done)
+        return extract_document(working, len(doc.pages), jobs=jobs, chunk_pages=chunk_pages,
+                                 on_pages=pages_done)
 
     trace: dict = {}  # what the heuristic layout saw, line by line (one file per page)
     if engine == "docling":
