@@ -12,9 +12,7 @@
     {"same_entry": [["Freeman, Matthew G", "698 E Wetmore Rd, Ste 370"], ["Fuoto, Abby J", "1625 N Campbell Ave"], ["Gabriel, Omar J", "2200 S Houghton Rd"], ["Kinne, Mary A", "5301 E Grant Rd, Ste 480"]]},
     {"same_block": [["698 E Wetmore Rd, Ste 370", "Language: English"], ["1625 N Campbell Ave", "(520) 694-0111"]]},
     {"contains_in_order": ["Continued: Non-Physicians › Adult Nurse Practitioner › Tucson", "Freeman, Matthew G", "698 E Wetmore Rd, Ste 370", "Fuoto, Abby J", "Gabriel, Omar J", "Gilliam, Martha J", "Henager, Helene P", "Irwin, Helen T", "Jackley, Debra L", "Jennings, Lauren S", "Kinne, Mary A", "Kurtin, Sandra"]},
-    {"xfail": "Kurtin, Sandra is a bold provider name like the others, but it comes out as a paragraph, not an h5 heading, so its addresses are not under a heading.",
-     "heading": {"text": "Kurtin, Sandra", "contains": true, "levels": [5, 5]}},
-    {"xfail": "Kurtin, Sandra's first address is not under her name, because her name is not a heading.",
-     "same_entry": [["Kurtin, Sandra", "1891 W Orange Grove Rd, Bldg 1"]]}
+    {"heading": {"text": "Kurtin, Sandra", "contains": true, "levels": [5, 5]}},
+    {"same_entry": [["Kurtin, Sandra", "1891 W Orange Grove Rd, Bldg 1"]]}
   ]
 }

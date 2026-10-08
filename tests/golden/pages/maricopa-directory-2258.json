@@ -11,7 +11,6 @@
     {"same_entry": [["Carper, Andrea", "3033 N Central Ave, Ste 700"], ["Chamoff, Breanna", "3104 E Camelback Rd, Ste 2414"], ["Chavez, Felicia", "3330 N 2nd St, Ste 601"]]},
     {"same_block": [["3033 N Central Ave, Ste 700", "Language: English"]]},
     {"contains_in_order": ["Continued: Psychiatric Nurse Practitioner › Phoenix", "Carper, Andrea", "3033 N Central Ave, Ste 700", "Cartwright, Kayla", "Chamoff, Breanna", "Changa, Jamie", "Chavez, Felicia", "Chepchirchir, Domtillah", "Christian, Marie R"]},
-    {"xfail": "Chepchirchir, Domtillah's name wraps in the PDF. The (F) moves to the next line, so it becomes a paragraph, and the heading has no (F).",
-     "heading": {"text": "Chepchirchir, Domtillah , PMHNP (F)", "contains": true, "levels": [5, 5]}}
+    {"heading": {"text": "Chepchirchir, Domtillah , PMHNP (F)", "contains": true, "levels": [5, 5]}}
   ]
 }
