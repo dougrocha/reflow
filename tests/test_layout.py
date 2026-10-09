@@ -1106,6 +1106,27 @@ def test_legal_enumerations_nest_by_level(tmp_path):
     assert [c.attrs["marker"] for c in sub_b.children] == ["(i)"]
 
 
+def _li_nodes(nodes):
+    found = []
+    for n in nodes:
+        if n.role == Role.LI:
+            found.append(n)
+        found += _li_nodes(n.children)
+    return found
+
+
+def test_a_legal_run_continues_across_a_page_break(tmp_path):
+    # "(a)" ends one page and "(b)" starts the next: one run, so both are list items with
+    # their labels kept as markers, not two paragraphs.
+    nodes = layout(tmp_path, [
+        [(156, 600, 9, _long("(a) Real party in interest. A party must bring the action in"))],
+        [(156, 100, 9, _long("(b) Capacity. A party may sue as the representative of others"))],
+    ])
+    items = _li_nodes(nodes)
+    assert [i.attrs["marker"] for i in items] == ["(a)", "(b)"]
+    assert items[1].text.startswith("Capacity.")
+
+
 def test_a_roman_run_is_numerals_and_a_letter_run_is_letters(tmp_path):
     # "(i)" after "(h)" is a letter; "(i)" before "(ii)", and "(v)" after "(iv)", are numerals.
     letters = layout(tmp_path, [[
