@@ -483,6 +483,8 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
     pageCount: manifest?.pageCount ?? null,
     outline,
     tocComplete: manifest?.tocComplete ?? true,
+    lang: manifest?.lang,
+    dir: manifest?.dir,
     original,
     transcript,
     allLoaded,
@@ -576,12 +578,15 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
 }
 
 function Contents({
-  pageCount, outline, tocComplete, original, transcript, allLoaded, loadingAll, onLoadAll, onPick,
+  pageCount, outline, tocComplete, lang, dir, original, transcript, allLoaded, loadingAll, onLoadAll, onPick,
   mode, downloading, onDownloadTranscript,
 }: {
   pageCount: number | null;
   outline: TocEntry[];
   tocComplete: boolean;
+  /** The document's language and direction: the entries are its headings. */
+  lang?: string;
+  dir?: "ltr" | "rtl";
   original: string | null;
   transcript: string;
   allLoaded: boolean;
@@ -599,7 +604,7 @@ function Contents({
         <nav aria-label="Document outline">
           <ol role="list" className="space-y-0.5 type-small">
             {outline.map((e) => (
-              <li key={e.id} style={{ paddingLeft: `${Math.max(0, e.level - 2) * 0.9}rem` }}>
+              <li key={e.id} lang={lang} dir={dir} style={{ paddingInlineStart: `${Math.max(0, e.level - 2) * 0.9}rem` }}>
                 <a href={`#${e.id}`} className="inline-block rounded-sm py-1 underline-offset-4 hover:underline"
                    onClick={(ev) => { ev.preventDefault(); onPick(e.page, e.id, e.text); }}>
                   {e.text}
@@ -725,6 +730,7 @@ const PageCard = memo(function PageCard({ page, base, mode, lang, dir, html, cou
       if (h.nextElementSibling?.hasAttribute("data-show-source")) continue;
       const button = document.createElement("button");
       button.type = "button";
+      button.lang = "en"; // the label is English whatever the document's language
       button.dataset.showSource = h.dataset.node;
       button.textContent = SHOW_SOURCE_LABEL;
       button.setAttribute("aria-label", `${SHOW_SOURCE_LABEL}: ${(h.textContent ?? "").trim().slice(0, 80)}`);
