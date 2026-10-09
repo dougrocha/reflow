@@ -1628,6 +1628,38 @@ def _join_legal_wraps(blocks: list[Block], lines: Sequence[Line]) -> list[Block]
     return out
 
 
+def _continuable(b: Block) -> bool:
+    """A legal item with words after its label, numbered or lettered (not a roman or initial)."""
+    m = b.marker
+    return (_legal(m) and m.kind in ("alpha", "num") and not m.initial
+            and bool(b.text[len(m.text):].strip()))
+
+
+def _link_pages(page_blocks: list[tuple]) -> None:
+    """Continue a legal run across a page break: "(a)" at the foot of one page and "(b)" at the
+    head of the next are one list, as they would be on one page. Only the last legal label of
+    a page and the first item at its indent on the next are compared: the same kind, the next
+    value. Sub-items at the top of the next page continue the sub-list, not this one, so they
+    are skipped. Anything else is left as it was."""
+    for prev, nxt in zip(page_blocks, page_blocks[1:]):
+        if nxt[0].number != prev[0].number + 1:
+            continue
+        tail = next((b for b in reversed(prev[1]) if _continuable(b)), None)
+        if tail is None:
+            continue
+        head = next((b for b in nxt[1] if _continuable(b)
+                     and abs(b.first.x0 - tail.first.x0) <= ALIGN_TOL * b.first.size), None)
+        if head is None:
+            continue
+        t, h = tail.marker, head.marker
+        if t.kind != h.kind or h.value != t.value + 1:
+            continue
+        if t.kind == "alpha" and t.text.strip("().").isupper() != h.text.strip("().").isupper():
+            continue
+        tail.item = head.item = True
+        tail.why = head.why = "continues a list across the page break"
+
+
 def _join_banner_stacks(blocks: list[Block]) -> list[Block]:
     """Join the lines of a page-top banner that wraps onto several lines: "PSYCHIATRIC NURSE"
     over "PRACTITIONER (continued)" is one banner, so one breadcrumb. Only bold banners at the
@@ -2513,6 +2545,7 @@ def analyze(pages: list[PageContent],
             }
         page_blocks.append((page, blocks, figures, page_tables, columns, fig_why, fig_labels, form))
         styles.update(s for b in blocks if (s := heading_style(b, body, blocks, form)))
+    _link_pages(page_blocks)
     levels = heading_levels(styles)
     if info is not None:
         info["body"], info["levels"] = body, levels
