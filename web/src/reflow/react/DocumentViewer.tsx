@@ -373,7 +373,7 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
       const css = await fetch(resolve(base, "assets/viewer.css")).then((r) => (r.ok ? r.text() : "")).catch(() => "");
       const title = manifest.title.replace(/[<&]/g, (c) => (c === "<" ? "&lt;" : "&amp;"));
       const body = sections.join("\n").replace(/(src|href)="\/(?!\/)/g, `$1="${location.origin}/`);
-      const file = `<!doctype html>\n<html lang="${manifest.lang}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${title}</title>\n<style>${css}</style>\n</head>\n<body>\n<main id="content">\n<h1>${title}</h1>\n${body}\n</main>\n</body>\n</html>\n`;
+      const file = `<!doctype html>\n<html lang="${manifest.lang}" dir="${manifest.dir}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${title}</title>\n<style>${css}</style>\n</head>\n<body>\n<main id="content">\n<h1>${title}</h1>\n${body}\n</main>\n</body>\n</html>\n`;
       const url = URL.createObjectURL(new Blob([file], { type: "text/html" }));
       const a = document.createElement("a");
       a.href = url;
@@ -483,6 +483,8 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
     pageCount: manifest?.pageCount ?? null,
     outline,
     tocComplete: manifest?.tocComplete ?? true,
+    lang: manifest?.lang,
+    dir: manifest?.dir,
     original,
     transcript,
     allLoaded,
@@ -494,10 +496,10 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
   };
 
   return (
-    <div lang={manifest?.lang} className="relative flex min-h-0 flex-1 flex-col bg-background text-foreground">
+    <div className="relative flex min-h-0 flex-1 flex-col bg-background text-foreground">
       {onClose ? (
         <div className="flex h-12 shrink-0 items-center gap-2 border-b px-3">
-          <h2 id={headingId} className="min-w-0 flex-1 truncate type-label font-semibold">{manifest?.title ?? "Loading…"}</h2>
+          <h2 id={headingId} lang={manifest?.lang} dir={manifest?.dir} className="min-w-0 flex-1 truncate type-label font-semibold">{manifest?.title ?? "Loading…"}</h2>
           <Button type="button" variant="outline" onClick={onClose}>
             <X aria-hidden="true" />
             Close<span className="sr-only"> document viewer</span>
@@ -559,6 +561,7 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
           {!manifest && <p aria-busy="true" className="p-8 text-muted-foreground">Loading document…</p>}
           {manifest?.pages.map((p) => (
             <PageCard key={p.number} page={p} base={base} mode={mode}
+                      lang={manifest.lang} dir={manifest.dir}
                       html={pages[p.number]} count={manifest.pageCount} contentWidth={contentWidth}
                       canShowSource={!!pageSourceUrl}
                       onShowSource={showSource}
@@ -575,12 +578,15 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
 }
 
 function Contents({
-  pageCount, outline, tocComplete, original, transcript, allLoaded, loadingAll, onLoadAll, onPick,
+  pageCount, outline, tocComplete, lang, dir, original, transcript, allLoaded, loadingAll, onLoadAll, onPick,
   mode, downloading, onDownloadTranscript,
 }: {
   pageCount: number | null;
   outline: TocEntry[];
   tocComplete: boolean;
+  /** The document's language and direction: the entries are its headings. */
+  lang?: string;
+  dir?: "ltr" | "rtl";
   original: string | null;
   transcript: string;
   allLoaded: boolean;
@@ -598,7 +604,7 @@ function Contents({
         <nav aria-label="Document outline">
           <ol role="list" className="space-y-0.5 type-small">
             {outline.map((e) => (
-              <li key={e.id} style={{ paddingLeft: `${Math.max(0, e.level - 2) * 0.9}rem` }}>
+              <li key={e.id} lang={lang} dir={dir} style={{ paddingInlineStart: `${Math.max(0, e.level - 2) * 0.9}rem` }}>
                 <a href={`#${e.id}`} className="inline-block rounded-sm py-1 underline-offset-4 hover:underline"
                    onClick={(ev) => { ev.preventDefault(); onPick(e.page, e.id, e.text); }}>
                   {e.text}
@@ -688,8 +694,11 @@ function PageSkeleton({ height, label }: { height: number; label: string }) {
 
 const SHOW_SOURCE_LABEL = "Show on page";
 
-const PageCard = memo(function PageCard({ page, base, mode, html, count, contentWidth, canShowSource, onShowSource, source, onBack }: {
-  page: ManifestPage; base: string; mode: ViewMode; html: string | undefined; count: number;
+const PageCard = memo(function PageCard({ page, base, mode, lang, dir, html, count, contentWidth, canShowSource, onShowSource, source, onBack }: {
+  page: ManifestPage; base: string; mode: ViewMode;
+  /** The document's language and direction: the transcript is in it, the app chrome is not. */
+  lang: string; dir: "ltr" | "rtl";
+  html: string | undefined; count: number;
   contentWidth: number;
   canShowSource: boolean;
   onShowSource: (page: number, nodeId: string, text: string) => void;
@@ -721,6 +730,7 @@ const PageCard = memo(function PageCard({ page, base, mode, html, count, content
       if (h.nextElementSibling?.hasAttribute("data-show-source")) continue;
       const button = document.createElement("button");
       button.type = "button";
+      button.lang = "en"; // the label is English whatever the document's language
       button.dataset.showSource = h.dataset.node;
       button.textContent = SHOW_SOURCE_LABEL;
       button.setAttribute("aria-label", `${SHOW_SOURCE_LABEL}: ${(h.textContent ?? "").trim().slice(0, 80)}`);
@@ -777,7 +787,7 @@ const PageCard = memo(function PageCard({ page, base, mode, html, count, content
         <PageSkeleton height={estimate - LABEL_PX} label={label} />
       ) : html.trim() ? (
         // Click delegation only: the injected buttons are the focusable controls.
-        <div ref={body} data-transcript onClick={onTranscriptClick}
+        <div ref={body} data-transcript lang={lang} dir={dir} onClick={onTranscriptClick}
              className={cn(CARD, "p-[clamp(1rem,4vw,2.25rem)]", TRANSCRIPT)} dangerouslySetInnerHTML={{ __html: html }} />
       ) : (
         <p className={cn("m-0 p-6 text-muted-foreground italic", CARD)}>This page has no text.</p>
