@@ -118,9 +118,12 @@ UNIT_REST = re.compile(r"^#?[0-9A-Z][0-9A-Za-z-]*$")
 CAPTION = re.compile(r"^(figure|fig\.|chart|exhibit|image|table)\s+[0-9]+[a-z]?\b", re.I)
 # A caption sets its label apart: "Table 3. Error rates", "Figure 5: ...". "Table 3 shows
 # that ..." is body text that mentions a table. (CAPTION above also finds figure labels.)
-CAPTION_BLOCK = re.compile(r"^(figure|fig\.|chart|exhibit|image|table)\s+[0-9]+(-[0-9]+)?[a-z]?"
-                           r"\s*[.:]", re.I)
+CAPTION_BLOCK = re.compile(r"^(figure|fig\.|chart|exhibit|image|table)\s+[A-Z]{0,2}-?[0-9]+"
+                           r"(-[0-9]+|-[A-Z])?[a-z]?\s*[.:]", re.I)  # also "Table A-1.", "Table ES-1:", "Figure 4-A."
 TABLE_CAPTION = re.compile(r"^table\b", re.I)
+# A caption label with its title and no punctuation: "Table D-1 Requirements Verification"
+CAPTION_TITLE = re.compile(r"^(figure|fig\.|chart|exhibit|table)\s+[A-Z]{0,2}-?[0-9]+(-[0-9]+|-[A-Z])?\s+[A-Za-z]",
+                           re.I)
 
 # Images smaller than this share of the page are decorations (bullets, rules, logos).
 MIN_FIGURE_AREA = 0.01
@@ -1889,6 +1892,9 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
         return None, why
     if DOT_LEADER.search(text):
         return None, "dot leaders: an index or table of contents entry"
+    if CAPTION_BLOCK.match(text.lstrip()) or CAPTION_TITLE.match(text.lstrip()):
+        # A caption at heading size is still a caption; it must not shift the heading levels
+        return None, "a caption: starts with Figure, Table or Chart and a number"
     if text.endswith(":") and (why := _index_evidence(block, blocks)) is not None:
         return None, f"ends with a colon and {why}"
     if _has_row_twin(block, blocks):
