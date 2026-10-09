@@ -280,3 +280,17 @@ def test_a_title_that_starts_with_a_figure_or_table_word_is_still_a_heading():
     for text in ("Figures of Merit", "Table of Contents", "Figure out your taxes"):
         block = Block([line(100, text, size=14.0, bold=True)])
         assert heading([block]) == (14.0, True), text
+
+
+def test_a_short_documents_lone_display_line_does_not_push_its_sections_down():
+    # irs-w4-2026: "W-4" is one 24 pt line, and its sections are 14 pt. The sections are the
+    # document's top level under the title (h2); the 12 pt and 10 pt sub-parts go below them.
+    from collections import Counter
+
+    from reflow.analyze.layout import heading_levels
+    w4 = Counter({(24.0, True): 1, (14.0, True): 3, (12.0, True): 2, (10.0, True): 2})
+    levels = heading_levels(w4)
+    assert levels[(14.0, True)] == 2
+    assert levels[(24.0, True)] == 2
+    assert levels[(12.0, True)] == 3
+    assert levels[(10.0, True)] == 4
