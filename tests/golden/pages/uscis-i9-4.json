@@ -1,0 +1,11 @@
+{
+  "doc": "uscis-i9",
+  "page": 4,
+  "description": "Form I-9 page 4 (Supplement B): three reverification blocks of text fields and the alternative-procedure checkbox.",
+  "assertions": [
+    {"min_recall": 98.0},
+    {"fields": {"text": 36, "checkbox": 3}},
+    {"labelled_once": ["Last Name (Family Name) from Section 1.", "First Name (Given Name) from Section 1."]},
+    {"contains_in_order": ["Supplement B", "Reverification and Rehire", "Date of Rehire"]}
+  ]
+}
