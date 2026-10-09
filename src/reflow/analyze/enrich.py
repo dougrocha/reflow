@@ -244,6 +244,10 @@ class NoneProvider:
         raise ProviderError("no provider")
 
 
+MAX_IMAGE_SIDE = 1280  # px: figure crops are scaled down to this before the model sees them
+_LOADED: dict[tuple[str, str], tuple] = {}  # (model id, device) -> (model, processor)
+
+
 class LocalProvider:
     """Qwen3-VL-8B through transformers on CUDA. Loads lazily (~2.5 min the first time
     from the Hugging Face cache, ~17 GB VRAM), then ~4 s per figure on an RTX 3090."""
@@ -264,28 +268,44 @@ class LocalProvider:
         self._model = self._processor = None
 
     def _load(self):
-        if self._model is None:
+        # One copy per process, shared by every document (convert_many makes a provider per
+        # document): a second 17 GB copy would not fit beside the first on a 24 GB card.
+        key = (self.model_id, self.device)
+        if key not in _LOADED:
             import torch
             from transformers import AutoModelForImageTextToText, AutoProcessor
-            self._processor = AutoProcessor.from_pretrained(self.model_id)
-            self._model = AutoModelForImageTextToText.from_pretrained(
+            processor = AutoProcessor.from_pretrained(self.model_id)
+            model = AutoModelForImageTextToText.from_pretrained(
                 self.model_id, dtype=torch.bfloat16).to(self.device)
-        return self._model, self._processor
+            _LOADED[key] = (model, processor)
+        return _LOADED[key]
 
     def describe(self, image: bytes, media_type: str, ctx: FigureContext) -> AltResult:
+        import torch
         from PIL import Image
         model, processor = self._load()
+        picture = Image.open(io.BytesIO(image)).convert("RGB")
+        # A wide crop (a page-width banner) becomes thousands of image tokens; past this size
+        # the model reads no more detail, only uses more GPU memory.
+        picture.thumbnail((MAX_IMAGE_SIDE, MAX_IMAGE_SIDE))
         conversation = [
             {"role": "system", "content": [{"type": "text", "text": SYSTEM_PROMPT}]},
             {"role": "user", "content": [
-                {"type": "image", "image": Image.open(io.BytesIO(image)).convert("RGB")},
+                {"type": "image", "image": picture},
                 {"type": "text", "text": ctx.as_text() + "\n\nAnswer with the JSON object only."},
             ]},
         ]
         inputs = processor.apply_chat_template(
             conversation, add_generation_prompt=True, tokenize=True, return_dict=True,
             return_tensors="pt").to(self.device)
-        output = model.generate(**inputs, max_new_tokens=MAX_NEW_TOKENS, do_sample=False)
+        try:
+            with torch.inference_mode():
+                output = model.generate(**inputs, max_new_tokens=MAX_NEW_TOKENS, do_sample=False)
+        except torch.cuda.OutOfMemoryError as e:
+            # One figure too big for what is free: it keeps its placeholder, the rest go on.
+            del inputs
+            torch.cuda.empty_cache()
+            raise ProviderError("out of GPU memory for this figure") from e
         generated = output[0][inputs["input_ids"].shape[1]:]
         text = processor.decode(generated, skip_special_tokens=True)
         eos = model.generation_config.eos_token_id
