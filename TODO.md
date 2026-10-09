@@ -34,4 +34,4 @@
       - **Footnotes** stay inline where they fall on the page.
 - [ ] Page images: 2,616 pages take ~300 MB at quality 60 / 1000 px; tune size or
       render on demand.
-- [ ] Step 5: Playwright + axe-core checks on the output, and the §6 performance budgets.
+- [ ] Step 5: Playwright + axe-core checks on the output, and the §6 performance budgets. Built: `bun run a11y` (`web/scripts/a11y-check.ts`) runs axe-core with the WCAG 2.x A/AA tags in headless Chromium over `/view/<slug>` and `/docs/<slug>` for each converted document, plus `/` and `/about`; it reports violations by rule and by document, `--base`, slug filters and `--json`. It exits non-zero on any serious/critical violation, or when the transcript HTML transfer (shell + first chunk, counted as the gzip/brotli bytes on the wire) exceeds 200 KB. DOMContentLoaded is reported only. Still open: the violations it reports, and the timing budgets measured on a production build.
