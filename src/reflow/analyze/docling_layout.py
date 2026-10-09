@@ -47,13 +47,11 @@ def to_nodes(doc: Any) -> list[Node]:
 
     nodes: list[Node] = []
     skip: set[str] = set()  # captions already attached to a figure or table
-    for item, _level in doc.iterate_items():
+    for item, page, bbox, text in _placed_items(doc):
         ref = item.self_ref
         if ref in skip:
             continue
         label = item.label
-        page, bbox = _where(doc, item)
-        text = (getattr(item, "text", "") or "").strip()
 
         if label in (L.PAGE_HEADER, L.PAGE_FOOTER):
             nodes.append(_node(Role.ARTIFACT, page, bbox, text))
@@ -88,9 +86,78 @@ def _where(doc: Any, item: Any) -> tuple[int | None, BBox | None]:
     if not getattr(item, "prov", None):
         return None, None
     prov = item.prov[0]
+    return prov.page_no, _bbox(doc, prov)
+
+
+def _bbox(doc: Any, prov: Any) -> BBox:
     height = doc.pages[prov.page_no].size.height
     l, t, r, b = prov.bbox.to_top_left_origin(page_height=height).as_tuple()
-    return prov.page_no, (round(l, 2), round(t, 2), round(r, 2), round(b, 2))
+    return (round(l, 2), round(t, 2), round(r, 2), round(b, 2))
+
+
+# Docling's charspans can be a few characters off where it merged and dehyphenated
+# elements across a page break, so a run boundary snaps to a space this close to it.
+SNAP_CHARS = 8
+
+
+def _placed_items(doc: Any):
+    """(item, page, bbox, text) for each piece of each item, in reading order."""
+    for item, _level in doc.iterate_items():
+        text = (getattr(item, "text", "") or "").strip()
+        for page, bbox, piece in _placed(doc, item, text):
+            yield item, page, bbox, piece
+
+
+def _placed(doc: Any, item: Any, text: str) -> list[tuple[int | None, BBox | None, str]]:
+    """An item's text as (page, bbox, text) pieces, one per run of consecutive provenance
+    on a page. Docling can merge a paragraph across a page break into one item; its text
+    is then split at the charspans, so each part keeps its own page. Items without text,
+    and items whose spans can't be matched to the text, stay whole on their first page."""
+    provs = list(getattr(item, "prov", None) or [])
+    runs: list[list[Any]] = []
+    for prov in provs:
+        if runs and runs[-1][-1].page_no == prov.page_no:
+            runs[-1].append(prov)
+        else:
+            runs.append([prov])
+    whole = [(*_where(doc, item), text)]
+    if len(runs) <= 1 or not hasattr(item, "text"):
+        return whole
+    starts = [run[0].charspan[0] for run in runs]
+    points = _split_points(text, starts)
+    if points is None:
+        return whole
+    edges = [0, *points, len(text)]
+    out = []
+    for run, lo, hi in zip(runs, edges, edges[1:]):
+        piece = text[lo:hi].strip()
+        if not piece:
+            continue
+        boxes = [_bbox(doc, prov) for prov in run]
+        bbox = (min(b[0] for b in boxes), min(b[1] for b in boxes),
+                max(b[2] for b in boxes), max(b[3] for b in boxes))
+        out.append((run[0].page_no, bbox, piece))
+    kept = "".join("".join(piece.split()) for _, _, piece in out)
+    if kept != "".join(text.split()):
+        return whole  # defensive: never lose or invent characters
+    return out
+
+
+def _split_points(text: str, starts: list[int]) -> list[int] | None:
+    """Where each run after the first begins in `text`: the space nearest its declared
+    start (within SNAP_CHARS). None if a boundary can't be found in order."""
+    points: list[int] = []
+    prev = 0
+    for declared in starts[1:]:
+        candidates = [p for p in range(max(declared - SNAP_CHARS, prev + 1),
+                                       min(declared + SNAP_CHARS, len(text)))
+                      if text[p].isspace()]
+        if not candidates:
+            return None
+        point = min(candidates, key=lambda p: (abs(p - declared), p))
+        points.append(point)
+        prev = point
+    return points
 
 
 def _node(role: Role, page: int | None, bbox: BBox | None, text: str, **attrs) -> Node:
