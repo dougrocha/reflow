@@ -72,13 +72,13 @@ def test_metadata_title_leaves_content_headings_below_h1(tmp_path):
 
 
 def test_one_off_huge_text_does_not_push_headings_down(tmp_path):
-    pages = [[(72, 200, 90, "2026", "B")]] + [
+    pages = [[(72, 200, 90, "Welcome", "B")]] + [
         [(72, 100 + 120 * j, 14, f"Section {i}.{j}", "B"), body(130 + 120 * j, "Text."),
          (72, 160 + 120 * j, 11, f"Item {i}.{j}", "B"), body(180 + 120 * j, "More text.")]
         for i in range(6) for j in range(4)]
     nodes = layout(tmp_path, pages)
     roles = {n.text: n.role for n in nodes if n.role.startswith("h")}
-    assert roles["2026"] == Role.H2  # rare style: nearest frequent level
+    assert roles["Welcome"] == Role.H2  # rare style: nearest frequent level
     assert roles["Section 0.0"] == Role.H2 and roles["Item 0.0"] == Role.H3
 
 
