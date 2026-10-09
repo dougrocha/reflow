@@ -31,27 +31,50 @@ def test_routing_rules():
                       7: ["fragments"]}
 
 
-def test_merge_takes_docling_pages_and_keeps_heuristic_if_docling_found_nothing():
+TBL = (72, 300, 300, 400)
+CELLS = [["alpha", "beta"], ["gamma", "delta"]]
+
+
+def _table_node(bbox, cells, *, source=Source.HEURISTIC, caption=None):
+    rows = [Node(Role.TR, page=2, text=f"row {r}",
+                 children=[Node(Role.TD, page=2, text=c) for c in row])
+            for r, row in enumerate(cells)]
+    return Node(Role.TABLE, page=2, bbox=bbox, source=source,
+                children=([caption] if caption else []) + rows)
+
+
+def _docling_table(bbox, cells, caption=None):
+    return _table_node(bbox, cells, source=Source.DOCLING, caption=caption)
+
+
+def _figure(bbox):
+    return Node(Role.FIGURE, page=2, bbox=bbox, attrs={"needs": "alt"}, source=Source.DOCLING)
+
+
+def _merge(heuristic, docling):
+    decisions = []
+    return merge(heuristic, docling, {2}, decisions), decisions
+
+
+def test_merge_keeps_the_heuristic_text_of_hard_pages():
     h = [Node(Role.P, page=p, text=f"h{p}") for p in (1, 2, 3)]
     d = [Node(Role.P, page=2, text="d2", source=Source.DOCLING)]
-    assert [n.text for n in merge(h, d, {2, 3})] == ["h1", "d2", "h3"]
+    assert [n.text for n in merge(h, d, {2, 3})] == ["h1", "h2", "h3"]
 
 
-def test_hybrid_maps_docling_headings_onto_heuristic_levels(tmp_path, monkeypatch):
+def test_hybrid_keeps_heuristic_headings_and_levels_on_hard_pages(tmp_path, monkeypatch):
     body = [(72, 160 + 14 * i, 10, f"Body text line {i} of the section.") for i in range(3)]
     pdf = make_text_pdf(tmp_path / "t.pdf", [
         [(72, 100, 16, "Chapter One", "B"), *body],
         [(72, 100, 16, "Chapter Two", "B"), (72, 125, 12, "A subsection", "B"), *body],
     ])
     pages = list(extract_pages(pdf))
-    page2 = pages[1]
 
-    # Docling handles page 2 and calls both headings level 1 (h2).
+    # Docling handles page 2; its headings and text are not used, only its tables and figures.
     def fake_docling(path, numbers, converter):
         assert numbers == [2]
-        heads = [l for l in page2.lines if l.bold]
-        return [Node(Role.H2, page=2, bbox=heads[0].bbox, text="Chapter Two", source=Source.DOCLING),
-                Node(Role.H2, page=2, bbox=heads[1].bbox, text="A subsection", source=Source.DOCLING),
+        return [Node(Role.H2, page=2, bbox=(72, 100, 200, 116), text="Docling title",
+                     source=Source.DOCLING),
                 Node(Role.P, page=2, text="Body", source=Source.DOCLING)]
 
     monkeypatch.setattr(hybrid, "docling_nodes", fake_docling)
@@ -59,10 +82,101 @@ def test_hybrid_maps_docling_headings_onto_heuristic_levels(tmp_path, monkeypatc
     nodes, routing = analyze_hybrid(pdf, pages, {}, [PageInfo(1, 612, 792), PageInfo(2, 612, 792)],
                                     converter=object())
     heads = [(n.text, n.role) for n in nodes if n.role.value.startswith("h")]
-    # Same 16pt bold style → same level on both pages; the 12pt subsection nests below it.
+    # Same 16pt bold style -> same level on both pages; the 12pt subsection nests below it.
     assert heads == [("Chapter One", Role.H2), ("Chapter Two", Role.H2),
                      ("A subsection", Role.H3)]
-    assert [n.source for n in nodes if n.page == 2] == [Source.DOCLING] * 3
+    assert {n.source for n in nodes if n.page == 2} == {Source.HEURISTIC}
+    assert "Docling title" not in [n.text for n in nodes]
+
+
+def test_docling_table_replaces_the_heuristic_table_it_covers_and_keeps_its_caption():
+    cap = Node(Role.CAPTION, page=2, bbox=(72, 280, 300, 296), text="Table 1: Results")
+    heur = [_table_node(TBL, CELLS, caption=cap)]
+    dl = [_docling_table(TBL, CELLS, caption=Node(Role.CAPTION, page=2, text="Docling caption"))]
+    out, dec = _merge(heur, dl)
+    assert [n.role for n in out] == [Role.TABLE]
+    table = out[0]
+    assert table.source == Source.DOCLING
+    assert [c.text for c in table.children if c.role == Role.CAPTION] == ["Table 1: Results"]
+    assert (table.attrs["rows"], table.attrs["columns"]) == (2, 2)
+    assert dec[0]["adopted"] is True and dec[0]["recall"] == 1.0
+    assert table.attrs["why"][0].startswith("docling table 2x2")
+
+
+def test_docling_table_is_rejected_when_it_loses_text():
+    heur = [_table_node(TBL, CELLS)]
+    dl = [_docling_table(TBL, [["alpha", "beta"], ["gamma", "xx"]])]  # "delta" lost
+    out, dec = _merge(heur, dl)
+    assert out[0].source == Source.HEURISTIC
+    assert dec[0]["adopted"] is False and "recall" in dec[0]["reason"]
+    assert any("not adopted" in w for w in out[0].attrs["why"])
+
+
+def test_docling_table_smaller_than_the_heuristic_table_is_rejected():
+    heur = [_table_node(TBL, [["alpha", "beta"], ["gamma", "delta"], ["eps", "zeta"]])]
+    dl = [_docling_table(TBL, [["alpha beta", "gamma"], ["delta eps zeta", ""]])]
+    out, dec = _merge(heur, dl)
+    assert out[0].source == Source.HEURISTIC
+    assert dec[0]["adopted"] is False and "smaller" in dec[0]["reason"]
+
+
+def test_docling_figure_takes_over_the_chart_labels_it_covers():
+    labels = [Node(Role.P, page=2, bbox=(80, 120, 120, 130), text="Accuracy"),
+              Node(Role.P, page=2, bbox=(200, 230, 260, 240), text="Epochs")]
+    body = Node(Role.P, page=2, bbox=(72, 300, 300, 330), text="Body text")
+    out, dec = _merge([*labels, body], [_figure((72, 100, 300, 260))])
+    figures = [n for n in out if n.role == Role.FIGURE]
+    assert len(figures) == 1 and figures[0].attrs["labels"] == ["Accuracy", "Epochs"]
+    assert [n.text for n in out if n.role == Role.P] == ["Body text"]
+    assert dec[0]["adopted"] is True
+
+
+def test_docling_figure_does_not_absorb_body_prose():
+    prose = " ".join(["word"] * 30)
+    heur = [Node(Role.P, page=2, bbox=(80, 120, 280, 200), text=prose)]
+    out, dec = _merge(heur, [_figure((72, 100, 300, 260))])
+    assert [n.text for n in out] == [prose]
+    assert dec[0]["adopted"] is False and "body text" in dec[0]["reason"]
+
+
+def test_a_heuristic_block_only_partly_inside_blocks_the_adoption():
+    heur = [Node(Role.P, page=2, bbox=(72, 220, 300, 340), text="Half in the table")]
+    out, dec = _merge(heur, [_docling_table(TBL, CELLS)])
+    assert [n.text for n in out] == ["Half in the table"]
+    assert dec[0]["adopted"] is False and "overlaps a p block" in dec[0]["reason"]
+
+
+def test_the_heuristic_caption_is_reattached_and_docling_s_caption_is_dropped():
+    cap = Node(Role.CAPTION, page=2, bbox=(72, 270, 300, 290), text="Table 2: Scores")
+    heur = [cap, _table_node(TBL, CELLS)]
+    dl = [_docling_table(TBL, CELLS, caption=Node(Role.CAPTION, page=2,
+                                                  text="Table 2 Scores (docling)"))]
+    out, dec = _merge(heur, dl)
+    assert [n.role for n in out] == [Role.TABLE]
+    assert [c.text for c in out[0].children if c.role == Role.CAPTION] == ["Table 2: Scores"]
+    assert all("docling" not in (c.text or "").lower() for c in out[0].children)
+
+
+def test_an_adopted_table_is_never_claimed_twice():
+    heur = [_table_node(TBL, CELLS)]
+    out, dec = _merge(heur, [_docling_table(TBL, CELLS), _docling_table(TBL, CELLS)])
+    assert [d["adopted"] for d in dec] == [True, False]
+    assert len([n for n in out if n.role == Role.TABLE]) == 1
+
+
+def test_adopted_objects_keep_their_place_in_reading_order():
+    above = Node(Role.P, page=2, bbox=(72, 100, 300, 120), text="Above")
+    below = Node(Role.P, page=2, bbox=(72, 420, 300, 440), text="Below")
+    out, _ = _merge([above, _table_node(TBL, CELLS), below], [_docling_table(TBL, CELLS)])
+    assert [n.role for n in out] == [Role.P, Role.TABLE, Role.P]
+
+
+def test_a_new_figure_is_placed_before_the_first_node_below_it():
+    above = Node(Role.P, page=2, bbox=(72, 100, 300, 120), text="Above")
+    below = Node(Role.P, page=2, bbox=(72, 300, 300, 320), text="Below")
+    out, dec = _merge([above, below], [_figure((72, 150, 300, 260))])
+    assert [n.role for n in out] == [Role.P, Role.FIGURE, Role.P]
+    assert dec[0]["adopted"] is True
 
 
 def test_docling_converts_each_hard_page_alone_and_page_numbers_map_back(mixed_pdf, monkeypatch):
