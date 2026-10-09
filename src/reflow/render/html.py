@@ -23,7 +23,7 @@ from jinja2 import Environment, PackageLoader, select_autoescape
 from markupsafe import Markup, escape
 
 from reflow.model import Document, Node, Role
-from reflow.render.language import document_language, is_rtl_text
+from reflow.render.language import document_language, is_rtl_text, resolve_language
 from reflow.render.pages import page_filename
 
 # Chunks are whole pages. Start a new chunk at a page boundary once the current one
@@ -544,6 +544,16 @@ def review_items(doc: Document) -> list[dict]:
             item["alt"] = node.attrs.get("alt")
             item["description"] = node.attrs.get("description")
         items.append(item)
+    # The document-level language decision, when the text overrode or filled in the /Lang.
+    choice = resolve_language(doc)
+    if choice.issue:
+        items.append({"id": doc.root.id, "severity": "warning", "role": "doc", "page": None,
+                      "confidence": 1.0, "source": "heuristic", "needs": None,
+                      "warn": choice.issue,
+                      "text": (f"The PDF's language is {choice.declared or 'not set'}; "
+                               f"the text reads as {choice.detected}. Published as "
+                               f"{choice.tag}. Check the document language."),
+                      "bbox": None, "pageSize": None})
     return items
 
 

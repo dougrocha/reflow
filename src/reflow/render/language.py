@@ -3,7 +3,9 @@
 The PDF's /Lang is whatever its author typed: "en-US", "EN", "en_US", "Korean" or nothing.
 A well-formed BCP 47 tag is kept as written, a language name is mapped to its tag, and
 when neither works the letters of the text decide: Hangul, Arabic or Hebrew script each
-name one language unambiguously. Anything else keeps the old default, "en".
+name one language unambiguously. Latin-script text is read by its function words, which
+can fill in a missing /Lang or override one the text clearly contradicts (recorded as a
+review item). Anything else keeps the old default, "en".
 """
 
 from __future__ import annotations
@@ -11,6 +13,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Iterable
+from dataclasses import dataclass
 
 from reflow.model import Document, Role
 
@@ -127,13 +130,89 @@ def _text_of(doc: Document) -> Iterable[str]:
             yield text
 
 
+# Function words that name one Latin-script language. A word that is common to two of the
+# languages (la, de, con, para, como, ...) is left out, so it can never decide the language.
+STOPWORDS = {
+    "en": {"the", "and", "of", "to", "is", "are", "with", "for", "that", "this", "from", "by",
+           "be", "which", "you", "your", "not", "have", "will", "at", "it", "on", "were",
+           "their", "they", "can", "more", "these", "when", "about", "if", "into", "than",
+           "there", "been", "should", "must", "our"},
+    "es": {"el", "los", "las", "es", "son", "pero", "sus", "usted", "ustedes", "también",
+           "puede", "pueden", "muy", "entre", "sobre", "hay", "tiene", "cuando", "según",
+           "este", "esta", "estos", "estas", "más", "desde", "ese", "esa", "sin", "todos", "y"},
+    "fr": {"le", "les", "des", "et", "est", "une", "du", "dans", "pour", "avec", "qui", "sur",
+           "pas", "sont", "vous", "nous", "cette", "aux", "ces", "leur", "leurs", "ou",
+           "ce", "je", "elle", "aussi", "être"},
+    "de": {"der", "die", "und", "ist", "nicht", "mit", "das", "sie", "ein", "eine", "zu", "auf",
+           "für", "auch", "sich", "dem", "den", "im", "werden", "wird", "oder", "von", "aber",
+           "wie", "bei", "sind", "nach", "durch"},
+    "pt": {"não", "uma", "são", "você", "também", "ao", "pelo", "pela", "seu", "sua", "seus",
+           "suas", "com", "é", "ser", "foi", "pode"},
+    "it": {"il", "gli", "della", "delle", "nella", "nelle", "sono", "anche", "questo", "questa",
+           "degli", "dello", "perché", "molto", "nel", "sul", "che", "per", "non"},
+}
+_LANG_OF_WORD = {word: lang for lang, words in STOPWORDS.items() for word in words}
+_WORD = re.compile(r"[^\W\d_]+")
+
+# A detection needs this many function words, and the winner must have at least this many
+# times the count of the runner-up. Short or mixed text stays undetected.
+MIN_STOPWORDS = 8
+MARGIN = 3
+
+
+def detect_latin_language(texts: Iterable[str]) -> str | None:
+    """The language of Latin-script text by its function words, or None when unclear."""
+    hits: Counter = Counter()
+    for text in texts:
+        for word in _WORD.findall(text.lower()):
+            lang = _LANG_OF_WORD.get(word)
+            if lang:
+                hits[lang] += 1
+    ranked = hits.most_common(2)
+    if not ranked:
+        return None
+    (top, n), *rest = ranked
+    second = rest[0][1] if rest else 0
+    return top if n >= MIN_STOPWORDS and n >= MARGIN * second else None
+
+
+@dataclass(frozen=True)
+class LanguageChoice:
+    tag: str                 # for <html lang>
+    rtl: bool                # the document is right-to-left overall
+    declared: str | None     # the /Lang tag, when it names a language
+    detected: str | None     # the language the text reads as, when clear
+    issue: str | None        # "language-missing" or "language-mismatch", when the text decided
+
+
+def resolve_language(doc: Document) -> LanguageChoice:
+    """The language to publish, and what the PDF said about it.
+
+    A usable /Lang is kept unless the text clearly reads as another Latin-script language,
+    in which case the text wins and the mismatch is reported. Without a usable /Lang the
+    text decides when it can, else the script decides, else "en".
+    """
+    texts = list(_text_of(doc))
+    counts = count_scripts(texts)
+    dominant = counts.most_common(1)[0][0] if counts else None
+    declared = normalize_tag(doc.meta.get("lang"))
+    detected = detect_latin_language(texts) if dominant == "latin" else None
+    issue = None
+    if declared is None:
+        if detected:
+            tag, issue = detected, "language-missing"
+        else:
+            tag = SCRIPT_LANG.get(dominant, DEFAULT_LANG)
+    elif detected and detected != declared.split("-", 1)[0].lower():
+        tag, issue = detected, "language-mismatch"
+    else:
+        tag = declared
+    primary = tag.split("-", 1)[0].lower()
+    rtl = primary in RTL_LANGS or dominant in RTL_SCRIPTS
+    return LanguageChoice(tag, rtl, declared, detected, issue)
+
+
 def document_language(doc: Document) -> tuple[str, bool]:
     """(BCP 47 tag for <html lang>, whether the document is right-to-left overall)."""
-    counts = count_scripts(_text_of(doc))
-    dominant = counts.most_common(1)[0][0] if counts else None
-    lang = normalize_tag(doc.meta.get("lang"))
-    if lang is None:
-        lang = SCRIPT_LANG.get(dominant, DEFAULT_LANG)
-    primary = lang.split("-", 1)[0].lower()
-    rtl = primary in RTL_LANGS or dominant in RTL_SCRIPTS
-    return lang, rtl
+    choice = resolve_language(doc)
+    return choice.tag, choice.rtl
