@@ -286,8 +286,41 @@ def _count(tag: str, label: str):
     return check
 
 
+def _cells_of(tr: Node) -> list[Node]:
+    return [c for c in tr.children if isinstance(c, Node) and c.tag in ("td", "th")]
+
+
+def _span(cell: Node, attr: str) -> int:
+    try:
+        return max(1, int(cell.attrs.get(attr) or 1))
+    except ValueError:
+        return 1
+
+
+def _logical_widths(trs: list[Node]) -> list[int]:
+    """Width of each row on the table grid: a colspan cell covers several columns and a
+    rowspan cell also covers the same columns in the rows below it."""
+    taken: set[tuple[int, int]] = set()
+    widths = []
+    for r, tr in enumerate(trs):
+        c = 0
+        for cell in _cells_of(tr):
+            while (r, c) in taken:
+                c += 1
+            for dr in range(_span(cell, "rowspan")):
+                for dc in range(_span(cell, "colspan")):
+                    taken.add((r + dr, c + dc))
+            c += _span(cell, "colspan")
+        widths.append(max((cc for rr, cc in taken if rr == r), default=-1) + 1)
+    return widths
+
+
 def _table(spec, pg, pdf_text):
+    """`rows` and `cols` are minimums: some table has at least that many rows and cols. With
+    "exact": true they are equalities on the logical grid: the table has exactly `rows` rows and
+    every row covers exactly `cols` columns, counting colspan and rowspan."""
     rows_min, cols_min = spec.get("rows", 1), spec.get("cols", 1)
+    exact = bool(spec.get("exact", False))
     cells = [norm(c) for c in spec.get("cells", [])]
     tables = pg.find_all("table")
     if not tables:
@@ -295,18 +328,27 @@ def _table(spec, pg, pdf_text):
     best = None
     for t in tables:
         trs = t.find_all("tr")
-        cols = max((len([c for c in tr.children if isinstance(c, Node)
-                         and c.tag in ("td", "th")]) for tr in trs), default=0)
+        widths = _logical_widths(trs) if exact else None
+        if exact:
+            cols = max(widths, default=0)
+            ok_shape = (len(trs) == rows_min and bool(widths)
+                        and all(w == cols_min for w in widths))
+        else:
+            cols = max((len(_cells_of(tr)) for tr in trs), default=0)
+            ok_shape = len(trs) >= rows_min and cols >= cols_min
         texts = {norm(text_of(c)) for c in t.find_all("td", "th")}
         missing = [c for c in cells if c not in texts]
-        ok_shape = len(trs) >= rows_min and cols >= cols_min
         if ok_shape and not missing:
             return
         if best is None or len(missing) < len(best[2]):
-            best = (len(trs), cols, missing)
-    rows, cols, missing = best
-    _fail(f"no table with {rows_min}x{cols_min} holding all cells; closest: {rows} rows, "
-          f"{cols} cols, missing cells {missing}")
+            best = (len(trs), cols, missing, widths)
+    rows, cols, missing, widths = best
+    shape = f"{rows_min}x{cols_min}" + (" exactly" if exact else "")
+    msg = (f"no table with {shape} holding all cells; closest: {rows} rows, "
+           f"{cols} cols, missing cells {missing}")
+    if widths is not None:
+        msg += f", row widths {widths}"
+    _fail(msg)
 
 
 def _list_items(spec, pg, pdf_text):

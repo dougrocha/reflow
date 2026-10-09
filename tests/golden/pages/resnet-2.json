@@ -1,0 +1,13 @@
+{
+  "doc": "resnet",
+  "page": 2,
+  "description": "ResNet paper page 2: the rest of the introduction, Figure 2 and its caption, and the start of Related Work. No page 4 text.",
+  "assertions": [
+    {"min_recall": 93.4},
+    {"no_text": ["�", "Residual Network. Based on the above plain network"]},
+    {"heading": {"text": "2. Related Work", "levels": [2, 2]}},
+    {"figures": 1},
+    {"contains": ["Figure 2. Residual learning: a building block.", "Concurrent with our work"]},
+    {"contains_in_order": ["are comparably good or better than the constructed solution", "In this paper, we address the degradation problem by introducing a deep residual learning framework.", "2. Related Work", "Residual Representations. In image recognition, VLAD", "Shortcut Connections. Practices and theories", "Concurrent with our work"]}
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "doc": "resnet",
+  "page": 4,
+  "description": "ResNet paper page 4: Figure 3 (three architectures), the residual network text, sections 3.4, 4 and 4.1 headings, and the start of the plain network results.",
+  "assertions": [
+    {"min_recall": 93.4},
+    {"no_text": ["�"]},
+    {"heading": {"text": "3.4. Implementation", "levels": [3, 3]}},
+    {"heading": {"text": "4. Experiments", "levels": [2, 2]}},
+    {"heading": {"text": "4.1. ImageNet Classification", "levels": [3, 3]}},
+    {"contains": ["Figure 3. Example network architectures for ImageNet.", "Residual Network. Based on the above plain network, we insert shortcut connections", "Plain Networks. We first evaluate 18-layer and 34-layer plain nets."]},
+    {"contains_in_order": ["Residual Network. Based on the above plain network", "3.4. Implementation", "4. Experiments", "4.1. ImageNet Classification", "Plain Networks. We first evaluate 18-layer and 34-layer plain nets."]},
+    {"xfail": "Figure 3 is split into five figure objects: one per diagram fragment and a caption-only piece, instead of one complete figure.",
+     "figures": 1}
+  ]
+}
