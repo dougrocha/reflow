@@ -470,11 +470,12 @@ def test_a_ruled_table_that_loses_many_lines_is_filled_again_by_column():
     assert unheld_lines(fixed, lines) == []
 
 
-def _grid_table(fill_cells, coloured=0):
+def _grid_table(fill_cells, coloured=0, curves=0):
     """A ruled table of two columns and four rows (eight cells), `fill_cells` of them with text."""
     flat = ["x"] * fill_cells + [""] * (8 - fill_cells)
     rows = [flat[i:i + 2] for i in range(0, 8, 2)]
-    return TableData(1, (100, 100, 400, 220), rows, method="ruled", coloured=coloured)
+    return TableData(1, (100, 100, 400, 220), rows, method="ruled", coloured=coloured,
+                     coloured_curves=curves)
 
 
 def _chart(marks=(), paths=12):
@@ -497,6 +498,18 @@ def test_a_sparse_worksheet_in_black_and_white_is_a_table():
 def test_a_filled_table_is_a_table_whatever_its_colour():
     table = _grid_table(fill_cells=8, coloured=3)
     assert chart_grid(table, []) is None
+
+
+def test_a_full_grid_crossed_by_coloured_data_curves_is_a_chart_gridline():
+    # Full cells and no dots, but four coloured data series run through the grid (resnet p8).
+    table = _grid_table(fill_cells=8, coloured=10, curves=4)
+    assert chart_grid(table, [_chart(marks=(("ticks", 30),))]).startswith("gridlines of a chart")
+
+
+def test_a_full_grid_with_a_stray_coloured_curve_is_a_table():
+    # One or two coloured curves in a table (a rule drawn as a curve, a logo) are not a chart.
+    table = _grid_table(fill_cells=8, coloured=2, curves=2)
+    assert chart_grid(table, [_chart(marks=(("ticks", 30),))]) is None
 
 
 def test_a_grid_inside_a_drawing_with_dots_is_a_chart_gridline():
