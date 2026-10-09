@@ -1866,6 +1866,21 @@ def _is_column_label(block: Block, blocks: list[Block]) -> bool:
     return False
 
 
+STEP_LABEL = re.compile(r"^Step\s+[0-9]+:\s")
+
+
+def _is_form_step_label(block: Block, blocks: list[Block]) -> bool:
+    """A bold "Step N:" lead-in of a form section, set in a narrow left column so that its title
+    wraps onto several lines ("Step 1:" / "Enter" / "Personal" / "Information" on the W-4), with
+    the form's instructions beside it. Its line count alone does not make it body text. A run-in
+    sentence whose text goes on in regular type is not bold all through, so it stays as it is."""
+    if not (block.bold and len(block.lines) <= 5 and STEP_LABEL.match(block.text)):
+        return False
+    top, bottom = block.bbox[1], block.bbox[3]
+    return any(b is not block and b.bbox[0] >= block.bbox[2] and b.bbox[1] < bottom
+               and b.bbox[3] > top for b in blocks)
+
+
 def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequence[BBox],
                    fragments: bool) -> tuple[tuple[float, bool] | None, str]:
     """The heading decision without its sentence check when `fragments` is False. The
@@ -1874,7 +1889,7 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
     text = block.text
     if block.label is not None:
         return None, "a worksheet line number: a list item, not a heading"
-    if len(block.lines) > 3:
+    if len(block.lines) > 3 and not _is_form_step_label(block, blocks):
         return None, "more than 3 lines"
     if not text:
         return None, "no text"
