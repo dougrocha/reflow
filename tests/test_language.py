@@ -1,3 +1,4 @@
+import json
 import re
 
 import pytest
@@ -79,6 +80,17 @@ def test_arabic_document_is_rtl_on_html_only(tmp_path):
     assert '<html lang="ar" dir="rtl">' in index
     # The whole document is right-to-left, so its blocks do not repeat the direction.
     assert index.count('dir="rtl"') == 1
+
+
+def test_manifest_records_language_and_direction_of_the_document(tmp_path):
+    arabic = doc_with([Node(Role.P, page=1, text="مرحبا بكم في العيادة الصحية")], lang="ar")
+    korean = doc_with([Node(Role.P, page=1, text="안녕하세요")], lang="Korean")
+    for name, doc in [("arabic", arabic), ("korean", korean)]:
+        render_html(doc, "Clinic", tmp_path / name)
+    ar = json.loads((tmp_path / "arabic" / "manifest.json").read_text())
+    ko = json.loads((tmp_path / "korean" / "manifest.json").read_text())
+    assert (ar["lang"], ar["dir"]) == ("ar", "rtl")
+    assert (ko["lang"], ko["dir"]) == ("ko", "ltr")
 
 
 

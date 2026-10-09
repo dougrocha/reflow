@@ -460,8 +460,8 @@ def page_text_sizes(doc: Document) -> dict[int, list[int]]:
     return sizes
 
 
-def make_manifest(doc: Document, title: str, lang: str, chunks: list[Chunk], toc: list[dict],
-                  labels: dict[int, str], has_page_images: bool) -> dict:
+def make_manifest(doc: Document, title: str, lang: str, rtl: bool, chunks: list[Chunk],
+                  toc: list[dict], labels: dict[int, str], has_page_images: bool) -> dict:
     """Compact index of the output for other front ends (e.g. a web app).
 
     v2 format: uses the most common page size as default and only includes page
@@ -501,6 +501,7 @@ def make_manifest(doc: Document, title: str, lang: str, chunks: list[Chunk], toc
         "v": 2,
         "title": title,
         "lang": lang,
+        "dir": "rtl" if rtl else "ltr",  # the text direction of the whole document
         "pageCount": len(doc.pages),
         "pageSize": list(page_size),
         "labelOffset": label_offset,
@@ -600,7 +601,7 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
     (out_dir / "toc.json").write_text(json.dumps(toc, ensure_ascii=False), encoding="utf-8")
     # The manifest carries the same top-level contents as the inline list; the full
     # contents (every provider in a directory) stays in toc.json.
-    manifest = make_manifest(doc, title, lang, chunks, inline, labels or {}, has_page_images)
+    manifest = make_manifest(doc, title, lang, rtl, chunks, inline, labels or {}, has_page_images)
     manifest["tocComplete"] = len(inline) == len(toc)
     (out_dir / "manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
