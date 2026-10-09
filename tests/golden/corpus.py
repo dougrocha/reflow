@@ -26,6 +26,7 @@ CACHE_ROOT = REPO / ".pytest_cache" / "reflow-golden"
 DOCUMENTS = {
     "resnet": "samples/resnet.pdf",
     "fw9": "samples/fw9.pdf",
+    "uscis-i9": "samples/corpus/uscis-i9.pdf",
     "p17": "samples/p17.pdf",
     "naca": "samples/naca-ocr.pdf",
     "pima-directory": "samples/azblue/ma-provider-directory-pima.pdf",
