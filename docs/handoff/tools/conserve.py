@@ -25,6 +25,11 @@ def walk(n):
     if n.get("page") is not None and n["role"] not in ("doc", "table", "tr", "list") and n.get("text"):
         attrs = n.get("attrs") or {}
         out_text.setdefault(n["page"], []).append(alnum(attrs.get("marker", "") + n["text"]))
+    if n.get("page") is not None and n["role"] == "figure":
+        # chart axis/legend text lives in attrs["labels"] (list of strings), not in n["text"]
+        labels = (n.get("attrs") or {}).get("labels") or []
+        if labels:
+            out_text.setdefault(n["page"], []).append(alnum("".join(labels)))
     if n["role"] == "table" or n["role"] == "tr":
         pass
     for c in n.get("children", []):
