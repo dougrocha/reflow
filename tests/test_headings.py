@@ -97,6 +97,20 @@ def test_a_lone_roman_numeral_is_never_a_heading():
         assert heading([block]) is None, text
 
 
+def test_a_number_alone_is_never_a_heading():
+    # nchs-bar-chart: the "15" of the "15 YEARS" logo; p17: form numbers ("501") and chapter
+    # numbers set apart from their titles ("10."); budget-appendix: folios ("13")
+    for text in ("15", "501", "10.", "2026", "1 1", "75 80", "--- 20"):
+        block = Block([line(100, text, size=14.0, bold=True)])
+        assert heading([block]) is None, text
+
+
+def test_a_title_with_a_number_in_it_is_still_a_heading():
+    for text in ("2025 Tax Changes", "10. Standard Deduction", "Form 1040"):
+        block = Block([line(100, text, size=14.0, bold=True)])
+        assert heading([block]) == (14.0, True), text
+
+
 def test_roman_letters_inside_words_are_still_headings():
     # Words that happen to be spelled with roman letters are not numerals.
     for text in ("Civil Procedure", "Mild", "Dim"):

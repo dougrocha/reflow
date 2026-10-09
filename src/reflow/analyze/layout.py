@@ -1823,6 +1823,8 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
         return None, "a single character or symbol"
     if ROMAN_ONLY.match(text.strip()):
         return None, "a lone roman numeral (a folio or a list letter)"
+    if not any(c.isalpha() for c in text):
+        return None, "a number alone (a folio, a form number or a logo numeral)"
     if fragments and (why := _is_fragment(block, blocks)) is not None:
         return None, why
     if DOT_LEADER.search(text):
