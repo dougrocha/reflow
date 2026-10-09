@@ -336,6 +336,36 @@ def test_a_line_chart_with_gridlines_is_a_figure_not_a_table(tmp_path):
     assert {"Percent", "2020", "10"} <= set(figure.attrs["labels"])
 
 
+def test_a_full_grid_of_axis_values_with_coloured_curves_is_a_figure_not_a_table(tmp_path):
+    # A chart over a grid whose cells are all full of axis values (resnet p5 Figure 4, p8 Figure 6):
+    # the cells are not sparse and the drawing has ticks but no dots, yet four coloured data
+    # curves run through it. A table has no coloured curves, so the grid is the chart's.
+    ops = [f"{BLUE} RG {BLUE} rg 0.8 w"]
+    tops, xs = (130, 150, 170, 190), (100, 160, 220, 280, 340, 400)
+    ops += [f"100 {H - top} m 400 {H - top} l S" for top in tops]
+    ops += [f"{x} {H - 130} m {x} {H - 190} l S" for x in xs]
+    for r, top in enumerate(tops[:-1]):
+        for c, x in enumerate(xs[:-1]):
+            ops.append(_text(x + 4, top + 5, str(10 * (r + c + 1)), pt=7))
+    ops += [f"{x} {H - 190} m {x} {H - 194} l S" for x in range(110, 400, 25)]  # axis ticks
+    for k in range(4):  # four data series of 25 points each, kept inside the grid's 130..190 band
+        pts = [(110 + 12 * i, 172 - 5 * (i % 6) - 3 * k) for i in range(25)]
+        ops.append(f"{pts[0][0]} {H - pts[0][1]} m")
+        ops += [f"{x} {H - y} l" for x, y in pts[1:]]
+        ops.append("S")
+    ops += [_text(100, 212, "Figure 1. Error on the test set, by epoch", pt=9)]
+    page = _pdf_page(tmp_path, ops)
+    tables = find_tables(tmp_path / "drawn.pdf", [page.number])
+    assert tables.get(page.number), "the grid is read as a ruled table"
+
+    nodes = analyze([page], tables)
+
+    assert not [n for n in nodes if n.role == Role.TABLE]
+    (figure,) = [n for n in nodes if n.role == Role.FIGURE]
+    assert "10" in figure.attrs["labels"]
+    assert "Figure 1. Error on the test set, by epoch" in _all_text(nodes)
+
+
 def test_a_black_and_white_ruled_table_is_kept_with_its_text(tmp_path):
     # A real table: a full grid of black rules, every cell with text. Not coloured, not sparse.
     ops = ["0 G 0.8 w"]
