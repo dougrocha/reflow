@@ -373,7 +373,7 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
       const css = await fetch(resolve(base, "assets/viewer.css")).then((r) => (r.ok ? r.text() : "")).catch(() => "");
       const title = manifest.title.replace(/[<&]/g, (c) => (c === "<" ? "&lt;" : "&amp;"));
       const body = sections.join("\n").replace(/(src|href)="\/(?!\/)/g, `$1="${location.origin}/`);
-      const file = `<!doctype html>\n<html lang="${manifest.lang}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${title}</title>\n<style>${css}</style>\n</head>\n<body>\n<main id="content">\n<h1>${title}</h1>\n${body}\n</main>\n</body>\n</html>\n`;
+      const file = `<!doctype html>\n<html lang="${manifest.lang}" dir="${manifest.dir}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${title}</title>\n<style>${css}</style>\n</head>\n<body>\n<main id="content">\n<h1>${title}</h1>\n${body}\n</main>\n</body>\n</html>\n`;
       const url = URL.createObjectURL(new Blob([file], { type: "text/html" }));
       const a = document.createElement("a");
       a.href = url;
@@ -494,10 +494,10 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
   };
 
   return (
-    <div lang={manifest?.lang} className="relative flex min-h-0 flex-1 flex-col bg-background text-foreground">
+    <div className="relative flex min-h-0 flex-1 flex-col bg-background text-foreground">
       {onClose ? (
         <div className="flex h-12 shrink-0 items-center gap-2 border-b px-3">
-          <h2 id={headingId} className="min-w-0 flex-1 truncate type-label font-semibold">{manifest?.title ?? "Loading…"}</h2>
+          <h2 id={headingId} lang={manifest?.lang} dir={manifest?.dir} className="min-w-0 flex-1 truncate type-label font-semibold">{manifest?.title ?? "Loading…"}</h2>
           <Button type="button" variant="outline" onClick={onClose}>
             <X aria-hidden="true" />
             Close<span className="sr-only"> document viewer</span>
@@ -559,6 +559,7 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
           {!manifest && <p aria-busy="true" className="p-8 text-muted-foreground">Loading document…</p>}
           {manifest?.pages.map((p) => (
             <PageCard key={p.number} page={p} base={base} mode={mode}
+                      lang={manifest.lang} dir={manifest.dir}
                       html={pages[p.number]} count={manifest.pageCount} contentWidth={contentWidth}
                       canShowSource={!!pageSourceUrl}
                       onShowSource={showSource}
@@ -688,8 +689,11 @@ function PageSkeleton({ height, label }: { height: number; label: string }) {
 
 const SHOW_SOURCE_LABEL = "Show on page";
 
-const PageCard = memo(function PageCard({ page, base, mode, html, count, contentWidth, canShowSource, onShowSource, source, onBack }: {
-  page: ManifestPage; base: string; mode: ViewMode; html: string | undefined; count: number;
+const PageCard = memo(function PageCard({ page, base, mode, lang, dir, html, count, contentWidth, canShowSource, onShowSource, source, onBack }: {
+  page: ManifestPage; base: string; mode: ViewMode;
+  /** The document's language and direction: the transcript is in it, the app chrome is not. */
+  lang: string; dir: "ltr" | "rtl";
+  html: string | undefined; count: number;
   contentWidth: number;
   canShowSource: boolean;
   onShowSource: (page: number, nodeId: string, text: string) => void;
@@ -777,7 +781,7 @@ const PageCard = memo(function PageCard({ page, base, mode, html, count, content
         <PageSkeleton height={estimate - LABEL_PX} label={label} />
       ) : html.trim() ? (
         // Click delegation only: the injected buttons are the focusable controls.
-        <div ref={body} data-transcript onClick={onTranscriptClick}
+        <div ref={body} data-transcript lang={lang} dir={dir} onClick={onTranscriptClick}
              className={cn(CARD, "p-[clamp(1rem,4vw,2.25rem)]", TRANSCRIPT)} dangerouslySetInnerHTML={{ __html: html }} />
       ) : (
         <p className={cn("m-0 p-6 text-muted-foreground italic", CARD)}>This page has no text.</p>

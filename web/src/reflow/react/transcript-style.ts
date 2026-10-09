@@ -17,14 +17,14 @@ export const TRANSCRIPT_CLASS = [
   "[&_.note]:text-[0.92rem] [&_.note]:text-muted-foreground",
   "[&_.table-wrap]:my-5 [&_.table-wrap]:overflow-x-auto",
   "[&_table]:text-[0.92rem]",
-  "[&_caption]:pb-1.5 [&_caption]:text-left [&_caption]:text-muted-foreground",
-  "[&_th]:border [&_th]:border-border [&_th]:px-2.5 [&_th]:py-1.5 [&_th]:text-left [&_th]:align-top",
-  "[&_td]:border [&_td]:border-border [&_td]:px-2.5 [&_td]:py-1.5 [&_td]:text-left [&_td]:align-top",
+  "[&_caption]:pb-1.5 [&_caption]:text-start [&_caption]:text-muted-foreground",
+  "[&_th]:border [&_th]:border-border [&_th]:px-2.5 [&_th]:py-1.5 [&_th]:text-start [&_th]:align-top",
+  "[&_td]:border [&_td]:border-border [&_td]:px-2.5 [&_td]:py-1.5 [&_td]:text-start [&_td]:align-top",
   "[&_figure]:my-5 [&_figure_img]:h-auto [&_figure_img]:max-w-full [&_figure_img]:rounded [&_figure_img]:bg-white",
   "[&_details]:mt-2",
   // Form fields of a fillable PDF: real controls for reading and typing along (nothing is
   // sent). The width follows the printed box (--w, in points) and never exceeds its cell.
-  "[&_.form-note]:rounded-md [&_.form-note]:border [&_.form-note]:border-border [&_.form-note]:border-l-4 [&_.form-note]:border-l-ring [&_.form-note]:px-3 [&_.form-note]:py-2 [&_.form-note]:text-[0.92rem]",
+  "[&_.form-note]:rounded-md [&_.form-note]:border [&_.form-note]:border-border [&_.form-note]:border-s-4 [&_.form-note]:border-s-ring [&_.form-note]:px-3 [&_.form-note]:py-2 [&_.form-note]:text-[0.92rem]",
   "[&_.field]:my-1 [&_.field_label]:mb-0.5 [&_.field_label]:block [&_.field_label]:text-[0.88rem] [&_.field_label]:text-muted-foreground",
   "[&_.field-check]:flex [&_.field-check]:items-baseline [&_.field-check]:gap-2 [&_.field-check_label]:m-0 [&_.field-check_label]:inline [&_.field-check_label]:text-base [&_.field-check_label]:text-foreground",
   "[&_.field_:is(input[type=text],select,textarea)]:box-border [&_.field_:is(input[type=text],select,textarea)]:min-h-8 [&_.field_:is(input[type=text],select,textarea)]:w-[min(100%,max(var(--w,12rem),6rem))] [&_.field_:is(input[type=text],select,textarea)]:max-w-full",
@@ -36,7 +36,7 @@ export const TRANSCRIPT_CLASS = [
   "[&_fieldset.fields>legend]:px-1.5 [&_fieldset.fields>legend]:font-semibold",
   "[&_td:has(.field)]:min-w-28 [&_td:has(fieldset.fields)]:min-w-28 [&_td_.field]:my-0.5 [&_td_fieldset.fields]:my-0.5",
   // A legal list prints its own labels ("(a)", "(ii)"), so the browser's numbers are hidden.
-  "[&_ol.legal]:list-none [&_ol.legal]:pl-0 [&_li>ol.legal]:pl-6 [&_ol.legal>li]:pl-0",
+  "[&_ol.legal]:list-none [&_ol.legal]:ps-0 [&_li>ol.legal]:ps-6 [&_ol.legal>li]:ps-0",
   "[&_ol.legal_.marker]:inline-block [&_ol.legal_.marker]:min-w-[2.2em]",
   "[&_:is(h2,h3,h4,h5,h6)]:scroll-mt-4",
   // The current find match: dark text on yellow with an outline, so it shows in either theme.
