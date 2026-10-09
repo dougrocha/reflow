@@ -19,6 +19,7 @@ from concurrent.futures import Executor, ProcessPoolExecutor
 from pathlib import Path
 
 from reflow.extract import PageContent, extract_pages
+from reflow.extract.forms import read_widgets
 from reflow.extract.tables import TableData, candidate_pages, find_tables
 
 CHUNK_PAGES = 20  # pages per task: big enough to amortize opening the PDF, small enough to balance
@@ -33,6 +34,10 @@ def extract_chunk(path: Path, first: int, last: int
                   ) -> tuple[list[PageContent], dict[int, list[TableData]]]:
     """Extract pages first..last and find the ruled tables on those that have rules."""
     pages = list(extract_pages(path, first, last))
+    # Form widgets are read in a pass of their own, so a document with no form is untouched.
+    widgets = read_widgets(path, first, last)
+    for p in pages:
+        p.widgets = widgets.get(p.number, [])
     candidates = candidate_pages({p.number: p.drawings for p in pages})
     # find_tables opens the whole PDF in pdfplumber: skip that for a run with no ruled pages.
     return pages, (find_tables(path, candidates) if candidates else {})

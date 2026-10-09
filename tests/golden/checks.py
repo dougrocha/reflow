@@ -345,6 +345,64 @@ def _figures(value, pg, pdf_text):
     _count("figure", "figures")(value, pg, pdf_text)
 
 
+def _controls(pg: Node) -> dict[str, int]:
+    """Form controls on the page by kind: text (inputs and textareas), select, checkbox, radio."""
+    counts = {"text": 0, "select": 0, "checkbox": 0, "radio": 0}
+    for n in pg.walk():
+        if n.tag == "input":
+            kind = n.attrs.get("type", "text")
+            if kind in counts:
+                counts[kind] += 1
+            elif kind == "text":
+                counts["text"] += 1
+        elif n.tag == "textarea":
+            counts["text"] += 1
+        elif n.tag == "select":
+            counts["select"] += 1
+    return counts
+
+
+def _fields(spec, pg, pdf_text):
+    """The page has exactly these controls: {"text": n, "select": n, "checkbox": n, "radio": n}
+    (kinds left out must be absent)."""
+    got = _controls(pg)
+    want = {k: int(spec.get(k, 0)) for k in got}
+    if got != want:
+        _fail(f"controls {got}, expected {want}")
+
+
+def _field_group(spec, pg, pdf_text):
+    """A fieldset whose legend is `legend` holds checkboxes/radios labelled `options`, in order,
+    each label bound with for= to a control inside the fieldset."""
+    for fs in pg.find_all("fieldset"):
+        legend = next((n for n in fs.find_all("legend")), None)
+        if legend is None or text_of(legend) != norm(spec["legend"]):
+            continue
+        ids = {n.attrs.get("id") for n in fs.find_all("input")}
+        labels = fs.find_all("label")
+        got = [text_of(l) for l in labels]
+        if got != [norm(o) for o in spec["options"]]:
+            _fail(f"group {spec['legend']!r} has options {got}")
+        if any(l.attrs.get("for") not in ids for l in labels):
+            _fail(f"group {spec['legend']!r}: a label is not bound to a control inside it")
+        return
+    _fail(f"no fieldset with legend {spec['legend']!r}")
+
+
+def _labelled_once(values, pg, pdf_text):
+    """Each text is the label of exactly one control (bound with for= to an existing id) and
+    is on the page exactly once: the printed label became the label, not a second copy."""
+    ids = {n.attrs.get("id") for n in pg.walk() if n.tag in ("input", "select", "textarea")}
+    t = page_text(pg)
+    for s in values:
+        want = norm(s)
+        labels = [l for l in pg.find_all("label") if text_of(l) == want]
+        if len(labels) != 1 or labels[0].attrs.get("for") not in ids:
+            _fail(f"{s!r}: {len(labels)} labels bound to a control, expected 1")
+        if t.count(want) != 1:
+            _fail(f"{s!r} is on the page {t.count(want)} times, expected 1")
+
+
 CHECKS: dict[str, Callable] = {
     "min_recall": _min_recall,
     "contains": _contains,
@@ -360,5 +418,8 @@ CHECKS: dict[str, Callable] = {
     "list_items": _list_items,
     "nested_list": _nested_list,
     "figures": _figures,
+    "fields": _fields,
+    "field_group": _field_group,
+    "labelled_once": _labelled_once,
     "tables": _count("table", "tables"),
 }

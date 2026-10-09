@@ -1,0 +1,11 @@
+{
+  "doc": "uscis-i9",
+  "page": 3,
+  "description": "Form I-9 page 3 (Supplement A): the four repeated preparer/translator blocks, each with text fields and a State drop-down.",
+  "assertions": [
+    {"min_recall": 97.5},
+    {"fields": {"text": 35, "select": 4}},
+    {"labelled_once": ["Last Name (Family Name) from Section 1.", "First Name (Given Name) from Section 1."]},
+    {"contains_in_order": ["Supplement A", "Preparer and/or Translator Certification", "Signature of Preparer or Translator"]}
+  ]
+}

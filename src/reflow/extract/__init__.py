@@ -24,6 +24,7 @@ import pikepdf
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
+from reflow.extract.forms import Widget
 from reflow.extract.objects import (displayed, displayed_angle, iter_objects, iter_placed, to_top_left,
                                     walk_objects)
 from reflow.model import BBox
@@ -823,6 +824,7 @@ class PageContent:
     images: list[BBox]  # image objects on the page, top-left coordinates
     drawings: list[Drawing] = field(default_factory=list)
     icons: list[Icon] = field(default_factory=list)  # images ≤ ICON_MAX_SIDE, with keys
+    widgets: list[Widget] = field(default_factory=list)  # fillable form fields (extract.forms)
 
 
 def _image_key(obj: pdfium.PdfObject) -> str | None:
