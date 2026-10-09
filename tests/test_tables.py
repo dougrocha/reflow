@@ -517,3 +517,57 @@ def test_a_legend_table_with_a_few_icons_and_zebra_bars_is_a_table():
 def test_a_grid_outside_any_drawing_is_never_a_chart_by_marks_alone():
     table = _grid_table(fill_cells=8, coloured=0)
     assert chart_grid(table, [_chart(marks=(("wedges", 2),))]) is None
+
+
+def _figure_rows(top, rows, rights=(300.0, 340.0), step=10.0):
+    """Labels at the left margin and figures right-aligned to `rights`, one row per entry."""
+    lines = []
+    for i, (label, values) in enumerate(rows):
+        y = top + step * i
+        lines.append(_text(50, y, label))
+        lines += [_text(0, y, v, right=r) for v, r in zip(values, rights)]
+    return lines
+
+
+def test_a_lower_case_label_with_its_own_figures_is_a_row_not_a_wrapped_line():
+    # Table 14 (ResNet): "ours (ILSVRC'15)" starts in lower case but has figures of its own.
+    lines = [_text(50, 88.0, "method"), _text(0, 88.0, "val", right=300.0),
+             _text(0, 88.0, "test", right=340.0)]
+    lines += _figure_rows(100.0, [("OverFeat (ILSVRC'13)", ("30.0", "29.9")),
+                                  ("VGG (ILSVRC'14)", ("25.3", "24.8")),
+                                  ("ours (ILSVRC'15)", ("9.0", "8.9"))])
+    [table] = aligned_tables(1, lines, PAGE_WIDTH)
+    assert [row[0] for row in table.rows] == ["method", "OverFeat (ILSVRC'13)", "VGG (ILSVRC'14)",
+                                              "ours (ILSVRC'15)"]
+    assert table.rows[3][1:] == ["9.0", "8.9"]
+
+
+def test_a_heading_over_two_columns_is_a_colspan_of_the_header():
+    # Table 14 (ResNet): "top-5 localization err" spans the two figure columns below it.
+    heading = _text(0, 88.0, "top-5 localization err", right=340.0)
+    lines = [heading, _text(50, 100.0, "method"), _text(0, 100.0, "val", right=300.0),
+             _text(0, 100.0, "test", right=340.0)]
+    lines += _figure_rows(110.0, [("VGG (ILSVRC'14)", ("25.3", "24.8")),
+                                  ("ours (ILSVRC'15)", ("9.0", "8.9")),
+                                  ("GoogLeNet (ILSVRC'14)", ("26.7", "25.6"))])
+    [table] = aligned_tables(1, lines, PAGE_WIDTH)
+    assert table.rows[0] == ["", "top-5 localization err", None]
+    assert table.rows[1] == ["method", "val", "test"]
+    assert [row[0] for row in table.rows[2:]] == ["VGG (ILSVRC'14)", "ours (ILSVRC'15)",
+                                                  "GoogLeNet (ILSVRC'14)"]
+
+
+def test_running_text_beside_a_table_is_not_its_label_column():
+    # Page 11 (ResNet): a paragraph's lines share the rows of Table 12 on the right, so the
+    # label column reads as sentences of about nine words.
+    paragraph = ["We select two adjacent scales from the pyramid following",
+                 "the feature maps of these two scales are merged by maxout as in",
+                 "by over two points in the table"]
+    lines = [_text(50, 100.0 + 10 * i, t) for i, t in enumerate(paragraph)]
+    lines += [_text(340, 100.0 + 10 * i, t, size=6.5) for i, t in enumerate(
+        ["GoogLeNet (ILSVRC'14)", "our single model (ILSVRC'15)", "our ensemble (ILSVRC'15)"])]
+    lines += [_text(0, 100.0 + 10 * i, v, right=r) for i, vs in enumerate(
+        [("43.9", "58.8"), ("60.5", "58.8"), ("63.6", "62.1")]) for v, r in zip(vs, (480.0, 520.0))]
+    for table in aligned_tables(1, lines, PAGE_WIDTH):
+        assert not any(cell and "We select two adjacent scales" in cell
+                       for row in table.rows for cell in row)

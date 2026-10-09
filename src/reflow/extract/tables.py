@@ -60,6 +60,8 @@ MIN_FILL = 0.4  # share of a table's cells that hold text or numbers (sparse sch
 MAX_CELL_WORDS = 8  # average words in a label cell of an unruled table: more is running text
 MAX_WRAPPED_SHARE = 0.2  # rows starting mid-sentence, in a table of words
 MAX_JUNK_SHARE = 0.2  # cells that are a mark or a fragment, not text or a number
+HEADING_MAX_WORDS = 6  # a heading over a table's columns is a label, not a sentence
+SENTENCE_BREAK = re.compile(r"[.!?](\s|$)")
 MIN_NUMBER_SHARE = 0.4  # ... and to fill this share of the table's rows
 # A table with no heading above its figures is kept when this many rows (and this share of its
 # rows) open with a budget line code: the rows continue a schedule whose headings are a page back.
@@ -418,10 +420,10 @@ def _wraps_row(row: _Row, above: _Row) -> bool:
     gap = row.top - above.bottom
     if gap > 0.6 * max(label.height, above.height):
         return False
-    lead_above = min(above.cells, key=lambda c: c.x0)
     if label.text[:1].islower():
-        # A lower-case line continues a label. Under a row with figures, only a label of its own does.
-        return not lead_above.numeric or not _values(above)
+        # A lower-case line continues a label. Under a row with figures, only a label of its own
+        # does: a line with figures of its own is the next row ("ours (ILSVRC'15)" 8.9 9.0).
+        return not _values(above) or not _values(row)
     # Capitals: only under a label-only table row (a row code and a label, no figures), when
     # this line has the figures and no row code of its own (a code starts a new row), and the
     # first line does not end a clause.
@@ -510,10 +512,51 @@ def _coded_rows(run: list[_Row]) -> int:
     return count
 
 
+def _heading_rows(head: list[_Row], columns: list[_Column]) -> list[dict[int, list[_Cell]]]:
+    """Label-only lines above a table's first row, as header rows of its grid. They are header
+    rows only when one of them spans two or more columns ("top-5 localization err" over the
+    val and test columns). Lines that share no column share a header row ("method" beside it).
+    A column a heading spans, but does not start, maps to no cells: a colspan."""
+    placed: list[list[tuple[_Cell, list[int]]]] = []
+    for row in head:
+        line: list[tuple[_Cell, list[int]]] = []
+        for cell in row.cells + row.extra:  # a heading's second line joins it as a continuation
+            # A sentence above the table (running text that ends a paragraph) is not a heading.
+            if len(cell.text.split()) > HEADING_MAX_WORDS or SENTENCE_BREAK.search(cell.text):
+                return []
+            over = [i for i, col in enumerate(columns)
+                    if min(cell.x1, col.hi) - max(cell.x0, col.lo) > 0]
+            if len(over) < 2:
+                k = _assign(cell, columns)
+                if k is None:
+                    return []
+                over = [k]
+            line.append((cell, over))
+        placed.append(line)
+    if not any(len(over) >= 2 for line in placed for _, over in line):
+        return []
+    rows: list[dict[int, list[_Cell]]] = []
+    current: dict[int, list[_Cell]] = {}
+    for line in placed:
+        keys = {k for _, over in line for k in over}
+        if current and keys & set(current):
+            rows.append(current)
+            current = {}
+        for cell, over in line:
+            current[over[0]] = [cell]
+            for k in over[1:]:
+                current[k] = []
+    if current:
+        rows.append(current)
+    return rows
+
+
 def _table(page: int, run: list[_Row], rules: Sequence[BBox], width: float = 0.0) -> TableData | None:
     # A heading ending in a colon ("Total:") over the figures labels them.
     lead_label = bool(run) and run[0].kind == "sub" and run[0].cells[0].text.endswith(":")
+    head: list[_Row] = []  # label-only lines above the first row of the table
     while run and run[0].kind == "sub":
+        head.append(run[0])
         run = run[1:]
     while run and run[-1].kind == "sub":
         run = run[:-1]
@@ -544,7 +587,7 @@ def _table(page: int, run: list[_Row], rules: Sequence[BBox], width: float = 0.0
                or any(h.x1 >= c.lo - HEADER_TOL and h.x0 <= c.hi + HEADER_TOL for h in heading)]
     if not columns:
         return None
-    placed: list[dict[int, list[_Cell]]] = []
+    placed = _heading_rows(head, columns)
     for row in run:
         by: dict[int, list[_Cell]] = {}
         for cell in row.cells + row.extra:
@@ -569,7 +612,8 @@ def _table(page: int, run: list[_Row], rules: Sequence[BBox], width: float = 0.0
     for by in placed:
         line: list[str | None] = [""] * len(used)
         for k, cs in by.items():
-            line[index[k]] = " ".join(c.text for c in sorted(cs, key=lambda c: c.x0))
+            # No cells: a column a heading spans. None marks it merged into the cell on its left.
+            line[index[k]] = " ".join(c.text for c in sorted(cs, key=lambda c: c.x0)) if cs else None
             boxes += [c.line.bbox for c in cs]
         grid.append(line)
     if _looks_like_prose(run, grid) or _looks_like_contacts(grid) or _looks_like_index(grid) \
@@ -581,6 +625,11 @@ def _table(page: int, run: list[_Row], rules: Sequence[BBox], width: float = 0.0
     words = [len(t.split()) for line in grid for t in line if t and not _looks_numeric(t)]
     if words and sum(words) / len(words) > MAX_CELL_WORDS:
         return None  # long sentences in columns: running text, not a table
+    # A label column of sentences is running text beside the table, even when its figures
+    # sit in the rows (a paragraph's lines share the rows of a table on the right).
+    labels = [line[0].split() for line in grid if line[0] and not _looks_numeric(line[0])]
+    if cols[0].kind == "text" and labels and sum(map(len, labels)) / len(labels) > MAX_CELL_WORDS:
+        return None
     header_rows = 0
     for line in grid:  # year labels over the numbers: rows with no number, above the body
         if any(line[i] and cols[i].kind == "num" for i in range(len(cols))) \
@@ -616,13 +665,16 @@ def _table(page: int, run: list[_Row], rules: Sequence[BBox], width: float = 0.0
 def _looks_like_prose(run: list[_Row], grid: list[list[str | None]]) -> bool:
     """Columns of running text: most rows start mid-sentence (lower case), or the cells are
     fragments and stray marks. Labels and figures in a table don't look like that."""
-    labels = []
+    labels: list[str] = []
+    lower: list[bool] = []  # a label that starts mid-sentence, on a row with no figures of its own
     body = [r for r in run if r.kind == "table"]
     for row in body[1:] if body and all(not c.numeric for c in body[0].cells) else body:
         texts = [c.text for c in row.cells if not c.numeric]  # the header row is not a label
         if texts:
             labels.append(texts[0])
-    wrapped = sum(1 for t in labels if t[:1].islower() and not LIST_LABEL.match(t))
+            lower.append(not _values(row))
+    wrapped = sum(1 for t, bare in zip(labels, lower)
+                  if bare and t[:1].islower() and not LIST_LABEL.match(t))
     if labels and wrapped > MAX_WRAPPED_SHARE * len(labels):
         return True
     cells = [t for line in grid for t in line if t]
