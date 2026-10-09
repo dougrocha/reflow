@@ -1,0 +1,25 @@
+{
+  "doc": "uscis-i9",
+  "page": 1,
+  "description": "Form I-9 page 1 (fillable AcroForm, no XFA): Section 1 and Section 2 fields as real controls, the citizenship status boxes as one fieldset, printed labels bound to their controls and not repeated.",
+  "assertions": [
+    {"min_recall": 98.0},
+    {"no_text": ["�"]},
+    {"fields": {"text": 46, "select": 1, "checkbox": 5}},
+    {"field_group": {"legend": "Check one of the following boxes to attest to your citizenship or immigration status (See page 2 and 3 of the instructions.):", "options": [
+      "1. A citizen of the United States",
+      "2. A noncitizen national of the United States (See Instructions.)",
+      "3. A lawful permanent resident (Enter USCIS or A-Number.)",
+      "4. An alien authorized to work until"
+    ]}},
+    {"labelled_once": ["Last Name (Family Name)", "First Name (Given Name)", "Middle Initial (if any)",
+                       "Other Last Names Used (if any)", "Address (Street Number and Name)",
+                       "Apt. Number (if any)",
+                       "Date of Birth (mm/dd/yyyy)", "Employee's Email Address",
+                       "Employee's Telephone Number", "USCIS A-Number", "Form I-94 Admission Number",
+                       "Signature of Employee"]},
+    {"contains_in_order": ["Section 1. Employee Information and Attestation", "Last Name (Family Name)",
+                           "Check one of the following boxes", "Signature of Employee",
+                           "Section 2. Employer Review and Verification", "List A"]}
+  ]
+}

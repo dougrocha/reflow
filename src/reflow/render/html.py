@@ -196,6 +196,10 @@ class NodeRenderer:
             return self._figure(node)
         if role == Role.TABLE:
             return self._table(node)
+        if role == Role.FIELD:
+            return self._field(node)
+        if role == Role.GROUP:
+            return self._group(node)
         if role == Role.CAPTION:
             text = linkify(node.text or "")
             return (f'<p class="caption"{self._dir(node.text or "")} '
@@ -256,7 +260,9 @@ class NodeRenderer:
                                if c.attrs.get(k))
                 tag = "th" if c.role == Role.TH else "td"
                 scope = f' scope="{c.attrs.get("scope", "col")}"' if tag == "th" else ""
-                out.append(f"<{tag}{scope}{span}>{linkify(c.text or '')}</{tag}>")
+                fields = "".join(self.render(f) for f in c.children
+                                 if f.role in (Role.FIELD, Role.GROUP))
+                out.append(f"<{tag}{scope}{span}>{linkify(c.text or '')}{fields}</{tag}>")
             return f"<tr>{''.join(out)}</tr>"
 
         label = (caption.text if caption and caption.text
@@ -267,6 +273,59 @@ class NodeRenderer:
         # Wide tables scroll inside their own region, which must be keyboard-focusable.
         return (f'<div class="table-wrap" role="region" aria-label="{escape(label[:120])}" '
                 f'tabindex="0"><table id="{anchor(node)}" data-node="{escape(node.id)}">{cap}{head}{body}</table></div>')
+
+    def _field(self, node: Node) -> str:
+        """A form control and its label. Typing is for reading along only: nothing is submitted
+        (there is no <form>), and ids are the page and annotation index, unique per document."""
+        a = node.attrs
+        kind, fid = a.get("kind"), str(a.get("fid"))
+        attrs = [f'id="{escape(fid)}"', f'data-node="{escape(node.id)}"']
+        if a.get("aria"):
+            attrs.append(f'aria-label="{escape(a["aria"])}"')
+        tip = a.get("tooltip")
+        if tip and tip != a.get("aria"):
+            attrs.append(f'title="{escape(tip)}"')
+        if a.get("required"):
+            attrs.append("required")
+        if a.get("readonly"):
+            attrs.append("readonly" if kind == "text" else "disabled")
+        width = a.get("width")
+        size = f' style="--w:{width:g}pt"' if width and kind in ("text", "combo", "list") else ""
+        joined = " ".join(attrs)
+        if kind in ("combo", "list"):
+            chosen = set(a.get("selected") or [])
+            options = "".join(
+                f'<option value="{escape(o.strip())}"{" selected" if i in chosen else ""}>'
+                f'{escape(o.strip())}</option>' for i, o in enumerate(a.get("options") or []))
+            multiple = " multiple" if kind == "list" else ""
+            control = f"<select {joined}{multiple}{size}>{options}</select>"
+        elif kind in ("checkbox", "radio"):
+            name = a.get("group") or fid
+            value = escape(a.get("export") or "on")
+            checked = " checked" if a.get("checked") else ""
+            control = (f'<input type="{kind}" name="{escape(name)}" value="{value}" '
+                       f"{joined}{checked}>")
+        elif a.get("multiline"):
+            rows = max(2, round(a.get("height", 0) / 12))
+            control = (f'<textarea {joined}{size} rows="{rows}">'
+                       f'{escape(a.get("value", ""))}</textarea>')
+        else:
+            maxlen = f' maxlength="{int(a["maxlen"])}"' if a.get("maxlen") else ""
+            control = (f'<input type="text" {joined}{maxlen}{size} autocomplete="off" '
+                       f'value="{escape(a.get("value", ""))}">')
+        label = (f'<label for="{escape(fid)}"{self._dir(node.text or "")}>{escape(node.text)}'
+                 f"</label>" if node.text else "")
+        check = kind in ("checkbox", "radio")
+        css = "field field-check" if check else "field"
+        return f'<div class="{css}">{control + label if check else label + control}</div>'
+
+    def _group(self, node: Node) -> str:
+        """Related controls under a question: a fieldset whose legend is the question (hidden
+        from sight when the question is printed elsewhere and only names the group)."""
+        legend = (f"<legend>{escape(node.text)}</legend>" if node.text else
+                  f'<legend class="sr-only">{escape(node.attrs.get("aria", ""))}</legend>')
+        kids = "".join(self.render(c) for c in node.children)
+        return f'<fieldset class="fields" data-node="{escape(node.id)}">{legend}{kids}</fieldset>'
 
     def _figure(self, node: Node) -> str:
         caption = next((c for c in node.children if c.role == Role.CAPTION), None)
@@ -294,13 +353,18 @@ class NodeRenderer:
         return f'<figure id="{anchor(node)}" data-node="{escape(node.id)}">{img}{cap}{details}</figure>'
 
 
+FORM_NOTE = ('<p class="form-note" role="note">This document has fillable fields. They are '
+             'here for reading and typing along: what you type is not saved or sent '
+             'anywhere.</p>')
+
+
 def _page_html(number: int, label: str, nodes: list[Node], r: NodeRenderer,
-               has_image: bool) -> str:
+               has_image: bool, note: str = "") -> str:
     view = (f' <a href="pages/{page_filename(number)}">View original page {escape(label)}</a>'
             if has_image else "")
     body = "".join(r.render(n) for n in nodes)
     return (f'<div class="pg" id="p{number}" data-page="{number}">'
-            f'<p class="pg-label"><span>Page {escape(label)}</span>{view}</p>{body}</div>')
+            f'<p class="pg-label"><span>Page {escape(label)}</span>{view}</p>{note}{body}</div>')
 
 
 def resolve_links(html: str, chunk_of_page: dict[int, Chunk], own: Chunk | None) -> str:
@@ -326,12 +390,14 @@ def make_chunks(doc: Document, r: NodeRenderer, has_images: bool) -> list[Chunk]
 
     chunks = [Chunk(1)]
     size = 0
+    note = FORM_NOTE if any(n.role == Role.FIELD for n in doc.root.walk()) else ""
     for number, nodes in by_page.items():
         opens_section = bool(nodes) and nodes[0].role == Role.H2
         if chunks[-1].pages and (size >= TARGET_BYTES or (opens_section and size >= MIN_BYTES)):
             chunks.append(Chunk(len(chunks) + 1))
             size = 0
-        html = _page_html(number, r.labels.get(number, str(number)), nodes, r, has_images)
+        html = _page_html(number, r.labels.get(number, str(number)), nodes, r, has_images,
+                          note if number == next(iter(by_page)) else "")
         chunk = chunks[-1]
         chunk.pages.append(number)
         chunk.html += html
