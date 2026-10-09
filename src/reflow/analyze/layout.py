@@ -2026,6 +2026,38 @@ def _area(b: BBox) -> float:
     return max(b[2] - b[0], 0) * max(b[3] - b[1], 0)
 
 
+# Two images are pieces of one picture when they touch or overlap along a whole side: a collage
+# cut on a diagonal is two overlapping image objects with the same top and bottom edges. A gutter
+# wider than this between them (a grid of photos) keeps them apart.
+PIECE_GAP = 1.0
+PIECE_EDGE = 3.0  # their shared edges (top and bottom, or left and right) agree within this
+
+
+def _pieces(a: BBox, b: BBox) -> bool:
+    """Whether two boxes together make one rectangle: they overlap or touch across one axis
+    (within PIECE_GAP) and have the same extent along the other (within PIECE_EDGE)."""
+    def joined(lo: int, hi: int, plo: int, phi: int) -> bool:
+        return (max(a[lo], b[lo]) - min(a[hi], b[hi]) <= PIECE_GAP
+                and abs(a[plo] - b[plo]) <= PIECE_EDGE and abs(a[phi] - b[phi]) <= PIECE_EDGE)
+    return joined(0, 2, 1, 3) or joined(1, 3, 0, 2)
+
+
+def _join_pieces(boxes: list[BBox]) -> list[BBox]:
+    """Merge the images that are pieces of one rectangular picture (see _pieces) into one box."""
+    boxes = list(boxes)
+    merged = True
+    while merged:
+        merged = False
+        for i, a in enumerate(boxes):
+            j = next((j for j in range(i + 1, len(boxes)) if _pieces(a, boxes[j])), None)
+            if j is not None:
+                b = boxes.pop(j)
+                boxes[i] = (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]))
+                merged = True
+                break
+    return boxes
+
+
 def figure_boxes(page: PageContent, lines: list[Line], body: float | None = None,
                  why: dict[BBox, str] | None = None,
                  labels: dict[BBox, list[Line]] | None = None) -> list[BBox]:
@@ -2036,7 +2068,7 @@ def figure_boxes(page: PageContent, lines: list[Line], body: float | None = None
     chart_marks) that a backdrop gate would reject is accepted; then `labels` gets the lines
     that move into it, keyed by box. Its caption, notes and source stay in the flow."""
     area = page.width * page.height
-    boxes = [b for b in page.images if MIN_FIGURE_AREA * area <= _area(b) < 0.9 * area]
+    boxes = _join_pieces([b for b in page.images if MIN_FIGURE_AREA * area <= _area(b) < 0.9 * area])
     for b in boxes:
         if why is not None:
             why[b] = f"raster image, {round(b[2] - b[0])}×{round(b[3] - b[1])} pt"
@@ -2058,7 +2090,12 @@ def figure_boxes(page: PageContent, lines: list[Line], body: float | None = None
             continue  # its text is content and stays text (prose), or a banner (solid fills)
         if sum(_area(l.bbox) for l in inside) < MAX_DRAWING_TEXT * _area(box):
             grown = _with_labels(box, lines, body)
+            if d.marks:
+                grown = _with_axis_text(grown, lines, [l for l in page.lines if l.rotated], body)
             boxes.append(grown)
+            if d.marks and labels is not None and not (prose_backdrop or solid_backdrop):
+                # The axis text inside the box moves with it: no text is left only in the picture.
+                labels[grown] = _chart_labels(grown, lines)
             if prose_backdrop or solid_backdrop:
                 if why is not None:
                     why[grown] = (f"chart: {_mark_text(d.marks)}, {_size_text(grown)}, "
@@ -2141,6 +2178,45 @@ def _with_labels(box: BBox, lines: list[Line], body: float | None = None) -> BBo
         dy = max(box[1] - l[3], l[1] - box[3], 0)
         if dx <= LABEL_DISTANCE and dy <= LABEL_DISTANCE:
             x0, top, x1, bottom = min(x0, l[0]), min(top, l[1]), max(x1, l[2]), max(bottom, l[3])
+    return (x0, top, x1, bottom)
+
+
+AXIS_PAD = 2.0  # pt of margin around axis text the box grows to take in, so descenders aren't cut
+
+
+def _with_axis_text(box: BBox, lines: Sequence[Line], rotated: Sequence[Line],
+                    body: float | None = None) -> BBox:
+    """Grow a chart's box to the rest of its axis text that _with_labels stopped short of: the
+    wrapped second and third lines of a category label ("Race and" / "ethnicity"), each set
+    directly under a label already in the box, and a rotated axis title right beside it.
+    Only short lines no larger than the body text, in the chart's own columns, so a caption,
+    a note or a body paragraph under the chart is never taken in."""
+    x0, top, x1, bottom = box
+
+    def label(line: Line) -> bool:
+        text = line.text.strip()
+        return (len(text) <= LABEL_MAX_CHARS and not CAPTION_KEPT.match(text)
+                and not NOTE_KEPT.match(text) and not CAPTION.match(text)
+                and (body is None or line.size <= body))
+
+    held = [l for l in lines if _inside(l.bbox, (x0, top, x1, bottom), slack=6) and label(l)]
+    grew = True
+    while grew:
+        grew = False
+        for line in lines:
+            if any(line is h for h in held) or not label(line):
+                continue
+            if not x0 <= (line.bbox[0] + line.bbox[2]) / 2 <= x1:
+                continue
+            if any(_stacked(h, line) for h in held):
+                held.append(line)
+                bottom = max(bottom, line.bbox[3] + AXIS_PAD)
+                grew = True
+    for line in rotated:
+        l = line.bbox
+        if (label(line) and top <= (l[1] + l[3]) / 2 <= bottom
+                and max(x0 - l[2], l[0] - x1, 0) <= LABEL_DISTANCE):
+            x0, x1 = min(x0, l[0] - AXIS_PAD), max(x1, l[2] + AXIS_PAD)
     return (x0, top, x1, bottom)
 
 
@@ -2416,7 +2492,7 @@ def analyze(pages: list[PageContent],
         if info is not None:
             info.setdefault("pages", {})[page.number] = {
                 "split": columns, "figures": len(figures), "tables": len(page_tables),
-                "vector_figures": sum(1 for f in figures if f not in page.images),
+                "vector_figures": sum(1 for f in figures if not fig_why.get(f, "").startswith("raster")),
                 "rules": sum(d.rules for d in page.drawings), "blocks": len(blocks),
                 "short_blocks": sum(1 for b in blocks if len(b.text.split()) <= SHORT_BLOCK_WORDS),
             }
