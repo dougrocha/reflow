@@ -294,3 +294,27 @@ def test_a_short_documents_lone_display_line_does_not_push_its_sections_down():
     assert levels[(24.0, True)] == 2
     assert levels[(12.0, True)] == 3
     assert levels[(10.0, True)] == 4
+
+
+def test_a_bold_step_label_wrapped_in_a_narrow_left_column_is_a_heading():
+    # irs-w4-2026 p1: "Step 1: Enter Personal Information" is set in a 54 pt left column, so it
+    # wraps to four lines, with the form's instructions beside it at x 122. A form section label.
+    label = Block([line(100, "Step 1:", size=10.0, bold=True, x0=36.0, width=54.0),
+                   line(111.5, "Enter", size=10.0, bold=True, x0=36.0, width=54.0),
+                   line(123, "Personal", size=10.0, bold=True, x0=36.0, width=54.0),
+                   line(134.5, "Information", size=10.0, bold=True, x0=36.0, width=54.0)])
+    instructions = Block([line(100, "(a) First name and middle initial", size=7.0, x0=122.0,
+                               width=200.0)])
+    assert heading([label, instructions]) == (10.0, True)
+
+
+def test_a_bold_step_run_in_that_runs_on_in_regular_type_is_not_a_heading():
+    # A run-in sentence in prose: the label is bold, but its text goes on in regular type.
+    lead = Block([line(100, "Step 1: Enter Personal Information", size=10.0, bold=True,
+                       x0=36.0, width=54.0),
+                  line(111.5, "and then the rest of the instruction goes on here.", size=10.0,
+                       x0=36.0, width=54.0),
+                  line(123, "more words", size=10.0, x0=36.0, width=54.0),
+                  line(134.5, "and more words", size=10.0, x0=36.0, width=54.0)])
+    beside = Block([line(100, "A paragraph beside the run-in, at the usual size.", x0=122.0)])
+    assert heading([lead, beside]) is None
