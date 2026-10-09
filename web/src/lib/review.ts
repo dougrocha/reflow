@@ -26,6 +26,8 @@ const WARNING_LABELS: Record<string, string> = {
   "suggested-alt": "Suggested alt text to check",
   "suggested-description": "Suggested description to check",
   "suggested-alt-uncertain": "Uncertain suggested alt text",
+  "language-missing": "Document language not set",
+  "language-mismatch": "Document language contradicts the text",
 };
 
 // The type of problem an item reports. The dashboard groups items by it, and the inspector
