@@ -2,8 +2,9 @@ import json
 import pytest
 
 from reflow.analyze import enrich
-from reflow.analyze.enrich import (AltResult, ProviderError, enrich_figures, first_json_object,
-                                   make_provider, parse_result)
+from reflow.analyze.enrich import (MAX_ALT, AltResult, FigureContext, ProviderError, cache_key,
+                                   enrich_figures, first_json_object, make_provider, parse_answer,
+                                   parse_result, shorten_alt)
 from reflow.model import Document, Node, PageInfo, Role, Source
 from reflow.render.html import render_html, review_items
 
@@ -102,16 +103,129 @@ def test_render_uses_alt_description_and_decorative(tmp_path):
     assert (summary["errors"], summary["warnings"]) == (0, 3)
 
 
+NCHS_ALT = ("Pie chart showing distribution of published QuickStats by topic from 2005–2019, with "
+            "Mortality as the largest category at 178, followed by Health care utilization and "
+            "insurance coverage at 139, Chronic conditions at 108, and Other at 90.")
+
+
 def test_parse_result_validates_and_trims():
     long = "word " * 60
     r = parse_result({"kind": "nope", "decorative": False, "alt": long, "description": "",
                       "uncertain": False})
-    assert r.kind == "other" and len(r.alt) <= enrich.MAX_ALT + 1 and r.alt.endswith("…")
+    assert r.kind == "other" and len(r.alt) <= MAX_ALT
+    assert not r.alt.endswith(("…", "...")) and r.uncertain  # cut mid-sentence: flagged
     with pytest.raises(ProviderError):
         parse_result({"kind": "photo", "decorative": False, "alt": "", "description": "",
                       "uncertain": False})
     assert parse_result({"kind": "logo", "decorative": True, "alt": "x", "description": "y",
                          "uncertain": False}).alt == ""
+
+
+def test_long_alt_from_the_nchs_chart_is_cut_at_a_clause_not_mid_phrase():
+    assert len(NCHS_ALT) > MAX_ALT
+    r = parse_result({"kind": "chart", "decorative": False, "alt": NCHS_ALT,
+                      "description": "A pie chart. Each segment is labelled.", "uncertain": False})
+    assert r.alt == ("Pie chart showing distribution of published QuickStats by topic from "
+                     "2005–2019, with Mortality as the largest category at 178.")
+    assert r.uncertain and r.description == "A pie chart. Each segment is labelled."
+
+
+def test_shorten_keeps_short_alt_untouched():
+    assert shorten_alt("A doctor examining a child.") == ("A doctor examining a child.", False)
+
+
+def test_sentence_end_is_preferred_to_a_clause_break():
+    text = ("Bar chart of deaths by year. Deaths rise sharply after 2010, peak in 2019, then fall "
+            "again across the rest of the period shown, with a dip in 2020 and 2021 too.")
+    assert len(text) > MAX_ALT
+    assert shorten_alt(text) == ("Bar chart of deaths by year.", True)
+
+
+def test_decimals_and_abbreviations_are_not_sentence_ends():
+    text = ("Rates rose from 3.5 to 9.2 per 100 in U.S. counties between 2010 and 2019 "
+            "and in every region after that, a steady climb that continued through the final "
+            "year of e.g. the series.")
+    out, changed = shorten_alt(text)
+    # no sentence end at "3.5", "9.2", "U.S." or "e.g."; the clause break after "that" is used
+    assert out == ("Rates rose from 3.5 to 9.2 per 100 in U.S. counties between 2010 and 2019 and "
+                   "in every region after that.") and changed
+
+
+def test_clause_break_is_used_when_there_is_no_sentence_end():
+    text = ("Grouped bar chart comparing vaccination rates across age groups, sexes and regions "
+            "for each year from 2010 to 2019, with the lowest rates among adults over sixty.")
+    out, changed = shorten_alt(text)
+    assert out == ("Grouped bar chart comparing vaccination rates across age groups, sexes and "
+                   "regions for each year from 2010 to 2019.") and changed
+
+
+def test_clause_break_does_not_split_a_parenthesis_or_a_year_range():
+    text = ("Line chart of cases (confirmed, probable and suspected, all regions combined) "
+            "from 2005–2019 showing a long decline with a sharp spike in one year and a plateau.")
+    out, changed = shorten_alt(text)
+    assert out.count("(") == out.count(")") and "2005–2019" in out and changed
+
+
+def test_word_cut_is_the_last_resort_flagged_and_never_mid_word():
+    out, changed = shorten_alt("word " * 60)
+    assert changed and len(out) <= MAX_ALT and out.endswith("word")
+
+
+def test_model_ellipsis_is_removed_and_flagged():
+    out, changed = shorten_alt("Pie chart of deaths by year, followed by Health…")
+    assert out == "Pie chart of deaths by year, followed by Health." and changed
+
+
+@pytest.mark.parametrize("text", [
+    "Short, then " + "long " * 80,
+    "One. Two. Three. " * 20,
+    "U.S. vs. e.g. " * 30,
+    "Numbers 3.5, 9.2; ratios 1:2 — " * 10,
+])
+def test_shortened_alt_never_ends_with_an_ellipsis(text):
+    out, changed = shorten_alt(text)
+    assert len(out) <= MAX_ALT and not out.endswith(("…", "...")) and out.strip() and changed
+
+
+def test_one_unbroken_word_is_kept_whole_and_flagged_rather_than_cut_mid_word():
+    out, changed = shorten_alt("a" * 300)
+    assert out == "a" * 300 and changed
+
+
+def test_unfinished_description_is_flagged_not_shipped_silently():
+    r = parse_result({"kind": "chart", "decorative": False, "alt": "Bar chart of deaths.",
+                      "description": "Bars rise from 2010 to 2019, and the", "uncertain": False})
+    assert r.uncertain and r.description == "Bars rise from 2010 to 2019, and the"
+
+
+def test_truncated_answer_keeps_a_finished_alt_marked_uncertain_without_description():
+    cut = ('{\n  "kind": "chart",\n  "decorative": false,\n  "alt": "Bar chart of deaths by year.",'
+           '\n  "description": "A vertical bar chart shows deaths rising from 2010 to 20')
+    r = parse_answer(cut, truncated=True)
+    assert (r.kind, r.alt, r.description, r.uncertain) == ("chart", "Bar chart of deaths by year.",
+                                                          "", True)
+
+
+def test_truncated_answer_without_a_finished_alt_is_an_error():
+    cut = '{"kind": "chart", "decorative": false, "alt": "Bar chart of deat'
+    with pytest.raises(ProviderError):
+        parse_answer(cut, truncated=True)
+    with pytest.raises(ProviderError):
+        parse_answer(cut, truncated=False)
+
+
+def test_complete_answer_is_used_even_when_generation_hit_the_limit():
+    text = ('{"kind": "photo", "decorative": false, "alt": "A doctor examining a child.", '
+            '"description": "", "uncertain": false}')
+    r = parse_answer(text, truncated=True)
+    assert r.alt == "A doctor examining a child." and r.uncertain is False
+
+
+def test_prompt_version_is_part_of_the_cache_key(monkeypatch):
+    ctx = FigureContext(1, "Caption", "", "")
+    before = cache_key(b"image", ctx, FakeProvider({}))
+    monkeypatch.setattr(enrich, "PROMPT_VERSION", enrich.PROMPT_VERSION + 1)
+    assert cache_key(b"image", ctx, FakeProvider({})) != before
 
 
 def test_first_json_object_from_free_text():
