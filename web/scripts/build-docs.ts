@@ -70,6 +70,10 @@ const byTmp = new Map(jobs.map((j) => [j.tmp, j]));
 for (const j of jobs) {
   await rm(j.tmp, { recursive: true, force: true });
   await copyFile(j.src, join(pdfsRoot, `${j.doc.slug}.pdf`));
+  // Carry the drafted alt text over, so a rebuild with REFLOW_ALT_TEXT=local only drafts
+  // figures that changed instead of running the model on every figure again.
+  await mkdir(j.tmp, { recursive: true });
+  await copyFile(join(j.out, "alt-text-cache.json"), join(j.tmp, "alt-text-cache.json")).catch(() => {});
 }
 
 let failed = 0;
