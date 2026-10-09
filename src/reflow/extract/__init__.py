@@ -13,6 +13,7 @@ import hashlib
 import math
 import re
 import struct
+import unicodedata
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
@@ -235,6 +236,60 @@ def ligature_letters(glyph: str) -> str | None:
 
 def _same_box(a: BBox, b: BBox) -> bool:
     return all(abs(x - y) < 0.05 for x, y in zip(a, b))
+
+
+# Unicode blocks of Arabic letters and of their presentation forms (U+FB50-FDFF, U+FE70-FEFF).
+ARABIC_BLOCKS = ((0x0600, 0x06FF), (0xFB50, 0xFDFF), (0xFE70, 0xFEFF))
+_LAM, _ALEF = "ل", "ا"
+
+
+def _normalize_presentation(ch: str) -> str:
+    """NFKC for Arabic presentation forms only, so a lam-alef ligature (U+FEFB) reads as the
+    logical "لا". Every other character is returned as it is."""
+    code = ord(ch)
+    if 0xFB50 <= code <= 0xFDFF or 0xFE70 <= code <= 0xFEFF:
+        return unicodedata.normalize("NFKC", ch)
+    return ch
+
+
+def _is_arabic(text: str) -> bool:
+    """Whether every character of `text` is an Arabic letter (digits and marks are not)."""
+    return bool(text) and all(
+        ch.isalpha() and any(lo <= ord(ch) <= hi for lo, hi in ARABIC_BLOCKS) for ch in text)
+
+
+def _char_box(c: _Char) -> BBox:
+    return (c.x0, c.top, c.x1, c.bottom)
+
+
+def _logical_joined_arabic(chars: list[_Char | None]) -> None:
+    """Put Arabic letters that share one glyph box into logical order, in place.
+
+    A joined or ligated Arabic glyph (lam-alef, or a letter with its neighbour in one glyph)
+    is one box. The font's ToUnicode gives its letters in logical order, but pdfium reports
+    them reversed, the order they are drawn left to right: alef before lam for the lam-alef
+    ligature. Each group of such letters is reversed back to the ToUnicode order. A group that
+    pdfium already reports as lam then alef is the lam-alef presentation form (U+FEFB), which
+    pdfium expands in logical order, so it is left alone. Letters in separate boxes are not
+    touched, so ordinary Arabic and mixed digits keep pdfium's order.
+    """
+    i = 0
+    while i < len(chars):
+        first = chars[i]
+        if first is None or not _is_arabic(first.ch):
+            i += 1
+            continue
+        j = i + 1
+        while (j < len(chars) and chars[j] is not None and _is_arabic(chars[j].ch)
+               and _same_box(_char_box(chars[j]), _char_box(first))):
+            j += 1
+        group = chars[i:j]
+        texts = [c.ch for c in group if c is not None]
+        if j - i > 1 and texts != [_LAM, _ALEF]:
+            for c, text in zip(group, reversed(texts)):
+                if c is not None:
+                    c.ch = text
+        i = j
 
 
 def _centre_inside(box: BBox, outer: BBox) -> bool:
@@ -568,6 +623,10 @@ def page_lines(page: pdfium.PdfPage, number: int, glyphs: _GlyphNames | None = N
             cur = []
 
     chars = _visible_chars(list(_chars(page, glyphs, number)))
+    _logical_joined_arabic(chars)
+    for c in chars:
+        if c is not None:
+            c.ch = _normalize_presentation(c.ch)  # after the reorder: NFKC of U+FEFB is "لا"
     for i, c in enumerate(chars):
         if c is None:
             broke = True
