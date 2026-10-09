@@ -15,7 +15,10 @@ import pypdfium2 as pdfium
 
 from reflow.model import BBox
 
-PAGE_WIDTH = 1000  # px
+# Page images: 800 px wide (about 94 dpi on letter) at WebP quality 60. Benchmarked on 60
+# sampled pages: 1000 px was ~112 KB/page; 800 px is ~80 KB (about -29%), with 8 pt text
+# still legible at native size. Quality 50 saves little more and costs visible text.
+PAGE_WIDTH = 800  # px
 FIGURE_SCALE = 2.0  # px per point, so figures stay sharp when zoomed
 QUALITY = 60
 BATCH = 16  # pages per task

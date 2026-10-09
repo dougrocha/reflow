@@ -13,6 +13,12 @@ def test_render_pages_writes_one_webp_per_page(mixed_pdf, tmp_path):
         assert im.width == 200
 
 
+def test_default_page_image_is_800_px_wide(mixed_pdf, tmp_path):
+    render_pages(mixed_pdf, tmp_path, 1)
+    with Image.open(tmp_path / "0001.webp") as im:
+        assert im.width == 800
+
+
 def test_render_figures_crops_to_bbox(mixed_pdf, tmp_path):
     sizes = render_figures(mixed_pdf, [(1, (72, 72, 172, 122), "fig.webp")], tmp_path)
     assert sizes == {"fig.webp": (200, 100)}  # 100 x 50 pt at 2 px/pt
