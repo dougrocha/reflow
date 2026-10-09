@@ -71,25 +71,30 @@ def route(info: dict, page_infos: list[PageInfo]) -> Routing:
 
 
 def docling_nodes(pdf: Path, pages: list[int], converter) -> list[Node]:
-    """Docling's nodes for the given pages. The pages are copied into one sub-PDF
-    (one conversion instead of one per contiguous run) and renumbered back."""
+    """Docling's nodes for the given pages, one single-page conversion per page.
+
+    Docling merges text across page breaks within one document, neighbouring pages
+    included (resnet.pdf pages 1 and 2 were joined that way), so the pages must never
+    reach it side by side. Each page is therefore converted on its own (one shared
+    converter, so the models load once), and its nodes keep the source page number."""
     import tempfile
 
     import pikepdf
 
     from reflow.analyze.docling_layout import to_nodes
-    pages = sorted(pages)
-    with tempfile.TemporaryDirectory() as tmp:
-        subset = Path(tmp) / "hard-pages.pdf"
-        with pikepdf.open(pdf) as src, pikepdf.new() as dst:
-            for n in pages:
+    nodes: list[Node] = []
+    with tempfile.TemporaryDirectory() as tmp, pikepdf.open(pdf) as src:
+        for n in sorted(pages):
+            subset = Path(tmp) / f"page-{n}.pdf"
+            with pikepdf.new() as dst:
                 dst.pages.append(src.pages[n - 1])
-            dst.save(subset)
-        nodes = to_nodes(converter.convert(subset).document)
-    for node in nodes:
-        for n in node.walk():
-            if n.page is not None:
-                n.page = pages[n.page - 1]
+                dst.save(subset)
+            page_nodes = to_nodes(converter.convert(subset).document)
+            for node in page_nodes:
+                for part in node.walk():
+                    if part.page is not None:
+                        part.page = n
+            nodes += page_nodes
     return nodes
 
 
