@@ -247,8 +247,12 @@ class Block:
     def bold(self) -> bool: return all(l.bold for l in self.lines)
     @property
     def text(self) -> str:
-        lines = self.lines[1:] if self.label is not None else self.lines  # the number is not text
-        return join_lines([l.text for l in lines])
+        texts = [l.text for l in self.lines]
+        if self.label is not None and self.label.isdigit():
+            texts = texts[1:]  # the number is not text
+        elif self.label is not None:
+            texts[0] = texts[0].strip()[len(self.label) + 1:]  # the sub-item's letter is not text
+        return join_lines(texts)
 
 
 def join_wrapped(prev: str, nxt: str) -> str:
@@ -860,6 +864,26 @@ def _row_order(lines: list[Line]) -> list[Line]:
     return out + sorted(row, key=lambda l: l.x0)
 
 
+WORKSHEET_SUB_LETTER = re.compile(r"([a-z]) \S")  # "a Enter your total income": a sub-line
+
+
+def _lettered_sub_lines(band: list[Line]) -> list[tuple[Line, str]]:
+    """The lettered sub-lines of a worksheet item, in order from "a": each at the left edge of
+    the item's text, two or more of them. A lone wrapped line that starts "a person" is not one."""
+    texts = [l for l in band if l.text.strip()[:1] not in WORKSHEET_SUB_START]
+    if not texts:
+        return []
+    edge = min(l.x0 for l in texts)
+    out: list[tuple[Line, str]] = []
+    want = "a"
+    for line in sorted(texts, key=lambda l: l.top):
+        m = WORKSHEET_SUB_LETTER.match(line.text.strip())
+        if m and m[1] == want and abs(line.x0 - edge) <= ALIGN_TOL * line.size:
+            out.append((line, want))
+            want = chr(ord(want) + 1)
+    return out if len(out) >= 2 else []
+
+
 def worksheet_rows(lines: list[Line]) -> tuple[list[Line], dict[int, str], set[int]]:
     """Gather each worksheet line item in one piece: its number, then the lines below it down to
     the next number, in the rows of the item's band. Returns the lines in that order, the number
@@ -892,6 +916,8 @@ def worksheet_rows(lines: list[Line]) -> tuple[list[Line], dict[int, str], set[i
         chunk: list[Line] = []
         for i, label in enumerate(run):
             labels[id(label)] = label.text.strip()
+            for line, letter in _lettered_sub_lines(bands[i]):
+                labels[id(line)] = letter  # a sub-item: its letter is its marker
             members |= {id(l) for l in bands[i]}
             # The item's own rows first; a bullet or bracket under it comes after, as its sub-list.
             text = [l for l in bands[i] if l.text.strip()[:1] not in WORKSHEET_SUB_START]
@@ -1351,7 +1377,9 @@ def make_blocks(lines: list[Line], counts: Counter[tuple[int, float]] | None = N
         if not line.text.strip():
             continue
         if id(line) in labels:
-            blocks.append(Block([line], why="worksheet line number", label=labels[id(line)]))
+            label = labels[id(line)]
+            blocks.append(Block([line], label=label, why="worksheet line number" if label.isdigit()
+                                else "worksheet sub-line: a lettered item of the line above"))
             row_open = True
             prev_text = line.text
             continue
@@ -1384,7 +1412,7 @@ def make_blocks(lines: list[Line], counts: Counter[tuple[int, float]] | None = N
         else:
             blocks.append(Block([line], why=reason, marker=marker))
     for b in blocks:
-        if b.label is not None and len(b.lines) == 1:
+        if b.label is not None and b.label.isdigit() and len(b.lines) == 1:
             b.label = None  # a number with no text beside it is a paragraph of its own
     if index:
         return _index_items(blocks)
@@ -2624,7 +2652,8 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
         attrs["x"] = block.first.x0
         if block.label is not None:
             # The number's right edge: worksheet numbers are right-aligned, so the items nest alike
-            attrs["x"] = block.first.x1
+            if block.label.isdigit():
+                attrs["x"] = block.first.x1
             attrs["marker"] = block.label
         if block.entry:
             attrs["index"] = True  # an index entry: its text carries no list marker
