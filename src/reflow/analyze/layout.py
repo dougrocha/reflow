@@ -15,6 +15,7 @@ from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from statistics import median
 
+from reflow.analyze.forms import FormPlan, place_flow, plan_forms
 from reflow.extract import SOFT_HYPHEN, Icon, Line, PageContent
 from reflow.extract.tables import (CODE_START, NUMBER, TableData, aligned_tables, chart_grid,
                                    merge_tables, repair_ruled, unheld_lines)
@@ -2336,6 +2337,7 @@ def analyze(pages: list[PageContent],
                             dict[BBox, str], list[BBox]]] = []
     guarded: dict[int, str] = {}  # lines the table text-loss guard kept in the text
     chart_grids: dict[int, list[dict]] = {}  # ruled tables vetoed as chart gridlines, per page
+    form_plans: dict[int, FormPlan] = {}  # pages with form widgets
     styles: Counter[tuple[float, bool]] = Counter()
     for page in pages:
         if legend:
@@ -2395,6 +2397,13 @@ def analyze(pages: list[PageContent],
         figures = [f for f in figures
                    if not any(_overlap(f, t.bbox) > 0.5 * min(_area(f), _area(t.bbox))
                               for t in page_tables)]
+        # Form fields: each is bound to its printed label, placed in its table cell or in the
+        # flow, and the labels they take leave the text (see analyze.forms).
+        if page.widgets:
+            plan = plan_forms(page, kept, lines, page_tables)
+            form_plans[page.number] = plan
+            page_tables = plan.tables
+            lines = [l for l in lines if id(l) not in plan.consumed]
         content = [l for l in lines if not _leaves_flow(l, figures, fig_labels)]
         ruled = [d.bbox for d in page.drawings if d.rules >= MIN_RULED_RULES]
         ordered, columns = xy_cut(merge_list_markers(content), body * 1.2, ruled)
@@ -2444,8 +2453,11 @@ def analyze(pages: list[PageContent],
                 node.attrs.setdefault("why", []).append(UNHELD_WHY)
         if marks:
             _apply_marks(blocks, page_nodes, marks)
-        page_nodes = _attach_tables(page_nodes, page_tables)
+        plan = form_plans.get(page.number)
+        page_nodes = _attach_tables(page_nodes, page_tables, plan.cells if plan else None)
         page_nodes = _attach_figures(page_nodes, figures, page.number, fig_why, fig_labels)
+        if plan and plan.flow:
+            page_nodes = place_flow(page_nodes, plan.flow)
         page_nodes = _place_rotated(page_nodes, _rotated_nodes(page, artifacts))
         nodes += merge_context(_group_lists(page_nodes))
 
@@ -2590,11 +2602,12 @@ def _attach_figures(nodes: list[Node], figures: list[BBox], page: int,
     return nodes
 
 
-def _attach_tables(nodes: list[Node], tables: list[TableData]) -> list[Node]:
+def _attach_tables(nodes: list[Node], tables: list[TableData],
+                   fields: dict[tuple[int, int, int], list[Node]] | None = None) -> list[Node]:
     """Place each table at its caption ("Table 3. ..."), else in reading order by position:
     after the last block above it in its column, else before the first block below it."""
-    for t in tables:
-        node = table_node(t)
+    for ti, t in enumerate(tables):
+        node = table_node(t, {(i, j): f for (k, i, j), f in (fields or {}).items() if k == ti})
         cap = _caption_for(t.bbox, nodes, table=True)
         if cap is not None:
             at = nodes.index(cap)
@@ -2619,11 +2632,11 @@ def _attach_tables(nodes: list[Node], tables: list[TableData]) -> list[Node]:
     return nodes
 
 
-def table_node(t: TableData) -> Node:
+def table_node(t: TableData, fields: dict[tuple[int, int], list[Node]] | None = None) -> Node:
     """Table → TABLE/TR/TH/TD nodes. The leading rows (t.header_rows) are header rows (TH),
     a guess hence the confidence. A None cell is merged into the cell on its left (colspan).
     The table's attrs record how it was found: ruled lines or text alignment, its size and
-    its header rows."""
+    its header rows. `fields` are form controls by (row, column), placed in those cells."""
     columns = max((len(r) for r in t.rows), default=0)
     why = t.why or f"{t.method} table"
     table = Node(Role.TABLE, page=t.page, bbox=t.bbox,
@@ -2640,11 +2653,16 @@ def table_node(t: TableData) -> Node:
                 prev.attrs["colspan"] = prev.attrs.get("colspan", 1) + 1
                 continue
             where = f"{'header' if header else 'data'} cell, row {i + 1}, column {j + 1}"
-            tr.children.append(Node(Role.TH if header else Role.TD, page=t.page,
-                                    text=(cell or "").translate(PUA_BULLETS),
-                                    confidence=CONF_TABLE,
-                                    attrs={"why": [f"{t.method} table, {where}"]}))
+            td = Node(Role.TH if header else Role.TD, page=t.page,
+                      text=(cell or "").translate(PUA_BULLETS), confidence=CONF_TABLE,
+                      attrs={"why": [f"{t.method} table, {where}"]})
+            td.children = (fields or {}).pop((i, j), [])
+            tr.children.append(td)
         table.children.append(tr)
+    # A control whose cell is not a cell of the rows (a merged one) goes in its row's first cell.
+    for (i, _), left in (fields or {}).items():
+        if i < len(table.children) and table.children[i].children:
+            table.children[i].children[0].children.extend(left)
     return table
 
 

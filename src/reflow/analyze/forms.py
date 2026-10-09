@@ -1,0 +1,408 @@
+"""Form fields in the reading flow: bind each widget to its printed label, group the related
+checkboxes, and decide where each control goes (a ruled table's cell, or the text flow).
+
+The rules, all from geometry because few forms say more than a tooltip:
+- A text field or combo is labelled by the printed text just above it (up to three stacked
+  lines, starting within the field's width), else by the text just left of it on its row.
+- A checkbox or radio is labelled by the text just right of it on its row.
+- Checkboxes and radios stacked in one column, or radios sharing a name, form a group; the
+  text above the first one is the legend. A group needs a legend, or it is left as lone boxes
+  (radios excepted: they always form a group).
+- A label moves into the control only where that cannot lose or duplicate text: a flow line
+  is taken out of the flow, a table cell's text is cut by the exact label (or the whole plan
+  for that label is dropped). A label left in its cell (text left of a field, the text beside
+  a lone checkbox) stays as text, and the control takes it as its accessible name.
+Text is never removed unless it is found whole, so every printed character appears once.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
+
+from reflow.extract import SOFT_HYPHEN, Line, PageContent
+from reflow.extract.forms import Widget
+from reflow.extract.tables import TableData
+from reflow.model import BBox, Node, Role
+
+ABOVE_GAP = 14.0  # a label above a field ends at most this far over it (points)
+LEFT_GAP = 36.0  # a label left of a field ends at most this far from it
+RIGHT_GAP = 24.0  # a checkbox's label starts at most this far right of it
+STACK_GAP = 3.0  # lines this close, left-aligned, are one label
+MAX_LABEL_LINES = 3
+GROUP_STEP = 14.0  # stacked checkboxes: the next one starts at most this far below
+LEGEND_GAP = 18.0
+MAX_CELL_LABEL = 100  # a cell's text is a label up to this long; more is a paragraph
+MAX_LEFT_LABEL = 80  # a longer line to the left is a sentence about the row, not a label
+MAX_ARIA = 160  # a tooltip longer than this is a paragraph, not a name
+
+
+def norm(text: str) -> str:
+    return " ".join(text.replace(SOFT_HYPHEN, "").split())
+
+
+@dataclass
+class Claim:
+    """A printed line (or stack of lines) taken as a widget's label or a group's legend."""
+    lines: list[Line]
+    how: str  # "above", "left", "right", "legend", or "cell" (a table cell's whole text)
+    whole: str | None = None  # the cell's text, for how == "cell"
+
+    @property
+    def text(self) -> str:
+        return self.whole if self.whole is not None else norm(" ".join(l.text for l in self.lines))
+
+
+@dataclass
+class FormPlan:
+    tables: list[TableData]  # the page's tables, with consumed labels cut out of their cells
+    consumed: set[int] = field(default_factory=set)  # id() of flow lines that became labels
+    cells: dict[tuple[int, int, int], list[Node]] = field(default_factory=dict)
+    flow: list[Node] = field(default_factory=list)  # fields and groups that sit in the text flow
+
+
+def _centre(b: BBox) -> tuple[float, float]:
+    return (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
+
+
+def _overlaps_x(a: BBox, b: BBox, slack: float = 0.0) -> bool:
+    return min(a[2], b[2]) > max(a[0], b[0]) - slack
+
+
+def _cell_at(tables: Sequence[TableData], point: tuple[float, float]
+             ) -> tuple[int, int, int] | None:
+    """(table, row, column) of the smallest grid cell holding the point."""
+    best, best_area = None, float("inf")
+    x, y = point
+    for ti, t in enumerate(tables):
+        for i, row in enumerate(t.grid):
+            for j, box in enumerate(row):
+                if box and box[0] <= x <= box[2] and box[1] <= y <= box[3]:
+                    area = (box[2] - box[0]) * (box[3] - box[1])
+                    if area < best_area:
+                        best, best_area = (ti, i, j), area
+    return best
+
+
+def _cut(tables: list[TableData], cell: tuple[int, int, int], text: str) -> bool:
+    """Remove `text` (once, whole) from a table cell; False when the cell doesn't hold it."""
+    ti, i, j = cell
+    held = tables[ti].rows[i][j]
+    if held is None:
+        return False
+    flat = norm(held)
+    at = flat.find(text)
+    if not text or at < 0:
+        return False
+    tables[ti].rows[i][j] = norm(flat[:at] + " " + flat[at + len(text):])
+    return True
+
+
+def _stem(name: str) -> str:
+    return re.sub(r"\[\d+\]$", "", name)
+
+
+def _tidy(name: str) -> str:
+    """A readable fallback name from the field's last path component."""
+    tail = re.sub(r"\[\d+\]", "", name.split(".")[-1])
+    return re.sub(r"[_\s]+", " ", tail).strip() or "Field"
+
+
+class _Planner:
+    def __init__(self, page: PageContent, lines: Sequence[Line], flow: Sequence[Line],
+                 tables: Sequence[TableData]):
+        self.page = page
+        self.lines = sorted(lines, key=lambda l: (l.top, l.x0))
+        self.flow_ids = {id(l) for l in flow}
+        # Copies, so cutting a cell never changes the caller's tables.
+        self.tables = [replace(t, rows=[list(r) for r in t.rows]) if t.grid else t
+                       for t in tables]
+        self.widgets = sorted(page.widgets, key=lambda w: (w.bbox[1], w.bbox[0], w.index))
+        self.taken: set[int] = set()  # id() of lines already claimed
+        self.place = {w.index: self._place(w) for w in self.widgets}
+
+    def _place(self, w: Widget) -> tuple[int, int, int] | None:
+        return _cell_at(self.tables, _centre(w.bbox))
+
+    def _near_other_widget(self, w: Widget, line: Line) -> bool:
+        """Another control sits between the line and the widget: the line is its label."""
+        for v in self.widgets:
+            if v is w:
+                continue
+            lo, hi = sorted((line.bottom, w.bbox[1]))
+            if v.bbox[3] > lo and v.bbox[1] < hi and _overlaps_x(v.bbox, w.bbox) \
+                    and v.bbox[1] >= line.top - 1:
+                return True
+        return False
+
+    def _free(self, line: Line) -> bool:
+        text = norm(line.text).lower()
+        return (id(line) not in self.taken and not line.rotated
+                and text not in ("", "or", "and", "and/or"))  # a connector between fields
+
+    def _above(self, w: Widget) -> Claim | None:
+        x0, top, x1, _ = w.bbox
+        best = None
+        cell = self.place[w.index]
+        for l in self.lines:
+            if not self._free(l) or l.bottom > top + 3 or top - l.bottom > ABOVE_GAP:
+                continue
+            # In a table the label is in the field's own cell: the text above that is a header.
+            if cell is not None and _cell_at(self.tables, _centre(l.bbox)) != cell:
+                continue
+            if l.x0 < x0 - 6 or l.x0 >= x1 or l.x1 > x1 + 60:
+                continue
+            if self._near_other_widget(w, l):
+                continue
+            if best is None or l.bottom > best.bottom:
+                best = l
+        if best is None:
+            return None
+        stack = [best]
+        while len(stack) < MAX_LABEL_LINES:
+            up = [l for l in self.lines if self._free(l) and l not in stack
+                  and 0 <= stack[0].top - l.bottom <= STACK_GAP
+                  and abs(l.x0 - stack[0].x0) <= 3 and l.x1 <= x1 + 60
+                  and not self._near_other_widget(w, l)]
+            if not up:
+                break
+            stack.insert(0, max(up, key=lambda l: l.bottom))
+        return Claim(stack, "above")
+
+    def _row(self, w: Widget, line: Line) -> bool:
+        cy = (line.top + line.bottom) / 2
+        return w.bbox[1] - 3 <= cy <= w.bbox[3] + 3
+
+    def _left(self, w: Widget) -> Claim | None:
+        cands = [l for l in self.lines if self._free(l) and self._row(w, l)
+                 and l.x1 <= w.bbox[0] + 1 and w.bbox[0] - l.x1 <= LEFT_GAP]
+        cands = [l for l in cands if not any(
+            v is not w and v.bbox[2] <= w.bbox[0] and v.bbox[2] > l.x1 and
+            v.bbox[1] < l.bottom and v.bbox[3] > l.top for v in self.widgets)]
+        cands = [l for l in cands if len(norm(l.text)) <= MAX_LEFT_LABEL]
+        if not cands:
+            return None
+        return Claim([max(cands, key=lambda l: l.x1)], "left")
+
+    def _right(self, w: Widget) -> Claim | None:
+        cands = [l for l in self.lines if self._free(l) and self._row(w, l)
+                 and -1 <= l.x0 - w.bbox[2] <= RIGHT_GAP]
+        if not cands:
+            return None
+        return Claim([min(cands, key=lambda l: l.x0)], "right")
+
+    def claim(self, w: Widget) -> Claim | None:
+        if w.kind in ("checkbox", "radio"):
+            found = self._right(w)
+        else:
+            found = self._above(w) or self._left(w)
+        if found:
+            self.taken.update(id(l) for l in found.lines)
+        return found
+
+    # -- groups ---------------------------------------------------------------------------
+
+    def groups(self) -> list[list[Widget]]:
+        """Radios sharing a name, and checkboxes stacked in one column."""
+        out: list[list[Widget]] = []
+        used: set[int] = set()
+        by_name: dict[str, list[Widget]] = {}
+        for w in self.widgets:
+            if w.kind == "radio":
+                by_name.setdefault(w.name, []).append(w)
+        for members in by_name.values():
+            if len(members) > 1:
+                out.append(members)
+                used.update(m.index for m in members)
+        boxes = [w for w in self.widgets if w.kind == "checkbox"]
+        column: list[Widget] = []
+        for w in boxes + [None]:
+            if column and (w is None or abs(w.bbox[0] - column[-1].bbox[0]) > 3
+                           or not 0 <= w.bbox[1] - column[-1].bbox[3] <= GROUP_STEP):
+                if len(column) > 1:
+                    out.append(column)
+                    used.update(m.index for m in column)
+                column = []
+            if w is not None:
+                column.append(w)
+        return out
+
+    def legend(self, members: list[Widget]) -> Claim | None:
+        top = min(m.bbox[1] for m in members)
+        left = min(m.bbox[0] for m in members)
+        cands = [l for l in self.lines if self._free(l) and l.bottom <= top + 2
+                 and top - l.bottom <= LEGEND_GAP and l.x0 <= left + 24 and l.x1 > left
+                 and not any(v.bbox[1] < l.bottom and v.bbox[3] > l.top
+                             and v.bbox[0] < l.x1 and v.bbox[2] > l.x0 for v in self.widgets)]
+        if not cands:
+            return None
+        return Claim([max(cands, key=lambda l: l.bottom)], "legend")
+
+    def cell_label(self, w: Widget, per_cell: dict[tuple[int, int, int], int]) -> Claim | None:
+        """The whole text of a table cell that holds this one field and nothing else: ruled
+        cells are the form's own boxes, so their text is the label (and it spares the
+        guesswork when pdfium merged two neighbouring labels into one line)."""
+        cell = self.place[w.index]
+        if cell is None or w.kind not in ("text", "combo", "list") or per_cell[cell] != 1:
+            return None
+        ti, i, j = cell
+        held = norm(self.tables[ti].rows[i][j] or "")
+        if not held or len(held) > MAX_CELL_LABEL:
+            return None
+        self.taken.update(id(l) for l in self.lines
+                          if _cell_at(self.tables, _centre(l.bbox)) == cell)
+        return Claim([], "cell", held)
+
+    # -- building -------------------------------------------------------------------------
+
+    def consume(self, claim: Claim, widget_cell: tuple[int, int, int] | None) -> bool:
+        """Take the claimed text out of where it is printed. Flow lines leave the flow; a
+        table cell is cut by the exact text. False leaves everything as it was."""
+        if claim.how == "cell":
+            ti, i, j = widget_cell
+            self.tables[ti].rows[i][j] = ""
+            return True
+        flow = [id(l) in self.flow_ids for l in claim.lines]
+        if all(flow):
+            self.consumed_now.update(id(l) for l in claim.lines)
+            return True
+        if any(flow):
+            return False
+        cells = {_cell_at(self.tables, _centre(l.bbox)) for l in claim.lines}
+        if len(cells) != 1 or None in cells:
+            return False
+        cell = cells.pop()
+        if claim.how in ("above",) and cell != widget_cell:
+            return False
+        return _cut(self.tables, cell, claim.text)
+
+    def node(self, w: Widget, label: Claim | None, bound: bool) -> Node:
+        attrs: dict = {"kind": w.kind, "fid": f"f{w.page}-{w.index}", "name": w.name,
+                       "width": round(w.bbox[2] - w.bbox[0], 1),
+                       "height": round(w.bbox[3] - w.bbox[1], 1)}
+        if w.tooltip:
+            attrs["tooltip"] = w.tooltip
+        for key, value in (("value", w.value), ("export", w.export), ("maxlen", w.maxlen)):
+            if value not in ("", None):
+                attrs[key] = value
+        if w.options:
+            attrs["options"] = list(w.options)
+            if w.selected:
+                attrs["selected"] = list(w.selected)
+        for key, on in (("multiline", w.multiline), ("required", w.required),
+                        ("readonly", w.readonly), ("comb", w.comb), ("checked", w.checked)):
+            if on:
+                attrs[key] = True
+        text = None
+        if label is not None and bound:
+            text = label.text
+            attrs["label"] = "printed"
+        else:
+            if label is not None:
+                aria = label.text
+                attrs["label"] = "printed-nearby"
+            elif w.tooltip and len(w.tooltip) <= MAX_ARIA:
+                aria, attrs["label"] = w.tooltip, "tooltip"
+            else:
+                aria, attrs["label"] = _tidy(w.name), "name"
+            attrs["aria"] = aria[:MAX_ARIA]
+        return Node(Role.FIELD, page=w.page, bbox=w.bbox, text=text, attrs=attrs)
+
+    def plan(self) -> FormPlan:
+        self.consumed_now: set[int] = set()
+        result = FormPlan(self.tables)
+        member_ids: set[int] = set()
+        pending: list[tuple[list[Widget], list[Node]]] = []
+        # Groups' option labels first (the text right of each box), so no single field takes
+        # them; their legends are claimed after the single fields have taken their labels.
+        for members in self.groups():
+            kids = []
+            for m in members:
+                claim = self._right(m)
+                if claim:
+                    self.taken.update(id(l) for l in claim.lines)
+                bound = bool(claim) and self.consume(claim, self.place[m.index])
+                kids.append(self.node(m, claim, bound))
+            pending.append((members, kids))
+            member_ids.update(m.index for m in members)
+        singles = []
+        per_cell: dict[tuple[int, int, int], int] = {}
+        for w in self.widgets:
+            if self.place[w.index] is not None:
+                per_cell[self.place[w.index]] = per_cell.get(self.place[w.index], 0) + 1
+        for w in self.widgets:
+            if w.index in member_ids:
+                continue
+            claim = self.cell_label(w, per_cell) or self.claim(w)
+            bound = False
+            if claim is not None and claim.how in ("above", "cell"):
+                bound = self.consume(claim, self.place[w.index])
+            elif claim is not None and claim.how in ("left", "right") \
+                    and self.place[w.index] is None:
+                bound = self.consume(claim, None)
+            singles.append((self.node(w, claim, bound), w))
+        group_nodes: list[tuple[Node, list[Widget]]] = []
+        for members, kids in pending:
+            legend = self.legend(members)
+            is_radio = members[0].kind == "radio"
+            if legend is None and not is_radio:
+                # No question to name the group: lone boxes, each with its own label.
+                singles.extend(zip(kids, members))
+                continue
+            if legend is not None:
+                self.taken.update(id(l) for l in legend.lines)
+            text = None
+            if legend is not None and self.consume(legend, self.place[members[0].index]):
+                text = legend.text
+            attrs = {"kind": "group", "radio": is_radio}
+            if text is None:
+                aria = legend.text if legend else _tidy(_stem(members[0].name))
+                attrs["aria"] = aria[:MAX_ARIA]
+            box = (min(m.bbox[0] for m in members), min(m.bbox[1] for m in members),
+                   max(m.bbox[2] for m in members), max(m.bbox[3] for m in members))
+            if is_radio:
+                attrs["name"] = f"g{self.page.number}-{members[0].index}"
+                for kid in kids:
+                    kid.attrs["group"] = attrs["name"]
+            group_nodes.append((Node(Role.GROUP, page=self.page.number, bbox=box, text=text,
+                                     attrs=attrs, children=kids), members))
+        for node, w in singles + group_nodes:
+            members = w if isinstance(w, list) else [w]
+            cell = self.place[members[0].index]
+            if cell is None:
+                result.flow.append(node)
+            else:
+                result.cells.setdefault(cell, []).append(node)
+        result.consumed = self.consumed_now
+        return result
+
+
+def plan_forms(page: PageContent, lines: Sequence[Line], flow: Sequence[Line],
+               tables: Sequence[TableData]) -> FormPlan:
+    """The page's fields placed and labelled. `lines` are all its text lines (the geometry
+    labels are found in), `flow` those left in the text flow, `tables` its tables."""
+    return _Planner(page, lines, flow, tables).plan()
+
+
+def place_flow(nodes: list[Node], items: Sequence[Node]) -> list[Node]:
+    """Put fields and groups into the page's nodes, in reading order. Each goes after the last
+    node above it in its column (or before the first below it); controls on one row keep their
+    left-to-right order."""
+    placed: list[Node] = []
+    for item in sorted(items, key=lambda n: (round(n.bbox[1] / 4), n.bbox[0])):
+        same_row = [n for n in placed if abs(n.bbox[1] - item.bbox[1]) < 4 and n in nodes]
+        if same_row:
+            at = nodes.index(same_row[-1]) + 1
+        else:
+            in_column = [i for i, n in enumerate(nodes) if n.bbox
+                         and min(n.bbox[2], item.bbox[2]) > max(n.bbox[0], item.bbox[0])]
+            above = [i for i in in_column if nodes[i].bbox[3] <= item.bbox[1] + 1]
+            below = [i for i in in_column if nodes[i].bbox[1] >= item.bbox[1]]
+            # Controls already placed above (or on the row of) this one come before it.
+            above += [nodes.index(n) for n in placed if n.bbox[1] <= item.bbox[1] + 4]
+            above.sort()
+            at = above[-1] + 1 if above else below[0] if below else len(nodes)
+        nodes.insert(at, item)
+        placed.append(item)
+    return nodes
