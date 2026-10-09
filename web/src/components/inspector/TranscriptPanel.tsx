@@ -21,7 +21,10 @@ function manifestFor(base: string): Promise<Manifest> {
 
 export const TEXT_SCALES = [0.875, 1, 1.125, 1.25, 1.5];
 
-type Loaded = { page: number; html: string } | { page: number; error: true };
+// The page's HTML, with the document's language and direction that the transcript is set in.
+type Loaded =
+  | { page: number; html: string; lang: string; dir: Manifest["dir"] }
+  | { page: number; error: true };
 
 /**
  * The transcript of one page, styled as in the viewer. Two way with the boxes: the block
@@ -57,7 +60,9 @@ export function TranscriptPanel({
         const chunk = chunkFor(manifest, page);
         if (!chunk) throw new Error(`no chunk holds page ${page}`);
         const pages = await loadChunkPages(base, chunk.href, ctrl.signal);
-        if (!ctrl.signal.aborted) setLoaded({ page, html: pages.get(page) ?? "" });
+        if (!ctrl.signal.aborted) {
+          setLoaded({ page, html: pages.get(page) ?? "", lang: manifest.lang, dir: manifest.dir });
+        }
       })
       .catch(() => {
         if (!ctrl.signal.aborted) setLoaded({ page, error: true });
@@ -132,6 +137,8 @@ export function TranscriptPanel({
             {current.html.trim() ? (
               <div
                 ref={root}
+                lang={current.lang}
+                dir={current.dir}
                 style={{ fontSize: `${textScale}rem` }}
                 className={cn(
                   TRANSCRIPT_CLASS,
