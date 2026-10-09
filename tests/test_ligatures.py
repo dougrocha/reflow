@@ -111,3 +111,36 @@ def test_a_ligature_named_in_a_form_xobject_font_is_read(tmp_path):
     path = tmp_path / "form.pdf"
     pdf.save(path)
     assert _texts(path) == ["iff"]
+
+
+# A page whose only glyph is one code draws nothing in pdfium's text layer, so these tests add a
+# Latin "a" after the Arabic glyph.
+
+
+def test_a_lam_alef_in_one_box_reads_in_logical_order(tmp_path):
+    # The font maps the ligature to logical "لا" (lam, alef), one box. pdfium reports the
+    # letters in drawn order (alef first), so they must be put back.
+    path = _pdf(tmp_path, b"BT /F1 10 Tf 72 700 Td (\x01\x02) Tj ET",
+                to_unicode=_cmap([(1, "06440627"), (2, "0061")]))
+    assert _texts(path) == ["لاa"]
+
+
+def test_a_joined_pair_in_one_box_reads_in_logical_order(tmp_path):
+    # Lam then alef-maksura ("لى") in one box, as in the Arabic Hepatitis B handout.
+    path = _pdf(tmp_path, b"BT /F1 10 Tf 72 700 Td (\x01\x02) Tj ET",
+                to_unicode=_cmap([(1, "06440649"), (2, "0061")]))
+    assert _texts(path) == ["لىa"]
+
+
+def test_a_lam_alef_presentation_form_reads_as_its_logical_letters(tmp_path):
+    # U+FEFB is the lam-alef presentation form; NFKC gives "لا", which is already logical.
+    path = _pdf(tmp_path, b"BT /F1 10 Tf 72 700 Td (\x01\x02) Tj ET",
+                to_unicode=_cmap([(1, "FEFB"), (2, "0061")]))
+    assert _texts(path) == ["لاa"]
+
+
+def test_letters_in_separate_boxes_are_not_reordered_by_the_joined_glyph_rule(tmp_path):
+    # Each letter has its own box; the order is pdfium's, which reads this run as "لا".
+    path = _pdf(tmp_path, b"BT /F1 10 Tf 72 700 Td (\x02\x03) Tj ET",
+                to_unicode=_cmap([(2, "0627"), (3, "0644")]))
+    assert _texts(path) == ["لا"]
