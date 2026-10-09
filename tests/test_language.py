@@ -3,8 +3,21 @@ import re
 import pytest
 
 from reflow.model import Document, Node, PageInfo, Role
-from reflow.render.html import render_html
-from reflow.render.language import document_language, is_rtl_text, normalize_tag
+from reflow.render.html import render_html, review_items
+from reflow.render.language import (
+    STOPWORDS,
+    detect_latin_language,
+    document_language,
+    is_rtl_text,
+    normalize_tag,
+    resolve_language,
+)
+
+SPANISH = ("Las vacunas son seguras y eficaces para los niños. Si usted tiene preguntas, "
+           "hable con su médico. Es importante que usted y sus hijos se vacunen a tiempo.")
+ENGLISH = ("The vaccines are safe and effective for the children. If you have questions, "
+           "talk to your doctor or nurse. It is important that you and your children get "
+           "them on time.")
 
 
 @pytest.mark.parametrize("value, tag", [
@@ -99,3 +112,80 @@ def test_arabic_paragraph_in_english_document_is_rtl_on_the_block_only(tmp_path)
     assert len(re.findall(r'<p dir="rtl" data-node="[^"]*">مرحبا', index)) == 1
     assert re.search(r'<li dir="rtl" data-node="[^"]*">أشخاص', index)
     assert len(re.findall(r'dir="rtl"', index)) == 2  # the paragraph and one list item
+
+
+def test_spanish_text_without_lang_is_es():
+    doc = doc_with([Node(Role.P, page=1, text=SPANISH)], lang=None)
+    choice = resolve_language(doc)
+    assert (choice.tag, choice.issue) == ("es", "language-missing")
+    assert document_language(doc) == ("es", False)
+
+
+def test_english_text_with_en_us_is_unchanged():
+    doc = doc_with([Node(Role.P, page=1, text=ENGLISH)], lang="en-US")
+    choice = resolve_language(doc)
+    assert (choice.tag, choice.issue) == ("en-US", None)
+    assert choice.detected == "en"
+
+
+def test_english_text_with_contradicting_lang_is_en_and_reported():
+    doc = doc_with([Node(Role.P, page=1, text=ENGLISH)], lang="es")
+    choice = resolve_language(doc)
+    assert (choice.tag, choice.declared, choice.issue) == ("en", "es", "language-mismatch")
+    assert document_language(doc) == ("en", False)
+
+
+def test_spanish_text_with_contradicting_lang_is_es_and_reported():
+    doc = doc_with([Node(Role.P, page=1, text=SPANISH)], lang="en-US")
+    choice = resolve_language(doc)
+    assert (choice.tag, choice.issue) == ("es", "language-mismatch")
+
+
+def test_same_primary_subtag_is_not_a_mismatch():
+    doc = doc_with([Node(Role.P, page=1, text=SPANISH)], lang="es-MX")
+    choice = resolve_language(doc)
+    assert (choice.tag, choice.issue) == ("es-MX", None)
+
+
+def test_short_text_is_not_detected():
+    doc = doc_with([Node(Role.P, page=1, text="Hola a todos")], lang=None)
+    assert resolve_language(doc).detected is None
+    assert document_language(doc) == ("en", False)
+
+
+def test_non_latin_text_is_not_detected_as_latin():
+    # Mostly Hangul, with a few Spanish function words: the script decides, not the words.
+    doc = doc_with([Node(Role.P, page=1, text="안녕하세요 여러분들 모두 오늘 건강검진을 받으세요 el los")],
+                   lang=None)
+    assert resolve_language(doc).detected is None
+    assert document_language(doc) == ("ko", False)
+
+
+def test_stopword_lists_do_not_overlap():
+    words = [w for ws in STOPWORDS.values() for w in ws]
+    assert len(words) == len(set(words))
+
+
+def test_detection_needs_a_clear_margin():
+    assert detect_latin_language([SPANISH]) == "es"
+    assert detect_latin_language(["the of and to is are"]) is None          # 6 hits, below minimum
+    # 8 English hits against 4 Spanish: the winner has less than MARGIN times the runner-up.
+    assert detect_latin_language(["the of and to is are with for el los las es"]) is None
+
+
+def test_mismatch_is_listed_in_review_items():
+    doc = doc_with([Node(Role.P, page=1, text=ENGLISH)], lang="es")
+    items = review_items(doc)
+    assert items[-1]["warn"] == "language-mismatch"
+    assert items[-1]["severity"] == "warning" and items[-1]["page"] is None
+
+
+def test_no_language_issue_means_no_review_item():
+    doc = doc_with([Node(Role.P, page=1, text=ENGLISH)], lang="en-US")
+    assert review_items(doc) == []
+
+
+def test_spanish_document_without_lang_renders_as_es(tmp_path):
+    index = write(tmp_path, doc_with([Node(Role.P, page=1, text=SPANISH)], lang=None))
+    assert '<html lang="es">' in index
+    assert 'dir="rtl"' not in index
