@@ -13,6 +13,7 @@ merge into one table.
 
 from __future__ import annotations
 
+import math
 import re
 from collections import Counter
 from collections.abc import Iterable, Sequence
@@ -50,6 +51,7 @@ CAPTION = re.compile(r"^(table|figure|fig\.|chart|exhibit)\s*[0-9]", re.I)
 MIN_LAYOUT_GUTTER = 6.0  # a gap between layout columns, in points
 GUTTER_CROSSINGS = 0.02  # share of lines a layout gutter may be crossed by (rules, strays)
 CENTRAL = 0.12        # a layout gutter lies within this share of the page width of its middle
+GUTTER_ROUNDING = 0.1  # a gutter may fall this many points short of MIN_LAYOUT_GUTTER (edge rounding)
 MAX_ROW_GAP = 2.5     # rows further apart than this many row heights end a table
 MIN_TABLE_ROWS = 3
 MIN_WORD_TABLE_ROWS = 5  # a table of words only (no numbers): a header and at least four rows
@@ -243,8 +245,13 @@ def _layout_gutter(lines: Sequence[Line], width: float) -> tuple[float, float] |
     n = int(width) + 2
     cover = [0] * (n + 2)
     for line in lines:
-        cover[min(n, max(0, int(line.x0)))] += 1
-        cover[min(n + 1, max(0, int(line.x1) + 1))] -= 1
+        # A unit cell counts as crossed only when the line covers more than half of it, so a
+        # line that overhangs a gap by a hundredth of a point does not close the gap.
+        first = max(0, math.floor(line.x0 - 0.5) + 1)
+        end = min(n, math.ceil(line.x1 - 0.5))
+        if first < end:
+            cover[first] += 1
+            cover[end] -= 1
     allowed = max(1, round(GUTTER_CROSSINGS * len(lines)))
     best: tuple[float, float] | None = None
     level, start = 0, None
@@ -255,15 +262,19 @@ def _layout_gutter(lines: Sequence[Line], width: float) -> tuple[float, float] |
                 start = x
             continue
         if start is not None:
-            lo, hi = float(start), float(x)
+            lo, hi = start, x
             start = None
-            mid = (lo + hi) / 2
-            if hi - lo >= MIN_LAYOUT_GUTTER and abs(mid - width / 2) <= CENTRAL * width:
-                left = sum(1 for l in lines if l.x1 <= lo + 0.5)
-                right = sum(1 for l in lines if l.x0 >= hi - 0.5)
-                if left >= 5 and right >= 5 and (best is None or
-                                                 abs(mid - width / 2) < abs((best[0] + best[1]) / 2 - width / 2)):
-                    best = (lo, hi)  # the gap nearest the middle of the page
+            # The cover array works in whole points; the gap's real edges are the nearest
+            # line ends on each side, so a 6 pt gutter is not measured as 5.
+            left_ends = [l.x1 for l in lines if l.x1 <= lo + 0.5]
+            right_starts = [l.x0 for l in lines if l.x0 >= hi - 0.5]
+            if len(left_ends) < 5 or len(right_starts) < 5:
+                continue
+            lo_f, hi_f = max(left_ends), min(right_starts)
+            mid = (lo_f + hi_f) / 2
+            if hi_f - lo_f >= MIN_LAYOUT_GUTTER - GUTTER_ROUNDING and abs(mid - width / 2) <= CENTRAL * width:
+                if best is None or abs(mid - width / 2) < abs((best[0] + best[1]) / 2 - width / 2):
+                    best = (lo_f, hi_f)  # the gap nearest the middle of the page
     return best
 
 
