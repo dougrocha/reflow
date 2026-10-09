@@ -28,13 +28,14 @@ from typing import Protocol
 
 from reflow.model import Document, Node, Role, Source
 
-PROMPT_VERSION = 1
+PROMPT_VERSION = 2  # part of the cache key: bump with any change to the prompt or parsing
 LOCAL_MODEL = "Qwen/Qwen3-VL-8B-Instruct"  # Apache-2.0
 
 KINDS = ["photo", "logo", "chart", "diagram", "map", "table", "text", "other"]
 # Kinds whose suggested description especially needs checking (noted in review.json).
 COMPLEX_KINDS = {"chart", "diagram", "map", "table", "other"}
 MAX_ALT = 150
+MAX_NEW_TOKENS = 1024  # a full answer is a few hundred tokens; generation stops at end-of-turn
 CONTEXT_CHARS = 600
 
 CONF_LOCAL = 0.5
@@ -46,12 +47,14 @@ Return JSON with these fields:
 - kind: what the image is (photo, logo, chart, diagram, map, table, text, other).
 - decorative: true only if the image conveys no information (borders, background textures, \
 dividers, purely ornamental graphics). Then alt and description are empty strings.
-- alt: concise alt text, at most 150 characters, saying what the image conveys in this \
-document. Don't start with "image of" or "picture of". Don't repeat the caption word for word.
+- alt: one complete sentence of about 15 to 20 words (at most 150 characters) giving the \
+image's subject and its key takeaway in this document. Leave the details to description. \
+Don't start with "image of" or "picture of". Don't repeat the caption word for word. \
+Never end with an ellipsis.
 - description: for charts, diagrams, maps, tables and other complex images, a fuller \
-description (at most 120 words) of the structure and the key information, so someone who \
-can't see it gets the same information. If the image is mostly text or a table, transcribe \
-the text. Empty for simple photos and logos.
+description (at most 120 words, in complete sentences) of the structure and the key \
+information, so someone who can't see it gets the same information. If the image is mostly \
+text or a table, transcribe the text. Empty for simple photos and logos.
 - uncertain: true if the image is unclear or you aren't confident in the description.
 
 Only state text, numbers and facts that are visible in the image. If a value can't be read, \
@@ -112,6 +115,65 @@ class Provider(Protocol):
     def describe(self, image: bytes, media_type: str, ctx: FigureContext) -> AltResult: ...
 
 
+MIN_CUT = 20  # a shortened alt keeps at least this many characters
+ABBREVIATIONS = {"vs", "etc", "e.g", "i.e", "approx", "fig", "no", "dr", "mr", "mrs", "ms", "st"}
+TRAILING_ELLIPSIS = re.compile(r"\s*(?:…|\.{3})$")
+SENTENCE_END = re.compile(r"[.!?](?=\s|$)")
+CLAUSE_END = re.compile(r"[,;:](?=\s)|\s(?=[—–]\s)")  # comma, semicolon, colon, spaced dash
+
+
+def _balanced(text: str) -> bool:
+    return text.count("(") == text.count(")")
+
+
+def _fits(cuts: list[int], text: str, limit: int) -> int | None:
+    """The last candidate cut that keeps enough text and doesn't split a parenthesis."""
+    for cut in reversed(cuts):
+        if MIN_CUT <= cut <= limit and _balanced(text[:cut]):
+            return cut
+    return None
+
+
+def shorten_alt(text: str, limit: int = MAX_ALT) -> tuple[str, bool]:
+    """Fit alt text into `limit` characters without cutting a phrase in half.
+
+    Returns (text, changed). Cuts go at the last sentence end that fits, then at the last clause
+    break (comma, semicolon, colon, spaced dash), and only as a last resort at a word boundary.
+    Never appends an ellipsis. `changed` is True whenever the text was shortened or lost a
+    trailing ellipsis from the model, so the caller can flag it for a person to check.
+    """
+    text = " ".join(text.split())
+    changed = False
+    if TRAILING_ELLIPSIS.search(text):  # the model's own ellipsis: the alt was left unfinished
+        text = TRAILING_ELLIPSIS.sub("", text).rstrip(" ,;:")
+        changed = True
+    if len(text) <= limit:
+        if changed and text[-1:] not in ".!?":
+            text += "."
+        return text, changed
+
+    sentence_cuts = []
+    for m in SENTENCE_END.finditer(text):
+        words = text[:m.start()].split()
+        word = words[-1].lower() if words else ""
+        # not an initial or an abbreviation such as "U.S.", "e.g." or "vs."
+        if len(word) > 1 and "." not in word and word not in ABBREVIATIONS:
+            sentence_cuts.append(m.end())
+    cut = _fits(sentence_cuts, text, limit)
+    if cut is not None:
+        return text[:cut], True
+
+    clause_cuts = [m.start() for m in CLAUSE_END.finditer(text)]
+    cut = _fits(clause_cuts, text, limit)
+    if cut is not None:
+        return text[:cut].rstrip(" ,;:—–") + ".", True
+
+    space = text.rfind(" ", 0, limit + 1)
+    if space > 0:
+        return text[:space].rstrip(" ,;:—–"), True
+    return text, True  # one unbroken word longer than the limit: flagged, not cut mid-word
+
+
 def parse_result(data: dict) -> AltResult:
     """Validate a model's JSON answer."""
     try:
@@ -124,11 +186,17 @@ def parse_result(data: dict) -> AltResult:
         raise ProviderError(f"malformed answer: {e}") from e
     if result.decorative:
         result.alt = result.description = ""
-    elif not result.alt:
+        return result
+    if not result.alt:
         raise ProviderError("empty alt text for an informative image")
-    if len(result.alt) > MAX_ALT:
-        cut = result.alt[:MAX_ALT].rsplit(" ", 1)[0]
-        result.alt = cut.rstrip(",;: ") + "…"
+    result.alt, changed = shorten_alt(result.alt)
+    if not result.alt:
+        raise ProviderError("alt text is only an ellipsis")
+    # A description that doesn't end a sentence may have been cut off: flag it for checking.
+    unfinished = bool(result.description) and not re.search(r"[.!?][\"')\]]*$",
+                                                            result.description)
+    if changed or unfinished:
+        result.uncertain = True
     return result
 
 
@@ -141,6 +209,30 @@ def first_json_object(text: str) -> dict:
         return json.loads(match.group(0))
     except json.JSONDecodeError as e:
         raise ProviderError(f"invalid JSON: {e}") from e
+
+
+def parse_answer(text: str, truncated: bool = False) -> AltResult:
+    """A model's free-text answer as an AltResult.
+
+    `truncated` means generation hit MAX_NEW_TOKENS before the end of the answer. A complete
+    JSON object is still used. Otherwise only a finished alt is kept, marked uncertain, and the
+    description is dropped: cut-off text is never shipped.
+    """
+    try:
+        return parse_result(first_json_object(text))
+    except ProviderError:
+        if not truncated:
+            raise
+    alt = re.search(r'"alt"\s*:\s*"((?:[^"\\]|\\.)*)"', text)
+    if not alt:
+        raise ProviderError("answer cut off at the token limit before the alt text was finished")
+    try:
+        value = json.loads(f'"{alt.group(1)}"')
+    except json.JSONDecodeError as e:
+        raise ProviderError(f"cut-off answer has a bad alt string: {e}") from e
+    kind = re.search(r'"kind"\s*:\s*"(\w+)"', text)
+    return parse_result({"kind": kind.group(1) if kind else "other", "decorative": False,
+                         "alt": value, "description": "", "uncertain": True})
 
 
 class NoneProvider:
@@ -193,10 +285,13 @@ class LocalProvider:
         inputs = processor.apply_chat_template(
             conversation, add_generation_prompt=True, tokenize=True, return_dict=True,
             return_tensors="pt").to(self.device)
-        output = model.generate(**inputs, max_new_tokens=500, do_sample=False)
-        text = processor.decode(output[0][inputs["input_ids"].shape[1]:],
-                                skip_special_tokens=True)
-        return parse_result(first_json_object(text))
+        output = model.generate(**inputs, max_new_tokens=MAX_NEW_TOKENS, do_sample=False)
+        generated = output[0][inputs["input_ids"].shape[1]:]
+        text = processor.decode(generated, skip_special_tokens=True)
+        eos = model.generation_config.eos_token_id
+        eos_ids = set(eos) if isinstance(eos, list) else {eos}
+        truncated = len(generated) >= MAX_NEW_TOKENS and int(generated[-1]) not in eos_ids
+        return parse_answer(text, truncated)
 
 
 def make_provider(name: str, **kw) -> Provider:
