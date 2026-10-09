@@ -1959,8 +1959,17 @@ def heading_levels(styles: Counter) -> dict[tuple[float, bool], int]:
     Frequent styles are ranked larger first, bold before regular at the same size;
     rare styles take the level of the frequent style closest in size."""
     total = sum(styles.values())
-    min_uses = max(2, min(FREQUENT_STYLE * total, FREQUENT_USES)) if total >= MIN_HEADINGS_FOR_FILTER else 1
-    frequent = sorted((st for st, n in styles.items() if n >= min_uses),
+    short = total < MIN_HEADINGS_FOR_FILTER
+    min_uses = 1 if short else max(2, min(FREQUENT_STYLE * total, FREQUENT_USES))
+    # In a short document the largest style, used once, is a display line (a form number such as
+    # "W-4"), not a section style. It takes the level nearest its size instead of a level of its own,
+    # so the sections under it start at h2 rather than h3.
+    display = None
+    if short and len(styles) > 1:
+        top = min(styles, key=lambda st: (-st[0], not st[1]))
+        if styles[top] == 1:
+            display = top
+    frequent = sorted((st for st, n in styles.items() if n >= min_uses and st != display),
                       key=lambda st: (-st[0], not st[1]))
     levels = {st: min(i + 2, 6) for i, st in enumerate(frequent)}
     for st in styles:
