@@ -86,6 +86,8 @@ class TableData:
     grid: list[list[BBox | None]] = field(default_factory=list)
     # Saturated-colour rules and fills inside a ruled table's box (a chart's colour, chart_grid).
     coloured: int = 0
+    # Stroked saturated-colour curves inside it: a chart's data lines (see chart_grid).
+    coloured_curves: int = 0
 
 
 @dataclass
@@ -924,6 +926,8 @@ def _overlap(a: BBox, b: BBox) -> float:
 # dots too (Pub 17 p7), so dots need more than a chart_marks' four.
 CHART_GRID_MARKS = {"dots": 10, "wedges": 3}
 MIN_COLOURED = 10  # saturated-colour rules and fills in a sparse grid: a chart's colour
+MIN_CHART_CURVES = 3  # coloured data lines through a grid, however full its cells are
+MIN_CURVE_POINTS = 20  # a data series has many points; a chevron or an arrow has a few
 
 
 def _saturated(color: object) -> bool:
@@ -942,6 +946,18 @@ def _coloured(page, box: BBox) -> int:
                and (_saturated(o.get("non_stroking_color")) or _saturated(o.get("stroking_color"))))
 
 
+def _coloured_curves(page, box: BBox) -> int:
+    """The stroked, unfilled, saturated-colour curves of at least MIN_CURVE_POINTS points whose
+    boxes lie inside `box`: a chart's data lines. A ruled table's rules are straight lines and
+    its fills are rectangles, so it has none; a diagram's filled or short arrows do not count."""
+    x0, top, x1, bottom = box
+    return sum(1 for o in page.curves
+               if o["x0"] >= x0 - 2 and o["x1"] <= x1 + 2 and o["top"] >= top - 2
+               and o["bottom"] <= bottom + 2 and not o.get("fill")
+               and len(o.get("pts") or ()) >= MIN_CURVE_POINTS
+               and _saturated(o.get("stroking_color")))
+
+
 def chart_grid(table: TableData, drawings: Sequence[Drawing]) -> str | None:
     """Why a ruled table is a chart's gridlines rather than a table, or None. Two kinds of
     evidence make it a chart's (EVIDENCE r4b1 section 4; each is checked on the corpus):
@@ -950,7 +966,10 @@ def chart_grid(table: TableData, drawings: Sequence[Drawing]) -> str | None:
     - a sparse grid (fill below MIN_FILL, the test the aligned tables pass) with coloured
       rules and fills inside it: a coloured chart whose labels sit outside the grid (census
       pp 13, 19, 20, 22 and 25). A sparse worksheet in black and white is kept (Pub 17 p33:
-      fill 0.38, no colour); so is a zebra-shaded table (EPA p789: bars, no colour)."""
+      fill 0.38, no colour); so is a zebra-shaded table (EPA p789: bars, no colour);
+    - coloured data curves through the grid (MIN_CHART_CURVES): a chart whose axis values fill
+      every cell (resnet p5 Figure 4, p8 Figure 6). A table has no coloured curves; a phase
+      diagram's filled arrows are not data (NASA SE handbook p34)."""
     if table.method != "ruled":
         return None
     cells = [c for row in table.rows for c in row if c is not None]  # None: a merged cell
@@ -964,6 +983,9 @@ def chart_grid(table: TableData, drawings: Sequence[Drawing]) -> str | None:
     if sparse and table.coloured >= MIN_COLOURED:
         return (f"gridlines of a chart: {round(100 * fill)}% of its cells hold text, "
                 f"{table.coloured} coloured rules and fills")
+    if table.coloured_curves >= MIN_CHART_CURVES:
+        return (f"gridlines of a chart: {table.coloured_curves} coloured data curves through "
+                f"its {round(100 * fill)}%-filled cells")
     return None
 
 
@@ -994,6 +1016,7 @@ def find_tables(path: Path, pages: Iterable[int]) -> dict[int, list[TableData]]:
                         n, (round(x0, 2), round(top, 2), round(x1, 2), round(bottom, 2)), rows,
                         method="ruled", header_rows=1, grid=grid,
                         coloured=_coloured(page, table.bbox),
+                        coloured_curves=_coloured_curves(page, table.bbox),
                         why=f"ruled lines: {len(rows)} rows × {cols} columns, 1 header row"))
             finally:
                 page.close()
