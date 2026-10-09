@@ -306,6 +306,31 @@ def test_worksheet_line_numbers_are_list_items_not_headings(tmp_path):
     assert items[1].text == "Add lines 1a and 1b. Enter the result here 2 $"
 
 
+def test_lettered_sub_lines_of_a_worksheet_line_nest_under_it(tmp_path):
+    # Lines 6 and 8 have lettered sub-lines (a, b) at their text's left edge, amounts on the right.
+    nodes = layout(tmp_path, [[
+        (45, 100, 9, "6", "B"), (64, 100, 9, "Itemized deductions. Enter your deductions"),
+        (64, 112, 9, "a Medical and dental expenses. Enter expenses"), (480, 112, 9, "6a $"),
+        (64, 124, 9, "b State and local taxes. Enter taxes paid"), (480, 124, 9, "6b $"),
+        (45, 150, 9, "7", "B"), (64, 150, 9, "Add lines 6a and 6b. Enter the result here"),
+        (480, 150, 9, "7 $"),
+        (45, 170, 9, "8", "B"), (64, 170, 9, "Limitation on itemized deductions."),
+        (64, 182, 9, "a Enter your total income"), (480, 182, 9, "8a $"),
+        (64, 194, 9, "b Subtract line 4 from line 8a"), (480, 194, 9, "8b $"),
+    ]])
+    assert [n.role for n in nodes] == [Role.LIST]
+    items = nodes[0].children
+    assert [c.attrs["marker"] for c in items] == ["6", "7", "8"]
+    assert items[2].text == "Limitation on itemized deductions."
+    for item, texts in ((items[0], ["Medical and dental", "State and local"]),
+                        (items[2], ["Enter your total income", "Subtract line 4"])):
+        (inner,) = [c for c in item.children if c.role == Role.LIST]
+        assert inner.attrs["ordered"] is True
+        assert [c.attrs["marker"] for c in inner.children] == ["a", "b"]
+        assert [c.text.startswith(t) for c, t in zip(inner.children, texts)] == [True, True]
+        assert inner.children[0].text.endswith("6a $" if item is items[0] else "8a $")
+
+
 def test_bullets_under_a_worksheet_line_follow_it_and_the_numbering_goes_on(tmp_path):
     nodes = layout(tmp_path, [[
         (45, 100, 9, "1", "B"), (64, 100, 9, "Deductions for qualified tips."),
