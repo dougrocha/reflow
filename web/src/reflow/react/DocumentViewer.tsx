@@ -34,7 +34,7 @@ type Props = {
   /** Called when the page at the reading line changes. */
   onPageChange?: (page: number) => void;
   /**
-   * Where one page's layout comes from (see /api/source). When given, every transcript heading
+   * Where one page's layout comes from (see /api/source). When given, each top-level heading of a page
    * gets a "Show on page" button. Without it the buttons are left out.
    */
   pageSourceUrl?: (page: number) => string;
@@ -703,15 +703,19 @@ const PageCard = memo(function PageCard({ page, base, mode, html, count, content
   const body = useRef<HTMLDivElement>(null);
   const showButtons = canShowSource && !!page.image;
 
-  // A "Show on page" button after each heading, added to the transcript HTML once it is
-  // mounted. It is a sibling of the heading, not inside it, so the heading's accessible name
-  // and the text find searches stay as they were. The HTML is React's (dangerouslySetInnerHTML)
-  // and is replaced whenever the card re-mounts, so this runs again then.
+  // A "Show on page" button after each of the page's top-level headings, added to the
+  // transcript HTML once it is mounted. Only the top level: a button under every subheading is
+  // noise, and a top-level section's outline already covers its subsections. It is a sibling
+  // of the heading, not inside it, so the heading's accessible name and the text find searches
+  // stay as they were. The HTML is React's (dangerouslySetInnerHTML) and is replaced whenever
+  // the card re-mounts, so this runs again then.
   useLayoutEffect(() => {
     const root = body.current;
     if (!root || !showButtons) return;
-    for (const h of root.querySelectorAll<HTMLElement>("h2[data-node], h3[data-node], h4[data-node], h5[data-node], h6[data-node]")) {
-      if (h.nextElementSibling?.hasAttribute("data-show-source")) continue;
+    const headings = [...root.querySelectorAll<HTMLElement>("h2[data-node], h3[data-node], h4[data-node], h5[data-node], h6[data-node]")];
+    const top = Math.min(...headings.map((h) => Number(h.tagName[1])));
+    for (const h of headings) {
+      if (Number(h.tagName[1]) !== top || h.nextElementSibling?.hasAttribute("data-show-source")) continue;
       const button = document.createElement("button");
       button.type = "button";
       button.dataset.showSource = h.dataset.node;
