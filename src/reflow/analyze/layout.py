@@ -2060,6 +2060,50 @@ def _join_pieces(boxes: list[BBox]) -> list[BBox]:
     return boxes
 
 
+# Figures that are columns or rows of one picture (a diagram drawn as three side-by-side
+# networks) touch along one side and sit within this many body-text sizes of each other on the
+# other; they are one figure when one caption sits under all of them, each one under its span.
+FIGURE_GUTTER = 3.0
+FIGURE_CAPTION_GAP = 2.0
+
+
+def _figure_groups(figures: Sequence[BBox], captions: Sequence[BBox], body: float) -> list[list[BBox]]:
+    """Group the figure boxes that are pieces of one figure (see FIGURE_GUTTER), each group
+    sitting above a caption that spans every piece. Other boxes stay alone."""
+    def adjacent(a: BBox, b: BBox) -> bool:
+        gap_x = max(a[0], b[0]) - min(a[2], b[2])
+        gap_y = max(a[1], b[1]) - min(a[3], b[3])
+        near = FIGURE_GUTTER * body
+        return (gap_x <= 0 and gap_y <= near) or (gap_y <= 0 and gap_x <= near)
+
+    parent = list(range(len(figures)))
+
+    def root(i: int) -> int:
+        while parent[i] != i:
+            i = parent[i]
+        return i
+
+    for i, a in enumerate(figures):
+        for j in range(i + 1, len(figures)):
+            if adjacent(a, figures[j]):
+                parent[root(j)] = root(i)
+    components: dict[int, list[BBox]] = {}
+    for i, f in enumerate(figures):
+        components.setdefault(root(i), []).append(f)
+    groups: list[list[BBox]] = []
+    for members in components.values():
+        bottom = max(m[3] for m in members)
+        capped = any(
+            0 <= cap[1] - bottom <= FIGURE_CAPTION_GAP * body
+            and all(min(cap[2], m[2]) > max(cap[0], m[0]) for m in members)
+            for cap in captions)
+        if len(members) > 1 and capped:
+            groups.append(members)
+        else:
+            groups.extend([m] for m in members)
+    return groups
+
+
 def figure_boxes(page: PageContent, lines: list[Line], body: float | None = None,
                  why: dict[BBox, str] | None = None,
                  labels: dict[BBox, list[Line]] | None = None) -> list[BBox]:
@@ -2445,6 +2489,22 @@ def analyze(pages: list[PageContent],
         figures = [f for f in figure_boxes(page, lines, body, fig_why, fig_labels)
                    if not any(_overlap(f, t.bbox) > 0.5 * min(_area(f), _area(t.bbox))
                               for t in ruled)]
+        # Pieces of one figure that share a caption beneath them are one figure (see _figure_groups).
+        captions = [l.bbox for l in lines if CAPTION_KEPT.match(l.text.strip())]
+        pieced = []
+        for group in _figure_groups(figures, captions, body):
+            if len(group) == 1:
+                pieced.append(group[0])
+                continue
+            box = (min(g[0] for g in group), min(g[1] for g in group),
+                   max(g[2] for g in group), max(g[3] for g in group))
+            fig_why[box] = f"{len(group)} pieces under one caption, {_size_text(box)}"
+            if any(g in fig_labels for g in group):
+                # Once one piece keeps its text as labels, the text of the whole figure does: no
+                # text is left in the flow beside a picture that holds it (a line across two pieces too).
+                fig_labels[box] = _chart_labels(box, lines)
+            pieced.append(box)
+        figures = pieced
         # The text of a vetoed grid lies in its chart. Whichever route took the chart, its labels
         # move into the figure (as a rescued chart's do), so no text is left only in a picture.
         for f in figures:
