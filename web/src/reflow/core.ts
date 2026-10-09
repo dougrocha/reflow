@@ -38,6 +38,8 @@ export type TocEntry = {
 export type Manifest = {
   title: string;
   lang: string;
+  /** Text direction of the whole document. Absent in manifests written before it was added. */
+  dir: "ltr" | "rtl";
   pageCount: number;
   original: string | null;
   pages: ManifestPage[];
@@ -123,6 +125,7 @@ export function normalizeManifest(raw: Raw): Manifest {
   return {
     title: String(raw.title ?? ""),
     lang: String(raw.lang ?? "en"),
+    dir: raw.dir === "rtl" ? "rtl" : "ltr",
     pageCount: pageCount || pages.length,
     original: (pick(raw, "original", "original_pdf") as string | null) ?? "original.pdf",
     pages,

@@ -27,9 +27,9 @@ export function DocumentCard({
     <article className="flex flex-col gap-3 rounded-xl p-4 ring-1 ring-foreground/10">
       <H className="type-h3">
         {plainTitleAnchor ? (
-          <a href={titleHref} className={titleClass}>{doc.title}</a>
+          <a href={titleHref} dir="auto" className={titleClass}>{doc.title}</a>
         ) : (
-          <Link href={titleHref} className={titleClass}>{doc.title}</Link>
+          <Link href={titleHref} dir="auto" className={titleClass}>{doc.title}</Link>
         )}
       </H>
       <p className="type-small text-muted-foreground">{doc.description}</p>
