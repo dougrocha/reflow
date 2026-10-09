@@ -262,3 +262,21 @@ def test_a_section_title_with_a_sentence_under_it_in_a_ruled_box_stays_a_heading
     question = Block([line(110, "Will you owe $1,000 or more for 2026 after withholding?",
                            size=8.0, width=200)])
     assert heading_decision(label, 8.0, [label, question], [box])[0] == (8.1, True)
+
+
+def test_a_caption_line_is_never_a_heading_even_at_heading_size():
+    # census p60: "Table A-1. Summary" set bold at 14 pt; epa and nasa: "Table ES-1:" and
+    # "Figure D-1." at heading size became h4-h6.
+    for text in ("Figure 3. Population by region", "Table A-1. Summary of results",
+                 "Table ES-1: Emissions by sector", "Figure D-1. Site map",
+                 "Fig. 2: Trends", "Table D-1 Requirements Verification Matrix",
+                 "Figure 4-A. Do You Have To Pay Estimated Tax?"):
+        block = Block([line(100, text, size=14.0, bold=True)])
+        assert heading([block]) is None, text
+        assert "caption" in heading_decision(block, 10.0, [block])[1], text
+
+
+def test_a_title_that_starts_with_a_figure_or_table_word_is_still_a_heading():
+    for text in ("Figures of Merit", "Table of Contents", "Figure out your taxes"):
+        block = Block([line(100, text, size=14.0, bold=True)])
+        assert heading([block]) == (14.0, True), text
