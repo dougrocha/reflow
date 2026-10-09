@@ -39,7 +39,8 @@ class Role(StrEnum):
     LINK = "link"
     NOTE = "note"
     FORM = "form"
-    FIELD = "field"
+    FIELD = "field"  # a fillable form control (attrs: kind, name, label, ...)
+    GROUP = "group"  # a fieldset: related controls under a legend (the node text)
     ARTIFACT = "artifact"  # headers, footers, page numbers: not part of the content
 
 
