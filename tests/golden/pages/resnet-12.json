@@ -12,7 +12,6 @@
     {"contains_in_order": ["58.8% mAP and our ensemble of 3 models has 62.1% mAP", "C. ImageNet Localization", "Table 13 compares the localization results.", "This method reduces the top-5 localization error to 10.6% (Table 13)."]},
     {"xfail": "Table 13 comes out as 7 rows of 4 columns: the two-line header and the VGG row are split, so the 6-column grid is lost.",
      "table": {"rows": 8, "cols": 6, "exact": true, "cells": ["13.3", "11.7", "14.4", "10.6", "8.9"]}},
-    {"xfail": "Table 14 comes out as 4 rows of 3 columns: the 'ours (ILSVRC'15)' row is merged into the VGG row.",
-     "table": {"rows": 6, "cols": 3, "exact": true, "cells": ["OverFeat [40] (ILSVRC'13)", "30.0", "29.9", "GoogLeNet [44] (ILSVRC'14)", "26.7", "VGG [41] (ILSVRC'14)", "25.3", "ours (ILSVRC'15)", "9.0", "8.9"]}}
+    {"table": {"rows": 6, "cols": 3, "exact": true, "cells": ["OverFeat [40] (ILSVRC'13)", "30.0", "29.9", "GoogLeNet [44] (ILSVRC'14)", "26.7", "VGG [41] (ILSVRC'14)", "25.3", "ours (ILSVRC'15)", "9.0", "8.9"]}}
   ]
 }
