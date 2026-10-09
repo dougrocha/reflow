@@ -41,7 +41,7 @@ export const TRANSCRIPT_CLASS = [
   "[&_:is(h2,h3,h4,h5,h6)]:scroll-mt-4",
   // The current find match: dark text on yellow with an outline, so it shows in either theme.
   "[&_mark[data-find]]:rounded-sm [&_mark[data-find]]:bg-[#fde047] [&_mark[data-find]]:text-[#111827] [&_mark[data-find]]:outline-2 [&_mark[data-find]]:outline-[#111827]",
-  // "Show on page", added after each heading by the viewer: small, quiet, and at least 24px tall.
+  // "Show on page", added after each top-level heading by the viewer: small, quiet, and at least 24px tall.
   "[&_[data-show-source]]:-mt-1 [&_[data-show-source]]:mb-3 [&_[data-show-source]]:block [&_[data-show-source]]:min-h-6 [&_[data-show-source]]:cursor-pointer",
   "[&_[data-show-source]]:rounded-md [&_[data-show-source]]:border [&_[data-show-source]]:border-border [&_[data-show-source]]:bg-card [&_[data-show-source]]:px-2",
   "[&_[data-show-source]]:text-xs [&_[data-show-source]]:text-muted-foreground [&_[data-show-source]:hover]:bg-accent [&_[data-show-source]:hover]:text-foreground",
