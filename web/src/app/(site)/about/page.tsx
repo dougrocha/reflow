@@ -74,7 +74,7 @@ export default function AboutPage() {
               </thead>
               <tbody>
                 {SHORTCUTS.map((s) => (
-                  <tr key={s.action} className="border-t">
+                  <tr key={`${s.where}:${s.action}`} className="border-t">
                     <td className="px-4 py-3"><span className="flex flex-wrap items-center gap-1">{s.keys.map((k, i) => <span key={k} className="inline-flex items-center gap-1">{i > 0 && s.keys.length === 3 ? <span aria-hidden="true">+</span> : null}<Kbd>{k}</Kbd></span>)}</span></td>
                     <td className="px-4 py-3">{s.action}</td>
                     <td className="px-4 py-3 text-muted-foreground">{s.where}</td>
