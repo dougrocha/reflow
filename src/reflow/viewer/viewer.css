@@ -85,6 +85,26 @@ th, td { border: 1px solid var(--rule); padding: .3rem .6rem; text-align: left; 
 th { font-weight: 600; }
 figure img { max-width: 100%; height: auto; background: #fff; }
 
+/* Form fields (fillable PDF forms): real controls, for reading and typing along. Nothing is
+   submitted. The width follows the printed box (--w, in points), never wider than its cell. */
+.form-note { border: 1px solid var(--rule); border-left: 4px solid var(--focus); padding: .5rem .75rem; font-size: .95rem; }
+.field { margin: .25rem 0 .6rem; }
+.field label { display: block; font-size: .9rem; color: var(--muted); margin-bottom: .15rem; }
+.field-check { display: flex; align-items: baseline; gap: .5rem; }
+.field-check label { display: inline; font-size: 1rem; color: var(--fg); margin: 0; }
+.field input[type="text"], .field select, .field textarea {
+  box-sizing: border-box; width: min(100%, max(var(--w, 12rem), 6rem)); max-width: 100%;
+  min-height: 2rem; padding: .25rem .4rem; font: inherit; color: var(--fg);
+  background: var(--bg); border: 1px solid var(--muted); border-radius: 3px;
+}
+.field textarea { min-height: 4rem; resize: vertical; }
+.field input[type="checkbox"], .field input[type="radio"] { width: 1.1rem; height: 1.1rem; flex: none; accent-color: var(--link); }
+.field input:read-only { background: transparent; }
+fieldset.fields { border: 1px solid var(--rule); border-radius: 3px; margin: .5rem 0 .9rem; padding: .4rem .75rem .2rem; }
+fieldset.fields > legend { padding: 0 .35rem; font-weight: 600; }
+td:has(.field), td:has(fieldset.fields) { min-width: 7rem; }
+td .field, td fieldset.fields { margin-block: .15rem; }
+
 /* One wrapper per original page. Off-screen pages skip rendering but stay in the DOM
    and the accessibility tree. */
 .pg {
