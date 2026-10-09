@@ -4,6 +4,7 @@ from reflow.extract import Drawing, Line
 from reflow.extract.tables import (
     TableData,
     _is_entry_box,
+    _layout_gutter,
     adopt_unheld,
     aligned_tables,
     chart_grid,
@@ -63,6 +64,22 @@ def test_two_layout_columns_never_merge_into_one_table():
     assert len(tables) == 2
     for t in tables:
         assert t.bbox[2] <= 301 or t.bbox[0] >= 311
+
+
+def test_a_six_point_gutter_between_schedule_and_column_is_found_exactly():
+    # Budget p933: the left schedule's last figures end at x=300 and the right column starts at
+    # x=305.98. The gap is 6 pt; on a whole-point grid it measured 5, so it was missed and the left
+    # schedule's "2025 est." column went to the right-hand tables.
+    left = _schedule(100.0)
+    right = _schedule(100.0, codes=305.98, labels=328.0, numbers=(510.0, 543.0, 576.0))
+    lines = left + right
+    gutter = _layout_gutter(lines, PAGE_WIDTH)
+    assert gutter == (300.0, 305.98)
+    tables = aligned_tables(1, lines, PAGE_WIDTH)
+    assert len(tables) == 2
+    left_table = min(tables, key=lambda t: t.bbox[0])
+    assert left_table.rows[0][2:] == ["2023 actual", "2024 est.", "2025 est."]
+    assert left_table.rows[1][4] == "8,869"
 
 
 def test_prose_with_numbers_is_not_a_table():
