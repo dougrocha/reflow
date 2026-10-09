@@ -43,7 +43,7 @@ legitimate improvement does not break them. The check kinds are:
 | `heading` | a heading with that text (exact, or `"contains": true`) is at a level in `levels` (default 1-6) |
 | `not_heading` | none of the texts is a heading |
 | `max_headings` | the page has at most that many headings |
-| `table` | some table has at least `rows` rows and `cols` columns, and holds every cell in `cells` (exact cell text) |
+| `table` | some table has at least `rows` rows and `cols` columns, and holds every cell in `cells` (exact cell text). `"exact": true` makes `rows` and `cols` equalities: exactly `rows` rows, and every row covers exactly `cols` grid columns, counting `colspan` and `rowspan` |
 | `tables`, `figures` | the page has exactly that many tables / figures |
 | `list_items` | a `ul` (or `ol` when `"ordered"` is set) holds the items, in order (exact item text) |
 | `nested_list` | the list item starting with `parent` has a nested list holding `items` in order |

@@ -7,11 +7,15 @@
     {"no_text": ["�"]},
     {"tables": 3},
     {"figures": 1},
-    {"table": {"rows": 11, "cols": 3, "cells": ["model", "top-1 err.", "top-5 err.", "VGG-16 [41]", "28.07", "9.33", "ResNet-152", "21.43", "5.71"]}},
-    {"table": {"rows": 11, "cols": 3, "cells": ["method", "top-1 err.", "top-5 err.", "VGG [41] (v5)", "24.4", "7.1", "BN-inception [16]", "21.99", "5.81", "ResNet-152", "19.38", "4.49"]}},
-    {"table": {"rows": 7, "cols": 2, "cells": ["method", "top-5 err. (test)", "ResNet (ILSVRC’15)", "3.57", "VGG [41] (ILSVRC’14)", "7.32"]}},
+    {"table": {"rows": 11, "cols": 3, "exact": true, "cells": ["model", "top-1 err.", "top-5 err.", "VGG-16 [41]", "28.07", "9.33", "ResNet-152", "21.43", "5.71"]}},
+    {"table": {"rows": 11, "cols": 3, "exact": true, "cells": ["method", "top-1 err.", "top-5 err.", "VGG [41] (v5)", "24.4", "7.1", "BN-inception [16]", "21.99", "5.81", "ResNet-152", "19.38", "4.49"]}},
+    {"table": {"rows": 7, "cols": 2, "exact": true, "cells":["method", "top-5 err. (test)", "ResNet (ILSVRC’15)", "3.57", "VGG [41] (ILSVRC’14)", "7.32"]}},
     {"same_block": [["ResNet-152", "19.38"], ["PReLU-net [13]", "24.27"]]},
     {"contains_in_order": ["ResNet reduces the top-1 error by 3.5% (Table 2)", "Last, we also note that the 18-layer plain/residual nets", "Identity vs. Projection Shortcuts.", "Table 3 shows that all three options are considerably better", "Deeper Bottleneck Architectures.", "50-layer ResNet:"]},
-    {"not_heading": ["Identity vs. Projection Shortcuts.", "Deeper Bottleneck Architectures."]}
+    {"not_heading": ["Identity vs. Projection Shortcuts.", "Deeper Bottleneck Architectures."]},
+    {"contains": ["Table 3. Error rates (%, 10-crop testing) on ImageNet validation.", "Table 4. Error rates (%) of single-model results on the ImageNet validation set", "Table 5. Error rates (%) of ensembles.", "Figure 5. A deeper residual function F for ImageNet.", "Deeper non-bottleneck ResNets (e.g., Fig. 5 left) also gain accuracy from increased depth"]},
+    {"separate_blocks": [["Deeper Bottleneck Architectures.", "Deeper non-bottleneck ResNets"]]},
+    {"xfail": "The footnote is a plain paragraph whose marker is glued to its text ('4Deeper'), so it is not identified as a footnote. A fix that separates the marker from the text should flip this.",
+     "contains": ["4 Deeper non-bottleneck ResNets"]}
   ]
 }
