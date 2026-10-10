@@ -13,6 +13,7 @@ merge into one table.
 
 from __future__ import annotations
 
+import bisect
 import math
 import re
 from collections import Counter
@@ -282,13 +283,47 @@ def _layout_gutter(lines: Sequence[Line], width: float) -> tuple[float, float] |
     return best
 
 
-def _layout_regions(lines: list[Line], width: float) -> list[list[Line]]:
-    gutter = _layout_gutter(lines, width)
-    if gutter is None:
-        return [lines]
+def _split_at(lines: list[Line], gutter: tuple[float, float]) -> list[list[Line]]:
     mid = (gutter[0] + gutter[1]) / 2
     return [[l for l in lines if (l.x0 + l.x1) / 2 < mid],
             [l for l in lines if (l.x0 + l.x1) / 2 >= mid]]
+
+
+def _crosses_centre(line: Line, width: float) -> bool:
+    """A line that runs across the whole strip where a layout gutter may lie (see CENTRAL):
+    a full-width table row or caption. No gutter in that strip can lie under it."""
+    return line.x0 <= width * (0.5 - CENTRAL) and line.x1 >= width * (0.5 + CENTRAL)
+
+
+def _layout_regions(lines: list[Line], width: float) -> list[list[Line]]:
+    """The layout columns of the page. A page-wide gutter splits it in two. Without one, a
+    full-width line with no line beside it (a caption, a full-width paragraph line) ends a
+    band of the page, and each band is split at the gutter found within it, if it has one.
+    Full-width table rows have cells beside them, so they stay in their band; where a band
+    is split, a row goes to the side its left edge is on, with its labels."""
+    gutter = _layout_gutter(lines, width)
+    if gutter is not None:
+        return _split_at(lines, gutter)
+    full = [l for l in lines if _crosses_centre(l, width)]
+    ends = [l for l in full if not any(o is not l and o.top < l.bottom and o.bottom > l.top
+                                       for o in lines)]
+    if not ends:
+        return [lines]
+    ends_ids = {id(l) for l in ends}
+    bottoms = sorted(l.bottom for l in ends)
+    bands: dict[int, list[Line]] = {}
+    for l in lines:
+        if id(l) not in ends_ids:
+            bands.setdefault(bisect.bisect_right(bottoms, l.top), []).append(l)
+    regions = [ends]
+    for band in bands.values():
+        gutter = _layout_gutter(band, width)  # table rows across the band count as crossings
+        if gutter is None:
+            regions.append(band)
+        else:
+            mid = (gutter[0] + gutter[1]) / 2
+            regions += [[l for l in band if l.x0 < mid], [l for l in band if l.x0 >= mid]]
+    return regions
 
 
 def aligned_tables(page: int, lines: Sequence[Line], width: float = 0.0,
