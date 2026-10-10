@@ -614,3 +614,32 @@ def test_a_full_width_caption_does_not_hide_the_column_gutter_below_it():
                        for row in table.rows for cell in row)
     assert any(table.rows[1] == ["0001", "Operating forces", "8,268", "8,569", "8,869"]
                for table in tables)
+
+
+def test_numbered_list_items_in_a_label_column_are_entries_not_running_text():
+    # Page 5 (fw9): a framed two-column table whose labels are numbered list items, several of
+    # them wrapped to a second line. Their words average more than a label column of sentences
+    # may, but a numbered item is a list entry, so the table is kept with its items whole.
+    lines = [_text(50, 100.0, "For this type of account:"),
+             _text(220, 100.0, "Give name and SSN of:")]
+    items = [
+        (112.0, "2. Two or more individuals (joint", "account) or other joint owners", "The individuals"),
+        (126.0, "3. Custodian account of a minor", "(Uniform Gift to Minors Act)", "The minor"),
+        (140.0, "6. Sole proprietorship or disregarded", "entity owned by an individual", "The owner"),
+        (154.0, "7. Grantor trust filing under Optional", "Form 1099 Filing Method 1", "The grantor"),
+        (168.0, "9. A valid trust, estate, or pension trust", None, "The trust"),
+        (180.0, "10. Corporation or LLC electing corporate status", None, "The corporation"),
+        (192.0, "12. Partnership or multi-member LLC", None, "The partnership"),
+    ]
+    for top, first, cont, value in items:
+        lines.append(_text(50, top, first))
+        if cont:
+            lines.append(_text(50, top + 8.0, cont))
+        lines.append(_text(220, top, value))
+    [table] = aligned_tables(1, lines, PAGE_WIDTH, [(40.0, 90.0, 590.0, 230.0)])
+    assert table.header_rows == 1
+    assert table.rows[0] == ["For this type of account:", "Give name and SSN of:"]
+    assert table.rows[3] == ["6. Sole proprietorship or disregarded entity owned by an individual",
+                             "The owner"]
+    assert len(table.rows) == 8
+    assert all(len(row) == 2 for row in table.rows)
