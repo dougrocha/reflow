@@ -485,6 +485,7 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
     tocComplete: manifest?.tocComplete ?? true,
     lang: manifest?.lang,
     dir: manifest?.dir,
+    ltrLang: manifest?.ltrLang,
     original,
     transcript,
     allLoaded,
@@ -580,16 +581,18 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
 const RTL_LETTER = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
 
 function Contents({
-  pageCount, outline, tocComplete, lang, dir, original, transcript, allLoaded, loadingAll, onLoadAll, onPick,
+  pageCount, outline, tocComplete, lang, dir, ltrLang, original, transcript, allLoaded, loadingAll, onLoadAll, onPick,
   mode, downloading, onDownloadTranscript,
 }: {
   pageCount: number | null;
   outline: TocEntry[];
   tocComplete: boolean;
-  /** The document's language and direction: the entries are its headings, though a
-   *  bilingual right-to-left document can have left-to-right ones, which keep the viewer's. */
+  /** The document's language and direction: the entries are its headings. A bilingual
+   *  right-to-left document can have left-to-right entries: they take `ltrLang` (the
+   *  language its left-to-right text reads as) when there is one, else the viewer's. */
   lang?: string;
   dir?: "ltr" | "rtl";
+  ltrLang?: string;
   original: string | null;
   transcript: string;
   allLoaded: boolean;
@@ -607,7 +610,7 @@ function Contents({
         <nav aria-label="Document outline">
           <ol role="list" className="space-y-0.5 type-small">
             {outline.map((e) => (
-              <li key={e.id} lang={dir === "rtl" && !RTL_LETTER.test(e.text) ? undefined : lang} dir="auto" style={{ paddingInlineStart: `${Math.max(0, e.level - 2) * 0.9}rem` }}>
+              <li key={e.id} lang={dir === "rtl" && !RTL_LETTER.test(e.text) ? ltrLang : lang} dir="auto" style={{ paddingInlineStart: `${Math.max(0, e.level - 2) * 0.9}rem` }}>
                 <a href={`#${e.id}`} className="inline-block rounded-sm py-1 underline-offset-4 hover:underline"
                    onClick={(ev) => { ev.preventDefault(); onPick(e.page, e.id, e.text); }}>
                   {e.text}
