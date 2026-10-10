@@ -459,6 +459,8 @@ def _wraps_row(row: _Row, above: _Row) -> bool:
     if gap > 0.6 * max(label.height, above.height):
         return False
     if label.text[:1].islower():
+        if _heads_same_columns(row, above):
+            return False  # a header line over a header line: its cells sit in the same columns
         # A lower-case line continues a label. Under a row with figures, only a label of its own
         # does: a line with figures of its own is the next row ("ours (ILSVRC'15)" 8.9 9.0).
         return not _values(above) or not _values(row)
@@ -471,6 +473,15 @@ def _wraps_row(row: _Row, above: _Row) -> bool:
     if any(c.numeric and c.x0 < label.x0 for c in row.cells):
         return False
     return not above_label.text.rstrip().endswith((":", ".", ";"))
+
+
+def _heads_same_columns(row: _Row, above: _Row) -> bool:
+    """Both rows carry cells beyond their labels, and a cell of this row shares its horizontal
+    span with a cell of the row above: two header lines of one table, not a wrapped label."""
+    label, above_label = _label(row), _label(above)
+    beyond = [c for c in row.cells if c is not label]
+    above_beyond = [c for c in above.cells if c is not above_label]
+    return any(min(c.x1, a.x1) - max(c.x0, a.x0) > 0 for c in beyond for a in above_beyond)
 
 
 def _is_heading(cell: _Cell) -> bool:
@@ -712,7 +723,8 @@ def _looks_like_prose(run: list[_Row], grid: list[list[str | None]]) -> bool:
         texts = [c.text for c in row.cells if not c.numeric]  # the header row is not a label
         if texts:
             labels.append(texts[0])
-            lower.append(not _values(row))
+            # A wrapped label is a single cell: a line of words over columns is a header line.
+            lower.append(len(row.cells) == 1 and not _values(row))
     wrapped = sum(1 for t, bare in zip(labels, lower)
                   if bare and t[:1].islower() and not LIST_LABEL.match(t))
     if labels and wrapped > MAX_WRAPPED_SHARE * len(labels):

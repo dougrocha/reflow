@@ -570,6 +570,21 @@ def test_a_heading_over_two_columns_is_a_colspan_of_the_header():
                                                   "GoogLeNet (ILSVRC'14)"]
 
 
+def test_two_header_lines_over_figures_are_two_rows_not_one():
+    # Table 7 (ResNet): "training data" over "07+12", then "test data" (lower case, no figures
+    # of its own) over "VOC 07 test": a line of words over the figure columns is a header line.
+    lines = [_text(50, 88.0, "training data"), _text(0, 88.0, "07+12", right=300.0),
+             _text(0, 88.0, "07++12", right=340.0),
+             _text(50, 98.0, "test data"), _text(0, 98.0, "VOC 07 test", right=300.0),
+             _text(0, 98.0, "VOC 12 test", right=340.0)]
+    lines += _figure_rows(108.0, [("VGG-16", ("73.2", "70.4")), ("ResNet-101", ("76.4", "73.8"))])
+    [table] = aligned_tables(1, lines, PAGE_WIDTH)
+    assert table.rows == [["training data", "07+12", "07++12"],
+                          ["test data", "VOC 07 test", "VOC 12 test"],
+                          ["VGG-16", "73.2", "70.4"],
+                          ["ResNet-101", "76.4", "73.8"]]
+
+
 def test_running_text_beside_a_table_is_not_its_label_column():
     # Page 11 (ResNet): a paragraph's lines share the rows of Table 12 on the right, so the
     # label column reads as sentences of about nine words.
