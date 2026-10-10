@@ -48,6 +48,7 @@ HEADER_TOL = 5.0      # a header may sit a little off the right edge of the numb
 ROW_OVERLAP = 0.45    # cells share a row when their centres are this fraction of a line apart
 MAX_HEADING_WORDS = 8  # a label-only row inside a table (a sub-heading) is at most this long
 LIST_LABEL = re.compile(r"^(\(?[a-z]{1,3}[.)]|\(?[ivx]{1,4}[.)])\s")  # "a. " or "(iv) "
+LIST_NUMBER = re.compile(r"^\d{1,2}[.)]\s")  # "6. " or "12) "
 CAPTION = re.compile(r"^(table|figure|fig\.|chart|exhibit)\s*[0-9]", re.I)
 MIN_LAYOUT_GUTTER = 6.0  # a gap between layout columns, in points
 GUTTER_CROSSINGS = 0.02  # share of lines a layout gutter may be crossed by (rules, strays)
@@ -664,7 +665,9 @@ def _table(page: int, run: list[_Row], rules: Sequence[BBox], width: float = 0.0
         return None  # long sentences in columns: running text, not a table
     # A label column of sentences is running text beside the table, even when its figures
     # sit in the rows (a paragraph's lines share the rows of a table on the right).
-    labels = [line[0].split() for line in grid if line[0] and not _looks_numeric(line[0])]
+    # A numbered or lettered item ("6. Sole proprietorship …") is a list entry, not a sentence.
+    labels = [line[0].split() for line in grid if line[0] and not _looks_numeric(line[0])
+              and not LIST_LABEL.match(line[0]) and not LIST_NUMBER.match(line[0])]
     if cols[0].kind == "text" and labels and sum(map(len, labels)) / len(labels) > MAX_CELL_WORDS:
         return None
     header_rows = 0
