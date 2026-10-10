@@ -571,3 +571,33 @@ def test_running_text_beside_a_table_is_not_its_label_column():
     for table in aligned_tables(1, lines, PAGE_WIDTH):
         assert not any(cell and "We select two adjacent scales" in cell
                        for row in table.rows for cell in row)
+
+
+def test_a_full_width_caption_does_not_hide_the_column_gutter_below_it():
+    # Page 11 (ResNet): a full-width table caption is one line crossing the page centre. Among
+    # few lines it is more than the share of crossings a page-wide gutter allows, so no gutter is
+    # found for the page. The gutter below the caption is clear, and the right column's table
+    # must not take the left column's paragraph into its label cells.
+    caption = _text(50, 100.0, "Table 12: Results of the single-model and ensemble comparison "
+                               "across the full width of the page, with the sources noted below")
+    assert caption.x0 <= PAGE_WIDTH * 0.38 and caption.x1 >= PAGE_WIDTH * 0.62
+    paragraph = ["We select two adjacent scales from the pyramid following",
+                 "the feature maps of these two scales are merged by maxout as in",
+                 "the detector, and the outputs are combined by a simple sum for",
+                 "each of the four levels before the final classification layer",
+                 "is applied to the merged map at every stride of the network.",
+                 "The model is trained with the same schedule as the baseline."]
+    left = [_text(50, 120.0 + 10 * i, t) for i, t in enumerate(paragraph)]
+    right = _schedule(120.0, codes=312.0, labels=334.0, numbers=(510.0, 543.0, 576.0))
+    source = _text(50, 180.0, "Source: the sources listed in the text, with the results of the "
+                              "comparison across the full width of the page for each model")
+    lines = [caption] + left + right + [source]
+    assert _layout_gutter(lines, PAGE_WIDTH) is None
+    tables = aligned_tables(1, lines, PAGE_WIDTH)
+    assert tables
+    for table in tables:
+        assert table.bbox[0] >= 300
+        assert not any(cell and "We select two adjacent scales" in cell
+                       for row in table.rows for cell in row)
+    assert any(table.rows[1] == ["0001", "Operating forces", "8,268", "8,569", "8,869"]
+               for table in tables)
