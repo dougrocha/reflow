@@ -11,6 +11,61 @@ Working style the user asked for:
 - Use git worktrees and always merge back into main.
 - Commits use conventional commit messages with no Co-Authored-By (AGENTS.md).
 
+## Final status (2026-10-09): improvement round merged
+
+This supersedes the 2026-10-08 status below. Haiku agents did the work in worktrees, and each unit was merged into main with `--no-ff`.
+
+- **main**: the round is the 44 commits `bbca613..bb64a89`, plus this handoff.
+- **Tests:**
+  - fast: 444 passed (was 384);
+  - golden: 339 passed / 28 xfailed / 0 failed (was 284 / 20 / 0);
+  - web typecheck, lint and build pass, all rerun after the last change.
+- **Docs:** all 19 were rebuilt with `bun run docs:build` (`public/docs` is 1010M), then `cdc-hepb-arabic` again after the direction fix.
+- **Dev server:** :3001 (`web/.dev-bg.log`). Port 3000 is the user's unrelated portfolio app.
+- **a11y:** `bun run a11y --base http://localhost:3001` passes, with zero axe violations and every document under the 200 KB budget. It covers `/`, `/about`, `/view/*` and `/docs/*`, but not `/inspect` or `/review`. `cdc-hepb-arabic` was rechecked after the direction fix and still passes.
+- **Fixed:**
+  - Arabic joined-glyph order.
+  - budget p933 gutter, and the per-band gutter below a full-width caption (ResNet Table 12).
+  - Hybrid:
+    - converts each hard page on its own;
+    - keeps the heuristic text;
+    - adopts Docling tables and figures only when they keep ≥95% of the text, with the reason in `attrs["why"]`.
+  - ResNet:
+    - acceptance golden checks, with the new `"exact": true` table mode;
+    - Table 14 header;
+    - chart detection;
+    - Figure 3 kept as one figure;
+    - conserve mismatched pages went from 7 to 2, both extra-only.
+  - frcp cross-page legal runs.
+  - W-4:
+    - worksheet sub-lines nested;
+    - short-document heading levels (sections at h2);
+    - "Step N:" labels as headings.
+  - "Figure N." captions are never headings.
+  - Language:
+    - `conserve.py` counts figure labels;
+    - text language detection, with `language-missing` / `language-mismatch` review warnings;
+    - the Spanish slides now have `lang="es"`.
+  - Direction:
+    - RTL `dir` in the manifest, viewer and inspector;
+    - English blocks in an RTL document get `dir="ltr"`;
+    - Contents entries take their own direction.
+  - Page images are 800 px (`PAGE_WIDTH` in `render/pages.py`). This is one line to revert if they look soft when zoomed in on high-DPI screens.
+  - `bun run a11y` (axe-core plus the SPEC §6 transfer budget).
+- **Open:**
+  - ResNet tables:
+    - Tables 1, 6, 7 and 9–11 need columns split at the line stage;
+    - Table 13 needs header-band and implicit-border row splitting.
+  - ResNet p8: chart axis titles ("error (%)") stay in the text flow.
+  - Arabic: lines are joined in visual order across lines ("ض للخطر؟ هل أنت معر").
+  - The English blocks in the Arabic leaflet inherit `lang="ar"`. They need a per-block `lang`, which is WCAG 3.1.2.
+  - frcp: about 50 label-led paragraphs remain, including chained "(a)(1)".
+  - Hybrid paragraphs are split at page breaks, and the hyphen at the break is kept.
+  - The "Step N:" heading rule was checked only through golden, not across every document.
+  - Merge `ff87f3b` has a leftover `# Conflicts:` block in its message (history not rewritten).
+- **Codex review: blocked.** `codex-review/scripts/review.sh` hit the Codex usage limit, which resets at 8:51 PM 2026-10-09. The brief is in `/tmp/codex-brief.txt` (scope `bbca613..bb64a89`). Rerun it before treating this round as reviewed. The skill's SKILL.md is also missing; only `scripts/review.sh` exists.
+- **Left alone:** the six older worktrees from other sessions.
+
 ## Final status (2026-10-08): rounds 3–4 merged, ready for review
 
 The sections further down are the plan as written on 2026-10-07; this one supersedes them.
