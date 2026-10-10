@@ -201,3 +201,12 @@ def test_spanish_document_without_lang_renders_as_es(tmp_path):
     index = write(tmp_path, doc_with([Node(Role.P, page=1, text=SPANISH)], lang=None))
     assert '<html lang="es">' in index
     assert 'dir="rtl"' not in index
+
+
+def test_english_block_in_arabic_document_is_ltr(tmp_path):
+    doc = doc_with([Node(Role.P, page=1, text="مرحبا بكم في العيادة الصحية"),
+                    Node(Role.H2, page=1, text="Are You at Risk?"),
+                    Node(Role.P, page=1, text="2026")], lang="ar")
+    index = write(tmp_path, doc)
+    assert index.count('dir="ltr"') == 1
+    assert "Are You at Risk?" in index.split('dir="ltr"')[1].split("</h2>")[0]

@@ -175,11 +175,17 @@ class NodeRenderer:
         self.figures = figures  # node id → (filename, width, height)
         self.labels = labels
         self.page_of_label = page_of_label or {}  # printed page label → page number
-        self.rtl_document = rtl_document  # the whole document is right-to-left: no per-block dir
+        self.rtl_document = rtl_document  # the whole document is right-to-left
 
     def _dir(self, text: str) -> str:
-        """dir="rtl" on a block whose text is mainly right-to-left, in a left-to-right document."""
-        return ' dir="rtl"' if not self.rtl_document and is_rtl_text(text) else ""
+        """The block's direction when it differs from the document's: dir="rtl" on a mainly
+        right-to-left block in a left-to-right document, dir="ltr" on a block with letters and
+        no right-to-left text in a right-to-left one (the English half of a bilingual leaflet)."""
+        if not self.rtl_document:
+            return ' dir="rtl"' if is_rtl_text(text) else ""
+        if not is_rtl_text(text) and any(c.isalpha() for c in text):
+            return ' dir="ltr"'
+        return ""
 
     def render(self, node: Node) -> str:
         role = node.role
