@@ -23,7 +23,13 @@ from jinja2 import Environment, PackageLoader, select_autoescape
 from markupsafe import Markup, escape
 
 from reflow.model import Document, Node, Role
-from reflow.render.language import document_language, is_rtl_text, resolve_language
+from reflow.render.language import (
+    document_language,
+    is_ltr_text,
+    is_rtl_text,
+    ltr_block_language,
+    resolve_language,
+)
 from reflow.render.pages import page_filename
 
 # Chunks are whole pages. Start a new chunk at a page boundary once the current one
@@ -171,20 +177,24 @@ PAGE_LINK = re.compile("\x00p(\\d+)\x00")
 
 class NodeRenderer:
     def __init__(self, figures: dict[str, tuple[str, int, int]], labels: dict[int, str],
-                 page_of_label: dict[str, int] | None = None, rtl_document: bool = False):
+                 page_of_label: dict[str, int] | None = None, rtl_document: bool = False,
+                 ltr_lang: str | None = None):
         self.figures = figures  # node id → (filename, width, height)
         self.labels = labels
         self.page_of_label = page_of_label or {}  # printed page label → page number
         self.rtl_document = rtl_document  # the whole document is right-to-left
+        self.ltr_lang = ltr_lang  # the language of its left-to-right blocks, when clear
 
     def _dir(self, text: str) -> str:
         """The block's direction when it differs from the document's: dir="rtl" on a mainly
         right-to-left block in a left-to-right document, dir="ltr" on a block with letters and
-        no right-to-left text in a right-to-left one (the English half of a bilingual leaflet)."""
+        no right-to-left text in a right-to-left one (the English half of a bilingual leaflet).
+        Those blocks also get the language the document's left-to-right text reads as."""
         if not self.rtl_document:
             return ' dir="rtl"' if is_rtl_text(text) else ""
-        if not is_rtl_text(text) and any(c.isalpha() for c in text):
-            return ' dir="ltr"'
+        if is_ltr_text(text):
+            lang = f' lang="{self.ltr_lang}"' if self.ltr_lang else ""
+            return f' dir="ltr"{lang}'
         return ""
 
     def render(self, node: Node) -> str:
@@ -587,7 +597,8 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
     for page in doc.pages:
         page_of_label.setdefault(labels.get(page.number, str(page.number)), page.number)
     lang, rtl = document_language(doc)
-    r = NodeRenderer(figures or {}, labels, page_of_label, rtl_document=rtl)
+    ltr_lang = ltr_block_language(doc) if rtl else None
+    r = NodeRenderer(figures or {}, labels, page_of_label, rtl_document=rtl, ltr_lang=ltr_lang)
     chunks = make_chunks(doc, r, has_page_images)
     chunk_of_page = {number: chunk for chunk in chunks for number in chunk.pages}
     toc = toc_entries(doc, chunks)
@@ -619,6 +630,8 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
     # contents (every provider in a directory) stays in toc.json.
     manifest = make_manifest(doc, title, lang, rtl, chunks, inline, labels or {}, has_page_images)
     manifest["tocComplete"] = len(inline) == len(toc)
+    if ltr_lang:
+        manifest["ltrLang"] = ltr_lang  # the language of the left-to-right blocks
     (out_dir / "manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     review = review_items(doc)

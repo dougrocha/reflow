@@ -121,6 +121,11 @@ def is_rtl_text(text: str) -> bool:
     return rtl > 0 and rtl > sum(counts.values()) - rtl
 
 
+def is_ltr_text(text: str) -> bool:
+    """True when the text has letters and is not mainly in a right-to-left script."""
+    return any(c.isalpha() for c in text) and not is_rtl_text(text)
+
+
 def _text_of(doc: Document) -> Iterable[str]:
     for node in doc.root.walk():
         if node.role == Role.ARTIFACT:
@@ -210,6 +215,16 @@ def resolve_language(doc: Document) -> LanguageChoice:
     primary = tag.split("-", 1)[0].lower()
     rtl = primary in RTL_LANGS or dominant in RTL_SCRIPTS
     return LanguageChoice(tag, rtl, declared, detected, issue)
+
+
+def ltr_block_language(doc: Document) -> str | None:
+    """The language of the left-to-right blocks of a right-to-left document, or None.
+
+    The blocks are pooled, so a short heading ("HEPATITIS B") is read with the English
+    sentences around it. Only a confident detection counts: a wrong language is worse than
+    none for a screen reader.
+    """
+    return detect_latin_language(text for text in _text_of(doc) if is_ltr_text(text))
 
 
 def document_language(doc: Document) -> tuple[str, bool]:

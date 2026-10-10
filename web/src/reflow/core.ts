@@ -40,6 +40,9 @@ export type Manifest = {
   lang: string;
   /** Text direction of the whole document. Absent in manifests written before it was added. */
   dir: "ltr" | "rtl";
+  /** The language of the document's left-to-right blocks, when a right-to-left document has
+   *  them and the text reads clearly as one language. Absent otherwise. */
+  ltrLang?: string;
   pageCount: number;
   original: string | null;
   pages: ManifestPage[];
@@ -126,6 +129,7 @@ export function normalizeManifest(raw: Raw): Manifest {
     title: String(raw.title ?? ""),
     lang: String(raw.lang ?? "en"),
     dir: raw.dir === "rtl" ? "rtl" : "ltr",
+    ltrLang: raw.ltrLang ? String(raw.ltrLang) : undefined,
     pageCount: pageCount || pages.length,
     original: (pick(raw, "original", "original_pdf") as string | null) ?? "original.pdf",
     pages,

@@ -210,3 +210,51 @@ def test_english_block_in_arabic_document_is_ltr(tmp_path):
     index = write(tmp_path, doc)
     assert index.count('dir="ltr"') == 1
     assert "Are You at Risk?" in index.split('dir="ltr"')[1].split("</h2>")[0]
+
+
+ARABIC = "مرحبا بكم في العيادة الصحية"
+# Arabic letters must outnumber the English ones, or the whole document reads as English.
+ARABIC_LONG = ("يجب على جميع الأشخاص الذين تتراوح أعمارهم بين ثمانية عشر عاما وخمسة وستين "
+               "عاما أن يفحصوا أنفسهم للكشف عن الفيروس في العيادة الصحية المحلية. ") * 2
+
+
+def test_english_blocks_in_arabic_document_get_their_language(tmp_path):
+    # "HEPATITIS B" alone is too short to detect; it reads as English with the sentences.
+    doc = doc_with([Node(Role.H2, page=1, text="HEPATITIS B"),
+                    Node(Role.P, page=1, text=ARABIC_LONG),
+                    Node(Role.P, page=1, text=ENGLISH)], lang="ar")
+    index = write(tmp_path, doc)
+    assert '<html lang="ar" dir="rtl">' in index
+    assert re.search(r'<h2 id="[^"]*" dir="ltr" lang="en" data-node', index)
+    assert re.search(r'<p dir="ltr" lang="en" data-node="[^"]*">The vaccines', index)
+    assert re.search(r'<p data-node="[^"]*">يجب', index)  # Arabic matches the document: no lang
+    manifest = json.loads((tmp_path / "manifest.json").read_text())
+    assert manifest["ltrLang"] == "en"
+
+
+def test_left_to_right_document_has_no_per_block_lang(tmp_path):
+    doc = doc_with([Node(Role.P, page=1, text=ENGLISH),
+                    Node(Role.P, page=1, text=ARABIC)], lang="en-US")
+    index = write(tmp_path, doc)
+    assert index.count("lang=") == 1  # only <html lang="en-US">
+    assert 'dir="rtl"' in index
+    assert "ltrLang" not in json.loads((tmp_path / "manifest.json").read_text())
+
+
+def test_numbers_only_block_in_arabic_document_has_no_lang(tmp_path):
+    doc = doc_with([Node(Role.P, page=1, text=ARABIC_LONG),
+                    Node(Role.P, page=1, text=ENGLISH),
+                    Node(Role.P, page=1, text="2026 - 1234")], lang="ar")
+    index = write(tmp_path, doc)
+    assert '<html lang="ar" dir="rtl">' in index
+    assert re.search(r'<p data-node="[^"]*">2026 - 1234</p>', index)
+
+
+def test_arabic_document_with_too_little_english_gets_no_lang(tmp_path):
+    doc = doc_with([Node(Role.P, page=1, text=ARABIC_LONG),
+                    Node(Role.H2, page=1, text="Are You at Risk?")], lang="ar")
+    index = write(tmp_path, doc)
+    assert '<html lang="ar" dir="rtl">' in index
+    assert re.search(r'<h2 id="[^"]*" dir="ltr" data-node', index)
+    assert "lang=" not in index.split("<body", 1)[1]
+    assert "ltrLang" not in json.loads((tmp_path / "manifest.json").read_text())
