@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import threading
 import time
 from collections.abc import Callable, Sequence
@@ -15,13 +14,14 @@ from pathlib import Path
 
 import pypdfium2 as pdfium
 
-from reflow.analyze.enrich import enrich_figures, make_provider
+from reflow.analyze.enrich import Provider, enrich_figures, make_provider
 from reflow.analyze.layout import analyze, choose_title, collect_page_number_candidates
 from reflow.analyze.page_numbers import infer_printed_labels
 from reflow.extract.parallel import CHUNK_PAGES, extract_document, make_pool
 from reflow.ingest import ingest, normalize
 from reflow.leaders import normalize_document
 from reflow.model import Role
+from reflow.output import check_replaceable, staged
 from reflow.render.html import render_html
 from reflow.render.pages import render_figures, render_pages
 
@@ -32,6 +32,9 @@ type Progress = Callable[[str, int, int | None], None]
 # the parent process, so every direct pdfium use in the parent (reading pages, labels, figure
 # crops) takes this lock. Page-chunk work in the pool's worker processes needs no lock.
 PDFIUM_LOCK = threading.RLock()
+
+ENGINES = ("heuristic", "docling", "hybrid")
+DEVICES = ("cuda", "cpu", "auto", "mps")
 
 
 def default_jobs() -> int:
@@ -115,8 +118,27 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
     `jobs` > 1 extracts text and finds ruled tables on chunks of pages in that many worker
     processes (same output as jobs=1); the cross-page steps stay in this process.
     With `executor` (a process pool, see convert_many) the page chunks and page images go to
-    that pool instead of one made for this call, and `jobs` is not used."""
+    that pool instead of one made for this call, and `jobs` is not used.
+
+    The output is built beside `out_dir` and replaces it only once the conversion succeeds
+    (see reflow.output): a failure leaves the previous output as it was. Bad options, or an
+    `out_dir` holding files a conversion didn't write, raise ValueError before any work."""
+    if engine not in ENGINES:
+        raise ValueError(f"unknown engine: {engine!r} (use {', '.join(ENGINES)})")
+    if device not in DEVICES:
+        raise ValueError(f"unknown device: {device!r} (use {', '.join(DEVICES)})")
     provider = make_provider(alt_text)
+    check_replaceable(out_dir)
+    with staged(out_dir) as stage:
+        return _convert(pdf, stage, provider, password=password, page_images=page_images,
+                        engine=engine, device=device, jobs=jobs, chunk_pages=chunk_pages,
+                        executor=executor, on_progress=on_progress)
+
+
+def _convert(pdf: Path, out_dir: Path, provider: Provider, *, password: str, page_images: bool,
+             engine: str, device: str, jobs: int, chunk_pages: int, executor: Executor | None,
+             on_progress: Progress | None) -> dict:
+    """`convert` into the empty staging folder `out_dir`, once the options are checked."""
     progress = on_progress or (lambda *_: None)
     routed: dict[int, list[str]] = {}
     timings: dict[str, float] = {}
@@ -125,7 +147,6 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
     def timed(name: str, start: float) -> None:
         timings[name] = round(time.perf_counter() - start, 2)
 
-    out_dir.mkdir(parents=True, exist_ok=True)
     working = out_dir / "original.pdf"
 
     t = time.perf_counter()
@@ -165,7 +186,7 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
         nodes, routing = analyze_hybrid(working, pages, tables, doc.pages, device=device)
         routed = routing.hard
         timed("layout", t)
-    elif engine == "heuristic":
+    else:  # heuristic
         t = time.perf_counter()
         pages, tables = extract_all()
         timed("extract", t)
@@ -173,8 +194,6 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
         t = time.perf_counter()
         progress("Analyzing layout", 0, None)
         nodes = analyze(pages, tables, trace=trace)
-    else:
-        raise ValueError(f"unknown engine: {engine!r}")
     title = choose_title(nodes, doc.meta.get("title")) or pdf.stem
     doc.root.children = nodes
     # One cleanup for every engine: no U+FFFD reaches the output text (see reflow.leaders).
@@ -216,12 +235,8 @@ def convert(pdf: Path, out_dir: Path, *, password: str = "", page_images: bool =
     summary = render_html(doc, title, out_dir, figures=figures, labels=labels,
                           has_page_images=page_images)
     (out_dir / "document.json").write_text(doc.to_json(indent=None), encoding="utf-8")
-    # Drop the trace of an earlier conversion first: a re-run with fewer pages, or with an
-    # engine that writes no trace, must not leave stale files behind.
-    (out_dir / "trace.json").unlink(missing_ok=True)
-    shutil.rmtree(out_dir / "trace", ignore_errors=True)
     if trace:
-        (out_dir / "trace").mkdir(exist_ok=True)
+        (out_dir / "trace").mkdir()
         for number, page_trace in trace.get("pages", {}).items():
             (out_dir / "trace" / f"{number:04d}.json").write_text(
                 json.dumps(page_trace, ensure_ascii=False, indent=None), encoding="utf-8")
