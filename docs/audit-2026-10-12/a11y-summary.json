@@ -1,0 +1,417 @@
+{
+  "base": "http://localhost:3087",
+  "tags": [
+    "wcag2a",
+    "wcag2aa",
+    "wcag21a",
+    "wcag21aa"
+  ],
+  "summary": {
+    "byRule": {},
+    "byDocument": {},
+    "seriousOrCritical": 0,
+    "scanErrors": 0,
+    "overBudget": []
+  },
+  "documents": [
+    {
+      "slug": "resnet",
+      "status": "checked",
+      "pages": [
+        {
+          "path": "/view/resnet",
+          "violations": 0,
+          "passes": 32,
+          "incomplete": 0,
+          "error": null
+        },
+        {
+          "path": "/docs/resnet",
+          "violations": 0,
+          "passes": 27,
+          "incomplete": 0,
+          "error": null
+        }
+      ],
+      "withinHtmlTransferBudget": true
+    },
+    {
+      "slug": "fw9",
+      "status": "checked",
+      "pages": [
+        {
+          "path": "/view/fw9",
+          "violations": 0,
+          "passes": 32,
+          "incomplete": 0,
+          "error": null
+        },
+        {
+          "path": "/docs/fw9",
+          "violations": 0,
+          "passes": 25,
+          "incomplete": 0,
+          "error": null
+        }
+      ],
+      "withinHtmlTransferBudget": true
+    },
+    {
+      "slug": "p17",
+      "status": "checked",
+      "pages": [
+        {
+          "path": "/view/p17",
+          "violations": 0,
+          "passes": 31,
+          "incomplete": 0,
+          "error": null
+        },
+        {
+          "path": "/docs/p17",
+          "violations": 0,
+          "passes": 25,
+          "incomplete": 0,
+          "error": null
+        }
+      ],
+      "withinHtmlTransferBudget": true
+    },
+    {
+      "slug": "naca",
+      "status": "checked",
+      "pages": [
+        {
+          "path": "/view/naca",
+          "violations": 0,
+          "passes": 29,
+          "incomplete": 0,
+          "error": null
+        },
+        {
+          "path": "/docs/naca",
+          "violations": 0,
+          "passes": 27,
+          "incomplete": 0,
+          "error": null
+        }
+      ],
+      "withinHtmlTransferBudget": true
+    },
+    {
+      "slug": "pima-directory",
+      "status": "checked",
+      "pages": [
+        {
+          "path": "/view/pima-directory",
+          "violations": 0,
+          "passes": 30,
+          "incomplete": 0,
+          "error": null
+        },
+        {
+          "path": "/docs/pima-directory",
+          "violations": 0,
+          "passes": 27,
+          "incomplete": 0,
+          "error": null
+        }
+      ],
+      "withinHtmlTransferBudget": true
+    },
+    {
+      "slug": "maricopa-directory",
+      "status": "checked",
+      "pages": [
+        {
+          "path": "/view/maricopa-directory",
+          "violations": 0,
+          "passes": 30,
+          "incomplete": 0,
+          "error": null
+        },
+        {
+          "path": "/docs/maricopa-directory",
+          "violations": 0,
+          "passes": 27,
+          "incomplete": 0,
+          "error": null
+        }
+      ],
+      "withinHtmlTransferBudget": true
+    },
+    {
+      "slug": "budget-appendix",
+      "status": "checked",
+      "pages": [
+        {
+          "path": "/view/budget-appendix",
+          "violations": 0,
+          "passes": 33,
+          "incomplete": 0,
+          "error": null
+        },
+        {
+          "path": "/docs/budget-appendix",
+          "violations": 0,
+          "passes": 27,
+          "incomplete": 0,
+          "error": null
+        }
+      ],
+      "withinHtmlTransferBudget": true
+    },
+    {
+      "slug": "nchs-bar-chart",
+      "status": "checked",
+      "pages": [
+        {
+          "path": "/view/nchs-bar-chart",
+          "violations": 0,
+          "passes": 30,
+          "incomplete": 0,
+          "error": null
+        },
+        {
+          "path": "/docs/nchs-bar-chart",
+          "violations": 0,
+          "passes": 27,
+          "incomplete": 0,
+          "error": null
+        }
+      ],
+      "withinHtmlTransferBudget": true
+    },
+    {
+      "slug": "census-p60-273",
+      "status": "checked",
+      "pages": [
+        {
+          "path": "/view/census-p60-273",
+          "violations": 0,
+          "passes": 33,
+          "incomplete": 0,
+          "error": null
+        },
+        {
+          "path": "/docs/census-p60-273",
+          "violations": 0,
+          "passes": 27,
+          "incomplete": 0,
+          "error": null
+        }
+      ],
+      "withinHtmlTransferBudget": true
+    },
+    {
+      "slug": "cdc-firstline-slides-es",
+      "status": "checked",
+      "pages": [
+        {
+          "path": "/view/cdc-firstline-slides-es",
+          "violations": 0,
+          "passes": 30,
+          "incomplete": 0,
+          "error": null
+        },
+        {
+          "path": "/docs/cdc-firstline-slides-es",
+          "violations": 0,
+          "passes": 27,
+          "incomplete": 0,
+          "error": null
+        }
+      ],
+      "withinHtmlTransferBudget": true
+    },
+    {
+      "slug": "uscis-i9",
+      "status": "checked",
+      "pages": [
+        {
+          "path": "/view/uscis-i9",
+          "violations": 0,
+          "passes": 31,
+          "incomplete": 0,
+          "error": null
+        },
+        {
+          "path": "/docs/uscis-i9",
+          "violations": 0,
+          "passes": 25,
+          "incomplete": 0,
+          "error": null
+        }
+      ],
+      "withinHtmlTransferBudget": true
+    },
+    {
+      "slug": "irs-w4-2026",
+      "status": "checked",
+      "pages": [
+        {
+          "path": "/view/irs-w4-2026",
+          "violations": 0,
+          "passes": 31,
+          "incomplete": 0,
+          "error": null
+        },
+        {
+          "path": "/docs/irs-w4-2026",
+          "violations": 0,
+          "passes": 25,
+          "incomplete": 0,
+          "error": null
+        }
+      ],
+      "withinHtmlTransferBudget": true
+    },
+    {
+      "slug": "cdc-hepb-arabic",
+      "status": "checked",
+      "pages": [
+        {
+          "path": "/view/cdc-hepb-arabic",
+          "violations": 0,
+          "passes": 31,
+          "incomplete": 0,
+          "error": null
+        },
+        {
+          "path": "/docs/cdc-hepb-arabic",
+          "violations": 0,
+          "passes": 27,
+          "incomplete": 0,
+          "error": null
+        }
+      ],
+      "withinHtmlTransferBudget": true
+    },
+    {
+      "slug": "scotus-mahmoud-v-taylor",
+      "status": "checked",
+      "pages": [
+        {
+          "path": "/view/scotus-mahmoud-v-taylor",
+          "violations": 0,
+          "passes": 29,
+          "incomplete": 0,
+          "error": null
+        },
+        {
+          "path": "/docs/scotus-mahmoud-v-taylor",
+          "violations": 0,
+          "passes": 27,
+          "incomplete": 0,
+          "error": null
+        }
+      ],
+      "withinHtmlTransferBudget": true
+    },
+    {
+      "slug": "frcp-2025",
+      "status": "checked",
+      "pages": [
+        {
+          "path": "/view/frcp-2025",
+          "violations": 0,
+          "passes": 32,
+          "incomplete": 0,
+          "error": null
+        },
+        {
+          "path": "/docs/frcp-2025",
+          "violations": 0,
+          "passes": 27,
+          "incomplete": 0,
+          "error": null
+        }
+      ],
+      "withinHtmlTransferBudget": true
+    },
+    {
+      "slug": "nasa-se-handbook",
+      "status": "checked",
+      "pages": [
+        {
+          "path": "/view/nasa-se-handbook",
+          "violations": 0,
+          "passes": 30,
+          "incomplete": 0,
+          "error": null
+        },
+        {
+          "path": "/docs/nasa-se-handbook",
+          "violations": 0,
+          "passes": 27,
+          "incomplete": 0,
+          "error": null
+        }
+      ],
+      "withinHtmlTransferBudget": true
+    },
+    {
+      "slug": "epa-ghg-inventory-2024",
+      "status": "checked",
+      "pages": [
+        {
+          "path": "/view/epa-ghg-inventory-2024",
+          "violations": 0,
+          "passes": 29,
+          "incomplete": 0,
+          "error": null
+        },
+        {
+          "path": "/docs/epa-ghg-inventory-2024",
+          "violations": 0,
+          "passes": 27,
+          "incomplete": 0,
+          "error": null
+        }
+      ],
+      "withinHtmlTransferBudget": true
+    },
+    {
+      "slug": "cdc-antibiotics-trifold",
+      "status": "checked",
+      "pages": [
+        {
+          "path": "/view/cdc-antibiotics-trifold",
+          "violations": 0,
+          "passes": 30,
+          "incomplete": 0,
+          "error": null
+        },
+        {
+          "path": "/docs/cdc-antibiotics-trifold",
+          "violations": 0,
+          "passes": 27,
+          "incomplete": 0,
+          "error": null
+        }
+      ],
+      "withinHtmlTransferBudget": true
+    },
+    {
+      "slug": "cdc-antibiotics-korean",
+      "status": "checked",
+      "pages": [
+        {
+          "path": "/view/cdc-antibiotics-korean",
+          "violations": 0,
+          "passes": 31,
+          "incomplete": 0,
+          "error": null
+        },
+        {
+          "path": "/docs/cdc-antibiotics-korean",
+          "violations": 0,
+          "passes": 27,
+          "incomplete": 0,
+          "error": null
+        }
+      ],
+      "withinHtmlTransferBudget": true
+    }
+  ]
+}
