@@ -17,6 +17,7 @@ import pypdfium2 as pdfium
 from reflow.analyze.enrich import Provider, enrich_figures, make_provider
 from reflow.analyze.layout import analyze, choose_title, collect_page_number_candidates
 from reflow.analyze.page_numbers import infer_printed_labels
+from reflow.analyze.table_evidence import flag_structure
 from reflow.extract.parallel import CHUNK_PAGES, extract_document, make_pool
 from reflow.ingest import ingest, normalize
 from reflow.leaders import normalize_document
@@ -199,6 +200,7 @@ def _convert(pdf: Path, out_dir: Path, provider: Provider, *, password: str, pag
     # One cleanup for every engine: no U+FFFD reaches the output text (see reflow.leaders).
     unicode_stats = normalize_document(doc)
     doc.ensure_unique_ids()
+    structure_stats = flag_structure(doc.root)
     timed("layout", t)
 
     t = time.perf_counter()
@@ -248,6 +250,7 @@ def _convert(pdf: Path, out_dir: Path, provider: Provider, *, password: str, pag
             "alt_text_errors": alt_stats["errors"],
             "engine": engine,
             "unicode": unicode_stats,
+            "structure": dict(structure_stats),
             "docling_pages": routed,
             "tables": sum(1 for n in doc.root.walk() if n.role == Role.TABLE),
             **summary, "seconds": timings}
