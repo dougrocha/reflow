@@ -73,9 +73,7 @@ export default async function DocumentPage(props: PageProps<"/docs/[slug]">) {
               id="issues"
               title="Issues"
               description={
-                items.length
-                  ? `${count(items.length, "item")} reflow could not finish on its own, grouped by type.`
-                  : undefined
+                `${items.length ? `${count(items.length, "item")} to check. ` : ""}Automatic review checks figure alt text, document language, table shape, and heading fragments. Reading order is not checked.`
               }
               actions={
                 doc.firstIssueHref ? (
@@ -93,7 +91,7 @@ export default async function DocumentPage(props: PageProps<"/docs/[slug]">) {
                   icon={CircleCheck}
                   headingLevel={3}
                   title="No issues to review"
-                  description="reflow finished every part of this document on its own."
+                  description="No review items were detected in this document."
                   action={<Link href={viewerUrl({ slug })} className={cn(buttonVariants({ variant: "outline" }))}>Read transcript</Link>}
                 />
               )}
