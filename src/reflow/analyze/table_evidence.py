@@ -22,24 +22,57 @@ from reflow.model import Node, Role
 # Punctuation around a value that isn't part of it: "(12.5)," → "12.5". Signs, decimal
 # points, percent and currency marks inside or leading a value are kept.
 _EDGE = "()[]{}\"'“”‘’,;:!?…*†‡§"
-NUMBER = re.compile(r"^[-+−–]?[$€£¥]?\d[\d,.]*%?$")
-# The heuristic content a Docling table replaces must be present as whole tokens.
+_FOLD = str.maketrans({
+    "‘": "'", "’": "'", "‚": "'", "‛": "'", "“": '"', "”": '"',
+    "„": '"', "‟": '"', "‐": "-", "‑": "-", "‒": "-", "–": "-",
+    "—": "-", "―": "-", "−": "-",
+})
+_SUPER = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹", "          ")
+_NUMBER = re.compile(r"(?<![\w-])[-+−–±]?[$€£¥]?\d+(?:[.,]\d+)*%?")
+_THOUSANDS = re.compile(r"^[-+±]?[$€£¥]?\d{1,3}(?:,\d{3})+(?:\.\d+)?%?$")
+# The heuristic content a Docling table replaces must retain its letters and digits.
 RECALL_MIN = 0.95
 
 
 def tokens(text: str) -> list[str]:
-    """The whole values in `text`: NFKC, casefolded, split on whitespace, with surrounding
-    punctuation (_EDGE) stripped and empty pieces dropped. "12.5%" and "1,024" stay one token."""
+    """Return whitespace-delimited tokens after compatibility and quote/dash folding.
+
+    Surrounding punctuation is stripped, while internal punctuation remains; "12.5%"
+    and "1,024" therefore stay whole. The normalization is shared by table checks.
+    """
     out = []
-    for raw in unicodedata.normalize("NFKC", text).casefold().split():
+    normalized = unicodedata.normalize("NFKC", text).translate(_FOLD).casefold()
+    for raw in normalized.split():
         tok = raw.strip(_EDGE)
         if tok:
             out.append(tok)
     return out
 
 
-def is_number(token: str) -> bool:
-    return NUMBER.match(token) is not None
+def numbers(text: str) -> list[str]:
+    """Extract normalized numeric values without joining across whitespace."""
+    normalized = unicodedata.normalize("NFKC", text.translate(_SUPER)).translate(_FOLD)
+    result = []
+    for match in _NUMBER.finditer(normalized):
+        value = match.group().replace("−", "-").replace("–", "-")
+        if _THOUSANDS.fullmatch(value):
+            value = value.replace(",", "")
+        result.append(value)
+    return result
+
+
+def _letters_digits(texts: Sequence[str]) -> Counter[str]:
+    """Multiset of NFKC, case-folded letters and digits in text."""
+    chars = "".join(texts).translate(_SUPER).translate(_FOLD)
+    normalized = unicodedata.normalize("NFKC", chars).casefold()
+    return Counter(char for char in normalized if char.isalpha() or char.isdigit())
+
+
+def _letters(texts: Sequence[str]) -> Counter[str]:
+    """Multiset of letters used to identify a row's label across spacing changes."""
+    chars = "".join(texts).translate(_SUPER).translate(_FOLD)
+    normalized = unicodedata.normalize("NFKC", chars).casefold()
+    return Counter(char for char in normalized if char.isalpha())
 
 
 def _text(node: Node) -> list[str]:
@@ -81,69 +114,48 @@ def compare(replaced: Sequence[Node], candidate: Node) -> Comparison:
     text blocks). Row checks apply only to replaced TABLE nodes; text blocks have no rows.
     Captions are not content. Row labels and captions are excluded, as in the hybrid
     engine's former text collector."""
-    # Superscript digits commonly mark footnotes. NFKC (inside tokens) would otherwise
-    # turn e.g. ¹ into a numeric value; discard those marks before tokenizing.
-    superscripts = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹", "          ")
-
-    def content_tokens(values: Sequence[str]) -> list[str]:
-        result = []
-        for value in values:
-            raw = tokens(value.translate(superscripts))
-            i = 0
-            while i < len(raw):
-                token = raw[i]
-                # A line or cell may split a decimal/grouped value at whitespace:
-                # "12 .5" and "1 024" still mean 12.5 and 1024.
-                if i + 1 < len(raw):
-                    next_token = raw[i + 1]
-                    if re.fullmatch(r"\.\d+", next_token) and re.fullmatch(r"\d+", token):
-                        token += next_token
-                        i += 1
-                    elif (re.fullmatch(r"\d{1,3}", token)
-                          and re.fullmatch(r"\d{3}", next_token)):
-                        token += next_token
-                        i += 1
-                if token.endswith(".") and is_number(token[:-1]):
-                    token = token[:-1]
-                if is_number(token):
-                    token = token.replace("−", "-").replace("–", "-")
-                    # Commas between digit groups are thousands separators. A decimal
-                    # point remains significant (1.024 is not assumed to mean 1024).
-                    token = re.sub(r"(?<=\d),(?=\d{3}(?:\D|$))", "", token)
-                result.append(token)
-                i += 1
-        return result
-
     wanted = [part for node in replaced for part in _text(node)]
     have = _text(candidate)
-    wanted_tokens = content_tokens(wanted)
-    have_tokens = content_tokens(have)
-    wanted_count, have_count = Counter(wanted_tokens), Counter(have_tokens)
+    wanted_count = _letters_digits(wanted)
+    have_count = _letters_digits(have)
     total = sum(wanted_count.values())
     recall = sum((wanted_count & have_count).values()) / total if total else 1.0
-    missing = tuple(token for token, count in (wanted_count - have_count).items()
-                    if is_number(token) for _ in range(count))
+
+    wanted_numbers = Counter(number for value in wanted for number in numbers(value))
+    have_numbers = Counter(number for value in have for number in numbers(value))
+    missing = tuple(number for number, count in (wanted_numbers - have_numbers).items()
+                    for _ in range(count))
 
     candidate_rows = [row for row in candidate.children if row.role == Role.TR]
+    replaced_tables = [node for node in replaced if node.role == Role.TABLE]
+    candidate_cols = max(
+        (sum(cell.attrs.get("colspan", 1) for cell in row.children)
+         for row in candidate_rows), default=0)
+    # Row positions are comparable only when both tables have the same shape. When
+    # extraction flattened or split rows, the global numeric multiset checks values.
+    comparable_rows = any(
+        len([child for child in table.children if child.role == Role.TR]) == len(candidate_rows)
+        and max((sum(cell.attrs.get("colspan", 1) for cell in row.children)
+                 for row in table.children if row.role == Role.TR), default=0) == candidate_cols
+        for table in replaced_tables
+    )
     split_rows = 0
-    for node in replaced:
-        if node.role != Role.TABLE:
-            continue
+    for node in replaced_tables if comparable_rows else ():
         for row in (child for child in node.children if child.role == Role.TR):
-            row_tokens = [token for cell in row.children
-                          for token in content_tokens(_text(cell))]
-            row_numbers = Counter(token for token in row_tokens if is_number(token))
-            row_labels = {token for token in row_tokens if not is_number(token)}
-            # When a row has labels, the candidate row must share one so a value moved
-            # between labels does not count as preserving the original row's value.
+            row_parts = [part for cell in row.children for part in _text(cell)]
+            row_numbers = Counter(number for value in row_parts for number in numbers(value))
+            row_letters = _letters(row_parts)
+            # When a row has letters, a candidate row must preserve those letters as
+            # well as all its numbers. This tolerates spacing and punctuation changes.
             if row_numbers and not any(
-                    not (row_numbers - Counter(token for cell in candidate_row.children
-                                                for token in content_tokens(_text(cell))
-                                                if is_number(token)))
-                    and (not row_labels or row_labels & {
-                        token for cell in candidate_row.children
-                        for token in content_tokens(_text(cell)) if not is_number(token)
-                    })
+                    not (row_numbers - Counter(
+                        number for cell in candidate_row.children
+                        for value in _text(cell) for number in numbers(value)))
+                    and (not row_letters or (
+                        sum((row_letters & _letters([
+                            part for cell in candidate_row.children for part in _text(cell)
+                        ])).values()) / sum(row_letters.values()) >= RECALL_MIN
+                    ))
                     for candidate_row in candidate_rows):
                 split_rows += 1
     return Comparison(recall, missing, split_rows)
