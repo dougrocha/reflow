@@ -14,7 +14,7 @@
 // Env: REFLOW_ENGINE (heuristic | docling | hybrid) and REFLOW_ALT_TEXT are passed to
 // `reflow convert-many` when set; otherwise the CLI defaults apply.
 
-import { copyFile, mkdir, rename, rm } from "node:fs/promises";
+import { copyFile, mkdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { SAMPLE_DOCS } from "../src/docs";
 
@@ -56,46 +56,28 @@ const docs = SAMPLE_DOCS.filter((d) => only.size === 0 || only.has(d.slug));
 await mkdir(outRoot, { recursive: true });
 await mkdir(pdfsRoot, { recursive: true });
 
-// Convert into a hidden sibling folder, then swap it in. The site never sees a half-built
-// document, and a failed conversion leaves the previous output in place.
+// `reflow convert` builds each output beside its folder and swaps it in only on success, so
+// the site never sees a half-built document and a failed one keeps its previous output.
 const jobs = docs.map((d) => ({
   doc: d,
   src: join(repo, "samples", d.source),
   out: join(outRoot, d.slug),
-  tmp: join(outRoot, `.${d.slug}.tmp-${process.pid}`),
-  old: join(outRoot, `.${d.slug}.old-${process.pid}`),
 }));
-const byTmp = new Map(jobs.map((j) => [j.tmp, j]));
+const byOut = new Map(jobs.map((j) => [j.out, j]));
 
-for (const j of jobs) {
-  await rm(j.tmp, { recursive: true, force: true });
-  await copyFile(j.src, join(pdfsRoot, `${j.doc.slug}.pdf`));
-  // Carry the drafted alt text over, so a rebuild with REFLOW_ALT_TEXT=local only drafts
-  // figures that changed instead of running the model on every figure again.
-  await mkdir(j.tmp, { recursive: true });
-  await copyFile(join(j.out, "alt-text-cache.json"), join(j.tmp, "alt-text-cache.json")).catch(() => {});
-}
+for (const j of jobs) await copyFile(j.src, join(pdfsRoot, `${j.doc.slug}.pdf`));
 
 let failed = 0;
 const settled = new Set<string>();
 
-async function swapIn(j: (typeof jobs)[number]) {
-  // Move the old output aside, put the new one in, then delete the old one.
-  await rm(j.old, { recursive: true, force: true });
-  await rename(j.out, j.old).catch(() => {}); // no previous output on a first build
-  await rename(j.tmp, j.out);
-  await rm(j.old, { recursive: true, force: true });
-}
-
-async function fail(j: (typeof jobs)[number]) {
+function fail(j: (typeof jobs)[number]) {
   failed++;
   console.error(`!! ${j.doc.slug} failed; the previous output is kept`);
-  await rm(j.tmp, { recursive: true, force: true });
 }
 
 if (jobs.length) {
   const args = ["uv", "run", "--project", repo, "reflow", "convert-many"];
-  for (const j of jobs) args.push(j.src, j.tmp);
+  for (const j of jobs) args.push(j.src, j.out);
   args.push("--max-docs", String(parallel));
   if (process.env.REFLOW_ENGINE) args.push("--engine", process.env.REFLOW_ENGINE);
   if (process.env.REFLOW_ALT_TEXT) args.push("--alt-text", process.env.REFLOW_ALT_TEXT);
@@ -103,21 +85,16 @@ if (jobs.length) {
   const proc = Bun.spawn(args, { cwd: repo, stdout: "pipe", stderr: "inherit" });
 
   // convert-many prints "start|ok|FAILED<TAB>output dir<TAB>details" as each document begins
-  // or ends; swap each document in as soon as it is done.
+  // or ends.
   const decoder = new TextDecoder();
   let buffer = "";
-  async function handle(line: string) {
+  function handle(line: string) {
     console.log(line);
     const [status, dir] = line.split("\t");
-    const j = byTmp.get(dir);
-    if (!j || settled.has(j.tmp)) return;
-    if (status === "ok") {
-      settled.add(j.tmp);
-      await swapIn(j);
-    } else if (status === "FAILED") {
-      settled.add(j.tmp);
-      await fail(j);
-    }
+    const j = byOut.get(dir);
+    if (!j || settled.has(j.out) || (status !== "ok" && status !== "FAILED")) return;
+    settled.add(j.out);
+    if (status === "FAILED") fail(j);
   }
   const reader = proc.stdout.getReader();
   for (;;) {
@@ -126,14 +103,14 @@ if (jobs.length) {
     buffer += decoder.decode(value, { stream: true });
     let nl: number;
     while ((nl = buffer.indexOf("\n")) >= 0) {
-      await handle(buffer.slice(0, nl));
+      handle(buffer.slice(0, nl));
       buffer = buffer.slice(nl + 1);
     }
   }
-  if (buffer) await handle(buffer);
+  if (buffer) handle(buffer);
   await proc.exited;
   // A document that never reported (the process died) counts as failed.
-  for (const j of jobs) if (!settled.has(j.tmp)) await fail(j);
+  for (const j of jobs) if (!settled.has(j.out)) fail(j);
 }
 
 if (failed) {
