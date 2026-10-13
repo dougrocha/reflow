@@ -112,6 +112,63 @@ def test_docling_table_is_rejected_when_it_loses_text():
     assert any("not adopted" in w for w in out[0].attrs["why"])
 
 
+def _score_table(rows, *, source=Source.HEURISTIC):
+    return Node(Role.TABLE, page=2, bbox=TBL, source=source, children=[
+        Node(Role.TR, page=2, children=[Node(Role.TD, page=2, text=value) for value in row])
+        for row in rows
+    ])
+
+
+def test_changed_numbers_are_rejected_even_when_their_digits_match():
+    heuristic = _score_table([["Item", "Score"], ["alpha", "12"], ["beta", "34"]])
+    docling = _score_table([["Item", "Score"], ["alpha", "21"], ["beta", "43"]],
+                           source=Source.DOCLING)
+
+    out, decisions = _merge([heuristic], [docling])
+
+    assert out[0].source == Source.HEURISTIC
+    assert decisions[0]["adopted"] is False
+    assert decisions[0]["missing_numbers"] == ["12", "34"]
+    assert "numeric values missing" in decisions[0]["reason"]
+    assert "numeric values missing" in out[0].attrs["why"][0]
+
+
+def test_numbers_moved_between_rows_are_rejected():
+    heuristic = _score_table([["Item", "Score"], ["alpha", "12"], ["beta", "34"]])
+    docling = _score_table([["Item", "Score"], ["alpha", "34"], ["beta", "12"]],
+                           source=Source.DOCLING)
+
+    out, decisions = _merge([heuristic], [docling])
+
+    assert out[0].source == Source.HEURISTIC
+    assert decisions[0]["adopted"] is False
+    assert decisions[0]["missing_numbers"] == []
+    assert decisions[0]["split_rows"] == 2
+
+
+def test_faithful_numeric_table_is_adopted():
+    heuristic = _score_table([["Item", "Score"], ["alpha", "12"], ["beta", "34"]])
+    docling = _score_table([["Item", "Score"], ["alpha", "12"], ["beta", "34"]],
+                           source=Source.DOCLING)
+
+    out, decisions = _merge([heuristic], [docling])
+
+    assert out[0].source == Source.DOCLING
+    assert decisions[0]["adopted"] is True
+    assert decisions[0]["missing_numbers"] == []
+    assert decisions[0]["split_rows"] == 0
+
+
+def test_text_block_replacement_uses_complete_values():
+    text = Node(Role.P, page=2, bbox=TBL, text="Result was 12, then 34.")
+    docling = _score_table([["Result", "was 12"], ["then", "34"]], source=Source.DOCLING)
+
+    out, decisions = _merge([text], [docling])
+
+    assert out[0].source == Source.DOCLING
+    assert decisions[0]["adopted"] is True
+
+
 def test_docling_table_smaller_than_the_heuristic_table_is_rejected():
     heur = [_table_node(TBL, [["alpha", "beta"], ["gamma", "delta"], ["eps", "zeta"]])]
     dl = [_docling_table(TBL, [["alpha beta", "gamma"], ["delta eps zeta", ""]])]
