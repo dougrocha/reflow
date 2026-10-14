@@ -35,6 +35,9 @@ export default async function ReviewPage() {
             <Stat label="Warnings" value={warnings} tone={warnings ? "warning" : "success"} />
             <Stat label="Need review" value={`${withIssues.length} of ${converted.length}`} hint="documents" />
           </StatGrid>
+          <p role="note" className="mt-4 type-small text-muted-foreground">
+            Automatic review checks figure alt text, document language, table shape, and heading fragments. Reading order is not checked.
+          </p>
         </Section>
 
         <Section title="Documents with issues" description="Most errors first. Start review opens the inspector at the first item.">
@@ -45,7 +48,7 @@ export default async function ReviewPage() {
               icon={CircleCheck}
               headingLevel={3}
               title="Nothing to review"
-              description="Every converted document passed without review items."
+              description="No review items were detected in the converted documents."
             />
           )}
         </Section>
