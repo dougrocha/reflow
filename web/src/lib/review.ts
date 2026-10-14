@@ -28,6 +28,8 @@ const WARNING_LABELS: Record<string, string> = {
   "suggested-alt-uncertain": "Uncertain suggested alt text",
   "language-missing": "Document language not set",
   "language-mismatch": "Document language contradicts the text",
+  "table-collapsed": "Possible collapsed table columns",
+  "heading-fragment": "Possible heading fragment",
 };
 
 // The type of problem an item reports. The dashboard groups items by it, and the inspector
