@@ -118,8 +118,13 @@ td .field, td fieldset.fields { margin-block: .15rem; }
 .chunk-stub { padding: 2rem 0; }
 .chunk-retry { margin: .5rem 0 2rem; }
 .chunk[aria-busy="true"] { opacity: .6; }
+/* Added by viewer.js only during print (beforeprint); never shown on screen. */
+.print-notice, .print-placeholder { display: none; }
 
 @media print {
   .skip, .toc, .pager, #load-all, .pg-label a, .chunk-retry { display: none; }
   .pg { content-visibility: visible; }
+  .print-notice, .print-placeholder { display: block; }
+  .print-notice { border: 1px solid; padding: .5rem; margin: 0 0 1rem; font-weight: bold; }
+  .print-placeholder { font-style: italic; margin: 1rem 0; }
 }
