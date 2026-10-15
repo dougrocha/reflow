@@ -151,6 +151,20 @@ def test_row_headers_stay_in_tbody(tmp_path):
     assert '<tbody><tr><th scope="row">ResNet</th><td>3.57</td></tr></tbody>' in index
 
 
+def test_list_continued_on_the_next_page_renders_on_that_page(tmp_path):
+    from types import SimpleNamespace
+    from reflow.analyze.docling_layout import _add_list_item
+    nodes = []
+    parent = SimpleNamespace(cref="#/groups/0")
+    for page, marker, text in [(1, "9.", "Ninth item"), (2, "10.", "Tenth item")]:
+        item = SimpleNamespace(enumerated=True, marker=marker, parent=parent)
+        _add_list_item(nodes, item, page, None, text)
+    _, index = write(tmp_path, doc_with(nodes, pages=2))
+    page2 = index[index.index('data-page="2"'):]
+    assert "Tenth item" in page2 and '<ol start="10"' in page2
+    assert "Tenth item" not in index[:index.index('data-page="2"')]
+
+
 def test_manifest_lists_pages_chunks_and_contents(tmp_path):
     doc = doc_with([Node(Role.H2, page=1, text="Overview"), Node(Role.P, page=2, text="x")])
     render_html(doc, "Annual Report", tmp_path, labels={1: "i", 2: "1"})
