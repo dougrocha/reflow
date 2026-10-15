@@ -50,6 +50,8 @@ export type Manifest = {
   toc: TocEntry[];
   /** False when `toc` lists only top-level sections (the full list is in toc.json). */
   tocComplete: boolean;
+  /** Digest of the document this output was made from; absent in older manifests. */
+  version?: string;
 };
 
 /** Join a document base ("/docs/resnet/") and a relative path from its output. */
@@ -135,6 +137,8 @@ export function normalizeManifest(raw: Raw): Manifest {
     pages,
     chunks,
     tocComplete: raw.tocComplete !== false,
+    // "v" is the format number (2) unless the converter wrote a document digest into it.
+    version: typeof raw.v === "string" ? raw.v : undefined,
     toc: ((raw.toc as Raw[]) ?? []).map((e) => ({
       level: Number(e.level),
       text: String(e.text),
