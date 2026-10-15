@@ -118,6 +118,39 @@ def test_row_headers_and_rowspan(tmp_path):
     assert '<thead><tr><th scope="col">Model</th>' in index
 
 
+def test_every_leading_header_row_is_in_thead(tmp_path):
+    # Name spans both header rows, so the second header row must share the thead with it.
+    def th(text, **attrs):
+        return Node(Role.TH, page=1, text=text, attrs=attrs)
+    t = Node(Role.TABLE, page=1, children=[
+        Node(Role.TR, page=1, text="r0", children=[
+            th("Name", rowspan=2), th("Scores", colspan=2)]),
+        Node(Role.TR, page=1, text="r1", children=[th("2024"), th("2025")]),
+        Node(Role.TR, page=1, text="r2", children=[
+            Node(Role.TD, page=1, text="Alice"), Node(Role.TD, page=1, text="10"),
+            Node(Role.TD, page=1, text="20")]),
+    ])
+    _, index = write(tmp_path, doc_with([t], pages=1))
+    thead = re.search(r"<thead>(.*?)</thead>", index).group(1)
+    assert thead == ('<tr><th scope="col" rowspan="2">Name</th>'
+                     '<th scope="col" colspan="2">Scores</th></tr>'
+                     '<tr><th scope="col">2024</th><th scope="col">2025</th></tr>')
+    assert "<tbody><tr><td>Alice</td><td>10</td><td>20</td></tr></tbody>" in index
+
+
+def test_row_headers_stay_in_tbody(tmp_path):
+    # A row whose first cell is a row header (scope="row") is body, not part of the thead.
+    t = Node(Role.TABLE, page=1, children=[
+        Node(Role.TR, page=1, text="r0", children=[Node(Role.TH, page=1, text="Model")]),
+        Node(Role.TR, page=1, text="r1", children=[
+            Node(Role.TH, page=1, text="ResNet", attrs={"scope": "row"}),
+            Node(Role.TD, page=1, text="3.57")]),
+    ])
+    _, index = write(tmp_path, doc_with([t], pages=1))
+    assert "<thead><tr><th scope=\"col\">Model</th></tr></thead>" in index
+    assert '<tbody><tr><th scope="row">ResNet</th><td>3.57</td></tr></tbody>' in index
+
+
 def test_manifest_lists_pages_chunks_and_contents(tmp_path):
     doc = doc_with([Node(Role.H2, page=1, text="Overview"), Node(Role.P, page=2, text="x")])
     render_html(doc, "Annual Report", tmp_path, labels={1: "i", 2: "1"})
