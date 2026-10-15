@@ -1868,6 +1868,27 @@ def _is_column_label(block: Block, blocks: list[Block]) -> bool:
     return False
 
 
+def _is_checklist_label(block: Block, body: float, blocks: list[Block]) -> bool:
+    """A short bold label at body size with a bare number a few lines above or below it, in the
+    same column: the column header of a checklist ("Publication" over "501") or its last label
+    ("Schedule A (Form 1040)" after "970"). Such a label names the numbers, it is not a heading.
+    A bold heading in larger type, or with no number beside it, is not affected."""
+    if not (block.bold and body - 0.5 <= block.size < body * HEADING_SCALE
+            and len(block.text.split()) <= 4):
+        return False
+    top, bottom = block.bbox[1], block.bbox[3]
+    reach = 3 * block.size
+    for other in blocks:
+        if other is block or not other.text.strip().isdigit():
+            continue
+        o = other.bbox
+        if min(block.bbox[2], o[2]) - max(block.bbox[0], o[0]) <= 0:
+            continue  # not in the same column
+        if max(o[1] - bottom, top - o[3]) <= reach:
+            return True
+    return False
+
+
 STEP_LABEL = re.compile(r"^Step\s+[0-9]+:\s")
 
 
@@ -1922,6 +1943,8 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
         return None, "a short label inside a ruled form area"
     if _is_column_label(block, blocks):
         return None, "a lone column header beside a larger heading"
+    if _is_checklist_label(block, body, blocks):
+        return None, "a label of a checklist: the numbers in its column name it, not a heading"
     if block.size >= body * HEADING_SCALE and len(text) <= HEADING_MAX_CHARS:
         return (block.size, block.bold), f"{block.size:g} pt is {block.size / body:.2f}× body text ({body:g} pt)"
     if (block.bold and block.size >= body - 0.5 and len(text) <= BOLD_HEADING_MAX_CHARS

@@ -344,3 +344,23 @@ def test_a_title_case_word_is_not_a_callout_label():
     tip = Block([line(100, "Tip Calculator Worksheets", size=9.2, bold=True)])
     text = Block([line(112, "Use the worksheet to check your figures before you file.", size=8.0)])
     assert heading([tip, text], body=8.0) == (9.2, True)
+
+
+def test_a_bold_label_over_a_column_of_numbers_is_not_a_heading():
+    # p17 p94 Useful Items: "Publication" in bold at body size, over the publication number "501"
+    label = Block([line(100, "Publication", size=8.0, bold=True, width=43)])
+    number = Block([line(112, "501", size=8.0, width=14)])
+    assert heading([label, number], body=8.0) is None
+
+
+def test_a_bold_label_after_a_column_of_numbers_is_not_a_heading():
+    # p17 p94 Useful Items: "Schedule A (Form 1040)" after the last number of its column ("970")
+    number = Block([line(100, "970", size=8.0, width=14, x0=419.0)])
+    label = Block([line(123, "Schedule A (Form 1040)", size=8.0, bold=True, x0=419.0, width=92)])
+    assert heading([label, number], body=8.0) is None
+
+
+def test_a_bold_label_with_no_number_beside_it_is_still_a_heading():
+    label = Block([line(100, "Getting Tax Forms", size=8.0, bold=True)])
+    body = Block([line(112, "The IRS publishes forms and publications every year.", size=8.0)])
+    assert heading([label, body], body=8.0) == (8.0, True)
