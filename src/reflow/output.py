@@ -12,13 +12,24 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-# Everything a conversion writes at the top of its output directory.
-OUTPUT_NAMES = frozenset({
-    "original.pdf", "index.html", "manifest.json", "toc.json", "review.json", "document.json",
-    "alt-text-cache.json", "trace.json", "chunks", "pages", "figures", "assets", "trace",
+# What a reader of the published site is meant to see at the top of the output directory.
+PUBLIC_NAMES = frozenset({
+    "original.pdf", "index.html", "manifest.json", "toc.json", "review.json", "chunks", "pages",
+    "figures", "assets",
 })
+# Working files a conversion keeps beside the public ones. They are not for the reader.
+INTERNAL_NAMES = frozenset({
+    "working.pdf", "document.json", "alt-text-cache.json", "trace.json", "trace", "layout",
+})
+# Everything a conversion writes at the top of its output directory.
+OUTPUT_NAMES = PUBLIC_NAMES | INTERNAL_NAMES
 # Kept from the previous output: drafted alt text, so a rerun only describes changed figures.
 CARRIED = ("alt-text-cache.json",)
+
+
+def is_public(name: str) -> bool:
+    """True for a top-level output name the reader is meant to see (not a working file)."""
+    return name in PUBLIC_NAMES
 
 
 def check_replaceable(out_dir: Path) -> None:
