@@ -8,11 +8,12 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable
-from concurrent.futures import Executor, ProcessPoolExecutor, as_completed
+from concurrent.futures import Executor, as_completed
 from pathlib import Path
 
 import pypdfium2 as pdfium
 
+from reflow.extract.parallel import make_pool
 from reflow.model import BBox
 
 # Page images: 800 px wide (about 94 dpi on letter) at WebP quality 60. Benchmarked on 60
@@ -74,7 +75,7 @@ def render_pages(pdf: Path, out_dir: Path, page_count: int, *, width: int = PAGE
             if on_done:
                 on_done(len(b))
         return
-    with ProcessPoolExecutor(max_workers=workers) as pool:
+    with make_pool(workers) as pool:
         futures = [pool.submit(_render_batch, str(pdf), b, str(out_dir), width, quality)
                    for b in batches]
         for f in as_completed(futures):
