@@ -10,10 +10,8 @@
     {"contains_in_order": ["networks such as FitNet [35] and Highway [42] (Table 6)", "Analysis of Layer Responses.", "Exploring Over 1000 layers.", "4.3. Object Detection on PASCAL and MS COCO", "Our method has good generalization performance on"]},
     {"tables": 2},
     {"figures": 2},
-    {"xfail": "The rotated y-axis titles of Figures 6 and 7 ('error (%)', 'std') are laid out as running text beside the figures, not as the figures' labels.",
-     "no_block": ["error (%)", "std std"]},
-    {"xfail": "The rotated y-axis titles of Figures 6 and 7 ('error (%)', 'std') are laid out as running text beside the figures, not as the figures' labels.",
-     "in_figure": ["error (%)", "std"]},
+    {"no_block": ["error (%)", "std std"]},
+    {"in_figure": ["error (%)", "std"]},
     {"table": {"rows": 4, "cols": 3, "exact": true, "cells": ["07+12", "07++12", "VOC 07 test", "VOC 12 test", "VGG-16", "73.2", "70.4", "ResNet-101", "76.4", "73.8"]}},
     {"table": {"rows": 3, "cols": 3, "exact": true, "cells": ["metric", "mAP@.5", "mAP@[.5, .95]", "VGG-16", "41.5", "21.2", "ResNet-101", "48.4", "27.2"]}}
   ]

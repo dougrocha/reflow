@@ -2349,19 +2349,13 @@ def _with_axis_text(box: BBox, lines: Sequence[Line], rotated: Sequence[Line],
     Only short lines no larger than the body text, in the chart's own columns, so a caption,
     a note or a body paragraph under the chart is never taken in."""
     x0, top, x1, bottom = box
-
-    def label(line: Line) -> bool:
-        text = line.text.strip()
-        return (len(text) <= LABEL_MAX_CHARS and not CAPTION_KEPT.match(text)
-                and not NOTE_KEPT.match(text) and not CAPTION.match(text)
-                and (body is None or line.size <= body))
-
-    held = [l for l in lines if _inside(l.bbox, (x0, top, x1, bottom), slack=6) and label(l)]
+    held = [l for l in lines if _inside(l.bbox, (x0, top, x1, bottom), slack=6)
+            and _is_axis_label(l, body)]
     grew = True
     while grew:
         grew = False
         for line in lines:
-            if any(line is h for h in held) or not label(line):
+            if any(line is h for h in held) or not _is_axis_label(line, body):
                 continue
             if not x0 <= (line.bbox[0] + line.bbox[2]) / 2 <= x1:
                 continue
@@ -2371,10 +2365,26 @@ def _with_axis_text(box: BBox, lines: Sequence[Line], rotated: Sequence[Line],
                 grew = True
     for line in rotated:
         l = line.bbox
-        if (label(line) and top <= (l[1] + l[3]) / 2 <= bottom
+        if (_is_axis_label(line, body) and top <= (l[1] + l[3]) / 2 <= bottom
                 and max(x0 - l[2], l[0] - x1, 0) <= LABEL_DISTANCE):
             x0, x1 = min(x0, l[0] - AXIS_PAD), max(x1, l[2] + AXIS_PAD)
     return (x0, top, x1, bottom)
+
+
+def _is_axis_label(line: Line, body: float | None) -> bool:
+    """A short line no larger than the body text that can be a chart's label: not a caption,
+    a note, or a body-length line."""
+    text = line.text.strip()
+    return (len(text) <= LABEL_MAX_CHARS and not CAPTION_KEPT.match(text)
+            and not NOTE_KEPT.match(text) and not CAPTION.match(text)
+            and (body is None or line.size <= body))
+
+
+def _rotated_labels(box: BBox, rotated: Sequence[Line], body: float | None = None) -> list[Line]:
+    """The rotated lines inside a figure that are its labels: a chart's y-axis title ('error (%)'),
+    which reads up or down beside the axis. They are laid out apart from the page's text (see
+    _rotated_nodes), so without this they would be running text next to the figure."""
+    return [l for l in rotated if _inside(l.bbox, box, slack=6) and _is_axis_label(l, body)]
 
 
 # --- icon legends ------------------------------------------------------------------------
@@ -2570,6 +2580,7 @@ def analyze(pages: list[PageContent],
                             dict[BBox, str], list[BBox]]] = []
     guarded: dict[int, str] = {}  # lines the table text-loss guard kept in the text
     chart_grids: dict[int, list[dict]] = {}  # ruled tables vetoed as chart gridlines, per page
+    label_turned: dict[int, set[int]] = {}  # rotated lines a figure keeps as labels, per page
     form_plans: dict[int, FormPlan] = {}  # pages with form widgets
     styles: Counter[tuple[float, bool]] = Counter()
     for page in pages:
@@ -2622,6 +2633,15 @@ def analyze(pages: list[PageContent],
             if f not in fig_labels and any(_overlap(f, g) > 0.5 * min(_area(f), _area(g))
                                            for g in grids):
                 fig_labels[f] = _chart_labels(f, lines)
+        # A chart's rotated axis titles are its labels as well. They join the figure's labels, in
+        # reading order, and are kept out of the rotated text laid out beside the page.
+        turned = [l for l in page.lines if l.rotated and id(l) not in artifacts]
+        for f in figures:
+            extra = _rotated_labels(f, turned, body)
+            if extra:
+                label_turned.setdefault(page.number, set()).update(id(l) for l in extra)
+                fig_labels[f] = sorted(fig_labels.get(f, []) + extra,
+                                       key=lambda l: (l.bbox[1], l.bbox[0]))
         # Tables with no full grid: found from the text alignment outside figures. Lines inside
         # a ruled table stay in: a ruled table that is only partly ruled (its other columns
         # unruled) is completed by the aligned table that covers it (see merge_tables).
@@ -2708,7 +2728,8 @@ def analyze(pages: list[PageContent],
         page_nodes = _attach_figures(page_nodes, figures, page.number, fig_why, fig_labels)
         if plan and plan.flow:
             page_nodes = place_flow(page_nodes, plan.flow)
-        page_nodes = _place_rotated(page_nodes, _rotated_nodes(page, artifacts))
+        held = artifacts | label_turned.get(page.number, set())
+        page_nodes = _place_rotated(page_nodes, _rotated_nodes(page, held))
         nodes += merge_context(_group_lists(page_nodes))
 
     fix_heading_levels(nodes)
