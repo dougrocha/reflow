@@ -1,0 +1,19 @@
+{
+  "doc": "scan",
+  "page": 1,
+  "description": "Scanned Form W-9 page 1 (samples/scan.pdf, no text layer). Ground truth is fw9 page 1: the title, the Part I/II headings, the certification list and the Sign Here row. Without OCR the page converts to empty.",
+  "assertions": [
+    {"no_text": ["�"]},
+    {"xfail": "No OCR runs in this environment (tesseract and ocrmypdf are not installed), so the scanned page converts with no text at all.",
+     "contains": ["Request for Taxpayer"]},
+    {"xfail": "No OCR runs in this environment (tesseract and ocrmypdf are not installed), so the scanned page has no heading for the form title.",
+     "heading": {"text": "Request for Taxpayer Identification Number and Certification", "levels": [1, 6]}},
+    {"xfail": "No OCR runs in this environment (tesseract and ocrmypdf are not installed), so the certification list is not recovered.",
+     "list_items": {"ordered": true, "items": [
+       "The number shown on this form is my correct taxpayer identification number (or I am waiting for a number to be issued to me); and",
+       "I am a U.S. citizen or other U.S. person (defined below); and"
+     ]}},
+    {"xfail": "No OCR runs in this environment (tesseract and ocrmypdf are not installed), so the Sign Here row labels are not recovered in order.",
+     "contains_in_order": ["Name of entity/individual.", "Signature of", "U.S. person", "General Instructions"]}
+  ]
+}
