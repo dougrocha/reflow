@@ -1340,7 +1340,10 @@ def break_reason(prev: Line, line: Line, starts: bool | None = None,
         return "a hyphenated line ends and the next line is in another column"
     if abs(prev.size - line.size) > 0.5:
         return f"font size changes from {prev.size:g} to {line.size:g} pt"
-    if prev.bold != line.bold:
+    # A bold word split by its hyphen ("de-" then "duction.") is one word, and the rest of it
+    # is set in the body's weight: the weight change does not end the paragraph.
+    word_split = _ends_hyphenated(prev.text) and line.text.strip()[:1].islower()
+    if prev.bold != line.bold and not word_split:
         return "bold changes"
     gap = line.top - prev.bottom
     if gap > 0.5 * max(prev.size, line.size):
