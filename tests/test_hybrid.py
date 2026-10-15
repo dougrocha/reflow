@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 from conftest import make_text_pdf
 from reflow.analyze import docling_layout, hybrid
-from reflow.analyze.hybrid import analyze_hybrid, merge, route
+from reflow.analyze.hybrid import analyze_hybrid, join_across_pages, merge, route
 from reflow.analyze.layout import SPLIT_COLUMNS, SPLIT_SOFT
 from reflow.extract import extract_pages
 from reflow.model import Node, PageInfo, PageKind, Role, Source
@@ -340,3 +340,31 @@ def test_list_items_split_into_a_new_list_at_a_page_break():
                                                                   (Role.LIST, 2, 1)]
     assert nodes[1].children[0].page == 2 and nodes[1].children[0].attrs["marker"] == "10."
 
+
+
+def test_paragraph_continued_on_the_next_page_is_joined():
+    first = Node(Role.P, page=1, bbox=(72, 600, 540, 612), text="The form asks for the infor-")
+    second = Node(Role.P, page=2, bbox=(72, 90, 540, 102), text="mation about your income.")
+    joined = join_across_pages([first, second], {1, 2})
+    assert [n.text for n in joined] == [
+        "The form asks for the information about your income."]
+    node = joined[0]
+    assert node.id == first.id and node.page == 1 and node.bbox == first.bbox
+    assert node.attrs["pages"] == [1, 2]
+    assert node.attrs["why"] == ["joined with the paragraph that continues on the next page"]
+
+
+def test_sentence_ending_with_a_full_stop_is_not_joined():
+    first = Node(Role.P, page=1, text="The deadline is 30 April.")
+    second = Node(Role.P, page=2, text="applies to every filer in the table.")
+    assert [n.text for n in join_across_pages([first, second], {1, 2})] == [
+        "The deadline is 30 April.", "applies to every filer in the table."]
+
+
+def test_heading_between_pages_prevents_the_join():
+    first = Node(Role.P, page=1, text="Continued from the previous")
+    heading = Node(Role.H2, page=2, text="Next section")
+    second = Node(Role.P, page=2, text="page of the text.")
+    out = join_across_pages([first, heading, second], {1, 2})
+    assert [n.role for n in out] == [Role.P, Role.H2, Role.P]
+    assert out[0].text == "Continued from the previous"
