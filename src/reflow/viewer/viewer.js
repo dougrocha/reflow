@@ -126,4 +126,26 @@
       all.disabled = false;
     });
   }
+
+  // Native print (Ctrl+P) prints only what is in the DOM. Say what is missing, and mark each
+  // unloaded section with a placeholder line, so a partial printout is never silent.
+  function preparePrint() {
+    const missing = slots.filter((s) => !isLoaded(s));
+    if (!missing.length) return;
+    const notice = document.createElement("p");
+    notice.className = "print-notice";
+    notice.textContent = `${missing.length} sections were not loaded; use Load all before printing`;
+    (document.getElementById("content") ?? document.body).prepend(notice);
+    for (const s of missing) {
+      const line = document.createElement("p");
+      line.className = "print-placeholder";
+      line.textContent = `Pages ${s.dataset.first} to ${s.dataset.last} were not loaded.`;
+      s.append(line);
+    }
+  }
+  function cleanupPrint() {
+    document.querySelectorAll(".print-notice, .print-placeholder").forEach((el) => el.remove());
+  }
+  window.addEventListener("beforeprint", preparePrint);
+  window.addEventListener("afterprint", cleanupPrint);
 })();
