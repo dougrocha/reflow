@@ -48,6 +48,6 @@ def test_golden(corpus: Corpus, spec_id: str, index: int) -> None:
     doc = corpus.doc(spec.doc)
     pg = doc.page(spec.page)
     try:
-        run_check(a, pg, lambda: doc.pdf_text(spec.page))
+        run_check(a, pg, lambda: doc.pdf_text(spec.page), doc.shell)
     except CheckFailed as e:
         raise CheckFailed(f"{spec_id} {a.check}: {e}" + (f" [{a.why}]" if a.why else "")) from None

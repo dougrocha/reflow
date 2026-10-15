@@ -266,8 +266,14 @@ class NodeRenderer:
     def _table(self, node: Node) -> str:
         caption = next((c for c in node.children if c.role == Role.CAPTION), None)
         rows = [c for c in node.children if c.role == Role.TR]
-        header = rows[:1] if rows and all(c.role == Role.TH and "scope" not in c.attrs
-                                          for c in rows[0].children) else []
+        # The header band is every leading row of column headers, so a span that starts in one
+        # header row and runs into the next stays in the same thead.
+        header = []
+        for tr in rows:
+            if not tr.children or not all(c.role == Role.TH and "scope" not in c.attrs
+                                          for c in tr.children):
+                break
+            header.append(tr)
 
         def row_html(tr: Node) -> str:
             out = []

@@ -35,6 +35,7 @@ legitimate improvement does not break them. The check kinds are:
 |---|---|
 | `min_recall` | word recall of the page transcript against the PDF text layer (pypdfium2) is at least the value |
 | `contains` | each snippet is on the page |
+| `shell_contains` | each snippet is in the document shell (the header with the title, and the first chunk's pages), which the page checks cannot see |
 | `contains_in_order` | the snippets are on the page, each after the previous one, in reading order |
 | `no_text` | none of the strings is on the page (use for `�`, letter-spaced junk, dropped words) |
 | `same_block` | each pair is in one paragraph, list item, table cell or table row |
@@ -67,9 +68,9 @@ a bad snippet in a spec all fail as errors, because xfail only accepts assertion
 ## Conversions are cached
 
 Each document is converted once per code and PDF version, into
-`.pytest_cache/reflow-golden/<doc>/<hash>/`. The hash covers every `src/reflow/**/*.py` file and
-the PDF bytes. A run with unchanged code reuses that output. Only the documents whose pages
-are selected are converted.
+`.pytest_cache/reflow-golden/<doc>/<hash>/`. The hash covers every file under `src/reflow`
+(code, rendering templates and viewer assets) and the PDF bytes. A run with unchanged code
+reuses that output. Only the documents whose pages are selected are converted.
 
 Conversions run without page images (`--no-page-images`), which changes nothing in the
 transcript.

@@ -325,3 +325,18 @@ def test_placed_items_yields_each_page_piece_of_a_merged_paragraph_in_order():
     pieces = [(page, text) for _, page, _, text in docling_layout._placed_items(doc)]
     assert [p for p, _ in pieces] == [2, 3]
     assert "".join(t for _, t in pieces).replace(" ", "") == TEXT.replace(" ", "")
+
+
+def test_list_items_split_into_a_new_list_at_a_page_break():
+    nodes = []
+    parent = SimpleNamespace(cref="#/groups/0")
+    box = (10, 10, 90, 20)
+    for page, marker, text in [(1, "9.", "Ninth item"), (1, "9.", "Tenth item"),
+                               (2, "10.", "Eleventh item")]:
+        item = SimpleNamespace(enumerated=True, marker=marker, parent=parent)
+        docling_layout._add_list_item(nodes, item, page, box, text)
+    # One list per page; the continuation keeps its printed marker, so it still numbers 10.
+    assert [(n.role, n.page, len(n.children)) for n in nodes] == [(Role.LIST, 1, 2),
+                                                                  (Role.LIST, 2, 1)]
+    assert nodes[1].children[0].page == 2 and nodes[1].children[0].attrs["marker"] == "10."
+
