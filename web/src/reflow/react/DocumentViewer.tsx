@@ -68,6 +68,11 @@ const FALLBACK_TRANSCRIPT_PX = 700;
 const SKELETON_WIDTHS = [100, 96, 91, 100, 58, 100, 94, 88, 100, 72];
 const SKELETON_MAX_LINES = 10;
 
+/** Text made safe to put between HTML tags or in a double-quoted attribute. */
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] ?? c);
+}
+
 /** Estimated height of a page card in px, page label included. */
 function estimateCardHeight(page: ManifestPage, mode: ViewMode, contentWidth: number): number {
   if (mode === "original") {
@@ -366,14 +371,14 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
       const sections: string[] = [];
       for (const chunk of manifest.chunks) {
         for (const [n, html] of await readChunk(chunk.href)) {
-          const label = pageText(n, manifest.pages[n - 1]?.label);
+          const label = escapeHtml(pageText(n, manifest.pages[n - 1]?.label));
           sections.push(`<section id="p${n}" data-page="${n}"><h2 class="pg-label">Page ${label}</h2>${html}</section>`);
         }
       }
       const css = await fetch(resolve(base, "assets/viewer.css")).then((r) => (r.ok ? r.text() : "")).catch(() => "");
-      const title = manifest.title.replace(/[<&]/g, (c) => (c === "<" ? "&lt;" : "&amp;"));
+      const title = escapeHtml(manifest.title);
       const body = sections.join("\n").replace(/(src|href)="\/(?!\/)/g, `$1="${location.origin}/`);
-      const file = `<!doctype html>\n<html lang="${manifest.lang}" dir="${manifest.dir}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${title}</title>\n<style>${css}</style>\n</head>\n<body>\n<main id="content">\n<h1>${title}</h1>\n${body}\n</main>\n</body>\n</html>\n`;
+      const file = `<!doctype html>\n<html lang="${escapeHtml(manifest.lang)}" dir="${manifest.dir}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${title}</title>\n<style>${css}</style>\n</head>\n<body>\n<main id="content">\n<h1>${title}</h1>\n${body}\n</main>\n</body>\n</html>\n`;
       const url = URL.createObjectURL(new Blob([file], { type: "text/html" }));
       const a = document.createElement("a");
       a.href = url;
