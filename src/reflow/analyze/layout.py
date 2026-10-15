@@ -158,6 +158,8 @@ CONF_ALIGNED_TABLE = 0.5  # structure from text alignment alone: a guess at ever
 
 
 BULLET_GLYPHS = "•◦▪▫●○■□‣⁃➢✓◆❖➔⇨"  # unambiguous bullets: a list on their own
+# A callout's label on its own line ("TIP", "CAUTION:"): it names the note that follows
+CALLOUT_LABEL = re.compile(r"^(TIP|CAUTION|NOTE|WARNING|IMPORTANT)\s*:?$")
 # A wrapped line of a list item sits right of its marker by this many font sizes or more
 # (the hanging indent). A line at or left of the marker, with no marker, ends the item.
 HANGING_MIN = 0.5
@@ -1903,6 +1905,8 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
         return None, "a lone roman numeral (a folio or a list letter)"
     if not any(c.isalpha() for c in text):
         return None, "a number alone (a folio, a form number or a logo numeral)"
+    if CALLOUT_LABEL.match(text.strip()):
+        return None, "a callout label (TIP, CAUTION...): a note, not a heading"
     if fragments and (why := _is_fragment(block, blocks)) is not None:
         return None, why
     if DOT_LEADER.search(text):
@@ -2727,6 +2731,9 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
     elif CAPTION_BLOCK.match(text):
         role, conf = Role.CAPTION, CONF_PARAGRAPH
         why.append("caption: starts with Figure, Table or Chart and a number")
+    elif CALLOUT_LABEL.match(text.strip()):
+        role, conf = Role.NOTE, CONF_PARAGRAPH
+        why.append("callout: a label such as TIP or CAUTION opens a note")
     else:
         role, conf = Role.P, CONF_PARAGRAPH
         why.append(f"paragraph: not a heading ({heading_why})")
