@@ -318,3 +318,38 @@ def test_a_bold_step_run_in_that_runs_on_in_regular_type_is_not_a_heading():
                   line(134.5, "and more words", size=10.0, x0=36.0, width=54.0)])
     beside = Block([line(100, "A paragraph beside the run-in, at the usual size.", x0=122.0)])
     assert heading([lead, beside]) is None
+
+
+def test_a_centred_title_whose_second_line_starts_with_a_stray_dash_is_one_heading():
+    # naca p1: the text layer puts "- " before the second line of a centred title; the page has none
+    first = Block([line(100, "EFFECT OF CENTRIFUGAL FORCE ON THE ELASTIC", size=15.6, x0=124.45, width=399.4)])
+    second = Block([line(108, "- CURVE OF A VIBRATING CANTILEVER BEAM", size=15.6, x0=148.14, width=352.1)])
+    blocks = joined([first, second], body=10.3)
+    assert len(blocks) == 1
+    assert blocks[0].text == "EFFECT OF CENTRIFUGAL FORCE ON THE ELASTIC CURVE OF A VIBRATING CANTILEVER BEAM"
+    assert heading(blocks, body=10.3) == (15.6, False)
+
+
+def test_a_dash_line_under_a_heading_that_is_not_centred_is_not_joined():
+    # a list item under a heading, set at the left margin: not the second line of the title
+    title = Block([line(100, "EFFECT OF CENTRIFUGAL FORCE ON THE ELASTIC", size=15.6, x0=124.45, width=399.4)])
+    item = Block([line(108, "- curve of a vibrating beam", size=15.6, x0=72.0, width=200.0)])
+    assert len(joined([title, item], body=10.3)) == 2
+
+
+def test_a_centred_line_of_capitals_at_body_size_is_a_section_title():
+    # naca p2: "AERONAUTIC SYMBOLS" is set at 10.7 pt, centred over the page's text
+    title = Block([line(100, "AERONAUTIC SYMBOLS", size=10.7, x0=236.0, width=128.0)])
+    text = Block([line(120, "A line of ordinary text that spans the whole measure.", x0=72.0,
+                       width=456.0)])
+    assert heading([title, text]) == (10.7, False)
+
+
+def test_a_capitals_line_at_the_margin_or_in_a_ruled_box_is_not_a_section_title():
+    left = Block([line(100, "NOTE ON USE", size=10.7, x0=72.0, width=128.0)])
+    text = Block([line(120, "A line of ordinary text that spans the whole measure.", x0=72.0,
+                       width=456.0)])
+    assert heading([left, text]) is None
+    centred = Block([line(100, "AERONAUTIC SYMBOLS", size=10.7, x0=236.0, width=128.0)])
+    box = (230.0, 95.0, 370.0, 115.0)
+    assert heading_decision(centred, 10.3, [centred, text], [box])[0] is None
