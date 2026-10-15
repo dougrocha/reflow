@@ -43,7 +43,7 @@ def read_links(pdf: Path, pages: list[int] | None = None) -> dict[int, list[Link
 class LinkWitness:
     """Links as claims with role None and attrs {"href": target, "words": words}; `fuse`
     maps the words to offsets in the matched node's text and appends a Span."""
-    source = Source.HEURISTIC  # placeholder until Source.TAGS exists (U2)
+    source = Source.TAGS
 
     def __init__(self, links: dict[int, list[Link]]):
         self._links = links
