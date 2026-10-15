@@ -25,7 +25,13 @@ function subscribeHash(onChange: () => void) {
 }
 function openPdf(): string | null {
   const h = location.hash;
-  return h.startsWith(PREFIX) ? decodeURIComponent(h.slice(PREFIX.length)) : null;
+  if (!h.startsWith(PREFIX)) return null;
+  try {
+    return decodeURIComponent(h.slice(PREFIX.length));
+  } catch {
+    // A malformed escape such as #reflow=%E0 is not a document: show none, rather than throw.
+    return null;
+  }
 }
 
 /**
