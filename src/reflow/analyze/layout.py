@@ -1920,9 +1920,10 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
         return None, "a wrapped index entry: its page number ends it"
     if text.lstrip()[:1] in BULLET_GLYPHS:
         return None, "starts with a bullet"
-    if len(re.sub(r"[^\w]", "", text)) < 2:
+    index_letter = _is_index_letter(block, blocks)
+    if not index_letter and len(re.sub(r"[^\w]", "", text)) < 2:
         return None, "a single character or symbol"
-    if ROMAN_ONLY.match(text.strip()):
+    if not index_letter and ROMAN_ONLY.match(text.strip()):
         return None, "a lone roman numeral (a folio or a list letter)"
     if not any(c.isalpha() for c in text):
         return None, "a number alone (a folio, a form number or a logo numeral)"
@@ -1996,6 +1997,17 @@ def _index_page(blocks: list[Block]) -> bool:
     """Whether the blocks are an index: many of them end in page numbers (see _index_evidence)."""
     refs = sum(1 for b in blocks if PAGE_REFERENCE.search(b.text) or ENTRY_REFERENCE.search(b.text))
     return refs >= INDEX_PAGE_MIN and refs >= INDEX_PAGE_SHARE * len(blocks)
+
+
+def _is_index_letter(block: Block, blocks: list[Block]) -> bool:
+    """Whether the block is a section letter of an index ("Q", "R"): a lone capital set larger
+    than the index entries on its page. A single character is never a heading elsewhere, but
+    on an index the entries are the smaller text, so the letter is a heading."""
+    if not re.fullmatch(r"[A-Z]", block.text.strip()) or not _index_page(blocks):
+        return False
+    entry_sizes = [b.size for b in blocks
+                   if PAGE_REFERENCE.search(b.text) or ENTRY_REFERENCE.search(b.text)]
+    return bool(entry_sizes) and block.size > max(entry_sizes)
 
 
 def _fills_line(block: Block, blocks: list[Block]) -> bool:
