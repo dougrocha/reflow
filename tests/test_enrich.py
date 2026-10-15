@@ -121,6 +121,19 @@ def test_parse_result_validates_and_trims():
                          "uncertain": False}).alt == ""
 
 
+def test_flags_are_real_booleans_or_true_false_strings_only():
+    base = {"kind": "photo", "alt": "A dog on a lawn.", "description": ""}
+    assert parse_result({**base, "decorative": "false"}).decorative is False
+    assert parse_result({**base, "decorative": " TRUE "}).decorative is True
+    assert parse_result({**base, "decorative": False, "uncertain": "true"}).uncertain is True
+    assert parse_result({**base, "decorative": False, "uncertain": False}).uncertain is False
+    for bad in ("yes", "no", 1, 0, None, ["false"]):
+        with pytest.raises(ProviderError):
+            parse_result({**base, "decorative": bad})
+    with pytest.raises(ProviderError):
+        parse_result({**base, "decorative": False, "uncertain": "maybe"})
+
+
 def test_long_alt_from_the_nchs_chart_is_cut_at_a_clause_not_mid_phrase():
     assert len(NCHS_ALT) > MAX_ALT
     r = parse_result({"kind": "chart", "decorative": False, "alt": NCHS_ALT,
