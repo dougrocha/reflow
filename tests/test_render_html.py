@@ -1,3 +1,4 @@
+import hashlib
 import json
 import re
 
@@ -187,6 +188,14 @@ def test_manifest_lists_pages_chunks_and_contents(tmp_path):
     render_html(doc, "Annual Report", tmp_path, labels={1: "3", 2: "4"}, has_page_images=False)
     m2 = json.loads((tmp_path / "manifest.json").read_text())
     assert m2["labelOffset"] == 2 and m2["images"] is False and m2["pages"] == {}
+
+
+def test_manifest_carries_version_digest_when_given():
+    doc = doc_with([Node(Role.P, page=1, text="x")], pages=1)
+    digest = hashlib.sha256(doc.to_json(indent=None).encode()).hexdigest()[:12]
+    m = render.make_manifest(doc, "T", "en", False, [], [], {}, True, version=digest)
+    assert m["v"] == digest
+    assert render.make_manifest(doc, "T", "en", False, [], [], {}, True)["v"] == 2
 
 def test_manifest_gives_each_page_its_transcript_size(tmp_path):
     """"text" holds [characters, blocks, lines] per page: list items and table rows are
