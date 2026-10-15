@@ -37,7 +37,7 @@ export function WorkspaceHeader({
           <li aria-hidden="true">/</li>
         </ol>
       </nav>
-      <h1 className="min-w-0 flex-1 truncate type-label font-semibold" title={title}>
+      <h1 className="relative min-w-0 flex-1 truncate type-label font-semibold" title={title}>
         <Link href={overviewUrl(slug)} className="hidden text-foreground hover:underline md:inline">{title}</Link>
         <span className="md:hidden">{title}</span>
         <span className="sr-only">{suffix}</span>
