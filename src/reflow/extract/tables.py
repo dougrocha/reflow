@@ -73,6 +73,7 @@ MIN_HEADLESS_YEARS = 3  # a schedule's year columns: actual, then two estimates
 # A year heading inside a table's body ("2025 est.", "2023 actual") means two schedules' headings
 # have run together: a header-less table of figures is not kept then.
 YEAR_HEADING_ANY = re.compile(r"\b(est\.?|actual)(\s|$)", re.I)
+YEAR_LABEL = re.compile(r"^(19|20)\d{2}\s+(actual|est\.?|enacted)$", re.I)  # "2023 actual"
 CODE_CELL = re.compile(r"^(?!(?:19|20)\d{2}$)\d{4,6}$")  # a budget line code (not a year)
 
 
@@ -195,15 +196,17 @@ def _cluster(values: Iterable[float], tol: float) -> list[list[float]]:
     return groups
 
 
-def _columns(cells: list[_Cell], min_numbers: int = MIN_NUMBER_CELLS) -> list[_Column]:
+def _columns(cells: list[_Cell], years: Sequence[_Cell] = ()) -> list[_Column]:
     """Columns from the edges that repeat: right edges of numbers, left edges of labels. A
-    column needs at least two cells (`min_numbers` numbers, for a number column). Only cells of
-    multi-cell rows define columns, so prose lines don't make a column of their own."""
+    column needs at least two cells. A single figure is a column only under a year label in
+    `years` (a schedule's year heading over its one row of figures). Only cells of multi-cell
+    rows define columns, so prose lines don't make a column of their own."""
     columns: list[_Column] = []
     num = [c for c in cells if c.numeric]
     for group in _cluster((c.x1 for c in num), RIGHT_TOL):
         members = [c for c in num if group[0] - RIGHT_TOL <= c.x1 <= group[-1] + RIGHT_TOL]
-        if len(members) >= min_numbers:
+        headed = any(abs(y.x1 - group[-1]) <= HEADER_TOL for y in years)
+        if len(members) >= MIN_NUMBER_CELLS or (members and headed):
             columns.append(_Column("num", group, members))
     text = [c for c in cells if not c.numeric]
     for group in _cluster((c.x0 for c in text), LABEL_GROUP):
@@ -613,18 +616,35 @@ def _table(page: int, run: list[_Row], rules: Sequence[BBox], width: float = 0.0
     if words_only and any(r.kind == "sub" for r in run):
         return None  # a line of its own inside a block of words: a list or a layout, not a table
     table_rows = sum(r.kind == "table" for r in run)
+    # A row of year labels over the figures ("2023 actual  2024 est.  2025 est.") heads a
+    # schedule: one row of figures under it is a table, and each year column needs one figure.
+    schedule = bool(run) and run[0].kind == "table" and sum(
+        bool(YEAR_LABEL.match(c.text.strip())) for c in run[0].cells) >= 2
     # Figures under a heading with a colon ("Total:", "Offsets against gross budget authority
     # and outlays:") are a table: the heading labels them, so they need no year labels above
     # them (a schedule that continues into the next column has none).
     short_block = lead_label and table_rows == 2 and len(run) == 2
-    if len(run) < (2 if short_block else MIN_TABLE_ROWS) or table_rows < 2:
+    if len(run) < (2 if short_block or schedule else MIN_TABLE_ROWS) or table_rows < 2:
         return None
     if words_only and len(run) < MIN_WORD_TABLE_ROWS:
         return None  # a short block of words in two columns is a layout, not a table
     # Figures on a wrapped line of a row (its extra cells) define columns too: a label that
     # wraps before its figures puts them on the wrapped line.
     columns = _columns([c for r in run if r.kind == "table"
-                        for c in r.cells + [e for e in r.extra if e.numeric]])
+                        for c in r.cells + [e for e in r.extra if e.numeric]],
+                       years=[c for c in run[0].cells if YEAR_LABEL.match(c.text.strip())]
+                       if schedule else ())
+    if schedule and columns:
+        # The stub heading of a schedule ("Identification code …") labels the rows under it: a
+        # column of its own on the left, where the row labels sit. A figure is no label, so the
+        # stub's column does not need a second cell to repeat its edge.
+        first_figure = min((col.lo for col in columns if col.kind == "num"), default=None)
+        for cell in run[0].cells:
+            if cell.numeric or YEAR_LABEL.match(cell.text.strip()) or first_figure is None \
+                    or cell.x1 > first_figure or _assign(cell, columns) is not None:
+                continue
+            columns.append(_Column("text", [cell.x0], [cell]))
+        columns.sort(key=lambda col: col.lo)
     # A number column is a column of figures: filled in a fair share of the rows. Stray
     # numbers at a line end (footnotes, years, list numbers) don't make one.
     need = MIN_NUMBER_CELLS if short_block else max(MIN_NUMBER_CELLS + 1,

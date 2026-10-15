@@ -1328,6 +1328,22 @@ def _shares_column(a: Line, b: Line) -> bool:
     return min(a.x1, b.x1) - max(a.x0, b.x0) > 0
 
 
+def _wraps_entry(prev: Line, line: Line) -> bool:
+    """Whether the contents entry `line` (a title, its dot leader and a page label) is the rest of
+    the title above it: `prev` has no page label of its own and is not a finished line, and
+    `line` sits at its hanging indent just under it, in the same column. The title of a long
+    index entry wraps onto a leader line ("Nonproliferation, Antiterrorism, Demining, and Related"
+    / "    Programs ....777"), where the leader keeps the wrapped word from moving up."""
+    if not is_contents_entry(line.text) or is_contents_entry(prev.text):
+        return False
+    if DOT_LEADER.search(prev.text) or INDEX_REFERENCE.search(prev.text) \
+            or prev.text.rstrip().endswith(TERMINAL):
+        return False
+    gap = line.top - prev.bottom
+    return (HANGING_MIN * prev.size < line.x0 - prev.x0 <= 3 * prev.size
+            and -prev.height < gap <= 0.5 * prev.size and _shares_column(prev, line))
+
+
 def break_reason(prev: Line, line: Line, starts: bool | None = None,
                  text_x: float | None = None, item: bool = False) -> str | None:
     """Why `line` starts a new block after `prev`, or None if it continues the block.
@@ -1337,7 +1353,7 @@ def break_reason(prev: Line, line: Line, starts: bool | None = None,
     item's hanging indent, not the first-line indent of a new paragraph. `item` says prev's
     block opens with a marker: a lowercase line set directly under it carries its sentence on
     (its x is checked later, see _leaves_item)."""
-    if is_contents_entry(line.text):
+    if is_contents_entry(line.text) and not _wraps_entry(prev, line):
         return "contents entry"
     if is_contents_entry(prev.text):
         return "after a contents entry"
@@ -1361,7 +1377,8 @@ def break_reason(prev: Line, line: Line, starts: bool | None = None,
                and -prev.height < gap <= 0.5 * prev.size
                and line.x0 < prev.x1 and prev.x0 < line.x1)
     if (not hanging and not carried and line.top >= prev.top + 0.5 * prev.height
-            and line.x0 - prev.x0 > 0.8 * max(prev.size, line.size)):
+            and line.x0 - prev.x0 > 0.8 * max(prev.size, line.size)
+            and not _wraps_entry(prev, line)):
         return "first-line indent"
     if starts is None:
         starts = LIST_MARKER.match(line.text) is not None
@@ -1413,7 +1430,8 @@ def make_blocks(lines: list[Line], counts: Counter[tuple[int, float]] | None = N
             if index and reason in ("first-line indent", "bold changes") \
                     and _carries_on(head.lines[-1], line):
                 reason = None  # a wrapped index entry: a hanging indent, or a bracket in roman type
-            if reason is None and index and _entry_starts(head.lines[-1], line, lines):
+            if reason is None and index and not _wraps_entry(head.lines[-1], line) \
+                    and _entry_starts(head.lines[-1], line, lines):
                 reason = "a new index entry"
             if reason is None and _paragraph_ends(head.lines[-1], line, lines):
                 reason = "a short last line ends the paragraph"
