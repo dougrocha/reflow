@@ -43,6 +43,17 @@ def test_layout_binds_labels_and_groups_the_radios(form_pdf, tmp_path):
     assert group["children"][0]["attrs"]["group"] == group["attrs"]["name"]
 
 
+def test_a_password_field_publishes_neither_its_value_nor_a_value_attribute(tmp_path):
+    pdf = make_form_pdf(tmp_path / "pw.pdf", password=True)
+    html, doc = _converted(pdf, tmp_path)
+    [pw] = [n for n in _walk(doc["root"]) if n["role"] == "field" and n["attrs"].get("name") == "pw"]
+    assert pw["attrs"]["password"] is True
+    assert "value" not in pw["attrs"]
+    assert pw["text"] == "Password"
+    assert "hunter2" not in json.dumps(doc) and "hunter2" not in html
+    assert html.count('type="password"') == 1
+
+
 def test_layout_keeps_every_printed_word_once(form_pdf, tmp_path):
     _, doc = _converted(form_pdf, tmp_path)
     texts = [n["text"] for n in _walk(doc["root"]) if n.get("text") and n["role"] != "doc"

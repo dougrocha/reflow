@@ -283,7 +283,9 @@ class _Planner:
                        "height": round(w.bbox[3] - w.bbox[1], 1)}
         if w.tooltip:
             attrs["tooltip"] = w.tooltip
-        for key, value in (("value", w.value), ("export", w.export), ("maxlen", w.maxlen)):
+        # A password's value is never copied out: the output would publish it.
+        for key, value in (("value", "" if w.password else w.value), ("export", w.export),
+                           ("maxlen", w.maxlen)):
             if value not in ("", None):
                 attrs[key] = value
         if w.options:
@@ -291,7 +293,8 @@ class _Planner:
             if w.selected:
                 attrs["selected"] = list(w.selected)
         for key, on in (("multiline", w.multiline), ("required", w.required),
-                        ("readonly", w.readonly), ("comb", w.comb), ("checked", w.checked)):
+                        ("readonly", w.readonly), ("comb", w.comb), ("checked", w.checked),
+                        ("password", w.password)):
             if on:
                 attrs[key] = True
         text = None
