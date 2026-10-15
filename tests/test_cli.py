@@ -36,6 +36,15 @@ def test_inspect_not_a_pdf(tmp_path):
     assert runner.invoke(app, ["inspect", str(junk)]).exit_code == 1
 
 
+def test_convert_not_a_pdf_exits_1_with_a_readable_message(tmp_path):
+    junk = tmp_path / "junk.pdf"
+    junk.write_text("not a pdf")
+    result = runner.invoke(app, ["convert", str(junk), "-o", str(tmp_path / "out")])
+    assert result.exit_code == 1
+    assert "not a PDF, or too damaged to repair" in " ".join(result.output.split())  # Rich wraps
+    assert not (tmp_path / "out").exists()
+
+
 def test_convert_writes_a_site(tmp_path):
     from conftest import make_text_pdf
     pdf = make_text_pdf(tmp_path / "doc.pdf", [

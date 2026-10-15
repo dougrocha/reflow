@@ -18,15 +18,21 @@ def ingest(
     path: Path,
     password: str = "",
     on_page: Callable[[int, int], None] | None = None,
+    *,
+    original: Path | None = None,
 ) -> Document:
     """Build a Document with metadata and per-page info; the content tree is still empty.
 
+    `path` is the copy whose pages are read (the normalized working copy). The document facts
+    (metadata, security, sha256, filename) come from `original`, the file the user gave, when
+    it is set, since the working copy is decrypted and rewritten.
     `on_page(done, total)` is called after each page, for progress reporting.
     """
-    with open_pdf(path, password) as pdf:
+    source = original or path
+    with open_pdf(source, password) as pdf:
         meta = read_meta(pdf)
-    meta["sha256"] = sha256_file(path)
-    meta["filename"] = path.name
+    meta["sha256"] = sha256_file(source)
+    meta["filename"] = source.name
 
     pages = []
     doc = pdfium.PdfDocument(path, password=password or None)

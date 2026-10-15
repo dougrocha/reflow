@@ -174,14 +174,24 @@ def shorten_alt(text: str, limit: int = MAX_ALT) -> tuple[str, bool]:
     return text, True  # one unbroken word longer than the limit: flagged, not cut mid-word
 
 
+def _flag(value) -> bool:
+    """A model's yes/no answer: a real boolean, or the string "true" or "false". bool() would
+    read "false" as true, so anything else is rejected."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str) and value.strip().lower() in ("true", "false"):
+        return value.strip().lower() == "true"
+    raise ProviderError(f"expected true or false, got {value!r}")
+
+
 def parse_result(data: dict) -> AltResult:
     """Validate a model's JSON answer."""
     try:
         kind = data["kind"] if data["kind"] in KINDS else "other"
-        result = AltResult(kind=kind, decorative=bool(data["decorative"]),
+        result = AltResult(kind=kind, decorative=_flag(data["decorative"]),
                            alt=" ".join(str(data["alt"]).split()),
                            description=" ".join(str(data.get("description", "")).split()),
-                           uncertain=bool(data.get("uncertain", False)))
+                           uncertain=_flag(data.get("uncertain", False)))
     except (KeyError, TypeError) as e:
         raise ProviderError(f"malformed answer: {e}") from e
     if result.decorative:
