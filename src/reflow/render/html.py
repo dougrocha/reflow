@@ -326,14 +326,17 @@ class NodeRenderer:
             checked = " checked" if a.get("checked") else ""
             control = (f'<input type="{kind}" name="{escape(name)}" value="{value}" '
                        f"{joined}{checked}>")
-        elif a.get("multiline"):
+        elif a.get("multiline") and not a.get("password"):
             rows = max(2, round(a.get("height", 0) / 12))
             control = (f'<textarea {joined}{size} rows="{rows}">'
                        f'{escape(a.get("value", ""))}</textarea>')
         else:
             maxlen = f' maxlength="{int(a["maxlen"])}"' if a.get("maxlen") else ""
-            control = (f'<input type="text" {joined}{maxlen}{size} autocomplete="off" '
-                       f'value="{escape(a.get("value", ""))}">')
+            if a.get("password"):  # the stored value is never published, so no value attribute
+                control = f'<input type="password" {joined}{maxlen}{size} autocomplete="off">'
+            else:
+                control = (f'<input type="text" {joined}{maxlen}{size} autocomplete="off" '
+                           f'value="{escape(a.get("value", ""))}">')
         label = (f'<label for="{escape(fid)}"{self._dir(node.text or "")}>{escape(node.text)}'
                  f"</label>" if node.text else "")
         check = kind in ("checkbox", "radio")

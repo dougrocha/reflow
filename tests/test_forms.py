@@ -48,3 +48,14 @@ def test_i9_widget_counts():
     kinds = [w.kind for w in widgets]
     assert (kinds.count("text"), kinds.count("combo"), kinds.count("checkbox")) == (117, 5, 8)
     assert next(w for w in widgets if w.name == "US Social Security Number").maxlen == 9
+
+
+def test_a_password_field_is_read_as_one_and_keeps_its_value(tmp_path):
+    pdf = make_form_pdf(tmp_path / "pw.pdf", password=True)
+    [pw] = [w for w in read_widgets(pdf)[1] if w.name == "pw"]
+    assert (pw.kind, pw.password, pw.value) == ("text", True, "hunter2")
+
+
+def test_an_ordinary_text_field_is_not_a_password(form_pdf):
+    [first] = [w for w in read_widgets(form_pdf)[1] if w.name == "first"]
+    assert first.password is False
