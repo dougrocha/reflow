@@ -167,8 +167,15 @@ def _fail(msg: str) -> None:
     raise CheckFailed(msg)
 
 
-def run_check(a: Assertion, pg: Node, pdf_text: Callable[[], str]) -> None:
-    """Raise CheckFailed (an AssertionError) unless the assertion holds on the page."""
+def run_check(a: Assertion, pg: Node, pdf_text: Callable[[], str],
+              shell: Callable[[], Node] | None = None) -> None:
+    """Raise CheckFailed (an AssertionError) unless the assertion holds on the page, or on the
+    document shell (index.html, which holds the title header) for a shell check."""
+    if a.check in SHELL_CHECKS:
+        if shell is None:
+            raise ValueError(f"{a.check} needs the document shell")
+        SHELL_CHECKS[a.check](a.value, shell())
+        return
     fn = CHECKS.get(a.check)
     if fn is None:
         raise ValueError(f"unknown check {a.check!r}")
@@ -444,6 +451,20 @@ def _labelled_once(values, pg, pdf_text):
         if t.count(want) != 1:
             _fail(f"{s!r} is on the page {t.count(want)} times, expected 1")
 
+
+def _shell_contains(values, shell: Node) -> None:
+    """Each text is in the document shell: the header and the first chunk's pages, not one page.
+    The renderer prints the title once in the shell header, so a page-level check cannot see it."""
+    t = text_of(shell, skip=_is_label)
+    for s in values:
+        if norm(s) not in t:
+            _fail(f"text not in the document shell: {s!r}")
+
+
+# Checks that read the document shell (index.html) instead of one page.
+SHELL_CHECKS: dict[str, Callable] = {
+    "shell_contains": _shell_contains,
+}
 
 CHECKS: dict[str, Callable] = {
     "min_recall": _min_recall,
