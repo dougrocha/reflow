@@ -13,7 +13,12 @@ ones. /Alt, /ActualText and table /TH /Scope are read where present.
 
 Well-formedness (PageClaims.trusted): a page is trusted when at least TRUSTED_SHARE of its
 chars sit under a standard structural role other than /Div, /Span, /NonStruct and /Artifact.
-budget-app.pdf has a struct tree but is a /Div soup: its pages are not trusted.
+A tree can cover only some pages (budget-app.pdf: 5 of 1,298, nasa-se-handbook.pdf: 1 of
+356); the others are absent from read_tags and from TagWitness.pages(), and a page whose
+chars sit mostly under /Div or /Span (uscis-i9.pdf page 1: 31%) is read but not trusted.
+
+Cost: pdfplumber needs about 0.4 s of CPU per dense page (p17: 142 pages, 55 s), so
+read_tags parses pages on up to MAX_WORKERS spawned processes for a long document.
 """
 
 from __future__ import annotations
