@@ -5,9 +5,13 @@ from reflow.extract import tables as extract_tables
 from reflow.model import BBox
 
 
-def random_box(rng: random.Random) -> BBox:
-    # Coordinates are not sorted on purpose: inverted boxes must agree with the old helpers too.
-    return (rng.uniform(0, 500), rng.uniform(0, 500), rng.uniform(0, 500), rng.uniform(0, 500))
+def random_box(rng: random.Random, inverted: bool = False) -> BBox:
+    # Sorted per axis so most boxes are well formed and often overlap; `inverted` swaps x0/x1.
+    x0, x1 = sorted((rng.uniform(0, 200), rng.uniform(0, 200)))
+    y0, y1 = sorted((rng.uniform(0, 200), rng.uniform(0, 200)))
+    if inverted:
+        x0, x1 = x1, x0
+    return (x0, y0, x1, y1)
 
 
 def test_disjoint_boxes_share_nothing():
@@ -111,9 +115,16 @@ def test_horizontal_overlap_and_vertical_gap_partial():
 
 def test_matches_the_existing_private_helpers_on_random_boxes():
     rng = random.Random(2026)
-    for _ in range(50):
-        a, b = random_box(rng), random_box(rng)
+    overlapping = 0
+    for i in range(50):
+        # Every fifth first box and every seventh second box is inverted, on purpose.
+        a = random_box(rng, inverted=i % 5 == 0)
+        b = random_box(rng, inverted=i % 7 == 0)
         assert geometry.area(a) == layout._area(a) == extract_tables._area(a)
         assert geometry.overlap(a, b) == layout._overlap(a, b) == extract_tables._overlap(a, b)
         assert geometry.share(a, b) == hybrid._share(a, b)
         assert geometry.inside(a, b) == layout._inside(a, b) == extract_tables._inside_box(a, b)
+        if geometry.overlap(a, b) > 0:
+            overlapping += 1
+    # Guard against the test quietly comparing zeros: a fifth of the pairs must really overlap.
+    assert overlapping >= 10
