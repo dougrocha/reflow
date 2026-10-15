@@ -160,6 +160,8 @@ CONF_ALIGNED_TABLE = 0.5  # structure from text alignment alone: a guess at ever
 
 
 BULLET_GLYPHS = "•◦▪▫●○■□‣⁃➢✓◆❖➔⇨"  # unambiguous bullets: a list on their own
+# A callout's label on its own line ("TIP", "CAUTION:"): it names the note that follows
+CALLOUT_LABEL = re.compile(r"^(TIP|CAUTION|NOTE|WARNING|IMPORTANT)\s*:?$")
 # A wrapped line of a list item sits right of its marker by this many font sizes or more
 # (the hanging indent). A line at or left of the marker, with no marker, ends the item.
 HANGING_MIN = 0.5
@@ -1892,6 +1894,27 @@ def _is_column_label(block: Block, blocks: list[Block]) -> bool:
     return False
 
 
+def _is_checklist_label(block: Block, body: float, blocks: list[Block]) -> bool:
+    """A short bold label at body size with a bare number a few lines above or below it, in the
+    same column: the column header of a checklist ("Publication" over "501") or its last label
+    ("Schedule A (Form 1040)" after "970"). Such a label names the numbers, it is not a heading.
+    A bold heading in larger type, or with no number beside it, is not affected."""
+    if not (block.bold and body - 0.5 <= block.size < body * HEADING_SCALE
+            and len(block.text.split()) <= 4):
+        return False
+    top, bottom = block.bbox[1], block.bbox[3]
+    reach = 3 * block.size
+    for other in blocks:
+        if other is block or not other.text.strip().isdigit():
+            continue
+        o = other.bbox
+        if min(block.bbox[2], o[2]) - max(block.bbox[0], o[0]) <= 0:
+            continue  # not in the same column
+        if max(o[1] - bottom, top - o[3]) <= reach:
+            return True
+    return False
+
+
 STEP_LABEL = re.compile(r"^Step\s+[0-9]+:\s")
 
 
@@ -1936,12 +1959,15 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
         return None, "a wrapped index entry: its page number ends it"
     if text.lstrip()[:1] in BULLET_GLYPHS:
         return None, "starts with a bullet"
-    if len(re.sub(r"[^\w]", "", text)) < 2:
+    index_letter = _is_index_letter(block, blocks)
+    if not index_letter and len(re.sub(r"[^\w]", "", text)) < 2:
         return None, "a single character or symbol"
-    if ROMAN_ONLY.match(text.strip()):
+    if not index_letter and ROMAN_ONLY.match(text.strip()):
         return None, "a lone roman numeral (a folio or a list letter)"
     if not any(c.isalpha() for c in text):
         return None, "a number alone (a folio, a form number or a logo numeral)"
+    if CALLOUT_LABEL.match(text.strip()):
+        return None, "a callout label (TIP, CAUTION...): a note, not a heading"
     if fragments and (why := _is_fragment(block, blocks)) is not None:
         return None, why
     if DOT_LEADER.search(text):
@@ -1957,6 +1983,8 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
         return None, "a short label inside a ruled form area"
     if _is_column_label(block, blocks):
         return None, "a lone column header beside a larger heading"
+    if _is_checklist_label(block, body, blocks):
+        return None, "a label of a checklist: the numbers in its column name it, not a heading"
     if block.size >= body * HEADING_SCALE and len(text) <= HEADING_MAX_CHARS:
         return (block.size, block.bold), f"{block.size:g} pt is {block.size / body:.2f}× body text ({body:g} pt)"
     if (block.bold and block.size >= body - 0.5 and len(text) <= BOLD_HEADING_MAX_CHARS
@@ -2012,6 +2040,17 @@ def _index_page(blocks: list[Block]) -> bool:
     return refs >= INDEX_PAGE_MIN and refs >= INDEX_PAGE_SHARE * len(blocks)
 
 
+def _is_index_letter(block: Block, blocks: list[Block]) -> bool:
+    """Whether the block is a section letter of an index ("Q", "R"): a lone capital set larger
+    than the index entries on its page. A single character is never a heading elsewhere, but
+    on an index the entries are the smaller text, so the letter is a heading."""
+    if not re.fullmatch(r"[A-Z]", block.text.strip()) or not _index_page(blocks):
+        return False
+    entry_sizes = [b.size for b in blocks
+                   if PAGE_REFERENCE.search(b.text) or ENTRY_REFERENCE.search(b.text)]
+    return bool(entry_sizes) and block.size > max(entry_sizes)
+
+
 def _fills_line(block: Block, blocks: list[Block]) -> bool:
     """Whether the block's last line runs to the right edge of its column (the widest block that
     sits beside it), so that the text went on to a next line rather than ending there."""
@@ -2052,6 +2091,25 @@ def _is_title_line(top: Block, nxt: Block) -> bool:
     if nxt.size != top.size or nxt.bold != top.bold or not TITLE_DASH.match(nxt.first.text):
         return False
     return abs((top.bbox[0] + top.bbox[2]) - (nxt.bbox[0] + nxt.bbox[2])) / 2 <= CENTRE_TOL
+CHAPTER_NUMERAL = re.compile(r"^\d{1,2}\.$")  # a chapter number set alone on its line: "10."
+
+
+def _numeral_joins(top: Block, nxt: Block, body: float, blocks: list[Block],
+                   ruled: Sequence[BBox]) -> bool:
+    """Whether `top` is a chapter numeral set alone above the title `nxt` that starts at the same
+    left edge ("10." over "Standard Deduction"): the two are one heading. The numeral is set in
+    display type and the title sits under it within a line of the numeral. A list number hangs
+    to the left of its text and so never overlaps it; a bare number with no title is no heading."""
+    if len(top.lines) != 1 or not CHAPTER_NUMERAL.match(top.text.strip()):
+        return False
+    if top.size < body * HEADING_SCALE:
+        return False
+    gap = nxt.first.top - top.lines[-1].bottom
+    if not 0 <= gap <= top.size:
+        return False
+    if not (nxt.first.x0 < top.lines[-1].x1 and top.first.x0 < nxt.first.x1):
+        return False
+    return _heading_style(nxt, body, blocks, ruled, False)[0] is not None
 
 
 def join_wrapped_headings(blocks: list[Block], body: float,
@@ -2063,6 +2121,9 @@ def join_wrapped_headings(blocks: list[Block], body: float,
     i = 0
     while i < len(blocks) - 1:
         top, nxt = blocks[i], blocks[i + 1]
+        if _numeral_joins(top, nxt, body, blocks, ruled):
+            blocks[i:i + 2] = [Block(top.lines + nxt.lines, why=top.why)]
+            continue  # the joined block may take another line
         if (kind := _wrap_kind(top, nxt, body, blocks, ruled, indexy)) is not None:
             lines = nxt.lines
             if kind == "title":  # the stray dash is in the text layer only, not on the page
@@ -2803,6 +2864,9 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
     elif CAPTION_BLOCK.match(text):
         role, conf = Role.CAPTION, CONF_PARAGRAPH
         why.append("caption: starts with Figure, Table or Chart and a number")
+    elif CALLOUT_LABEL.match(text.strip()):
+        role, conf = Role.NOTE, CONF_PARAGRAPH
+        why.append("callout: a label such as TIP or CAUTION opens a note")
     else:
         role, conf = Role.P, CONF_PARAGRAPH
         why.append(f"paragraph: not a heading ({heading_why})")
