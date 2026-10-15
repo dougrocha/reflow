@@ -90,6 +90,26 @@ def test_single_characters_and_symbols_are_never_headings():
         assert heading([block]) is None, text
 
 
+def test_an_index_section_letter_set_larger_than_the_entries_is_a_heading():
+    # p17 p138: the section letters Q and R are 9 pt bold over 8 pt index entries
+    for text in ("Q", "R", "I"):
+        letter = Block([line(100, text, size=9.0, bold=True)])
+        assert heading([letter, *index_page()], body=8.0) == (9.0, True), text
+
+
+def test_an_index_letter_no_larger_than_the_entries_is_not_a_heading():
+    letter = Block([line(100, "Q", size=8.0, bold=True)])
+    assert heading([letter, *index_page()], body=8.0) is None
+
+
+def test_a_capital_letter_larger_than_body_text_off_an_index_is_not_a_heading():
+    # Outside an index a lone capital is a stray character, however large it is set.
+    letter = Block([line(100, "R", size=9.0, bold=True)])
+    body = [Block([line(120 + 14 * k, "A paragraph of ordinary body text, at the usual size.", size=8.0)])
+            for k in range(3)]
+    assert heading([letter, *body], body=8.0) is None
+
+
 def test_a_lone_roman_numeral_is_never_a_heading():
     # budget-appendix p5: the folio "i" became an h4
     for text in ("i", "ii", "iv.", "IX"):
