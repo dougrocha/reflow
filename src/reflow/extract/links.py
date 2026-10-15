@@ -12,13 +12,22 @@ in fuse because only the tree knows the anchors); /GoToR, /Launch, /JavaScript �
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from reflow.analyze.evidence import PageClaims
+import pdfplumber
+import pikepdf
+from pikepdf import Name
+
+from reflow.analyze.evidence import Claim, PageClaims
+from reflow.extract.objects import displayed
 from reflow.model import BBox, Source
 
 ANCHOR_TOLERANCE = 24.0  # points
+
+# A page's crop box (left, bottom, right, top) and /Rotate, as displayed() reads them.
+type Frame = tuple[float, float, float, float, int]
 
 
 @dataclass(frozen=True)
@@ -33,11 +42,164 @@ class Link:
 
 def read_links(pdf: Path, pages: list[int] | None = None) -> dict[int, list[Link]]:
     """Per page, the usable link annotations in /Annots order. {} when there are none."""
-    # TODO(U5): pikepdf for /Annots with /Subtype /Link: /Rect (convert to top-left origin
-    # with the page's mediabox/cropbox and rotation), /A /S /URI → uri; /A /S /GoTo or /Dest
-    # (name, string or array) → page via the NameTree; pdfplumber `extract_words` on the
-    # page, words whose centre lies in the rect, in reading order of the words list.
-    raise NotImplementedError("phase-next U5: links.read_links")
+    wanted = None if pages is None else set(pages)
+    pending: dict[int, list[tuple[BBox, str, str, float | None]]] = {}
+    with pikepdf.open(pdf) as doc:
+        index = {page.obj.objgen: number for number, page in enumerate(doc.pages, start=1)}
+        lookup = _named_destinations(doc)
+        for number, page in enumerate(doc.pages, start=1):
+            if wanted is not None and number not in wanted:
+                continue
+            frame = _frame(page.obj)
+            for annot in page.obj.get(Name.Annots, []):
+                if not isinstance(annot, pikepdf.Dictionary):
+                    continue
+                rect = annot.get(Name.Rect)
+                if annot.get(Name.Subtype) != Name.Link or rect is None or len(rect) != 4:
+                    continue
+                target = _target(annot, doc, index, lookup)
+                if target is None:
+                    continue
+                pending.setdefault(number, []).append((_to_model(frame, rect), *target))
+
+    links: dict[int, list[Link]] = {}
+    if pending:
+        with pdfplumber.open(pdf) as plumber:
+            for number in sorted(pending):
+                words = plumber.pages[number - 1].extract_words(keep_blank_chars=False)
+                kept = []
+                for box, target, kind, dest_top in pending[number]:
+                    under = tuple(w["text"] for w in words if _centre_within(w, box))
+                    if under:
+                        kept.append(Link(number, box, target, kind, under, dest_top))
+                if kept:
+                    links[number] = kept
+    return links
+
+
+def _frame(page: pikepdf.Dictionary) -> Frame:
+    box = _inherited(page, Name.CropBox)
+    if box is None:
+        box = _inherited(page, Name.MediaBox)
+    left, bottom, right, top = (float(v) for v in box)
+    rotate = _inherited(page, Name.Rotate)
+    return (left, bottom, right, top, int(rotate) if rotate is not None else 0)
+
+
+def _inherited(node: pikepdf.Dictionary, key: Name) -> pikepdf.Object | None:
+    """The page's own entry or the nearest one up the /Pages tree (CropBox, Rotate, ...)."""
+    while node is not None:
+        if key in node:
+            return node[key]
+        node = node.get(Name.Parent)
+    return None
+
+
+def _to_model(frame: Frame, rect: pikepdf.Array) -> BBox:
+    """A PDF user-space rectangle as the model's top-left box, turned as the page is shown."""
+    left, bottom, right, top_edge, rotation = frame
+    x0, y0, x1, y1 = (float(v) for v in rect)
+    box = (min(x0, x1) - left, top_edge - max(y0, y1), max(x0, x1) - left, top_edge - min(y0, y1))
+    turned = displayed(box, right - left, top_edge - bottom, rotation)
+    return tuple(round(v, 2) for v in turned)
+
+
+def _displayed_y(frame: Frame, x: float, y: float) -> float:
+    """The displayed height of a user-space point (x, y) on a page with this frame."""
+    left, bottom, right, top_edge, rotation = frame
+    point = displayed((x - left, top_edge - y, x - left, top_edge - y),
+                      right - left, top_edge - bottom, rotation)
+    return round(point[1], 2)
+
+
+def _centre_within(word: dict, box: BBox) -> bool:
+    cx = (word["x0"] + word["x1"]) / 2
+    cy = (word["top"] + word["bottom"]) / 2
+    x0, top, x1, bottom = box
+    return x0 <= cx <= x1 and top <= cy <= bottom
+
+
+def _named_destinations(doc: pikepdf.Pdf) -> Callable[[str], pikepdf.Object | None]:
+    """Named destinations from /Root/Names/Dests (a NameTree) or the older /Root/Dests."""
+    tree = None
+    names = doc.Root.get(Name.Names)
+    if names is not None and Name.Dests in names:
+        tree = pikepdf.NameTree(names[Name.Dests])
+    legacy = doc.Root.get(Name.Dests)
+
+    def lookup(key: str) -> pikepdf.Object | None:
+        if tree is not None:
+            try:
+                return tree[key]
+            except KeyError:
+                pass
+        if legacy is not None and Name("/" + key) in legacy:
+            return legacy[Name("/" + key)]
+        return None
+
+    return lookup
+
+
+def _target(annot: pikepdf.Dictionary, doc: pikepdf.Pdf, index: dict,
+            lookup: Callable[[str], pikepdf.Object | None]) -> tuple[str, str, float | None] | None:
+    """(target, kind, dest_top) for a link annotation, or None when it is not usable."""
+    action = annot.get(Name.A)
+    if action is not None:
+        kind = action.get(Name.S)
+        if kind == Name.URI:
+            uri = action.get(Name.URI)
+            return (str(uri), "uri", None) if uri is not None else None
+        if kind != Name.GoTo:
+            return None
+        dest = action.get(Name.D)
+    else:
+        dest = annot.get(Name.Dest)
+    resolved = _destination(dest, doc, index, lookup)
+    if resolved is None:
+        return None
+    number, top = resolved
+    return (f"#p{number}", "page", top)
+
+
+def _destination(dest, doc: pikepdf.Pdf, index: dict,
+                 lookup: Callable[[str], pikepdf.Object | None]) -> tuple[int, float | None] | None:
+    """The 1-based page a destination names, and its displayed top when it sets one."""
+    if isinstance(dest, pikepdf.Dictionary):
+        dest = dest.get(Name.D)
+    if isinstance(dest, pikepdf.Name):
+        dest = lookup(str(dest)[1:])
+    elif isinstance(dest, pikepdf.String):
+        dest = lookup(str(dest))
+    if isinstance(dest, pikepdf.Dictionary):
+        dest = dest.get(Name.D)
+    if not isinstance(dest, pikepdf.Array) or len(dest) < 2:
+        return None
+    number = index.get(getattr(dest[0], "objgen", None))
+    if number is None:
+        return None
+    frame = _frame(doc.pages[number - 1].obj)
+    style = str(dest[1])
+    if style == "/XYZ":
+        left, top = _number(dest, 2), _number(dest, 3)
+    elif style in ("/FitH", "/FitBH"):
+        left, top = None, _number(dest, 2)
+    elif style == "/FitR":
+        left, top = _number(dest, 2), _number(dest, 5)
+    else:
+        return number, None
+    if top is None:
+        return number, None
+    x = left if left is not None else frame[0]
+    return number, _displayed_y(frame, x, top)
+
+
+def _number(arr: pikepdf.Array, i: int) -> float | None:
+    if i >= len(arr):
+        return None
+    try:
+        return float(arr[i])
+    except (TypeError, ValueError):
+        return None
 
 
 class LinkWitness:
@@ -50,16 +212,45 @@ class LinkWitness:
 
     @classmethod
     def open(cls, pdf: Path) -> LinkWitness | None:
-        raise NotImplementedError("phase-next U5: LinkWitness.open")
+        """None when the PDF has no usable links, so callers can skip it."""
+        links = read_links(pdf)
+        return cls(links) if links else None
 
     def pages(self) -> set[int]:
-        raise NotImplementedError("phase-next U5: LinkWitness.pages")
+        return set(self._links)
 
     def claims(self, page: int) -> PageClaims | None:
-        raise NotImplementedError("phase-next U5: LinkWitness.claims")
+        links = self._links.get(page)
+        if not links:
+            return None
+        return PageClaims(page=page, order=[
+            Claim(bbox=link.bbox, attrs={"href": link.target, "words": link.words})
+            for link in links
+        ])
+
+
+def _folded(text: str) -> tuple[str, list[int]]:
+    """Text without whitespace and soft hyphens, lower-cased, with each kept character's
+    index in `text`."""
+    chars: list[str] = []
+    origin: list[int] = []
+    for i, ch in enumerate(text):
+        if ch.isspace() or ch == "\u00ad":
+            continue
+        for low in ch.lower():
+            chars.append(low)
+            origin.append(i)
+    return "".join(chars), origin
 
 
 def offsets_of(words: tuple[str, ...], text: str) -> tuple[int, int] | None:
     """Where the words sit in `text` as one run (start, end), or None when they don't
     appear in order. Whitespace and soft hyphens between the words are tolerated."""
-    raise NotImplementedError("phase-next U5: links.offsets_of")
+    needle, _ = _folded("".join(words))
+    if not needle:
+        return None
+    haystack, origin = _folded(text)
+    at = haystack.find(needle)
+    if at < 0:
+        return None
+    return origin[at], origin[at + len(needle) - 1] + 1
