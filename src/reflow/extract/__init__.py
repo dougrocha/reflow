@@ -51,6 +51,8 @@ ICON_MAX_SIDE = 16.0
 # shows them. Generators leave such hidden copies behind (p17 repeats its publication numbers
 # at 0.01 pt in white). Dropped only where the page has visible text, see _visible_chars.
 INVISIBLE_SIZE = 0.5
+# Glyphs that mark a note when they are set small and raised (see _ends_marker).
+FOOTNOTE_MARKS = frozenset("0123456789*†‡")
 
 SOFT_HYPHEN = "­"
 ITALIC_FLAG = 1 << 6  # PDF font descriptor flag
@@ -601,6 +603,14 @@ def _starts_rotated_line(cur: list[_Char], c: _Char) -> bool:
     return gap > SEGMENT_GAP * max(c.size, prev.size, 1.0)
 
 
+def _ends_marker(prev: _Char, c: _Char) -> bool:
+    """Whether `c` starts the text that a footnote marker `prev` precedes: a digit or symbol set
+    small and raised, right before a letter set larger ("4Deeper": the 6 pt "4" of a note sits
+    above the 8 pt line). Only the space between them is at stake; the marker stays where it is."""
+    return (prev.ch in FOOTNOTE_MARKS and c.ch.isalpha() and not prev.rotated and not c.rotated
+            and prev.size <= 0.8 * c.size and prev.bottom < c.bottom - 0.15 * c.size)
+
+
 def _visible_chars(chars: list[_Char | None]) -> list[_Char | None]:
     """Drop the glyphs no reader can see: tiny ones (see INVISIBLE_SIZE). Invisible text is
     removed only when the page also has visible text, so a page whose only text is tiny stays
@@ -642,6 +652,8 @@ def page_lines(page: pdfium.PdfPage, number: int, glyphs: _GlyphNames | None = N
             flush()  # a real break: the text went back left
         elif cur and broke:
             c.space_before = True  # pdfium broke the line mid-row (e.g. after a superscript)
+        if cur and _ends_marker(cur[-1], c):
+            c.space_before = True
         broke = False
         cur.append(c)
     flush()

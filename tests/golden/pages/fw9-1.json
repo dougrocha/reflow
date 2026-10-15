@@ -19,9 +19,7 @@
     ]}},
     {"contains_in_order": ["Name of entity/individual.", "Business name/disregarded entity name", "Individual/sole proprietor", "Address (number, street, and apt. or suite no.)", "City, state, and ZIP code", "Signature of", "U.S. person", "General Instructions"]},
     {"same_block": [["Certification instructions.", "You must cross out item 2 above"]]},
-    {"xfail": "The Date label sits in the signature row (Sign Here) but is emitted after the footer and the General Instructions heading.",
-     "contains_in_order": ["Signature of", "U.S. person", "Date", "General Instructions"]},
-    {"xfail": "The Sign Here row label is split: Sign and Here become h3 headings, and the connector 'or' between the TIN boxes is a heading too.",
-     "not_heading": ["Here", "or", "Sign"]}
+    {"contains_in_order": ["Signature of", "U.S. person", "Date", "General Instructions"]},
+    {"not_heading": ["Here", "or", "Sign"]}
   ]
 }

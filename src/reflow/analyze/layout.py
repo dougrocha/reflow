@@ -1108,7 +1108,7 @@ def xy_cut(lines: list[Line], line_height: float, ruled: Sequence[BBox] = ()
         right = [l for l in lines if l.x0 >= hi - 0.01]
         a, ma = xy_cut(left, line_height, ruled)
         b, mb = xy_cut(right, line_height, ruled)
-        rows = _form_rows(lines, lines, lo, hi, {})
+        rows = _form_rows(lines, lines, lo, hi, {}, ruled)
         return _join_form_rows(a, b, rows), max(SPLIT_COLUMNS, ma, mb)
     bands = _gaps([(l.top, l.bottom) for l in lines], MIN_BAND_GAP * line_height)
     if bands:
@@ -1178,7 +1178,7 @@ def _same_baseline(a: Line, b: Line) -> bool:
 
 
 def _form_rows(run: list[Line], lines: list[Line], lo: float, hi: float,
-               sides: dict[int, str]) -> dict[int, list[Line]]:
+               sides: dict[int, str], ruled: Sequence[BBox] = ()) -> dict[int, list[Line]]:
     """Form rows in a column run: id(left piece) → the right pieces on its baseline. A row is a
     short label on the left and a short label on the right on one baseline ("U.S. person" and
     "Date" of a signature line). The right piece must stand alone on its side of `lines` (no
@@ -1190,9 +1190,11 @@ def _form_rows(run: list[Line], lines: list[Line], lo: float, hi: float,
         # A short label of words in running type: not a figure, not a capitalised banner or
         # heading, and not a row of labels on its own baseline (a table's year headings "2024 est.
         # 2025 est." are a header row, not a form row).
+        # A bold label is a form label only inside a ruled form area ("U.S. person" and "Date"
+        # of the W-9 signature row): elsewhere bold is a heading or a banner.
         return (_words(line) <= SHORT_BLOCK_WORDS and sum(ch.isalpha() for ch in line.text) >= 2
                 and not any(ch.isdigit() for ch in line.text) and not line.text.isupper()
-                and not line.bold)
+                and (not line.bold or _in_ruled(line, ruled)))
 
     left = [l for l in run if _side(l, lo, hi, sides) == "L" and label(l)]
     rows: dict[int, list[Line]] = {}
@@ -1247,7 +1249,7 @@ def _split_around_spanning(lines: list[Line], gutter: tuple[float, float],
             right = [l for l in run if _side(l, lo, hi, sides) == "R"]
             out += _join_form_rows(xy_cut(left, line_height, ruled)[0],
                                    xy_cut(right, line_height, ruled)[0],
-                                   _form_rows(run, lines, lo, hi, sides))
+                                   _form_rows(run, lines, lo, hi, sides, ruled))
         elif len(run) == len(lines):  # no line crosses the strip: nothing to split on
             out += sorted(run, key=lambda l: (round(l.top), l.x0))
         elif run:
@@ -1829,23 +1831,42 @@ def _index_evidence(block: Block, blocks: list[Block]) -> str | None:
     return None
 
 
+def _continues_label(block: Block, under: Block, blocks: list[Block]) -> bool:
+    """Whether `under` is the second line of the same short label ("Sign" over "Here"): a
+    one- or two-word line in the same style, set right under it, with the smaller type of a
+    form row beside them ("Signature of" and "U.S. person"). A heading over a heading has none."""
+    gap = under.first.top - block.lines[-1].bottom
+    if not (len(under.text.split()) <= 2 and under.size == block.size and under.bold == block.bold
+            and -block.size < gap <= block.size):
+        return False
+    top, bottom = block.bbox[1], block.bbox[3]
+    return any(b is not block and b.size < block.size - 1.0 and b.bbox[0] >= block.bbox[2]
+               and min(b.bbox[3], bottom) - max(b.bbox[1], top) > 0 for b in blocks)
+
+
 def _is_form_label(block: Block, body: float, ruled: Sequence[BBox], blocks: list[Block]) -> bool:
     """A one- or two-word label in small type, inside or just beside a ruled form area ("or",
     "Sign", "Here" on a tax form), with no body text under it. A title set in a ruled box is
     large, and a question with an answer under it is body text: both stay as they are."""
     slack = 1.5 * block.size
-    if not (len(block.text.split()) <= 2 and block.size < 1.5 * body
-            and any(_inside(block.bbox, box, slack=slack) for box in ruled)):
+    if not (len(block.text.split()) <= 2 and block.size < 1.5 * body):
+        return False
+    box = next((box for box in ruled if _inside(block.bbox, box, slack=slack)), None)
+    if box is None:
         return False
     idx = next((k for k, b in enumerate(blocks) if b is block), None)
     if idx is None or idx + 1 >= len(blocks):
         return True
+    # Only what is set inside the same box counts as under the label: a heading below the box
+    # is the next section's, not the label's.
     under = next((b for b in blocks[idx + 1:idx + 6] if b.first.top >= block.bbox[1]
+                  and b.first.top < box[3]
                   and b.first.x0 < block.bbox[2] and block.bbox[0] < b.bbox[2]), None)
     if under is None:
         return True  # nothing set under it, in its column
     if under.size >= body * HEADING_SCALE or (under.bold and under.size >= body - 0.5):
-        return False  # a heading under it: a section label of a directory, not a form label
+        if not _continues_label(block, under, blocks):
+            return False  # a heading under it: a section label of a directory, not a form label
     gap = under.first.top - block.lines[-1].bottom
     return not (-block.size < gap <= 2 * block.size and len(under.text.split()) > 3
                 and under.size >= body - 0.5)  # body text right under it stays body text
@@ -2331,19 +2352,13 @@ def _with_axis_text(box: BBox, lines: Sequence[Line], rotated: Sequence[Line],
     Only short lines no larger than the body text, in the chart's own columns, so a caption,
     a note or a body paragraph under the chart is never taken in."""
     x0, top, x1, bottom = box
-
-    def label(line: Line) -> bool:
-        text = line.text.strip()
-        return (len(text) <= LABEL_MAX_CHARS and not CAPTION_KEPT.match(text)
-                and not NOTE_KEPT.match(text) and not CAPTION.match(text)
-                and (body is None or line.size <= body))
-
-    held = [l for l in lines if _inside(l.bbox, (x0, top, x1, bottom), slack=6) and label(l)]
+    held = [l for l in lines if _inside(l.bbox, (x0, top, x1, bottom), slack=6)
+            and _is_axis_label(l, body)]
     grew = True
     while grew:
         grew = False
         for line in lines:
-            if any(line is h for h in held) or not label(line):
+            if any(line is h for h in held) or not _is_axis_label(line, body):
                 continue
             if not x0 <= (line.bbox[0] + line.bbox[2]) / 2 <= x1:
                 continue
@@ -2353,10 +2368,26 @@ def _with_axis_text(box: BBox, lines: Sequence[Line], rotated: Sequence[Line],
                 grew = True
     for line in rotated:
         l = line.bbox
-        if (label(line) and top <= (l[1] + l[3]) / 2 <= bottom
+        if (_is_axis_label(line, body) and top <= (l[1] + l[3]) / 2 <= bottom
                 and max(x0 - l[2], l[0] - x1, 0) <= LABEL_DISTANCE):
             x0, x1 = min(x0, l[0] - AXIS_PAD), max(x1, l[2] + AXIS_PAD)
     return (x0, top, x1, bottom)
+
+
+def _is_axis_label(line: Line, body: float | None) -> bool:
+    """A short line no larger than the body text that can be a chart's label: not a caption,
+    a note, or a body-length line."""
+    text = line.text.strip()
+    return (len(text) <= LABEL_MAX_CHARS and not CAPTION_KEPT.match(text)
+            and not NOTE_KEPT.match(text) and not CAPTION.match(text)
+            and (body is None or line.size <= body))
+
+
+def _rotated_labels(box: BBox, rotated: Sequence[Line], body: float | None = None) -> list[Line]:
+    """The rotated lines inside a figure that are its labels: a chart's y-axis title ('error (%)'),
+    which reads up or down beside the axis. They are laid out apart from the page's text (see
+    _rotated_nodes), so without this they would be running text next to the figure."""
+    return [l for l in rotated if _inside(l.bbox, box, slack=6) and _is_axis_label(l, body)]
 
 
 # --- icon legends ------------------------------------------------------------------------
@@ -2552,6 +2583,7 @@ def analyze(pages: list[PageContent],
                             dict[BBox, str], list[BBox]]] = []
     guarded: dict[int, str] = {}  # lines the table text-loss guard kept in the text
     chart_grids: dict[int, list[dict]] = {}  # ruled tables vetoed as chart gridlines, per page
+    label_turned: dict[int, set[int]] = {}  # rotated lines a figure keeps as labels, per page
     form_plans: dict[int, FormPlan] = {}  # pages with form widgets
     styles: Counter[tuple[float, bool]] = Counter()
     for page in pages:
@@ -2604,6 +2636,15 @@ def analyze(pages: list[PageContent],
             if f not in fig_labels and any(_overlap(f, g) > 0.5 * min(_area(f), _area(g))
                                            for g in grids):
                 fig_labels[f] = _chart_labels(f, lines)
+        # A chart's rotated axis titles are its labels as well. They join the figure's labels, in
+        # reading order, and are kept out of the rotated text laid out beside the page.
+        turned = [l for l in page.lines if l.rotated and id(l) not in artifacts]
+        for f in figures:
+            extra = _rotated_labels(f, turned, body)
+            if extra:
+                label_turned.setdefault(page.number, set()).update(id(l) for l in extra)
+                fig_labels[f] = sorted(fig_labels.get(f, []) + extra,
+                                       key=lambda l: (l.bbox[1], l.bbox[0]))
         # Tables with no full grid: found from the text alignment outside figures. Lines inside
         # a ruled table stay in: a ruled table that is only partly ruled (its other columns
         # unruled) is completed by the aligned table that covers it (see merge_tables).
@@ -2690,7 +2731,8 @@ def analyze(pages: list[PageContent],
         page_nodes = _attach_figures(page_nodes, figures, page.number, fig_why, fig_labels)
         if plan and plan.flow:
             page_nodes = place_flow(page_nodes, plan.flow)
-        page_nodes = _place_rotated(page_nodes, _rotated_nodes(page, artifacts))
+        held = artifacts | label_turned.get(page.number, set())
+        page_nodes = _place_rotated(page_nodes, _rotated_nodes(page, held))
         nodes += merge_context(_group_lists(page_nodes))
 
     fix_heading_levels(nodes)
