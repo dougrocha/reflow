@@ -8,12 +8,13 @@ from pikepdf import Array, Dictionary, Name, String
 LETTER = (612, 792)
 
 
-def make_form_pdf(path: Path) -> Path:
+def make_form_pdf(path: Path, password: bool = False) -> Path:
     """One page of printed labels and AcroForm fields (top-left coordinates):
     "First name" (text, /TU, /MaxLen on the field) and "Notes" (multiline) with their labels
     above them, a "State" combo with options, a radio group "Contact" of two kids printed as
     "Email" and "Phone" under the question "Preferred contact", and a lone checkbox "Agree"
-    printed as "I agree to the terms"."""
+    printed as "I agree to the terms". With `password`, a text field "Password" holding the
+    value "hunter2" is added below them."""
     pdf = pikepdf.new()
     helv = pdf.make_indirect(Dictionary(Type=Name.Font, Subtype=Name.Type1,
                                         BaseFont=Name.Helvetica, Encoding=Name.WinAnsiEncoding))
@@ -24,12 +25,15 @@ def make_form_pdf(path: Path) -> Path:
     def printed(x, top, text):
         return f"BT /Helv 10 Tf {x} {height - top - 10} Td ({text}) Tj ET"
 
-    page.Contents = pdf.make_stream("\n".join([
+    lines = [
         printed(72, 60, "Applicant details"),
         printed(72, 90, "First name"), printed(72, 150, "Notes"), printed(320, 90, "State"),
         printed(72, 230, "Preferred contact"), printed(96, 250, "Email"), printed(96, 270, "Phone"),
         printed(96, 300, "I agree to the terms"),
-    ]).encode())
+    ]
+    if password:
+        lines.append(printed(72, 330, "Password"))
+    page.Contents = pdf.make_stream("\n".join(lines).encode())
 
     def rect(x0, top, x1, bottom):
         return [x0, height - bottom, x1, height - top]
@@ -66,7 +70,11 @@ def make_form_pdf(path: Path) -> Path:
                    AS=Name("/Off"), MK=Dictionary(CA=String("4")),
                    AP=Dictionary(N=Dictionary({"/Yes": appearance(12, 12),
                                                "/Off": appearance(12, 12)})))
-    pdf.Root.AcroForm = Dictionary(Fields=Array([first, notes, state, group, agree]),
+    fields = [first, notes, state, group, agree]
+    if password:
+        fields.append(widget(rect(72, 344, 292, 362), FT=Name.Tx, T=String("pw"), Ff=1 << 13,
+                             DA=da, V=String("hunter2"), AP=Dictionary(N=appearance(220, 18))))
+    pdf.Root.AcroForm = Dictionary(Fields=Array(fields),
                                    DR=Dictionary(Font=Dictionary(Helv=helv)), DA=da)
     pdf.save(path)
     return path
