@@ -40,6 +40,11 @@ DOCUMENTS = {
     "scotus-mahmoud-v-taylor": "samples/corpus/scotus-mahmoud-v-taylor.pdf",
     "frcp-2025": "samples/corpus/frcp-2025.pdf",
     "nasa-se-handbook": "samples/corpus/nasa-se-handbook.pdf",
+    "epa-ghg-inventory-2024": "samples/corpus/epa-ghg-inventory-2024.pdf",
+    "cdc-antibiotics-trifold": "samples/corpus/cdc-antibiotics-trifold.pdf",
+    "cdc-antibiotics-korean": "samples/corpus/cdc-antibiotics-korean.pdf",
+    "scan": "samples/scan.pdf",
+    "arxiv": "samples/arxiv.pdf",
 }
 
 
