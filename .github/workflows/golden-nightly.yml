@@ -1,0 +1,64 @@
+name: Golden nightly
+
+# The golden suite converts every sample PDF (minutes per document), so it runs nightly and on
+# demand rather than on every pull request. See tests/golden/README.md.
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  golden:
+    name: Golden pages
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Start timer
+        run: echo "JOB_T0=$(date +%s)" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+
+      - name: Install dependencies
+        run: uv sync
+
+      # The corpus cache lives under .pytest_cache/reflow-golden/<slug>/<hash>/, where the hash
+      # covers src/reflow. Keying on the samples and the source keeps unchanged documents cached.
+      - name: Cache converted golden documents
+        uses: actions/cache@v4
+        with:
+          path: .pytest_cache/reflow-golden
+          key: golden-${{ runner.os }}-${{ hashFiles('samples/**', 'src/reflow/**') }}
+          restore-keys: golden-${{ runner.os }}-
+
+      - name: Golden pytest
+        run: uv run pytest -m golden -q
+
+      - name: Golden report
+        if: always()
+        run: |
+          set -o pipefail
+          uv run python tests/golden/report.py | tee golden-report.txt
+
+      - name: Upload golden report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-report
+          path: golden-report.txt
+          if-no-files-found: warn
+
+      - name: Job summary
+        if: always()
+        run: |
+          echo "### Golden job" >> "$GITHUB_STEP_SUMMARY"
+          echo "Wall time: $(( $(date +%s) - JOB_T0 ))s" >> "$GITHUB_STEP_SUMMARY"
