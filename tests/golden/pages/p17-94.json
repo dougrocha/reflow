@@ -32,8 +32,9 @@
       "Your filing status is married filing separately, and your spouse itemizes deductions on their return;",
       "You are filing a tax return for a short tax year because of a change in your annual accounting period; or"
     ]}},
-    {"xfail": "A hyphenated word at a column break is split into two paragraphs (de / duction), so the words of one sentence are not joined.",
-     "contains": ["Persons not eligible for the standard deduction.", "standard deduction may be limited."]},
+    {"contains": ["Persons not eligible for the standard deduction."]},
+    {"xfail": "The CAUTION callout splits 'standard de-' from 'duction may be limited.': the CAUTION label sits between the two lines in reading order, so the word is not joined.",
+     "contains": ["standard deduction may be limited."]},
     {"contains_in_order": ["Part Three.", "What's New", "Introduction", "Standard Deduction Amount", "Higher Standard Deduction for Age", "Use Table 10-2 to figure the standard deduction amount."]},
     {"tables": 0}
   ]
