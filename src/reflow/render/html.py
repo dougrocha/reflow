@@ -484,7 +484,8 @@ def page_text_sizes(doc: Document) -> dict[int, list[int]]:
 
 
 def make_manifest(doc: Document, title: str, lang: str, rtl: bool, chunks: list[Chunk],
-                  toc: list[dict], labels: dict[int, str], has_page_images: bool) -> dict:
+                  toc: list[dict], labels: dict[int, str], has_page_images: bool,
+                  version: str = "") -> dict:
     """Compact index of the output for other front ends (e.g. a web app).
 
     v2 format: uses the most common page size as default and only includes page
@@ -492,6 +493,9 @@ def make_manifest(doc: Document, title: str, lang: str, rtl: bool, chunks: list[
     "text" is one [characters, blocks, lines] triple per page, in page order (see
     page_text_sizes); it is a parallel array rather than page entries, because every page
     has one.
+    "v" is the format number (2) unless `version` is given: the caller passes a digest of
+    the document (sha256 of its JSON, first 12 hex digits), which the viewer appends to its
+    asset URLs so that a changed conversion is fetched again.
     """
     # Find the most common page size (rounded to 0.1 pt)
     page_dims = [(round(p.width, 1), round(p.height, 1)) for p in doc.pages]
@@ -521,7 +525,7 @@ def make_manifest(doc: Document, title: str, lang: str, rtl: bool, chunks: list[
             pages[str(p.number)] = overrides
 
     return {
-        "v": 2,
+        "v": version or 2,
         "title": title,
         "lang": lang,
         "dir": "rtl" if rtl else "ltr",  # the text direction of the whole document
