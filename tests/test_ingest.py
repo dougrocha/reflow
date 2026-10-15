@@ -4,7 +4,19 @@ import pytest
 
 from conftest import make_pdf
 from reflow.ingest import ingest, normalize
+from reflow.ingest.load import extraction_allowed, publish_original, restricted_action
 from reflow.model import PageKind
+
+
+def _owner_locked(tmp_path, name="locked.pdf"):
+    """A PDF with an empty user password whose owner forbids extraction and modification."""
+    src = make_pdf(tmp_path / "plain.pdf", ["text"], title="Locked")
+    dst = tmp_path / name
+    with pikepdf.open(src) as pdf:
+        pdf.save(dst, encryption=pikepdf.Encryption(
+            user="", owner="x",
+            allow=pikepdf.Permissions(extract=False, modify_other=False)))
+    return dst
 
 
 def test_page_classification(mixed_pdf):
@@ -87,3 +99,40 @@ def test_normalize_makes_junk_prefixed_pdf_readable_by_pdfplumber(mixed_pdf, tmp
     with pdfplumber.open(out) as pdf:
         assert len(pdf.pages) == 4
         assert "Hello accessible world" in pdf.pages[0].extract_text()
+
+
+def test_publish_original_is_byte_identical(tmp_path):
+    locked = _owner_locked(tmp_path)
+    out = tmp_path / "original.pdf"
+    publish_original(locked, out)
+    assert out.read_bytes() == locked.read_bytes()
+    with pikepdf.open(out) as copy:
+        assert copy.is_encrypted
+        assert copy.allow.extract is False
+
+
+def test_normalize_working_copy_is_not_encrypted(tmp_path):
+    locked = _owner_locked(tmp_path)
+    work = tmp_path / "working.pdf"
+    normalize(locked, work)
+    with pikepdf.open(work) as copy:
+        assert copy.is_encrypted is False
+
+
+def test_extraction_allowed_reads_the_permission(tmp_path):
+    with pikepdf.open(_owner_locked(tmp_path)) as pdf:
+        assert extraction_allowed(pdf) is False
+    with pikepdf.open(make_pdf(tmp_path / "plain.pdf", ["text"])) as pdf:
+        assert extraction_allowed(pdf) is True
+
+
+def test_restricted_action_refuses_by_default():
+    assert restricted_action(allows_extract=True, allow_restricted=False) == "proceed"
+    assert restricted_action(allows_extract=True, allow_restricted=True) == "proceed"
+    assert restricted_action(allows_extract=False, allow_restricted=False) == "refuse"
+    assert restricted_action(allows_extract=False, allow_restricted=True) == "flag"
+
+
+def test_restricted_action_flips_with_the_policy(monkeypatch):
+    monkeypatch.setattr("reflow.ingest.load.REFUSE_RESTRICTED", False)
+    assert restricted_action(allows_extract=False, allow_restricted=False) == "flag"
