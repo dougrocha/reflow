@@ -32,6 +32,10 @@ build-backend = "uv_build"
 dev = [
     "pytest>=9.1.1",
 ]
+lint = [
+    "ruff>=0.8",
+    "mypy>=1.13",
+]
 
 [tool.pytest.ini_options]
 markers = [
@@ -39,3 +43,16 @@ markers = [
 ]
 # The golden suite converts the sample PDFs, which takes minutes, so it is opt-in.
 addopts = "-m 'not golden'"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+# E501 (line length) is ignored for now: the existing code has long lines. Remove when fixed.
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.12"
+warn_unused_ignores = true
