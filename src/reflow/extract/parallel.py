@@ -13,6 +13,7 @@ caches) that is not safe to inherit across fork.
 
 from __future__ import annotations
 
+import math
 import multiprocessing
 from collections.abc import Callable
 from concurrent.futures import Executor, ProcessPoolExecutor
@@ -22,11 +23,22 @@ from reflow.extract import PageContent, extract_pages
 from reflow.extract.forms import read_widgets
 from reflow.extract.tables import TableData, candidate_pages, find_tables
 
-CHUNK_PAGES = 20  # pages per task: big enough to amortize opening the PDF, small enough to balance
+CHUNK_PAGES: int | None = None  # pages per task; None sizes the chunks from the job count
+FALLBACK_CHUNK_PAGES = 20  # with no size and no job count: big enough to amortize opening the PDF
+CHUNKS_PER_JOB = 4  # enough tasks per worker to even out pages that cost more than others
 
 
-def chunk_ranges(page_count: int, size: int = CHUNK_PAGES) -> list[tuple[int, int]]:
-    """1-based inclusive (first, last) runs covering 1..page_count in order."""
+def chunk_ranges(page_count: int, size: int | None = None, jobs: int | None = None
+                 ) -> list[tuple[int, int]]:
+    """1-based inclusive (first, last) runs covering 1..page_count in order.
+
+    Without a `size`, the document is cut into about CHUNKS_PER_JOB chunks per job:
+    max(1, ceil(page_count / (jobs * 4))) pages each. A fixed 20 pages leaves a 142-page
+    document with 8 chunks for 8 workers, so the last pages of the slowest chunk set the time;
+    with `jobs` unknown the size is FALLBACK_CHUNK_PAGES."""
+    if size is None:
+        size = (max(1, math.ceil(page_count / (max(jobs, 1) * CHUNKS_PER_JOB)))
+                if jobs else FALLBACK_CHUNK_PAGES)
     return [(first, min(first + size - 1, page_count)) for first in range(1, page_count + 1, size)]
 
 
@@ -48,7 +60,7 @@ def make_pool(jobs: int) -> ProcessPoolExecutor:
 
 
 def extract_document(path: Path, page_count: int, *, jobs: int = 1,
-                     chunk_pages: int = CHUNK_PAGES,
+                     chunk_pages: int | None = CHUNK_PAGES,
                      executor: Executor | None = None,
                      on_pages: Callable[[int], None] | None = None
                      ) -> tuple[list[PageContent], dict[int, list[TableData]]]:
@@ -56,9 +68,10 @@ def extract_document(path: Path, page_count: int, *, jobs: int = 1,
 
     jobs == 1, or a document of a single chunk (with no executor), is the serial path: one run
     over the whole document, in this process. Otherwise chunks go to `executor`, or to a pool
-    made here for the call (no larger than the number of chunks).
+    made here for the call (no larger than the number of chunks). With `chunk_pages` None the
+    chunk size follows `jobs` (see chunk_ranges); with an executor, `jobs` is its worker count.
     `on_pages(n)` is called with the page count of each chunk as it is collected."""
-    ranges = chunk_ranges(page_count, chunk_pages)
+    ranges = chunk_ranges(page_count, chunk_pages, jobs)
     if executor is None and (jobs <= 1 or len(ranges) <= 1):
         pages, tables = extract_chunk(path, 1, page_count)
         if on_pages:
