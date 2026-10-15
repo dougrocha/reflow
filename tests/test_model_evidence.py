@@ -50,3 +50,58 @@ def test_scaffold_is_not_implemented_yet():
         confidence.score([])
     with pytest.raises(NotImplementedError):
         Document(root=Node(Role.DOC)).flow()
+
+
+@pytest.mark.parametrize("start, end, kind", [
+    (4, 4, "link"),           # empty
+    (5, 4, "link"),           # reversed
+    (-1, 4, "link"),          # negative start
+    (0, 4, "footnote"),       # unknown kind
+])
+def test_invalid_span_raises(start, end, kind):
+    with pytest.raises(ValueError):
+        Span(start, end, kind, "#p12")
+
+
+def test_span_from_dict_is_validated():
+    with pytest.raises(ValueError):
+        Span.from_dict([3, 3, "link", "#p1"])
+
+
+@pytest.mark.parametrize("code", ["Bad Code", "Upper", "has space", ""])
+def test_invalid_fact_code_raises(code):
+    with pytest.raises(ValueError):
+        Fact(code, Source.HEURISTIC)
+
+
+@pytest.mark.parametrize("value", [(1, 2), {"a": 1}, [[1]], [(1, 2)], {1, 2}])
+def test_non_json_fact_data_raises(value):
+    with pytest.raises(TypeError):
+        Fact("alt-missing", Source.HEURISTIC, data={"x": value})
+
+
+def test_json_scalar_fact_data_is_accepted():
+    fact = Fact("alt-missing", Source.HEURISTIC,
+                data={"n": 3, "f": 0.5, "s": "x", "b": True, "z": None, "l": [1, "a", None]})
+    assert fact.data["l"] == [1, "a", None]
+
+
+def test_node_fact_appends_and_returns_the_same_object():
+    node = Node(Role.P, page=1, text="x")
+    returned = node.fact("order-disagreement", Source.DOCLING, "tau 0.4", tau=0.4)
+    assert node.facts == [returned]
+    assert returned == Fact("order-disagreement", Source.DOCLING, "tau 0.4", {"tau": 0.4})
+
+
+def test_node_fact_validates_data():
+    node = Node(Role.P, page=1, text="x")
+    with pytest.raises(TypeError):
+        node.fact("alt-missing", Source.HEURISTIC, x=(1, 2))
+    assert node.facts == []
+
+
+def test_tags_source_round_trips():
+    assert Source("tags") is Source.TAGS
+    node = Node(Role.H1, page=1, text="Title", source=Source.TAGS)
+    again = Document.from_json(Document(root=Node(Role.DOC, children=[node])).to_json())
+    assert again.root.children[0].source is Source.TAGS
