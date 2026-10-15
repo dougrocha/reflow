@@ -6,20 +6,30 @@ import { PERSIST_EVENT, readStored, writeStored } from "@/lib/storage";
 
 export type ViewMode = "transcript" | "original";
 
+/** Where one chunk is in its load. A chunk that has not been asked for has no state. */
+export type ChunkState = "loading" | "loaded" | "failed";
+
 export type ReflowDocument = {
   manifest: Manifest | null;
   error: string | null;
   /** HTML per page number, for pages whose chunk has loaded. */
   pages: Record<number, string>;
+  /** The load state of each chunk, by href. */
+  chunkStates: Record<string, ChunkState>;
   /** Load the chunk holding `page` (no-op if loaded or loading). Resolves when ready. */
   ensurePage: (page: number) => Promise<void>;
+  /** Load a chunk again after it failed. Resolves to whether it loaded this time. */
+  retryChunk: (href: string) => Promise<boolean>;
   /**
    * The per-page HTML of one chunk, fetched once and kept. Unlike ensurePage it does not put
    * the pages on screen: find and the transcript download read chunks without mounting them.
    */
   readChunk: (href: string) => Promise<Map<number, string>>;
-  /** Load every chunk, for find-in-page and screen-reader heading lists. */
-  loadAll: () => Promise<void>;
+  /**
+   * Load every chunk, for find-in-page, printing and screen-reader heading lists. A chunk that
+   * fails does not stop the rest. Resolves to how many chunks could not be loaded.
+   */
+  loadAll: () => Promise<number>;
   mode: ViewMode;
   setMode: (mode: ViewMode) => void;
 };
@@ -49,6 +59,7 @@ export function useReflowDocument(base: string): ReflowDocument {
   const [error, setError] = useState<string | null>(null);
   const [pages, setPages] = useState<Record<number, string>>({});
   const mode = useSyncExternalStore(subscribeMode, readMode, () => "transcript" as ViewMode);
+  const [chunkStates, setChunkStates] = useState<Record<string, ChunkState>>({});
   const pending = useRef(new Map<string, Promise<void>>());
   const manifestRef = useRef<Manifest | null>(null);
 
@@ -62,15 +73,23 @@ export function useReflowDocument(base: string): ReflowDocument {
 
   const setMode = useCallback((m: ViewMode) => writeStored(MODE_KEY, m), []);
 
+  const setChunkState = useCallback((href: string, state: ChunkState) => {
+    setChunkStates((prev) => ({ ...prev, [href]: state }));
+  }, []);
+
   const chunkCache = useRef(new Map<string, Promise<Map<number, string>>>());
   const readChunk = useCallback((href: string): Promise<Map<number, string>> => {
     const cached = chunkCache.current.get(href);
     if (cached) return cached;
+    setChunkState(href, "loading");
     const p = loadChunkPages(base, href);
     chunkCache.current.set(href, p);
-    p.catch(() => chunkCache.current.delete(href)); // allow a retry
+    p.then(
+      () => setChunkState(href, "loaded"),
+      () => { chunkCache.current.delete(href); setChunkState(href, "failed"); }, // allow a retry
+    );
     return p;
-  }, [base]);
+  }, [base, setChunkState]);
 
   const loadChunk = useCallback((href: string): Promise<void> => {
     const existing = pending.current.get(href);
@@ -91,11 +110,19 @@ export function useReflowDocument(base: string): ReflowDocument {
     if (chunk) await loadChunk(chunk.href);
   }, [loadChunk]);
 
-  const loadAll = useCallback(async () => {
-    const m = manifestRef.current;
-    if (!m) return;
-    for (const c of m.chunks) await loadChunk(c.href);
+  const retryChunk = useCallback((href: string): Promise<boolean> => {
+    pending.current.delete(href);
+    chunkCache.current.delete(href);
+    return loadChunk(href).then(() => true, () => false);
   }, [loadChunk]);
 
-  return { manifest, error, pages, ensurePage, readChunk, loadAll, mode, setMode };
+  const loadAll = useCallback(async () => {
+    const m = manifestRef.current;
+    if (!m) return 0;
+    let failed = 0;
+    for (const c of m.chunks) await loadChunk(c.href).catch(() => { failed++; });
+    return failed;
+  }, [loadChunk]);
+
+  return { manifest, error, pages, chunkStates, ensurePage, retryChunk, readChunk, loadAll, mode, setMode };
 }

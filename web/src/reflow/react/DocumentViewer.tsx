@@ -2,9 +2,9 @@
 
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { ArrowLeft, BookOpenText, Download, FileText, Keyboard, ListTree, Printer, X } from "lucide-react";
-import { resolve, type ManifestPage, type TocEntry } from "../core";
-import { useReflowDocument, type ViewMode } from "./useReflowDocument";
+import { ArrowLeft, BookOpenText, Download, FileText, Keyboard, ListTree, Printer, RotateCw, X } from "lucide-react";
+import { chunkFor, resolve, type ManifestPage, type TocEntry } from "../core";
+import { useReflowDocument, type ChunkState, type ViewMode } from "./useReflowDocument";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -94,7 +94,7 @@ function estimateCardHeight(page: ManifestPage, mode: ViewMode, contentWidth: nu
 
 export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChange, pageSourceUrl }: Props) {
   const doc = useReflowDocument(base);
-  const { manifest, error, pages, ensurePage, readChunk, loadAll, mode, setMode } = doc;
+  const { manifest, error, pages, chunkStates, ensurePage, retryChunk, readChunk, loadAll, mode, setMode } = doc;
   const fallbackId = useId();
   const headingId = titleId ?? `${fallbackId}-title`;
   const contentsId = `${fallbackId}-contents`;
@@ -110,6 +110,7 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
   const [contentsOpen, setContentsOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [printing, setPrinting] = useState(false);
   const [findQuery, setFindQuery] = useState("");
   const [findOpen, setFindOpen] = useState(false);
   const [findFocus, setFindFocus] = useState(0);
@@ -353,35 +354,58 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
     setLoadingAll(true);
     say("Loading the entire document…");
     try {
-      await loadAll();
-      say("The entire document is loaded. Find in page now searches all of it.");
-    } catch {
-      say("Some pages could not be loaded.");
+      const failed = await loadAll();
+      say(failed
+        ? `${failed} ${failed === 1 ? "section" : "sections"} could not be loaded. Try again from the page.`
+        : "The entire document is loaded. Find in page now searches all of it.");
     } finally {
       setLoadingAll(false);
     }
   };
 
-  // The transcript as one file you can keep: every page's HTML in a single document with the
-  // stylesheet inlined. (The printable index.html is a shell that fills in chunks as you scroll,
-  // so on its own it would download as just a table of contents.) Page images and figures stay
-  // links to this site, so they need a connection.
+  // Try a failed section again. Focus moves to its first page, because the retry button is
+  // replaced by the page when the load works.
+  // Stable, so the page cards it reaches stay memoized.
+  const retryChunkAt = useCallback(async (href: string) => {
+    say("Loading the section again…");
+    const loaded = await retryChunk(href);
+    say(loaded ? "The section is loaded." : "The section could not be loaded. Try again.");
+    const first = manifest?.chunks.find((c) => c.href === href)?.first;
+    if (loaded && first !== undefined) {
+      requestAnimationFrame(() => {
+        const label = scroller.current?.querySelector<HTMLElement>(`[data-page="${first}"] [data-page-label]`);
+        if (!label) return;
+        if (!label.hasAttribute("tabindex")) label.setAttribute("tabindex", "-1");
+        label.focus({ preventScroll: true });
+      });
+    }
+  }, [manifest, retryChunk, say]);
+
+  // The whole transcript as one HTML document with the stylesheet inlined: every page's HTML
+  // in a single file. (The printable index.html is a shell that fills in chunks as you scroll,
+  // so printing or saving it would miss the sections not yet loaded.) Page images and figures
+  // stay links to this site, so they need a connection.
+  const buildTranscriptFile = async (): Promise<string> => {
+    if (!manifest) throw new Error("no manifest");
+    const sections: string[] = [];
+    for (const chunk of manifest.chunks) {
+      for (const [n, html] of await readChunk(chunk.href)) {
+        const label = pageText(n, manifest.pages[n - 1]?.label);
+        sections.push(`<section id="p${n}" data-page="${n}"><h2 class="pg-label">Page ${escapeHtml(label)}</h2>${html}</section>`);
+      }
+    }
+    const css = await fetch(resolve(base, "assets/viewer.css")).then((r) => (r.ok ? r.text() : "")).catch(() => "");
+    const title = escapeHtml(manifest.title);
+    const body = sections.join("\n").replace(/(src|href)="\/(?!\/)/g, `$1="${location.origin}/`);
+    return `<!doctype html>\n<html lang="${escapeHtml(manifest.lang)}" dir="${escapeHtml(manifest.dir)}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${title}</title>\n<style>${css}</style>\n</head>\n<body>\n<main id="content">\n<h1>${title}</h1>\n${body}\n</main>\n</body>\n</html>\n`;
+  };
+
   const downloadTranscript = async () => {
     if (!manifest || downloading) return;
     setDownloading(true);
     say("Preparing the transcript download…");
     try {
-      const sections: string[] = [];
-      for (const chunk of manifest.chunks) {
-        for (const [n, html] of await readChunk(chunk.href)) {
-          const label = escapeHtml(pageText(n, manifest.pages[n - 1]?.label));
-          sections.push(`<section id="p${n}" data-page="${n}"><h2 class="pg-label">Page ${label}</h2>${html}</section>`);
-        }
-      }
-      const css = await fetch(resolve(base, "assets/viewer.css")).then((r) => (r.ok ? r.text() : "")).catch(() => "");
-      const title = escapeHtml(manifest.title);
-      const body = sections.join("\n").replace(/(src|href)="\/(?!\/)/g, `$1="${location.origin}/`);
-      const file = `<!doctype html>\n<html lang="${escapeHtml(manifest.lang)}" dir="${manifest.dir}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${title}</title>\n<style>${css}</style>\n</head>\n<body>\n<main id="content">\n<h1>${title}</h1>\n${body}\n</main>\n</body>\n</html>\n`;
+      const file = await buildTranscriptFile();
       const url = URL.createObjectURL(new Blob([file], { type: "text/html" }));
       const a = document.createElement("a");
       a.href = url;
@@ -395,6 +419,46 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
       say("The transcript could not be prepared. Some pages did not load.");
     } finally {
       setDownloading(false);
+    }
+  };
+
+  // Print the complete transcript: the same document as the download, printed from a hidden
+  // frame so the reader stays on this page. It is offered only once every section is loaded.
+  const printTranscript = async () => {
+    if (!manifest || printing) return;
+    setPrinting(true);
+    say("Preparing the transcript to print…");
+    let frame: HTMLIFrameElement | null = null;
+    let url = "";
+    const cleanup = () => {
+      frame?.remove();
+      if (url) URL.revokeObjectURL(url);
+    };
+    try {
+      const file = await buildTranscriptFile();
+      url = URL.createObjectURL(new Blob([file], { type: "text/html" }));
+      frame = document.createElement("iframe");
+      frame.setAttribute("aria-hidden", "true");
+      frame.tabIndex = -1;
+      frame.style.cssText = "position:fixed;width:0;height:0;border:0;visibility:hidden";
+      const printed = frame;
+      frame.onload = () => {
+        const win = printed.contentWindow;
+        if (!win) return cleanup();
+        win.addEventListener("afterprint", cleanup, { once: true });
+        win.focus();
+        win.print();
+      };
+      // Fallback removal if the print dialog never reports back.
+      window.setTimeout(cleanup, 10 * 60_000);
+      frame.src = url;
+      document.body.append(frame);
+      say("The transcript is ready to print.");
+    } catch {
+      cleanup();
+      say("The transcript could not be prepared for printing. Some pages did not load.");
+    } finally {
+      setPrinting(false);
     }
   };
 
@@ -485,7 +549,6 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
   }
 
   const original = manifest?.original ? resolve(base, manifest.original) : null;
-  const transcript = resolve(base, "index.html");
   const allLoaded = manifest ? manifest.pages.every((p) => p.number in pages) : false;
   const contentsProps = {
     pageCount: manifest?.pageCount ?? null,
@@ -495,13 +558,14 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
     dir: manifest?.dir,
     ltrLang: manifest?.ltrLang,
     original,
-    transcript,
     allLoaded,
     loadingAll,
     onLoadAll,
     mode,
     downloading,
     onDownloadTranscript: downloadTranscript,
+    printing,
+    onPrintTranscript: printTranscript,
   };
 
   return (
@@ -568,16 +632,23 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
         <div ref={scroller} tabIndex={-1}
              className="relative flex min-h-0 flex-col gap-6 overflow-y-auto bg-muted/40 px-2 pt-4 pb-16 focus:outline-none sm:px-4 lg:px-8">
           {!manifest && <p aria-busy="true" className="p-8 text-muted-foreground">Loading document…</p>}
-          {manifest?.pages.map((p) => (
-            <PageCard key={p.number} page={p} base={base} mode={mode}
-                      lang={manifest.lang} dir={manifest.dir}
-                      html={pages[p.number]} count={manifest.pageCount} contentWidth={contentWidth}
-                      canShowSource={!!pageSourceUrl}
-                      onShowSource={showSource}
-                      onGoToPage={goTo}
-                      source={source?.page === p.number ? source : null}
-                      onBack={backToTranscript} />
-          ))}
+          {manifest?.pages.map((p) => {
+            const chunk = chunkFor(manifest, p.number);
+            return (
+              <PageCard key={p.number} page={p} base={base} mode={mode}
+                        lang={manifest.lang} dir={manifest.dir}
+                        html={pages[p.number]} count={manifest.pageCount} contentWidth={contentWidth}
+                        chunkState={chunk ? chunkStates[chunk.href] : undefined}
+                        chunkHref={chunk?.href}
+                        chunkFirst={chunk?.first === p.number}
+                        onRetry={retryChunkAt}
+                        canShowSource={!!pageSourceUrl}
+                        onShowSource={showSource}
+                        onGoToPage={goTo}
+                        source={source?.page === p.number ? source : null}
+                        onBack={backToTranscript} />
+            );
+          })}
         </div>
       </div>
 
@@ -590,8 +661,8 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
 const RTL_LETTER = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
 
 function Contents({
-  pageCount, outline, tocComplete, lang, dir, ltrLang, original, transcript, allLoaded, loadingAll, onLoadAll, onPick,
-  mode, downloading, onDownloadTranscript,
+  pageCount, outline, tocComplete, lang, dir, ltrLang, original, allLoaded, loadingAll, onLoadAll, onPick,
+  mode, downloading, onDownloadTranscript, printing, onPrintTranscript,
 }: {
   pageCount: number | null;
   outline: TocEntry[];
@@ -603,13 +674,14 @@ function Contents({
   dir?: "ltr" | "rtl";
   ltrLang?: string;
   original: string | null;
-  transcript: string;
   allLoaded: boolean;
   loadingAll: boolean;
   onLoadAll: () => void;
   mode: ViewMode;
   downloading: boolean;
   onDownloadTranscript: () => void;
+  printing: boolean;
+  onPrintTranscript: () => void;
   onPick: (page: number, id: string, text: string) => void;
 }) {
   return (
@@ -643,10 +715,14 @@ function Contents({
               <Download aria-hidden="true" />
               Download transcript (HTML)
             </Button>
-            <a className={buttonVariants({ variant: "outline" })} href={transcript} target="_blank" rel="noopener">
-              <Printer aria-hidden="true" />
-              Print transcript (HTML)<span className="sr-only">, opens the printable transcript in a new tab</span>
-            </a>
+            {allLoaded ? (
+              <Button type="button" variant="outline" onClick={onPrintTranscript} disabled={printing || !pageCount}>
+                <Printer aria-hidden="true" />
+                Print transcript (HTML)
+              </Button>
+            ) : pageCount ? (
+              <p className="type-small text-muted-foreground">Printing is offered once the entire document is loaded.</p>
+            ) : null}
           </>
         ) : original ? (
           <>
@@ -709,12 +785,36 @@ function PageSkeleton({ height, label }: { height: number; label: string }) {
 
 const SHOW_SOURCE_LABEL = "Show on page";
 
-const PageCard = memo(function PageCard({ page, base, mode, lang, dir, html, count, contentWidth, canShowSource, onShowSource, onGoToPage, source, onBack }: {
+/**
+ * A transcript section that did not load: the card keeps its place, says so, and offers a retry.
+ * Only the section's first page is an alert, so a screen reader announces the failure once.
+ */
+function PageError({ height, label, first, onRetry }: { height: number; label: string; first: boolean; onRetry: () => void }) {
+  return (
+    <div role={first ? "alert" : undefined}
+         className={cn("flex flex-col items-start justify-center gap-3 overflow-hidden p-[clamp(1rem,4vw,2.25rem)]", CARD)}
+         style={{ height }}>
+      <p className="m-0 type-small">This section of the transcript did not load.</p>
+      <Button type="button" variant="outline" onClick={onRetry}>
+        <RotateCw aria-hidden="true" />
+        Try again<span className="sr-only"> for the section with page {label}</span>
+      </Button>
+    </div>
+  );
+}
+
+const PageCard = memo(function PageCard({ page, base, mode, lang, dir, html, count, contentWidth, chunkState, chunkHref, chunkFirst, onRetry, canShowSource, onShowSource, onGoToPage, source, onBack }: {
   page: ManifestPage; base: string; mode: ViewMode;
   /** The document's language and direction: the transcript is in it, the app chrome is not. */
   lang: string; dir: "ltr" | "rtl";
   html: string | undefined; count: number;
   contentWidth: number;
+  /** The load state of the chunk holding this page, and its href (for a retry). */
+  chunkState: ChunkState | undefined;
+  chunkHref: string | undefined;
+  /** True on the first page of its chunk: only that page's error box is an alert. */
+  chunkFirst: boolean;
+  onRetry: (href: string) => void;
   canShowSource: boolean;
   onShowSource: (page: number, nodeId: string, text: string) => void;
   /** A "#pN" link in the transcript jumps the viewer to page N. */
@@ -810,7 +910,12 @@ const PageCard = memo(function PageCard({ page, base, mode, lang, dir, html, cou
           ) : <p className={cn("m-0 p-6 text-muted-foreground italic", CARD)}>No image of this page.</p>}
         </>
       ) : html === undefined ? (
-        <PageSkeleton height={estimate - LABEL_PX} label={label} />
+        chunkState === "failed" && chunkHref ? (
+          <PageError height={estimate - LABEL_PX} label={label} first={chunkFirst}
+                     onRetry={() => onRetry(chunkHref)} />
+        ) : (
+          <PageSkeleton height={estimate - LABEL_PX} label={label} />
+        )
       ) : html.trim() ? (
         // Click delegation only: the injected buttons are the focusable controls.
         <div ref={body} data-transcript lang={lang} dir={dir} onClick={onTranscriptClick}

@@ -116,9 +116,10 @@ td .field, td fieldset.fields { margin-block: .15rem; }
 }
 .pg-label { color: var(--muted); font-size: .9rem; display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
 .chunk-stub { padding: 2rem 0; }
+.chunk-retry { margin: .5rem 0 2rem; }
 .chunk[aria-busy="true"] { opacity: .6; }
 
 @media print {
-  .skip, .toc, .pager, #load-all, .pg-label a { display: none; }
+  .skip, .toc, .pager, #load-all, .pg-label a, .chunk-retry { display: none; }
   .pg { content-visibility: visible; }
 }
