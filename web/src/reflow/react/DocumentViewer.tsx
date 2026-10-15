@@ -574,6 +574,7 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
                       html={pages[p.number]} count={manifest.pageCount} contentWidth={contentWidth}
                       canShowSource={!!pageSourceUrl}
                       onShowSource={showSource}
+                      onGoToPage={goTo}
                       source={source?.page === p.number ? source : null}
                       onBack={backToTranscript} />
           ))}
@@ -708,7 +709,7 @@ function PageSkeleton({ height, label }: { height: number; label: string }) {
 
 const SHOW_SOURCE_LABEL = "Show on page";
 
-const PageCard = memo(function PageCard({ page, base, mode, lang, dir, html, count, contentWidth, canShowSource, onShowSource, source, onBack }: {
+const PageCard = memo(function PageCard({ page, base, mode, lang, dir, html, count, contentWidth, canShowSource, onShowSource, onGoToPage, source, onBack }: {
   page: ManifestPage; base: string; mode: ViewMode;
   /** The document's language and direction: the transcript is in it, the app chrome is not. */
   lang: string; dir: "ltr" | "rtl";
@@ -716,6 +717,8 @@ const PageCard = memo(function PageCard({ page, base, mode, lang, dir, html, cou
   contentWidth: number;
   canShowSource: boolean;
   onShowSource: (page: number, nodeId: string, text: string) => void;
+  /** A "#pN" link in the transcript jumps the viewer to page N. */
+  onGoToPage: (page: number) => void;
   /** The section being shown on this page's image, if any. */
   source: SourceView | null;
   onBack: () => void;
@@ -753,6 +756,15 @@ const PageCard = memo(function PageCard({ page, base, mode, lang, dir, html, cou
   }, [html, mode, showButtons]);
 
   const onTranscriptClick = (e: React.MouseEvent) => {
+    // The default must not run: a "#pN" hash would replace the #reflow= that keeps this viewer open.
+    const link = (e.target as Element).closest<HTMLAnchorElement>("a[href^='#p']");
+    const href = link?.getAttribute("href") ?? "";
+    const target = /^#p\d+$/.test(href) ? parsePage(href.slice(2)) : null;
+    if (target) {
+      e.preventDefault();
+      onGoToPage(target);
+      return;
+    }
     const button = (e.target as Element).closest<HTMLElement>("[data-show-source]");
     const id = button?.dataset.showSource;
     if (!button || !id) return;
