@@ -35,9 +35,12 @@ from pathlib import Path
 from reflow.analyze.layout import (
     HEADING_ROLES,
     SPLIT_SOFT,
+    TERMINAL,
     _caption_for,
+    _ends_hyphenated,
     analyze,
     fix_heading_levels,
+    join_lines,
 )
 from reflow.analyze.table_evidence import RECALL_MIN, _text, compare
 from reflow.extract import PageContent
@@ -288,6 +291,50 @@ def merge(heuristic: list[Node], docling: list[Node], hard: set[int],
     return out
 
 
+def _open_sentence(text: str) -> bool:
+    """Whether a paragraph stops mid-sentence: a line-end hyphen, or no terminal punctuation
+    (layout.TERMINAL) at its end. A modal verb with no full stop ("…can register to use")
+    needs no test of its own: the join also requires the next paragraph to go on in lower
+    case, and that already tells the sentence goes on."""
+    t = text.rstrip()
+    return _ends_hyphenated(t) or not t.endswith(TERMINAL)
+
+
+def _joined(a: Node, b: Node, pages: list[int]) -> Node:
+    """`a` and `b` as one paragraph: a's id, page and bbox; the text joined by join_lines,
+    which applies the hyphen rule (and join_wrapped for the spacing)."""
+    why = [*a.attrs.get("why", []), "joined with the paragraph that continues on the next page"]
+    return Node(Role.P, id=a.id, page=a.page, bbox=a.bbox, text=join_lines([a.text, b.text]),
+                attrs={**a.attrs, "pages": pages, "why": why}, confidence=a.confidence,
+                source=a.source, facts=list(a.facts))
+
+
+def join_across_pages(nodes: list[Node], hard: set[int] | None = None) -> list[Node]:
+    """`nodes` (the flow, in order) with each paragraph that goes on across a page break
+    joined to its continuation: the last P of page n and the first P of page n+1, with
+    nothing between them in the flow, when the first does not end a sentence and the second
+    starts in lower case or the first ends with a hyphen. A chain of such pages joins into
+    one node, whose pages are all listed in attrs["pages"].
+
+    `hard` limits the joins to the pages Docling handled (routing.hard) and their neighbours:
+    the heuristic engine itself never splits these paragraphs. None means no limit. Nodes
+    with inline spans are left alone, since joining would move their offsets."""
+    out: list[Node] = []
+    for b in nodes:
+        a = out[-1] if out else None
+        if (a is not None and a.role == Role.P and b.role == Role.P and a.text and b.text
+                and a.page is not None and b.page is not None and not a.spans and not b.spans):
+            pages = a.attrs.get("pages", [a.page])
+            if (b.page == pages[-1] + 1
+                    and (hard is None or {pages[-1], b.page} & hard)
+                    and _open_sentence(a.text)
+                    and (_ends_hyphenated(a.text) or b.text.lstrip()[:1].islower())):
+                out[-1] = _joined(a, b, [*pages, b.page])
+                continue
+        out.append(b)
+    return out
+
+
 def analyze_hybrid(pdf: Path, pages: list[PageContent], tables: dict[int, list[TableData]],
                    page_infos: list[PageInfo], *, device: str = "cuda",
                    converter=None) -> tuple[list[Node], Routing]:
@@ -306,5 +353,6 @@ def analyze_hybrid(pdf: Path, pages: list[PageContent], tables: dict[int, list[T
         if n.role in HEADING_ROLES and "style_level" in n.attrs:
             n.role = HEADING_ROLES[n.attrs["style_level"] - 1]
     nodes = merge(heuristic, docling, set(routing.hard), routing.decisions)
+    nodes = join_across_pages(nodes, set(routing.hard))
     fix_heading_levels(nodes)
     return nodes, routing
