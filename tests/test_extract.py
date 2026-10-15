@@ -340,3 +340,38 @@ def test_a_surrogate_pair_joins_into_one_character():
     assert join_surrogates(0x0041, 0xDC3A) is None
 
 
+
+
+def test_page_lines_of_p17_match_the_recorded_baseline():
+    """The first 20 pages of Publication 17, as `page_lines` read them before the per-run
+    caching of font, angle, size and ink: every field of every line is the same."""
+    import dataclasses
+    import json
+    from pathlib import Path
+
+    import pypdfium2 as pdfium
+    import pytest
+
+    from reflow.extract import _GlyphNames, page_lines
+
+    root = Path(__file__).parent
+    pdf = root.parent / "samples" / "p17.pdf"
+    if not pdf.exists():
+        pytest.skip("samples/p17.pdf is not present")
+    expected = json.loads((root / "fixtures" / "p17-lines-20.json").read_text())
+    doc, glyphs, got = pdfium.PdfDocument(pdf), _GlyphNames(pdf), []
+    try:
+        for i in range(20):
+            page = doc[i]
+            try:
+                for line in page_lines(page, i + 1, glyphs):
+                    d = dataclasses.asdict(line)
+                    d["bbox"] = list(d["bbox"])
+                    got.append(d)
+            finally:
+                page.close()
+    finally:
+        glyphs.close()
+        doc.close()
+    assert len(got) == len(expected)
+    assert [d for d, e in zip(got, expected) if d != e] == []
