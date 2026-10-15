@@ -171,8 +171,10 @@ def _add_list_item(nodes: list[Node], item: Any, page, bbox, text: str) -> None:
     parent = getattr(getattr(item, "parent", None), "cref", None)
     li = _node(Role.LI, page, bbox, text, marker=marker)
     last = nodes[-1] if nodes else None
-    if not (last and last.role == Role.LIST and last.attrs.get("parent") == parent
-            and last.attrs.get("ordered") == ordered):
+    # A list is split at a page break: its container page decides where its items render, so
+    # a continuation starts a new list on its own page. Its printed markers keep the numbering.
+    if not (last and last.role == Role.LIST and last.page == page
+            and last.attrs.get("parent") == parent and last.attrs.get("ordered") == ordered):
         last = Node(Role.LIST, page=page, bbox=bbox, confidence=CONF_DOCLING,
                     source=Source.DOCLING, attrs={"ordered": ordered, "parent": parent})
         nodes.append(last)
