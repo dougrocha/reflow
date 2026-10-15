@@ -367,6 +367,37 @@ def test_a_header_less_schedule_missing_a_year_column_is_not_a_table():
     assert aligned_tables(1, lines, PAGE_WIDTH) == []
 
 
+
+def _one_figure_row_under_years(heads=("2023 actual", "2024 est.", "2025 est.")):
+    """Budget p458 (Employment Summary): a header of year labels over one row of figures, with
+    a code and a label. Each year column holds one figure."""
+    lines = [_text(36.0, 100.0, "Identification code 075–0139–0–1–551", size=6.0)]
+    for h, (x0, x1) in zip(heads, ((208.5, 233.8), (244.3, 263.9), (277.3, 296.9))):
+        lines.append(Line(1, (x0, 100.0, x1, 106.0), h, 6.0, False, False, "Helvetica"))
+    # The code and the label are separate segments, as the extractor reads them: the code is a
+    # figure-like cell, so the label's column has to come from the schedule's stub heading.
+    lines.append(_text(36.0, 110.0, "1001", size=6.5))
+    lines.append(Line(1, (52.5, 110.0, 201.0, 116.5),
+                      "Direct civilian full-time equivalent employment " + "." * 20,
+                      6.5, False, False, "Helvetica"))
+    for v, r in zip(("1,012", "982", "879"), (234.0, 267.0, 300.0)):
+        lines.append(_text(0, 110.0, v, right=r))
+    return lines
+
+
+def test_a_year_heading_over_one_row_of_figures_is_a_four_column_schedule():
+    [table] = aligned_tables(1, _one_figure_row_under_years(), PAGE_WIDTH)
+    assert table.header_rows == 1
+    assert table.rows == [
+        ["Identification code 075–0139–0–1–551", "2023 actual", "2024 est.", "2025 est."],
+        ["1001 Direct civilian full-time equivalent employment", "1,012", "982", "879"],
+    ]
+
+
+def test_one_row_of_figures_under_non_year_headings_is_not_a_table():
+    lines = _one_figure_row_under_years(heads=("Current", "Enacted", "Request"))
+    assert aligned_tables(1, lines, PAGE_WIDTH) == []
+
 # --- rows read as one line, and ruled tables that lose lines ------------------------------
 
 def _line_at(x0, top, text, size=9.0, x1=None):
