@@ -13,6 +13,10 @@
 // JS and CSS) and DOMContentLoaded of the transcript page. Transfer over the 200 KB budget fails
 // the run; DOMContentLoaded is reported only.
 //
+// The total transfer of the transcript page (every response it loads, JS and CSS included, by
+// resource type) is measured too, and reported against the same 200 KB number. It does not
+// fail the run yet: the viewer diet that brings it under budget is a later unit.
+//
 // Exit codes: 0 no serious or critical violations and no transfer over budget; 1 otherwise
 // (or when a page could not be scanned); 2 the base is not a reflow server; 64 bad arguments.
 //
@@ -52,6 +56,9 @@ type PageResult = {
   error?: string;
 };
 
+// Body bytes of the responses a page loaded, by resource type ("document", "script", ...).
+type Transfer = { requests: number; totalBytes: number; byType: Record<string, number> };
+
 type DocResult = {
   slug: string;
   title: string;
@@ -65,6 +72,10 @@ type DocResult = {
     chunkHref: string;
     withinBudget: boolean;
     domContentLoadedMs: number | null;
+    // Total transfer of the transcript page, reported only (not part of the exit code).
+    totalTransferBytes: number | null;
+    totalTransfer: Transfer | null;
+    totalWithinBudget: boolean | null;
   };
 };
 
@@ -138,22 +149,50 @@ function toViolations(raw: Awaited<ReturnType<AxeBuilder["analyze"]>>["violation
   }));
 }
 
+// Sizes every response the page loads, as sent on the wire (body bytes, as for the HTML budget).
+// The returned function waits for the responses seen so far and gives their sum; a response
+// still open at that point is not counted.
+function trackTransfer(page: Page): () => Promise<Transfer> {
+  const pending: Promise<void>[] = [];
+  const transfer: Transfer = { requests: 0, totalBytes: 0, byType: {} };
+  page.on("response", (res) => {
+    pending.push(
+      res.finished().then(async (err) => {
+        if (err) return; // the request failed: no body was transferred
+        const req = res.request();
+        const { responseBodySize } = await req.sizes();
+        const type = req.resourceType();
+        transfer.requests++;
+        transfer.totalBytes += responseBodySize;
+        transfer.byType[type] = (transfer.byType[type] ?? 0) + responseBodySize;
+      }).catch(() => {}),
+    );
+  });
+  return async () => {
+    await Promise.allSettled(pending);
+    return transfer;
+  };
+}
+
 async function scanPage(
   browser: Browser,
   base: string,
   path: string,
   waitFor?: string,
-): Promise<{ result: PageResult; dcl: number | null }> {
+): Promise<{ result: PageResult; dcl: number | null; transfer: Transfer | null }> {
   const url = `${base}${path}`;
   // A fresh context per page: no cache or storage carries over between documents.
   const context: BrowserContext = await browser.newContext();
   const page: Page = await context.newPage();
   const result: PageResult = { path, url, violations: [], passes: 0, incomplete: 0 };
+  const snapshotTransfer = trackTransfer(page);
   let dcl: number | null = null;
+  let transfer: Transfer | null = null;
   try {
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT_MS });
     if (waitFor) await page.waitForSelector(waitFor, { timeout: READY_TIMEOUT_MS });
     await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
+    transfer = await snapshotTransfer();
     dcl = await page.evaluate(() => {
       const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
       return nav ? nav.domContentLoadedEventEnd : null;
@@ -167,7 +206,7 @@ async function scanPage(
   } finally {
     await context.close();
   }
-  return { result, dcl };
+  return { result, dcl, transfer };
 }
 
 // Bytes of the response body as sent on the wire (gzip if the server compresses), so the
@@ -246,16 +285,26 @@ async function main() {
       const budget = await budgetOf(args.base, doc);
       const count = pages.reduce((n, p) => n + p.violations.length, 0);
       const passed = pages.map((p) => `${p.path} ${p.passes} passed/${p.incomplete} incomplete`).join("; ");
+      const total = transcript.transfer;
+      const totalWithinBudget = total ? total.totalBytes < TRANSFER_BUDGET_BYTES : null;
       results.push({
         slug: doc.slug,
         title: manifest.title,
         status: "checked",
         pages,
-        budget: { ...budget, domContentLoadedMs: transcript.dcl === null ? null : Math.round(transcript.dcl) },
+        budget: {
+          ...budget,
+          domContentLoadedMs: transcript.dcl === null ? null : Math.round(transcript.dcl),
+          totalTransferBytes: total?.totalBytes ?? null,
+          totalTransfer: total,
+          totalWithinBudget,
+        },
       });
       console.log(
         `${doc.slug}: ${count} violation(s) across ${pages.length} page(s); ` +
-          `transfer ${kb(budget.transferBytes)}${budget.withinBudget ? "" : " OVER BUDGET"}; ` +
+          `html transfer ${kb(budget.transferBytes)}${budget.withinBudget ? "" : " OVER BUDGET"}; ` +
+          `total transfer ${total ? kb(total.totalBytes) : "n/a"}` +
+          `${totalWithinBudget === false ? " over budget (reported only)" : ""}; ` +
           `DCL ${transcript.dcl === null ? "n/a" : Math.round(transcript.dcl) + " ms"}` +
           (pages.some((p) => p.error) ? "; SCAN ERROR" : "") +
           `\n  axe: ${passed}`,
@@ -303,7 +352,7 @@ async function main() {
   for (const p of scanErrors) console.log(`  ${p.path}: ${p.error}`);
   console.log(`Serious or critical violations: ${severe.length}`);
 
-  console.log("\nBudgets (SPEC §6; transfer is HTML only, as served; DCL informational):");
+  console.log("\nBudgets (SPEC §6; HTML transfer is enforced, total transfer is reported only; DCL informational):");
   for (const r of results) {
     if (!r.budget) continue;
     const b = r.budget;
@@ -311,6 +360,20 @@ async function main() {
       `  ${r.slug}: shell ${kb(b.shellBytes)} + first chunk ${b.chunkHref} ${kb(b.chunkBytes)} = ${kb(b.transferBytes)} ` +
         `(budget 200 KB, ${b.withinBudget ? "ok" : "OVER"}); DCL ${b.domContentLoadedMs ?? "n/a"} ms`,
     );
+    if (b.totalTransfer) {
+      const t = b.totalTransfer;
+      const byType = Object.entries(t.byType)
+        .sort((x, y) => y[1] - x[1])
+        .map(([type, n]) => `${type} ${kb(n)}`)
+        .join(", ");
+      console.log(
+        `  ${r.slug}: total transfer ${kb(t.totalBytes)} in ${t.requests} request(s) ` +
+          `(${byType || "none"}) ` +
+          (b.totalWithinBudget ? "within 200 KB" : "over budget (reported only)"),
+      );
+    } else {
+      console.log(`  ${r.slug}: total transfer n/a (transcript page did not load)`);
+    }
   }
 
   if (args.json) {
@@ -326,6 +389,10 @@ async function main() {
         seriousOrCritical: severe.length,
         scanErrors: scanErrors.length,
         overBudget: overBudget.map((r) => r.slug),
+        // Reported only; not part of the exit code until the viewer diet lands.
+        totalOverBudget: results
+          .filter((r) => r.budget?.totalWithinBudget === false)
+          .map((r) => r.slug),
       },
     };
     writeFileSync(args.json, JSON.stringify(out, null, 2) + "\n");
