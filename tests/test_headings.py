@@ -364,3 +364,25 @@ def test_a_bold_label_with_no_number_beside_it_is_still_a_heading():
     label = Block([line(100, "Getting Tax Forms", size=8.0, bold=True)])
     body = Block([line(112, "The IRS publishes forms and publications every year.", size=8.0)])
     assert heading([label, body], body=8.0) == (8.0, True)
+
+
+def test_a_chapter_numeral_set_above_its_title_is_one_heading():
+    # p17 p94: "10." set alone in display type, over "Standard Deduction" at the same left edge
+    numeral = Block([line(100, "10.", size=18.0, bold=True, x0=42.0, width=20)])
+    title = Block([line(123, "Standard Deduction", size=18.0, bold=True, x0=42.0, width=150)])
+    blocks = joined([numeral, title], body=8.0)
+    assert len(blocks) == 1
+    assert blocks[0].text == "10. Standard Deduction"
+    assert heading(blocks, body=8.0) == (18.0, True)
+
+
+def test_a_list_number_hanging_left_of_its_text_is_not_joined_to_it():
+    number = Block([line(100, "1.", size=18.0, bold=True, x0=72.0, width=12)])
+    item = Block([line(123, "Who should itemize", size=18.0, bold=True, x0=90.0, width=150)])
+    assert len(joined([number, item], body=8.0)) == 2
+
+
+def test_a_chapter_numeral_with_body_text_under_it_is_not_joined():
+    numeral = Block([line(100, "10.", size=18.0, bold=True, x0=42.0, width=20)])
+    text = Block([line(123, "This chapter discusses the standard deduction.", size=8.0, x0=42.0)])
+    assert len(joined([numeral, text], body=8.0)) == 2

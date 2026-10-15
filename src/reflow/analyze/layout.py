@@ -2029,6 +2029,27 @@ def _wrap_kind(top: Block, nxt: Block, body: float, blocks: list[Block],
     return None
 
 
+CHAPTER_NUMERAL = re.compile(r"^\d{1,2}\.$")  # a chapter number set alone on its line: "10."
+
+
+def _numeral_joins(top: Block, nxt: Block, body: float, blocks: list[Block],
+                   ruled: Sequence[BBox]) -> bool:
+    """Whether `top` is a chapter numeral set alone above the title `nxt` that starts at the same
+    left edge ("10." over "Standard Deduction"): the two are one heading. The numeral is set in
+    display type and the title sits under it within a line of the numeral. A list number hangs
+    to the left of its text and so never overlaps it; a bare number with no title is no heading."""
+    if len(top.lines) != 1 or not CHAPTER_NUMERAL.match(top.text.strip()):
+        return False
+    if top.size < body * HEADING_SCALE:
+        return False
+    gap = nxt.first.top - top.lines[-1].bottom
+    if not 0 <= gap <= top.size:
+        return False
+    if not (nxt.first.x0 < top.lines[-1].x1 and top.first.x0 < nxt.first.x1):
+        return False
+    return _heading_style(nxt, body, blocks, ruled, False)[0] is not None
+
+
 def join_wrapped_headings(blocks: list[Block], body: float,
                           ruled: Sequence[BBox] = ()) -> list[Block]:
     """Join the blocks that one heading candidate runs into (see _is_wrap). A joined index
@@ -2038,6 +2059,9 @@ def join_wrapped_headings(blocks: list[Block], body: float,
     i = 0
     while i < len(blocks) - 1:
         top, nxt = blocks[i], blocks[i + 1]
+        if _numeral_joins(top, nxt, body, blocks, ruled):
+            blocks[i:i + 2] = [Block(top.lines + nxt.lines, why=top.why)]
+            continue  # the joined block may take another line
         if (kind := _wrap_kind(top, nxt, body, blocks, ruled, indexy)) is not None:
             blocks[i:i + 2] = [Block(top.lines + nxt.lines, why=top.why, entry=kind == "index")]
             continue  # the joined block may take another line
