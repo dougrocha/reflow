@@ -3,10 +3,16 @@
 from __future__ import annotations
 
 import hashlib
+import shutil
 from pathlib import Path
 from typing import Any
 
 import pikepdf
+
+# Policy for a PDF whose owner forbids text extraction (design open question 1, issue #44).
+# True: refuse unless the caller passes --allow-restricted; with the flag, convert and record a
+# fact. False: convert every such PDF and record the fact. This is the one place to flip it.
+REFUSE_RESTRICTED = True
 
 
 def sha256_file(path: Path) -> str:
@@ -64,6 +70,28 @@ def read_meta(pdf: pikepdf.Pdf) -> dict[str, Any]:
 def open_pdf(path: Path, password: str = "") -> pikepdf.Pdf:
     """Open (and implicitly repair) a PDF. Raises pikepdf.PasswordError if locked."""
     return pikepdf.open(path, password=password)
+
+
+def extraction_allowed(pdf: pikepdf.Pdf) -> bool:
+    """False when the PDF's owner has set the permission that forbids text extraction."""
+    return bool(pdf.allow.extract)
+
+
+def restricted_action(allows_extract: bool, allow_restricted: bool) -> str:
+    """Decide what to do with a PDF, using REFUSE_RESTRICTED for a restricted one.
+
+    Returns "proceed" (extraction permitted), "flag" (convert and record an
+    extract-forbidden fact) or "refuse" (stop before extracting)."""
+    if allows_extract:
+        return "proceed"
+    if allow_restricted or not REFUSE_RESTRICTED:
+        return "flag"
+    return "refuse"
+
+
+def publish_original(src: Path, dst: Path) -> None:
+    """Copy the input to `dst` byte for byte: the reader's copy of the document as supplied."""
+    shutil.copyfile(src, dst)
 
 
 def normalize(src: Path, dst: Path, password: str = "") -> None:
