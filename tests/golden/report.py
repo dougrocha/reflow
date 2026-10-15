@@ -49,7 +49,7 @@ def main(argv: list[str] | None = None) -> int:
             continue
         for a in spec.assertions:
             try:
-                run_check(a, pg, lambda: pdf)
+                run_check(a, pg, lambda: pdf, doc.shell)
                 ok, msg = True, ""
             except CheckFailed as e:
                 ok, msg = False, str(e)

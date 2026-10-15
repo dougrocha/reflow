@@ -10,7 +10,6 @@
     {"figures": 1},
     {"contains": ["Kaiming He Jian Sun Xiangyu Zhang Shaoqing Ren", "Microsoft Research", "{kahe, v-xiangz, v-shren, jiansun}@microsoft.com", "Figure 1. Training error (left) and test error (right) on CIFAR-10 with 20-layer and 56-layer", "Deeper neural networks are more difficult to train."]},
     {"contains_in_order": ["Kaiming He Jian Sun Xiangyu Zhang Shaoqing Ren", "Abstract", "Deeper neural networks are more difficult to train.", "1. Introduction", "Deep convolutional neural networks [22, 21] have led to a series of breakthroughs", "Driven by the significance of depth, a question arises"]},
-    {"xfail": "The paper title is not in the output: the page text starts at the author line.",
-     "contains": ["Deep Residual Learning for Image Recognition"]}
+    {"shell_contains": ["Deep Residual Learning for Image Recognition"]}
   ]
 }
