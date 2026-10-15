@@ -1079,6 +1079,29 @@ def test_a_wrapped_index_entry_is_one_item(tmp_path):
     assert index.children[1].text == "Benefits from previous employer's plan 80"
 
 
+def test_a_wrapped_index_entry_whose_last_word_has_a_leader_is_one_item(tmp_path):
+    # budget p1285: the title wraps, and its last word carries the dot leader and page label on
+    # the line below, at the hanging indent. The leader line is not an entry of its own.
+    entries = [(30, 100, "Nonproliferation, Antiterrorism, Demining, and Related"),
+               (36, 110, "Programs" + "." * 40 + " 777")]
+    entries += [(30, 130 + 10 * k, f"Entry number {k} {40 + k}") for k in range(9)]
+    nodes = layout(tmp_path, [_index(entries)])
+    (index,) = [n for n in nodes if n.role == Role.LIST]
+    assert len(index.children) == 10
+    assert index.children[0].text.startswith(
+        "Nonproliferation, Antiterrorism, Demining, and Related Programs")
+    assert index.children[1].text == "Entry number 0 40"
+
+
+def test_a_leader_line_under_an_entry_with_a_page_label_is_its_own_entry(tmp_path):
+    # The entry above already ends in its page label, so the indented leader line starts a new one.
+    entries = [(30, 100, "Losses 23"), (36, 110, "Programs" + "." * 40 + " 777")]
+    entries += [(30, 130 + 10 * k, f"Entry number {k} {40 + k}") for k in range(9)]
+    nodes = layout(tmp_path, [_index(entries)])
+    items = [c.text for n in nodes if n.role == Role.LIST for c in n.children]
+    assert items[:2] == ["Losses 23", "Programs"]
+
+
 def test_lettered_sub_items_nest_under_their_number(tmp_path):
     # p17 p25: 8. with lettered a./b. indented under it, then 9. with its own a./b.
     nodes = layout(tmp_path, [[
