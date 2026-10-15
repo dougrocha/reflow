@@ -22,13 +22,13 @@ from pathlib import Path
 from jinja2 import Environment, PackageLoader, select_autoescape
 from markupsafe import Markup, escape
 
+from reflow.analyze import confidence, review
 from reflow.model import Document, Node, Role
 from reflow.render.language import (
     document_language,
     is_ltr_text,
     is_rtl_text,
     ltr_block_language,
-    resolve_language,
 )
 from reflow.render.pages import page_filename
 
@@ -40,7 +40,6 @@ TARGET_BYTES = 150_000
 # Headings up to this level appear in the inline contents; toc.json has all of them.
 TOC_DEPTH = 3
 TOC_MAX_INLINE = 400  # past this many entries, inline contents only lists h2
-REVIEW_THRESHOLD = 0.5
 
 HEADINGS = {Role.H1: 1, Role.H2: 2, Role.H3: 3, Role.H4: 4, Role.H5: 5, Role.H6: 6}
 # Roman numerals up to 39 (the list markers the layout reads: "i" to "xxxix").
@@ -543,46 +542,9 @@ def make_manifest(doc: Document, title: str, lang: str, rtl: bool, chunks: list[
 
 
 def review_items(doc: Document) -> list[dict]:
-    """Things a person should look at. Nothing here blocks publishing.
-
-    severity "error": something is missing that a person has to add (a figure with no
-    alt text).
-    severity "warning": present but worth checking (suggested alt text from the optional
-    local model, low-confidence structure).
-    """
-    items = []
-    sizes = {p.number: [p.width, p.height] for p in doc.pages}
-    for node in doc.root.walk():
-        if node.role == Role.ARTIFACT:
-            continue
-        needs, warn = node.attrs.get("needs"), node.attrs.get("warn")
-        if needs:
-            severity = "error"
-        elif warn or node.confidence < REVIEW_THRESHOLD:
-            severity = "warning"
-        else:
-            continue
-        item = {"id": node.id, "severity": severity, "role": node.role.value,
-                "page": node.page, "confidence": node.confidence, "source": node.source.value,
-                "needs": needs, "warn": warn, "text": (node.text or "")[:200],
-                # Where to draw it: [x0, top, x1, bottom] in points, and the page size.
-                "bbox": list(node.bbox) if node.bbox else None,
-                "pageSize": sizes.get(node.page)}
-        if node.role == Role.FIGURE:
-            item["alt"] = node.attrs.get("alt")
-            item["description"] = node.attrs.get("description")
-        items.append(item)
-    # The document-level language decision, when the text overrode or filled in the /Lang.
-    choice = resolve_language(doc)
-    if choice.issue:
-        items.append({"id": doc.root.id, "severity": "warning", "role": "doc", "page": None,
-                      "confidence": 1.0, "source": "heuristic", "needs": None,
-                      "warn": choice.issue,
-                      "text": (f"The PDF's language is {choice.declared or 'not set'}; "
-                               f"the text reads as {choice.detected}. Published as "
-                               f"{choice.tag}. Check the document language."),
-                      "bbox": None, "pageSize": None})
-    return items
+    """Things a person should look at. Nothing here blocks publishing."""
+    confidence.apply(doc)
+    return review.items(doc)
 
 
 def _nest(entries: list[dict]) -> list[dict]:

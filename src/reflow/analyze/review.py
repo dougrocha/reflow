@@ -22,28 +22,126 @@ from __future__ import annotations
 
 from typing import Any
 
-from reflow.model import Document, Fact, Node
+from reflow.analyze.confidence import CODES, score
+from reflow.model import Document, Fact, Node, Role
+from reflow.render.language import resolve_language
 
 ReviewItem = dict[str, Any]
 
+# The old short names of the error codes, kept in `needs` for one phase.
+NEEDS_NAMES = {"alt-missing": "alt", "label-missing": "label", "ocr-missing": "ocr",
+               "title-suspect": "title", "extract-forbidden": "extract"}
+LOW_CONFIDENCE = "low-confidence"
+
+
+def _severity(fact: Fact) -> str | None:
+    return CODES[fact.code].severity
+
+
+def _worst(facts: list[Fact]) -> Fact | None:
+    """The first error fact, else the first warning fact, else None."""
+    for wanted in ("error", "warning"):
+        for fact in facts:
+            if _severity(fact) == wanted:
+                return fact
+    return None
+
+
+def _compat(facts: list[Fact]) -> tuple[str | None, str | None]:
+    """The `needs` and `warn` fields of the old shape, from a ledger."""
+    needs = next((f.code for f in facts if _severity(f) == "error"), None)
+    warn = next((f.code for f in facts if _severity(f) == "warning"), None)
+    return (NEEDS_NAMES.get(needs) if needs else None), warn
+
 
 def items(doc: Document) -> list[ReviewItem]:
-    """Every review item of the document, in document order: document items first, then
-    pages and nodes in page order. Requires confidence.apply to have run (every node has a
-    "prior" fact); raises RuntimeError otherwise, so the two can't drift apart."""
-    # TODO(U3): doc facts → items; for page in doc.pages: page facts → items; for node in
-    # doc.root.walk(): skip ARTIFACT; severities = [CODES[f.code] for f in node.facts];
-    # worst = error > warning; include when worst or score(...).below(node.role).
-    raise NotImplementedError("phase-next U3: review.items")
+    """Every review item of the document: document items first, then, page by page, the
+    page's own item followed by its nodes' items in document order. Requires
+    confidence.apply to have run (every node has a "prior" fact); raises RuntimeError
+    otherwise, so the two can't drift apart."""
+    sizes = {p.number: [p.width, p.height] for p in doc.pages}
+    out: list[ReviewItem] = []
+
+    for fact in doc.root.facts:
+        if _severity(fact):
+            out.append(_fact_item(doc.root.id, "doc", None, None, fact))
+    choice = resolve_language(doc)
+    if choice.issue and not any(f.code == choice.issue for f in doc.root.facts):
+        text = (f"The PDF's language is {choice.declared or 'not set'}; the text reads as "
+                f"{choice.detected}. Published as {choice.tag}. Check the document language.")
+        out.append({"id": doc.root.id, "severity": CODES[choice.issue].severity,
+                    "role": "doc", "page": None, "confidence": 1.0, "source": "heuristic",
+                    "needs": None, "warn": choice.issue, "label": CODES[choice.issue].label,
+                    "reasons": [], "text": text, "bbox": None, "pageSize": None})
+
+    paged: list[tuple[int, int, ReviewItem]] = []   # (page, 0 page item / 1 node, item)
+    for page in doc.pages:
+        severe = [f for f in page.facts if _severity(f)]
+        if severe:
+            item = _fact_item(f"page:{page.number}", "page", page.number,
+                              sizes[page.number], _worst(severe))
+            item["needs"], item["warn"] = _compat(severe)
+            item["reasons"] = [CODES[f.code].label for f in severe]
+            paged.append((page.number, 0, item))
+
+    current = 0
+    page_facts = {p.number: p.facts for p in doc.pages}
+    for node in doc.root.walk():
+        if node is doc.root or node.role == Role.ARTIFACT:
+            continue
+        if node.page is not None:
+            current = node.page
+        if not any(f.code == "prior" for f in node.facts):
+            raise RuntimeError(f"node {node.id} has no prior fact: run confidence.apply first")
+        result = score(node.facts, page_facts.get(node.page, ()))
+        worst = _worst(node.facts)
+        if worst is None and not result.below(node.role):
+            continue
+        paged.append((current, 1, item_for(node, sizes.get(node.page), worst,
+                                           list(result.reasons))))
+    paged.sort(key=lambda entry: entry[:2])   # stable: nodes keep document order
+    return out + [item for _, _, item in paged]
+
+
+def _fact_item(item_id: str, role: str, page: int | None, size: list[float] | None,
+               fact: Fact | None) -> ReviewItem:
+    """An item for a document or page fact."""
+    assert fact is not None
+    spec = CODES[fact.code]
+    needs, warn = _compat([fact])
+    return {"id": item_id, "severity": spec.severity, "role": role, "page": page,
+            "confidence": 1.0, "source": fact.source.value, "needs": needs, "warn": warn,
+            "label": spec.label, "reasons": [], "text": fact.detail or spec.label,
+            "bbox": None, "pageSize": size}
 
 
 def item_for(node: Node, page_size: list[float] | None, worst: Fact | None,
              reasons: list[str]) -> ReviewItem:
-    """One node's item (see the module docstring for the shape)."""
-    raise NotImplementedError("phase-next U3: review.item_for")
+    """One node's item (see the module docstring for the shape). `worst` is the fact that
+    makes it an item; None means the score fell below the role's threshold."""
+    if worst is None:
+        severity, label = "warning", CODES[LOW_CONFIDENCE].label
+        needs, warn = None, LOW_CONFIDENCE
+    else:
+        severity, label = _severity(worst), CODES[worst.code].label
+        needs, warn = _compat(node.facts)
+        if severity == "warning" and warn is None:
+            warn = worst.code
+    item: ReviewItem = {
+        "id": node.id, "severity": severity, "role": node.role.value, "page": node.page,
+        "confidence": node.confidence, "source": node.source.value, "needs": needs,
+        "warn": warn, "label": label, "reasons": reasons, "text": (node.text or "")[:200],
+        # Where to draw it: [x0, top, x1, bottom] in points, and the page size.
+        "bbox": list(node.bbox) if node.bbox else None, "pageSize": page_size}
+    if node.role == Role.FIGURE:
+        item["alt"] = node.attrs.get("alt")
+        item["description"] = node.attrs.get("description")
+    return item
 
 
 def summary(review: list[ReviewItem]) -> dict[str, int]:
     """{"errors": n, "warnings": n, "pages": distinct pages with an item} for the CLI and
     the conversion summary."""
-    raise NotImplementedError("phase-next U3: review.summary")
+    return {"errors": sum(r["severity"] == "error" for r in review),
+            "warnings": sum(r["severity"] == "warning" for r in review),
+            "pages": len({r["page"] for r in review if r["page"] is not None})}
