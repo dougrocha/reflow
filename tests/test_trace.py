@@ -39,6 +39,17 @@ def test_break_reason_names_each_break():
     assert break_reason(prev, line(112, text="• first item")) == "starts with a list marker"
 
 
+def test_a_bold_word_split_by_its_hyphen_does_not_end_the_paragraph_on_the_weight_change():
+    # "de-" ends a bold line and "duction." carries the word on in the body weight: one word,
+    # one paragraph. A weight change after a line that does not end in a hyphen, or before a
+    # capitalised line, still starts a new block.
+    bold_split = line(100, "Standard deduc-", bold=True)
+    assert break_reason(bold_split, line(112, "tion amounts for 2025")) is None
+    assert break_reason(line(100, "Standard deduction", bold=True),
+                        line(112, "amounts for 2025")) == "bold changes"
+    assert break_reason(bold_split, line(112, "Tion amounts for 2025")) == "bold changes"
+
+
 # --- heading_decision: same styles as heading_style, plus a reason -------------------------
 
 def test_heading_decision_matches_heading_style_and_gives_reasons():
