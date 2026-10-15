@@ -47,8 +47,6 @@ def test_code_registry_is_well_formed():
 
 def test_scaffold_is_not_implemented_yet():
     with pytest.raises(NotImplementedError):
-        confidence.score([])
-    with pytest.raises(NotImplementedError):
         Document(root=Node(Role.DOC)).flow()
 
 

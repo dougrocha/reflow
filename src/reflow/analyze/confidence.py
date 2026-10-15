@@ -7,7 +7,7 @@ so the ledger is complete, and the published confidence is a function of the who
 
     confidence = clamp(prior + Σ CODES[f.code].weight for f in facts, 0, 1)
 
-Per-role thresholds replace the single REVIEW_THRESHOLD. The registry below is also the
+Per-role thresholds replace the single global review threshold. The registry below is also the
 one source of the review labels and severities, so web/src/lib/review.ts no longer keeps
 its own list: review.json carries `label`.
 
@@ -18,9 +18,11 @@ single digits. Tune `weight` and `ROLE_THRESHOLD` against that test.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
+from reflow.analyze.layout import UNHELD_WHY
 from reflow.model import Document, Fact, Node, Role, Source
 
 Severity = Literal["error", "warning"]
@@ -82,6 +84,8 @@ CODES: dict[str, CodeSpec] = {
     "language-mismatch": CodeSpec("Document language contradicts the text", 0.0,
                                   "warning", "doc"),
     "block-language": CodeSpec("Block in another language", 0.0, None),
+    # derived by review.items, never appended to a ledger
+    "low-confidence": CodeSpec("Low-confidence structure", 0.0, None),
 }
 
 # Below these, a node is a review item even with no severity-bearing fact. Structure that
@@ -111,38 +115,99 @@ class Score:
 
 def prior_fact(node: Node) -> Fact:
     """The engine's constructor confidence, as the first Fact of the ledger."""
-    # TODO(U3): Fact("prior", node.source, f"{node.source.value} prior", {"value": node.confidence})
-    raise NotImplementedError("phase-next U3: confidence.prior_fact")
+    return Fact("prior", node.source, f"{node.source.value} prior",
+                {"value": round(node.confidence, 3)})
 
 
-def score(facts: list[Fact], page_facts: list[Fact] = ()) -> Score:
+def score(facts: Sequence[Fact], page_facts: Sequence[Fact] = ()) -> Score:
     """The published confidence from a node's facts (and its page's, whose weights apply
     to every node on the page). Raises KeyError for a code missing from CODES."""
-    # TODO(U3): prior = the "prior" fact's data["value"] (1.0 if none); value = prior +
-    # Σ weights; clamp; reasons = labels of non-zero-weight facts by |weight| desc.
-    raise NotImplementedError("phase-next U3: confidence.score")
+    prior = 1.0
+    seen_prior = False
+    total = 0.0
+    moved: list[tuple[float, str, str]] = []
+    for fact in (*facts, *page_facts):
+        spec = CODES[fact.code]
+        if fact.code == "prior":
+            if not seen_prior:
+                seen_prior = True
+                prior = float(fact.data.get("value", 1.0))
+            continue
+        total += spec.weight
+        if spec.weight:
+            moved.append((-abs(spec.weight), fact.code, spec.label))
+    moved.sort(key=lambda m: (m[0], m[1]))
+    value = round(min(1.0, max(0.0, prior + total)), 6)   # no float noise at a threshold
+    return Score(value, tuple(label for _, _, label in moved))
 
 
 def apply(doc: Document) -> dict[str, int]:
     """Set `node.confidence` on every node from its ledger. The only writer of confidence
     after the engines ran. Idempotent: a node that already has a "prior" fact keeps it.
     Returns the count of nodes per role that fell below their threshold."""
-    # TODO(U3): for node in doc.root.walk(): ensure prior_fact; node.confidence =
-    # score(node.facts, page_facts_of(node.page)).value.
-    raise NotImplementedError("phase-next U3: confidence.apply")
+    page_facts = {p.number: p.facts for p in doc.pages}
+    below: dict[str, int] = {}
+    for node in doc.root.walk():
+        if node is doc.root:
+            continue
+        if not any(f.code == "prior" for f in node.facts):
+            node.facts.insert(0, prior_fact(node))
+        node.facts.extend(legacy_facts(node))
+        result = score(node.facts, page_facts.get(node.page, ()))
+        node.confidence = result.value
+        if node.role != Role.ARTIFACT and result.below(node.role):
+            below[node.role.value] = below.get(node.role.value, 0) + 1
+    return below
+
+
+SOFT_COLUMNS_PREFIX = "reading order: columns (soft gutter"
+NEEDS_CODES = {"alt": "alt-missing", "label": "label-missing"}
 
 
 def legacy_facts(node: Node) -> list[Fact]:
     """Bridge for engines not yet migrated: read attrs["needs"], attrs["warn"] and the
     known attrs["why"] markers (UNHELD_WHY, "reading order: columns ...") into Facts.
-    Removed when the last writer of needs/warn is gone (U40)."""
-    # TODO(U3): needs=="alt" → "alt-missing"; needs=="label" → "label-missing";
-    # warn in CODES → that code; why containing "soft" split name → "soft-columns";
-    # attrs["method"]=="aligned" → "aligned-table"; attrs["header_rows"] on a heuristic
-    # table → "header-guess". Source: node.source.
-    raise NotImplementedError("phase-next U3: confidence.legacy_facts")
+    Removed when the last writer of needs/warn is gone (U40). Codes the node's ledger
+    already holds are not repeated."""
+    attrs, source = node.attrs, node.source
+    have = {f.code for f in node.facts}
+    why = [w for w in attrs.get("why", []) if isinstance(w, str)]
+    found: list[Fact] = []
+
+    def add(code: str, detail: str = "", **data: object) -> None:
+        if code not in have:
+            have.add(code)
+            found.append(Fact(code, source, detail, dict(data)))
+
+    needs = attrs.get("needs")
+    if needs:
+        if needs not in NEEDS_CODES:
+            raise KeyError(f"unknown attrs['needs'] value: {needs!r}")
+        add(NEEDS_CODES[needs])
+    warn = attrs.get("warn")
+    if warn:
+        if warn not in CODES:
+            raise KeyError(f"unknown attrs['warn'] value: {warn!r}")
+        add(warn)
+    if node.role == Role.TABLE:
+        if attrs.get("method") == "aligned":
+            add("aligned-table", why[0] if why else "")
+        if source == Source.HEURISTIC and attrs.get("header_rows"):
+            add("header-guess", f"{attrs['header_rows']} header row(s) guessed")
+    if UNHELD_WHY in why:
+        add("unheld-lines", UNHELD_WHY)
+    soft = next((w for w in why if w.startswith(SOFT_COLUMNS_PREFIX)), None)
+    if soft:
+        add("soft-columns", soft)
+    errors = attrs.get("unicode_errors", 0)
+    if errors and errors > 0:
+        add("unicode-errors", f"{errors} characters the font could not map", count=errors)
+    return found
 
 
 def facts_of(source: Source, *codes: str, detail: str = "") -> list[Fact]:
     """Convenience for engines: several facts with one source."""
-    raise NotImplementedError("phase-next U3: confidence.facts_of")
+    for code in codes:
+        if code not in CODES:
+            raise KeyError(code)
+    return [Fact(code, source, detail) for code in codes]
