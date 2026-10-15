@@ -12,7 +12,7 @@ import { Separator } from "@/components/ui/separator";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { ErrorState } from "@/components/app/error-state";
 import { cn } from "@/lib/utils";
-import { pageText } from "@/lib/pages";
+import { pageText, parsePage } from "@/lib/pages";
 import { boxPercent, sectionRegion, type PageSource, type SourceRegion } from "@/lib/source-region";
 import { CARD_CLASS as CARD, TRANSCRIPT_CLASS as TRANSCRIPT } from "./transcript-style";
 import { ViewModeToggle } from "./ViewModeToggle";
@@ -232,7 +232,8 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
   }, [mode, source, ensurePage, say, markJump]);
 
   const goTo = useCallback(async (page: number, anchor?: string, label?: string) => {
-    if (!manifest) return;
+    // A TOC entry with a bad page number (NaN, 1.5) is not a jump, so it starts no status.
+    if (!manifest || !Number.isInteger(page)) return;
     const target = Math.min(Math.max(page, 1), manifest.pageCount);
     say(`Going to page ${target}…`);
     try {
@@ -244,12 +245,14 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
     // Wait a frame so the loaded HTML is in the DOM.
     requestAnimationFrame(() => {
       const root = scroller.current;
-      if (!root) return;
-      const heading = anchor && mode === "transcript"
+      const heading = root && anchor && mode === "transcript"
         ? root.querySelector<HTMLElement>(`#${CSS.escape(anchor)}`)
         : null;
-      const el = heading || root.querySelector<HTMLElement>(`[data-page="${target}"] [data-page-label]`);
-      if (!el) return;
+      const el = heading || root?.querySelector<HTMLElement>(`[data-page="${target}"] [data-page-label]`);
+      if (!root || !el) {
+        say(`Page ${target} could not be shown.`);
+        return;
+      }
       if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
       pinned.current = target;
       setCurrent(target);
@@ -673,7 +676,7 @@ function PageJump({ current, count, onGo, inputRef }: {
   const id = useId();
   return (
     <form className="flex items-center gap-1.5 whitespace-nowrap"
-          onSubmit={(e) => { e.preventDefault(); const n = parseInt(value, 10); if (n) onGo(n); setValue(""); }}>
+          onSubmit={(e) => { e.preventDefault(); const n = parsePage(value); if (n) onGo(n); setValue(""); }}>
       <Label htmlFor={id} className="sr-only">Go to PDF page number</Label>
       <Input ref={inputRef} id={id} aria-keyshortcuts="Alt+Shift+G" inputMode="numeric" pattern="[0-9]*" placeholder={String(current)}
              value={value} onChange={(e) => setValue(e.target.value)}
