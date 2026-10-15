@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { chunkFor, loadChunkPages, loadManifest, type Manifest } from "../core";
+import { PERSIST_EVENT, readStored, writeStored } from "@/lib/storage";
 
 export type ViewMode = "transcript" | "original";
 
@@ -24,24 +25,19 @@ export type ReflowDocument = {
 };
 
 const MODE_KEY = "reflow:view-mode";
-const MODE_EVENT = "reflow:view-mode";
 
 // The view mode is remembered per browser; read it as an external store so the server
 // render ("transcript") and the first client render agree.
 function subscribeMode(onChange: () => void) {
-  window.addEventListener(MODE_EVENT, onChange);
+  window.addEventListener(PERSIST_EVENT, onChange);
   window.addEventListener("storage", onChange);
   return () => {
-    window.removeEventListener(MODE_EVENT, onChange);
+    window.removeEventListener(PERSIST_EVENT, onChange);
     window.removeEventListener("storage", onChange);
   };
 }
 function readMode(): ViewMode {
-  try {
-    return localStorage.getItem(MODE_KEY) === "original" ? "original" : "transcript";
-  } catch {
-    return "transcript";
-  }
+  return readStored(MODE_KEY) === "original" ? "original" : "transcript";
 }
 
 /**
@@ -64,10 +60,7 @@ export function useReflowDocument(base: string): ReflowDocument {
     return () => ctrl.abort();
   }, [base]);
 
-  const setMode = useCallback((m: ViewMode) => {
-    try { localStorage.setItem(MODE_KEY, m); } catch { /* storage unavailable */ }
-    window.dispatchEvent(new Event(MODE_EVENT));
-  }, []);
+  const setMode = useCallback((m: ViewMode) => writeStored(MODE_KEY, m), []);
 
   const chunkCache = useRef(new Map<string, Promise<Map<number, string>>>());
   const readChunk = useCallback((href: string): Promise<Map<number, string>> => {
