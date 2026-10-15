@@ -9,7 +9,12 @@ export function HashRedirect({ slugs }: { slugs: string[] }) {
   const router = useRouter();
   useEffect(() => {
     const go = () => {
-      const hash = decodeURIComponent(window.location.hash.slice(1));
+      let hash: string;
+      try {
+        hash = decodeURIComponent(window.location.hash.slice(1));
+      } catch {
+        return; // a malformed escape such as #% is not a slug
+      }
       if (hash && !hash.startsWith("reflow=") && slugs.includes(hash)) router.replace(`/docs/${hash}`);
     };
     go();
