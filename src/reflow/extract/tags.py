@@ -86,7 +86,7 @@ def read_bookmarks(pdf: Path) -> list[Bookmark]:
 class TagWitness:
     """The tag tree as a Witness: one Claim per element with a role or with content, in
     tree order (which is the author's reading order)."""
-    source = Source.HEURISTIC  # placeholder until Source.TAGS exists (U2 adds it)
+    source = Source.TAGS
 
     def __init__(self, tags: dict[int, TagPage]):
         self._tags = tags
@@ -109,7 +109,7 @@ class BookmarkWitness:
     """The outline as heading claims: a bookmark whose title matches a heading's text on its
     page claims that heading at the bookmark's level. Trusted when the outline has at least
     MIN_BOOKMARKS entries and 80% of them resolve to a page."""
-    source = Source.HEURISTIC  # placeholder until Source.TAGS exists (U2)
+    source = Source.TAGS
     MIN_BOOKMARKS = 3
 
     def __init__(self, bookmarks: list[Bookmark], page_texts: dict[int, list[str]]):
