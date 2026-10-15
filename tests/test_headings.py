@@ -90,6 +90,26 @@ def test_single_characters_and_symbols_are_never_headings():
         assert heading([block]) is None, text
 
 
+def test_an_index_section_letter_set_larger_than_the_entries_is_a_heading():
+    # p17 p138: the section letters Q and R are 9 pt bold over 8 pt index entries
+    for text in ("Q", "R", "I"):
+        letter = Block([line(100, text, size=9.0, bold=True)])
+        assert heading([letter, *index_page()], body=8.0) == (9.0, True), text
+
+
+def test_an_index_letter_no_larger_than_the_entries_is_not_a_heading():
+    letter = Block([line(100, "Q", size=8.0, bold=True)])
+    assert heading([letter, *index_page()], body=8.0) is None
+
+
+def test_a_capital_letter_larger_than_body_text_off_an_index_is_not_a_heading():
+    # Outside an index a lone capital is a stray character, however large it is set.
+    letter = Block([line(100, "R", size=9.0, bold=True)])
+    body = [Block([line(120 + 14 * k, "A paragraph of ordinary body text, at the usual size.", size=8.0)])
+            for k in range(3)]
+    assert heading([letter, *body], body=8.0) is None
+
+
 def test_a_lone_roman_numeral_is_never_a_heading():
     # budget-appendix p5: the folio "i" became an h4
     for text in ("i", "ii", "iv.", "IX"):
@@ -353,3 +373,69 @@ def test_a_capitals_line_at_the_margin_or_in_a_ruled_box_is_not_a_section_title(
     centred = Block([line(100, "AERONAUTIC SYMBOLS", size=10.7, x0=236.0, width=128.0)])
     box = (230.0, 95.0, 370.0, 115.0)
     assert heading_decision(centred, 10.3, [centred, text], [box])[0] is None
+def test_a_callout_label_is_a_note_not_a_heading():
+    # p17 p25 and p94: "TIP" set at 9.2 pt, 1.15x body text, over the paragraph it labels
+    from reflow.analyze.layout import _block_node
+    from reflow.model import Role
+    tip = Block([line(100, "TIP", size=9.2, bold=True)])
+    text = Block([line(112, "Use the worksheet to check your figures before you file.", size=8.0)])
+    blocks = [tip, text]
+    assert heading(blocks, body=8.0) is None
+    assert _block_node(tip, blocks, 1, 8.0, {}, 0).role == Role.NOTE
+
+
+def test_a_callout_label_with_a_colon_is_a_note():
+    from reflow.analyze.layout import _block_node
+    from reflow.model import Role
+    caution = Block([line(100, "CAUTION:", size=9.2, bold=True)])
+    text = Block([line(112, "Keep a copy of every form you send to the IRS.", size=8.0)])
+    assert _block_node(caution, [caution, text], 1, 8.0, {}, 0).role == Role.NOTE
+
+
+def test_a_title_case_word_is_not_a_callout_label():
+    # "Tip" as the first word of a heading stays a heading: only the all-capitals label is a callout
+    tip = Block([line(100, "Tip Calculator Worksheets", size=9.2, bold=True)])
+    text = Block([line(112, "Use the worksheet to check your figures before you file.", size=8.0)])
+    assert heading([tip, text], body=8.0) == (9.2, True)
+
+
+def test_a_bold_label_over_a_column_of_numbers_is_not_a_heading():
+    # p17 p94 Useful Items: "Publication" in bold at body size, over the publication number "501"
+    label = Block([line(100, "Publication", size=8.0, bold=True, width=43)])
+    number = Block([line(112, "501", size=8.0, width=14)])
+    assert heading([label, number], body=8.0) is None
+
+
+def test_a_bold_label_after_a_column_of_numbers_is_not_a_heading():
+    # p17 p94 Useful Items: "Schedule A (Form 1040)" after the last number of its column ("970")
+    number = Block([line(100, "970", size=8.0, width=14, x0=419.0)])
+    label = Block([line(123, "Schedule A (Form 1040)", size=8.0, bold=True, x0=419.0, width=92)])
+    assert heading([label, number], body=8.0) is None
+
+
+def test_a_bold_label_with_no_number_beside_it_is_still_a_heading():
+    label = Block([line(100, "Getting Tax Forms", size=8.0, bold=True)])
+    body = Block([line(112, "The IRS publishes forms and publications every year.", size=8.0)])
+    assert heading([label, body], body=8.0) == (8.0, True)
+
+
+def test_a_chapter_numeral_set_above_its_title_is_one_heading():
+    # p17 p94: "10." set alone in display type, over "Standard Deduction" at the same left edge
+    numeral = Block([line(100, "10.", size=18.0, bold=True, x0=42.0, width=20)])
+    title = Block([line(123, "Standard Deduction", size=18.0, bold=True, x0=42.0, width=150)])
+    blocks = joined([numeral, title], body=8.0)
+    assert len(blocks) == 1
+    assert blocks[0].text == "10. Standard Deduction"
+    assert heading(blocks, body=8.0) == (18.0, True)
+
+
+def test_a_list_number_hanging_left_of_its_text_is_not_joined_to_it():
+    number = Block([line(100, "1.", size=18.0, bold=True, x0=72.0, width=12)])
+    item = Block([line(123, "Who should itemize", size=18.0, bold=True, x0=90.0, width=150)])
+    assert len(joined([number, item], body=8.0)) == 2
+
+
+def test_a_chapter_numeral_with_body_text_under_it_is_not_joined():
+    numeral = Block([line(100, "10.", size=18.0, bold=True, x0=42.0, width=20)])
+    text = Block([line(123, "This chapter discusses the standard deduction.", size=8.0, x0=42.0)])
+    assert len(joined([numeral, text], body=8.0)) == 2
