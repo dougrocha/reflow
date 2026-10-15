@@ -68,8 +68,14 @@ def read_meta(pdf: pikepdf.Pdf) -> dict[str, Any]:
 
 
 def open_pdf(path: Path, password: str = "") -> pikepdf.Pdf:
-    """Open (and implicitly repair) a PDF. Raises pikepdf.PasswordError if locked."""
-    return pikepdf.open(path, password=password)
+    """Open (and implicitly repair) a PDF. Raises pikepdf.PasswordError if locked, and
+    pikepdf.PdfError with a plain message if the file is not a PDF or cannot be repaired."""
+    try:
+        return pikepdf.open(path, password=password)
+    except pikepdf.PasswordError:
+        raise
+    except pikepdf.PdfError as e:
+        raise pikepdf.PdfError("not a PDF, or too damaged to repair") from e
 
 
 def extraction_allowed(pdf: pikepdf.Pdf) -> bool:
