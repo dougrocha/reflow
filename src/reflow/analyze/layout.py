@@ -1108,7 +1108,7 @@ def xy_cut(lines: list[Line], line_height: float, ruled: Sequence[BBox] = ()
         right = [l for l in lines if l.x0 >= hi - 0.01]
         a, ma = xy_cut(left, line_height, ruled)
         b, mb = xy_cut(right, line_height, ruled)
-        rows = _form_rows(lines, lines, lo, hi, {})
+        rows = _form_rows(lines, lines, lo, hi, {}, ruled)
         return _join_form_rows(a, b, rows), max(SPLIT_COLUMNS, ma, mb)
     bands = _gaps([(l.top, l.bottom) for l in lines], MIN_BAND_GAP * line_height)
     if bands:
@@ -1178,7 +1178,7 @@ def _same_baseline(a: Line, b: Line) -> bool:
 
 
 def _form_rows(run: list[Line], lines: list[Line], lo: float, hi: float,
-               sides: dict[int, str]) -> dict[int, list[Line]]:
+               sides: dict[int, str], ruled: Sequence[BBox] = ()) -> dict[int, list[Line]]:
     """Form rows in a column run: id(left piece) → the right pieces on its baseline. A row is a
     short label on the left and a short label on the right on one baseline ("U.S. person" and
     "Date" of a signature line). The right piece must stand alone on its side of `lines` (no
@@ -1190,9 +1190,11 @@ def _form_rows(run: list[Line], lines: list[Line], lo: float, hi: float,
         # A short label of words in running type: not a figure, not a capitalised banner or
         # heading, and not a row of labels on its own baseline (a table's year headings "2024 est.
         # 2025 est." are a header row, not a form row).
+        # A bold label is a form label only inside a ruled form area ("U.S. person" and "Date"
+        # of the W-9 signature row): elsewhere bold is a heading or a banner.
         return (_words(line) <= SHORT_BLOCK_WORDS and sum(ch.isalpha() for ch in line.text) >= 2
                 and not any(ch.isdigit() for ch in line.text) and not line.text.isupper()
-                and not line.bold)
+                and (not line.bold or _in_ruled(line, ruled)))
 
     left = [l for l in run if _side(l, lo, hi, sides) == "L" and label(l)]
     rows: dict[int, list[Line]] = {}
@@ -1247,7 +1249,7 @@ def _split_around_spanning(lines: list[Line], gutter: tuple[float, float],
             right = [l for l in run if _side(l, lo, hi, sides) == "R"]
             out += _join_form_rows(xy_cut(left, line_height, ruled)[0],
                                    xy_cut(right, line_height, ruled)[0],
-                                   _form_rows(run, lines, lo, hi, sides))
+                                   _form_rows(run, lines, lo, hi, sides, ruled))
         elif len(run) == len(lines):  # no line crosses the strip: nothing to split on
             out += sorted(run, key=lambda l: (round(l.top), l.x0))
         elif run:
