@@ -22,9 +22,11 @@ is written only by that engine; the sidecar is engine-neutral.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
+from reflow.analyze.confidence import CODES
 from reflow.model import Document
 
 SIDECAR_DIR = "layout"
@@ -39,9 +41,46 @@ def sidecar_name(page: int) -> str:
 
 def page_sidecar(doc: Document, page: int) -> dict[str, Any]:
     """The sidecar for one page (see the module docstring)."""
-    raise NotImplementedError("phase-next U12: sidecars.page_sidecar")
+    info = next((p for p in doc.pages if p.number == page), None)
+    if info is None:
+        raise KeyError(f"no page {page} in the document")
+    nodes: list[dict[str, Any]] = []
+    review: list[str] = []
+    for node in doc.root.walk():
+        if node.page != page or node.bbox is None:
+            continue
+        nodes.append({
+            "id": node.id,
+            "role": node.role.value,
+            "bbox": list(node.bbox),
+            "source": node.source.value,
+            "confidence": node.confidence,
+            "text": node.text[:TEXT_LIMIT] if node.text is not None else None,
+            "attrs": {k: v for k, v in node.attrs.items() if k in INSPECTOR_ATTRS},
+            "facts": [f.to_dict() for f in node.facts],
+        })
+        if any(f.code in CODES and CODES[f.code].severity for f in node.facts):
+            review.append(node.id)
+    return {
+        "n": page,
+        "w": info.width,
+        "h": info.height,
+        # Filled by U21 (sections nested into SECTION nodes); empty until then.
+        "sections": [],
+        "nodes": nodes,
+        "review": review,
+    }
 
 
 def write_page_layouts(doc: Document, out_dir: Path) -> int:
     """Write every page's sidecar under out_dir/layout/. Returns the count written."""
-    raise NotImplementedError("phase-next U12: sidecars.write_page_layouts")
+    layout_dir = out_dir / SIDECAR_DIR
+    layout_dir.mkdir(parents=True, exist_ok=True)
+    count = 0
+    for info in doc.pages:
+        sidecar = page_sidecar(doc, info.number)
+        path = out_dir / sidecar_name(info.number)
+        path.write_text(json.dumps(sidecar, separators=(",", ":"), ensure_ascii=False),
+                        encoding="utf-8")
+        count += 1
+    return count
