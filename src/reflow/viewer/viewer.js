@@ -10,6 +10,23 @@
   const say = (msg) => { if (status) status.textContent = msg; };
   const isLoaded = (slot) => slot.dataset.loaded === "1";
 
+  // A failed slot keeps its stub link and gets a retry button; retrying clears the failure.
+  function markFailed(slot) {
+    slot.dataset.failed = "1";
+    if (slot.querySelector(".chunk-retry")) return;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "chunk-retry";
+    button.textContent = `Try again: pages ${slot.dataset.first} to ${slot.dataset.last}`;
+    button.addEventListener("click", () => {
+      delete slot.dataset.failed;
+      button.remove();
+      say("Loading…");
+      load(slot).then(() => say(isLoaded(slot) ? "" : "This section could not be loaded."));
+    });
+    slot.append(button);
+  }
+
   function load(slot) {
     if (isLoaded(slot)) return Promise.resolve();
     if (pending.has(slot)) return pending.get(slot);
@@ -23,9 +40,7 @@
         slot.replaceChildren(...[...content.childNodes].map((n) => document.adoptNode(n)));
         slot.dataset.loaded = "1";
       })
-      .catch(() => {
-        slot.dataset.failed = "1"; // the stub link still works
-      })
+      .catch(() => markFailed(slot)) // the stub link still works
       .finally(() => {
         slot.removeAttribute("aria-busy");
         pending.delete(slot);
