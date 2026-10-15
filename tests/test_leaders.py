@@ -104,7 +104,7 @@ def test_contents_entries_render_title_then_linked_page_number(tmp_path):
     render_html(_contents_doc(), "Budget", tmp_path, has_page_images=False)
     html = (tmp_path / "chunks" / "0001.html").read_text(encoding="utf-8")
 
-    assert '<li>Judicial Branch <a href="#p5">5</a></li>' in re.sub(r' data-node="[^"]*"', "", html)  # page 5 is in this chunk
+    assert '<li>Judicial Branch <a href="chunks/0001.html#p5">5</a></li>' in re.sub(r' data-node="[^"]*"', "", html)  # page 5 is in this chunk
     assert "<li>Lost Pages 99</li>" in re.sub(r' data-node="[^"]*"', "", html)  # no page 99 in the document: plain text
     assert FFFD not in html and "\x00" not in html
     assert "....." not in html  # the dots are gone from the rendered entries
@@ -116,8 +116,11 @@ def test_page_links_point_at_the_chunk_that_holds_the_page(tmp_path):
     own, other = Chunk(1, pages=[1]), Chunk(2, pages=[5])
     chunk_of_page = {1: own, 5: other}
     html = f'<a href="\x00p5\x00">5</a>'
-    assert resolve_links(html, chunk_of_page, own) == '<a href="0002.html#p5">5</a>'
-    assert resolve_links(html, chunk_of_page, None) == '<a href="chunks/0002.html#p5">5</a>'
+    # Always chunks/NNNN.html#pN: the chunk pages set <base href="../">, so a bare "#pN" from
+    # chunks/0001.html would go to the output root.
+    assert resolve_links(html, chunk_of_page) == '<a href="chunks/0002.html#p5">5</a>'
+    same = f'<a href="\x00p1\x00">1</a>'
+    assert resolve_links(same, chunk_of_page) == '<a href="chunks/0001.html#p1">1</a>'
 
 
 def test_a_budget_row_with_a_line_code_is_a_table_row_not_an_entry():
