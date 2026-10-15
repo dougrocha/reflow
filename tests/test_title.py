@@ -29,8 +29,9 @@ def test_meta_title_agreeing_with_the_top_heading_wins_without_a_fact():
     assert choice.facts == []
 
 
-@pytest.mark.parametrize("generic", ["Untitled", "Untitled document", "Document1",
-                                     "Microsoft Word - memo.docx", "PDF"])
+@pytest.mark.parametrize("generic", ["Untitled", "  untitled document ", "Document1",
+                                     "document", "PDF", "pdf",
+                                     "Microsoft Word - memo.docx"])
 def test_generic_meta_title_loses_to_the_heading(generic):
     nodes = [heading("Quarterly Results", 18.0)]
     choice = choose_title(nodes, generic, None, "report-2024")
@@ -38,6 +39,15 @@ def test_generic_meta_title_loses_to_the_heading(generic):
     assert choice.origin == "heading"
     assert choice.facts == []
     assert any(c.origin == "meta" and "generic" in r for c, r in choice.rejected)
+
+
+@pytest.mark.parametrize("real", ["Document Management Guide", "PDF Accessibility Primer",
+                                  "Documents of the Senate", "Untitled Works by Mark Twain"])
+def test_real_titles_starting_with_a_generic_word_are_kept(real):
+    assert score(Candidate(real, "meta"), []) == (0.6, None)
+    choice = choose_title([heading("Something Else", 18.0)], real, None, "report-2024")
+    assert choice.text == real
+    assert choice.origin == "meta"
 
 
 def test_docling_h2_wins_over_a_smaller_heading():

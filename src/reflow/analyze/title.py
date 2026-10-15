@@ -13,6 +13,7 @@ Fact("title-suspect") on the document (severity error, so it shows in review.jso
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from reflow.model import Fact, Node, Role, Source
@@ -22,8 +23,10 @@ MAX_WORDS = 30
 MIN_WORDS = 1
 SUSPECT_SCORE = 0.5
 
-# Metadata titles that tools write when the author set none; matched as lower-case prefixes.
-GENERIC = ("untitled", "document", "microsoft word", "pdf")
+# Titles that tools write when the author set none. The whole trimmed title must match, so
+# "Document Management Guide" and "PDF Accessibility Primer" stay usable.
+GENERIC_TITLE = re.compile(r"untitled( document)?|document\d*|pdf|microsoft word - .*",
+                           re.IGNORECASE)
 PRIOR = {"meta": 0.6, "bookmark": 0.6, "heading": 0.5, "docling": 0.5, "filename": 0.2}
 AGREEMENT = 0.3
 DOCLING_FONT = 1000.0  # Docling's marker for a title (docling_layout.py)
@@ -101,7 +104,7 @@ def score(c: Candidate, others: list[Candidate]) -> tuple[float, str | None]:
     share = sum(ch.isalpha() for ch in chars) / len(chars)
     if share < MIN_LETTER_SHARE:
         return 0.0, f"letter share {share:.2f} below {MIN_LETTER_SHARE}"
-    if text.casefold().startswith(GENERIC):
+    if GENERIC_TITLE.fullmatch(text):
         return 0.0, "generic title from the metadata or the tool that wrote the file"
 
     value = PRIOR[c.origin]
