@@ -1883,6 +1883,19 @@ def _is_form_step_label(block: Block, blocks: list[Block]) -> bool:
                and b.bbox[3] > top for b in blocks)
 
 
+def _is_centred_caps(block: Block, body: float, blocks: list[Block], ruled: Sequence[BBox]) -> bool:
+    """A title in capitals on one line at about body size, centred on the text of its page ("AERO-
+    NAUTIC SYMBOLS" over a symbols table): a section title, not a paragraph. A line in a ruled box
+    is a label of the box, not a title."""
+    if len(block.lines) != 1 or len(block.text.split()) < 2 or len(block.text) > BOLD_HEADING_MAX_CHARS:
+        return False
+    if block.size < body - 0.5 or not block.text.isupper() or any(_inside(block.bbox, box) for box in ruled):
+        return False
+    x0 = min(b.bbox[0] for b in blocks)
+    x1 = max(b.bbox[2] for b in blocks)
+    return abs((block.bbox[0] + block.bbox[2]) - (x0 + x1)) / 2 <= CENTRE_TOL
+
+
 def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequence[BBox],
                    fragments: bool) -> tuple[tuple[float, bool] | None, str]:
     """The heading decision without its sentence check when `fragments` is False. The
@@ -1927,6 +1940,8 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
         if block.size < body and not text.isupper():  # capitals are a section title, not an entry
             return None, f"bold but smaller than body text ({block.size:g} pt): an index entry"
         return (block.size, True), f"bold, short, at body size ({block.size:g} pt)"
+    if _is_centred_caps(block, body, blocks, ruled):
+        return (block.size, block.bold), f"one centred line of capitals at body size ({block.size:g} pt)"
     if block.size >= body * HEADING_SCALE:
         return None, f"longer than {HEADING_MAX_CHARS} characters"
     if block.bold and block.size >= body - 0.5:

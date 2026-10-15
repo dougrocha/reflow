@@ -336,3 +336,20 @@ def test_a_dash_line_under_a_heading_that_is_not_centred_is_not_joined():
     item = Block([line(108, "- curve of a vibrating beam", size=15.6, x0=72.0, width=200.0)])
     assert len(joined([title, item], body=10.3)) == 2
 
+
+def test_a_centred_line_of_capitals_at_body_size_is_a_section_title():
+    # naca p2: "AERONAUTIC SYMBOLS" is set at 10.7 pt, centred over the page's text
+    title = Block([line(100, "AERONAUTIC SYMBOLS", size=10.7, x0=236.0, width=128.0)])
+    text = Block([line(120, "A line of ordinary text that spans the whole measure.", x0=72.0,
+                       width=456.0)])
+    assert heading([title, text]) == (10.7, False)
+
+
+def test_a_capitals_line_at_the_margin_or_in_a_ruled_box_is_not_a_section_title():
+    left = Block([line(100, "NOTE ON USE", size=10.7, x0=72.0, width=128.0)])
+    text = Block([line(120, "A line of ordinary text that spans the whole measure.", x0=72.0,
+                       width=456.0)])
+    assert heading([left, text]) is None
+    centred = Block([line(100, "AERONAUTIC SYMBOLS", size=10.7, x0=236.0, width=128.0)])
+    box = (230.0, 95.0, 370.0, 115.0)
+    assert heading_decision(centred, 10.3, [centred, text], [box])[0] is None
