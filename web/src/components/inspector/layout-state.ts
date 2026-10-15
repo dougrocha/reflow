@@ -1,5 +1,5 @@
 import { PANEL_ORDER, type PanelId } from "./panels";
-import { PERSIST_EVENT } from "@/lib/storage";
+import { readStored, removeStored, writeStored } from "@/lib/storage";
 
 export const LAYOUT_KEY = "reflow:inspect-layout";
 const OLD_PANELS_KEY = "reflow:inspect-panels"; // the three-column layout, before v2
@@ -49,22 +49,19 @@ export function validLayout(raw: unknown): InspectorLayout | null {
  * for three columns and are dropped. Runs on mount; safe to call more than once.
  */
 export function migrateLayout(): void {
+  const old = readStored(OLD_PANELS_KEY);
+  if (old === null) return;
+  if (readStored(LAYOUT_KEY) !== null) {
+    // The new layout already exists: the old key has nothing left to say.
+    removeStored(OLD_PANELS_KEY);
+    return;
+  }
+  let visible = DEFAULT_LAYOUT.visible;
   try {
-    const old = localStorage.getItem(OLD_PANELS_KEY);
-    if (old === null) return;
-    if (localStorage.getItem(LAYOUT_KEY) !== null) {
-      // The new layout already exists: the old key has nothing left to say.
-      localStorage.removeItem(OLD_PANELS_KEY);
-      return;
-    }
-    let visible = DEFAULT_LAYOUT.visible;
-    try {
-      const parsed = JSON.parse(old) as { visible?: unknown };
-      const v = Array.isArray(parsed.visible) ? PANEL_ORDER.filter((p) => (parsed.visible as unknown[]).includes(p)) : [];
-      if (v.length) visible = v;
-    } catch { /* unreadable: defaults */ }
-    localStorage.setItem(LAYOUT_KEY, JSON.stringify({ ...DEFAULT_LAYOUT, visible }));
-    localStorage.removeItem(OLD_PANELS_KEY);
-    window.dispatchEvent(new CustomEvent(PERSIST_EVENT, { detail: LAYOUT_KEY }));
-  } catch { /* storage unavailable */ }
+    const parsed = JSON.parse(old) as { visible?: unknown };
+    const v = Array.isArray(parsed.visible) ? PANEL_ORDER.filter((p) => (parsed.visible as unknown[]).includes(p)) : [];
+    if (v.length) visible = v;
+  } catch { /* unreadable: defaults */ }
+  writeStored(LAYOUT_KEY, JSON.stringify({ ...DEFAULT_LAYOUT, visible }));
+  removeStored(OLD_PANELS_KEY);
 }

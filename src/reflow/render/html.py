@@ -348,16 +348,22 @@ class NodeRenderer:
         alt = node.attrs.get("alt")
         if node.attrs.get("decorative"):
             alt = ""
+        elif caption and (not alt or alt == caption.text):
+            # The caption is printed next to the picture and read through aria-describedby, so
+            # an alt that is missing or only repeats it names the kind of figure instead.
+            kind = node.attrs.get("kind")
+            alt = kind.capitalize() if kind and kind != "other" else "Figure"
         elif not alt:
             label = self.labels.get(node.page or 0, str(node.page))
-            alt = (caption.text[:200] if caption and caption.text
-                   else f"Figure on page {label}: description needed")
+            alt = f"Figure on page {label}"
         img = ""
         if node.id in self.figures:
             name, w, h = self.figures[node.id]
-            img = (f'<img src="figures/{name}" alt="{escape(alt)}" width="{w}" height="{h}" '
-                   f'loading="lazy" decoding="async">')
-        cap = f"<figcaption>{escape(caption.text or '')}</figcaption>" if caption else ""
+            described = f' aria-describedby="{anchor(node)}-cap"' if caption else ""
+            img = (f'<img src="figures/{name}" alt="{escape(alt)}" width="{w}" height="{h}"'
+                   f'{described} loading="lazy" decoding="async">')
+        cap = (f'<figcaption id="{anchor(node)}-cap">{escape(caption.text or "")}</figcaption>'
+               if caption else "")
         desc = node.attrs.get("description")
         details = (f"<details><summary>Image description</summary><p>{escape(desc)}</p></details>"
                    if desc and not node.attrs.get("decorative") else "")
