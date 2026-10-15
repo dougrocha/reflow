@@ -61,6 +61,8 @@ INDEX_PAGE_MIN = 5
 INDEX_PAGE_SHARE = 0.25
 # Dot leaders: "Office for Civil Rights ........ 339" in an index or a table of contents.
 DOT_LEADER = re.compile(r"\.{4,}|(\.\s){4,}")
+# A stray dash that an OCR text layer puts before a title's second line: "- CURVE OF A ...".
+TITLE_DASH = re.compile(r"^\s*-\s+")
 # An index entry that ends in page numbers without leaders: "Losses 23", "Tax 3, 10, 15".
 INDEX_REFERENCE = re.compile(r"\s\d[\d,\s–-]*$")
 # An index entry line: words, then page numbers, with no brackets (a phone number is not one).
@@ -1905,6 +1907,19 @@ def _is_form_step_label(block: Block, blocks: list[Block]) -> bool:
                and b.bbox[3] > top for b in blocks)
 
 
+def _is_centred_caps(block: Block, body: float, blocks: list[Block], ruled: Sequence[BBox]) -> bool:
+    """A title in capitals on one line at about body size, centred on the text of its page ("AERO-
+    NAUTIC SYMBOLS" over a symbols table): a section title, not a paragraph. A line in a ruled box
+    is a label of the box, not a title."""
+    if len(block.lines) != 1 or len(block.text.split()) < 2 or len(block.text) > BOLD_HEADING_MAX_CHARS:
+        return False
+    if block.size < body - 0.5 or not block.text.isupper() or any(_inside(block.bbox, box) for box in ruled):
+        return False
+    x0 = min(b.bbox[0] for b in blocks)
+    x1 = max(b.bbox[2] for b in blocks)
+    return abs((block.bbox[0] + block.bbox[2]) - (x0 + x1)) / 2 <= CENTRE_TOL
+
+
 def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequence[BBox],
                    fragments: bool) -> tuple[tuple[float, bool] | None, str]:
     """The heading decision without its sentence check when `fragments` is False. The
@@ -1949,6 +1964,8 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
         if block.size < body and not text.isupper():  # capitals are a section title, not an entry
             return None, f"bold but smaller than body text ({block.size:g} pt): an index entry"
         return (block.size, True), f"bold, short, at body size ({block.size:g} pt)"
+    if _is_centred_caps(block, body, blocks, ruled):
+        return (block.size, block.bold), f"one centred line of capitals at body size ({block.size:g} pt)"
     if block.size >= body * HEADING_SCALE:
         return None, f"longer than {HEADING_MAX_CHARS} characters"
     if block.bold and block.size >= body - 0.5:
@@ -2023,7 +2040,18 @@ def _wrap_kind(top: Block, nxt: Block, body: float, blocks: list[Block],
     head = nxt.first.text.strip()[:1]
     if nxt.size == top.size and nxt.bold == top.bold and (head.islower() or (head == "(" and nxt_word(nxt))):
         return "style"
+    if _is_title_line(top, nxt):
+        return "title"
     return None
+
+
+def _is_title_line(top: Block, nxt: Block) -> bool:
+    """Whether `nxt` is the second line of a centred title whose text layer starts it with a
+    stray dash ("- CURVE OF A VIBRATING CANTILEVER BEAM" under "EFFECT OF ... ELASTIC"): the same
+    style, and both lines centred on one axis."""
+    if nxt.size != top.size or nxt.bold != top.bold or not TITLE_DASH.match(nxt.first.text):
+        return False
+    return abs((top.bbox[0] + top.bbox[2]) - (nxt.bbox[0] + nxt.bbox[2])) / 2 <= CENTRE_TOL
 
 
 def join_wrapped_headings(blocks: list[Block], body: float,
@@ -2036,7 +2064,10 @@ def join_wrapped_headings(blocks: list[Block], body: float,
     while i < len(blocks) - 1:
         top, nxt = blocks[i], blocks[i + 1]
         if (kind := _wrap_kind(top, nxt, body, blocks, ruled, indexy)) is not None:
-            blocks[i:i + 2] = [Block(top.lines + nxt.lines, why=top.why, entry=kind == "index")]
+            lines = nxt.lines
+            if kind == "title":  # the stray dash is in the text layer only, not on the page
+                lines = [replace(lines[0], text=TITLE_DASH.sub("", lines[0].text, count=1))] + lines[1:]
+            blocks[i:i + 2] = [Block(top.lines + lines, why=top.why, entry=kind == "index")]
             continue  # the joined block may take another line
         i += 1
     return blocks
