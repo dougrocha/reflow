@@ -9,7 +9,6 @@
     {"contains_in_order": ["National Telecommunications and Information Administration", "National Transportation Safety Board:", "Nonproliferation, Antiterrorism, Demining, and Related", "Nuclear Waste Technical Review Board:", "Office of Financial Stability", "Office of Government Ethics:", "National Aeronautics and Space Administration"]},
     {"contains": ["Nonrecurring Expenses Fund", "North American Wetlands Conservation Fund"]},
     {"not_heading": ["Native Hawaiian Housing Loan Guarantee Fund Financing", "Natural Gas Distribution Infrastructure Safety and Modernization", "Nonproliferation, Antiterrorism, Demining, and Related", "North Atlantic Treaty Organization Security Investment", "Northeast Corridor Grants to the National Railroad Passenger"]},
-    {"xfail": "The wrapped entry 'Nonproliferation, Antiterrorism, Demining, and Related Programs 777' is split: the heading ends at 'Related' and 'Programs 777' is a list item.",
-     "same_block": [["Nonproliferation, Antiterrorism, Demining, and Related", "Programs"]]}
+    {"same_block": [["Nonproliferation, Antiterrorism, Demining, and Related", "Programs"]]}
   ]
 }
