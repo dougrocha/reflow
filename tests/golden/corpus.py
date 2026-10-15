@@ -1,6 +1,6 @@
 """Sample documents, their conversions (cached by code and PDF hash), and golden specs.
 
-A conversion is reused while src/reflow/**/*.py and the PDF are unchanged. The cache lives
+A conversion is reused while every file under src/reflow and the PDF are unchanged. The cache lives
 under .pytest_cache/reflow-golden/<slug>/<hash>/ in the repository root.
 """
 
@@ -68,11 +68,14 @@ _code_hash: str | None = None
 
 
 def code_hash() -> str:
-    """Hash of every Python file under src/reflow, computed once per process."""
+    """Hash of every file under src/reflow (code, rendering templates and viewer assets),
+    computed once per process. Bytecode caches are skipped: they change on every run."""
     global _code_hash
     if _code_hash is None:
         h = hashlib.sha256()
-        for path in sorted((REPO / "src" / "reflow").rglob("*.py")):
+        files = (p for p in (REPO / "src" / "reflow").rglob("*")
+                 if p.is_file() and "__pycache__" not in p.parts)
+        for path in sorted(files):
             h.update(str(path.relative_to(REPO)).encode())
             h.update(path.read_bytes())
         _code_hash = h.hexdigest()
