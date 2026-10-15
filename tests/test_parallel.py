@@ -19,6 +19,34 @@ def test_chunk_ranges_cover_every_page_once_in_order():
     assert chunk_ranges(5, size=2) == [(1, 2), (3, 4), (5, 5)]
 
 
+def test_chunk_ranges_size_follows_the_job_count():
+    def sizes(count, **kw):
+        return {b - a + 1 for a, b in chunk_ranges(count, **kw)}
+
+    # Four chunks per worker: ceil(pages / (jobs * 4)) pages each, and at least one.
+    assert chunk_ranges(142, jobs=8)[:2] == [(1, 5), (6, 10)]
+    assert chunk_ranges(142, jobs=8)[-1] == (141, 142)
+    assert len(chunk_ranges(142, jobs=8)) == 29
+    assert max(sizes(1298, jobs=8)) == 41
+    assert chunk_ranges(7, jobs=8) == [(n, n) for n in range(1, 8)]  # fewer pages than 4 per job
+    assert chunk_ranges(0, jobs=4) == []
+    assert chunk_ranges(10, jobs=1) == [(1, 3), (4, 6), (7, 9), (10, 10)]
+    # An explicit size wins; with neither, the fixed default of 20 pages applies.
+    assert chunk_ranges(142, size=50, jobs=8) == [(1, 50), (51, 100), (101, 142)]
+    assert chunk_ranges(45, jobs=None) == [(1, 20), (21, 40), (41, 45)]
+    for count, jobs in ((1, 8), (31, 3), (142, 8), (1298, 16)):
+        pages = [n for a, b in chunk_ranges(count, jobs=jobs) for n in range(a, b + 1)]
+        assert pages == list(range(1, count + 1))
+
+
+def test_extract_document_sizes_its_chunks_from_the_job_count(tmp_path):
+    pdf = make_pdf(tmp_path / "p.pdf", [f"page {i}" for i in range(1, 8)])
+    seen = []
+    pages, tables = extract_document(pdf, 7, jobs=2, on_pages=seen.append)  # ceil(7 / 8) = 1
+    assert seen == [1] * 7
+    assert (pages, tables) == extract_document(pdf, 7, jobs=1)
+
+
 def test_extract_pages_range_matches_the_whole_run(tmp_path):
     pdf = make_pdf(tmp_path / "p.pdf", [f"page {i}" for i in range(1, 8)])
     whole = list(extract_pages(pdf))
