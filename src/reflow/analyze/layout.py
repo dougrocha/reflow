@@ -1828,23 +1828,42 @@ def _index_evidence(block: Block, blocks: list[Block]) -> str | None:
     return None
 
 
+def _continues_label(block: Block, under: Block, blocks: list[Block]) -> bool:
+    """Whether `under` is the second line of the same short label ("Sign" over "Here"): a
+    one- or two-word line in the same style, set right under it, with the smaller type of a
+    form row beside them ("Signature of" and "U.S. person"). A heading over a heading has none."""
+    gap = under.first.top - block.lines[-1].bottom
+    if not (len(under.text.split()) <= 2 and under.size == block.size and under.bold == block.bold
+            and -block.size < gap <= block.size):
+        return False
+    top, bottom = block.bbox[1], block.bbox[3]
+    return any(b is not block and b.size < block.size - 1.0 and b.bbox[0] >= block.bbox[2]
+               and min(b.bbox[3], bottom) - max(b.bbox[1], top) > 0 for b in blocks)
+
+
 def _is_form_label(block: Block, body: float, ruled: Sequence[BBox], blocks: list[Block]) -> bool:
     """A one- or two-word label in small type, inside or just beside a ruled form area ("or",
     "Sign", "Here" on a tax form), with no body text under it. A title set in a ruled box is
     large, and a question with an answer under it is body text: both stay as they are."""
     slack = 1.5 * block.size
-    if not (len(block.text.split()) <= 2 and block.size < 1.5 * body
-            and any(_inside(block.bbox, box, slack=slack) for box in ruled)):
+    if not (len(block.text.split()) <= 2 and block.size < 1.5 * body):
+        return False
+    box = next((box for box in ruled if _inside(block.bbox, box, slack=slack)), None)
+    if box is None:
         return False
     idx = next((k for k, b in enumerate(blocks) if b is block), None)
     if idx is None or idx + 1 >= len(blocks):
         return True
+    # Only what is set inside the same box counts as under the label: a heading below the box
+    # is the next section's, not the label's.
     under = next((b for b in blocks[idx + 1:idx + 6] if b.first.top >= block.bbox[1]
+                  and b.first.top < box[3]
                   and b.first.x0 < block.bbox[2] and block.bbox[0] < b.bbox[2]), None)
     if under is None:
         return True  # nothing set under it, in its column
     if under.size >= body * HEADING_SCALE or (under.bold and under.size >= body - 0.5):
-        return False  # a heading under it: a section label of a directory, not a form label
+        if not _continues_label(block, under, blocks):
+            return False  # a heading under it: a section label of a directory, not a form label
     gap = under.first.top - block.lines[-1].bottom
     return not (-block.size < gap <= 2 * block.size and len(under.text.split()) > 3
                 and under.size >= body - 0.5)  # body text right under it stays body text
