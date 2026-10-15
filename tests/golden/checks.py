@@ -272,6 +272,37 @@ def _not_heading(values, pg, pdf_text):
             _fail(f"{norm(s)!r} is a heading but must be body text")
 
 
+def _body_blocks(pg: Node) -> list[Node]:
+    """The block elements of the page outside every figure (a figure's labels are its own)."""
+    out: list[Node] = []
+
+    def walk(n: Node) -> None:
+        for c in n.children:
+            if isinstance(c, Node) and c.tag != "figure":
+                if c.tag in BLOCK:
+                    out.append(c)
+                walk(c)
+
+    walk(pg)
+    return out
+
+
+def _no_block(values, pg, pdf_text):
+    """No body block is just one of these texts: a chart's labels set as running text."""
+    blocks = {norm(text_of(b, _is_label)) for b in _body_blocks(pg)}
+    for s in values:
+        if norm(s) in blocks:
+            _fail(f"{norm(s)!r} is a body block, expected it inside its figure")
+
+
+def _in_figure(values, pg, pdf_text):
+    """Each text is a whole run of words inside some figure (its labels or its caption)."""
+    text = " ".join(text_of(f, _is_label) for f in pg.find_all("figure"))
+    for s in values:
+        if not re.search(r"(?<!\S)" + re.escape(norm(s)) + r"(?!\S)", text):
+            _fail(f"{norm(s)!r} is not in any figure on the page")
+
+
 def _max_headings(value, pg, pdf_text):
     n = len(pg.find_all(*HEADINGS))
     if n > int(value):
@@ -455,6 +486,8 @@ CHECKS: dict[str, Callable] = {
     "same_entry": _same_entry,
     "heading": _heading,
     "not_heading": _not_heading,
+    "no_block": _no_block,
+    "in_figure": _in_figure,
     "max_headings": _max_headings,
     "table": _table,
     "list_items": _list_items,
