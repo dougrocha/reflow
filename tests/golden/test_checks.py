@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from checks import CHECKS, CheckFailed, parse_html
+from checks import CHECKS, SHELL_CHECKS, CheckFailed, parse_html
 
 
 def _table(spec: dict, html: str) -> None:
@@ -57,3 +57,11 @@ def test_exact_passes_when_any_table_on_the_page_matches():
 def test_non_exact_minimums_are_unchanged():
     html = "<table><tr><td>a</td><td>b</td><td>c</td></tr><tr><td>1</td></tr></table>"
     _table({"rows": 2, "cols": 3, "cells": ["a", "1"]}, html)
+
+
+def test_shell_contains_reads_the_document_shell():
+    shell = parse_html("<header><h1>Deep Residual Learning</h1></header>"
+                       "<div class='pg'>Body text</div>")
+    SHELL_CHECKS["shell_contains"](["Deep Residual Learning"], shell)
+    with pytest.raises(CheckFailed):
+        SHELL_CHECKS["shell_contains"](["Body text is not the title"], shell)
