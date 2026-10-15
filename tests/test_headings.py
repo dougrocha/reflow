@@ -318,3 +318,29 @@ def test_a_bold_step_run_in_that_runs_on_in_regular_type_is_not_a_heading():
                   line(134.5, "and more words", size=10.0, x0=36.0, width=54.0)])
     beside = Block([line(100, "A paragraph beside the run-in, at the usual size.", x0=122.0)])
     assert heading([lead, beside]) is None
+
+
+def test_a_callout_label_is_a_note_not_a_heading():
+    # p17 p25 and p94: "TIP" set at 9.2 pt, 1.15x body text, over the paragraph it labels
+    from reflow.analyze.layout import _block_node
+    from reflow.model import Role
+    tip = Block([line(100, "TIP", size=9.2, bold=True)])
+    text = Block([line(112, "Use the worksheet to check your figures before you file.", size=8.0)])
+    blocks = [tip, text]
+    assert heading(blocks, body=8.0) is None
+    assert _block_node(tip, blocks, 1, 8.0, {}, 0).role == Role.NOTE
+
+
+def test_a_callout_label_with_a_colon_is_a_note():
+    from reflow.analyze.layout import _block_node
+    from reflow.model import Role
+    caution = Block([line(100, "CAUTION:", size=9.2, bold=True)])
+    text = Block([line(112, "Keep a copy of every form you send to the IRS.", size=8.0)])
+    assert _block_node(caution, [caution, text], 1, 8.0, {}, 0).role == Role.NOTE
+
+
+def test_a_title_case_word_is_not_a_callout_label():
+    # "Tip" as the first word of a heading stays a heading: only the all-capitals label is a callout
+    tip = Block([line(100, "Tip Calculator Worksheets", size=9.2, bold=True)])
+    text = Block([line(112, "Use the worksheet to check your figures before you file.", size=8.0)])
+    assert heading([tip, text], body=8.0) == (9.2, True)
