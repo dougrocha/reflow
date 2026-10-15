@@ -6,6 +6,7 @@ import { WorkspaceSkeleton } from "@/components/app/workspace-skeleton";
 import { NotConvertedNotice } from "@/components/app/not-converted";
 import { SAMPLE_DOCS, docBase, pdfHref } from "@/docs";
 import { pageCount } from "@/lib/docs-data";
+import { parsePage } from "@/lib/pages";
 import { inspectUrl, viewerUrl } from "@/lib/review";
 
 export function generateStaticParams() {
@@ -49,8 +50,7 @@ async function Viewer({ params, searchParams }: {
     );
   }
 
-  const pageParam = Number(Array.isArray(page) ? page[0] : page);
   return (
-    <ViewerWithInspect slug={slug} title={doc.title} base={docBase(doc)} initialPage={pageParam > 0 ? pageParam : undefined} />
+    <ViewerWithInspect slug={slug} title={doc.title} base={docBase(doc)} initialPage={parsePage(page) ?? undefined} />
   );
 }

@@ -12,7 +12,7 @@ import { Separator } from "@/components/ui/separator";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { ErrorState } from "@/components/app/error-state";
 import { cn } from "@/lib/utils";
-import { pageText } from "@/lib/pages";
+import { pageText, parsePage } from "@/lib/pages";
 import { boxPercent, sectionRegion, type PageSource, type SourceRegion } from "@/lib/source-region";
 import { CARD_CLASS as CARD, TRANSCRIPT_CLASS as TRANSCRIPT } from "./transcript-style";
 import { ViewModeToggle } from "./ViewModeToggle";
@@ -67,6 +67,11 @@ const FALLBACK_TRANSCRIPT_PX = 700;
 // The skeleton's lines: a few, spread over the estimated height.
 const SKELETON_WIDTHS = [100, 96, 91, 100, 58, 100, 94, 88, 100, 72];
 const SKELETON_MAX_LINES = 10;
+
+/** Text made safe to put between HTML tags or in a double-quoted attribute. */
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] ?? c);
+}
 
 /** Estimated height of a page card in px, page label included. */
 function estimateCardHeight(page: ManifestPage, mode: ViewMode, contentWidth: number): number {
@@ -227,7 +232,8 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
   }, [mode, source, ensurePage, say, markJump]);
 
   const goTo = useCallback(async (page: number, anchor?: string, label?: string) => {
-    if (!manifest) return;
+    // A TOC entry with a bad page number (NaN, 1.5) is not a jump, so it starts no status.
+    if (!manifest || !Number.isInteger(page)) return;
     const target = Math.min(Math.max(page, 1), manifest.pageCount);
     say(`Going to page ${target}…`);
     try {
@@ -239,12 +245,14 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
     // Wait a frame so the loaded HTML is in the DOM.
     requestAnimationFrame(() => {
       const root = scroller.current;
-      if (!root) return;
-      const heading = anchor && mode === "transcript"
+      const heading = root && anchor && mode === "transcript"
         ? root.querySelector<HTMLElement>(`#${CSS.escape(anchor)}`)
         : null;
-      const el = heading || root.querySelector<HTMLElement>(`[data-page="${target}"] [data-page-label]`);
-      if (!el) return;
+      const el = heading || root?.querySelector<HTMLElement>(`[data-page="${target}"] [data-page-label]`);
+      if (!root || !el) {
+        say(`Page ${target} could not be shown.`);
+        return;
+      }
       if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "-1");
       pinned.current = target;
       setCurrent(target);
@@ -366,14 +374,14 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
       const sections: string[] = [];
       for (const chunk of manifest.chunks) {
         for (const [n, html] of await readChunk(chunk.href)) {
-          const label = pageText(n, manifest.pages[n - 1]?.label);
+          const label = escapeHtml(pageText(n, manifest.pages[n - 1]?.label));
           sections.push(`<section id="p${n}" data-page="${n}"><h2 class="pg-label">Page ${label}</h2>${html}</section>`);
         }
       }
       const css = await fetch(resolve(base, "assets/viewer.css")).then((r) => (r.ok ? r.text() : "")).catch(() => "");
-      const title = manifest.title.replace(/[<&]/g, (c) => (c === "<" ? "&lt;" : "&amp;"));
+      const title = escapeHtml(manifest.title);
       const body = sections.join("\n").replace(/(src|href)="\/(?!\/)/g, `$1="${location.origin}/`);
-      const file = `<!doctype html>\n<html lang="${manifest.lang}" dir="${manifest.dir}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${title}</title>\n<style>${css}</style>\n</head>\n<body>\n<main id="content">\n<h1>${title}</h1>\n${body}\n</main>\n</body>\n</html>\n`;
+      const file = `<!doctype html>\n<html lang="${escapeHtml(manifest.lang)}" dir="${manifest.dir}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${title}</title>\n<style>${css}</style>\n</head>\n<body>\n<main id="content">\n<h1>${title}</h1>\n${body}\n</main>\n</body>\n</html>\n`;
       const url = URL.createObjectURL(new Blob([file], { type: "text/html" }));
       const a = document.createElement("a");
       a.href = url;
@@ -566,6 +574,7 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
                       html={pages[p.number]} count={manifest.pageCount} contentWidth={contentWidth}
                       canShowSource={!!pageSourceUrl}
                       onShowSource={showSource}
+                      onGoToPage={goTo}
                       source={source?.page === p.number ? source : null}
                       onBack={backToTranscript} />
           ))}
@@ -668,7 +677,7 @@ function PageJump({ current, count, onGo, inputRef }: {
   const id = useId();
   return (
     <form className="flex items-center gap-1.5 whitespace-nowrap"
-          onSubmit={(e) => { e.preventDefault(); const n = parseInt(value, 10); if (n) onGo(n); setValue(""); }}>
+          onSubmit={(e) => { e.preventDefault(); const n = parsePage(value); if (n) onGo(n); setValue(""); }}>
       <Label htmlFor={id} className="sr-only">Go to PDF page number</Label>
       <Input ref={inputRef} id={id} aria-keyshortcuts="Alt+Shift+G" inputMode="numeric" pattern="[0-9]*" placeholder={String(current)}
              value={value} onChange={(e) => setValue(e.target.value)}
@@ -700,7 +709,7 @@ function PageSkeleton({ height, label }: { height: number; label: string }) {
 
 const SHOW_SOURCE_LABEL = "Show on page";
 
-const PageCard = memo(function PageCard({ page, base, mode, lang, dir, html, count, contentWidth, canShowSource, onShowSource, source, onBack }: {
+const PageCard = memo(function PageCard({ page, base, mode, lang, dir, html, count, contentWidth, canShowSource, onShowSource, onGoToPage, source, onBack }: {
   page: ManifestPage; base: string; mode: ViewMode;
   /** The document's language and direction: the transcript is in it, the app chrome is not. */
   lang: string; dir: "ltr" | "rtl";
@@ -708,6 +717,8 @@ const PageCard = memo(function PageCard({ page, base, mode, lang, dir, html, cou
   contentWidth: number;
   canShowSource: boolean;
   onShowSource: (page: number, nodeId: string, text: string) => void;
+  /** A "#pN" link in the transcript jumps the viewer to page N. */
+  onGoToPage: (page: number) => void;
   /** The section being shown on this page's image, if any. */
   source: SourceView | null;
   onBack: () => void;
@@ -745,6 +756,15 @@ const PageCard = memo(function PageCard({ page, base, mode, lang, dir, html, cou
   }, [html, mode, showButtons]);
 
   const onTranscriptClick = (e: React.MouseEvent) => {
+    // The default must not run: a "#pN" hash would replace the #reflow= that keeps this viewer open.
+    const link = (e.target as Element).closest<HTMLAnchorElement>("a[href^='#p']");
+    const href = link?.getAttribute("href") ?? "";
+    const target = /^#p\d+$/.test(href) ? parsePage(href.slice(2)) : null;
+    if (target) {
+      e.preventDefault();
+      onGoToPage(target);
+      return;
+    }
     const button = (e.target as Element).closest<HTMLElement>("[data-show-source]");
     const id = button?.dataset.showSource;
     if (!button || !id) return;
