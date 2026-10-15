@@ -32,6 +32,14 @@ DOCUMENTS = {
     "pima-directory": "samples/azblue/ma-provider-directory-pima.pdf",
     "maricopa-directory": "samples/azblue/ma-provider-directory-maricopa-pinal.pdf",
     "budget-appendix": "samples/budget-app.pdf",
+    "nchs-bar-chart": "samples/corpus/nchs-bar-chart.pdf",
+    "census-p60-273": "samples/corpus/census-p60-273.pdf",
+    "cdc-firstline-slides-es": "samples/corpus/cdc-firstline-slides-es.pdf",
+    "irs-w4-2026": "samples/corpus/irs-w4-2026.pdf",
+    "cdc-hepb-arabic": "samples/corpus/cdc-hepb-arabic.pdf",
+    "scotus-mahmoud-v-taylor": "samples/corpus/scotus-mahmoud-v-taylor.pdf",
+    "frcp-2025": "samples/corpus/frcp-2025.pdf",
+    "nasa-se-handbook": "samples/corpus/nasa-se-handbook.pdf",
 }
 
 
