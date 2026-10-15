@@ -73,10 +73,24 @@ def test_figures_without_alt_get_a_placeholder_and_go_to_review(tmp_path):
                attrs={"needs": "alt"})
     doc = doc_with([fig], pages=1)
     _, index = write(tmp_path, doc, figures={fig.id: ("f.webp", 20, 20)})
-    assert 'alt="Figure on page 1: description needed"' in index
+    assert 'alt="Figure on page 1"' in index
+    assert "description needed" not in index
     assert 'width="20" height="20"' in index
     review = json.loads((tmp_path / "review.json").read_text())
     assert [r["needs"] for r in review] == ["alt"]
+
+
+def test_captioned_figures_name_their_kind_and_do_not_repeat_the_caption(tmp_path):
+    fig = Node(Role.FIGURE, page=1, bbox=(0, 0, 10, 10), confidence=0.9,
+               attrs={"kind": "chart"},
+               children=[Node(Role.CAPTION, page=1, text="Figure 1. Training error")])
+    _, index = write(tmp_path, doc_with([fig], pages=1), figures={fig.id: ("f.webp", 20, 20)})
+    anchor_id = render.anchor(fig)
+    assert 'alt="Chart"' in index
+    assert f'aria-describedby="{anchor_id}-cap"' in index
+    assert f'<figcaption id="{anchor_id}-cap">Figure 1. Training error</figcaption>' in index
+    assert 'alt="Figure 1. Training error"' not in index
+    assert "description needed" not in index
 
 
 def test_tables_render_with_caption_header_scope_and_colspan(tmp_path):
