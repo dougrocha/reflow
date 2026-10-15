@@ -32,6 +32,11 @@ DOCUMENTS = {
     "pima-directory": "samples/azblue/ma-provider-directory-pima.pdf",
     "maricopa-directory": "samples/azblue/ma-provider-directory-maricopa-pinal.pdf",
     "budget-appendix": "samples/budget-app.pdf",
+    "epa-ghg-inventory-2024": "samples/corpus/epa-ghg-inventory-2024.pdf",
+    "cdc-antibiotics-trifold": "samples/corpus/cdc-antibiotics-trifold.pdf",
+    "cdc-antibiotics-korean": "samples/corpus/cdc-antibiotics-korean.pdf",
+    "scan": "samples/scan.pdf",
+    "arxiv": "samples/arxiv.pdf",
 }
 
 
