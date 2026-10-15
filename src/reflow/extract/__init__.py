@@ -35,6 +35,8 @@ from reflow.model import BBox
 SEGMENT_GAP = 1.5
 # Characters on each side of a gap that are sampled for the run's letter spacing.
 TRACK_WINDOW = 4
+# A gap, in font sizes, between two runs on one line that is a word space (see _run_break_is_space).
+RUN_SPACE = 0.15
 # A character overlapping the current line vertically by less than this fraction of
 # its height starts a new line, even when pdfium didn't insert a line break.
 MIN_LINE_OVERLAP = 0.3
@@ -573,6 +575,18 @@ def _tracking(chars: list[_Char | None], i: int) -> float:
     return max(median(gaps), 0.0) if gaps else 0.0
 
 
+def _run_break_is_space(prev: _Char, c: _Char) -> bool:
+    """Whether two characters on one line, drawn by different text objects (runs), are
+    separated by a word space. A run starts at its own position, so a space the author typed
+    can fall between two runs of differing style (a bold or tracked label), and the gap is then
+    the space alone. Within one run the gap is set by the font and tracking, and the gap
+    between runs has no tracking, so a gap of RUN_SPACE font sizes or more is a space."""
+    if prev.run is None or c.run is None or prev.run == c.run or prev.rotated or c.rotated:
+        return False
+    if prev.ch == " " or c.ch == " ":
+        return False
+    return c.x0 - prev.x1 > RUN_SPACE * max(c.size, prev.size, 1.0)
+
 def _starts_new_line(cur: list[_Char], c: _Char, tracking: float | Callable[[], float] = 0.0,
                      extent: tuple[float, float] | None = None) -> bool:
     """Whether `c` starts a new line after the characters `cur`. `tracking` is the run's
@@ -700,6 +714,8 @@ def page_lines(page: pdfium.PdfPage, number: int, glyphs: _GlyphNames | None = N
             c.space_before = True  # pdfium broke the line mid-row (e.g. after a superscript)
         if cur and _ends_marker(cur[-1], c):
             c.space_before = True
+        if cur and not c.space_before and _run_break_is_space(cur[-1], c):
+            c.space_before = True  # a word space between two runs of differing style
         broke = False
         if cur:
             top, bottom = min(top, c.top), max(bottom, c.bottom)
