@@ -17,6 +17,10 @@ SCHEMA_VERSION = 1
 
 type BBox = tuple[float, float, float, float]
 
+# What a Fact's data values may hold: JSON scalars, or a list of them (no tuples or dicts,
+# which would not survive a JSON round-trip unchanged).
+_JSON_SCALARS = (str, int, float, bool, type(None))
+
 
 class Role(StrEnum):
     DOC = "doc"
@@ -46,6 +50,7 @@ class Role(StrEnum):
 
 class Source(StrEnum):
     HEURISTIC = "heuristic"
+    TAGS = "tags"  # the PDF's own tag tree, bookmarks and link annotations
     DOCLING = "docling"
     OCR = "ocr"
     LLM = "llm"
@@ -77,6 +82,17 @@ class Fact:
     detail: str = ""
     data: dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        if (not isinstance(self.code, str) or not self.code or self.code != self.code.lower()
+                or any(c.isspace() for c in self.code)):
+            raise ValueError(f"fact code must be lower-case with no spaces: {self.code!r}")
+        for key, value in self.data.items():
+            items = value if isinstance(value, list) else [value]
+            for item in items:
+                if not isinstance(item, _JSON_SCALARS):
+                    raise TypeError(f"fact data {key!r} must be a JSON scalar or a list of "
+                                    f"scalars, not {type(item).__name__}")
+
     def to_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {"code": self.code, "source": self.source.value}
         if self.detail:
@@ -104,6 +120,12 @@ class Span:
     end: int
     kind: str
     target: str
+
+    def __post_init__(self) -> None:
+        if self.kind not in ("link", "noteref"):
+            raise ValueError(f"span kind must be 'link' or 'noteref': {self.kind!r}")
+        if self.start < 0 or self.end <= self.start:
+            raise ValueError(f"span needs 0 <= start < end: {self.start}:{self.end}")
 
     def to_dict(self) -> list[Any]:
         return [self.start, self.end, self.kind, self.target]
@@ -146,6 +168,12 @@ class Node:
     def __post_init__(self) -> None:
         if not self.id:
             self.id = make_id(self.page, self.bbox, self.text)
+
+    def fact(self, code: str, source: Source, detail: str = "", **data: Any) -> Fact:
+        """Append a Fact about this node and return it (saves each engine a line)."""
+        fact = Fact(code, source, detail, dict(data))
+        self.facts.append(fact)
+        return fact
 
     def walk(self) -> Iterator[Node]:
         """Depth-first, document order."""
