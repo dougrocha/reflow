@@ -4,7 +4,13 @@ import pytest
 
 from conftest import make_pdf
 from reflow.ingest import ingest, normalize
-from reflow.ingest.load import extraction_allowed, publish_original, restricted_action
+from reflow.ingest.load import (
+    extraction_allowed,
+    open_pdf,
+    publish_original,
+    restricted_action,
+    sha256_file,
+)
 from reflow.model import PageKind
 
 
@@ -136,3 +142,39 @@ def test_restricted_action_refuses_by_default():
 def test_restricted_action_flips_with_the_policy(monkeypatch):
     monkeypatch.setattr("reflow.ingest.load.REFUSE_RESTRICTED", False)
     assert restricted_action(allows_extract=False, allow_restricted=False) == "flag"
+
+
+def test_ingest_of_the_working_copy_has_the_pages_and_facts_of_the_original(mixed_pdf, tmp_path):
+    # The damaged shape from the test above: qpdf repairs it, the working copy is what every
+    # stage reads, and the facts about the file the user gave must still come from the original.
+    linearized = tmp_path / "lin.pdf"
+    with pikepdf.open(mixed_pdf) as pdf:
+        pdf.save(linearized, linearize=True)
+    junk = tmp_path / "junk.pdf"
+    junk.write_bytes(b"\x00" * 436 + linearized.read_bytes())
+    working = tmp_path / "working.pdf"
+    normalize(junk, working)
+
+    doc = ingest(working, original=junk)
+    assert [p.kind for p in doc.pages] == [p.kind for p in ingest(junk).pages]
+    assert len(doc.pages) == 4
+    assert doc.meta["sha256"] == sha256_file(junk)
+    assert doc.meta["filename"] == "junk.pdf"
+
+
+def test_ingest_of_the_decrypted_working_copy_keeps_the_security_facts(tmp_path):
+    locked = make_pdf(tmp_path / "locked.pdf", ["text"], password="pw")
+    working = tmp_path / "working.pdf"
+    normalize(locked, working, "pw")
+
+    doc = ingest(working, "pw", original=locked)
+    assert doc.meta["encrypted"] is True
+    assert doc.pages[0].kind == PageKind.BORN_DIGITAL
+    assert doc.meta["sha256"] == sha256_file(locked)
+
+
+def test_a_file_that_is_not_a_pdf_gets_a_plain_error(tmp_path):
+    junk = tmp_path / "junk.pdf"
+    junk.write_text("not a pdf")
+    with pytest.raises(pikepdf.PdfError, match="not a PDF, or too damaged to repair"):
+        open_pdf(junk)

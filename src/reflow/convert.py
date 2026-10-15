@@ -153,8 +153,8 @@ def _convert(pdf: Path, out_dir: Path, provider: Provider, *, password: str, pag
     t = time.perf_counter()
     normalize(pdf, working, password)  # every later stage reads this copy
     with PDFIUM_LOCK:
-        doc = ingest(pdf, password, on_page=lambda d, n: progress("Reading pages", d, n))
-    doc.meta["filename"] = pdf.name
+        doc = ingest(working, password, on_page=lambda d, n: progress("Reading pages", d, n),
+                     original=pdf)
     timed("ingest", t)
 
     def extract_all():
