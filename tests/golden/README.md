@@ -67,9 +67,9 @@ a bad snippet in a spec all fail as errors, because xfail only accepts assertion
 ## Conversions are cached
 
 Each document is converted once per code and PDF version, into
-`.pytest_cache/reflow-golden/<doc>/<hash>/`. The hash covers every `src/reflow/**/*.py` file and
-the PDF bytes. A run with unchanged code reuses that output. Only the documents whose pages
-are selected are converted.
+`.pytest_cache/reflow-golden/<doc>/<hash>/`. The hash covers every file under `src/reflow`
+(code, rendering templates and viewer assets) and the PDF bytes. A run with unchanged code
+reuses that output. Only the documents whose pages are selected are converted.
 
 Conversions run without page images (`--no-page-images`), which changes nothing in the
 transcript.
