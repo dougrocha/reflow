@@ -395,18 +395,13 @@ def _page_html(number: int, label: str, nodes: list[Node], r: NodeRenderer,
             f'<p class="pg-label"><span>Page {escape(label)}</span>{view}</p>{note}{body}</div>')
 
 
-def resolve_links(html: str, chunk_of_page: dict[int, Chunk], own: Chunk | None) -> str:
-    """Point the page-number placeholders at the chunk file holding each page. From a chunk
-    file (own is that chunk) the link is relative to chunks/; from index.html (own is None)
-    it is chunks/NNNN.html."""
+def resolve_links(html: str, chunk_of_page: dict[int, Chunk]) -> str:
+    """Point the page-number placeholders at the chunk file holding each page. The links are
+    chunks/NNNN.html#pN from every page, because chunk.html sets <base href="../">: a bare
+    "#pN" or "NNNN.html#pN" would resolve against the output root, not against chunks/."""
     def link(match: re.Match[str]) -> str:
         page = int(match.group(1))
-        target = chunk_of_page[page]
-        if own is None:
-            return f"{target.href}#p{page}"
-        if target is own:
-            return f"#p{page}"
-        return f"{target.href.split('/')[-1]}#p{page}"
+        return f"{chunk_of_page[page].href}#p{page}"
     return PAGE_LINK.sub(link, html)
 
 
@@ -627,13 +622,13 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
     (out_dir / "chunks").mkdir(parents=True, exist_ok=True)
     for i, chunk in enumerate(chunks):
         page = env.get_template("chunk.html").render(
-            **common, chunk=chunk, content=Markup(resolve_links(chunk.html, chunk_of_page, chunk)),
+            **common, chunk=chunk, content=Markup(resolve_links(chunk.html, chunk_of_page)),
             prev=chunks[i - 1] if i else None,
             next=chunks[i + 1] if i + 1 < len(chunks) else None)
         (out_dir / chunk.href).write_text(page, encoding="utf-8")
 
     index = env.get_template("index.html").render(
-        **common, chunks=chunks, first=Markup(resolve_links(chunks[0].html, chunk_of_page, None)),
+        **common, chunks=chunks, first=Markup(resolve_links(chunks[0].html, chunk_of_page)),
         toc=_nest(inline),
         toc_complete=len(inline) == len(toc))
     (out_dir / "index.html").write_text(index, encoding="utf-8")
