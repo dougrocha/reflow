@@ -143,7 +143,8 @@ def test_convert_reports_image_only_pages_when_ocr_is_off(tmp_path):
     assert result.exit_code == 0, result.output
     assert "2 image-only pages without text" in " ".join(result.output.split())
     items = json.loads((out / "review.json").read_text())
-    assert sum(i["severity"] == "error" for i in items) == 3   # 2 pages + 1 doc
+    ocr = [i for i in items if i["needs"] != "title"]   # the file-name title is flagged too
+    assert sum(i["severity"] == "error" for i in ocr) == 3   # 2 pages + 1 doc
 
 
 def test_convert_exits_2_when_the_required_ocr_engine_is_missing(tmp_path, monkeypatch):

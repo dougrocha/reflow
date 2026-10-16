@@ -139,7 +139,10 @@ def test_convert_many_on_one_pool_matches_serial_output(tmp_path):
 
 
 def _review(out):
-    return json.loads((out / "review.json").read_text())
+    """review.json without the title item: make_pdf files have no metadata title, so every
+    one of them falls back to its file name and is flagged (see test_title.py)."""
+    items = json.loads((out / "review.json").read_text())
+    return [i for i in items if i["needs"] != "title"]
 
 
 def test_scanned_pages_without_ocr_are_flagged_and_both_pdfs_are_written(tmp_path):
