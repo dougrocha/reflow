@@ -33,7 +33,8 @@ export type DocumentRow = {
   slug: string;
   title: string;
   description: string;
-  pdfHref: string;
+  /** Where the title goes: the document's transcript page, /view/<slug>. */
+  href: string;
   /** Page count of the converted document, null when it has not been converted. */
   pages: number | null;
   errors: number;
@@ -57,13 +58,12 @@ const columns = helper.columns([
     enableSorting: false,
     cell: ({ row }) => (
       <>
-        {/* A plain anchor on purpose: ReflowLinks intercepts clicks on PDF links. Never next/link. */}
-        <a
-          href={row.original.pdfHref}
+        <Link
+          href={row.original.href}
           className="type-body font-medium text-link underline decoration-link/40 underline-offset-4 hover:decoration-link"
         >
           {row.original.title}
-        </a>
+        </Link>
         <p className="mt-1 type-small text-muted-foreground">{row.original.description}</p>
       </>
     ),
@@ -264,8 +264,7 @@ export function DocumentsTable({ rows }: { rows: DocumentRow[] }) {
             <li key={row.id}>
               <DocumentCard
                 doc={row.original}
-                titleHref={row.original.pdfHref}
-                plainTitleAnchor
+                titleHref={row.original.href}
                 headingLevel={2}
                 footer={
                   row.original.pages ? undefined : (
