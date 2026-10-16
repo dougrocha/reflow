@@ -17,7 +17,8 @@ from rich.table import Table
 from reflow.analyze.enrich import ProviderUnavailable
 from reflow.convert import DocResult, Summary, convert_many, default_jobs
 from reflow.convert import convert as run_convert
-from reflow.ingest import ingest
+from reflow.ingest import RestrictedPdf, ingest
+from reflow.ingest.ocr import OCR_MODES, OcrUnavailable
 from reflow.model import Document
 from reflow.run import DEVICES, ENGINES
 import json
@@ -69,6 +70,13 @@ AltTextOpt = Annotated[str, typer.Option(
     "--alt-text", help="none (default): figures without alt text are listed in review.json "
                        "for you to fix. local: also draft suggestions with an on-device "
                        "model (GPU, docling extra) for you to check.")]
+OcrOpt = Annotated[str, typer.Option(
+    "--ocr", help=f"OCR for image-only pages: {', '.join(OCR_MODES)}. auto (default) runs "
+                  "OCRmyPDF when it is installed and flags the pages otherwise; none never "
+                  "runs it; ocrmypdf requires it (see reflow doctor).")]
+AllowRestrictedOpt = Annotated[bool, typer.Option(
+    "--allow-restricted", help="Convert a PDF whose owner forbids text extraction, and flag "
+                               "it in review.json. Without it such a PDF is refused (exit 3).")]
 JobsOpt = Annotated[int, typer.Option(
     "--jobs", "-j", min=1,
     help="Worker processes for text extraction, table finding and page images (default: CPU "
@@ -120,6 +128,8 @@ def convert(
     engine: EngineOpt = "heuristic",
     device: DeviceOpt = "cuda",
     alt_text: AltTextOpt = "none",
+    ocr: OcrOpt = "auto",
+    allow_restricted: AllowRestrictedOpt = False,
     jobs: JobsOpt = default_jobs(),
 ) -> None:
     """Convert a PDF into an accessible HTML site in the output directory."""
@@ -133,9 +143,13 @@ def convert(
                 progress.update(tasks[stage], completed=done, total=total)
 
             summary = run_convert(pdf, output, password=password, page_images=page_images,
-                                  engine=engine, device=device, alt_text=alt_text, jobs=jobs,
+                                  engine=engine, device=device, alt_text=alt_text, ocr=ocr,
+                                  allow_restricted=allow_restricted, jobs=jobs,
                                   on_progress=update)
-    except (ProviderUnavailable, ValueError) as e:
+    except RestrictedPdf as e:
+        err.print(f"[red]{e}[/red]")
+        raise typer.Exit(3)
+    except (ProviderUnavailable, OcrUnavailable, ValueError) as e:
         err.print(f"[red]{e}[/red]")
         raise typer.Exit(2)
     except pikepdf.PasswordError:
@@ -158,6 +172,7 @@ def convert_many_cmd(
     engine: EngineOpt = "heuristic",
     device: DeviceOpt = "cuda",
     alt_text: AltTextOpt = "none",
+    ocr: OcrOpt = "auto",
 ) -> None:
     """Convert several PDFs at once on one shared process pool.
 
@@ -197,7 +212,7 @@ def convert_many_cmd(
                            on_start=lambda i: say("start", str(docs[i][1]), docs[i][0].name),
                            on_done=on_done, on_progress=on_progress,
                            page_images=page_images, engine=engine, device=device,
-                           alt_text=alt_text)
+                           alt_text=alt_text, ocr=ocr)
     failed = sum(not r.ok for r in results)
     if failed:
         err.print(f"[red]{failed} of {len(results)} documents failed.[/red]")

@@ -119,3 +119,49 @@ def test_doctor_survives_a_raising_import(monkeypatch):
     result = runner.invoke(app, ["doctor"])
     assert result.exit_code == 0, result.output
     assert "broken" in result.output and "chromium" in result.output
+
+
+def test_convert_refuses_an_owner_locked_pdf_with_exit_3(tmp_path):
+    pdf = make_pdf(tmp_path / "locked.pdf", ["text"], owner_only=True)
+    out = tmp_path / "out"
+    result = runner.invoke(app, ["convert", str(pdf), "-o", str(out)])
+    assert result.exit_code == 3, result.output
+    assert "forbids text extraction" in " ".join(result.output.split())
+    assert not out.exists()
+
+    result = runner.invoke(app, ["convert", str(pdf), "-o", str(out), "--allow-restricted",
+                                 "--no-page-images"])
+    assert result.exit_code == 0, result.output
+    assert any(i["needs"] == "extract" for i in json.loads((out / "review.json").read_text()))
+
+
+def test_convert_reports_image_only_pages_when_ocr_is_off(tmp_path):
+    pdf = make_pdf(tmp_path / "scan.pdf", ["scan", "scan", "text"])
+    out = tmp_path / "out"
+    result = runner.invoke(app, ["convert", str(pdf), "-o", str(out), "--ocr", "none",
+                                 "--no-page-images"])
+    assert result.exit_code == 0, result.output
+    assert "2 image-only pages without text" in " ".join(result.output.split())
+    items = json.loads((out / "review.json").read_text())
+    assert sum(i["severity"] == "error" for i in items) == 3   # 2 pages + 1 doc
+
+
+def test_convert_exits_2_when_the_required_ocr_engine_is_missing(tmp_path, monkeypatch):
+    from reflow.ingest.ocr import OcrmypdfRunner
+    monkeypatch.setattr(OcrmypdfRunner, "available", staticmethod(lambda: False))
+    pdf = make_pdf(tmp_path / "scan.pdf", ["scan"])
+    out = tmp_path / "out"
+    result = runner.invoke(app, ["convert", str(pdf), "-o", str(out), "--ocr", "ocrmypdf"])
+    assert result.exit_code == 2, result.output
+    assert "ocrmypdf is not installed" in " ".join(result.output.split())
+    assert not out.exists()
+    assert runner.invoke(app, ["convert", str(pdf), "-o", str(out), "--ocr", "tesseract"]).exit_code == 2
+
+
+def test_convert_many_accepts_ocr(tmp_path):
+    pdf = make_pdf(tmp_path / "scan.pdf", ["scan"])
+    out = tmp_path / "out"
+    result = runner.invoke(app, ["convert-many", str(pdf), str(out), "--ocr", "none",
+                                 "--no-page-images", "--jobs", "1"])
+    assert result.exit_code == 0, result.output
+    assert (out / "review.json").exists()
