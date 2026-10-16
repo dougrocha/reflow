@@ -19,6 +19,9 @@ from reflow.convert import DocResult, convert_many, default_jobs
 from reflow.convert import convert as run_convert
 from reflow.ingest import ingest
 from reflow.model import Document
+import json
+from reflow.checks.doctor import probes
+from reflow.checks.source import audit as run_audit
 
 app = typer.Typer(no_args_is_help=True, help="Turn PDFs into accessible HTML.")
 err = Console(stderr=True)
@@ -214,3 +217,54 @@ def _print_summary(doc: Document) -> None:
 
     kinds = Counter(p.kind.value for p in doc.pages)
     console.print("Pages by kind: " + ", ".join(f"{k} {n}" for k, n in kinds.most_common()))
+
+
+_STATUS_STYLE = {"pass": "green", "fail": "red", "warn": "yellow", "skip": "dim"}
+
+
+@app.command()
+def audit(
+    pdf: Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)],
+    password: Annotated[str, typer.Option(help="Password for encrypted PDFs.")] = "",
+    as_json: Annotated[bool, typer.Option("--json", help="Print the report as JSON.")] = False,
+) -> None:
+    """Check the source PDF against the SRC-* table (SPEC §7). Exits 1 when a check fails."""
+    report = run_audit(pdf, password)
+    if as_json:
+        print(json.dumps(report.to_dict(), indent=2))
+    else:
+        console = Console()
+        table = Table(title=report.filename, title_justify="left")
+        table.add_column("ID", style="bold", no_wrap=True)
+        table.add_column("Check")
+        table.add_column("WCAG", no_wrap=True)
+        table.add_column("Status", no_wrap=True)
+        table.add_column("Detail")
+        for f in report.findings:
+            style = _STATUS_STYLE[f.status]
+            table.add_row(f.check.id, f.check.title, f.check.wcag,
+                          f"[{style}]{f.status}[/{style}]", f.detail)
+        console.print(table)
+        failed = sum(f.status == "fail" for f in report.findings)
+        if failed:
+            console.print(f"[red]{failed} of {len(report.findings)} checks failed.[/red]")
+        else:
+            console.print(f"[green]No check failed[/green] ({len(report.findings)} checks).")
+    if report.failed:
+        raise typer.Exit(1)
+
+
+@app.command()
+def doctor() -> None:
+    """Report which optional tools this machine has (OCR, docling, CUDA, chromium)."""
+    console = Console()
+    table = Table(title="reflow doctor", title_justify="left")
+    table.add_column("Tool", style="bold", no_wrap=True)
+    table.add_column("Status", no_wrap=True)
+    table.add_column("Needed for")
+    table.add_column("Detail")
+    styles = {"ok": "green", "missing": "yellow", "broken": "red"}
+    for p in probes():
+        style = styles[p.status]
+        table.add_row(p.name, f"[{style}]{p.status}[/{style}]", p.needed_for, p.detail)
+    console.print(table)

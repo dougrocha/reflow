@@ -68,3 +68,54 @@ def test_convert_rejects_unknown_alt_text_provider(tmp_path):
                                  "--alt-text", "cloud"])
     assert result.exit_code == 2
     assert not (tmp_path / "out").exists()
+
+
+def test_audit_table_and_exit_code(tmp_path):
+    pdf = make_pdf(tmp_path / "scan.pdf", ["text", "scan"], title="T", lang="en")
+    result = runner.invoke(app, ["audit", str(pdf)])
+    assert result.exit_code == 1, result.output
+    text = " ".join(result.output.split())
+    assert "SRC-TXT-001" in text and "image-only" in text and "checks failed" in text
+
+
+def test_audit_json_round_trips_to_dict(tmp_path):
+    from reflow.checks.source import audit as run_audit
+    pdf = make_pdf(tmp_path / "scan.pdf", ["scan"])
+    result = runner.invoke(app, ["audit", str(pdf), "--json"])
+    assert result.exit_code == 1
+    assert json.loads(result.output) == run_audit(pdf).to_dict()
+
+
+def test_audit_not_a_pdf_exits_1_with_a_report(tmp_path):
+    junk = tmp_path / "junk.pdf"
+    junk.write_text("not a pdf")
+    result = runner.invoke(app, ["audit", str(junk), "--json"])
+    assert result.exit_code == 1
+    data = json.loads(result.output)
+    assert data["passed"] is False and data["filename"] == "junk.pdf"
+
+
+def test_audit_password(tmp_path):
+    pdf = make_pdf(tmp_path / "locked.pdf", ["text"], password="pw")
+    result = runner.invoke(app, ["audit", str(pdf), "--password", "pw", "--json"])
+    txt = next(f for f in json.loads(result.output)["findings"] if f["id"] == "SRC-TXT-001")
+    assert txt["status"] == "pass"
+
+
+def test_doctor_prints_every_probe():
+    result = runner.invoke(app, ["doctor"])
+    assert result.exit_code == 0, result.output
+    for name in ("qpdf", "tesseract", "ocrmypdf", "docling", "cuda", "chromium"):
+        assert name in result.output
+
+
+def test_doctor_survives_a_raising_import(monkeypatch):
+    import importlib
+
+    def boom(name, package=None):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(importlib, "import_module", boom)
+    result = runner.invoke(app, ["doctor"])
+    assert result.exit_code == 0, result.output
+    assert "broken" in result.output and "chromium" in result.output
