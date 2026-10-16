@@ -1,7 +1,8 @@
 """Ingest: open a PDF, read document facts, classify each page → an empty Document.
 
 `prepare` is the source pass of a conversion: it publishes the original, writes the working
-copy and builds the Run that every later pass reads."""
+copy, refuses or flags a restricted PDF, OCRs the image-only pages and builds the Run that
+every later pass reads."""
 
 from __future__ import annotations
 
@@ -13,9 +14,16 @@ from typing import TYPE_CHECKING
 import pypdfium2 as pdfium
 
 from reflow.ingest.classify import page_info
-from reflow.ingest.load import normalize, open_pdf, publish_original, read_meta, sha256_file
-from reflow.ingest.ocr import OcrResult
-from reflow.model import Document, Node, Role
+from reflow.ingest.load import (
+    normalize,
+    open_pdf,
+    publish_original,
+    read_meta,
+    restricted_action,
+    sha256_file,
+)
+from reflow.ingest.ocr import make_runner, needs_ocr, ocr_pages, record
+from reflow.model import Document, Fact, Node, Role, Source
 
 if TYPE_CHECKING:
     from reflow.run import Options, Progress, Run, Workers
@@ -71,19 +79,29 @@ def ingest(
 
 def prepare(pdf: Path, stage: Path, options: Options, workers: Workers, *,
             progress: Progress | None = None) -> Run:
-    """Open the source and return the Run: original published, working copy written, the
-    Document with page info and the file's page labels.
+    """Open the source and return the Run: original published, working copy written and OCR'd,
+    the Document with page info, the file's page labels and the source facts.
     Order, each step reading only the previous one's output:
+      0. make_runner(options.ocr)                                  OcrUnavailable before any write
       1. publish_original(pdf, stage/ORIGINAL_PDF)                 byte for byte (#44)
       2. normalize(pdf, working, options.password)                 qpdf repair, decrypt, linearize
       3. with workers.pdfium: doc = ingest(working, options.password, original=pdf)
-    TODO(U18b): the restriction check (RestrictedPdf / extract-forbidden) and OCR of the
-    working copy go here, between 3 and the return; `run.ocr` then describes what ran.
+         (ingest records PageInfo.label from the file's page labels)
+      4. restricted_action(doc.meta["allows_extract"], options.allow_restricted):
+         "refuse" → raise RestrictedPdf (output.staged discards the stage); "flag" → root
+         fact extract-forbidden; "proceed" → nothing                              (#44)
+      5. with workers.pdfium: scanned = needs_ocr(doc, working)
+         result = ocr_pages(working, scanned, runner)   no lock: a subprocess and os.replace,
+                 with no pdfium handle on `working` open and no pool task submitted yet
+         record(doc, result, scanned)
+         with workers.pdfium: re-read page_info for result.done, so kind/char_count describe
+                 the copy the engine reads (the ocr-page fact keeps the history)    (#41)
     Invariant: after prepare returns, nothing writes `working` again."""
     from reflow.output import ORIGINAL_PDF, WORKING_PDF
     from reflow.run import Run
 
     report: Progress = progress or (lambda *_: None)
+    runner = make_runner(options.ocr)
     start = time.monotonic()
     publish_original(pdf, stage / ORIGINAL_PDF)
     working = stage / WORKING_PDF
@@ -91,6 +109,50 @@ def prepare(pdf: Path, stage: Path, options: Options, workers: Workers, *,
     with workers.pdfium:
         doc = ingest(working, options.password, original=pdf,
                      on_page=lambda d, n: report("Reading pages", d, n))
+
+    action = restricted_action(bool(doc.meta.get("allows_extract", True)),
+                               options.allow_restricted)
+    if action == "refuse":
+        raise RestrictedPdf(
+            f"{pdf.name} forbids text extraction (allow.extract is false); pass "
+            "--allow-restricted to convert it anyway and flag it")
+    if action == "flag":
+        doc.root.facts.append(Fact("extract-forbidden", Source.TAGS,
+                                   "the PDF's owner forbids text extraction"))
+    seconds = {"ingest": round(time.monotonic() - start, 2)}
+
+    start = time.monotonic()
+    with workers.pdfium:
+        scanned = needs_ocr(doc, working)
+    if scanned and runner is not None:
+        report("Recognizing text", 0, None)
+    result = ocr_pages(working, scanned, runner)
+    record(doc, result, scanned)
+    if result.done:
+        with workers.pdfium:
+            _reread_pages(doc, working, result.done)
+    seconds["ocr"] = round(time.monotonic() - start, 2)
+
     return Run(pdf=pdf, stage=stage, options=options, workers=workers, progress=report,
-               doc=doc, working=working, ocr=OcrResult(),
-               seconds={"ingest": round(time.monotonic() - start, 2)})
+               doc=doc, working=working, ocr=result, seconds=seconds)
+
+
+def _reread_pages(doc: Document, working: Path, numbers: list[int]) -> None:
+    """Refresh kind, char_count and image_coverage of `numbers` from the (now OCR'd) working
+    copy; the label and the facts recorded so far stay. Caller holds the pdfium lock."""
+    by_number = {p.number: p for p in doc.pages}
+    pdf = pdfium.PdfDocument(working)
+    try:
+        for n in numbers:
+            page = by_number.get(n)
+            if page is None:
+                continue
+            raw = pdf[n - 1]
+            try:
+                fresh = page_info(raw, n)
+            finally:
+                raw.close()
+            page.kind, page.char_count = fresh.kind, fresh.char_count
+            page.image_coverage = fresh.image_coverage
+    finally:
+        pdf.close()

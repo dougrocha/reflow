@@ -136,3 +136,78 @@ def test_convert_many_on_one_pool_matches_serial_output(tmp_path):
     assert results[1].summary.title == "Bee"
     for name in ("a", "b"):
         assert _digests(tmp_path / name) == _digests(tmp_path / f"ref-{name}")
+
+
+def _review(out):
+    return json.loads((out / "review.json").read_text())
+
+
+def test_scanned_pages_without_ocr_are_flagged_and_both_pdfs_are_written(tmp_path):
+    pdf = make_pdf(tmp_path / "mixed.pdf", ["text", "scan"])
+    out = tmp_path / "out"
+    summary = convert(pdf, out, ocr="none", page_images=False)
+
+    assert (out / "working.pdf").is_file()
+    assert (out / "original.pdf").read_bytes() == pdf.read_bytes()
+    assert [(i["role"], i["page"], i["severity"], i["needs"], i["label"]) for i in _review(out)] == [
+        ("doc", None, "error", None, "Document has image-only pages"),      # ocr-doc
+        ("page", 2, "error", "ocr", "Image-only page without OCR")]        # ocr-missing
+    assert (summary.ocr.runner, summary.ocr.attempted, summary.ocr.done) == ("none", [2], [])
+    assert summary.ocr_missing == 1
+    assert "ocr" in summary.seconds
+
+
+def test_a_runner_recognizes_scanned_pages_and_the_page_describes_the_ocrd_copy(tmp_path, monkeypatch):
+    from test_ocr import FakeRunner
+    runner = FakeRunner()
+    monkeypatch.setattr("reflow.ingest.make_runner", lambda name: runner)
+    pdf = make_pdf(tmp_path / "mixed.pdf", ["text", "scan", "empty"])
+    out = tmp_path / "out"
+    summary = convert(pdf, out, page_images=False)
+
+    assert runner.calls == [([2], ("eng",))]
+    assert (summary.ocr.runner, summary.ocr.done, summary.ocr.failed) == ("fake", [2], {})
+    assert (summary.ocr_missing, summary.facts.get("ocr-page")) == (0, 1)
+    doc = Document.from_json((out / "document.json").read_text())
+    page = doc.pages[1]
+    assert [f.code for f in page.facts] == ["ocr-page"]
+    assert page.kind.value == "mixed" and page.char_count > 0   # the OCR'd working copy
+    assert doc.pages[0].facts == [] and doc.pages[2].facts == []
+    assert "Recognized words" in (out / "index.html").read_text()
+    assert not any(i["role"] in ("doc", "page") for i in _review(out))   # no ocr-missing, no ocr-doc
+    assert (out / "original.pdf").read_bytes() == pdf.read_bytes()   # the original is never OCR'd
+
+
+def test_an_owner_locked_pdf_is_refused_and_leaves_no_output(tmp_path):
+    from reflow.ingest import RestrictedPdf
+    pdf = make_pdf(tmp_path / "locked.pdf", ["text"], owner_only=True)
+    out = tmp_path / "out"
+    with pytest.raises(RestrictedPdf, match="forbids text extraction"):
+        convert(pdf, out, page_images=False)
+    assert not out.exists()
+    assert [p.name for p in tmp_path.iterdir() if p.name.startswith(".")] == []
+
+
+def test_allow_restricted_converts_and_flags_the_document(tmp_path):
+    pdf = make_pdf(tmp_path / "locked.pdf", ["text"], owner_only=True)
+    out = tmp_path / "out"
+    summary = convert(pdf, out, allow_restricted=True, page_images=False)
+    assert summary.facts["extract-forbidden"] == 1
+    assert [(i["role"], i["severity"], i["needs"], i["label"]) for i in _review(out) if i["role"] == "doc"] == [
+        ("doc", "error", "extract", "The PDF forbids text extraction")]
+    assert (out / "original.pdf").read_bytes() == pdf.read_bytes()
+    assert summary.review["errors"] >= 1
+
+
+def test_the_files_declared_page_labels_reach_document_json(tmp_path):
+    import pikepdf
+    from pikepdf import Array, Dictionary, Name
+    pdf = make_pdf(tmp_path / "labelled.pdf", ["text", "text", "text"])
+    with pikepdf.open(pdf, allow_overwriting_input=True) as doc:
+        doc.Root.PageLabels = Dictionary(Nums=Array([
+            0, Dictionary(S=Name.r), 2, Dictionary(S=Name.D, St=1)]))
+        doc.save(pdf)
+    out = tmp_path / "out"
+    convert(pdf, out, page_images=False)
+    doc = Document.from_json((out / "document.json").read_text())
+    assert [p.label for p in doc.pages] == ["i", "ii", "1"]

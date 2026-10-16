@@ -10,8 +10,9 @@ LETTER = (612, 792)
 
 
 def make_pdf(path: Path, pages: list[str], *, title=None, lang=None, tagged=False,
-             password=None) -> Path:
-    """Each entry in `pages` is "text", "scan", "scan+text" or "empty"."""
+             password=None, owner_only=False) -> Path:
+    """Each entry in `pages` is "text", "scan", "scan+text" or "empty". `owner_only` writes a
+    PDF that opens without a password but whose owner forbids text extraction."""
     pdf = pikepdf.new()
     font = pdf.make_indirect(Dictionary(Type=Name.Font, Subtype=Name.Type1,
                                         BaseFont=Name.Helvetica))
@@ -35,7 +36,11 @@ def make_pdf(path: Path, pages: list[str], *, title=None, lang=None, tagged=Fals
         pdf.Root.Lang = lang
     if tagged:
         pdf.Root.MarkInfo = Dictionary(Marked=True)
-    encryption = pikepdf.Encryption(user=password, owner="owner") if password else False
+    if owner_only:
+        encryption = pikepdf.Encryption(user="", owner="owner",
+                                        allow=pikepdf.Permissions(extract=False))
+    else:
+        encryption = pikepdf.Encryption(user=password, owner="owner") if password else False
     pdf.save(path, encryption=encryption)
     return path
 
