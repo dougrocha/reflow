@@ -84,3 +84,17 @@ def test_no_usable_candidate_falls_back_to_the_filename_with_a_fact():
     assert choice.text == "6'17 #i 5"
     assert choice.origin == "filename"
     assert [f.code for f in choice.facts] == ["title-suspect"]
+
+
+def test_choose_title_does_not_touch_the_nodes():
+    """The chooser is pure: promoting the winner to H1 is evidence.witness' job (U18c)."""
+    nodes = [heading("Quarterly Results", 18.0), heading("Scope", 12.0, role=Role.H3)]
+    choice = choose_title(nodes, None, None, "report-2024")
+    assert choice.origin == "heading"
+    assert [n.role for n in nodes] == [Role.H2, Role.H3]
+
+
+def test_bookmark_on_page_one_beats_a_smaller_heading():
+    choice = choose_title([heading("Section 1", 12.0)], None, "Field Guide", "guide")
+    assert (choice.text, choice.origin) == ("Field Guide", "bookmark")
+    assert choice.facts == []
