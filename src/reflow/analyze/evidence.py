@@ -32,12 +32,15 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
-from reflow.analyze.layout import choose_title
-from reflow.model import BBox, Document, Node, Role, Source
+from reflow.analyze import title
+from reflow.analyze.layout import fix_heading_levels
+from reflow.model import BBox, Document, Fact, Node, Role, Source
 
 if TYPE_CHECKING:
     from reflow.analyze.engine import Backbone
     from reflow.run import Run
+
+TITLE_ROLES = (Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6)
 
 # Two claims (or a claim and a node) are the same region when this share of the smaller box
 # lies in the larger (the hybrid engine's REPLACE_SHARE, which covers IoU >= 0.5).
@@ -104,12 +107,38 @@ def witness(run: Run, backbone: Backbone) -> FusionReport | None:
     """What the PDF's own structure and the other engines say about the tree, as facts; and
     the title, chosen from the same evidence and written to `root.attrs["title"]`.
 
-    This phase: the title only, as reflow.convert chose it before (the metadata title, else
-    the largest heading on the first page with headings, else the file name).
-    TODO(U18c): read_bookmarks, title.choose_title and the `title` fact.
+    The title (reflow.analyze.title, #49): the metadata title, the first bookmark when it
+    points at page 1, the top heading of the first page with headings, Docling's title and
+    the file name are scored; the winner is the title, the root ledger says which one won
+    (Fact "title", data.origin, which Summary.title_origin reads) and why a weak one is
+    doubtful ("title-suspect"). A heading that wins becomes the tree's H1 and the headings
+    under it move up a level, as before; a metadata or bookmark title leaves the tree alone.
     TODO(U20): the witness list (tags, links, bookmarks, Docling) and `fuse`."""
-    title = choose_title(run.doc.root.children, run.doc.meta.get("title")) or run.pdf.stem
-    run.doc.root.attrs["title"] = title
+    from reflow.extract.tags import read_bookmarks  # tags imports Claim from this module
+
+    doc = run.doc
+    bookmarks = read_bookmarks(run.working)   # pikepdf: no pdfium lock
+    first = bookmarks[0].title if bookmarks and bookmarks[0].page == 1 else None
+    choice = title.choose_title(doc.root.children, doc.meta.get("title"), first, run.pdf.stem)
+    if choice.origin in ("heading", "docling"):
+        promote_title(doc.root.children, choice)
+    doc.root.attrs["title"] = choice.text
+    doc.root.facts += choice.facts
+    doc.root.facts.append(Fact("title", Source.HEURISTIC, f"from the {choice.origin}",
+                               {"origin": choice.origin, "score": round(choice.score, 2)}))
+    return None
+
+
+def promote_title(nodes: list[Node], choice: title.TitleChoice) -> Node | None:
+    """Make the heading the title came from the document's H1 (the renderer prints it once,
+    in the shell) and re-level the headings beneath it. The first heading whose text is the
+    winner's (title.candidates took the top heading of the first page with headings);
+    None when no heading carries that text."""
+    for node in nodes:
+        if node.role in TITLE_ROLES and node.text and node.text.strip() == choice.text:
+            node.role = Role.H1
+            fix_heading_levels(nodes)
+            return node
     return None
 
 

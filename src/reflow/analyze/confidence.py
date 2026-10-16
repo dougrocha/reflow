@@ -70,6 +70,8 @@ CODES: dict[str, CodeSpec] = {
     "table-collapsed": CodeSpec("Table columns probably collapsed", -0.3, "warning"),
     "heading-fragment": CodeSpec("Heading looks like a fragment or a label", -0.3,
                                  "warning"),
+    # the title (analyze.title via evidence.witness): which candidate won, for Summary
+    "title": CodeSpec("Document title chosen", 0.0, None, "doc"),
     # things a person must add
     "alt-missing": CodeSpec("Figure missing alt text", 0.0, "error"),
     "label-missing": CodeSpec("Form control has no accessible name", 0.0, "error"),

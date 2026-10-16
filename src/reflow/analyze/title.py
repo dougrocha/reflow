@@ -19,6 +19,9 @@ from dataclasses import dataclass, field
 from reflow.model import Fact, Node, Role, Source
 
 MIN_LETTER_SHARE = 0.6
+# Punctuation ordinary titles use ("Form W-9 (Rev. March 2024)"); left out of the letter share
+# so it measures letters against digits and stray symbols, not against brackets and hyphens.
+TITLE_PUNCTUATION = frozenset("()[]-–—.,:;'’\"/&")
 MAX_WORDS = 30
 MIN_WORDS = 1
 SUSPECT_SCORE = 0.5
@@ -100,7 +103,9 @@ def score(c: Candidate, others: list[Candidate]) -> tuple[float, str | None]:
         return 0.0, "no text"
     if c.unicode_errors > 0:
         return 0.0, f"{c.unicode_errors} unicode errors"
-    chars = [ch for ch in text if not ch.isspace()]
+    chars = [ch for ch in text if not ch.isspace() and ch not in TITLE_PUNCTUATION]
+    if not chars:
+        return 0.0, "no letters"
     share = sum(ch.isalpha() for ch in chars) / len(chars)
     if share < MIN_LETTER_SHARE:
         return 0.0, f"letter share {share:.2f} below {MIN_LETTER_SHARE}"
