@@ -178,3 +178,17 @@ def test_a_file_that_is_not_a_pdf_gets_a_plain_error(tmp_path):
     junk.write_text("not a pdf")
     with pytest.raises(pikepdf.PdfError, match="not a PDF, or too damaged to repair"):
         open_pdf(junk)
+
+
+def test_ingest_records_the_files_page_labels(tmp_path):
+    from pikepdf import Array, Dictionary, Name
+    path = make_pdf(tmp_path / "labelled.pdf", ["text", "text", "text"])
+    with pikepdf.open(path, allow_overwriting_input=True) as pdf:
+        pdf.Root.PageLabels = Dictionary(Nums=Array([
+            0, Dictionary(S=Name.r), 2, Dictionary(S=Name.D, P="A-")]))
+        pdf.save(path)
+    assert [p.label for p in ingest(path).pages] == ["i", "ii", "A-1"]
+
+
+def test_ingest_leaves_the_label_empty_when_the_file_declares_none(mixed_pdf):
+    assert [p.label for p in ingest(mixed_pdf).pages] == ["", "", "", ""]
