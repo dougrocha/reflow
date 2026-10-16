@@ -26,7 +26,7 @@ from __future__ import annotations
 import multiprocessing
 import os
 from collections import defaultdict
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import Executor, ProcessPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -284,8 +284,10 @@ def _read_pages(pdf: Path, numbers: list[int]) -> dict[int, _PageContent]:
                 for n in numbers if 1 <= n <= len(plumber.pages)}
 
 
-def _read_contents(pdf: Path, numbers: list[int], jobs: int | None):
-    """The content of each page in `numbers`, in order, parsed serially or on a pool."""
+def _read_contents(pdf: Path, numbers: list[int], jobs: int | None,
+                   executor: Executor | None = None):
+    """The content of each page in `numbers`, in order, parsed serially, on the caller's
+    `executor`, or on a spawn pool made here when there is none."""
     workers = min(jobs if jobs else MAX_WORKERS, MAX_WORKERS, os.cpu_count() or 1,
                   -(-len(numbers) // PAGES_PER_WORKER))
     if workers <= 1:
@@ -293,17 +295,23 @@ def _read_contents(pdf: Path, numbers: list[int], jobs: int | None):
         return
     size = -(-len(numbers) // workers)
     runs = [numbers[i:i + size] for i in range(0, len(numbers), size)]
+    if executor is not None:
+        for part in executor.map(_read_pages, [pdf] * len(runs), runs):
+            yield from part.items()
+        return
     context = multiprocessing.get_context("spawn")
     with ProcessPoolExecutor(max_workers=len(runs), mp_context=context) as pool:
         for part in pool.map(_read_pages, [pdf] * len(runs), runs):
             yield from part.items()
 
 
-def read_tags(pdf: Path, pages: list[int] | None = None, *,
-              jobs: int | None = None) -> dict[int, TagPage]:
+def read_tags(pdf: Path, pages: list[int] | None = None, *, jobs: int | None = None,
+              executor: Executor | None = None) -> dict[int, TagPage]:
     """Per page, the structure elements that have content on it. {} for an untagged PDF.
-    Pages without content under the tree are absent. `jobs` caps the worker processes that
-    parse pages (None: up to MAX_WORKERS for a long document; 1: this process only)."""
+    Pages without content under the tree are absent. `jobs` caps the workers that parse
+    pages (None: up to MAX_WORKERS for a long document; 1: this process only). With
+    `executor` (a conversion's pool, reflow.run.Workers) the page work is mapped on it and
+    no pool is made here."""
     try:
         with pikepdf.open(pdf) as doc:
             root = doc.Root.get("/StructTreeRoot")
@@ -321,7 +329,7 @@ def read_tags(pdf: Path, pages: list[int] | None = None, *,
     for page, mcid in walker.standard_mcids:
         under_standard[page].append(mcid)
     result: dict[int, TagPage] = {}
-    for number, content in _read_contents(pdf, wanted, jobs):
+    for number, content in _read_contents(pdf, wanted, jobs, executor):
         elements = [e for raw in top if (e := _build(raw, number, content)) is not None]
         if not elements:
             continue
@@ -466,9 +474,11 @@ class TagWitness:
         self._tags = tags
 
     @classmethod
-    def open(cls, pdf: Path) -> TagWitness | None:
-        """None for an untagged PDF, so callers can skip it."""
-        tags = read_tags(pdf)
+    def open(cls, pdf: Path, *, jobs: int | None = None,
+             executor: Executor | None = None) -> TagWitness | None:
+        """None for an untagged PDF, so callers can skip it. `jobs` and `executor` go to
+        read_tags: a conversion passes its own pool so no process is added beyond it."""
+        tags = read_tags(pdf, jobs=jobs, executor=executor)
         return cls(tags) if tags else None
 
     def pages(self) -> set[int]:
