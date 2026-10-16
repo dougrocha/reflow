@@ -227,6 +227,9 @@ class PageInfo:
     kind: PageKind = PageKind.BORN_DIGITAL
     char_count: int = 0
     image_coverage: float = 0.0  # fraction of the page area covered by images, 0..1
+    # The printed page label ("iv", "10"): what the file declares, recorded by ingest, then
+    # completed by analyze.page_numbers.fill_labels. Serialized only when set.
+    label: str = ""
     # Evidence about the page as a whole: "ocr-page", "ocr-missing", "order-disagreement".
     facts: list[Fact] = field(default_factory=list)
 
@@ -240,6 +243,8 @@ class PageInfo:
             "char_count": self.char_count,
             "image_coverage": self.image_coverage,
         }
+        if self.label:
+            d["label"] = self.label
         if self.facts:
             d["facts"] = [f.to_dict() for f in self.facts]
         return d
