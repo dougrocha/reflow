@@ -32,6 +32,7 @@ import pypdfium2 as pdfium
 
 from reflow.model import Document, Fact, PageKind, Source
 
+OCR_MODES = ("auto", "none", "ocrmypdf")  # the --ocr values; reflow.run.Options validates against it
 MIN_LETTER_SHARE = 0.6  # a MIXED page's text layer with fewer letters than this is redone
 LANGS_DEFAULT = ("eng",)
 
@@ -103,7 +104,7 @@ def ocr_pages(working: Path, pages: list[int], runner: Runner | None,
     if not pages:
         return result
     tmp = working.with_suffix(".ocr.tmp")
-    start = time.perf_counter()
+    start = time.monotonic()
     try:
         runner.run(working, tmp, list(pages), langs)
         os.replace(tmp, working)
@@ -114,7 +115,7 @@ def ocr_pages(working: Path, pages: list[int], runner: Runner | None,
         result.failed[0] = f"{type(error).__name__}: {error}"
     finally:
         tmp.unlink(missing_ok=True)
-        result.seconds = round(time.perf_counter() - start, 3)
+        result.seconds = round(time.monotonic() - start, 3)
     return result
 
 
@@ -206,4 +207,4 @@ def make_runner(name: str) -> Runner | None:
         if not OcrmypdfRunner.available():
             raise OcrUnavailable("ocrmypdf is not installed")
         return OcrmypdfRunner()
-    raise ValueError(f"unknown OCR runner {name!r}: use auto, none or ocrmypdf")
+    raise ValueError(f"unknown OCR runner {name!r}: use {', '.join(OCR_MODES)}")
