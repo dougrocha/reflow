@@ -6,7 +6,8 @@ from reflow.analyze.enrich import (MAX_ALT, AltResult, FigureContext, ProviderEr
                                    enrich_figures, first_json_object, make_provider, parse_answer,
                                    parse_result, shorten_alt)
 from reflow.model import Document, Node, PageInfo, Role, Source
-from reflow.render.html import render_html, review_items
+from reflow.analyze.review import queue as review_items
+from reflow.render.html import render_html
 
 
 class FakeProvider:
@@ -95,12 +96,14 @@ def test_render_uses_alt_description_and_decorative(tmp_path):
     doc, images = setup(tmp_path, photo, chart, decor)
     enrich_figures(doc, images, FakeProvider({"Photo": PHOTO, "Figure 1. Error": CHART, "": DECOR}))
     figs = {n.id: ("x.webp", 10, 10) for n in (photo, chart, decor)}
-    summary = render_html(doc, "T", tmp_path, figures=figs)
+    render_html(doc, "T", tmp_path, figures=figs)
     index = (tmp_path / "index.html").read_text()
     assert f'alt="{PHOTO.alt}"' in index
     assert 'alt=""' in index  # decorative
     assert "<details><summary>Image description</summary><p>Two lines;" in index
-    assert (summary["errors"], summary["warnings"]) == (0, 3)
+    items = review_items(doc)
+    assert (sum(i["severity"] == "error" for i in items),
+            sum(i["severity"] == "warning" for i in items)) == (0, 3)
 
 
 NCHS_ALT = ("Pie chart showing distribution of published QuickStats by topic from 2005–2019, with "
