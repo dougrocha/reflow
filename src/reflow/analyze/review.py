@@ -1,4 +1,4 @@
-"""The review queue, read from the ledger (phase-next U3). Replaces render.html.review_items.
+"""The review queue, read from the ledger (phase-next U3). `queue` scores and reads it.
 
 An item is produced for:
   * every node whose ledger holds a fact with a severity (CODES[code].severity);
@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from reflow.analyze import confidence
 from reflow.analyze.confidence import CODES, score
 from reflow.model import Document, Fact, Node, Role
 from reflow.render.language import resolve_language
@@ -52,6 +53,14 @@ def _compat(facts: list[Fact]) -> tuple[str | None, str | None]:
     needs = next((f.code for f in facts if _severity(f) == "error"), None)
     warn = next((f.code for f in facts if _severity(f) == "warning"), None)
     return (NEEDS_NAMES.get(needs) if needs else None), warn
+
+
+def queue(doc: Document) -> list[ReviewItem]:
+    """confidence.apply(doc), then items(doc). The one call that scores a document: the
+    pipeline, the tests and the inspector use it. `items` stays the pure reader for an already
+    scored document (review.json is checked against it on the reloaded document.json)."""
+    confidence.apply(doc)
+    return items(doc)
 
 
 def items(doc: Document) -> list[ReviewItem]:

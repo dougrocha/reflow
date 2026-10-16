@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from reflow.analyze import confidence, review
+from reflow.analyze import review
 from reflow.model import Document, Fact, Node, PageInfo, Role, Source
 
 
@@ -15,9 +15,7 @@ def build(*nodes: Node, pages: int = 2, lang: str | None = "en-US", **page_facts
                     meta={"lang": lang} if lang else {})
 
 
-def queue(doc: Document) -> list[dict]:
-    confidence.apply(doc)
-    return review.items(doc)
+queue = review.queue
 
 
 def test_figure_without_alt_is_an_error_with_the_old_needs_name():
@@ -124,7 +122,8 @@ def test_summary():
     assert review.summary([]) == {"errors": 0, "warnings": 0, "pages": 0}
 
 
-def test_html_review_items_is_the_same_queue():
-    from reflow.render.html import review_items
+def test_queue_scores_then_reads_the_same_items():
     doc = build(Node(Role.FIGURE, page=1, attrs={"needs": "alt"}))
-    assert review_items(doc) == review.items(doc)
+    items = review.queue(doc)
+    assert all(any(f.code == "prior" for f in n.facts) for n in doc.root.children)
+    assert items == review.items(doc)

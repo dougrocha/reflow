@@ -4,7 +4,8 @@ import re
 import pytest
 
 from reflow.model import Document, Node, PageInfo, Role
-from reflow.render.html import render_html, review_items
+from reflow.analyze.review import queue as review_items
+from reflow.render.html import render_html
 from reflow.render.language import (
     STOPWORDS,
     detect_latin_language,

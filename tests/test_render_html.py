@@ -2,6 +2,7 @@ import hashlib
 import json
 import re
 
+from reflow.analyze.review import queue
 from reflow.model import Document, Node, PageInfo, Role
 from reflow.render import html as render
 from reflow.render.html import render_html, linkify
@@ -77,8 +78,8 @@ def test_figures_without_alt_get_a_placeholder_and_go_to_review(tmp_path):
     assert 'alt="Figure on page 1"' in index
     assert "description needed" not in index
     assert 'width="20" height="20"' in index
-    review = json.loads((tmp_path / "review.json").read_text())
-    assert [r["needs"] for r in review] == ["alt"]
+    assert not (tmp_path / "review.json").exists()  # output.publish writes it, from review.queue
+    assert [r["needs"] for r in queue(doc)] == ["alt"]
 
 
 def test_captioned_figures_name_their_kind_and_do_not_repeat_the_caption(tmp_path):

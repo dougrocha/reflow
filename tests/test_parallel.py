@@ -73,9 +73,9 @@ def test_extract_document_in_a_pool_matches_serial(tmp_path):
 
 
 def _digests(root: Path) -> dict[str, str]:
-    # original.pdf is qpdf's rewrite of the input, with a fresh /ID each run: not our output.
+    # working.pdf is qpdf's rewrite of the input, with a fresh /ID each run: not our output.
     return {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
-            for p in sorted(root.rglob("*")) if p.is_file() and p.name != "original.pdf"}
+            for p in sorted(root.rglob("*")) if p.is_file() and p.name != "working.pdf"}
 
 
 def test_jobs_2_output_is_identical_to_jobs_1_on_fw9(tmp_path):
@@ -111,7 +111,7 @@ def test_convert_many_one_failure_does_not_stop_the_other(tmp_path):
     results = convert_many([(bad, tmp_path / "bad"), (good, tmp_path / "good")], jobs=2,
                            chunk_pages=1, page_images=False)
     assert not results[0].ok and results[0].error is not None
-    assert results[1].ok and results[1].summary["pages"] == 3
+    assert results[1].ok and results[1].summary.pages == 3
     assert (tmp_path / "good" / "manifest.json").exists()
 
 
