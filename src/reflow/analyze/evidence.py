@@ -30,9 +30,14 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
+from reflow.analyze.layout import choose_title
 from reflow.model import BBox, Document, Node, Role, Source
+
+if TYPE_CHECKING:
+    from reflow.analyze.engine import Backbone
+    from reflow.run import Run
 
 # Two claims (or a claim and a node) are the same region when this share of the smaller box
 # lies in the larger (the hybrid engine's REPLACE_SHARE, which covers IoU >= 0.5).
@@ -93,6 +98,19 @@ class FusionReport:
     tau: dict[int, float] = field(default_factory=dict)          # page → order agreement
     facts: dict[str, int] = field(default_factory=dict)          # code → count appended
     filled: dict[str, int] = field(default_factory=dict)         # attr → count filled
+
+
+def witness(run: Run, backbone: Backbone) -> FusionReport | None:
+    """What the PDF's own structure and the other engines say about the tree, as facts; and
+    the title, chosen from the same evidence and written to `root.attrs["title"]`.
+
+    This phase: the title only, as reflow.convert chose it before (the metadata title, else
+    the largest heading on the first page with headings, else the file name).
+    TODO(U18c): read_bookmarks, title.choose_title and the `title` fact.
+    TODO(U20): the witness list (tags, links, bookmarks, Docling) and `fuse`."""
+    title = choose_title(run.doc.root.children, run.doc.meta.get("title")) or run.pdf.stem
+    run.doc.root.attrs["title"] = title
+    return None
 
 
 def match_claims(nodes: Sequence[Node], claims: Sequence[Claim]) -> list[Match]:

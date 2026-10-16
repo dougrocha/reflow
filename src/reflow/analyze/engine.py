@@ -1,0 +1,82 @@
+"""The engine pass: run the layout engine named in the options and put its tree under root.
+
+Three engines produce `root.children`: heuristic (pypdfium2 text + pdfplumber tables +
+reflow.analyze.layout), docling (ML models over the whole document) and hybrid (heuristic,
+with Docling on the pages the router calls hard). What each one needs and yields besides the
+tree is the `Backbone`. The one invariant every engine must meet is applied here: no U+FFFD in
+the tree's text (reflow.leaders.normalize_document)."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from reflow.analyze.layout import analyze
+from reflow.extract import PageContent
+from reflow.extract.parallel import extract_document
+from reflow.extract.tables import TableData
+from reflow.leaders import normalize_document
+from reflow.model import Node
+from reflow.run import ENGINES, Run
+
+if TYPE_CHECKING:
+    from reflow.analyze.hybrid import Routing
+
+
+@dataclass(frozen=True)
+class Backbone:
+    """What the engine knows besides the tree it put under root.children. `pages` is None for
+    --engine docling: no pdfium lines, so passes that read lines (notes, label inference) skip."""
+    pages: list[PageContent] | None
+    tables: dict[int, list[TableData]]
+    trace: dict                         # heuristic per-page record; {} otherwise
+    routing: Routing | None             # hybrid only: hard pages, decisions; None otherwise
+
+
+def _extract(run: Run) -> tuple[list[PageContent], dict[int, list[TableData]]]:
+    """Text, drawings and ruled tables, page by page, on the run's workers."""
+    with run.step("extract", "Extracting text and tables", total=len(run.doc.pages)) as tick:
+        return extract_document(run.working, len(run.doc.pages), jobs=run.workers.jobs,
+                                chunk_pages=run.options.chunk_pages,
+                                executor=run.workers.pool, on_pages=tick)
+
+
+def _heuristic(run: Run) -> tuple[list[Node], Backbone]:
+    pages, tables = _extract(run)
+    trace: dict = {}  # what the layout saw, line by line (output.publish writes one file per page)
+    with run.step("layout", "Analyzing layout"):
+        nodes = analyze(pages, tables, trace=trace)
+    return nodes, Backbone(pages, tables, trace, None)
+
+
+def _docling(run: Run) -> tuple[list[Node], Backbone]:
+    from reflow.analyze.docling_layout import analyze_docling
+    with run.step("docling", f"Docling ({run.options.device})"):
+        nodes = analyze_docling(run.working, device=run.options.device)
+    return nodes, Backbone(None, {}, {}, None)
+
+
+def _hybrid(run: Run) -> tuple[list[Node], Backbone]:
+    from reflow.analyze.hybrid import analyze_hybrid
+    pages, tables = _extract(run)
+    with run.step("layout", f"Layout + Docling on hard pages ({run.options.device})"):
+        nodes, routing = analyze_hybrid(run.working, pages, tables, run.doc.pages,
+                                        device=run.options.device)
+    return nodes, Backbone(pages, tables, {}, routing)
+
+
+_BUILDERS: dict[str, Callable[[Run], tuple[list[Node], Backbone]]] = {
+    "heuristic": _heuristic, "docling": _docling, "hybrid": _hybrid,
+}
+assert set(_BUILDERS) == set(ENGINES), "run.ENGINES and engine._BUILDERS disagree"
+
+
+def build(run: Run) -> Backbone:
+    """Run the engine named in run.options, set run.doc.root.children, and apply the one text
+    invariant every engine must meet: no U+FFFD in the tree (its counts stay on the nodes as
+    `unicode_errors`, which confidence.apply reads as unicode-errors facts)."""
+    nodes, backbone = _BUILDERS[run.options.engine](run)
+    run.doc.root.children = nodes
+    normalize_document(run.doc)
+    return backbone

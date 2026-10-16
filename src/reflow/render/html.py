@@ -4,9 +4,10 @@ Output layout (paths relative to the output directory):
     index.html          shell: title, contents, first chunk inline, a slot per chunk
     chunks/0001.html    each chunk as a full standalone page (works without JS)
     toc.json            every heading → chunk + anchor
-    review.json         nodes below the confidence threshold, for a person to check
     assets/             viewer.css, viewer.js
-Page images (pages/) and figures (figures/) are written by render.pages.
+review.json, document.json, the layout sidecars, page images (pages/) and figures (figures/)
+are written by reflow.output.publish and reflow.analyze.enrich.describe; the renderer scores
+nothing and reads the document as it is given.
 """
 
 from __future__ import annotations
@@ -22,7 +23,6 @@ from pathlib import Path
 from jinja2 import Environment, PackageLoader, select_autoescape
 from markupsafe import Markup, escape
 
-from reflow.analyze import confidence, review
 from reflow.model import Document, Node, Role
 from reflow.render.language import (
     document_language,
@@ -544,12 +544,6 @@ def make_manifest(doc: Document, title: str, lang: str, rtl: bool, chunks: list[
     }
 
 
-def review_items(doc: Document) -> list[dict]:
-    """Things a person should look at. Nothing here blocks publishing."""
-    confidence.apply(doc)
-    return review.items(doc)
-
-
 def _nest(entries: list[dict]) -> list[dict]:
     """Flat headings → nested list for the contents <ol>."""
     root: list[dict] = []
@@ -566,8 +560,10 @@ def _nest(entries: list[dict]) -> list[dict]:
 def render_html(doc: Document, title: str, out_dir: Path, *,
                 figures: dict[str, tuple[str, int, int]] | None = None,
                 labels: dict[int, str] | None = None, has_page_images: bool = True,
-                original_pdf: str | None = "original.pdf") -> dict:
-    """Write the HTML output. Returns a summary (chunk count, sizes, review count)."""
+                original_pdf: str | None = "original.pdf", version: str = "") -> dict:
+    """Write the HTML output. Returns what it measured: chunks, headings, index_bytes,
+    largest_chunk_bytes (reflow.output.SiteStats). `version` is the document digest the
+    manifest carries as "v" (see make_manifest)."""
     labels = labels or {}
     page_of_label: dict[str, int] = {}
     for page in doc.pages:
@@ -604,16 +600,13 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
     (out_dir / "toc.json").write_text(json.dumps(toc, ensure_ascii=False), encoding="utf-8")
     # The manifest carries the same top-level contents as the inline list; the full
     # contents (every provider in a directory) stays in toc.json.
-    manifest = make_manifest(doc, title, lang, rtl, chunks, inline, labels or {}, has_page_images)
+    manifest = make_manifest(doc, title, lang, rtl, chunks, inline, labels or {}, has_page_images,
+                             version)
     manifest["tocComplete"] = len(inline) == len(toc)
     if ltr_lang:
         manifest["ltrLang"] = ltr_lang  # the language of the left-to-right blocks
     (out_dir / "manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    review = review_items(doc)
-    (out_dir / "review.json").write_text(json.dumps(review, ensure_ascii=False, indent=1),
-                                         encoding="utf-8")
-
     assets = out_dir / "assets"
     assets.mkdir(exist_ok=True)
     for name in ("viewer.css", "viewer.js"):
@@ -622,6 +615,4 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
 
     return {"chunks": len(chunks), "index_bytes": len(index.encode()),
             "largest_chunk_bytes": max(len(c.html.encode()) for c in chunks),
-            "headings": len(toc),
-            "errors": sum(r["severity"] == "error" for r in review),
-            "warnings": sum(r["severity"] == "warning" for r in review)}
+            "headings": len(toc)}

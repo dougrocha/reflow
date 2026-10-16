@@ -15,10 +15,11 @@ from rich.progress import Progress
 from rich.table import Table
 
 from reflow.analyze.enrich import ProviderUnavailable
-from reflow.convert import DocResult, convert_many, default_jobs
+from reflow.convert import DocResult, Summary, convert_many, default_jobs
 from reflow.convert import convert as run_convert
 from reflow.ingest import ingest
 from reflow.model import Document
+from reflow.run import DEVICES, ENGINES
 
 app = typer.Typer(no_args_is_help=True, help="Turn PDFs into accessible HTML.")
 err = Console(stderr=True)
@@ -54,22 +55,69 @@ def inspect(
         _print_summary(doc)
 
 
+# Each option is declared once and shared by `convert` and `convert-many`.
+PasswordOpt = Annotated[str, typer.Option(help="Password for encrypted PDFs.")]
+PageImagesOpt = Annotated[bool, typer.Option(help="Render page images for \"view original\".")]
+EngineOpt = Annotated[str, typer.Option(
+    help=f"Layout engine: {', '.join(ENGINES)}. docling needs the docling extra (ML models); "
+         "hybrid runs the heuristics, with docling on hard pages.")]
+DeviceOpt = Annotated[str, typer.Option(help=f"Device for docling: {', '.join(DEVICES)}.")]
+AltTextOpt = Annotated[str, typer.Option(
+    "--alt-text", help="none (default): figures without alt text are listed in review.json "
+                       "for you to fix. local: also draft suggestions with an on-device "
+                       "model (GPU, docling extra) for you to check.")]
+JobsOpt = Annotated[int, typer.Option(
+    "--jobs", "-j", min=1,
+    help="Worker processes for text extraction, table finding and page images (default: CPU "
+         "count minus 2, at least 1). 1 runs everything in this process.")]
+
+
+def report(summary: Summary, out_dir: Path, console: Console, err: Console) -> None:
+    """Print one conversion's Summary (the lines in design.md's Usage). Reads Summary
+    attributes only, so a missing field is an AttributeError; a line whose value is zero or
+    empty is left out."""
+    s = summary
+    console.print(f"[bold]{s.title}[/bold]: {s.pages} pages → {out_dir}/index.html "
+                  f"(engine: {s.engine})")
+    suspect = ", suspect" if s.title_suspect else ""
+    colour = "red" if s.title_suspect else "default"
+    console.print(f"[{colour}]Title: {s.title} (from {s.title_origin}{suspect})[/{colour}]")
+    if s.ocr_missing:
+        console.print(f"[red]{s.ocr_missing} image-only pages without text[/red] "
+                      "(no OCR engine; see reflow doctor)")
+    if s.docling_pages:
+        reasons = Counter(r for rs in s.docling_pages.values() for r in rs)
+        console.print(f"Docling ran on {len(s.docling_pages)} of {s.pages} pages ("
+                      + ", ".join(f"{k} {v}" for k, v in reasons.most_common()) + ")")
+    console.print(f"{s.chunks} chunks, {s.headings} headings, {s.figures} figures, "
+                  f"{s.tables} tables; index.html {s.index_bytes // 1024} KB, "
+                  f"largest chunk {s.largest_chunk_bytes // 1024} KB")
+    a = s.alt_text
+    if s.figures and a["provider"] != "none":
+        console.print(f"Suggested alt text ({a['provider']}): {a['described']} drafted, "
+                      f"{a['cached']} from cache, {a['decorative']} marked decorative, "
+                      f"{a['failed']} failed")
+    for e in s.alt_text_errors[:5]:
+        err.print(f"[yellow]  {e}[/yellow]")
+    r = s.review
+    if r["errors"] or r["warnings"]:
+        errors = f"[red]{r['errors']} errors[/red]" if r["errors"] else "0 errors"
+        warnings = f"[yellow]{r['warnings']} warnings[/yellow]" if r["warnings"] else "0 warnings"
+        console.print(f"{errors}, {warnings} on {r['pages']} pages (see {out_dir}/review.json)")
+    if s.seconds:
+        console.print("Time: " + ", ".join(f"{k} {v}s" for k, v in s.seconds.items()))
+
+
 @app.command()
 def convert(
     pdf: Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)],
     output: Annotated[Path, typer.Option("-o", "--output", help="Output directory.")] = Path("out"),
-    password: Annotated[str, typer.Option(help="Password for encrypted PDFs.")] = "",
-    page_images: Annotated[bool, typer.Option(help="Render page images for \"view original\".")] = True,
-    engine: Annotated[str, typer.Option(help="Layout engine: heuristic; docling (ML models, needs the docling extra); or hybrid (heuristic, with docling on hard pages).")] = "heuristic",
-    device: Annotated[str, typer.Option(help="Device for docling: cuda, cpu or auto.")] = "cuda",
-    alt_text: Annotated[str, typer.Option(
-        "--alt-text", help="none (default): figures without alt text are listed in review.json "
-                           "for you to fix. local: also draft suggestions with an on-device "
-                           "model (GPU, docling extra) for you to check.")] = "none",
-    jobs: Annotated[int, typer.Option(
-        "--jobs", "-j", min=1,
-        help="Worker processes for text extraction and table finding (default: CPU count "
-             "minus 2, at least 1). 1 runs everything in this process.")] = default_jobs(),
+    password: PasswordOpt = "",
+    page_images: PageImagesOpt = True,
+    engine: EngineOpt = "heuristic",
+    device: DeviceOpt = "cuda",
+    alt_text: AltTextOpt = "none",
+    jobs: JobsOpt = default_jobs(),
 ) -> None:
     """Convert a PDF into an accessible HTML site in the output directory."""
     try:
@@ -84,10 +132,7 @@ def convert(
             summary = run_convert(pdf, output, password=password, page_images=page_images,
                                   engine=engine, device=device, alt_text=alt_text, jobs=jobs,
                                   on_progress=update)
-    except ProviderUnavailable as e:
-        err.print(f"[red]{e}[/red]")
-        raise typer.Exit(2)
-    except ValueError as e:
+    except (ProviderUnavailable, ValueError) as e:
         err.print(f"[red]{e}[/red]")
         raise typer.Exit(2)
     except pikepdf.PasswordError:
@@ -96,49 +141,20 @@ def convert(
     except pikepdf.PdfError as e:
         err.print(f"[red]Could not open {pdf}: {e}[/red]")
         raise typer.Exit(1)
-
-    console = Console()
-    s = summary
-    console.print(f"[bold]{s['title']}[/bold]: {s['pages']} pages → {output}/index.html "
-                  f"(engine: {s['engine']})")
-    console.print(f"{s['chunks']} chunks, {s['headings']} headings, {s['figures']} figures, "
-                  f"{s['tables']} tables; "
-                  f"index.html {s['index_bytes'] // 1024} KB, "
-                  f"largest chunk {s['largest_chunk_bytes'] // 1024} KB")
-    if s["docling_pages"]:
-        reasons = Counter(r for rs in s["docling_pages"].values() for r in rs)
-        console.print(f"Docling ran on {len(s['docling_pages'])} of {s['pages']} pages ("
-                      + ", ".join(f"{k} {v}" for k, v in reasons.most_common()) + ")")
-    a = s["alt_text"]
-    if s["figures"] and a["provider"] != "none":
-        console.print(f"Suggested alt text ({a['provider']}): {a['described']} drafted, "
-                      f"{a['cached']} from cache, {a['decorative']} marked decorative, "
-                      f"{a['failed']} failed")
-    for e in s["alt_text_errors"][:5]:
-        err.print(f"[yellow]  {e}[/yellow]")
-    if s["errors"]:
-        console.print(f"[red]{s['errors']} figures have no alt text[/red]: add it by hand "
-                      f"(see {output}/review.json)")
-    if s["warnings"]:
-        console.print(f"[yellow]{s['warnings']} warnings[/yellow] to check, including suggested "
-                      f"alt text (see {output}/review.json)")
-    console.print("Time: " + ", ".join(f"{k} {v}s" for k, v in s["seconds"].items()))
+    report(summary, output, Console(), err)
 
 
 @app.command("convert-many")
 def convert_many_cmd(
     pairs: Annotated[list[Path], typer.Argument(
         help="PDF and output directory, alternating: <pdf> <out> [<pdf> <out> ...].")],
-    jobs: Annotated[int, typer.Option(
-        "--jobs", "-j", min=1,
-        help="Worker processes in the one pool shared by all documents (default: CPU count "
-             "minus 2, at least 1).")] = default_jobs(),
+    jobs: JobsOpt = default_jobs(),
     max_docs: Annotated[int, typer.Option(
         min=1, help="Documents converted at the same time.")] = 2,
-    page_images: Annotated[bool, typer.Option(help="Render page images for \"view original\".")] = True,
-    engine: Annotated[str, typer.Option(help="Layout engine: heuristic, docling or hybrid.")] = "heuristic",
-    device: Annotated[str, typer.Option(help="Device for docling: cuda, cpu or auto.")] = "cuda",
-    alt_text: Annotated[str, typer.Option("--alt-text", help="none (default) or local.")] = "none",
+    page_images: PageImagesOpt = True,
+    engine: EngineOpt = "heuristic",
+    device: DeviceOpt = "cuda",
+    alt_text: AltTextOpt = "none",
 ) -> None:
     """Convert several PDFs at once on one shared process pool.
 
@@ -169,8 +185,8 @@ def convert_many_cmd(
     def on_done(i: int, r: DocResult) -> None:
         if r.ok:
             s = r.summary
-            say("ok", str(r.out_dir), f"{s['pages']} pages, {s['figures']} figures, "
-                f"{s['tables']} tables, {sum(s['seconds'].values()):.0f}s")
+            say("ok", str(r.out_dir), f"{s.pages} pages, {s.figures} figures, "
+                f"{s.tables} tables, {sum(s.seconds.values()):.0f}s")
         else:
             say("FAILED", str(r.out_dir), f"{type(r.error).__name__}: {r.error}")
 
