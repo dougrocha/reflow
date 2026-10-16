@@ -13,7 +13,7 @@ from reflow.analyze.layout import (
 )
 from reflow.extract import Line, PageContent
 from reflow.model import Document, Node, PageInfo, Role, Source
-from reflow.render.html import review_items
+from reflow.analyze.review import queue as review_items
 
 
 def line(top, text="Some words here", *, x0=72.0, size=10.0, bold=False, italic=False,

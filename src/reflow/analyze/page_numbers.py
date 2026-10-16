@@ -1,10 +1,33 @@
-"""Infer page labels from printed page numbers in document margins."""
+"""Page labels: the file's own, completed from the printed page numbers in the margins."""
 
 from __future__ import annotations
 
 import re
 from collections import Counter
-from statistics import mode, StatisticsError
+from statistics import StatisticsError, mode
+
+from reflow.analyze.layout import collect_page_number_candidates
+from reflow.extract import PageContent
+from reflow.model import Document
+
+
+def fill_labels(doc: Document, pages: list[PageContent] | None) -> None:
+    """Give every page a label. Ingest recorded what the file declares (PageInfo.label, ""
+    when nothing). A file with real labels (one that is not just the page's own number) keeps
+    them and blank pages get their number. Otherwise the printed page numbers in `pages`
+    (the engine's lines; None for --engine docling) are inferred and win where they exist,
+    and every other page gets its number. The only writer of PageInfo.label after ingest."""
+    real = any(p.label and p.label != str(p.number) for p in doc.pages)
+    inferred: dict[int, str] = {}
+    if not real and pages is not None:
+        candidates = collect_page_number_candidates(pages)
+        if candidates:
+            inferred = infer_printed_labels(candidates, len(doc.pages))
+    for page in doc.pages:
+        if page.number in inferred:
+            page.label = inferred[page.number]
+        elif not page.label:
+            page.label = str(page.number)
 
 
 def infer_printed_labels(candidates: dict[int, list[str]], page_count: int) -> dict[int, str]:

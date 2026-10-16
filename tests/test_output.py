@@ -1,5 +1,6 @@
 import pytest
 
+from reflow import output
 from reflow.output import (
     INTERNAL_NAMES, OUTPUT_NAMES, PUBLIC_NAMES, check_replaceable, is_public,
 )
@@ -11,6 +12,13 @@ def test_public_and_internal_sets_are_disjoint():
 
 def test_output_names_is_the_union():
     assert OUTPUT_NAMES == PUBLIC_NAMES | INTERNAL_NAMES
+
+
+def test_names_derive_from_the_constants():
+    assert output.ORIGINAL_PDF in PUBLIC_NAMES and output.REVIEW_JSON in PUBLIC_NAMES
+    assert output.WORKING_PDF in INTERNAL_NAMES and output.LAYOUT_DIR in INTERNAL_NAMES
+    assert output.CARRIED == (output.ALT_CACHE,) and output.ALT_CACHE in INTERNAL_NAMES
+    assert {output.PAGES_DIR, output.FIGURES_DIR, output.TRACE_DIR} <= OUTPUT_NAMES
 
 
 @pytest.mark.parametrize("name", ["original.pdf", "index.html", "chunks", "assets"])
