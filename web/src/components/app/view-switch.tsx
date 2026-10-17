@@ -18,7 +18,7 @@ export function ViewSwitch({ current, viewHref, inspectHref }: { current: Worksp
         {items.map(({ key, label, href, Icon }) => (
           <li key={key}>
             <Link
-        prefetch={false}
+              prefetch={false}
               href={href}
               aria-current={key === current ? "page" : undefined}
               className="inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-muted-foreground hover:text-foreground aria-[current=page]:bg-background aria-[current=page]:text-foreground aria-[current=page]:shadow-sm"
@@ -30,7 +30,7 @@ export function ViewSwitch({ current, viewHref, inspectHref }: { current: Worksp
         ))}
       </ul>
       <Link
-        prefetch={false}
+              prefetch={false}
         href={other.href}
         aria-label={`Open ${other.label.toLowerCase()}`}
         className={cn(buttonVariants({ variant: "ghost", size: "icon-lg" }), "md:hidden")}
