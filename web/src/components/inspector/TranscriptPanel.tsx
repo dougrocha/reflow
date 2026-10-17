@@ -32,6 +32,7 @@ type Loaded =
  * carry data-node (new output); older output falls back to reflow's element ids.
  */
 export function TranscriptPanel({
+  title,
   base,
   page,
   pageText,
@@ -41,6 +42,7 @@ export function TranscriptPanel({
   textScale,
   onTextScale,
 }: {
+  title: string;
   base: string;
   page: number;
   pageText: string;
@@ -131,9 +133,10 @@ export function TranscriptPanel({
           <p role="alert" className="p-6 text-destructive">The transcript for page {pageText} could not be loaded.</p>
         ) : (
           <div className="mx-auto max-w-[68ch] px-5 py-4">
-            <p className="sticky top-0 z-10 -mx-5 mb-4 border-b bg-card/95 px-5 py-2 text-sm font-medium backdrop-blur">
+            <h3 className="sticky top-0 z-10 -mx-5 mb-4 border-b bg-card/95 px-5 py-2 text-sm font-medium backdrop-blur">
+              <span className="sr-only">{title}, </span>
               Page {pageText}
-            </p>
+            </h3>
             {current.html.trim() ? (
               <div
                 ref={root}

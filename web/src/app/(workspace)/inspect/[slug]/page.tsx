@@ -11,7 +11,7 @@ import { NotConvertedNotice } from "@/components/app/not-converted";
 import { SAMPLE_DOCS, docBase, pdfHref } from "@/docs";
 import { DOCS_ROOT, docSlug, documentIndex, pageCount, printedLabels, reviewItems } from "@/lib/docs-data";
 import { inspectUrl, issueType, orderedItems, viewerUrl } from "@/lib/review";
-import { pageText } from "@/lib/pages";
+import { pageText, parsePage } from "@/lib/pages";
 
 export function generateStaticParams() {
   return SAMPLE_DOCS.map((d) => ({ slug: d.slug }));
@@ -94,7 +94,7 @@ async function Inspector({
   const itemId = firstParam(query.item);
   const ordered = orderedItems((await reviewItems(slug)) ?? []);
   const selectedItem = ordered.find((i) => i.id === itemId) ?? null;
-  const requested = Number(firstParam(query.page)) || selectedItem?.page || 1;
+  const requested = Math.min((await pageCount(slug)) ?? 1, Math.max(1, parsePage(firstParam(query.page)) ?? selectedItem?.page ?? 1));
 
   const layout = await pageLayout(slug, requested).catch(() => null);
   if (!layout) notFound();
