@@ -110,6 +110,7 @@ class _Char:
     run: int | None  # the text object (one show operator) this character belongs to
     angle: float = 0.0  # the baseline's direction in [0, 2π), counter-clockwise from the x axis
     ink: float = 1.0  # the glyphs' darkness on white (see _ink)
+    invisible: bool = False  # render mode 3, usually an OCR text layer
 
 
 def program_style(data: bytes) -> tuple[int | None, bool]:
@@ -411,6 +412,7 @@ class _Run(NamedTuple):
     rotated: bool
     size: float
     ink: float
+    invisible: bool
 
 
 def _chars(page: pdfium.PdfPage, glyphs: _GlyphNames | None = None,
@@ -448,7 +450,8 @@ def _chars(page: pdfium.PdfPage, glyphs: _GlyphNames | None = None,
         font, bold, italic = fonts.lookup(textpage, i, matrix, obj)
         angle = displayed_angle(_char_angle(textpage, i, matrix), rotation)
         return _Run(font, bold, italic, angle, min(angle, 2 * math.pi - angle) > 0.05,
-                    _font_size(textpage, i, matrix), _ink(obj) if obj else 1.0)
+                    _font_size(textpage, i, matrix), _ink(obj) if obj else 1.0,
+                    bool(obj) and pdfium_c.FPDFTextObj_GetTextRenderMode(obj) == 3)
 
     try:
         space = False
@@ -512,6 +515,7 @@ def _chars(page: pdfium.PdfPage, glyphs: _GlyphNames | None = None,
                     size=info.size, bold=info.bold, italic=info.italic, font=info.font,
                     space_before=space, unicode_error=unicode_error and letters is None,
                     rotated=info.rotated, run=run, angle=info.angle, ink=info.ink,
+                    invisible=info.invisible,
                 )
                 space = False
                 prev_ch = piece
@@ -580,12 +584,17 @@ def _run_break_is_space(prev: _Char, c: _Char) -> bool:
     separated by a word space. A run starts at its own position, so a space the author typed
     can fall between two runs of differing style (a bold or tracked label), and the gap is then
     the space alone. Within one run the gap is set by the font and tracking, and the gap
-    between runs has no tracking, so a gap of RUN_SPACE font sizes or more is a space."""
+    between runs has no tracking, so a gap of RUN_SPACE font sizes or more is a space.
+    Invisible OCR runs have approximate boxes that can leave such gaps inside a word;
+    preserve their text layer's spacing instead."""
     if prev.run is None or c.run is None or prev.run == c.run or prev.rotated or c.rotated:
+        return False
+    if prev.invisible or c.invisible:
         return False
     if prev.ch == " " or c.ch == " ":
         return False
     return c.x0 - prev.x1 > RUN_SPACE * max(c.size, prev.size, 1.0)
+
 
 def _starts_new_line(cur: list[_Char], c: _Char, tracking: float | Callable[[], float] = 0.0,
                      extent: tuple[float, float] | None = None) -> bool:
