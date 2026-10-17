@@ -135,7 +135,7 @@ def recall(pdf_text: str, html_text: str) -> float:
 
     pt = page_tokens(pdf_text)
     if not pt:
-        return 100.0
+        raise CheckFailed("no source text on this page")
     hc = Counter(page_tokens(html_text))
     pc = Counter(pt)
     return round(sum((pc & hc).values()) / len(pt) * 100, 2)
@@ -183,9 +183,10 @@ def run_check(a: Assertion, pg: Node, pdf_text: Callable[[], str],
 
 
 def _min_recall(value, pg, pdf_text):
+    floor = value["floor"] if isinstance(value, dict) else value
     got = recall(pdf_text(), page_text(pg))
-    if got < float(value):
-        _fail(f"word recall {got} < floor {value}")
+    if got < float(floor):
+        _fail(f"word recall {got} < floor {floor}")
 
 
 def _contains(values, pg, pdf_text):
