@@ -25,12 +25,18 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   async headers() {
     return [
-      // Pages, figures, chunks and assets. Their URLs carry no version yet: the viewer does not
-      // add "?v=<digest>" (a later unit), so after a reconversion these can be served stale
-      // until that lands. immutable is the target policy; it is safe once URLs are versioned.
+      // Pages, figures, chunks and assets are immutable only at a versioned URL: the viewer adds
+      // "?v=<digest>" (the manifest's "v", a digest of the document) to every one it loads, so a
+      // reconversion changes the URL and nothing stale is kept. The same files at a bare URL
+      // (the standalone index.html, older links) are revalidated on every load instead.
       {
         source: "/docs/:slug/:dir(pages|figures|chunks|assets)/:path*",
+        has: [{ type: "query", key: "v" }],
         headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
+      {
+        source: "/docs/:slug/:dir(pages|figures|chunks|assets)/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=0, must-revalidate" }],
       },
       // The entry points change in place when a document is converted again.
       {

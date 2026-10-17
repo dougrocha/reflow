@@ -82,7 +82,7 @@ export function useReflowDocument(base: string): ReflowDocument {
     const cached = chunkCache.current.get(href);
     if (cached) return cached;
     setChunkState(href, "loading");
-    const p = loadChunkPages(base, href);
+    const p = loadChunkPages(base, href, undefined, manifestRef.current?.version);
     chunkCache.current.set(href, p);
     p.then(
       () => setChunkState(href, "loaded"),
