@@ -54,9 +54,16 @@ export type Manifest = {
   version?: string;
 };
 
-/** Join a document base ("/docs/resnet/") and a relative path from its output. */
-export function resolve(base: string, path: string): string {
-  return new URL(path, new URL(base, "http://x")).pathname;
+/**
+ * Join a document base ("/docs/resnet/") and a relative path from its output. With `version`
+ * (the manifest's document digest) the URL gets "?v=<digest>": pages, figures, chunks and
+ * assets are served as immutable only when versioned, so a reconverted document is fetched
+ * again instead of coming from a cache that may hold it for a year.
+ */
+export function resolve(base: string, path: string, version?: string): string {
+  const url = new URL(path, new URL(base, "http://x"));
+  if (version && !url.searchParams.has("v")) url.searchParams.set("v", version);
+  return url.pathname + url.search;
 }
 
 /** Load and normalize manifest.json from a reflow output directory. */
@@ -151,12 +158,12 @@ export function normalizeManifest(raw: Raw): Manifest {
 
 /**
  * Fetch a chunk page and split it into per-page HTML. Relative URLs (figures, page
- * images) are rewritten against `base`, and our static "Page N" label is dropped: the
- * viewer draws its own page separators.
+ * images) are rewritten against `base` (versioned, see `resolve`), and our static "Page N"
+ * label is dropped: the viewer draws its own page separators.
  */
 export async function loadChunkPages(base: string, href: string,
-                                     signal?: AbortSignal): Promise<Map<number, string>> {
-  const res = await fetch(resolve(base, href), { signal });
+                                     signal?: AbortSignal, version?: string): Promise<Map<number, string>> {
+  const res = await fetch(resolve(base, href, version), { signal });
   if (!res.ok) throw new Error(`${href}: HTTP ${res.status}`);
   const doc = new DOMParser().parseFromString(await res.text(), "text/html");
   const pages = new Map<number, string>();
@@ -169,7 +176,7 @@ export async function loadChunkPages(base: string, href: string,
       if (pageLink) el.setAttribute("href", `#${pageLink[1]}`);
       for (const attr of ["src", "href"]) {
         const v = el.getAttribute(attr);
-        if (v && !/^([a-z]+:|\/|#)/i.test(v)) el.setAttribute(attr, resolve(base, v));
+        if (v && !/^([a-z]+:|\/|#)/i.test(v)) el.setAttribute(attr, resolve(base, v, version));
       }
     }
     pages.set(Number(pg.dataset.page), pg.innerHTML);
