@@ -1,6 +1,7 @@
 import { PageHeader } from "@/components/app/page-header";
 import { Kbd } from "@/components/ui/kbd";
 import { VIEWER_SHORTCUTS, shortcutKeys } from "@/reflow/react/shortcuts";
+import { ReflowLinks } from "@/reflow/react";
 
 export const metadata = { title: "About" };
 
@@ -36,7 +37,7 @@ export default function AboutPage() {
           <h2 id="using">Using this site</h2>
           <dl className="grid gap-4 sm:grid-cols-[10rem_1fr] sm:gap-x-6">
             <dt className="font-semibold">Documents</dt>
-            <dd className="text-muted-foreground">The library. Select a title to read its transcript in a dialog, or open a document&rsquo;s overview.</dd>
+            <dd className="text-muted-foreground">The library. Select a title to read its transcript, or open a document&rsquo;s overview.</dd>
             <dt className="font-semibold">Review</dt>
             <dd className="text-muted-foreground">Every document with items to check, and how many.</dd>
             <dt className="font-semibold">Transcript</dt>
@@ -44,6 +45,17 @@ export default function AboutPage() {
             <dt className="font-semibold">Inspector</dt>
             <dd className="text-muted-foreground">One page at a time: the page with the boxes reflow found, the transcript, and why each part was read as it was.</dd>
           </dl>
+        </section>
+
+        <section aria-labelledby="embed-demo" className="flex flex-col gap-4">
+          <h2 id="embed-demo">Open PDF links in place</h2>
+          <p>These PDF links open accessible transcripts in a dialog, so you can read a document without leaving this page.</p>
+          <ReflowLinks documents={{ "/pdfs/fw9.pdf": "/docs/fw9/", "/pdfs/resnet.pdf": "/docs/resnet/" }}>
+            <ul className="list-disc space-y-2 pl-6">
+              <li><a href="/pdfs/fw9.pdf" className="underline underline-offset-4">Form W-9 (PDF)</a></li>
+              <li><a href="/pdfs/resnet.pdf" className="underline underline-offset-4">Deep Residual Learning for Image Recognition (PDF)</a></li>
+            </ul>
+          </ReflowLinks>
         </section>
 
         <section id="accessibility" aria-labelledby="a11y" className="flex flex-col gap-4">
