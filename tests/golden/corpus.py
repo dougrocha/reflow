@@ -11,6 +11,7 @@ import json
 import os
 import shutil
 from collections.abc import Iterable
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -71,10 +72,27 @@ def load_specs(only: str | None = None) -> list[PageSpec]:
         asserts = []
         for i, raw in enumerate(data["assertions"]):
             check = next(k for k in raw if k not in ("xfail", "why"))
+            if check == "min_recall" and isinstance(raw[check], dict):
+                value = raw[check]
+                if type(value["floor"]) not in (int, float):
+                    raise ValueError(f"{path.name}: min_recall floor must be a number")
+                ref = value["reference"]
+                if ref["doc"] not in DOCUMENTS:
+                    raise ValueError(f"{path.name}: unknown reference doc {ref['doc']!r}")
+                if type(ref["page"]) is not int or ref["page"] < 1:
+                    raise ValueError(f"{path.name}: reference page must be a positive integer")
             asserts.append(Assertion(check=check, value=raw[check], xfail=raw.get("xfail"),
                                      why=raw.get("why"), index=i, spec_id=spec_id))
         specs.append(PageSpec(spec_id, doc, page, data.get("description", ""), asserts))
     return specs
+
+
+def source_text(slug: str, page: int) -> str:
+    """Read a 1-based source PDF page's text layer without converting the document."""
+    with pdfium.PdfDocument(str(REPO / DOCUMENTS[slug])) as pdf:
+        with closing(pdf[page - 1]) as pdf_page:
+            with closing(pdf_page.get_textpage()) as textpage:
+                return textpage.get_text_range()
 
 
 _code_hash: str | None = None
