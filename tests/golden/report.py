@@ -19,7 +19,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from checks import CheckFailed, page_text, recall, run_check  # noqa: E402
-from corpus import Corpus, load_specs  # noqa: E402
+from corpus import Corpus, load_specs, source_text  # noqa: E402
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -42,14 +42,23 @@ def main(argv: list[str] | None = None) -> int:
             doc = corpus.doc(spec.doc)
             pg = doc.page(spec.page)
             pdf = doc.pdf_text(spec.page)
-            measured = recall(pdf, page_text(pg))
+            try:
+                measured = f"{recall(pdf, page_text(pg)):.2f}"
+            except CheckFailed:
+                measured = "-"
         except Exception as e:  # conversion or lookup failed: report, keep going
             rows.append((spec.id, "-", "ERROR", str(e).splitlines()[0][:70], counts))
             totals["error"] += 1
             continue
         for a in spec.assertions:
+            def pdf_text() -> str:
+                if a.check == "min_recall" and isinstance(a.value, dict):
+                    ref = a.value["reference"]
+                    return source_text(ref["doc"], ref["page"])
+                return pdf
+
             try:
-                run_check(a, pg, lambda: pdf, doc.shell)
+                run_check(a, pg, pdf_text, doc.shell)
                 ok, msg = True, ""
             except CheckFailed as e:
                 ok, msg = False, str(e)
@@ -67,7 +76,7 @@ def main(argv: list[str] | None = None) -> int:
                 reason = f" | known: {a.xfail}" if a.xfail else ""
                 details.append(f"  {spec.id:<24} {status:<5} {a.check}[{a.index}]: "
                                f"{msg if not ok else 'holds, but marked xfail'}{reason}")
-        rows.append((spec.id, f"{measured:.2f}", _status_word(counts), "", counts))
+        rows.append((spec.id, measured, _status_word(counts), "", counts))
 
     header = f"{'page':<24}{'recall':>8}  {'pass':>4} {'xfail':>5} {'fail':>4} {'xpass':>5}  status"
     print(header)

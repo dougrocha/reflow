@@ -4,6 +4,8 @@
   "description": "Scanned Form W-9 page 1 (samples/scan.pdf, no text layer). Ground truth is fw9 page 1: the title, the Part I/II headings, the certification list and the Sign Here row. Without OCR the page converts to empty.",
   "assertions": [
     {"no_text": ["�"]},
+    {"xfail": "No OCR runs in this environment (tesseract and ocrmypdf are not installed), so the scanned page recovers none of the reference form's words.",
+     "min_recall": {"floor": 60, "reference": {"doc": "fw9", "page": 1}}},
     {"xfail": "No OCR runs in this environment (tesseract and ocrmypdf are not installed), so the scanned page converts with no text at all.",
      "contains": ["Request for Taxpayer"]},
     {"xfail": "No OCR runs in this environment (tesseract and ocrmypdf are not installed), so the scanned page has no heading for the form title.",
