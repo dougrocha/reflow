@@ -19,6 +19,7 @@ import re
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
+from itertools import combinations
 from pathlib import Path
 
 import pdfplumber
@@ -54,6 +55,8 @@ MIN_LAYOUT_GUTTER = 6.0  # a gap between layout columns, in points
 GUTTER_CROSSINGS = 0.02  # share of lines a layout gutter may be crossed by (rules, strays)
 CENTRAL = 0.12        # a layout gutter lies within this share of the page width of its middle
 GUTTER_ROUNDING = 0.1  # a gutter may fall this many points short of MIN_LAYOUT_GUTTER (edge rounding)
+BAND_GUTTER_DRIFT = 2 * MIN_LAYOUT_GUTTER  # a band's gutter may sit this far from the page's
+MIN_ROW_SEGMENTS = 3  # segments on one baseline that make a table row beside a full-width line
 MAX_ROW_GAP = 2.5     # rows further apart than this many row heights end a table
 MIN_TABLE_ROWS = 3
 MIN_WORD_TABLE_ROWS = 5  # a table of words only (no numbers): a header and at least four rows
@@ -110,6 +113,9 @@ class _Cell:
 
     @property
     def cy(self) -> float: return (self.top + self.bottom) / 2
+
+    @property
+    def cx(self) -> float: return (self.x0 + self.x1) / 2
 
 
 @dataclass
@@ -209,16 +215,41 @@ def _columns(cells: list[_Cell], years: Sequence[_Cell] = ()) -> list[_Column]:
         if len(members) >= MIN_NUMBER_CELLS or (members and headed):
             columns.append(_Column("num", group, members))
     text = [c for c in cells if not c.numeric]
+    labels: list[_Column] = []
     for group in _cluster((c.x0 for c in text), LABEL_GROUP):
         members = [c for c in text if group[0] - 0.01 <= c.x0 <= group[-1] + 0.01]
         if len(members) >= 2:
-            columns.append(_Column("text", group, members))
-    # Overlapping groups (a label edge inside a number column) keep the one with more cells.
+            labels.append(_Column("text", group, members))
+    # Two groups whose spans overlap are one column unless a row holds a cell of each. Label
+    # groups that never share a row are one column of centred or ragged labels: they merge.
+    merged = True
+    while merged:
+        merged = False
+        for a, b in combinations(labels, 2):
+            if _spans_overlap(a, b) and not _share_row(a, b):
+                labels.remove(a)
+                labels.remove(b)
+                labels.append(_Column("text", sorted(a.edges + b.edges), a.cells + b.cells))
+                merged = True
+                break
+    # A group inside another's span that never shares a row with it (a label edge inside a
+    # number column: its headings or notes) is dropped; _assign places its cells by their
+    # centres. The one with more cells stays, numbers first.
     kept: list[_Column] = []
-    for col in sorted(columns, key=lambda col: (col.kind != "num", -len(col.cells))):
-        if all(col.hi <= k.lo or col.lo >= k.hi for k in kept):
+    for col in sorted(columns + labels, key=lambda col: (col.kind != "num", -len(col.cells))):
+        if all(not _spans_overlap(col, k) or _share_row(col, k) for k in kept):
             kept.append(col)
     return sorted(kept, key=lambda col: col.lo)
+
+
+def _spans_overlap(a: _Column, b: _Column) -> bool:
+    return a.hi > b.lo and b.hi > a.lo
+
+
+def _share_row(a: _Column, b: _Column) -> bool:
+    """Whether some row holds a cell of each column: two columns, not one."""
+    return any(ca is not cb and abs(ca.cy - cb.cy) <= ROW_OVERLAP * max(ca.height, cb.height)
+               for ca in a.cells for cb in b.cells)
 
 
 def _assign(cell: _Cell, columns: list[_Column]) -> int | None:
@@ -309,8 +340,11 @@ def _layout_regions(lines: list[Line], width: float) -> list[list[Line]]:
     if gutter is not None:
         return _split_at(lines, gutter)
     full = [l for l in lines if _crosses_centre(l, width)]
+    # A full-width line of a table (a row the extractor read as one line, under a row of
+    # cells) is not a band's end: it stays with its rows. A caption always ends a band.
     ends = [l for l in full if not any(o is not l and o.top < l.bottom and o.bottom > l.top
-                                       for o in lines)]
+                                       for o in lines)
+            and (CAPTION.match(l.text.strip()) or not _beside_row(l, lines))]
     if not ends:
         return [lines]
     ends_ids = {id(l) for l in ends}
@@ -319,15 +353,38 @@ def _layout_regions(lines: list[Line], width: float) -> list[list[Line]]:
     for l in lines:
         if id(l) not in ends_ids:
             bands.setdefault(bisect.bisect_right(bottoms, l.top), []).append(l)
+    # The layout columns are the same down the page: the band with most lines sets the
+    # gutter, and a band whose gutter lies elsewhere is one column (a gap between a table's
+    # stub labels and its figures, ResNet Table 9: the table rows are all the band holds).
+    gutters = {k: _layout_gutter(band, width) for k, band in bands.items()}
+    found = [k for k, g in gutters.items() if g is not None]
+    page_mid = None
+    if found:
+        g = gutters[max(found, key=lambda k: len(bands[k]))]
+        page_mid = (g[0] + g[1]) / 2
     regions = [ends]
-    for band in bands.values():
-        gutter = _layout_gutter(band, width)  # table rows across the band count as crossings
-        if gutter is None:
+    for k, band in bands.items():
+        gutter = gutters[k]  # table rows across the band count as crossings
+        if gutter is None or abs((gutter[0] + gutter[1]) / 2 - page_mid) > BAND_GUTTER_DRIFT:
             regions.append(band)
         else:
             mid = (gutter[0] + gutter[1]) / 2
             regions += [[l for l in band if l.x0 < mid], [l for l in band if l.x0 >= mid]]
     return regions
+
+
+def _beside_row(line: Line, lines: list[Line]) -> bool:
+    """Whether a row of MIN_ROW_SEGMENTS segments on one baseline lies within a line height
+    above or below `line`, under its span: the line is a row of that table."""
+    near = [o for o in lines if o is not line and o.x0 < line.x1 and o.x1 > line.x0
+            and (0 <= line.top - o.bottom <= NEIGHBOUR_GAP * line.height
+                 or 0 <= o.top - line.bottom <= NEIGHBOUR_GAP * line.height)]
+    for o in near:
+        same = [p for p in near if abs((p.top + p.bottom) - (o.top + o.bottom)) / 2
+                <= ROW_OVERLAP * max(p.height, o.height)]
+        if len(same) >= MIN_ROW_SEGMENTS:
+            return True
+    return False
 
 
 def aligned_tables(page: int, lines: Sequence[Line], width: float = 0.0,
@@ -406,12 +463,255 @@ def _split_merged(lines: list[Line], minimum: int = MIN_MERGED_FIGURES,
     return out
 
 
+# Glyph widths in thousandths of an em, a serif (Times) and a sans (Helvetica) face: the width
+# of a word in a line whose only known geometry is its box and its size. A face of the same
+# kind is close enough for the room between words to be told from the words themselves.
+def _widths(table: dict[int, str]) -> dict[str, int]:
+    return {ch: w for w, chars in table.items() for ch in chars}
+
+
+_SERIF = _widths({
+    250: " ,.", 278: "/:;ijlt\\", 333: "!'()-I[]`fr’‘", 389: "Js", 444: "?acez“”", 469: "^",
+    480: "{}", 500: "#$*0123456789_bdghknopquvxy–†‡", 541: "~", 556: "FPST", 564: "+<=>×±",
+    611: "ELTZ", 667: "BCR", 722: "ADGHKNOQUVXYw", 778: "&m", 833: "%", 889: "M", 921: "@",
+    944: "W", 1000: "—…"})
+_SANS = _widths({
+    222: "'ijl`’‘", 260: "|", 278: " !,./:;I[]\\ft", 333: "()-r“”", 334: "{}", 355: '"',
+    389: "*", 469: "^", 500: "Jcksvxyz", 556: "#$?0123456789_abdeghnopqu–", 584: "+<=>~×±",
+    611: "FTZ", 667: "&ABEKPSVXY", 722: "CDHNRUw", 778: "GOQ", 833: "Mm", 889: "%",
+    944: "W", 1000: "—…", 1015: "@"})
+SANS_FONT = re.compile(r"arial|helvetica|verdana|calibri|sans|univers|frutiger|myriad|segoe|"
+                       r"tahoma|gothic|futura|optima", re.I)
+CUT_TOL = 0.4  # line heights: a piece of a cut line may miss its column's cell by this much
+STACK_TOL = 2.0  # points: two header lines stacked on one centre line up this closely
+NEIGHBOUR_GAP = 1.0  # rows this many line heights apart are neighbours in one table
+
+
+def _word_widths(line: Line) -> tuple[list[str], list[float], float]:
+    """The words of a line, the width of each in points from the glyph widths of a serif or
+    sans face at the line's size, and the width of a space (the extractor keeps no glyph
+    positions). A face wider than the table (bold) can only make a line look more spaced
+    than it is, so the widths are scaled down when they overrun the line's box."""
+    widths = _SANS if SANS_FONT.search(line.font or "") else _SERIF
+    default = 556 if widths is _SANS else 500
+    words = line.text.split()
+    scale = line.size / 1000
+    ws = [sum(widths.get(ch, default) for ch in word) * scale for word in words]
+    space = widths[" "] * scale
+    ink = sum(ws) + (len(words) - 1) * space
+    if ink > line.x1 - line.x0 > 0:
+        shrink = (line.x1 - line.x0) / ink
+        ws, space = [w * shrink for w in ws], space * shrink
+    return words, ws, space
+
+
+MIN_COLUMN_GAP = 0.3  # em: the room a cut claims beyond a space between its words
+MAX_GROUPINGS = 3000  # ways to group a line's words into pieces that are worth trying
+
+
+def _group_words(line: Line, cells: list[_Cell], tol: float
+                 ) -> list[tuple[str, float, float]] | None:
+    """The words of a line grouped into one piece per cell of `cells` (a neighbouring row's
+    cells inside the line's span, left to right), each piece with the box it is placed in.
+    The line must have room for the column gaps: its box less its glyphs and one space per
+    word boundary leaves MIN_COLUMN_GAP em per cut, else its words are one phrase with
+    ordinary spaces ("COCO trainval" over two columns is one heading). Among the groupings,
+    the one whose pieces sit nearest the centres of their cells wins; a piece must overlap
+    its cell, and pieces never close up tighter than a space. The first piece starts at the
+    line's left edge and the last ends at its right edge. None when no grouping fits."""
+    words, ws, space = _word_widths(line)
+    n, m = len(words), len(cells)
+    if n < m or m < 2:
+        return None
+    room = (line.x1 - line.x0) - sum(ws) - (n - 1) * space
+    if room < (m - 1) * MIN_COLUMN_GAP * line.size:
+        return None
+    if math.comb(n - 1, m - 1) > MAX_GROUPINGS:
+        return None
+    best: tuple[float, list[tuple[str, float, float]]] | None = None
+    for cuts in combinations(range(1, n), m - 1):
+        bounds = [0, *cuts, n]
+        pieces: list[tuple[str, float, float]] = []
+        cost, end = 0.0, line.x0 - space
+        for k in range(m):
+            a, b = bounds[k], bounds[k + 1]
+            width = sum(ws[a:b]) + (b - a - 1) * space
+            cell = cells[k]
+            if k == 0:
+                x0 = line.x0
+            elif k == m - 1:
+                x0 = line.x1 - width
+                if x0 < end + space - tol:
+                    pieces = []
+                    break
+            else:
+                x0 = max(cell.cx - width / 2, end + space)
+            if x0 + width <= cell.x0 - tol or x0 >= cell.x1 + tol:
+                pieces = []
+                break  # the piece misses its cell
+            cost += abs(x0 + width / 2 - cell.cx)
+            pieces.append((" ".join(words[a:b]), x0, x0 + width))
+            end = x0 + width
+        if pieces and (best is None or cost < best[0]):
+            best = (cost, pieces)
+    return best[1] if best else None
+
+
+def _neighbours(rows: list[_Row], i: int) -> bool:
+    """Whether a row of one cell sits between two rows of several cells, close enough above
+    and below to be a line of their table (not a line of text under it)."""
+    row = rows[i]
+    above = rows[i - 1] if i else None
+    below = rows[i + 1] if i + 1 < len(rows) else None
+    close = NEIGHBOUR_GAP * row.height
+    return (above is not None and below is not None and len(above.cells) >= 2
+            and len(below.cells) >= 2 and row.top - above.bottom <= close
+            and below.top - row.bottom <= close)
+
+
+MIN_STRICT_CELLS = 6  # cells a lone line must fall into when only one row of cells is near
+
+
+def _cut_cell(cell: _Cell, rows: list[_Row], i: int, strict: bool) -> list[_Cell] | None:
+    """A cell of several words cut into the columns of a neighbouring row: one piece per cell
+    of that row inside this cell's span (see _group_words). The rows nearby are tried from
+    the one with most cells inside the span, nearest first. With `strict` (a line on its own
+    next to one row of cells, which may be text under a table), the row must have
+    MIN_STRICT_CELLS cells inside the span and each piece must be of the kind of the cell it
+    falls into (a figure under a figure, words under words). None when nothing cuts."""
+    if len(cell.text.split()) < 2 or CAPTION.match(cell.text):
+        return None
+    tol = CUT_TOL * cell.height
+    near = [j for j in range(len(rows)) if j != i
+            and rows[j].top <= rows[i].bottom + 3 * cell.height
+            and rows[j].bottom >= rows[i].top - 3 * cell.height]
+    candidates = []
+    for j in near:
+        inside = [c for c in rows[j].cells if cell.x0 < c.cx < cell.x1
+                  and c.x1 - c.x0 < cell.x1 - cell.x0]
+        if len(inside) >= (MIN_STRICT_CELLS if strict else 2) \
+                and all(b.x0 > a.x1 for a, b in zip(inside, inside[1:])):
+            candidates.append((-len(inside), abs(rows[j].top - rows[i].top), inside))
+    for _, _, inside in sorted(candidates, key=lambda c: c[:2]):
+        grouped = _group_words(cell.line, inside, tol)
+        if grouped is None:
+            continue
+        pieces = [p for text, x0, x1 in grouped if (p := _cell(replace(
+            cell.line, bbox=(round(x0, 2), cell.top, round(x1, 2), cell.bottom), text=text)))]
+        if len(pieces) == len(grouped) and not (
+                strict and any(p.numeric != c.numeric for p, c in zip(pieces, inside))):
+            return pieces
+    return None
+
+
+def _split_glued(rows: list[_Row]) -> list[_Row]:
+    """Cells the extractor ran together across columns ("RPN+RCNN ResNet-101 dense", "# layers
+    # params", "mAP areo bike" over three columns of figures), cut at the columns of the rows
+    around them (see _cut_cell). A cell of a row with other cells is always a candidate; a
+    line on its own only between two rows of cells, or next to one when its pieces match that
+    row's cells in kind. Cutting one cell can expose the columns another needs, so this
+    repeats until nothing changes."""
+    for _ in range(4):
+        changed = False
+        for i, row in enumerate(rows):
+            if len(row.cells) == 1:
+                if _neighbours(rows, i):
+                    strict = False
+                elif any(len(rows[j].cells) >= 2 and abs(rows[j].top - row.top) <= 2.5 * row.height
+                         for j in (i - 1, i + 1) if 0 <= j < len(rows)):
+                    strict = True
+                else:
+                    continue
+            else:
+                strict = False
+            cells: list[_Cell] = []
+            for cell in row.cells:
+                pieces = _cut_cell(cell, rows, i, strict)
+                if pieces:
+                    changed = True
+                    cells += pieces
+                else:
+                    cells.append(cell)
+            row.cells = sorted(cells, key=lambda c: c.x0)
+        if not changed:
+            break
+    return rows
+
+
+def _merge_stacked(rows: list[_Row]) -> list[_Row]:
+    """Two-line column headings: a row of labels over a second row of labels, each label
+    centred on the one above it ("LOC" over "method", "LOC error" over "on GT CLS"). The two
+    rows are one header row, each label joined to the one under it; a label on its own
+    centred between the two lines ("testing") belongs to it too. Only the first two such rows
+    of a block merge: a third row that lines up the same way is a table of centred words,
+    which stays as it is."""
+    out: list[_Row] = []
+    i = 0
+    while i < len(rows):
+        a = rows[i]
+        pair = _stacked_pair(rows, i) if len(a.cells) >= 2 else None
+        if pair is None:
+            out.append(a)
+            i += 1
+            continue
+        j, between = pair
+        b = rows[j]
+        cells = []
+        for ca, cb in zip(a.cells, b.cells):
+            box = (min(ca.x0, cb.x0), ca.top, max(ca.x1, cb.x1), cb.bottom)
+            joined = _cell(replace(ca.line, bbox=box, text=f"{ca.text} {cb.text}"))
+            cells.append(joined if joined is not None else ca)
+        cells += [c for k in between for c in rows[k].cells]
+        out.append(_Row(sorted(cells, key=lambda c: c.x0)))
+        i = j + 1
+    return out
+
+
+def _stacked_pair(rows: list[_Row], i: int) -> tuple[int, list[int]] | None:
+    """The row under `rows[i]` that stacks on it label for label, with the indexes of the
+    single-label rows between them that lie inside the band, or None."""
+    a = rows[i]
+    if any(c.numeric for c in a.cells):
+        return None
+    if i and len(rows[i - 1].cells) >= 2 and a.top - rows[i - 1].bottom <= NEIGHBOUR_GAP * a.height:
+        return None  # not the first row of its block
+    between: list[int] = []
+    for j in range(i + 1, len(rows)):
+        b = rows[j]
+        if b.top - a.bottom > NEIGHBOUR_GAP * a.height and not between:
+            return None
+        if len(b.cells) == 1 and not b.cells[0].numeric and b.top >= a.top - STACK_TOL:
+            between.append(j)
+            continue
+        if not _stacks(a, b) or any(rows[k].bottom > b.bottom + STACK_TOL for k in between):
+            return None
+        if any(min(c.x1, o.x1) > max(c.x0, o.x0) for k in between for c in rows[k].cells
+               for o in a.cells + b.cells):
+            return None  # the lone label sits over a column of the pair: a heading, not a peer
+        nxt = next((k for k in range(j + 1, len(rows)) if len(rows[k].cells) >= 2), None)
+        if nxt is not None and rows[nxt].top - b.bottom <= NEIGHBOUR_GAP * b.height \
+                and _stacks(b, rows[nxt]):
+            return None  # three rows that line up: centred columns of words
+        return j, between
+    return None
+
+
+def _stacks(a: _Row, b: _Row) -> bool:
+    """Whether every label of row b is centred under a label of row a, one for one, and
+    continues it: a second line of a heading starts in lower case ("LOC" / "method"). Rows
+    of centred labels in capitals ("32×32" over "1+2n") are rows of their own."""
+    if len(a.cells) != len(b.cells) or any(c.numeric for c in b.cells):
+        return False
+    return all(abs(ca.cx - cb.cx) <= STACK_TOL and min(ca.x1, cb.x1) > max(ca.x0, cb.x0)
+               and cb.text[:1].islower() for ca, cb in zip(a.cells, b.cells))
+
+
 def _region_tables(page: int, lines: list[Line], rules: Sequence[BBox], width: float = 0.0
                    ) -> list[TableData]:
     lines = [l for l in _split_codes(_split_merged(lines))
              if not is_contents_entry(l.text)]  # TOC lines: prose
     cells = [c for c in (_cell(l) for l in lines) if c is not None]
-    rows = _rows(cells)
+    rows = _split_glued(_merge_stacked(_rows(cells)))
     units: list[_Row] = []  # rows that can belong to a table, and the rows that end one
     for i, row in enumerate(rows):
         above = rows[i - 1] if i else None
@@ -659,12 +959,24 @@ def _table(page: int, run: list[_Row], rules: Sequence[BBox], width: float = 0.0
     placed = _heading_rows(head, columns)
     for row in run:
         by: dict[int, list[_Cell]] = {}
+        spanning: list[_Cell] = []
         for cell in row.cells + row.extra:
             k = _assign(cell, columns)
             if k is not None:
                 by.setdefault(k, []).append(cell)
             elif any(ch.isalnum() for ch in cell.text):
-                return None  # text in no column would vanish from the page: keep it as prose
+                spanning.append(cell)
+        # A heading over several columns in a row of headings ("COCO train" over "@.5" and
+        # "@[.5, .95]") spans the columns it covers, when nothing else in the row is in them.
+        # Any other text in no column would vanish from the page: the run stays prose.
+        for cell in spanning:
+            over = [i for i, col in enumerate(columns)
+                    if min(cell.x1, col.hi) - max(cell.x0, col.lo) > 0]
+            if len(over) < 2 or any(c.numeric for c in row.cells) or any(k in by for k in over):
+                return None
+            by[over[0]] = [cell]
+            for k in over[1:]:
+                by[k] = []
         placed.append(by)
     used = sorted({k for by in placed for k in by})
     cols = [columns[k] for k in used]
