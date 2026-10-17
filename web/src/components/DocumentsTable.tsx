@@ -2,15 +2,6 @@
 
 import { useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import {
-  createColumnHelper,
-  createSortedRowModel,
-  rowSortingFeature,
-  tableFeatures,
-  useTable,
-  type Column,
-  type SortingState,
-} from "@tanstack/react-table";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import { DocumentCard } from "@/components/app/document-card";
 import { IssueCounts } from "@/components/app/issue-counts";
@@ -28,175 +19,102 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
+import { sortDocuments, type DocumentRow, type DocumentSort, type SortColumn } from "./documents-sort";
 
-export type DocumentRow = {
-  slug: string;
-  title: string;
-  description: string;
-  /** Where the title goes: the document's transcript page, /view/<slug>. */
-  href: string;
-  /** Page count of the converted document, null when it has not been converted. */
-  pages: number | null;
-  errors: number;
-  warnings: number;
-  /** Inspector link: the first issue, or page 1. */
-  inspectHref: string;
-};
+export type { DocumentRow } from "./documents-sort";
 
-const features = tableFeatures({
-  rowSortingFeature,
-  sortedRowModel: createSortedRowModel(),
-});
-const helper = createColumnHelper<typeof features, DocumentRow>();
-
-// Columns are module-level so the table's models are not rebuilt on every render.
-// Sorting is enabled on Pages and Issues only.
-const columns = helper.columns([
-  helper.accessor("title", {
-    id: "document",
-    header: "Document",
-    enableSorting: false,
-    cell: ({ row }) => (
-      <>
-        <Link
-          href={row.original.href}
-          className="type-body font-medium text-link underline decoration-link/40 underline-offset-4 hover:decoration-link"
-        >
-          {row.original.title}
-        </Link>
-        <p className="mt-1 type-small text-muted-foreground">{row.original.description}</p>
-      </>
-    ),
-  }),
-  helper.accessor((row) => row.pages ?? undefined, {
-    id: "pages",
-    header: "Pages",
-    sortUndefined: "last",
-    cell: ({ row }) => row.original.pages?.toLocaleString("en-US") ?? "—",
-  }),
-  helper.display({
-    id: "status",
-    header: "Status",
-    enableSorting: false,
-    cell: ({ row }) =>
-      row.original.pages ? (
-        <StatusBadge converted />
-      ) : (
-        <div className="flex flex-col items-start gap-1.5">
-          <StatusBadge converted={false} />
-          <code className="rounded-md bg-muted px-1.5 py-0.5 type-mono text-foreground">
-            bun run docs:build {row.original.slug}
-          </code>
-        </div>
-      ),
-  }),
-  helper.accessor("errors", {
-    id: "issues",
-    header: "Issues",
-    // Errors first, then warnings. The table reverses the comparison for descending.
-    sortFn: (a, b) =>
-      a.original.errors - b.original.errors || a.original.warnings - b.original.warnings,
-    cell: ({ row }) => {
-      const { slug, errors, warnings, pages } = row.original;
-      if (!pages) return <span className="text-muted-foreground">—</span>;
-      return <IssueCounts errors={errors} warnings={warnings} href={`/docs/${slug}#issues`} />;
-    },
-  }),
-  helper.display({
-    id: "actions",
-    header: () => <span className="sr-only">Actions</span>,
-    enableSorting: false,
-    cell: ({ row }) => {
-      const { slug, title, pages, inspectHref } = row.original;
-      return (
-        <div className="flex justify-end gap-2">
-          <Link href={`/docs/${slug}`} className={buttonVariants({ variant: "outline" })}>
-            Overview<span className="sr-only">, {title}</span>
-          </Link>
-          {pages ? (
-            <Link href={inspectHref} className={buttonVariants({ variant: "outline" })}>
-              Inspect<span className="sr-only">, {title}</span>
-            </Link>
-          ) : null}
-        </div>
-      );
-    },
-  }),
-]);
-
-// Column-specific cell and header classes, keyed by column id.
+// Column-specific cell and header classes.
 const HEAD_BASE = "h-11 px-3 first:pl-4 last:pr-4 type-label text-muted-foreground";
 const CELL_BASE = "px-3 py-3 align-top first:pl-4 last:pr-4";
-const CELL_CLASS: Record<string, string> = {
-  document: "min-w-64 whitespace-normal",
-  pages: "text-right tabular-nums",
-  status: "hidden lg:table-cell",
-  issues: "whitespace-normal",
-  actions: "text-right",
-};
-const HEAD_CLASS: Record<string, string> = {
-  pages: "text-right",
-  status: "hidden lg:table-cell",
-  actions: "text-right",
-};
 
-// The phone sort select and the table header buttons share one `sorting` state.
+// The phone sort select and the table header buttons share one `sort` state. The select
+// offers the orders worth naming; any other order shows as the default.
 type SortValue = "default" | "pages-desc" | "pages-asc" | "issues-desc";
-const SORT_SELECTION: Record<SortValue, SortingState> = {
-  default: [],
-  "pages-desc": [{ id: "pages", desc: true }],
-  "pages-asc": [{ id: "pages", desc: false }],
-  "issues-desc": [{ id: "issues", desc: true }],
+const SORT_SELECTION: Record<SortValue, DocumentSort> = {
+  default: null,
+  "pages-desc": { column: "pages", direction: "desc" },
+  "pages-asc": { column: "pages", direction: "asc" },
+  "issues-desc": { column: "issues", direction: "desc" },
 };
 
-// Any sorting that is not one of the select's options shows as the default order.
-function sortValueOf(sorting: SortingState): SortValue {
+function sortValueOf(sort: DocumentSort): SortValue {
   const match = (Object.keys(SORT_SELECTION) as SortValue[]).find((key) => {
     const wanted = SORT_SELECTION[key];
-    return (
-      wanted.length === sorting.length &&
-      wanted.every((w, i) => sorting[i].id === w.id && sorting[i].desc === w.desc)
-    );
+    return wanted === null ? sort === null : sort?.column === wanted.column && sort.direction === wanted.direction;
   });
   return match ?? "default";
 }
 
-function ariaSort(column: Column<typeof features, DocumentRow, unknown>) {
-  const sorted = column.getIsSorted();
-  if (sorted === "asc") return "ascending";
-  if (sorted === "desc") return "descending";
-  return "none";
+// A header press cycles ascending, descending, then the default order.
+function toggled(sort: DocumentSort, column: SortColumn): DocumentSort {
+  if (sort?.column !== column) return { column, direction: "asc" };
+  return sort.direction === "asc" ? { column, direction: "desc" } : null;
 }
 
-function SortIcon({ column }: { column: Column<typeof features, DocumentRow, unknown> }) {
-  const sorted = column.getIsSorted();
-  const Icon = sorted === "asc" ? ArrowUp : sorted === "desc" ? ArrowDown : ArrowUpDown;
-  return <Icon aria-hidden="true" className="size-3.5 text-muted-foreground" />;
+function SortHeader({ column, sort, onSort, label, className }: {
+  column: SortColumn;
+  sort: DocumentSort;
+  onSort: (next: DocumentSort) => void;
+  label: string;
+  className?: string;
+}) {
+  const direction = sort?.column === column ? sort.direction : null;
+  const Icon = direction === "asc" ? ArrowUp : direction === "desc" ? ArrowDown : ArrowUpDown;
+  return (
+    <TableHead
+      className={cn(HEAD_BASE, className)}
+      aria-sort={direction === "asc" ? "ascending" : direction === "desc" ? "descending" : "none"}
+    >
+      <Button
+        variant="ghost"
+        size="sm"
+        className={cn("-mx-2.5 font-medium", column === "pages" && "ml-auto")}
+        onClick={() => onSort(toggled(sort, column))}
+      >
+        {label}
+        <Icon aria-hidden="true" className="size-3.5 text-muted-foreground" />
+      </Button>
+    </TableHead>
+  );
 }
 
+function BuildCommand({ slug, className }: { slug: string; className?: string }) {
+  return (
+    <code className={cn("rounded-md bg-muted px-1.5 py-0.5 type-mono", className)}>
+      bun run docs:build {slug}
+    </code>
+  );
+}
+
+function RowActions({ row, size }: { row: DocumentRow; size?: "lg" }) {
+  return (
+    <>
+      <Link href={`/docs/${row.slug}`} className={buttonVariants({ variant: "outline", size })}>
+        Overview<span className="sr-only">, {row.title}</span>
+      </Link>
+      {row.pages ? (
+        <Link href={row.inspectHref} className={buttonVariants({ variant: "outline", size })}>
+          Inspect<span className="sr-only">, {row.title}</span>
+        </Link>
+      ) : null}
+    </>
+  );
+}
+
+/** The documents list: `rows` arrive in the server's order; the filter and sort are local. */
 export function DocumentsTable({ rows }: { rows: DocumentRow[] }) {
   const filterId = useId();
   const sortId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
-  const [sorting, setSorting] = useState<SortingState>([]);
+  const [sort, setSort] = useState<DocumentSort>(null);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return rows;
     return rows.filter((row) => `${row.title} ${row.description}`.toLowerCase().includes(q));
   }, [rows, query]);
-
-  const table = useTable({
-    features,
-    columns,
-    data: filtered,
-    getRowId: (row) => row.slug,
-    state: { sorting },
-    onSortingChange: setSorting,
-  });
-
-  const bodyRows = table.getRowModel().rows;
+  const bodyRows = useMemo(() => sortDocuments(filtered, sort), [filtered, sort]);
   const empty = bodyRows.length === 0;
 
   const emptyFilter = (
@@ -237,8 +155,8 @@ export function DocumentsTable({ rows }: { rows: DocumentRow[] }) {
             </Label>
             <select
               id={sortId}
-              value={sortValueOf(sorting)}
-              onChange={(event) => setSorting([...SORT_SELECTION[event.target.value as SortValue]])}
+              value={sortValueOf(sort)}
+              onChange={(event) => setSort(SORT_SELECTION[event.target.value as SortValue])}
               className="h-9 flex-1 rounded-lg border border-input bg-transparent px-2 text-sm dark:bg-input/30"
             >
               <option value="default">Default order</option>
@@ -261,36 +179,13 @@ export function DocumentsTable({ rows }: { rows: DocumentRow[] }) {
       ) : (
         <ul role="list" className="grid gap-3 md:hidden">
           {bodyRows.map((row) => (
-            <li key={row.id}>
+            <li key={row.slug}>
               <DocumentCard
-                doc={row.original}
-                titleHref={row.original.href}
+                doc={row}
+                titleHref={row.href}
                 headingLevel={2}
-                footer={
-                  row.original.pages ? undefined : (
-                    <code className="self-start rounded-md bg-muted px-1.5 py-0.5 type-mono">
-                      bun run docs:build {row.original.slug}
-                    </code>
-                  )
-                }
-                actions={
-                  <>
-                    <Link
-                      href={`/docs/${row.original.slug}`}
-                      className={buttonVariants({ variant: "outline", size: "lg" })}
-                    >
-                      Overview<span className="sr-only">, {row.original.title}</span>
-                    </Link>
-                    {row.original.pages ? (
-                      <Link
-                        href={row.original.inspectHref}
-                        className={buttonVariants({ variant: "outline", size: "lg" })}
-                      >
-                        Inspect<span className="sr-only">, {row.original.title}</span>
-                      </Link>
-                    ) : null}
-                  </>
-                }
+                footer={row.pages ? undefined : <BuildCommand slug={row.slug} className="self-start" />}
+                actions={<RowActions row={row} size="lg" />}
               />
             </li>
           ))}
@@ -304,53 +199,60 @@ export function DocumentsTable({ rows }: { rows: DocumentRow[] }) {
             Public documents, with page counts, review issues and links to the overview and inspector
           </TableCaption>
           <TableHeader>
-            {table.getHeaderGroups().map((group) => (
-              <TableRow key={group.id}>
-                {group.headers.map((header) => {
-                  const sortable = header.column.getCanSort();
-                  return (
-                    <TableHead
-                      key={header.id}
-                      className={cn(HEAD_BASE, HEAD_CLASS[header.column.id])}
-                      aria-sort={sortable ? ariaSort(header.column) : undefined}
-                    >
-                      {header.isPlaceholder ? null : sortable ? (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className={cn(
-                            "-mx-2.5 font-medium",
-                            header.column.id === "pages" && "ml-auto",
-                          )}
-                          onClick={() => header.column.toggleSorting()}
-                        >
-                          <table.FlexRender header={header} />
-                          <SortIcon column={header.column} />
-                        </Button>
-                      ) : (
-                        <table.FlexRender header={header} />
-                      )}
-                    </TableHead>
-                  );
-                })}
-              </TableRow>
-            ))}
+            <TableRow>
+              <TableHead className={HEAD_BASE}>Document</TableHead>
+              <SortHeader column="pages" sort={sort} onSort={setSort} label="Pages" className="text-right" />
+              <TableHead className={cn(HEAD_BASE, "hidden lg:table-cell")}>Status</TableHead>
+              <SortHeader column="issues" sort={sort} onSort={setSort} label="Issues" />
+              <TableHead className={cn(HEAD_BASE, "text-right")}>
+                <span className="sr-only">Actions</span>
+              </TableHead>
+            </TableRow>
           </TableHeader>
           <TableBody>
             {empty ? (
               <TableRow>
-                <TableCell colSpan={columns.length} className="whitespace-normal p-4">
+                <TableCell colSpan={5} className="whitespace-normal p-4">
                   {emptyFilter}
                 </TableCell>
               </TableRow>
             ) : (
               bodyRows.map((row) => (
-                <TableRow key={row.id}>
-                  {row.getAllCells().map((cell) => (
-                    <TableCell key={cell.id} className={cn(CELL_BASE, CELL_CLASS[cell.column.id])}>
-                      <table.FlexRender cell={cell} />
-                    </TableCell>
-                  ))}
+                <TableRow key={row.slug}>
+                  <TableCell className={cn(CELL_BASE, "min-w-64 whitespace-normal")}>
+                    <Link
+                      href={row.href}
+                      className="type-body font-medium text-link underline decoration-link/40 underline-offset-4 hover:decoration-link"
+                    >
+                      {row.title}
+                    </Link>
+                    <p className="mt-1 type-small text-muted-foreground">{row.description}</p>
+                  </TableCell>
+                  <TableCell className={cn(CELL_BASE, "text-right tabular-nums")}>
+                    {row.pages?.toLocaleString("en-US") ?? "—"}
+                  </TableCell>
+                  <TableCell className={cn(CELL_BASE, "hidden lg:table-cell")}>
+                    {row.pages ? (
+                      <StatusBadge converted />
+                    ) : (
+                      <div className="flex flex-col items-start gap-1.5">
+                        <StatusBadge converted={false} />
+                        <BuildCommand slug={row.slug} className="text-foreground" />
+                      </div>
+                    )}
+                  </TableCell>
+                  <TableCell className={cn(CELL_BASE, "whitespace-normal")}>
+                    {row.pages ? (
+                      <IssueCounts errors={row.errors} warnings={row.warnings} href={`/docs/${row.slug}#issues`} />
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
+                    )}
+                  </TableCell>
+                  <TableCell className={cn(CELL_BASE, "text-right")}>
+                    <div className="flex justify-end gap-2">
+                      <RowActions row={row} />
+                    </div>
+                  </TableCell>
                 </TableRow>
               ))
             )}

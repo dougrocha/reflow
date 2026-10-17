@@ -1,7 +1,8 @@
 "use client";
 
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import dynamic from "next/dynamic";
 import { ArrowLeft, BookOpenText, Download, FileText, Keyboard, ListTree, Printer, RotateCw, X } from "lucide-react";
 import { chunkFor, resolve, type ManifestPage, type TocEntry } from "../core";
 import { useReflowDocument, type ChunkState, type ViewMode } from "./useReflowDocument";
@@ -9,18 +10,28 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { ErrorState } from "@/components/app/error-state";
 import { cn } from "@/lib/utils";
 import { pageText, parsePage } from "@/lib/pages";
 import { boxPercent, sectionRegion, type PageSource, type SourceRegion } from "@/lib/source-region";
 import { CARD_CLASS as CARD, TRANSCRIPT_CLASS as TRANSCRIPT } from "./transcript-style";
 import { ViewModeToggle } from "./ViewModeToggle";
-import { ShortcutsDialog } from "./ShortcutsDialog";
-import { FindBar } from "./FindBar";
 import { useFind } from "./useFind";
 import { clearMarks, markMatch } from "./find";
 import { shortcutFor } from "./shortcuts";
+
+// Loaded on demand, outside the viewer's first load (SPEC §6: shell + first chunk under
+// 200 KB). The two dialogs bring Base UI's popup machinery (focus trap, scroll lock,
+// dismiss), which a reader who never opens them does not need; they are mounted the first
+// time they open and stay mounted after, so closing still animates and returns focus. The
+// find bar is small but lives in its own file, so it joins once the viewer has hydrated.
+const ContentsSheet = dynamic(() => import("./ContentsSheet").then((m) => m.ContentsSheet), { ssr: false });
+const ShortcutsDialog = dynamic(() => import("./ShortcutsDialog").then((m) => m.ShortcutsDialog), { ssr: false });
+const FindBar = dynamic(() => import("./FindBar").then((m) => m.FindBar), {
+  ssr: false,
+  // Holds the field's place while its code arrives, so the toolbar does not shift.
+  loading: () => <div aria-hidden="true" className="hidden h-8 sm:block sm:w-48" />,
+});
 
 type Props = {
   /** URL of a reflow output directory, e.g. "/docs/resnet/". */
@@ -68,11 +79,6 @@ const FALLBACK_TRANSCRIPT_PX = 700;
 const SKELETON_WIDTHS = [100, 96, 91, 100, 58, 100, 94, 88, 100, 72];
 const SKELETON_MAX_LINES = 10;
 
-/** Text made safe to put between HTML tags or in a double-quoted attribute. */
-function escapeHtml(text: string): string {
-  return text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] ?? c);
-}
-
 /** Estimated height of a page card in px, page label included. */
 function estimateCardHeight(page: ManifestPage, mode: ViewMode, contentWidth: number): number {
   if (mode === "original") {
@@ -109,6 +115,10 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
   const [loadingAll, setLoadingAll] = useState(false);
   const [contentsOpen, setContentsOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  // The lazily loaded sheet and dialog mount the first time they open, then stay mounted.
+  const [contentsMounted, setContentsMounted] = useState(false);
+  const [helpMounted, setHelpMounted] = useState(false);
+  const contentsTrigger = useRef<HTMLButtonElement>(null);
   const [downloading, setDownloading] = useState(false);
   const [printing, setPrinting] = useState(false);
   const [findQuery, setFindQuery] = useState("");
@@ -381,39 +391,17 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
     }
   }, [manifest, retryChunk, say]);
 
-  // The whole transcript as one HTML document with the stylesheet inlined: every page's HTML
-  // in a single file. (The printable index.html is a shell that fills in chunks as you scroll,
-  // so printing or saving it would miss the sections not yet loaded.) Page images and figures
-  // stay links to this site, so they need a connection.
-  const buildTranscriptFile = async (): Promise<string> => {
-    if (!manifest) throw new Error("no manifest");
-    const sections: string[] = [];
-    for (const chunk of manifest.chunks) {
-      for (const [n, html] of await readChunk(chunk.href)) {
-        const label = pageText(n, manifest.pages[n - 1]?.label);
-        sections.push(`<section id="p${n}" data-page="${n}"><h2 class="pg-label">Page ${escapeHtml(label)}</h2>${html}</section>`);
-      }
-    }
-    const css = await fetch(resolve(base, "assets/viewer.css")).then((r) => (r.ok ? r.text() : "")).catch(() => "");
-    const title = escapeHtml(manifest.title);
-    const body = sections.join("\n").replace(/(src|href)="\/(?!\/)/g, `$1="${location.origin}/`);
-    return `<!doctype html>\n<html lang="${escapeHtml(manifest.lang)}" dir="${escapeHtml(manifest.dir)}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${title}</title>\n<style>${css}</style>\n</head>\n<body>\n<main id="content">\n<h1>${title}</h1>\n${body}\n</main>\n</body>\n</html>\n`;
-  };
-
+  // The whole transcript as one HTML file (transcript-file.ts, loaded when first asked for):
+  // the download, and the print from a hidden frame, which is offered once every section is
+  // loaded.
   const downloadTranscript = async () => {
     if (!manifest || downloading) return;
     setDownloading(true);
     say("Preparing the transcript download…");
     try {
-      const file = await buildTranscriptFile();
-      const url = URL.createObjectURL(new Blob([file], { type: "text/html" }));
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${base.split("/").filter(Boolean).pop() ?? "document"}-transcript.html`;
-      document.body.append(a);
-      a.click();
-      a.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      const { buildTranscriptFile, downloadFile } = await import("./transcript-file");
+      const file = await buildTranscriptFile(manifest, base, readChunk);
+      downloadFile(file, `${base.split("/").filter(Boolean).pop() ?? "document"}-transcript.html`);
       say("The transcript download has started.");
     } catch {
       say("The transcript could not be prepared. Some pages did not load.");
@@ -422,40 +410,15 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
     }
   };
 
-  // Print the complete transcript: the same document as the download, printed from a hidden
-  // frame so the reader stays on this page. It is offered only once every section is loaded.
   const printTranscript = async () => {
     if (!manifest || printing) return;
     setPrinting(true);
     say("Preparing the transcript to print…");
-    let frame: HTMLIFrameElement | null = null;
-    let url = "";
-    const cleanup = () => {
-      frame?.remove();
-      if (url) URL.revokeObjectURL(url);
-    };
     try {
-      const file = await buildTranscriptFile();
-      url = URL.createObjectURL(new Blob([file], { type: "text/html" }));
-      frame = document.createElement("iframe");
-      frame.setAttribute("aria-hidden", "true");
-      frame.tabIndex = -1;
-      frame.style.cssText = "position:fixed;width:0;height:0;border:0;visibility:hidden";
-      const printed = frame;
-      frame.onload = () => {
-        const win = printed.contentWindow;
-        if (!win) return cleanup();
-        win.addEventListener("afterprint", cleanup, { once: true });
-        win.focus();
-        win.print();
-      };
-      // Fallback removal if the print dialog never reports back.
-      window.setTimeout(cleanup, 10 * 60_000);
-      frame.src = url;
-      document.body.append(frame);
+      const { buildTranscriptFile, printFile } = await import("./transcript-file");
+      printFile(await buildTranscriptFile(manifest, base, readChunk));
       say("The transcript is ready to print.");
     } catch {
-      cleanup();
       say("The transcript could not be prepared for printing. Some pages did not load.");
     } finally {
       setPrinting(false);
@@ -470,11 +433,15 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
     goTo(page, id, text);
   };
 
-  const outline = manifest?.toc.filter((e) => e.level <= OUTLINE_DEPTH) ?? [];
+  const outline = useMemo(() => manifest?.toc.filter((e) => e.level <= OUTLINE_DEPTH) ?? [], [manifest]);
+
+  const openContents = useCallback(() => { setContentsMounted(true); setContentsOpen(true); }, []);
+  const openHelp = useCallback(() => { setHelpMounted(true); setHelpOpen(true); }, []);
 
   // Keyboard shortcuts (see shortcuts.ts). Alt+Shift chords only, matched on e.code. In a text
   // field only the ones that move focus away still work. Shortcuts pause while a dialog or the
-  // contents sheet is open: they would act on the page behind it.
+  // contents sheet is open: they would act on the page behind it. The listener is replaced only
+  // when something it reads changes, not on every render.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const shortcut = shortcutFor(e);
@@ -500,7 +467,7 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
             outline.forEach((entry, i) => { if (entry.page <= current) at = i; });
             (links[Math.max(0, at)] ?? aside.querySelector<HTMLElement>("a, button"))?.focus();
           } else {
-            setContentsOpen(true);
+            openContents();
           }
           break;
         }
@@ -519,13 +486,13 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
           setFindFocus((n) => n + 1);
           break;
         case "help":
-          setHelpOpen(true);
+          openHelp();
           break;
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  });
+  }, [manifest, helpOpen, contentsOpen, mode, current, outline, goTo, say, setMode, openContents, openHelp]);
 
   if (error) {
     return (
@@ -582,26 +549,22 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
 
       <div role="toolbar" aria-label="Document view"
            className="flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b bg-background px-2 py-1 sm:px-3">
-        <Sheet
-          open={contentsOpen}
-          onOpenChange={(open) => { if (open) pickedFromSheet.current = false; setContentsOpen(open); }}
-        >
-          <SheetTrigger
-            render={<Button variant="outline" size="icon-lg" aria-label="Contents" className="lg:hidden" />}
+        {/* A plain button, not a SheetTrigger: the sheet's code is not here until it opens. */}
+        <Button ref={contentsTrigger} variant="outline" size="icon-lg" aria-label="Contents" className="lg:hidden"
+                aria-haspopup="dialog" aria-expanded={contentsOpen}
+                onClick={() => { pickedFromSheet.current = false; openContents(); }}>
+          <ListTree aria-hidden="true" />
+        </Button>
+        {contentsMounted ? (
+          <ContentsSheet
+            open={contentsOpen}
+            onOpenChange={(open) => { if (open) pickedFromSheet.current = false; setContentsOpen(open); }}
+            // After a pick, goTo has moved focus to the page label; otherwise back to the button.
+            finalFocus={() => (pickedFromSheet.current ? false : contentsTrigger.current)}
           >
-            <ListTree aria-hidden="true" />
-          </SheetTrigger>
-          <SheetContent
-            side="left"
-            className="!w-[min(22rem,90vw)] gap-0 overflow-y-auto p-5"
-            finalFocus={() => !pickedFromSheet.current}
-          >
-            <SheetHeader className="p-0 pb-3">
-              <SheetTitle className="type-h4">Contents</SheetTitle>
-            </SheetHeader>
             <Contents {...contentsProps} onPick={pickFromSheet} />
-          </SheetContent>
-        </Sheet>
+          </ContentsSheet>
+        ) : null}
         <ViewModeToggle<ViewMode>
           value={mode}
           onChange={setMode}
@@ -615,12 +578,12 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
                  onChange={(v) => { if (v.trim()) findInTranscript(); setFindQuery(v); }}
                  open={findOpen} onOpenChange={setFindOpen} inputRef={findInputRef} />
         <Button type="button" variant="outline" size="icon-lg" className="ml-auto"
-                aria-label="Keyboard shortcuts" aria-keyshortcuts="Alt+Shift+K"
-                onClick={() => setHelpOpen(true)}>
+                aria-label="Keyboard shortcuts" aria-keyshortcuts="Alt+Shift+K" aria-haspopup="dialog"
+                onClick={openHelp}>
           <Keyboard aria-hidden="true" />
         </Button>
       </div>
-      <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} />
+      {helpMounted ? <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} /> : null}
 
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] lg:grid-cols-[18rem_minmax(0,1fr)]">
         <aside ref={asideRef} aria-labelledby={contentsId} className="relative hidden min-h-0 flex-col overflow-y-auto border-r bg-card p-5 lg:flex">
@@ -635,7 +598,7 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
           {manifest?.pages.map((p) => {
             const chunk = chunkFor(manifest, p.number);
             return (
-              <PageCard key={p.number} page={p} base={base} mode={mode}
+              <PageCard key={p.number} page={p} base={base} version={manifest.version} mode={mode}
                         lang={manifest.lang} dir={manifest.dir}
                         html={pages[p.number]} count={manifest.pageCount} contentWidth={contentWidth}
                         chunkState={chunk ? chunkStates[chunk.href] : undefined}
@@ -803,8 +766,11 @@ function PageError({ height, label, first, onRetry }: { height: number; label: s
   );
 }
 
-const PageCard = memo(function PageCard({ page, base, mode, lang, dir, html, count, contentWidth, chunkState, chunkHref, chunkFirst, onRetry, canShowSource, onShowSource, onGoToPage, source, onBack }: {
-  page: ManifestPage; base: string; mode: ViewMode;
+const PageCard = memo(function PageCard({ page, base, version, mode, lang, dir, html, count, contentWidth, chunkState, chunkHref, chunkFirst, onRetry, canShowSource, onShowSource, onGoToPage, source, onBack }: {
+  page: ManifestPage; base: string;
+  /** The manifest's document digest: page image URLs carry it (see core.resolve). */
+  version: string | undefined;
+  mode: ViewMode;
   /** The document's language and direction: the transcript is in it, the app chrome is not. */
   lang: string; dir: "ltr" | "rtl";
   html: string | undefined; count: number;
@@ -895,7 +861,7 @@ const PageCard = memo(function PageCard({ page, base, mode, lang, dir, html, cou
           {page.image ? (
             <div className="relative">
               {/* eslint-disable-next-line @next/next/no-img-element -- static page images, sized by the manifest */}
-              <img className={cn("block h-auto w-full bg-white", CARD)} src={resolve(base, page.image)}
+              <img className={cn("block h-auto w-full bg-white", CARD)} src={resolve(base, page.image, version)}
                    style={{ aspectRatio: ratio }}
                    width={page.width} height={page.height} loading="lazy" decoding="async"
                    alt={`Image of original page ${label}. Switch to the accessible transcript view to read its text.`} />
