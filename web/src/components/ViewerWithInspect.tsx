@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 // The viewer itself, not the package index: that also exports ReflowLinks (the dialog viewer
-// for the home page), which would bring its dialog code into this page's first load.
+// for the about page), which would bring its dialog code into this page's first load.
 import { DocumentViewer } from "@/reflow/react/DocumentViewer";
 import { WorkspaceHeader } from "@/components/app/workspace-header";
 import { inspectUrl, viewerUrl } from "@/lib/review";
@@ -12,6 +12,13 @@ export function ViewerWithInspect({ slug, title, base, initialPage }: {
   slug: string; title: string; base: string; initialPage?: number;
 }) {
   const [current, setCurrent] = useState(initialPage ?? 1);
+  useEffect(() => {
+    const next = viewerUrl({ slug, page: current });
+    if (window.location.pathname + window.location.search + window.location.hash !== next) {
+      window.history.replaceState(null, "", next);
+    }
+  }, [slug, current]);
+
   return (
     <>
       <WorkspaceHeader
