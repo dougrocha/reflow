@@ -14,8 +14,8 @@
 //   - the first load of /view/<slug>: the document, every script and stylesheet it loads, the
 //     manifest and the first chunk (FIRST_LOAD_BUDGET_BYTES). Fonts, images and the favicon are
 //     measured and listed but not counted: they are not needed for the first readable
-//     content. The router's prefetches of the linked pages (home, overview, inspector) are
-//     blocked for this scan: they would otherwise pull in those pages' code too.
+//     content. Header links disable prefetching; the scan leaves network requests unblocked
+//     so a prefetch regression counts towards the budget.
 // Either over its budget fails the run. DOMContentLoaded is reported only.
 //
 // Exit codes: 0 no serious or critical violations and no transfer over budget; 1 otherwise
@@ -33,15 +33,11 @@ import { SAMPLE_DOCS, docBase, type SampleDoc } from "../src/docs";
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 const SEVERE = new Set(["serious", "critical"]);
 const TRANSFER_BUDGET_BYTES = 200 * 1024; // SPEC §6: initial transfer < 200 KB
-// The viewer's first load (see the header). SPEC §6 asks for 200 KB; this is the measured
-// value after the viewer diet (#46), so the check holds the line until the rest is found:
-// resnet, Turbopack production build, 2026-10-17: 245.7 KB = scripts 195.1 (Next's app
-// router runtime 70.4 and react-dom 44.5 are fixed; the rest is the viewer, the ui
-// primitives, the `cn` class merger at 10.4 and lucide icons), stylesheet 22.0, manifest
-// and first chunk 17.0, document 11.7. The remaining 46 KB are outside the viewer: the
-// global stylesheet (124 KB raw), `cn`, and the header links' prefetches (another 137 KB
-// of other pages' scripts in a real browser; see the header).
-const FIRST_LOAD_BUDGET_BYTES = 250 * 1024;
+// SPEC §6 targets 200 KB. L4's production resnet load is 233.8 KB (2026-10-17):
+// scripts 185.1, stylesheets 20.1, manifest/chunk 17.0, document 11.6. Keep the
+// measured ceiling rounded up to 5 KB until the remaining 33.8 KB can be removed.
+// Header prefetches are disabled and the scan does not block requests.
+const FIRST_LOAD_BUDGET_BYTES = 235 * 1024;
 // A page card (data-page) holds its transcript (data-transcript); the card exists before its text.
 const READY_SELECTOR = "[data-page] [data-transcript]";
 const READY_TIMEOUT_MS = 120_000; // first dev-mode hits compile slowly
@@ -216,9 +212,6 @@ async function scanPage(
   const url = `${base}${path}`;
   // A fresh context per page: no cache or storage carries over between documents.
   const context: BrowserContext = await browser.newContext();
-  // The router prefetches each linked page's RSC payload and, from it, that page's scripts.
-  // Not part of this page's first load: blocked when the first load is being measured.
-  if (firstLoad) await context.route((u) => u.searchParams.has("_rsc"), (route) => route.abort());
   const page: Page = await context.newPage();
   const result: PageResult = { path, url, violations: [], passes: 0, incomplete: 0 };
   const snapshotTransfer = trackTransfer(page, firstLoad);
