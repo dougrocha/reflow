@@ -10,7 +10,6 @@
     {"figures": 0},
     {"table": {"rows": 3, "cols": 4, "exact": true, "cells":["output map size", "32×32", "16×16", "8×8", "# layers", "1+2n", "# filters", "16", "32", "64"]}},
     {"contains_in_order": ["34-layer net with this 3-layer bottleneck block", "101-layer and 152-layer ResNets:", "Comparisons with State-of-the-art Methods.", "4.2. CIFAR-10 and Analysis", "When shortcut connections are used", "so our residual models have exactly the same depth"]},
-    {"xfail": "Table 6 (CIFAR-10 test error, a 4-column table with rows for Maxout, NIN, DSN, FitNet, Highway and ResNet-20 to ResNet-1202) comes out as loose paragraphs and a 2-column fragment; its rows and columns are interleaved.",
-     "table": {"rows": 14, "cols": 4, "exact": true, "cells":["method", "error (%)", "Maxout [10]", "9.38", "FitNet [35]", "8.39", "# layers", "# params", "0.27M", "1.7M", "19.4M"]}}
+    {"table": {"rows": 14, "cols": 4, "exact": true, "cells":["method", "error (%)", "Maxout [10]", "9.38", "FitNet [35]", "8.39", "# layers", "# params", "0.27M", "1.7M", "19.4M"]}}
   ]
 }

@@ -11,11 +11,8 @@
     {"contains": ["Table 9. Object detection improvements on MS COCO using Faster R-CNN and ResNet-101.", "Table 10. Detection results on the PASCAL VOC 2007 test set.", "Table 12. Our results (mAP, %) on the ImageNet detection dataset."]},
     {"contains_in_order": ["Using validation data. Next we use the 80k+40k trainval set", "Ensemble. In Faster R-CNN", "PASCAL VOC", "ImageNet Detection", "The ImageNet Detection (DET) task involves 200 object categories."]},
     {"tables": 4},
-    {"xfail": "Table 9 comes out as a fragment: its header and data rows are merged into lines of numbers, and 37.4 is loose text, so the 9 x 5 grid is lost.",
-     "table": {"rows": 9, "cols": 5, "exact": true, "cells": ["41.5", "21.2", "59.0", "37.4"]}},
-    {"xfail": "Table 10 comes out as a 5 x 3 fragment with the per-class columns as loose paragraphs; the 4 x 24 grid is lost.",
-     "table": {"rows": 4, "cols": 24, "exact": true, "cells": ["VGG-16", "ResNet-101", "COCO+07+12", "76.5", "90.0"]}},
-    {"xfail": "Table 11 comes out as a 5 x 3 fragment with the per-class columns as loose paragraphs; the 4 x 24 grid is lost.",
-     "table": {"rows": 4, "cols": 24, "exact": true, "cells": ["VGG-16", "ResNet-101", "COCO+07++12", "84.9", "80.0"]}}
+    {"table": {"rows": 9, "cols": 5, "exact": true, "cells": ["41.5", "21.2", "59.0", "37.4"]}},
+    {"table": {"rows": 4, "cols": 24, "exact": true, "cells": ["VGG-16", "ResNet-101", "COCO+07+12", "76.5", "90.0"]}},
+    {"table": {"rows": 4, "cols": 24, "exact": true, "cells": ["VGG-16", "ResNet-101", "COCO+07++12", "84.9", "80.0"]}}
   ]
 }
