@@ -2,11 +2,18 @@
 
 import json
 import re
+from pathlib import Path
 
+import pikepdf
 import pytest
 from conftest import make_pdf
 from formpdf import make_form_pdf
+from reflow.analyze.forms import plan_forms
 from reflow.convert import convert
+from reflow.extract import Line, PageContent
+from reflow.extract.forms import Widget
+from reflow.extract.tables import TableData
+from reflow.model import Role, Source
 
 
 @pytest.fixture
@@ -73,7 +80,7 @@ def test_fields_keep_reading_order_across_a_row(form_pdf, tmp_path):
 def test_render_labels_fieldset_select_and_note(form_pdf, tmp_path):
     html, _ = _converted(form_pdf, tmp_path)
     assert '<label for="f1-0">First name</label><input type="text" id="f1-0"' in html
-    assert 'maxlength="20"' in html and 'title="Applicant first name"' in html
+    assert 'maxlength="20"' in html and 'aria-label="Applicant first name"' in html
     assert "<textarea" in html and 'rows="4"' in html
     assert '<fieldset class="fields"' in html and "<legend>Preferred contact</legend>" in html
     assert html.count('type="radio" name="g1-3"') == 2 and 'value="email"' in html
@@ -88,3 +95,135 @@ def test_render_labels_fieldset_select_and_note(form_pdf, tmp_path):
 def test_no_form_means_no_note_and_no_controls(tmp_path):
     html, _ = _converted(make_pdf(tmp_path / "plain.pdf", ["text"]), tmp_path)
     assert "form-note" not in html and "<input" not in html
+
+
+def _line(text, bbox):
+    return Line(1, bbox, text, 10, False, False, "Helvetica")
+
+
+def _plan(widgets, lines=(), tables=()):
+    page = PageContent(1, 612, 792, list(lines), images=[], widgets=widgets)
+    return plan_forms(page, lines, lines, tables)
+
+
+def test_tooltip_names_a_control_before_its_bound_printed_label():
+    label = _line("First name", (72, 90, 130, 100))
+    widget = Widget(1, 0, "text", (72, 104, 292, 122), name="first",
+                    tooltip="Applicant first name")
+    [node] = _plan([widget], [label]).flow
+    assert node.text == "First name"
+    assert node.attrs["aria"] == "Applicant first name"
+    assert node.attrs["label"] == "tooltip"
+
+
+@pytest.mark.parametrize("tooltip", ["f1_03", "form[0].f1_03[0]", "123", "12 34"])
+def test_internal_tooltips_fall_back_to_printed_labels(tooltip):
+    label = _line("City", (72, 90, 130, 100))
+    widget = Widget(1, 0, "text", (72, 104, 292, 122), name="f1_03", tooltip=tooltip)
+    [node] = _plan([widget], [label]).flow
+    assert node.text == "City"
+    assert "aria" not in node.attrs
+    assert "tooltip" not in node.attrs
+    assert node.attrs["label"] == "printed"
+
+
+@pytest.mark.parametrize("tooltip", ["City", "E-mail", "Prénom", "Applicant city"])
+def test_word_tooltips_are_accessible_names(tooltip):
+    widget = Widget(1, 0, "text", (72, 104, 292, 122), name="f1_03", tooltip=tooltip)
+    [node] = _plan([widget]).flow
+    assert node.attrs["aria"] == tooltip
+
+
+@pytest.mark.parametrize("header_rows, rows, expected", [
+    (1, [["Name", "City"], ["Applicant", ""]], "City"),
+    (0, [["", ""], ["Applicant", ""]], "Applicant"),
+    (1, [["City", None], ["Applicant", ""]], "City"),
+])
+def test_a_table_control_uses_its_column_header_before_its_row_label(header_rows, rows, expected):
+    table = TableData(1, (0, 0, 300, 80), rows, header_rows=header_rows,
+                      grid=[[(0, 0, 150, 30), (150, 0, 300, 30)],
+                            [(0, 30, 150, 80), (150, 30, 300, 80)]])
+    widget = Widget(1, 0, "text", (160, 55, 290, 75), name="f1_03")
+    plan = _plan([widget], tables=[table])
+    [node] = plan.cells[(0, 1, 1)]
+    assert node.attrs["aria"] == expected
+    assert node.attrs["label"] == "cell-header"
+    assert plan.tables[0].rows == rows
+
+
+def test_a_control_without_a_name_source_has_a_missing_label_fact():
+    widget = Widget(1, 0, "text", (72, 104, 292, 122), name="f1_03", tooltip="f1_03")
+    [node] = _plan([widget]).flow
+    assert node.text is None
+    assert "aria" not in node.attrs
+    assert node.attrs["label"] == "none"
+    [fact] = node.facts
+    assert (fact.code, fact.source, fact.detail) == (
+        "label-missing", Source.HEURISTIC, "no tooltip, printed label or cell header")
+
+
+def test_a_missing_control_name_reaches_review_json(tmp_path):
+    pdf = make_form_pdf(tmp_path / "missing-label.pdf")
+    with pikepdf.open(pdf, allow_overwriting_input=True) as form:
+        first = form.Root.AcroForm.Fields[0]
+        del first.TU
+        first.Rect = [500, 50, 560, 68]
+        form.save(pdf)
+    html, doc = _converted(pdf, tmp_path)
+    [node] = [n for n in _walk(doc["root"]) if n.get("attrs", {}).get("name") == "first"]
+    assert node["attrs"]["label"] == "none"
+    assert not re.search(r'<input[^>]*id="f1-0"[^>]*aria-label=', html)
+    review = json.loads((tmp_path / "out" / "review.json").read_text())
+    [item] = [i for i in review if i["id"] == node["id"]]
+    assert (item["needs"], item["label"]) == ("label", "Form control has no accessible name")
+
+
+@pytest.mark.parametrize("names, legend_box", [
+    (["tax[0]", "tax[1]"], (72, 70, 240, 80)),
+    (["individual", "corporation"], (72, 70, 240, 80)),
+    (["individual", "corporation"], (0, 90, 65, 100)),
+])
+def test_checkboxes_across_a_row_share_the_question_above_or_to_the_left(names, legend_box):
+    lines = [_line("Tax classification", legend_box),
+             _line("Individual", (86, 90, 140, 100)),
+             _line("Corporation", (206, 90, 270, 100))]
+    widgets = [Widget(1, i, "checkbox", (x, 90, x + 8, 100), name=names[i])
+               for i, x in enumerate((72, 192))]
+    plan = _plan(widgets, lines)
+    [group] = plan.flow
+    assert group.role == Role.GROUP
+    assert group.text == "Tax classification"
+    assert [c.text for c in group.children] == ["Individual", "Corporation"]
+    assert plan.consumed == {id(line) for line in lines}
+
+
+@pytest.mark.parametrize("kind", ["radio", "checkbox"])
+def test_a_group_without_a_question_has_no_internal_name_fallback(kind):
+    widgets = [Widget(1, i, kind, (72, top, 80, top + 10),
+                      name="c1_1" if kind == "radio" else f"c1_1[{i}]")
+               for i, top in enumerate((90, 110))]
+    [group] = _plan(widgets).flow
+    assert group.role == Role.GROUP
+    assert "aria" not in group.attrs
+    assert group.attrs["label"] == "none"
+    assert [f.code for f in group.facts] == ["label-missing"]
+
+
+def test_fw9_classification_boxes_share_the_printed_question(tmp_path):
+    html, doc = _converted(Path(__file__).parents[1] / "samples" / "fw9.pdf", tmp_path)
+    groups = [n for n in _walk(doc["root"]) if n["role"] == "group"]
+    [group] = [n for n in groups if "federal tax classification" in (n.get("text") or "")]
+    assert group["text"] == (
+        "3a Check the appropriate box for federal tax classification of the entity/individual "
+        "whose name is entered on line 1. Check only one of the following seven boxes.")
+    assert len(group["children"]) == 7
+    assert [c["text"] for c in group["children"]][:5] == [
+        "Individual/sole proprietor", "C corporation", "S corporation", "Partnership", "Trust/estate"]
+    assert not any(re.fullmatch(r"[a-z]\d? \d+", label)
+                   for label in re.findall(r'aria-label="([^"]*)"', html))
+    review = json.loads((tmp_path / "out" / "review.json").read_text())
+    reviewed = {i["id"] for i in review if i["needs"] == "label"}
+    missing = [n for n in _walk(doc["root"])
+               if n["role"] == "field" and n["attrs"]["label"] == "none"]
+    assert missing
+    assert all(n["id"] in reviewed for n in missing)
