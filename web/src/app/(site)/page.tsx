@@ -1,17 +1,22 @@
 import { ReflowLinks } from "@/reflow/react";
 import { PageHeader } from "@/components/app/page-header";
-import { DocumentsTable, type DocumentRow } from "@/components/DocumentsTable";
+import { DocumentsTable } from "@/components/DocumentsTable";
+import { sortDocuments, type DocumentRow } from "@/components/documents-sort";
 import { HashRedirect } from "@/components/home/hash-redirect";
 import { documentSummaries } from "@/lib/documents";
 import { viewerUrl } from "@/lib/review";
 
 export const metadata = { title: "Documents" };
 
+// The order the list opens in: the sample list's own. The table re-sorts with the same
+// comparators (documents-sort.ts) when the reader picks a column; no table library.
+const DEFAULT_SORT = null;
+
 export default async function Home() {
   const docs = await documentSummaries();
   // PDF link → reflow output, for the documents that have been converted.
   const converted = Object.fromEntries(docs.filter((d) => d.pages).map((d) => [d.pdfHref, d.base]));
-  const rows: DocumentRow[] = docs.map((d) => ({
+  const rows: DocumentRow[] = sortDocuments(docs.map((d) => ({
     slug: d.slug,
     title: d.title,
     description: d.description,
@@ -22,7 +27,7 @@ export default async function Home() {
     errors: d.errors,
     warnings: d.warnings,
     inspectHref: d.firstIssueHref ?? `/inspect/${d.slug}`,
-  }));
+  })), DEFAULT_SORT);
 
   return (
     <>
