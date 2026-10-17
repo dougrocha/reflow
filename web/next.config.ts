@@ -34,8 +34,11 @@ const nextConfig: NextConfig = {
         has: [{ type: "query", key: "v" }],
         headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
       },
+      // (Every matching rule applies, in order, so this one must exclude versioned URLs or it
+      // would override the rule above.)
       {
         source: "/docs/:slug/:dir(pages|figures|chunks|assets)/:path*",
+        missing: [{ type: "query", key: "v" }],
         headers: [{ key: "Cache-Control", value: "public, max-age=0, must-revalidate" }],
       },
       // The entry points change in place when a document is converted again.
