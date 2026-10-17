@@ -1,7 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { DocumentViewer } from "@/reflow/react";
+// The viewer itself, not the package index: that also exports ReflowLinks (the dialog viewer
+// for the home page), which would bring its dialog code into this page's first load.
+import { DocumentViewer } from "@/reflow/react/DocumentViewer";
 import { WorkspaceHeader } from "@/components/app/workspace-header";
 import { inspectUrl, viewerUrl } from "@/lib/review";
 
