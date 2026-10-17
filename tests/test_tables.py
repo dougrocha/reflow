@@ -2,6 +2,7 @@ from dataclasses import replace
 
 from reflow.extract import Drawing, Line
 from reflow.extract.tables import (
+    _SANS,
     TableData,
     _is_entry_box,
     _layout_gutter,
@@ -689,3 +690,97 @@ def test_numbered_list_items_in_a_label_column_are_entries_not_running_text():
                              "The owner"]
     assert len(table.rows) == 8
     assert all(len(row) == 2 for row in table.rows)
+
+
+def _sans(x0, top, text, size=9.0, right=None):
+    """A text segment as wide as the sans glyph table says, so an estimated word position
+    inside it is exact (the extractor keeps no glyph positions)."""
+    width = sum(_SANS.get(ch, 556) for ch in text) * size / 1000
+    if right is not None:
+        x0 = right - width
+    return Line(1, (round(x0, 2), top, round(x0 + width, 2), top + size), text, size,
+                False, False, "Helvetica")
+
+
+def _glued_rows(top=100.0):
+    """A four-column table (ResNet Table 13) where one row's first three cells came out as
+    one line: "RPN+RCNN ResNet-101 dense". The columns start where the glued line's words do."""
+    col2 = _sans(50, 0, "RPN+RCNN").x1 + 8  # column gaps wider than a space
+    col3 = _sans(col2, 0, "ResNet-101").x1 + 8
+    lines = [_sans(50, top, "method"), _sans(col2, top, "network"), _sans(col3, top, "testing"),
+             _sans(0, top, "err", right=220)]
+    for i, (a, b, c, v) in enumerate([("RPN", "ResNet-101", "1-crop", "13.3"),
+                                      (None, "RPN+RCNN ResNet-101 dense", None, "11.7"),
+                                      ("RPN", "ResNet-101", "dense", "10.6")]):
+        y = top + 10 + 10 * i
+        if a is None:  # one line from the first column's left edge to the third's right edge
+            glued = _sans(50, y, b)
+            lines.append(replace(glued, bbox=(50.0, y, _sans(col3, y, "dense").x1, y + 9.0)))
+        else:
+            lines += [_sans(50, y, a), _sans(col2, y, b), _sans(col3, y, c)]
+        lines.append(_sans(0, y, v, right=220))
+    return lines
+
+
+def test_a_line_glued_across_columns_is_cut_at_the_columns_of_its_neighbours():
+    [table] = aligned_tables(1, _glued_rows(), PAGE_WIDTH)
+    assert len(table.rows) == 4 and all(len(r) == 4 for r in table.rows)
+    assert table.rows[2] == ["RPN+RCNN", "ResNet-101", "dense", "11.7"]
+
+
+def test_running_text_under_a_table_is_not_cut_into_its_columns():
+    lines = _glued_rows() + [_sans(50, 140.0, "The dense setting wins over the others here.")]
+    [table] = aligned_tables(1, lines, PAGE_WIDTH)
+    assert len(table.rows) == 4
+    assert not any(cell and "dense setting" in cell for row in table.rows for cell in row)
+
+
+def test_two_line_headings_stacked_on_one_centre_are_one_header_row():
+    # ResNet Table 13: "LOC" over "method", "LOC" over "network", "LOC error" over "on GT CLS".
+    lines = []
+    for text, under, x0 in (("LOC", "method", 50.0), ("LOC", "network", 110.0),
+                            ("LOC error", "on GT CLS", 170.0)):
+        low = _sans(x0, 108.0, under)
+        high = _sans(0, 100.0, text)
+        shift = (low.x0 + low.x1) / 2 - (high.x0 + high.x1) / 2
+        lines += [low, replace(high, bbox=(high.x0 + shift, 100.0, high.x1 + shift, 109.0))]
+    for i, v in enumerate(("13.3", "11.7", "10.6")):
+        y = 118.0 + 10 * i
+        lines += [_sans(50, y, "RPN"), _sans(110, y, "ResNet-101"), _sans(0, y, v, right=215)]
+    [table] = aligned_tables(1, lines, PAGE_WIDTH)
+    assert table.rows[0] == ["LOC method", "LOC network", "LOC error on GT CLS"]
+    assert len(table.rows) == 4 and table.header_rows == 1
+
+
+def test_centred_labels_with_two_left_edges_are_one_label_column():
+    # ResNet Table 6: labels centred in their column, so their left edges differ by more than
+    # an indent, and the long ones reach under the "# layers" figures of other rows.
+    lines = [_text(95, 100.0, "method", 9.0), _text(0, 100.0, "error (%)", 9.0, right=220)]
+    for i, (label, n, err) in enumerate([("NIN [25]", None, "8.81"), ("DSN [24]", None, "8.22"),
+                                         ("ResNet", "20", "8.75"), ("ResNet", "32", "7.51"),
+                                         ("ResNet", "44", "7.17")]):
+        y = 110.0 + 10 * i
+        lines.append(_text(95 if n is None else 75, y, label, 9.0))
+        if n:
+            lines.append(_text(0, y, n, 9.0, right=133))
+        lines.append(_text(0, y, err, 9.0, right=220))
+    [table] = aligned_tables(1, lines, PAGE_WIDTH)
+    assert len(table.rows) == 6 and all(len(r) == 3 for r in table.rows)
+    assert table.rows[1] == ["NIN [25]", "", "8.81"]
+    assert table.rows[3] == ["ResNet", "20", "8.75"]
+
+
+def test_a_heading_over_two_number_columns_in_a_header_row_spans_them():
+    # ResNet Table 9: "COCO train" over "@.5" and "@[.5, .95]", in a row with "data" beside it.
+    lines = [_text(50, 100.0, "data", 9.0), _text(192, 100.0, "COCO train", 9.0),
+             _text(50, 110.0, "mAP", 9.0), _text(0, 110.0, "@.5", 9.0, right=200),
+             _text(0, 110.0, "@[.5, .95]", 9.0, right=250)]
+    for i, (label, a, b) in enumerate([("baseline", "41.5", "21.2"), ("+box", "48.4", "27.2"),
+                                       ("+context", "49.9", "29.9")]):
+        y = 120.0 + 10 * i
+        lines += [_text(50, y, label, 9.0), _text(0, y, a, 9.0, right=200),
+                  _text(0, y, b, 9.0, right=250)]
+    [table] = aligned_tables(1, lines, PAGE_WIDTH)
+    assert table.rows[0] == ["data", "COCO train", None]
+    assert table.rows[1] == ["mAP", "@.5", "@[.5, .95]"]
+    assert table.header_rows == 2 and len(table.rows) == 5
