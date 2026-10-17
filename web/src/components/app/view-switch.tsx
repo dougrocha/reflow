@@ -30,7 +30,7 @@ export function ViewSwitch({ current, viewHref, inspectHref }: { current: Worksp
         ))}
       </ul>
       <Link
-              prefetch={false}
+        prefetch={false}
         href={other.href}
         aria-label={`Open ${other.label.toLowerCase()}`}
         className={cn(buttonVariants({ variant: "ghost", size: "icon-lg" }), "md:hidden")}
