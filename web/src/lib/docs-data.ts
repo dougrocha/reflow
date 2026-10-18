@@ -3,22 +3,32 @@ import { join } from "node:path";
 import { SAMPLE_DOCS } from "@/docs";
 import { normalizeManifest } from "@/reflow/core";
 import type { ReviewItem } from "@/lib/review";
-import type { InspectNode } from "@/lib/inspect";
+import type { InspectFact, InspectNode, InspectTrace, PageSidecar } from "@/lib/inspect";
 
-// Reads of the converted documents in public/docs/<slug>/. The output only changes when
-// `bun run docs:build` runs, so each read is cached; restart `next dev` after rebuilding.
+// Reads of the converted documents. The output only changes when `bun run docs:build` runs, so
+// each read is cached; restart `next dev` after rebuilding.
+//
+// Two roots:
+//  - DOCS_ROOT (public/docs/<slug>/): what a reader of the site may fetch (reflow's PUBLIC_NAMES).
+//  - DATA_ROOT (.reflow/<slug>/, gitignored): the whole conversion, including the files that are
+//    not served: the per-page layout sidecars (layout/NNNN.json), the traces (trace/NNNN.json)
+//    and the source audit (audit.json). document.json is never read here: the largest is
+//    over 100 MB, and the server used to hold every parsed one.
 //
 // Every read names its file literally, and the slug is checked against SAMPLE_DOCS first. The
 // bundler traces the files a server module reads: with literal file names it traces just those
-// files, not the whole of public/docs.
+// files, not the whole of either root.
 
 export const DOCS_ROOT = join(process.cwd(), "public", "docs");
+export const DATA_ROOT = process.env.REFLOW_DATA_ROOT ?? join(process.cwd(), ".reflow");
 
 /** The slug, if it is one of the sample documents; throws otherwise. */
 export function docSlug(slug: string): string {
   if (!SAMPLE_DOCS.some((d) => d.slug === slug)) throw new Error(`unknown document: ${slug}`);
   return slug;
 }
+
+const pageFile = (page: number) => `${String(page).padStart(4, "0")}.json`;
 
 /** Page count of a converted document, or null when the sample has not been converted. */
 export async function pageCount(slug: string): Promise<number | null> {
@@ -32,53 +42,22 @@ export async function pageCount(slug: string): Promise<number | null> {
 }
 
 // The items reflow could not finish on its own (public/docs/<slug>/review.json), or null
-// when the document has not been converted. Newer output carries each item's box and page
-// size; for older output they are read from document.json, only when there are items.
+// when the document has not been converted. Each item carries its box, page size and label.
 export async function reviewItems(slug: string): Promise<ReviewItem[] | null> {
   "use cache";
-  const items = await reviewItemsRaw(slug);
-  if (!items) return null;
-  const labels = await printedLabels(slug);
-  return items.map((item) => ({
-    ...item,
-    pageLabel: item.page ? (labels[item.page - 1] ?? null) : null,
-  }));
-}
-
-async function reviewItemsRaw(slug: string): Promise<ReviewItem[] | null> {
-  let review: Omit<ReviewItem, "bbox" | "pageSize">[];
+  let review: ReviewItem[];
   try {
     review = JSON.parse(await readFile(join(DOCS_ROOT, docSlug(slug), "review.json"), "utf8"));
   } catch {
     return null;
   }
-  if (review.length === 0 || "bbox" in review[0]) {
-    return review.map((item) => ({ bbox: null, pageSize: null, ...item })) as ReviewItem[];
-  }
-  // Older output: document.json holds the boxes. Missing or unreadable, the items stay
-  // without a box, so the dashboard still lists them.
-  try {
-    const document = JSON.parse(await readFile(join(DOCS_ROOT, docSlug(slug), "document.json"), "utf8"));
-    const sizes = new Map<number, number[]>(
-      document.pages.map((p: { number: number; width: number; height: number }) => [
-        p.number,
-        [p.width, p.height],
-      ]),
-    );
-    const boxes = new Map<string, number[]>();
-    const walk = (node: { id: string; bbox?: number[]; children?: unknown[] }) => {
-      if (node.bbox) boxes.set(node.id, node.bbox);
-      for (const child of node.children ?? []) walk(child as typeof node);
-    };
-    walk(document.root);
-    return review.map((item) => ({
-      ...item,
-      bbox: boxes.get(item.id) ?? null,
-      pageSize: item.page ? (sizes.get(item.page) ?? null) : null,
-    }));
-  } catch {
-    return review.map((item) => ({ ...item, bbox: null, pageSize: null }));
-  }
+  const labels = await printedLabels(slug);
+  return review.map((item) => ({
+    ...item,
+    bbox: item.bbox ?? null,
+    pageSize: item.pageSize ?? null,
+    pageLabel: item.page ? (labels[item.page - 1] ?? null) : null,
+  }));
 }
 
 /**
@@ -95,55 +74,67 @@ export async function printedLabels(slug: string): Promise<string[]> {
   }
 }
 
-// document.json is parsed once per document and kept for the life of the server process: the
-// largest sample is 12 MB, and parsing it for every page the inspector shows cost ~0.14 s a page.
-export type DocumentIndex = {
-  pageCount: number;
-  pages: Map<number, { width: number; height: number; nodes: InspectNode[] }>;
+type RawSidecar = {
+  w: number;
+  h: number;
+  nodes: (Omit<InspectNode, "facts" | "text"> & {
+    text: string | null;
+    facts?: { code: string; source: string; detail?: string }[];
+  })[];
+  sections?: PageSidecar["sections"];
+  labels?: Record<string, string>;
 };
-const documentIndexes = new Map<string, Promise<DocumentIndex>>();
 
-export function documentIndex(slug: string): Promise<DocumentIndex> {
-  let pending = documentIndexes.get(slug);
-  if (!pending) {
-    pending = buildDocumentIndex(slug);
-    documentIndexes.set(slug, pending);
-    pending.catch(() => documentIndexes.delete(slug)); // allow a retry
+/** One page's layout sidecar (a few KB), or null when the page or the document is missing. */
+export async function pageSidecar(slug: string, page: number): Promise<PageSidecar | null> {
+  "use cache";
+  let raw: RawSidecar;
+  try {
+    raw = JSON.parse(await readFile(join(DATA_ROOT, docSlug(slug), "layout", pageFile(page)), "utf8"));
+  } catch {
+    return null;
   }
-  return pending;
+  const labels = raw.labels ?? {};
+  return {
+    width: raw.w,
+    height: raw.h,
+    sections: raw.sections ?? [],
+    nodes: raw.nodes.map((node): InspectNode => ({
+      ...node,
+      text: node.text ?? "",
+      attrs: node.attrs ?? {},
+      facts: (node.facts ?? []).map((f): InspectFact => ({ ...f, label: labels[f.code] ?? f.code })),
+    })),
+  };
 }
 
-async function buildDocumentIndex(slug: string): Promise<DocumentIndex> {
-  const document = JSON.parse(await readFile(join(DOCS_ROOT, docSlug(slug), "document.json"), "utf8"));
-  const pages: DocumentIndex["pages"] = new Map();
-  for (const p of document.pages as { number: number; width: number; height: number }[]) {
-    pages.set(p.number, { width: p.width, height: p.height, nodes: [] });
+/** One page's trace (the heuristic engine's record), or null when there is none. */
+export async function pageTrace(slug: string, page: number): Promise<InspectTrace | null> {
+  "use cache";
+  try {
+    return JSON.parse(await readFile(join(DATA_ROOT, docSlug(slug), "trace", pageFile(page)), "utf8"));
+  } catch {
+    return null;
   }
-  const walk = (node: {
-    id: string;
-    role: string;
-    page?: number | null;
-    bbox?: number[];
-    source?: string;
-    confidence?: number;
-    text?: string;
-    attrs?: Record<string, unknown>;
-    children?: unknown[];
-  }) => {
-    const page = node.page != null ? pages.get(node.page) : undefined;
-    if (page && node.bbox) {
-      page.nodes.push({
-        id: node.id,
-        role: node.role,
-        bbox: node.bbox,
-        source: node.source ?? "unknown",
-        confidence: node.confidence ?? 0,
-        text: node.text ?? "",
-        attrs: node.attrs ?? {},
-      });
-    }
-    for (const child of node.children ?? []) walk(child as typeof node);
-  };
-  walk(document.root);
-  return { pageCount: document.pages.length, pages };
+}
+
+export type AuditFinding = {
+  id: string;
+  title: string;
+  wcag: string;
+  matterhorn?: string;
+  status: "pass" | "fail" | "warn" | "skip";
+  detail: string;
+  pages: number[];
+};
+export type AuditReport = { filename: string; passed: boolean; findings: AuditFinding[] };
+
+/** The source-PDF audit (`reflow audit --json`, written by docs:build), or null when it was not run. */
+export async function auditReport(slug: string): Promise<AuditReport | null> {
+  "use cache";
+  try {
+    return JSON.parse(await readFile(join(DATA_ROOT, docSlug(slug), "audit.json"), "utf8"));
+  } catch {
+    return null;
+  }
 }

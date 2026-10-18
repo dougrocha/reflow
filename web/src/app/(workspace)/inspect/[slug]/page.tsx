@@ -1,15 +1,13 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import type { InspectTrace, ReviewBar } from "@/lib/inspect";
+import type { ReviewBar } from "@/lib/inspect";
 import { InspectorWorkspace } from "@/components/inspector/Workspace";
 import { WorkspaceHeader } from "@/components/app/workspace-header";
 import { WorkspaceSkeleton } from "@/components/app/workspace-skeleton";
 import { NotConvertedNotice } from "@/components/app/not-converted";
 import { SAMPLE_DOCS, docBase, pdfHref } from "@/docs";
-import { DOCS_ROOT, docSlug, documentIndex, pageCount, printedLabels, reviewItems } from "@/lib/docs-data";
+import { pageCount, pageSidecar, pageTrace, printedLabels, reviewItems } from "@/lib/docs-data";
 import { inspectUrl, issueType, orderedItems, viewerUrl } from "@/lib/review";
 import { pageText, parsePage } from "@/lib/pages";
 
@@ -17,29 +15,24 @@ export function generateStaticParams() {
   return SAMPLE_DOCS.map((d) => ({ slug: d.slug }));
 }
 
-// Every node of document.json that sits on one page and has a box, flattened. The tree is
-// what reflow decided: the role, which engine made it, its confidence and its attributes.
-// The document is parsed once per server process (documentIndex); this only reads the page.
+// Every node on one page that has a box, from the page's layout sidecar
+// (.reflow/<slug>/layout/NNNN.json, a few KB). The nodes are what reflow decided: the role, which
+// engine made it, its confidence, its attributes and its facts. The trace
+// (.reflow/<slug>/trace/NNNN.json, written by the heuristic engine) holds the page's lines, why
+// each was dropped, and the reading-order split; it is null for output without one.
 async function pageLayout(slug: string, page: number) {
   "use cache";
-  const index = await documentIndex(slug);
-  const size = index.pages.get(page);
-  if (!size) return null;
-
-  // trace/NNNN.json (written by the heuristic engine) holds one page's lines, with the reason
-  // each was dropped, plus the reading-order split. Output from before the trace is null.
-  const trace: InspectTrace | null = await readFile(
-    join(DOCS_ROOT, docSlug(slug), "trace", `${String(page).padStart(4, "0")}.json`),
-    "utf8",
-  )
-    .then((t): InspectTrace => JSON.parse(t))
-    .catch(() => null);
-
+  const [sidecar, trace, pages] = await Promise.all([
+    pageSidecar(slug, page),
+    pageTrace(slug, page),
+    pageCount(slug),
+  ]);
+  if (!sidecar || !pages) return null;
   return {
-    pageCount: index.pageCount,
-    width: size.width,
-    height: size.height,
-    nodes: size.nodes,
+    pageCount: pages,
+    width: sidecar.width,
+    height: sidecar.height,
+    nodes: sidecar.nodes,
     trace,
   };
 }
