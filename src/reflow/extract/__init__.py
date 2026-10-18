@@ -586,14 +586,19 @@ def _run_break_is_space(prev: _Char, c: _Char) -> bool:
     the space alone. Within one run the gap is set by the font and tracking, and the gap
     between runs has no tracking, so a gap of RUN_SPACE font sizes or more is a space.
     Invisible OCR runs have approximate boxes that can leave such gaps inside a word;
-    preserve their text layer's spacing instead."""
+    preserve their text layer's spacing instead. A smaller, vertically shifted run is a
+    superscript or subscript attached to its neighbour, not another word. Infer word spaces
+    only between letters, numbers or combining marks, not punctuation, leaders or operators."""
     if prev.run is None or c.run is None or prev.run == c.run or prev.rotated or c.rotated:
         return False
     if prev.invisible or c.invisible:
         return False
-    if prev.ch == " " or c.ch == " ":
+    size = max(c.size, prev.size, 1.0)
+    if min(c.size, prev.size) <= 0.8 * size and abs(c.bottom - prev.bottom) > 0.15 * size:
         return False
-    return c.x0 - prev.x1 > RUN_SPACE * max(c.size, prev.size, 1.0)
+    if any(unicodedata.category(ch)[0] not in "LMN" for ch in (prev.ch[-1], c.ch[0])):
+        return False
+    return c.x0 - prev.x1 > RUN_SPACE * size
 
 
 def _starts_new_line(cur: list[_Char], c: _Char, tracking: float | Callable[[], float] = 0.0,
