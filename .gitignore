@@ -6,5 +6,8 @@ dist/
 wheels/
 *.egg-info
 
+# Web data root: whole conversions (sidecars, traces, audits), not served
+web/.reflow/
+
 # Virtual environments
 .venv

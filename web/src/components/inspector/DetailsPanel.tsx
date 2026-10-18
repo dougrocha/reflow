@@ -192,6 +192,21 @@ function NodeBody({
         </section>
       ) : null}
 
+      {node.facts && node.facts.length > 0 ? (
+        <section aria-labelledby="facts-heading">
+          <h3 id="facts-heading" className="mb-2 type-label font-semibold">Facts</h3>
+          <ul className="space-y-1.5 text-sm">
+            {node.facts.map((fact, i) => (
+              <li key={`${fact.code}-${i}`}>
+                <span className="font-medium">{fact.label}</span>
+                <span className="text-muted-foreground"> · {fact.source}</span>
+                {fact.detail ? <span className="block whitespace-pre-wrap break-words text-muted-foreground">{fact.detail}</span> : null}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
       {Object.keys(rest).length > 0 ? (
         <section aria-label="Attributes">
           <Fields fields={rest} />

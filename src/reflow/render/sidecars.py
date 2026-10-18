@@ -14,6 +14,7 @@ Sidecar shape (one file per page; keys short, like the manifest):
                           header_rows, needs, warn, alt, label, marker, level},
                 "facts": [...]}],                       # every node with a bbox on the page
      "sections": [{"id": <section heading id>, "level": 2, "bbox": [...]}],  # U21
+     "labels": {fact code: review label, for the codes this page's facts use},
      "review": [item ids on the page]}
 
 The trace (`trace/NNNN.json`) stays separate: it is the heuristic engine's own record and
@@ -61,6 +62,7 @@ def page_sidecar(doc: Document, page: int) -> dict[str, Any]:
         })
         if any(f.code in CODES and CODES[f.code].severity for f in node.facts):
             review.append(node.id)
+    codes = sorted({f["code"] for n in nodes for f in n["facts"]})
     return {
         "n": page,
         "w": info.width,
@@ -68,6 +70,7 @@ def page_sidecar(doc: Document, page: int) -> dict[str, Any]:
         # Filled by U21 (sections nested into SECTION nodes); empty until then.
         "sections": [],
         "nodes": nodes,
+        "labels": {c: CODES[c].label for c in codes if c in CODES},
         "review": review,
     }
 
