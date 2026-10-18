@@ -28,7 +28,7 @@ def test_two_page_document_writes_one_file_per_page(tmp_path):
 
 def test_sidecar_shape_keys():
     side = page_sidecar(_doc(), 1)
-    assert set(side) == {"n", "w", "h", "sections", "nodes", "review"}
+    assert set(side) == {"n", "w", "h", "sections", "nodes", "labels", "review"}
     assert (side["n"], side["w"], side["h"]) == (1, 612, 792)
     assert side["sections"] == []
     assert set(side["nodes"][0]) == {"id", "role", "bbox", "source", "confidence", "text",
@@ -82,3 +82,10 @@ def test_file_is_compact_and_keeps_unicode(tmp_path):
     raw = (tmp_path / "layout" / "0001.json").read_text(encoding="utf-8")
     assert "café" in raw
     assert '": ' not in raw and ", " not in raw
+
+
+def test_labels_cover_the_fact_codes_on_the_page():
+    from reflow.analyze.confidence import CODES
+    assert page_sidecar(_doc(), 1)["labels"] == {
+        "role-disagreement": CODES["role-disagreement"].label}
+    assert page_sidecar(_doc(), 2)["labels"] == {"role-agreement": CODES["role-agreement"].label}
