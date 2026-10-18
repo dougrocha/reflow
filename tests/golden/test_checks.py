@@ -139,6 +139,36 @@ def test_non_exact_minimums_are_unchanged():
     _table({"rows": 2, "cols": 3, "cells": ["a", "1"]}, html)
 
 
+def test_table_row_headers_checks_body_without_requiring_row_scope_in_thead():
+    html = ("<table><thead><tr><th scope='col'>Name</th><th>Score</th></tr></thead>"
+            "<tbody><tr><th scope='row'>Alice</th><td>10</td></tr>"
+            "<tr><th scope='row'>Bob</th><td>20</td></tr></tbody></table>")
+    _table({"rows": 3, "cols": 2, "exact": True, "row_headers": True}, html)
+
+
+@pytest.mark.parametrize("body", [
+    "<tr><td>Alice</td><td>10</td></tr>",
+    "<tr><th>Alice</th><td>10</td></tr>",
+    "<tr><th scope='col'>Alice</th><td>10</td></tr>",
+    "<tr><td>10</td><th scope='row'>Alice</th></tr>",
+    "<tr></tr>",
+    "",
+])
+def test_table_row_headers_rejects_missing_or_misplaced_headers(body):
+    html = ("<table><thead><tr><th>Name</th><th>Score</th></tr></thead>"
+            f"<tbody><tr><th scope='row'>Bob</th><td>20</td></tr>{body}</tbody></table>")
+    if not body:
+        html = "<table><thead><tr><th>Name</th></tr></thead></table>"
+    with pytest.raises(CheckFailed, match="first cell is th"):
+        _table({"row_headers": True}, html)
+
+
+def test_table_row_headers_accepts_a_matching_table_among_others():
+    html = ("<table><tbody><tr><td>10</td></tr></tbody></table>"
+            "<table><tbody><tr><th scope='row'>Alice</th><td>10</td></tr></tbody></table>")
+    _table({"cells": ["Alice", "10"], "row_headers": True}, html)
+
+
 def test_shell_contains_reads_the_document_shell():
     shell = parse_html("<header><h1>Deep Residual Learning</h1></header>"
                        "<div class='pg'>Body text</div>")
