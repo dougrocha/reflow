@@ -1,6 +1,6 @@
 from conftest import make_text_pdf
 from reflow.analyze.layout import (PUA_BULLETS, Block, analyze, choose_title, join_lines,
-                                   join_wrapped, marker_of, visual_lines)
+                                   join_wrapped, marker_of, visual_lines, worksheet_rows)
 from reflow.extract import SOFT_HYPHEN, PageContent, extract_pages
 from reflow.model import Role
 
@@ -1441,3 +1441,32 @@ def test_a_lone_legal_label_is_an_item_in_a_legal_text(tmp_path):
     # the same label in a text with no legal items stays a paragraph
     nodes = layout(tmp_path, [[body(100, "A paragraph that stands alone."), *lone]])
     assert [n.role for n in nodes] == [Role.P, Role.P]
+
+
+def test_a_worksheet_answer_stays_with_its_lettered_row(tmp_path):
+    nodes = layout(tmp_path, [[
+        (72, 100, 10, "A. Enter the total amount from box 5"),
+        (84, 112, 10, "of all your forms. ......"),
+        (300, 112, 10, "A. $1,500"),
+        (72, 130, 10, "Note: A note stops the row."),
+        (72, 148, 10, "B. Multiply line A by 50%"),
+        (300, 148, 10, "B."),
+        (340, 148, 10, "750"),
+        (72, 166, 10, "C. Add lines A and B ......"),
+        (300, 166, 10, "C. $2,250"),
+    ]])
+    texts = [n.text for n in nodes if n.role == Role.P]
+    assert any("of all your forms. ...... $1,500" in t for t in texts)
+    assert any(t.startswith("B. Multiply line A by 50%") and t.endswith("750") for t in texts)
+    assert any(t.startswith("C. Add") and t.endswith("$2,250") for t in texts)
+    assert "Note: A note stops the row." in texts
+
+
+def test_lettered_lines_without_answer_boxes_are_not_a_worksheet(tmp_path):
+    pages = list(extract_pages(make_text_pdf(tmp_path / "t.pdf", [[
+        (72, 100, 10, "A. Introduction to the plan"),
+        (72, 118, 10, "B. Scope of the plan"),
+        (72, 136, 10, "C. Cost of the plan"),
+    ]])))
+    _, labels, members = worksheet_rows(pages[0].lines)
+    assert labels == {} and members == set()
