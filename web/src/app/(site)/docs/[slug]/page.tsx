@@ -11,6 +11,7 @@ import { NotConvertedNotice } from "@/components/app/not-converted";
 import { buttonVariants } from "@/components/ui/button";
 import { IssueList } from "@/components/document/issue-list";
 import { DocumentFacts } from "@/components/document/document-facts";
+import { auditReport } from "@/lib/docs-data";
 import { documentSummary } from "@/lib/documents";
 import { count, inspectUrl, viewerUrl } from "@/lib/review";
 import { cn } from "@/lib/utils";
@@ -30,6 +31,7 @@ export default async function DocumentPage(props: PageProps<"/docs/[slug]">) {
   if (!doc) notFound();
   const converted = doc.pages !== null;
   const items = doc.items ?? [];
+  const audit = await auditReport(slug);
 
   return (
     <>
@@ -101,6 +103,26 @@ export default async function DocumentPage(props: PageProps<"/docs/[slug]">) {
               <NotConvertedNotice slug={slug} pdfHref={doc.pdfHref} />
             </Section>
           )}
+          {audit ? (
+            <div className="mt-10">
+              <Section
+                id="audit"
+                title="Source PDF audit"
+                description={`${audit.passed ? "Passed" : "Not passed"}. Checks of the original PDF for the structure a screen reader needs.`}
+              >
+                <ul className="flex flex-col gap-3">
+                  {audit.findings.map((f) => (
+                    <li key={f.id} className="flex flex-col gap-1">
+                      <p className="type-small font-medium">
+                        {f.title} <span className="text-muted-foreground">({f.status})</span>
+                      </p>
+                      <p className="type-small text-muted-foreground">{f.detail}</p>
+                    </li>
+                  ))}
+                </ul>
+              </Section>
+            </div>
+          ) : null}
         </div>
         <DocumentFacts doc={doc} />
       </div>
