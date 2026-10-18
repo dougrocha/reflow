@@ -100,6 +100,8 @@ PUA_BULLETS = {
 # set includes every glyph in PUA_BULLETS.
 LIST_MARKER = re.compile(r"^([•◦▪▫●○■□‣⁃➢✓◆❖➔⇨\-–—*·]|[0-9]{1,3}[.)]|\([0-9]{1,2}\)|\(?[a-z][.)]"
                          r"|\(?[ivx]{1,4}[.)])\s+", re.I)
+# Two legal labels run together, the outer one opening the inner: "(a)(1) The Judicial", "(A)(i)"
+LEGAL_CHAIN = re.compile(r"^(\((?:[a-z]{1,4}|[A-Z]{1,4}|\d{1,2})\))(\((?:[a-z]{1,4}|[A-Z]{1,4}|\d{1,2})\))\s+")
 # Repeated context at the top of a page ("CARDIOLOGY (continued)"): not a new section.
 CONTINUED = re.compile(r"\(\s*continued\s*\)\s*$", re.I)
 BARE_CONTINUED = re.compile(r"^\(\s*continued\s*\)$", re.I)
@@ -186,6 +188,7 @@ class Marker:
     text: str  # as printed: "3.", "(b)", "•"
     value: int = 0
     initial: bool = False  # a single letter then a capitalized word: "R. M. Hazen"
+    inner: "Marker | None" = None  # the second label of a chain: "(a)(1)" is (a) with inner (1)
 
 
 def _ends_hyphenated(text: str) -> bool:
@@ -204,12 +207,20 @@ def marker_of(text: str, prev: str = "") -> Marker | None:
     """The list marker that starts `text`, or None. `prev` is the text of the line before it:
     a number that finishes a hyphenated word ("ResNet-" / "34. Right") is not a marker."""
     t = text.strip()
+    if prev and _ends_hyphenated(prev):
+        return None
+    chain = LEGAL_CHAIN.match(t + " ")
+    if chain:
+        outer = marker_of(chain[1] + " ")
+        inner = marker_of(chain[2] + " ")
+        if outer is not None and inner is not None and outer.kind in ("alpha", "num", "roman"):
+            if inner.kind == "alpha" and inner.text.strip("()").lower() in ROMAN_VALUES:
+                inner = Marker("roman", inner.text, _roman(inner.text.strip("()").lower()))
+            return replace(outer, text=chain[1] + chain[2], inner=inner)
     m = LIST_MARKER.match(t + " ")
     if not m:
         return None
     token = m[1]
-    if prev and _ends_hyphenated(prev):
-        return None
     if token in BULLET_GLYPHS:
         return Marker("bullet", token)
     if token in "-–—*·":
@@ -226,7 +237,12 @@ def marker_of(text: str, prev: str = "") -> Marker | None:
 
 
 def _follows(prev: Marker, cur: Marker) -> bool:
-    """Whether `cur` continues the sequence `prev` started: 2. after 1., b. after a."""
+    """Whether `cur` continues the sequence `prev` started: 2. after 1., b. after a. A chained
+    label "(a)(1)" opens both its levels, so "(2)" follows it too."""
+    if prev.inner is not None and cur.inner is None and _follows(prev.inner, cur):
+        return True
+    if cur.inner is not None:
+        cur = replace(cur, inner=None)
     if prev.kind != cur.kind:
         return False
     if cur.kind in ("bullet", "dash"):
@@ -1631,6 +1647,15 @@ def _sibling_above(blocks: list[Block], i: int) -> bool:
     return False
 
 
+def _continues_chain(blocks: list[Block], chain: list[int], m: Marker) -> bool:
+    """Whether marker m continues the run `chain`. After a chained label ("(a)(1)", then "(2)")
+    the run goes on at either level: "(b)" follows the "(a)" the "(2)" sits under."""
+    if _follows(blocks[chain[-1]].marker, m):
+        return True
+    recent = [blocks[j].marker for j in chain[-3:]]
+    return any(r.inner is not None for r in recent) and any(_follows(r, m) for r in recent)
+
+
 def _list_items(blocks: list[Block], counts: Counter[tuple[int, float]],
                 lines: Sequence[Line] = ()) -> list[Block]:
     """Mark the blocks that are list items, and end each item where its list ends. A marker
@@ -1653,7 +1678,7 @@ def _list_items(blocks: list[Block], counts: Counter[tuple[int, float]],
         # The chain it continues: the nearest one that ended within two blocks, so a stray
         # marker in between ("U. S., at 450." reads as an initial) does not break a run.
         for chain in reversed(chains):
-            if i - chain[-1] <= 2 and _follows(blocks[chain[-1]].marker, m):
+            if i - chain[-1] <= 2 and _continues_chain(blocks, chain, m):
                 chain.append(i)
                 break
         else:
@@ -1719,6 +1744,15 @@ def _list_items(blocks: list[Block], counts: Counter[tuple[int, float]],
     return _join_legal_wraps(out, lines)
 
 
+def _opens_legal_item(b: Block) -> bool:
+    """Whether the block opens with a printed legal label and a capitalized word: "(c) INITIAL
+    MANAGEMENT ORDER. After": an item of its own, never the wrapped end of the item above. A
+    citation carried onto the next line ("(a) of this section") reads in lowercase."""
+    m = b.marker
+    return (m is not None and _legal(m) and m.kind in ("alpha", "num", "roman") and not m.initial
+            and b.text[len(m.text):].lstrip()[:1].isupper())
+
+
 def _join_legal_wraps(blocks: list[Block], lines: Sequence[Line]) -> list[Block]:
     """Join a block that wraps back to the margin under a legal item: "(2) at a place ... of the
     United States," / "States, in any manner ..." is one item, and so is "(1) ... 406 U. S., at"
@@ -1727,7 +1761,8 @@ def _join_legal_wraps(blocks: list[Block], lines: Sequence[Line]) -> list[Block]
     out: list[Block] = []
     for b in blocks:
         prev = out[-1] if out else None
-        if prev is not None and prev.item and not b.item and _legal(prev.marker) and lines:
+        if prev is not None and prev.item and not b.item and _legal(prev.marker) and lines \
+                and not _opens_legal_item(b):
             last, line = prev.lines[-1], b.first
             gap = line.top - last.bottom
             under = (-last.height < gap <= 0.5 * last.size
@@ -1738,6 +1773,29 @@ def _join_legal_wraps(blocks: list[Block], lines: Sequence[Line]) -> list[Block]
                 continue
         out.append(b)
     return out
+
+
+# A document is a legal text when this many of its blocks are items with a printed legal label
+LEGAL_DOCUMENT_ITEMS = 30
+
+
+def _promote_legal_labels(page_blocks: list[tuple]) -> None:
+    """In a legal text (rules, statutes: hundreds of "(a)", "(1)", "(A)", "(ii)" items), a block
+    that opens with a printed legal label and a word is an item even when it stands alone on its
+    page or in its column, with no run of labels beside it to show it: the first "(c)" after a
+    page break, or "(a) REAL PARTY IN INTEREST." over its "(1)". Documents with few legal items
+    are left to the context rules of _list_items."""
+    pool = [b for entry in page_blocks for b in entry[1]]
+    if sum(1 for b in pool if b.item and _legal(b.marker)) < LEGAL_DOCUMENT_ITEMS:
+        return
+    for b in pool:
+        m = b.marker
+        if (b.item or m is None or not _legal(m) or m.initial or b.label is not None
+                or m.kind not in ("alpha", "num", "roman") or _large_number(m)
+                or not b.text[len(m.text):].strip()):
+            continue
+        b.item = True
+        b.why = "starts with a printed legal label in a legal text"
 
 
 def _continuable(b: Block) -> bool:
@@ -2924,6 +2982,7 @@ def analyze(pages: list[PageContent],
         page_blocks.append((page, blocks, figures, page_tables, columns, fig_why, fig_labels, form))
         styles.update(s for b in blocks if (s := heading_style(b, body, blocks, form)))
     _link_pages(page_blocks)
+    _promote_legal_labels(page_blocks)
     levels = heading_levels(styles)
     if info is not None:
         info["body"], info["levels"] = body, levels
@@ -3188,31 +3247,68 @@ def _group_lists(nodes: list[Node]) -> list[Node]:
     """Wrap runs of list items in a list node; strip each item's marker into attrs. Then nest
     the items that are indented under the item above them (see _nest_items)."""
     out: list[Node] = []
+    scope: tuple[Marker, float, float] | None = None  # the open chain: inner label, x, size
     for node in nodes:
         if node.role != Role.LI:
             out.append(node)
+            scope = None
             continue
         contents = bool(node.attrs.get("contents"))  # contents entries have no marker
         ordered = False
         if not contents and not node.attrs.get("index"):
             marker = LIST_MARKER.match(node.text)
+            chain = LEGAL_CHAIN.match(node.text)
             if "marker" in node.attrs:
                 ordered = True  # a worksheet line number, already off the text (see worksheet_rows)
-            elif marker is not None:
+            elif chain is not None and (m := marker_of(node.text)) is not None and m.inner:
+                x, size = node.attrs.get("x", 0.0), node.attrs.get("size", 10.0)
+                head = Node(Role.LI, page=node.page, bbox=node.bbox, text="",
+                            confidence=node.confidence, source=node.source,
+                            attrs={**node.attrs, "marker": chain[1]})
+                node.attrs = {**node.attrs, "marker": m.inner.text, "x": x + (NEST_INDENT + 0.01) * size}
+                node.text = node.text[chain.end():]
+                scope = (m.inner, x, size)
+                ordered = True
+                _add_item(out, head, ordered, contents)
+            elif marker is None:
+                scope = None
+            else:
+                scope = _shift_into_chain(node, scope)
                 node.attrs["marker"] = marker[1]
                 node.text = node.text[marker.end():]
                 ordered = marker[1] not in BULLETS
-        if not (out and out[-1].role == Role.LIST and out[-1].page == node.page
-                and out[-1].attrs["ordered"] == ordered
-                and bool(out[-1].attrs.get("contents")) == contents):
-            out.append(Node(Role.LIST, page=node.page, bbox=node.bbox,
-                            confidence=node.confidence,
-                            attrs={"ordered": ordered, "contents": contents}))
-        out[-1].children.append(node)
+        _add_item(out, node, ordered, contents)
     for lst in out:
         if lst.role == Role.LIST:
             lst.children = _nest_items(lst.children, lst.attrs["ordered"], lst.attrs["contents"])
     return out
+
+
+def _add_item(out: list[Node], node: Node, ordered: bool, contents: bool) -> None:
+    """Append a list item to the list that ends `out`, or open a list for it."""
+    if not (out and out[-1].role == Role.LIST and out[-1].page == node.page
+            and out[-1].attrs["ordered"] == ordered
+            and bool(out[-1].attrs.get("contents")) == contents):
+        out.append(Node(Role.LIST, page=node.page, bbox=node.bbox,
+                        confidence=node.confidence,
+                        attrs={"ordered": ordered, "contents": contents}))
+    out[-1].children.append(node)
+
+
+def _shift_into_chain(node: Node, scope: tuple[Marker, float, float] | None
+                      ) -> tuple[Marker, float, float] | None:
+    """After a chained label ("(a)(1)"), the next label at its indent that continues the inner
+    level ("(2)") is a sub-item of the same outer item: move its x to the inner item's, so that
+    _nest_items nests it there. Returns the chain still open, or None."""
+    if scope is None:
+        return None
+    inner, x, size = scope
+    m = marker_of(node.text)
+    here = node.attrs.get("x", 0.0)
+    if m is not None and abs(here - x) <= ALIGN_TOL * size and _follows(inner, m):
+        node.attrs["x"] = x + (NEST_INDENT + 0.01) * size
+        return m, x, size
+    return scope if here > x + ALIGN_TOL * size else None
 
 
 def _nest_items(items: list[Node], ordered: bool, contents: bool) -> list[Node]:
