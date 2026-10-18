@@ -22,8 +22,7 @@
       "Youtube.com/irsvideos.",
       "Youtube.com/irsvideosASL."
     ]}},
-    {"xfail": "The standalone bold subheading 'Ways to check on the status of your refund.' is a body paragraph, not a heading.",
-     "heading": {"text": "Ways to check on the status of your refund.", "levels": [2, 4]}},
+    {"heading": {"text": "Ways to check on the status of your refund.", "levels": [2, 4]}},
     {"not_heading": ["Employers can register to use", "Over-the-Phone Interpreter"]},
     {"contains_in_order": ["don't have professional credentials.", "Employers can register to use", "Business Services Online.", "Over-the-Phone Interpreter", "(OPI) Service.", "Alternative media preference.", "Mobile-friendly forms.", "Access your online account (in", "Get a transcript of your return.", "Ways to check on the status of your refund.", "Making a tax payment."]},
     {"contains": ["Taxpayers who need information about accessibility services can call 833-690-0598", "Form 9000, Alternative Media Preference, or Form 9000(SP)"]}
