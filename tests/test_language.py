@@ -279,6 +279,18 @@ def test_short_spanish_heading_gets_no_language_guess(tmp_path):
     assert re.search(r'<h2 id="[^"]*" data-node="[^"]*">Las vacunas</h2>', index)
 
 
+@pytest.mark.parametrize("role, tag", [
+    (Role.H1, "p"), (Role.H2, "h2"), (Role.P, "p"),
+    (Role.CAPTION, "p"), (Role.NOTE, "p"), (Role.LI, "li"),
+])
+def test_language_switch_is_rendered_on_each_text_block(tmp_path, role, tag):
+    block = Node(role, page=1, text=ENGLISH)
+    content = Node(Role.LIST, page=1, children=[block]) if role == Role.LI else block
+    doc = doc_with([Node(Role.P, page=1, text=SPANISH * 5), content], lang="es-MX")
+    index = write(tmp_path, doc)
+    assert re.search(fr'<{tag}\b[^>]* lang="en" data-node="{re.escape(block.id)}">', index)
+
+
 @pytest.mark.parametrize("text, expected", [
     ("This is for your children", "en"),  # four function words in a short block
     ("This is your vaccine", None),
