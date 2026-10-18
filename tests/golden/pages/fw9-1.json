@@ -5,6 +5,7 @@
   "assertions": [
     {"min_recall": 96.5},
     {"no_text": ["�"]},
+    {"fields": {"text": 15, "checkbox": 8}},
     {"heading": {"text": "Request for Taxpayer Identification Number and Certification", "levels": [2, 2]}},
     {"heading": {"text": "Part I Taxpayer Identification Number (TIN)", "levels": [3, 3]}},
     {"heading": {"text": "Part II Certification", "levels": [3, 3]}},
