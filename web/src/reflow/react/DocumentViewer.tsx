@@ -804,7 +804,22 @@ const PageCard = memo(function PageCard({ page, base, version, mode, lang, dir, 
   // and is replaced whenever the card re-mounts, so this runs again then.
   useLayoutEffect(() => {
     const root = body.current;
-    if (!root || !showButtons) return;
+    if (!root) return;
+    const tables = root.querySelectorAll<HTMLElement>(".table-wrap");
+    const updateTableFocus = () => {
+      for (const wrap of tables) {
+        if (wrap.scrollWidth > wrap.clientWidth) wrap.setAttribute("tabindex", "0");
+        else wrap.removeAttribute("tabindex");
+      }
+    };
+    const tableResize = new ResizeObserver(updateTableFocus);
+    for (const wrap of tables) {
+      tableResize.observe(wrap);
+      const table = wrap.querySelector("table");
+      if (table) tableResize.observe(table);
+    }
+    updateTableFocus();
+    if (!showButtons) return () => tableResize.disconnect();
     let top = 7;
     for (const h of root.querySelectorAll<HTMLElement>("h2[data-node], h3[data-node], h4[data-node], h5[data-node], h6[data-node]")) {
       const level = Number(h.tagName[1]);
@@ -819,6 +834,7 @@ const PageCard = memo(function PageCard({ page, base, version, mode, lang, dir, 
       button.setAttribute("aria-label", `${SHOW_SOURCE_LABEL}: ${(h.textContent ?? "").trim().slice(0, 80)}`);
       h.after(button);
     }
+    return () => tableResize.disconnect();
   }, [html, mode, showButtons]);
 
   const onTranscriptClick = (e: React.MouseEvent) => {

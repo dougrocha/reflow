@@ -104,7 +104,8 @@ def test_tables_render_with_caption_header_scope_and_colspan(tmp_path):
     assert '<caption>Table 1. Revenue</caption>' in index
     assert '<thead><tr><th scope="col">Year</th><th scope="col">Revenue</th></tr></thead>' in index
     assert '<td colspan="2">Total</td>' in index
-    assert 'role="region" aria-label="Table 1. Revenue" tabindex="0"' in index
+    assert 'role="region" aria-label="Table 1. Revenue"' in index
+    assert 'tabindex="0"' not in index
 
 
 def test_row_headers_and_rowspan(tmp_path):
@@ -138,6 +139,48 @@ def test_every_leading_header_row_is_in_thead(tmp_path):
                      '<th scope="col" colspan="2">Scores</th></tr>'
                      '<tr><th scope="col">2024</th><th scope="col">2025</th></tr>')
     assert "<tbody><tr><td>Alice</td><td>10</td><td>20</td></tr></tbody>" in index
+
+
+def test_header_band_ids_and_relationships_reach_the_html(tmp_path):
+    from reflow.analyze.row_headers import apply
+    from golden.checks import parse_html
+
+    def cell(role, text, **attrs):
+        return Node(role, page=1, text=text, attrs=attrs)
+
+    table = Node(Role.TABLE, page=1, id="scores", children=[
+        Node(Role.TR, page=1, children=[
+            cell(Role.TH, "Name", rowspan=2), cell(Role.TH, "Scores", colspan=2)]),
+        Node(Role.TR, page=1, children=[cell(Role.TH, "2024"), cell(Role.TH, "2025")]),
+        Node(Role.TR, page=1, children=[
+            cell(Role.TD, "Alice"), cell(Role.TD, "10"), cell(Role.TD, "20")]),
+        Node(Role.TR, page=1, children=[
+            cell(Role.TD, "Bob"), cell(Role.TD, "30"), cell(Role.TD, "40")]),
+    ])
+    doc = doc_with([table], pages=1)
+    apply(doc.root)
+    _, index = write(tmp_path, doc)
+    rendered = parse_html(index).find_all("table")[0]
+    assert [c.attrs["id"] for c in rendered.find_all("thead")[0].find_all("th")] == [
+        "scores-h0-0", "scores-h0-1", "scores-h1-1", "scores-h1-2"]
+    for row in rendered.find_all("tbody")[0].find_all("tr"):
+        cells = row.find_all("th", "td")
+        assert cells[0].tag == "th" and cells[0].attrs["scope"] == "row"
+        assert [c.attrs["headers"] for c in cells] == [
+            "scores-h0-0", "scores-h0-1 scores-h1-1", "scores-h0-1 scores-h1-2"]
+
+
+def test_table_header_attributes_are_escaped(tmp_path):
+    from golden.checks import parse_html
+
+    table = Node(Role.TABLE, page=1, children=[Node(Role.TR, page=1, children=[
+        Node(Role.TH, page=1, text="Name", attrs={"id": 'header"<&'}),
+        Node(Role.TD, page=1, text="Alice", attrs={"headers": ['header"<&', "other"]}),
+    ])])
+    _, index = write(tmp_path, doc_with([table], pages=1))
+    cells = parse_html(index).find_all("table")[0].find_all("th", "td")
+    assert cells[0].attrs == {"scope": "col", "id": 'header"<&'}
+    assert cells[1].attrs == {"headers": 'header"<& other'}
 
 
 def test_row_headers_stay_in_tbody(tmp_path):
