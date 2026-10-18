@@ -258,6 +258,7 @@ class Block:
     item: bool = False  # a list item: its marker has list context (see _list_items)
     entry: bool = False  # a wrapped index entry and its page number (see join_wrapped_headings)
     label: str | None = None  # a worksheet line number: lines[0] is the number (see worksheet_rows)
+    row: bool = False  # a lettered worksheet row, kept whole as a paragraph (see worksheet_rows)
 
     @property
     def first(self) -> Line: return self.lines[0]
@@ -949,18 +950,115 @@ def _lettered_sub_lines(band: list[Line]) -> list[tuple[Line, str]]:
     return out if len(out) >= 2 else []
 
 
+WORKSHEET_LETTER_ROW = re.compile(r"([A-Z])\. \S")  # "B. Multiply line A by 50%": a lettered row
+WORKSHEET_STUB = re.compile(r"([A-Z])\.(?:\s+(\S.*))?")  # "B." or "A. $1,500": the answer box
+WORKSHEET_VALUE = re.compile(r"[$(]?[0-9][0-9,.]*\)?%?|[-–]0[-–]")  # "750", "$18,450", "-0-"
+WORKSHEET_STUB_GAP = 5.0  # × font size: the answer box sits this far right of the row's left edge
+
+
+def _lettered_rows(lines: list[Line]) -> list[tuple[list[Line], list[Line]]]:
+    """The rows of lettered worksheets whose lines end in an answer box that repeats the row's
+    letter ("A. Enter the total amount ..." then, at the right edge, "A. $1,500", or "B." beside
+    a "750"). Each row is (the lines it reads, label line first, with the box's value added to
+    the line it sits beside; the lines it took from the page, box and value included). A row's
+    lines run down to the next letter, a "Note:" line or a gap. A run of lettered lines with
+    no answer boxes (an outline: "A. Introduction") is not a worksheet."""
+    cands = sorted((l for l in lines if not l.rotated and WORKSHEET_LETTER_ROW.match(l.text.strip())),
+                   key=lambda l: l.top)
+    runs: list[list[Line]] = []
+    for line in cands:
+        for run in runs:
+            last = run[-1]
+            if (ord(last.text.strip()[0]) + 1 == ord(line.text.strip()[0])
+                    and abs(last.x0 - line.x0) <= ALIGN_TOL * line.size and line.top > last.top):
+                run.append(line)
+                break
+        else:
+            if line.text.strip()[0] == "A":
+                runs.append([line])
+    out: list[tuple[list[Line], list[Line]]] = []
+    for run in runs:
+        if len(run) < WORKSHEET_MIN_RUN:
+            continue
+        ends = [r.top - WORKSHEET_ROW_TOL * r.size for r in run[1:]] + [math.inf]
+        # Each row's answer box, and the value that follows it, nearest first.
+        boxes: list[tuple[Line, list[Line]] | None] = []
+        for label, end in zip(run, ends):
+            letter = label.text.strip()[0]
+            stubs = sorted((l for l in lines if not l.rotated and l is not label
+                            and label.top - WORKSHEET_ROW_TOL * label.size <= l.top < end
+                            and l.x0 > label.x0 + WORKSHEET_STUB_GAP * label.size
+                            and (m := WORKSHEET_STUB.fullmatch(l.text.strip())) and m[1] == letter),
+                           key=lambda l: l.x0)
+            if not stubs:
+                boxes.append(None)
+                continue
+            stub, values = stubs[0], []
+            reach = stub
+            while not WORKSHEET_STUB.fullmatch(stub.text.strip())[2]:
+                nxt = [l for l in lines if l is not reach and not l.rotated
+                       and abs(l.top - stub.top) <= WORKSHEET_ROW_TOL * stub.size
+                       and 0 <= l.x0 - reach.x1 <= 4 * stub.size
+                       and WORKSHEET_VALUE.fullmatch(l.text.strip())]
+                if not nxt:
+                    break
+                reach = min(nxt, key=lambda l: l.x0)
+                values.append(reach)
+            boxes.append((stub, values))
+        if 3 * sum(b is not None for b in boxes) < 2 * len(run):
+            continue
+        out_rows = []
+        right = max(max(l.x1 for l in [b[0], *b[1]]) for b in boxes if b is not None)
+        for label, end, box in zip(run, ends, boxes):
+            band: list[Line] = []
+            prev = label
+            for l in sorted((l for l in lines if l is not label and l.text.strip() and not l.rotated
+                             and label.top - WORKSHEET_ROW_TOL * label.size <= l.top < end
+                             and label.x0 - ALIGN_TOL * label.size <= l.x0 and l.x1 <= right + 1
+                             and l.size >= 0.75 * label.size), key=lambda l: (l.top, l.x0)):
+                if l.text.strip().startswith("Note") or l.top - prev.bottom > 1.5 * label.size:
+                    break
+                band.append(l)
+                prev = l if l.top > prev.top else prev
+            rest, text = [label, *band], ""
+            if box is not None:
+                stub, vals = box
+                m = WORKSHEET_STUB.fullmatch(stub.text.strip())
+                text = m[2] or " ".join(l.text.strip() for l in vals)
+                drop = [stub, *vals]
+                rest = [l for l in rest if all(l is not d for d in drop)]
+                if text:  # the value joins the line it sits beside, or the row's last line
+                    beside = [l for l in rest if abs(l.top - stub.top) <= WORKSHEET_ROW_TOL * stub.size
+                              and l.x1 <= stub.x0 + 1]
+                    at = max(beside, key=lambda l: l.x1) if beside else rest[-1]
+                    frame = (at.x0, min(at.top, stub.top), max(at.x1, *(d.x1 for d in drop)),
+                             max(at.bottom, stub.bottom))
+                    joined = replace(at, text=f"{at.text.rstrip()} {text}", bbox=frame)
+                    rest = [joined if l is at else l for l in rest]
+                band += [d for d in drop if all(d is not b for b in band)]
+            out_rows.append((rest, [label, *band]))
+        out += out_rows
+    return out
+
+
 def worksheet_rows(lines: list[Line]) -> tuple[list[Line], dict[int, str], set[int]]:
     """Gather each worksheet line item in one piece: its number, then the lines below it down to
     the next number, in the rows of the item's band. Returns the lines in that order, the number
     text of each line number by id(line), and the ids of the lines that belong to a band. A line
     in the band that is left of the text, smaller, or outside the band stays where it was."""
     runs = _label_runs(lines)
-    if not runs:
+    lettered = _lettered_rows(lines)
+    if not runs and not lettered:
         return lines, {}, set()
     labels: dict[int, str] = {}
     members: set[int] = set()
     chunks: dict[int, list[Line]] = {}
     claimed: set[int] = set()
+    for rest, taken in lettered:  # a lettered row is whole, at its label's place on the page
+        labels[id(rest[0])] = ""
+        members |= {id(l) for l in rest[1:]}
+        chunks[id(taken[0])] = [rest[0], *sorted(rest[1:], key=lambda l: (l.top, l.x0))]
+        claimed |= {id(l) for l in taken}
     numbers = {id(label) for run in runs for label in run}
     for run in runs:
         starts = [label.top - WORKSHEET_ROW_TOL * label.size for label in run]
@@ -1470,6 +1568,12 @@ def make_blocks(lines: list[Line], counts: Counter[tuple[int, float]] | None = N
             held = Block([line], why="a callout label between a hyphenated line and its word: "
                           "set after the paragraph")
             continue
+        if id(line) in labels and not labels[id(line)]:
+            blocks.append(Block([line], row=True,
+                                why="worksheet row: its letter, text and answer on one paragraph"))
+            row_open = True
+            prev_text = line.text
+            continue
         if id(line) in labels:
             label = labels[id(line)]
             blocks.append(Block([line], label=label, why="worksheet line number" if label.isdigit()
@@ -1492,6 +1596,8 @@ def make_blocks(lines: list[Line], counts: Counter[tuple[int, float]] | None = N
             starts = marker is not None and bool(line.text.strip()[len(marker.text):].strip())
             reason = break_reason(head.lines[-1], line, starts=starts,
                                   text_x=text_x, item=head.marker is not None)
+            if reason is None and head.row:
+                reason = "ends the worksheet row"
             if index and reason in ("first-line indent", "bold changes") \
                     and _carries_on(head.lines[-1], line):
                 reason = None  # a wrapped index entry: a hanging indent, or a bracket in roman type
