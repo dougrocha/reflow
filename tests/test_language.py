@@ -8,6 +8,7 @@ from reflow.analyze.review import queue as review_items
 from reflow.render.html import render_html
 from reflow.render.language import (
     STOPWORDS,
+    block_language,
     detect_latin_language,
     document_language,
     is_rtl_text,
@@ -259,3 +260,51 @@ def test_arabic_document_with_too_little_english_gets_no_lang(tmp_path):
     assert re.search(r'<h2 id="[^"]*" dir="ltr" data-node', index)
     assert "lang=" not in index.split("<body", 1)[1]
     assert "ltrLang" not in json.loads((tmp_path / "manifest.json").read_text())
+
+
+def test_english_paragraph_in_spanish_document_gets_lang(tmp_path):
+    doc = doc_with([Node(Role.P, page=1, text=SPANISH * 5),
+                    Node(Role.P, page=1, text=ENGLISH),
+                    Node(Role.H2, page=1, text="Las vacunas")], lang="es-MX")
+    index = write(tmp_path, doc)
+    assert '<html lang="es-MX">' in index
+    assert re.search(r'<p lang="en" data-node="[^"]*">The vaccines', index)
+    assert re.search(r'<h2 id="[^"]*" data-node="[^"]*">Las vacunas</h2>', index)
+
+
+def test_short_spanish_heading_gets_no_language_guess(tmp_path):
+    doc = doc_with([Node(Role.P, page=1, text=ENGLISH),
+                    Node(Role.H2, page=1, text="Las vacunas")])
+    index = write(tmp_path, doc)
+    assert re.search(r'<h2 id="[^"]*" data-node="[^"]*">Las vacunas</h2>', index)
+
+
+@pytest.mark.parametrize("role, tag", [
+    (Role.H1, "p"), (Role.H2, "h2"), (Role.P, "p"),
+    (Role.CAPTION, "p"), (Role.NOTE, "p"), (Role.LI, "li"),
+])
+def test_language_switch_is_rendered_on_each_text_block(tmp_path, role, tag):
+    block = Node(role, page=1, text=ENGLISH)
+    content = Node(Role.LIST, page=1, children=[block]) if role == Role.LI else block
+    doc = doc_with([Node(Role.P, page=1, text=SPANISH * 5), content], lang="es-MX")
+    index = write(tmp_path, doc)
+    assert re.search(fr'<{tag}\b[^>]* lang="en" data-node="{re.escape(block.id)}">', index)
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("This is for your children", "en"),  # four function words in a short block
+    ("This is your vaccine", None),
+    ("the and el los", None),  # no clear winning language
+    ("HEPATITIS B", None),
+    ("2026 - 1234", None),
+    ("This is for your " + "vaccine " * 36, None),  # long blocks need eight hits
+])
+def test_block_language_needs_enough_evidence(text, expected):
+    assert block_language(text, "es-MX", None) == expected
+
+
+def test_block_language_compares_primary_subtags_and_preserves_rtl_pool():
+    assert block_language(ENGLISH, "EN-us", None) is None
+    assert block_language("HEPATITIS B", "ar", "en") == "en"
+    assert block_language(ENGLISH, "ar", None) is None
+    assert block_language(ARABIC, "ar", "en") is None

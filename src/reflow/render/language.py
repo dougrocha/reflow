@@ -165,7 +165,7 @@ MIN_STOPWORDS = 8
 MARGIN = 3
 
 
-def detect_latin_language(texts: Iterable[str]) -> str | None:
+def detect_latin_language(texts: Iterable[str], *, min_stopwords: int = MIN_STOPWORDS) -> str | None:
     """The language of Latin-script text by its function words, or None when unclear."""
     hits: Counter = Counter()
     for text in texts:
@@ -178,7 +178,24 @@ def detect_latin_language(texts: Iterable[str]) -> str | None:
         return None
     (top, n), *rest = ranked
     second = rest[0][1] if rest else 0
-    return top if n >= MIN_STOPWORDS and n >= MARGIN * second else None
+    return top if n >= min_stopwords and n >= MARGIN * second else None
+
+
+def block_language(text: str, doc_lang: str, ltr_lang: str | None) -> str | None:
+    """A block's language when it differs from the document's primary language.
+
+    Short blocks need four function words; longer ones use the document threshold.
+    RTL documents keep the pooled language for their LTR blocks, including short headings.
+    """
+    if not is_ltr_text(text):
+        return None
+    primary = doc_lang.split("-", 1)[0].lower()
+    if primary in RTL_LANGS or ltr_lang:
+        tag = ltr_lang
+    else:
+        minimum = max(4, MIN_STOPWORDS // 2) if len(_WORD.findall(text)) < 40 else MIN_STOPWORDS
+        tag = detect_latin_language([text], min_stopwords=minimum)
+    return tag if tag and tag.split("-", 1)[0].lower() != primary else None
 
 
 @dataclass(frozen=True)

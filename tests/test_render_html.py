@@ -26,7 +26,7 @@ def write(tmp_path, doc, **kw):
 
 def test_shell_has_one_h1_lang_and_page_markers(tmp_path):
     doc = doc_with([
-        Node(Role.H1, page=1, text="Cover title"),  # promoted title: printed once, as h1
+        Node(Role.H1, page=1, text="Cover title"),
         Node(Role.H2, page=1, text="Overview"),
         Node(Role.P, page=1, text="Text <with> & markup"),
         Node(Role.ARTIFACT, page=1, text="Page 1"),
@@ -35,10 +35,23 @@ def test_shell_has_one_h1_lang_and_page_markers(tmp_path):
     _, index = write(tmp_path, doc)
     assert '<html lang="en-US">' in index
     assert len(re.findall(r"<h1[ >]", index)) == 1
+    assert '<p class="title">Cover title</p>' in strip_nodes(index)
+    chunk = (tmp_path / "chunks/0001.html").read_text()
+    assert '<p class="title">Cover title</p>' in strip_nodes(chunk)
     assert "Text &lt;with&gt; &amp; markup" in index
     assert 'id="p1"' in index and 'id="p2"' in index
     assert "Page 1</p>" not in index  # artifacts aren't rendered as content
     assert "View original page 1" in index
+
+
+def test_source_title_keeps_its_node_and_escapes_markup(tmp_path):
+    title = Node(Role.H1, page=1, text='Research <results> & "findings"')
+    _, index = write(tmp_path, doc_with([title], pages=1))
+    expected = (f'<p class="title" data-node="{title.id}">'
+                'Research &lt;results&gt; &amp; &#34;findings&#34;</p>')
+    for markup in [index, (tmp_path / "chunks/0001.html").read_text()]:
+        assert expected in markup
+        assert len(re.findall(r"<h1[ >]", markup)) == 1
 
 
 def test_chunks_split_at_sections_and_stay_valid_pages(tmp_path, monkeypatch):
@@ -241,10 +254,35 @@ def test_manifest_carries_version_digest_when_given():
     assert m["v"] == digest
     assert render.make_manifest(doc, "T", "en", False, [], [], {}, True)["v"] == 2
 
+
+def test_standalone_assets_and_chunk_slots_carry_version(tmp_path, monkeypatch):
+    monkeypatch.setattr(render, "MIN_BYTES", 10)
+    figure = Node(Role.FIGURE, page=2, bbox=(0, 0, 10, 10))
+    doc = doc_with([Node(Role.H2, page=1, text="One"),
+                    Node(Role.H2, page=2, text="Two"), figure])
+    _, index = write(tmp_path, doc, version="abc123", figures={figure.id: ("f.webp", 20, 20)})
+    for markup in [index, (tmp_path / "chunks/0002.html").read_text()]:
+        assert 'href="assets/viewer.css?v=abc123"' in markup
+        assert 'src="assets/viewer.js?v=abc123"' in markup
+    assert 'data-src="chunks/0002.html?v=abc123"' in index
+    assert 'href="pages/0001.webp?v=abc123"' in index
+    chunk = (tmp_path / "chunks/0002.html").read_text()
+    assert 'href="pages/0002.webp?v=abc123"' in chunk
+    assert 'src="figures/f.webp?v=abc123"' in chunk
+
+
+def test_standalone_assets_without_version_keep_bare_urls(tmp_path):
+    _, index = write(tmp_path, doc_with([Node(Role.P, page=1, text="Text")], pages=1))
+    for markup in [index, (tmp_path / "chunks/0001.html").read_text()]:
+        assert 'href="assets/viewer.css"' in markup
+        assert 'src="assets/viewer.js"' in markup
+        assert '?v=' not in markup
+
+
 def test_manifest_gives_each_page_its_transcript_size(tmp_path):
     """"text" holds [characters, blocks, lines] per page: list items and table rows are
-    blocks, a paragraph that breaks its lines counts each line, the H1 title and artifacts
-    are not printed, and a page with no text is [0, 0, 0]."""
+    blocks, a paragraph that breaks its lines counts each line, and the H1 title is a paragraph.
+    Artifacts are not printed, and a page with no text is [0, 0, 0]."""
     table = Node(Role.TABLE, page=3, children=[
         Node(Role.CAPTION, page=3, text="Fees"),
         Node(Role.TR, page=3, children=[Node(Role.TD, page=3, text="ab"),
@@ -261,7 +299,7 @@ def test_manifest_gives_each_page_its_transcript_size(tmp_path):
     ], pages=4)
     render_html(doc, "Annual Report", tmp_path)
     m = json.loads((tmp_path / "manifest.json").read_text())
-    assert m["text"] == [[13, 2, 3], [3, 2, 2], [7, 2, 2], [0, 0, 0]]
+    assert m["text"] == [[18, 3, 4], [3, 2, 2], [7, 2, 2], [0, 0, 0]]
 
 
 def test_manifest_holds_top_level_contents_only_when_large(tmp_path, monkeypatch):

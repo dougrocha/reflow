@@ -9,6 +9,10 @@
 
   const say = (msg) => { if (status) status.textContent = msg; };
   const isLoaded = (slot) => slot.dataset.loaded === "1";
+  const slotForHref = (href) => {
+    const path = new URL(href, document.baseURI).pathname;
+    return slots.find((s) => new URL(s.dataset.src, document.baseURI).pathname === path);
+  };
 
   const tableResize = new ResizeObserver((entries) => {
     for (const { target } of entries) {
@@ -101,7 +105,7 @@
     const a = event.target.closest('a[href^="chunks/"]');
     if (!a || event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) return;
     const [path, hash] = a.getAttribute("href").split("#");
-    const slot = slots.find((s) => s.dataset.src === path);
+    const slot = slotForHref(path);
     if (!slot) return;
     event.preventDefault();
     go(slot, hash).then((ok) => { if (!ok) location.href = a.href; });
@@ -111,16 +115,17 @@
   async function openHash() {
     const hash = decodeURIComponent(location.hash.slice(1));
     if (!hash || document.getElementById(hash)) return;
-    const page = /^p(\d+)$/.exec(hash);
+    const page = /^p(\d+)$/.exec(hash) ?? /^n(\d+)-/.exec(hash);
     let slot;
     if (page) {
       const n = Number(page[1]);
       slot = slots.find((s) => Number(s.dataset.first) <= n && n <= Number(s.dataset.last));
-    } else {
+    }
+    if (!slot) {
       try {
         const toc = await (await fetch("toc.json")).json();
         const entry = toc.find((e) => e.id === hash);
-        if (entry) slot = slots.find((s) => s.dataset.src === entry.href.split("#")[0]);
+        if (entry) slot = slotForHref(entry.href);
       } catch { /* no toc: nothing to do */ }
     }
     if (slot) go(slot, hash);

@@ -43,10 +43,10 @@ a { color: var(--link); }
   overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
 }
 
-.doc-header, .toc, main, .pager { max-width: var(--measure); margin: 0 auto; padding: 0 1rem; }
+.doc-header, .toc, main, .pager { max-width: var(--measure); margin-block: 0; margin-inline: auto; padding: 0 1rem; }
 .doc-header { padding-top: 1.5rem; }
-.doc-header h1 { font-size: clamp(1.6rem, 4vw, 2.2rem); line-height: 1.2; margin: 0 0 .5rem; }
-.doc-meta { color: var(--muted); margin: 0 0 1rem; }
+.doc-header h1 { font-size: clamp(1.6rem, 4vw, 2.2rem); line-height: 1.2; margin-block: 0 .5rem; margin-inline: 0; }
+.doc-meta { color: var(--muted); margin-block: 0 1rem; margin-inline: 0; }
 button {
   font: inherit; padding: .4rem .9rem; border-radius: .3rem; cursor: pointer;
   border: 1px solid var(--muted); background: transparent; color: var(--fg);
@@ -55,41 +55,41 @@ button {
 .toc { border-block: 1px solid var(--rule); margin-block: 1rem; }
 .toc h2 { font-size: 1.2rem; }
 /* Headings often carry their own numbers ("3.1."), so the list doesn't add more. */
-.toc ol { list-style: none; padding-left: 1.2rem; }
-.toc > ol { padding-left: 0; }
-.toc li { margin: .2rem 0; }
+.toc ol { list-style: none; padding-inline-start: 1.2rem; }
+.toc > ol { padding-inline-start: 0; }
+.toc li { margin-block: .2rem; margin-inline: 0; }
 .toc-note { color: var(--muted); font-size: .95rem; }
 /* A legal list shows each printed label ("(a)", "(ii)") as text; nested runs indent under it. */
-ol.legal { list-style: none; padding-left: 0; }
-li > ol.legal { padding-left: 1.6rem; }
+ol.legal { list-style: none; padding-inline-start: 0; }
+li > ol.legal { padding-inline-start: 1.6rem; }
 ol.legal .marker { display: inline-block; min-width: 2.2em; }
 .pager ul { display: flex; flex-wrap: wrap; gap: 1rem; list-style: none; padding: 0; }
 
 main { padding-bottom: 4rem; }
 main:focus { outline: none; }
-h2, h3, h4, h5, h6 { line-height: 1.25; margin: 1.6em 0 .5em; scroll-margin-top: 1rem; }
+h2, h3, h4, h5, h6 { line-height: 1.25; margin-block: 1.6em .5em; margin-inline: 0; scroll-margin-top: 1rem; }
 h2 { font-size: 1.6rem; }
 h3 { font-size: 1.3rem; }
 h4 { font-size: 1.15rem; }
 h5, h6 { font-size: 1rem; }
-p, ul, ol { margin: 0 0 .9em; }
+p, ul, ol { margin-block: 0 .9em; margin-inline: 0; }
 .i { font-style: italic; }
 .caption, figcaption { color: var(--muted); font-size: .95rem; }
 .continued { color: var(--muted); font-size: .95rem; font-style: italic; }
 .status { font-weight: 400; font-size: .9em; }
-figure { margin: 1.5rem 0; }
-.table-wrap { overflow-x: auto; margin: 1.5rem 0; }
+figure { margin-block: 1.5rem; margin-inline: 0; }
+.table-wrap { overflow-x: auto; margin-block: 1.5rem; margin-inline: 0; }
 table { border-collapse: collapse; font-size: .95rem; }
-caption { text-align: left; color: var(--muted); padding-bottom: .4rem; }
-th, td { border: 1px solid var(--rule); padding: .3rem .6rem; text-align: left; vertical-align: top; }
+caption { text-align: start; color: var(--muted); padding-bottom: .4rem; }
+th, td { border: 1px solid var(--rule); padding: .3rem .6rem; text-align: start; vertical-align: top; }
 th { font-weight: 600; }
 figure img { max-width: 100%; height: auto; background: #fff; }
 
 /* Form fields (fillable PDF forms): real controls, for reading and typing along. Nothing is
    submitted. The width follows the printed box (--w, in points), never wider than its cell. */
-.form-note { border: 1px solid var(--rule); border-left: 4px solid var(--focus); padding: .5rem .75rem; font-size: .95rem; }
-.field { margin: .25rem 0 .6rem; }
-.field label { display: block; font-size: .9rem; color: var(--muted); margin-bottom: .15rem; }
+.form-note { border: 1px solid var(--rule); border-inline-start: 4px solid var(--focus); padding: .5rem .75rem; font-size: .95rem; }
+.field { margin-block: .25rem .6rem; margin-inline: 0; }
+.field label { display: block; font-size: .9rem; color: var(--muted); margin-block-end: .15rem; }
 .field-check { display: flex; align-items: baseline; gap: .5rem; }
 .field-check label { display: inline; font-size: 1rem; color: var(--fg); margin: 0; }
 .field input[type="text"], .field select, .field textarea {
@@ -100,7 +100,7 @@ figure img { max-width: 100%; height: auto; background: #fff; }
 .field textarea { min-height: 4rem; resize: vertical; }
 .field input[type="checkbox"], .field input[type="radio"] { width: 1.1rem; height: 1.1rem; flex: none; accent-color: var(--link); }
 .field input:read-only { background: transparent; }
-fieldset.fields { border: 1px solid var(--rule); border-radius: 3px; margin: .5rem 0 .9rem; padding: .4rem .75rem .2rem; }
+fieldset.fields { border: 1px solid var(--rule); border-radius: 3px; margin-block: .5rem .9rem; margin-inline: 0; padding: .4rem .75rem .2rem; }
 fieldset.fields > legend { padding: 0 .35rem; font-weight: 600; }
 td:has(.field), td:has(fieldset.fields) { min-width: 7rem; }
 td .field, td fieldset.fields { margin-block: .15rem; }
@@ -116,7 +116,7 @@ td .field, td fieldset.fields { margin-block: .15rem; }
 }
 .pg-label { color: var(--muted); font-size: .9rem; display: flex; flex-wrap: wrap; gap: .25rem 1rem; }
 .chunk-stub { padding: 2rem 0; }
-.chunk-retry { margin: .5rem 0 2rem; }
+.chunk-retry { margin-block: .5rem 2rem; margin-inline: 0; }
 .chunk[aria-busy="true"] { opacity: .6; }
 /* Added by viewer.js only during print (beforeprint); never shown on screen. */
 .print-notice, .print-placeholder { display: none; }
@@ -125,6 +125,6 @@ td .field, td fieldset.fields { margin-block: .15rem; }
   .skip, .toc, .pager, #load-all, .pg-label a, .chunk-retry { display: none; }
   .pg { content-visibility: visible; }
   .print-notice, .print-placeholder { display: block; }
-  .print-notice { border: 1px solid; padding: .5rem; margin: 0 0 1rem; font-weight: bold; }
-  .print-placeholder { font-style: italic; margin: 1rem 0; }
+  .print-notice { border: 1px solid; padding: .5rem; margin-block: 0 1rem; margin-inline: 0; font-weight: bold; }
+  .print-placeholder { font-style: italic; margin-block: 1rem; margin-inline: 0; }
 }
