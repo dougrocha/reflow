@@ -19,6 +19,54 @@ const SHORTCUTS: { keys: string[]; action: string; where: string }[] = [
   { keys: ["Esc"], action: "Close a dialog, menu or panel", where: "Everywhere" },
 ];
 
+// Production estimate. MEASURED comes from `bun run docs:build` of every sample (6,446 pages): 48 CPU-minutes,
+// 1.31 GB written to the data root. Prices are October 2026 list prices: AWS c7i.4xlarge in us-east-1
+// ($0.714/h on demand, about $0.26/h spot) and Cloudflare R2 ($0.015/GB-month, no egress fee).
+const PAGES = 150_000;
+const MEASURED = { pages: 6_446, cpuSecondsPerPage: 0.45, kbPerPage: 200 };
+
+type EstimateRow = { item: string; detail: string; cost: string };
+
+const PROCESSING: EstimateRow[] = [
+  { item: "Born-digital pages", detail: "About 19 CPU-hours; around 2 hours on one 16-vCPU cloud machine (AWS c7i.4xlarge)", cost: "≈ $1.50 on demand, ≈ $0.55 spot" },
+  { item: "OCR, if 20% are scans", detail: "30,000 pages at 3 to 6 CPU-seconds each: 25 to 50 CPU-hours", cost: "≈ $1 to $2.50" },
+  { item: "OCR, if all are scans", detail: "150,000 pages at 3 to 6 CPU-seconds each: 125 to 250 CPU-hours", cost: "≈ $6 to $12" },
+  { item: "Writing to storage", detail: "About 470,000 files, written once; inside R2’s free million writes a month", cost: "$0" },
+];
+
+const MONTHLY: EstimateRow[] = [
+  { item: "Object storage", detail: "About 30 GB of transcripts, page images and review data, plus 2.5 GB of source PDFs, on Cloudflare R2", cost: "≈ $0.50" },
+  { item: "Serving files", detail: "R2 charges nothing for bandwidth; the first 10 million reads a month are free, then $0.36 a million", cost: "$0 to a few dollars" },
+  { item: "Website", detail: "This Next.js site on a small server or a managed host; it reads the cached files and converts nothing", cost: "≈ $5 to $20" },
+  { item: "Converter service", detail: "Idle between batches; started only when new or changed PDFs arrive", cost: "≈ $0 when idle" },
+];
+
+function EstimateTable({ caption, rows }: { caption: string; rows: EstimateRow[] }) {
+  return (
+    <div className="overflow-hidden rounded-xl ring-1 ring-foreground/10">
+      <table className="w-full text-left type-small">
+        <caption className="px-4 py-3 text-left type-label">{caption}</caption>
+        <thead className="bg-muted/50">
+          <tr>
+            <th scope="col" className="h-11 px-4 type-label">Item</th>
+            <th scope="col" className="h-11 px-4 type-label">What it covers</th>
+            <th scope="col" className="h-11 px-4 type-label">Cost</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.item} className="border-t">
+              <th scope="row" className="px-4 py-3 font-semibold">{r.item}</th>
+              <td className="px-4 py-3 text-muted-foreground">{r.detail}</td>
+              <td className="px-4 py-3 whitespace-nowrap">{r.cost}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export default function AboutPage() {
   return (
     <>
@@ -56,6 +104,34 @@ export default function AboutPage() {
               <li><a href="/pdfs/resnet.pdf" className="underline underline-offset-4">Deep Residual Learning for Image Recognition (PDF)</a></li>
             </ul>
           </ReflowLinks>
+        </section>
+
+        <section id="production" aria-labelledby="prod" className="flex flex-col gap-4">
+          <h2 id="prod">Running reflow in production</h2>
+          <p>
+            An estimate for converting {PAGES.toLocaleString("en-US")} PDF pages once and caching the result. The converter runs as its own
+            batch service, separate from this website: it reads each PDF, writes the transcript, page images and review data to object
+            storage, and never runs again for that PDF unless the PDF or the converter changes. The website only reads the cached files.
+          </p>
+          <p className="text-muted-foreground">
+            Measured in October 2026 by converting this site&rsquo;s {MEASURED.pages.toLocaleString("en-US")} sample pages (19 documents) on a
+            16-thread desktop CPU: {MEASURED.cpuSecondsPerPage} CPU-seconds and about {MEASURED.kbPerPage} KB of output per page. Cloud prices
+            are list prices from the same month, before tax.
+          </p>
+          <EstimateTable caption="Processing: one-time conversion" rows={PROCESSING} />
+          <EstimateTable caption="Storage and serving: monthly" rows={MONTHLY} />
+          <p>
+            <strong>In total:</strong> under $15 of computing to convert all {PAGES.toLocaleString("en-US")} pages, even if every one is a
+            scan, then about $5 to $25 a month to store and serve them. Most of that is the website, not the documents.
+          </p>
+          <h3>What changes the numbers</h3>
+          <ul className="list-disc space-y-2 pl-6">
+            <li>Scanned pages need OCR (OCRmyPDF with Tesseract), which costs roughly 3 to 6 CPU-seconds a page, ten times a born-digital page. OCR was not installed for the measurement above, so its figures are an estimate.</li>
+            <li>The optional machine-learning layout engine (Docling) and drafted alt text run on a GPU. Both are off by default and not included.</li>
+            <li>A converter upgrade means converting everything again, at the one-time cost above. Keying the cache on the PDF&rsquo;s hash and the converter version keeps unchanged documents from being redone between upgrades.</li>
+            <li>Large documents need about 2 GB of memory per worker, so plan one worker per vCPU on machines with 2 GB per vCPU.</li>
+            <li>The work a person does on the review queue is not included, and for most documents it costs more than the computers.</li>
+          </ul>
         </section>
 
         <section id="accessibility" aria-labelledby="a11y" className="flex flex-col gap-4">
