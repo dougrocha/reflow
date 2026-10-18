@@ -281,9 +281,12 @@ class NodeRenderer:
                                if c.attrs.get(k))
                 tag = "th" if c.role == Role.TH else "td"
                 scope = f' scope="{c.attrs.get("scope", "col")}"' if tag == "th" else ""
+                cell_id = f' id="{escape(c.attrs["id"])}"' if c.attrs.get("id") else ""
+                headers = (f' headers="{escape(" ".join(c.attrs["headers"]))}"'
+                           if c.attrs.get("headers") else "")
                 fields = "".join(self.render(f) for f in c.children
                                  if f.role in (Role.FIELD, Role.GROUP))
-                out.append(f"<{tag}{scope}{span}>{linkify(c.text or '')}{fields}</{tag}>")
+                out.append(f"<{tag}{scope}{span}{cell_id}{headers}>{linkify(c.text or '')}{fields}</{tag}>")
             return f"<tr>{''.join(out)}</tr>"
 
         label = (caption.text if caption and caption.text
@@ -291,9 +294,9 @@ class NodeRenderer:
         cap = f"<caption>{linkify(caption.text or '')}</caption>" if caption else ""
         head = f"<thead>{''.join(row_html(r) for r in header)}</thead>" if header else ""
         body = f"<tbody>{''.join(row_html(r) for r in rows[len(header):])}</tbody>"
-        # Wide tables scroll inside their own region, which must be keyboard-focusable.
-        return (f'<div class="table-wrap" role="region" aria-label="{escape(label[:120])}" '
-                f'tabindex="0"><table id="{anchor(node)}" data-node="{escape(node.id)}">{cap}{head}{body}</table></div>')
+        # The viewer makes this region keyboard-focusable only while the table overflows.
+        return (f'<div class="table-wrap" role="region" aria-label="{escape(label[:120])}"'
+                f'><table id="{anchor(node)}" data-node="{escape(node.id)}">{cap}{head}{body}</table></div>')
 
     def _field(self, node: Node) -> str:
         """A form control and its label. Typing is for reading along only: nothing is submitted

@@ -10,6 +10,21 @@
   const say = (msg) => { if (status) status.textContent = msg; };
   const isLoaded = (slot) => slot.dataset.loaded === "1";
 
+  const tableResize = new ResizeObserver((entries) => {
+    for (const { target } of entries) {
+      const wrap = target.closest(".table-wrap");
+      if (wrap.scrollWidth > wrap.clientWidth) wrap.setAttribute("tabindex", "0");
+      else wrap.removeAttribute("tabindex");
+    }
+  });
+  function observeTables(root) {
+    for (const wrap of root.querySelectorAll(".table-wrap")) {
+      tableResize.observe(wrap);
+      tableResize.observe(wrap.querySelector("table"));
+    }
+  }
+  observeTables(document);
+
   // A failed slot keeps its stub link and gets a retry button; retrying clears the failure.
   function markFailed(slot) {
     slot.dataset.failed = "1";
@@ -39,6 +54,7 @@
         if (!content) throw new Error("no content");
         slot.replaceChildren(...[...content.childNodes].map((n) => document.adoptNode(n)));
         slot.dataset.loaded = "1";
+        observeTables(slot);
       })
       .catch(() => markFailed(slot)) // the stub link still works
       .finally(() => {

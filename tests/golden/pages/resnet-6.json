@@ -7,7 +7,7 @@
     {"no_text": ["�"]},
     {"tables": 3},
     {"figures": 1},
-    {"table": {"rows": 11, "cols": 3, "exact": true, "cells": ["model", "top-1 err.", "top-5 err.", "VGG-16 [41]", "28.07", "9.33", "ResNet-152", "21.43", "5.71"]}},
+    {"table": {"rows": 11, "cols": 3, "exact": true, "row_headers": true, "cells": ["model", "top-1 err.", "top-5 err.", "VGG-16 [41]", "28.07", "9.33", "ResNet-152", "21.43", "5.71"]}},
     {"table": {"rows": 11, "cols": 3, "exact": true, "cells": ["method", "top-1 err.", "top-5 err.", "VGG [41] (v5)", "24.4", "7.1", "BN-inception [16]", "21.99", "5.81", "ResNet-152", "19.38", "4.49"]}},
     {"table": {"rows": 7, "cols": 2, "exact": true, "cells":["method", "top-5 err. (test)", "ResNet (ILSVRC’15)", "3.57", "VGG [41] (ILSVRC’14)", "7.32"]}},
     {"same_block": [["ResNet-152", "19.38"], ["PReLU-net [13]", "24.27"]]},

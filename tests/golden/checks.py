@@ -377,7 +377,11 @@ def _table(spec, pg, pdf_text):
             ok_shape = len(trs) >= rows_min and cols >= cols_min
         texts = {norm(text_of(c)) for c in t.find_all("td", "th")}
         missing = [c for c in cells if c not in texts]
-        if ok_shape and not missing:
+        body_rows = [tr for body in t.find_all("tbody") for tr in body.find_all("tr")]
+        row_headers = not spec.get("row_headers") or (bool(body_rows) and all(
+            (cs := _cells_of(tr)) and cs[0].tag == "th" and cs[0].attrs.get("scope") == "row"
+            for tr in body_rows))
+        if ok_shape and not missing and row_headers:
             return
         if best is None or len(missing) < len(best[2]):
             best = (len(trs), cols, missing, widths)
@@ -387,6 +391,8 @@ def _table(spec, pg, pdf_text):
            f"{cols} cols, missing cells {missing}")
     if widths is not None:
         msg += f", row widths {widths}"
+    if spec.get("row_headers"):
+        msg += "; requires tbody rows whose first cell is th[scope=row]"
     _fail(msg)
 
 
