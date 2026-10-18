@@ -13,6 +13,11 @@
        "(B) be directed to the defendant;",
        "(F) be signed by the clerk; and"
      ]}},
+    {"nested_list": {"parent": "(1) Contents. A summons must:", "items": [
+       "(A) name the court and the parties;",
+       "(B) be directed to the defendant;",
+       "(G) bear the court’s seal."
+     ]}},
     {"xfail": "The two-line title 'TITLE II. COMMENCING AN ACTION; SERVICE OF PROCESS, PLEADINGS, MOTIONS, AND ORDERS' is split into two paragraphs.",
      "same_block": [["TITLE II. COMMENCING AN ACTION; SERVICE OF PROCESS,", "PLEADINGS, MOTIONS, AND ORDERS"]]}
   ]
