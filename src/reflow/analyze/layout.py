@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from bisect import bisect_right
 from collections import Counter
 from collections.abc import Collection, Iterable, Sequence
@@ -254,12 +255,48 @@ class Block:
     def bold(self) -> bool: return all(l.bold for l in self.lines)
     @property
     def text(self) -> str:
-        texts = [l.text for l in self.lines]
+        lines = self.lines
         if self.label is not None and self.label.isdigit():
-            texts = texts[1:]  # the number is not text
+            lines = lines[1:]  # the number is not text
         elif self.label is not None:
-            texts[0] = texts[0].strip()[len(self.label) + 1:]  # the sub-item's letter is not text
-        return join_lines(texts)
+            first = replace(lines[0], text=lines[0].text.strip()[len(self.label) + 1:])
+            lines = [first, *lines[1:]]  # the sub-item's letter is not text
+        return join_lines(_logical_rows(lines))
+
+
+def _rtl(text: str) -> bool:
+    """Whether most strong directional characters read right to left."""
+    counts = Counter(unicodedata.bidirectional(ch) for ch in text) if not text.isascii() else {}
+    return counts.get("R", 0) + counts.get("AL", 0) > counts.get("L", 0)
+
+
+def _logical_rows(lines: Sequence[Line]) -> list[str]:
+    """Rows top to bottom, with RTL fragments on each row reading right to left."""
+    rows: list[list[Line]] = []
+    for line in sorted(lines, key=lambda l: l.top):
+        if rows and abs(line.top - rows[-1][0].top) <= 0.25 * min(line.size, rows[-1][0].size):
+            rows[-1].append(line)
+        else:
+            rows.append([line])
+    texts = []
+    for row in rows:
+        if not _rtl(" ".join(line.text for line in row)):
+            texts.extend(line.text for line in row)
+            continue
+        text = ""
+        prev = None
+        for line in sorted(row, key=lambda l: -l.x1):
+            fragment = line.text.strip()
+            orphan_mark = bool(fragment and unicodedata.combining(fragment[0]))
+            # A leading combining mark has no base in this extracted fragment.
+            while fragment and unicodedata.combining(fragment[0]):
+                fragment = fragment[1:]
+            continuation = orphan_mark and prev is not None and line.x0 < prev.x0 < line.x1
+            separator = " " if prev is not None and not continuation else ""
+            text += separator + fragment
+            prev = line
+        texts.append(text)
+    return texts
 
 
 def join_wrapped(prev: str, nxt: str) -> str:
@@ -267,10 +304,14 @@ def join_wrapped(prev: str, nxt: str) -> str:
 
     When `prev`'s last token looks URL-like (starts with http(s)://|www. or contains @)
     and ends with special characters (. / - _), and `nxt` starts with a domain-like token,
-    join without a space. Otherwise join with a space.
+    join without a space. RTL text keeps a space after a hyphen.
+    Otherwise join with a space.
     """
     if not prev or not nxt:
         return f"{prev}{nxt}" if not prev or not nxt else f"{prev} {nxt}"
+
+    if prev.endswith(("-", SOFT_HYPHEN)) and (_rtl(prev) or _rtl(nxt)):
+        return f"{prev} {nxt}"
 
     # Don't join if nxt starts with uppercase letter (likely a new sentence)
     if nxt and nxt[0].isupper():
@@ -323,14 +364,15 @@ def join_lines(texts: list[str]) -> str:
     A hyphen at a line end (extraction marks it as a soft hyphen) is a word break when the
     next line goes on in lowercase: "de-" + "pendent" is "dependent". Otherwise it is part
     of the word and stays: "ResNet-" + "34." is "ResNet-34.", "well-" + "Known" is
-    "well-Known". Wrapped URLs and emails go through join_wrapped.
+    "well-Known". RTL lines keep their word boundaries. Wrapped URLs and emails go
+    through join_wrapped.
     """
     out = ""
     for t in texts:
         t = t.strip()
         if not t:
             continue
-        if out and _ends_hyphenated(out):
+        if out and _ends_hyphenated(out) and not (_rtl(out) or _rtl(t)):
             stem = out.rstrip()[:-1]
             if _is_url_like(out.split()[-1]):
                 # A wrapped URL keeps its hyphen: a URL is not hyphenated by typesetting
@@ -361,7 +403,7 @@ def visual_lines(texts: list[str]) -> list[str]:
         if not t:
             continue
         prev = out[-1] if out else ""
-        if prev.endswith(SOFT_HYPHEN):
+        if prev.endswith(SOFT_HYPHEN) and not (_rtl(prev) or _rtl(t)):
             out[-1] = prev[:-len(SOFT_HYPHEN)] + t
         elif prev and (join_wrapped(prev, t) == prev + t
                        or (URL_TAIL.search(prev) and URL_REST.match(t))):
