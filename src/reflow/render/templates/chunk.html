@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <base href="../">
 <title>{{ title }}: pages {{ chunk.page_range }}</title>
-<link rel="stylesheet" href="assets/viewer.css">
+<link rel="stylesheet" href="assets/viewer.css{% if version %}?v={{ version }}{% endif %}">
+<script src="assets/viewer.js{% if version %}?v={{ version }}{% endif %}" defer></script>
 </head>
 <body>
 <a class="skip" href="chunks/{{ '%04d' % chunk.number }}.html#content">Skip to content</a>
