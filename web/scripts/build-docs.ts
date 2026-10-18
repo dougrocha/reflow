@@ -1,20 +1,25 @@
-// Convert the sample PDFs with the reflow CLI into public/docs/<slug>/ and copy each PDF
+// Convert the sample PDFs with the reflow CLI into .reflow/<slug>/ (DATA_ROOT, gitignored: the
+// whole conversion, sidecars and audit included), copy only the public files into
+// public/docs/<slug>/, and copy each PDF
 // to public/pdfs/<slug>.pdf (what the test page links to).
 //
-//   bun scripts/build-docs.ts [--parallel N] [--out DIR] [--pdfs DIR] [slug ...]
+//   bun scripts/build-docs.ts [--parallel N] [--out DIR] [--data DIR] [--pdfs DIR] [slug ...]
 //
 // All documents go through ONE `reflow convert-many` process: up to N (default 2) are converted
 // at once on a single shared worker pool, so the machine is used without oversubscribing it.
 //
 //   --parallel N   documents converted at the same time (default 4)
-//   --out DIR      where the converted sites go (default web/public/docs; env REFLOW_DOCS_OUT)
+//   --out DIR      where the public files go (default web/public/docs; env REFLOW_DOCS_OUT)
+//   --data DIR     DATA_ROOT, where the whole conversion goes (default web/.reflow; env
+//                  REFLOW_DATA_ROOT; with a custom --out, default <parent of --out>/.reflow)
 //   --pdfs DIR     where the PDF copies go (default web/public/pdfs; env REFLOW_PDFS_OUT;
 //                  with a custom --out, default <parent of --out>/pdfs)
 //
 // Env: REFLOW_ENGINE (heuristic | docling | hybrid) and REFLOW_ALT_TEXT are passed to
 // `reflow convert-many` when set; otherwise the CLI defaults apply.
 
-import { copyFile, mkdir } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { copyFile, cp, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { SAMPLE_DOCS } from "../src/docs";
 
@@ -23,6 +28,7 @@ const repo = resolve(web, "..");
 
 let parallel = 4; // measured: 4 builds about 6% faster than 2, for about 0.5 GB more memory
 let outRoot = process.env.REFLOW_DOCS_OUT ?? join(web, "public/docs");
+let dataRoot: string | undefined = process.env.REFLOW_DATA_ROOT;
 let pdfsRoot: string | undefined = process.env.REFLOW_PDFS_OUT;
 const slugs: string[] = [];
 const argv = process.argv.slice(2);
@@ -30,6 +36,7 @@ for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   if (a === "--parallel") parallel = Number(argv[++i]);
   else if (a === "--out") outRoot = argv[++i];
+  else if (a === "--data") dataRoot = argv[++i];
   else if (a === "--pdfs") pdfsRoot = argv[++i];
   else if (a.startsWith("--")) {
     console.error(`unknown option ${a}`);
@@ -44,6 +51,52 @@ outRoot = resolve(outRoot);
 // With a custom output root the PDF copies go next to it, never into the real public/pdfs.
 const customOut = outRoot !== resolve(join(web, "public/docs"));
 pdfsRoot = resolve(pdfsRoot ?? (customOut ? join(dirname(outRoot), "pdfs") : join(web, "public/pdfs")));
+// DATA_ROOT holds what is not served; a custom --out gets its own, never the real web/.reflow.
+const data = resolve(dataRoot ?? (customOut ? join(dirname(outRoot), ".reflow") : join(web, ".reflow")));
+
+// One list of public names, owned by reflow.output. Use the repo's venv when it has one;
+// `uv run --frozen` otherwise, because uv.lock can be stale and a plain `uv run` would sync.
+const venvBin = join(repo, ".venv/bin");
+const reflowCmd = existsSync(join(venvBin, "reflow"))
+  ? [join(venvBin, "reflow")]
+  : ["uv", "run", "--frozen", "--project", repo, "reflow"];
+const pythonCmd = existsSync(join(venvBin, "python"))
+  ? [join(venvBin, "python")]
+  : ["uv", "run", "--frozen", "--project", repo, "python"];
+
+async function publicNames(): Promise<string[]> {
+  const proc = Bun.spawn(
+    [...pythonCmd, "-c", "from reflow.output import PUBLIC_NAMES; print(*sorted(PUBLIC_NAMES))"],
+    { cwd: repo, stdout: "pipe", stderr: "inherit" },
+  );
+  const text = await new Response(proc.stdout).text();
+  if ((await proc.exited) !== 0) throw new Error("could not read PUBLIC_NAMES from reflow.output");
+  return text.trim().split(/\s+/).filter(Boolean);
+}
+
+// Replace public/docs/<slug> with only the public names of the conversion, swapping the folder
+// in at the end so the site never sees a half-copied document.
+async function publish(from: string, to: string, names: string[]) {
+  const staging = `${to}.new`;
+  await rm(staging, { recursive: true, force: true });
+  await mkdir(staging, { recursive: true });
+  for (const name of names) {
+    if (existsSync(join(from, name))) await cp(join(from, name), join(staging, name), { recursive: true });
+  }
+  await rm(to, { recursive: true, force: true });
+  await rename(staging, to);
+}
+
+// The source-PDF audit, for every sample, converted or not. A failed check exits 1 with the
+// report on stdout, which is still the report; only an empty stdout is an error.
+async function audit(pdf: string, dest: string) {
+  const proc = Bun.spawn([...reflowCmd, "audit", pdf, "--json"], { cwd: repo, stdout: "pipe", stderr: "pipe" });
+  const out = await new Response(proc.stdout).text();
+  await proc.exited;
+  if (!out.trim().startsWith("{")) throw new Error((await new Response(proc.stderr).text()).trim() || "no report");
+  await mkdir(dirname(dest), { recursive: true });
+  await writeFile(dest, out);
+}
 
 const only = new Set(slugs);
 const unknown = slugs.filter((s) => !SAMPLE_DOCS.some((d) => d.slug === s));
@@ -55,13 +108,16 @@ const docs = SAMPLE_DOCS.filter((d) => only.size === 0 || only.has(d.slug));
 
 await mkdir(outRoot, { recursive: true });
 await mkdir(pdfsRoot, { recursive: true });
+await mkdir(data, { recursive: true });
 
 // `reflow convert` builds each output beside its folder and swaps it in only on success, so
-// the site never sees a half-built document and a failed one keeps its previous output.
+// the data folder never holds a half-built document and a failed one keeps its previous output.
+// Each finished document is then copied, public names only, into public/docs.
 const jobs = docs.map((d) => ({
   doc: d,
   src: join(repo, "samples", d.source),
-  out: join(outRoot, d.slug),
+  out: join(data, d.slug),
+  site: join(outRoot, d.slug),
 }));
 const byOut = new Map(jobs.map((j) => [j.out, j]));
 
@@ -69,6 +125,7 @@ for (const j of jobs) await copyFile(j.src, join(pdfsRoot, `${j.doc.slug}.pdf`))
 
 let failed = 0;
 const settled = new Set<string>();
+const publishing: Promise<void>[] = [];
 
 function fail(j: (typeof jobs)[number]) {
   failed++;
@@ -76,7 +133,11 @@ function fail(j: (typeof jobs)[number]) {
 }
 
 if (jobs.length) {
-  const args = ["uv", "run", "--project", repo, "reflow", "convert-many"];
+  const names = await publicNames();
+  // A conversion refuses an output folder that holds files it did not write; audit.json is
+  // written after it, so clear the old one first.
+  for (const j of jobs) await rm(join(j.out, "audit.json"), { force: true });
+  const args = [...reflowCmd, "convert-many"];
   for (const j of jobs) args.push(j.src, j.out);
   args.push("--max-docs", String(parallel));
   if (process.env.REFLOW_ENGINE) args.push("--engine", process.env.REFLOW_ENGINE);
@@ -95,6 +156,14 @@ if (jobs.length) {
     if (!j || settled.has(j.out) || (status !== "ok" && status !== "FAILED")) return;
     settled.add(j.out);
     if (status === "FAILED") fail(j);
+    else {
+      publishing.push(
+        publish(j.out, j.site, names).catch((e) => {
+          fail(j);
+          console.error(String(e));
+        }),
+      );
+    }
   }
   const reader = proc.stdout.getReader();
   for (;;) {
@@ -109,8 +178,23 @@ if (jobs.length) {
   }
   if (buffer) handle(buffer);
   await proc.exited;
+  await Promise.all(publishing);
   // A document that never reported (the process died) counts as failed.
   for (const j of jobs) if (!settled.has(j.out)) fail(j);
+
+  // The source audit of every requested sample, converted or not (a few at a time).
+  const queue = [...jobs];
+  await Promise.all(
+    Array.from({ length: Math.min(parallel, queue.length) }, async () => {
+      for (let j = queue.shift(); j; j = queue.shift()) {
+        try {
+          await audit(j.src, join(j.out, "audit.json"));
+        } catch (e) {
+          console.error(`!! ${j.doc.slug}: audit failed: ${String(e)}`);
+        }
+      }
+    }),
+  );
 }
 
 if (failed) {

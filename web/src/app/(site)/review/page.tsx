@@ -69,13 +69,18 @@ export default async function ReviewPage() {
         ) : null}
 
         {notConverted.length ? (
-          <Section title="Not converted" description="These PDFs have no transcript yet. Convert one with the command shown.">
+          <Section title="Not converted" description="These PDFs have no transcript yet. Convert one with the command shown, or read what the source PDF check found.">
             <ul role="list" className="grid gap-2">
               {notConverted.map((d) => (
                 <li key={d.slug} className="flex flex-col gap-2 rounded-lg px-4 py-3 ring-1 ring-foreground/10 sm:flex-row sm:items-center sm:justify-between">
-                  <Link href={`/docs/${d.slug}`} className="font-medium text-link underline decoration-link/40 underline-offset-4 hover:decoration-link">
-                    {d.title}
-                  </Link>
+                  <span className="flex flex-wrap items-baseline gap-x-3">
+                    <Link href={`/docs/${d.slug}`} className="font-medium text-link underline decoration-link/40 underline-offset-4 hover:decoration-link">
+                      {d.title}
+                    </Link>
+                    <Link href={`/docs/${d.slug}#audit`} className="type-small text-link underline decoration-link/40 underline-offset-4 hover:decoration-link">
+                      Source audit<span className="sr-only"> for {d.title}</span>
+                    </Link>
+                  </span>
                   <code className="self-start rounded-md bg-muted px-1.5 py-0.5 type-mono sm:self-auto">bun run docs:build {d.slug}</code>
                 </li>
               ))}
