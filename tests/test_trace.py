@@ -133,3 +133,15 @@ def test_analyze_trace_records_lines_split_and_gutters():
     assert recorded["split"] == SPLIT_NAMES[SPLIT_COLUMNS]
     assert recorded["gutters"] == [[272.0, 330.0]]
     assert any("reading order: columns (clean gutters)" in n.attrs.get("why", []) for n in nodes)
+
+
+def test_a_callout_label_between_a_hyphenated_line_and_its_word_does_not_split_the_paragraph():
+    # p17 p94: "...your standard de-" / CAUTION / "duction may be limited."
+    from reflow.analyze.layout import make_blocks
+    lines = [line(100, "If you can be claimed as a dependent, your standard de-", size=8.0),
+             line(115, "CAUTION", size=4.4, width=24.0),
+             line(112, "duction may be limited. See Standard Deduction.", size=8.0)]
+    blocks = make_blocks(lines)
+    assert [b.text for b in blocks] == [
+        "If you can be claimed as a dependent, your standard deduction may be limited. "
+        "See Standard Deduction.", "CAUTION"]
