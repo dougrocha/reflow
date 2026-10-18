@@ -9,9 +9,7 @@
     {"contains_in_order": ["Pass-through entities", "Payroll taxes", "Peace Corps allowances", "Decedent’s unrecovered", "Prepaid:", "Qualifying child", "Relief fund contributions", "Retirement savings"]},
     {"same_block": [["Payment of estimated tax", "43"]]},
     {"separate_blocks": [["Losses 23", "Patents:"]]},
-    {"xfail": "The index section letters Q and R are headings now (9 pt bold, larger than the index entries), but they come out at level 4 with the other index letters on pages 136 to 139. The image has them at level 2 or 3; levels come from the document-wide style ranking, not from this rule.",
-     "heading": {"text": "R", "levels": [2, 3]}},
-    {"xfail": "The index section letter Q is a heading now, at level 4 with the other index letters on pages 136 to 139; the image has it at level 2 or 3. See the note on R.",
-     "heading": {"text": "Q", "levels": [2, 3]}}
+    {"heading": {"text": "R", "levels": [2, 3]}},
+    {"heading": {"text": "Q", "levels": [2, 3]}}
   ]
 }

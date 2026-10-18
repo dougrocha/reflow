@@ -439,3 +439,68 @@ def test_a_chapter_numeral_with_body_text_under_it_is_not_joined():
     numeral = Block([line(100, "10.", size=18.0, bold=True, x0=42.0, width=20)])
     text = Block([line(123, "This chapter discusses the standard deduction.", size=8.0, x0=42.0)])
     assert len(joined([numeral, text], body=8.0)) == 2
+
+
+# --- L7: #22, #24, #28 ---------------------------------------------------------------------
+
+def test_a_part_title_stacked_in_a_narrow_column_is_a_heading():
+    # p17 p94: "Standard / Deduction, / Itemized / Deductions, and / Other / Deductions" at 17.5 pt
+    words = ["Standard", "Deduction,", "Itemized", "Deductions, and", "Other", "Deductions"]
+    title = Block([line(100 + 24 * i, w, size=17.5, width=120.0) for i, w in enumerate(words)])
+    assert len(title.lines) > 3
+    assert heading([title], body=8.0) == (17.5, False)
+
+
+def test_a_long_run_of_large_prose_lines_is_not_a_stacked_title():
+    prose = Block([line(100 + 24 * i, "a sentence of twelve words set in large type for a pull",
+                        size=17.5) for i in range(5)])
+    assert heading([prose], body=8.0) is None
+
+
+def test_a_bold_sentence_alone_over_a_regular_paragraph_is_a_heading():
+    # p17 p130: "Ways to check on the status of your refund." over a regular-weight list
+    sub = Block([line(100, "Ways to check on the status of", size=8.0, bold=True, width=124.0),
+                 line(110, "your refund.", size=8.0, bold=True, width=60.0)])
+    under = Block([line(124, "Go to IRS.gov/Refunds.", size=8.0, width=200.0)])
+    assert heading([sub, under], body=8.0) == (8.0, True)
+
+
+def test_a_bold_sentence_over_bold_text_or_filling_its_line_is_not_a_heading():
+    sub = Block([line(100, "Ways to check on the status of your refund.", size=8.0, bold=True)])
+    also_bold = Block([line(112, "Go to IRS.gov/Refunds.", size=8.0, bold=True)])
+    assert heading([sub, also_bold], body=8.0) is None
+    two = Block([line(100, "This is the first sentence. This is the second one.", size=8.0, bold=True)])
+    under = Block([line(112, "Body text follows here.", size=8.0)])
+    assert heading([two, under], body=8.0) is None
+    last = Block([line(100, "A bold sentence that is the last block.", size=8.0, bold=True)])
+    assert heading([last], body=8.0) is None
+
+
+def test_a_numbered_title_in_capitals_a_size_under_the_body_is_a_heading():
+    # naca p2: "1. FUNDAMENTAL AND DERIVED UNITS" at 8.8 pt in a document whose body is 10.3 pt
+    title = Block([line(100, "1. FUNDAMENTAL AND DERIVED UNITS", size=8.8, x0=248.0, width=185.0)])
+    wide = Block([line(60, "AERONAUTIC SYMBOLS", size=10.7, x0=276.0, width=128.0)])
+    side = Block([line(300, "Weight=mg", size=8.8, x0=150.0, width=380.0)])
+    assert heading([title, wide, side], body=10.3) == (8.8, False)
+    plain = Block([line(100, "FUNDAMENTAL AND DERIVED UNITS", size=8.8, x0=248.0, width=185.0)])
+    assert heading([plain, wide, side], body=10.3) is None
+
+
+def test_index_letters_take_the_level_below_the_index_heading_capped_at_3():
+    from reflow.analyze.layout import fix_heading_levels
+    from reflow.model import Node, Role
+    # the index letters share the entries' style (h5) in the document-wide ranking
+    nodes = [Node(Role.H2, page=1, text="Rights"), Node(Role.H3, page=1, text="Help"),
+             Node(Role.H5, page=1, text="Index"),
+             Node(Role.H5, page=2, text="B", attrs={"index_letter": True}),
+             Node(Role.H5, page=2, text="C", attrs={"index_letter": True})]
+    fix_heading_levels(nodes)
+    assert [n.role for n in nodes[3:]] == [Role.H3, Role.H3]
+
+
+def test_a_single_letter_heading_without_an_index_marker_keeps_the_stack_level():
+    from reflow.analyze.layout import fix_heading_levels
+    from reflow.model import Node, Role
+    nodes = [Node(Role.H2, page=1, text="Index"), Node(Role.H4, page=1, text="B")]
+    fix_heading_levels(nodes)
+    assert nodes[1].role == Role.H3

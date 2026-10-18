@@ -1444,8 +1444,15 @@ def make_blocks(lines: list[Line], counts: Counter[tuple[int, float]] | None = N
     blocks: list[Block] = []
     prev_text = ""
     row_open = False  # the block is a worksheet line item, and its band goes on
-    for line in lines:
+    held: Block | None = None  # a callout label that fell inside a word split by its hyphen
+    for pos, line in enumerate(lines):
         if not line.text.strip():
+            continue
+        if (held is None and blocks and CALLOUT_LABEL.match(line.text.strip())
+                and _ends_hyphenated(blocks[-1].lines[-1].text) and pos + 1 < len(lines)
+                and lines[pos + 1].text.strip()[:1].islower()):
+            held = Block([line], why="a callout label between a hyphenated line and its word: "
+                          "set after the paragraph")
             continue
         if id(line) in labels:
             label = labels[id(line)]
@@ -1482,7 +1489,12 @@ def make_blocks(lines: list[Line], counts: Counter[tuple[int, float]] | None = N
         if reason is None:
             blocks[-1].lines.append(line)
         else:
+            if held is not None:
+                blocks.append(held)
+                held = None
             blocks.append(Block([line], why=reason, marker=marker))
+    if held is not None:
+        blocks.append(held)
     for b in blocks:
         if b.label is not None and b.label.isdigit() and len(b.lines) == 1:
             b.label = None  # a number with no text beside it is a paragraph of its own
@@ -1990,13 +2002,56 @@ def _is_form_step_label(block: Block, blocks: list[Block]) -> bool:
                and b.bbox[3] > top for b in blocks)
 
 
+NUMBERED_CAPS = re.compile(r"^\d{1,2}\.\s+[A-Z][A-Z ,&'-]+$")
+NUMBERED_CAPS_SCALE = 0.8  # of the body size
+STACKED_TITLE_SCALE = 1.5  # a part title is set at least this much larger than the body text
+STACKED_TITLE_LINES = 8
+STACKED_TITLE_WORDS = 3  # words per line, on average: a title wraps in a narrow column, prose does not
+
+
+def _is_stacked_title(block: Block, body: float) -> bool:
+    """A title set large in a narrow column, so that it runs over many short lines ("Standard /
+    Deduction, / Itemized / Deductions, and / Other / Deductions" under "Part Three."). Display
+    type that big is a title, not a paragraph; prose would not be set in lines of a word or two."""
+    if block.size < body * STACKED_TITLE_SCALE or len(block.lines) > STACKED_TITLE_LINES:
+        return False
+    if len(block.text) > HEADING_MAX_CHARS or any(l.size != block.size for l in block.lines):
+        return False
+    return len(block.text.split()) <= STACKED_TITLE_WORDS * len(block.lines)
+
+
+def _is_standalone_bold_sentence(block: Block, blocks: list[Block]) -> bool:
+    """A subheading that is one bold sentence ("Ways to check on the status of your refund."):
+    the whole block is bold, and the block under it is set in the regular weight, apart from it.
+    A bold lead-in that runs on into its paragraph shares a line with regular type, so its line
+    is not bold and the block is not either; a bold item of a list or a sentence that goes on
+    below is not a subheading."""
+    text = block.text.strip()
+    if (not text.endswith(".") or block.item or block.marker is not None or block.entry
+            or len(block.lines) > 2 or not text[:1].isupper() or len(text.split()) < 3
+            or re.search(r"[.!?]\s", text) or _fills_line(block, blocks)):
+        return False
+    idx = next((k for k, b in enumerate(blocks) if b is block), None)
+    if idx is None or idx + 1 >= len(blocks):
+        return False
+    under = blocks[idx + 1]
+    head = under.first.text.strip()[:1]
+    return (not any(l.bold for l in under.lines) and under.size >= block.size - 0.5
+            and bool(head) and not head.islower()
+            and under.first.top >= block.lines[-1].top
+            and under.first.x0 < block.bbox[2] and block.bbox[0] < under.first.x1)
+
+
 def _is_centred_caps(block: Block, body: float, blocks: list[Block], ruled: Sequence[BBox]) -> bool:
     """A title in capitals on one line at about body size, centred on the text of its page ("AERO-
     NAUTIC SYMBOLS" over a symbols table): a section title, not a paragraph. A line in a ruled box
     is a label of the box, not a title."""
     if len(block.lines) != 1 or len(block.text.split()) < 2 or len(block.text) > BOLD_HEADING_MAX_CHARS:
         return False
-    if block.size < body - 0.5 or not block.text.isupper() or any(_inside(block.bbox, box) for box in ruled):
+    # A numbered title ("1. FUNDAMENTAL AND DERIVED UNITS") is set a size under the title of the
+    # page, and the body size of a document is the size of its long lines, so it may be smaller.
+    floor = body * NUMBERED_CAPS_SCALE if NUMBERED_CAPS.match(block.text.strip()) else body - 0.5
+    if block.size < floor or not block.text.isupper() or any(_inside(block.bbox, box) for box in ruled):
         return False
     x0 = min(b.bbox[0] for b in blocks)
     x1 = max(b.bbox[2] for b in blocks)
@@ -2011,7 +2066,8 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
     text = block.text
     if block.label is not None:
         return None, "a worksheet line number: a list item, not a heading"
-    if len(block.lines) > 3 and not _is_form_step_label(block, blocks):
+    if (len(block.lines) > 3 and not _is_form_step_label(block, blocks)
+            and not _is_stacked_title(block, body)):
         return None, "more than 3 lines"
     if not text:
         return None, "no text"
@@ -2048,7 +2104,7 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
     if block.size >= body * HEADING_SCALE and len(text) <= HEADING_MAX_CHARS:
         return (block.size, block.bold), f"{block.size:g} pt is {block.size / body:.2f}× body text ({body:g} pt)"
     if (block.bold and block.size >= body - 0.5 and len(text) <= BOLD_HEADING_MAX_CHARS
-            and not text.endswith((".", ",", ";"))):
+            and (not text.endswith((".", ",", ";")) or _is_standalone_bold_sentence(block, blocks))):
         if block.size < body and not text.isupper():  # capitals are a section title, not an entry
             return None, f"bold but smaller than body text ({block.size:g} pt): an index entry"
         return (block.size, True), f"bold, short, at body size ({block.size:g} pt)"
@@ -2240,13 +2296,21 @@ def fix_heading_levels(nodes: list[Node]) -> None:
     h1 title). So natural levels 2, 3, 5, 5 come out as h2, h3, h4, h4.
     """
     stack: list[int] = []
+    index_level: int | None = None  # the natural level of the nearest "Index" heading
     for node in nodes:
         if node.role not in HEADING_ROLES:
             continue
         if node.role == Role.H1:  # the title, from choose_title
             stack = []
+            index_level = None
             continue
         natural = max(HEADING_ROLES.index(node.role) + 1, 2)
+        if node.text.strip().lower() == "index":
+            index_level = natural
+        elif node.attrs.get("index_letter") and index_level is not None:
+            # The section letters of an index sit under its heading, one level down at most
+            # to the third: the document-wide size ranking puts them with the entries.
+            natural = min(index_level + 1, 3)
         while stack and stack[-1] >= natural:
             stack.pop()
         stack.append(natural)
@@ -2936,6 +3000,8 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
     if style:
         attrs["font_size"] = style[0]
         attrs["style_level"] = levels[style]  # before fix_heading_levels normalizes it
+        if _is_index_letter(block, blocks):
+            attrs["index_letter"] = True  # its level comes from the "Index" heading (see fix_heading_levels)
     if role == Role.LI:
         # The nesting of items reads each item's first line: its indent and size (see _nest_items)
         attrs["size"] = block.size
