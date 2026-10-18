@@ -14,7 +14,7 @@ import pytest
 
 from corpus import Corpus, load_specs
 
-pytestmark = [pytest.mark.golden, pytest.mark.slow]
+pytestmark = pytest.mark.golden
 
 # Share of xfail pages that carry at least one review item on that page. The aim is 0.80, but
 # weights alone reach 10 of 15 pages (66.7%): the other five have no signal at all, so they
