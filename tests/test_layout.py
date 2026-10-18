@@ -1,6 +1,6 @@
 from conftest import make_text_pdf
 from reflow.analyze.layout import (PUA_BULLETS, Block, analyze, choose_title, join_lines,
-                                   join_wrapped, marker_of, visual_lines)
+                                   join_wrapped, marker_of, visual_lines, worksheet_rows)
 from reflow.extract import SOFT_HYPHEN, PageContent, extract_pages
 from reflow.model import Role
 
@@ -1405,3 +1405,68 @@ def test_a_wrapped_page_reference_does_not_lead_a_list(tmp_path):
     heads = [n.children[0].attrs.get("marker") for n in nodes if n.role == Role.LIST]
     assert "462." not in heads
     assert any(n.role == Role.P and "462. Moreover" in (n.text or "") for n in nodes)
+
+
+def test_a_chained_label_is_a_chain_of_markers():
+    m = marker_of("(a)(1) The Judicial Conference")
+    assert m.text == "(a)(1)" and m.kind == "alpha" and m.value == 1
+    assert (m.inner.kind, m.inner.value) == ("num", 1)
+    m = marker_of("(A)(i) the work counsel has done")
+    assert m.text == "(A)(i)" and (m.inner.kind, m.inner.value) == ("roman", 1)
+    assert marker_of("(d)(i) If the property").inner.kind == "roman"
+
+
+def test_chained_labels_open_the_outer_item_with_the_inner_nested(tmp_path):
+    nodes = layout(tmp_path, [[
+        body(100, "(a)(1) The first rule applies."),
+        body(112, "(2) The second rule applies."),
+        body(124, "(b) The third rule applies."),
+        body(136, "(c)(1) The fourth rule applies."),
+    ]])
+    (lst,) = [n for n in nodes if n.role == Role.LIST]
+    assert [c.attrs["marker"] for c in lst.children] == ["(a)", "(b)", "(c)"]
+    assert lst.children[0].text == ""
+    inner = [c for c in lst.children[0].children if c.role == Role.LIST][0]
+    assert [(c.attrs["marker"], c.text) for c in inner.children] == [
+        ("(1)", "The first rule applies."), ("(2)", "The second rule applies.")]
+    assert [c.attrs["marker"] for c in lst.children[2].children[0].children] == ["(1)"]
+
+
+def test_a_lone_legal_label_is_an_item_in_a_legal_text(tmp_path):
+    run = [body(100 + 12 * i, f"({i + 1}) Rule number {i + 1} applies.") for i in range(31)]
+    lone = [body(560, "(c) INITIAL ORDER. After the conference, the court enters it.")]
+    nodes = layout(tmp_path, [run + lone])
+    assert [n.role for n in nodes] == [Role.LIST]
+    assert nodes[0].children[-1].attrs["marker"] == "(c)"
+    # the same label in a text with no legal items stays a paragraph
+    nodes = layout(tmp_path, [[body(100, "A paragraph that stands alone."), *lone]])
+    assert [n.role for n in nodes] == [Role.P, Role.P]
+
+
+def test_a_worksheet_answer_stays_with_its_lettered_row(tmp_path):
+    nodes = layout(tmp_path, [[
+        (72, 100, 10, "A. Enter the total amount from box 5"),
+        (84, 112, 10, "of all your forms. ......"),
+        (300, 112, 10, "A. $1,500"),
+        (72, 130, 10, "Note: A note stops the row."),
+        (72, 148, 10, "B. Multiply line A by 50%"),
+        (300, 148, 10, "B."),
+        (340, 148, 10, "750"),
+        (72, 166, 10, "C. Add lines A and B ......"),
+        (300, 166, 10, "C. $2,250"),
+    ]])
+    texts = [n.text for n in nodes if n.role == Role.P]
+    assert any("of all your forms. ...... $1,500" in t for t in texts)
+    assert any(t.startswith("B. Multiply line A by 50%") and t.endswith("750") for t in texts)
+    assert any(t.startswith("C. Add") and t.endswith("$2,250") for t in texts)
+    assert "Note: A note stops the row." in texts
+
+
+def test_lettered_lines_without_answer_boxes_are_not_a_worksheet(tmp_path):
+    pages = list(extract_pages(make_text_pdf(tmp_path / "t.pdf", [[
+        (72, 100, 10, "A. Introduction to the plan"),
+        (72, 118, 10, "B. Scope of the plan"),
+        (72, 136, 10, "C. Cost of the plan"),
+    ]])))
+    _, labels, members = worksheet_rows(pages[0].lines)
+    assert labels == {} and members == set()
