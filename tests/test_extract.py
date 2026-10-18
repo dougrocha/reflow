@@ -271,6 +271,12 @@ def test_ocr_run_boxes_do_not_add_spaces_inside_words(tmp_path):
         "BT 3 Tr /F1 6.5 Tf 77.3755 700 Td (ecause) Tj ET"])) == ["Because"]
 
 
+def test_a_raised_letter_stays_attached_to_its_abbreviation(tmp_path):
+    assert _texts(_raw_pdf(tmp_path, [
+        "BT /F1 9 Tf 72 700 Td (LPG) Tj ET",
+        "BT /F1 6 Tf 91.375 703 Td (i) Tj ET"])) == ["LPGi"]
+
+
 def _raw_pdf(tmp_path, ops):
     """One page with the given content-stream operators, in Helvetica as /F1."""
     pdf = pikepdf.new()
