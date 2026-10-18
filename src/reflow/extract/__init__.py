@@ -35,6 +35,8 @@ from reflow.model import BBox
 SEGMENT_GAP = 1.5
 # Characters on each side of a gap that are sampled for the run's letter spacing.
 TRACK_WINDOW = 4
+# A gap, in font sizes, between two runs on one line that is a word space (see _run_break_is_space).
+RUN_SPACE = 0.15
 # A character overlapping the current line vertically by less than this fraction of
 # its height starts a new line, even when pdfium didn't insert a line break.
 MIN_LINE_OVERLAP = 0.3
@@ -108,6 +110,7 @@ class _Char:
     run: int | None  # the text object (one show operator) this character belongs to
     angle: float = 0.0  # the baseline's direction in [0, 2π), counter-clockwise from the x axis
     ink: float = 1.0  # the glyphs' darkness on white (see _ink)
+    invisible: bool = False  # render mode 3, usually an OCR text layer
 
 
 def program_style(data: bytes) -> tuple[int | None, bool]:
@@ -409,6 +412,7 @@ class _Run(NamedTuple):
     rotated: bool
     size: float
     ink: float
+    invisible: bool
 
 
 def _chars(page: pdfium.PdfPage, glyphs: _GlyphNames | None = None,
@@ -446,7 +450,8 @@ def _chars(page: pdfium.PdfPage, glyphs: _GlyphNames | None = None,
         font, bold, italic = fonts.lookup(textpage, i, matrix, obj)
         angle = displayed_angle(_char_angle(textpage, i, matrix), rotation)
         return _Run(font, bold, italic, angle, min(angle, 2 * math.pi - angle) > 0.05,
-                    _font_size(textpage, i, matrix), _ink(obj) if obj else 1.0)
+                    _font_size(textpage, i, matrix), _ink(obj) if obj else 1.0,
+                    bool(obj) and pdfium_c.FPDFTextObj_GetTextRenderMode(obj) == 3)
 
     try:
         space = False
@@ -510,6 +515,7 @@ def _chars(page: pdfium.PdfPage, glyphs: _GlyphNames | None = None,
                     size=info.size, bold=info.bold, italic=info.italic, font=info.font,
                     space_before=space, unicode_error=unicode_error and letters is None,
                     rotated=info.rotated, run=run, angle=info.angle, ink=info.ink,
+                    invisible=info.invisible,
                 )
                 space = False
                 prev_ch = piece
@@ -571,6 +577,28 @@ def _tracking(chars: list[_Char | None], i: int) -> float:
         if gap >= -0.5 * max(a.size, b.size, 1.0):
             gaps.append(gap)
     return max(median(gaps), 0.0) if gaps else 0.0
+
+
+def _run_break_is_space(prev: _Char, c: _Char) -> bool:
+    """Whether two characters on one line, drawn by different text objects (runs), are
+    separated by a word space. A run starts at its own position, so a space the author typed
+    can fall between two runs of differing style (a bold or tracked label), and the gap is then
+    the space alone. Within one run the gap is set by the font and tracking, and the gap
+    between runs has no tracking, so a gap of RUN_SPACE font sizes or more is a space.
+    Invisible OCR runs have approximate boxes that can leave such gaps inside a word;
+    preserve their text layer's spacing instead. A smaller, vertically shifted run is a
+    superscript or subscript attached to its neighbour, not another word. Infer word spaces
+    only between letters, numbers or combining marks, not punctuation, leaders or operators."""
+    if prev.run is None or c.run is None or prev.run == c.run or prev.rotated or c.rotated:
+        return False
+    if prev.invisible or c.invisible:
+        return False
+    size = max(c.size, prev.size, 1.0)
+    if min(c.size, prev.size) <= 0.8 * size and abs(c.bottom - prev.bottom) > 0.15 * size:
+        return False
+    if any(unicodedata.category(ch)[0] not in "LMN" for ch in (prev.ch[-1], c.ch[0])):
+        return False
+    return c.x0 - prev.x1 > RUN_SPACE * size
 
 
 def _starts_new_line(cur: list[_Char], c: _Char, tracking: float | Callable[[], float] = 0.0,
@@ -700,6 +728,8 @@ def page_lines(page: pdfium.PdfPage, number: int, glyphs: _GlyphNames | None = N
             c.space_before = True  # pdfium broke the line mid-row (e.g. after a superscript)
         if cur and _ends_marker(cur[-1], c):
             c.space_before = True
+        if cur and not c.space_before and _run_break_is_space(cur[-1], c):
+            c.space_before = True  # a word space between two runs of differing style
         broke = False
         if cur:
             top, bottom = min(top, c.top), max(bottom, c.bottom)
