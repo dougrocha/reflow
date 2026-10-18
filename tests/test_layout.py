@@ -1,5 +1,6 @@
 from conftest import make_text_pdf
-from reflow.analyze.layout import PUA_BULLETS, analyze, choose_title, join_lines, join_wrapped, marker_of
+from reflow.analyze.layout import (PUA_BULLETS, Block, analyze, choose_title, join_lines,
+                                   join_wrapped, marker_of, visual_lines)
 from reflow.extract import SOFT_HYPHEN, PageContent, extract_pages
 from reflow.model import Role
 
@@ -19,6 +20,48 @@ def body(top, text):
 def test_join_lines_rejoins_hyphenated_words():
     assert join_lines(["residual learn" + SOFT_HYPHEN, "ing works"]) == "residual learning works"
     assert join_lines(["one", " two "]) == "one two"
+
+
+def test_wrapped_rtl_lines_read_top_to_bottom():
+    for first, second in [("هل أنت معرض", "للخطر؟"), ("האם אתה", "בסיכון?")]:
+        block = Block([_span(80, 180, 112, second), _span(40, 180, 100, first)])
+        assert block.text == f"{first} {second}"
+        assert join_lines([first, second]) == f"{first} {second}"
+
+
+def test_arabic_fragments_on_one_row_read_right_to_left():
+    block = Block([
+        _span(421.03, 500.36, 93.96, "ّض للخطر؟", size=24.2),
+        _span(493.92, 577.74, 93.96, "هل أنت معر", size=24.2),
+    ])
+    assert block.text == "هل أنت معرض للخطر؟"
+
+
+def test_rtl_row_keeps_spaces_and_attached_diacritics():
+    block = Block([
+        _span(40, 100, 100, "عربي"),
+        _span(99, 180, 100, "نَص"),
+        _span(80, 180, 112, "في السطر التالي"),
+    ])
+    assert block.text == "نَص عربي في السطر التالي"
+
+
+def test_rtl_line_end_hyphens_do_not_join_words():
+    assert join_lines(["هل أنت-", "معرض للخطر؟"]) == "هل أنت- معرض للخطر؟"
+    assert join_lines(["هل أنت" + SOFT_HYPHEN, "معرض للخطر؟"]) == "هل أنت معرض للخطر؟"
+    assert join_lines(["label-", "نص عربي"]) == "label- نص عربي"
+    assert join_wrapped("user@example.", "نص عربي") == "user@example. نص عربي"
+    assert join_wrapped("هذا مثال على رابط في السطر www.example-", "test.com") == (
+        "هذا مثال على رابط في السطر www.example- test.com")
+    assert join_lines(["هذا مثال على رابط في السطر www.example.", "com"]) == (
+        "هذا مثال على رابط في السطر www.example.com")
+    assert visual_lines(["هل أنت" + SOFT_HYPHEN, "معرض للخطر؟"]) == [
+        "هل أنت", "معرض للخطر؟"]
+
+
+def test_english_block_rows_read_top_to_bottom():
+    block = Block([_span(40, 180, 112, "second line"), _span(40, 180, 100, "First line")])
+    assert block.text == "First line second line"
 
 
 def test_line_end_hyphen_joins_a_split_word_only_before_lowercase():
