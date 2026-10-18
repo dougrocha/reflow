@@ -44,6 +44,16 @@ def test_shell_has_one_h1_lang_and_page_markers(tmp_path):
     assert "View original page 1" in index
 
 
+def test_source_title_keeps_its_node_and_escapes_markup(tmp_path):
+    title = Node(Role.H1, page=1, text='Research <results> & "findings"')
+    _, index = write(tmp_path, doc_with([title], pages=1))
+    expected = (f'<p class="title" data-node="{title.id}">'
+                'Research &lt;results&gt; &amp; &#34;findings&#34;</p>')
+    for markup in [index, (tmp_path / "chunks/0001.html").read_text()]:
+        assert expected in markup
+        assert len(re.findall(r"<h1[ >]", markup)) == 1
+
+
 def test_chunks_split_at_sections_and_stay_valid_pages(tmp_path, monkeypatch):
     monkeypatch.setattr(render, "MIN_BYTES", 10)
     doc = doc_with([Node(Role.H2, page=1, text="One"), Node(Role.P, page=1, text="a"),
