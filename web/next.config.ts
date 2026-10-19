@@ -20,7 +20,9 @@ const SECURITY_HEADERS = [
 ];
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // Extra hostnames (e.g. a LAN IP for testing on a phone) that may load dev assets:
+  // REFLOW_DEV_ORIGINS=192.168.0.10,my-host.local bun run dev
+  allowedDevOrigins: process.env.REFLOW_DEV_ORIGINS?.split(",").filter(Boolean) ?? [],
   cacheComponents: true,
   partialPrefetching: true,
   async headers() {
