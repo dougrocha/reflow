@@ -988,7 +988,8 @@ def _lettered_rows(lines: list[Line]) -> list[tuple[list[Line], list[Line]]]:
             stubs = sorted((l for l in lines if not l.rotated and l is not label
                             and label.top - WORKSHEET_ROW_TOL * label.size <= l.top < end
                             and l.x0 > label.x0 + WORKSHEET_STUB_GAP * label.size
-                            and (m := WORKSHEET_STUB.fullmatch(l.text.strip())) and m[1] == letter),
+                            and (m := WORKSHEET_STUB.fullmatch(l.text.strip())) and m[1] == letter
+                            and (not m[2] or WORKSHEET_VALUE.fullmatch(m[2]))),
                            key=lambda l: l.x0)
             if not stubs:
                 boxes.append(None)
