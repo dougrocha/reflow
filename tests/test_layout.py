@@ -1470,3 +1470,16 @@ def test_lettered_lines_without_answer_boxes_are_not_a_worksheet(tmp_path):
     ]])))
     _, labels, members = worksheet_rows(pages[0].lines)
     assert labels == {} and members == set()
+
+
+def test_side_by_side_lettered_columns_are_not_a_worksheet(tmp_path):
+    pages = list(extract_pages(make_text_pdf(tmp_path / "t.pdf", [[
+        (72, 100, 10, "A. Introduction to the topic"),
+        (72, 118, 10, "B. Background and context"),
+        (72, 136, 10, "C. Methods that were used"),
+        (330, 100, 10, "A. Results in summary"),
+        (330, 118, 10, "B. Discussion of results"),
+        (330, 136, 10, "C. Conclusions drawn"),
+    ]])))
+    _, labels, members = worksheet_rows(pages[0].lines)
+    assert labels == {} and members == set()
