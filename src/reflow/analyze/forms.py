@@ -32,6 +32,7 @@ STACK_GAP = 3.0  # lines this close, left-aligned, are one label
 MAX_LABEL_LINES = 3
 GROUP_STEP = 14.0  # stacked checkboxes: the next one starts at most this far below
 LEGEND_GAP = 18.0
+GROUP_ROW_GAP = 24.0  # × box width: same-row checkboxes group when no further apart than this
 MAX_CELL_LABEL = 100  # a cell's text is a label up to this long; more is a paragraph
 MAX_LEFT_LABEL = 80  # a longer line to the left is a sentence about the row, not a label
 MAX_ARIA = 160  # a tooltip longer than this is a paragraph, not a name
@@ -225,7 +226,11 @@ class _Planner:
             members = [boxes.pop(0)]
             for member in members:
                 for w in list(boxes):
-                    same_row = abs(_centre(w.bbox)[1] - _centre(member.bbox)[1]) <= 3
+                    left, right = sorted((w, member), key=lambda v: v.bbox[0])
+                    same_row = (abs(_centre(w.bbox)[1] - _centre(member.bbox)[1]) <= 3
+                                and self.place[w.index] == self.place[member.index]
+                                and right.bbox[0] - left.bbox[2]
+                                <= GROUP_ROW_GAP * max(left.bbox[2] - left.bbox[0], 1))
                     upper, lower = sorted((w, member), key=lambda v: v.bbox[1])
                     stacked = (abs(w.bbox[0] - member.bbox[0]) <= 3
                                and 0 <= lower.bbox[1] - upper.bbox[3] <= GROUP_STEP)
