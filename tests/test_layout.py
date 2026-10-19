@@ -1,5 +1,6 @@
 from conftest import make_text_pdf
-from reflow.analyze.layout import PUA_BULLETS, analyze, choose_title, join_lines, join_wrapped, marker_of
+from reflow.analyze.layout import (PUA_BULLETS, Block, analyze, choose_title, join_lines,
+                                   join_wrapped, marker_of, visual_lines, worksheet_rows)
 from reflow.extract import SOFT_HYPHEN, PageContent, extract_pages
 from reflow.model import Role
 
@@ -19,6 +20,48 @@ def body(top, text):
 def test_join_lines_rejoins_hyphenated_words():
     assert join_lines(["residual learn" + SOFT_HYPHEN, "ing works"]) == "residual learning works"
     assert join_lines(["one", " two "]) == "one two"
+
+
+def test_wrapped_rtl_lines_read_top_to_bottom():
+    for first, second in [("هل أنت معرض", "للخطر؟"), ("האם אתה", "בסיכון?")]:
+        block = Block([_span(80, 180, 112, second), _span(40, 180, 100, first)])
+        assert block.text == f"{first} {second}"
+        assert join_lines([first, second]) == f"{first} {second}"
+
+
+def test_arabic_fragments_on_one_row_read_right_to_left():
+    block = Block([
+        _span(421.03, 500.36, 93.96, "ّض للخطر؟", size=24.2),
+        _span(493.92, 577.74, 93.96, "هل أنت معر", size=24.2),
+    ])
+    assert block.text == "هل أنت معرض للخطر؟"
+
+
+def test_rtl_row_keeps_spaces_and_attached_diacritics():
+    block = Block([
+        _span(40, 100, 100, "عربي"),
+        _span(99, 180, 100, "نَص"),
+        _span(80, 180, 112, "في السطر التالي"),
+    ])
+    assert block.text == "نَص عربي في السطر التالي"
+
+
+def test_rtl_line_end_hyphens_do_not_join_words():
+    assert join_lines(["هل أنت-", "معرض للخطر؟"]) == "هل أنت- معرض للخطر؟"
+    assert join_lines(["هل أنت" + SOFT_HYPHEN, "معرض للخطر؟"]) == "هل أنت معرض للخطر؟"
+    assert join_lines(["label-", "نص عربي"]) == "label- نص عربي"
+    assert join_wrapped("user@example.", "نص عربي") == "user@example. نص عربي"
+    assert join_wrapped("هذا مثال على رابط في السطر www.example-", "test.com") == (
+        "هذا مثال على رابط في السطر www.example- test.com")
+    assert join_lines(["هذا مثال على رابط في السطر www.example.", "com"]) == (
+        "هذا مثال على رابط في السطر www.example.com")
+    assert visual_lines(["هل أنت" + SOFT_HYPHEN, "معرض للخطر؟"]) == [
+        "هل أنت", "معرض للخطر؟"]
+
+
+def test_english_block_rows_read_top_to_bottom():
+    block = Block([_span(40, 180, 112, "second line"), _span(40, 180, 100, "First line")])
+    assert block.text == "First line second line"
 
 
 def test_line_end_hyphen_joins_a_split_word_only_before_lowercase():
@@ -1079,6 +1122,29 @@ def test_a_wrapped_index_entry_is_one_item(tmp_path):
     assert index.children[1].text == "Benefits from previous employer's plan 80"
 
 
+def test_a_wrapped_index_entry_whose_last_word_has_a_leader_is_one_item(tmp_path):
+    # budget p1285: the title wraps, and its last word carries the dot leader and page label on
+    # the line below, at the hanging indent. The leader line is not an entry of its own.
+    entries = [(30, 100, "Nonproliferation, Antiterrorism, Demining, and Related"),
+               (36, 110, "Programs" + "." * 40 + " 777")]
+    entries += [(30, 130 + 10 * k, f"Entry number {k} {40 + k}") for k in range(9)]
+    nodes = layout(tmp_path, [_index(entries)])
+    (index,) = [n for n in nodes if n.role == Role.LIST]
+    assert len(index.children) == 10
+    assert index.children[0].text.startswith(
+        "Nonproliferation, Antiterrorism, Demining, and Related Programs")
+    assert index.children[1].text == "Entry number 0 40"
+
+
+def test_a_leader_line_under_an_entry_with_a_page_label_is_its_own_entry(tmp_path):
+    # The entry above already ends in its page label, so the indented leader line starts a new one.
+    entries = [(30, 100, "Losses 23"), (36, 110, "Programs" + "." * 40 + " 777")]
+    entries += [(30, 130 + 10 * k, f"Entry number {k} {40 + k}") for k in range(9)]
+    nodes = layout(tmp_path, [_index(entries)])
+    items = [c.text for n in nodes if n.role == Role.LIST for c in n.children]
+    assert items[:2] == ["Losses 23", "Programs"]
+
+
 def test_lettered_sub_items_nest_under_their_number(tmp_path):
     # p17 p25: 8. with lettered a./b. indented under it, then 9. with its own a./b.
     nodes = layout(tmp_path, [[
@@ -1339,3 +1405,104 @@ def test_a_wrapped_page_reference_does_not_lead_a_list(tmp_path):
     heads = [n.children[0].attrs.get("marker") for n in nodes if n.role == Role.LIST]
     assert "462." not in heads
     assert any(n.role == Role.P and "462. Moreover" in (n.text or "") for n in nodes)
+
+
+def test_a_chained_label_is_a_chain_of_markers():
+    m = marker_of("(a)(1) The Judicial Conference")
+    assert m.text == "(a)(1)" and m.kind == "alpha" and m.value == 1
+    assert (m.inner.kind, m.inner.value) == ("num", 1)
+    m = marker_of("(A)(i) the work counsel has done")
+    assert m.text == "(A)(i)" and (m.inner.kind, m.inner.value) == ("roman", 1)
+    assert marker_of("(d)(i) If the property").inner.kind == "roman"
+
+
+def test_chained_labels_open_the_outer_item_with_the_inner_nested(tmp_path):
+    nodes = layout(tmp_path, [[
+        body(100, "(a)(1) The first rule applies."),
+        body(112, "(2) The second rule applies."),
+        body(124, "(b) The third rule applies."),
+        body(136, "(c)(1) The fourth rule applies."),
+    ]])
+    (lst,) = [n for n in nodes if n.role == Role.LIST]
+    assert [c.attrs["marker"] for c in lst.children] == ["(a)", "(b)", "(c)"]
+    assert lst.children[0].text == ""
+    inner = [c for c in lst.children[0].children if c.role == Role.LIST][0]
+    assert [(c.attrs["marker"], c.text) for c in inner.children] == [
+        ("(1)", "The first rule applies."), ("(2)", "The second rule applies.")]
+    assert [c.attrs["marker"] for c in lst.children[2].children[0].children] == ["(1)"]
+
+
+def test_a_lone_legal_label_is_an_item_in_a_legal_text(tmp_path):
+    run = [body(100 + 12 * i, f"({i + 1}) Rule number {i + 1} applies.") for i in range(31)]
+    lone = [body(560, "(c) INITIAL ORDER. After the conference, the court enters it.")]
+    nodes = layout(tmp_path, [run + lone])
+    assert [n.role for n in nodes] == [Role.LIST]
+    assert nodes[0].children[-1].attrs["marker"] == "(c)"
+    # the same label in a text with no legal items stays a paragraph
+    nodes = layout(tmp_path, [[body(100, "A paragraph that stands alone."), *lone]])
+    assert [n.role for n in nodes] == [Role.P, Role.P]
+
+
+def test_a_worksheet_answer_stays_with_its_lettered_row(tmp_path):
+    nodes = layout(tmp_path, [[
+        (72, 100, 10, "A. Enter the total amount from box 5"),
+        (84, 112, 10, "of all your forms. ......"),
+        (300, 112, 10, "A. $1,500"),
+        (72, 130, 10, "Note: A note stops the row."),
+        (72, 148, 10, "B. Multiply line A by 50%"),
+        (300, 148, 10, "B."),
+        (340, 148, 10, "750"),
+        (72, 166, 10, "C. Add lines A and B ......"),
+        (300, 166, 10, "C. $2,250"),
+    ]])
+    texts = [n.text for n in nodes if n.role == Role.P]
+    assert any("of all your forms. ...... $1,500" in t for t in texts)
+    assert any(t.startswith("B. Multiply line A by 50%") and t.endswith("750") for t in texts)
+    assert any(t.startswith("C. Add") and t.endswith("$2,250") for t in texts)
+    assert "Note: A note stops the row." in texts
+
+
+def test_lettered_lines_without_answer_boxes_are_not_a_worksheet(tmp_path):
+    pages = list(extract_pages(make_text_pdf(tmp_path / "t.pdf", [[
+        (72, 100, 10, "A. Introduction to the plan"),
+        (72, 118, 10, "B. Scope of the plan"),
+        (72, 136, 10, "C. Cost of the plan"),
+    ]])))
+    _, labels, members = worksheet_rows(pages[0].lines)
+    assert labels == {} and members == set()
+
+
+def test_side_by_side_lettered_columns_are_not_a_worksheet(tmp_path):
+    pages = list(extract_pages(make_text_pdf(tmp_path / "t.pdf", [[
+        (72, 100, 10, "A. Introduction to the topic"),
+        (72, 118, 10, "B. Background and context"),
+        (72, 136, 10, "C. Methods that were used"),
+        (330, 100, 10, "A. Results in summary"),
+        (330, 118, 10, "B. Discussion of results"),
+        (330, 136, 10, "C. Conclusions drawn"),
+    ]])))
+    _, labels, members = worksheet_rows(pages[0].lines)
+    assert labels == {} and members == set()
+
+
+def test_a_chained_outer_label_stays_open_past_a_long_inner_run(tmp_path):
+    nodes = layout(tmp_path, [[
+        body(100, "(a)(1) The first rule applies."),
+        body(112, "(2) The second rule applies."),
+        body(124, "(3) The third rule applies."),
+        body(136, "(4) The fourth rule applies."),
+        body(148, "(b) The fifth rule applies."),
+    ]])
+    (lst,) = [n for n in nodes if n.role == Role.LIST]
+    assert [c.attrs["marker"] for c in lst.children] == ["(a)", "(b)"]
+    inner = [c for c in lst.children[0].children if c.role == Role.LIST][0]
+    assert [c.attrs["marker"] for c in inner.children] == ["(1)", "(2)", "(3)", "(4)"]
+
+
+def test_a_citation_fragment_is_not_promoted_to_a_legal_item(tmp_path):
+    run = [body(100 + 12 * i, f"({i + 1}) Rule number {i + 1} applies.") for i in range(31)]
+    frag = [body(560, "(a) of this section and to any motion filed in the court.")]
+    nodes = layout(tmp_path, [run + frag])
+    items = [c for n in nodes if n.role == Role.LIST for c in n.children]
+    assert all(c.attrs["marker"] != "(a)" for c in items)
+    assert any(n.role == Role.P and n.text.startswith("(a) of this section") for n in nodes)

@@ -1,0 +1,215 @@
+"""Confidence from evidence: the one place that says what a Fact is worth (phase-next U3).
+
+Today `node.confidence` is a constant chosen where the node is built (layout.py's CONF_*,
+docling_layout.CONF_DOCLING, enrich.CONF_LOCAL) and no structural node ever falls under the
+review threshold (#42). Here that constant becomes the engine's *prior*, recorded as a Fact
+so the ledger is complete, and the published confidence is a function of the whole ledger:
+
+    confidence = clamp(prior + Σ CODES[f.code].weight for f in facts, 0, 1)
+
+Per-role thresholds replace the single global review threshold. The registry below is also the
+one source of the review labels and severities, so web/src/lib/review.ts no longer keeps
+its own list: review.json carries `label`.
+
+Calibration (U24) is a test, not a formula: at least 80% of the golden xfail pages must
+carry a review item on that page, and the budget/p17/maricopa item counts must leave the
+single digits. Tune `weight` and `ROLE_THRESHOLD` against that test.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Literal
+
+from reflow.analyze.layout import UNHELD_WHY
+from reflow.model import Document, Fact, Node, Role, Source
+
+Severity = Literal["error", "warning"]
+
+
+@dataclass(frozen=True)
+class CodeSpec:
+    label: str                  # what the review queue shows
+    weight: float               # added to the prior; negative lowers confidence
+    severity: Severity | None   # a review item on its own, regardless of the score
+    # Which scope the code applies to, for the registry test: "node", "page" or "doc".
+    scope: Literal["node", "page", "doc"] = "node"
+
+
+# Every code a Fact may carry. A code absent here is a bug (confidence.apply raises).
+CODES: dict[str, CodeSpec] = {
+    # engine priors (recorded by apply itself, weight 0: the prior is the base)
+    "prior": CodeSpec("Engine prior", 0.0, None),
+    # OCR (#41)
+    "ocr-missing": CodeSpec("Image-only page without OCR", 0.0, "error", "page"),
+    "ocr-page": CodeSpec("Text recognized by OCR", -0.25, None, "page"),
+    "ocr-doc": CodeSpec("Document has image-only pages", 0.0, "error", "doc"),
+    # cross-engine and tag agreement (#43, #58)
+    "order-disagreement": CodeSpec("Reading order disputed by another engine", -0.3,
+                                   "warning", "page"),
+    "role-agreement": CodeSpec("Role confirmed by the tag tree", 0.1, None),
+    "role-disagreement": CodeSpec("Role disputed by the tag tree", -0.3, "warning"),
+    "level-disagreement": CodeSpec("Heading level differs from the bookmarks", -0.2,
+                                   "warning"),
+    "untagged": CodeSpec("No tag covers this block in a tagged document", -0.1, None),
+    "tag-alt": CodeSpec("Alt text taken from the PDF tags", 0.3, None),
+    "tag-scope": CodeSpec("Header scope taken from the PDF tags", 0.2, None),
+    "bookmark-level": CodeSpec("Heading level taken from the bookmarks", 0.2, None),
+    "link": CodeSpec("Link from the PDF", 0.0, None),
+    "docling-rejected": CodeSpec("Docling's table or figure was not adopted", -0.1,
+                                 "warning"),
+    # heuristic self-doubt (#42): the signals layout.py already computes
+    "soft-columns": CodeSpec("Columns spanned by a table or callout", -0.15, None, "page"),
+    "aligned-table": CodeSpec("Table found from text alignment alone", -0.1, None),
+    "header-guess": CodeSpec("Header row is a guess", -0.05, None),
+    "unheld-lines": CodeSpec("Lines inside the table that no cell holds", -0.2, "warning"),
+    "rare-heading-style": CodeSpec("Heading style used once or twice", -0.1, None),
+    "unicode-errors": CodeSpec("Characters the font could not map", -0.2, "warning"),
+    # structural flags (table_evidence.flag_structure)
+    "table-collapsed": CodeSpec("Table columns probably collapsed", -0.3, "warning"),
+    "heading-fragment": CodeSpec("Heading looks like a fragment or a label", -0.3,
+                                 "warning"),
+    # the title (analyze.title via evidence.witness): which candidate won, for Summary
+    "title": CodeSpec("Document title chosen", 0.0, None, "doc"),
+    # things a person must add
+    "alt-missing": CodeSpec("Figure missing alt text", 0.0, "error"),
+    "label-missing": CodeSpec("Form control has no accessible name", 0.0, "error"),
+    "title-suspect": CodeSpec("Document title looks wrong", 0.0, "error", "doc"),
+    "extract-forbidden": CodeSpec("The PDF forbids text extraction", 0.0, "error", "doc"),
+    # alt text drafts (enrich.py)
+    "suggested-alt": CodeSpec("Suggested alt text to check", 0.0, "warning"),
+    "suggested-description": CodeSpec("Suggested description to check", 0.0, "warning"),
+    "suggested-alt-uncertain": CodeSpec("Uncertain suggested alt text", -0.2, "warning"),
+    # language (render.language)
+    "language-missing": CodeSpec("Document language not set", 0.0, "warning", "doc"),
+    "language-mismatch": CodeSpec("Document language contradicts the text", 0.0,
+                                  "warning", "doc"),
+    "block-language": CodeSpec("Block in another language", 0.0, None),
+    # derived by review.items, never appended to a ledger
+    "low-confidence": CodeSpec("Low-confidence structure", 0.0, None),
+}
+
+# Below these, a node is a review item even with no severity-bearing fact. Structure that
+# the heuristics guess (tables, columns) sits close to its prior; a single doubt crosses.
+ROLE_THRESHOLD: dict[Role, float] = {
+    Role.TABLE: 0.55,
+    Role.TH: 0.55,
+    Role.FIGURE: 0.5,
+    Role.H1: 0.5, Role.H2: 0.5, Role.H3: 0.5, Role.H4: 0.5, Role.H5: 0.5, Role.H6: 0.5,
+    Role.LIST: 0.45,
+    Role.LI: 0.45,
+    Role.P: 0.4,
+    Role.FIELD: 0.5,
+    Role.GROUP: 0.5,
+}
+DEFAULT_THRESHOLD = 0.45
+
+
+@dataclass(frozen=True)
+class Score:
+    value: float
+    reasons: tuple[str, ...]   # CODES labels of the facts that moved it, strongest first
+
+    def below(self, role: Role) -> bool:
+        return self.value < ROLE_THRESHOLD.get(role, DEFAULT_THRESHOLD)
+
+
+def prior_fact(node: Node) -> Fact:
+    """The engine's constructor confidence, as the first Fact of the ledger."""
+    return Fact("prior", node.source, f"{node.source.value} prior",
+                {"value": round(node.confidence, 3)})
+
+
+def score(facts: Sequence[Fact], page_facts: Sequence[Fact] = ()) -> Score:
+    """The published confidence from a node's facts (and its page's, whose weights apply
+    to every node on the page). Raises KeyError for a code missing from CODES."""
+    prior = 1.0
+    seen_prior = False
+    total = 0.0
+    moved: list[tuple[float, str, str]] = []
+    for fact in (*facts, *page_facts):
+        spec = CODES[fact.code]
+        if fact.code == "prior":
+            if not seen_prior:
+                seen_prior = True
+                prior = float(fact.data.get("value", 1.0))
+            continue
+        total += spec.weight
+        if spec.weight:
+            moved.append((-abs(spec.weight), fact.code, spec.label))
+    moved.sort(key=lambda m: (m[0], m[1]))
+    value = round(min(1.0, max(0.0, prior + total)), 6)   # no float noise at a threshold
+    return Score(value, tuple(label for _, _, label in moved))
+
+
+def apply(doc: Document) -> dict[str, int]:
+    """Set `node.confidence` on every node from its ledger. The only writer of confidence
+    after the engines ran. Idempotent: a node that already has a "prior" fact keeps it.
+    Returns the count of nodes per role that fell below their threshold."""
+    page_facts = {p.number: p.facts for p in doc.pages}
+    below: dict[str, int] = {}
+    for node in doc.root.walk():
+        if node is doc.root:
+            continue
+        if not any(f.code == "prior" for f in node.facts):
+            node.facts.insert(0, prior_fact(node))
+        node.facts.extend(legacy_facts(node))
+        result = score(node.facts, page_facts.get(node.page, ()))
+        node.confidence = result.value
+        if node.role != Role.ARTIFACT and result.below(node.role):
+            below[node.role.value] = below.get(node.role.value, 0) + 1
+    return below
+
+
+SOFT_COLUMNS_PREFIX = "reading order: columns (soft gutter"
+NEEDS_CODES = {"alt": "alt-missing", "label": "label-missing"}
+
+
+def legacy_facts(node: Node) -> list[Fact]:
+    """Bridge for engines not yet migrated: read attrs["needs"], attrs["warn"] and the
+    known attrs["why"] markers (UNHELD_WHY, "reading order: columns ...") into Facts.
+    Removed when the last writer of needs/warn is gone (U40). Codes the node's ledger
+    already holds are not repeated."""
+    attrs, source = node.attrs, node.source
+    have = {f.code for f in node.facts}
+    why = [w for w in attrs.get("why", []) if isinstance(w, str)]
+    found: list[Fact] = []
+
+    def add(code: str, detail: str = "", **data: object) -> None:
+        if code not in have:
+            have.add(code)
+            found.append(Fact(code, source, detail, dict(data)))
+
+    needs = attrs.get("needs")
+    if needs:
+        if needs not in NEEDS_CODES:
+            raise KeyError(f"unknown attrs['needs'] value: {needs!r}")
+        add(NEEDS_CODES[needs])
+    warn = attrs.get("warn")
+    if warn:
+        if warn not in CODES:
+            raise KeyError(f"unknown attrs['warn'] value: {warn!r}")
+        add(warn)
+    if node.role == Role.TABLE:
+        if attrs.get("method") == "aligned":
+            add("aligned-table", why[0] if why else "")
+        if source == Source.HEURISTIC and attrs.get("header_rows"):
+            add("header-guess", f"{attrs['header_rows']} header row(s) guessed")
+    if UNHELD_WHY in why:
+        add("unheld-lines", UNHELD_WHY)
+    soft = next((w for w in why if w.startswith(SOFT_COLUMNS_PREFIX)), None)
+    if soft:
+        add("soft-columns", soft)
+    errors = attrs.get("unicode_errors", 0)
+    if errors and errors > 0:
+        add("unicode-errors", f"{errors} characters the font could not map", count=errors)
+    return found
+
+
+def facts_of(source: Source, *codes: str, detail: str = "") -> list[Fact]:
+    """Convenience for engines: several facts with one source."""
+    for code in codes:
+        if code not in CODES:
+            raise KeyError(code)
+    return [Fact(code, source, detail) for code in codes]

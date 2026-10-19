@@ -135,7 +135,7 @@ def recall(pdf_text: str, html_text: str) -> float:
 
     pt = page_tokens(pdf_text)
     if not pt:
-        return 100.0
+        raise CheckFailed("no source text on this page")
     hc = Counter(page_tokens(html_text))
     pc = Counter(pt)
     return round(sum((pc & hc).values()) / len(pt) * 100, 2)
@@ -167,8 +167,15 @@ def _fail(msg: str) -> None:
     raise CheckFailed(msg)
 
 
-def run_check(a: Assertion, pg: Node, pdf_text: Callable[[], str]) -> None:
-    """Raise CheckFailed (an AssertionError) unless the assertion holds on the page."""
+def run_check(a: Assertion, pg: Node, pdf_text: Callable[[], str],
+              shell: Callable[[], Node] | None = None) -> None:
+    """Raise CheckFailed (an AssertionError) unless the assertion holds on the page, or on the
+    document shell (index.html, which holds the title header) for a shell check."""
+    if a.check in SHELL_CHECKS:
+        if shell is None:
+            raise ValueError(f"{a.check} needs the document shell")
+        SHELL_CHECKS[a.check](a.value, shell())
+        return
     fn = CHECKS.get(a.check)
     if fn is None:
         raise ValueError(f"unknown check {a.check!r}")
@@ -176,9 +183,10 @@ def run_check(a: Assertion, pg: Node, pdf_text: Callable[[], str]) -> None:
 
 
 def _min_recall(value, pg, pdf_text):
+    floor = value["floor"] if isinstance(value, dict) else value
     got = recall(pdf_text(), page_text(pg))
-    if got < float(value):
-        _fail(f"word recall {got} < floor {value}")
+    if got < float(floor):
+        _fail(f"word recall {got} < floor {floor}")
 
 
 def _contains(values, pg, pdf_text):
@@ -272,6 +280,37 @@ def _not_heading(values, pg, pdf_text):
             _fail(f"{norm(s)!r} is a heading but must be body text")
 
 
+def _body_blocks(pg: Node) -> list[Node]:
+    """The block elements of the page outside every figure (a figure's labels are its own)."""
+    out: list[Node] = []
+
+    def walk(n: Node) -> None:
+        for c in n.children:
+            if isinstance(c, Node) and c.tag != "figure":
+                if c.tag in BLOCK:
+                    out.append(c)
+                walk(c)
+
+    walk(pg)
+    return out
+
+
+def _no_block(values, pg, pdf_text):
+    """No body block is just one of these texts: a chart's labels set as running text."""
+    blocks = {norm(text_of(b, _is_label)) for b in _body_blocks(pg)}
+    for s in values:
+        if norm(s) in blocks:
+            _fail(f"{norm(s)!r} is a body block, expected it inside its figure")
+
+
+def _in_figure(values, pg, pdf_text):
+    """Each text is a whole run of words inside some figure (its labels or its caption)."""
+    text = " ".join(text_of(f, _is_label) for f in pg.find_all("figure"))
+    for s in values:
+        if not re.search(r"(?<!\S)" + re.escape(norm(s)) + r"(?!\S)", text):
+            _fail(f"{norm(s)!r} is not in any figure on the page")
+
+
 def _max_headings(value, pg, pdf_text):
     n = len(pg.find_all(*HEADINGS))
     if n > int(value):
@@ -338,7 +377,11 @@ def _table(spec, pg, pdf_text):
             ok_shape = len(trs) >= rows_min and cols >= cols_min
         texts = {norm(text_of(c)) for c in t.find_all("td", "th")}
         missing = [c for c in cells if c not in texts]
-        if ok_shape and not missing:
+        body_rows = [tr for body in t.find_all("tbody") for tr in body.find_all("tr")]
+        row_headers = not spec.get("row_headers") or (bool(body_rows) and all(
+            (cs := _cells_of(tr)) and cs[0].tag == "th" and cs[0].attrs.get("scope") == "row"
+            for tr in body_rows))
+        if ok_shape and not missing and row_headers:
             return
         if best is None or len(missing) < len(best[2]):
             best = (len(trs), cols, missing, widths)
@@ -348,6 +391,8 @@ def _table(spec, pg, pdf_text):
            f"{cols} cols, missing cells {missing}")
     if widths is not None:
         msg += f", row widths {widths}"
+    if spec.get("row_headers"):
+        msg += "; requires tbody rows whose first cell is th[scope=row]"
     _fail(msg)
 
 
@@ -445,6 +490,20 @@ def _labelled_once(values, pg, pdf_text):
             _fail(f"{s!r} is on the page {t.count(want)} times, expected 1")
 
 
+def _shell_contains(values, shell: Node) -> None:
+    """Each text is in the document shell: the header and the first chunk's pages, not one page.
+    The renderer prints the title once in the shell header, so a page-level check cannot see it."""
+    t = text_of(shell, skip=_is_label)
+    for s in values:
+        if norm(s) not in t:
+            _fail(f"text not in the document shell: {s!r}")
+
+
+# Checks that read the document shell (index.html) instead of one page.
+SHELL_CHECKS: dict[str, Callable] = {
+    "shell_contains": _shell_contains,
+}
+
 CHECKS: dict[str, Callable] = {
     "min_recall": _min_recall,
     "contains": _contains,
@@ -455,6 +514,8 @@ CHECKS: dict[str, Callable] = {
     "same_entry": _same_entry,
     "heading": _heading,
     "not_heading": _not_heading,
+    "no_block": _no_block,
+    "in_figure": _in_figure,
     "max_headings": _max_headings,
     "table": _table,
     "list_items": _list_items,

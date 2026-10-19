@@ -1,8 +1,7 @@
 // Review items: the parts of a converted document that reflow could not finish on its own
 // (public/docs/<slug>/review.json). Plain functions only, so server and client both use them.
 
-// One entry of review.json, plus the node's box and the page size from document.json (added
-// by the page loader). Boxes are [x0, top, x1, bottom] in PDF points with the origin at the
+// One entry of review.json, plus the page's printed label (added by the page loader). Boxes are [x0, top, x1, bottom] in PDF points with the origin at the
 // top-left.
 export type ReviewItem = {
   id: string;
@@ -13,6 +12,8 @@ export type ReviewItem = {
   source: string;
   needs: string | null;
   warn: string | null;
+  /** What the review queue shows for the item's code (reflow's code table). */
+  label?: string | null;
   text: string;
   alt?: string | null;
   description?: string | null;
@@ -22,20 +23,12 @@ export type ReviewItem = {
   pageSize: number[] | null;
 };
 
-const WARNING_LABELS: Record<string, string> = {
-  "suggested-alt": "Suggested alt text to check",
-  "suggested-description": "Suggested description to check",
-  "suggested-alt-uncertain": "Uncertain suggested alt text",
-  "language-missing": "Document language not set",
-  "language-mismatch": "Document language contradicts the text",
-};
-
 // The type of problem an item reports. The dashboard groups items by it, and the inspector
 // walks them in the same order.
 export function issueType(item: ReviewItem): string {
   if (item.needs === "alt") return "Figure missing alt text";
   if (item.needs) return `Needs ${item.needs}`;
-  if (item.warn) return WARNING_LABELS[item.warn] ?? item.warn;
+  if (item.warn) return item.label ?? item.warn;
   return "Low-confidence structure";
 }
 

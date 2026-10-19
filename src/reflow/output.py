@@ -1,4 +1,5 @@
-"""Publishing a conversion: build it in a sibling folder, then swap it in for the output.
+"""Publishing a conversion: the output names, the one writer of document-derived files, and
+the staging folder that is swapped in for the output.
 
 A conversion never writes into the output directory itself. A failed run leaves the previous
 output as it was, and a successful one replaces it whole, so no page image, figure or chunk
@@ -6,19 +7,62 @@ of an earlier document stays reachable beside the new one."""
 
 from __future__ import annotations
 
+import hashlib
+import json
 import shutil
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-# Everything a conversion writes at the top of its output directory.
-OUTPUT_NAMES = frozenset({
-    "original.pdf", "index.html", "manifest.json", "toc.json", "review.json", "document.json",
-    "alt-text-cache.json", "trace.json", "chunks", "pages", "figures", "assets", "trace",
+from reflow.render.html import render_html
+from reflow.render.pages import render_pages
+from reflow.render.sidecars import SIDECAR_DIR as LAYOUT_DIR
+from reflow.render.sidecars import write_page_layouts
+
+if TYPE_CHECKING:
+    from reflow.analyze.engine import Backbone
+    from reflow.analyze.enrich import Figures
+    from reflow.analyze.review import ReviewItem
+    from reflow.run import Run
+
+# Every name a conversion writes at the top of its output directory exists once, here.
+ORIGINAL_PDF = "original.pdf"      # the input, byte for byte: the reader's copy
+WORKING_PDF = "working.pdf"        # qpdf's repaired, decrypted, linearized copy: what the passes read
+DOCUMENT_JSON = "document.json"    # the whole model
+REVIEW_JSON = "review.json"        # the review queue (analyze.review)
+ALT_CACHE = "alt-text-cache.json"  # drafted alt text, carried to the next run
+INDEX_HTML = "index.html"
+MANIFEST_JSON = "manifest.json"
+TOC_JSON = "toc.json"
+CHUNKS_DIR = "chunks"
+PAGES_DIR = "pages"                # page images, NNNN.webp
+FIGURES_DIR = "figures"            # figure crops, pNNNN-i.webp
+ASSETS_DIR = "assets"
+TRACE_DIR = "trace"                # the heuristic engine's per-page record (and the old single file)
+TRACE_JSON = "trace.json"
+# LAYOUT_DIR ("layout"): the per-page sidecars, named by render.sidecars.
+
+# What a reader of the published site is meant to see at the top of the output directory.
+PUBLIC_NAMES = frozenset({
+    ORIGINAL_PDF, INDEX_HTML, MANIFEST_JSON, TOC_JSON, REVIEW_JSON, CHUNKS_DIR, PAGES_DIR,
+    FIGURES_DIR, ASSETS_DIR,
 })
+# Working files a conversion keeps beside the public ones. They are not for the reader.
+INTERNAL_NAMES = frozenset({
+    WORKING_PDF, DOCUMENT_JSON, ALT_CACHE, TRACE_JSON, TRACE_DIR, LAYOUT_DIR,
+})
+# Everything a conversion writes at the top of its output directory.
+OUTPUT_NAMES = PUBLIC_NAMES | INTERNAL_NAMES
 # Kept from the previous output: drafted alt text, so a rerun only describes changed figures.
-CARRIED = ("alt-text-cache.json",)
+CARRIED = (ALT_CACHE,)
+
+
+def is_public(name: str) -> bool:
+    """True for a top-level output name the reader is meant to see (not a working file)."""
+    return name in PUBLIC_NAMES
 
 
 def check_replaceable(out_dir: Path) -> None:
@@ -69,3 +113,55 @@ def _swap(stage: Path, out_dir: Path) -> None:
         shutil.rmtree(stage, ignore_errors=True)
         raise
     shutil.rmtree(old, ignore_errors=True)
+
+
+@dataclass(frozen=True)
+class SiteStats:
+    """What the renderer measured: the chunk count, the contents length and the two sizes
+    the first-load budget watches."""
+    chunks: int
+    headings: int
+    index_bytes: int
+    largest_chunk_bytes: int
+
+
+def publish(run: Run, backbone: Backbone, figures: Figures, items: list[ReviewItem]
+            ) -> SiteStats:
+    """Write every file derived from the finished Document into run.stage, in one place:
+      1. page images when options.page_images (on the run's workers)
+      2. DOCUMENT_JSON, serialized once; its digest becomes manifest.json["v"]
+      3. REVIEW_JSON from `items` (the renderer scores nothing)
+      4. LAYOUT_DIR/NNNN.json, the per-page sidecars
+      5. TRACE_DIR/NNNN.json from backbone.trace, when the engine kept one
+      6. the site: index.html, chunks/, toc.json, manifest.json, assets/
+    The swap into out_dir stays in `staged`."""
+    doc, stage = run.doc, run.stage
+    with run.step("publish"):
+        if run.options.page_images:
+            done = 0
+
+            def page_done(k: int) -> None:
+                nonlocal done
+                done += k
+                run.progress("Rendering page images", done, len(doc.pages))
+
+            # No pool (jobs=1) renders in this process, as the CLI's --jobs help promises.
+            render_pages(run.working, stage / PAGES_DIR, len(doc.pages), on_done=page_done,
+                         executor=run.workers.pool, workers=run.workers.jobs)
+        body = doc.to_json(indent=None)
+        digest = hashlib.sha256(body.encode("utf-8")).hexdigest()[:12]
+        (stage / DOCUMENT_JSON).write_text(body, encoding="utf-8")
+        (stage / REVIEW_JSON).write_text(json.dumps(items, ensure_ascii=False, indent=1),
+                                         encoding="utf-8")
+        write_page_layouts(doc, stage)
+        if backbone.trace:
+            (stage / TRACE_DIR).mkdir()
+            for number, page_trace in backbone.trace.get("pages", {}).items():
+                (stage / TRACE_DIR / f"{number:04d}.json").write_text(
+                    json.dumps(page_trace, ensure_ascii=False, indent=None), encoding="utf-8")
+        run.progress("Writing HTML", 0, None)
+        site = render_html(doc, doc.root.attrs["title"], stage, figures=figures,
+                           labels={p.number: p.label for p in doc.pages},
+                           has_page_images=run.options.page_images,
+                           original_pdf=ORIGINAL_PDF, version=digest)
+    return SiteStats(**site)

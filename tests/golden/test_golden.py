@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 
 from checks import CheckFailed, run_check
-from corpus import Corpus, load_specs
+from corpus import Corpus, load_specs, source_text
 
 pytestmark = pytest.mark.golden
 
@@ -47,7 +47,14 @@ def test_golden(corpus: Corpus, spec_id: str, index: int) -> None:
     a = spec.assertions[index]
     doc = corpus.doc(spec.doc)
     pg = doc.page(spec.page)
+
+    def pdf_text() -> str:
+        if a.check == "min_recall" and isinstance(a.value, dict):
+            ref = a.value["reference"]
+            return source_text(ref["doc"], ref["page"])
+        return doc.pdf_text(spec.page)
+
     try:
-        run_check(a, pg, lambda: doc.pdf_text(spec.page))
+        run_check(a, pg, pdf_text, doc.shell)
     except CheckFailed as e:
         raise CheckFailed(f"{spec_id} {a.check}: {e}" + (f" [{a.why}]" if a.why else "")) from None

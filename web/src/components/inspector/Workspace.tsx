@@ -211,6 +211,7 @@ export function InspectorWorkspace(props: WorkspaceProps) {
 
   const renderTranscript = () => (
     <TranscriptPanel
+      title={title}
       base={base}
       page={page}
       pageText={pageText}
@@ -305,6 +306,7 @@ export function InspectorWorkspace(props: WorkspaceProps) {
           className="md:hidden"
           slug={slug}
           page={page}
+          pageCount={pageCount}
           pagesWithIssues={pagesWithIssues}
           visible={visible}
           onTogglePanel={togglePanel}

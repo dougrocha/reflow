@@ -10,8 +10,9 @@ LETTER = (612, 792)
 
 
 def make_pdf(path: Path, pages: list[str], *, title=None, lang=None, tagged=False,
-             password=None) -> Path:
-    """Each entry in `pages` is "text", "scan", "scan+text" or "empty"."""
+             password=None, owner_only=False) -> Path:
+    """Each entry in `pages` is "text", "scan", "scan+text" or "empty". `owner_only` writes a
+    PDF that opens without a password but whose owner forbids text extraction."""
     pdf = pikepdf.new()
     font = pdf.make_indirect(Dictionary(Type=Name.Font, Subtype=Name.Type1,
                                         BaseFont=Name.Helvetica))
@@ -35,7 +36,11 @@ def make_pdf(path: Path, pages: list[str], *, title=None, lang=None, tagged=Fals
         pdf.Root.Lang = lang
     if tagged:
         pdf.Root.MarkInfo = Dictionary(Marked=True)
-    encryption = pikepdf.Encryption(user=password, owner="owner") if password else False
+    if owner_only:
+        encryption = pikepdf.Encryption(user="", owner="owner",
+                                        allow=pikepdf.Permissions(extract=False))
+    else:
+        encryption = pikepdf.Encryption(user=password, owner="owner") if password else False
     pdf.save(path, encryption=encryption)
     return path
 
@@ -77,3 +82,78 @@ def mixed_pdf(tmp_path):
 @pytest.fixture
 def bare_pdf(tmp_path):
     return make_pdf(tmp_path / "bare.pdf", ["text"])
+
+
+def make_tagged_pdf(path: Path) -> Path:
+    """Two Letter pages in Courier (every glyph is 0.6 em wide) with a structure tree.
+
+    Page 1: /H1 "Chapter One" (24 pt at x=72, top=72), /P, a /Figure with /Alt over an image
+    (72, 242)-(172, 292), and a /P that continues on page 2. Page 2: the rest of that /P, a
+    custom /Heading2 that /RoleMap sends to /H2, and a /Table row of a /TH (scope Column) and
+    a /TD. The outline has "Chapter One" (page 1, /XYZ, top 72), its child "Details" (page 2,
+    /FitH, through the /Names /Dests name tree) and "Table" (page 2, through the old
+    /Root /Dests dictionary)."""
+    pdf = pikepdf.new()
+    font = pdf.make_indirect(Dictionary(Type=Name.Font, Subtype=Name.Type1,
+                                        BaseFont=Name.Courier))
+    image = pikepdf.Stream(pdf, bytes(100 * 50), Type=Name.XObject, Subtype=Name.Image,
+                           Width=100, Height=50, ColorSpace=Name.DeviceGray,
+                           BitsPerComponent=8)
+    pages = [pdf.add_blank_page(page_size=LETTER) for _ in range(2)]
+
+    def text(tag, mcid, size, x, top, string):
+        return (f"/{tag} << /MCID {mcid} >> BDC BT /F1 {size} Tf {x} {792 - top - size} Td "
+                f"({string}) Tj ET EMC\n")
+
+    streams = [
+        text("H1", 0, 24, 72, 72, "Chapter One") + text("P", 1, 12, 72, 120, "First paragraph.")
+        + "/Figure << /MCID 2 >> BDC q 100 0 0 50 72 500 cm /Im0 Do Q EMC\n"
+        + text("P", 3, 12, 72, 400, "A paragraph that"),
+        text("P", 0, 12, 72, 72, "continues here.") + text("Heading2", 1, 18, 72, 120, "Details")
+        + text("TH", 2, 12, 72, 200, "Name") + text("TD", 3, 12, 200, 200, "Value"),
+    ]
+    for page, ops in zip(pages, streams):
+        page.Resources = Dictionary(Font=Dictionary(F1=font), XObject=Dictionary(Im0=image))
+        page.Contents = pdf.make_stream(ops.encode("latin-1"))
+
+    def elem(tag, kids, parent, pg=None, **extra):
+        d = Dictionary(Type=Name.StructElem, S=Name("/" + tag), P=parent, K=kids, **extra)
+        if pg is not None:
+            d.Pg = pg
+        return pdf.make_indirect(d)
+
+    root = pdf.make_indirect(Dictionary(Type=Name.StructTreeRoot,
+                                        RoleMap=Dictionary(Heading2=Name.H2)))
+    doc = elem("Document", [], root)
+    p0, p1 = pages[0].obj, pages[1].obj
+    mcr = Dictionary(Type=Name.MCR, Pg=p1, MCID=0)
+    table = elem("Table", [], doc, p1)
+    row = elem("TR", [], table, p1)
+    row.K = [elem("TH", [2], row, p1, A=Dictionary(O=Name.Table, Scope=Name.Column)),
+             elem("TD", [3], row, p1)]
+    table.K = [row]
+    doc.K = [elem("H1", [0], doc, p0), elem("P", [1], doc, p0),
+             elem("Figure", [2], doc, p0, Alt=pikepdf.String("A grey box")),
+             elem("P", [3, mcr], doc, p0), elem("Heading2", [1], doc, p1), table]
+    root.K = doc
+    pdf.Root.StructTreeRoot = root
+    pdf.Root.MarkInfo = Dictionary(Marked=True)
+
+    pdf.Root.Names = Dictionary(Dests=pdf.make_indirect(Dictionary(Names=[
+        pikepdf.String("details"), Dictionary(D=[p1, Name.FitH, 700])])))
+    pdf.Root.Dests = Dictionary(tbl=[p1, Name.FitH, 600])
+    outline = pdf.make_indirect(Dictionary(Type=Name.Outlines))
+    chapter, details, table_mark = (pdf.make_indirect(Dictionary(Title=pikepdf.String(t),
+                                                                 Parent=outline))
+                                    for t in ("Chapter One", "Details", "Table"))
+    chapter.Dest = [p0, Name.XYZ, 0, 720, 0]
+    details.Parent = chapter
+    details.A = Dictionary(S=Name.GoTo, D=pikepdf.String("details"))
+    table_mark.Dest = Name.tbl
+    chapter.First = chapter.Last = details
+    chapter.Next = table_mark
+    table_mark.Prev = chapter
+    outline.First, outline.Last = chapter, table_mark
+    pdf.Root.Outlines = outline
+    pdf.save(path)
+    return path

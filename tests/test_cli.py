@@ -36,6 +36,15 @@ def test_inspect_not_a_pdf(tmp_path):
     assert runner.invoke(app, ["inspect", str(junk)]).exit_code == 1
 
 
+def test_convert_not_a_pdf_exits_1_with_a_readable_message(tmp_path):
+    junk = tmp_path / "junk.pdf"
+    junk.write_text("not a pdf")
+    result = runner.invoke(app, ["convert", str(junk), "-o", str(tmp_path / "out")])
+    assert result.exit_code == 1
+    assert "not a PDF, or too damaged to repair" in " ".join(result.output.split())  # Rich wraps
+    assert not (tmp_path / "out").exists()
+
+
 def test_convert_writes_a_site(tmp_path):
     from conftest import make_text_pdf
     pdf = make_text_pdf(tmp_path / "doc.pdf", [
@@ -59,3 +68,101 @@ def test_convert_rejects_unknown_alt_text_provider(tmp_path):
                                  "--alt-text", "cloud"])
     assert result.exit_code == 2
     assert not (tmp_path / "out").exists()
+
+
+def test_audit_table_and_exit_code(tmp_path):
+    pdf = make_pdf(tmp_path / "scan.pdf", ["text", "scan"], title="T", lang="en")
+    result = runner.invoke(app, ["audit", str(pdf)])
+    assert result.exit_code == 1, result.output
+    text = " ".join(result.output.split())
+    assert "SRC-TXT-001" in text and "image-only" in text and "checks failed" in text
+
+
+def test_audit_json_round_trips_to_dict(tmp_path):
+    from reflow.checks.source import audit as run_audit
+    pdf = make_pdf(tmp_path / "scan.pdf", ["scan"])
+    result = runner.invoke(app, ["audit", str(pdf), "--json"])
+    assert result.exit_code == 1
+    assert json.loads(result.output) == run_audit(pdf).to_dict()
+
+
+def test_audit_not_a_pdf_exits_1_with_a_report(tmp_path):
+    junk = tmp_path / "junk.pdf"
+    junk.write_text("not a pdf")
+    result = runner.invoke(app, ["audit", str(junk), "--json"])
+    assert result.exit_code == 1
+    data = json.loads(result.output)
+    assert data["passed"] is False and data["filename"] == "junk.pdf"
+
+
+def test_audit_password(tmp_path):
+    pdf = make_pdf(tmp_path / "locked.pdf", ["text"], password="pw")
+    result = runner.invoke(app, ["audit", str(pdf), "--password", "pw", "--json"])
+    txt = next(f for f in json.loads(result.output)["findings"] if f["id"] == "SRC-TXT-001")
+    assert txt["status"] == "pass"
+
+
+def test_doctor_prints_every_probe():
+    result = runner.invoke(app, ["doctor"])
+    assert result.exit_code == 0, result.output
+    for name in ("qpdf", "tesseract", "ocrmypdf", "docling", "cuda", "chromium"):
+        assert name in result.output
+
+
+def test_doctor_survives_a_raising_import(monkeypatch):
+    import importlib
+
+    def boom(name, package=None):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(importlib, "import_module", boom)
+    result = runner.invoke(app, ["doctor"])
+    assert result.exit_code == 0, result.output
+    assert "broken" in result.output and "chromium" in result.output
+
+
+def test_convert_refuses_an_owner_locked_pdf_with_exit_3(tmp_path):
+    pdf = make_pdf(tmp_path / "locked.pdf", ["text"], owner_only=True)
+    out = tmp_path / "out"
+    result = runner.invoke(app, ["convert", str(pdf), "-o", str(out)])
+    assert result.exit_code == 3, result.output
+    assert "forbids text extraction" in " ".join(result.output.split())
+    assert not out.exists()
+
+    result = runner.invoke(app, ["convert", str(pdf), "-o", str(out), "--allow-restricted",
+                                 "--no-page-images"])
+    assert result.exit_code == 0, result.output
+    assert any(i["needs"] == "extract" for i in json.loads((out / "review.json").read_text()))
+
+
+def test_convert_reports_image_only_pages_when_ocr_is_off(tmp_path):
+    pdf = make_pdf(tmp_path / "scan.pdf", ["scan", "scan", "text"])
+    out = tmp_path / "out"
+    result = runner.invoke(app, ["convert", str(pdf), "-o", str(out), "--ocr", "none",
+                                 "--no-page-images"])
+    assert result.exit_code == 0, result.output
+    assert "2 image-only pages without text" in " ".join(result.output.split())
+    items = json.loads((out / "review.json").read_text())
+    ocr = [i for i in items if i["needs"] != "title"]   # the file-name title is flagged too
+    assert sum(i["severity"] == "error" for i in ocr) == 3   # 2 pages + 1 doc
+
+
+def test_convert_exits_2_when_the_required_ocr_engine_is_missing(tmp_path, monkeypatch):
+    from reflow.ingest.ocr import OcrmypdfRunner
+    monkeypatch.setattr(OcrmypdfRunner, "available", staticmethod(lambda: False))
+    pdf = make_pdf(tmp_path / "scan.pdf", ["scan"])
+    out = tmp_path / "out"
+    result = runner.invoke(app, ["convert", str(pdf), "-o", str(out), "--ocr", "ocrmypdf"])
+    assert result.exit_code == 2, result.output
+    assert "ocrmypdf is not installed" in " ".join(result.output.split())
+    assert not out.exists()
+    assert runner.invoke(app, ["convert", str(pdf), "-o", str(out), "--ocr", "tesseract"]).exit_code == 2
+
+
+def test_convert_many_accepts_ocr(tmp_path):
+    pdf = make_pdf(tmp_path / "scan.pdf", ["scan"])
+    out = tmp_path / "out"
+    result = runner.invoke(app, ["convert-many", str(pdf), str(out), "--ocr", "none",
+                                 "--no-page-images", "--jobs", "1"])
+    assert result.exit_code == 0, result.output
+    assert (out / "review.json").exists()

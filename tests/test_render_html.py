@@ -1,6 +1,8 @@
+import hashlib
 import json
 import re
 
+from reflow.analyze.review import queue
 from reflow.model import Document, Node, PageInfo, Role
 from reflow.render import html as render
 from reflow.render.html import render_html, linkify
@@ -24,7 +26,7 @@ def write(tmp_path, doc, **kw):
 
 def test_shell_has_one_h1_lang_and_page_markers(tmp_path):
     doc = doc_with([
-        Node(Role.H1, page=1, text="Cover title"),  # promoted title: printed once, as h1
+        Node(Role.H1, page=1, text="Cover title"),
         Node(Role.H2, page=1, text="Overview"),
         Node(Role.P, page=1, text="Text <with> & markup"),
         Node(Role.ARTIFACT, page=1, text="Page 1"),
@@ -33,10 +35,23 @@ def test_shell_has_one_h1_lang_and_page_markers(tmp_path):
     _, index = write(tmp_path, doc)
     assert '<html lang="en-US">' in index
     assert len(re.findall(r"<h1[ >]", index)) == 1
+    assert '<p class="title">Cover title</p>' in strip_nodes(index)
+    chunk = (tmp_path / "chunks/0001.html").read_text()
+    assert '<p class="title">Cover title</p>' in strip_nodes(chunk)
     assert "Text &lt;with&gt; &amp; markup" in index
     assert 'id="p1"' in index and 'id="p2"' in index
     assert "Page 1</p>" not in index  # artifacts aren't rendered as content
     assert "View original page 1" in index
+
+
+def test_source_title_keeps_its_node_and_escapes_markup(tmp_path):
+    title = Node(Role.H1, page=1, text='Research <results> & "findings"')
+    _, index = write(tmp_path, doc_with([title], pages=1))
+    expected = (f'<p class="title" data-node="{title.id}">'
+                'Research &lt;results&gt; &amp; &#34;findings&#34;</p>')
+    for markup in [index, (tmp_path / "chunks/0001.html").read_text()]:
+        assert expected in markup
+        assert len(re.findall(r"<h1[ >]", markup)) == 1
 
 
 def test_chunks_split_at_sections_and_stay_valid_pages(tmp_path, monkeypatch):
@@ -73,10 +88,24 @@ def test_figures_without_alt_get_a_placeholder_and_go_to_review(tmp_path):
                attrs={"needs": "alt"})
     doc = doc_with([fig], pages=1)
     _, index = write(tmp_path, doc, figures={fig.id: ("f.webp", 20, 20)})
-    assert 'alt="Figure on page 1: description needed"' in index
+    assert 'alt="Figure on page 1"' in index
+    assert "description needed" not in index
     assert 'width="20" height="20"' in index
-    review = json.loads((tmp_path / "review.json").read_text())
-    assert [r["needs"] for r in review] == ["alt"]
+    assert not (tmp_path / "review.json").exists()  # output.publish writes it, from review.queue
+    assert [r["needs"] for r in queue(doc)] == ["alt"]
+
+
+def test_captioned_figures_name_their_kind_and_do_not_repeat_the_caption(tmp_path):
+    fig = Node(Role.FIGURE, page=1, bbox=(0, 0, 10, 10), confidence=0.9,
+               attrs={"kind": "chart"},
+               children=[Node(Role.CAPTION, page=1, text="Figure 1. Training error")])
+    _, index = write(tmp_path, doc_with([fig], pages=1), figures={fig.id: ("f.webp", 20, 20)})
+    anchor_id = render.anchor(fig)
+    assert 'alt="Chart"' in index
+    assert f'aria-describedby="{anchor_id}-cap"' in index
+    assert f'<figcaption id="{anchor_id}-cap">Figure 1. Training error</figcaption>' in index
+    assert 'alt="Figure 1. Training error"' not in index
+    assert "description needed" not in index
 
 
 def test_tables_render_with_caption_header_scope_and_colspan(tmp_path):
@@ -88,7 +117,8 @@ def test_tables_render_with_caption_header_scope_and_colspan(tmp_path):
     assert '<caption>Table 1. Revenue</caption>' in index
     assert '<thead><tr><th scope="col">Year</th><th scope="col">Revenue</th></tr></thead>' in index
     assert '<td colspan="2">Total</td>' in index
-    assert 'role="region" aria-label="Table 1. Revenue" tabindex="0"' in index
+    assert 'role="region" aria-label="Table 1. Revenue"' in index
+    assert 'tabindex="0"' not in index
 
 
 def test_row_headers_and_rowspan(tmp_path):
@@ -102,6 +132,95 @@ def test_row_headers_and_rowspan(tmp_path):
     _, index = write(tmp_path, doc_with([t], pages=1))
     assert '<th scope="row" rowspan="2">ResNet</th>' in index
     assert '<thead><tr><th scope="col">Model</th>' in index
+
+
+def test_every_leading_header_row_is_in_thead(tmp_path):
+    # Name spans both header rows, so the second header row must share the thead with it.
+    def th(text, **attrs):
+        return Node(Role.TH, page=1, text=text, attrs=attrs)
+    t = Node(Role.TABLE, page=1, children=[
+        Node(Role.TR, page=1, text="r0", children=[
+            th("Name", rowspan=2), th("Scores", colspan=2)]),
+        Node(Role.TR, page=1, text="r1", children=[th("2024"), th("2025")]),
+        Node(Role.TR, page=1, text="r2", children=[
+            Node(Role.TD, page=1, text="Alice"), Node(Role.TD, page=1, text="10"),
+            Node(Role.TD, page=1, text="20")]),
+    ])
+    _, index = write(tmp_path, doc_with([t], pages=1))
+    thead = re.search(r"<thead>(.*?)</thead>", index).group(1)
+    assert thead == ('<tr><th scope="col" rowspan="2">Name</th>'
+                     '<th scope="col" colspan="2">Scores</th></tr>'
+                     '<tr><th scope="col">2024</th><th scope="col">2025</th></tr>')
+    assert "<tbody><tr><td>Alice</td><td>10</td><td>20</td></tr></tbody>" in index
+
+
+def test_header_band_ids_and_relationships_reach_the_html(tmp_path):
+    from reflow.analyze.row_headers import apply
+    from golden.checks import parse_html
+
+    def cell(role, text, **attrs):
+        return Node(role, page=1, text=text, attrs=attrs)
+
+    table = Node(Role.TABLE, page=1, id="scores", children=[
+        Node(Role.TR, page=1, children=[
+            cell(Role.TH, "Name", rowspan=2), cell(Role.TH, "Scores", colspan=2)]),
+        Node(Role.TR, page=1, children=[cell(Role.TH, "2024"), cell(Role.TH, "2025")]),
+        Node(Role.TR, page=1, children=[
+            cell(Role.TD, "Alice"), cell(Role.TD, "10"), cell(Role.TD, "20")]),
+        Node(Role.TR, page=1, children=[
+            cell(Role.TD, "Bob"), cell(Role.TD, "30"), cell(Role.TD, "40")]),
+    ])
+    doc = doc_with([table], pages=1)
+    apply(doc.root)
+    _, index = write(tmp_path, doc)
+    rendered = parse_html(index).find_all("table")[0]
+    assert [c.attrs["id"] for c in rendered.find_all("thead")[0].find_all("th")] == [
+        "scores-h0-0", "scores-h0-1", "scores-h1-1", "scores-h1-2"]
+    for row in rendered.find_all("tbody")[0].find_all("tr"):
+        cells = row.find_all("th", "td")
+        assert cells[0].tag == "th" and cells[0].attrs["scope"] == "row"
+        assert [c.attrs["headers"] for c in cells] == [
+            "scores-h0-0", "scores-h0-1 scores-h1-1", "scores-h0-1 scores-h1-2"]
+
+
+def test_table_header_attributes_are_escaped(tmp_path):
+    from golden.checks import parse_html
+
+    table = Node(Role.TABLE, page=1, children=[Node(Role.TR, page=1, children=[
+        Node(Role.TH, page=1, text="Name", attrs={"id": 'header"<&'}),
+        Node(Role.TD, page=1, text="Alice", attrs={"headers": ['header"<&', "other"]}),
+    ])])
+    _, index = write(tmp_path, doc_with([table], pages=1))
+    cells = parse_html(index).find_all("table")[0].find_all("th", "td")
+    assert cells[0].attrs == {"scope": "col", "id": 'header"<&'}
+    assert cells[1].attrs == {"headers": 'header"<& other'}
+
+
+def test_row_headers_stay_in_tbody(tmp_path):
+    # A row whose first cell is a row header (scope="row") is body, not part of the thead.
+    t = Node(Role.TABLE, page=1, children=[
+        Node(Role.TR, page=1, text="r0", children=[Node(Role.TH, page=1, text="Model")]),
+        Node(Role.TR, page=1, text="r1", children=[
+            Node(Role.TH, page=1, text="ResNet", attrs={"scope": "row"}),
+            Node(Role.TD, page=1, text="3.57")]),
+    ])
+    _, index = write(tmp_path, doc_with([t], pages=1))
+    assert "<thead><tr><th scope=\"col\">Model</th></tr></thead>" in index
+    assert '<tbody><tr><th scope="row">ResNet</th><td>3.57</td></tr></tbody>' in index
+
+
+def test_list_continued_on_the_next_page_renders_on_that_page(tmp_path):
+    from types import SimpleNamespace
+    from reflow.analyze.docling_layout import _add_list_item
+    nodes = []
+    parent = SimpleNamespace(cref="#/groups/0")
+    for page, marker, text in [(1, "9.", "Ninth item"), (2, "10.", "Tenth item")]:
+        item = SimpleNamespace(enumerated=True, marker=marker, parent=parent)
+        _add_list_item(nodes, item, page, None, text)
+    _, index = write(tmp_path, doc_with(nodes, pages=2))
+    page2 = index[index.index('data-page="2"'):]
+    assert "Tenth item" in page2 and '<ol start="10"' in page2
+    assert "Tenth item" not in index[:index.index('data-page="2"')]
 
 
 def test_manifest_lists_pages_chunks_and_contents(tmp_path):
@@ -127,10 +246,43 @@ def test_manifest_lists_pages_chunks_and_contents(tmp_path):
     m2 = json.loads((tmp_path / "manifest.json").read_text())
     assert m2["labelOffset"] == 2 and m2["images"] is False and m2["pages"] == {}
 
+
+def test_manifest_carries_version_digest_when_given():
+    doc = doc_with([Node(Role.P, page=1, text="x")], pages=1)
+    digest = hashlib.sha256(doc.to_json(indent=None).encode()).hexdigest()[:12]
+    m = render.make_manifest(doc, "T", "en", False, [], [], {}, True, version=digest)
+    assert m["v"] == digest
+    assert render.make_manifest(doc, "T", "en", False, [], [], {}, True)["v"] == 2
+
+
+def test_standalone_assets_and_chunk_slots_carry_version(tmp_path, monkeypatch):
+    monkeypatch.setattr(render, "MIN_BYTES", 10)
+    figure = Node(Role.FIGURE, page=2, bbox=(0, 0, 10, 10))
+    doc = doc_with([Node(Role.H2, page=1, text="One"),
+                    Node(Role.H2, page=2, text="Two"), figure])
+    _, index = write(tmp_path, doc, version="abc123", figures={figure.id: ("f.webp", 20, 20)})
+    for markup in [index, (tmp_path / "chunks/0002.html").read_text()]:
+        assert 'href="assets/viewer.css?v=abc123"' in markup
+        assert 'src="assets/viewer.js?v=abc123"' in markup
+    assert 'data-src="chunks/0002.html?v=abc123"' in index
+    assert 'href="pages/0001.webp?v=abc123"' in index
+    chunk = (tmp_path / "chunks/0002.html").read_text()
+    assert 'href="pages/0002.webp?v=abc123"' in chunk
+    assert 'src="figures/f.webp?v=abc123"' in chunk
+
+
+def test_standalone_assets_without_version_keep_bare_urls(tmp_path):
+    _, index = write(tmp_path, doc_with([Node(Role.P, page=1, text="Text")], pages=1))
+    for markup in [index, (tmp_path / "chunks/0001.html").read_text()]:
+        assert 'href="assets/viewer.css"' in markup
+        assert 'src="assets/viewer.js"' in markup
+        assert '?v=' not in markup
+
+
 def test_manifest_gives_each_page_its_transcript_size(tmp_path):
     """"text" holds [characters, blocks, lines] per page: list items and table rows are
-    blocks, a paragraph that breaks its lines counts each line, the H1 title and artifacts
-    are not printed, and a page with no text is [0, 0, 0]."""
+    blocks, a paragraph that breaks its lines counts each line, and the H1 title is a paragraph.
+    Artifacts are not printed, and a page with no text is [0, 0, 0]."""
     table = Node(Role.TABLE, page=3, children=[
         Node(Role.CAPTION, page=3, text="Fees"),
         Node(Role.TR, page=3, children=[Node(Role.TD, page=3, text="ab"),
@@ -147,7 +299,7 @@ def test_manifest_gives_each_page_its_transcript_size(tmp_path):
     ], pages=4)
     render_html(doc, "Annual Report", tmp_path)
     m = json.loads((tmp_path / "manifest.json").read_text())
-    assert m["text"] == [[13, 2, 3], [3, 2, 2], [7, 2, 2], [0, 0, 0]]
+    assert m["text"] == [[18, 3, 4], [3, 2, 2], [7, 2, 2], [0, 0, 0]]
 
 
 def test_manifest_holds_top_level_contents_only_when_large(tmp_path, monkeypatch):

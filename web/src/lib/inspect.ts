@@ -1,8 +1,12 @@
 // Shared types and look of the inspector. A plain module: the server page computes these, and
 // the client workspace draws them.
 
-// A node of document.json on this page: what the converter decided, with its box.
-// Boxes are [x0, top, x1, bottom] in PDF points with the origin at the top-left.
+// One thing the converter noted about a node (a Fact in the sidecar), with the review label of
+// its code. A code the label table does not know shows the code itself.
+export type InspectFact = { code: string; label: string; source: string; detail?: string };
+
+// A node of the page's layout sidecar (layout/NNNN.json): what the converter decided, with its
+// box. Boxes are [x0, top, x1, bottom] in PDF points with the origin at the top-left.
 export type InspectNode = {
   id: string;
   role: string;
@@ -11,6 +15,18 @@ export type InspectNode = {
   confidence: number;
   text: string;
   attrs: Record<string, unknown>;
+  facts: InspectFact[];
+};
+
+// A section of the page (the sidecar's `sections`): the heading it opens and its box.
+export type InspectSection = { id: string; level: number; bbox: number[] };
+
+// One page's sidecar, as the server reads it.
+export type PageSidecar = {
+  width: number;
+  height: number;
+  nodes: InspectNode[];
+  sections: InspectSection[];
 };
 
 // What the line pass saw on the page (trace.json): every text line, why it was dropped if it

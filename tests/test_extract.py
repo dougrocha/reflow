@@ -249,6 +249,34 @@ def test_gap_between_separate_text_objects_still_splits(tmp_path):
     assert (first.text, second.text) == ("0", "1")
 
 
+def test_a_word_space_between_runs_of_differing_style_is_kept(tmp_path):
+    # "of" and "Loan" are separate text objects 1.1 pt apart: 0.17 em at 6.5 pt, a word space
+    # that the run boundary swallowed. The words stay apart.
+    assert _texts(_raw_pdf(tmp_path, [
+        "BT /F1 6.5 Tf 72 700 Td (of) Tj ET",
+        "BT /F1 6.5 Tf 78.52 700 Td (Loan) Tj ET"])) == ["of Loan"]
+
+
+def test_runs_set_tight_against_each_other_stay_one_word(tmp_path):
+    # The same two runs with no gap between them: one word, as the font sets it.
+    assert _texts(_raw_pdf(tmp_path, [
+        "BT /F1 6.5 Tf 72 700 Td (of) Tj ET",
+        "BT /F1 6.5 Tf 77.42 700 Td (Loan) Tj ET"])) == ["ofLoan"]
+
+
+def test_ocr_run_boxes_do_not_add_spaces_inside_words(tmp_path):
+    # OCR can position a word's letters in separate invisible runs with inaccurate gaps.
+    assert _texts(_raw_pdf(tmp_path, [
+        "BT 3 Tr /F1 6.5 Tf 72 700 Td (B) Tj ET",
+        "BT 3 Tr /F1 6.5 Tf 77.3755 700 Td (ecause) Tj ET"])) == ["Because"]
+
+
+def test_a_raised_letter_stays_attached_to_its_abbreviation(tmp_path):
+    assert _texts(_raw_pdf(tmp_path, [
+        "BT /F1 9 Tf 72 700 Td (LPG) Tj ET",
+        "BT /F1 6 Tf 91.375 703 Td (i) Tj ET"])) == ["LPGi"]
+
+
 def _raw_pdf(tmp_path, ops):
     """One page with the given content-stream operators, in Helvetica as /F1."""
     pdf = pikepdf.new()
@@ -340,3 +368,38 @@ def test_a_surrogate_pair_joins_into_one_character():
     assert join_surrogates(0x0041, 0xDC3A) is None
 
 
+
+
+def test_page_lines_of_p17_match_the_recorded_baseline():
+    """The first 20 pages of Publication 17, as `page_lines` read them before the per-run
+    caching of font, angle, size and ink: every field of every line is the same."""
+    import dataclasses
+    import json
+    from pathlib import Path
+
+    import pypdfium2 as pdfium
+    import pytest
+
+    from reflow.extract import _GlyphNames, page_lines
+
+    root = Path(__file__).parent
+    pdf = root.parent / "samples" / "p17.pdf"
+    if not pdf.exists():
+        pytest.skip("samples/p17.pdf is not present")
+    expected = json.loads((root / "fixtures" / "p17-lines-20.json").read_text())
+    doc, glyphs, got = pdfium.PdfDocument(pdf), _GlyphNames(pdf), []
+    try:
+        for i in range(20):
+            page = doc[i]
+            try:
+                for line in page_lines(page, i + 1, glyphs):
+                    d = dataclasses.asdict(line)
+                    d["bbox"] = list(d["bbox"])
+                    got.append(d)
+            finally:
+                page.close()
+    finally:
+        glyphs.close()
+        doc.close()
+    assert len(got) == len(expected)
+    assert [d for d, e in zip(got, expected) if d != e] == []

@@ -9,6 +9,42 @@
 
   const say = (msg) => { if (status) status.textContent = msg; };
   const isLoaded = (slot) => slot.dataset.loaded === "1";
+  const slotForHref = (href) => {
+    const path = new URL(href, document.baseURI).pathname;
+    return slots.find((s) => new URL(s.dataset.src, document.baseURI).pathname === path);
+  };
+
+  const tableResize = new ResizeObserver((entries) => {
+    for (const { target } of entries) {
+      const wrap = target.closest(".table-wrap");
+      if (wrap.scrollWidth > wrap.clientWidth) wrap.setAttribute("tabindex", "0");
+      else wrap.removeAttribute("tabindex");
+    }
+  });
+  function observeTables(root) {
+    for (const wrap of root.querySelectorAll(".table-wrap")) {
+      tableResize.observe(wrap);
+      tableResize.observe(wrap.querySelector("table"));
+    }
+  }
+  observeTables(document);
+
+  // A failed slot keeps its stub link and gets a retry button; retrying clears the failure.
+  function markFailed(slot) {
+    slot.dataset.failed = "1";
+    if (slot.querySelector(".chunk-retry")) return;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "chunk-retry";
+    button.textContent = `Try again: pages ${slot.dataset.first} to ${slot.dataset.last}`;
+    button.addEventListener("click", () => {
+      delete slot.dataset.failed;
+      button.remove();
+      say("Loading…");
+      load(slot).then(() => say(isLoaded(slot) ? "" : "This section could not be loaded."));
+    });
+    slot.append(button);
+  }
 
   function load(slot) {
     if (isLoaded(slot)) return Promise.resolve();
@@ -22,10 +58,9 @@
         if (!content) throw new Error("no content");
         slot.replaceChildren(...[...content.childNodes].map((n) => document.adoptNode(n)));
         slot.dataset.loaded = "1";
+        observeTables(slot);
       })
-      .catch(() => {
-        slot.dataset.failed = "1"; // the stub link still works
-      })
+      .catch(() => markFailed(slot)) // the stub link still works
       .finally(() => {
         slot.removeAttribute("aria-busy");
         pending.delete(slot);
@@ -70,7 +105,7 @@
     const a = event.target.closest('a[href^="chunks/"]');
     if (!a || event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) return;
     const [path, hash] = a.getAttribute("href").split("#");
-    const slot = slots.find((s) => s.dataset.src === path);
+    const slot = slotForHref(path);
     if (!slot) return;
     event.preventDefault();
     go(slot, hash).then((ok) => { if (!ok) location.href = a.href; });
@@ -80,16 +115,17 @@
   async function openHash() {
     const hash = decodeURIComponent(location.hash.slice(1));
     if (!hash || document.getElementById(hash)) return;
-    const page = /^p(\d+)$/.exec(hash);
+    const page = /^p(\d+)$/.exec(hash) ?? /^n(\d+)-/.exec(hash);
     let slot;
     if (page) {
       const n = Number(page[1]);
       slot = slots.find((s) => Number(s.dataset.first) <= n && n <= Number(s.dataset.last));
-    } else {
+    }
+    if (!slot) {
       try {
         const toc = await (await fetch("toc.json")).json();
         const entry = toc.find((e) => e.id === hash);
-        if (entry) slot = slots.find((s) => s.dataset.src === entry.href.split("#")[0]);
+        if (entry) slot = slotForHref(entry.href);
       } catch { /* no toc: nothing to do */ }
     }
     if (slot) go(slot, hash);
@@ -111,4 +147,26 @@
       all.disabled = false;
     });
   }
+
+  // Native print (Ctrl+P) prints only what is in the DOM. Say what is missing, and mark each
+  // unloaded section with a placeholder line, so a partial printout is never silent.
+  function preparePrint() {
+    const missing = slots.filter((s) => !isLoaded(s));
+    if (!missing.length) return;
+    const notice = document.createElement("p");
+    notice.className = "print-notice";
+    notice.textContent = `${missing.length} sections were not loaded; use Load all before printing`;
+    (document.getElementById("content") ?? document.body).prepend(notice);
+    for (const s of missing) {
+      const line = document.createElement("p");
+      line.className = "print-placeholder";
+      line.textContent = `Pages ${s.dataset.first} to ${s.dataset.last} were not loaded.`;
+      s.append(line);
+    }
+  }
+  function cleanupPrint() {
+    document.querySelectorAll(".print-notice, .print-placeholder").forEach((el) => el.remove());
+  }
+  window.addEventListener("beforeprint", preparePrint);
+  window.addEventListener("afterprint", cleanupPrint);
 })();

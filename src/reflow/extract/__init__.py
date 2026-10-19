@@ -35,6 +35,8 @@ from reflow.model import BBox
 SEGMENT_GAP = 1.5
 # Characters on each side of a gap that are sampled for the run's letter spacing.
 TRACK_WINDOW = 4
+# A gap, in font sizes, between two runs on one line that is a word space (see _run_break_is_space).
+RUN_SPACE = 0.15
 # A character overlapping the current line vertically by less than this fraction of
 # its height starts a new line, even when pdfium didn't insert a line break.
 MIN_LINE_OVERLAP = 0.3
@@ -51,6 +53,8 @@ ICON_MAX_SIDE = 16.0
 # shows them. Generators leave such hidden copies behind (p17 repeats its publication numbers
 # at 0.01 pt in white). Dropped only where the page has visible text, see _visible_chars.
 INVISIBLE_SIZE = 0.5
+# Glyphs that mark a note when they are set small and raised (see _ends_marker).
+FOOTNOTE_MARKS = frozenset("0123456789*†‡")
 
 SOFT_HYPHEN = "­"
 ITALIC_FLAG = 1 << 6  # PDF font descriptor flag
@@ -106,6 +110,7 @@ class _Char:
     run: int | None  # the text object (one show operator) this character belongs to
     angle: float = 0.0  # the baseline's direction in [0, 2π), counter-clockwise from the x axis
     ink: float = 1.0  # the glyphs' darkness on white (see _ink)
+    invisible: bool = False  # render mode 3, usually an OCR text layer
 
 
 def program_style(data: bytes) -> tuple[int | None, bool]:
@@ -175,11 +180,14 @@ class _FontCache:
                 italic = bool(flags & ITALIC_FLAG)  # no font handle: nothing better to go on
         return bold, italic or bool(ITALIC_NAME.search(name))
 
-    def lookup(self, textpage, i: int, matrix) -> tuple[str, bool, bool]:
-        """(name, bold, italic) for the character at index i."""
+    def lookup(self, textpage, i: int, matrix, obj=None) -> tuple[str, bool, bool]:
+        """(name, bold, italic) for the character at index i, whose text object is `obj`
+        (looked up when not given). Everything here belongs to the text object, not to the
+        character: `_chars` calls it once per object."""
         pdfium_c.FPDFText_GetFontInfo(textpage, i, self.buf, len(self.buf),
                                       ctypes.byref(self.flags))
-        obj = pdfium_c.FPDFText_GetTextObject(textpage, i)
+        if obj is None:
+            obj = pdfium_c.FPDFText_GetTextObject(textpage, i)
         font = pdfium_c.FPDFTextObj_GetFont(obj) if obj else None
         key = ctypes.cast(font, ctypes.c_void_p).value if font else self.buf.value
         if key not in self.styles:
@@ -394,25 +402,60 @@ def _differences(encoding) -> dict[int, str]:
     return names
 
 
+class _Run(NamedTuple):
+    """What a text object (one show operator) gives all of its characters: font, style, the
+    baseline's angle as displayed, the rendered size and the ink."""
+    font: str
+    bold: bool
+    italic: bool
+    angle: float
+    rotated: bool
+    size: float
+    ink: float
+    invisible: bool
+
+
 def _chars(page: pdfium.PdfPage, glyphs: _GlyphNames | None = None,
            number: int = 0) -> Iterator[_Char | None]:
     """Yield characters in pdfium's order; None marks a line break. `glyphs` names the
-    ligature glyphs of characters pdfium cannot map (see _GlyphNames)."""
+    ligature glyphs of characters pdfium cannot map (see _GlyphNames).
+
+    Font, style, angle, size and ink are read once per text object, not once per character:
+    a page of body text is a few hundred objects and some 5,000 characters, and each read is
+    a call into pdfium. Characters pdfium generated itself have no object and are read one by
+    one. Boxes go through one FS_RECTF for the whole page."""
     left, bottom, right, top_edge = page.get_cropbox()
     rotation = page.get_rotation()
+    width, height = right - left, top_edge - bottom
     fonts = _FontCache()
     matrix = pdfium_c.FS_MATRIX()
-    inks: dict[int, float] = {}  # text object address → ink, one fill colour call per object
-    textpage = page.get_textpage()
+    rect = pdfium_c.FS_RECTF()
+    runs: dict[int, _Run] = {}  # text object address → what its characters share
+    page_textpage = page.get_textpage()
+    textpage = page_textpage.raw  # the handle: no wrapper property lookup on every call
+    get_unicode = pdfium_c.FPDFText_GetUnicode
+    get_text_object = pdfium_c.FPDFText_GetTextObject
+    has_map_error = pdfium_c.FPDFText_HasUnicodeMapError
+    is_hyphen = pdfium_c.FPDFText_IsHyphen
+    get_box = pdfium_c.FPDFText_GetLooseCharBox
+    void_p, cast = ctypes.c_void_p, ctypes.cast
 
     def box_of(i: int) -> BBox:
-        x0, y0, x1, y1 = textpage.get_charbox(i, loose=True)
-        return displayed((x0 - left, top_edge - y1, x1 - left, top_edge - y0),
-                         right - left, top_edge - bottom, rotation)
+        if not get_box(textpage, i, rect):
+            raise pdfium.PdfiumError("Failed to get charbox.")
+        return displayed((rect.left - left, top_edge - rect.top, rect.right - left,
+                          top_edge - rect.bottom), width, height, rotation)
+
+    def read_run(i: int, obj) -> _Run:
+        font, bold, italic = fonts.lookup(textpage, i, matrix, obj)
+        angle = displayed_angle(_char_angle(textpage, i, matrix), rotation)
+        return _Run(font, bold, italic, angle, min(angle, 2 * math.pi - angle) > 0.05,
+                    _font_size(textpage, i, matrix), _ink(obj) if obj else 1.0,
+                    bool(obj) and pdfium_c.FPDFTextObj_GetTextRenderMode(obj) == 3)
 
     try:
         space = False
-        count = textpage.count_chars()
+        count = page_textpage.count_chars()
         pair_low = False  # the previous char was a high surrogate joined with this one
         prev_ch, prev_box = "", None  # the last character written, and its box
         lig_box = None  # the box of the ligature glyph the last character was drawn in
@@ -420,12 +463,12 @@ def _chars(page: pdfium.PdfPage, glyphs: _GlyphNames | None = None,
             if pair_low:
                 pair_low = False
                 continue
-            code = pdfium_c.FPDFText_GetUnicode(textpage, i)
+            code = get_unicode(textpage, i)
             # pdfium gives characters outside the BMP as two UTF-16 surrogates, one per
             # index. Join a pair into its real character; drop a lone half, which can't be
             # written as UTF-8.
             if 0xD800 <= code <= 0xDBFF and i + 1 < count:
-                joined = join_surrogates(code, pdfium_c.FPDFText_GetUnicode(textpage, i + 1))
+                joined = join_surrogates(code, get_unicode(textpage, i + 1))
                 if joined is not None:
                     code, pair_low = joined, True
             if 0xD800 <= code <= 0xDFFF:
@@ -436,8 +479,8 @@ def _chars(page: pdfium.PdfPage, glyphs: _GlyphNames | None = None,
                 space = False
                 prev_ch, prev_box, lig_box = "", None, None
                 continue
-            obj = pdfium_c.FPDFText_GetTextObject(textpage, i)
-            unicode_error = bool(pdfium_c.FPDFText_HasUnicodeMapError(textpage, i))
+            obj = get_text_object(textpage, i)
+            unicode_error = bool(has_map_error(textpage, i))
             # The letters of a ligature: a Unicode ligature code point, or a glyph with no
             # mapping whose font program names a ligature. Checked before the spaces: such a
             # glyph comes out of pdfium as a control character (U+001F reads as a space).
@@ -451,7 +494,7 @@ def _chars(page: pdfium.PdfPage, glyphs: _GlyphNames | None = None,
                     continue
                 space = True
                 continue
-            if pdfium_c.FPDFText_IsHyphen(textpage, i):
+            if is_hyphen(textpage, i):
                 # pdfium reports a line-end hyphen as \x02. Keep it as a soft hyphen so
                 # the layout step can rejoin the word ("learn-" + "ing").
                 ch = SOFT_HYPHEN
@@ -460,26 +503,26 @@ def _chars(page: pdfium.PdfPage, glyphs: _GlyphNames | None = None,
             # advance); the second letter continues the first's glyph.
             continues = (letters is None and prev_ch == "f" and ch in "fil"
                          and prev_box is not None and _same_box(box, prev_box))
-            font, bold, italic = fonts.lookup(textpage, i, matrix)
-            angle = displayed_angle(_char_angle(textpage, i, matrix), rotation)
-            size = _font_size(textpage, i, matrix)
-            rotated = min(angle, 2 * math.pi - angle) > 0.05
-            run = ctypes.cast(obj, ctypes.c_void_p).value if obj else None
-            if run not in inks:
-                inks[run] = _ink(obj) if obj else 1.0
+            run = cast(obj, void_p).value if obj else None
+            info = runs.get(run) if run is not None else None
+            if info is None:
+                info = read_run(i, obj)
+                if run is not None:
+                    runs[run] = info
             for piece in (letters if letters is not None else ch):
                 yield _Char(
                     ch=piece, x0=box[0], top=box[1], x1=box[2], bottom=box[3],
-                    size=size, bold=bold, italic=italic, font=font, space_before=space,
-                    unicode_error=unicode_error and letters is None,
-                    rotated=rotated, run=run, angle=angle, ink=inks[run],
+                    size=info.size, bold=info.bold, italic=info.italic, font=info.font,
+                    space_before=space, unicode_error=unicode_error and letters is None,
+                    rotated=info.rotated, run=run, angle=info.angle, ink=info.ink,
+                    invisible=info.invisible,
                 )
                 space = False
                 prev_ch = piece
             prev_box = box
             lig_box = box if letters is not None or continues else None
     finally:
-        textpage.close()
+        page_textpage.close()
 
 
 def _ink(obj) -> float:
@@ -536,14 +579,46 @@ def _tracking(chars: list[_Char | None], i: int) -> float:
     return max(median(gaps), 0.0) if gaps else 0.0
 
 
-def _starts_new_line(cur: list[_Char], c: _Char, tracking: float = 0.0) -> bool:
+def _run_break_is_space(prev: _Char, c: _Char) -> bool:
+    """Whether two characters on one line, drawn by different text objects (runs), are
+    separated by a word space. A run starts at its own position, so a space the author typed
+    can fall between two runs of differing style (a bold or tracked label), and the gap is then
+    the space alone. Within one run the gap is set by the font and tracking, and the gap
+    between runs has no tracking, so a gap of RUN_SPACE font sizes or more is a space.
+    Invisible OCR runs have approximate boxes that can leave such gaps inside a word;
+    preserve their text layer's spacing instead. A smaller, vertically shifted run is a
+    superscript or subscript attached to its neighbour, not another word. Infer word spaces
+    only between letters, numbers or combining marks, not punctuation, leaders or operators."""
+    if prev.run is None or c.run is None or prev.run == c.run or prev.rotated or c.rotated:
+        return False
+    if prev.invisible or c.invisible:
+        return False
+    size = max(c.size, prev.size, 1.0)
+    if min(c.size, prev.size) <= 0.8 * size and abs(c.bottom - prev.bottom) > 0.15 * size:
+        return False
+    if any(unicodedata.category(ch)[0] not in "LMN" for ch in (prev.ch[-1], c.ch[0])):
+        return False
+    return c.x0 - prev.x1 > RUN_SPACE * size
+
+
+def _starts_new_line(cur: list[_Char], c: _Char, tracking: float | Callable[[], float] = 0.0,
+                     extent: tuple[float, float] | None = None) -> bool:
+    """Whether `c` starts a new line after the characters `cur`. `tracking` is the run's
+    letter spacing, or a function that reads it (only a gap wider than untracked text allows
+    needs it). `extent` is the (top, bottom) of `cur`, when the caller keeps it as it goes."""
     prev = cur[-1]
     # Tracking widens every gap by Tc, and a word gap by about twice that, so the limit
     # grows with the run's spacing instead of staying at a fixed fraction of the font size.
-    if c.x0 - prev.x1 > SEGMENT_GAP * max(c.size, prev.size, 1.0) + 2 * tracking:
-        return True
-    top = min(ch.top for ch in cur)
-    bottom = max(ch.bottom for ch in cur)
+    limit = SEGMENT_GAP * max(c.size, prev.size, 1.0)
+    gap = c.x0 - prev.x1
+    if gap > limit:  # tracking is never negative: a gap within `limit` is within any limit
+        if callable(tracking):
+            tracking = tracking()
+        if gap > limit + 2 * tracking:
+            return True
+    if extent is None:
+        extent = (min(ch.top for ch in cur), max(ch.bottom for ch in cur))
+    top, bottom = extent
     overlap = min(bottom, c.bottom) - max(top, c.top)
     return overlap < MIN_LINE_OVERLAP * max(c.bottom - c.top, 0.1)
 
@@ -601,6 +676,14 @@ def _starts_rotated_line(cur: list[_Char], c: _Char) -> bool:
     return gap > SEGMENT_GAP * max(c.size, prev.size, 1.0)
 
 
+def _ends_marker(prev: _Char, c: _Char) -> bool:
+    """Whether `c` starts the text that a footnote marker `prev` precedes: a digit or symbol set
+    small and raised, right before a letter set larger ("4Deeper": the 6 pt "4" of a note sits
+    above the 8 pt line). Only the space between them is at stake; the marker stays where it is."""
+    return (prev.ch in FOOTNOTE_MARKS and c.ch.isalpha() and not prev.rotated and not c.rotated
+            and prev.size <= 0.8 * c.size and prev.bottom < c.bottom - 0.15 * c.size)
+
+
 def _visible_chars(chars: list[_Char | None]) -> list[_Char | None]:
     """Drop the glyphs no reader can see: tiny ones (see INVISIBLE_SIZE). Invisible text is
     removed only when the page also has visible text, so a page whose only text is tiny stays
@@ -614,6 +697,7 @@ def _visible_chars(chars: list[_Char | None]) -> list[_Char | None]:
 def page_lines(page: pdfium.PdfPage, number: int, glyphs: _GlyphNames | None = None) -> list[Line]:
     lines: list[Line] = []
     cur: list[_Char] = []
+    top = bottom = 0.0  # the vertical extent of `cur`, kept as characters join it
     broke = False  # pdfium inserted a line break since the last char
 
     def flush() -> None:
@@ -636,13 +720,21 @@ def page_lines(page: pdfium.PdfPage, number: int, glyphs: _GlyphNames | None = N
         elif cur and c.rotated:
             if _starts_rotated_line(cur, c):
                 flush()  # rotated text: a row is a column of its own, see _starts_rotated_line
-        elif cur and _starts_new_line(cur, c, _tracking(chars, i)):
+        elif cur and _starts_new_line(cur, c, lambda i=i: _tracking(chars, i), (top, bottom)):
             flush()
         elif cur and broke and c.x0 < cur[-1].x1 - 0.5:
             flush()  # a real break: the text went back left
         elif cur and broke:
             c.space_before = True  # pdfium broke the line mid-row (e.g. after a superscript)
+        if cur and _ends_marker(cur[-1], c):
+            c.space_before = True
+        if cur and not c.space_before and _run_break_is_space(cur[-1], c):
+            c.space_before = True  # a word space between two runs of differing style
         broke = False
+        if cur:
+            top, bottom = min(top, c.top), max(bottom, c.bottom)
+        else:
+            top, bottom = c.top, c.bottom
         cur.append(c)
     flush()
     return lines

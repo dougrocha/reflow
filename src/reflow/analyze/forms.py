@@ -5,9 +5,8 @@ The rules, all from geometry because few forms say more than a tooltip:
 - A text field or combo is labelled by the printed text just above it (up to three stacked
   lines, starting within the field's width), else by the text just left of it on its row.
 - A checkbox or radio is labelled by the text just right of it on its row.
-- Checkboxes and radios stacked in one column, or radios sharing a name, form a group; the
-  text above the first one is the legend. A group needs a legend, or it is left as lone boxes
-  (radios excepted: they always form a group).
+- Checkboxes sharing a name stem, row or stack, and radios sharing a name, form a group;
+  the question above or to the left is the legend. Missing names become review facts.
 - A label moves into the control only where that cannot lose or duplicate text: a flow line
   is taken out of the flow, a table cell's text is cut by the exact label (or the whole plan
   for that label is dropped). A label left in its cell (text left of a field, the text beside
@@ -24,7 +23,7 @@ from dataclasses import dataclass, field, replace
 from reflow.extract import SOFT_HYPHEN, Line, PageContent
 from reflow.extract.forms import Widget
 from reflow.extract.tables import TableData
-from reflow.model import BBox, Node, Role
+from reflow.model import BBox, Node, Role, Source
 
 ABOVE_GAP = 14.0  # a label above a field ends at most this far over it (points)
 LEFT_GAP = 36.0  # a label left of a field ends at most this far from it
@@ -33,6 +32,7 @@ STACK_GAP = 3.0  # lines this close, left-aligned, are one label
 MAX_LABEL_LINES = 3
 GROUP_STEP = 14.0  # stacked checkboxes: the next one starts at most this far below
 LEGEND_GAP = 18.0
+GROUP_ROW_GAP = 24.0  # × box width: same-row checkboxes group when no further apart than this
 MAX_CELL_LABEL = 100  # a cell's text is a label up to this long; more is a paragraph
 MAX_LEFT_LABEL = 80  # a longer line to the left is a sentence about the row, not a label
 MAX_ARIA = 160  # a tooltip longer than this is a paragraph, not a name
@@ -103,10 +103,14 @@ def _stem(name: str) -> str:
     return re.sub(r"\[\d+\]$", "", name)
 
 
-def _tidy(name: str) -> str:
-    """A readable fallback name from the field's last path component."""
-    tail = re.sub(r"\[\d+\]", "", name.split(".")[-1])
-    return re.sub(r"[_\s]+", " ", tail).strip() or "Field"
+def _tooltip(text: str) -> str:
+    """Ignore numeric codes and single tokens that look like internal field identifiers."""
+    text = norm(text)
+    if not text or all(token.isdigit() for token in text.split()):
+        return ""
+    if " " not in text and not re.fullmatch(r"[^\W\d_]+(?:[-'’][^\W\d_]+)*", text):
+        return ""
+    return text
 
 
 class _Planner:
@@ -118,6 +122,7 @@ class _Planner:
         # Copies, so cutting a cell never changes the caller's tables.
         self.tables = [replace(t, rows=[list(r) for r in t.rows]) if t.grid else t
                        for t in tables]
+        self.label_rows = [[list(row) for row in t.rows] for t in tables]
         self.widgets = sorted(page.widgets, key=lambda w: (w.bbox[1], w.bbox[0], w.index))
         self.taken: set[int] = set()  # id() of lines already claimed
         self.place = {w.index: self._place(w) for w in self.widgets}
@@ -204,28 +209,36 @@ class _Planner:
     # -- groups ---------------------------------------------------------------------------
 
     def groups(self) -> list[list[Widget]]:
-        """Radios sharing a name, and checkboxes stacked in one column."""
+        """Radios sharing a name; checkboxes sharing a name stem, row or close column."""
         out: list[list[Widget]] = []
         used: set[int] = set()
-        by_name: dict[str, list[Widget]] = {}
+        by_name: dict[tuple[str, str], list[Widget]] = {}
         for w in self.widgets:
-            if w.kind == "radio":
-                by_name.setdefault(w.name, []).append(w)
+            if w.name and w.kind in ("radio", "checkbox"):
+                name = w.name if w.kind == "radio" else _stem(w.name)
+                by_name.setdefault((w.kind, name), []).append(w)
         for members in by_name.values():
             if len(members) > 1:
                 out.append(members)
                 used.update(m.index for m in members)
-        boxes = [w for w in self.widgets if w.kind == "checkbox"]
-        column: list[Widget] = []
-        for w in boxes + [None]:
-            if column and (w is None or abs(w.bbox[0] - column[-1].bbox[0]) > 3
-                           or not 0 <= w.bbox[1] - column[-1].bbox[3] <= GROUP_STEP):
-                if len(column) > 1:
-                    out.append(column)
-                    used.update(m.index for m in column)
-                column = []
-            if w is not None:
-                column.append(w)
+        boxes = [w for w in self.widgets if w.kind == "checkbox" and w.index not in used]
+        while boxes:
+            members = [boxes.pop(0)]
+            for member in members:
+                for w in list(boxes):
+                    left, right = sorted((w, member), key=lambda v: v.bbox[0])
+                    same_row = (abs(_centre(w.bbox)[1] - _centre(member.bbox)[1]) <= 3
+                                and self.place[w.index] == self.place[member.index]
+                                and right.bbox[0] - left.bbox[2]
+                                <= GROUP_ROW_GAP * max(left.bbox[2] - left.bbox[0], 1))
+                    upper, lower = sorted((w, member), key=lambda v: v.bbox[1])
+                    stacked = (abs(w.bbox[0] - member.bbox[0]) <= 3
+                               and 0 <= lower.bbox[1] - upper.bbox[3] <= GROUP_STEP)
+                    if same_row or stacked:
+                        members.append(w)
+                        boxes.remove(w)
+            if len(members) > 1:
+                out.append(sorted(members, key=lambda w: (w.bbox[1], w.bbox[0], w.index)))
         return out
 
     def legend(self, members: list[Widget]) -> Claim | None:
@@ -235,9 +248,34 @@ class _Planner:
                  and top - l.bottom <= LEGEND_GAP and l.x0 <= left + 24 and l.x1 > left
                  and not any(v.bbox[1] < l.bottom and v.bbox[3] > l.top
                              and v.bbox[0] < l.x1 and v.bbox[2] > l.x0 for v in self.widgets)]
-        if not cands:
-            return None
-        return Claim([max(cands, key=lambda l: l.bottom)], "legend")
+        if cands:
+            stack = [max(cands, key=lambda l: l.bottom)]
+            while len(stack) < MAX_LABEL_LINES:
+                above = [l for l in cands if l not in stack
+                         and -1 <= stack[0].top - l.bottom <= STACK_GAP
+                         and abs(l.x0 - stack[0].x0) <= 24]
+                if not above:
+                    break
+                stack.insert(0, max(above, key=lambda l: l.bottom))
+            return Claim(stack, "legend")
+        first = min(members, key=lambda w: (w.bbox[1], w.bbox[0]))
+        return self._left(first)
+
+    def cell_header(self, w: Widget) -> str:
+        """Read the original header or row label even after printed labels were consumed."""
+        cell = self.place[w.index]
+        if cell is None:
+            return ""
+        ti, i, j = cell
+        rows = self.label_rows[ti]
+        for row in reversed(rows[:min(i, self.tables[ti].header_rows)]):
+            col = j
+            while col > 0 and row[col] is None:
+                col -= 1
+            text = norm(row[col] or "")
+            if text:
+                return text
+        return next((norm(text) for text in rows[i] if text and norm(text)), "")
 
     def cell_label(self, w: Widget, per_cell: dict[tuple[int, int, int], int]) -> Claim | None:
         """The whole text of a table cell that holds this one field and nothing else: ruled
@@ -281,9 +319,12 @@ class _Planner:
         attrs: dict = {"kind": w.kind, "fid": f"f{w.page}-{w.index}", "name": w.name,
                        "width": round(w.bbox[2] - w.bbox[0], 1),
                        "height": round(w.bbox[3] - w.bbox[1], 1)}
-        if w.tooltip:
-            attrs["tooltip"] = w.tooltip
-        for key, value in (("value", w.value), ("export", w.export), ("maxlen", w.maxlen)):
+        tooltip = _tooltip(w.tooltip)
+        if tooltip:
+            attrs["tooltip"] = tooltip
+        # A password's value is never copied out: the output would publish it.
+        for key, value in (("value", "" if w.password else w.value), ("export", w.export),
+                           ("maxlen", w.maxlen)):
             if value not in ("", None):
                 attrs[key] = value
         if w.options:
@@ -291,23 +332,25 @@ class _Planner:
             if w.selected:
                 attrs["selected"] = list(w.selected)
         for key, on in (("multiline", w.multiline), ("required", w.required),
-                        ("readonly", w.readonly), ("comb", w.comb), ("checked", w.checked)):
+                        ("readonly", w.readonly), ("comb", w.comb), ("checked", w.checked),
+                        ("password", w.password)):
             if on:
                 attrs[key] = True
-        text = None
-        if label is not None and bound:
-            text = label.text
+        text = label.text if label is not None and bound else None
+        if tooltip:
+            attrs["aria"], attrs["label"] = tooltip[:MAX_ARIA], "tooltip"
+        elif text:
             attrs["label"] = "printed"
+        elif label is not None:
+            attrs["aria"], attrs["label"] = label.text[:MAX_ARIA], "printed-nearby"
+        elif header := self.cell_header(w):
+            attrs["aria"], attrs["label"] = header[:MAX_ARIA], "cell-header"
         else:
-            if label is not None:
-                aria = label.text
-                attrs["label"] = "printed-nearby"
-            elif w.tooltip and len(w.tooltip) <= MAX_ARIA:
-                aria, attrs["label"] = w.tooltip, "tooltip"
-            else:
-                aria, attrs["label"] = _tidy(w.name), "name"
-            attrs["aria"] = aria[:MAX_ARIA]
-        return Node(Role.FIELD, page=w.page, bbox=w.bbox, text=text, attrs=attrs)
+            attrs["label"] = "none"
+        node = Node(Role.FIELD, page=w.page, bbox=w.bbox, text=text, attrs=attrs)
+        if attrs["label"] == "none":
+            node.fact("label-missing", Source.HEURISTIC, "no tooltip, printed label or cell header")
+        return node
 
     def plan(self) -> FormPlan:
         self.consumed_now: set[int] = set()
@@ -346,27 +389,28 @@ class _Planner:
         for members, kids in pending:
             legend = self.legend(members)
             is_radio = members[0].kind == "radio"
-            if legend is None and not is_radio:
-                # No question to name the group: lone boxes, each with its own label.
-                singles.extend(zip(kids, members))
-                continue
             if legend is not None:
                 self.taken.update(id(l) for l in legend.lines)
             text = None
             if legend is not None and self.consume(legend, self.place[members[0].index]):
                 text = legend.text
             attrs = {"kind": "group", "radio": is_radio}
-            if text is None:
-                aria = legend.text if legend else _tidy(_stem(members[0].name))
-                attrs["aria"] = aria[:MAX_ARIA]
+            if legend is None:
+                attrs["label"] = "none"
+            elif text is None:
+                attrs["aria"] = legend.text[:MAX_ARIA]
             box = (min(m.bbox[0] for m in members), min(m.bbox[1] for m in members),
                    max(m.bbox[2] for m in members), max(m.bbox[3] for m in members))
             if is_radio:
                 attrs["name"] = f"g{self.page.number}-{members[0].index}"
                 for kid in kids:
                     kid.attrs["group"] = attrs["name"]
-            group_nodes.append((Node(Role.GROUP, page=self.page.number, bbox=box, text=text,
-                                     attrs=attrs, children=kids), members))
+            node = Node(Role.GROUP, page=self.page.number, bbox=box, text=text,
+                        attrs=attrs, children=kids)
+            if legend is None:
+                node.fact("label-missing", Source.HEURISTIC,
+                          "no tooltip, printed label or cell header")
+            group_nodes.append((node, members))
         for node, w in singles + group_nodes:
             members = w if isinstance(w, list) else [w]
             cell = self.place[members[0].index]

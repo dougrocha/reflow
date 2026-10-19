@@ -21,7 +21,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverDescription, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
-import { pageText as formatPage } from "@/lib/pages";
+import { pageText as formatPage, parsePage } from "@/lib/pages";
 import { inspectUrl } from "@/lib/review";
 import type { ReviewBar } from "@/lib/inspect";
 import type { PanelId } from "./panels";
@@ -149,8 +149,8 @@ function PagePicker({
 
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const n = Number(value.trim());
-    if (!Number.isInteger(n) || n < 1 || n > pageCount) {
+    const n = parsePage(value);
+    if (n === null || n > pageCount) {
       setError(`Enter a page from 1 to ${pageCount}.`);
       return;
     }
@@ -204,7 +204,10 @@ function PagePicker({
           <select
             id={`${id}-issues`}
             value={onList ? String(page) : ""}
-            onChange={(e) => { if (e.target.value) router.push(inspectUrl({ slug, page: Number(e.target.value) })); }}
+            onChange={(e) => {
+              const n = parsePage(e.target.value);
+              if (n !== null && n <= pageCount) router.push(inspectUrl({ slug, page: n }));
+            }}
             className="h-8 max-w-[10rem] rounded-lg border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring lg:max-w-[14rem] dark:bg-input/30"
           >
             {!onList ? <option value="">Pages with issues</option> : null}
@@ -225,6 +228,7 @@ function PagePicker({
 export function MoreMenu({
   slug,
   page,
+  pageCount,
   pagesWithIssues,
   visible,
   onTogglePanel,
@@ -233,6 +237,7 @@ export function MoreMenu({
 }: {
   slug: string;
   page: number;
+  pageCount: number;
   pagesWithIssues: Pages;
   visible: PanelId[];
   onTogglePanel: (id: PanelId) => void;
@@ -252,7 +257,10 @@ export function MoreMenu({
               <DropdownMenuLabel>Pages with issues</DropdownMenuLabel>
               <DropdownMenuRadioGroup
                 value={String(page)}
-                onValueChange={(v) => { if (v !== String(page)) router.push(inspectUrl({ slug, page: Number(v) })); }}
+                onValueChange={(v) => {
+                  const n = parsePage(v);
+                  if (n !== null && n <= pageCount && n !== page) router.push(inspectUrl({ slug, page: n }));
+                }}
               >
                 {pagesWithIssues.map((p) => (
                   <DropdownMenuRadioItem key={p.page} value={String(p.page)}>
