@@ -25,7 +25,8 @@ const SHORTCUTS: { keys: string[]; action: string; where: string }[] = [
 // GiB-second, on the $5 Workers Paid plan) and R2 ($0.015/GB-month, no egress fee, $0.36 per million reads
 // after 10 million); AWS Fargate ($0.04048 per vCPU-hour, $0.004445 per GB-hour), S3 and CloudFront ($0.085/GB
 // after 1 TB a month free, $0.01 per 10,000 requests after 10 million). A cloud vCPU is taken as 1.5 times
-// slower than the measuring desktop's.
+// slower than the measuring desktop's. AI assist was measured with Qwen3-VL-8B on an RTX 3090 (6.5 s a figure,
+// 8 to 56 s a page); GPU rows assume a rented 24 GB GPU at $0.40 to $1 an hour, since Cloudflare has no GPUs.
 const PAGES = 150_000;
 const MONTHLY_PAGES = 1_000;
 const MEASURED = { pages: 6_446, cpuSecondsPerPage: 0.45, kbPerPage: 200 };
@@ -36,11 +37,14 @@ const ONE_TIME: EstimateRow[] = [
   { item: "Born-digital pages", detail: "About 28 vCPU-hours of conversion, billed only while it runs", cloudflare: "≈ $3", aws: "≈ $1.50" },
   { item: "If every page is a scan", detail: "OCR adds 3 to 6 CPU-seconds a page: 190 to 375 vCPU-hours in all", cloudflare: "≈ $20 to $40", aws: "≈ $10 to $20" },
   { item: "Writing the output", detail: "About 470,000 files, written once", cloudflare: "$0", aws: "≈ $2.50" },
+  { item: "AI assist: image descriptions", detail: "Optional. About 30,000 figures at 6.5 s each on a 24 GB GPU (measured): about 55 GPU-hours, or roughly a fifth with a batching server", cloudflare: "rented GPU: ≈ $10 to $55", aws: "≈ $10 to $55" },
+  { item: "AI assist: hard and handwritten pages", detail: "Optional. If 10% of pages need it: 15,000 pages at 8 to 56 s each, typically 15 to 18 s (measured): about 75 GPU-hours", cloudflare: "rented GPU: ≈ $15 to $75", aws: "≈ $15 to $75" },
 ];
 
 const MONTHLY: EstimateRow[] = [
   { item: "Platform", detail: "Cloudflare Containers need the Workers Paid plan; AWS has no base fee", cloudflare: "$5", aws: "$0" },
   { item: `${MONTHLY_PAGES.toLocaleString("en-US")} new or rescanned pages`, detail: "Converted when they arrive; the converter is idle the rest of the month", cloudflare: "under $0.50", aws: "under $0.50" },
+  { item: "AI assist on new pages", detail: "Optional. About 200 figures and 100 hard pages a month: about one GPU-hour", cloudflare: "rented GPU: ≈ $1", aws: "≈ $1" },
   { item: "Storage", detail: "About 33 GB of transcripts, page images, review data and source PDFs, growing by about 0.2 GB a month", cloudflare: "≈ $0.50", aws: "≈ $0.75" },
   { item: "Serving to readers", detail: "Egress and requests when people open documents; see the next table", cloudflare: "$0 to ≈ $15", aws: "$0 to ≈ $170" },
 ];
@@ -138,6 +142,11 @@ export default function AboutPage() {
           <EstimateTable caption="Every month" detail="What it covers" rows={MONTHLY} />
           <EstimateTable caption="Serving to readers, by clicks a month" detail="Data sent" rows={TRAFFIC} />
           <p>
+            <strong>With AI assist:</strong> describing images and reading handwritten or hard pages with a local vision model
+            (Qwen3-VL-8B) adds about $25 to $130 once and about $1 a month. It runs only where the layout rules cannot finish, and
+            everything it writes is marked as a draft for review.
+          </p>
+          <p>
             <strong>In total:</strong> on Cloudflare, about $3 to $45 once, then about $6 a month at almost any traffic, because R2 charges
             nothing for egress. On AWS, about $4 to $25 once, then about $1 a month until readers pull more than 1 TB (about 4 million
             clicks), and roughly $25 for each further million clicks.
@@ -148,7 +157,7 @@ export default function AboutPage() {
             <li>OCR was not installed for the measurement, so the scan figures use a typical rate for OCRmyPDF with Tesseract.</li>
             <li>An enterprise contract (Cloudflare Enterprise, AWS enterprise support) is a negotiated fee, often thousands of dollars a month, that buys SLAs and support rather than capacity.</li>
             <li>A converter upgrade means converting everything again, at the one-time cost. Keying the cache on the PDF&rsquo;s hash and the converter version keeps unchanged documents from being redone between upgrades.</li>
-            <li>The optional machine-learning layout engine (Docling) and drafted alt text need a GPU. Both are off by default and not included.</li>
+            <li>AI assist needs a GPU, which Cloudflare does not offer, so that part runs on a rented GPU billed by the second, or on an owned card: the whole 150,000-page batch is about 5 days on one RTX 3090, or about a day with batching.</li>
             <li>The work a person does on the review queue is not included, and it costs more than the computers.</li>
           </ul>
         </section>
