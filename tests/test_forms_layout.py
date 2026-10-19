@@ -227,3 +227,21 @@ def test_fw9_classification_boxes_share_the_printed_question(tmp_path):
                if n["role"] == "field" and n["attrs"]["label"] == "none"]
     assert missing
     assert all(n["id"] in reviewed for n in missing)
+
+
+def test_same_row_checkboxes_in_different_table_cells_are_not_grouped():
+    table = TableData(1, (0, 0, 300, 60), [["Consent", "Opt-out"], ["", ""]], header_rows=1,
+                      grid=[[(0, 0, 150, 30), (150, 0, 300, 30)],
+                            [(0, 30, 150, 60), (150, 30, 300, 60)]])
+    widgets = [Widget(1, 0, "checkbox", (70, 40, 78, 48), name="consent"),
+               Widget(1, 1, "checkbox", (220, 40, 228, 48), name="optout")]
+    plan = _plan(widgets, tables=[table])
+    assert plan.flow == []
+    assert len(plan.cells[(0, 1, 0)]) == 1 and len(plan.cells[(0, 1, 1)]) == 1
+
+
+def test_same_row_checkboxes_far_apart_are_not_grouped():
+    widgets = [Widget(1, 0, "checkbox", (72, 90, 80, 98), name="a"),
+               Widget(1, 1, "checkbox", (500, 90, 508, 98), name="b")]
+    plan = _plan(widgets)
+    assert all(n.role != Role.GROUP for n in plan.flow)
