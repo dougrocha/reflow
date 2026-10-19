@@ -988,7 +988,8 @@ def _lettered_rows(lines: list[Line]) -> list[tuple[list[Line], list[Line]]]:
             stubs = sorted((l for l in lines if not l.rotated and l is not label
                             and label.top - WORKSHEET_ROW_TOL * label.size <= l.top < end
                             and l.x0 > label.x0 + WORKSHEET_STUB_GAP * label.size
-                            and (m := WORKSHEET_STUB.fullmatch(l.text.strip())) and m[1] == letter),
+                            and (m := WORKSHEET_STUB.fullmatch(l.text.strip())) and m[1] == letter
+                            and (not m[2] or WORKSHEET_VALUE.fullmatch(m[2]))),
                            key=lambda l: l.x0)
             if not stubs:
                 boxes.append(None)
@@ -1759,7 +1760,17 @@ def _continues_chain(blocks: list[Block], chain: list[int], m: Marker) -> bool:
     if _follows(blocks[chain[-1]].marker, m):
         return True
     recent = [blocks[j].marker for j in chain[-3:]]
-    return any(r.inner is not None for r in recent) and any(_follows(r, m) for r in recent)
+    if any(r.inner is not None for r in recent) and any(_follows(r, m) for r in recent):
+        return True
+    # The outer label stays open for the whole chain: "(a)(1)", "(2)" ... "(4)", then "(b)".
+    opened = [k for k, j in enumerate(chain) if blocks[j].marker.inner is not None]
+    if not opened:
+        return False
+    tail = [blocks[j].marker for j in chain[opened[-1]:]]
+    outer = tail[0]
+    if any(t.kind == outer.kind and _follows(outer, t) for t in tail[1:]):
+        return False  # the outer level has moved on: its scope is closed
+    return _follows(outer, m)
 
 
 def _list_items(blocks: list[Block], counts: Counter[tuple[int, float]],
@@ -1898,7 +1909,7 @@ def _promote_legal_labels(page_blocks: list[tuple]) -> None:
         m = b.marker
         if (b.item or m is None or not _legal(m) or m.initial or b.label is not None
                 or m.kind not in ("alpha", "num", "roman") or _large_number(m)
-                or not b.text[len(m.text):].strip()):
+                or not _opens_legal_item(b)):
             continue
         b.item = True
         b.why = "starts with a printed legal label in a legal text"

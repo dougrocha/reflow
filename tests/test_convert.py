@@ -84,7 +84,7 @@ def test_pdfium_lock_is_the_one_in_run():
 
 def test_convert_returns_a_summary_derived_from_the_document(tmp_path):
     pdf = make_pdf(tmp_path / "one.pdf", ["text"], title="Hello Title")
-    summary = convert(pdf, tmp_path / "out", page_images=False)
+    summary = convert(pdf, tmp_path / "out", page_images=False, ocr="none")
     assert isinstance(summary, Summary)
     assert (summary.title, summary.title_origin, summary.title_suspect) == ("Hello Title", "meta", False)
     assert (summary.pages, summary.figures, summary.tables, summary.engine) == (1, 0, 0, "heuristic")
@@ -93,7 +93,7 @@ def test_convert_returns_a_summary_derived_from_the_document(tmp_path):
     assert summary.alt_text["provider"] == "none" and summary.alt_text_errors == []
     assert {"ingest", "extract", "layout", "figures", "alt_text", "publish"} <= set(summary.seconds)
     untitled = convert(make_pdf(tmp_path / "plain.pdf", ["text"]), tmp_path / "out2",
-                       page_images=False)
+                       page_images=False, ocr="none")
     assert (untitled.title, untitled.title_origin) == ("plain", "filename")
 
 
