@@ -1760,7 +1760,17 @@ def _continues_chain(blocks: list[Block], chain: list[int], m: Marker) -> bool:
     if _follows(blocks[chain[-1]].marker, m):
         return True
     recent = [blocks[j].marker for j in chain[-3:]]
-    return any(r.inner is not None for r in recent) and any(_follows(r, m) for r in recent)
+    if any(r.inner is not None for r in recent) and any(_follows(r, m) for r in recent):
+        return True
+    # The outer label stays open for the whole chain: "(a)(1)", "(2)" ... "(4)", then "(b)".
+    opened = [k for k, j in enumerate(chain) if blocks[j].marker.inner is not None]
+    if not opened:
+        return False
+    tail = [blocks[j].marker for j in chain[opened[-1]:]]
+    outer = tail[0]
+    if any(t.kind == outer.kind and _follows(outer, t) for t in tail[1:]):
+        return False  # the outer level has moved on: its scope is closed
+    return _follows(outer, m)
 
 
 def _list_items(blocks: list[Block], counts: Counter[tuple[int, float]],

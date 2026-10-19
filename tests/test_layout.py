@@ -1483,3 +1483,17 @@ def test_side_by_side_lettered_columns_are_not_a_worksheet(tmp_path):
     ]])))
     _, labels, members = worksheet_rows(pages[0].lines)
     assert labels == {} and members == set()
+
+
+def test_a_chained_outer_label_stays_open_past_a_long_inner_run(tmp_path):
+    nodes = layout(tmp_path, [[
+        body(100, "(a)(1) The first rule applies."),
+        body(112, "(2) The second rule applies."),
+        body(124, "(3) The third rule applies."),
+        body(136, "(4) The fourth rule applies."),
+        body(148, "(b) The fifth rule applies."),
+    ]])
+    (lst,) = [n for n in nodes if n.role == Role.LIST]
+    assert [c.attrs["marker"] for c in lst.children] == ["(a)", "(b)"]
+    inner = [c for c in lst.children[0].children if c.role == Role.LIST][0]
+    assert [c.attrs["marker"] for c in inner.children] == ["(1)", "(2)", "(3)", "(4)"]
