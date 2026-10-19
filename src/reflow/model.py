@@ -17,6 +17,10 @@ SCHEMA_VERSION = 1
 
 type BBox = tuple[float, float, float, float]
 
+# What a Fact's data values may hold: JSON scalars, or a list of them (no tuples or dicts,
+# which would not survive a JSON round-trip unchanged).
+_JSON_SCALARS = (str, int, float, bool, type(None))
+
 
 class Role(StrEnum):
     DOC = "doc"
@@ -46,6 +50,7 @@ class Role(StrEnum):
 
 class Source(StrEnum):
     HEURISTIC = "heuristic"
+    TAGS = "tags"  # the PDF's own tag tree, bookmarks and link annotations
     DOCLING = "docling"
     OCR = "ocr"
     LLM = "llm"
@@ -57,6 +62,78 @@ class PageKind(StrEnum):
     SCANNED = "scanned"
     MIXED = "mixed"
     EMPTY = "empty"
+
+
+@dataclass(frozen=True)
+class Fact:
+    """One piece of evidence about a node, a page or the document (design: phase-next.md).
+
+    A fact says *who* found *what*; it never says what it is worth. The code's meaning
+    (label, severity, effect on confidence) lives once, in reflow.analyze.confidence.CODES,
+    so a new kind of evidence is one registry entry, not an edit in every consumer.
+
+    code:    stable identifier, e.g. "order-disagreement", "alt-missing", "ocr-page"
+    source:  the engine or stage that produced it
+    detail:  the human reason a reviewer sees ("Docling reads blocks 3-7 before 1-2")
+    data:    measurements for tests and the inspector ({"tau": 0.41}); JSON-safe scalars
+    """
+    code: str
+    source: Source
+    detail: str = ""
+    data: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if (not isinstance(self.code, str) or not self.code or self.code != self.code.lower()
+                or any(c.isspace() for c in self.code)):
+            raise ValueError(f"fact code must be lower-case with no spaces: {self.code!r}")
+        for key, value in self.data.items():
+            items = value if isinstance(value, list) else [value]
+            for item in items:
+                if not isinstance(item, _JSON_SCALARS):
+                    raise TypeError(f"fact data {key!r} must be a JSON scalar or a list of "
+                                    f"scalars, not {type(item).__name__}")
+
+    def to_dict(self) -> dict[str, Any]:
+        d: dict[str, Any] = {"code": self.code, "source": self.source.value}
+        if self.detail:
+            d["detail"] = self.detail
+        if self.data:
+            d["data"] = self.data
+        return d
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> Fact:
+        return cls(code=d["code"], source=Source(d["source"]), detail=d.get("detail", ""),
+                   data=d.get("data", {}))
+
+
+@dataclass(frozen=True)
+class Span:
+    """An inline annotation over `node.text[start:end]`: a link or a footnote reference.
+
+    Links and note references do not split a node's text into child nodes (every stage
+    reads `node.text` as one string), they annotate offsets of it. The renderer turns them
+    into <a href> and <a role="doc-noteref">. `kind` is "link" or "noteref"; `target` is a
+    URL, "#p12" for a page, "#<anchor>" for a heading or table, or a NOTE node's id.
+    """
+    start: int
+    end: int
+    kind: str
+    target: str
+
+    def __post_init__(self) -> None:
+        if self.kind not in ("link", "noteref"):
+            raise ValueError(f"span kind must be 'link' or 'noteref': {self.kind!r}")
+        if self.start < 0 or self.end <= self.start:
+            raise ValueError(f"span needs 0 <= start < end: {self.start}:{self.end}")
+
+    def to_dict(self) -> list[Any]:
+        return [self.start, self.end, self.kind, self.target]
+
+    @classmethod
+    def from_dict(cls, d: list[Any]) -> Span:
+        start, end, kind, target = d
+        return cls(int(start), int(end), str(kind), str(target))
 
 
 def make_id(page: int | None, bbox: BBox | None, text: str | None) -> str:
@@ -81,10 +158,22 @@ class Node:
     children: list[Node] = field(default_factory=list)
     confidence: float = 1.0
     source: Source = Source.HEURISTIC
+    # Evidence about this node (see Fact). The engines append; reflow.analyze.confidence is
+    # the one writer of `confidence` from it, and reflow.analyze.review the one reader for
+    # review.json. Empty until the phase-next units land.
+    facts: list[Fact] = field(default_factory=list)
+    # Inline links and note references over `text` (see Span), in offset order.
+    spans: list[Span] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if not self.id:
             self.id = make_id(self.page, self.bbox, self.text)
+
+    def fact(self, code: str, source: Source, detail: str = "", **data: Any) -> Fact:
+        """Append a Fact about this node and return it (saves each engine a line)."""
+        fact = Fact(code, source, detail, dict(data))
+        self.facts.append(fact)
+        return fact
 
     def walk(self) -> Iterator[Node]:
         """Depth-first, document order."""
@@ -104,6 +193,10 @@ class Node:
             d["attrs"] = self.attrs
         d["confidence"] = self.confidence
         d["source"] = self.source.value
+        if self.facts:
+            d["facts"] = [f.to_dict() for f in self.facts]
+        if self.spans:
+            d["spans"] = [s.to_dict() for s in self.spans]
         if self.children:
             d["children"] = [c.to_dict() for c in self.children]
         return d
@@ -120,6 +213,8 @@ class Node:
             children=[cls.from_dict(c) for c in d.get("children", [])],
             confidence=d.get("confidence", 1.0),
             source=Source(d.get("source", Source.HEURISTIC)),
+            facts=[Fact.from_dict(f) for f in d.get("facts", [])],
+            spans=[Span.from_dict(s) for s in d.get("spans", [])],
         )
 
 
@@ -132,9 +227,14 @@ class PageInfo:
     kind: PageKind = PageKind.BORN_DIGITAL
     char_count: int = 0
     image_coverage: float = 0.0  # fraction of the page area covered by images, 0..1
+    # The printed page label ("iv", "10"): what the file declares, recorded by ingest, then
+    # completed by analyze.page_numbers.fill_labels. Serialized only when set.
+    label: str = ""
+    # Evidence about the page as a whole: "ocr-page", "ocr-missing", "order-disagreement".
+    facts: list[Fact] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        d = {
             "number": self.number,
             "width": self.width,
             "height": self.height,
@@ -143,10 +243,16 @@ class PageInfo:
             "char_count": self.char_count,
             "image_coverage": self.image_coverage,
         }
+        if self.label:
+            d["label"] = self.label
+        if self.facts:
+            d["facts"] = [f.to_dict() for f in self.facts]
+        return d
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> PageInfo:
-        return cls(**{**d, "kind": PageKind(d["kind"])})
+        return cls(**{**d, "kind": PageKind(d["kind"]),
+                      "facts": [Fact.from_dict(f) for f in d.get("facts", [])]})
 
 
 @dataclass
@@ -163,6 +269,18 @@ class Document:
             seen[node.id] = n + 1
             if n:
                 node.id = f"{node.id}~{n}"
+
+    def flow(self) -> Iterator[Node]:
+        """The content nodes in reading order, with SECTION wrappers opened transparently.
+
+        Once reflow.analyze.sections nests headings into SECTION nodes, `root.children` is no
+        longer the flat reading order; every consumer that walked it (chunking, the contents,
+        page text sizes, figure contexts, review) walks this instead. A SECTION yields its
+        children, not itself; every other top-level node is yielded whole (lists and tables
+        keep their own children).
+        """
+        # TODO(phase-next U21): depth-first over root.children; descend into Role.SECTION only.
+        raise NotImplementedError("phase-next U21: Document.flow")
 
     def to_dict(self) -> dict[str, Any]:
         return {

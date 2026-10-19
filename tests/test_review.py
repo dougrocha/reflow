@@ -1,0 +1,129 @@
+"""The review queue read from the ledger (phase-next U3)."""
+
+from __future__ import annotations
+
+import pytest
+
+from reflow.analyze import review
+from reflow.model import Document, Fact, Node, PageInfo, Role, Source
+
+
+def build(*nodes: Node, pages: int = 2, lang: str | None = "en-US", **page_facts) -> Document:
+    infos = [PageInfo(number=n, width=612, height=792, facts=page_facts.get(f"p{n}", []))
+             for n in range(1, pages + 1)]
+    return Document(root=Node(Role.DOC, children=list(nodes)), pages=infos,
+                    meta={"lang": lang} if lang else {})
+
+
+queue = review.queue
+
+
+def test_figure_without_alt_is_an_error_with_the_old_needs_name():
+    fig = Node(Role.FIGURE, page=1, bbox=(10.0, 20.0, 110.0, 220.0), confidence=0.6,
+               attrs={"needs": "alt", "alt": None})
+    [item] = queue(build(fig))
+    assert item["severity"] == "error" and item["needs"] == "alt" and item["warn"] is None
+    assert item["label"] == "Figure missing alt text"
+    assert item["id"] == fig.id and item["role"] == "figure" and item["page"] == 1
+    assert item["bbox"] == [10.0, 20.0, 110.0, 220.0] and item["pageSize"] == [612, 792]
+    assert item["alt"] is None and item["description"] is None and item["reasons"] == []
+
+
+def test_collapsed_table_is_a_warning():
+    table = Node(Role.TABLE, page=1, confidence=0.9, attrs={"warn": "table-collapsed"})
+    [item] = queue(build(table))
+    assert (item["severity"], item["needs"], item["warn"]) == ("warning", None, "table-collapsed")
+    assert item["label"] == "Table columns probably collapsed"
+    assert item["confidence"] == pytest.approx(0.6)
+    assert item["reasons"] == ["Table columns probably collapsed"]
+
+
+def test_a_low_confidence_node_with_no_severity_fact_is_derived():
+    para = Node(Role.P, page=1, text="x" * 300, confidence=0.2)
+    [item] = queue(build(para))
+    assert (item["severity"], item["warn"], item["needs"]) == ("warning", "low-confidence", None)
+    assert item["label"] == "Low-confidence structure" and len(item["text"]) == 200
+    assert not any(f.code == "low-confidence" for f in para.facts)  # derived, never appended
+
+
+def test_page_fact_makes_a_page_item_and_a_node_item_only_below_threshold():
+    sturdy = Node(Role.P, page=1, text="stays", confidence=0.9)        # 0.9 - 0.3 = 0.6 >= 0.4
+    shaky = Node(Role.P, page=1, text="drops", confidence=0.6)         # 0.6 - 0.3 = 0.3 < 0.4
+    doc = build(sturdy, shaky,
+                p1=[Fact("order-disagreement", Source.DOCLING, "blocks 3-7 first")])
+    items = queue(doc)
+    assert [i["id"] for i in items] == ["page:1", shaky.id]
+    page_item, node_item = items
+    assert (page_item["role"], page_item["page"], page_item["bbox"]) == ("page", 1, None)
+    assert page_item["pageSize"] == [612, 792] and page_item["severity"] == "warning"
+    assert page_item["warn"] == "order-disagreement" and page_item["text"] == "blocks 3-7 first"
+    assert node_item["warn"] == "low-confidence"
+    assert node_item["reasons"] == ["Reading order disputed by another engine"]
+
+
+def test_page_error_uses_the_ocr_short_name():
+    doc = build(Node(Role.P, page=1, text="ok"), p2=[Fact("ocr-missing", Source.OCR)])
+    [item] = queue(doc)
+    assert (item["id"], item["severity"], item["needs"]) == ("page:2", "error", "ocr")
+
+
+def test_document_facts_become_doc_items():
+    doc = build(Node(Role.P, page=1, text="ok"))
+    doc.root.fact("title-suspect", Source.HEURISTIC, "title is a file name")
+    [item] = queue(doc)
+    assert (item["role"], item["page"], item["id"]) == ("doc", None, doc.root.id)
+    assert (item["severity"], item["needs"], item["bbox"]) == ("error", "title", None)
+    assert item["text"] == "title is a file name"
+
+
+ENGLISH = ("the and of to is are with for that this from which have has were was be it a in "
+           "on as by an at or not but all can their there would about more other into than "
+           ) * 6
+
+
+def test_language_item_keeps_its_shape():
+    doc = build(Node(Role.P, page=1, text=ENGLISH), lang="es")
+    [item] = queue(doc)
+    assert (item["role"], item["page"], item["severity"]) == ("doc", None, "warning")
+    assert item["warn"] == "language-mismatch" and item["needs"] is None
+    assert item["label"] == "Document language contradicts the text"
+    assert item["id"] == doc.root.id and item["source"] == "heuristic"
+    assert item["confidence"] == 1.0 and item["pageSize"] is None
+
+
+def test_artifacts_are_skipped_and_a_clean_document_has_no_items():
+    doc = build(Node(Role.ARTIFACT, page=1, text="header", confidence=0.1),
+                Node(Role.P, page=1, text="fine", confidence=0.9))
+    assert queue(doc) == []
+
+
+def test_order_is_document_items_then_each_page_with_its_nodes():
+    p1 = Node(Role.FIGURE, page=1, attrs={"needs": "alt"})
+    p2a = Node(Role.TABLE, page=2, attrs={"warn": "table-collapsed"})
+    p2b = Node(Role.P, page=2, text="weak", confidence=0.1)
+    doc = build(Node(Role.P, page=1, text=ENGLISH), p1, p2a, p2b, lang="es",
+                p2=[Fact("order-disagreement", Source.DOCLING)])
+    doc.root.fact("title-suspect", Source.HEURISTIC)
+    ids = [i["id"] for i in queue(doc)]
+    assert ids == [doc.root.id, doc.root.id, p1.id, "page:2", p2a.id, p2b.id]
+
+
+def test_items_demands_apply_first():
+    with pytest.raises(RuntimeError, match="confidence.apply"):
+        review.items(build(Node(Role.P, page=1, text="x")))
+
+
+def test_summary():
+    items = queue(build(
+        Node(Role.FIGURE, page=1, attrs={"needs": "alt"}),
+        Node(Role.TABLE, page=1, attrs={"warn": "table-collapsed"}),
+        Node(Role.P, page=2, text="weak", confidence=0.1)))
+    assert review.summary(items) == {"errors": 1, "warnings": 2, "pages": 2}
+    assert review.summary([]) == {"errors": 0, "warnings": 0, "pages": 0}
+
+
+def test_queue_scores_then_reads_the_same_items():
+    doc = build(Node(Role.FIGURE, page=1, attrs={"needs": "alt"}))
+    items = review.queue(doc)
+    assert all(any(f.code == "prior" for f in n.facts) for n in doc.root.children)
+    assert items == review.items(doc)

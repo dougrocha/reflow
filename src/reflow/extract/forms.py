@@ -65,6 +65,8 @@ class Widget:
     def required(self) -> bool: return bool(self.flags & FF_REQUIRED)
     @property
     def comb(self) -> bool: return bool(self.flags & FF_COMB)
+    @property
+    def password(self) -> bool: return bool(self.flags & FF_PASSWORD)
 
 
 def _text(fn, *args) -> str:

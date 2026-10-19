@@ -50,11 +50,20 @@ export type Manifest = {
   toc: TocEntry[];
   /** False when `toc` lists only top-level sections (the full list is in toc.json). */
   tocComplete: boolean;
+  /** Digest of the document this output was made from; absent in older manifests. */
+  version?: string;
 };
 
-/** Join a document base ("/docs/resnet/") and a relative path from its output. */
-export function resolve(base: string, path: string): string {
-  return new URL(path, new URL(base, "http://x")).pathname;
+/**
+ * Join a document base ("/docs/resnet/") and a relative path from its output. With `version`
+ * (the manifest's document digest) the URL gets "?v=<digest>": pages, figures, chunks and
+ * assets are served as immutable only when versioned, so a reconverted document is fetched
+ * again instead of coming from a cache that may hold it for a year.
+ */
+export function resolve(base: string, path: string, version?: string): string {
+  const url = new URL(path, new URL(base, "http://x"));
+  if (version && !url.searchParams.has("v")) url.searchParams.set("v", version);
+  return url.pathname + url.search;
 }
 
 /** Load and normalize manifest.json from a reflow output directory. */
@@ -135,6 +144,8 @@ export function normalizeManifest(raw: Raw): Manifest {
     pages,
     chunks,
     tocComplete: raw.tocComplete !== false,
+    // "v" is the format number (2) unless the converter wrote a document digest into it.
+    version: typeof raw.v === "string" ? raw.v : undefined,
     toc: ((raw.toc as Raw[]) ?? []).map((e) => ({
       level: Number(e.level),
       text: String(e.text),
@@ -147,21 +158,25 @@ export function normalizeManifest(raw: Raw): Manifest {
 
 /**
  * Fetch a chunk page and split it into per-page HTML. Relative URLs (figures, page
- * images) are rewritten against `base`, and our static "Page N" label is dropped: the
- * viewer draws its own page separators.
+ * images) are rewritten against `base` (versioned, see `resolve`), and our static "Page N"
+ * label is dropped: the viewer draws its own page separators.
  */
 export async function loadChunkPages(base: string, href: string,
-                                     signal?: AbortSignal): Promise<Map<number, string>> {
-  const res = await fetch(resolve(base, href), { signal });
+                                     signal?: AbortSignal, version?: string): Promise<Map<number, string>> {
+  const res = await fetch(resolve(base, href, version), { signal });
   if (!res.ok) throw new Error(`${href}: HTTP ${res.status}`);
   const doc = new DOMParser().parseFromString(await res.text(), "text/html");
   const pages = new Map<number, string>();
   for (const pg of doc.querySelectorAll<HTMLElement>(".chunk-content .pg")) {
     pg.querySelector(".pg-label")?.remove();
     for (const el of pg.querySelectorAll<HTMLElement>("[src], [href]")) {
+      // A page link into another chunk ("0002.html#p5") would be resolved to a file URL, which
+      // loses the page and leaves the viewer. Keep only "#p5"; the viewer jumps to that page.
+      const pageLink = /^(?![a-z]+:|\/)[^#]*\.html#(p\d+)$/i.exec(el.getAttribute("href") ?? "");
+      if (pageLink) el.setAttribute("href", `#${pageLink[1]}`);
       for (const attr of ["src", "href"]) {
         const v = el.getAttribute(attr);
-        if (v && !/^([a-z]+:|\/|#)/i.test(v)) el.setAttribute(attr, resolve(base, v));
+        if (v && !/^([a-z]+:|\/|#)/i.test(v)) el.setAttribute(attr, resolve(base, v, version));
       }
     }
     pages.set(Number(pg.dataset.page), pg.innerHTML);

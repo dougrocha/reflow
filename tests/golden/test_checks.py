@@ -2,9 +2,89 @@
 
 from __future__ import annotations
 
+import json
+from html import escape
+from types import SimpleNamespace
+
 import pytest
 
-from checks import CHECKS, CheckFailed, parse_html
+from checks import CHECKS, SHELL_CHECKS, Assertion, CheckFailed, parse_html, recall, run_check
+from corpus import PageSpec, load_specs, source_text
+
+
+@pytest.mark.parametrize("source", ["", " \r\n\t", "--- …"])
+def test_recall_rejects_a_source_without_word_tokens(source):
+    with pytest.raises(CheckFailed, match="^no source text on this page$"):
+        recall(source, "Recovered text")
+
+
+def test_numeric_recall_floor_is_unchanged():
+    pg = parse_html("<p>alpha beta</p>")
+    run_check(Assertion("min_recall", 50), pg, lambda: "alpha beta gamma delta")
+    with pytest.raises(CheckFailed, match="word recall 50.0 < floor 51"):
+        run_check(Assertion("min_recall", 51), pg, lambda: "alpha beta gamma delta")
+
+
+def test_reference_recall_uses_its_floor():
+    pg = parse_html("<p>alpha beta</p>")
+    value = {"floor": 50, "reference": {"doc": "fw9", "page": 1}}
+    run_check(Assertion("min_recall", value), pg, lambda: "alpha beta gamma delta")
+    with pytest.raises(CheckFailed, match="word recall 50.0 < floor 51"):
+        run_check(Assertion("min_recall", {**value, "floor": 51}), pg,
+                  lambda: "alpha beta gamma delta")
+
+
+def test_source_text_reads_a_pdf_text_layer():
+    assert "Request for Taxpayer" in source_text("fw9", 1)
+    assert source_text("scan", 1) == ""
+
+
+def test_golden_runner_reads_the_reference_without_converting_it(monkeypatch):
+    import test_golden as golden
+
+    a = Assertion("min_recall", {"floor": 100, "reference": {"doc": "fw9", "page": 1}})
+    spec = PageSpec("reference-1", "scan", 1, "Reference recall", [a])
+    monkeypatch.setattr(golden, "SPECS", {spec.id: spec})
+    pg = parse_html(f"<p>{escape(source_text('fw9', 1))}</p>")
+
+    def doc(slug):
+        assert slug == "scan", "the reference document must not be converted"
+        return SimpleNamespace(page=lambda number: pg, pdf_text=lambda number: "", shell=None)
+
+    golden.test_golden(SimpleNamespace(doc=doc), spec.id, 0)
+
+
+def test_report_evaluates_reference_recall_on_a_scan(monkeypatch, capsys):
+    import report
+
+    a = Assertion("min_recall", {"floor": 60, "reference": {"doc": "fw9", "page": 1}},
+                  xfail="No OCR runs in this environment")
+    spec = PageSpec("scan-1", "scan", 1, "Scanned form", [a])
+    doc = SimpleNamespace(page=lambda number: parse_html("<p></p>"),
+                          pdf_text=lambda number: "", shell=None)
+    monkeypatch.setattr(report, "Corpus", lambda: SimpleNamespace(doc=lambda slug: doc))
+    monkeypatch.setattr(report, "load_specs", lambda only: [spec])
+
+    assert report.main(["-v", "scan"]) == 0
+    output = capsys.readouterr().out
+    assert "word recall 0.0 < floor 60" in output
+    assert "ok (known open)" in output
+    assert "ERROR" not in output
+
+
+@pytest.mark.parametrize(("value", "message"), [
+    ({"floor": 60, "reference": {"doc": "missing", "page": 1}}, "unknown reference doc"),
+    ({"floor": 60, "reference": {"doc": "fw9", "page": 0}}, "positive integer"),
+    ({"floor": 60, "reference": {"doc": "fw9", "page": 1.5}}, "positive integer"),
+    ({"floor": "sixty", "reference": {"doc": "fw9", "page": 1}}, "floor must be a number"),
+])
+def test_load_specs_rejects_an_invalid_reference(tmp_path, monkeypatch, value, message):
+    monkeypatch.setattr("corpus.SPEC_DIR", tmp_path)
+    (tmp_path / "scan-1.json").write_text(json.dumps({
+        "doc": "scan", "page": 1, "assertions": [{"min_recall": value}],
+    }))
+    with pytest.raises(ValueError, match=message):
+        load_specs()
 
 
 def _table(spec: dict, html: str) -> None:
@@ -57,3 +137,41 @@ def test_exact_passes_when_any_table_on_the_page_matches():
 def test_non_exact_minimums_are_unchanged():
     html = "<table><tr><td>a</td><td>b</td><td>c</td></tr><tr><td>1</td></tr></table>"
     _table({"rows": 2, "cols": 3, "cells": ["a", "1"]}, html)
+
+
+def test_table_row_headers_checks_body_without_requiring_row_scope_in_thead():
+    html = ("<table><thead><tr><th scope='col'>Name</th><th>Score</th></tr></thead>"
+            "<tbody><tr><th scope='row'>Alice</th><td>10</td></tr>"
+            "<tr><th scope='row'>Bob</th><td>20</td></tr></tbody></table>")
+    _table({"rows": 3, "cols": 2, "exact": True, "row_headers": True}, html)
+
+
+@pytest.mark.parametrize("body", [
+    "<tr><td>Alice</td><td>10</td></tr>",
+    "<tr><th>Alice</th><td>10</td></tr>",
+    "<tr><th scope='col'>Alice</th><td>10</td></tr>",
+    "<tr><td>10</td><th scope='row'>Alice</th></tr>",
+    "<tr></tr>",
+    "",
+])
+def test_table_row_headers_rejects_missing_or_misplaced_headers(body):
+    html = ("<table><thead><tr><th>Name</th><th>Score</th></tr></thead>"
+            f"<tbody><tr><th scope='row'>Bob</th><td>20</td></tr>{body}</tbody></table>")
+    if not body:
+        html = "<table><thead><tr><th>Name</th></tr></thead></table>"
+    with pytest.raises(CheckFailed, match="first cell is th"):
+        _table({"row_headers": True}, html)
+
+
+def test_table_row_headers_accepts_a_matching_table_among_others():
+    html = ("<table><tbody><tr><td>10</td></tr></tbody></table>"
+            "<table><tbody><tr><th scope='row'>Alice</th><td>10</td></tr></tbody></table>")
+    _table({"cells": ["Alice", "10"], "row_headers": True}, html)
+
+
+def test_shell_contains_reads_the_document_shell():
+    shell = parse_html("<header><h1>Deep Residual Learning</h1></header>"
+                       "<div class='pg'>Body text</div>")
+    SHELL_CHECKS["shell_contains"](["Deep Residual Learning"], shell)
+    with pytest.raises(CheckFailed):
+        SHELL_CHECKS["shell_contains"](["Body text is not the title"], shell)

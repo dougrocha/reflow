@@ -6,7 +6,8 @@ from reflow.analyze.enrich import (MAX_ALT, AltResult, FigureContext, ProviderEr
                                    enrich_figures, first_json_object, make_provider, parse_answer,
                                    parse_result, shorten_alt)
 from reflow.model import Document, Node, PageInfo, Role, Source
-from reflow.render.html import render_html, review_items
+from reflow.analyze.review import queue as review_items
+from reflow.render.html import render_html
 
 
 class FakeProvider:
@@ -95,12 +96,14 @@ def test_render_uses_alt_description_and_decorative(tmp_path):
     doc, images = setup(tmp_path, photo, chart, decor)
     enrich_figures(doc, images, FakeProvider({"Photo": PHOTO, "Figure 1. Error": CHART, "": DECOR}))
     figs = {n.id: ("x.webp", 10, 10) for n in (photo, chart, decor)}
-    summary = render_html(doc, "T", tmp_path, figures=figs)
+    render_html(doc, "T", tmp_path, figures=figs)
     index = (tmp_path / "index.html").read_text()
     assert f'alt="{PHOTO.alt}"' in index
     assert 'alt=""' in index  # decorative
     assert "<details><summary>Image description</summary><p>Two lines;" in index
-    assert (summary["errors"], summary["warnings"]) == (0, 3)
+    items = review_items(doc)
+    assert (sum(i["severity"] == "error" for i in items),
+            sum(i["severity"] == "warning" for i in items)) == (0, 3)
 
 
 NCHS_ALT = ("Pie chart showing distribution of published QuickStats by topic from 2005–2019, with "
@@ -119,6 +122,19 @@ def test_parse_result_validates_and_trims():
                       "uncertain": False})
     assert parse_result({"kind": "logo", "decorative": True, "alt": "x", "description": "y",
                          "uncertain": False}).alt == ""
+
+
+def test_flags_are_real_booleans_or_true_false_strings_only():
+    base = {"kind": "photo", "alt": "A dog on a lawn.", "description": ""}
+    assert parse_result({**base, "decorative": "false"}).decorative is False
+    assert parse_result({**base, "decorative": " TRUE "}).decorative is True
+    assert parse_result({**base, "decorative": False, "uncertain": "true"}).uncertain is True
+    assert parse_result({**base, "decorative": False, "uncertain": False}).uncertain is False
+    for bad in ("yes", "no", 1, 0, None, ["false"]):
+        with pytest.raises(ProviderError):
+            parse_result({**base, "decorative": bad})
+    with pytest.raises(ProviderError):
+        parse_result({**base, "decorative": False, "uncertain": "maybe"})
 
 
 def test_long_alt_from_the_nchs_chart_is_cut_at_a_clause_not_mid_phrase():

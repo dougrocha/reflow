@@ -4,9 +4,10 @@ Output layout (paths relative to the output directory):
     index.html          shell: title, contents, first chunk inline, a slot per chunk
     chunks/0001.html    each chunk as a full standalone page (works without JS)
     toc.json            every heading → chunk + anchor
-    review.json         nodes below the confidence threshold, for a person to check
     assets/             viewer.css, viewer.js
-Page images (pages/) and figures (figures/) are written by render.pages.
+review.json, document.json, the layout sidecars, page images (pages/) and figures (figures/)
+are written by reflow.output.publish and reflow.analyze.enrich.describe; the renderer scores
+nothing and reads the document as it is given.
 """
 
 from __future__ import annotations
@@ -24,11 +25,11 @@ from markupsafe import Markup, escape
 
 from reflow.model import Document, Node, Role
 from reflow.render.language import (
+    block_language,
     document_language,
     is_ltr_text,
     is_rtl_text,
     ltr_block_language,
-    resolve_language,
 )
 from reflow.render.pages import page_filename
 
@@ -40,7 +41,6 @@ TARGET_BYTES = 150_000
 # Headings up to this level appear in the inline contents; toc.json has all of them.
 TOC_DEPTH = 3
 TOC_MAX_INLINE = 400  # past this many entries, inline contents only lists h2
-REVIEW_THRESHOLD = 0.5
 
 HEADINGS = {Role.H1: 1, Role.H2: 2, Role.H3: 3, Role.H4: 4, Role.H5: 5, Role.H6: 6}
 # Roman numerals up to 39 (the list markers the layout reads: "i" to "xxxix").
@@ -178,33 +178,34 @@ PAGE_LINK = re.compile("\x00p(\\d+)\x00")
 class NodeRenderer:
     def __init__(self, figures: dict[str, tuple[str, int, int]], labels: dict[int, str],
                  page_of_label: dict[str, int] | None = None, rtl_document: bool = False,
-                 ltr_lang: str | None = None):
+                 ltr_lang: str | None = None, doc_lang: str = "en", version: str = ""):
         self.figures = figures  # node id → (filename, width, height)
         self.labels = labels
         self.page_of_label = page_of_label or {}  # printed page label → page number
         self.rtl_document = rtl_document  # the whole document is right-to-left
         self.ltr_lang = ltr_lang  # the language of its left-to-right blocks, when clear
+        self.doc_lang = doc_lang
+        self.version_query = f"?v={escape(version)}" if version else ""
 
-    def _dir(self, text: str) -> str:
-        """The block's direction when it differs from the document's: dir="rtl" on a mainly
-        right-to-left block in a left-to-right document, dir="ltr" on a block with letters and
-        no right-to-left text in a right-to-left one (the English half of a bilingual leaflet).
-        Those blocks also get the language the document's left-to-right text reads as."""
+    def _lang_dir(self, text: str) -> str:
+        """The block's direction and language when they differ from the document's."""
+        tag = block_language(text, self.doc_lang, self.ltr_lang)
+        lang = f' lang="{escape(tag)}"' if tag else ""
         if not self.rtl_document:
-            return ' dir="rtl"' if is_rtl_text(text) else ""
+            return (' dir="rtl"' if is_rtl_text(text) else "") + lang
         if is_ltr_text(text):
-            lang = f' lang="{self.ltr_lang}"' if self.ltr_lang else ""
             return f' dir="ltr"{lang}'
-        return ""
+        return lang
 
     def render(self, node: Node) -> str:
         role = node.role
         text = escape(node.text or "")
         if role in HEADINGS:
             if role == Role.H1:
-                return ""  # the title; printed once as the page's h1
+                return (f'<p class="title"{self._lang_dir(node.text or "")} '
+                        f'data-node="{escape(node.id)}">{text}</p>')
             n = HEADINGS[role]
-            return (f'<h{n} id="{anchor(node)}"{self._dir(node.text or "")} '
+            return (f'<h{n} id="{anchor(node)}"{self._lang_dir(node.text or "")} '
                     f'data-node="{escape(node.id)}">{text}{status(node)}</h{n}>')
         if role == Role.LIST:
             return self._list(node)
@@ -218,21 +219,21 @@ class NodeRenderer:
             return self._group(node)
         if role == Role.CAPTION:
             text = linkify(node.text or "")
-            return (f'<p class="caption"{self._dir(node.text or "")} '
+            return (f'<p class="caption"{self._lang_dir(node.text or "")} '
                     f'data-node="{escape(node.id)}">{text}</p>')
         if role == Role.NOTE:
             text = linkify(node.text or "")
-            return (f'<p class="note"{self._dir(node.text or "")} '
+            return (f'<p class="note"{self._lang_dir(node.text or "")} '
                     f'data-node="{escape(node.id)}">{text}</p>')
         if node.attrs.get("context"):
-            return (f'<p class="continued"{self._dir(node.text or "")} '
+            return (f'<p class="continued"{self._lang_dir(node.text or "")} '
                     f'data-node="{escape(node.id)}">{text}</p>')
         # Linkify paragraphs but not headings
         lines = node.attrs.get("lines")
         text = (Markup("<br>").join(linkify(l) for l in lines) if lines
                 else linkify(node.text or ""))
         css = ' class="i"' if node.attrs.get("italic") else ""
-        dir_attr = self._dir(node.text or " ".join(lines or []))
+        dir_attr = self._lang_dir(node.text or " ".join(lines or []))
         return f'<p{css}{dir_attr} data-node="{escape(node.id)}">{text}{status(node)}</p>'
 
     def _item(self, node: Node, label: bool = False) -> str:
@@ -242,7 +243,7 @@ class NodeRenderer:
         if not node.attrs.get("contents"):
             shown = (f'<span class="marker">{escape(node.attrs.get("marker", ""))}</span> '
                      if label and node.attrs.get("marker") else "")
-            return (f'<li{self._dir(node.text or "")} data-node="{escape(node.id)}">'
+            return (f'<li{self._lang_dir(node.text or "")} data-node="{escape(node.id)}">'
                     f'{shown}{linkify(node.text or "")}{status(node)}{nested}</li>')
         # A contents entry: the title, then its page number (linked when it is a page here).
         ref = node.attrs.get("page_ref", "")
@@ -266,8 +267,14 @@ class NodeRenderer:
     def _table(self, node: Node) -> str:
         caption = next((c for c in node.children if c.role == Role.CAPTION), None)
         rows = [c for c in node.children if c.role == Role.TR]
-        header = rows[:1] if rows and all(c.role == Role.TH and "scope" not in c.attrs
-                                          for c in rows[0].children) else []
+        # The header band is every leading row of column headers, so a span that starts in one
+        # header row and runs into the next stays in the same thead.
+        header = []
+        for tr in rows:
+            if not tr.children or not all(c.role == Role.TH and "scope" not in c.attrs
+                                          for c in tr.children):
+                break
+            header.append(tr)
 
         def row_html(tr: Node) -> str:
             out = []
@@ -276,9 +283,12 @@ class NodeRenderer:
                                if c.attrs.get(k))
                 tag = "th" if c.role == Role.TH else "td"
                 scope = f' scope="{c.attrs.get("scope", "col")}"' if tag == "th" else ""
+                cell_id = f' id="{escape(c.attrs["id"])}"' if c.attrs.get("id") else ""
+                headers = (f' headers="{escape(" ".join(c.attrs["headers"]))}"'
+                           if c.attrs.get("headers") else "")
                 fields = "".join(self.render(f) for f in c.children
                                  if f.role in (Role.FIELD, Role.GROUP))
-                out.append(f"<{tag}{scope}{span}>{linkify(c.text or '')}{fields}</{tag}>")
+                out.append(f"<{tag}{scope}{span}{cell_id}{headers}>{linkify(c.text or '')}{fields}</{tag}>")
             return f"<tr>{''.join(out)}</tr>"
 
         label = (caption.text if caption and caption.text
@@ -286,9 +296,9 @@ class NodeRenderer:
         cap = f"<caption>{linkify(caption.text or '')}</caption>" if caption else ""
         head = f"<thead>{''.join(row_html(r) for r in header)}</thead>" if header else ""
         body = f"<tbody>{''.join(row_html(r) for r in rows[len(header):])}</tbody>"
-        # Wide tables scroll inside their own region, which must be keyboard-focusable.
-        return (f'<div class="table-wrap" role="region" aria-label="{escape(label[:120])}" '
-                f'tabindex="0"><table id="{anchor(node)}" data-node="{escape(node.id)}">{cap}{head}{body}</table></div>')
+        # The viewer makes this region keyboard-focusable only while the table overflows.
+        return (f'<div class="table-wrap" role="region" aria-label="{escape(label[:120])}"'
+                f'><table id="{anchor(node)}" data-node="{escape(node.id)}">{cap}{head}{body}</table></div>')
 
     def _field(self, node: Node) -> str:
         """A form control and its label. Typing is for reading along only: nothing is submitted
@@ -321,15 +331,18 @@ class NodeRenderer:
             checked = " checked" if a.get("checked") else ""
             control = (f'<input type="{kind}" name="{escape(name)}" value="{value}" '
                        f"{joined}{checked}>")
-        elif a.get("multiline"):
+        elif a.get("multiline") and not a.get("password"):
             rows = max(2, round(a.get("height", 0) / 12))
             control = (f'<textarea {joined}{size} rows="{rows}">'
                        f'{escape(a.get("value", ""))}</textarea>')
         else:
             maxlen = f' maxlength="{int(a["maxlen"])}"' if a.get("maxlen") else ""
-            control = (f'<input type="text" {joined}{maxlen}{size} autocomplete="off" '
-                       f'value="{escape(a.get("value", ""))}">')
-        label = (f'<label for="{escape(fid)}"{self._dir(node.text or "")}>{escape(node.text)}'
+            if a.get("password"):  # the stored value is never published, so no value attribute
+                control = f'<input type="password" {joined}{maxlen}{size} autocomplete="off">'
+            else:
+                control = (f'<input type="text" {joined}{maxlen}{size} autocomplete="off" '
+                           f'value="{escape(a.get("value", ""))}">')
+        label = (f'<label for="{escape(fid)}"{self._lang_dir(node.text or "")}>{escape(node.text)}'
                  f"</label>" if node.text else "")
         check = kind in ("checkbox", "radio")
         css = "field field-check" if check else "field"
@@ -348,16 +361,22 @@ class NodeRenderer:
         alt = node.attrs.get("alt")
         if node.attrs.get("decorative"):
             alt = ""
+        elif caption and (not alt or alt == caption.text):
+            # The caption is printed next to the picture and read through aria-describedby, so
+            # an alt that is missing or only repeats it names the kind of figure instead.
+            kind = node.attrs.get("kind")
+            alt = kind.capitalize() if kind and kind != "other" else "Figure"
         elif not alt:
             label = self.labels.get(node.page or 0, str(node.page))
-            alt = (caption.text[:200] if caption and caption.text
-                   else f"Figure on page {label}: description needed")
+            alt = f"Figure on page {label}"
         img = ""
         if node.id in self.figures:
             name, w, h = self.figures[node.id]
-            img = (f'<img src="figures/{name}" alt="{escape(alt)}" width="{w}" height="{h}" '
-                   f'loading="lazy" decoding="async">')
-        cap = f"<figcaption>{escape(caption.text or '')}</figcaption>" if caption else ""
+            described = f' aria-describedby="{anchor(node)}-cap"' if caption else ""
+            img = (f'<img src="figures/{name}{self.version_query}" alt="{escape(alt)}" width="{w}" height="{h}"'
+                   f'{described} loading="lazy" decoding="async">')
+        cap = (f'<figcaption id="{anchor(node)}-cap">{escape(caption.text or "")}</figcaption>'
+               if caption else "")
         desc = node.attrs.get("description")
         details = (f"<details><summary>Image description</summary><p>{escape(desc)}</p></details>"
                    if desc and not node.attrs.get("decorative") else "")
@@ -376,25 +395,20 @@ FORM_NOTE = ('<p class="form-note" role="note">This document has fillable fields
 
 def _page_html(number: int, label: str, nodes: list[Node], r: NodeRenderer,
                has_image: bool, note: str = "") -> str:
-    view = (f' <a href="pages/{page_filename(number)}">View original page {escape(label)}</a>'
+    view = (f' <a href="pages/{page_filename(number)}{r.version_query}">View original page {escape(label)}</a>'
             if has_image else "")
     body = "".join(r.render(n) for n in nodes)
     return (f'<div class="pg" id="p{number}" data-page="{number}">'
             f'<p class="pg-label"><span>Page {escape(label)}</span>{view}</p>{note}{body}</div>')
 
 
-def resolve_links(html: str, chunk_of_page: dict[int, Chunk], own: Chunk | None) -> str:
-    """Point the page-number placeholders at the chunk file holding each page. From a chunk
-    file (own is that chunk) the link is relative to chunks/; from index.html (own is None)
-    it is chunks/NNNN.html."""
+def resolve_links(html: str, chunk_of_page: dict[int, Chunk]) -> str:
+    """Point the page-number placeholders at the chunk file holding each page. The links are
+    chunks/NNNN.html#pN from every page, because chunk.html sets <base href="../">: a bare
+    "#pN" or "NNNN.html#pN" would resolve against the output root, not against chunks/."""
     def link(match: re.Match[str]) -> str:
         page = int(match.group(1))
-        target = chunk_of_page[page]
-        if own is None:
-            return f"{target.href}#p{page}"
-        if target is own:
-            return f"#p{page}"
-        return f"{target.href.split('/')[-1]}#p{page}"
+        return f"{chunk_of_page[page].href}#p{page}"
     return PAGE_LINK.sub(link, html)
 
 
@@ -441,11 +455,11 @@ def _lines(node: Node) -> int:
 def page_text_sizes(doc: Document) -> dict[int, list[int]]:
     """Per page: [characters, blocks, lines] of the transcript text, so a front end can
     estimate how tall the page's transcript is before it loads. A block is a paragraph,
-    heading, caption, note, figure, list item or table row; the H1 title and artifacts are
-    not printed, so they are not counted."""
+    heading, caption, note, figure, list item or table row. Artifacts are not printed,
+    so they are not counted."""
     sizes = {p.number: [0, 0, 0] for p in doc.pages}
     for node in doc.root.children:
-        if node.role in (Role.ARTIFACT, Role.H1) or node.page not in sizes:
+        if node.role == Role.ARTIFACT or node.page not in sizes:
             continue
         size = sizes[node.page]
         if node.role == Role.LIST:
@@ -477,7 +491,8 @@ def page_text_sizes(doc: Document) -> dict[int, list[int]]:
 
 
 def make_manifest(doc: Document, title: str, lang: str, rtl: bool, chunks: list[Chunk],
-                  toc: list[dict], labels: dict[int, str], has_page_images: bool) -> dict:
+                  toc: list[dict], labels: dict[int, str], has_page_images: bool,
+                  version: str = "") -> dict:
     """Compact index of the output for other front ends (e.g. a web app).
 
     v2 format: uses the most common page size as default and only includes page
@@ -485,6 +500,9 @@ def make_manifest(doc: Document, title: str, lang: str, rtl: bool, chunks: list[
     "text" is one [characters, blocks, lines] triple per page, in page order (see
     page_text_sizes); it is a parallel array rather than page entries, because every page
     has one.
+    "v" is the format number (2) unless `version` is given: the caller passes a digest of
+    the document (sha256 of its JSON, first 12 hex digits), which the viewer appends to its
+    asset URLs so that a changed conversion is fetched again.
     """
     # Find the most common page size (rounded to 0.1 pt)
     page_dims = [(round(p.width, 1), round(p.height, 1)) for p in doc.pages]
@@ -514,7 +532,7 @@ def make_manifest(doc: Document, title: str, lang: str, rtl: bool, chunks: list[
             pages[str(p.number)] = overrides
 
     return {
-        "v": 2,
+        "v": version or 2,
         "title": title,
         "lang": lang,
         "dir": "rtl" if rtl else "ltr",  # the text direction of the whole document
@@ -529,49 +547,6 @@ def make_manifest(doc: Document, title: str, lang: str, rtl: bool, chunks: list[
                 for e in toc],
         "text": [sizes[p.number] for p in doc.pages],
     }
-
-
-def review_items(doc: Document) -> list[dict]:
-    """Things a person should look at. Nothing here blocks publishing.
-
-    severity "error": something is missing that a person has to add (a figure with no
-    alt text).
-    severity "warning": present but worth checking (suggested alt text from the optional
-    local model, low-confidence structure).
-    """
-    items = []
-    sizes = {p.number: [p.width, p.height] for p in doc.pages}
-    for node in doc.root.walk():
-        if node.role == Role.ARTIFACT:
-            continue
-        needs, warn = node.attrs.get("needs"), node.attrs.get("warn")
-        if needs:
-            severity = "error"
-        elif warn or node.confidence < REVIEW_THRESHOLD:
-            severity = "warning"
-        else:
-            continue
-        item = {"id": node.id, "severity": severity, "role": node.role.value,
-                "page": node.page, "confidence": node.confidence, "source": node.source.value,
-                "needs": needs, "warn": warn, "text": (node.text or "")[:200],
-                # Where to draw it: [x0, top, x1, bottom] in points, and the page size.
-                "bbox": list(node.bbox) if node.bbox else None,
-                "pageSize": sizes.get(node.page)}
-        if node.role == Role.FIGURE:
-            item["alt"] = node.attrs.get("alt")
-            item["description"] = node.attrs.get("description")
-        items.append(item)
-    # The document-level language decision, when the text overrode or filled in the /Lang.
-    choice = resolve_language(doc)
-    if choice.issue:
-        items.append({"id": doc.root.id, "severity": "warning", "role": "doc", "page": None,
-                      "confidence": 1.0, "source": "heuristic", "needs": None,
-                      "warn": choice.issue,
-                      "text": (f"The PDF's language is {choice.declared or 'not set'}; "
-                               f"the text reads as {choice.detected}. Published as "
-                               f"{choice.tag}. Check the document language."),
-                      "bbox": None, "pageSize": None})
-    return items
 
 
 def _nest(entries: list[dict]) -> list[dict]:
@@ -590,15 +565,18 @@ def _nest(entries: list[dict]) -> list[dict]:
 def render_html(doc: Document, title: str, out_dir: Path, *,
                 figures: dict[str, tuple[str, int, int]] | None = None,
                 labels: dict[int, str] | None = None, has_page_images: bool = True,
-                original_pdf: str | None = "original.pdf") -> dict:
-    """Write the HTML output. Returns a summary (chunk count, sizes, review count)."""
+                original_pdf: str | None = "original.pdf", version: str = "") -> dict:
+    """Write the HTML output. Returns what it measured: chunks, headings, index_bytes,
+    largest_chunk_bytes (reflow.output.SiteStats). `version` is the document digest the
+    manifest carries as "v" (see make_manifest)."""
     labels = labels or {}
     page_of_label: dict[str, int] = {}
     for page in doc.pages:
         page_of_label.setdefault(labels.get(page.number, str(page.number)), page.number)
     lang, rtl = document_language(doc)
     ltr_lang = ltr_block_language(doc) if rtl else None
-    r = NodeRenderer(figures or {}, labels, page_of_label, rtl_document=rtl, ltr_lang=ltr_lang)
+    r = NodeRenderer(figures or {}, labels, page_of_label, rtl_document=rtl, ltr_lang=ltr_lang,
+                     doc_lang=lang, version=version)
     chunks = make_chunks(doc, r, has_page_images)
     chunk_of_page = {number: chunk for chunk in chunks for number in chunk.pages}
     toc = toc_entries(doc, chunks)
@@ -610,34 +588,31 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
                       autoescape=select_autoescape(["html"]), trim_blocks=True,
                       lstrip_blocks=True)
     common = dict(title=title, lang=lang, rtl=rtl, page_count=len(doc.pages),
-                  original_pdf=original_pdf)
+                  original_pdf=original_pdf, version=version)
 
     (out_dir / "chunks").mkdir(parents=True, exist_ok=True)
     for i, chunk in enumerate(chunks):
         page = env.get_template("chunk.html").render(
-            **common, chunk=chunk, content=Markup(resolve_links(chunk.html, chunk_of_page, chunk)),
+            **common, chunk=chunk, content=Markup(resolve_links(chunk.html, chunk_of_page)),
             prev=chunks[i - 1] if i else None,
             next=chunks[i + 1] if i + 1 < len(chunks) else None)
         (out_dir / chunk.href).write_text(page, encoding="utf-8")
 
     index = env.get_template("index.html").render(
-        **common, chunks=chunks, first=Markup(resolve_links(chunks[0].html, chunk_of_page, None)),
+        **common, chunks=chunks, first=Markup(resolve_links(chunks[0].html, chunk_of_page)),
         toc=_nest(inline),
         toc_complete=len(inline) == len(toc))
     (out_dir / "index.html").write_text(index, encoding="utf-8")
     (out_dir / "toc.json").write_text(json.dumps(toc, ensure_ascii=False), encoding="utf-8")
     # The manifest carries the same top-level contents as the inline list; the full
     # contents (every provider in a directory) stays in toc.json.
-    manifest = make_manifest(doc, title, lang, rtl, chunks, inline, labels or {}, has_page_images)
+    manifest = make_manifest(doc, title, lang, rtl, chunks, inline, labels or {}, has_page_images,
+                             version)
     manifest["tocComplete"] = len(inline) == len(toc)
     if ltr_lang:
         manifest["ltrLang"] = ltr_lang  # the language of the left-to-right blocks
     (out_dir / "manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    review = review_items(doc)
-    (out_dir / "review.json").write_text(json.dumps(review, ensure_ascii=False, indent=1),
-                                         encoding="utf-8")
-
     assets = out_dir / "assets"
     assets.mkdir(exist_ok=True)
     for name in ("viewer.css", "viewer.js"):
@@ -646,6 +621,4 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
 
     return {"chunks": len(chunks), "index_bytes": len(index.encode()),
             "largest_chunk_bytes": max(len(c.html.encode()) for c in chunks),
-            "headings": len(toc),
-            "errors": sum(r["severity"] == "error" for r in review),
-            "warnings": sum(r["severity"] == "warning" for r in review)}
+            "headings": len(toc)}

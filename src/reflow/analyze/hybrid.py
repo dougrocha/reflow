@@ -18,16 +18,16 @@ Scanned and empty pages are left alone (no OCR here yet).
 On a hard page the heuristic nodes stay: their reading order, paragraphs and headings are
 the text the page is read from. Docling contributes only its tables and figures, each one
 adopted in place of the heuristic objects it covers and only when it validates (see
-_adopt): a table must hold the text it replaces and be at least as large as the heuristic
-table; a figure takes over the chart text it replaces as its labels. What doesn't validate
-is kept as the heuristics had it. Every decision goes into Routing.decisions and onto the
-heuristic node concerned (attrs["why"]). Docling's text is never used, so Docling can't
-join text across a page break.
+_adopt): a table must preserve the replaced values and each heuristic row's numbers,
+meet the text-recall threshold, and be at least as large as the heuristic table; a figure
+takes over the chart text it replaces as its labels. What doesn't validate is kept as the
+heuristics had it. Every decision goes into Routing.decisions and onto the heuristic node
+concerned (attrs["why"]). Docling's text is never used, so Docling can't join text across a
+page break.
 """
 
 from __future__ import annotations
 
-import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -35,10 +35,14 @@ from pathlib import Path
 from reflow.analyze.layout import (
     HEADING_ROLES,
     SPLIT_SOFT,
+    TERMINAL,
     _caption_for,
+    _ends_hyphenated,
     analyze,
     fix_heading_levels,
+    join_lines,
 )
+from reflow.analyze.table_evidence import RECALL_MIN, _text, compare
 from reflow.extract import PageContent
 from reflow.extract.tables import TableData
 from reflow.model import BBox, Node, PageInfo, PageKind, Role, Source
@@ -54,8 +58,6 @@ MAX_SHORT_SHARE = 0.5   # share of blocks with <= SHORT_BLOCK_WORDS words
 # the Docling object; one that is only partly inside (PARTIAL_SHARE) blocks the adoption.
 REPLACE_SHARE = 0.5
 PARTIAL_SHARE = 0.1
-# The text a Docling table replaces must be in its cells: this share of its letters/digits.
-RECALL_MIN = 0.95
 # A replaced text block longer than this is body prose, which a figure must not absorb.
 LABEL_MAX_WORDS = 15
 # Rows and columns of a Docling table that replaces no heuristic table.
@@ -136,31 +138,6 @@ def _share(part: BBox, whole: BBox) -> float:
     return _area(inside) / own
 
 
-def _text(node: Node) -> list[str]:
-    """The text a node holds: its own text, chart labels and cells. Row labels ("row N",
-    the same in both engines) and captions are not content of the object, so they're left out."""
-    if node.role == Role.CAPTION:
-        return []
-    parts = list(node.attrs.get("labels", []))
-    if node.text and node.role != Role.TR:
-        parts.append(node.text)
-    for child in node.children:
-        parts += _text(child)
-    return parts
-
-
-def _letters(parts: list[str]) -> Counter:
-    text = unicodedata.normalize("NFKC", " ".join(parts)).casefold()
-    return Counter(c for c in text if c.isalnum())
-
-
-def _recall(wanted: list[str], have: list[str]) -> float:
-    """Share of the wanted letters and digits (as a multiset) that `have` also holds."""
-    want, got = _letters(wanted), _letters(have)
-    total = sum(want.values())
-    return sum((want & got).values()) / total if total else 1.0
-
-
 def _dims(table: Node) -> tuple[int, int]:
     """(rows, columns) of a TABLE node: columns are the widest row's cell spans."""
     rows = [tr for tr in table.children if tr.role == Role.TR]
@@ -217,18 +194,25 @@ def _adopt(nodes: list[Node], d: Node, page: int, decisions: list[dict]) -> list
     replaced_ids = {id(n) for n in replaced}
     fits = [n for n in replaced if n.role in (Role.TABLE, Role.FIGURE)]
     if table:
-        recall = _recall([t for n in replaced for t in _text(n)], _text(d))
+        comparison = compare(replaced, d)
+        recall = comparison.recall
         rows, cols = _dims(d)
-        if recall < RECALL_MIN:
-            return reject(f"text recall {recall:.2f} below {RECALL_MIN}", fits, recall=recall)
+        if reason := comparison.problem():
+            return reject(reason, fits, recall=recall,
+                          missing_numbers=list(comparison.missing_numbers),
+                          split_rows=comparison.split_rows)
         tables = [n for n in fits if n.role == Role.TABLE]
         if tables:
             want_rows, want_cols = max(_dims(t) for t in tables)
             if rows < want_rows or cols < want_cols:
                 return reject(f"{rows}x{cols} is smaller than the heuristic {want_rows}x"
-                              f"{want_cols}", fits, recall=recall)
+                              f"{want_cols}", fits, recall=recall,
+                              missing_numbers=list(comparison.missing_numbers),
+                              split_rows=comparison.split_rows)
         elif rows < MIN_TABLE_SIDE or cols < MIN_TABLE_SIDE:
-            return reject(f"{rows}x{cols} is too small for a table", fits, recall=recall)
+            return reject(f"{rows}x{cols} is too small for a table", fits, recall=recall,
+                          missing_numbers=list(comparison.missing_numbers),
+                          split_rows=comparison.split_rows)
     else:
         prose = [n for n in replaced if n.role not in (Role.TABLE, Role.FIGURE)
                  and len(" ".join(_text(n)).split()) > LABEL_MAX_WORDS]
@@ -263,6 +247,8 @@ def _adopt(nodes: list[Node], d: Node, page: int, decisions: list[dict]) -> list
                                      f"{len(labels)} labels kept" if fits else "")
     d.attrs["why"] = [reason]
     _decide(decisions, page, kind, True, reason, recall=recall if table else None,
+            missing_numbers=list(comparison.missing_numbers) if table else [],
+            split_rows=comparison.split_rows if table else 0,
             replaces=[n.role.value for n in replaced])
 
     drop = replaced_ids | ({id(from_top)} if from_top is not None else set())
@@ -305,6 +291,50 @@ def merge(heuristic: list[Node], docling: list[Node], hard: set[int],
     return out
 
 
+def _open_sentence(text: str) -> bool:
+    """Whether a paragraph stops mid-sentence: a line-end hyphen, or no terminal punctuation
+    (layout.TERMINAL) at its end. A modal verb with no full stop ("…can register to use")
+    needs no test of its own: the join also requires the next paragraph to go on in lower
+    case, and that already tells the sentence goes on."""
+    t = text.rstrip()
+    return _ends_hyphenated(t) or not t.endswith(TERMINAL)
+
+
+def _joined(a: Node, b: Node, pages: list[int]) -> Node:
+    """`a` and `b` as one paragraph: a's id, page and bbox; the text joined by join_lines,
+    which applies the hyphen rule (and join_wrapped for the spacing)."""
+    why = [*a.attrs.get("why", []), "joined with the paragraph that continues on the next page"]
+    return Node(Role.P, id=a.id, page=a.page, bbox=a.bbox, text=join_lines([a.text, b.text]),
+                attrs={**a.attrs, "pages": pages, "why": why}, confidence=a.confidence,
+                source=a.source, facts=list(a.facts))
+
+
+def join_across_pages(nodes: list[Node], hard: set[int] | None = None) -> list[Node]:
+    """`nodes` (the flow, in order) with each paragraph that goes on across a page break
+    joined to its continuation: the last P of page n and the first P of page n+1, with
+    nothing between them in the flow, when the first does not end a sentence and the second
+    starts in lower case or the first ends with a hyphen. A chain of such pages joins into
+    one node, whose pages are all listed in attrs["pages"].
+
+    `hard` limits the joins to the pages Docling handled (routing.hard) and their neighbours:
+    the heuristic engine itself never splits these paragraphs. None means no limit. Nodes
+    with inline spans are left alone, since joining would move their offsets."""
+    out: list[Node] = []
+    for b in nodes:
+        a = out[-1] if out else None
+        if (a is not None and a.role == Role.P and b.role == Role.P and a.text and b.text
+                and a.page is not None and b.page is not None and not a.spans and not b.spans):
+            pages = a.attrs.get("pages", [a.page])
+            if (b.page == pages[-1] + 1
+                    and (hard is None or {pages[-1], b.page} & hard)
+                    and _open_sentence(a.text)
+                    and (_ends_hyphenated(a.text) or b.text.lstrip()[:1].islower())):
+                out[-1] = _joined(a, b, [*pages, b.page])
+                continue
+        out.append(b)
+    return out
+
+
 def analyze_hybrid(pdf: Path, pages: list[PageContent], tables: dict[int, list[TableData]],
                    page_infos: list[PageInfo], *, device: str = "cuda",
                    converter=None) -> tuple[list[Node], Routing]:
@@ -323,5 +353,6 @@ def analyze_hybrid(pdf: Path, pages: list[PageContent], tables: dict[int, list[T
         if n.role in HEADING_ROLES and "style_level" in n.attrs:
             n.role = HEADING_ROLES[n.attrs["style_level"] - 1]
     nodes = merge(heuristic, docling, set(routing.hard), routing.decisions)
+    nodes = join_across_pages(nodes, set(routing.hard))
     fix_heading_levels(nodes)
     return nodes, routing

@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ title }}</title>
-<link rel="stylesheet" href="assets/viewer.css">
-<script src="assets/viewer.js" defer></script>
+<link rel="stylesheet" href="assets/viewer.css{% if version %}?v={{ version }}{% endif %}">
+<script src="assets/viewer.js{% if version %}?v={{ version }}{% endif %}" defer></script>
 </head>
 <body>
 <a class="skip" href="#content">Skip to content</a>
@@ -35,9 +35,9 @@
 <main id="content" tabindex="-1">
 {% for c in chunks %}
   {% if loop.first %}
-  <div class="chunk" data-src="{{ c.href }}" data-first="{{ c.pages[0] }}" data-last="{{ c.pages[-1] }}" data-loaded="1">{{ first }}</div>
+  <div class="chunk" data-src="{{ c.href }}{% if version %}?v={{ version }}{% endif %}" data-first="{{ c.pages[0] }}" data-last="{{ c.pages[-1] }}" data-loaded="1">{{ first }}</div>
   {% else %}
-  <div class="chunk" data-src="{{ c.href }}" data-first="{{ c.pages[0] }}" data-last="{{ c.pages[-1] }}">
+  <div class="chunk" data-src="{{ c.href }}{% if version %}?v={{ version }}{% endif %}" data-first="{{ c.pages[0] }}" data-last="{{ c.pages[-1] }}">
     <p class="chunk-stub"><a href="{{ c.href }}">Continue reading: pages {{ c.page_range }}{% if c.first_heading %} ({{ c.first_heading }}){% endif %}</a></p>
   </div>
   {% endif %}

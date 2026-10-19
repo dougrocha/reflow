@@ -1,6 +1,6 @@
 """Sample documents, their conversions (cached by code and PDF hash), and golden specs.
 
-A conversion is reused while src/reflow/**/*.py and the PDF are unchanged. The cache lives
+A conversion is reused while every file under src/reflow and the PDF are unchanged. The cache lives
 under .pytest_cache/reflow-golden/<slug>/<hash>/ in the repository root.
 """
 
@@ -11,6 +11,7 @@ import json
 import os
 import shutil
 from collections.abc import Iterable
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -32,6 +33,19 @@ DOCUMENTS = {
     "pima-directory": "samples/azblue/ma-provider-directory-pima.pdf",
     "maricopa-directory": "samples/azblue/ma-provider-directory-maricopa-pinal.pdf",
     "budget-appendix": "samples/budget-app.pdf",
+    "nchs-bar-chart": "samples/corpus/nchs-bar-chart.pdf",
+    "census-p60-273": "samples/corpus/census-p60-273.pdf",
+    "cdc-firstline-slides-es": "samples/corpus/cdc-firstline-slides-es.pdf",
+    "irs-w4-2026": "samples/corpus/irs-w4-2026.pdf",
+    "cdc-hepb-arabic": "samples/corpus/cdc-hepb-arabic.pdf",
+    "scotus-mahmoud-v-taylor": "samples/corpus/scotus-mahmoud-v-taylor.pdf",
+    "frcp-2025": "samples/corpus/frcp-2025.pdf",
+    "nasa-se-handbook": "samples/corpus/nasa-se-handbook.pdf",
+    "epa-ghg-inventory-2024": "samples/corpus/epa-ghg-inventory-2024.pdf",
+    "cdc-antibiotics-trifold": "samples/corpus/cdc-antibiotics-trifold.pdf",
+    "cdc-antibiotics-korean": "samples/corpus/cdc-antibiotics-korean.pdf",
+    "scan": "samples/scan.pdf",
+    "arxiv": "samples/arxiv.pdf",
 }
 
 
@@ -58,21 +72,41 @@ def load_specs(only: str | None = None) -> list[PageSpec]:
         asserts = []
         for i, raw in enumerate(data["assertions"]):
             check = next(k for k in raw if k not in ("xfail", "why"))
+            if check == "min_recall" and isinstance(raw[check], dict):
+                value = raw[check]
+                if type(value["floor"]) not in (int, float):
+                    raise ValueError(f"{path.name}: min_recall floor must be a number")
+                ref = value["reference"]
+                if ref["doc"] not in DOCUMENTS:
+                    raise ValueError(f"{path.name}: unknown reference doc {ref['doc']!r}")
+                if type(ref["page"]) is not int or ref["page"] < 1:
+                    raise ValueError(f"{path.name}: reference page must be a positive integer")
             asserts.append(Assertion(check=check, value=raw[check], xfail=raw.get("xfail"),
                                      why=raw.get("why"), index=i, spec_id=spec_id))
         specs.append(PageSpec(spec_id, doc, page, data.get("description", ""), asserts))
     return specs
 
 
+def source_text(slug: str, page: int) -> str:
+    """Read a 1-based source PDF page's text layer without converting the document."""
+    with pdfium.PdfDocument(str(REPO / DOCUMENTS[slug])) as pdf:
+        with closing(pdf[page - 1]) as pdf_page:
+            with closing(pdf_page.get_textpage()) as textpage:
+                return textpage.get_text_range()
+
+
 _code_hash: str | None = None
 
 
 def code_hash() -> str:
-    """Hash of every Python file under src/reflow, computed once per process."""
+    """Hash of every file under src/reflow (code, rendering templates and viewer assets),
+    computed once per process. Bytecode caches are skipped: they change on every run."""
     global _code_hash
     if _code_hash is None:
         h = hashlib.sha256()
-        for path in sorted((REPO / "src" / "reflow").rglob("*.py")):
+        files = (p for p in (REPO / "src" / "reflow").rglob("*")
+                 if p.is_file() and "__pycache__" not in p.parts)
+        for path in sorted(files):
             h.update(str(path.relative_to(REPO)).encode())
             h.update(path.read_bytes())
         _code_hash = h.hexdigest()
@@ -87,6 +121,7 @@ class DocOutput:
         self.out_dir = out_dir
         self.manifest = json.loads((out_dir / "manifest.json").read_text(encoding="utf-8"))
         self._chunks: dict[str, dict[int, Node]] = {}
+        self._shell: Node | None = None
         self._pdf = None
 
     def _chunk_pages(self, href: str) -> dict[int, Node]:
@@ -99,6 +134,12 @@ class DocOutput:
                     pages[int(n.attrs["data-page"])] = n
             self._chunks[href] = pages
         return self._chunks[href]
+
+    def shell(self) -> Node:
+        """The document shell (index.html): the header, and the first chunk's pages."""
+        if self._shell is None:
+            self._shell = parse_html((self.out_dir / "index.html").read_text(encoding="utf-8"))
+        return self._shell
 
     def page(self, number: int) -> Node:
         for c in self.manifest["chunks"]:

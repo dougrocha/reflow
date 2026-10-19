@@ -1,0 +1,24 @@
+{
+  "doc": "fw9",
+  "page": 2,
+  "description": "Form W-9 page 2: the information-return bullets, the five signing certifications, the U.S. person definition, the chapter 3 and 4 withholding paragraphs and the start of Backup Withholding, whose list items break across paragraphs.",
+  "assertions": [
+    {"min_recall": 98.0},
+    {"heading": {"text": "Backup Withholding", "levels": [3, 3]}},
+    {"list_items": {"ordered": true, "items": [
+      "Certify that the TIN you are giving is correct (or you are waiting for a number to be issued);",
+      "Certify that you are not subject to backup withholding; or",
+      "Claim exemption from backup withholding if you are a U.S. exempt payee; and"
+    ]}},
+    {"list_items": {"ordered": false, "items": [
+      "An individual who is a U.S. citizen or U.S. resident alien;",
+      "An estate (other than a foreign estate); or",
+      "A domestic trust (as defined in Regulations section 301.7701-7)."
+    ]}},
+    {"contains_in_order": ["Form 1099-A (acquisition or abandonment of secured property).", "Caution: If you don't return Form W-9", "Establishing U.S. status for purposes of chapter 3 and chapter 4"]},
+    {"xfail": "The FATCA sentence breaks: 'See What Is' ends the last signing item, and 'FATCA Reporting, later, for further information.' starts the next paragraph.",
+     "same_block": [["See What Is", "FATCA Reporting, later, for further information."]]},
+    {"xfail": "The backup withholding item breaks at '(see the instructions for' and 'Part II for details);' is emitted as a separate paragraph between the two list parts.",
+     "same_block": [["You do not certify your TIN when required (see the instructions for", "Part II for details);"]]}
+  ]
+}

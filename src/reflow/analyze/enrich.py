@@ -22,11 +22,17 @@ import json
 import re
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from reflow.model import Document, Node, Role, Source
+
+if TYPE_CHECKING:
+    from reflow.run import Run
+
+# node id → (file name under output.FIGURES_DIR, width, height)
+type Figures = dict[str, tuple[str, int, int]]
 
 PROMPT_VERSION = 2  # part of the cache key: bump with any change to the prompt or parsing
 LOCAL_MODEL = "Qwen/Qwen3-VL-8B-Instruct"  # Apache-2.0
@@ -174,14 +180,24 @@ def shorten_alt(text: str, limit: int = MAX_ALT) -> tuple[str, bool]:
     return text, True  # one unbroken word longer than the limit: flagged, not cut mid-word
 
 
+def _flag(value) -> bool:
+    """A model's yes/no answer: a real boolean, or the string "true" or "false". bool() would
+    read "false" as true, so anything else is rejected."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str) and value.strip().lower() in ("true", "false"):
+        return value.strip().lower() == "true"
+    raise ProviderError(f"expected true or false, got {value!r}")
+
+
 def parse_result(data: dict) -> AltResult:
     """Validate a model's JSON answer."""
     try:
         kind = data["kind"] if data["kind"] in KINDS else "other"
-        result = AltResult(kind=kind, decorative=bool(data["decorative"]),
+        result = AltResult(kind=kind, decorative=_flag(data["decorative"]),
                            alt=" ".join(str(data["alt"]).split()),
                            description=" ".join(str(data.get("description", "")).split()),
-                           uncertain=bool(data.get("uncertain", False)))
+                           uncertain=_flag(data.get("uncertain", False)))
     except (KeyError, TypeError) as e:
         raise ProviderError(f"malformed answer: {e}") from e
     if result.decorative:
@@ -418,6 +434,38 @@ def enrich_figures(doc: Document, images: dict[str, Path], provider: Provider,
     if cache_path:
         cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
     return stats
+
+
+@dataclass(frozen=True)
+class Described:
+    """What the figure pass produced: the crops for the renderer, and what alt text did."""
+    files: Figures
+    provider: str
+    stats: dict[str, int] = field(default_factory=dict)   # described, cached, decorative, failed
+    errors: list[str] = field(default_factory=list)
+
+
+def describe(run: Run, provider: Provider) -> Described:
+    """Crop every FIGURE with a bbox to stage/FIGURES_DIR (pdfium, under run.workers.pdfium),
+    then enrich_figures with `provider` and the carried alt-text cache. The alt attributes
+    land on the nodes; the files are returned for the renderer. The one pass besides publish
+    that writes files, because the crops must exist before alt text runs."""
+    from reflow.output import ALT_CACHE, FIGURES_DIR
+    from reflow.render.pages import render_figures
+
+    nodes = [n for n in run.doc.root.walk() if n.role == Role.FIGURE and n.bbox]
+    names = [(n.page, n.bbox, f"p{n.page:04d}-{i}.webp") for i, n in enumerate(nodes)]
+    out = run.stage / FIGURES_DIR
+    with run.step("figures"), run.workers.pdfium:
+        sizes = render_figures(run.working, names, out) if names else {}
+    files: Figures = {n.id: (name, *sizes[name]) for n, (_, _, name) in zip(nodes, names)}
+    label = f"Describing figures ({provider.name})"
+    with run.step("alt_text"):
+        stats = enrich_figures(run.doc, {i: out / f[0] for i, f in files.items()}, provider,
+                               cache_path=run.stage / ALT_CACHE,
+                               on_progress=lambda d, n: run.progress(label, d, n))
+    errors = stats.pop("errors")
+    return Described(files, provider.name, stats, errors)
 
 
 def _media_type(path: Path) -> str:

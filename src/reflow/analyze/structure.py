@@ -1,0 +1,24 @@
+"""The structure pass: the tree post-passes, in the one order their data dependence allows.
+
+Pure over the model and the engine's lines: no file, no pdfium, no pool. Wave-2 units add
+their line here (U22 footnotes, U21 sections) rather than in reflow.convert."""
+
+from __future__ import annotations
+
+from reflow.analyze import row_headers
+from reflow.analyze.engine import Backbone
+from reflow.analyze.page_numbers import fill_labels
+from reflow.analyze.table_evidence import flag_structure
+from reflow.run import Run
+
+
+def finish(run: Run, backbone: Backbone) -> None:
+    """Make the backbone a finished tree. The order is data dependence: flag_structure reads
+    tables as the engine built them → row_headers.apply after fuse filled authoritative /TH
+    scope (U20) so the heuristic only fills gaps → [U22 notes: needs backbone.pages; before
+    sections so NOTE nodes nest] → [U21 nest_sections: last, every earlier pass reads the flat
+    list] → fill_labels → ensure_unique_ids after every node exists (SECTIONs included)."""
+    flag_structure(run.doc.root)
+    row_headers.apply(run.doc.root)
+    fill_labels(run.doc, backbone.pages)
+    run.doc.ensure_unique_ids()

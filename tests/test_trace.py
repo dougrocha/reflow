@@ -13,7 +13,7 @@ from reflow.analyze.layout import (
 )
 from reflow.extract import Line, PageContent
 from reflow.model import Document, Node, PageInfo, Role, Source
-from reflow.render.html import review_items
+from reflow.analyze.review import queue as review_items
 
 
 def line(top, text="Some words here", *, x0=72.0, size=10.0, bold=False, italic=False,
@@ -37,6 +37,17 @@ def test_break_reason_names_each_break():
     assert break_reason(prev, line(50)) == "jumps back up the page (new column)"
     assert break_reason(prev, line(112, x0=90)) == "first-line indent"
     assert break_reason(prev, line(112, text="• first item")) == "starts with a list marker"
+
+
+def test_a_bold_word_split_by_its_hyphen_does_not_end_the_paragraph_on_the_weight_change():
+    # "de-" ends a bold line and "duction." carries the word on in the body weight: one word,
+    # one paragraph. A weight change after a line that does not end in a hyphen, or before a
+    # capitalised line, still starts a new block.
+    bold_split = line(100, "Standard deduc-", bold=True)
+    assert break_reason(bold_split, line(112, "tion amounts for 2025")) is None
+    assert break_reason(line(100, "Standard deduction", bold=True),
+                        line(112, "amounts for 2025")) == "bold changes"
+    assert break_reason(bold_split, line(112, "Tion amounts for 2025")) == "bold changes"
 
 
 # --- heading_decision: same styles as heading_style, plus a reason -------------------------
@@ -122,3 +133,15 @@ def test_analyze_trace_records_lines_split_and_gutters():
     assert recorded["split"] == SPLIT_NAMES[SPLIT_COLUMNS]
     assert recorded["gutters"] == [[272.0, 330.0]]
     assert any("reading order: columns (clean gutters)" in n.attrs.get("why", []) for n in nodes)
+
+
+def test_a_callout_label_between_a_hyphenated_line_and_its_word_does_not_split_the_paragraph():
+    # p17 p94: "...your standard de-" / CAUTION / "duction may be limited."
+    from reflow.analyze.layout import make_blocks
+    lines = [line(100, "If you can be claimed as a dependent, your standard de-", size=8.0),
+             line(115, "CAUTION", size=4.4, width=24.0),
+             line(112, "duction may be limited. See Standard Deduction.", size=8.0)]
+    blocks = make_blocks(lines)
+    assert [b.text for b in blocks] == [
+        "If you can be claimed as a dependent, your standard deduction may be limited. "
+        "See Standard Deduction.", "CAUTION"]

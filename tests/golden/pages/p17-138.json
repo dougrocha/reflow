@@ -9,9 +9,7 @@
     {"contains_in_order": ["Pass-through entities", "Payroll taxes", "Peace Corps allowances", "Decedent’s unrecovered", "Prepaid:", "Qualifying child", "Relief fund contributions", "Retirement savings"]},
     {"same_block": [["Payment of estimated tax", "43"]]},
     {"separate_blocks": [["Losses 23", "Patents:"]]},
-    {"xfail": "The index section letters Q and R are headings in the image; they come out as body paragraphs.",
-     "heading": {"text": "R", "levels": [2, 3]}},
-    {"xfail": "The index section letter Q is a heading in the image; it comes out as a body paragraph.",
-     "heading": {"text": "Q", "levels": [2, 3]}}
+    {"heading": {"text": "R", "levels": [2, 3]}},
+    {"heading": {"text": "Q", "levels": [2, 3]}}
   ]
 }

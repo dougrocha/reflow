@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 from conftest import make_text_pdf
 from reflow.analyze import docling_layout, hybrid
-from reflow.analyze.hybrid import analyze_hybrid, merge, route
+from reflow.analyze.hybrid import analyze_hybrid, join_across_pages, merge, route
 from reflow.analyze.layout import SPLIT_COLUMNS, SPLIT_SOFT
 from reflow.extract import extract_pages
 from reflow.model import Node, PageInfo, PageKind, Role, Source
@@ -110,6 +110,63 @@ def test_docling_table_is_rejected_when_it_loses_text():
     assert out[0].source == Source.HEURISTIC
     assert dec[0]["adopted"] is False and "recall" in dec[0]["reason"]
     assert any("not adopted" in w for w in out[0].attrs["why"])
+
+
+def _score_table(rows, *, source=Source.HEURISTIC):
+    return Node(Role.TABLE, page=2, bbox=TBL, source=source, children=[
+        Node(Role.TR, page=2, children=[Node(Role.TD, page=2, text=value) for value in row])
+        for row in rows
+    ])
+
+
+def test_changed_numbers_are_rejected_even_when_their_digits_match():
+    heuristic = _score_table([["Item", "Score"], ["alpha", "12"], ["beta", "34"]])
+    docling = _score_table([["Item", "Score"], ["alpha", "21"], ["beta", "43"]],
+                           source=Source.DOCLING)
+
+    out, decisions = _merge([heuristic], [docling])
+
+    assert out[0].source == Source.HEURISTIC
+    assert decisions[0]["adopted"] is False
+    assert decisions[0]["missing_numbers"] == ["12", "34"]
+    assert "numeric values missing" in decisions[0]["reason"]
+    assert "numeric values missing" in out[0].attrs["why"][0]
+
+
+def test_numbers_moved_between_rows_are_rejected():
+    heuristic = _score_table([["Item", "Score"], ["alpha", "12"], ["beta", "34"]])
+    docling = _score_table([["Item", "Score"], ["alpha", "34"], ["beta", "12"]],
+                           source=Source.DOCLING)
+
+    out, decisions = _merge([heuristic], [docling])
+
+    assert out[0].source == Source.HEURISTIC
+    assert decisions[0]["adopted"] is False
+    assert decisions[0]["missing_numbers"] == []
+    assert decisions[0]["split_rows"] == 2
+
+
+def test_faithful_numeric_table_is_adopted():
+    heuristic = _score_table([["Item", "Score"], ["alpha", "12"], ["beta", "34"]])
+    docling = _score_table([["Item", "Score"], ["alpha", "12"], ["beta", "34"]],
+                           source=Source.DOCLING)
+
+    out, decisions = _merge([heuristic], [docling])
+
+    assert out[0].source == Source.DOCLING
+    assert decisions[0]["adopted"] is True
+    assert decisions[0]["missing_numbers"] == []
+    assert decisions[0]["split_rows"] == 0
+
+
+def test_text_block_replacement_uses_complete_values():
+    text = Node(Role.P, page=2, bbox=TBL, text="Result was 12, then 34.")
+    docling = _score_table([["Result", "was 12"], ["then", "34"]], source=Source.DOCLING)
+
+    out, decisions = _merge([text], [docling])
+
+    assert out[0].source == Source.DOCLING
+    assert decisions[0]["adopted"] is True
 
 
 def test_docling_table_smaller_than_the_heuristic_table_is_rejected():
@@ -268,3 +325,46 @@ def test_placed_items_yields_each_page_piece_of_a_merged_paragraph_in_order():
     pieces = [(page, text) for _, page, _, text in docling_layout._placed_items(doc)]
     assert [p for p, _ in pieces] == [2, 3]
     assert "".join(t for _, t in pieces).replace(" ", "") == TEXT.replace(" ", "")
+
+
+def test_list_items_split_into_a_new_list_at_a_page_break():
+    nodes = []
+    parent = SimpleNamespace(cref="#/groups/0")
+    box = (10, 10, 90, 20)
+    for page, marker, text in [(1, "9.", "Ninth item"), (1, "9.", "Tenth item"),
+                               (2, "10.", "Eleventh item")]:
+        item = SimpleNamespace(enumerated=True, marker=marker, parent=parent)
+        docling_layout._add_list_item(nodes, item, page, box, text)
+    # One list per page; the continuation keeps its printed marker, so it still numbers 10.
+    assert [(n.role, n.page, len(n.children)) for n in nodes] == [(Role.LIST, 1, 2),
+                                                                  (Role.LIST, 2, 1)]
+    assert nodes[1].children[0].page == 2 and nodes[1].children[0].attrs["marker"] == "10."
+
+
+
+def test_paragraph_continued_on_the_next_page_is_joined():
+    first = Node(Role.P, page=1, bbox=(72, 600, 540, 612), text="The form asks for the infor-")
+    second = Node(Role.P, page=2, bbox=(72, 90, 540, 102), text="mation about your income.")
+    joined = join_across_pages([first, second], {1, 2})
+    assert [n.text for n in joined] == [
+        "The form asks for the information about your income."]
+    node = joined[0]
+    assert node.id == first.id and node.page == 1 and node.bbox == first.bbox
+    assert node.attrs["pages"] == [1, 2]
+    assert node.attrs["why"] == ["joined with the paragraph that continues on the next page"]
+
+
+def test_sentence_ending_with_a_full_stop_is_not_joined():
+    first = Node(Role.P, page=1, text="The deadline is 30 April.")
+    second = Node(Role.P, page=2, text="applies to every filer in the table.")
+    assert [n.text for n in join_across_pages([first, second], {1, 2})] == [
+        "The deadline is 30 April.", "applies to every filer in the table."]
+
+
+def test_heading_between_pages_prevents_the_join():
+    first = Node(Role.P, page=1, text="Continued from the previous")
+    heading = Node(Role.H2, page=2, text="Next section")
+    second = Node(Role.P, page=2, text="page of the text.")
+    out = join_across_pages([first, heading, second], {1, 2})
+    assert [n.role for n in out] == [Role.P, Role.H2, Role.P]
+    assert out[0].text == "Continued from the previous"

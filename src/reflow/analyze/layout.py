@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from bisect import bisect_right
 from collections import Counter
 from collections.abc import Collection, Iterable, Sequence
@@ -61,6 +62,8 @@ INDEX_PAGE_MIN = 5
 INDEX_PAGE_SHARE = 0.25
 # Dot leaders: "Office for Civil Rights ........ 339" in an index or a table of contents.
 DOT_LEADER = re.compile(r"\.{4,}|(\.\s){4,}")
+# A stray dash that an OCR text layer puts before a title's second line: "- CURVE OF A ...".
+TITLE_DASH = re.compile(r"^\s*-\s+")
 # An index entry that ends in page numbers without leaders: "Losses 23", "Tax 3, 10, 15".
 INDEX_REFERENCE = re.compile(r"\s\d[\d,\s–-]*$")
 # An index entry line: words, then page numbers, with no brackets (a phone number is not one).
@@ -97,6 +100,8 @@ PUA_BULLETS = {
 # set includes every glyph in PUA_BULLETS.
 LIST_MARKER = re.compile(r"^([•◦▪▫●○■□‣⁃➢✓◆❖➔⇨\-–—*·]|[0-9]{1,3}[.)]|\([0-9]{1,2}\)|\(?[a-z][.)]"
                          r"|\(?[ivx]{1,4}[.)])\s+", re.I)
+# Two legal labels run together, the outer one opening the inner: "(a)(1) The Judicial", "(A)(i)"
+LEGAL_CHAIN = re.compile(r"^(\((?:[a-z]{1,4}|[A-Z]{1,4}|\d{1,2})\))(\((?:[a-z]{1,4}|[A-Z]{1,4}|\d{1,2})\))\s+")
 # Repeated context at the top of a page ("CARDIOLOGY (continued)"): not a new section.
 CONTINUED = re.compile(r"\(\s*continued\s*\)\s*$", re.I)
 BARE_CONTINUED = re.compile(r"^\(\s*continued\s*\)$", re.I)
@@ -158,6 +163,8 @@ CONF_ALIGNED_TABLE = 0.5  # structure from text alignment alone: a guess at ever
 
 
 BULLET_GLYPHS = "•◦▪▫●○■□‣⁃➢✓◆❖➔⇨"  # unambiguous bullets: a list on their own
+# A callout's label on its own line ("TIP", "CAUTION:"): it names the note that follows
+CALLOUT_LABEL = re.compile(r"^(TIP|CAUTION|NOTE|WARNING|IMPORTANT)\s*:?$")
 # A wrapped line of a list item sits right of its marker by this many font sizes or more
 # (the hanging indent). A line at or left of the marker, with no marker, ends the item.
 HANGING_MIN = 0.5
@@ -181,6 +188,7 @@ class Marker:
     text: str  # as printed: "3.", "(b)", "•"
     value: int = 0
     initial: bool = False  # a single letter then a capitalized word: "R. M. Hazen"
+    inner: "Marker | None" = None  # the second label of a chain: "(a)(1)" is (a) with inner (1)
 
 
 def _ends_hyphenated(text: str) -> bool:
@@ -199,12 +207,20 @@ def marker_of(text: str, prev: str = "") -> Marker | None:
     """The list marker that starts `text`, or None. `prev` is the text of the line before it:
     a number that finishes a hyphenated word ("ResNet-" / "34. Right") is not a marker."""
     t = text.strip()
+    if prev and _ends_hyphenated(prev):
+        return None
+    chain = LEGAL_CHAIN.match(t + " ")
+    if chain:
+        outer = marker_of(chain[1] + " ")
+        inner = marker_of(chain[2] + " ")
+        if outer is not None and inner is not None and outer.kind in ("alpha", "num", "roman"):
+            if inner.kind == "alpha" and inner.text.strip("()").lower() in ROMAN_VALUES:
+                inner = Marker("roman", inner.text, _roman(inner.text.strip("()").lower()))
+            return replace(outer, text=chain[1] + chain[2], inner=inner)
     m = LIST_MARKER.match(t + " ")
     if not m:
         return None
     token = m[1]
-    if prev and _ends_hyphenated(prev):
-        return None
     if token in BULLET_GLYPHS:
         return Marker("bullet", token)
     if token in "-–—*·":
@@ -221,7 +237,12 @@ def marker_of(text: str, prev: str = "") -> Marker | None:
 
 
 def _follows(prev: Marker, cur: Marker) -> bool:
-    """Whether `cur` continues the sequence `prev` started: 2. after 1., b. after a."""
+    """Whether `cur` continues the sequence `prev` started: 2. after 1., b. after a. A chained
+    label "(a)(1)" opens both its levels, so "(2)" follows it too."""
+    if prev.inner is not None and cur.inner is None and _follows(prev.inner, cur):
+        return True
+    if cur.inner is not None:
+        cur = replace(cur, inner=None)
     if prev.kind != cur.kind:
         return False
     if cur.kind in ("bullet", "dash"):
@@ -237,6 +258,7 @@ class Block:
     item: bool = False  # a list item: its marker has list context (see _list_items)
     entry: bool = False  # a wrapped index entry and its page number (see join_wrapped_headings)
     label: str | None = None  # a worksheet line number: lines[0] is the number (see worksheet_rows)
+    row: bool = False  # a lettered worksheet row, kept whole as a paragraph (see worksheet_rows)
 
     @property
     def first(self) -> Line: return self.lines[0]
@@ -250,12 +272,48 @@ class Block:
     def bold(self) -> bool: return all(l.bold for l in self.lines)
     @property
     def text(self) -> str:
-        texts = [l.text for l in self.lines]
+        lines = self.lines
         if self.label is not None and self.label.isdigit():
-            texts = texts[1:]  # the number is not text
+            lines = lines[1:]  # the number is not text
         elif self.label is not None:
-            texts[0] = texts[0].strip()[len(self.label) + 1:]  # the sub-item's letter is not text
-        return join_lines(texts)
+            first = replace(lines[0], text=lines[0].text.strip()[len(self.label) + 1:])
+            lines = [first, *lines[1:]]  # the sub-item's letter is not text
+        return join_lines(_logical_rows(lines))
+
+
+def _rtl(text: str) -> bool:
+    """Whether most strong directional characters read right to left."""
+    counts = Counter(unicodedata.bidirectional(ch) for ch in text) if not text.isascii() else {}
+    return counts.get("R", 0) + counts.get("AL", 0) > counts.get("L", 0)
+
+
+def _logical_rows(lines: Sequence[Line]) -> list[str]:
+    """Rows top to bottom, with RTL fragments on each row reading right to left."""
+    rows: list[list[Line]] = []
+    for line in sorted(lines, key=lambda l: l.top):
+        if rows and abs(line.top - rows[-1][0].top) <= 0.25 * min(line.size, rows[-1][0].size):
+            rows[-1].append(line)
+        else:
+            rows.append([line])
+    texts = []
+    for row in rows:
+        if not _rtl(" ".join(line.text for line in row)):
+            texts.extend(line.text for line in row)
+            continue
+        text = ""
+        prev = None
+        for line in sorted(row, key=lambda l: -l.x1):
+            fragment = line.text.strip()
+            orphan_mark = bool(fragment and unicodedata.combining(fragment[0]))
+            # A leading combining mark has no base in this extracted fragment.
+            while fragment and unicodedata.combining(fragment[0]):
+                fragment = fragment[1:]
+            continuation = orphan_mark and prev is not None and line.x0 < prev.x0 < line.x1
+            separator = " " if prev is not None and not continuation else ""
+            text += separator + fragment
+            prev = line
+        texts.append(text)
+    return texts
 
 
 def join_wrapped(prev: str, nxt: str) -> str:
@@ -263,10 +321,14 @@ def join_wrapped(prev: str, nxt: str) -> str:
 
     When `prev`'s last token looks URL-like (starts with http(s)://|www. or contains @)
     and ends with special characters (. / - _), and `nxt` starts with a domain-like token,
-    join without a space. Otherwise join with a space.
+    join without a space. RTL text keeps a space after a hyphen.
+    Otherwise join with a space.
     """
     if not prev or not nxt:
         return f"{prev}{nxt}" if not prev or not nxt else f"{prev} {nxt}"
+
+    if prev.endswith(("-", SOFT_HYPHEN)) and (_rtl(prev) or _rtl(nxt)):
+        return f"{prev} {nxt}"
 
     # Don't join if nxt starts with uppercase letter (likely a new sentence)
     if nxt and nxt[0].isupper():
@@ -319,14 +381,15 @@ def join_lines(texts: list[str]) -> str:
     A hyphen at a line end (extraction marks it as a soft hyphen) is a word break when the
     next line goes on in lowercase: "de-" + "pendent" is "dependent". Otherwise it is part
     of the word and stays: "ResNet-" + "34." is "ResNet-34.", "well-" + "Known" is
-    "well-Known". Wrapped URLs and emails go through join_wrapped.
+    "well-Known". RTL lines keep their word boundaries. Wrapped URLs and emails go
+    through join_wrapped.
     """
     out = ""
     for t in texts:
         t = t.strip()
         if not t:
             continue
-        if out and _ends_hyphenated(out):
+        if out and _ends_hyphenated(out) and not (_rtl(out) or _rtl(t)):
             stem = out.rstrip()[:-1]
             if _is_url_like(out.split()[-1]):
                 # A wrapped URL keeps its hyphen: a URL is not hyphenated by typesetting
@@ -357,7 +420,7 @@ def visual_lines(texts: list[str]) -> list[str]:
         if not t:
             continue
         prev = out[-1] if out else ""
-        if prev.endswith(SOFT_HYPHEN):
+        if prev.endswith(SOFT_HYPHEN) and not (_rtl(prev) or _rtl(t)):
             out[-1] = prev[:-len(SOFT_HYPHEN)] + t
         elif prev and (join_wrapped(prev, t) == prev + t
                        or (URL_TAIL.search(prev) and URL_REST.match(t))):
@@ -887,18 +950,116 @@ def _lettered_sub_lines(band: list[Line]) -> list[tuple[Line, str]]:
     return out if len(out) >= 2 else []
 
 
+WORKSHEET_LETTER_ROW = re.compile(r"([A-Z])\. \S")  # "B. Multiply line A by 50%": a lettered row
+WORKSHEET_STUB = re.compile(r"([A-Z])\.(?:\s+(\S.*))?")  # "B." or "A. $1,500": the answer box
+WORKSHEET_VALUE = re.compile(r"[$(]?[0-9][0-9,.]*\)?%?|[-–]0[-–]")  # "750", "$18,450", "-0-"
+WORKSHEET_STUB_GAP = 5.0  # × font size: the answer box sits this far right of the row's left edge
+
+
+def _lettered_rows(lines: list[Line]) -> list[tuple[list[Line], list[Line]]]:
+    """The rows of lettered worksheets whose lines end in an answer box that repeats the row's
+    letter ("A. Enter the total amount ..." then, at the right edge, "A. $1,500", or "B." beside
+    a "750"). Each row is (the lines it reads, label line first, with the box's value added to
+    the line it sits beside; the lines it took from the page, box and value included). A row's
+    lines run down to the next letter, a "Note:" line or a gap. A run of lettered lines with
+    no answer boxes (an outline: "A. Introduction") is not a worksheet."""
+    cands = sorted((l for l in lines if not l.rotated and WORKSHEET_LETTER_ROW.match(l.text.strip())),
+                   key=lambda l: l.top)
+    runs: list[list[Line]] = []
+    for line in cands:
+        for run in runs:
+            last = run[-1]
+            if (ord(last.text.strip()[0]) + 1 == ord(line.text.strip()[0])
+                    and abs(last.x0 - line.x0) <= ALIGN_TOL * line.size and line.top > last.top):
+                run.append(line)
+                break
+        else:
+            if line.text.strip()[0] == "A":
+                runs.append([line])
+    out: list[tuple[list[Line], list[Line]]] = []
+    for run in runs:
+        if len(run) < WORKSHEET_MIN_RUN:
+            continue
+        ends = [r.top - WORKSHEET_ROW_TOL * r.size for r in run[1:]] + [math.inf]
+        # Each row's answer box, and the value that follows it, nearest first.
+        boxes: list[tuple[Line, list[Line]] | None] = []
+        for label, end in zip(run, ends):
+            letter = label.text.strip()[0]
+            stubs = sorted((l for l in lines if not l.rotated and l is not label
+                            and label.top - WORKSHEET_ROW_TOL * label.size <= l.top < end
+                            and l.x0 > label.x0 + WORKSHEET_STUB_GAP * label.size
+                            and (m := WORKSHEET_STUB.fullmatch(l.text.strip())) and m[1] == letter
+                            and (not m[2] or WORKSHEET_VALUE.fullmatch(m[2]))),
+                           key=lambda l: l.x0)
+            if not stubs:
+                boxes.append(None)
+                continue
+            stub, values = stubs[0], []
+            reach = stub
+            while not WORKSHEET_STUB.fullmatch(stub.text.strip())[2]:
+                nxt = [l for l in lines if l is not reach and not l.rotated
+                       and abs(l.top - stub.top) <= WORKSHEET_ROW_TOL * stub.size
+                       and 0 <= l.x0 - reach.x1 <= 4 * stub.size
+                       and WORKSHEET_VALUE.fullmatch(l.text.strip())]
+                if not nxt:
+                    break
+                reach = min(nxt, key=lambda l: l.x0)
+                values.append(reach)
+            boxes.append((stub, values))
+        if 3 * sum(b is not None for b in boxes) < 2 * len(run):
+            continue
+        out_rows = []
+        right = max(max(l.x1 for l in [b[0], *b[1]]) for b in boxes if b is not None)
+        for label, end, box in zip(run, ends, boxes):
+            band: list[Line] = []
+            prev = label
+            for l in sorted((l for l in lines if l is not label and l.text.strip() and not l.rotated
+                             and label.top - WORKSHEET_ROW_TOL * label.size <= l.top < end
+                             and label.x0 - ALIGN_TOL * label.size <= l.x0 and l.x1 <= right + 1
+                             and l.size >= 0.75 * label.size), key=lambda l: (l.top, l.x0)):
+                if l.text.strip().startswith("Note") or l.top - prev.bottom > 1.5 * label.size:
+                    break
+                band.append(l)
+                prev = l if l.top > prev.top else prev
+            rest, text = [label, *band], ""
+            if box is not None:
+                stub, vals = box
+                m = WORKSHEET_STUB.fullmatch(stub.text.strip())
+                text = m[2] or " ".join(l.text.strip() for l in vals)
+                drop = [stub, *vals]
+                rest = [l for l in rest if all(l is not d for d in drop)]
+                if text:  # the value joins the line it sits beside, or the row's last line
+                    beside = [l for l in rest if abs(l.top - stub.top) <= WORKSHEET_ROW_TOL * stub.size
+                              and l.x1 <= stub.x0 + 1]
+                    at = max(beside, key=lambda l: l.x1) if beside else rest[-1]
+                    frame = (at.x0, min(at.top, stub.top), max(at.x1, *(d.x1 for d in drop)),
+                             max(at.bottom, stub.bottom))
+                    joined = replace(at, text=f"{at.text.rstrip()} {text}", bbox=frame)
+                    rest = [joined if l is at else l for l in rest]
+                band += [d for d in drop if all(d is not b for b in band)]
+            out_rows.append((rest, [label, *band]))
+        out += out_rows
+    return out
+
+
 def worksheet_rows(lines: list[Line]) -> tuple[list[Line], dict[int, str], set[int]]:
     """Gather each worksheet line item in one piece: its number, then the lines below it down to
     the next number, in the rows of the item's band. Returns the lines in that order, the number
     text of each line number by id(line), and the ids of the lines that belong to a band. A line
     in the band that is left of the text, smaller, or outside the band stays where it was."""
     runs = _label_runs(lines)
-    if not runs:
+    lettered = _lettered_rows(lines)
+    if not runs and not lettered:
         return lines, {}, set()
     labels: dict[int, str] = {}
     members: set[int] = set()
     chunks: dict[int, list[Line]] = {}
     claimed: set[int] = set()
+    for rest, taken in lettered:  # a lettered row is whole, at its label's place on the page
+        labels[id(rest[0])] = ""
+        members |= {id(l) for l in rest[1:]}
+        chunks[id(taken[0])] = [rest[0], *sorted(rest[1:], key=lambda l: (l.top, l.x0))]
+        claimed |= {id(l) for l in taken}
     numbers = {id(label) for run in runs for label in run}
     for run in runs:
         starts = [label.top - WORKSHEET_ROW_TOL * label.size for label in run]
@@ -1108,7 +1269,7 @@ def xy_cut(lines: list[Line], line_height: float, ruled: Sequence[BBox] = ()
         right = [l for l in lines if l.x0 >= hi - 0.01]
         a, ma = xy_cut(left, line_height, ruled)
         b, mb = xy_cut(right, line_height, ruled)
-        rows = _form_rows(lines, lines, lo, hi, {})
+        rows = _form_rows(lines, lines, lo, hi, {}, ruled)
         return _join_form_rows(a, b, rows), max(SPLIT_COLUMNS, ma, mb)
     bands = _gaps([(l.top, l.bottom) for l in lines], MIN_BAND_GAP * line_height)
     if bands:
@@ -1178,7 +1339,7 @@ def _same_baseline(a: Line, b: Line) -> bool:
 
 
 def _form_rows(run: list[Line], lines: list[Line], lo: float, hi: float,
-               sides: dict[int, str]) -> dict[int, list[Line]]:
+               sides: dict[int, str], ruled: Sequence[BBox] = ()) -> dict[int, list[Line]]:
     """Form rows in a column run: id(left piece) → the right pieces on its baseline. A row is a
     short label on the left and a short label on the right on one baseline ("U.S. person" and
     "Date" of a signature line). The right piece must stand alone on its side of `lines` (no
@@ -1190,9 +1351,11 @@ def _form_rows(run: list[Line], lines: list[Line], lo: float, hi: float,
         # A short label of words in running type: not a figure, not a capitalised banner or
         # heading, and not a row of labels on its own baseline (a table's year headings "2024 est.
         # 2025 est." are a header row, not a form row).
+        # A bold label is a form label only inside a ruled form area ("U.S. person" and "Date"
+        # of the W-9 signature row): elsewhere bold is a heading or a banner.
         return (_words(line) <= SHORT_BLOCK_WORDS and sum(ch.isalpha() for ch in line.text) >= 2
                 and not any(ch.isdigit() for ch in line.text) and not line.text.isupper()
-                and not line.bold)
+                and (not line.bold or _in_ruled(line, ruled)))
 
     left = [l for l in run if _side(l, lo, hi, sides) == "L" and label(l)]
     rows: dict[int, list[Line]] = {}
@@ -1247,7 +1410,7 @@ def _split_around_spanning(lines: list[Line], gutter: tuple[float, float],
             right = [l for l in run if _side(l, lo, hi, sides) == "R"]
             out += _join_form_rows(xy_cut(left, line_height, ruled)[0],
                                    xy_cut(right, line_height, ruled)[0],
-                                   _form_rows(run, lines, lo, hi, sides))
+                                   _form_rows(run, lines, lo, hi, sides, ruled))
         elif len(run) == len(lines):  # no line crosses the strip: nothing to split on
             out += sorted(run, key=lambda l: (round(l.top), l.x0))
         elif run:
@@ -1322,6 +1485,22 @@ def _shares_column(a: Line, b: Line) -> bool:
     return min(a.x1, b.x1) - max(a.x0, b.x0) > 0
 
 
+def _wraps_entry(prev: Line, line: Line) -> bool:
+    """Whether the contents entry `line` (a title, its dot leader and a page label) is the rest of
+    the title above it: `prev` has no page label of its own and is not a finished line, and
+    `line` sits at its hanging indent just under it, in the same column. The title of a long
+    index entry wraps onto a leader line ("Nonproliferation, Antiterrorism, Demining, and Related"
+    / "    Programs ....777"), where the leader keeps the wrapped word from moving up."""
+    if not is_contents_entry(line.text) or is_contents_entry(prev.text):
+        return False
+    if DOT_LEADER.search(prev.text) or INDEX_REFERENCE.search(prev.text) \
+            or prev.text.rstrip().endswith(TERMINAL):
+        return False
+    gap = line.top - prev.bottom
+    return (HANGING_MIN * prev.size < line.x0 - prev.x0 <= 3 * prev.size
+            and -prev.height < gap <= 0.5 * prev.size and _shares_column(prev, line))
+
+
 def break_reason(prev: Line, line: Line, starts: bool | None = None,
                  text_x: float | None = None, item: bool = False) -> str | None:
     """Why `line` starts a new block after `prev`, or None if it continues the block.
@@ -1331,7 +1510,7 @@ def break_reason(prev: Line, line: Line, starts: bool | None = None,
     item's hanging indent, not the first-line indent of a new paragraph. `item` says prev's
     block opens with a marker: a lowercase line set directly under it carries its sentence on
     (its x is checked later, see _leaves_item)."""
-    if is_contents_entry(line.text):
+    if is_contents_entry(line.text) and not _wraps_entry(prev, line):
         return "contents entry"
     if is_contents_entry(prev.text):
         return "after a contents entry"
@@ -1340,7 +1519,10 @@ def break_reason(prev: Line, line: Line, starts: bool | None = None,
         return "a hyphenated line ends and the next line is in another column"
     if abs(prev.size - line.size) > 0.5:
         return f"font size changes from {prev.size:g} to {line.size:g} pt"
-    if prev.bold != line.bold:
+    # A bold word split by its hyphen ("de-" then "duction.") is one word, and the rest of it
+    # is set in the body's weight: the weight change does not end the paragraph.
+    word_split = _ends_hyphenated(prev.text) and line.text.strip()[:1].islower()
+    if prev.bold != line.bold and not word_split:
         return "bold changes"
     gap = line.top - prev.bottom
     if gap > 0.5 * max(prev.size, line.size):
@@ -1352,7 +1534,8 @@ def break_reason(prev: Line, line: Line, starts: bool | None = None,
                and -prev.height < gap <= 0.5 * prev.size
                and line.x0 < prev.x1 and prev.x0 < line.x1)
     if (not hanging and not carried and line.top >= prev.top + 0.5 * prev.height
-            and line.x0 - prev.x0 > 0.8 * max(prev.size, line.size)):
+            and line.x0 - prev.x0 > 0.8 * max(prev.size, line.size)
+            and not _wraps_entry(prev, line)):
         return "first-line indent"
     if starts is None:
         starts = LIST_MARKER.match(line.text) is not None
@@ -1376,8 +1559,21 @@ def make_blocks(lines: list[Line], counts: Counter[tuple[int, float]] | None = N
     blocks: list[Block] = []
     prev_text = ""
     row_open = False  # the block is a worksheet line item, and its band goes on
-    for line in lines:
+    held: Block | None = None  # a callout label that fell inside a word split by its hyphen
+    for pos, line in enumerate(lines):
         if not line.text.strip():
+            continue
+        if (held is None and blocks and CALLOUT_LABEL.match(line.text.strip())
+                and _ends_hyphenated(blocks[-1].lines[-1].text) and pos + 1 < len(lines)
+                and lines[pos + 1].text.strip()[:1].islower()):
+            held = Block([line], why="a callout label between a hyphenated line and its word: "
+                          "set after the paragraph")
+            continue
+        if id(line) in labels and not labels[id(line)]:
+            blocks.append(Block([line], row=True,
+                                why="worksheet row: its letter, text and answer on one paragraph"))
+            row_open = True
+            prev_text = line.text
             continue
         if id(line) in labels:
             label = labels[id(line)]
@@ -1401,10 +1597,13 @@ def make_blocks(lines: list[Line], counts: Counter[tuple[int, float]] | None = N
             starts = marker is not None and bool(line.text.strip()[len(marker.text):].strip())
             reason = break_reason(head.lines[-1], line, starts=starts,
                                   text_x=text_x, item=head.marker is not None)
+            if reason is None and head.row:
+                reason = "ends the worksheet row"
             if index and reason in ("first-line indent", "bold changes") \
                     and _carries_on(head.lines[-1], line):
                 reason = None  # a wrapped index entry: a hanging indent, or a bracket in roman type
-            if reason is None and index and _entry_starts(head.lines[-1], line, lines):
+            if reason is None and index and not _wraps_entry(head.lines[-1], line) \
+                    and _entry_starts(head.lines[-1], line, lines):
                 reason = "a new index entry"
             if reason is None and _paragraph_ends(head.lines[-1], line, lines):
                 reason = "a short last line ends the paragraph"
@@ -1413,7 +1612,12 @@ def make_blocks(lines: list[Line], counts: Counter[tuple[int, float]] | None = N
         if reason is None:
             blocks[-1].lines.append(line)
         else:
+            if held is not None:
+                blocks.append(held)
+                held = None
             blocks.append(Block([line], why=reason, marker=marker))
+    if held is not None:
+        blocks.append(held)
     for b in blocks:
         if b.label is not None and b.label.isdigit() and len(b.lines) == 1:
             b.label = None  # a number with no text beside it is a paragraph of its own
@@ -1550,6 +1754,25 @@ def _sibling_above(blocks: list[Block], i: int) -> bool:
     return False
 
 
+def _continues_chain(blocks: list[Block], chain: list[int], m: Marker) -> bool:
+    """Whether marker m continues the run `chain`. After a chained label ("(a)(1)", then "(2)")
+    the run goes on at either level: "(b)" follows the "(a)" the "(2)" sits under."""
+    if _follows(blocks[chain[-1]].marker, m):
+        return True
+    recent = [blocks[j].marker for j in chain[-3:]]
+    if any(r.inner is not None for r in recent) and any(_follows(r, m) for r in recent):
+        return True
+    # The outer label stays open for the whole chain: "(a)(1)", "(2)" ... "(4)", then "(b)".
+    opened = [k for k, j in enumerate(chain) if blocks[j].marker.inner is not None]
+    if not opened:
+        return False
+    tail = [blocks[j].marker for j in chain[opened[-1]:]]
+    outer = tail[0]
+    if any(t.kind == outer.kind and _follows(outer, t) for t in tail[1:]):
+        return False  # the outer level has moved on: its scope is closed
+    return _follows(outer, m)
+
+
 def _list_items(blocks: list[Block], counts: Counter[tuple[int, float]],
                 lines: Sequence[Line] = ()) -> list[Block]:
     """Mark the blocks that are list items, and end each item where its list ends. A marker
@@ -1572,7 +1795,7 @@ def _list_items(blocks: list[Block], counts: Counter[tuple[int, float]],
         # The chain it continues: the nearest one that ended within two blocks, so a stray
         # marker in between ("U. S., at 450." reads as an initial) does not break a run.
         for chain in reversed(chains):
-            if i - chain[-1] <= 2 and _follows(blocks[chain[-1]].marker, m):
+            if i - chain[-1] <= 2 and _continues_chain(blocks, chain, m):
                 chain.append(i)
                 break
         else:
@@ -1638,6 +1861,15 @@ def _list_items(blocks: list[Block], counts: Counter[tuple[int, float]],
     return _join_legal_wraps(out, lines)
 
 
+def _opens_legal_item(b: Block) -> bool:
+    """Whether the block opens with a printed legal label and a capitalized word: "(c) INITIAL
+    MANAGEMENT ORDER. After": an item of its own, never the wrapped end of the item above. A
+    citation carried onto the next line ("(a) of this section") reads in lowercase."""
+    m = b.marker
+    return (m is not None and _legal(m) and m.kind in ("alpha", "num", "roman") and not m.initial
+            and b.text[len(m.text):].lstrip()[:1].isupper())
+
+
 def _join_legal_wraps(blocks: list[Block], lines: Sequence[Line]) -> list[Block]:
     """Join a block that wraps back to the margin under a legal item: "(2) at a place ... of the
     United States," / "States, in any manner ..." is one item, and so is "(1) ... 406 U. S., at"
@@ -1646,7 +1878,8 @@ def _join_legal_wraps(blocks: list[Block], lines: Sequence[Line]) -> list[Block]
     out: list[Block] = []
     for b in blocks:
         prev = out[-1] if out else None
-        if prev is not None and prev.item and not b.item and _legal(prev.marker) and lines:
+        if prev is not None and prev.item and not b.item and _legal(prev.marker) and lines \
+                and not _opens_legal_item(b):
             last, line = prev.lines[-1], b.first
             gap = line.top - last.bottom
             under = (-last.height < gap <= 0.5 * last.size
@@ -1657,6 +1890,29 @@ def _join_legal_wraps(blocks: list[Block], lines: Sequence[Line]) -> list[Block]
                 continue
         out.append(b)
     return out
+
+
+# A document is a legal text when this many of its blocks are items with a printed legal label
+LEGAL_DOCUMENT_ITEMS = 30
+
+
+def _promote_legal_labels(page_blocks: list[tuple]) -> None:
+    """In a legal text (rules, statutes: hundreds of "(a)", "(1)", "(A)", "(ii)" items), a block
+    that opens with a printed legal label and a word is an item even when it stands alone on its
+    page or in its column, with no run of labels beside it to show it: the first "(c)" after a
+    page break, or "(a) REAL PARTY IN INTEREST." over its "(1)". Documents with few legal items
+    are left to the context rules of _list_items."""
+    pool = [b for entry in page_blocks for b in entry[1]]
+    if sum(1 for b in pool if b.item and _legal(b.marker)) < LEGAL_DOCUMENT_ITEMS:
+        return
+    for b in pool:
+        m = b.marker
+        if (b.item or m is None or not _legal(m) or m.initial or b.label is not None
+                or m.kind not in ("alpha", "num", "roman") or _large_number(m)
+                or not _opens_legal_item(b)):
+            continue
+        b.item = True
+        b.why = "starts with a printed legal label in a legal text"
 
 
 def _continuable(b: Block) -> bool:
@@ -1826,23 +2082,42 @@ def _index_evidence(block: Block, blocks: list[Block]) -> str | None:
     return None
 
 
+def _continues_label(block: Block, under: Block, blocks: list[Block]) -> bool:
+    """Whether `under` is the second line of the same short label ("Sign" over "Here"): a
+    one- or two-word line in the same style, set right under it, with the smaller type of a
+    form row beside them ("Signature of" and "U.S. person"). A heading over a heading has none."""
+    gap = under.first.top - block.lines[-1].bottom
+    if not (len(under.text.split()) <= 2 and under.size == block.size and under.bold == block.bold
+            and -block.size < gap <= block.size):
+        return False
+    top, bottom = block.bbox[1], block.bbox[3]
+    return any(b is not block and b.size < block.size - 1.0 and b.bbox[0] >= block.bbox[2]
+               and min(b.bbox[3], bottom) - max(b.bbox[1], top) > 0 for b in blocks)
+
+
 def _is_form_label(block: Block, body: float, ruled: Sequence[BBox], blocks: list[Block]) -> bool:
     """A one- or two-word label in small type, inside or just beside a ruled form area ("or",
     "Sign", "Here" on a tax form), with no body text under it. A title set in a ruled box is
     large, and a question with an answer under it is body text: both stay as they are."""
     slack = 1.5 * block.size
-    if not (len(block.text.split()) <= 2 and block.size < 1.5 * body
-            and any(_inside(block.bbox, box, slack=slack) for box in ruled)):
+    if not (len(block.text.split()) <= 2 and block.size < 1.5 * body):
+        return False
+    box = next((box for box in ruled if _inside(block.bbox, box, slack=slack)), None)
+    if box is None:
         return False
     idx = next((k for k, b in enumerate(blocks) if b is block), None)
     if idx is None or idx + 1 >= len(blocks):
         return True
+    # Only what is set inside the same box counts as under the label: a heading below the box
+    # is the next section's, not the label's.
     under = next((b for b in blocks[idx + 1:idx + 6] if b.first.top >= block.bbox[1]
+                  and b.first.top < box[3]
                   and b.first.x0 < block.bbox[2] and block.bbox[0] < b.bbox[2]), None)
     if under is None:
         return True  # nothing set under it, in its column
     if under.size >= body * HEADING_SCALE or (under.bold and under.size >= body - 0.5):
-        return False  # a heading under it: a section label of a directory, not a form label
+        if not _continues_label(block, under, blocks):
+            return False  # a heading under it: a section label of a directory, not a form label
     gap = under.first.top - block.lines[-1].bottom
     return not (-block.size < gap <= 2 * block.size and len(under.text.split()) > 3
                 and under.size >= body - 0.5)  # body text right under it stays body text
@@ -1866,6 +2141,27 @@ def _is_column_label(block: Block, blocks: list[Block]) -> bool:
     return False
 
 
+def _is_checklist_label(block: Block, body: float, blocks: list[Block]) -> bool:
+    """A short bold label at body size with a bare number a few lines above or below it, in the
+    same column: the column header of a checklist ("Publication" over "501") or its last label
+    ("Schedule A (Form 1040)" after "970"). Such a label names the numbers, it is not a heading.
+    A bold heading in larger type, or with no number beside it, is not affected."""
+    if not (block.bold and body - 0.5 <= block.size < body * HEADING_SCALE
+            and len(block.text.split()) <= 4):
+        return False
+    top, bottom = block.bbox[1], block.bbox[3]
+    reach = 3 * block.size
+    for other in blocks:
+        if other is block or not other.text.strip().isdigit():
+            continue
+        o = other.bbox
+        if min(block.bbox[2], o[2]) - max(block.bbox[0], o[0]) <= 0:
+            continue  # not in the same column
+        if max(o[1] - bottom, top - o[3]) <= reach:
+            return True
+    return False
+
+
 STEP_LABEL = re.compile(r"^Step\s+[0-9]+:\s")
 
 
@@ -1881,6 +2177,62 @@ def _is_form_step_label(block: Block, blocks: list[Block]) -> bool:
                and b.bbox[3] > top for b in blocks)
 
 
+NUMBERED_CAPS = re.compile(r"^\d{1,2}\.\s+[A-Z][A-Z ,&'-]+$")
+NUMBERED_CAPS_SCALE = 0.8  # of the body size
+STACKED_TITLE_SCALE = 1.5  # a part title is set at least this much larger than the body text
+STACKED_TITLE_LINES = 8
+STACKED_TITLE_WORDS = 3  # words per line, on average: a title wraps in a narrow column, prose does not
+
+
+def _is_stacked_title(block: Block, body: float) -> bool:
+    """A title set large in a narrow column, so that it runs over many short lines ("Standard /
+    Deduction, / Itemized / Deductions, and / Other / Deductions" under "Part Three."). Display
+    type that big is a title, not a paragraph; prose would not be set in lines of a word or two."""
+    if block.size < body * STACKED_TITLE_SCALE or len(block.lines) > STACKED_TITLE_LINES:
+        return False
+    if len(block.text) > HEADING_MAX_CHARS or any(l.size != block.size for l in block.lines):
+        return False
+    return len(block.text.split()) <= STACKED_TITLE_WORDS * len(block.lines)
+
+
+def _is_standalone_bold_sentence(block: Block, blocks: list[Block]) -> bool:
+    """A subheading that is one bold sentence ("Ways to check on the status of your refund."):
+    the whole block is bold, and the block under it is set in the regular weight, apart from it.
+    A bold lead-in that runs on into its paragraph shares a line with regular type, so its line
+    is not bold and the block is not either; a bold item of a list or a sentence that goes on
+    below is not a subheading."""
+    text = block.text.strip()
+    if (not text.endswith(".") or block.item or block.marker is not None or block.entry
+            or len(block.lines) > 2 or not text[:1].isupper() or len(text.split()) < 3
+            or re.search(r"[.!?]\s", text) or _fills_line(block, blocks)):
+        return False
+    idx = next((k for k, b in enumerate(blocks) if b is block), None)
+    if idx is None or idx + 1 >= len(blocks):
+        return False
+    under = blocks[idx + 1]
+    head = under.first.text.strip()[:1]
+    return (not any(l.bold for l in under.lines) and under.size >= block.size - 0.5
+            and bool(head) and not head.islower()
+            and under.first.top >= block.lines[-1].top
+            and under.first.x0 < block.bbox[2] and block.bbox[0] < under.first.x1)
+
+
+def _is_centred_caps(block: Block, body: float, blocks: list[Block], ruled: Sequence[BBox]) -> bool:
+    """A title in capitals on one line at about body size, centred on the text of its page ("AERO-
+    NAUTIC SYMBOLS" over a symbols table): a section title, not a paragraph. A line in a ruled box
+    is a label of the box, not a title."""
+    if len(block.lines) != 1 or len(block.text.split()) < 2 or len(block.text) > BOLD_HEADING_MAX_CHARS:
+        return False
+    # A numbered title ("1. FUNDAMENTAL AND DERIVED UNITS") is set a size under the title of the
+    # page, and the body size of a document is the size of its long lines, so it may be smaller.
+    floor = body * NUMBERED_CAPS_SCALE if NUMBERED_CAPS.match(block.text.strip()) else body - 0.5
+    if block.size < floor or not block.text.isupper() or any(_inside(block.bbox, box) for box in ruled):
+        return False
+    x0 = min(b.bbox[0] for b in blocks)
+    x1 = max(b.bbox[2] for b in blocks)
+    return abs((block.bbox[0] + block.bbox[2]) - (x0 + x1)) / 2 <= CENTRE_TOL
+
+
 def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequence[BBox],
                    fragments: bool) -> tuple[tuple[float, bool] | None, str]:
     """The heading decision without its sentence check when `fragments` is False. The
@@ -1889,7 +2241,8 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
     text = block.text
     if block.label is not None:
         return None, "a worksheet line number: a list item, not a heading"
-    if len(block.lines) > 3 and not _is_form_step_label(block, blocks):
+    if (len(block.lines) > 3 and not _is_form_step_label(block, blocks)
+            and not _is_stacked_title(block, body)):
         return None, "more than 3 lines"
     if not text:
         return None, "no text"
@@ -1897,12 +2250,15 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
         return None, "a wrapped index entry: its page number ends it"
     if text.lstrip()[:1] in BULLET_GLYPHS:
         return None, "starts with a bullet"
-    if len(re.sub(r"[^\w]", "", text)) < 2:
+    index_letter = _is_index_letter(block, blocks)
+    if not index_letter and len(re.sub(r"[^\w]", "", text)) < 2:
         return None, "a single character or symbol"
-    if ROMAN_ONLY.match(text.strip()):
+    if not index_letter and ROMAN_ONLY.match(text.strip()):
         return None, "a lone roman numeral (a folio or a list letter)"
     if not any(c.isalpha() for c in text):
         return None, "a number alone (a folio, a form number or a logo numeral)"
+    if CALLOUT_LABEL.match(text.strip()):
+        return None, "a callout label (TIP, CAUTION...): a note, not a heading"
     if fragments and (why := _is_fragment(block, blocks)) is not None:
         return None, why
     if DOT_LEADER.search(text):
@@ -1918,13 +2274,17 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
         return None, "a short label inside a ruled form area"
     if _is_column_label(block, blocks):
         return None, "a lone column header beside a larger heading"
+    if _is_checklist_label(block, body, blocks):
+        return None, "a label of a checklist: the numbers in its column name it, not a heading"
     if block.size >= body * HEADING_SCALE and len(text) <= HEADING_MAX_CHARS:
         return (block.size, block.bold), f"{block.size:g} pt is {block.size / body:.2f}× body text ({body:g} pt)"
     if (block.bold and block.size >= body - 0.5 and len(text) <= BOLD_HEADING_MAX_CHARS
-            and not text.endswith((".", ",", ";"))):
+            and (not text.endswith((".", ",", ";")) or _is_standalone_bold_sentence(block, blocks))):
         if block.size < body and not text.isupper():  # capitals are a section title, not an entry
             return None, f"bold but smaller than body text ({block.size:g} pt): an index entry"
         return (block.size, True), f"bold, short, at body size ({block.size:g} pt)"
+    if _is_centred_caps(block, body, blocks, ruled):
+        return (block.size, block.bold), f"one centred line of capitals at body size ({block.size:g} pt)"
     if block.size >= body * HEADING_SCALE:
         return None, f"longer than {HEADING_MAX_CHARS} characters"
     if block.bold and block.size >= body - 0.5:
@@ -1971,6 +2331,17 @@ def _index_page(blocks: list[Block]) -> bool:
     return refs >= INDEX_PAGE_MIN and refs >= INDEX_PAGE_SHARE * len(blocks)
 
 
+def _is_index_letter(block: Block, blocks: list[Block]) -> bool:
+    """Whether the block is a section letter of an index ("Q", "R"): a lone capital set larger
+    than the index entries on its page. A single character is never a heading elsewhere, but
+    on an index the entries are the smaller text, so the letter is a heading."""
+    if not re.fullmatch(r"[A-Z]", block.text.strip()) or not _index_page(blocks):
+        return False
+    entry_sizes = [b.size for b in blocks
+                   if PAGE_REFERENCE.search(b.text) or ENTRY_REFERENCE.search(b.text)]
+    return bool(entry_sizes) and block.size > max(entry_sizes)
+
+
 def _fills_line(block: Block, blocks: list[Block]) -> bool:
     """Whether the block's last line runs to the right edge of its column (the widest block that
     sits beside it), so that the text went on to a next line rather than ending there."""
@@ -1999,7 +2370,37 @@ def _wrap_kind(top: Block, nxt: Block, body: float, blocks: list[Block],
     head = nxt.first.text.strip()[:1]
     if nxt.size == top.size and nxt.bold == top.bold and (head.islower() or (head == "(" and nxt_word(nxt))):
         return "style"
+    if _is_title_line(top, nxt):
+        return "title"
     return None
+
+
+def _is_title_line(top: Block, nxt: Block) -> bool:
+    """Whether `nxt` is the second line of a centred title whose text layer starts it with a
+    stray dash ("- CURVE OF A VIBRATING CANTILEVER BEAM" under "EFFECT OF ... ELASTIC"): the same
+    style, and both lines centred on one axis."""
+    if nxt.size != top.size or nxt.bold != top.bold or not TITLE_DASH.match(nxt.first.text):
+        return False
+    return abs((top.bbox[0] + top.bbox[2]) - (nxt.bbox[0] + nxt.bbox[2])) / 2 <= CENTRE_TOL
+CHAPTER_NUMERAL = re.compile(r"^\d{1,2}\.$")  # a chapter number set alone on its line: "10."
+
+
+def _numeral_joins(top: Block, nxt: Block, body: float, blocks: list[Block],
+                   ruled: Sequence[BBox]) -> bool:
+    """Whether `top` is a chapter numeral set alone above the title `nxt` that starts at the same
+    left edge ("10." over "Standard Deduction"): the two are one heading. The numeral is set in
+    display type and the title sits under it within a line of the numeral. A list number hangs
+    to the left of its text and so never overlaps it; a bare number with no title is no heading."""
+    if len(top.lines) != 1 or not CHAPTER_NUMERAL.match(top.text.strip()):
+        return False
+    if top.size < body * HEADING_SCALE:
+        return False
+    gap = nxt.first.top - top.lines[-1].bottom
+    if not 0 <= gap <= top.size:
+        return False
+    if not (nxt.first.x0 < top.lines[-1].x1 and top.first.x0 < nxt.first.x1):
+        return False
+    return _heading_style(nxt, body, blocks, ruled, False)[0] is not None
 
 
 def join_wrapped_headings(blocks: list[Block], body: float,
@@ -2011,8 +2412,14 @@ def join_wrapped_headings(blocks: list[Block], body: float,
     i = 0
     while i < len(blocks) - 1:
         top, nxt = blocks[i], blocks[i + 1]
+        if _numeral_joins(top, nxt, body, blocks, ruled):
+            blocks[i:i + 2] = [Block(top.lines + nxt.lines, why=top.why)]
+            continue  # the joined block may take another line
         if (kind := _wrap_kind(top, nxt, body, blocks, ruled, indexy)) is not None:
-            blocks[i:i + 2] = [Block(top.lines + nxt.lines, why=top.why, entry=kind == "index")]
+            lines = nxt.lines
+            if kind == "title":  # the stray dash is in the text layer only, not on the page
+                lines = [replace(lines[0], text=TITLE_DASH.sub("", lines[0].text, count=1))] + lines[1:]
+            blocks[i:i + 2] = [Block(top.lines + lines, why=top.why, entry=kind == "index")]
             continue  # the joined block may take another line
         i += 1
     return blocks
@@ -2064,13 +2471,21 @@ def fix_heading_levels(nodes: list[Node]) -> None:
     h1 title). So natural levels 2, 3, 5, 5 come out as h2, h3, h4, h4.
     """
     stack: list[int] = []
+    index_level: int | None = None  # the natural level of the nearest "Index" heading
     for node in nodes:
         if node.role not in HEADING_ROLES:
             continue
         if node.role == Role.H1:  # the title, from choose_title
             stack = []
+            index_level = None
             continue
         natural = max(HEADING_ROLES.index(node.role) + 1, 2)
+        if node.text.strip().lower() == "index":
+            index_level = natural
+        elif node.attrs.get("index_letter") and index_level is not None:
+            # The section letters of an index sit under its heading, one level down at most
+            # to the third: the document-wide size ranking puts them with the entries.
+            natural = min(index_level + 1, 3)
         while stack and stack[-1] >= natural:
             stack.pop()
         stack.append(natural)
@@ -2328,19 +2743,13 @@ def _with_axis_text(box: BBox, lines: Sequence[Line], rotated: Sequence[Line],
     Only short lines no larger than the body text, in the chart's own columns, so a caption,
     a note or a body paragraph under the chart is never taken in."""
     x0, top, x1, bottom = box
-
-    def label(line: Line) -> bool:
-        text = line.text.strip()
-        return (len(text) <= LABEL_MAX_CHARS and not CAPTION_KEPT.match(text)
-                and not NOTE_KEPT.match(text) and not CAPTION.match(text)
-                and (body is None or line.size <= body))
-
-    held = [l for l in lines if _inside(l.bbox, (x0, top, x1, bottom), slack=6) and label(l)]
+    held = [l for l in lines if _inside(l.bbox, (x0, top, x1, bottom), slack=6)
+            and _is_axis_label(l, body)]
     grew = True
     while grew:
         grew = False
         for line in lines:
-            if any(line is h for h in held) or not label(line):
+            if any(line is h for h in held) or not _is_axis_label(line, body):
                 continue
             if not x0 <= (line.bbox[0] + line.bbox[2]) / 2 <= x1:
                 continue
@@ -2350,10 +2759,26 @@ def _with_axis_text(box: BBox, lines: Sequence[Line], rotated: Sequence[Line],
                 grew = True
     for line in rotated:
         l = line.bbox
-        if (label(line) and top <= (l[1] + l[3]) / 2 <= bottom
+        if (_is_axis_label(line, body) and top <= (l[1] + l[3]) / 2 <= bottom
                 and max(x0 - l[2], l[0] - x1, 0) <= LABEL_DISTANCE):
             x0, x1 = min(x0, l[0] - AXIS_PAD), max(x1, l[2] + AXIS_PAD)
     return (x0, top, x1, bottom)
+
+
+def _is_axis_label(line: Line, body: float | None) -> bool:
+    """A short line no larger than the body text that can be a chart's label: not a caption,
+    a note, or a body-length line."""
+    text = line.text.strip()
+    return (len(text) <= LABEL_MAX_CHARS and not CAPTION_KEPT.match(text)
+            and not NOTE_KEPT.match(text) and not CAPTION.match(text)
+            and (body is None or line.size <= body))
+
+
+def _rotated_labels(box: BBox, rotated: Sequence[Line], body: float | None = None) -> list[Line]:
+    """The rotated lines inside a figure that are its labels: a chart's y-axis title ('error (%)'),
+    which reads up or down beside the axis. They are laid out apart from the page's text (see
+    _rotated_nodes), so without this they would be running text next to the figure."""
+    return [l for l in rotated if _inside(l.bbox, box, slack=6) and _is_axis_label(l, body)]
 
 
 # --- icon legends ------------------------------------------------------------------------
@@ -2549,6 +2974,7 @@ def analyze(pages: list[PageContent],
                             dict[BBox, str], list[BBox]]] = []
     guarded: dict[int, str] = {}  # lines the table text-loss guard kept in the text
     chart_grids: dict[int, list[dict]] = {}  # ruled tables vetoed as chart gridlines, per page
+    label_turned: dict[int, set[int]] = {}  # rotated lines a figure keeps as labels, per page
     form_plans: dict[int, FormPlan] = {}  # pages with form widgets
     styles: Counter[tuple[float, bool]] = Counter()
     for page in pages:
@@ -2601,6 +3027,15 @@ def analyze(pages: list[PageContent],
             if f not in fig_labels and any(_overlap(f, g) > 0.5 * min(_area(f), _area(g))
                                            for g in grids):
                 fig_labels[f] = _chart_labels(f, lines)
+        # A chart's rotated axis titles are its labels as well. They join the figure's labels, in
+        # reading order, and are kept out of the rotated text laid out beside the page.
+        turned = [l for l in page.lines if l.rotated and id(l) not in artifacts]
+        for f in figures:
+            extra = _rotated_labels(f, turned, body)
+            if extra:
+                label_turned.setdefault(page.number, set()).update(id(l) for l in extra)
+                fig_labels[f] = sorted(fig_labels.get(f, []) + extra,
+                                       key=lambda l: (l.bbox[1], l.bbox[0]))
         # Tables with no full grid: found from the text alignment outside figures. Lines inside
         # a ruled table stay in: a ruled table that is only partly ruled (its other columns
         # unruled) is completed by the aligned table that covers it (see merge_tables).
@@ -2664,6 +3099,7 @@ def analyze(pages: list[PageContent],
         page_blocks.append((page, blocks, figures, page_tables, columns, fig_why, fig_labels, form))
         styles.update(s for b in blocks if (s := heading_style(b, body, blocks, form)))
     _link_pages(page_blocks)
+    _promote_legal_labels(page_blocks)
     levels = heading_levels(styles)
     if info is not None:
         info["body"], info["levels"] = body, levels
@@ -2687,7 +3123,8 @@ def analyze(pages: list[PageContent],
         page_nodes = _attach_figures(page_nodes, figures, page.number, fig_why, fig_labels)
         if plan and plan.flow:
             page_nodes = place_flow(page_nodes, plan.flow)
-        page_nodes = _place_rotated(page_nodes, _rotated_nodes(page, artifacts))
+        held = artifacts | label_turned.get(page.number, set())
+        page_nodes = _place_rotated(page_nodes, _rotated_nodes(page, held))
         nodes += merge_context(_group_lists(page_nodes))
 
     fix_heading_levels(nodes)
@@ -2727,6 +3164,9 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
     elif CAPTION_BLOCK.match(text):
         role, conf = Role.CAPTION, CONF_PARAGRAPH
         why.append("caption: starts with Figure, Table or Chart and a number")
+    elif CALLOUT_LABEL.match(text.strip()):
+        role, conf = Role.NOTE, CONF_PARAGRAPH
+        why.append("callout: a label such as TIP or CAUTION opens a note")
     else:
         role, conf = Role.P, CONF_PARAGRAPH
         why.append(f"paragraph: not a heading ({heading_why})")
@@ -2736,6 +3176,8 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
     if style:
         attrs["font_size"] = style[0]
         attrs["style_level"] = levels[style]  # before fix_heading_levels normalizes it
+        if _is_index_letter(block, blocks):
+            attrs["index_letter"] = True  # its level comes from the "Index" heading (see fix_heading_levels)
     if role == Role.LI:
         # The nesting of items reads each item's first line: its indent and size (see _nest_items)
         attrs["size"] = block.size
@@ -2922,31 +3364,68 @@ def _group_lists(nodes: list[Node]) -> list[Node]:
     """Wrap runs of list items in a list node; strip each item's marker into attrs. Then nest
     the items that are indented under the item above them (see _nest_items)."""
     out: list[Node] = []
+    scope: tuple[Marker, float, float] | None = None  # the open chain: inner label, x, size
     for node in nodes:
         if node.role != Role.LI:
             out.append(node)
+            scope = None
             continue
         contents = bool(node.attrs.get("contents"))  # contents entries have no marker
         ordered = False
         if not contents and not node.attrs.get("index"):
             marker = LIST_MARKER.match(node.text)
+            chain = LEGAL_CHAIN.match(node.text)
             if "marker" in node.attrs:
                 ordered = True  # a worksheet line number, already off the text (see worksheet_rows)
-            elif marker is not None:
+            elif chain is not None and (m := marker_of(node.text)) is not None and m.inner:
+                x, size = node.attrs.get("x", 0.0), node.attrs.get("size", 10.0)
+                head = Node(Role.LI, page=node.page, bbox=node.bbox, text="",
+                            confidence=node.confidence, source=node.source,
+                            attrs={**node.attrs, "marker": chain[1]})
+                node.attrs = {**node.attrs, "marker": m.inner.text, "x": x + (NEST_INDENT + 0.01) * size}
+                node.text = node.text[chain.end():]
+                scope = (m.inner, x, size)
+                ordered = True
+                _add_item(out, head, ordered, contents)
+            elif marker is None:
+                scope = None
+            else:
+                scope = _shift_into_chain(node, scope)
                 node.attrs["marker"] = marker[1]
                 node.text = node.text[marker.end():]
                 ordered = marker[1] not in BULLETS
-        if not (out and out[-1].role == Role.LIST and out[-1].page == node.page
-                and out[-1].attrs["ordered"] == ordered
-                and bool(out[-1].attrs.get("contents")) == contents):
-            out.append(Node(Role.LIST, page=node.page, bbox=node.bbox,
-                            confidence=node.confidence,
-                            attrs={"ordered": ordered, "contents": contents}))
-        out[-1].children.append(node)
+        _add_item(out, node, ordered, contents)
     for lst in out:
         if lst.role == Role.LIST:
             lst.children = _nest_items(lst.children, lst.attrs["ordered"], lst.attrs["contents"])
     return out
+
+
+def _add_item(out: list[Node], node: Node, ordered: bool, contents: bool) -> None:
+    """Append a list item to the list that ends `out`, or open a list for it."""
+    if not (out and out[-1].role == Role.LIST and out[-1].page == node.page
+            and out[-1].attrs["ordered"] == ordered
+            and bool(out[-1].attrs.get("contents")) == contents):
+        out.append(Node(Role.LIST, page=node.page, bbox=node.bbox,
+                        confidence=node.confidence,
+                        attrs={"ordered": ordered, "contents": contents}))
+    out[-1].children.append(node)
+
+
+def _shift_into_chain(node: Node, scope: tuple[Marker, float, float] | None
+                      ) -> tuple[Marker, float, float] | None:
+    """After a chained label ("(a)(1)"), the next label at its indent that continues the inner
+    level ("(2)") is a sub-item of the same outer item: move its x to the inner item's, so that
+    _nest_items nests it there. Returns the chain still open, or None."""
+    if scope is None:
+        return None
+    inner, x, size = scope
+    m = marker_of(node.text)
+    here = node.attrs.get("x", 0.0)
+    if m is not None and abs(here - x) <= ALIGN_TOL * size and _follows(inner, m):
+        node.attrs["x"] = x + (NEST_INDENT + 0.01) * size
+        return m, x, size
+    return scope if here > x + ALIGN_TOL * size else None
 
 
 def _nest_items(items: list[Node], ordered: bool, contents: bool) -> list[Node]:
