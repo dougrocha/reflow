@@ -11,3 +11,6 @@ web/.reflow/
 
 # Virtual environments
 .venv
+/research/
+/samples/azblue/site/
+/samples/docaccess/
