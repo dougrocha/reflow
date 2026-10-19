@@ -1497,3 +1497,12 @@ def test_a_chained_outer_label_stays_open_past_a_long_inner_run(tmp_path):
     assert [c.attrs["marker"] for c in lst.children] == ["(a)", "(b)"]
     inner = [c for c in lst.children[0].children if c.role == Role.LIST][0]
     assert [c.attrs["marker"] for c in inner.children] == ["(1)", "(2)", "(3)", "(4)"]
+
+
+def test_a_citation_fragment_is_not_promoted_to_a_legal_item(tmp_path):
+    run = [body(100 + 12 * i, f"({i + 1}) Rule number {i + 1} applies.") for i in range(31)]
+    frag = [body(560, "(a) of this section and to any motion filed in the court.")]
+    nodes = layout(tmp_path, [run + frag])
+    items = [c for n in nodes if n.role == Role.LIST for c in n.children]
+    assert all(c.attrs["marker"] != "(a)" for c in items)
+    assert any(n.role == Role.P and n.text.startswith("(a) of this section") for n in nodes)

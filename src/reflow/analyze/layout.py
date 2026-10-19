@@ -1909,7 +1909,7 @@ def _promote_legal_labels(page_blocks: list[tuple]) -> None:
         m = b.marker
         if (b.item or m is None or not _legal(m) or m.initial or b.label is not None
                 or m.kind not in ("alpha", "num", "roman") or _large_number(m)
-                or not b.text[len(m.text):].strip()):
+                or not _opens_legal_item(b)):
             continue
         b.item = True
         b.why = "starts with a printed legal label in a legal text"
