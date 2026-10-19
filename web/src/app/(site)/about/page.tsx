@@ -20,37 +20,51 @@ const SHORTCUTS: { keys: string[]; action: string; where: string }[] = [
 ];
 
 // Production estimate. MEASURED comes from `bun run docs:build` of every sample (6,446 pages): 48 CPU-minutes,
-// 1.31 GB written to the data root. Prices are October 2026 list prices: AWS c7i.4xlarge in us-east-1
-// ($0.714/h on demand, about $0.26/h spot) and Cloudflare R2 ($0.015/GB-month, no egress fee).
+// 1.31 GB written to the data root, and gzip sizes of each document's index, first chunk and viewer assets.
+// Prices are October 2026 list prices: Cloudflare Containers ($0.00002 per vCPU-second, $0.0000025 per
+// GiB-second, on the $5 Workers Paid plan) and R2 ($0.015/GB-month, no egress fee, $0.36 per million reads
+// after 10 million); AWS Fargate ($0.04048 per vCPU-hour, $0.004445 per GB-hour), S3 and CloudFront ($0.085/GB
+// after 1 TB a month free, $0.01 per 10,000 requests after 10 million). A cloud vCPU is taken as 1.5 times
+// slower than the measuring desktop's.
 const PAGES = 150_000;
+const MONTHLY_PAGES = 1_000;
 const MEASURED = { pages: 6_446, cpuSecondsPerPage: 0.45, kbPerPage: 200 };
 
-type EstimateRow = { item: string; detail: string; cost: string };
+type EstimateRow = { item: string; detail: string; cloudflare: string; aws: string };
 
-const PROCESSING: EstimateRow[] = [
-  { item: "Born-digital pages", detail: "About 19 CPU-hours; around 2 hours on one 16-vCPU cloud machine (AWS c7i.4xlarge)", cost: "≈ $1.50 on demand, ≈ $0.55 spot" },
-  { item: "OCR, if 20% are scans", detail: "30,000 pages at 3 to 6 CPU-seconds each: 25 to 50 CPU-hours", cost: "≈ $1 to $2.50" },
-  { item: "OCR, if all are scans", detail: "150,000 pages at 3 to 6 CPU-seconds each: 125 to 250 CPU-hours", cost: "≈ $6 to $12" },
-  { item: "Writing to storage", detail: "About 470,000 files, written once; inside R2’s free million writes a month", cost: "$0" },
+const ONE_TIME: EstimateRow[] = [
+  { item: "Born-digital pages", detail: "About 28 vCPU-hours of conversion, billed only while it runs", cloudflare: "≈ $3", aws: "≈ $1.50" },
+  { item: "If every page is a scan", detail: "OCR adds 3 to 6 CPU-seconds a page: 190 to 375 vCPU-hours in all", cloudflare: "≈ $20 to $40", aws: "≈ $10 to $20" },
+  { item: "Writing the output", detail: "About 470,000 files, written once", cloudflare: "$0", aws: "≈ $2.50" },
 ];
 
 const MONTHLY: EstimateRow[] = [
-  { item: "Object storage", detail: "About 30 GB of transcripts, page images and review data, plus 2.5 GB of source PDFs, on Cloudflare R2", cost: "≈ $0.50" },
-  { item: "Serving files", detail: "R2 charges nothing for bandwidth; the first 10 million reads a month are free, then $0.36 a million", cost: "$0 to a few dollars" },
-  { item: "Website", detail: "This Next.js site on a small server or a managed host; it reads the cached files and converts nothing", cost: "≈ $5 to $20" },
-  { item: "Converter service", detail: "Idle between batches; started only when new or changed PDFs arrive", cost: "≈ $0 when idle" },
+  { item: "Platform", detail: "Cloudflare Containers need the Workers Paid plan; AWS has no base fee", cloudflare: "$5", aws: "$0" },
+  { item: `${MONTHLY_PAGES.toLocaleString("en-US")} new or rescanned pages`, detail: "Converted when they arrive; the converter is idle the rest of the month", cloudflare: "under $0.50", aws: "under $0.50" },
+  { item: "Storage", detail: "About 33 GB of transcripts, page images, review data and source PDFs, growing by about 0.2 GB a month", cloudflare: "≈ $0.50", aws: "≈ $0.75" },
+  { item: "Serving to readers", detail: "Egress and requests when people open documents; see the next table", cloudflare: "$0 to ≈ $15", aws: "$0 to ≈ $170" },
 ];
 
-function EstimateTable({ caption, rows }: { caption: string; rows: EstimateRow[] }) {
+// A click opens the transcript (35 to 100 KB compressed), loads a few more chunks as the reader scrolls and
+// perhaps one page image (80 KB): about 0.25 MB and 5 requests.
+const TRAFFIC: EstimateRow[] = [
+  { item: "10,000 clicks", detail: "2.5 GB", cloudflare: "$0", aws: "$0" },
+  { item: "100,000 clicks", detail: "25 GB", cloudflare: "$0", aws: "$0" },
+  { item: "1 million clicks", detail: "250 GB", cloudflare: "$0", aws: "$0" },
+  { item: "10 million clicks", detail: "2.5 TB", cloudflare: "≈ $15 in reads, less with caching", aws: "≈ $170: $130 egress, $40 requests" },
+];
+
+function EstimateTable({ caption, detail, rows }: { caption: string; detail: string; rows: EstimateRow[] }) {
   return (
-    <div className="overflow-hidden rounded-xl ring-1 ring-foreground/10">
+    <div className="overflow-x-auto rounded-xl ring-1 ring-foreground/10">
       <table className="w-full text-left type-small">
         <caption className="px-4 py-3 text-left type-label">{caption}</caption>
         <thead className="bg-muted/50">
           <tr>
             <th scope="col" className="h-11 px-4 type-label">Item</th>
-            <th scope="col" className="h-11 px-4 type-label">What it covers</th>
-            <th scope="col" className="h-11 px-4 type-label">Cost</th>
+            <th scope="col" className="h-11 px-4 type-label">{detail}</th>
+            <th scope="col" className="h-11 px-4 type-label">Cloudflare</th>
+            <th scope="col" className="h-11 px-4 type-label">AWS</th>
           </tr>
         </thead>
         <tbody>
@@ -58,7 +72,8 @@ function EstimateTable({ caption, rows }: { caption: string; rows: EstimateRow[]
             <tr key={r.item} className="border-t">
               <th scope="row" className="px-4 py-3 font-semibold">{r.item}</th>
               <td className="px-4 py-3 text-muted-foreground">{r.detail}</td>
-              <td className="px-4 py-3 whitespace-nowrap">{r.cost}</td>
+              <td className="px-4 py-3">{r.cloudflare}</td>
+              <td className="px-4 py-3">{r.aws}</td>
             </tr>
           ))}
         </tbody>
@@ -109,28 +124,32 @@ export default function AboutPage() {
         <section id="production" aria-labelledby="prod" className="flex flex-col gap-4">
           <h2 id="prod">Running reflow in production</h2>
           <p>
-            An estimate for converting {PAGES.toLocaleString("en-US")} PDF pages once and caching the result. The converter runs as its own
-            batch service, separate from this website: it reads each PDF, writes the transcript, page images and review data to object
-            storage, and never runs again for that PDF unless the PDF or the converter changes. The website only reads the cached files.
+            An estimate for converting {PAGES.toLocaleString("en-US")} PDF pages once, then {MONTHLY_PAGES.toLocaleString("en-US")} new or
+            rescanned pages a month, and serving the transcripts to readers who click a PDF link. Each PDF is converted once and the
+            result is cached in object storage; the converter runs as its own service and is idle between batches. Hosting the website
+            itself is not included.
           </p>
           <p className="text-muted-foreground">
-            Measured in October 2026 by converting this site&rsquo;s {MEASURED.pages.toLocaleString("en-US")} sample pages (19 documents) on a
-            16-thread desktop CPU: {MEASURED.cpuSecondsPerPage} CPU-seconds and about {MEASURED.kbPerPage} KB of output per page. Cloud prices
-            are list prices from the same month, before tax.
+            Measured in October 2026 by converting this site&rsquo;s {MEASURED.pages.toLocaleString("en-US")} sample pages on a 16-thread
+            desktop CPU: {MEASURED.cpuSecondsPerPage} CPU-seconds and about {MEASURED.kbPerPage} KB of output a page. Costs use list prices
+            from the same month, before tax: Cloudflare Containers and R2, and AWS Fargate, S3 and CloudFront.
           </p>
-          <EstimateTable caption="Processing: one-time conversion" rows={PROCESSING} />
-          <EstimateTable caption="Storage and serving: monthly" rows={MONTHLY} />
+          <EstimateTable caption={`One-time: converting ${PAGES.toLocaleString("en-US")} pages`} detail="What it covers" rows={ONE_TIME} />
+          <EstimateTable caption="Every month" detail="What it covers" rows={MONTHLY} />
+          <EstimateTable caption="Serving to readers, by clicks a month" detail="Data sent" rows={TRAFFIC} />
           <p>
-            <strong>In total:</strong> under $15 of computing to convert all {PAGES.toLocaleString("en-US")} pages, even if every one is a
-            scan, then about $5 to $25 a month to store and serve them. Most of that is the website, not the documents.
+            <strong>In total:</strong> on Cloudflare, about $3 to $45 once, then about $6 a month at almost any traffic, because R2 charges
+            nothing for egress. On AWS, about $4 to $25 once, then about $1 a month until readers pull more than 1 TB (about 4 million
+            clicks), and roughly $25 for each further million clicks.
           </p>
           <h3>What changes the numbers</h3>
           <ul className="list-disc space-y-2 pl-6">
-            <li>Scanned pages need OCR (OCRmyPDF with Tesseract), which costs roughly 3 to 6 CPU-seconds a page, ten times a born-digital page. OCR was not installed for the measurement above, so its figures are an estimate.</li>
-            <li>The optional machine-learning layout engine (Docling) and drafted alt text run on a GPU. Both are off by default and not included.</li>
-            <li>A converter upgrade means converting everything again, at the one-time cost above. Keying the cache on the PDF&rsquo;s hash and the converter version keeps unchanged documents from being redone between upgrades.</li>
-            <li>Large documents need about 2 GB of memory per worker, so plan one worker per vCPU on machines with 2 GB per vCPU.</li>
-            <li>The work a person does on the review queue is not included, and for most documents it costs more than the computers.</li>
+            <li>Egress is the only cost that grows with readers. A click on a transcript sends about 0.25 MB; the original PDFs here run from 0.1 MB to 16 MB, so serving the transcript instead of the PDF also cuts egress.</li>
+            <li>OCR was not installed for the measurement, so the scan figures use a typical rate for OCRmyPDF with Tesseract.</li>
+            <li>An enterprise contract (Cloudflare Enterprise, AWS enterprise support) is a negotiated fee, often thousands of dollars a month, that buys SLAs and support rather than capacity.</li>
+            <li>A converter upgrade means converting everything again, at the one-time cost. Keying the cache on the PDF&rsquo;s hash and the converter version keeps unchanged documents from being redone between upgrades.</li>
+            <li>The optional machine-learning layout engine (Docling) and drafted alt text need a GPU. Both are off by default and not included.</li>
+            <li>The work a person does on the review queue is not included, and it costs more than the computers.</li>
           </ul>
         </section>
 
