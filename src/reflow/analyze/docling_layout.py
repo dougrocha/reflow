@@ -18,8 +18,8 @@ CONF_FIGURE_NO_ALT = 0.2
 HEADING_ROLES = [Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6]
 
 
-def make_converter(device: str = "cuda", ocr: bool = False, threads: int = 8):
-    """A Docling converter for PDFs. `device` is "cuda", "cpu" or "auto"."""
+def make_converter(device: str = "auto", ocr: bool = False, threads: int = 8):
+    """A Docling converter for PDFs. `device` is "auto", "cuda", "mps" or "cpu"."""
     from docling.datamodel.accelerator_options import AcceleratorDevice, AcceleratorOptions
     from docling.datamodel.base_models import InputFormat
     from docling.datamodel.pipeline_options import PdfPipelineOptions
@@ -34,7 +34,7 @@ def make_converter(device: str = "cuda", ocr: bool = False, threads: int = 8):
         format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)})
 
 
-def analyze_docling(pdf: Path, *, device: str = "cuda", ocr: bool = False,
+def analyze_docling(pdf: Path, *, device: str = "auto", ocr: bool = False,
                     converter=None) -> list[Node]:
     """Convert `pdf` with Docling and map the result to content nodes in reading order."""
     converter = converter or make_converter(device=device, ocr=ocr)

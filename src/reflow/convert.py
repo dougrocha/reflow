@@ -41,7 +41,8 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
     (reflow.output.staged). Raises ValueError (bad option, foreign files in out_dir),
     ProviderUnavailable, pikepdf.PasswordError / PdfError. Nothing is written before the checks."""
     opts = Options(**options)                       # ValueError before any work
-    provider = make_provider(opts.assist if opts.assist != "none" else opts.alt_text)
+    name = opts.assist if opts.assist != "none" else opts.alt_text
+    provider = make_provider(name, device=opts.device) if name == "local" else make_provider(name)
     output.check_replaceable(out_dir)
     with output.staged(out_dir) as stage, workers_for(executor, jobs) as workers:
         run = ingest.prepare(pdf, stage, opts, workers, progress=on_progress)
@@ -57,6 +58,18 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
         items = review.queue(run.doc)               # confidence.apply, then the review items
         site = output.publish(run, backbone, figures.files, items)   # every derived file
     return Summary.of(run, backbone, figures, items, site)
+
+
+def device_report(opts: Options) -> dict:
+    if not opts.uses_model:
+        return {}
+    notes = []
+    if opts.device_requested in ("cuda", "mps") and opts.device == "cpu":
+        notes.append(f"--device {opts.device_requested} is not available here; ran on the CPU")
+    if opts.device == "cpu" and "local" in (opts.alt_text, opts.assist):
+        notes.append("the local vision model on the CPU is slow (minutes per figure) and needs "
+                     "about 17 GB of memory; use a GPU for long documents")
+    return {"device": opts.device, "device_notes": notes}
 
 
 @dataclass(frozen=True)
@@ -76,6 +89,8 @@ class Summary:
     alt_text_errors: list[str]
     assist: dict[str, int | str] = field(default_factory=dict)
     seconds: dict[str, float] = field(default_factory=dict)
+    device: str = ""               # the device models ran on; "" when no model ran
+    device_notes: list[str] = field(default_factory=list)   # fallbacks and slow-on-CPU warnings
 
     @classmethod
     def of(cls, run: Run, backbone: engine.Backbone, figures: Described,
@@ -105,7 +120,7 @@ class Summary:
             docling_pages=dict(backbone.routing.hard) if backbone.routing else {},
             alt_text={"provider": figures.provider, **figures.stats},
             alt_text_errors=list(figures.errors), assist=dict(doc.meta.get("ai_assist", {})),
-            seconds=dict(run.seconds))
+            seconds=dict(run.seconds), **device_report(run.options))
 
 
 class _PoolHolder:

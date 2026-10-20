@@ -268,19 +268,20 @@ _MODEL_LOCK = threading.RLock()
 
 
 class LocalProvider:
-    """Qwen3-VL-8B through transformers on CUDA. Loads lazily (~2.5 min the first time
+    """Qwen3-VL-8B through transformers on cuda, mps or cpu (cpu works but is slow). Loads lazily (~2.5 min the first time
     from the Hugging Face cache, ~17 GB VRAM), then ~4 s per figure on an RTX 3090."""
     name = "local"
     confidence = CONF_LOCAL
     workers = 1  # one GPU
 
-    def __init__(self, model: str = LOCAL_MODEL, device: str = "cuda"):
+    def __init__(self, model: str = LOCAL_MODEL, device: str = "auto"):
         try:
             import torch  # noqa: F401
             import transformers  # noqa: F401
         except ImportError as e:
             raise ProviderUnavailable("local AI needs torch and transformers: " + str(e)) from e
-        self.model_id, self.device = model, device
+        from reflow.run import resolve_device
+        self.model_id, self.device = model, resolve_device(device)
         self.cache_id = f"local:{model}"
         self._model = self._processor = None
 
@@ -326,7 +327,9 @@ class LocalProvider:
         try:
             model, processor = self._load()
         except Exception as e:
-            raise ProviderUnavailable(f"could not load {self.model_id}: {e}") from e
+            hint = (" (too little memory for this model on the CPU; use a GPU)"
+                    if self.device == "cpu" and isinstance(e, MemoryError | RuntimeError) else "")
+            raise ProviderUnavailable(f"could not load {self.model_id}: {e}{hint}") from e
         picture = Image.open(io.BytesIO(image)).convert("RGB")
         # A wide crop (a page-width banner) becomes thousands of image tokens; past this size
         # the model reads no more detail, only uses more GPU memory.
@@ -345,6 +348,8 @@ class LocalProvider:
                 return_tensors="pt").to(self.device)
             with torch.inference_mode():
                 output = model.generate(**inputs, max_new_tokens=max_tokens, do_sample=False)
+        except MemoryError as e:
+            raise ProviderError("out of memory for this image") from e
         except torch.cuda.OutOfMemoryError as e:
             # One figure too big for what is free: it keeps its placeholder, the rest go on.
             del inputs

@@ -204,7 +204,7 @@ def test_convert_off_by_default_then_ocr_before_assist_and_cache_survives_stagin
     model = FakeModel()
     names = []
 
-    def factory(name):
+    def factory(name, **kw):
         names.append(name)
         return model if name == "local" else enrich.NoneProvider()
 
@@ -245,7 +245,7 @@ def test_invalid_assist_rejected_before_output(tmp_path):
 @pytest.mark.parametrize("command", ["convert", "convert-many"])
 def test_cli_assist_uses_fake_model_and_reports_drafts(tmp_path, monkeypatch, command):
     model = FakeModel()
-    monkeypatch.setattr("reflow.convert.make_provider", lambda name: model)
+    monkeypatch.setattr("reflow.convert.make_provider", lambda name, **kw: model)
     monkeypatch.setattr("reflow.ingest.make_runner", lambda _: FakeRunner("1234 #%&"))
     pdf = make_pdf(tmp_path / "scan.pdf", ["scan"])
     out = tmp_path / "out"
@@ -269,3 +269,48 @@ def test_token_limit_is_a_reviewable_failure_without_gpu(tmp_path, monkeypatch):
                   provider, tmp_path / "cache.json")
     assert stats["failed"] == 1
     assert any("token limit" in i["text"] for i in queue(doc))
+
+
+def no_gpu(monkeypatch):
+    import torch
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    mps = getattr(torch.backends, "mps", None)
+    if mps is not None:
+        monkeypatch.setattr(mps, "is_available", lambda: False)
+
+
+def test_auto_device_resolves_to_cpu_without_a_gpu(monkeypatch):
+    from reflow.run import Options, resolve_device
+    no_gpu(monkeypatch)
+    assert [resolve_device(d) for d in ("auto", "cuda", "mps", "cpu")] == ["cpu"] * 4
+    opts = Options(engine="hybrid")
+    assert (opts.device_requested, opts.device) == ("auto", "cpu")
+    assert Options().device == "auto"          # no model: torch is never consulted
+
+
+def test_local_alt_text_and_assist_run_end_to_end_without_cuda(tmp_path, monkeypatch):
+    no_gpu(monkeypatch)
+    seen = []
+    real = enrich.make_provider
+
+    def make(name, **kw):
+        provider = real(name, **kw)
+        if name == "local":
+            seen.append(provider.device)
+            provider.generate = lambda image, *a: (
+                '{"text": "1234", "handwritten": true, "kind": "photo", "decorative": false,'
+                ' "alt": "A tree.", "long_description": ""}', False)
+        return provider
+
+    monkeypatch.setattr("reflow.convert.make_provider", make)
+    monkeypatch.setattr("reflow.ingest.make_runner", lambda _: FakeRunner("1234 #%&"))
+    pdf = make_pdf(tmp_path / "scan.pdf", ["scan"])
+    summary = convert(pdf, tmp_path / "out", assist="local", page_images=False)
+    assert seen == ["cpu"]
+    assert summary.device == "cpu" and summary.assist["drafted"] == 1
+    assert any("slow" in note for note in summary.device_notes)
+    provider = enrich.make_provider("local")
+    assert provider.device == "cpu"
+    provider.generate = lambda *a: ('{"kind": "photo", "decorative": false, "alt": "A tree.", '
+                                    '"long_description": ""}', False)
+    assert provider.describe(b"x", "image/png", enrich.FigureContext(1, "", "", "")).alt == "A tree."

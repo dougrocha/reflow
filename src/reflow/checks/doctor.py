@@ -58,7 +58,7 @@ def _docling() -> Probe:
 
 
 def _cuda() -> Probe:
-    needed = "GPU for docling and local alt text (--device cuda)"
+    needed = "optional GPU to speed up docling and local alt text (they run on the CPU without one)"
     try:
         torch = importlib.import_module("torch")
     except ImportError as e:
@@ -83,7 +83,7 @@ PROBES: tuple[tuple[str, str, Callable[[], Probe]], ...] = (
     ("tesseract", "OCR of scanned pages (--ocr)", _tesseract),
     ("ocrmypdf", "OCR of scanned pages (--ocr ocrmypdf)", _ocrmypdf),
     ("docling", "ML layout (--engine docling|hybrid) and local alt text", _docling),
-    ("cuda", "GPU for docling and local alt text (--device cuda)", _cuda),
+    ("cuda", "optional GPU to speed up docling and local alt text (they run on the CPU without one)", _cuda),
     ("chromium", "PDF/UA export and the web a11y checks", _chromium),
 )
 
