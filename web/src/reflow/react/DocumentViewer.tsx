@@ -65,6 +65,8 @@ const noSubscription = () => () => {};
 const OUTLINE_DEPTH = 3;
 // How long a heading stays outlined after a jump to it.
 const JUMP_MARK_MS = 1800;
+// How long after the page has loaded the viewer starts fetching the chunks ahead of the reader.
+const READ_AHEAD_DELAY_MS = 2000;
 
 // Page cards reserve their height before the page loads, so the scrollbar is honest. The
 // estimate is the card's whole height, page label included, as its contain-intrinsic-size.
@@ -169,23 +171,38 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
     return () => sizer.disconnect();
   }, []);
 
+  // Read ahead only once the page has finished loading and settled: until then a chunk is
+  // fetched only for a page on screen, so the first load is the first chunk and nothing more.
+  const [readAhead, setReadAhead] = useState(false);
+  useEffect(() => {
+    let timer = 0;
+    const arm = () => { timer = window.setTimeout(() => setReadAhead(true), READ_AHEAD_DELAY_MS); };
+    if (document.readyState === "complete") arm();
+    else window.addEventListener("load", arm, { once: true });
+    return () => { window.removeEventListener("load", arm); window.clearTimeout(timer); };
+  }, []);
+  // A link to a page (initialPage) loads the chunk of that page and no other: the loader waits
+  // for the jump, instead of first loading the chunk of page 1 that the jump leaves at once.
+  const holdLoader = useRef(initialPage !== undefined);
+
   // Load chunks as their pages come near, and track the page at the reading line.
   useEffect(() => {
     const root = scroller.current;
     if (!root || !manifest) return;
     const cards = [...root.querySelectorAll<HTMLElement>("[data-page]")];
     const loader = new IntersectionObserver((entries) => {
+      if (holdLoader.current) return;
       for (const e of entries) {
         if (e.isIntersecting) ensurePage(Number((e.target as HTMLElement).dataset.page)).catch(() => {});
       }
-    }, { root, rootMargin: "1500px 0px" });
+    }, { root, rootMargin: readAhead ? "1500px 0px" : "0px" });
     const reader = new IntersectionObserver((entries) => {
       const hit = entries.find((e) => e.isIntersecting);
       if (hit && pinned.current === null) setCurrent(Number((hit.target as HTMLElement).dataset.page));
     }, { root, rootMargin: "-30% 0px -69% 0px" });
     cards.forEach((c) => { loader.observe(c); reader.observe(c); });
     return () => { loader.disconnect(); reader.disconnect(); };
-  }, [manifest, ensurePage]);
+  }, [manifest, ensurePage, readAhead]);
 
   // Outline the heading just jumped to for ~1.8 s. The mark is an attribute on the heading
   // (styled in transcript-style.ts): an outline plus a tint, still when motion is reduced.
@@ -364,7 +381,7 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
   useEffect(() => {
     if (!manifest || initialPage === undefined || initialDone.current) return;
     initialDone.current = true;
-    goTo(initialPage);
+    goTo(initialPage).finally(() => { holdLoader.current = false; });
   }, [manifest, initialPage, goTo]);
 
   const onLoadAll = async () => {

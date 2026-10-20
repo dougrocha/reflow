@@ -34,8 +34,8 @@
 {% endif %}
 <main id="content" tabindex="-1">
 {% for c in chunks %}
-  {% if loop.first %}
-  <div class="chunk" data-src="{{ c.href }}{% if version %}?v={{ version }}{% endif %}" data-first="{{ c.pages[0] }}" data-last="{{ c.pages[-1] }}" data-loaded="1">{{ first }}</div>
+  {% if loop.index0 < inlined|length %}
+  <div class="chunk" data-src="{{ c.href }}{% if version %}?v={{ version }}{% endif %}" data-first="{{ c.pages[0] }}" data-last="{{ c.pages[-1] }}" data-loaded="1">{{ inlined[loop.index0] }}</div>
   {% else %}
   <div class="chunk" data-src="{{ c.href }}{% if version %}?v={{ version }}{% endif %}" data-first="{{ c.pages[0] }}" data-last="{{ c.pages[-1] }}">
     <p class="chunk-stub"><a href="{{ c.href }}">Continue reading: pages {{ c.page_range }}{% if c.first_heading %} ({{ c.first_heading }}){% endif %}</a></p>

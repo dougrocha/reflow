@@ -47,6 +47,8 @@ export type Manifest = {
   original: string | null;
   pages: ManifestPage[];
   chunks: ManifestChunk[];
+  /** How many chunks, from the first, the standalone index.html already contains. */
+  inlineChunks?: number;
   toc: TocEntry[];
   /** False when `toc` lists only top-level sections (the full list is in toc.json). */
   tocComplete: boolean;
@@ -173,6 +175,7 @@ export function normalizeManifest(raw: Raw): Manifest {
     pages,
     chunks,
     imageWidths: widthList(raw.imageWidths),
+    inlineChunks: typeof raw.inlineChunks === "number" ? raw.inlineChunks : undefined,
     tocComplete: raw.tocComplete !== false,
     // "v" is the format number (2) unless the converter wrote a document digest into it.
     version: typeof raw.v === "string" ? raw.v : undefined,
