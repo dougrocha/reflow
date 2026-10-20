@@ -55,15 +55,17 @@ def test_golden_runner_reads_the_reference_without_converting_it(monkeypatch):
     golden.test_golden(SimpleNamespace(doc=doc), spec.id, 0)
 
 
-def test_report_evaluates_reference_recall_on_a_scan(monkeypatch, capsys):
+def test_report_evaluates_reference_recall_on_a_scan(monkeypatch, capsys, tmp_path):
     import report
 
     a = Assertion("min_recall", {"floor": 60, "reference": {"doc": "fw9", "page": 1}},
                   xfail="No OCR runs in this environment")
     spec = PageSpec("scan-1", "scan", 1, "Scanned form", [a])
     doc = SimpleNamespace(page=lambda number: parse_html("<p></p>"),
-                          pdf_text=lambda number: "", shell=None)
-    monkeypatch.setattr(report, "Corpus", lambda: SimpleNamespace(doc=lambda slug: doc))
+                          pdf_text=lambda number: "", shell=None, page_map=None,
+                          out_dir=tmp_path)
+    monkeypatch.setattr(report, "Corpus", lambda: SimpleNamespace(
+        doc=lambda slug: doc, prepare=lambda *args, **kwargs: None, quick=False))
     monkeypatch.setattr(report, "load_specs", lambda only: [spec])
 
     assert report.main(["-v", "scan"]) == 0
@@ -271,3 +273,77 @@ def test_shell_contains_reads_the_document_shell():
     SHELL_CHECKS["shell_contains"](["Deep Residual Learning"], shell)
     with pytest.raises(CheckFailed):
         SHELL_CHECKS["shell_contains"](["Body text is not the title"], shell)
+
+
+def test_report_scorecard_summarises_a_document(monkeypatch, capsys, tmp_path):
+    import report
+
+    (tmp_path / "review.json").write_text(json.dumps(
+        [{"severity": "error"}, {"severity": "warning"}, {"severity": "warning"}]))
+    (tmp_path / "golden-timing.json").write_text(json.dumps(
+        {"pages": 10, "seconds": {"extract": 2.0, "layout": 3.0}}))
+    passing = Assertion("min_recall", 90)
+    xfailing = Assertion("contains", ["absent"], xfail="known open")
+    spec = PageSpec("doc-1", "doc", 1, "page", [passing, xfailing])
+    doc = SimpleNamespace(page=lambda number: parse_html("<p>alpha beta</p>"),
+                          pdf_text=lambda number: "alpha beta", shell=None, page_map=None,
+                          out_dir=tmp_path)
+    monkeypatch.setattr(report, "Corpus", lambda: SimpleNamespace(
+        doc=lambda slug: doc, prepare=lambda *args, **kwargs: None, quick=False))
+    monkeypatch.setattr(report, "load_specs", lambda only: [spec])
+    monkeypatch.setattr(report, "REPO", tmp_path)
+
+    assert report.main(["--write", "card.md"]) == 0
+    row = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("doc "))
+    assert row.split() == ["doc", "1", "1", "1", "0", "0", "100.0", "90.0", "1", "2", "5.0", "2.0"]
+    assert "| doc | 1 | 1 | 1 | 0 | 0 | 100.0 | 90.0 | 1 | 2 | 5.0 | 2.0 |" in (
+        tmp_path / "card.md").read_text()
+
+
+def _entry(path, marker):
+    path.mkdir(parents=True)
+    (path / "manifest.json").write_text("{}")
+    (path / "marker").write_text(marker)
+    return path
+
+
+def test_publish_keeps_an_existing_entry_unless_replacing(tmp_path):
+    from corpus import publish
+
+    out = _entry(tmp_path / "key", "live")
+    publish(_entry(tmp_path / "tmp1", "ours"), out)
+    assert (out / "marker").read_text() == "live"
+    assert not (tmp_path / "tmp1").exists()
+
+    publish(_entry(tmp_path / "tmp2", "new"), out, replace=True)
+    assert (out / "marker").read_text() == "new"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["key"]  # nothing left aside
+
+
+def test_prepare_does_not_cache_a_conversion_with_failed_ocr(tmp_path, monkeypatch, capsys):
+    import corpus as corpus_module
+    import reflow.convert
+
+    monkeypatch.setattr(corpus_module, "CACHE_ROOT", tmp_path)
+    ocr = SimpleNamespace(runner="tesseract", failed={1: "timeout"})
+
+    def fake_convert_many(docs, **kwargs):
+        results = []
+        for _, out_dir in docs:
+            _entry(out_dir, "converted")
+            summary = SimpleNamespace(ocr=ocr, seconds={}, pages=1)
+            results.append(SimpleNamespace(ok=True, error=None, summary=summary))
+        return results
+
+    monkeypatch.setattr(reflow.convert, "convert_many", fake_convert_many)
+    c = corpus_module.Corpus(quick=False)
+    c.prepare(["scan"])
+
+    assert "OCR failed on pages [1]" in capsys.readouterr().err
+    assert not c._path("scan").exists()  # not in the cache
+    assert (c.doc("scan").out_dir / "marker").read_text() == "converted"  # but usable this run
+
+    ocr.failed = {}
+    fresh = corpus_module.Corpus(quick=False)
+    fresh.prepare(["scan"])
+    assert (fresh._path("scan") / "manifest.json").exists()  # a clean conversion is cached
