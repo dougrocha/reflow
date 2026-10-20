@@ -164,6 +164,10 @@ _WORD = re.compile(r"[^\W\d_]+")
 MIN_STOPWORDS = 8
 MARGIN = 3
 
+# Short bilingual headings often have no function words. These paired lexical cues are
+# sufficiently specific to Spanish to identify the handbook's translated heading line.
+SHORT_LANGUAGE_CUES = {"es": frozenset({"cuidado", "completo"})}
+
 
 def detect_latin_language(texts: Iterable[str], *, min_stopwords: int = MIN_STOPWORDS) -> str | None:
     """The language of Latin-script text by its function words, or None when unclear."""
@@ -196,6 +200,12 @@ def block_language(text: str, doc_lang: str, ltr_lang: str | None) -> str | None
         minimum = max(4, MIN_STOPWORDS // 2) if len(_WORD.findall(text)) < 40 else MIN_STOPWORDS
         tag = detect_latin_language([text], min_stopwords=minimum)
     return tag if tag and tag.split("-", 1)[0].lower() != primary else None
+
+
+def short_latin_language(text: str) -> str | None:
+    """Detect the supported language of a very short heading from paired specific words."""
+    words = {word for word in _WORD.findall(text.lower())}
+    return next((lang for lang, cues in SHORT_LANGUAGE_CUES.items() if len(words & cues) == 2), None)
 
 
 @dataclass(frozen=True)

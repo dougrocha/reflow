@@ -30,6 +30,7 @@ from reflow.render.language import (
     is_ltr_text,
     is_rtl_text,
     ltr_block_language,
+    short_latin_language,
 )
 from reflow.render.pages import page_filename
 
@@ -197,10 +198,20 @@ class NodeRenderer:
             return f' dir="ltr"{lang}'
         return lang
 
+    def _heading_text(self, text: str) -> Markup:
+        """Tag a short translated half of a bilingual heading when the block is too short."""
+        left, separator, right = text.rpartition(" / ")
+        lang = short_latin_language(right) if separator else None
+        if lang and lang != self.doc_lang.split("-", 1)[0].lower():
+            return Markup(f'{escape(left)}{escape(separator)}<span lang="{lang}">'
+                          f'{escape(right)}</span>')
+        return escape(text)
+
     def render(self, node: Node) -> str:
         role = node.role
         text = escape(node.text or "")
         if role in HEADINGS:
+            text = self._heading_text(node.text or "")
             if role == Role.H1:
                 return (f'<p class="title"{self._lang_dir(node.text or "")} '
                         f'data-node="{escape(node.id)}">{text}</p>')
