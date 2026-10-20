@@ -14,7 +14,7 @@ the items a person still has to check, such as figures without alt text.
 - Python 3.12 (see `.python-version`)
 - [uv](https://docs.astral.sh/uv/) for Python dependencies
 - [bun](https://bun.sh/) 1.4 or later for the web app
-- Optional: a CUDA GPU for the `docling` engine (`--device cpu` works without one)
+- Optional: a GPU speeds up the `docling` engine and local models; both run on the CPU without one
 
 ## Install
 
@@ -39,8 +39,8 @@ Options:
 | `--password TEXT` | empty | Password for encrypted PDFs |
 | `--no-page-images` | images on | Skip rendering page images for "view original" |
 | `--engine` | `heuristic` | `heuristic`, `docling`, or `hybrid` (heuristic, with docling on hard pages) |
-| `--device` | `cuda` | Device for docling: `cuda`, `cpu`, or `auto` |
-| `--alt-text` | `none` | `none` lists figures without alt text in `review.json`; `local` also drafts suggestions with an on-device model (needs the docling extra and a GPU) |
+| `--device` | `auto` | Device for docling and local models: `auto` (cuda, then mps, else cpu), `cuda`, `mps`, or `cpu`; naming a GPU that is not available is an error |
+| `--alt-text` | `none` | `none` lists figures without alt text in `review.json`; `local` also drafts suggestions with an on-device model (needs the docling extra; a GPU is much faster, the CPU works but is slow) |
 | `-j, --jobs N` | CPU count minus 2 (at least 1) | Worker processes for text extraction and table finding; `1` runs in one process |
 
 Inspect a PDF without converting it:
