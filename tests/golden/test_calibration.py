@@ -78,6 +78,8 @@ def test_queue_stays_usable(corpus: Corpus) -> None:
         # OCR provenance is recorded on the page; extracted nodes may still say heuristic.
         ocr_pages = {p["number"] for p in doc["pages"]
                      if any(f["code"] == "ocr-page" for f in p.get("facts", []))}
+        if len(ocr_pages) == len(doc["pages"]):
+            continue  # all OCR: no born-digital content to cap
         nodes = _count_nodes(doc["root"], ocr_pages)
         count = sum(1 for i in _review(corpus, slug)
                     if i["severity"] != "error" and i["source"] != "ocr"
