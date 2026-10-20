@@ -117,6 +117,47 @@ def test_heading_levels_never_skip(tmp_path):
     assert [n.role for n in nodes if n.role.startswith("h")] == [Role.H1, Role.H2]
 
 
+def test_centered_capital_heading_lines_with_open_leading_stay_together(tmp_path):
+    nodes = layout(tmp_path, [[
+        (154, 100, 9, "TITLE II. COMMENCING AN ACTION; SERVICE OF PROCESS,", "B"),
+        (211, 111, 9, "PLEADINGS, MOTIONS, AND ORDERS", "B"),
+    ]])
+    headings = [n for n in nodes if n.role.startswith("h")]
+    assert len(headings) == 1
+    assert headings[0].text == (
+        "TITLE II. COMMENCING AN ACTION; SERVICE OF PROCESS, PLEADINGS, MOTIONS, AND ORDERS")
+
+
+def test_centered_capital_lines_set_with_looser_leading_stay_separate_headings(tmp_path):
+    nodes = layout(tmp_path, [[
+        (120, 100, 20, "NATIONAL ADVISORY COMMITTEE"),
+        (180, 134, 20, "FOR AERONAUTICS"),
+        body(220, "Body text of the report."), body(232, "More body text of the report."),
+    ]])
+    assert [n.text for n in nodes if n.role.startswith("h")] == [
+        "NATIONAL ADVISORY COMMITTEE", "FOR AERONAUTICS"]
+
+
+def test_a_capital_bullet_line_is_not_joined_to_the_capital_line_above(tmp_path):
+    nodes = layout(tmp_path, [[
+        body(100, "Reviews"),
+        (90, 120, 9, "ORR"),
+        (90, 131, 9, "\u2022 FRR"),
+        (90, 142, 9, "\u2022 SAR"),
+    ]])
+    assert [i.text for i in _li_nodes(nodes)] == ["FRR", "SAR"]
+
+
+def test_stacked_distinct_centered_headings_set_solid_stay_separate(tmp_path):
+    nodes = layout(tmp_path, [[
+        (200, 100, 14, "DEPARTMENT OF THE TREASURY", "B"),
+        (250, 114, 14, "INTERNAL REVENUE", "B"),
+        body(160, "Body text of the form."), body(172, "More body text of the form."),
+    ]])
+    assert [n.text for n in nodes if n.role.startswith("h")] == [
+        "DEPARTMENT OF THE TREASURY", "INTERNAL REVENUE"]
+
+
 def test_metadata_title_leaves_content_headings_below_h1(tmp_path):
     nodes = layout(tmp_path, [[(72, 60, 24, "Cover text", "B"), body(100, "Text.")]])
     assert choose_title(nodes, "Annual Report 2025") == "Annual Report 2025"
@@ -1206,6 +1247,17 @@ def test_legal_enumerations_nest_by_level(tmp_path):
     assert [c.attrs["marker"] for c in sub_b.children] == ["(i)"]
 
 
+def test_uppercase_legal_label_can_lead_lowercase_roman_subitems(tmp_path):
+    nodes = layout(tmp_path, [[
+        (165, 100, 9, "(1) Appointing Class Counsel. A court must consider:"),
+        (183, 112, 9, "(A) must consider:"),
+        (201, 124, 9, "(i) the work counsel has done in identifying potential claims;"),
+    ]])
+    items = _li_nodes(nodes)
+    assert [item.attrs["marker"] for item in items] == ["(1)", "(A)", "(i)"]
+    assert items[1].children[0].children[0].attrs["marker"] == "(i)"
+
+
 def _li_nodes(nodes):
     found = []
     for n in nodes:
@@ -1450,6 +1502,43 @@ def test_a_lone_legal_label_is_an_item_in_a_legal_text(tmp_path):
     # the same label in a text with no legal items stays a paragraph
     nodes = layout(tmp_path, [[body(100, "A paragraph that stands alone."), *lone]])
     assert [n.role for n in nodes] == [Role.P, Role.P]
+
+
+def test_a_roman_legal_item_at_page_start_continues_the_list_from_the_page_before(tmp_path):
+    nodes = layout(tmp_path, [
+        [(165, 100, 9, "(1) Appointing Class Counsel. A court must consider:"),
+         (183, 112, 9, "(A) must consider:"),
+         (201, 124, 9, "(i) the work counsel has done in identifying potential claims;")],
+        [body(100, "(ii) are satisfied if, during the stated period, process was delivered or mailed"),
+         body(112, "to the United States attorney, the Attorney General, or the agency.")],
+    ])
+    items = _li_nodes(nodes)
+    assert [item.attrs["marker"] for item in items] == ["(1)", "(A)", "(i)", "(ii)"]
+
+
+def test_a_roman_label_at_page_start_without_a_list_before_it_stays_a_paragraph(tmp_path):
+    nodes = layout(tmp_path, [
+        [body(100, "An ordinary paragraph that ends the first page and is not a list item at all.")],
+        [body(100, "(ii) are satisfied if, during the stated period, process was delivered or mailed"),
+         body(112, "to the United States attorney, the Attorney General, or the agency.")],
+    ])
+    assert _li_nodes(nodes) == []
+
+
+def test_uppercase_legal_siblings_stay_flat(tmp_path):
+    nodes = layout(tmp_path, [[
+        (165, 100, 9, "(1) Appointing Class Counsel. A court must consider:"),
+        (183, 112, 9, "(A) the first thing the court must consider;"),
+        (183, 124, 9, "(B) the second thing the court must consider;"),
+        (183, 136, 9, "(C) the third thing the court must consider; and"),
+        (183, 148, 9, "(D) the fourth thing the court must consider."),
+    ]])
+    items = _li_nodes(nodes)
+    assert [i.attrs["marker"] for i in items] == ["(1)", "(A)", "(B)", "(C)", "(D)"]
+    top = next(i for i in items if i.attrs["marker"] == "(1)")
+    assert [c.attrs["marker"] for c in top.children[0].children] == ["(A)", "(B)", "(C)", "(D)"]
+    assert all(not any(n.role == Role.LI for n in c.children[0].children)
+               for c in top.children[0].children if c.children and c.children[0].children)
 
 
 def test_a_worksheet_answer_stays_with_its_lettered_row(tmp_path):

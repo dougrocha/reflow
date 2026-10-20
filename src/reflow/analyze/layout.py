@@ -1563,6 +1563,22 @@ def _wraps_entry(prev: Line, line: Line) -> bool:
             and -prev.height < gap <= 0.5 * prev.size and _shares_column(prev, line))
 
 
+WRAP_CONNECTIVES = frozenset({"AND", "OR", "OF", "THE", "FOR", "TO", "IN", "ON", "BY", "WITH",
+                              "A", "AN", "AT", "FROM"})
+
+
+def _ends_mid_phrase(text: str) -> bool:
+    """Whether a line stops where its phrase cannot: after a comma, semicolon, colon or hyphen,
+    or on a connective ("AND", "OF", "THE") that needs a word after it."""
+    t = text.rstrip()
+    if not t:
+        return False
+    if t[-1] in ",;:-" + SOFT_HYPHEN:
+        return True
+    words = t.split()
+    return words[-1].strip("()").upper() in WRAP_CONNECTIVES
+
+
 def break_reason(prev: Line, line: Line, starts: bool | None = None,
                  text_x: float | None = None, item: bool = False) -> str | None:
     """Why `line` starts a new block after `prev`, or None if it continues the block.
@@ -1592,10 +1608,20 @@ def break_reason(prev: Line, line: Line, starts: bool | None = None,
     if gap < -prev.height:
         return "jumps back up the page (new column)"
     hanging = text_x is not None and _at(line.x0, text_x, prev.size)
+    # A centred, all-capital heading that wraps is set solid, and each line is centred, so
+    # their x0 differ without being a first-line indent. Only a real wrap counts: the first
+    # line ends where a sentence cannot (a comma, a semicolon, a hyphen, a connective). Two
+    # distinct stacked headings ("DEPARTMENT OF THE TREASURY" / "INTERNAL REVENUE SERVICE")
+    # stay apart.
+    centered_caps = (prev.text.strip().isupper() and line.text.strip().isupper()
+                     and abs((prev.x0 + prev.x1) / 2 - (line.x0 + line.x1) / 2) <= prev.size
+                     and gap <= 0.25 * max(prev.size, line.size)
+                     and _ends_mid_phrase(prev.text))
     carried = (item and line.text.strip()[:1].islower()
                and -prev.height < gap <= 0.5 * prev.size
                and line.x0 < prev.x1 and prev.x0 < line.x1)
-    if (not hanging and not carried and line.top >= prev.top + 0.5 * prev.height
+    if (not hanging and not carried and not centered_caps
+            and line.top >= prev.top + 0.5 * prev.height
             and line.x0 - prev.x0 > 0.8 * max(prev.size, line.size)
             and not _wraps_entry(prev, line)):
         return "first-line indent"
@@ -1893,8 +1919,16 @@ def _list_items(blocks: list[Block], counts: Counter[tuple[int, float]],
             nxt = cands[k + 1] if k + 1 < len(cands) else None
             under = (prev is not None and blocks[prev].item and i - prev <= 2
                      and m.kind == "alpha" and b.first.x0 > blocks[prev].first.x0 + indent)
-            leads = (nxt is not None and blocks[nxt].item and nxt - i <= 2
-                     and blocks[nxt].marker.kind != m.kind
+            next_marker = blocks[nxt].marker if nxt is not None else None
+            # In legal enumerations an uppercase letter can contain lowercase roman
+            # numerals: (A) contains (i), though both are parsed as alpha before context.
+            changes_legal_level = (next_marker is not None and m.text.startswith("(")
+                                   and next_marker.text.startswith("(")
+                                   and m.text[1:2].isupper()
+                                   and next_marker.text[1:2].islower()
+                                   and next_marker.text[1:2] in "ivx")
+            leads = (nxt is not None and (blocks[nxt].item or changes_legal_level) and nxt - i <= 2
+                     and (blocks[nxt].marker.kind != m.kind or changes_legal_level)
                      and blocks[nxt].first.x0 > b.first.x0 + indent)
             b.item = under or leads or _sibling_above(blocks, i)
         if sum(blocks[i].item for i in cands) == before:
@@ -2008,6 +2042,32 @@ def _continuable(b: Block) -> bool:
     m = b.marker
     return (_legal(m) and m.kind in ("alpha", "num") and not m.initial
             and bool(b.text[len(m.text):].strip()))
+
+
+def _roman_label(m: Marker) -> int | None:
+    """The value of a parenthesized lowercase roman label, or None. A lone "(i)" last on its
+    page was never confirmed as a numeral by a "(ii)" after it, so it is still read as a letter."""
+    if not m.text.startswith("(") or m.initial:
+        return None
+    if m.kind == "roman":
+        return m.value
+    return 1 if m.kind == "alpha" and m.text == "(i)" else None
+
+
+def _continue_roman_items(page_blocks: list[tuple]) -> None:
+    """A page can open with the next roman subitem of a list from the page before: "(i)" ends
+    one page and "(ii)" starts the next. The sequence context is across the page break, so a
+    parenthesized roman label that follows the previous page's last block, itself a list item
+    with the previous roman label, is an item. Without that item before it, it stays a paragraph."""
+    for prev, nxt in zip(page_blocks, page_blocks[1:]):
+        if nxt[0].number != prev[0].number + 1 or not prev[1] or not nxt[1]:
+            continue
+        tail, head = prev[1][-1], nxt[1][0]
+        if (tail.item and head.marker is not None and tail.marker is not None
+                and head.marker.kind == "roman" and head.marker.text.startswith("(")
+                and head.text[len(head.marker.text):].strip()
+                and _roman_label(tail.marker) == head.marker.value - 1):
+            head.item = True
 
 
 def _link_pages(page_blocks: list[tuple]) -> None:
@@ -3265,6 +3325,7 @@ def analyze(pages: list[PageContent],
         page_blocks.append((page, blocks, figures, page_tables, columns, fig_why, fig_labels, form))
         styles.update(s for b in blocks if (s := heading_style(b, body, blocks, form)))
     _link_pages(page_blocks)
+    _continue_roman_items(page_blocks)
     _promote_legal_labels(page_blocks)
     levels = heading_levels(styles)
     if info is not None:
