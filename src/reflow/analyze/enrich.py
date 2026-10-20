@@ -20,6 +20,7 @@ import hashlib
 import io
 import json
 import re
+import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
@@ -29,6 +30,7 @@ from typing import TYPE_CHECKING, Protocol
 from reflow.model import Document, Node, Role, Source
 
 if TYPE_CHECKING:
+    from reflow.analyze.assist import Transcription
     from reflow.run import Run
 
 # node id → (file name under output.FIGURES_DIR, width, height)
@@ -262,6 +264,7 @@ class NoneProvider:
 
 MAX_IMAGE_SIDE = 1280  # px: figure crops are scaled down to this before the model sees them
 _LOADED: dict[tuple[str, str], tuple] = {}  # (model id, device) -> (model, processor)
+_MODEL_LOCK = threading.RLock()
 
 
 class LocalProvider:
@@ -276,9 +279,7 @@ class LocalProvider:
             import torch  # noqa: F401
             import transformers  # noqa: F401
         except ImportError as e:
-            raise ProviderUnavailable(
-                "--alt-text local needs the docling extra (torch, transformers): "
-                "uv sync --extra docling") from e
+            raise ProviderUnavailable("local AI needs torch and transformers: " + str(e)) from e
         self.model_id, self.device = model, device
         self.cache_id = f"local:{model}"
         self._model = self._processor = None
@@ -297,37 +298,64 @@ class LocalProvider:
         return _LOADED[key]
 
     def describe(self, image: bytes, media_type: str, ctx: FigureContext) -> AltResult:
+        text, truncated = self.generate(image, SYSTEM_PROMPT,
+                                        ctx.as_text() + "\n\nAnswer with the JSON object only.",
+                                        MAX_NEW_TOKENS)
+        return parse_answer(text, truncated)
+
+    def transcribe(self, image: bytes, media_type: str) -> Transcription:
+        from reflow.analyze.assist import TRANSCRIPTION_PROMPT, parse_transcription
+
+        text, truncated = self.generate(image, TRANSCRIPTION_PROMPT,
+                                        "Transcribe this image.", 4096)
+        if truncated:
+            raise ProviderError("transcription reached the 4096-token limit; draft discarded")
+        return parse_transcription(text)
+
+    def generate(self, image: bytes, system: str, prompt: str,
+                 max_tokens: int) -> tuple[str, bool]:
+        # convert_many shares one GPU model across documents. Loading and generation must
+        # hold the same lock to avoid duplicate model copies or simultaneous allocations.
+        with _MODEL_LOCK:
+            return self._generate(image, system, prompt, max_tokens)
+
+    def _generate(self, image: bytes, system: str, prompt: str,
+                  max_tokens: int) -> tuple[str, bool]:
         import torch
         from PIL import Image
-        model, processor = self._load()
+        try:
+            model, processor = self._load()
+        except Exception as e:
+            raise ProviderUnavailable(f"could not load {self.model_id}: {e}") from e
         picture = Image.open(io.BytesIO(image)).convert("RGB")
         # A wide crop (a page-width banner) becomes thousands of image tokens; past this size
         # the model reads no more detail, only uses more GPU memory.
         picture.thumbnail((MAX_IMAGE_SIDE, MAX_IMAGE_SIDE))
         conversation = [
-            {"role": "system", "content": [{"type": "text", "text": SYSTEM_PROMPT}]},
+            {"role": "system", "content": [{"type": "text", "text": system}]},
             {"role": "user", "content": [
                 {"type": "image", "image": picture},
-                {"type": "text", "text": ctx.as_text() + "\n\nAnswer with the JSON object only."},
+                {"type": "text", "text": prompt},
             ]},
         ]
-        inputs = processor.apply_chat_template(
-            conversation, add_generation_prompt=True, tokenize=True, return_dict=True,
-            return_tensors="pt").to(self.device)
+        inputs = None
         try:
+            inputs = processor.apply_chat_template(
+                conversation, add_generation_prompt=True, tokenize=True, return_dict=True,
+                return_tensors="pt").to(self.device)
             with torch.inference_mode():
-                output = model.generate(**inputs, max_new_tokens=MAX_NEW_TOKENS, do_sample=False)
+                output = model.generate(**inputs, max_new_tokens=max_tokens, do_sample=False)
         except torch.cuda.OutOfMemoryError as e:
             # One figure too big for what is free: it keeps its placeholder, the rest go on.
             del inputs
             torch.cuda.empty_cache()
-            raise ProviderError("out of GPU memory for this figure") from e
+            raise ProviderError("out of GPU memory for this image") from e
         generated = output[0][inputs["input_ids"].shape[1]:]
         text = processor.decode(generated, skip_special_tokens=True)
         eos = model.generation_config.eos_token_id
         eos_ids = set(eos) if isinstance(eos, list) else {eos}
-        truncated = len(generated) >= MAX_NEW_TOKENS and int(generated[-1]) not in eos_ids
-        return parse_answer(text, truncated)
+        truncated = len(generated) >= max_tokens and int(generated[-1]) not in eos_ids
+        return text, truncated
 
 
 def make_provider(name: str, **kw) -> Provider:
@@ -362,6 +390,10 @@ def apply_result(node: Node, result: AltResult, confidence: float) -> None:
     node.attrs.pop("needs", None)
     node.attrs.pop("warn", None)
     node.attrs.update(alt=result.alt, decorative=result.decorative, kind=result.kind)
+    node.attrs.update(provenance="ai-drafted", reviewed=False)
+    node.facts = [f for f in node.facts if f.code != "alt-missing"]
+    if not any(f.code == "ai-drafted" for f in node.facts):
+        node.fact("ai-drafted", Source.LLM)
     if result.description and not result.decorative:
         node.attrs["description"] = result.description
     else:
@@ -386,7 +418,7 @@ def cache_key(image: bytes, ctx: FigureContext, provider: Provider) -> str:
 def enrich_figures(doc: Document, images: dict[str, Path], provider: Provider,
                    cache_path: Path | None = None,
                    on_progress: Callable[[int, int], None] | None = None) -> dict:
-    """Draft alt text for every figure that has an image. Returns counts of what happened."""
+    """Draft only figures flagged as missing alt text, preserving authored descriptions."""
     stats = {"described": 0, "decorative": 0, "cached": 0, "failed": 0, "errors": []}
     if isinstance(provider, NoneProvider):
         return stats
@@ -399,7 +431,10 @@ def enrich_figures(doc: Document, images: dict[str, Path], provider: Provider,
 
     contexts = figure_contexts(doc)
     figures = [n for n in doc.root.walk()
-               if n.role == Role.FIGURE and n.id in images and n.id in contexts]
+               if n.role == Role.FIGURE and n.id in images and n.id in contexts
+               and not n.attrs.get("alt") and not n.attrs.get("decorative")
+               and (n.attrs.get("needs") == "alt"
+                    or any(f.code == "alt-missing" for f in n.facts))]
     jobs = []
     for node in figures:
         path = images[node.id]

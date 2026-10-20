@@ -1,0 +1,271 @@
+import io
+import json
+
+import pikepdf
+import pytest
+from PIL import Image, ImageDraw
+from typer.testing import CliRunner
+
+from conftest import make_pdf
+from reflow.analyze import assist, enrich
+from reflow.analyze.assist import Region, Transcription, draft, parse_transcription, regions
+from reflow.analyze.enrich import AltResult, ProviderError
+from reflow.analyze.review import queue
+from reflow.cli import app
+from reflow.convert import convert
+from reflow.ingest import ingest
+from reflow.model import Document, Fact, Node, PageInfo, Role, Source
+from reflow.render.html import render_html
+from test_ocr import FakeRunner
+
+
+class FakeModel:
+    name = "local"
+    cache_id = "fake:1"
+    confidence = 0.5
+    workers = 1
+
+    def __init__(self, result=Transcription("239.0 g CuSO₄\n= 1.497 mol\n\n[illegible]", True)):
+        self.result = result
+        self.calls = []
+        self.alt_calls = []
+
+    def transcribe(self, image, media_type):
+        self.calls.append((image, media_type))
+        if isinstance(self.result, Exception):
+            raise self.result
+        return self.result
+
+    def describe(self, image, media_type, context):
+        self.alt_calls.append(context)
+        return AltResult("photo", False, "A tree beside a house.", "", False)
+
+
+def document():
+    return Document(Node(Role.DOC, children=[
+        Node(Role.P, page=1, text="OCR baseline"),
+        Node(Role.P, page=2, text="Next page")]),
+        pages=[PageInfo(1, 612, 792), PageInfo(2, 612, 792)], meta={"lang": "en"})
+
+
+def test_drafts_keep_baseline_page_bbox_metadata_and_review(tmp_path):
+    doc = document()
+    region = Region(1, (10, 20, 400, 300), "ocr-empty")
+    draft(doc, [(region, b"image")], FakeModel(), tmp_path / "cache.json")
+    drafts = [n for n in doc.root.children if n.source == Source.LLM]
+    assert [n.text for n in doc.root.children] == [
+        "OCR baseline", "239.0 g CuSO₄\n= 1.497 mol", "[illegible]", "Next page"]
+    for node in drafts:
+        assert node.page == 1 and node.bbox == (10, 20, 400, 300)
+        assert node.attrs["handwritten"] is True
+        assert node.attrs["provenance"] == "ai-drafted" and node.attrs["reviewed"] is False
+    review = {i["id"]: i for i in queue(doc)}
+    for node in drafts:
+        assert review[node.id]["label"] == "AI-drafted, not reviewed"
+        assert review[node.id]["bbox"] == [10, 20, 400, 300]
+    render_html(doc, "Test", tmp_path)
+    html = (tmp_path / "index.html").read_text()
+    assert html.count('data-provenance="ai-drafted"') == 2
+    assert 'data-handwritten="true"' in html and 'data-reviewed="false"' in html
+    assert "Handwritten · AI-drafted, not reviewed" in html
+    assert "239.0 g CuSO₄<br>= 1.497 mol" in html
+    assert Document.from_json(doc.to_json()).to_dict() == doc.to_dict()
+
+
+def test_cache_and_idempotence_use_image_model_and_prompt(tmp_path, monkeypatch):
+    doc = document()
+    model = FakeModel()
+    region = Region(1, (0, 0, 612, 792), "ocr-empty")
+    candidates = [(region, b"image")]
+    cache = tmp_path / "cache.json"
+    draft(doc, candidates, model, cache)
+    draft(doc, candidates, model, cache)
+    assert len(model.calls) == 1 and len(doc.root.children) == 4
+    stats = draft(document(), candidates, model, cache)
+    assert stats == {"drafted": 0, "cached": 1, "failed": 0}
+    draft(document(), [(region, b"changed")], model, cache)
+    model.cache_id = "fake:2"
+    draft(document(), candidates, model, cache)
+    monkeypatch.setattr(assist, "PROMPT_VERSION", assist.PROMPT_VERSION + 1)
+    draft(document(), candidates, model, cache)
+    assert len(model.calls) == 4
+
+
+def test_failures_preserve_ocr_and_are_reviewed_without_caching(tmp_path):
+    doc = document()
+    cache = tmp_path / "cache.json"
+    stats = draft(doc, [(Region(1, (0, 0, 10, 10), "ocr-empty"), b"image")],
+                  FakeModel(ProviderError("out of memory")), cache)
+    assert stats["failed"] == 1
+    assert [n.text for n in doc.root.children] == ["OCR baseline", "Next page"]
+    assert json.loads(cache.read_text()) == {}
+    assert any(i["label"] == "AI transcription failed" and "out of memory" in i["text"]
+               for i in queue(doc))
+
+
+@pytest.mark.parametrize("bad", ["bad JSON", '{"text": 4, "handwritten": true}',
+                                '{"text": "x", "handwritten": "false"}'])
+def test_rejects_malformed_model_output(bad):
+    with pytest.raises(ProviderError):
+        parse_transcription(bad)
+
+
+def test_empty_transcription_is_cached_without_inventing_content(tmp_path):
+    doc, model = document(), FakeModel(Transcription("", False))
+    candidates = [(Region(1, (0, 0, 10, 10), "ocr-empty"), b"image")]
+    cache = tmp_path / "cache.json"
+    draft(doc, candidates, model, cache)
+    draft(document(), candidates, model, cache)
+    assert len(model.calls) == 1 and len(doc.root.children) == 2
+
+
+def test_identical_crops_share_cache_but_keep_both_source_locations(tmp_path):
+    doc, model = document(), FakeModel(Transcription("Signed", True))
+    draft(doc, [(Region(1, (0, 0, 10, 10), "ocr-empty"), b"same"),
+                (Region(1, (20, 20, 30, 30), "ocr-empty"), b"same")],
+          model, tmp_path / "cache.json")
+    drafts = [n for n in doc.root.children if n.source == Source.LLM]
+    assert len(model.calls) == 1
+    assert [n.bbox for n in drafts] == [(0, 0, 10, 10), (20, 20, 30, 30)]
+    assert len({n.id for n in drafts}) == 2
+
+
+def test_plain_scans_use_ocr_text_first_and_handwriting_flags_crop(tmp_path):
+    pdf = make_pdf(tmp_path / "pages.pdf", ["text", "scan", "empty"])
+    doc = ingest(pdf)
+    assert [(r.page, r.reason) for r, _ in regions(doc, pdf)] == [(2, "ocr-empty")]
+    node = Node(Role.P, page=1, bbox=(100, 200, 200, 250), text="OCR flags handwriting",
+                attrs={"handwritten": True})
+    doc.root.children.append(node)
+    selected = regions(doc, pdf)
+    assert selected[0][0] == Region(1, (100, 200, 200, 250), "ocr-handwriting", True)
+    assert Image.open(io.BytesIO(selected[0][1])).size == (200, 100)
+
+
+def test_low_letter_share_region_triggers_even_when_page_average_is_good(tmp_path):
+    pdf = make_pdf(tmp_path / "scan.pdf", ["scan+text"])
+    with pikepdf.open(pdf, allow_overwriting_input=True) as source:
+        page = source.pages[0]
+        extra = (b"BT /F1 12 Tf 72 650 Td "
+                 b"(This printed paragraph contains plenty of correctly recognized words.) Tj ET\n"
+                 b"BT /F1 12 Tf 72 550 Td (ATf = 1.34m x 1.86 x 3 = 7.48 C) Tj ET\n")
+        page.Contents = source.make_stream(page.Contents.read_bytes() + extra)
+        source.save(pdf)
+    candidates = regions(ingest(pdf), pdf)
+    assert candidates[0][0].reason == "ocr-low-letter-share-region"
+
+
+def test_page_handwriting_fact_is_preserved_even_when_model_says_false(tmp_path):
+    pdf = make_pdf(tmp_path / "text.pdf", ["text"])
+    doc = ingest(pdf)
+    doc.pages[0].facts.append(Fact("ocr-page", Source.OCR, data={"handwritten": True}))
+    candidates = regions(doc, pdf)
+    assert candidates[0][0].handwritten is True
+    draft(doc, candidates, FakeModel(Transcription("A handwritten note", False)),
+          tmp_path / "cache.json")
+    assert doc.root.children[0].attrs["handwritten"] is True
+    assert queue(doc)[0]["label"] == "AI-drafted, not reviewed"
+
+
+def test_unrecognized_ink_detects_signature_and_ignores_ocr_boxes_and_rules():
+    image = Image.new("RGB", (1224, 1584), "white")
+    draw = ImageDraw.Draw(image)
+    draw.line((100, 500, 1000, 500), fill="black", width=1)
+    assert not assist._unread_ink(image, [])
+    draw.line((200, 400, 240, 420, 220, 390, 260, 430, 300, 410), fill="black", width=3)
+    assert assist._unread_ink(image, [])
+    assert not assist._unread_ink(image, [(95, 190, 155, 220)])
+
+
+def test_existing_alt_and_decorative_figures_are_never_sent_to_model(tmp_path):
+    missing = Node(Role.FIGURE, page=1, attrs={"needs": "alt"})
+    tagged = Node(Role.FIGURE, page=1, attrs={"alt": "Human description", "needs": "alt"})
+    decor = Node(Role.FIGURE, page=1, attrs={"decorative": True, "needs": "alt"})
+    fact_only = Node(Role.FIGURE, page=1)
+    fact_only.fact("alt-missing", Source.HEURISTIC)
+    unflagged = Node(Role.FIGURE, page=1)
+    doc = Document(Node(Role.DOC, children=[missing, tagged, decor, fact_only, unflagged]),
+                   pages=[PageInfo(1, 612, 792)], meta={"lang": "en"})
+    doc.ensure_unique_ids()
+    image = tmp_path / "image.png"
+    image.write_bytes(b"image")
+    model = FakeModel()
+    stats = enrich.enrich_figures(doc, {n.id: image for n in doc.root.children}, model)
+    # Identical images with identical context share one model answer.
+    assert len(model.alt_calls) == 1 and stats["described"] + stats["cached"] == 2
+    assert tagged.attrs["alt"] == "Human description"
+    assert "provenance" not in decor.attrs and "provenance" not in unflagged.attrs
+    assert all(i["severity"] == "warning" for i in queue(doc) if i["id"] == fact_only.id)
+    render_html(doc, "Test", tmp_path)
+    assert (tmp_path / "index.html").read_text().count('data-provenance="ai-drafted"') == 2
+
+
+def test_convert_off_by_default_then_ocr_before_assist_and_cache_survives_staging(tmp_path, monkeypatch):
+    model = FakeModel()
+    names = []
+
+    def factory(name):
+        names.append(name)
+        return model if name == "local" else enrich.NoneProvider()
+
+    monkeypatch.setattr("reflow.convert.make_provider", factory)
+    runner = FakeRunner("1234 #%&")
+    monkeypatch.setattr("reflow.ingest.make_runner", lambda _: runner)
+    transcribe = model.transcribe
+
+    def after_ocr(image, media_type):
+        assert runner.calls and runner.calls[-1][0] == [1]
+        return transcribe(image, media_type)
+
+    monkeypatch.setattr(model, "transcribe", after_ocr)
+    pdf = make_pdf(tmp_path / "scan.pdf", ["scan"])
+    out = tmp_path / "out"
+    convert(pdf, out, page_images=False)
+    assert names == ["none"] and model.calls == []
+    convert(pdf, out, assist="local", page_images=False)
+    doc = Document.from_json((out / "document.json").read_text())
+    assert doc.meta["ai_assist"] == {"provider": "local", "drafted": 1, "cached": 0, "failed": 0}
+    assert doc.pages[0].facts[0].code == "ocr-page"
+    assert any("1234" in (n.text or "") for n in doc.root.walk())
+    assert len(model.calls) == 1
+    convert(pdf, out, assist="local", page_images=False)
+    assert len(model.calls) == 1
+    doc = Document.from_json((out / "document.json").read_text())
+    assert doc.meta["ai_assist"]["cached"] == 1
+    assert any(i["label"] == "AI-drafted, not reviewed"
+               for i in json.loads((out / "review.json").read_text()))
+
+
+def test_invalid_assist_rejected_before_output(tmp_path):
+    with pytest.raises(ValueError, match="unknown assist"):
+        convert(tmp_path / "missing.pdf", tmp_path / "out", assist="cloud")
+    assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize("command", ["convert", "convert-many"])
+def test_cli_assist_uses_fake_model_and_reports_drafts(tmp_path, monkeypatch, command):
+    model = FakeModel()
+    monkeypatch.setattr("reflow.convert.make_provider", lambda name: model)
+    monkeypatch.setattr("reflow.ingest.make_runner", lambda _: FakeRunner("1234 #%&"))
+    pdf = make_pdf(tmp_path / "scan.pdf", ["scan"])
+    out = tmp_path / "out"
+    args = [command, str(pdf)]
+    args += ["-o", str(out)] if command == "convert" else [str(out)]
+    result = CliRunner().invoke(app, [*args, "--assist", "local", "--jobs", "1",
+                                     "--no-page-images"])
+    assert result.exit_code == 0, result.output
+    doc = Document.from_json((out / "document.json").read_text())
+    assert doc.meta["ai_assist"]["drafted"] == 1 and len(model.calls) == 1
+    if command == "convert":
+        assert "AI transcription (local): 1 drafted" in " ".join(result.output.split())
+
+
+def test_token_limit_is_a_reviewable_failure_without_gpu(tmp_path, monkeypatch):
+    provider = object.__new__(enrich.LocalProvider)
+    provider.cache_id = "fake:1"
+    monkeypatch.setattr(provider, "generate", lambda *args: ('{"text":"cut off', True))
+    doc = document()
+    stats = draft(doc, [(Region(1, (0, 0, 10, 10), "ocr-empty"), b"image")],
+                  provider, tmp_path / "cache.json")
+    assert stats["failed"] == 1
+    assert any("token limit" in i["text"] for i in queue(doc))
