@@ -56,6 +56,36 @@ def test_open_sided_table_keeps_spanning_label_and_stacked_cells_in_one_block(tm
     assert table.bbox == (40, 40, 280, 130)
 
 
+def test_ruled_records_beside_a_tall_label_are_not_joined_into_one_block(tmp_path):
+    import pikepdf
+
+    from conftest import make_text_pdf
+
+    path = make_text_pdf(tmp_path / "ledger.pdf", [[
+        (45, 43, 8, "group"), (105, 43, 8, "item"), (165, 43, 8, "q1"), (225, 43, 8, "q2"),
+        (45, 82, 8, "fees"),
+        (105, 68, 8, "wire"), (165, 68, 8, "1,200"),
+        (105, 93, 8, "audit"), (165, 93, 8, "300"), (225, 93, 8, "400"),
+    ]])
+    with pikepdf.open(path, allow_overwriting_input=True) as pdf:
+        ops = []
+        for y, x0 in ((40, 40), (60, 40), (85, 100), (110, 40)):
+            ops.append(f"{x0} {792-y} m 280 {792-y} l S")
+        for x in (40, 100, 160, 280):
+            ops.append(f"{x} 682 m {x} 752 l S")
+        for top, bottom in ((40, 60), (85, 110)):
+            ops.append(f"220 {792-bottom} m 220 {792-top} l S")
+        pdf.pages[0].Contents = pdf.make_stream(
+            pdf.pages[0].Contents.read_bytes() + b"\n" + "\n".join(ops).encode())
+        pdf.save(path)
+
+    [table] = find_tables(path, [1])[1]
+    assert [[c or "" for c in row] for row in table.rows[1:]] == [
+        ["fees", "wire", "1,200", ""],
+        ["", "audit", "300", "400"],
+    ]
+
+
 def _text(x0, top, text, size=6.5, right=None):
     """A text segment. With `right`, the segment is placed so its right edge lands there."""
     width = sum(0.28 if ch in ". " else 0.55 for ch in text) * size
