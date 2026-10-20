@@ -32,6 +32,18 @@ def test_a_bold_phrase_continued_by_regular_text_on_the_same_line_is_not_a_headi
     assert heading(blocks) is None
 
 
+def test_a_short_bold_line_with_body_text_under_it_is_a_heading():
+    # provider guide p2: "Types of audits" (11 pt, 15.8 tall) over a full-width paragraph whose
+    # line box overlaps it by leading alone.
+    title = Block([Line(page=1, bbox=(72.0, 233.5, 152.8, 249.3), text="Types of audits",
+                        size=11.0, bold=True, italic=False, font="Helvetica")])
+    body = Block([Line(page=1, bbox=(72.0, 246.3, 516.7, 261.3),
+                       text="Under the terms of the provider's contract, AZ Blue may audit.",
+                       size=11.0, bold=False, italic=False, font="Helvetica")])
+
+    assert heading([title, body], body=11.0) == (11.0, True)
+
+
 def test_a_bold_phrase_continued_right_after_it_on_the_same_line_is_not_a_heading():
     lead = Block([line(100, "Main home was in the United", bold=True, width=150)])
     rest = Block([line(100, "States. If your main home was", x0=72 + 150 + 3)])
