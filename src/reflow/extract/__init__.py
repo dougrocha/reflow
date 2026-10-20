@@ -40,6 +40,12 @@ RUN_SPACE = 0.15
 # A character overlapping the current line vertically by less than this fraction of
 # its height starts a new line, even when pdfium didn't insert a line break.
 MIN_LINE_OVERLAP = 0.3
+# An OCR layer lists a scanned table's cells in the order it read them, so the text can jump
+# back across the page, and it spells the cell rules as runs of underscores. A jump back of
+# more than OCR_BACKSTEP font sizes starts another line, and so does a run of at least
+# OCR_RULE_RUN underscores: both mark the end of a cell.
+OCR_BACKSTEP = 3.0
+OCR_RULE_RUN = 3
 # Drawing operations closer than this many points belong to the same figure. Only shapes that
 # touch (or nearly do) are one drawing: a side tab 4 pt from a banner is a separate shape, not
 # part of its box (directory pages put the county tab next to the category banners).
@@ -602,12 +608,29 @@ def _run_break_is_space(prev: _Char, c: _Char) -> bool:
     return c.x0 - prev.x1 > RUN_SPACE * size
 
 
+def _ocr_cell_break(cur: list[_Char], c: _Char) -> bool:
+    """Whether OCR text `c` begins another cell, not the line `cur`: the text went back
+    left by several font sizes, or the line has just drawn a rule of underscores and `c` is
+    not part of it. Scanned tables are the only place both happen."""
+    prev = cur[-1]
+    if c.rotated or prev.rotated:
+        return False
+    if (c.x0 < prev.x1 - OCR_BACKSTEP * max(c.size, prev.size, 1.0)
+            and sum(ch.ch.isalnum() for ch in cur) >= OCR_RULE_RUN):
+        return True  # a stray mark ahead of the text is not a cell
+    if c.ch.strip("_") and prev.ch == "_" and len(cur) >= OCR_RULE_RUN:
+        return all(ch.ch == "_" for ch in cur[-OCR_RULE_RUN:])
+    return False
+
+
 def _starts_new_line(cur: list[_Char], c: _Char, tracking: float | Callable[[], float] = 0.0,
                      extent: tuple[float, float] | None = None) -> bool:
     """Whether `c` starts a new line after the characters `cur`. `tracking` is the run's
     letter spacing, or a function that reads it (only a gap wider than untracked text allows
     needs it). `extent` is the (top, bottom) of `cur`, when the caller keeps it as it goes."""
     prev = cur[-1]
+    if prev.invisible and c.invisible and _ocr_cell_break(cur, c):
+        return True
     if (c.run != prev.run and c.run is not None and prev.run is not None
             and c.size >= 2.5 * prev.size and c.x0 < prev.x0 - c.size):
         return True

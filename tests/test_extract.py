@@ -48,6 +48,35 @@ def test_overlapping_run_that_restarts_left_at_display_size_starts_a_new_line():
     assert _starts_new_line([logo], title)
 
 
+def _ocr_chars(text, x, top=100.0, step=5.0, invisible=True):
+    """Characters of `text`, one `step` wide each, from `x`; invisible ones are OCR."""
+    return [_Char(ch, x + i * step, top, x + (i + 1) * step, top + 10, 10, False, False, "OCR",
+                  False, False, False, 1, invisible=invisible) for i, ch in enumerate(text)]
+
+
+def test_ocr_text_that_jumps_back_across_the_row_starts_a_new_line():
+    cell = _ocr_chars("Length", 400)
+    assert _starts_new_line(cell, _ocr_chars("T", 134)[0])
+    assert not _starts_new_line(cell, _ocr_chars("s", 430)[0])  # the next letter
+
+
+def test_ocr_stray_mark_before_text_is_not_a_cell():
+    assert not _starts_new_line(_ocr_chars("-", 317), _ocr_chars("C", 148)[0])
+
+
+def test_ocr_rule_of_underscores_ends_the_cell():
+    cell = _ocr_chars("foot ____", 400)
+    assert _starts_new_line(cell, _ocr_chars("f", 460)[0])
+    assert not _starts_new_line(cell, _ocr_chars("_", 445)[0])
+
+
+def test_visible_text_is_not_split_by_underscores_or_backsteps():
+    cell = _ocr_chars("Name: ____", 400, invisible=False)
+    assert not _starts_new_line(cell, _ocr_chars("D", 460, invisible=False)[0])
+    assert not _starts_new_line(_ocr_chars("Length", 400, invisible=False),
+                                _ocr_chars("T", 134, invisible=False)[0])
+
+
 def test_lines_at_different_heights_split(tmp_path):
     lines = lines_of(tmp_path, [(72, 100, 10, "first"), (72, 114, 10, "second")])
     assert [l.text for l in lines] == ["first", "second"]
