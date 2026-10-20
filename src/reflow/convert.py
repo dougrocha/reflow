@@ -64,8 +64,8 @@ def device_report(opts: Options) -> dict:
     if not opts.uses_model:
         return {}
     notes = []
-    if opts.device_requested in ("cuda", "mps") and opts.device == "cpu":
-        notes.append(f"--device {opts.device_requested} is not available here; ran on the CPU")
+    if opts.device_requested == "auto" and opts.device == "cpu":
+        notes.append("no GPU found (auto); ran on the CPU")
     if opts.device == "cpu" and "local" in (opts.alt_text, opts.assist):
         notes.append("the local vision model on the CPU is slow (minutes per figure) and needs "
                      "about 17 GB of memory; use a GPU for long documents")

@@ -39,7 +39,7 @@ Options:
 | `--password TEXT` | empty | Password for encrypted PDFs |
 | `--no-page-images` | images on | Skip rendering page images for "view original" |
 | `--engine` | `heuristic` | `heuristic`, `docling`, or `hybrid` (heuristic, with docling on hard pages) |
-| `--device` | `auto` | Device for docling and local models: `auto` (cuda, then mps, else cpu), `cuda`, `mps`, or `cpu` |
+| `--device` | `auto` | Device for docling and local models: `auto` (cuda, then mps, else cpu), `cuda`, `mps`, or `cpu`; naming a GPU that is not available is an error |
 | `--alt-text` | `none` | `none` lists figures without alt text in `review.json`; `local` also drafts suggestions with an on-device model (needs the docling extra; a GPU is much faster, the CPU works but is slow) |
 | `-j, --jobs N` | CPU count minus 2 (at least 1) | Worker processes for text extraction and table finding; `1` runs in one process |
 

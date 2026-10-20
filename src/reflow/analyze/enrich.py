@@ -348,19 +348,29 @@ class LocalProvider:
                 return_tensors="pt").to(self.device)
             with torch.inference_mode():
                 output = model.generate(**inputs, max_new_tokens=max_tokens, do_sample=False)
-        except MemoryError as e:
-            raise ProviderError("out of memory for this image") from e
-        except torch.cuda.OutOfMemoryError as e:
+        except (MemoryError, RuntimeError) as e:
             # One figure too big for what is free: it keeps its placeholder, the rest go on.
+            # CUDA raises OutOfMemoryError (a RuntimeError); CPU and MPS raise a plain
+            # RuntimeError or MemoryError. Any other RuntimeError is a real bug and propagates.
+            if not _is_oom(e):
+                raise
             del inputs
-            torch.cuda.empty_cache()
-            raise ProviderError("out of GPU memory for this image") from e
+            if self.device == "cuda":
+                torch.cuda.empty_cache()
+            raise ProviderError(f"out of memory on {self.device} for this image") from e
         generated = output[0][inputs["input_ids"].shape[1]:]
         text = processor.decode(generated, skip_special_tokens=True)
         eos = model.generation_config.eos_token_id
         eos_ids = set(eos) if isinstance(eos, list) else {eos}
         truncated = len(generated) >= max_tokens and int(generated[-1]) not in eos_ids
         return text, truncated
+
+
+def _is_oom(error: BaseException) -> bool:
+    if isinstance(error, MemoryError):
+        return True
+    text = str(error).lower()
+    return any(m in text for m in ("out of memory", "can't allocate memory", "cannot allocate memory"))
 
 
 def make_provider(name: str, **kw) -> Provider:
