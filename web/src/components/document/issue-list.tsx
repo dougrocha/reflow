@@ -9,9 +9,10 @@ import { SeverityBadge } from "@/components/app/severity-badge";
 import { groupByType, inspectUrl, type ReviewItem } from "@/lib/review";
 import { pageText } from "@/lib/pages";
 import { cn } from "@/lib/utils";
+import type { PageImages } from "@/lib/docs-data";
 import { PagePreviewDialog } from "./page-preview-dialog";
 
-export function IssueList({ slug, title, items }: { slug: string; title: string; items: ReviewItem[] }) {
+export function IssueList({ slug, title, items, images }: { slug: string; title: string; items: ReviewItem[]; images: PageImages }) {
   const [viewing, setViewing] = useState<number | null>(null);
   const baseId = useId();
   return (
@@ -59,7 +60,7 @@ export function IssueList({ slug, title, items }: { slug: string; title: string;
 
       <Dialog open={viewing !== null} onOpenChange={(open) => { if (!open) setViewing(null); }}>
         {viewing !== null ? (
-          <PagePreviewDialog slug={slug} title={title} items={items} index={viewing} onNavigate={setViewing} />
+          <PagePreviewDialog slug={slug} title={title} items={items} index={viewing} images={images} onNavigate={setViewing} />
         ) : null}
       </Dialog>
     </div>

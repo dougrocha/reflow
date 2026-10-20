@@ -41,6 +41,19 @@ export async function pageCount(slug: string): Promise<number | null> {
   }
 }
 
+/** The widths of a document's page images and its digest, for srcset URLs (see pageImageSet). */
+export type PageImages = { widths?: number[]; version?: string };
+
+export async function pageImages(slug: string): Promise<PageImages> {
+  "use cache";
+  try {
+    const m = normalizeManifest(JSON.parse(await readFile(join(DOCS_ROOT, docSlug(slug), "manifest.json"), "utf8")));
+    return { widths: m.imageWidths, version: m.version };
+  } catch {
+    return {};
+  }
+}
+
 // The items reflow could not finish on its own (public/docs/<slug>/review.json), or null
 // when the document has not been converted. Each item carries its box, page size and label.
 export async function reviewItems(slug: string): Promise<ReviewItem[] | null> {

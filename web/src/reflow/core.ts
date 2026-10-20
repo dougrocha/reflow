@@ -52,6 +52,9 @@ export type Manifest = {
   tocComplete: boolean;
   /** Digest of the document this output was made from; absent in older manifests. */
   version?: string;
+  /** Widths in px of the page images written, ascending; the first is the plain NNNN.webp.
+   *  Absent in older manifests, which have the one image only. */
+  imageWidths?: number[];
 };
 
 /**
@@ -66,6 +69,26 @@ export function resolve(base: string, path: string, version?: string): string {
   return url.pathname + url.search;
 }
 
+/** A page image as the `src` and `srcSet` of an <img>. */
+export type PageImageSet = { src: string; srcSet?: string };
+
+/**
+ * The page image at every width the converter wrote. `image` is the first width's file
+ * (pages/NNNN.webp); the others are pages/NNNN-<width>.webp. Every candidate gets the same
+ * "?v=" as `src` (see `resolve`), so a reconverted document is fetched again at all widths.
+ * One width, or none known, gives `src` alone. Pair `srcSet` with a `sizes` that matches the
+ * displayed width: without it the browser assumes the image fills the viewport.
+ */
+export function pageImageSet(base: string, image: string, widths: number[] | undefined,
+                             version?: string): PageImageSet {
+  const src = resolve(base, image, version);
+  if (!widths || widths.length < 2) return { src };
+  const srcSet = widths
+    .map((w, i) => `${i === 0 ? src : resolve(base, image.replace(/\.webp$/, `-${w}.webp`), version)} ${w}w`)
+    .join(", ");
+  return { src, srcSet };
+}
+
 /** Load and normalize manifest.json from a reflow output directory. */
 export async function loadManifest(base: string, signal?: AbortSignal): Promise<Manifest> {
   const res = await fetch(resolve(base, "manifest.json"), { signal });
@@ -76,6 +99,12 @@ export async function loadManifest(base: string, signal?: AbortSignal): Promise<
 // The Python side writes compact keys (n, w, h); accept the long forms too.
 type Raw = Record<string, unknown>;
 const pick = (o: Raw, ...keys: string[]) => keys.map((k) => o[k]).find((v) => v !== undefined);
+
+function widthList(value: unknown): number[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const widths = value.map(Number).filter((w) => Number.isFinite(w) && w > 0);
+  return widths.length ? widths : undefined;
+}
 
 export function normalizeManifest(raw: Raw): Manifest {
   const pageCount = Number(pick(raw, "pageCount", "page_count") ?? 0);
@@ -143,6 +172,7 @@ export function normalizeManifest(raw: Raw): Manifest {
     original: (pick(raw, "original", "original_pdf") as string | null) ?? "original.pdf",
     pages,
     chunks,
+    imageWidths: widthList(raw.imageWidths),
     tocComplete: raw.tocComplete !== false,
     // "v" is the format number (2) unless the converter wrote a document digest into it.
     version: typeof raw.v === "string" ? raw.v : undefined,

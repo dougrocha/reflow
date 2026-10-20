@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from reflow.render.html import render_html
-from reflow.render.pages import render_pages
+from reflow.render.pages import render_pages, widths_for
 from reflow.render.sidecars import SIDECAR_DIR as LAYOUT_DIR
 from reflow.render.sidecars import write_page_layouts
 
@@ -39,7 +39,7 @@ INDEX_HTML = "index.html"
 MANIFEST_JSON = "manifest.json"
 TOC_JSON = "toc.json"
 CHUNKS_DIR = "chunks"
-PAGES_DIR = "pages"                # page images, NNNN.webp
+PAGES_DIR = "pages"                # page images, NNNN.webp (+ NNNN-<width>.webp)
 FIGURES_DIR = "figures"            # figure crops, pNNNN-i.webp
 ASSETS_DIR = "assets"
 TRACE_DIR = "trace"                # the heuristic engine's per-page record (and the old single file)
@@ -138,6 +138,7 @@ def publish(run: Run, backbone: Backbone, figures: Figures, items: list[ReviewIt
     The swap into out_dir stays in `staged`."""
     doc, stage = run.doc, run.stage
     with run.step("publish"):
+        widths = widths_for(run.options.page_widths, len(doc.pages), run.options.srcset_max_pages)
         if run.options.page_images:
             done = 0
 
@@ -147,8 +148,8 @@ def publish(run: Run, backbone: Backbone, figures: Figures, items: list[ReviewIt
                 run.progress("Rendering page images", done, len(doc.pages))
 
             # No pool (jobs=1) renders in this process, as the CLI's --jobs help promises.
-            render_pages(run.working, stage / PAGES_DIR, len(doc.pages), on_done=page_done,
-                         executor=run.workers.pool, workers=run.workers.jobs)
+            render_pages(run.working, stage / PAGES_DIR, len(doc.pages), width=widths[0],
+                         extra_widths=widths[1:], on_done=page_done, executor=run.workers.pool, workers=run.workers.jobs)
         body = doc.to_json(indent=None)
         digest = hashlib.sha256(body.encode("utf-8")).hexdigest()[:12]
         (stage / DOCUMENT_JSON).write_text(body, encoding="utf-8")
@@ -164,5 +165,6 @@ def publish(run: Run, backbone: Backbone, figures: Figures, items: list[ReviewIt
         site = render_html(doc, doc.root.attrs["title"], stage, figures=figures,
                            labels={p.number: p.label for p in doc.pages},
                            has_page_images=run.options.page_images,
+                           page_widths=widths,
                            original_pdf=ORIGINAL_PDF, version=digest)
     return SiteStats(**site)
