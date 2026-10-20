@@ -49,42 +49,6 @@ entry, and an existing entry is kept if another worktree published it first. A c
 where an OCR runner was available but failed on some pages is used for the run but not cached
 (with a warning), since a timeout under load would otherwise satisfy later runs.
 
-## Quick mode
-
-`--quick` (or `REFLOW_GOLDEN_QUICK=1`) is for iterating on a branch. Documents up to 20 pages
-are converted whole, as usual. Longer ones are converted from an excerpt: a copy of the PDF that
-keeps only the tested pages with two pages either side (so running headers still repeat), the
-first six pages and 40 pages spread through the document (so the font statistics see every
-heading size). The excerpt keeps the tag tree, form fields and outline for the pages kept.
-
-Whole-document results differ in an excerpt, so quick mode:
-- checks that a heading exists on an excerpt but not its level (levels rank font sizes over
-  the whole document);
-- skips `test_calibration.py`, which counts review items over whole documents.
-
-Conversions are cached in the main checkout (`.pytest_cache/reflow-golden/`, and
-`reflow-golden-quick/` for excerpts), shared by every worktree and keyed by the code, so a
-branch reuses whatever another branch with the same code already converted. Run the
-full suite (`-m golden`, about ten minutes) before merging.
-
-## Quick mode
-
-`--quick` (or `REFLOW_GOLDEN_QUICK=1`) is for iterating on a branch. Documents up to 20 pages
-are converted whole, as usual. Longer ones are converted from an excerpt: a copy of the PDF that
-keeps only the tested pages with two pages either side (so running headers still repeat), the
-first six pages and 40 pages spread through the document (so the font statistics see every
-heading size). The excerpt keeps the tag tree, form fields and outline for the pages kept.
-
-Whole-document results differ in an excerpt, so quick mode:
-- checks that a heading exists on an excerpt but not its level (levels rank font sizes over
-  the whole document);
-- skips `test_calibration.py`, which counts review items over whole documents.
-
-Conversions are cached in the main checkout (`.pytest_cache/reflow-golden/`, and
-`reflow-golden-quick/` for excerpts), shared by every worktree and keyed by the code, so a
-branch reuses whatever another branch with the same code already converted. Run the
-full suite (`-m golden`, about ten minutes) before merging.
-
 ## What a golden page is
 
 `pages/<doc>-<page>.json` describes one page of one sample document:
