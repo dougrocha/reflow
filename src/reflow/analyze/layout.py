@@ -17,6 +17,7 @@ from dataclasses import dataclass, field, replace
 from statistics import median
 
 from reflow.analyze.forms import FormPlan, place_flow, plan_forms
+from reflow.analyze.text_quality import ocr_noise_reason
 from reflow.extract import SOFT_HYPHEN, Icon, Line, PageContent
 from reflow.extract.tables import (CODE_START, NUMBER, TableData, aligned_tables, chart_grid,
                                    merge_tables, repair_ruled, unheld_lines)
@@ -859,7 +860,8 @@ def merge_list_markers(lines: list[Line]) -> list[Line]:
                 line = Line(line.page, (line.x0, min(line.top, mate.top), mate.x1,
                                         max(line.bottom, mate.bottom)),
                             f"{line.text.strip()} {mate.text}", mate.size, mate.bold,
-                            mate.italic, mate.font, line.unicode_errors + mate.unicode_errors)
+                            mate.italic, mate.font, line.unicode_errors + mate.unicode_errors,
+                            ocr=line.ocr or mate.ocr)
         out.append(line)
     return out
 
@@ -2233,12 +2235,21 @@ def _is_centred_caps(block: Block, body: float, blocks: list[Block], ruled: Sequ
     return abs((block.bbox[0] + block.bbox[2]) - (x0 + x1)) / 2 <= CENTRE_TOL
 
 
+def _ocr_noise(block: Block) -> str | None:
+    for line in block.lines:
+        if line.ocr and (reason := ocr_noise_reason(line.text, line.unicode_errors)):
+            return reason
+    return None
+
+
 def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequence[BBox],
                    fragments: bool) -> tuple[tuple[float, bool] | None, str]:
     """The heading decision without its sentence check when `fragments` is False. The
     checks that need the blocks around the candidate are made here, so a candidate that a
     wrapped-heading join would complete is judged in the same context."""
     text = block.text
+    if reason := _ocr_noise(block):
+        return None, reason
     if block.label is not None:
         return None, "a worksheet line number: a list item, not a heading"
     if (len(block.lines) > 3 and not _is_form_step_label(block, blocks)
@@ -2956,8 +2967,15 @@ def analyze(pages: list[PageContent],
     # Map PUA bullets to the bullets they show before anything reads the text. Other PUA
     # characters have no mapping, so they stay as they are.
     for page in pages:
+        # Some scans have a visible OCR layer. A page-sized raster is the same scan
+        # evidence used by ingest.classify, even when the PDF text render mode is visible.
+        scanned = any(max(0, min(x1, page.width) - max(x0, 0))
+                      * max(0, min(y1, page.height) - max(y0, 0))
+                      >= 0.9 * page.width * page.height
+                      for x0, y0, x1, y1 in page.images)
         for line in page.lines:
             line.text = line.text.translate(PUA_BULLETS)
+            line.ocr = line.ocr or scanned
     body = body_size(pages)
     reasons = artifact_reasons(pages, body)
     artifacts = set(reasons)
@@ -3140,18 +3158,23 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
         why.append(f"new block: {block.why}")
     if columns:
         why.append(f"reading order: {SPLIT_NAMES[columns]}")
+    source = Source.OCR if any(line.ocr for line in block.lines) else Source.HEURISTIC
+    if reason := _ocr_noise(block):
+        return Node(Role.P, page=page, bbox=block.bbox, text=text,
+                    attrs={"why": why + [f"paragraph: {reason}"]},
+                    confidence=0.35, source=source)
     if len(block.lines) == 1 and (entry := parse_contents_entry(text)):
         title, page_ref = entry
         return Node(Role.LI, page=page, bbox=block.bbox, text=title,
                     attrs={"contents": True, "page_ref": page_ref, "size": block.size,
                            "x": block.first.x0,
                            "why": why + ["contents entry: title, dot leader and page number"]},
-                    confidence=CONF_PARAGRAPH, source=Source.HEURISTIC)
+                    confidence=CONF_PARAGRAPH, source=source)
     if style and CONTINUED.search(text):
         # Emit continued headings as context paragraphs, not as artifacts
         return Node(Role.P, page=page, bbox=block.bbox, text=text,
                     attrs={"context": True, "why": why + ["'(continued)' heading kept as a paragraph"]},
-                    confidence=CONF_PARAGRAPH, source=Source.HEURISTIC)
+                    confidence=CONF_PARAGRAPH, source=source)
     if style:
         role = HEADING_ROLES[levels[style] - 1]
         conf = CONF_SIZE_HEADING if style[0] >= body * HEADING_SCALE else CONF_BOLD_HEADING
@@ -3194,7 +3217,7 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
         text = " ".join(lines)
     attrs["why"] = why
     return Node(role, page=page, bbox=block.bbox, text=text, attrs=attrs, confidence=conf,
-                source=Source.HEURISTIC)
+                source=source)
 
 
 def _apply_marks(blocks: list[Block], nodes: list[Node], marks: dict[int, str]) -> None:
