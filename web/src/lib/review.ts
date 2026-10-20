@@ -15,6 +15,8 @@ export type ReviewItem = {
   /** What the review queue shows for the item's code (reflow's code table). */
   label?: string | null;
   text: string;
+  /** Repeated warnings on one page; id and bbox still identify the first block. */
+  group?: { nodeIds: string[] };
   alt?: string | null;
   description?: string | null;
   /** The number the document prints on that page, when it differs from the PDF page index. */
@@ -23,9 +25,15 @@ export type ReviewItem = {
   pageSize: number[] | null;
 };
 
+/** Every block represented by this queue item, including its first block. */
+export function reviewNodeIds(item: ReviewItem): string[] {
+  return item.group?.nodeIds ?? [item.id];
+}
+
 // The type of problem an item reports. The dashboard groups items by it, and the inspector
 // walks them in the same order.
 export function issueType(item: ReviewItem): string {
+  if (item.label) return item.label;
   if (item.needs === "alt") return "Figure missing alt text";
   if (item.needs) return `Needs ${item.needs}`;
   if (item.warn) return item.label ?? item.warn;
