@@ -170,6 +170,13 @@ def table_warning(table: Node) -> str | None:
     """A review `warn` code for a TABLE whose shape is probably wrong, else None.
     Code: "table-collapsed", named in web/src/lib/review.ts."""
     rows = [row for row in table.children if row.role == Role.TR]
+    cells = [cell for row in rows for cell in row.children
+             if cell.role in (Role.TD, Role.TH)]
+    nonempty = [cell for cell in cells if (cell.text or "").strip()]
+    giant = any(len(cell.text or "") >= 1000 and len(numbers(cell.text or "")) >= 30
+                for cell in nonempty)
+    if giant or (len(nonempty) == 1 and len(nonempty[0].text or "") >= 200):
+        return "table-giant-cell"
     informative = [row for row in rows if any((cell.text or "").strip() for cell in row.children)]
 
     # A column collapse usually leaves several numeric values together in one data cell

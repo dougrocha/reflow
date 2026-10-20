@@ -127,3 +127,42 @@ def test_queue_scores_then_reads_the_same_items():
     items = review.queue(doc)
     assert all(any(f.code == "prior" for f in n.facts) for n in doc.root.children)
     assert items == review.items(doc)
+
+
+def test_repeated_low_confidence_items_collapse_per_page_and_reason():
+    first = Node(Role.P, page=1, text="first", confidence=0.3)
+    second = Node(Role.H2, page=1, text="second", confidence=0.2)
+    other_page = Node(Role.P, page=2, text="third", confidence=0.2)
+    other_reason = Node(Role.P, page=1, text="different", confidence=0.2,
+                        facts=[Fact("untagged", Source.TAGS)])
+    fig = Node(Role.FIGURE, page=1, attrs={"needs": "alt"})
+    doc = build(first, second, other_page, other_reason, fig)
+    items = queue(doc)
+    assert [i["id"] for i in items] == [first.id, other_reason.id, fig.id, other_page.id]
+    grouped = items[0]
+    assert grouped["group"] == {"nodeIds": [first.id, second.id]}
+    assert grouped["text"] == "2 blocks on this page. first"
+    assert grouped["confidence"] == 0.2
+    assert grouped["warn"] == "low-confidence"
+    assert "group" not in items[-1]
+    assert review.items(doc) == items == queue(doc)
+
+
+def test_recovered_image_text_collapses_without_hiding_independent_errors():
+    nodes = [Node(Role.P, page=1, text=f"line {n}", confidence=0.3,
+                  facts=[Fact("ocr-image-text", Source.OCR)]) for n in range(4)]
+    fig = Node(Role.FIGURE, page=1, attrs={"needs": "alt"})
+    items = queue(build(*nodes, fig))
+    assert len(items) == 2
+    assert items[0]["group"] == {"nodeIds": [n.id for n in nodes]}
+    assert items[0]["text"].startswith("4 blocks on this page.")
+    assert items[1]["needs"] == "alt"
+
+
+def test_repeated_errors_remain_individually_reviewable():
+    nodes = [Node(Role.FIELD, page=1, text=f"field {n}",
+                  facts=[Fact("ocr-image-text", Source.OCR),
+                         Fact("label-missing", Source.HEURISTIC)]) for n in range(2)]
+    items = queue(build(*nodes))
+    assert [i["id"] for i in items] == [node.id for node in nodes]
+    assert all(i["severity"] == "error" and "group" not in i for i in items)

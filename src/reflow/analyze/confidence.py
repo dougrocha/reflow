@@ -42,8 +42,12 @@ CODES: dict[str, CodeSpec] = {
     # engine priors (recorded by apply itself, weight 0: the prior is the base)
     "prior": CodeSpec("Engine prior", 0.0, None),
     # OCR (#41)
+    "handwriting-like-ink": CodeSpec("Scanned page with handwriting-like ink", 0.0, "warning", "page"),
+    "table-giant-cell": CodeSpec("Table that is one giant cell", -0.3, "warning"),
+    "empty-transcript": CodeSpec("Non-blank page has an empty transcript", 0.0, "error", "page"),
     "ocr-missing": CodeSpec("Image-only page without OCR", 0.0, "error", "page"),
     "ocr-page": CodeSpec("Text recognized by OCR", -0.25, None, "page"),
+    "ocr-image-text": CodeSpec("Text recovered from an image", 0.0, "warning"),
     "ocr-doc": CodeSpec("Document has image-only pages", 0.0, "error", "doc"),
     # cross-engine and tag agreement (#43, #58)
     "order-disagreement": CodeSpec("Reading order disputed by another engine", -0.3,

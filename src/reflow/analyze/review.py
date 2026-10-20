@@ -109,7 +109,35 @@ def items(doc: Document) -> list[ReviewItem]:
         paged.append((current, 1, item_for(node, sizes.get(node.page), worst,
                                            list(result.reasons))))
     paged.sort(key=lambda entry: entry[:2])   # stable: nodes keep document order
-    return out + [item for _, _, item in paged]
+    return out + _collapse([item for _, _, item in paged])
+
+
+def _collapse(items: list[ReviewItem]) -> list[ReviewItem]:
+    """One warning per page and reason for repeated uncertain text structures.
+
+    Keep the first node's id and box so existing inspector links still select a real node.
+    The member ids let the inspector associate every other block with the same queue item.
+    """
+    groups: dict[tuple, list[ReviewItem]] = {}
+    for item in items:
+        if (item["severity"] == "warning" and item["page"] is not None
+                and item["warn"] in (LOW_CONFIDENCE, "ocr-image-text")):
+            key = (item["page"], item["warn"], tuple(item["reasons"]))
+            groups.setdefault(key, []).append(item)
+    replacements = {}
+    omitted = set()
+    for members in groups.values():
+        if len(members) < 2:
+            continue
+        first = members[0]
+        replacements[id(first)] = {
+            **first,
+            "confidence": min(item["confidence"] for item in members),
+            "text": f"{len(members)} blocks on this page. {first['text']}",
+            "group": {"nodeIds": [item["id"] for item in members]},
+        }
+        omitted.update(id(item) for item in members[1:])
+    return [replacements.get(id(item), item) for item in items if id(item) not in omitted]
 
 
 def _fact_item(item_id: str, role: str, page: int | None, size: list[float] | None,
