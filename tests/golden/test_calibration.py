@@ -76,8 +76,10 @@ def test_queue_stays_usable(corpus: Corpus) -> None:
     for slug in sorted({doc for doc, _, _ in _xfail_pages()} | set(MIN_ITEMS)):
         doc = json.loads((corpus.doc(slug).out_dir / "document.json").read_text(encoding="utf-8"))
         # OCR provenance is recorded on the page; extracted nodes may still say heuristic.
+        # A "mixed" page is a scan that already carried an OCR text layer (naca).
         ocr_pages = {p["number"] for p in doc["pages"]
-                     if any(f["code"] == "ocr-page" for f in p.get("facts", []))}
+                     if p.get("kind") == "mixed"
+                     or any(f["code"] == "ocr-page" for f in p.get("facts", []))}
         if len(ocr_pages) == len(doc["pages"]):
             continue  # all OCR: no born-digital content to cap
         nodes = _count_nodes(doc["root"], ocr_pages)
