@@ -289,6 +289,7 @@ def _rtl(text: str) -> bool:
 
 def _logical_rows(lines: Sequence[Line]) -> list[str]:
     """Rows top to bottom, with RTL fragments on each row reading right to left."""
+    extraction_order = {id(line): i for i, line in enumerate(lines)}
     rows: list[list[Line]] = []
     for line in sorted(lines, key=lambda l: l.top):
         if rows and abs(line.top - rows[-1][0].top) <= 0.25 * min(line.size, rows[-1][0].size):
@@ -298,7 +299,7 @@ def _logical_rows(lines: Sequence[Line]) -> list[str]:
     texts = []
     for row in rows:
         if not _rtl(" ".join(line.text for line in row)):
-            texts.extend(line.text for line in row)
+            texts.extend(line.text for line in sorted(row, key=lambda line: extraction_order[id(line)]))
             continue
         text = ""
         prev = None

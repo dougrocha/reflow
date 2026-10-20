@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 from conftest import make_text_pdf
 from reflow.analyze.layout import (PUA_BULLETS, Block, analyze, choose_title, join_lines,
                                    join_wrapped, marker_of, visual_lines, worksheet_rows)
@@ -35,6 +37,13 @@ def test_arabic_fragments_on_one_row_read_right_to_left():
         _span(493.92, 577.74, 93.96, "هل أنت معر", size=24.2),
     ])
     assert block.text == "هل أنت معرض للخطر؟"
+
+
+def test_ltr_fragments_on_one_row_keep_extraction_order_when_tops_differ():
+    bold = _span(40, 75, 100.2, "Note:")
+    regular = _span(78, 190, 100.0, "the regular text follows")
+    bold = replace(bold, bold=True)
+    assert Block([bold, regular]).text == "Note: the regular text follows"
 
 
 def test_rtl_row_keeps_spaces_and_attached_diacritics():
