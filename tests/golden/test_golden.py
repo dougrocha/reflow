@@ -7,6 +7,8 @@ pass, pytest reports XPASS and the spec must be updated (see README.md).
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from checks import CheckFailed, run_check
@@ -34,10 +36,13 @@ def corpus(request: pytest.FixtureRequest) -> Corpus:
     c = Corpus()
     # Convert everything the selected tests need up front, two documents at a time on one
     # shared pool, instead of one by one on first use (`-k fw9` converts only fw9).
-    needed = [SPECS[item.callspec.params["spec_id"]].doc
-              for item in request.session.items
-              if getattr(item, "originalname", None) == "test_golden" and hasattr(item, "callspec")]
-    c.prepare(needed)
+    # In quick mode only the tested pages (and their neighbours) of long documents are converted.
+    needed: dict[str, set[int]] = {}
+    for item in request.session.items:
+        if getattr(item, "originalname", None) == "test_golden" and hasattr(item, "callspec"):
+            spec = SPECS[item.callspec.params["spec_id"]]
+            needed.setdefault(spec.doc, set()).add(spec.page)
+    c.prepare(needed, pages=needed)
     return c
 
 
@@ -47,6 +52,10 @@ def test_golden(corpus: Corpus, spec_id: str, index: int) -> None:
     a = spec.assertions[index]
     doc = corpus.doc(spec.doc)
     pg = doc.page(spec.page)
+    if doc.page_map is not None and a.check == "heading" and not a.xfail:
+        # A quick excerpt ranks font sizes over its own pages, not the document's, so heading
+        # levels can shift: check the heading itself here, its level in the full suite.
+        a = replace(a, value={k: v for k, v in a.value.items() if k != "levels"})
 
     def pdf_text() -> str:
         if a.check == "min_recall" and isinstance(a.value, dict):
