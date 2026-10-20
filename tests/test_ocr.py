@@ -223,7 +223,7 @@ def test_ocrmypdf_runner_uses_the_module_when_importable(monkeypatch, tmp_path):
     monkeypatch.setattr(ocr_mod, "_import_ocrmypdf", lambda: FakeModule)
     OcrmypdfRunner().run(tmp_path / "a.pdf", tmp_path / "b.pdf", [1, 3, 4, 5], ("eng", "por"))
     assert calls == [(tmp_path / "a.pdf", tmp_path / "b.pdf", {
-        "pages": "1,3-5", "skip_text": True, "output_type": "pdf",
+        "pages": "1,3-5", "force_ocr": True, "output_type": "pdf",
         "language": "eng+por", "progress_bar": False})]
 
 
@@ -234,7 +234,7 @@ def test_ocrmypdf_runner_falls_back_to_the_binary(monkeypatch, tmp_path):
     monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: seen.append((cmd, kw)))
     OcrmypdfRunner().run(tmp_path / "a.pdf", tmp_path / "b.pdf", [2, 3, 7], ("eng",))
     ((command, options),) = seen
-    assert command == ["/usr/bin/ocrmypdf", "--pages", "2-3,7", "--skip-text",
+    assert command == ["/usr/bin/ocrmypdf", "--pages", "2-3,7", "--force-ocr",
                        "--output-type", "pdf", "-l", "eng",
                        str(tmp_path / "a.pdf"), str(tmp_path / "b.pdf")]
     assert options["check"] is True
