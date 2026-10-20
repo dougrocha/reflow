@@ -5,8 +5,9 @@ naca-ocr.pdf publishes "6'17 #i 5". This module scores the candidates and record
 reflow.convert calls it instead; `layout.choose_title` stays until the layout split (U40).
 
 Candidates, each with its own prior: the XMP/Info title (meta), the first bookmark when it
-sits on page 1, the H1 Docling found, the largest heading on the first text page, and the
-file name as the last resort. Each is scored on letter share, unicode errors, word count,
+sits on page 1, the H1 Docling found, the largest heading on the first text page followed
+by the remaining headings, and the file name as the last resort. Each is scored on letter
+share, OCR quality, unicode errors, word count,
 position and agreement with the others; the best wins, and a weak winner carries
 Fact("title-suspect") on the document (severity error, so it shows in review.json).
 """
@@ -16,6 +17,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from reflow.analyze.text_quality import ocr_noise_reason
 from reflow.model import Fact, Node, Role, Source
 
 MIN_LETTER_SHARE = 0.6
@@ -43,6 +45,8 @@ class Candidate:
     page: int | None = None
     font_size: float | None = None
     unicode_errors: int = 0
+    ocr: bool = False
+    confidence: float = 1.0
 
 
 @dataclass
@@ -62,6 +66,12 @@ def _errors(node: Node) -> int:
     return int(node.attrs.get("unicode_errors", 0) or 0)
 
 
+def _heading_candidate(node: Node, origin: str) -> Candidate:
+    return Candidate((node.text or "").strip(), origin, node.page,
+                     node.attrs.get("font_size"), _errors(node),
+                     node.source == Source.OCR, node.confidence)
+
+
 def candidates(nodes: list[Node], meta_title: str | None, bookmark_title: str | None,
                filename: str) -> list[Candidate]:
     """Every candidate, in preference order on a tie. Docling's title comes before the
@@ -75,8 +85,7 @@ def candidates(nodes: list[Node], meta_title: str | None, bookmark_title: str | 
     docling = next((n for n in nodes if _is_docling_title(n) and n.text and n.text.strip()),
                    None)
     if docling is not None:
-        out.append(Candidate(docling.text.strip(), "docling", docling.page, DOCLING_FONT,
-                             _errors(docling)))
+        out.append(_heading_candidate(docling, "docling"))
 
     headings = [n for n in nodes if n.role in HEADING_ROLES and not _is_docling_title(n)
                 and n.text and n.text.strip()]
@@ -84,8 +93,8 @@ def candidates(nodes: list[Node], meta_title: str | None, bookmark_title: str | 
         first_page = headings[0].page
         top = max((n for n in headings if n.page == first_page),
                   key=lambda n: n.attrs.get("font_size", 0) or 0)
-        out.append(Candidate(top.text.strip(), "heading", top.page,
-                             top.attrs.get("font_size"), _errors(top)))
+        out.append(_heading_candidate(top, "heading"))
+        out.extend(_heading_candidate(n, "heading") for n in headings if n is not top)
 
     out.append(Candidate((filename or "").strip(), "filename"))
     return out
@@ -103,6 +112,13 @@ def score(c: Candidate, others: list[Candidate]) -> tuple[float, str | None]:
         return 0.0, "no text"
     if c.unicode_errors > 0:
         return 0.0, f"{c.unicode_errors} unicode errors"
+    if c.origin in ("heading", "docling") and c.confidence < 0.5:
+        return 0.0, "low-confidence heading"
+    if c.ocr:
+        if sum(ch.isalpha() for ch in text) < 3:
+            return 0.0, "OCR fragment has fewer than 3 letters"
+        if reason := ocr_noise_reason(text):
+            return 0.0, reason
     chars = [ch for ch in text if not ch.isspace() and ch not in TITLE_PUNCTUATION]
     if not chars:
         return 0.0, "no letters"
@@ -116,7 +132,8 @@ def score(c: Candidate, others: list[Candidate]) -> tuple[float, str | None]:
     if not MIN_WORDS <= len(text.split()) <= MAX_WORDS:
         value /= 2
     words = _words(text)
-    if any(_words(o.text) == words for o in others if o.text and o.text.strip()):
+    if any(o.origin != c.origin and _words(o.text) == words
+           for o in others if o.text and o.text.strip()):
         value += AGREEMENT
     return min(value, 1.0), None
 
