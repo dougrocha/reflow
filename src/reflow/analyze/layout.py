@@ -17,6 +17,7 @@ from dataclasses import dataclass, field, replace
 from statistics import median
 
 from reflow.analyze.forms import FormPlan, place_flow, plan_forms
+from reflow.analyze.text_quality import ocr_noise_reason
 from reflow.extract import SOFT_HYPHEN, Icon, Line, PageContent
 from reflow.extract.tables import (CODE_START, NUMBER, TableData, aligned_tables, chart_grid,
                                    merge_tables, repair_ruled, unheld_lines)
@@ -727,6 +728,57 @@ def _watermarks(pages: list[PageContent]) -> dict[int, str]:
     return marks
 
 
+def _margin_number_ids(page: PageContent) -> set[int]:
+    """Isolated numbering columns, including single glyphs misread by OCR.
+
+    A run must span the page beside body text, with a clear gutter and consecutive
+    numbers or repeated rotated OCR fragments. Table cells and labels attached to their
+    text are content.
+    """
+    found: set[int] = set()
+    for left in (True, False):
+        candidates = []
+        for line in page.lines:
+            text = line.text.strip()
+            short = text.isalnum() and len(text) <= 3
+            narrow = line.x1 - line.x0 <= max(18, 2 * line.size)
+            edge = line.x1 <= page.width * 0.15 if left else line.x0 >= page.width * 0.85
+            if narrow and edge and (short or line.ocr and line.rotated):
+                candidates.append(line)
+        columns: list[list[Line]] = []
+        for line in sorted(candidates, key=lambda l: l.x1 if left else l.x0):
+            anchor = line.x1 if left else line.x0
+            if (columns and abs(anchor - median(l.x1 if left else l.x0 for l in columns[-1]))
+                    <= max(8, line.size)):
+                columns[-1].append(line)
+            else:
+                columns.append([line])
+        for column in columns:
+            column.sort(key=lambda l: l.top)
+            top, bottom = column[0].top, max(l.bottom for l in column)
+            size = median(l.size for l in column)
+            if len(column) < 6 or bottom - top < page.height * 0.3:
+                continue
+            numbers = [int(l.text.strip()) for l in column if l.text.strip().isdecimal()]
+            rotated_ocr = (len(column) >= 8 and all(l.ocr for l in column)
+                           and sum(l.rotated for l in column) >= len(column) / 2)
+            if not rotated_ocr and sum(b == a + 1 for a, b in zip(numbers, numbers[1:])) < 3:
+                continue
+            x0, x1 = min(l.x0 for l in column), max(l.x1 for l in column)
+            content = [l for l in page.lines if l.bottom >= top and l.top <= bottom
+                       and l.x1 - l.x0 >= page.width * 0.25]
+            if not content:
+                continue
+            gap = min(l.x0 for l in content) - x1 if left else x0 - max(l.x1 for l in content)
+            if gap < size:
+                continue
+            if any(d.rules >= MIN_RULED_RULES and d.bbox[0] <= x0 and d.bbox[2] >= x1
+                   and d.bbox[1] <= top and d.bbox[3] >= bottom for d in page.drawings):
+                continue
+            found.update(id(l) for l in column)
+    return found
+
+
 def artifact_reasons(pages: list[PageContent], body: float | None = None) -> dict[int, str]:
     """id(Line) → why the line is dropped: running header/footer, page number, rotated or
     no letters or digits (see find_artifacts for the rules).
@@ -760,8 +812,11 @@ def artifact_reasons(pages: list[PageContent], body: float | None = None) -> dic
     numbers = _page_number_ids(pages, running)
     reasons: dict[int, str] = {}
     for page in pages:
+        margin_numbers = _margin_number_ids(page)
         for line in page.lines:
-            if id(line) in stamps:
+            if id(line) in margin_numbers:
+                reasons[id(line)] = "margin line numbering"
+            elif id(line) in stamps:
                 reasons[id(line)] = "rotated text (margin stamp)"
             elif not any(ch.isalnum() for ch in line.text):
                 reasons[id(line)] = "rule or icon, no letters or digits"  # "____", "!"
@@ -860,7 +915,8 @@ def merge_list_markers(lines: list[Line]) -> list[Line]:
                 line = Line(line.page, (line.x0, min(line.top, mate.top), mate.x1,
                                         max(line.bottom, mate.bottom)),
                             f"{line.text.strip()} {mate.text}", mate.size, mate.bold,
-                            mate.italic, mate.font, line.unicode_errors + mate.unicode_errors)
+                            mate.italic, mate.font, line.unicode_errors + mate.unicode_errors,
+                            ocr=line.ocr or mate.ocr)
         out.append(line)
     return out
 
@@ -2234,12 +2290,21 @@ def _is_centred_caps(block: Block, body: float, blocks: list[Block], ruled: Sequ
     return abs((block.bbox[0] + block.bbox[2]) - (x0 + x1)) / 2 <= CENTRE_TOL
 
 
+def _ocr_noise(block: Block) -> str | None:
+    for line in block.lines:
+        if line.ocr and (reason := ocr_noise_reason(line.text, line.unicode_errors)):
+            return reason
+    return None
+
+
 def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequence[BBox],
                    fragments: bool) -> tuple[tuple[float, bool] | None, str]:
     """The heading decision without its sentence check when `fragments` is False. The
     checks that need the blocks around the candidate are made here, so a candidate that a
     wrapped-heading join would complete is judged in the same context."""
     text = block.text
+    if reason := _ocr_noise(block):
+        return None, reason
     if block.label is not None:
         return None, "a worksheet line number: a list item, not a heading"
     if (len(block.lines) > 3 and not _is_form_step_label(block, blocks)
@@ -2957,8 +3022,15 @@ def analyze(pages: list[PageContent],
     # Map PUA bullets to the bullets they show before anything reads the text. Other PUA
     # characters have no mapping, so they stay as they are.
     for page in pages:
+        # Some scans have a visible OCR layer. A page-sized raster is the same scan
+        # evidence used by ingest.classify, even when the PDF text render mode is visible.
+        scanned = any(max(0, min(x1, page.width) - max(x0, 0))
+                      * max(0, min(y1, page.height) - max(y0, 0))
+                      >= 0.9 * page.width * page.height
+                      for x0, y0, x1, y1 in page.images)
         for line in page.lines:
             line.text = line.text.translate(PUA_BULLETS)
+            line.ocr = line.ocr or scanned
     body = body_size(pages)
     reasons = artifact_reasons(pages, body)
     artifacts = set(reasons)
@@ -3141,18 +3213,23 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
         why.append(f"new block: {block.why}")
     if columns:
         why.append(f"reading order: {SPLIT_NAMES[columns]}")
+    source = Source.OCR if any(line.ocr for line in block.lines) else Source.HEURISTIC
+    if reason := _ocr_noise(block):
+        return Node(Role.P, page=page, bbox=block.bbox, text=text,
+                    attrs={"why": why + [f"paragraph: {reason}"]},
+                    confidence=0.35, source=source)
     if len(block.lines) == 1 and (entry := parse_contents_entry(text)):
         title, page_ref = entry
         return Node(Role.LI, page=page, bbox=block.bbox, text=title,
                     attrs={"contents": True, "page_ref": page_ref, "size": block.size,
                            "x": block.first.x0,
                            "why": why + ["contents entry: title, dot leader and page number"]},
-                    confidence=CONF_PARAGRAPH, source=Source.HEURISTIC)
+                    confidence=CONF_PARAGRAPH, source=source)
     if style and CONTINUED.search(text):
         # Emit continued headings as context paragraphs, not as artifacts
         return Node(Role.P, page=page, bbox=block.bbox, text=text,
                     attrs={"context": True, "why": why + ["'(continued)' heading kept as a paragraph"]},
-                    confidence=CONF_PARAGRAPH, source=Source.HEURISTIC)
+                    confidence=CONF_PARAGRAPH, source=source)
     if style:
         role = HEADING_ROLES[levels[style] - 1]
         conf = CONF_SIZE_HEADING if style[0] >= body * HEADING_SCALE else CONF_BOLD_HEADING
@@ -3195,7 +3272,7 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
         text = " ".join(lines)
     attrs["why"] = why
     return Node(role, page=page, bbox=block.bbox, text=text, attrs=attrs, confidence=conf,
-                source=Source.HEURISTIC)
+                source=source)
 
 
 def _apply_marks(blocks: list[Block], nodes: list[Node], marks: dict[int, str]) -> None:

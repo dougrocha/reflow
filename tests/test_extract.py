@@ -322,6 +322,9 @@ def test_invisible_mode_3_text_beside_visible_text_is_kept(tmp_path):
         "BT 3 Tr /F1 10 Tf 72 680 Td (Hidden OCR) Tj ET",
     ])
     assert sorted(_texts(path)) == ["Hidden OCR", "Visible"]
+    [page] = extract_pages(path)
+    assert {line.text: line.ocr for line in page.lines} == {"Hidden OCR": True,
+                                                         "Visible": False}
 
 
 def _rotatable_pdf(tmp_path, name, ops, rotate=0):
@@ -394,6 +397,7 @@ def test_page_lines_of_p17_match_the_recorded_baseline():
             try:
                 for line in page_lines(page, i + 1, glyphs):
                     d = dataclasses.asdict(line)
+                    assert d.pop("ocr") is False  # the new provenance field is not in the fixture
                     d["bbox"] = list(d["bbox"])
                     got.append(d)
             finally:
