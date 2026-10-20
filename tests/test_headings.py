@@ -24,6 +24,29 @@ def test_a_bold_lead_in_split_mid_word_is_not_a_heading():
         "the next line goes on in lowercase: a run-in lead or a split sentence")
 
 
+def test_a_bold_phrase_continued_by_regular_text_on_the_same_line_is_not_a_heading():
+    lead = Block([line(100, "Main home was in the United", bold=True)])
+    rest = Block([line(108, "States. If your main home was in the United States.")])
+    blocks = [lead, rest]
+
+    assert heading(blocks) is None
+
+
+def test_a_list_bullet_keeps_its_same_baseline_body_text():
+    from collections import Counter
+
+    from reflow.analyze.layout import _list_items, marker_of
+
+    item_line = line(100, "• No tax on car loan interest.", x0=100)
+    item = Block([item_line], marker=marker_of(item_line.text))
+    body = Block([line(108, "If you paid qualified loan interest.", x0=110)])
+    blocks = _list_items([item, body], Counter({(100, 10.0): 2}))
+
+    assert len(blocks) == 1
+    assert blocks[0].item
+    assert "If you paid qualified loan interest." in blocks[0].text
+
+
 def test_a_heading_followed_by_a_sentence_is_still_a_heading():
     title = Block([line(100, "Getting Tax Forms", bold=True)])
     body = Block([line(112, "The IRS publishes forms and publications every year.")])
