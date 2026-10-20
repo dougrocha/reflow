@@ -978,6 +978,7 @@ class PageContent:
     drawings: list[Drawing] = field(default_factory=list)
     icons: list[Icon] = field(default_factory=list)  # images ≤ ICON_MAX_SIDE, with keys
     widgets: list[Widget] = field(default_factory=list)  # fillable form fields (extract.forms)
+    raster_text: dict[BBox, bool] = field(default_factory=dict)  # text image → also has pictures
 
 
 def _image_key(obj: pdfium.PdfObject) -> str | None:
@@ -1018,6 +1019,8 @@ def extract_pages(path: Path, first: int = 1, last: int | None = None) -> Iterat
     `first` and `last` (1-based, inclusive) select a run of pages; every page is extracted on
     its own, with no state carried from one to the next, so a page's content is the same
     whichever run it is extracted in."""
+    from reflow.extract.raster import text_regions
+
     doc = pdfium.PdfDocument(path)
     glyphs = _GlyphNames(path)
     try:
@@ -1027,8 +1030,9 @@ def extract_pages(path: Path, first: int = 1, last: int | None = None) -> Iterat
             try:
                 width, height = page.get_size()
                 images, icons = page_images_and_icons(page)
-                yield PageContent(i + 1, width, height, page_lines(page, i + 1, glyphs),
-                                  images, page_drawings(page), icons)
+                lines = page_lines(page, i + 1, glyphs)
+                yield PageContent(i + 1, width, height, lines, images, page_drawings(page),
+                                  icons, raster_text=text_regions(page, lines, images))
             finally:
                 page.close()
     finally:

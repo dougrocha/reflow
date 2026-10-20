@@ -2685,7 +2685,15 @@ def figure_boxes(page: PageContent, lines: list[Line], body: float | None = None
     chart_marks) that a backdrop gate would reject is accepted; then `labels` gets the lines
     that move into it, keyed by box. Its caption, notes and source stay in the flow."""
     area = page.width * page.height
-    boxes = _join_pieces([b for b in page.images if MIN_FIGURE_AREA * area <= _area(b) < 0.9 * area])
+    boxes = _join_pieces([b for b in page.images
+                          if MIN_FIGURE_AREA * area <= _area(b)
+                          and (_area(b) < 0.9 * area or page.raster_text.get(b, False))
+                          and (b not in page.raster_text or page.raster_text[b])])
+    if labels is not None:
+        for box in boxes:
+            if any(_overlap(box, region) > 0.5 * _area(box)
+                   for region in page.raster_text):
+                labels[box] = []  # its words stay in the transcript beside its pictures
     for b in boxes:
         if why is not None:
             why[b] = f"raster image, {round(b[2] - b[0])}×{round(b[3] - b[1])} pt"
@@ -3076,7 +3084,8 @@ def analyze(pages: list[PageContent],
         fig_why: dict[BBox, str] = {}
         fig_labels: dict[BBox, list[Line]] = {}
         figures = [f for f in figure_boxes(page, lines, body, fig_why, fig_labels)
-                   if not any(_overlap(f, t.bbox) > 0.5 * min(_area(f), _area(t.bbox))
+                   if fig_labels.get(f) == []
+                   or not any(_overlap(f, t.bbox) > 0.5 * min(_area(f), _area(t.bbox))
                               for t in ruled)]
         # Pieces of one figure that share a caption beneath them are one figure (see _figure_groups).
         captions = [l.bbox for l in lines if CAPTION_KEPT.match(l.text.strip())]
@@ -3117,7 +3126,8 @@ def analyze(pages: list[PageContent],
         glyphs = [l for l in page.lines if id(l) in artifacts
                   and reasons.get(id(l)) == "rule or icon, no letters or digits"]
         text = [l for l in page.lines if id(l) not in artifacts and not l.rotated] + glyphs
-        text = [l for l in text if not any(_inside(l.bbox, f, slack=6) for f in figures)]
+        text = [l for l in text if not any(
+            _inside(l.bbox, f, slack=6) and fig_labels.get(f) != [] for f in figures)]
         rules = [d.bbox for d in page.drawings if d.rules]
         page_tables = merge_tables(ruled, aligned_tables(page.number, text, page.width, rules),
                                    text)
@@ -3131,7 +3141,8 @@ def analyze(pages: list[PageContent],
         lines = [l for l in kept if id(l) in unheld
                  or not any(_in_table(l, t) for t in page_tables)]
         figures = [f for f in figures
-                   if not any(_overlap(f, t.bbox) > 0.5 * min(_area(f), _area(t.bbox))
+                   if fig_labels.get(f) == []
+                   or not any(_overlap(f, t.bbox) > 0.5 * min(_area(f), _area(t.bbox))
                               for t in page_tables)]
         # Form fields: each is bound to its printed label, placed in its table cell or in the
         # flow, and the labels they take leave the text (see analyze.forms).
@@ -3193,6 +3204,12 @@ def analyze(pages: list[PageContent],
             _apply_marks(blocks, page_nodes, marks)
         plan = form_plans.get(page.number)
         page_nodes = _attach_tables(page_nodes, page_tables, plan.cells if plan else None)
+        for node in (n for top in page_nodes for n in top.walk()):
+            if (node.text or node.role == Role.TABLE) and node.bbox and any(
+                    _inside(node.bbox, region, slack=6) for region in page.raster_text):
+                node.source = Source.OCR
+                node.confidence = min(node.confidence, 0.35)
+                node.fact("ocr-image-text", Source.OCR, "Text recovered from a text-heavy image")
         page_nodes = _attach_figures(page_nodes, figures, page.number, fig_why, fig_labels)
         if plan and plan.flow:
             page_nodes = place_flow(page_nodes, plan.flow)

@@ -104,7 +104,7 @@ export function InspectorWorkspace(props: WorkspaceProps) {
     setSelected(selectedId);
   }
 
-  const reviewIds = useMemo(() => new Set(review.pageIssues.map((i) => i.id)), [review.pageIssues]);
+  const reviewIds = useMemo(() => new Set(review.pageIssues.flatMap((i) => i.nodeIds)), [review.pageIssues]);
   const select = useCallback((id: string) => {
     setSelected(id);
     // A flagged node also moves the URL, so the issue bar and a shared link follow it. Replaced,
@@ -142,7 +142,7 @@ export function InspectorWorkspace(props: WorkspaceProps) {
   const activeTab = shown.includes(tab) ? tab : shown[0];
 
   const selectedNode = nodes.find((n) => n.id === selected) ?? null;
-  const pageIssue = review.pageIssues.find((i) => i.id === selected) ?? null;
+  const pageIssue = review.pageIssues.find((i) => selected !== null && i.nodeIds.includes(selected)) ?? null;
   const issue = pageIssue?.label ?? null;
   const issueSeverity = pageIssue ? (pageIssue.error ? "error" : "warning") : null;
 
