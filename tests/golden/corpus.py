@@ -84,6 +84,10 @@ DOCUMENTS = {
     "cdc-antibiotics-korean": "samples/corpus/cdc-antibiotics-korean.pdf",
     "scan": "samples/scan.pdf",
     "arxiv": "samples/arxiv.pdf",
+    # Not on the site (web/src/docs.ts): kept as goldens only.
+    "bluejourney-directory": "samples/azblue/ma-provider-directory-bluejourney-sp.pdf",
+    "practitioner-data-form": "samples/azblue/practitioner-data-form.pdf",
+    "provider-guide-05-admin": "samples/azblue/provider-guide-05-admin.pdf",
 }
 
 
@@ -151,6 +155,17 @@ def code_hash() -> str:
             h.update(path.read_bytes())
         _code_hash = h.hexdigest()
     return _code_hash
+
+
+TIMING_FILE = "golden-timing.json"
+
+
+def _write_timing(out_dir: Path, summary) -> None:
+    """Keep the conversion's stage seconds and page count next to its output, for the scorecard
+    (tests/golden/report.py --scorecard). Entries converted before this existed have no file."""
+    seconds = {k: round(float(v), 3) for k, v in dict(summary.seconds).items()}
+    (out_dir / TIMING_FILE).write_text(
+        json.dumps({"pages": summary.pages, "seconds": seconds}), encoding="utf-8")
 
 
 class DocOutput:
@@ -268,12 +283,13 @@ class Corpus:
         return dest
 
     def prepare(self, slugs: Iterable[str], *, pages: dict[str, set[int]] | None = None,
-                jobs: int | None = None, max_docs: int = 2) -> None:
+                jobs: int | None = None, max_docs: int = 2, fresh: bool = False) -> None:
         """Convert every document in `slugs` that is not cached (keyed by code, PDF, OCR
         availability and, in quick mode, the excerpt's pages), `max_docs` at a time on one
         shared process pool. A document that fails is remembered and raised when its tests ask
         for it, so the others still run. In quick mode `pages` names the pages each document's
-        tests need; a document missing from it is converted whole."""
+        tests need; a document missing from it is converted whole. `fresh` converts even a cached
+        document, to record its conversion timing again."""
         from reflow.convert import convert_many, default_jobs
 
         slugs = list(dict.fromkeys(slugs))
@@ -282,7 +298,7 @@ class Corpus:
                 if slug in pages and slug not in self._pages:
                     if excerpt := self._excerpt_pages(slug, pages[slug]):
                         self._pages[slug] = excerpt
-        todo = [s for s in slugs if s not in self._errors and not self._cached(s)]
+        todo = [s for s in slugs if s not in self._errors and (fresh or not self._cached(s))]
         if not todo:
             return
         # Biggest first, so the long documents don't start last and run alone at the end.
@@ -314,6 +330,7 @@ class Corpus:
             slug_dir = self._path(slug).parent
             out = slug_dir / key
             shutil.rmtree(out, ignore_errors=True)
+            _write_timing(tmps[slug], result.summary)
             tmps[slug].rename(out)
             entries = sorted((d for d in slug_dir.iterdir()
                               if d.is_dir() and d.name != key and not d.name.startswith(".")),
