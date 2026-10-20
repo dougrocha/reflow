@@ -29,7 +29,9 @@ from pathlib import Path
 from typing import Protocol
 
 import pypdfium2 as pdfium
+import pypdfium2.raw as pdfium_c
 
+from reflow.extract.objects import iter_objects
 from reflow.model import Document, Fact, PageKind, Source
 
 OCR_MODES = ("auto", "none", "ocrmypdf")  # the --ocr values; reflow.run.Options validates against it
@@ -66,16 +68,27 @@ def _letter_share(text: str) -> float:
 
 def needs_ocr(doc: Document, working: Path) -> list[int]:
     """Pages to OCR: every SCANNED page, and MIXED pages whose text layer has fewer letters
-    than MIN_LETTER_SHARE of its non-space characters. `working` is the path the text is
+    than MIN_LETTER_SHARE of its non-space characters. Sparse pages with many vector
+    path segments also need OCR: their words may be outlines, leaving only a page number.
+    `working` is the path the text is
     read from (the working copy); the result is a sorted list of 1-based page numbers."""
     wanted = {p.number for p in doc.pages if p.kind is PageKind.SCANNED}
     mixed = [p.number for p in doc.pages if p.kind is PageKind.MIXED]
-    if mixed:
+    sparse = [p.number for p in doc.pages
+              if p.char_count < 20 and p.kind in (PageKind.BORN_DIGITAL, PageKind.EMPTY)]
+    if mixed or sparse:
         pdf = pdfium.PdfDocument(working)
         try:
-            for number in mixed:
+            for number in sorted(set(mixed + sparse)):
                 page = pdf[number - 1]
                 try:
+                    if number in sparse:
+                        segments = sum(pdfium_c.FPDFPath_CountSegments(obj.raw)
+                                       for obj, _ in iter_objects(
+                                           page, {pdfium_c.FPDF_PAGEOBJ_PATH}))
+                        if segments >= 100:
+                            wanted.add(number)
+                        continue
                     textpage = page.get_textpage()
                     try:
                         text = textpage.get_text_range()

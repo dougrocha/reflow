@@ -1,0 +1,38 @@
+"""Flag rendered content that has no text in the finished transcript."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pypdfium2 as pdfium
+
+from reflow.model import Document, Fact, Role, Source
+
+
+def flag_empty(doc: Document, working: Path) -> None:
+    """Check every textless page, including figure-only and apparently empty source pages."""
+    with_text = {n.page for n in doc.root.walk()
+                 if n.role not in (Role.ARTIFACT, Role.TR) and n.text and n.text.strip()}
+    empty = [p for p in doc.pages if p.number not in with_text]
+    if not empty:
+        return
+    pdf = pdfium.PdfDocument(working)
+    try:
+        for info in empty:
+            page = pdf[info.number - 1]
+            try:
+                bitmap = page.render(scale=1)
+                try:
+                    histogram = bitmap.to_pil().convert("L").histogram()
+                finally:
+                    bitmap.close()
+            finally:
+                page.close()
+            # Ignore isolated scan dust, but count even a short missing heading.
+            ink = sum(histogram[:230])
+            if ink >= 24 and not any(f.code == "empty-transcript" for f in info.facts):
+                info.facts.append(Fact("empty-transcript", Source.HEURISTIC,
+                                       "Rendered page has content but its transcript is empty",
+                                       {"ink_pixels": ink}))
+    finally:
+        pdf.close()
