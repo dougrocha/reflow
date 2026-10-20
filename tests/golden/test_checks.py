@@ -49,7 +49,8 @@ def test_golden_runner_reads_the_reference_without_converting_it(monkeypatch):
 
     def doc(slug):
         assert slug == "scan", "the reference document must not be converted"
-        return SimpleNamespace(page=lambda number: pg, pdf_text=lambda number: "", shell=None)
+        return SimpleNamespace(page=lambda number: pg, pdf_text=lambda number: "", shell=None,
+                               page_map=None)
 
     golden.test_golden(SimpleNamespace(doc=doc), spec.id, 0)
 
@@ -109,11 +110,12 @@ def test_corpus_cache_separates_ocr_availability(monkeypatch):
     from corpus import Corpus
 
     monkeypatch.setattr("corpus.make_runner", lambda mode: None)
-    without_ocr = Corpus._key("scan")
+    corpus = Corpus(quick=False)
+    without_ocr = corpus._key("scan")
     monkeypatch.setattr("corpus.make_runner", lambda mode: object())
-    assert Corpus._key("scan") != without_ocr
+    assert corpus._key("scan") != without_ocr
     monkeypatch.setattr("corpus.make_runner", lambda mode: None)
-    assert Corpus._key("scan") == without_ocr
+    assert corpus._key("scan") == without_ocr
 
 
 @pytest.mark.parametrize("digital_warnings", [0, 1, 2])
