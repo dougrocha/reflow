@@ -39,7 +39,8 @@ def test_shell_has_one_h1_lang_and_page_markers(tmp_path):
     chunk = (tmp_path / "chunks/0001.html").read_text()
     assert '<p class="title">Cover title</p>' in strip_nodes(chunk)
     assert "Text &lt;with&gt; &amp; markup" in index
-    assert 'id="p1"' in index and 'id="p2"' in index
+    assert 'id="p1"' in index
+    assert 'id="p2"' in (tmp_path / "chunks/0002.html").read_text()
     assert "Page 1</p>" not in index  # artifacts aren't rendered as content
     assert "View original page 1" in index
 
@@ -77,16 +78,35 @@ def test_english_slash_heading_and_unconfirmed_translation_are_untagged(tmp_path
 def test_chunks_split_at_sections_and_stay_valid_pages(tmp_path, monkeypatch):
     monkeypatch.setattr(render, "MIN_BYTES", 10)
     doc = doc_with([Node(Role.H2, page=1, text="One"), Node(Role.P, page=1, text="a"),
-                    Node(Role.H2, page=2, text="Two"), Node(Role.P, page=2, text="b")])
+                    Node(Role.H2, page=2, text="Two"), Node(Role.P, page=2, text="b"),
+                    Node(Role.H2, page=3, text="Three"), Node(Role.P, page=3, text="c"),
+                    Node(Role.H2, page=4, text="Four"), Node(Role.P, page=4, text="d")], pages=4)
     summary, index = write(tmp_path, doc)
-    assert summary["chunks"] == 2
+    assert summary["chunks"] == 4
     chunk2 = (tmp_path / "chunks" / "0002.html").read_text()
     assert len(re.findall(r"<h1[ >]", chunk2)) == 1
     assert '<div class="chunk-content">' in chunk2
     assert 'href="chunks/0002.html"' in index  # no-JS link to the standalone page
     toc = json.loads((tmp_path / "toc.json").read_text())
     assert [(e["text"], e["href"].split("#")[0]) for e in toc] == [
-        ("One", "chunks/0001.html"), ("Two", "chunks/0002.html")]
+        ("One", "chunks/0001.html"), ("Two", "chunks/0002.html"),
+        ("Three", "chunks/0003.html"), ("Four", "chunks/0004.html")]
+
+
+def test_first_chunks_load_one_page_at_a_time(tmp_path):
+    doc = doc_with([Node(Role.P, page=1, text="First page"),
+                    Node(Role.P, page=2, text="Second page"),
+                    Node(Role.P, page=3, text="Third page"),
+                    Node(Role.P, page=4, text="Fourth page")], pages=4)
+    _, index = write(tmp_path, doc)
+    manifest = json.loads((tmp_path / "manifest.json").read_text())
+    assert [(c["first"], c["last"]) for c in manifest["chunks"]] == [(1, 1), (2, 2), (3, 4)]
+    assert "First page" in index
+    assert "Second page" not in index
+    chunk = (tmp_path / "chunks/0002.html").read_text()
+    assert "Second page" in chunk
+    later = (tmp_path / "chunks/0003.html").read_text()
+    assert "Third page" in later and "Fourth page" in later
 
 
 def test_lists_use_native_numbering(tmp_path):
@@ -238,9 +258,11 @@ def test_list_continued_on_the_next_page_renders_on_that_page(tmp_path):
         item = SimpleNamespace(enumerated=True, marker=marker, parent=parent)
         _add_list_item(nodes, item, page, None, text)
     _, index = write(tmp_path, doc_with(nodes, pages=2))
-    page2 = index[index.index('data-page="2"'):]
+    chunk2 = (tmp_path / "chunks/0002.html").read_text()
+    page2 = chunk2[chunk2.index('data-page="2"'):]
     assert "Tenth item" in page2 and '<ol start="10"' in page2
-    assert "Tenth item" not in index[:index.index('data-page="2"')]
+    assert "Tenth item" not in index
+    assert "Ninth item" in index
 
 
 def test_manifest_lists_pages_chunks_and_contents(tmp_path):
@@ -255,8 +277,10 @@ def test_manifest_lists_pages_chunks_and_contents(tmp_path):
     # Page 2 has label "1" (matches default), so it should NOT be in pages dict
     # (or only if it has other overrides like different size or image)
     assert m["pageSize"] == [612, 792]  # most common size
-    assert m["chunks"] == [{"href": "chunks/0001.html", "first": 1, "last": 2,
-                            "heading": "Overview"}]
+    assert m["chunks"] == [{"href": "chunks/0001.html", "first": 1, "last": 1,
+                            "heading": "Overview"},
+                           {"href": "chunks/0002.html", "first": 2, "last": 2,
+                            "heading": None}]
     assert m["toc"][0]["text"] == "Overview" and m["toc"][0]["page"] == 1
 
     assert m["labelOffset"] == -1 and m["images"] is True  # page 2 prints "1"
