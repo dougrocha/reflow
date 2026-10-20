@@ -11,10 +11,8 @@
       "Head of household—$23,625."
     ]}},
     {"same_block": [["No tax on tips.", "You may be eligible to take a deduction for qualified tips paid to you in 2025"]]},
-    {"xfail": "Bold run-in lead-ins are promoted to headings: 'Trump account and new Form 4547.' and 'Main home was in the United States.' are sentences that continue in the paragraph after the heading.",
-     "not_heading": ["Trump account and new Form", "Main home was in the United"]},
+    {"not_heading": ["Trump account and new Form", "Main home was in the United"]},
     {"contains": ["Standard deduction amount increased.", "Enhanced deduction for seniors."]},
-    {"xfail": "The car loan bullet is 'No tax on car loan interest.' alone in the list; its body 'If you paid or accrued qualified passenger vehicle loan interest...' is a separate paragraph after the list.",
-     "same_block": [["No tax on car loan interest.", "If you paid or accrued qualified passenger vehicle loan interest"]]}
+    {"same_block": [["No tax on car loan interest.", "If you paid or accrued qualified passenger vehicle loan interest"]]}
   ]
 }
