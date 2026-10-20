@@ -1512,9 +1512,18 @@ def _stacked_block(above: Sequence[BBox | None], below: Sequence[BBox | None]) -
     split = min(box[1] for box in b)
     if abs(max(box[3] for box in b) - end) > 0.01:
         return False
-    return any(abs(box[3] - split) <= 0.01
-               and sum(box[0] <= part[0] + 0.01 and box[2] >= part[2] - 0.01
-                       for part in b) >= 2 for box in a)
+    # One record, not several: outside the spanning cell no rule may cut across the block.
+    # The cells beside it must run through the split (ResNet Table 1: the layer-name and
+    # output-size stubs). A ruled boundary there means separate records that merely sit
+    # beside a tall label or a merged heading (a ledger's category cell, a directory entry).
+    def spans(box: BBox) -> bool:
+        if abs(box[3] - split) > 0.01 or sum(
+                box[0] <= part[0] + 0.01 and box[2] >= part[2] - 0.01 for part in b) < 2:
+            return False
+        beside = [o for o in a if o[2] <= box[0] + 0.01 or o[0] >= box[2] - 0.01]
+        return bool(beside) and all(o[3] >= end - 0.01 for o in beside) \
+            and len(beside) == len(a) - 1
+    return any(spans(box) for box in a)
 
 
 def _join_block_rows(rows: list[list[str | None]], grid: list[list[BBox | None]]
