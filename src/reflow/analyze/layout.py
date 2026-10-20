@@ -2130,12 +2130,15 @@ def _continues(block: Block, nxt: Block) -> bool:
 RUN_IN_GAP = 1.5
 
 
-def _same_column_run(lead: Line, text: Line) -> bool:
-    """Whether `text` goes on from `lead` without a column gutter between them: it sits under the
-    phrase (horizontal overlap, the next line of the same column) or starts right after its end
-    (a gap under RUN_IN_GAP font sizes). Text far to the right is another column's."""
+def _runs_in(block: Block, nxt: Block, blocks: list[Block]) -> bool:
+    """Whether the regular text of `nxt` goes on from the bold phrase that ends `block`, with no
+    column gutter between them. It starts right after the phrase on its line (a gap under
+    RUN_IN_GAP font sizes), or it is the next line of the same column, which proves a lead-in
+    only when the phrase runs to the column's edge and wraps ("Trump account and new Form" /
+    "4547. Recent ..."). A short bold line with body text under it is a heading."""
+    lead, text = block.lines[-1], nxt.first
     if text.x0 < lead.x1 and lead.x0 < text.x1:
-        return True
+        return _fills_line(block, blocks)
     return -0.5 * lead.size <= text.x0 - lead.x1 <= RUN_IN_GAP * lead.size
 
 
@@ -2158,7 +2161,7 @@ def _is_fragment(block: Block, blocks: list[Block]) -> str | None:
     if (block.bold and not nxt.bold and nxt.first.size == last.size
             and not block.text.rstrip().endswith(TERMINAL)
             and nxt.first.top <= last.bottom - 0.1 * last.size
-            and _same_column_run(last, nxt.first)):
+            and _runs_in(block, nxt, blocks)):
         return "regular text continues on the same baseline: a run-in lead, not a heading"
     if not _continues(block, nxt):
         return None
