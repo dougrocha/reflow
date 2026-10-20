@@ -117,6 +117,17 @@ def test_heading_levels_never_skip(tmp_path):
     assert [n.role for n in nodes if n.role.startswith("h")] == [Role.H1, Role.H2]
 
 
+def test_centered_capital_heading_lines_with_open_leading_stay_together(tmp_path):
+    nodes = layout(tmp_path, [[
+        (154, 100, 9, "TITLE II. COMMENCING AN ACTION; SERVICE OF PROCESS,", "B"),
+        (211, 111, 9, "PLEADINGS, MOTIONS, AND ORDERS", "B"),
+    ]])
+    headings = [n for n in nodes if n.role.startswith("h")]
+    assert len(headings) == 1
+    assert headings[0].text == (
+        "TITLE II. COMMENCING AN ACTION; SERVICE OF PROCESS, PLEADINGS, MOTIONS, AND ORDERS")
+
+
 def test_metadata_title_leaves_content_headings_below_h1(tmp_path):
     nodes = layout(tmp_path, [[(72, 60, 24, "Cover text", "B"), body(100, "Text.")]])
     assert choose_title(nodes, "Annual Report 2025") == "Annual Report 2025"
@@ -1206,6 +1217,17 @@ def test_legal_enumerations_nest_by_level(tmp_path):
     assert [c.attrs["marker"] for c in sub_b.children] == ["(i)"]
 
 
+def test_uppercase_legal_label_can_lead_lowercase_roman_subitems(tmp_path):
+    nodes = layout(tmp_path, [[
+        (165, 100, 9, "(1) Appointing Class Counsel. A court must consider:"),
+        (183, 112, 9, "(A) must consider:"),
+        (201, 124, 9, "(i) the work counsel has done in identifying potential claims;"),
+    ]])
+    items = _li_nodes(nodes)
+    assert [item.attrs["marker"] for item in items] == ["(1)", "(A)", "(i)"]
+    assert items[1].children[0].children[0].attrs["marker"] == "(i)"
+
+
 def _li_nodes(nodes):
     found = []
     for n in nodes:
@@ -1450,6 +1472,16 @@ def test_a_lone_legal_label_is_an_item_in_a_legal_text(tmp_path):
     # the same label in a text with no legal items stays a paragraph
     nodes = layout(tmp_path, [[body(100, "A paragraph that stands alone."), *lone]])
     assert [n.role for n in nodes] == [Role.P, Role.P]
+
+
+def test_a_wrapping_roman_legal_item_at_page_start_keeps_its_label(tmp_path):
+    nodes = layout(tmp_path, [[
+        body(100, "(ii) are satisfied if, during the stated period, process was delivered or mailed"),
+        body(112, "to the United States attorney, the Attorney General, or the agency."),
+    ]])
+    items = _li_nodes(nodes)
+    assert len(items) == 1
+    assert items[0].attrs["marker"] == "(ii)"
 
 
 def test_a_worksheet_answer_stays_with_its_lettered_row(tmp_path):
