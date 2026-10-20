@@ -576,7 +576,7 @@ For the human (defaults in parentheses apply until answered):
 From #72: Q1 restricted PDFs (refuse, exit 3, `REFUSE_RESTRICTED` is the switch); Q2 OCR tools
 (skip with a reason; `scan-1` xfail stays until installed); Q3 Docling OCR (no; a `Runner`
 slot); Q4 device/remote alt text (`Options.device` stays `"cuda"` until U14 flips it); Q5 srcset
-(decided in U33: 800 px plus one 1600 px width, the 1600 px width skipped past 300 pages;
+(decided in U33: 800 px plus one 1200 px width, the 1200 px width skipped past 300 pages;
 see "Page image widths" below); Q6 one corpus list (not touched); Q7 OCR fixture
 (`samples/scan.pdf`).
 
@@ -596,21 +596,25 @@ pass identically, and merge so U18b, U18c and wave 2 can start in their own work
 
 ## Page image widths (U33, issue #62, open question 5 of #72)
 
-Decision: write the default 800 px image (`pages/NNNN.webp`) and one high-DPI width, 1600 px
-(`pages/NNNN-1600.webp`), and serve both with `srcset` and `sizes`. The original-page card is
+Decision: write the default 800 px image (`pages/NNNN.webp`) and one high-DPI width, 1200 px
+(`pages/NNNN-1200.webp`), and serve both with `srcset` and `sizes`. The original-page card is
 up to 64 rem (1024 px) wide, so at a device pixel ratio of 2 the 800 px image was scaled up
-2.6x. Rejected: three or more widths (the storage grows with each and 1600 px already covers a
-2x screen at the card's width); AVIF (not measured here; it would add a
+1.28x, and sharper than that only with more pixels. The viewer's `sizes` top out near 1024 CSS
+px and these are a secondary "view original" surface, so 1200 px (1x fully covered, visibly
+sharper at 2x, 2.25x the pixels of 800 px) was chosen over 1600 px (4x the pixels, 3.7x the
+bytes on the test document). Rejected: 1600 px, and three or more widths (the storage grows
+with each); AVIF (not measured here; it would add a
 third file format to every viewer); rendering on demand (needs a server the static site does not have).
 
-Storage: the large width costs more than the 2.7x estimated in #72. Measured on
-`samples/p17.pdf` (142 pages): 17.5 MB at 800 px alone, 64.3 MB with both widths (3.7x; the
-1600 px images average 330 KB against 123 KB). So the large width is bounded by length:
+Storage: the estimate in #72 was 2.7x. Measured on `samples/p17.pdf` (142 pages): 17,522,918
+bytes at 800 px alone, 49,837,822 with both widths (2.84x; the 1200 px images average 228 KB
+against 123 KB). At 1600 px it was 64,307,000 (3.7x). The large width is still bounded by length:
 
 - `LARGE_WIDTH_MAX_PAGES = 300` in `render/pages.py`. A document with more pages gets the first
-  width only (`widths_for`), about 100 MB of large images at the limit.
+  width only (`widths_for`), about 68 MB of large images at the limit. The CLI summary says so when it happens:
+  `Page images: 800 px only (document over 300 pages; --srcset-max-pages to change)`.
 - `reflow convert --srcset-max-pages N` changes the limit (0 = no limit);
-  `--page-widths 800,1600` sets the widths themselves (a single width turns srcset off).
+  `--page-widths 800,1200` sets the widths themselves (a single width turns srcset off).
 - `manifest.json` carries `imageWidths`, the widths actually written, so every viewer builds the
   same `srcset` and a skipped width is never requested. Absent (older output): one image.
 - The first width keeps the plain `NNNN.webp` name, so existing links and viewers still work.

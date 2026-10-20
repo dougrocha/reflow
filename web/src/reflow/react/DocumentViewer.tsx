@@ -57,7 +57,7 @@ type SourceView = { page: number; nodeId: string; text: string; region: SourceRe
 type SwitchIntent = { say?: string; focusBack?: boolean; focusHeading?: boolean };
 
 // The original-page card is at most 64rem wide (see PageCard) and never wider than the window;
-// with the widths in srcset this picks the 1600 px image on a 2x screen.
+// with the widths in srcset this picks the 1200 px image on a 2x screen.
 const PAGE_IMAGE_SIZES = "min(64rem, 100vw)";
 // Outline depth shown in the contents.
 const OUTLINE_DEPTH = 3;

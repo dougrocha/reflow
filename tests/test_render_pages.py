@@ -55,11 +55,11 @@ def test_extra_widths_write_suffixed_files_and_keep_the_base_name(mixed_pdf, tmp
         "0001-400.webp", "0001.webp", "0002-400.webp", "0002.webp"]
     with Image.open(out / "0001.webp") as small, Image.open(out / "0001-400.webp") as big:
         assert (small.width, big.width) == (200, 400)
-    assert page_filename(7) == "0007.webp" and page_filename(7, 1600) == "0007-1600.webp"
+    assert page_filename(7) == "0007.webp" and page_filename(7, 1200) == "0007-1200.webp"
 
 
 def test_large_width_is_skipped_past_the_page_threshold():
-    assert widths_for(PAGE_WIDTHS, 10) == PAGE_WIDTHS == (800, 1600)
+    assert widths_for(PAGE_WIDTHS, 10) == PAGE_WIDTHS == (800, 1200)
     assert widths_for(PAGE_WIDTHS, LARGE_WIDTH_MAX_PAGES) == PAGE_WIDTHS
     assert widths_for(PAGE_WIDTHS, LARGE_WIDTH_MAX_PAGES + 1) == (800,)
     assert widths_for(PAGE_WIDTHS, 5000, max_pages=0) == PAGE_WIDTHS  # 0: no limit
