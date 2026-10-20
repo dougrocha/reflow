@@ -1,8 +1,10 @@
 "use client";
 
 import { useRef, useState, type ReactNode } from "react";
-import { cn } from "@/lib/utils";
-import { toggleVariants } from "@/components/ui/toggle-variants";
+
+// One segment of the group. Written out whole, not composed from the ui toggle's variants and
+// merged: nothing overrides anything, and the first load carries no class merger.
+const SEGMENT = "group/toggle inline-flex h-8 min-w-8 shrink-0 items-center justify-center gap-1 rounded-none border border-l-0 border-input bg-transparent px-2 text-sm font-medium whitespace-nowrap transition-all outline-none first:rounded-l-lg first:border-l last:rounded-r-lg hover:bg-muted hover:text-foreground focus:z-10 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 aria-pressed:bg-muted [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4";
 
 export type ViewModeOption<T extends string> = {
   value: T;
@@ -44,8 +46,7 @@ export function ViewModeToggle<T extends string>({
                 ref={(element) => { if (element) buttons.current.set(o.value, element); else buttons.current.delete(o.value); }}
                 tabIndex={o.value === focused ? 0 : -1}
                 onFocus={() => setFocused(o.value)} onClick={() => onChange(o.value)}
-                className={cn(toggleVariants({ variant: "outline", size: "default" }),
-                  "shrink-0 rounded-none border-l-0 px-2 first:rounded-l-lg first:border-l last:rounded-r-lg focus:z-10")}>
+                className={SEGMENT}>
           {o.icon}
           {o.shortLabel ? (
             <>

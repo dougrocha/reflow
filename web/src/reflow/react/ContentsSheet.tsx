@@ -5,7 +5,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 
 /**
  * The contents panel on narrow screens: a sheet from the left. It is loaded on demand (the
- * viewer imports it with next/dynamic the first time it opens), so Base UI's dialog code is
+ * viewer imports it with React.lazy the first time it opens), so Base UI's dialog code is
  * not part of the viewer's first load. The trigger is the viewer's own button, not a
  * SheetTrigger, so it exists before this module does; `finalFocus` says where focus goes on
  * close (Base UI's default, true, is the previously focused element: that button).
