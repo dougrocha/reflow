@@ -727,6 +727,57 @@ def _watermarks(pages: list[PageContent]) -> dict[int, str]:
     return marks
 
 
+def _margin_number_ids(page: PageContent) -> set[int]:
+    """Isolated numbering columns, including single glyphs misread by OCR.
+
+    A run must span the page beside body text, with a clear gutter and consecutive
+    numbers or repeated rotated OCR fragments. Table cells and labels attached to their
+    text are content.
+    """
+    found: set[int] = set()
+    for left in (True, False):
+        candidates = []
+        for line in page.lines:
+            text = line.text.strip()
+            short = text.isalnum() and len(text) <= 3
+            narrow = line.x1 - line.x0 <= max(18, 2 * line.size)
+            edge = line.x1 <= page.width * 0.15 if left else line.x0 >= page.width * 0.85
+            if narrow and edge and (short or line.ocr and line.rotated):
+                candidates.append(line)
+        columns: list[list[Line]] = []
+        for line in sorted(candidates, key=lambda l: l.x1 if left else l.x0):
+            anchor = line.x1 if left else line.x0
+            if (columns and abs(anchor - median(l.x1 if left else l.x0 for l in columns[-1]))
+                    <= max(8, line.size)):
+                columns[-1].append(line)
+            else:
+                columns.append([line])
+        for column in columns:
+            column.sort(key=lambda l: l.top)
+            top, bottom = column[0].top, max(l.bottom for l in column)
+            size = median(l.size for l in column)
+            if len(column) < 6 or bottom - top < page.height * 0.3:
+                continue
+            numbers = [int(l.text.strip()) for l in column if l.text.strip().isdecimal()]
+            rotated_ocr = (len(column) >= 8 and all(l.ocr for l in column)
+                           and sum(l.rotated for l in column) >= len(column) / 2)
+            if not rotated_ocr and sum(b == a + 1 for a, b in zip(numbers, numbers[1:])) < 3:
+                continue
+            x0, x1 = min(l.x0 for l in column), max(l.x1 for l in column)
+            content = [l for l in page.lines if l.bottom >= top and l.top <= bottom
+                       and l.x1 - l.x0 >= page.width * 0.25]
+            if not content:
+                continue
+            gap = min(l.x0 for l in content) - x1 if left else x0 - max(l.x1 for l in content)
+            if gap < size:
+                continue
+            if any(d.rules >= MIN_RULED_RULES and d.bbox[0] <= x0 and d.bbox[2] >= x1
+                   and d.bbox[1] <= top and d.bbox[3] >= bottom for d in page.drawings):
+                continue
+            found.update(id(l) for l in column)
+    return found
+
+
 def artifact_reasons(pages: list[PageContent], body: float | None = None) -> dict[int, str]:
     """id(Line) → why the line is dropped: running header/footer, page number, rotated or
     no letters or digits (see find_artifacts for the rules).
@@ -760,8 +811,11 @@ def artifact_reasons(pages: list[PageContent], body: float | None = None) -> dic
     numbers = _page_number_ids(pages, running)
     reasons: dict[int, str] = {}
     for page in pages:
+        margin_numbers = _margin_number_ids(page)
         for line in page.lines:
-            if id(line) in stamps:
+            if id(line) in margin_numbers:
+                reasons[id(line)] = "margin line numbering"
+            elif id(line) in stamps:
                 reasons[id(line)] = "rotated text (margin stamp)"
             elif not any(ch.isalnum() for ch in line.text):
                 reasons[id(line)] = "rule or icon, no letters or digits"  # "____", "!"
