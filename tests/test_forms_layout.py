@@ -116,6 +116,23 @@ def test_tooltip_names_a_control_before_its_bound_printed_label():
     assert node.attrs["label"] == "tooltip"
 
 
+def test_stacked_field_label_does_not_absorb_the_bold_paragraph_above_it():
+    continuation = Line(1, (36, 126, 210, 138),
+                        "attach hearing evidence to this application.", 8.5, True, False,
+                        "Arial-Bold")
+    section = Line(1, (36, 140, 225, 153),
+                   "1. APPLICANT INFORMATION - PLEASE PRINT", 8.5, True, False,
+                   "Arial-Bold")
+    label = Line(1, (36, 154, 273, 162),
+                 "NAME OF APPLICANT (LAST, FIRST, MIDDLE INITIAL)", 6, False, False,
+                 "Arial-Italic")
+    widget = Widget(1, 0, "text", (36, 160, 386, 172), name="applicant")
+
+    [node] = _plan([widget], [continuation, section, label]).flow
+
+    assert node.text == label.text
+
+
 @pytest.mark.parametrize("tooltip", ["f1_03", "form[0].f1_03[0]", "123", "12 34"])
 def test_internal_tooltips_fall_back_to_printed_labels(tooltip):
     label = _line("City", (72, 90, 130, 100))
