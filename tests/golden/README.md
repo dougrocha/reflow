@@ -62,15 +62,22 @@ same state as `XPASS`.
 
 Assertions with no `xfail` key must pass. A failing one is a regression.
 
+An assertion with `"xfail_without_ocr": "reason"` is a strict xfail only when
+`reflow.ingest.ocr.make_runner("auto")` returns no runner. With OCR available, it must pass.
+Both pytest and `report.py` use this rule. The scan's recall, text-presence and label-order
+checks use it; its heading and list defects remain unconditional strict xfails.
+
 Failures in the converter are not the only failures: a missing page, a conversion error or
 a bad snippet in a spec all fail as errors, because xfail only accepts assertion failures.
 
 ## Conversions are cached
 
-Each document is converted once per code and PDF version, into
+Each document is converted once per code version, PDF version and OCR availability, into
 `.pytest_cache/reflow-golden/<doc>/<hash>/`. The hash covers every file under `src/reflow`
-(code, rendering templates and viewer assets) and the PDF bytes. A run with unchanged code
-reuses that output. Only the documents whose pages are selected are converted.
+(code, rendering templates and viewer assets), the PDF bytes and OCR runner availability.
+A run with unchanged inputs reuses that output. Changing OCR availability invalidates the
+cache so a textless conversion cannot satisfy an OCR-enabled run, or vice versa. Only the
+documents whose pages are selected are converted.
 
 Conversions run without page images (`--no-page-images`), which changes nothing in the
 transcript.
