@@ -2265,7 +2265,10 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
     if CALLOUT_LABEL.match(text.strip()):
         return None, "a callout label (TIP, CAUTION...): a note, not a heading"
     if fragments and (why := _is_fragment(block, blocks)) is not None:
-        return None, why
+        display_title = (block.bold and 1 < len(block.lines) <= 3
+                         and block.size >= 2 * body and len(text) <= HEADING_MAX_CHARS)
+        if not display_title:
+            return None, why
     if DOT_LEADER.search(text):
         return None, "dot leaders: an index or table of contents entry"
     if CAPTION_BLOCK.match(text.lstrip()) or CAPTION_TITLE.match(text.lstrip()):
@@ -2417,6 +2420,11 @@ def join_wrapped_headings(blocks: list[Block], body: float,
     i = 0
     while i < len(blocks) - 1:
         top, nxt = blocks[i], blocks[i + 1]
+        if i + 2 < len(blocks):
+            continuation = blocks[i + 2]
+            if _wraps_around_overlay(top, nxt, continuation, body, blocks, ruled):
+                blocks[i:i + 3] = [Block(top.lines + continuation.lines, why=top.why), nxt]
+                continue
         if _numeral_joins(top, nxt, body, blocks, ruled):
             blocks[i:i + 2] = [Block(top.lines + nxt.lines, why=top.why)]
             continue  # the joined block may take another line
@@ -2428,6 +2436,25 @@ def join_wrapped_headings(blocks: list[Block], body: float,
             continue  # the joined block may take another line
         i += 1
     return blocks
+
+
+def _wraps_around_overlay(top: Block, overlay: Block, continuation: Block, body: float,
+                          blocks: list[Block], ruled: Sequence[BBox]) -> bool:
+    """Keep a display heading together when a small, right-aligned label overlaps its wrap."""
+    return (
+        bool(_heading_style(top, body, blocks, ruled, False)[0])
+        and _continues(top, continuation)
+        and continuation.size == top.size
+        and continuation.bold == top.bold
+        and continuation.first.text.strip()[:1].islower()
+        and abs(continuation.first.x0 - top.first.x0) <= 3
+        and len(overlay.lines) <= 2
+        and overlay.text.isupper()
+        and len(overlay.text.split()) <= 3
+        and overlay.size <= 0.6 * top.size
+        and overlay.first.x0 > top.first.x0 + (top.bbox[2] - top.bbox[0]) / 2
+        and min(top.bbox[3], overlay.bbox[3]) > max(top.bbox[1], overlay.bbox[1])
+    )
 
 
 HEADING_ROLES = [Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6]
