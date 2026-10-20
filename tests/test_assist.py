@@ -279,10 +279,16 @@ def no_gpu(monkeypatch):
         monkeypatch.setattr(mps, "is_available", lambda: False)
 
 
-def test_auto_device_resolves_to_cpu_without_a_gpu(monkeypatch):
+def test_auto_device_resolves_to_cpu_and_named_gpu_fails_without_one(tmp_path, monkeypatch):
     from reflow.run import Options, resolve_device
     no_gpu(monkeypatch)
-    assert [resolve_device(d) for d in ("auto", "cuda", "mps", "cpu")] == ["cpu"] * 4
+    assert [resolve_device(d) for d in ("auto", "cpu")] == ["cpu"] * 2
+    for named in ("cuda", "mps"):
+        with pytest.raises(ValueError, match=f"{named.upper()} requested but not available"):
+            resolve_device(named)
+    with pytest.raises(ValueError, match="use --device auto or --device cpu"):
+        convert(tmp_path / "missing.pdf", tmp_path / "out", engine="hybrid", device="cuda")
+    assert not (tmp_path / "out").exists()
     opts = Options(engine="hybrid")
     assert (opts.device_requested, opts.device) == ("auto", "cpu")
     assert Options().device == "auto"          # no model: torch is never consulted
@@ -314,3 +320,62 @@ def test_local_alt_text_and_assist_run_end_to_end_without_cuda(tmp_path, monkeyp
     provider.generate = lambda *a: ('{"kind": "photo", "decorative": false, "alt": "A tree.", '
                                     '"long_description": ""}', False)
     assert provider.describe(b"x", "image/png", enrich.FigureContext(1, "", "", "")).alt == "A tree."
+
+
+def test_cpu_out_of_memory_leaves_the_figure_for_review_and_other_errors_propagate(tmp_path, monkeypatch):
+    no_gpu(monkeypatch)
+    provider = enrich.make_provider("local", device="cpu")
+    monkeypatch.setattr(provider, "_load", lambda: (_Model(RuntimeError(
+        "[enforce fail] DefaultCPUAllocator: can't allocate memory: you tried to allocate 9 bytes")),
+        _Processor()))
+    with pytest.raises(ProviderError, match="out of memory on cpu"):
+        provider.generate(_png(), "s", "p", 8)
+    monkeypatch.setattr(provider, "_load", lambda: (_Model(RuntimeError("MPS backend out of memory")),
+                                                    _Processor()))
+    with pytest.raises(ProviderError):
+        provider.generate(_png(), "s", "p", 8)
+    monkeypatch.setattr(provider, "_load", lambda: (_Model(RuntimeError("shape mismatch")),
+                                                    _Processor()))
+    with pytest.raises(RuntimeError, match="shape mismatch"):
+        provider.generate(_png(), "s", "p", 8)
+
+    # In a conversion the oversized region fails alone and the run finishes.
+    real = enrich.make_provider
+
+    def make(name, **kw):
+        p = real(name, **kw)
+        if name == "local":
+            def boom(*a):
+                raise ProviderError("out of memory on cpu for this image")
+            p.generate = boom
+        return p
+
+    monkeypatch.setattr("reflow.convert.make_provider", make)
+    monkeypatch.setattr("reflow.ingest.make_runner", lambda _: FakeRunner("1234 #%&"))
+    pdf = make_pdf(tmp_path / "scan.pdf", ["scan"])
+    summary = convert(pdf, tmp_path / "out", assist="local", page_images=False)
+    assert summary.assist["failed"] == 1 and summary.assist["drafted"] == 0
+
+
+def _png():
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), "white").save(buf, "PNG")
+    return buf.getvalue()
+
+
+class _Encoded(dict):
+    def to(self, device):
+        return self
+
+
+class _Processor:
+    def apply_chat_template(self, *a, **kw):
+        return _Encoded(input_ids=[[1]])
+
+
+class _Model:
+    def __init__(self, error):
+        self.error = error
+
+    def generate(self, **kw):
+        raise self.error
