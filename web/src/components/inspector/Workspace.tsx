@@ -7,6 +7,7 @@ import { WorkspaceHeader } from "@/components/app/workspace-header";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import type { PageImageSet } from "@/reflow/core";
 import { usePersisted } from "@/lib/storage";
 import { inspectUrl } from "@/lib/review";
 import { styleFor, type InspectNode, type InspectTrace, type ReviewBar } from "@/lib/inspect";
@@ -58,7 +59,7 @@ export type WorkspaceProps = {
   pageText: string;
   width: number;
   height: number;
-  image: string;
+  image: PageImageSet;
   nodes: InspectNode[];
   trace: InspectTrace | null;
   selectedId: string | null;

@@ -538,7 +538,7 @@ builds its own state (one representation twice across a boundary). B's `Options.
   `TagWitness` never spawning its own.
 - We accept re-reading `page_info` for OCR'd pages (a few ms each, under the lock) so the hybrid
   router and `audit` see the working copy's truth; the `ocr-page` fact keeps the history.
-- We accept `Options.page_widths` existing from U18 with no flag until U33, so U33 adds a flag
+- We accepted `Options.page_widths` existing from U18 with no flag until U33, so U33 added a flag
   and one `render_pages` argument without re-threading a parameter.
 - We accept U21 and U22 each adding one line to `structure.finish` (two files, not one) because
   the post-pass order is knowledge that must live somewhere, and a dependency-declaring registry
@@ -576,7 +576,8 @@ For the human (defaults in parentheses apply until answered):
 From #72: Q1 restricted PDFs (refuse, exit 3, `REFUSE_RESTRICTED` is the switch); Q2 OCR tools
 (skip with a reason; `scan-1` xfail stays until installed); Q3 Docling OCR (no; a `Runner`
 slot); Q4 device/remote alt text (`Options.device` stays `"cuda"` until U14 flips it); Q5 srcset
-(U33 ships 800 and 1600 and reports storage); Q6 one corpus list (not touched); Q7 OCR fixture
+(decided in U33: 800 px plus one 1600 px width, the 1600 px width skipped past 300 pages;
+see "Page image widths" below); Q6 one corpus list (not touched); Q7 OCR fixture
 (`samples/scan.pdf`).
 
 Risks: `test_a_failed_conversion_keeps_the_previous_output` monkeypatches
@@ -591,3 +592,27 @@ U18a: create `run.py`, move today's `_convert` body into `prepare`/`build`/`witn
 `describe`/`publish` with no behaviour change beyond the four one-line wirings (sidecars, digest,
 row headers, review from the ledger), make the fast suite and golden `-k "fw9 or resnet or p17"`
 pass identically, and merge so U18b, U18c and wave 2 can start in their own worktrees.
+
+
+## Page image widths (U33, issue #62, open question 5 of #72)
+
+Decision: write the default 800 px image (`pages/NNNN.webp`) and one high-DPI width, 1600 px
+(`pages/NNNN-1600.webp`), and serve both with `srcset` and `sizes`. The original-page card is
+up to 64 rem (1024 px) wide, so at a device pixel ratio of 2 the 800 px image was scaled up
+2.6x. Rejected: three or more widths (the storage grows with each and 1600 px already covers a
+2x screen at the card's width); AVIF (not measured here; it would add a
+third file format to every viewer); rendering on demand (needs a server the static site does not have).
+
+Storage: the large width costs more than the 2.7x estimated in #72. Measured on
+`samples/p17.pdf` (142 pages): 17.5 MB at 800 px alone, 64.3 MB with both widths (3.7x; the
+1600 px images average 330 KB against 123 KB). So the large width is bounded by length:
+
+- `LARGE_WIDTH_MAX_PAGES = 300` in `render/pages.py`. A document with more pages gets the first
+  width only (`widths_for`), about 100 MB of large images at the limit.
+- `reflow convert --srcset-max-pages N` changes the limit (0 = no limit);
+  `--page-widths 800,1600` sets the widths themselves (a single width turns srcset off).
+- `manifest.json` carries `imageWidths`, the widths actually written, so every viewer builds the
+  same `srcset` and a skipped width is never requested. Absent (older output): one image.
+- The first width keeps the plain `NNNN.webp` name, so existing links and viewers still work.
+  Every candidate URL carries the same `?v=<digest>` as the 800 px one (`pageImageSet` in
+  `web/src/reflow/core.ts`).
