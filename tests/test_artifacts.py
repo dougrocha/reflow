@@ -204,3 +204,75 @@ def test_pale_text_on_a_filled_banner_is_content():
     for page in pages:
         page.drawings = [banner]
     assert reason_of(pages, "Summary of the case") == [None] * 20
+
+
+def numbered_page(*, right=False, x0=None, table=False):
+    x0 = (570 if right else 36) if x0 is None else x0
+    labels = ["1", "2", "N", "4", "5", "6", "O", "8", "9", "10", "11", "18"]
+    numbers = [line(1, 120 + i * 40, text, x0=x0, width=12) for i, text in enumerate(labels)]
+    body = [line(1, 120 + i * 40, "The legislative text on this line.",
+                 x0=90, width=430) for i in range(len(labels))]
+    page = PageContent(1, WIDTH, HEIGHT, numbers + body, [])
+    if table:
+        page.drawings = [Drawing((30, 110, 600, 600), paths=4, rules=4)]
+    return page, numbers, body
+
+
+def test_margin_line_numbers_and_ocr_single_glyphs_are_artifacts_on_either_edge():
+    for right in (False, True):
+        page, numbers, body = numbered_page(right=right)
+        reasons = artifact_reasons([page], BODY)
+        assert [reasons.get(id(l)) for l in numbers] == ["margin line numbering"] * 12
+        assert [reasons.get(id(l)) for l in body] == [None] * 12
+
+
+def test_rotated_ocr_fragments_in_a_numbering_column_are_artifacts():
+    page, numbers, _ = numbered_page()
+    fragment = drawn(1, 210, "W N", x0=36, width=12, size=8, angle=math.pi / 2)
+    fragment.ocr = True
+    page.lines.append(fragment)
+    assert reason_of([page], "W N") == ["margin line numbering"]
+
+
+def test_an_ocr_margin_column_can_be_entirely_misread_as_rotated_letters():
+    page, numbers, body = numbered_page()
+    for i, number in enumerate(numbers):
+        number.text = ["N", "O", "W N", "gl"][i % 4]
+        number.ocr = True
+        number.rotated = True
+    reasons = artifact_reasons([page], BODY)
+    assert [reasons.get(id(l)) for l in numbers] == ["margin line numbering"] * 12
+    assert [reasons.get(id(l)) for l in body] == [None] * 12
+
+
+def test_short_numbers_inside_the_body_are_content():
+    page, numbers, _ = numbered_page(x0=300)
+    reasons = artifact_reasons([page], BODY)
+    assert [reasons.get(id(l)) for l in numbers] == [None] * 12
+
+
+def test_list_labels_close_to_their_text_are_content():
+    page, numbers, body = numbered_page(x0=72)
+    reasons = artifact_reasons([page], BODY)
+    assert [reasons.get(id(l)) for l in numbers + body] == [None] * 24
+
+
+def test_a_numbered_table_at_the_page_edge_is_content():
+    page, numbers, _ = numbered_page(table=True)
+    reasons = artifact_reasons([page], BODY)
+    assert [reasons.get(id(l)) for l in numbers] == [None] * 12
+
+
+def test_nonconsecutive_numeric_values_at_the_edge_are_content():
+    page, numbers, _ = numbered_page()
+    for i, number in enumerate(numbers):
+        number.text = str(100 + 5 * i)
+    reasons = artifact_reasons([page], BODY)
+    assert [reasons.get(id(l)) for l in numbers] == [None] * 12
+
+
+def test_a_short_number_run_does_not_make_an_artifact_column():
+    page, numbers, body = numbered_page()
+    page.lines = numbers[:4] + body
+    reasons = artifact_reasons([page], BODY)
+    assert [reasons.get(id(l)) for l in numbers[:4]] == [None] * 4

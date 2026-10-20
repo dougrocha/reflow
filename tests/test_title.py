@@ -106,3 +106,65 @@ def test_title_punctuation_does_not_count_against_the_letter_share():
     assert score(form, [])[1] is None
     garbage = Candidate(text="6'17 #i 5", origin="heading")
     assert score(garbage, [])[0] == 0.0
+
+
+@pytest.mark.parametrize("fragment", ["el", "I", "a."])
+def test_short_ocr_title_falls_back_to_the_next_good_heading(fragment):
+    noise = heading(fragment, 30)
+    noise.source = Source.OCR
+    choice = choose_title([noise, heading("Legislative amendments", 14, page=3)],
+                          None, None, "legislation")
+    assert (choice.text, choice.origin) == ("Legislative amendments", "heading")
+    assert any(c.text == fragment and "fewer than 3 letters" in reason
+               for c, reason in choice.rejected)
+
+
+def test_short_ocr_title_without_a_good_heading_falls_back_to_the_filename():
+    noise = heading("el", 30)
+    noise.source = Source.OCR
+    choice = choose_title([noise], None, None, "legislation")
+    assert (choice.text, choice.origin) == ("legislation", "filename")
+    assert [f.code for f in choice.facts] == ["title-suspect"]
+
+
+@pytest.mark.parametrize("text", ["AKey A", "8USINESS NAfvtE", "teU stories"])
+def test_ocr_word_shape_noise_cannot_be_the_title(text):
+    noise = heading(text, 30)
+    noise.source = Source.OCR
+    choice = choose_title([noise, heading("Annual Report", 14)], None, None, "file")
+    assert (choice.text, choice.origin) == ("Annual Report", "heading")
+
+
+def test_low_confidence_heading_cannot_be_the_title():
+    noise = heading("Recognized words", 30)
+    noise.source = Source.OCR
+    noise.confidence = 0.35
+    choice = choose_title([noise, heading("Annual Report", 14)], None, None, "file")
+    assert choice.text == "Annual Report"
+    assert any(c.text == noise.text and reason == "low-confidence heading"
+               for c, reason in choice.rejected)
+
+
+def test_bad_top_heading_does_not_hide_a_good_heading_on_the_same_page():
+    choice = choose_title([heading("6'17 #i 5", 30), heading("Annual Report", 14)],
+                          None, None, "file")
+    assert choice.text == "Annual Report"
+
+
+def test_a_short_born_digital_title_is_preserved():
+    assert choose_title([heading("AI")], None, None, "file").text == "AI"
+    assert choose_title([], "AI", None, "file").text == "AI"
+
+
+def test_corrupt_docling_title_falls_back_to_a_good_heading():
+    docling = heading("el", 1000)
+    docling.source = Source.OCR
+    choice = choose_title([docling, heading("Annual Report", 14)], None, None, "file")
+    assert (choice.text, choice.origin) == ("Annual Report", "heading")
+
+
+def test_repeated_secondary_headings_are_not_independent_title_agreement():
+    nodes = [heading("Annual Report", 20), heading("Report summary", 14, page=2),
+             heading("Report summary", 14, page=3)]
+    choice = choose_title(nodes, None, None, "file")
+    assert (choice.text, choice.origin) == ("Annual Report", "heading")
