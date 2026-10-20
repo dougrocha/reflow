@@ -116,6 +116,23 @@ def test_tooltip_names_a_control_before_its_bound_printed_label():
     assert node.attrs["label"] == "tooltip"
 
 
+def test_stacked_field_label_does_not_absorb_the_bold_paragraph_above_it():
+    continuation = Line(1, (36, 126, 210, 138),
+                        "attach hearing evidence to this application.", 8.5, True, False,
+                        "Arial-Bold")
+    section = Line(1, (36, 140, 225, 153),
+                   "1. APPLICANT INFORMATION - PLEASE PRINT", 8.5, True, False,
+                   "Arial-Bold")
+    label = Line(1, (36, 154, 273, 162),
+                 "NAME OF APPLICANT (LAST, FIRST, MIDDLE INITIAL)", 6, False, False,
+                 "Arial-Italic")
+    widget = Widget(1, 0, "text", (36, 160, 386, 172), name="applicant")
+
+    [node] = _plan([widget], [continuation, section, label]).flow
+
+    assert node.text == label.text
+
+
 @pytest.mark.parametrize("tooltip", ["f1_03", "form[0].f1_03[0]", "123", "12 34",
                                      "Text1", "TU3", "SSN"])
 def test_internal_tooltips_fall_back_to_printed_labels(tooltip):
@@ -162,6 +179,38 @@ def test_a_checkbox_can_take_its_long_printed_instruction_as_a_name_without_cons
     plan = _plan([widget], [line])
     assert plan.flow[0].attrs["aria"] == text
     assert plan.consumed == set()
+
+
+def test_checkbox_label_is_split_from_its_printed_marker():
+    line = _line("\uf06f Prescription drug", (72, 90, 180, 104))
+    widget = Widget(1, 0, "checkbox", (72, 92, 82, 102), name="option")
+
+    [node] = _plan([widget], [line]).flow
+
+    assert node.text == "Prescription drug"
+
+
+def test_inline_checkbox_options_bind_to_each_control_in_order():
+    line = _line("\uf06f Spouse \uf06f Relative \uf06f Attorney", (10, 90, 220, 104))
+    widgets = [Widget(1, i, "checkbox", (x, 92, x + 10, 102), name="relationship")
+               for i, x in enumerate((10, 90, 160))]
+
+    [group] = _plan(widgets, [line]).flow
+
+    assert [node.text for node in group.children] == ["Spouse", "Relative", "Attorney"]
+
+
+def test_same_row_group_question_wins_over_unrelated_prose_above():
+    prose = _line("Definitions and helpful information are at the end of this form.",
+                  (36, 134, 354, 150))
+    question = _line("What is your request or concern about?", (36, 159, 226, 174))
+    option = _line("\uf06f Prescription drug \uf06f Medical care", (244, 159, 444, 174))
+    widgets = [Widget(1, i, "checkbox", (x, 162, x + 10, 172), name="request")
+               for i, x in enumerate((244, 370))]
+
+    [group] = _plan(widgets, [prose, question, option]).flow
+
+    assert group.text == question.text
 
 
 @pytest.mark.parametrize("header_rows, rows, expected", [

@@ -4,7 +4,7 @@ import pikepdf
 from pikepdf import Dictionary, Name
 
 from conftest import make_text_pdf
-from reflow.extract import SOFT_HYPHEN, extract_pages
+from reflow.extract import SOFT_HYPHEN, _Char, _starts_new_line, extract_pages
 
 
 def lines_of(tmp_path, items):
@@ -37,6 +37,15 @@ def test_columns_side_by_side_are_separate_lines(tmp_path):
         (320, 100, 10, "Right column text"),
     ])
     assert sorted(l.text for l in lines) == ["Left column text", "Right column text"]
+
+
+def test_overlapping_run_that_restarts_left_at_display_size_starts_a_new_line():
+    logo = _Char("T", 570, 111, 581, 125, 14, True, False, "Univers-Bold",
+                 False, False, False, 1)
+    title = _Char("H", 35, 104, 63, 151, 39, True, False, "Univers-Bold",
+                  False, False, False, 2)
+
+    assert _starts_new_line([logo], title)
 
 
 def test_lines_at_different_heights_split(tmp_path):

@@ -130,6 +130,11 @@ TABLE_CAPTION = re.compile(r"^table\b", re.I)
 # A caption label with its title and no punctuation: "Table D-1 Requirements Verification"
 CAPTION_TITLE = re.compile(r"^(figure|fig\.|chart|exhibit|table)\s+[A-Z]{0,2}-?[0-9]+(-[0-9]+|-[A-Z])?\s+[A-Za-z]",
                            re.I)
+SECTION_HEADING = re.compile(r"^section\s+\d+\s*[-–—:]\s+\S", re.I)
+
+
+def is_section_heading(text: str | None) -> bool:
+    return bool(SECTION_HEADING.match((text or "").strip()))
 
 # Images smaller than this share of the page are decorations (bullets, rules, logos).
 MIN_FIGURE_AREA = 0.01
@@ -2326,7 +2331,10 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
     if CALLOUT_LABEL.match(text.strip()):
         return None, "a callout label (TIP, CAUTION...): a note, not a heading"
     if fragments and (why := _is_fragment(block, blocks)) is not None:
-        return None, why
+        display_title = (block.bold and 1 < len(block.lines) <= 3
+                         and block.size >= 2 * body and len(text) <= HEADING_MAX_CHARS)
+        if not display_title:
+            return None, why
     if DOT_LEADER.search(text):
         return None, "dot leaders: an index or table of contents entry"
     if CAPTION_BLOCK.match(text.lstrip()) or CAPTION_TITLE.match(text.lstrip()):
@@ -2478,6 +2486,11 @@ def join_wrapped_headings(blocks: list[Block], body: float,
     i = 0
     while i < len(blocks) - 1:
         top, nxt = blocks[i], blocks[i + 1]
+        if i + 2 < len(blocks):
+            continuation = blocks[i + 2]
+            if _wraps_around_overlay(top, nxt, continuation, body, blocks, ruled):
+                blocks[i:i + 3] = [Block(top.lines + continuation.lines, why=top.why), nxt]
+                continue
         if _numeral_joins(top, nxt, body, blocks, ruled):
             blocks[i:i + 2] = [Block(top.lines + nxt.lines, why=top.why)]
             continue  # the joined block may take another line
@@ -2489,6 +2502,25 @@ def join_wrapped_headings(blocks: list[Block], body: float,
             continue  # the joined block may take another line
         i += 1
     return blocks
+
+
+def _wraps_around_overlay(top: Block, overlay: Block, continuation: Block, body: float,
+                          blocks: list[Block], ruled: Sequence[BBox]) -> bool:
+    """Keep a display heading together when a small, right-aligned label overlaps its wrap."""
+    return (
+        bool(_heading_style(top, body, blocks, ruled, False)[0])
+        and _continues(top, continuation)
+        and continuation.size == top.size
+        and continuation.bold == top.bold
+        and continuation.first.text.strip()[:1].islower()
+        and abs(continuation.first.x0 - top.first.x0) <= 3
+        and len(overlay.lines) <= 2
+        and overlay.text.isupper()
+        and len(overlay.text.split()) <= 3
+        and overlay.size <= 0.6 * top.size
+        and overlay.first.x0 > top.first.x0 + (top.bbox[2] - top.bbox[0]) / 2
+        and min(top.bbox[3], overlay.bbox[3]) > max(top.bbox[1], overlay.bbox[1])
+    )
 
 
 HEADING_ROLES = [Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6]
@@ -2567,8 +2599,11 @@ def choose_title(nodes: list[Node], meta_title: str | None) -> str | None:
     if not headings:
         return None
     first_page = headings[0].page
-    title = max((n for n in headings if n.page == first_page),
-                key=lambda n: n.attrs.get("font_size", 0))
+    candidates = [n for n in headings if n.page == first_page
+                  and not is_section_heading(n.text)]
+    if not candidates:
+        return None
+    title = max(candidates, key=lambda n: n.attrs.get("font_size", 0))
     title.role = Role.H1
     fix_heading_levels(nodes)  # the headings under the title move up a level
     return title.text
@@ -3249,6 +3284,8 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
                     confidence=CONF_PARAGRAPH, source=source)
     if style:
         role = HEADING_ROLES[levels[style] - 1]
+        if role == Role.H1 and is_section_heading(text):
+            role = Role.H2
         conf = CONF_SIZE_HEADING if style[0] >= body * HEADING_SCALE else CONF_BOLD_HEADING
         why.append(f"heading: {heading_why}")
     elif block.item:

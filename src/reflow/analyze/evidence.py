@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
 from reflow.analyze import title
-from reflow.analyze.layout import fix_heading_levels
+from reflow.analyze.layout import fix_heading_levels, is_section_heading
 from reflow.model import BBox, Document, Fact, Node, Role, Source
 
 if TYPE_CHECKING:
@@ -136,6 +136,8 @@ def promote_title(nodes: list[Node], choice: title.TitleChoice) -> Node | None:
     None when no heading carries that text."""
     for node in nodes:
         if node.role in TITLE_ROLES and node.text and node.text.strip() == choice.text:
+            if is_section_heading(node.text):
+                return None
             node.role = Role.H1
             fix_heading_levels(nodes)
             return node
