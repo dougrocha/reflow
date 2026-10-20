@@ -70,6 +70,10 @@ AltTextOpt = Annotated[str, typer.Option(
     "--alt-text", help="none (default): figures without alt text are listed in review.json "
                        "for you to fix. local: also draft suggestions with an on-device "
                        "model (GPU, docling extra) for you to check.")]
+AssistOpt = Annotated[str, typer.Option(
+    "--assist", help="none (default) or local: draft missing figure alt text and transcribe "
+                     "hard scans/handwriting after OCR. All drafts are labelled and queued "
+                     "for review. Requires torch, transformers and a CUDA GPU.")]
 OcrOpt = Annotated[str, typer.Option(
     "--ocr", help=f"OCR for image-only pages: {', '.join(OCR_MODES)}. auto (default) runs "
                   "OCRmyPDF when it is installed and flags the pages otherwise; none never "
@@ -110,6 +114,10 @@ def report(summary: Summary, out_dir: Path, console: Console, err: Console) -> N
                       f"{a['failed']} failed")
     for e in s.alt_text_errors[:5]:
         err.print(f"[yellow]  {e}[/yellow]")
+    if s.assist:
+        a = s.assist
+        console.print(f"AI transcription ({a['provider']}): {a['drafted']} drafted, "
+                      f"{a['cached']} from cache, {a['failed']} failed (see review.json)")
     r = s.review
     if r["errors"] or r["warnings"]:
         errors = f"[red]{r['errors']} errors[/red]" if r["errors"] else "0 errors"
@@ -128,6 +136,7 @@ def convert(
     engine: EngineOpt = "heuristic",
     device: DeviceOpt = "cuda",
     alt_text: AltTextOpt = "none",
+    assist: AssistOpt = "none",
     ocr: OcrOpt = "auto",
     allow_restricted: AllowRestrictedOpt = False,
     jobs: JobsOpt = default_jobs(),
@@ -143,7 +152,7 @@ def convert(
                 progress.update(tasks[stage], completed=done, total=total)
 
             summary = run_convert(pdf, output, password=password, page_images=page_images,
-                                  engine=engine, device=device, alt_text=alt_text, ocr=ocr,
+                                  engine=engine, device=device, alt_text=alt_text, assist=assist, ocr=ocr,
                                   allow_restricted=allow_restricted, jobs=jobs,
                                   on_progress=update)
     except RestrictedPdf as e:
@@ -172,6 +181,7 @@ def convert_many_cmd(
     engine: EngineOpt = "heuristic",
     device: DeviceOpt = "cuda",
     alt_text: AltTextOpt = "none",
+    assist: AssistOpt = "none",
     ocr: OcrOpt = "auto",
 ) -> None:
     """Convert several PDFs at once on one shared process pool.
@@ -212,7 +222,7 @@ def convert_many_cmd(
                            on_start=lambda i: say("start", str(docs[i][1]), docs[i][0].name),
                            on_done=on_done, on_progress=on_progress,
                            page_images=page_images, engine=engine, device=device,
-                           alt_text=alt_text, ocr=ocr)
+                           alt_text=alt_text, assist=assist, ocr=ocr)
     failed = sum(not r.ok for r in results)
     if failed:
         err.print(f"[red]{failed} of {len(results)} documents failed.[/red]")
