@@ -9,6 +9,7 @@ from reflow.analyze import row_headers
 from reflow.analyze.engine import Backbone
 from reflow.analyze.page_numbers import fill_labels
 from reflow.analyze.table_evidence import flag_structure
+from reflow.analyze.text_evidence import flag_text
 from reflow.run import Run
 
 
@@ -19,6 +20,7 @@ def finish(run: Run, backbone: Backbone) -> None:
     sections so NOTE nodes nest] → [U21 nest_sections: last, every earlier pass reads the flat
     list] → fill_labels → ensure_unique_ids after every node exists (SECTIONs included)."""
     flag_structure(run.doc.root)
+    flag_text(run.doc)
     row_headers.apply(run.doc.root)
     fill_labels(run.doc, backbone.pages)
     run.doc.ensure_unique_ids()
