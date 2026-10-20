@@ -213,6 +213,19 @@ def test_same_row_group_question_wins_over_unrelated_prose_above():
     assert group.text == question.text
 
 
+def test_a_sentence_fragment_left_of_a_group_does_not_replace_the_question_above():
+    question = _line("Check one of the following boxes to attest to your status:", (300, 140, 560, 150))
+    fragment = _line("provides for imprisonment and/or", (120, 159, 280, 169))
+    widgets = [Widget(1, i, "checkbox", (300, y, 310, y + 10), name="status")
+               for i, y in enumerate((159, 175))]
+    options = [_line("1. A citizen", (314, 159, 400, 169)),
+               _line("2. A noncitizen national", (314, 175, 440, 185))]
+
+    [group] = _plan(widgets, [question, fragment, *options]).flow
+
+    assert group.text == question.text
+
+
 @pytest.mark.parametrize("header_rows, rows, expected", [
     (1, [["Name", "City"], ["Applicant", ""]], "City"),
     (0, [["", ""], ["Applicant", ""]], "Applicant"),

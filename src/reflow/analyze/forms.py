@@ -302,7 +302,8 @@ class _Planner:
         top = min(m.bbox[1] for m in members)
         left = min(m.bbox[0] for m in members)
         first = min(members, key=lambda w: (w.bbox[1], w.bbox[0]))
-        if claim := self._left(first):
+        # A same-row question beats prose above; a sentence fragment to the left does not.
+        if (claim := self._left(first)) and claim.text.rstrip().endswith(("?", ":")):
             return claim
         cands = [l for l in self.lines if self._free(l) and l.bottom <= top + 2
                  and top - l.bottom <= LEGEND_GAP and l.x0 <= left + 24 and l.x1 > left
