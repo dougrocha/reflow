@@ -164,6 +164,9 @@ _WORD = re.compile(r"[^\W\d_]+")
 MIN_STOPWORDS = 8
 MARGIN = 3
 
+# Require repeated block-level evidence before tagging a short translated heading.
+MIN_SECOND_LANGUAGE_BLOCKS = 2
+
 
 def detect_latin_language(texts: Iterable[str], *, min_stopwords: int = MIN_STOPWORDS) -> str | None:
     """The language of Latin-script text by its function words, or None when unclear."""
@@ -242,6 +245,16 @@ def ltr_block_language(doc: Document) -> str | None:
     none for a screen reader.
     """
     return detect_latin_language(text for text in _text_of(doc) if is_ltr_text(text))
+
+
+def second_block_language(doc: Document, doc_lang: str, ltr_lang: str | None = None) -> str | None:
+    """Most common non-primary language detected across document blocks, with repetition."""
+    counts = Counter(tag for text in _text_of(doc)
+                     if (tag := block_language(text, doc_lang, ltr_lang)) is not None)
+    if not counts:
+        return None
+    tag, count = counts.most_common(1)[0]
+    return tag if count >= MIN_SECOND_LANGUAGE_BLOCKS else None
 
 
 def document_language(doc: Document) -> tuple[str, bool]:

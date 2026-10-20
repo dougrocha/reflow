@@ -54,6 +54,26 @@ def test_source_title_keeps_its_node_and_escapes_markup(tmp_path):
         assert len(re.findall(r"<h1[ >]", markup)) == 1
 
 
+def test_bilingual_heading_tags_its_short_spanish_half(tmp_path):
+    text = "AHCCCS Complete Care / AHCCCS Cuidado Completo"
+    spanish = ("Las vacunas son seguras y eficaces para los niños. Si usted tiene preguntas, "
+               "hable con su médico. Es importante que usted y sus hijos se vacunen a tiempo.")
+    english = ("The program provides health care for all members and their families. " * 8)
+    _, index = write(tmp_path, doc_with([Node(Role.H2, page=1, text=text),
+        Node(Role.P, page=1, text=english), Node(Role.P, page=1, text=english),
+        Node(Role.P, page=1, text=spanish), Node(Role.P, page=1, text=spanish)], pages=1))
+
+    assert '<span lang="es">AHCCCS Cuidado Completo</span>' in index
+
+
+def test_english_slash_heading_and_unconfirmed_translation_are_untagged(tmp_path):
+    _, index = write(tmp_path, doc_with([Node(Role.H2, page=1, text="Part A / Part B")], pages=1))
+    assert "<span lang=" not in index
+    _, index = write(tmp_path, doc_with([Node(Role.H2, page=1,
+        text="AHCCCS Complete Care / AHCCCS Cuidado Completo")], pages=1))
+    assert "<span lang=" not in index
+
+
 def test_chunks_split_at_sections_and_stay_valid_pages(tmp_path, monkeypatch):
     monkeypatch.setattr(render, "MIN_BYTES", 10)
     doc = doc_with([Node(Role.H2, page=1, text="One"), Node(Role.P, page=1, text="a"),

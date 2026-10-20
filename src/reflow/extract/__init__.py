@@ -608,6 +608,9 @@ def _starts_new_line(cur: list[_Char], c: _Char, tracking: float | Callable[[], 
     letter spacing, or a function that reads it (only a gap wider than untracked text allows
     needs it). `extent` is the (top, bottom) of `cur`, when the caller keeps it as it goes."""
     prev = cur[-1]
+    if (c.run != prev.run and c.run is not None and prev.run is not None
+            and c.size >= 2.5 * prev.size and c.x0 < prev.x0 - c.size):
+        return True
     # Tracking widens every gap by Tc, and a word gap by about twice that, so the limit
     # grows with the run's spacing instead of staying at a fixed fraction of the font size.
     limit = SEGMENT_GAP * max(c.size, prev.size, 1.0)

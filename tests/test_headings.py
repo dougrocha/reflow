@@ -1,7 +1,8 @@
 """Which blocks are headings: fragments, bullets, index entries, single characters, folios."""
 
-from reflow.analyze.layout import Block, heading_decision
+from reflow.analyze.layout import Block, heading_decision, join_wrapped_headings
 from reflow.extract import Line
+import pytest
 
 
 def line(top, text, *, size=10.0, bold=False, x0=72.0, width=200.0):
@@ -27,6 +28,44 @@ def test_a_heading_followed_by_a_sentence_is_still_a_heading():
     title = Block([line(100, "Getting Tax Forms", bold=True)])
     body = Block([line(112, "The IRS publishes forms and publications every year.")])
     assert heading([title, body]) == (10.0, True)
+
+
+@pytest.mark.parametrize("text", [
+    "Section 1 - Project Description",
+    "SECTION 2 – Scope of Work",
+    "Section 3 — Requirements",
+    "Section 4: Evaluation",
+])
+def test_numbered_section_heading_is_not_emitted_as_the_document_title(text):
+    from reflow.analyze.layout import _block_node
+    from reflow.model import Role
+
+    block = Block([line(100, text, size=15.0)])
+    node = _block_node(block, [block], 1, 10.0, {(15.0, False): 1}, 0)
+
+    assert node.role == Role.H2
+
+
+def test_overlapping_small_brand_text_does_not_split_a_wrapped_display_title():
+    title = Block([Line(1, (35.46, 104, 288.51, 151.44), "How accident", 39, True, False,
+                        "Univers-Bold")])
+    brand = Block([Line(1, (499.5, 111, 585.54, 142), "ACCIDENT INSURANCE", 14, True, False,
+                        "Univers-Bold")])
+    continuation = Block([Line(1, (35.46, 145, 548.24, 192.43),
+                              "insurance can help enhance", 39, True, False, "Univers-Bold")])
+
+    joined = join_wrapped_headings([title, brand, continuation], body=9)
+
+    assert [block.text for block in joined] == [
+        "How accident insurance can help enhance", "ACCIDENT INSURANCE"]
+
+
+def test_oversized_wrapped_display_sentence_remains_a_heading():
+    title = Block([line(100, "How accident", size=24, bold=True),
+                   line(121, "insurance can help", size=24, bold=True),
+                   line(142, "enhance your benefits", size=24, bold=True)])
+
+    assert heading([title], body=10) == (24, True)
 
 
 def test_a_block_ending_in_a_hyphenated_split_is_not_a_heading():

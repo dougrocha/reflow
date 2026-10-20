@@ -30,6 +30,9 @@ from reflow.render.language import (
     is_ltr_text,
     is_rtl_text,
     ltr_block_language,
+    detect_latin_language,
+    second_block_language,
+    STOPWORDS,
 )
 from reflow.render.pages import page_filename
 
@@ -178,12 +181,14 @@ PAGE_LINK = re.compile("\x00p(\\d+)\x00")
 class NodeRenderer:
     def __init__(self, figures: dict[str, tuple[str, int, int]], labels: dict[int, str],
                  page_of_label: dict[str, int] | None = None, rtl_document: bool = False,
-                 ltr_lang: str | None = None, doc_lang: str = "en", version: str = ""):
+                 ltr_lang: str | None = None, second_lang: str | None = None,
+                 doc_lang: str = "en", version: str = ""):
         self.figures = figures  # node id → (filename, width, height)
         self.labels = labels
         self.page_of_label = page_of_label or {}  # printed page label → page number
         self.rtl_document = rtl_document  # the whole document is right-to-left
         self.ltr_lang = ltr_lang  # the language of its left-to-right blocks, when clear
+        self.second_lang = second_lang
         self.doc_lang = doc_lang
         self.version_query = f"?v={escape(version)}" if version else ""
 
@@ -196,6 +201,21 @@ class NodeRenderer:
         if is_ltr_text(text):
             return f' dir="ltr"{lang}'
         return lang
+
+    def _heading_text(self, text: str) -> Markup:
+        """Tag a short translated half of a bilingual heading when the block is too short."""
+        left, separator, right = text.rpartition(" / ")
+        primary = self.doc_lang.split("-", 1)[0].lower()
+        right_lang = detect_latin_language([right], min_stopwords=1) if separator else None
+        lang = right_lang if right_lang and right_lang != primary else self.second_lang
+        primary_words = STOPWORDS.get(primary, set())
+        right_words = {word for word in re.findall(r"[^\W\d_]+", right.lower())}
+        if (lang and self.second_lang and lang != primary and
+                left.strip().casefold() != right.strip().casefold() and
+                not (right_words & primary_words)):
+            return Markup(f'{escape(left)}{escape(separator)}<span lang="{lang}">'
+                          f'{escape(right)}</span>')
+        return escape(text)
 
     def render(self, node: Node) -> str:
         html = self._render(node)
@@ -212,6 +232,7 @@ class NodeRenderer:
         role = node.role
         text = escape(node.text or "")
         if role in HEADINGS:
+            text = self._heading_text(node.text or "")
             if role == Role.H1:
                 return (f'<p class="title"{self._lang_dir(node.text or "")} '
                         f'data-node="{escape(node.id)}">{text}</p>')
@@ -586,8 +607,9 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
         page_of_label.setdefault(labels.get(page.number, str(page.number)), page.number)
     lang, rtl = document_language(doc)
     ltr_lang = ltr_block_language(doc) if rtl else None
+    second_lang = second_block_language(doc, lang, ltr_lang)
     r = NodeRenderer(figures or {}, labels, page_of_label, rtl_document=rtl, ltr_lang=ltr_lang,
-                     doc_lang=lang, version=version)
+                     second_lang=second_lang, doc_lang=lang, version=version)
     chunks = make_chunks(doc, r, has_page_images)
     chunk_of_page = {number: chunk for chunk in chunks for number in chunk.pages}
     toc = toc_entries(doc, chunks)
