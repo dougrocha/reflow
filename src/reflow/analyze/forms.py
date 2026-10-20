@@ -206,6 +206,40 @@ class _Planner:
             self.taken.update(id(l) for l in found.lines)
         return found
 
+    def nearby_label(self, w: Widget) -> Claim | None:
+        """Name a field from shared printed text without consuming that text again."""
+        if w.comb:
+            # One heading labels all the adjacent segments of a number, not just the first.
+            members = [w]
+            for member in members:
+                for other in self.widgets:
+                    if (other not in members and other.comb
+                            and abs(other.bbox[1] - w.bbox[1]) <= 3
+                            and self.place[other.index] == self.place[w.index]
+                            and max(other.bbox[0], member.bbox[0])
+                            - min(other.bbox[2], member.bbox[2]) <= LEFT_GAP):
+                        members.append(other)
+            left = min(m.bbox[0] for m in members)
+            right = max(m.bbox[2] for m in members)
+            above = [line for line in self.lines if not line.rotated
+                     and 0 <= w.bbox[1] - line.bottom <= ABOVE_GAP
+                     and left - 6 <= line.x0 < right and line.x1 <= right + 60
+                     and any(c.isalpha() for c in line.text)
+                     and _cell_at(self.tables, _centre(line.bbox)) == self.place[w.index]]
+            if above:
+                return Claim([max(above, key=lambda line: line.bottom)], "nearby")
+        beside = [line for line in self.lines if not line.rotated and self._row(w, line)
+                  and line.x1 <= w.bbox[0] + 1
+                  and w.bbox[0] - line.x1 <= LEFT_GAP * (2 if id(line) in self.taken else 1)
+                  and any(c.isalpha() for c in line.text)
+                  and _cell_at(self.tables, _centre(line.bbox)) == self.place[w.index]
+                  and not any(v is not w and v.bbox[2] <= w.bbox[0]
+                              and v.bbox[2] > line.x1 and self._row(v, line)
+                              for v in self.widgets)]
+        if beside:
+            return Claim([max(beside, key=lambda line: line.x1)], "nearby")
+        return None
+
     # -- groups ---------------------------------------------------------------------------
 
     def groups(self) -> list[list[Widget]]:
@@ -377,7 +411,7 @@ class _Planner:
         for w in self.widgets:
             if w.index in member_ids:
                 continue
-            claim = self.cell_label(w, per_cell) or self.claim(w)
+            claim = self.cell_label(w, per_cell) or self.claim(w) or self.nearby_label(w)
             bound = False
             if claim is not None and claim.how in ("above", "cell"):
                 bound = self.consume(claim, self.place[w.index])
