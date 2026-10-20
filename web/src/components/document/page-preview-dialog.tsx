@@ -6,7 +6,12 @@ import { DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTit
 import { SeverityBadge } from "@/components/app/severity-badge";
 import { inspectUrl, issueType, viewerUrl, type ReviewItem } from "@/lib/review";
 import { pageText } from "@/lib/pages";
+import { pageImageSet } from "@/reflow/core";
+import type { PageImages } from "@/lib/docs-data";
 import { cn } from "@/lib/utils";
+
+// The dialog is at most 56rem wide (sm:max-w-4xl) and 2rem narrower than the window, minus padding.
+const DIALOG_IMAGE_SIZES = "min(52rem, calc(100vw - 4rem))";
 
 // The page image with every flagged box on that page drawn over it. The selected item is solid
 // and red, the others on the same page are dashed. The page is always white, so the severity
@@ -16,6 +21,7 @@ export function PagePreviewDialog({
   title,
   items,
   index,
+  images,
   onNavigate,
 }: {
   slug: string;
@@ -23,13 +29,15 @@ export function PagePreviewDialog({
   /** The items in walk order (grouped by type). Previous and Next move through all of them. */
   items: ReviewItem[];
   index: number;
+  /** Widths and digest of the page images, from the manifest. */
+  images: PageImages;
   onNavigate: (index: number) => void;
 }) {
   const item = items[index];
   const page = item.page ?? 1;
   const [width, height] = item.pageSize ?? [];
   const samePage = items.filter((i) => i.page === item.page);
-  const image = `/docs/${slug}/pages/${String(page).padStart(4, "0")}.webp`;
+  const image = pageImageSet(`/docs/${slug}/`, `pages/${String(page).padStart(4, "0")}.webp`, images.widths, images.version);
   const excerpt = item.description || item.alt || item.text;
 
   return (
@@ -45,7 +53,7 @@ export function PagePreviewDialog({
 
       <div className="relative overflow-hidden rounded-md border bg-white [--severity-error:#b42318] [--severity-warning:#93370d]">
         {/* eslint-disable-next-line @next/next/no-img-element -- static page images in public/ */}
-        <img src={image} alt={`Page ${page} of ${title}`} className="block h-auto w-full" />
+        <img {...image} sizes={DIALOG_IMAGE_SIZES} alt={`Page ${page} of ${title}`} className="block h-auto w-full" />
         {width && height
           ? samePage.map((flag) => {
               if (!flag.bbox) return null;

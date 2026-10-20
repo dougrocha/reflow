@@ -91,6 +91,8 @@ class Summary:
     seconds: dict[str, float] = field(default_factory=dict)
     device: str = ""               # the device models ran on; "" when no model ran
     device_notes: list[str] = field(default_factory=list)   # fallbacks and slow-on-CPU warnings
+    srcset_cutoff: int | None = None   # the page limit that dropped the large page image width, if it did
+    base_width: int = 800              # the page image width written when the large one is dropped
 
     @classmethod
     def of(cls, run: Run, backbone: engine.Backbone, figures: Described,
@@ -120,7 +122,12 @@ class Summary:
             docling_pages=dict(backbone.routing.hard) if backbone.routing else {},
             alt_text={"provider": figures.provider, **figures.stats},
             alt_text_errors=list(figures.errors), assist=dict(doc.meta.get("ai_assist", {})),
-            seconds=dict(run.seconds), **device_report(run.options))
+            seconds=dict(run.seconds),
+            srcset_cutoff=(run.options.srcset_max_pages
+                           if run.options.page_images
+                           and len(output.page_widths(run, len(doc.pages))) < len(run.options.page_widths)
+                           else None),
+            base_width=run.options.page_widths[0], **device_report(run.options))
 
 
 class _PoolHolder:

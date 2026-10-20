@@ -11,7 +11,7 @@ import { NotConvertedNotice } from "@/components/app/not-converted";
 import { buttonVariants } from "@/components/ui/button";
 import { IssueList } from "@/components/document/issue-list";
 import { DocumentFacts } from "@/components/document/document-facts";
-import { auditReport } from "@/lib/docs-data";
+import { auditReport, pageImages } from "@/lib/docs-data";
 import { documentSummary } from "@/lib/documents";
 import { count, inspectUrl, viewerUrl } from "@/lib/review";
 import { cn } from "@/lib/utils";
@@ -87,7 +87,7 @@ export default async function DocumentPage(props: PageProps<"/docs/[slug]">) {
               }
             >
               {items.length ? (
-                <IssueList slug={slug} title={doc.title} items={items} />
+                <IssueList slug={slug} title={doc.title} items={items} images={await pageImages(slug)} />
               ) : (
                 <EmptyState
                   icon={CircleCheck}

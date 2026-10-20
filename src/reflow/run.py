@@ -19,6 +19,7 @@ from pathlib import Path
 from reflow.extract.parallel import CHUNK_PAGES, make_pool
 from reflow.ingest.ocr import OCR_MODES, OcrResult
 from reflow.model import Document
+from reflow.render.pages import LARGE_WIDTH_MAX_PAGES, PAGE_WIDTHS
 
 # on_progress(stage, done, total); total is None when unknown.
 type Progress = Callable[[str, int, int | None], None]
@@ -74,7 +75,8 @@ class Options:
     allow_restricted: bool = False     # prepare acts on it from U18b
     chunk_pages: int | None = CHUNK_PAGES
     device_requested: str = field(default="", init=False, repr=False, compare=False)
-    page_widths: tuple[int, ...] = (800,)   # TODO(U33): the --page-widths flag; validated here already
+    page_widths: tuple[int, ...] = PAGE_WIDTHS   # srcset candidates; the first keeps the plain name
+    srcset_max_pages: int | None = LARGE_WIDTH_MAX_PAGES   # longer documents get the first only; None/0: no limit
 
     def __post_init__(self) -> None:
         if self.alt_text not in ("none", "local"):

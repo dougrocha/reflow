@@ -7,7 +7,8 @@ import { WorkspaceHeader } from "@/components/app/workspace-header";
 import { WorkspaceSkeleton } from "@/components/app/workspace-skeleton";
 import { NotConvertedNotice } from "@/components/app/not-converted";
 import { SAMPLE_DOCS, docBase, pdfHref } from "@/docs";
-import { pageCount, pageSidecar, pageTrace, printedLabels, reviewItems } from "@/lib/docs-data";
+import { pageImageSet } from "@/reflow/core";
+import { pageCount, pageImages, pageSidecar, pageTrace, printedLabels, reviewItems } from "@/lib/docs-data";
 import { inspectUrl, issueType, orderedItems, reviewNodeIds, viewerUrl } from "@/lib/review";
 import { pageText, parsePage } from "@/lib/pages";
 
@@ -91,6 +92,7 @@ async function Inspector({
 
   const layout = await pageLayout(slug, requested).catch(() => null);
   if (!layout) notFound();
+  const images = await pageImages(slug);
   const labels = await printedLabels(slug);
   const labelOf = (page: number) => labels[page - 1] ?? null;
 
@@ -133,7 +135,7 @@ async function Inspector({
       pageText={pageText(requested, labelOf(requested))}
       width={layout.width}
       height={layout.height}
-      image={`/docs/${slug}/pages/${String(requested).padStart(4, "0")}.webp`}
+      image={pageImageSet(docBase(doc), `pages/${String(requested).padStart(4, "0")}.webp`, images.widths, images.version)}
       nodes={layout.nodes}
       trace={layout.trace}
       selectedId={itemId && layout.nodes.some((n) => n.id === itemId) ? itemId : null}
