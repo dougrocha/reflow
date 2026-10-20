@@ -80,6 +80,7 @@ class Line:
     turn: int = 0  # rotated text's reading direction: 1 upward, -1 downward, 2 upside down
     angle: float = 0.0  # the baseline's direction in [0, 2π), counter-clockwise (rotated text)
     ink: float = 1.0  # how dark the glyphs look on white: 1 black, 0 white (see _ink)
+    ocr: bool = False  # invisible text layer, including OCR already present in the input PDF
 
     @property
     def x0(self) -> float: return self.bbox[0]
@@ -645,6 +646,7 @@ def _make_line(page: int, chars: list[_Char]) -> Line:
         turn=_turn(chars[0].angle) if chars[0].rotated else 0,
         angle=chars[0].angle,
         ink=round(median(c.ink for c in chars), 3),
+        ocr=any(c.invisible for c in chars),
     )
 
 
