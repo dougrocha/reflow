@@ -50,7 +50,7 @@ This supersedes the 2026-10-08 status below. Haiku agents did the work in worktr
     - RTL `dir` in the manifest, viewer and inspector;
     - English blocks in an RTL document get `dir="ltr"`;
     - Contents entries take their own direction.
-  - Page images are 800 px (`PAGE_WIDTH` in `render/pages.py`). This is one line to revert if they look soft when zoomed in on high-DPI screens.
+  - Page images are 800 px (`PAGE_WIDTH` in `render/pages.py`). High-DPI screens get a 1200 px image through `srcset` (U33; skipped past 300 pages, see `LARGE_WIDTH_MAX_PAGES` and the design doc).
   - `bun run a11y` (axe-core plus the SPEC §6 transfer budget).
 - **Open:**
   - ResNet tables:

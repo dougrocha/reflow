@@ -34,7 +34,7 @@ from reflow.render.language import (
     second_block_language,
     STOPWORDS,
 )
-from reflow.render.pages import page_filename
+from reflow.render.pages import PAGE_WIDTH, page_filename
 
 # Chunks are whole pages. Start a new chunk at a page boundary once the current one
 # reaches TARGET_BYTES, or at a page that opens a top-level section once it has MIN_BYTES.
@@ -524,7 +524,7 @@ def page_text_sizes(doc: Document) -> dict[int, list[int]]:
 
 def make_manifest(doc: Document, title: str, lang: str, rtl: bool, chunks: list[Chunk],
                   toc: list[dict], labels: dict[int, str], has_page_images: bool,
-                  version: str = "") -> dict:
+                  version: str = "", page_widths: tuple[int, ...] = (PAGE_WIDTH,)) -> dict:
     """Compact index of the output for other front ends (e.g. a web app).
 
     v2 format: uses the most common page size as default and only includes page
@@ -572,6 +572,9 @@ def make_manifest(doc: Document, title: str, lang: str, rtl: bool, chunks: list[
         "pageSize": list(page_size),
         "labelOffset": label_offset,
         "images": has_page_images,  # each page's image is pages/NNNN.webp
+        # The widths written, ascending. The first is pages/NNNN.webp; each other is
+        # pages/NNNN-<width>.webp. Viewers build srcset from them; absent: the first only.
+        **({"imageWidths": list(page_widths)} if has_page_images else {}),
         "pages": pages,
         "chunks": [{"href": c.href, "first": c.pages[0], "last": c.pages[-1],
                     "heading": c.first_heading} for c in chunks],
@@ -597,7 +600,8 @@ def _nest(entries: list[dict]) -> list[dict]:
 def render_html(doc: Document, title: str, out_dir: Path, *,
                 figures: dict[str, tuple[str, int, int]] | None = None,
                 labels: dict[int, str] | None = None, has_page_images: bool = True,
-                original_pdf: str | None = "original.pdf", version: str = "") -> dict:
+                original_pdf: str | None = "original.pdf", version: str = "",
+                page_widths: tuple[int, ...] = (PAGE_WIDTH,)) -> dict:
     """Write the HTML output. Returns what it measured: chunks, headings, index_bytes,
     largest_chunk_bytes (reflow.output.SiteStats). `version` is the document digest the
     manifest carries as "v" (see make_manifest)."""
@@ -640,7 +644,7 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
     # The manifest carries the same top-level contents as the inline list; the full
     # contents (every provider in a directory) stays in toc.json.
     manifest = make_manifest(doc, title, lang, rtl, chunks, inline, labels or {}, has_page_images,
-                             version)
+                             version, page_widths)
     manifest["tocComplete"] = len(inline) == len(toc)
     if ltr_lang:
         manifest["ltrLang"] = ltr_lang  # the language of the left-to-right blocks

@@ -20,24 +20,43 @@ from reflow.model import BBox
 # sampled pages: 1000 px was ~112 KB/page; 800 px is ~80 KB (about -29%), with 8 pt text
 # still legible at native size. Quality 50 saves little more and costs visible text.
 PAGE_WIDTH = 800  # px
+# srcset: the viewer's page card is up to 1024 css px wide. 1200 px covers 1x fully and is
+# visibly sharper at 2x, for 2.25x the pixels of 800 px (4x for 1600 px) on a secondary surface.
+# Measured on a 142-page IRS publication: 17.5 MB at 800 px, 49.8 MB with 1200 px added (2.8x
+# the bytes). See docs/handoff/design/next/design.md.
+# The first width of a list keeps the plain name NNNN.webp, so older viewers and links still work.
+PAGE_WIDTHS = (PAGE_WIDTH, 1200)
+# Past this many pages only the first width is written: a long document would cost the large
+# images hundreds of MB. `reflow convert --srcset-max-pages` overrides it (0 = no limit).
+LARGE_WIDTH_MAX_PAGES = 300
 FIGURE_SCALE = 2.0  # px per point, so figures stay sharp when zoomed
 QUALITY = 60
 BATCH = 16  # pages per task
 
 
-def page_filename(number: int) -> str:
-    return f"{number:04d}.webp"
+def page_filename(number: int, width: int | None = None) -> str:
+    """NNNN.webp for the base width (None), NNNN-<width>.webp for a larger one."""
+    return f"{number:04d}.webp" if width is None else f"{number:04d}-{width}.webp"
+
+
+def widths_for(widths: tuple[int, ...], page_count: int,
+               max_pages: int | None = LARGE_WIDTH_MAX_PAGES) -> tuple[int, ...]:
+    """The widths to write for a document of `page_count` pages: all of them, or only the first
+    (the base) when the document has more than `max_pages` pages. None or 0 means no limit."""
+    return widths[:1] if max_pages and page_count > max_pages else tuple(widths)
 
 
 def _render_batch(pdf: str, numbers: list[int], out_dir: str, width: int,
-                  quality: int) -> list[int]:
+                  quality: int, extra_widths: tuple[int, ...] = ()) -> list[int]:
     doc = pdfium.PdfDocument(pdf)
     try:
         for n in numbers:
             page = doc[n - 1]
             try:
-                image = page.render(scale=width / page.get_width()).to_pil()
-                image.save(Path(out_dir) / page_filename(n), "WEBP", quality=quality, method=4)
+                for w in (width, *extra_widths):
+                    image = page.render(scale=w / page.get_width()).to_pil()
+                    name = page_filename(n, None if w == width else w)
+                    image.save(Path(out_dir) / name, "WEBP", quality=quality, method=4)
             finally:
                 page.close()
     finally:
@@ -46,10 +65,11 @@ def _render_batch(pdf: str, numbers: list[int], out_dir: str, width: int,
 
 
 def render_pages(pdf: Path, out_dir: Path, page_count: int, *, width: int = PAGE_WIDTH,
-                 quality: int = QUALITY, workers: int | None = None,
-                 on_done: Callable[[int], None] | None = None,
+                 quality: int = QUALITY, extra_widths: tuple[int, ...] = (),
+                 workers: int | None = None, on_done: Callable[[int], None] | None = None,
                  executor: Executor | None = None) -> None:
-    """Write out_dir/0001.webp... for every page. `on_done(n)` reports pages finished.
+    """Write out_dir/0001.webp... for every page, plus 0001-<w>.webp for each of `extra_widths`
+    (the srcset candidates). `on_done(n)` reports pages finished.
     With `executor` (a shared process pool) the batches go there instead of to a pool made here.
     Each page is rendered and encoded on its own, so the files don't depend on the batching."""
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -57,7 +77,7 @@ def render_pages(pdf: Path, out_dir: Path, page_count: int, *, width: int = PAGE
                for i in range(1, page_count + 1, BATCH)]
     workers = workers or min(os.cpu_count() or 1, len(batches)) or 1
     if executor is not None:
-        futures = [executor.submit(_render_batch, str(pdf), b, str(out_dir), width, quality)
+        futures = [executor.submit(_render_batch, str(pdf), b, str(out_dir), width, quality, extra_widths)
                    for b in batches]
         try:
             for f in as_completed(futures):
@@ -71,12 +91,12 @@ def render_pages(pdf: Path, out_dir: Path, page_count: int, *, width: int = PAGE
         return
     if workers == 1:
         for b in batches:
-            _render_batch(str(pdf), b, str(out_dir), width, quality)
+            _render_batch(str(pdf), b, str(out_dir), width, quality, extra_widths)
             if on_done:
                 on_done(len(b))
         return
     with make_pool(workers) as pool:
-        futures = [pool.submit(_render_batch, str(pdf), b, str(out_dir), width, quality)
+        futures = [pool.submit(_render_batch, str(pdf), b, str(out_dir), width, quality, extra_widths)
                    for b in batches]
         for f in as_completed(futures):
             done = f.result()

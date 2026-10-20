@@ -20,6 +20,7 @@ from reflow.convert import convert as run_convert
 from reflow.ingest import RestrictedPdf, ingest
 from reflow.ingest.ocr import OCR_MODES, OcrUnavailable
 from reflow.model import Document
+from reflow.render.pages import LARGE_WIDTH_MAX_PAGES, PAGE_WIDTHS
 from reflow.run import DEVICES, ENGINES
 import json
 from reflow.checks.doctor import probes
@@ -82,6 +83,23 @@ OcrOpt = Annotated[str, typer.Option(
 AllowRestrictedOpt = Annotated[bool, typer.Option(
     "--allow-restricted", help="Convert a PDF whose owner forbids text extraction, and flag "
                                "it in review.json. Without it such a PDF is refused (exit 3).")]
+PageWidthsOpt = Annotated[str, typer.Option(
+    "--page-widths", help="Page image widths in px, comma-separated and ascending (default 800,1200). The first is "
+                         "the default image; the others are srcset candidates for high-DPI "
+                         "screens (about 2.25x the image pixels with 800,1200). A single width "
+                         "turns srcset off.")]
+SrcsetMaxPagesOpt = Annotated[int, typer.Option(
+    "--srcset-max-pages", min=0, help="Documents with more pages than this get only the first "
+                                      "page width, to bound storage. 0 means no limit.")]
+
+
+def parse_widths(text: str) -> tuple[int, ...]:
+    try:
+        return tuple(int(part) for part in text.split(","))
+    except ValueError:
+        raise typer.BadParameter(f"{text!r} is not a comma-separated list of widths") from None
+
+
 JobsOpt = Annotated[int, typer.Option(
     "--jobs", "-j", min=1,
     help="Worker processes for text extraction, table finding and page images (default: CPU "
@@ -109,6 +127,9 @@ def report(summary: Summary, out_dir: Path, console: Console, err: Console) -> N
         reasons = Counter(r for rs in s.docling_pages.values() for r in rs)
         console.print(f"Docling ran on {len(s.docling_pages)} of {s.pages} pages ("
                       + ", ".join(f"{k} {v}" for k, v in reasons.most_common()) + ")")
+    if s.srcset_cutoff:
+        console.print(f"Page images: {s.base_width} px only (document over {s.srcset_cutoff} "
+                      "pages; --srcset-max-pages to change)")
     console.print(f"{s.chunks} chunks, {s.headings} headings, {s.figures} figures, "
                   f"{s.tables} tables; index.html {s.index_bytes // 1024} KB, "
                   f"largest chunk {s.largest_chunk_bytes // 1024} KB")
@@ -138,6 +159,8 @@ def convert(
     output: Annotated[Path, typer.Option("-o", "--output", help="Output directory.")] = Path("out"),
     password: PasswordOpt = "",
     page_images: PageImagesOpt = True,
+    page_widths: PageWidthsOpt = ",".join(map(str, PAGE_WIDTHS)),
+    srcset_max_pages: SrcsetMaxPagesOpt = LARGE_WIDTH_MAX_PAGES,
     engine: EngineOpt = "heuristic",
     device: DeviceOpt = "auto",
     alt_text: AltTextOpt = "none",
@@ -157,6 +180,8 @@ def convert(
                 progress.update(tasks[stage], completed=done, total=total)
 
             summary = run_convert(pdf, output, password=password, page_images=page_images,
+                                  page_widths=parse_widths(page_widths),
+                                  srcset_max_pages=srcset_max_pages,
                                   engine=engine, device=device, alt_text=alt_text, assist=assist, ocr=ocr,
                                   allow_restricted=allow_restricted, jobs=jobs,
                                   on_progress=update)
@@ -183,6 +208,8 @@ def convert_many_cmd(
     max_docs: Annotated[int, typer.Option(
         min=1, help="Documents converted at the same time.")] = 2,
     page_images: PageImagesOpt = True,
+    page_widths: PageWidthsOpt = ",".join(map(str, PAGE_WIDTHS)),
+    srcset_max_pages: SrcsetMaxPagesOpt = LARGE_WIDTH_MAX_PAGES,
     engine: EngineOpt = "heuristic",
     device: DeviceOpt = "auto",
     alt_text: AltTextOpt = "none",
@@ -226,7 +253,8 @@ def convert_many_cmd(
     results = convert_many(docs, jobs=jobs, max_docs=max_docs,
                            on_start=lambda i: say("start", str(docs[i][1]), docs[i][0].name),
                            on_done=on_done, on_progress=on_progress,
-                           page_images=page_images, engine=engine, device=device,
+                           page_images=page_images, page_widths=parse_widths(page_widths),
+                           srcset_max_pages=srcset_max_pages, engine=engine, device=device,
                            alt_text=alt_text, assist=assist, ocr=ocr)
     failed = sum(not r.ok for r in results)
     if failed:

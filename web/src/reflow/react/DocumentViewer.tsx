@@ -4,7 +4,7 @@ import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, 
 import { flushSync } from "react-dom";
 import dynamic from "next/dynamic";
 import { ArrowLeft, BookOpenText, Download, FileText, Keyboard, ListTree, Printer, RotateCw, X } from "lucide-react";
-import { chunkFor, resolve, type ManifestPage, type TocEntry } from "../core";
+import { chunkFor, pageImageSet, resolve, type ManifestPage, type TocEntry } from "../core";
 import { useReflowDocument, type ChunkState, type ViewMode } from "./useReflowDocument";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -56,6 +56,9 @@ type SourceView = { page: number; nodeId: string; text: string; region: SourceRe
 /** What the next view switch should do besides keeping the page. */
 type SwitchIntent = { say?: string; focusBack?: boolean; focusHeading?: boolean };
 
+// The original-page card is at most 64rem wide (see PageCard) and never wider than the window;
+// with the widths in srcset this picks the 1200 px image on a 2x screen.
+const PAGE_IMAGE_SIZES = "min(64rem, 100vw)";
 // Outline depth shown in the contents.
 const OUTLINE_DEPTH = 3;
 // How long a heading stays outlined after a jump to it.
@@ -598,7 +601,7 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
           {manifest?.pages.map((p) => {
             const chunk = chunkFor(manifest, p.number);
             return (
-              <PageCard key={p.number} page={p} base={base} version={manifest.version} mode={mode}
+              <PageCard key={p.number} page={p} base={base} version={manifest.version} imageWidths={manifest.imageWidths} mode={mode}
                         lang={manifest.lang} dir={manifest.dir}
                         html={pages[p.number]} count={manifest.pageCount} contentWidth={contentWidth}
                         chunkState={chunk ? chunkStates[chunk.href] : undefined}
@@ -766,10 +769,12 @@ function PageError({ height, label, first, onRetry }: { height: number; label: s
   );
 }
 
-const PageCard = memo(function PageCard({ page, base, version, mode, lang, dir, html, count, contentWidth, chunkState, chunkHref, chunkFirst, onRetry, canShowSource, onShowSource, onGoToPage, source, onBack }: {
+const PageCard = memo(function PageCard({ page, base, version, imageWidths, mode, lang, dir, html, count, contentWidth, chunkState, chunkHref, chunkFirst, onRetry, canShowSource, onShowSource, onGoToPage, source, onBack }: {
   page: ManifestPage; base: string;
   /** The manifest's document digest: page image URLs carry it (see core.resolve). */
   version: string | undefined;
+  /** The widths of the page image the converter wrote (the manifest's imageWidths), for srcset. */
+  imageWidths: number[] | undefined;
   mode: ViewMode;
   /** The document's language and direction: the transcript is in it, the app chrome is not. */
   lang: string; dir: "ltr" | "rtl";
@@ -877,7 +882,8 @@ const PageCard = memo(function PageCard({ page, base, version, mode, lang, dir, 
           {page.image ? (
             <div className="relative">
               {/* eslint-disable-next-line @next/next/no-img-element -- static page images, sized by the manifest */}
-              <img className={cn("block h-auto w-full bg-white", CARD)} src={resolve(base, page.image, version)}
+              <img className={cn("block h-auto w-full bg-white", CARD)} {...pageImageSet(base, page.image, imageWidths, version)}
+                   sizes={PAGE_IMAGE_SIZES}
                    style={{ aspectRatio: ratio }}
                    width={page.width} height={page.height} loading="lazy" decoding="async"
                    alt={`Image of original page ${label}. Switch to the accessible transcript view to read its text.`} />

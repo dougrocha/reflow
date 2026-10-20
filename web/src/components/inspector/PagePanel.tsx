@@ -13,6 +13,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import type { PageImageSet } from "@/reflow/core";
 import { styleFor, type InspectNode, type InspectTrace } from "@/lib/inspect";
 
 export type Zoom = { fit: "width" | "page" | "custom"; percent: number };
@@ -68,7 +69,7 @@ export function PagePanel({
 }: {
   title: string;
   pageText: string;
-  image: string;
+  image: PageImageSet;
   width: number;
   height: number;
   nodes: InspectNode[];
@@ -246,7 +247,7 @@ export function PagePanel({
             marginBottom: box.h,
           }}
         >
-          <PageImage key={image} src={image} alt={`Page ${pageText} of ${title}`} />
+          <PageImage key={image.src} image={image} sizes={`${Math.round(surfaceWidth)}px`} alt={`Page ${pageText} of ${title}`} />
           {trace && showLines ? <LinesLayer trace={trace} width={width} height={height} /> : null}
           <BoxLayer nodes={shown} width={width} height={height} selected={selected} onSelect={onSelect} />
         </div>
@@ -263,7 +264,7 @@ export function PagePanel({
 
 // The image, or a muted message in the same box when it cannot be loaded (for example while
 // the document is being rebuilt). The boxes stay drawn either way.
-function PageImage({ src, alt }: { src: string; alt: string }) {
+function PageImage({ image, sizes, alt }: { image: PageImageSet; sizes: string; alt: string }) {
   const [failed, setFailed] = useState(false);
   if (failed) {
     return (
@@ -274,7 +275,7 @@ function PageImage({ src, alt }: { src: string; alt: string }) {
   }
   return (
     // eslint-disable-next-line @next/next/no-img-element -- static page images in public/, sized by the overlay
-    <img src={src} alt={alt} onError={() => setFailed(true)} className="absolute inset-0 size-full" />
+    <img {...image} sizes={sizes} alt={alt} onError={() => setFailed(true)} className="absolute inset-0 size-full" />
   );
 }
 
