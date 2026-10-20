@@ -46,7 +46,7 @@ export type ReviewBar = {
   current: { type: string; page: string | null } | null;
   prevIssueHref: string | null;
   nextIssueHref: string | null;
-  pageIssues: { id: string; label: string; href: string; selected: boolean; error: boolean }[];
+  pageIssues: { id: string; nodeIds: string[]; label: string; href: string; selected: boolean; error: boolean }[];
 };
 
 // One colour per role, so the page reads at a glance. Table cells are off by default:

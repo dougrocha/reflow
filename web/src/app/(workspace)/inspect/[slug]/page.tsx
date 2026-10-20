@@ -8,7 +8,7 @@ import { WorkspaceSkeleton } from "@/components/app/workspace-skeleton";
 import { NotConvertedNotice } from "@/components/app/not-converted";
 import { SAMPLE_DOCS, docBase, pdfHref } from "@/docs";
 import { pageCount, pageSidecar, pageTrace, printedLabels, reviewItems } from "@/lib/docs-data";
-import { inspectUrl, issueType, orderedItems, viewerUrl } from "@/lib/review";
+import { inspectUrl, issueType, orderedItems, reviewNodeIds, viewerUrl } from "@/lib/review";
 import { pageText, parsePage } from "@/lib/pages";
 
 export function generateStaticParams() {
@@ -86,7 +86,7 @@ async function Inspector({
   // the item's page is shown.
   const itemId = firstParam(query.item);
   const ordered = orderedItems((await reviewItems(slug)) ?? []);
-  const selectedItem = ordered.find((i) => i.id === itemId) ?? null;
+  const selectedItem = ordered.find((i) => reviewNodeIds(i).includes(itemId ?? "")) ?? null;
   const requested = Math.min((await pageCount(slug)) ?? 1, Math.max(1, parsePage(firstParam(query.page)) ?? selectedItem?.page ?? 1));
 
   const layout = await pageLayout(slug, requested).catch(() => null);
@@ -109,9 +109,10 @@ async function Inspector({
         : pageItems[0] ? hrefOf(pageItems[0]) : ordered[0] ? hrefOf(ordered[0]) : null,
     pageIssues: pageItems.map((i) => ({
       id: i.id,
-      label: `${i.severity === "error" ? "Error" : "Warning"}: ${issueType(i)}`,
+      nodeIds: reviewNodeIds(i),
+      label: `${i.severity === "error" ? "Error" : "Warning"}: ${issueType(i)}${i.group ? ` (${i.group.nodeIds.length} blocks)` : ""}`,
       href: hrefOf(i),
-      selected: i.id === itemId,
+      selected: i === selectedItem,
       error: i.severity === "error",
     })),
   };
