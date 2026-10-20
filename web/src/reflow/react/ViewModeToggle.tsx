@@ -1,21 +1,17 @@
 "use client";
 
-import type { ReactNode } from "react";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { useRef, useState, type ReactNode } from "react";
+import { cn } from "@/lib/utils";
+import { toggleVariants } from "@/components/ui/toggle-variants";
 
 export type ViewModeOption<T extends string> = {
   value: T;
   label: string;
-  /** Shorter text for narrow screens. The accessible name is always `label`. */
   shortLabel?: string;
   icon?: ReactNode;
 };
 
-/**
- * Picks one view of a document. Used by the viewer (transcript or original) and the
- * inspector (original, transcript or side by side). The group is single-select, so
- * pressing the selected item again reports an empty list, which is ignored.
- */
+/** A single-select toolbar with roving focus. Arrow keys move focus; Space or Enter picks. */
 export function ViewModeToggle<T extends string>({
   value,
   onChange,
@@ -27,20 +23,29 @@ export function ViewModeToggle<T extends string>({
   options: ViewModeOption<T>[];
   label?: string;
 }) {
+  const [focused, setFocused] = useState(value);
+  const buttons = useRef(new Map<T, HTMLButtonElement>());
   return (
-    <ToggleGroup
-      aria-label={label}
-      variant="outline"
-      size="default"
-      spacing={0}
-      value={[value]}
-      onValueChange={(next) => {
-        const picked = next[0] as T | undefined;
-        if (picked) onChange(picked);
-      }}
-    >
+    <div role="group" aria-label={label} className="flex w-fit rounded-lg"
+         onKeyDown={(event) => {
+           const keys = ["ArrowLeft", "ArrowRight", "Home", "End"];
+           if (!keys.includes(event.key)) return;
+           event.preventDefault();
+           const index = options.findIndex((option) => buttons.current.get(option.value) === document.activeElement);
+           const rtl = getComputedStyle(event.currentTarget).direction === "rtl";
+           const forward = event.key === (rtl ? "ArrowLeft" : "ArrowRight");
+           const next = event.key === "Home" ? 0 : event.key === "End" ? options.length - 1
+             : (index + (forward ? 1 : -1) + options.length) % options.length;
+           const option = options[next];
+           if (option) buttons.current.get(option.value)?.focus();
+         }}>
       {options.map((o) => (
-        <ToggleGroupItem key={o.value} value={o.value} aria-label={o.label}>
+        <button key={o.value} type="button" aria-label={o.label} aria-pressed={o.value === value}
+                ref={(element) => { if (element) buttons.current.set(o.value, element); else buttons.current.delete(o.value); }}
+                tabIndex={o.value === focused ? 0 : -1}
+                onFocus={() => setFocused(o.value)} onClick={() => onChange(o.value)}
+                className={cn(toggleVariants({ variant: "outline", size: "default" }),
+                  "shrink-0 rounded-none border-l-0 px-2 first:rounded-l-lg first:border-l last:rounded-r-lg focus:z-10")}>
           {o.icon}
           {o.shortLabel ? (
             <>
@@ -48,8 +53,8 @@ export function ViewModeToggle<T extends string>({
               <span aria-hidden="true" className="hidden sm:inline">{o.label}</span>
             </>
           ) : o.label}
-        </ToggleGroupItem>
+        </button>
       ))}
-    </ToggleGroup>
+    </div>
   );
 }

@@ -8,7 +8,7 @@ import { StatusBadge } from "@/components/app/status-badge";
 import { IssueCounts } from "@/components/app/issue-counts";
 import { EmptyState } from "@/components/app/empty-state";
 import { NotConvertedNotice } from "@/components/app/not-converted";
-import { buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { IssueList } from "@/components/document/issue-list";
 import { DocumentFacts } from "@/components/document/document-facts";
 import { auditReport } from "@/lib/docs-data";

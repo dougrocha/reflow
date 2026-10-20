@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { CircleAlert, RotateCw } from "lucide-react";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/native-button";
 
 export function ErrorState({
   title = "Something went wrong",

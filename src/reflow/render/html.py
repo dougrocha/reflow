@@ -38,8 +38,10 @@ from reflow.render.pages import page_filename
 
 # Chunks are whole pages. Start a new chunk at a page boundary once the current one
 # reaches TARGET_BYTES, or at a page that opens a top-level section once it has MIN_BYTES.
+# The first two chunks each hold one page: a short first page can expose the second
+# to the viewer's lookahead without downloading a full section before first paint.
 MIN_BYTES = 40_000
-# 150 KB keeps the first load (shell or manifest + first chunk) under the 200 KB budget.
+# Later chunks batch pages to avoid a request for every page during long reads.
 TARGET_BYTES = 150_000
 # Headings up to this level appear in the inline contents; toc.json has all of them.
 TOC_DEPTH = 3
@@ -455,7 +457,8 @@ def make_chunks(doc: Document, r: NodeRenderer, has_images: bool) -> list[Chunk]
     note = FORM_NOTE if any(n.role == Role.FIELD for n in doc.root.walk()) else ""
     for number, nodes in by_page.items():
         opens_section = bool(nodes) and nodes[0].role == Role.H2
-        if chunks[-1].pages and (size >= TARGET_BYTES or (opens_section and size >= MIN_BYTES)):
+        if chunks[-1].pages and (len(chunks) <= 2 or size >= TARGET_BYTES
+                                 or (opens_section and size >= MIN_BYTES)):
             chunks.append(Chunk(len(chunks) + 1))
             size = 0
         html = _page_html(number, r.labels.get(number, str(number)), nodes, r, has_images,

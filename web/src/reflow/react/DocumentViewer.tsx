@@ -6,11 +6,10 @@ import dynamic from "next/dynamic";
 import { ArrowLeft, BookOpenText, Download, FileText, Keyboard, ListTree, Printer, RotateCw, X } from "lucide-react";
 import { chunkFor, resolve, type ManifestPage, type TocEntry } from "../core";
 import { useReflowDocument, type ChunkState, type ViewMode } from "./useReflowDocument";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/native-button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
-import { ErrorState } from "@/components/app/error-state";
 import { cn } from "@/lib/utils";
 import { pageText, parsePage } from "@/lib/pages";
 import { boxPercent, sectionRegion, type PageSource, type SourceRegion } from "@/lib/source-region";
@@ -19,6 +18,8 @@ import { ViewModeToggle } from "./ViewModeToggle";
 import { useFind } from "./useFind";
 import { clearMarks, markMatch } from "./find";
 import { shortcutFor } from "./shortcuts";
+
+const ErrorState = dynamic(() => import("@/components/app/error-state").then((m) => m.ErrorState));
 
 // Loaded on demand, outside the viewer's first load (SPEC §6: shell + first chunk under
 // 200 KB). The two dialogs bring Base UI's popup machinery (focus trap, scroll lock,

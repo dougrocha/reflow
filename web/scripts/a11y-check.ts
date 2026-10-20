@@ -33,11 +33,7 @@ import { SAMPLE_DOCS, docBase, type SampleDoc } from "../src/docs";
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 const SEVERE = new Set(["serious", "critical"]);
 const TRANSFER_BUDGET_BYTES = 200 * 1024; // SPEC §6: initial transfer < 200 KB
-// SPEC §6 targets 200 KB. L4's production resnet load is 233.8 KB (2026-10-17):
-// scripts 185.1, stylesheets 20.1, manifest/chunk 17.0, document 11.6. Keep the
-// measured ceiling rounded up to 5 KB until the remaining 33.8 KB can be removed.
-// Header prefetches are disabled and the scan does not block requests.
-const FIRST_LOAD_BUDGET_BYTES = 235 * 1024;
+const FIRST_LOAD_BUDGET_BYTES = 200 * 1024;
 // A page card (data-page) holds its transcript (data-transcript); the card exists before its text.
 const READY_SELECTOR = "[data-page] [data-transcript]";
 const READY_TIMEOUT_MS = 120_000; // first dev-mode hits compile slowly
