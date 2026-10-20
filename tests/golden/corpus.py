@@ -12,11 +12,13 @@ before merging.
 
 from __future__ import annotations
 
+import atexit
 import hashlib
 import json
 import os
 import shutil
 import subprocess
+import sys
 from collections.abc import Iterable
 from contextlib import closing
 from dataclasses import dataclass
@@ -160,6 +162,34 @@ def code_hash() -> str:
 TIMING_FILE = "golden-timing.json"
 
 
+def ocr_failed(summary) -> bool:
+    """An OCR runner was available but failed on some pages: the output is incomplete."""
+    return summary.ocr.runner != "none" and bool(summary.ocr.failed)
+
+
+def publish(tmp: Path, out: Path, *, replace: bool = False) -> None:
+    """Move a finished conversion into the shared cache without a window in which `out` holds
+    partial content. An existing complete entry is kept (another worktree published first)
+    unless `replace`; then it is renamed aside, ours renamed in, and the old one removed."""
+    if (out / "manifest.json").exists() and not replace:
+        shutil.rmtree(tmp, ignore_errors=True)
+        return
+    aside = None
+    if out.exists():
+        aside = out.with_name(f".{out.name}.old-{os.getpid()}")
+        shutil.rmtree(aside, ignore_errors=True)
+        try:
+            out.rename(aside)
+        except OSError:  # another process moved it first
+            aside = None
+    try:
+        tmp.rename(out)
+    except OSError:  # another process published in the gap: keep theirs, discard ours
+        shutil.rmtree(tmp, ignore_errors=True)
+    if aside is not None:
+        shutil.rmtree(aside, ignore_errors=True)
+
+
 def _write_timing(out_dir: Path, summary) -> None:
     """Keep the conversion's stage seconds and page count next to its output, for the scorecard
     (tests/golden/report.py --scorecard). Entries converted before this existed have no file."""
@@ -230,6 +260,7 @@ class Corpus:
         self._docs: dict[str, DocOutput] = {}
         self._errors: dict[str, BaseException] = {}
         self._pages: dict[str, tuple[int, ...]] = {}  # quick mode: the excerpt's source pages
+        self._unpublished: dict[str, Path] = {}  # conversions kept for this run only, not cached
 
     def doc(self, slug: str) -> DocOutput:
         if slug not in self._docs:
@@ -239,8 +270,10 @@ class Corpus:
                 raise RuntimeError(f"{slug}: conversion failed") from self._errors[slug]
             pages = self._pages.get(slug)
             page_map = {p: i for i, p in enumerate(pages, 1)} if pages else None
-            os.utime(self._path(slug))  # most recently used: kept when older entries are pruned
-            self._docs[slug] = DocOutput(slug, self._path(slug), page_map)
+            out = self._out(slug)
+            if slug not in self._unpublished:
+                os.utime(out)  # most recently used: kept when older entries are pruned
+            self._docs[slug] = DocOutput(slug, out, page_map)
         return self._docs[slug]
 
     def _key(self, slug: str) -> str:
@@ -254,8 +287,13 @@ class Corpus:
     def _path(self, slug: str) -> Path:
         return (QUICK_CACHE_ROOT if self._pages.get(slug) else CACHE_ROOT) / slug / self._key(slug)
 
+    def _out(self, slug: str) -> Path:
+        """Where this run reads the document's conversion from: the cache, or the private copy
+        of one that was not published."""
+        return self._unpublished.get(slug) or self._path(slug)
+
     def _cached(self, slug: str) -> bool:
-        return (self._path(slug) / "manifest.json").exists()
+        return (self._out(slug) / "manifest.json").exists()
 
     def _excerpt_pages(self, slug: str, wanted: Iterable[int]) -> tuple[int, ...] | None:
         """The source pages of a quick excerpt, or None to convert the whole document."""
@@ -329,9 +367,20 @@ class Corpus:
             key = self._key(slug)
             slug_dir = self._path(slug).parent
             out = slug_dir / key
-            shutil.rmtree(out, ignore_errors=True)
             _write_timing(tmps[slug], result.summary)
-            tmps[slug].rename(out)
+            if ocr_failed(result.summary):
+                # Tests read this run's output, but a conversion that lost pages to an OCR
+                # failure (a timeout under load) must not satisfy later runs.
+                print(f"warning: {slug}: OCR failed on pages "
+                      f"{sorted(result.summary.ocr.failed)}; the conversion is not cached",
+                      file=sys.stderr)
+                private = slug_dir / f".{key}.unpublished-{os.getpid()}"
+                shutil.rmtree(private, ignore_errors=True)
+                tmps[slug].rename(private)
+                atexit.register(shutil.rmtree, private, ignore_errors=True)
+                self._unpublished[slug] = private
+                continue
+            publish(tmps[slug], out, replace=fresh)
             entries = sorted((d for d in slug_dir.iterdir()
                               if d.is_dir() and d.name != key and not d.name.startswith(".")),
                              key=lambda d: d.stat().st_mtime, reverse=True)

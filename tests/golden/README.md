@@ -20,7 +20,8 @@ counts, mean measured recall and mean `min_recall` floor over its golden pages, 
 (errors and warnings from `review.json`), and conversion seconds and pages per second. The
 timing is recorded by the harness next to each conversion (`golden-timing.json`), so a cache
 entry made before that shows `-` until `--reconvert` converts the selected documents again.
-`--write [PATH]` writes the same table as markdown (default `docs/corpus-scorecard.md`). In
+`--write [PATH]` writes the same table as markdown (default `docs/corpus-scorecard.md`); the
+committed scorecard should come from a full run on an idle machine. In
 quick mode a long document's review counts and speed describe its excerpt (marked `*`), and
 timings are wall-clock stage sums, so they move with machine load.
 
@@ -40,7 +41,13 @@ Whole-document results differ in an excerpt, so quick mode:
 Conversions are cached in the main checkout (`.pytest_cache/reflow-golden/`, and
 `reflow-golden-quick/` for excerpts), shared by every worktree and keyed by the code, so a
 branch reuses whatever another branch with the same code already converted. Run the
-full suite (`-m golden`, about ten minutes) before merging.
+full suite (`-m golden`, about ten minutes) before merging. `bluejourney-directory` (2,640
+pages) is whole-document in the full suite and adds about as much time as `maricopa-directory`.
+
+A conversion is published to the cache by renaming, so a concurrent run never reads a partial
+entry, and an existing entry is kept if another worktree published it first. A conversion
+where an OCR runner was available but failed on some pages is used for the run but not cached
+(with a warning), since a timeout under load would otherwise satisfy later runs.
 
 ## What a golden page is
 

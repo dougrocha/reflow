@@ -261,3 +261,52 @@ def test_report_scorecard_summarises_a_document(monkeypatch, capsys, tmp_path):
     assert row.split() == ["doc", "1", "1", "1", "0", "0", "100.0", "90.0", "1", "2", "5.0", "2.0"]
     assert "| doc | 1 | 1 | 1 | 0 | 0 | 100.0 | 90.0 | 1 | 2 | 5.0 | 2.0 |" in (
         tmp_path / "card.md").read_text()
+
+
+def _entry(path, marker):
+    path.mkdir(parents=True)
+    (path / "manifest.json").write_text("{}")
+    (path / "marker").write_text(marker)
+    return path
+
+
+def test_publish_keeps_an_existing_entry_unless_replacing(tmp_path):
+    from corpus import publish
+
+    out = _entry(tmp_path / "key", "live")
+    publish(_entry(tmp_path / "tmp1", "ours"), out)
+    assert (out / "marker").read_text() == "live"
+    assert not (tmp_path / "tmp1").exists()
+
+    publish(_entry(tmp_path / "tmp2", "new"), out, replace=True)
+    assert (out / "marker").read_text() == "new"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["key"]  # nothing left aside
+
+
+def test_prepare_does_not_cache_a_conversion_with_failed_ocr(tmp_path, monkeypatch, capsys):
+    import corpus as corpus_module
+    import reflow.convert
+
+    monkeypatch.setattr(corpus_module, "CACHE_ROOT", tmp_path)
+    ocr = SimpleNamespace(runner="tesseract", failed={1: "timeout"})
+
+    def fake_convert_many(docs, **kwargs):
+        results = []
+        for _, out_dir in docs:
+            _entry(out_dir, "converted")
+            summary = SimpleNamespace(ocr=ocr, seconds={}, pages=1)
+            results.append(SimpleNamespace(ok=True, error=None, summary=summary))
+        return results
+
+    monkeypatch.setattr(reflow.convert, "convert_many", fake_convert_many)
+    c = corpus_module.Corpus(quick=False)
+    c.prepare(["scan"])
+
+    assert "OCR failed on pages [1]" in capsys.readouterr().err
+    assert not c._path("scan").exists()  # not in the cache
+    assert (c.doc("scan").out_dir / "marker").read_text() == "converted"  # but usable this run
+
+    ocr.failed = {}
+    fresh = corpus_module.Corpus(quick=False)
+    fresh.prepare(["scan"])
+    assert (fresh._path("scan") / "manifest.json").exists()  # a clean conversion is cached

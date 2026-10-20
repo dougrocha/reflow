@@ -6,6 +6,10 @@
     {"no_text": ["�"]},
     {"max_headings": 0},
     {"tables": 0},
-    {"figures": 0}
+    {"figures": 0},
+    {"xfail": "The page's only printed text, its page number 2488 at the bottom, is dropped as page furniture, so the page converts to an empty body and its recall is 0.",
+     "contains": ["2488"]},
+    {"xfail": "Same cause: the PDF text layer holds only '2488', and none of it reaches the page.",
+     "min_recall": 50}
   ]
 }
