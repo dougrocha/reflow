@@ -81,6 +81,9 @@ class Line:
     angle: float = 0.0  # the baseline's direction in [0, 2π), counter-clockwise (rotated text)
     ink: float = 1.0  # how dark the glyphs look on white: 1 black, 0 white (see _ink)
     ocr: bool = False  # invisible text layer, including OCR already present in the input PDF
+    # Words holding an "f" drawn as wide as a fi or fl ligature but extracted as a bare "f":
+    # the glyph's other letter is missing from the text layer (see _dropped_ligature_words).
+    ligature_words: tuple[str, ...] = ()
 
     @property
     def x0(self) -> float: return self.bbox[0]
@@ -699,6 +702,52 @@ def _visible_chars(chars: list[_Char | None]) -> list[_Char | None]:
     return [c for c in chars if c is None or c.size >= INVISIBLE_SIZE]
 
 
+# An "f" at least this much wider than the same font's usual "f" is a ligature glyph (fi, fl)
+# whose text mapping kept only the "f". Measured: 5.0pt against 3.6pt at 9pt.
+WIDE_F = 1.25
+# Samples of the usual width needed before a wider "f" counts as evidence.
+WIDE_F_MIN_USUAL = 4
+
+
+def _wide_f(chars: list[_Char | None]) -> set[int]:
+    """ids of the "f" characters drawn wider than their font's usual "f" at that size."""
+    widths: dict[tuple[str, float], Counter] = {}
+    for c in chars:
+        if c is not None and c.ch == "f" and not c.rotated:
+            widths.setdefault((c.font, round(c.size, 1)), Counter())[round(c.x1 - c.x0, 1)] += 1
+    usual = {}
+    for key, seen in widths.items():
+        width, count = seen.most_common(1)[0]
+        if count >= WIDE_F_MIN_USUAL and count >= 0.5 * sum(seen.values()):
+            usual[key] = width
+    return {id(c) for c in chars
+            if c is not None and c.ch == "f" and (c.font, round(c.size, 1)) in usual
+            and c.x1 - c.x0 >= WIDE_F * usual[(c.font, round(c.size, 1))]}
+
+
+def _dropped_ligature_words(line: list[_Char], wide: set[int]) -> tuple[str, ...]:
+    """The lowercase words of `line` with a wide "f" not followed by the "i" or "f" an
+    intact ligature would show."""
+    found: list[str] = []
+    word: list[_Char] = []
+
+    def end() -> None:
+        text = "".join(c.ch for c in word)
+        if (any(id(c) in wide for c in word) and text.isalpha() and text.islower()
+                and text not in found and not any(
+                    id(c) in wide and i + 1 < len(word) and word[i + 1].ch in "if"
+                    for i, c in enumerate(word))):
+            found.append(text)
+        word.clear()
+
+    for c in line:
+        if c.space_before:
+            end()
+        word.append(c)
+    end()
+    return tuple(found)
+
+
 def page_lines(page: pdfium.PdfPage, number: int, glyphs: _GlyphNames | None = None) -> list[Line]:
     lines: list[Line] = []
     cur: list[_Char] = []
@@ -708,7 +757,10 @@ def page_lines(page: pdfium.PdfPage, number: int, glyphs: _GlyphNames | None = N
     def flush() -> None:
         nonlocal cur
         if cur:
-            lines.append(_make_line(number, cur))
+            line = _make_line(number, cur)
+            if wide:
+                line.ligature_words = _dropped_ligature_words(cur, wide)
+            lines.append(line)
             cur = []
 
     chars = _visible_chars(list(_chars(page, glyphs, number)))
@@ -716,6 +768,7 @@ def page_lines(page: pdfium.PdfPage, number: int, glyphs: _GlyphNames | None = N
     for c in chars:
         if c is not None:
             c.ch = _normalize_presentation(c.ch)  # after the reorder: NFKC of U+FEFB is "لا"
+    wide = _wide_f(chars)
     for i, c in enumerate(chars):
         if c is None:
             broke = True

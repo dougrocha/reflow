@@ -1,0 +1,138 @@
+"""Text-level checks that a block's words were extracted whole (#42).
+
+Two signals the layout engine cannot see from geometry, each recorded as a Fact on the node
+so confidence and the review queue treat it like any other doubt:
+
+  * "unfinished-sentence": a prose paragraph or list item whose sentence stops where the next
+    block, set right below it, carries on: an unclosed parenthesis the next block closes, or an
+    ending no sentence can have followed by a block that starts lowercase;
+  * "dropped-ligature": a word in which the PDF draws an "f" as wide as a fi or fl ligature but
+    the text layer kept only the "f" (reflow.extract measures this per font and size). The
+    word and its repairs go in the message. Reported once per page, on the first block affected.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Sequence
+
+from reflow.model import Document, Fact, Node, Role, Source
+
+BLOCKS = (Role.P, Role.LI)
+# Words that cannot end a sentence: articles, prepositions, conjunctions, auxiliaries.
+DANGLING = frozenset(
+    "a an the of to in on at by for with from and or but nor as if that which is are was were "
+    "be been being under per into onto about than see also not your our their its this these "
+    "those whose whether between among through during".split())
+MIN_WORDS = 5
+# Tables and ledgers set in paragraphs: a fragment of one is not a broken sentence.
+MAX_DIGIT_SHARE = 0.12
+LEADERS = re.compile(r"\.{4,}|(?:\. ){4,}|_{3,}")
+CONTINUATION_START = re.compile(r"[a-z]|[)\]”’,;:]")
+
+
+def _squash(text: str) -> str:
+    return " ".join(text.split())
+
+
+def table_like(text: str) -> bool:
+    """Whether `text` reads as a ledger row or a leader line rather than prose."""
+    chars = [c for c in text if c.isalnum()]
+    if not chars:
+        return True
+    if sum(c.isdigit() for c in chars) / len(chars) > MAX_DIGIT_SHARE:
+        return True
+    return bool(LEADERS.search(text))
+
+
+def unfinished_reason(text: str, following: str = "") -> str | None:
+    """Why `text` reads as cut off where `following` (the next block) carries on, or None."""
+    text, following = _squash(text), _squash(following)
+    words = text.split()
+    if len(words) < MIN_WORDS or not following or table_like(text) or table_like(following):
+        return None
+    if text.count("(") > text.count(")"):
+        close = following.find(")")
+        if close >= 0 and "(" not in following[:close]:
+            return "an opened parenthesis is closed only by the next block"
+        return None
+    last = words[-1]
+    if not last.isalpha() or (last.isupper() and len(last) > 1):
+        return None
+    if words[-2][-1] in ";,:" or last.lower() not in DANGLING:
+        return None   # "...withholding; or" opens the next list item, by design
+    reason = f'ends on "{last}", which cannot end a sentence'
+    if CONTINUATION_START.match(following):
+        return reason
+    # A cross-reference to a title ("See What Is" / "FATCA Reporting, later") is capitalised
+    # on both sides of the break.
+    if last[0].isupper() and words[-2][0].isupper() and following[0].isupper():
+        return reason
+    return None
+
+
+def ligature_repairs(word: str, index: int | None = None) -> list[str]:
+    """Spellings of `word` with the "i" or "l" of a fi or fl restored after an "f"."""
+    spots = [index] if index is not None else [i for i, c in enumerate(word) if c == "f"]
+    return [word[:i + 1] + letter + word[i + 1:] for i in spots for letter in "il"]
+
+
+def _suspects(node: Node, pages: Sequence) -> list[str]:
+    """The words of `node` that the extract layer measured as missing a ligature letter."""
+    text = node.text or ""
+    found: list[str] = []
+    for page in pages:
+        if page.number != node.page:
+            continue
+        for line in page.lines:
+            if not line.ligature_words:
+                continue
+            if node.bbox:
+                cx, cy = (line.x0 + line.x1) / 2, (line.top + line.bottom) / 2
+                if not (node.bbox[0] <= cx <= node.bbox[2] and node.bbox[1] <= cy <= node.bbox[3]):
+                    continue
+            found += [w for w in line.ligature_words
+                      if w not in found and re.search(rf"\b{re.escape(w)}\b", text)]
+    return found
+
+
+def flag_text(doc: Document, pages: Sequence | None = None) -> dict[str, int]:
+    """Append the facts above to the blocks of `doc`. `pages` are the extract layer's
+    PageContents (None: no ligature check). Idempotent. Returns the count per code."""
+    counts = {"unfinished-sentence": 0, "dropped-ligature": 0}
+    blocks = [n for n in doc.root.walk() if n.role in BLOCKS and n.text and n.text.strip()
+              and n.source != Source.OCR]
+    seen_pages: set[int | None] = set()
+    for i, node in enumerate(blocks):
+        have = {f.code for f in node.facts}
+        following = blocks[i + 1] if i + 1 < len(blocks) else None
+        if following and "unfinished-sentence" not in have and _follows_below(node, following):
+            reason = unfinished_reason(node.text or "", following.text or "")
+            if reason:
+                node.facts.append(Fact("unfinished-sentence", Source.HEURISTIC,
+                                       f"The sentence may continue in the next block: {reason}"))
+                counts["unfinished-sentence"] += 1
+        if "dropped-ligature" in have:
+            seen_pages.add(node.page)
+            continue
+        words = _suspects(node, pages) if pages else []
+        if words and node.page not in seen_pages:
+            seen_pages.add(node.page)
+            shown = "; ".join(f"{w} (for {' or '.join(ligature_repairs(w))})" for w in words[:3])
+            node.facts.append(Fact("dropped-ligature", Source.HEURISTIC,
+                                   f"An fi or fl ligature lost a letter in the text: {shown}",
+                                   {"words": words}))
+            counts["dropped-ligature"] += 1
+    return counts
+
+
+def _follows_below(node: Node, nxt: Node) -> bool:
+    """Whether `nxt` sits on the same page, below `node` in the same column. A block that ends
+    its page or its column legitimately continues in the next one."""
+    if nxt.page != node.page:
+        return False
+    if not (node.bbox and nxt.bbox):
+        return True
+    overlap = min(node.bbox[2], nxt.bbox[2]) - max(node.bbox[0], nxt.bbox[0])
+    narrower = min(node.bbox[2] - node.bbox[0], nxt.bbox[2] - nxt.bbox[0])
+    return nxt.bbox[1] >= node.bbox[1] and overlap >= 0.5 * narrower
