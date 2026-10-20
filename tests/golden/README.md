@@ -10,6 +10,19 @@ skips it.
     uv run pytest -m golden --quick             # only the tested pages of long documents: minutes, not ten
     uv run python tests/golden/report.py        # pass / xfail / fail table per page
     uv run python tests/golden/report.py -v pima   # with the message for each failure and xfail
+    uv run python tests/golden/report.py --quick --scorecard      # plus a per-document scorecard
+    uv run python tests/golden/report.py --quick --write          # write docs/corpus-scorecard.md
+
+## Scorecard
+
+`report.py --scorecard` prints one row per document: assertion pass / xfail / fail / xpass
+counts, mean measured recall and mean `min_recall` floor over its golden pages, review items
+(errors and warnings from `review.json`), and conversion seconds and pages per second. The
+timing is recorded by the harness next to each conversion (`golden-timing.json`), so a cache
+entry made before that shows `-` until `--reconvert` converts the selected documents again.
+`--write [PATH]` writes the same table as markdown (default `docs/corpus-scorecard.md`). In
+quick mode a long document's review counts and speed describe its excerpt (marked `*`), and
+timings are wall-clock stage sums, so they move with machine load.
 
 ## Quick mode
 
