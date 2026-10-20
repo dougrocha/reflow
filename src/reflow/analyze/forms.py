@@ -108,6 +108,8 @@ def _tooltip(text: str) -> str:
     text = norm(text)
     if not text or all(token.isdigit() for token in text.split()):
         return ""
+    if " " not in text and text.isupper() and len(text) <= 8:
+        return ""
     if " " not in text and not re.fullmatch(r"[^\W\d_]+(?:[-'’][^\W\d_]+)*", text):
         return ""
     return text
