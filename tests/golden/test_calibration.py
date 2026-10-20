@@ -37,13 +37,9 @@ def _review(corpus: Corpus, slug: str) -> list[dict]:
     return json.loads((corpus.doc(slug).out_dir / "review.json").read_text(encoding="utf-8"))
 
 
-def _count_nodes(node: dict) -> int:
-    return 1 + sum(_count_nodes(c) for c in node.get("children", []))
-
-
-def _node_count(corpus: Corpus, slug: str) -> int:
-    doc = json.loads((corpus.doc(slug).out_dir / "document.json").read_text(encoding="utf-8"))
-    return _count_nodes(doc["root"])
+def _count_nodes(node: dict, ocr_pages: set[int]) -> int:
+    born_digital = node["source"] != "ocr" and node.get("page") not in ocr_pages
+    return int(born_digital) + sum(_count_nodes(c, ocr_pages) for c in node.get("children", []))
 
 
 def _xfail_pages() -> list[tuple[str, int, str]]:
@@ -73,12 +69,19 @@ def test_big_documents_leave_the_single_digits(corpus: Corpus, slug: str, minimu
 
 
 def test_queue_stays_usable(corpus: Corpus) -> None:
-    """Items a person must add (missing alt text, image-only pages: severity "error") are
-    required whatever the weights say, so only the items the confidence score adds count."""
+    """Cap false positives on born-digital content. Required errors and OCR content are
+    legitimately review-worthy, so neither belongs in the capped item count. OCR nodes
+    also leave the denominator so they cannot dilute born-digital false positives."""
     over = []
     for slug in sorted({doc for doc, _, _ in _xfail_pages()} | set(MIN_ITEMS)):
-        nodes = _node_count(corpus, slug)
-        count = sum(1 for i in _review(corpus, slug) if i["severity"] != "error")
+        doc = json.loads((corpus.doc(slug).out_dir / "document.json").read_text(encoding="utf-8"))
+        # OCR provenance is recorded on the page; extracted nodes may still say heuristic.
+        ocr_pages = {p["number"] for p in doc["pages"]
+                     if any(f["code"] == "ocr-page" for f in p.get("facts", []))}
+        nodes = _count_nodes(doc["root"], ocr_pages)
+        count = sum(1 for i in _review(corpus, slug)
+                    if i["severity"] != "error" and i["source"] != "ocr"
+                    and i.get("page") not in ocr_pages)
         if count > MAX_ITEM_SHARE * nodes:
             over.append(f"{slug}: {count} items for {nodes} nodes ({count / nodes:.1%})")
-    assert not over, "review queue above 5% of nodes: " + "; ".join(over)
+    assert not over, "review queue above 5% of born-digital nodes: " + "; ".join(over)

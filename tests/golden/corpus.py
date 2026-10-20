@@ -1,6 +1,6 @@
-"""Sample documents, their conversions (cached by code and PDF hash), and golden specs.
+"""Sample documents, conversions cached by code, PDF and OCR availability, and golden specs.
 
-A conversion is reused while every file under src/reflow and the PDF are unchanged. The cache lives
+A conversion is reused while src/reflow, the PDF and OCR availability are unchanged. The cache lives
 under .pytest_cache/reflow-golden/<slug>/<hash>/ in the repository root.
 """
 
@@ -16,6 +16,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pypdfium2 as pdfium
+
+from reflow.ingest.ocr import make_runner
 
 from checks import Assertion, Node, parse_html
 
@@ -61,6 +63,7 @@ class PageSpec:
 def load_specs(only: str | None = None) -> list[PageSpec]:
     """All page specs, sorted; `only` keeps the ids that contain the substring."""
     specs = []
+    has_ocr = make_runner("auto") is not None
     for path in sorted(SPEC_DIR.glob("*.json")):
         data = json.loads(path.read_text(encoding="utf-8"))
         spec_id = path.stem
@@ -71,7 +74,7 @@ def load_specs(only: str | None = None) -> list[PageSpec]:
             raise ValueError(f"{path.name}: unknown doc {doc!r}")
         asserts = []
         for i, raw in enumerate(data["assertions"]):
-            check = next(k for k in raw if k not in ("xfail", "why"))
+            check = next(k for k in raw if k not in ("xfail", "xfail_without_ocr", "why"))
             if check == "min_recall" and isinstance(raw[check], dict):
                 value = raw[check]
                 if type(value["floor"]) not in (int, float):
@@ -81,7 +84,8 @@ def load_specs(only: str | None = None) -> list[PageSpec]:
                     raise ValueError(f"{path.name}: unknown reference doc {ref['doc']!r}")
                 if type(ref["page"]) is not int or ref["page"] < 1:
                     raise ValueError(f"{path.name}: reference page must be a positive integer")
-            asserts.append(Assertion(check=check, value=raw[check], xfail=raw.get("xfail"),
+            xfail = raw.get("xfail") or (raw.get("xfail_without_ocr") if not has_ocr else None)
+            asserts.append(Assertion(check=check, value=raw[check], xfail=xfail,
                                      why=raw.get("why"), index=i, spec_id=spec_id))
         specs.append(PageSpec(spec_id, doc, page, data.get("description", ""), asserts))
     return specs
@@ -182,6 +186,7 @@ class Corpus:
     def _key(slug: str) -> str:
         h = hashlib.sha256(code_hash().encode())
         h.update((REPO / DOCUMENTS[slug]).read_bytes())
+        h.update(b"ocr" if make_runner("auto") is not None else b"no-ocr")
         return h.hexdigest()[:16]
 
     def _path(self, slug: str) -> Path:
@@ -191,8 +196,8 @@ class Corpus:
         return (self._path(slug) / "manifest.json").exists()
 
     def prepare(self, slugs: Iterable[str], *, jobs: int | None = None, max_docs: int = 2) -> None:
-        """Convert every document in `slugs` that is not cached (the cache is keyed by the code
-        and the PDF), `max_docs` at a time on one shared process pool. A document that fails is
+        """Convert every document in `slugs` that is not cached (keyed by code, PDF and OCR
+        availability), `max_docs` at a time on one shared process pool. A document that fails is
         remembered and raised when its tests ask for it, so the others still run."""
         from reflow.convert import convert_many, default_jobs
 
