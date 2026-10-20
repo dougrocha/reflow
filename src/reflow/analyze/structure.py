@@ -20,7 +20,7 @@ def finish(run: Run, backbone: Backbone) -> None:
     sections so NOTE nodes nest] → [U21 nest_sections: last, every earlier pass reads the flat
     list] → fill_labels → ensure_unique_ids after every node exists (SECTIONs included)."""
     flag_structure(run.doc.root)
-    flag_text(run.doc)
+    flag_text(run.doc, backbone.pages)
     row_headers.apply(run.doc.root)
     fill_labels(run.doc, backbone.pages)
     run.doc.ensure_unique_ids()

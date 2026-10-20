@@ -26,21 +26,23 @@ on its nodes. The 5% limit and all converter confidence scores and thresholds ar
 Two text detectors (`analyze/text_evidence.py`) closed the `fw9-2` and `scotus-mahmoud-v-taylor-5`
 gaps without touching any weight or threshold:
 
-- `unfinished-sentence` (warning, -0.3): a paragraph or list item that ends on an unclosed
-  parenthesis or a word that cannot end a sentence, with a following block below it in the same
-  column of the same page. A block ending its page or column is skipped: it may continue there.
-- `dropped-ligature` (error, -0.3): a word with an impossible `f` pair (`specifcally`, `confned`),
-  which is what a font leaves when its `fi` ligature maps to a bare `f`. Reported once per page
-  on the first affected block. It is an error because the text is demonstrably misspelled, which
-  also keeps a document that drops the ligature everywhere (scotus: 60 pages) out of the 5% cap.
+- `unfinished-sentence` (warning, -0.3): a prose paragraph or list item whose sentence the next block, below it in the same column, carries on (an unclosed parenthesis the next block closes; a dangling ending before a lowercase start; a capitalised "See What Is" cross-reference). Number-heavy or leader-dot text is skipped.
+  A block ending its page or column is skipped: it may continue there.
+- `dropped-ligature` (error, -0.3): measured geometry, not spelling. `extract` finds an `f`
+  drawn at least 1.25 times as wide as the same font and size's usual `f` (a fi/fl ligature glyph
+  whose text mapping kept only the `f`; 5.0pt against 3.6pt on the scotus sample) and records the
+  word on the line. Real words with odd pairs (halfback, Afghanistan) have ordinary `f` widths and
+  never fire. Reported once per page on the first affected block; it names the word and repairs.
+  Geometric evidence is firm, hence an error; a document dropping the ligature everywhere
+  (scotus) then stays out of the 5% cap.
 
 | Measure | Before | After | Target |
 |---|---|---|---|
 | xfail pages with a review item | 11 of 15 (73.3%) | 13 of 15 (86.7%) | 80% (floor now 0.80) |
-| `budget-appendix` items | 4455 | 1933 (other work changed the base) | at least 20 |
-| `p17` items | 47 | 193 | at least 20 |
+| `budget-appendix` items | 4455 | 1736 (1720 of them `low-confidence`; 11 `unfinished-sentence`) | at least 20 |
+| `p17` items | 47 | 146 (64 `unfinished-sentence`) | at least 20 |
 | `maricopa-directory` items | n/a | 144 | not single digits |
-| Worst non-error share | `scotus-mahmoud-v-taylor` 3.8% | scotus 0.3% (3 non-error items; 60 ligature errors) | at most 5% |
+| Worst non-error share | `scotus-mahmoud-v-taylor` 3.8% | scotus 0.3% (1 non-error item; 84 ligature errors) | at most 5% |
 
 Still silent: `frcp-2025-20` (a title split into two paragraphs) and `p17-3` (run-in
 lead-ins promoted to headings), which other work addresses.
