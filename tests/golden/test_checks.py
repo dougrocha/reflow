@@ -150,6 +150,43 @@ def _table(spec: dict, html: str) -> None:
     CHECKS["table"](spec, parse_html(html), lambda: "")
 
 
+@pytest.mark.parametrize("html,passes", [
+    ("<tr><td>56×56</td><td>pool then block</td></tr>", True),
+    ("<tr><td>56×56</td><td>block</td></tr>"
+     "<tr><td>28×28</td><td>pool then block</td></tr>", False),
+    ("<tr><td>56×56 pool</td><td>block</td></tr>", False),
+    ("<tr><td>56×56 extra</td><td>pool then block</td></tr>", False),
+    ("<tr><td colspan='2'>56×56</td><td>pool then block</td></tr>", True),
+    ("<tr><td>56×56</td><td colspan='2'>pool then block</td></tr>", True),
+    ("<tr><td>56×56</td></tr><tr><td>pool then block</td></tr>", False),
+    ("<tr><td>56×56</td><td>block</td><td>block</td><td>pool</td></tr>", False),
+    ("<tr><td rowspan='2'>56×56</td><td>block</td></tr>"
+     "<tr><td>pool then block</td></tr>", True),
+])
+def test_cell_contains_stays_in_selected_columns_of_exact_anchored_row(html, passes):
+    spec = {"cell_contains": [{"row": {"col": 0, "text": "56×56"},
+                              "cols": [1, 2], "text": "pool"}]}
+    if passes:
+        _table(spec, f"<table>{html}</table>")
+    else:
+        with pytest.raises(CheckFailed, match="cell_contains"):
+            _table(spec, f"<table>{html}</table>")
+
+
+def test_cell_contains_does_not_relax_whole_cell_or_shape_requirements():
+    html = "<table><tr><td>56×56</td><td>pool then block</td></tr></table>"
+    spec = {"rows": 1, "cols": 2, "exact": True,
+            "cell_contains": [{"row": {"col": 0, "text": "56×56"},
+                               "cols": [1], "text": "pool"}]}
+    _table(spec, html)
+    with pytest.raises(CheckFailed, match="missing cells.*pool"):
+        _table({**spec, "cells": ["pool"]}, html)
+    with pytest.raises(CheckFailed, match="row widths"):
+        _table({**spec, "cols": 3}, html)
+    with pytest.raises(CheckFailed):
+        _table({**spec, "rows": 2}, html)
+
+
 def test_exact_counts_colspan_in_the_row_width():
     html = ("<table><tr><th colspan='2'>Method</th></tr>"
             "<tr><td>a</td><td>b</td></tr></table>")

@@ -9,6 +9,7 @@ from reflow.extract.tables import (
     adopt_unheld,
     aligned_tables,
     chart_grid,
+    find_tables,
     merge_tables,
     repair_ruled,
     unheld_lines,
@@ -16,6 +17,43 @@ from reflow.extract.tables import (
 from reflow.model import Role
 
 PAGE_WIDTH = 612.0
+
+
+def test_open_sided_table_keeps_spanning_label_and_stacked_cells_in_one_block(tmp_path):
+    import pikepdf
+
+    from conftest import make_text_pdf
+
+    path = make_text_pdf(tmp_path / "blocks.pdf", [[
+        (45, 43, 8, "stage"), (105, 43, 8, "size"),
+        (165, 43, 8, "small"), (225, 43, 8, "large"),
+        (45, 75, 8, "block A"), (105, 75, 8, "32x32"),
+        (180, 63, 8, "shared operation"),
+        (165, 83, 8, "first"), (165, 93, 8, "second"),
+        (225, 83, 8, "third"), (225, 93, 8, "fourth"),
+        (45, 113, 8, "block B"), (105, 113, 8, "16x16"),
+        (165, 113, 8, "fifth"), (225, 113, 8, "sixth"),
+    ]])
+    with pikepdf.open(path, allow_overwriting_input=True) as pdf:
+        ops = []
+        for y in (40, 60, 110, 130):
+            ops.append(f"40 {792-y} m 280 {792-y} l S")
+        ops.append("160 712 m 280 712 l S")  # a partial rule below the shared operation
+        for x in (100, 160):
+            ops.append(f"{x} 662 m {x} 752 l S")
+        for top, bottom in ((40, 60), (80, 130)):
+            ops.append(f"220 {792-bottom} m 220 {792-top} l S")
+        pdf.pages[0].Contents = pdf.make_stream(
+            pdf.pages[0].Contents.read_bytes() + b"\n" + "\n".join(ops).encode())
+        pdf.save(path)
+
+    [table] = find_tables(path, [1])[1]
+    assert table.rows == [
+        ["stage", "size", "small", "large"],
+        ["block A", "32x32", "shared operation first second", "third fourth"],
+        ["block B", "16x16", "fifth", "sixth"],
+    ]
+    assert table.bbox == (40, 40, 280, 130)
 
 
 def _text(x0, top, text, size=6.5, right=None):

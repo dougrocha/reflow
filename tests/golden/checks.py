@@ -336,11 +336,10 @@ def _span(cell: Node, attr: str) -> int:
         return 1
 
 
-def _logical_widths(trs: list[Node]) -> list[int]:
-    """Width of each row on the table grid: a colspan cell covers several columns and a
-    rowspan cell also covers the same columns in the rows below it."""
-    taken: set[tuple[int, int]] = set()
-    widths = []
+def _logical_rows(trs: list[Node]) -> list[dict[int, Node]]:
+    """Cells indexed by logical column, including colspan and rowspan coverage."""
+    taken: dict[tuple[int, int], Node] = {}
+    rows = []
     for r, tr in enumerate(trs):
         c = 0
         for cell in _cells_of(tr):
@@ -348,10 +347,10 @@ def _logical_widths(trs: list[Node]) -> list[int]:
                 c += 1
             for dr in range(_span(cell, "rowspan")):
                 for dc in range(_span(cell, "colspan")):
-                    taken.add((r + dr, c + dc))
+                    taken[r + dr, c + dc] = cell
             c += _span(cell, "colspan")
-        widths.append(max((cc for rr, cc in taken if rr == r), default=-1) + 1)
-    return widths
+        rows.append({cc: cell for (rr, cc), cell in taken.items() if rr == r})
+    return rows
 
 
 def _table(spec, pg, pdf_text):
@@ -367,7 +366,8 @@ def _table(spec, pg, pdf_text):
     best = None
     for t in tables:
         trs = t.find_all("tr")
-        widths = _logical_widths(trs) if exact else None
+        logical = _logical_rows(trs)
+        widths = [max(row, default=-1) + 1 for row in logical] if exact else None
         if exact:
             cols = max(widths, default=0)
             ok_shape = (len(trs) == rows_min and bool(widths)
@@ -377,6 +377,13 @@ def _table(spec, pg, pdf_text):
             ok_shape = len(trs) >= rows_min and cols >= cols_min
         texts = {norm(text_of(c)) for c in t.find_all("td", "th")}
         missing = [c for c in cells if c not in texts]
+        for check in spec.get("cell_contains", []):
+            anchor = check["row"]
+            if not any(anchor["col"] in row
+                       and norm(text_of(row[anchor["col"]])) == norm(anchor["text"])
+                       and any(col in row and norm(check["text"]) in norm(text_of(row[col]))
+                               for col in check["cols"]) for row in logical):
+                missing.append(f"cell_contains {check!r}")
         body_rows = [tr for body in t.find_all("tbody") for tr in body.find_all("tr")]
         row_headers = not spec.get("row_headers") or (bool(body_rows) and all(
             (cs := _cells_of(tr)) and cs[0].tag == "th" and cs[0].attrs.get("scope") == "row"
