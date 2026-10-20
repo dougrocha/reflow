@@ -1,0 +1,11 @@
+{
+  "doc": "bluejourney-directory",
+  "page": 2490,
+  "description": "BlueJourney directory PDF page 2490 (printed page 2488): a blank page that carries only its page number. The converted page has no headings, tables or figures.",
+  "assertions": [
+    {"no_text": ["�"]},
+    {"max_headings": 0},
+    {"tables": 0},
+    {"figures": 0}
+  ]
+}
