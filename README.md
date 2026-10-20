@@ -13,7 +13,7 @@ the items a person still has to check, such as figures without alt text.
 
 - Python 3.12 (see `.python-version`)
 - [uv](https://docs.astral.sh/uv/) for Python dependencies
-- [bun](https://bun.sh/) 1.4 or later for the web app (CI pins 1.4.2)
+- [bun](https://bun.sh/) 1.4 or later for the web app
 - Optional: a CUDA GPU for the `docling` engine (`--device cpu` works without one)
 
 ## Install
@@ -94,7 +94,7 @@ uv run pytest -q
 ```
 
 Golden pages: the sample PDFs are converted and checked against expected results. This
-takes minutes, so it is opt-in and also runs nightly in CI.
+takes minutes, so it is opt-in.
 
 ```sh
 uv run pytest -m golden -q
@@ -123,19 +123,7 @@ uv run mypy src/reflow --ignore-missing-imports
 ```
 
 The lint tools come from the `lint` dependency group (`uv sync --group lint`). Ruff and mypy
-settings are in `pyproject.toml`. Mypy runs as an advisory step in CI until the existing code
-is clean.
-
-## Continuous integration
-
-Workflows are in `.github/workflows/`:
-
-- `ci.yml` runs on pull requests and on pushes to `main`. It has three jobs: Python tests and
-  lint; web typecheck, lint, and build; and the docs job, which converts the samples, builds
-  and starts the web app, and runs the accessibility check.
-- `golden-nightly.yml` runs the golden suite every night and on demand.
-
-Each job writes its wall time to the run summary.
+settings are in `pyproject.toml`. Mypy is advisory until the existing code is clean.
 
 ## Design documents
 
