@@ -18,11 +18,13 @@ import math
 import re
 from collections import Counter
 from collections.abc import Iterable, Sequence
+from contextlib import ExitStack, closing
 from dataclasses import dataclass, field, replace
 from itertools import combinations
 from pathlib import Path
 
 import pdfplumber
+import pypdfium2 as pdfium
 
 from reflow.extract import Drawing, Line
 from reflow.leaders import is_contents_entry
@@ -1430,12 +1432,25 @@ def candidate_pages(drawings_by_page: dict[int, list[Drawing]]) -> list[int]:
 
 def find_tables(path: Path, pages: Iterable[int]) -> dict[int, list[TableData]]:
     found: dict[int, list[TableData]] = {}
-    with pdfplumber.open(path) as pdf:
+    with pdfplumber.open(path) as pdf, ExitStack() as stack:
+        text_pdf = None
         for n in pages:
             page = pdf.pages[n - 1]
             try:
                 for table in page.find_tables():
-                    rows = [[_clean(c) for c in row] for row in table.extract()]
+                    complete = _complete_open_sides(page, table)
+                    if complete is not table:
+                        if text_pdf is None:
+                            text_pdf = stack.enter_context(pdfium.PdfDocument(path))
+                        with closing(text_pdf[n - 1]) as text_page:
+                            with closing(text_page.get_textpage()) as text:
+                                height = text_page.get_height()
+                                rows = [[_clean(text.get_text_bounded(
+                                    b[0], height - b[3], b[2], height - b[1])) if b else None
+                                    for b in row.cells] for row in complete.rows]
+                        table = complete
+                    else:
+                        rows = [[_clean(c) for c in row] for row in table.extract()]
                     if len(rows) < 2 or max(len(r) for r in rows) < 2:
                         continue
                     if not any(c for row in rows for c in row):
@@ -1446,6 +1461,7 @@ def find_tables(path: Path, pages: Iterable[int]) -> dict[int, list[TableData]]:
                     cols = max(len(r) for r in rows)
                     grid = [[None if c is None else tuple(round(v, 2) for v in c) for c in row.cells]
                             for row in table.rows]
+                    rows, grid = _join_block_rows(rows, grid)
                     found.setdefault(n, []).append(TableData(
                         n, (round(x0, 2), round(top, 2), round(x1, 2), round(bottom, 2)), rows,
                         method="ruled", header_rows=1, grid=grid,
@@ -1455,6 +1471,79 @@ def find_tables(path: Path, pages: Iterable[int]) -> dict[int, list[TableData]]:
             finally:
                 page.close()
     return found
+
+
+def _complete_open_sides(page, table):
+    """Recover borderless outside columns from repeated horizontal-rule endpoints."""
+    x0, top, x1, bottom = table.bbox
+    rules = [e for e in page.edges if e.get("orientation") == "h"
+             and top - 1 <= e["top"] <= bottom + 1
+             and e["x0"] <= x0 + 1 and e["x1"] >= x1 - 1]
+    groups: dict[tuple[float, float], list] = {}
+    for rule in rules:
+        groups.setdefault((round(rule["x0"], 1), round(rule["x1"], 1)), []).append(rule)
+    for (left, right), group in sorted(groups.items(), key=lambda item: -len(item[1])):
+        if len(group) < 3 or left >= x0 - 1 and right <= x1 + 1:
+            continue
+        if abs(min(e["top"] for e in group) - top) > 1 \
+                or abs(max(e["top"] for e in group) - bottom) > 1:
+            continue
+        # Keep the exact endpoints: rounding them could crop a rule out of the page.
+        left = min(e["x0"] for e in group)
+        right = max(e["x1"] for e in group)
+        crop = page.crop((left, top, right, bottom))
+        candidates = crop.find_tables({"explicit_vertical_lines": [left, right]})
+        for candidate in candidates:
+            if all(abs(a - b) <= 1 for a, b in
+                   zip(candidate.bbox, (left, top, right, bottom))) \
+                    and any(_stacked_block(a.cells, b.cells)
+                            for a, b in zip(candidate.rows, candidate.rows[1:])):
+                return candidate
+    return table
+
+
+def _stacked_block(above: Sequence[BBox | None], below: Sequence[BBox | None]) -> bool:
+    """A spanning data cell above subdivisions, beside stubs as tall as both parts."""
+    a = [b for b in above if b is not None]
+    b = [b for b in below if b is not None]
+    if not a or len(b) < 2:
+        return False
+    end = max(box[3] for box in a)
+    split = min(box[1] for box in b)
+    if abs(max(box[3] for box in b) - end) > 0.01:
+        return False
+    return any(abs(box[3] - split) <= 0.01
+               and sum(box[0] <= part[0] + 0.01 and box[2] >= part[2] - 0.01
+                       for part in b) >= 2 for box in a)
+
+
+def _join_block_rows(rows: list[list[str | None]], grid: list[list[BBox | None]]
+                     ) -> tuple[list[list[str | None]], list[list[BBox | None]]]:
+    """Keep stacked cells in one logical row when their vertical bands overlap.
+
+    A partial rule can divide the right-hand cells while a stub spans the whole block.
+    The model has colspans but no rowspans, so retain that block as one row.
+    """
+    out: list[list[str | None]] = []
+    boxes: list[list[BBox | None]] = []
+    bottom = -math.inf
+    for row, band in zip(rows, grid):
+        have = [b for b in band if b is not None]
+        top, end = min(b[1] for b in have), max(b[3] for b in have)
+        if not boxes or top >= bottom - 0.01 or not _stacked_block(boxes[-1], band):
+            out.append(list(row))
+            boxes.append(list(band))
+        else:
+            for j, (text, box) in enumerate(zip(row, band)):
+                if box is None:
+                    continue
+                previous = boxes[-1][j]
+                out[-1][j] = " ".join(t for t in (out[-1][j], text) if t)
+                boxes[-1][j] = ((min(previous[0], box[0]), min(previous[1], box[1]),
+                                max(previous[2], box[2]), max(previous[3], box[3]))
+                               if previous else box)
+        bottom = max(bottom, end)
+    return out, boxes
 
 
 def _is_entry_box(rows: list[list[str | None]]) -> bool:

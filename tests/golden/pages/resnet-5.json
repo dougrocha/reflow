@@ -10,7 +10,6 @@
     {"contains_in_order": ["34-layer plain net has higher training error throughout the whole training procedure", "We argue that this optimization difficulty is unlikely", "reducing of the training error", "Residual Networks. Next we evaluate 18-layer", "We have three major observations from Table 2 and Fig. 4.", "Second, compared to its plain counterpart, the 34-layer"]},
     {"figures": 1},
     {"table": {"rows": 3, "cols": 3, "exact": true, "row_headers": true, "cells": ["plain", "ResNet", "18 layers", "27.94", "27.88", "34 layers", "28.54", "25.03"]}},
-    {"xfail": "Table 1 comes out as a 9 x 5 fragment: the 56 x 56 row is split from its block row, and the layer name and 152-layer columns are loose text, so the 8 x 7 grid is lost.",
-     "table": {"rows": 8, "cols": 7, "exact": true, "cells": ["layer name", "output size", "18-layer", "152-layer", "conv1", "112×112", "7×7, 64, stride 2", "3×3 max pool, stride 2"]}}
+    {"table": {"rows": 8, "cols": 7, "exact": true, "cells": ["layer name", "output size", "18-layer", "152-layer", "conv1", "112×112", "7×7, 64, stride 2"], "cell_contains": [{"row": {"col": 1, "text": "56×56"}, "cols": [2, 3, 4, 5, 6], "text": "3×3 max pool, stride 2"}]}}
   ]
 }
