@@ -32,7 +32,24 @@ type Tick = Callable[[int], None]
 PDFIUM_LOCK = threading.RLock()
 
 ENGINES = ("heuristic", "docling", "hybrid")   # analyze.engine asserts its dispatch table matches
-DEVICES = ("cuda", "cpu", "auto", "mps")       # docling_layout.make_converter accepts all four
+DEVICES = ("auto", "cuda", "mps", "cpu")       # docling_layout.make_converter accepts all four
+
+
+def resolve_device(requested: str = "auto") -> str:
+    """The concrete device ("cuda", "mps" or "cpu") a model runs on. The one place `auto` is
+    resolved: cuda when torch sees it, then mps, else cpu. A named GPU that is not there falls
+    back to cpu instead of failing deep inside a model load (Summary.device_notes says so)."""
+    if requested == "cpu":
+        return "cpu"
+    try:
+        import torch
+    except ImportError:
+        return "cpu"
+    mps = getattr(torch.backends, "mps", None)
+    has = {"cuda": torch.cuda.is_available(), "mps": bool(mps and mps.is_available())}
+    if requested in has:
+        return requested if has[requested] else "cpu"
+    return next((d for d in ("cuda", "mps") if has[d]), "cpu")
 
 
 @dataclass(frozen=True)
@@ -42,12 +59,13 @@ class Options:
     password: str = ""
     page_images: bool = True
     engine: str = "heuristic"
-    device: str = "cuda"               # flips to "auto" in U14 (open question 4)
+    device: str = "auto"               # resolved to a concrete device when a model needs one
     alt_text: str = "none"
     assist: str = "none"
     ocr: str = "auto"                  # ingest.ocr.OCR_MODES; prepare acts on it from U18b
     allow_restricted: bool = False     # prepare acts on it from U18b
     chunk_pages: int | None = CHUNK_PAGES
+    device_requested: str = field(default="", init=False, repr=False, compare=False)
     page_widths: tuple[int, ...] = (800,)   # TODO(U33): the --page-widths flag; validated here already
 
     def __post_init__(self) -> None:
@@ -65,6 +83,14 @@ class Options:
         if not widths or list(widths) != sorted(set(widths)) or min(widths) <= 0:
             raise ValueError(f"page widths must be distinct, ascending and positive: {widths!r}")
         object.__setattr__(self, "page_widths", widths)
+        # torch is imported only when a model will run; the heuristic path never pays for it.
+        object.__setattr__(self, "device_requested", self.device)
+        if self.uses_model:
+            object.__setattr__(self, "device", resolve_device(self.device))
+
+    @property
+    def uses_model(self) -> bool:
+        return self.engine != "heuristic" or "local" in (self.alt_text, self.assist)
 
 
 @dataclass(frozen=True)

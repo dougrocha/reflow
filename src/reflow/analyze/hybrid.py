@@ -336,7 +336,7 @@ def join_across_pages(nodes: list[Node], hard: set[int] | None = None) -> list[N
 
 
 def analyze_hybrid(pdf: Path, pages: list[PageContent], tables: dict[int, list[TableData]],
-                   page_infos: list[PageInfo], *, device: str = "cuda",
+                   page_infos: list[PageInfo], *, device: str = "auto",
                    converter=None) -> tuple[list[Node], Routing]:
     info: dict = {}
     heuristic = analyze(pages, tables, info)
