@@ -2,6 +2,7 @@
 
 from reflow.analyze.layout import Block, heading_decision
 from reflow.extract import Line
+import pytest
 
 
 def line(top, text, *, size=10.0, bold=False, x0=72.0, width=200.0):
@@ -27,6 +28,22 @@ def test_a_heading_followed_by_a_sentence_is_still_a_heading():
     title = Block([line(100, "Getting Tax Forms", bold=True)])
     body = Block([line(112, "The IRS publishes forms and publications every year.")])
     assert heading([title, body]) == (10.0, True)
+
+
+@pytest.mark.parametrize("text", [
+    "Section 1 - Project Description",
+    "SECTION 2 – Scope of Work",
+    "Section 3 — Requirements",
+    "Section 4: Evaluation",
+])
+def test_numbered_section_heading_is_not_emitted_as_the_document_title(text):
+    from reflow.analyze.layout import _block_node
+    from reflow.model import Role
+
+    block = Block([line(100, text, size=15.0)])
+    node = _block_node(block, [block], 1, 10.0, {(15.0, False): 1}, 0)
+
+    assert node.role == Role.H2
 
 
 def test_a_block_ending_in_a_hyphenated_split_is_not_a_heading():
