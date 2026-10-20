@@ -10,6 +10,44 @@ skips it.
     uv run pytest -m golden --quick             # only the tested pages of long documents: minutes, not ten
     uv run python tests/golden/report.py        # pass / xfail / fail table per page
     uv run python tests/golden/report.py -v pima   # with the message for each failure and xfail
+    uv run python tests/golden/report.py --quick --scorecard      # plus a per-document scorecard
+    uv run python tests/golden/report.py --quick --write          # write docs/corpus-scorecard.md
+
+## Scorecard
+
+`report.py --scorecard` prints one row per document: assertion pass / xfail / fail / xpass
+counts, mean measured recall and mean `min_recall` floor over its golden pages, review items
+(errors and warnings from `review.json`), and conversion seconds and pages per second. The
+timing is recorded by the harness next to each conversion (`golden-timing.json`), so a cache
+entry made before that shows `-` until `--reconvert` converts the selected documents again.
+`--write [PATH]` writes the same table as markdown (default `docs/corpus-scorecard.md`); the
+committed scorecard should come from a full run on an idle machine. In
+quick mode a long document's review counts and speed describe its excerpt (marked `*`), and
+timings are wall-clock stage sums, so they move with machine load.
+
+## Quick mode
+
+`--quick` (or `REFLOW_GOLDEN_QUICK=1`) is for iterating on a branch. Documents up to 20 pages
+are converted whole, as usual. Longer ones are converted from an excerpt: a copy of the PDF that
+keeps only the tested pages with two pages either side (so running headers still repeat), the
+first six pages and 40 pages spread through the document (so the font statistics see every
+heading size). The excerpt keeps the tag tree, form fields and outline for the pages kept.
+
+Whole-document results differ in an excerpt, so quick mode:
+- checks that a heading exists on an excerpt but not its level (levels rank font sizes over
+  the whole document);
+- skips `test_calibration.py`, which counts review items over whole documents.
+
+Conversions are cached in the main checkout (`.pytest_cache/reflow-golden/`, and
+`reflow-golden-quick/` for excerpts), shared by every worktree and keyed by the code, so a
+branch reuses whatever another branch with the same code already converted. Run the
+full suite (`-m golden`, about ten minutes) before merging. `bluejourney-directory` (2,640
+pages) is whole-document in the full suite and adds about as much time as `maricopa-directory`.
+
+A conversion is published to the cache by renaming, so a concurrent run never reads a partial
+entry, and an existing entry is kept if another worktree published it first. A conversion
+where an OCR runner was available but failed on some pages is used for the run but not cached
+(with a warning), since a timeout under load would otherwise satisfy later runs.
 
 ## Quick mode
 
