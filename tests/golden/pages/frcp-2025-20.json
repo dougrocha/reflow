@@ -18,7 +18,6 @@
        "(B) be directed to the defendant;",
        "(G) bear the court’s seal."
      ]}},
-    {"xfail": "The two-line title 'TITLE II. COMMENCING AN ACTION; SERVICE OF PROCESS, PLEADINGS, MOTIONS, AND ORDERS' is split into two paragraphs.",
-     "same_block": [["TITLE II. COMMENCING AN ACTION; SERVICE OF PROCESS,", "PLEADINGS, MOTIONS, AND ORDERS"]]}
+    {"same_block": [["TITLE II. COMMENCING AN ACTION; SERVICE OF PROCESS,", "PLEADINGS, MOTIONS, AND ORDERS"]]}
   ]
 }
