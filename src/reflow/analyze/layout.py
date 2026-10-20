@@ -1581,12 +1581,19 @@ def break_reason(prev: Line, line: Line, starts: bool | None = None,
         return "a hyphenated line ends and the next line is in another column"
     if abs(prev.size - line.size) > 0.5:
         return f"font size changes from {prev.size:g} to {line.size:g} pt"
+    # Centred, all-capital headings are often split across lines with more leading than
+    # ordinary prose. Keep their lines together when they share the same typographic style.
+    gap = line.top - prev.bottom
+    centered_caps = (prev.text.strip().isupper() and line.text.strip().isupper()
+                     and abs((prev.x0 + prev.x1) / 2 - (line.x0 + line.x1) / 2) <= prev.size
+                     and prev.bold == line.bold and gap <= 1.5 * max(prev.size, line.size))
+    if centered_caps and gap >= -prev.height:
+        return None
     # A bold word split by its hyphen ("de-" then "duction.") is one word, and the rest of it
     # is set in the body's weight: the weight change does not end the paragraph.
     word_split = _ends_hyphenated(prev.text) and line.text.strip()[:1].islower()
     if prev.bold != line.bold and not word_split:
         return "bold changes"
-    gap = line.top - prev.bottom
     if gap > 0.5 * max(prev.size, line.size):
         return f"gap of {gap:.1f} pt is more than half the font size"
     if gap < -prev.height:
@@ -1874,6 +1881,11 @@ def _list_items(blocks: list[Block], counts: Counter[tuple[int, float]],
         # sequence (a worksheet's lines A to E); "a. You" needs its run.
         if m.initial and m.text.strip("().").isupper():
             b.item = in_chain[i] >= 3
+        elif (i == 0 and m.kind == "roman" and m.text.startswith("(")
+              and len(b.text) > 80):
+            # A page can begin with the final roman subitem of a list from the page before;
+            # the sequence context is outside this page, but the printed label and prose remain.
+            b.item = True
         elif _large_number(m) and not run:
             b.item = False
         else:
@@ -1893,8 +1905,16 @@ def _list_items(blocks: list[Block], counts: Counter[tuple[int, float]],
             nxt = cands[k + 1] if k + 1 < len(cands) else None
             under = (prev is not None and blocks[prev].item and i - prev <= 2
                      and m.kind == "alpha" and b.first.x0 > blocks[prev].first.x0 + indent)
-            leads = (nxt is not None and blocks[nxt].item and nxt - i <= 2
-                     and blocks[nxt].marker.kind != m.kind
+            next_marker = blocks[nxt].marker if nxt is not None else None
+            # In legal enumerations an uppercase letter can contain lowercase roman
+            # numerals: (A) contains (i), though both are parsed as alpha before context.
+            changes_legal_level = (next_marker is not None and m.text.startswith("(")
+                                   and next_marker.text.startswith("(")
+                                   and m.text[1:2].isupper()
+                                   and next_marker.text[1:2].islower()
+                                   and next_marker.text[1:2] in "ivx")
+            leads = (nxt is not None and (blocks[nxt].item or changes_legal_level) and nxt - i <= 2
+                     and (blocks[nxt].marker.kind != m.kind or changes_legal_level)
                      and blocks[nxt].first.x0 > b.first.x0 + indent)
             b.item = under or leads or _sibling_above(blocks, i)
         if sum(blocks[i].item for i in cands) == before:
