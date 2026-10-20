@@ -483,11 +483,11 @@ def make_chunks(doc: Document, r: NodeRenderer, has_images: bool) -> list[Chunk]
 def inline_count(chunks: list[Chunk]) -> int:
     """How many chunks the shell (index.html) carries: the first section, as it was before the
     first chunk was made small. Chunks are taken in order until the next one opens a top-level
-    section and MIN_BYTES are in, or taking it would pass TARGET_BYTES. Always at least one."""
+    section and MIN_BYTES are in, or TARGET_BYTES are in. Always at least one."""
     total = len(chunks[0].html)
     count = 1
     for chunk in chunks[1:]:
-        if (chunk.opens_section and total >= MIN_BYTES) or total + len(chunk.html) > TARGET_BYTES:
+        if total >= TARGET_BYTES or (chunk.opens_section and total >= MIN_BYTES):
             break
         total += len(chunk.html)
         count += 1
