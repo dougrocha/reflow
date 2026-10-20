@@ -1,7 +1,7 @@
 """Sample documents, conversions cached by code, PDF and OCR availability, and golden specs.
 
 A conversion is reused while src/reflow, the PDF and OCR availability are unchanged. The cache lives
-under .pytest_cache/reflow-golden/<slug>/<hash>/ in the repository root.
+under .pytest_cache/reflow-golden/<slug>/<hash>/ in the main checkout, shared by every worktree.
 
 Quick mode (`pytest -m golden --quick`, or REFLOW_GOLDEN_QUICK=1) converts only the pages the
 selected tests need, with QUICK_CONTEXT pages either side plus a spread of pages for the font
@@ -16,6 +16,7 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 from collections.abc import Iterable
 from contextlib import closing
 from dataclasses import dataclass
@@ -30,8 +31,25 @@ from checks import Assertion, Node, parse_html
 
 REPO = Path(__file__).resolve().parents[2]
 SPEC_DIR = Path(__file__).resolve().parent / "pages"
-CACHE_ROOT = REPO / ".pytest_cache" / "reflow-golden"
-QUICK_CACHE_ROOT = REPO / ".pytest_cache" / "reflow-golden-quick"
+
+
+def _shared_root() -> Path:
+    """The main checkout, which every git worktree of the repository shares, so one warm cache
+    serves all of them. REFLOW_GOLDEN_CACHE overrides the directory."""
+    if override := os.environ.get("REFLOW_GOLDEN_CACHE"):
+        return Path(override)
+    try:
+        common = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                                cwd=REPO, capture_output=True, text=True, check=True).stdout.strip()
+        return Path(common).parent / ".pytest_cache"
+    except (OSError, subprocess.CalledProcessError):
+        return REPO / ".pytest_cache"
+
+
+# Entries are keyed by the code's hash, so branches with different code can share the cache.
+CACHE_ROOT = _shared_root() / "reflow-golden"
+QUICK_CACHE_ROOT = _shared_root() / "reflow-golden-quick"
+KEEP_VERSIONS = 8  # conversions kept per document (the most recently used), across branches
 QUICK_FULL_PAGES = 20  # documents up to this long are converted whole even in quick mode
 QUICK_CONTEXT = 2  # pages kept either side of a tested page, so running headers still repeat
 # Heading levels rank font sizes over the whole document, so an excerpt also keeps the front
@@ -206,6 +224,7 @@ class Corpus:
                 raise RuntimeError(f"{slug}: conversion failed") from self._errors[slug]
             pages = self._pages.get(slug)
             page_map = {p: i for i, p in enumerate(pages, 1)} if pages else None
+            os.utime(self._path(slug))  # most recently used: kept when older entries are pruned
             self._docs[slug] = DocOutput(slug, self._path(slug), page_map)
         return self._docs[slug]
 
@@ -296,6 +315,8 @@ class Corpus:
             out = slug_dir / key
             shutil.rmtree(out, ignore_errors=True)
             tmps[slug].rename(out)
-            for old in slug_dir.iterdir():
-                if old.is_dir() and old.name != key and not old.name.startswith("."):
-                    shutil.rmtree(old, ignore_errors=True)
+            entries = sorted((d for d in slug_dir.iterdir()
+                              if d.is_dir() and d.name != key and not d.name.startswith(".")),
+                             key=lambda d: d.stat().st_mtime, reverse=True)
+            for old in entries[KEEP_VERSIONS - 1:]:
+                shutil.rmtree(old, ignore_errors=True)
