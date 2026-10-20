@@ -1920,7 +1920,33 @@ def _list_items(blocks: list[Block], counts: Counter[tuple[int, float]],
             else:
                 piece.lines.append(line)
         out.append(piece)
-    return _join_legal_wraps(out, lines)
+    out = _join_legal_wraps(out, lines)
+    joined: list[Block] = []
+    i = 0
+    while i < len(out):
+        block = out[i]
+        if (block.item and block.marker is not None and i + 1 < len(out)
+                and not out[i + 1].item):
+            nxt = out[i + 1]
+            offset = _text_offset(block.first.x0, counts)
+            text_x = block.first.x0 + offset if offset is not None else None
+            same_baseline = (nxt.first.size == block.lines[-1].size
+                             and nxt.first.top <= block.lines[-1].bottom
+                             - 0.1 * block.lines[-1].size)
+            aligned = text_x is not None and _at(nxt.first.x0, text_x, block.first.size)
+            # The body is in the bullet's own column (under its text, not beside it) and is
+            # plain text: a bold block of its own on that baseline is a heading, not its body.
+            last = block.lines[-1]
+            in_column = last.x0 <= nxt.first.x0 < last.x1
+            plain = not (nxt.first.bold and not block.first.bold)
+            if same_baseline and aligned and in_column and plain:
+                joined.append(Block(block.lines + nxt.lines, why=block.why,
+                                    marker=block.marker, item=True))
+                i += 2
+                continue
+        joined.append(block)
+        i += 1
+    return joined
 
 
 def _opens_legal_item(b: Block) -> bool:
@@ -2100,6 +2126,19 @@ def _continues(block: Block, nxt: Block) -> bool:
             and nxt.first.x0 < last.x1 and last.x0 < nxt.first.x1)
 
 
+# How far, in font sizes, regular text may start from the end of the bold phrase it continues
+RUN_IN_GAP = 1.5
+
+
+def _same_column_run(lead: Line, text: Line) -> bool:
+    """Whether `text` goes on from `lead` without a column gutter between them: it sits under the
+    phrase (horizontal overlap, the next line of the same column) or starts right after its end
+    (a gap under RUN_IN_GAP font sizes). Text far to the right is another column's."""
+    if text.x0 < lead.x1 and lead.x0 < text.x1:
+        return True
+    return -0.5 * lead.size <= text.x0 - lead.x1 <= RUN_IN_GAP * lead.size
+
+
 def _is_fragment(block: Block, blocks: list[Block]) -> str | None:
     """Why this block is part of a sentence rather than a heading: it ends in a line-end
     hyphen (its word goes on in the next line), it reads as a sentence (a lower-case modal
@@ -2113,7 +2152,15 @@ def _is_fragment(block: Block, blocks: list[Block]) -> str | None:
             and not block.text.rstrip().endswith((".", "?", "!"))):
         return "a sentence: a modal verb and no full stop, so it goes on below"
     idx = next((k for k, b in enumerate(blocks) if b is block), None)
-    if idx is None or idx + 1 >= len(blocks) or not _continues(block, blocks[idx + 1]):
+    if idx is None or idx + 1 >= len(blocks):
+        return None
+    nxt = blocks[idx + 1]
+    if (block.bold and not nxt.bold and nxt.first.size == last.size
+            and not block.text.rstrip().endswith(TERMINAL)
+            and nxt.first.top <= last.bottom - 0.1 * last.size
+            and _same_column_run(last, nxt.first)):
+        return "regular text continues on the same baseline: a run-in lead, not a heading"
+    if not _continues(block, nxt):
         return None
     head = blocks[idx + 1].first.text.strip()[:1]
     if (is_contents_entry(blocks[idx + 1].text) and not block.text.rstrip().endswith(TERMINAL)

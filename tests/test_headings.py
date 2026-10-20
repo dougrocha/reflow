@@ -24,6 +24,77 @@ def test_a_bold_lead_in_split_mid_word_is_not_a_heading():
         "the next line goes on in lowercase: a run-in lead or a split sentence")
 
 
+def test_a_bold_phrase_continued_by_regular_text_on_the_same_line_is_not_a_heading():
+    lead = Block([line(100, "Main home was in the United", bold=True)])
+    rest = Block([line(108, "States. If your main home was in the United States.")])
+    blocks = [lead, rest]
+
+    assert heading(blocks) is None
+
+
+def test_a_bold_phrase_continued_right_after_it_on_the_same_line_is_not_a_heading():
+    lead = Block([line(100, "Main home was in the United", bold=True, width=150)])
+    rest = Block([line(100, "States. If your main home was", x0=72 + 150 + 3)])
+
+    assert heading([lead, rest]) is None
+
+
+def test_a_bold_heading_with_regular_text_in_another_column_stays_a_heading():
+    title = Block([line(100, "Standard deduction amounts", bold=True, width=150)])
+    other_column = Block([line(108, "States. If your main home was in the United States.",
+                               x0=330)])
+
+    assert heading([title, other_column]) == (10.0, True)
+
+
+def test_a_bold_heading_with_regular_text_far_to_the_right_stays_a_heading():
+    title = Block([line(100, "Standard deduction amounts", bold=True, width=150)])
+    far = Block([line(108, "Regular text after a wide gap.", x0=72 + 150 + 40)])
+
+    assert heading([title, far]) == (10.0, True)
+
+
+def test_a_list_bullet_keeps_its_same_baseline_body_text():
+    from collections import Counter
+
+    from reflow.analyze.layout import _list_items, marker_of
+
+    item_line = line(100, "• No tax on car loan interest.", x0=100)
+    item = Block([item_line], marker=marker_of(item_line.text))
+    body = Block([line(108, "If you paid qualified loan interest.", x0=110)])
+    blocks = _list_items([item, body], Counter({(100, 10.0): 2}))
+
+    assert len(blocks) == 1
+    assert blocks[0].item
+    assert "If you paid qualified loan interest." in blocks[0].text
+
+
+def _bullet_and(body):
+    from collections import Counter
+
+    from reflow.analyze.layout import _list_items, marker_of
+
+    item_line = line(100, "• No tax on car loan interest.", x0=100, width=150)
+    item = Block([item_line], marker=marker_of(item_line.text))
+    return _list_items([item, body], Counter({(100, 10.0): 2}))
+
+
+def test_a_bullet_does_not_absorb_aligned_text_from_another_column():
+    body = Block([line(108, "If you paid qualified loan interest.", x0=110, width=40)])
+    far = Block([line(108, "If you paid qualified loan interest.", x0=310)])
+
+    assert len(_bullet_and(far)) == 2
+    assert len(_bullet_and(body)) == 1
+
+
+def test_a_bullet_does_not_absorb_a_heading_on_its_baseline():
+    heading_block = Block([line(108, "Another heading", x0=110, bold=True, width=100)])
+
+    blocks = _bullet_and(heading_block)
+
+    assert len(blocks) == 2
+
+
 def test_a_heading_followed_by_a_sentence_is_still_a_heading():
     title = Block([line(100, "Getting Tax Forms", bold=True)])
     body = Block([line(112, "The IRS publishes forms and publications every year.")])
