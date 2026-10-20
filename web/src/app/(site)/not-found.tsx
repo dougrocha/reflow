@@ -2,7 +2,7 @@ import Link from "next/link";
 import { FileQuestion } from "lucide-react";
 import { EmptyState } from "@/components/app/empty-state";
 import { CONTAINER } from "@/components/app/layout";
-import { buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { cn } from "@/lib/utils";
 
 // notFound() inside the site group renders here, within the (site) layout that already has

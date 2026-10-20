@@ -1,6 +1,6 @@
 import { CircleDashed, Download } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 
 export function NotConvertedNotice({ slug, pdfHref }: { slug: string; pdfHref: string }) {
   return (

@@ -1,10 +1,8 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { ArrowLeft, FileText } from "lucide-react";
-import { buttonVariants } from "@/components/ui/button";
-import { Separator } from "@/components/ui/separator";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { overviewUrl } from "@/lib/review";
-import { cn } from "@/lib/utils";
 import { ViewSwitch, type WorkspaceView } from "./view-switch";
 
 export function WorkspaceHeader({
@@ -23,14 +21,14 @@ export function WorkspaceHeader({
     <header className="flex h-12 shrink-0 items-center gap-2 border-b bg-background px-2 sm:px-3">
       {/* Phones: back to the overview. */}
       <Link prefetch={false} href={overviewUrl(slug)} aria-label={`Back to ${title} overview`}
-            className={cn(buttonVariants({ variant: "ghost", size: "icon-lg" }), "md:hidden")}>
+            className={buttonVariants({ variant: "ghost", size: "icon-lg", className: "md:hidden" })}>
         <ArrowLeft aria-hidden="true" />
       </Link>
       {/* md+: home, then Documents / title. */}
-      <Link prefetch={false} href="/" aria-label="reflow home" className={cn(buttonVariants({ variant: "ghost", size: "icon-lg" }), "hidden md:inline-flex")}>
+      <Link prefetch={false} href="/" aria-label="reflow home" className={buttonVariants({ variant: "ghost", size: "icon-lg", className: "max-md:hidden" })}>
         <FileText aria-hidden="true" />
       </Link>
-      <Separator orientation="vertical" className="hidden h-5 md:block" />
+      <div role="separator" aria-orientation="vertical" className="hidden h-5 w-px shrink-0 bg-border md:block" />
       <nav aria-label="Breadcrumb" className="hidden shrink-0 md:block">
         <ol role="list" className="flex items-center gap-1.5 type-small text-muted-foreground">
           <li><Link prefetch={false} href="/" className="text-muted-foreground hover:text-foreground">Documents</Link></li>
