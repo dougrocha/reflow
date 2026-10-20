@@ -65,7 +65,8 @@ PageImagesOpt = Annotated[bool, typer.Option(help="Render page images for \"view
 EngineOpt = Annotated[str, typer.Option(
     help=f"Layout engine: {', '.join(ENGINES)}. docling needs the docling extra (ML models); "
          "hybrid runs the heuristics, with docling on hard pages.")]
-DeviceOpt = Annotated[str, typer.Option(help=f"Device for docling: {', '.join(DEVICES)}.")]
+DeviceOpt = Annotated[str, typer.Option(help=f"Device for docling and local models: {', '.join(DEVICES)}. "
+         "auto picks cuda, then mps, else cpu.")]
 AltTextOpt = Annotated[str, typer.Option(
     "--alt-text", help="none (default): figures without alt text are listed in review.json "
                        "for you to fix. local: also draft suggestions with an on-device "
@@ -97,6 +98,10 @@ def report(summary: Summary, out_dir: Path, console: Console, err: Console) -> N
     suspect = ", suspect" if s.title_suspect else ""
     colour = "red" if s.title_suspect else "default"
     console.print(f"[{colour}]Title: {s.title} (from {s.title_origin}{suspect})[/{colour}]")
+    if s.device:
+        console.print(f"Device: {s.device}")
+    for note in s.device_notes:
+        err.print(f"[yellow]{note}[/yellow]")
     if s.ocr_missing:
         console.print(f"[red]{s.ocr_missing} image-only pages without text[/red] "
                       "(no OCR engine; see reflow doctor)")
@@ -134,7 +139,7 @@ def convert(
     password: PasswordOpt = "",
     page_images: PageImagesOpt = True,
     engine: EngineOpt = "heuristic",
-    device: DeviceOpt = "cuda",
+    device: DeviceOpt = "auto",
     alt_text: AltTextOpt = "none",
     assist: AssistOpt = "none",
     ocr: OcrOpt = "auto",
@@ -179,7 +184,7 @@ def convert_many_cmd(
         min=1, help="Documents converted at the same time.")] = 2,
     page_images: PageImagesOpt = True,
     engine: EngineOpt = "heuristic",
-    device: DeviceOpt = "cuda",
+    device: DeviceOpt = "auto",
     alt_text: AltTextOpt = "none",
     assist: AssistOpt = "none",
     ocr: OcrOpt = "auto",
