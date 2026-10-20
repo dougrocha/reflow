@@ -36,6 +36,7 @@ GROUP_ROW_GAP = 24.0  # × box width: same-row checkboxes group when no further 
 MAX_CELL_LABEL = 100  # a cell's text is a label up to this long; more is a paragraph
 MAX_LEFT_LABEL = 80  # a longer line to the left is a sentence about the row, not a label
 MAX_ARIA = 160  # a tooltip longer than this is a paragraph, not a name
+OPTION_MARKER = re.compile(r"[\uf000-\uf8ff•◦▪▫●○■□‣⁃➢✓◆❖➔⇨]")
 
 
 def norm(text: str) -> str:
@@ -47,7 +48,7 @@ class Claim:
     """A printed line (or stack of lines) taken as a widget's label or a group's legend."""
     lines: list[Line]
     how: str  # "above", "left", "right", "legend", or "cell" (a table cell's whole text)
-    whole: str | None = None  # the cell's text, for how == "cell"
+    whole: str | None = None  # exact text for a cell or one inline option label
 
     @property
     def text(self) -> str:
@@ -124,8 +125,25 @@ class _Planner:
                        for t in tables]
         self.label_rows = [[list(row) for row in t.rows] for t in tables]
         self.widgets = sorted(page.widgets, key=lambda w: (w.bbox[1], w.bbox[0], w.index))
+        self.option_labels = self._option_labels()
         self.taken: set[int] = set()  # id() of lines already claimed
         self.place = {w.index: self._place(w) for w in self.widgets}
+
+    def _option_labels(self) -> dict[int, Claim]:
+        """Split one text run of checkbox markers and labels across its same-row controls."""
+        labels: dict[int, Claim] = {}
+        for line in self.lines:
+            parts = OPTION_MARKER.split(line.text)
+            if len(parts) <= 1 or any(not part.strip() for part in parts[1:]):
+                continue
+            row = [w for w in self.widgets if w.kind in ("checkbox", "radio")
+                   and self._row(w, line)
+                   and line.bbox[0] <= _centre(w.bbox)[0] <= line.bbox[2]]
+            if len(row) != len(parts) - 1:
+                continue
+            for widget, label in zip(sorted(row, key=lambda w: w.bbox[0]), parts[1:]):
+                labels[widget.index] = Claim([line], "right", norm(label))
+        return labels
 
     def _place(self, w: Widget) -> tuple[int, int, int] | None:
         return _cell_at(self.tables, _centre(w.bbox))
@@ -192,6 +210,8 @@ class _Planner:
         return Claim([max(cands, key=lambda l: l.x1)], "left")
 
     def _right(self, w: Widget) -> Claim | None:
+        if w.index in self.option_labels:
+            return self.option_labels[w.index]
         cands = [l for l in self.lines if self._free(l) and self._row(w, l)
                  and -1 <= l.x0 - w.bbox[2] <= RIGHT_GAP]
         if not cands:
@@ -245,6 +265,9 @@ class _Planner:
     def legend(self, members: list[Widget]) -> Claim | None:
         top = min(m.bbox[1] for m in members)
         left = min(m.bbox[0] for m in members)
+        first = min(members, key=lambda w: (w.bbox[1], w.bbox[0]))
+        if claim := self._left(first):
+            return claim
         cands = [l for l in self.lines if self._free(l) and l.bottom <= top + 2
                  and top - l.bottom <= LEGEND_GAP and l.x0 <= left + 24 and l.x1 > left
                  and not any(v.bbox[1] < l.bottom and v.bbox[3] > l.top
@@ -259,7 +282,6 @@ class _Planner:
                     break
                 stack.insert(0, max(above, key=lambda l: l.bottom))
             return Claim(stack, "legend")
-        first = min(members, key=lambda w: (w.bbox[1], w.bbox[0]))
         return self._left(first)
 
     def cell_header(self, w: Widget) -> str:

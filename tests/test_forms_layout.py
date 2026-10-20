@@ -151,6 +151,38 @@ def test_word_tooltips_are_accessible_names(tooltip):
     assert node.attrs["aria"] == tooltip
 
 
+def test_checkbox_label_is_split_from_its_printed_marker():
+    line = _line("\uf06f Prescription drug", (72, 90, 180, 104))
+    widget = Widget(1, 0, "checkbox", (72, 92, 82, 102), name="option")
+
+    [node] = _plan([widget], [line]).flow
+
+    assert node.text == "Prescription drug"
+
+
+def test_inline_checkbox_options_bind_to_each_control_in_order():
+    line = _line("\uf06f Spouse \uf06f Relative \uf06f Attorney", (10, 90, 220, 104))
+    widgets = [Widget(1, i, "checkbox", (x, 92, x + 10, 102), name="relationship")
+               for i, x in enumerate((10, 90, 160))]
+
+    [group] = _plan(widgets, [line]).flow
+
+    assert [node.text for node in group.children] == ["Spouse", "Relative", "Attorney"]
+
+
+def test_same_row_group_question_wins_over_unrelated_prose_above():
+    prose = _line("Definitions and helpful information are at the end of this form.",
+                  (36, 134, 354, 150))
+    question = _line("What is your request or concern about?", (36, 159, 226, 174))
+    option = _line("\uf06f Prescription drug \uf06f Medical care", (244, 159, 444, 174))
+    widgets = [Widget(1, i, "checkbox", (x, 162, x + 10, 172), name="request")
+               for i, x in enumerate((244, 370))]
+
+    [group] = _plan(widgets, [prose, question, option]).flow
+
+    assert group.text == question.text
+
+
 @pytest.mark.parametrize("header_rows, rows, expected", [
     (1, [["Name", "City"], ["Applicant", ""]], "City"),
     (0, [["", ""], ["Applicant", ""]], "Applicant"),

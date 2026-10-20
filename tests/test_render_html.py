@@ -54,6 +54,13 @@ def test_source_title_keeps_its_node_and_escapes_markup(tmp_path):
         assert len(re.findall(r"<h1[ >]", markup)) == 1
 
 
+def test_bilingual_heading_tags_its_short_spanish_half(tmp_path):
+    text = "AHCCCS Complete Care / AHCCCS Cuidado Completo"
+    _, index = write(tmp_path, doc_with([Node(Role.H2, page=1, text=text)], pages=1))
+
+    assert '<span lang="es">AHCCCS Cuidado Completo</span>' in index
+
+
 def test_chunks_split_at_sections_and_stay_valid_pages(tmp_path, monkeypatch):
     monkeypatch.setattr(render, "MIN_BYTES", 10)
     doc = doc_with([Node(Role.H2, page=1, text="One"), Node(Role.P, page=1, text="a"),
