@@ -1920,7 +1920,28 @@ def _list_items(blocks: list[Block], counts: Counter[tuple[int, float]],
             else:
                 piece.lines.append(line)
         out.append(piece)
-    return _join_legal_wraps(out, lines)
+    out = _join_legal_wraps(out, lines)
+    joined: list[Block] = []
+    i = 0
+    while i < len(out):
+        block = out[i]
+        if (block.item and block.marker is not None and i + 1 < len(out)
+                and not out[i + 1].item):
+            nxt = out[i + 1]
+            offset = _text_offset(block.first.x0, counts)
+            text_x = block.first.x0 + offset if offset is not None else None
+            same_baseline = (nxt.first.size == block.lines[-1].size
+                             and nxt.first.top <= block.lines[-1].bottom
+                             - 0.1 * block.lines[-1].size)
+            aligned = text_x is not None and _at(nxt.first.x0, text_x, block.first.size)
+            if same_baseline and aligned:
+                joined.append(Block(block.lines + nxt.lines, why=block.why,
+                                    marker=block.marker, item=True))
+                i += 2
+                continue
+        joined.append(block)
+        i += 1
+    return joined
 
 
 def _opens_legal_item(b: Block) -> bool:
@@ -2124,6 +2145,11 @@ def _is_fragment(block: Block, blocks: list[Block]) -> str | None:
         return "the next line goes on in lowercase: a run-in lead or a split sentence"
     if head == "(" and nxt_word(blocks[idx + 1]):
         return "the next line opens with a bracket: a run-in lead or a split name"
+    nxt = blocks[idx + 1]
+    if (block.bold and not nxt.bold and nxt.first.size == last.size
+            and not block.text.rstrip().endswith(TERMINAL)
+            and nxt.first.top <= last.bottom - 0.1 * last.size):
+        return "regular text continues on the same baseline: a run-in lead, not a heading"
     return None
 
 
