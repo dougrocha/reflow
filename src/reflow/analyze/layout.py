@@ -1581,28 +1581,28 @@ def break_reason(prev: Line, line: Line, starts: bool | None = None,
         return "a hyphenated line ends and the next line is in another column"
     if abs(prev.size - line.size) > 0.5:
         return f"font size changes from {prev.size:g} to {line.size:g} pt"
-    # Centred, all-capital headings are often split across lines with more leading than
-    # ordinary prose. Keep their lines together when they share the same typographic style.
-    gap = line.top - prev.bottom
-    centered_caps = (prev.text.strip().isupper() and line.text.strip().isupper()
-                     and abs((prev.x0 + prev.x1) / 2 - (line.x0 + line.x1) / 2) <= prev.size
-                     and prev.bold == line.bold and gap <= 1.5 * max(prev.size, line.size))
-    if centered_caps and gap >= -prev.height:
-        return None
     # A bold word split by its hyphen ("de-" then "duction.") is one word, and the rest of it
     # is set in the body's weight: the weight change does not end the paragraph.
     word_split = _ends_hyphenated(prev.text) and line.text.strip()[:1].islower()
     if prev.bold != line.bold and not word_split:
         return "bold changes"
+    gap = line.top - prev.bottom
     if gap > 0.5 * max(prev.size, line.size):
         return f"gap of {gap:.1f} pt is more than half the font size"
     if gap < -prev.height:
         return "jumps back up the page (new column)"
     hanging = text_x is not None and _at(line.x0, text_x, prev.size)
+    # The lines of a centred, all-capital heading set solid (no extra leading) differ in x0
+    # only because each is centred: that is not a first-line indent. Looser lines, or a line
+    # that opens with a list marker, are separate blocks as usual.
+    centered_caps = (prev.text.strip().isupper() and line.text.strip().isupper()
+                     and abs((prev.x0 + prev.x1) / 2 - (line.x0 + line.x1) / 2) <= prev.size
+                     and gap <= 0.25 * max(prev.size, line.size))
     carried = (item and line.text.strip()[:1].islower()
                and -prev.height < gap <= 0.5 * prev.size
                and line.x0 < prev.x1 and prev.x0 < line.x1)
-    if (not hanging and not carried and line.top >= prev.top + 0.5 * prev.height
+    if (not hanging and not carried and not centered_caps
+            and line.top >= prev.top + 0.5 * prev.height
             and line.x0 - prev.x0 > 0.8 * max(prev.size, line.size)
             and not _wraps_entry(prev, line)):
         return "first-line indent"

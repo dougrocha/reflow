@@ -128,6 +128,26 @@ def test_centered_capital_heading_lines_with_open_leading_stay_together(tmp_path
         "TITLE II. COMMENCING AN ACTION; SERVICE OF PROCESS, PLEADINGS, MOTIONS, AND ORDERS")
 
 
+def test_centered_capital_lines_set_with_looser_leading_stay_separate_headings(tmp_path):
+    nodes = layout(tmp_path, [[
+        (120, 100, 20, "NATIONAL ADVISORY COMMITTEE"),
+        (180, 134, 20, "FOR AERONAUTICS"),
+        body(220, "Body text of the report."), body(232, "More body text of the report."),
+    ]])
+    assert [n.text for n in nodes if n.role.startswith("h")] == [
+        "NATIONAL ADVISORY COMMITTEE", "FOR AERONAUTICS"]
+
+
+def test_a_capital_bullet_line_is_not_joined_to_the_capital_line_above(tmp_path):
+    nodes = layout(tmp_path, [[
+        body(100, "Reviews"),
+        (90, 120, 9, "ORR"),
+        (90, 131, 9, "\u2022 FRR"),
+        (90, 142, 9, "\u2022 SAR"),
+    ]])
+    assert [i.text for i in _li_nodes(nodes)] == ["FRR", "SAR"]
+
+
 def test_metadata_title_leaves_content_headings_below_h1(tmp_path):
     nodes = layout(tmp_path, [[(72, 60, 24, "Cover text", "B"), body(100, "Text.")]])
     assert choose_title(nodes, "Annual Report 2025") == "Annual Report 2025"
