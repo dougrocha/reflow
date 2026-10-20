@@ -1,16 +1,12 @@
 "use client";
 
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
-import dynamic from "next/dynamic";
 import { ArrowLeft, BookOpenText, Download, FileText, Keyboard, ListTree, Printer, RotateCw, X } from "lucide-react";
 import { chunkFor, resolve, type ManifestPage, type TocEntry } from "../core";
 import { useReflowDocument, type ChunkState, type ViewMode } from "./useReflowDocument";
 import { Button, buttonVariants } from "@/components/ui/native-button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Separator } from "@/components/ui/separator";
-import { cn } from "@/lib/utils";
+import { INPUT_CLASS } from "@/components/ui/input-class";
 import { pageText, parsePage } from "@/lib/pages";
 import { boxPercent, sectionRegion, type PageSource, type SourceRegion } from "@/lib/source-region";
 import { CARD_CLASS as CARD, TRANSCRIPT_CLASS as TRANSCRIPT } from "./transcript-style";
@@ -19,20 +15,19 @@ import { useFind } from "./useFind";
 import { clearMarks, markMatch } from "./find";
 import { shortcutFor } from "./shortcuts";
 
-const ErrorState = dynamic(() => import("@/components/app/error-state").then((m) => m.ErrorState));
+// React.lazy, not next/dynamic: Next's loadable wrapper would be part of the first load.
+const ErrorState = lazy(() => import("@/components/app/error-state").then((m) => ({ default: m.ErrorState })));
 
 // Loaded on demand, outside the viewer's first load (SPEC §6: shell + first chunk under
 // 200 KB). The two dialogs bring Base UI's popup machinery (focus trap, scroll lock,
 // dismiss), which a reader who never opens them does not need; they are mounted the first
 // time they open and stay mounted after, so closing still animates and returns focus. The
 // find bar is small but lives in its own file, so it joins once the viewer has hydrated.
-const ContentsSheet = dynamic(() => import("./ContentsSheet").then((m) => m.ContentsSheet), { ssr: false });
-const ShortcutsDialog = dynamic(() => import("./ShortcutsDialog").then((m) => m.ShortcutsDialog), { ssr: false });
-const FindBar = dynamic(() => import("./FindBar").then((m) => m.FindBar), {
-  ssr: false,
-  // Holds the field's place while its code arrives, so the toolbar does not shift.
-  loading: () => <div aria-hidden="true" className="hidden h-8 sm:block sm:w-48" />,
-});
+const ContentsSheet = lazy(() => import("./ContentsSheet").then((m) => ({ default: m.ContentsSheet })));
+const ShortcutsDialog = lazy(() => import("./ShortcutsDialog").then((m) => ({ default: m.ShortcutsDialog })));
+const FindBar = lazy(() => import("./FindBar").then((m) => ({ default: m.FindBar })));
+// Holds the field's place while its code arrives, so the toolbar does not shift.
+const FIND_PLACEHOLDER = <div aria-hidden="true" className="hidden h-8 sm:block sm:w-48" />;
 
 type Props = {
   /** URL of a reflow output directory, e.g. "/docs/resnet/". */
@@ -58,6 +53,12 @@ type SourceView = { page: number; nodeId: string; text: string; region: SourceRe
 type SwitchIntent = { say?: string; focusBack?: boolean; focusHeading?: boolean };
 
 // Outline depth shown in the contents.
+// The page-number field: the ui Input's look at a fixed width, written without the class
+// merger so the first load does not carry it.
+const PAGE_INPUT = `${INPUT_CLASS} w-16 text-right tabular-nums`;
+
+const noSubscription = () => () => {};
+
 const OUTLINE_DEPTH = 3;
 // How long a heading stays outlined after a jump to it.
 const JUMP_MARK_MS = 1800;
@@ -119,6 +120,8 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
   // The lazily loaded sheet and dialog mount the first time they open, then stay mounted.
   const [contentsMounted, setContentsMounted] = useState(false);
   const [helpMounted, setHelpMounted] = useState(false);
+  // False on the server and in the first client render, so the lazy find bar joins after hydration.
+  const hydrated = useSyncExternalStore(noSubscription, () => true, () => false);
   const contentsTrigger = useRef<HTMLButtonElement>(null);
   const [downloading, setDownloading] = useState(false);
   const [printing, setPrinting] = useState(false);
@@ -505,12 +508,14 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
           </div>
         ) : null}
         <div className="grid flex-1 place-items-center p-6">
-          <ErrorState
-            title="This document could not be loaded"
-            description={`Its transcript files did not load (${error}). Try again in a moment.`}
-            onRetry={() => window.location.reload()}
-            homeHref={onClose ? undefined : "/"}
-          />
+          <Suspense fallback={null}>
+            <ErrorState
+              title="This document could not be loaded"
+              description={`Its transcript files did not load (${error}). Try again in a moment.`}
+              onRetry={() => window.location.reload()}
+              homeHref={onClose ? undefined : "/"}
+            />
+          </Suspense>
         </div>
       </div>
     );
@@ -557,6 +562,7 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
           <ListTree aria-hidden="true" />
         </Button>
         {contentsMounted ? (
+          <Suspense fallback={null}>
           <ContentsSheet
             open={contentsOpen}
             onOpenChange={(open) => { if (open) pickedFromSheet.current = false; setContentsOpen(open); }}
@@ -565,6 +571,7 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
           >
             <Contents {...contentsProps} onPick={pickFromSheet} />
           </ContentsSheet>
+          </Suspense>
         ) : null}
         <ViewModeToggle<ViewMode>
           value={mode}
@@ -575,16 +582,20 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
           ]}
         />
         <PageJump current={current} count={manifest?.pageCount ?? 0} onGo={goTo} inputRef={pageInputRef} />
-        <FindBar value={findQuery} find={barFind}
-                 onChange={(v) => { if (v.trim()) findInTranscript(); setFindQuery(v); }}
-                 open={findOpen} onOpenChange={setFindOpen} inputRef={findInputRef} />
+        {hydrated ? (
+          <Suspense fallback={FIND_PLACEHOLDER}>
+            <FindBar value={findQuery} find={barFind}
+                     onChange={(v) => { if (v.trim()) findInTranscript(); setFindQuery(v); }}
+                     open={findOpen} onOpenChange={setFindOpen} inputRef={findInputRef} />
+          </Suspense>
+        ) : FIND_PLACEHOLDER}
         <Button type="button" variant="outline" size="icon-lg" className="ml-auto"
                 aria-label="Keyboard shortcuts" aria-keyshortcuts="Alt+Shift+K" aria-haspopup="dialog"
                 onClick={openHelp}>
           <Keyboard aria-hidden="true" />
         </Button>
       </div>
-      {helpMounted ? <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} /> : null}
+      {helpMounted ? <Suspense fallback={null}><ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} /></Suspense> : null}
 
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] lg:grid-cols-[18rem_minmax(0,1fr)]">
         <aside ref={asideRef} aria-labelledby={contentsId} className="relative hidden min-h-0 flex-col overflow-y-auto border-r bg-card p-5 lg:flex">
@@ -670,7 +681,7 @@ function Contents({
           ) : null}
         </nav>
       ) : null}
-      <Separator />
+      <div role="separator" aria-orientation="horizontal" className="h-px w-full shrink-0 bg-border" />
       {/* The actions follow the view: what you are reading is what you download or print. */}
       <div className="grid gap-2">
         {mode === "transcript" ? (
@@ -718,10 +729,10 @@ function PageJump({ current, count, onGo, inputRef }: {
   return (
     <form className="flex items-center gap-1.5 whitespace-nowrap"
           onSubmit={(e) => { e.preventDefault(); const n = parsePage(value); if (n) onGo(n); setValue(""); }}>
-      <Label htmlFor={id} className="sr-only">Go to PDF page number</Label>
-      <Input ref={inputRef} id={id} aria-keyshortcuts="Alt+Shift+G" inputMode="numeric" pattern="[0-9]*" placeholder={String(current)}
+      <label htmlFor={id} className="sr-only">Go to PDF page number</label>
+      <input ref={inputRef} id={id} aria-keyshortcuts="Alt+Shift+G" inputMode="numeric" pattern="[0-9]*" placeholder={String(current)}
              value={value} onChange={(e) => setValue(e.target.value)}
-             className="h-8 w-16 text-right tabular-nums" />
+             className={PAGE_INPUT} />
       <span aria-hidden="true" className="type-small text-muted-foreground tabular-nums">of {count}</span>
       <span className="sr-only">of {count}. Current PDF page {current}.</span>
     </form>
@@ -735,7 +746,7 @@ function PageJump({ current, count, onGo, inputRef }: {
 function PageSkeleton({ height, label }: { height: number; label: string }) {
   const lines = Math.max(3, Math.min(SKELETON_MAX_LINES, Math.floor((height - 32) / 28)));
   return (
-    <div aria-busy="true" className={cn("overflow-hidden p-[clamp(1rem,4vw,2.25rem)]", CARD)} style={{ height }}>
+    <div aria-busy="true" className={`overflow-hidden p-[clamp(1rem,4vw,2.25rem)] ${CARD}`} style={{ height }}>
       <span className="sr-only">Loading page {label}…</span>
       <div aria-hidden="true" className="flex flex-col gap-3.5 motion-safe:animate-pulse">
         {Array.from({ length: lines }, (_, i) => (
@@ -756,7 +767,7 @@ const SHOW_SOURCE_LABEL = "Show on page";
 function PageError({ height, label, first, onRetry }: { height: number; label: string; first: boolean; onRetry: () => void }) {
   return (
     <div role={first ? "alert" : undefined}
-         className={cn("flex flex-col items-start justify-center gap-3 overflow-hidden p-[clamp(1rem,4vw,2.25rem)]", CARD)}
+         className={`flex flex-col items-start justify-center gap-3 overflow-hidden p-[clamp(1rem,4vw,2.25rem)] ${CARD}`}
          style={{ height }}>
       <p className="m-0 type-small">This section of the transcript did not load.</p>
       <Button type="button" variant="outline" onClick={onRetry}>
@@ -855,7 +866,7 @@ const PageCard = memo(function PageCard({ page, base, version, mode, lang, dir, 
   };
 
   return (
-    <div className={cn("mx-auto w-full shrink-0 [content-visibility:auto]", mode === "original" ? "max-w-[64rem]" : "max-w-[48rem]")}
+    <div className={`mx-auto w-full shrink-0 [content-visibility:auto] ${mode === "original" ? "max-w-[64rem]" : "max-w-[48rem]"}`}
          data-page={page.number}
          style={{ containIntrinsicSize: `auto ${estimate}px` }}>
       <p className="mb-2 scroll-mt-4 text-center type-small text-muted-foreground" data-page-label>
@@ -878,7 +889,7 @@ const PageCard = memo(function PageCard({ page, base, version, mode, lang, dir, 
           {page.image ? (
             <div className="relative">
               {/* eslint-disable-next-line @next/next/no-img-element -- static page images, sized by the manifest */}
-              <img className={cn("block h-auto w-full bg-white", CARD)} src={resolve(base, page.image, version)}
+              <img className={`block h-auto w-full bg-white ${CARD}`} src={resolve(base, page.image, version)}
                    style={{ aspectRatio: ratio }}
                    width={page.width} height={page.height} loading="lazy" decoding="async"
                    alt={`Image of original page ${label}. Switch to the accessible transcript view to read its text.`} />
@@ -890,7 +901,7 @@ const PageCard = memo(function PageCard({ page, base, version, mode, lang, dir, 
                      style={boxPercent(source.region.bbox, source.region.width, source.region.height)} />
               ) : null}
             </div>
-          ) : <p className={cn("m-0 p-6 text-muted-foreground italic", CARD)}>No image of this page.</p>}
+          ) : <p className={`m-0 p-6 text-muted-foreground italic ${CARD}`}>No image of this page.</p>}
         </>
       ) : html === undefined ? (
         chunkState === "failed" && chunkHref ? (
@@ -902,9 +913,9 @@ const PageCard = memo(function PageCard({ page, base, version, mode, lang, dir, 
       ) : html.trim() ? (
         // Click delegation only: the injected buttons are the focusable controls.
         <div ref={body} data-transcript lang={lang} dir={dir} onClick={onTranscriptClick}
-             className={cn(CARD, "p-[clamp(1rem,4vw,2.25rem)]", TRANSCRIPT)} dangerouslySetInnerHTML={{ __html: html }} />
+             className={`${CARD} p-[clamp(1rem,4vw,2.25rem)] ${TRANSCRIPT}`} dangerouslySetInnerHTML={{ __html: html }} />
       ) : (
-        <p className={cn("m-0 p-6 text-muted-foreground italic", CARD)}>This page has no text.</p>
+        <p className={`m-0 p-6 text-muted-foreground italic ${CARD}`}>This page has no text.</p>
       )}
     </div>
   );
