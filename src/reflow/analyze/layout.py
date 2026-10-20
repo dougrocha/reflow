@@ -129,6 +129,11 @@ TABLE_CAPTION = re.compile(r"^table\b", re.I)
 # A caption label with its title and no punctuation: "Table D-1 Requirements Verification"
 CAPTION_TITLE = re.compile(r"^(figure|fig\.|chart|exhibit|table)\s+[A-Z]{0,2}-?[0-9]+(-[0-9]+|-[A-Z])?\s+[A-Za-z]",
                            re.I)
+SECTION_HEADING = re.compile(r"^section\s+\d+\s*[-–—:]\s+\S", re.I)
+
+
+def is_section_heading(text: str | None) -> bool:
+    return bool(SECTION_HEADING.match((text or "").strip()))
 
 # Images smaller than this share of the page are decorations (bullets, rules, logos).
 MIN_FIGURE_AREA = 0.01
@@ -2501,8 +2506,11 @@ def choose_title(nodes: list[Node], meta_title: str | None) -> str | None:
     if not headings:
         return None
     first_page = headings[0].page
-    title = max((n for n in headings if n.page == first_page),
-                key=lambda n: n.attrs.get("font_size", 0))
+    candidates = [n for n in headings if n.page == first_page
+                  and not is_section_heading(n.text)]
+    if not candidates:
+        return None
+    title = max(candidates, key=lambda n: n.attrs.get("font_size", 0))
     title.role = Role.H1
     fix_heading_levels(nodes)  # the headings under the title move up a level
     return title.text
@@ -3154,6 +3162,8 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
                     confidence=CONF_PARAGRAPH, source=Source.HEURISTIC)
     if style:
         role = HEADING_ROLES[levels[style] - 1]
+        if role == Role.H1 and is_section_heading(text):
+            role = Role.H2
         conf = CONF_SIZE_HEADING if style[0] >= body * HEADING_SCALE else CONF_BOLD_HEADING
         why.append(f"heading: {heading_why}")
     elif block.item:
