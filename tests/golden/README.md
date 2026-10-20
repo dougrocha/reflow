@@ -64,6 +64,7 @@ legitimate improvement does not break them. The check kinds are:
 | `not_heading` | none of the texts is a heading |
 | `max_headings` | the page has at most that many headings |
 | `table` | some table has at least `rows` rows and `cols` columns, and holds every cell in `cells` (exact cell text). `"exact": true` makes `rows` and `cols` equalities: exactly `rows` rows, and every row covers exactly `cols` grid columns, counting `colspan` and `rowspan` |
+| `table.cell_contains` | each entry checks a substring within selected cells of an anchored row: `{"row": {"col": 1, "text": "56×56"}, "cols": [2, 3, 4, 5, 6], "text": "3×3 max pool, stride 2"}` requires an exact whole-cell match at the row's anchor column, then the substring in at least one selected column of that same row. Columns are zero-based logical grid positions, including spans. Text uses the same normalization as `cells`; `cells` still requires whole-cell matches |
 | `tables`, `figures` | the page has exactly that many tables / figures |
 | `list_items` | a `ul` (or `ol` when `"ordered"` is set) holds the items, in order (exact item text) |
 | `nested_list` | the list item starting with `parent` has a nested list holding `items` in order |
