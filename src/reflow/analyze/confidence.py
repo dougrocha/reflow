@@ -44,6 +44,7 @@ CODES: dict[str, CodeSpec] = {
     # OCR (#41)
     "ocr-missing": CodeSpec("Image-only page without OCR", 0.0, "error", "page"),
     "ocr-page": CodeSpec("Text recognized by OCR", -0.25, None, "page"),
+    "ocr-image-text": CodeSpec("Text recovered from an image", 0.0, "warning"),
     "ocr-doc": CodeSpec("Document has image-only pages", 0.0, "error", "doc"),
     # cross-engine and tag agreement (#43, #58)
     "order-disagreement": CodeSpec("Reading order disputed by another engine", -0.3,

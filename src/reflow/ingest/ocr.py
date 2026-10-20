@@ -162,7 +162,7 @@ def _import_ocrmypdf():
 
 
 class OcrmypdfRunner:
-    """`ocrmypdf --pages a,b-c --skip-text --output-type pdf -l eng src dst`, through the
+    """`ocrmypdf --pages a,b-c --force-ocr --output-type pdf -l eng src dst`, through the
     ocrmypdf Python API when importable, else the binary on PATH."""
     name = "ocrmypdf"
 
@@ -176,7 +176,7 @@ class OcrmypdfRunner:
         module = _import_ocrmypdf()
         if module is not None:
             try:
-                module.ocr(src, dst, pages=spec, skip_text=True, output_type="pdf",
+                module.ocr(src, dst, pages=spec, force_ocr=True, output_type="pdf",
                            language=language, progress_bar=False)
             except Exception as error:
                 if type(error).__name__ == "MissingDependencyError":  # no tesseract
@@ -186,7 +186,7 @@ class OcrmypdfRunner:
         binary = shutil.which("ocrmypdf")
         if binary is None:
             raise OcrUnavailable("neither the ocrmypdf module nor the binary is installed")
-        command = [binary, "--pages", spec, "--skip-text", "--output-type", "pdf",
+        command = [binary, "--pages", spec, "--force-ocr", "--output-type", "pdf",
                    "-l", language, str(src), str(dst)]
         try:
             subprocess.run(command, check=True, capture_output=True, text=True)
