@@ -14,9 +14,16 @@
 //   - the first load of /view/<slug>: the document, every script and stylesheet it loads, the
 //     manifest and the first chunk (FIRST_LOAD_BUDGET_BYTES). Fonts, images and the favicon are
 //     measured and listed but not counted: they are not needed for the first readable
-//     content. The router's prefetches of the linked pages (home, overview, inspector) are
-//     blocked for this scan: they would otherwise pull in those pages' code too.
-// Either over its budget fails the run. DOMContentLoaded is reported only.
+//     content. Header links disable prefetching; the scan leaves network requests unblocked
+//     so a prefetch regression counts towards the budget.
+// Either over its budget fails the run. A first load over FIRST_LOAD_WARN_BYTES also prints a
+// WARNING (the run still passes): the size depends on the document as well as the code, since
+// a dense first page makes the first chunk bigger, so a document can creep up on the budget
+// without any code change. DOMContentLoaded is reported only.
+//
+// Encoding: "compressed" is whatever the server sends. Chromium and the HTML measure both
+// offer gzip and br, but `next start` (what this runs against) compresses with gzip only, so
+// the budgets model gzip. A CDN that serves brotli would come out smaller.
 //
 // Exit codes: 0 no serious or critical violations and no transfer over budget; 1 otherwise
 // (or when a page could not be scanned); 2 the base is not a reflow server; 64 bad arguments.
@@ -33,15 +40,8 @@ import { SAMPLE_DOCS, docBase, type SampleDoc } from "../src/docs";
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 const SEVERE = new Set(["serious", "critical"]);
 const TRANSFER_BUDGET_BYTES = 200 * 1024; // SPEC §6: initial transfer < 200 KB
-// The viewer's first load (see the header). SPEC §6 asks for 200 KB; this is the measured
-// value after the viewer diet (#46), so the check holds the line until the rest is found:
-// resnet, Turbopack production build, 2026-10-17: 245.7 KB = scripts 195.1 (Next's app
-// router runtime 70.4 and react-dom 44.5 are fixed; the rest is the viewer, the ui
-// primitives, the `cn` class merger at 10.4 and lucide icons), stylesheet 22.0, manifest
-// and first chunk 17.0, document 11.7. The remaining 46 KB are outside the viewer: the
-// global stylesheet (124 KB raw), `cn`, and the header links' prefetches (another 137 KB
-// of other pages' scripts in a real browser; see the header).
-const FIRST_LOAD_BUDGET_BYTES = 250 * 1024;
+const FIRST_LOAD_BUDGET_BYTES = 200 * 1024;
+const FIRST_LOAD_WARN_BYTES = 180 * 1024; // headroom: see the header
 // A page card (data-page) holds its transcript (data-transcript); the card exists before its text.
 const READY_SELECTOR = "[data-page] [data-transcript]";
 const READY_TIMEOUT_MS = 120_000; // first dev-mode hits compile slowly
@@ -216,9 +216,6 @@ async function scanPage(
   const url = `${base}${path}`;
   // A fresh context per page: no cache or storage carries over between documents.
   const context: BrowserContext = await browser.newContext();
-  // The router prefetches each linked page's RSC payload and, from it, that page's scripts.
-  // Not part of this page's first load: blocked when the first load is being measured.
-  if (firstLoad) await context.route((u) => u.searchParams.has("_rsc"), (route) => route.abort());
   const page: Page = await context.newPage();
   const result: PageResult = { path, url, violations: [], passes: 0, incomplete: 0 };
   const snapshotTransfer = trackTransfer(page, firstLoad);
@@ -411,6 +408,13 @@ async function main() {
         `  ${r.slug}: first load ${kb(t.firstLoadBytes)} (${byTypeText(t.firstLoadByType)}) ` +
           `(budget ${kb(FIRST_LOAD_BUDGET_BYTES)}, ${b.firstLoadWithinBudget ? "ok" : "OVER"})`,
       );
+      if (b.firstLoadWithinBudget && t.firstLoadBytes > FIRST_LOAD_WARN_BYTES) {
+        console.log(
+          `  WARNING ${r.slug}: first load ${kb(t.firstLoadBytes)} is over ${kb(FIRST_LOAD_WARN_BYTES)}, ` +
+            `within ${kb(FIRST_LOAD_BUDGET_BYTES - t.firstLoadBytes)} of the ${kb(FIRST_LOAD_BUDGET_BYTES)} budget. ` +
+            `A dense first page can push it over without a code change.`,
+        );
+      }
       console.log(
         `  ${r.slug}: everything loaded ${kb(t.totalBytes)} in ${t.requests} request(s) (${byTypeText(t.byType)})`,
       );

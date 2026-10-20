@@ -2,10 +2,8 @@
 
 import { useId } from "react";
 import { ChevronDown, ChevronUp, Search } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/native-button";
+import { INPUT_CLASS } from "@/components/ui/input-class";
 import type { FindState } from "./useFind";
 
 /**
@@ -38,10 +36,10 @@ export function FindBar({ value, onChange, find, open, onOpenChange, inputRef }:
         <Search aria-hidden="true" />
       </Button>
       <form id={id} role="search" aria-label="Find in document"
-            className={cn("items-center gap-1.5", open ? "order-last flex basis-full sm:order-none sm:basis-auto" : "hidden sm:flex")}
+            className={`items-center gap-1.5 ${open ? "order-last flex basis-full sm:order-none sm:basis-auto" : "hidden sm:flex"}`}
             onSubmit={(e) => { e.preventDefault(); find.next(); }}>
-        <Label htmlFor={`${id}-q`} className="sr-only">Find in document</Label>
-        <Input id={`${id}-q`} ref={inputRef} type="search" enterKeyHint="search" autoComplete="off"
+        <label htmlFor={`${id}-q`} className="sr-only">Find in document</label>
+        <input id={`${id}-q`} ref={inputRef} type="search" enterKeyHint="search" autoComplete="off"
                placeholder="Find in document" aria-keyshortcuts="Alt+Shift+F"
                value={value} onChange={(e) => onChange(e.target.value)}
                onFocus={find.warm}
@@ -49,7 +47,7 @@ export function FindBar({ value, onChange, find, open, onOpenChange, inputRef }:
                  if (e.key === "Enter" && e.shiftKey) { e.preventDefault(); find.prev(); }
                  else if (e.key === "Escape" && value) { e.preventDefault(); e.stopPropagation(); onChange(""); }
                }}
-               className="h-8 min-w-0 flex-1 sm:w-48 sm:flex-none" />
+               className={`${INPUT_CLASS} flex-1 sm:w-48 sm:flex-none`} />
         <span className="min-w-[4.5rem] whitespace-nowrap type-small text-muted-foreground tabular-nums">{count}</span>
         <Button type="button" variant="outline" size="icon" disabled={find.total === 0} onClick={find.prev}>
           <ChevronUp aria-hidden="true" /><span className="sr-only">Previous match</span>

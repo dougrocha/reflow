@@ -4,7 +4,7 @@ import { SiteHeader } from "@/components/app/site-header";
 import { SiteFooter } from "@/components/app/site-footer";
 import { EmptyState } from "@/components/app/empty-state";
 import { CONTAINER } from "@/components/app/layout";
-import { buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { cn } from "@/lib/utils";
 
 export default function NotFound() {

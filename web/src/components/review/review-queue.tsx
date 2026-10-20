@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { DocumentCard } from "@/components/app/document-card";
 import { IssueCounts } from "@/components/app/issue-counts";
-import { buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { DocumentSummary } from "@/lib/documents";
 import { inspectUrl } from "@/lib/review";

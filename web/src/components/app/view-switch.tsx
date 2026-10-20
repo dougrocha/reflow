@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { BookOpenText, ScanSearch } from "lucide-react";
-import { buttonVariants } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { buttonVariants } from "@/components/ui/button-variants";
 
 export type WorkspaceView = "view" | "inspect";
 
@@ -33,7 +32,7 @@ export function ViewSwitch({ current, viewHref, inspectHref }: { current: Worksp
         prefetch={false}
         href={other.href}
         aria-label={`Open ${other.label.toLowerCase()}`}
-        className={cn(buttonVariants({ variant: "ghost", size: "icon-lg" }), "md:hidden")}
+        className={buttonVariants({ variant: "ghost", size: "icon-lg", className: "md:hidden" })}
       >
         <other.Icon aria-hidden="true" />
       </Link>
