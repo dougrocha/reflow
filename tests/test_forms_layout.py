@@ -11,7 +11,7 @@ from formpdf import make_form_pdf
 from reflow.analyze.forms import plan_forms
 from reflow.convert import convert
 from reflow.extract import Line, PageContent
-from reflow.extract.forms import Widget
+from reflow.extract.forms import FF_COMB, Widget
 from reflow.extract.tables import TableData
 from reflow.model import Role, Source
 
@@ -134,6 +134,35 @@ def test_word_tooltips_are_accessible_names(tooltip):
     assert node.attrs["aria"] == tooltip
 
 
+def test_a_checkbox_and_its_followup_field_share_a_printed_label_across_a_gap():
+    lines = [_line("Other (see instructions)", (86, 90, 160, 100))]
+    widgets = [Widget(1, 0, "checkbox", (72, 90, 80, 100)),
+               Widget(1, 1, "text", (210, 90, 300, 102))]
+    plan = _plan(widgets, lines)
+    assert plan.flow[0].text == "Other (see instructions)"
+    assert plan.flow[1].attrs["aria"] == "Other (see instructions)"
+    assert plan.consumed == {id(lines[0])}
+
+
+def test_comb_segments_share_the_heading_above_the_whole_number():
+    heading = _line("Employer identification number", (74, 70, 250, 80))
+    widgets = [Widget(1, 0, "text", (72, 84, 100, 108), flags=FF_COMB),
+               Widget(1, 1, "text", (114, 84, 215, 108), flags=FF_COMB)]
+    plan = _plan(widgets, [heading])
+    assert [node.attrs["aria"] for node in plan.flow] == [
+        "Employer identification number", "Employer identification number"]
+    assert plan.consumed == set()
+
+
+def test_a_checkbox_can_take_its_long_printed_instruction_as_a_name_without_consuming_it():
+    text = "Check this box if you have any foreign partners, owners, or beneficiaries. See instructions."
+    line = _line(text, (72, 90, 430, 100))
+    widget = Widget(1, 0, "checkbox", (440, 90, 448, 100))
+    plan = _plan([widget], [line])
+    assert plan.flow[0].attrs["aria"] == text
+    assert plan.consumed == set()
+
+
 @pytest.mark.parametrize("header_rows, rows, expected", [
     (1, [["Name", "City"], ["Applicant", ""]], "City"),
     (0, [["", ""], ["Applicant", ""]], "Applicant"),
@@ -225,8 +254,19 @@ def test_fw9_classification_boxes_share_the_printed_question(tmp_path):
     reviewed = {i["id"] for i in review if i["needs"] == "label"}
     missing = [n for n in _walk(doc["root"])
                if n["role"] == "field" and n["attrs"]["label"] == "none"]
-    assert missing
-    assert all(n["id"] in reviewed for n in missing)
+    assert missing == []
+    assert reviewed == set()
+    fields = {n["attrs"]["fid"]: n for n in _walk(doc["root"]) if n["role"] == "field"}
+    for fid, expected in {
+        "f1-8": "LLC. Enter the tax classification (C = C corporation, S = S corporation, P = Partnership)",
+        "f1-10": "Other (see instructions)",
+        "f1-19": "Social security number",
+        "f1-20": "Social security number",
+        "f1-21": "Employer identification number",
+        "f1-22": "Employer identification number",
+    }.items():
+        assert fields[fid]["attrs"]["aria"] == expected
+    assert "foreign partners, owners, or beneficiaries" in fields["f1-11"]["attrs"]["aria"]
 
 
 def test_same_row_checkboxes_in_different_table_cells_are_not_grouped():
