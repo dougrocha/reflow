@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from reflow import ingest, output
-from reflow.analyze import engine, enrich, evidence, review, structure
+from reflow.analyze import assist, engine, enrich, evidence, review, structure
 from reflow.analyze.enrich import Described, make_provider
 from reflow.extract.parallel import make_pool
 from reflow.ingest.ocr import OcrResult
@@ -41,13 +41,15 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
     (reflow.output.staged). Raises ValueError (bad option, foreign files in out_dir),
     ProviderUnavailable, pikepdf.PasswordError / PdfError. Nothing is written before the checks."""
     opts = Options(**options)                       # ValueError before any work
-    provider = make_provider(opts.alt_text)         # ProviderUnavailable before any work
+    provider = make_provider(opts.assist if opts.assist != "none" else opts.alt_text)
     output.check_replaceable(out_dir)
     with output.staged(out_dir) as stage, workers_for(executor, jobs) as workers:
         run = ingest.prepare(pdf, stage, opts, workers, progress=on_progress)
         backbone = engine.build(run)                # root.children; lines, tables, trace, routing
         evidence.witness(run, backbone)             # the title (U20: witnesses → facts and fills)
         structure.finish(run, backbone)             # structure facts, row headers, labels, ids
+        if opts.assist != "none":
+            assist.transcribe(run, provider)
         figures = enrich.describe(run, provider)    # figure crops + alt text
         items = review.queue(run.doc)               # confidence.apply, then the review items
         site = output.publish(run, backbone, figures.files, items)   # every derived file
@@ -69,6 +71,7 @@ class Summary:
     docling_pages: dict[int, list[str]]
     alt_text: dict[str, int | str]  # provider, described, cached, decorative, failed
     alt_text_errors: list[str]
+    assist: dict[str, int | str] = field(default_factory=dict)
     seconds: dict[str, float] = field(default_factory=dict)
 
     @classmethod
@@ -98,7 +101,8 @@ class Summary:
             ocr_missing=facts["ocr-missing"],
             docling_pages=dict(backbone.routing.hard) if backbone.routing else {},
             alt_text={"provider": figures.provider, **figures.stats},
-            alt_text_errors=list(figures.errors), seconds=dict(run.seconds))
+            alt_text_errors=list(figures.errors), assist=dict(doc.meta.get("ai_assist", {})),
+            seconds=dict(run.seconds))
 
 
 class _PoolHolder:
