@@ -83,9 +83,9 @@ AllowRestrictedOpt = Annotated[bool, typer.Option(
     "--allow-restricted", help="Convert a PDF whose owner forbids text extraction, and flag "
                                "it in review.json. Without it such a PDF is refused (exit 3).")]
 PageWidthsOpt = Annotated[str, typer.Option(
-    "--page-widths", help="Page image widths in px, comma-separated and ascending. The first is "
+    "--page-widths", help="Page image widths in px, comma-separated and ascending (default 800,1200). The first is "
                          "the default image; the others are srcset candidates for high-DPI "
-                         "screens (about 2.7x the image bytes with 800,1600). A single width "
+                         "screens (about 2.25x the image pixels with 800,1200). A single width "
                          "turns srcset off.")]
 SrcsetMaxPagesOpt = Annotated[int, typer.Option(
     "--srcset-max-pages", min=0, help="Documents with more pages than this get only the first "
@@ -94,7 +94,7 @@ SrcsetMaxPagesOpt = Annotated[int, typer.Option(
 
 def parse_widths(text: str) -> tuple[int, ...]:
     try:
-        return tuple(int(part) for part in text.split(",") if part.strip())
+        return tuple(int(part) for part in text.split(","))
     except ValueError:
         raise typer.BadParameter(f"{text!r} is not a comma-separated list of widths") from None
 
@@ -122,6 +122,9 @@ def report(summary: Summary, out_dir: Path, console: Console, err: Console) -> N
         reasons = Counter(r for rs in s.docling_pages.values() for r in rs)
         console.print(f"Docling ran on {len(s.docling_pages)} of {s.pages} pages ("
                       + ", ".join(f"{k} {v}" for k, v in reasons.most_common()) + ")")
+    if s.srcset_cutoff:
+        console.print(f"Page images: {s.base_width} px only (document over {s.srcset_cutoff} "
+                      "pages; --srcset-max-pages to change)")
     console.print(f"{s.chunks} chunks, {s.headings} headings, {s.figures} figures, "
                   f"{s.tables} tables; index.html {s.index_bytes // 1024} KB, "
                   f"largest chunk {s.largest_chunk_bytes // 1024} KB")

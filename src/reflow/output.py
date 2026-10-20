@@ -126,6 +126,12 @@ class SiteStats:
     largest_chunk_bytes: int
 
 
+def page_widths(run: Run, page_count: int) -> tuple[int, ...]:
+    """The page image widths this run writes: options.page_widths, less the large ones for a
+    document past options.srcset_max_pages."""
+    return widths_for(run.options.page_widths, page_count, run.options.srcset_max_pages)
+
+
 def publish(run: Run, backbone: Backbone, figures: Figures, items: list[ReviewItem]
             ) -> SiteStats:
     """Write every file derived from the finished Document into run.stage, in one place:
@@ -138,7 +144,7 @@ def publish(run: Run, backbone: Backbone, figures: Figures, items: list[ReviewIt
     The swap into out_dir stays in `staged`."""
     doc, stage = run.doc, run.stage
     with run.step("publish"):
-        widths = widths_for(run.options.page_widths, len(doc.pages), run.options.srcset_max_pages)
+        widths = page_widths(run, len(doc.pages))
         if run.options.page_images:
             done = 0
 

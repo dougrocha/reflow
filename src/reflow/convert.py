@@ -76,6 +76,8 @@ class Summary:
     alt_text_errors: list[str]
     assist: dict[str, int | str] = field(default_factory=dict)
     seconds: dict[str, float] = field(default_factory=dict)
+    srcset_cutoff: int | None = None   # the page limit that dropped the large page image width, if it did
+    base_width: int = 800              # the page image width written when the large one is dropped
 
     @classmethod
     def of(cls, run: Run, backbone: engine.Backbone, figures: Described,
@@ -105,7 +107,12 @@ class Summary:
             docling_pages=dict(backbone.routing.hard) if backbone.routing else {},
             alt_text={"provider": figures.provider, **figures.stats},
             alt_text_errors=list(figures.errors), assist=dict(doc.meta.get("ai_assist", {})),
-            seconds=dict(run.seconds))
+            seconds=dict(run.seconds),
+            srcset_cutoff=(run.options.srcset_max_pages
+                           if run.options.page_images
+                           and len(output.page_widths(run, len(doc.pages))) < len(run.options.page_widths)
+                           else None),
+            base_width=run.options.page_widths[0])
 
 
 class _PoolHolder:

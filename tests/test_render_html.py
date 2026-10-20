@@ -546,6 +546,6 @@ def test_a_charts_folded_labels_stay_readable_text(tmp_path):
 
 def test_manifest_lists_the_image_widths_written():
     doc = doc_with([Node(Role.P, page=1, text="x")], pages=1)
-    m = render.make_manifest(doc, "T", "en", False, [], [], {}, True, page_widths=(800, 1600))
-    assert m["imageWidths"] == [800, 1600]
+    m = render.make_manifest(doc, "T", "en", False, [], [], {}, True, page_widths=(800, 1200))
+    assert m["imageWidths"] == [800, 1200]
     assert "imageWidths" not in render.make_manifest(doc, "T", "en", False, [], [], {}, False)

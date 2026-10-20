@@ -20,10 +20,12 @@ from reflow.model import BBox
 # sampled pages: 1000 px was ~112 KB/page; 800 px is ~80 KB (about -29%), with 8 pt text
 # still legible at native size. Quality 50 saves little more and costs visible text.
 PAGE_WIDTH = 800  # px
-# srcset: the viewer's page card is up to 1024 css px wide, so on a 2x screen it needs 2048 px;
-# 1600 px is the second width (about 3.7x the bytes of 800 px alone, see docs/handoff/design/next/design.md).
+# srcset: the viewer's page card is up to 1024 css px wide. 1200 px covers 1x fully and is
+# visibly sharper at 2x, for 2.25x the pixels of 800 px (4x for 1600 px) on a secondary surface.
+# Measured on a 142-page IRS publication: 17.5 MB at 800 px, 49.8 MB with 1200 px added (2.8x
+# the bytes). See docs/handoff/design/next/design.md.
 # The first width of a list keeps the plain name NNNN.webp, so older viewers and links still work.
-PAGE_WIDTHS = (PAGE_WIDTH, 1600)
+PAGE_WIDTHS = (PAGE_WIDTH, 1200)
 # Past this many pages only the first width is written: a long document would cost the large
 # images hundreds of MB. `reflow convert --srcset-max-pages` overrides it (0 = no limit).
 LARGE_WIDTH_MAX_PAGES = 300

@@ -180,8 +180,8 @@ def test_convert_writes_srcset_widths_and_lists_them_in_the_manifest(tmp_path):
     out = tmp_path / "out"
     result = runner.invoke(app, ["convert", str(_two_page_pdf(tmp_path)), "-o", str(out)])
     assert result.exit_code == 0, result.output
-    assert (out / "pages/0002-1600.webp").exists()
-    assert json.loads((out / "manifest.json").read_text())["imageWidths"] == [800, 1600]
+    assert (out / "pages/0002-1200.webp").exists()
+    assert json.loads((out / "manifest.json").read_text())["imageWidths"] == [800, 1200]
 
 
 def test_srcset_max_pages_drops_the_large_width(tmp_path):
@@ -189,7 +189,7 @@ def test_srcset_max_pages_drops_the_large_width(tmp_path):
     result = runner.invoke(app, ["convert", str(_two_page_pdf(tmp_path)), "-o", str(out),
                                  "--srcset-max-pages", "1"])
     assert result.exit_code == 0, result.output
-    assert (out / "pages/0001.webp").exists() and not list((out / "pages").glob("*-1600.webp"))
+    assert (out / "pages/0001.webp").exists() and not list((out / "pages").glob("*-1200.webp"))
     assert json.loads((out / "manifest.json").read_text())["imageWidths"] == [800]
 
 
@@ -203,3 +203,19 @@ def test_page_widths_flag_sets_the_candidates_and_rejects_bad_lists(tmp_path):
     for bad in ("900,600", "x", "0"):
         assert runner.invoke(app, ["convert", str(pdf), "-o", str(tmp_path / "bad"),
                                    "--page-widths", bad]).exit_code != 0
+
+
+def test_page_widths_rejects_empty_entries(tmp_path):
+    result = runner.invoke(app, ["convert", str(_two_page_pdf(tmp_path)), "-o", str(tmp_path / "o"),
+                                 "--page-widths", "800,,1200"])
+    assert result.exit_code != 0 and not (tmp_path / "o").exists()
+
+
+def test_summary_says_when_the_cutoff_dropped_the_large_width(tmp_path):
+    pdf = _two_page_pdf(tmp_path)
+    capped = runner.invoke(app, ["convert", str(pdf), "-o", str(tmp_path / "a"),
+                                 "--srcset-max-pages", "1"])
+    assert "Page images: 800 px only (document over 1 pages; --srcset-max-pages to change)" in \
+        " ".join(capped.output.split())
+    full = runner.invoke(app, ["convert", str(pdf), "-o", str(tmp_path / "b")])
+    assert "Page images:" not in full.output
