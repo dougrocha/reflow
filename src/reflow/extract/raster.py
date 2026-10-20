@@ -61,3 +61,40 @@ def text_regions(page: pdfium.PdfPage, lines: Sequence[Line], images: Sequence[B
         return {box: has_picture(ink, box) for box in regions}
     finally:
         bitmap.close()
+
+
+def unexplained_ink(ink: Image) -> list[BBox]:
+    """Substantial clusters of thin ink outside text boxes, excluding rules and pictures.
+
+    This is a review signal for handwriting-like marks, not handwriting recognition.
+    An 8 pt grid connects pen strokes without treating individual scan specks as content.
+    """
+    tiles = {}
+    for y in range(8, ink.height - 16, 8):
+        for x in range(8, ink.width - 16, 8):
+            count = ink.crop((x, y, x + 8, y + 8)).histogram()[255]
+            if count >= 5:
+                tiles[x // 8, y // 8] = count
+    regions = []
+    while tiles:
+        first, count = tiles.popitem()
+        pending, group, total = [first], [first], count
+        while pending:
+            x, y = pending.pop()
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    neighbour = (x + dx, y + dy)
+                    if neighbour in tiles:
+                        total += tiles.pop(neighbour)
+                        group.append(neighbour)
+                        pending.append(neighbour)
+        x0 = min(x for x, _ in group) * 8
+        top = min(y for _, y in group) * 8
+        x1 = (max(x for x, _ in group) + 1) * 8
+        bottom = (max(y for _, y in group) + 1) * 8
+        width, height = x1 - x0, bottom - top
+        density = total / (width * height)
+        if (total >= 160 and 24 <= width < ink.width * 0.85 and height >= 16
+                and 0.015 <= density <= 0.4):
+            regions.append((x0, top, x1, bottom))
+    return sorted(regions)
