@@ -169,6 +169,7 @@ class _Planner:
             up = [l for l in self.lines if self._free(l) and l not in stack
                   and 0 <= stack[0].top - l.bottom <= STACK_GAP
                   and abs(l.x0 - stack[0].x0) <= 3 and l.x1 <= x1 + 60
+                  and l.bold == stack[0].bold and abs(l.size - stack[0].size) <= 0.5
                   and not self._near_other_widget(w, l)]
             if not up:
                 break
