@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from reflow import ingest, output
-from reflow.analyze import engine, enrich, evidence, review, structure
+from reflow.analyze import engine, enrich, evidence, page_integrity, review, structure
 from reflow.analyze.enrich import Described, make_provider
 from reflow.extract.parallel import make_pool
 from reflow.ingest.ocr import OcrResult
@@ -49,6 +49,8 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
         evidence.witness(run, backbone)             # the title (U20: witnesses → facts and fills)
         structure.finish(run, backbone)             # structure facts, row headers, labels, ids
         figures = enrich.describe(run, provider)    # figure crops + alt text
+        with run.workers.pdfium:
+            page_integrity.flag_empty(run.doc, run.working)
         items = review.queue(run.doc)               # confidence.apply, then the review items
         site = output.publish(run, backbone, figures.files, items)   # every derived file
     return Summary.of(run, backbone, figures, items, site)

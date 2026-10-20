@@ -42,6 +42,7 @@ CODES: dict[str, CodeSpec] = {
     # engine priors (recorded by apply itself, weight 0: the prior is the base)
     "prior": CodeSpec("Engine prior", 0.0, None),
     # OCR (#41)
+    "empty-transcript": CodeSpec("Non-blank page has an empty transcript", 0.0, "error", "page"),
     "ocr-missing": CodeSpec("Image-only page without OCR", 0.0, "error", "page"),
     "ocr-page": CodeSpec("Text recognized by OCR", -0.25, None, "page"),
     "ocr-image-text": CodeSpec("Text recovered from an image", 0.0, "warning"),
