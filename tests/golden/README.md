@@ -7,8 +7,25 @@ skips it.
     uv run pytest -m golden                     # every golden page (converts every document)
     uv run pytest -m golden -k fw9              # only pages whose id contains "fw9" (converts fw9 only)
     uv run pytest -m golden -k "p17-138"        # one page
+    uv run pytest -m golden --quick             # only the tested pages of long documents: minutes, not ten
     uv run python tests/golden/report.py        # pass / xfail / fail table per page
     uv run python tests/golden/report.py -v pima   # with the message for each failure and xfail
+
+## Quick mode
+
+`--quick` (or `REFLOW_GOLDEN_QUICK=1`) is for iterating on a branch. Documents up to 20 pages
+are converted whole, as usual. Longer ones are converted from an excerpt: a copy of the PDF that
+keeps only the tested pages with two pages either side (so running headers still repeat), the
+first six pages and 40 pages spread through the document (so the font statistics see every
+heading size). The excerpt keeps the tag tree, form fields and outline for the pages kept.
+
+Whole-document results differ in an excerpt, so quick mode:
+- checks that a heading exists on an excerpt but not its level (levels rank font sizes over
+  the whole document);
+- skips `test_calibration.py`, which counts review items over whole documents.
+
+Quick conversions are cached separately, under `.pytest_cache/reflow-golden-quick/`. Run the
+full suite (`-m golden`, about ten minutes) before merging.
 
 ## What a golden page is
 
