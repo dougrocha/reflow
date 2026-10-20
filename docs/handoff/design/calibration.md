@@ -8,10 +8,18 @@ pages with that document's `review.json`. Run it with
 
 1. At least `PAGE_FLOOR` of the 15 xfail pages carry a review item on that page (aim 80%).
 2. `budget-appendix` and `p17` each have at least 20 review items.
-3. No document's items exceed 5% of its node count. Items with severity `error` (missing alt text,
-   image-only pages) are left out: a person must add those whatever the weights say, and a short
-   document (`scan`: 1 node, 7 errors; `nchs-bar-chart`: 33 nodes, 2 missing alts) would fail on
-   them alone.
+3. No document's non-error, born-digital items exceed 5% of its born-digital node count.
+   Items with severity `error` (missing alt text, image-only pages) are left out: a person
+   must add those whatever the weights say. A short document (`scan`: 1 node, 7 errors;
+   `nchs-bar-chart`: 33 nodes, 2 missing alts) would fail on
+   them alone when OCR is unavailable. OCR content is also excluded from both the item count
+   and the node count. OCR text legitimately needs review; this cap detects false positives
+   flooding the queue on born-digital content. Excluding OCR nodes from the denominator keeps
+   a large scan from hiding excessive warnings on a document's born-digital pages.
+
+OCR provenance includes `source: "ocr"` and pages with an `ocr-page` fact. The latter is
+needed because OCR text extracted by the heuristic engine retains `source: "heuristic"`
+on its nodes. The 5% limit and all converter confidence scores and thresholds are unchanged.
 
 ## Before and after
 

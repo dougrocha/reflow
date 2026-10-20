@@ -87,6 +87,63 @@ def test_load_specs_rejects_an_invalid_reference(tmp_path, monkeypatch, value, m
         load_specs()
 
 
+@pytest.mark.parametrize("has_ocr", [False, True])
+def test_load_specs_only_expects_missing_ocr_failures_without_a_runner(tmp_path, monkeypatch,
+                                                                     has_ocr):
+    monkeypatch.setattr("corpus.SPEC_DIR", tmp_path)
+    monkeypatch.setattr("corpus.make_runner", lambda mode: object() if has_ocr else None)
+    (tmp_path / "scan-1.json").write_text(json.dumps({
+        "doc": "scan", "page": 1, "assertions": [
+            {"xfail_without_ocr": "No OCR runner", "contains": ["Recovered text"]},
+            {"xfail": "Known structure defect", "heading": {"text": "Title"}},
+        ],
+    }))
+    conditional, unconditional = load_specs()[0].assertions
+    assert conditional.check == "contains"
+    assert conditional.value == ["Recovered text"]
+    assert conditional.xfail == (None if has_ocr else "No OCR runner")
+    assert unconditional.xfail == "Known structure defect"
+
+
+def test_corpus_cache_separates_ocr_availability(monkeypatch):
+    from corpus import Corpus
+
+    monkeypatch.setattr("corpus.make_runner", lambda mode: None)
+    without_ocr = Corpus._key("scan")
+    monkeypatch.setattr("corpus.make_runner", lambda mode: object())
+    assert Corpus._key("scan") != without_ocr
+    monkeypatch.setattr("corpus.make_runner", lambda mode: None)
+    assert Corpus._key("scan") == without_ocr
+
+
+@pytest.mark.parametrize("digital_warnings", [0, 1, 2])
+def test_queue_cap_excludes_ocr_without_diluting_born_digital_warnings(tmp_path, monkeypatch,
+                                                                   digital_warnings):
+    import test_calibration as calibration
+
+    # Twenty born-digital nodes including the root, alongside a much larger OCR page.
+    digital = [{"source": "heuristic", "page": 2} for _ in range(19)]
+    ocr = [{"source": "heuristic", "page": 1} for _ in range(100)]
+    ocr.append({"source": "ocr", "page": 2})
+    (tmp_path / "document.json").write_text(json.dumps({
+        "root": {"source": "heuristic", "children": digital + ocr},
+        "pages": [{"number": 1, "facts": [{"code": "ocr-page", "source": "ocr"}]},
+                  {"number": 2}],
+    }))
+    review = [{**n, "severity": "warning"} for n in ocr + digital[:digital_warnings]]
+    review.append({"source": "heuristic", "page": 2, "severity": "error"})
+    (tmp_path / "review.json").write_text(json.dumps(review))
+    corpus = SimpleNamespace(doc=lambda slug: SimpleNamespace(out_dir=tmp_path))
+    monkeypatch.setattr(calibration, "_xfail_pages", lambda: [("mixed", 1, "mixed-1")])
+    monkeypatch.setattr(calibration, "MIN_ITEMS", {})
+
+    if digital_warnings <= 1:
+        calibration.test_queue_stays_usable(corpus)
+    else:
+        with pytest.raises(AssertionError, match=r"2 items for 20 nodes \(10.0%\)"):
+            calibration.test_queue_stays_usable(corpus)
+
+
 def _table(spec: dict, html: str) -> None:
     CHECKS["table"](spec, parse_html(html), lambda: "")
 
