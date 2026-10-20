@@ -198,6 +198,17 @@ class NodeRenderer:
         return lang
 
     def render(self, node: Node) -> str:
+        html = self._render(node)
+        if node.attrs.get("provenance") != "ai-drafted":
+            return html
+        handwritten = node.attrs.get("handwritten") is True
+        label = "Handwritten · AI-drafted, not reviewed" if handwritten else "AI-drafted, not reviewed"
+        bbox = escape(json.dumps(node.bbox))
+        return (f'<div class="ai-draft" data-provenance="ai-drafted" data-reviewed="false" '
+                f'data-handwritten="{str(handwritten).lower()}" data-bbox="{bbox}">'
+                f'<small class="ai-badge" role="note">{label}</small>{html}</div>')
+
+    def _render(self, node: Node) -> str:
         role = node.role
         text = escape(node.text or "")
         if role in HEADINGS:

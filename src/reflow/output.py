@@ -34,6 +34,7 @@ WORKING_PDF = "working.pdf"        # qpdf's repaired, decrypted, linearized copy
 DOCUMENT_JSON = "document.json"    # the whole model
 REVIEW_JSON = "review.json"        # the review queue (analyze.review)
 ALT_CACHE = "alt-text-cache.json"  # drafted alt text, carried to the next run
+ASSIST_CACHE = "ai-assist-cache.json"
 INDEX_HTML = "index.html"
 MANIFEST_JSON = "manifest.json"
 TOC_JSON = "toc.json"
@@ -52,12 +53,12 @@ PUBLIC_NAMES = frozenset({
 })
 # Working files a conversion keeps beside the public ones. They are not for the reader.
 INTERNAL_NAMES = frozenset({
-    WORKING_PDF, DOCUMENT_JSON, ALT_CACHE, TRACE_JSON, TRACE_DIR, LAYOUT_DIR,
+    WORKING_PDF, DOCUMENT_JSON, ALT_CACHE, ASSIST_CACHE, TRACE_JSON, TRACE_DIR, LAYOUT_DIR,
 })
 # Everything a conversion writes at the top of its output directory.
 OUTPUT_NAMES = PUBLIC_NAMES | INTERNAL_NAMES
 # Kept from the previous output: drafted alt text, so a rerun only describes changed figures.
-CARRIED = (ALT_CACHE,)
+CARRIED = (ALT_CACHE, ASSIST_CACHE)
 
 
 def is_public(name: str) -> bool:

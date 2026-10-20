@@ -43,13 +43,18 @@ class Options:
     page_images: bool = True
     engine: str = "heuristic"
     device: str = "cuda"               # flips to "auto" in U14 (open question 4)
-    alt_text: str = "none"             # validated by enrich.make_provider in convert() (it probes the model)
+    alt_text: str = "none"
+    assist: str = "none"
     ocr: str = "auto"                  # ingest.ocr.OCR_MODES; prepare acts on it from U18b
     allow_restricted: bool = False     # prepare acts on it from U18b
     chunk_pages: int | None = CHUNK_PAGES
     page_widths: tuple[int, ...] = (800,)   # TODO(U33): the --page-widths flag; validated here already
 
     def __post_init__(self) -> None:
+        if self.alt_text not in ("none", "local"):
+            raise ValueError(f"unknown alt-text provider: {self.alt_text!r} (use none or local)")
+        if self.assist not in ("none", "local"):
+            raise ValueError(f"unknown assist provider: {self.assist!r} (use none or local)")
         if self.engine not in ENGINES:
             raise ValueError(f"unknown engine: {self.engine!r} (use {', '.join(ENGINES)})")
         if self.device not in DEVICES:
