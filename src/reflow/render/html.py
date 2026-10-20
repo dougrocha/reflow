@@ -36,10 +36,14 @@ from reflow.render.language import (
 )
 from reflow.render.pages import PAGE_WIDTH, page_filename
 
-# Chunks are whole pages. Start a new chunk at a page boundary once the current one
-# reaches TARGET_BYTES, or at a page that opens a top-level section once it has MIN_BYTES.
+# Chunks are whole pages. The first chunk is small, because the viewer fetches it before
+# anything else and its size is the viewer's first-load cost: it takes page 1, then more pages
+# only while they keep it within FIRST_TARGET_BYTES. Later chunks start a new chunk at a page
+# boundary once the current one reaches TARGET_BYTES, or at a page that opens a top-level
+# section once it has MIN_BYTES. The shell (index.html) inlines chunks until the same rule
+# would close the section (see inline_count).
+FIRST_TARGET_BYTES = 30_000
 MIN_BYTES = 40_000
-# 150 KB keeps the first load (shell or manifest + first chunk) under the 200 KB budget.
 TARGET_BYTES = 150_000
 # Headings up to this level appear in the inline contents; toc.json has all of them.
 TOC_DEPTH = 3
@@ -88,6 +92,7 @@ class Chunk:
     pages: list[int] = field(default_factory=list)
     html: str = ""
     first_heading: str | None = None
+    opens_section: bool = False  # its first page opens with a top-level heading
 
     @property
     def href(self) -> str:
@@ -455,12 +460,17 @@ def make_chunks(doc: Document, r: NodeRenderer, has_images: bool) -> list[Chunk]
     note = FORM_NOTE if any(n.role == Role.FIELD for n in doc.root.walk()) else ""
     for number, nodes in by_page.items():
         opens_section = bool(nodes) and nodes[0].role == Role.H2
-        if chunks[-1].pages and (size >= TARGET_BYTES or (opens_section and size >= MIN_BYTES)):
-            chunks.append(Chunk(len(chunks) + 1))
-            size = 0
         html = _page_html(number, r.labels.get(number, str(number)), nodes, r, has_images,
                           note if number == next(iter(by_page)) else "")
+        first = len(chunks) == 1
+        if chunks[-1].pages and (
+                size + len(html) > FIRST_TARGET_BYTES if first
+                else size >= TARGET_BYTES or (opens_section and size >= MIN_BYTES)):
+            chunks.append(Chunk(len(chunks) + 1))
+            size = 0
         chunk = chunks[-1]
+        if not chunk.pages:
+            chunk.opens_section = opens_section
         chunk.pages.append(number)
         chunk.html += html
         size += len(html)
@@ -468,6 +478,20 @@ def make_chunks(doc: Document, r: NodeRenderer, has_images: bool) -> list[Chunk]
             chunk.first_heading = next((n.text for n in nodes
                                         if n.role in HEADINGS and n.role != Role.H1), None)
     return chunks
+
+
+def inline_count(chunks: list[Chunk]) -> int:
+    """How many chunks the shell (index.html) carries: the first section, as it was before the
+    first chunk was made small. Chunks are taken in order until the next one opens a top-level
+    section and MIN_BYTES are in, or taking it would pass TARGET_BYTES. Always at least one."""
+    total = len(chunks[0].html)
+    count = 1
+    for chunk in chunks[1:]:
+        if (chunk.opens_section and total >= MIN_BYTES) or total + len(chunk.html) > TARGET_BYTES:
+            break
+        total += len(chunk.html)
+        count += 1
+    return count
 
 
 def toc_entries(doc: Document, chunks: list[Chunk]) -> list[dict]:
@@ -524,7 +548,8 @@ def page_text_sizes(doc: Document) -> dict[int, list[int]]:
 
 def make_manifest(doc: Document, title: str, lang: str, rtl: bool, chunks: list[Chunk],
                   toc: list[dict], labels: dict[int, str], has_page_images: bool,
-                  version: str = "", page_widths: tuple[int, ...] = (PAGE_WIDTH,)) -> dict:
+                  version: str = "", page_widths: tuple[int, ...] = (PAGE_WIDTH,),
+                  inline_chunks: int = 1) -> dict:
     """Compact index of the output for other front ends (e.g. a web app).
 
     v2 format: uses the most common page size as default and only includes page
@@ -532,6 +557,7 @@ def make_manifest(doc: Document, title: str, lang: str, rtl: bool, chunks: list[
     "text" is one [characters, blocks, lines] triple per page, in page order (see
     page_text_sizes); it is a parallel array rather than page entries, because every page
     has one.
+    "inlineChunks" is how many chunks, from the first, index.html already contains.
     "v" is the format number (2) unless `version` is given: the caller passes a digest of
     the document (sha256 of its JSON, first 12 hex digits), which the viewer appends to its
     asset URLs so that a changed conversion is fetched again.
@@ -576,6 +602,7 @@ def make_manifest(doc: Document, title: str, lang: str, rtl: bool, chunks: list[
         # pages/NNNN-<width>.webp. Viewers build srcset from them; absent: the first only.
         **({"imageWidths": list(page_widths)} if has_page_images else {}),
         "pages": pages,
+        "inlineChunks": inline_chunks,
         "chunks": [{"href": c.href, "first": c.pages[0], "last": c.pages[-1],
                     "heading": c.first_heading} for c in chunks],
         "toc": [{"level": e["level"], "text": e["text"], "href": e["href"], "page": e["page"]}
@@ -616,6 +643,7 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
                      second_lang=second_lang, doc_lang=lang, version=version)
     chunks = make_chunks(doc, r, has_page_images)
     chunk_of_page = {number: chunk for chunk in chunks for number in chunk.pages}
+    inlined = inline_count(chunks)
     toc = toc_entries(doc, chunks)
     inline = [e for e in toc if e["level"] <= TOC_DEPTH]
     if len(inline) > TOC_MAX_INLINE:
@@ -636,7 +664,8 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
         (out_dir / chunk.href).write_text(page, encoding="utf-8")
 
     index = env.get_template("index.html").render(
-        **common, chunks=chunks, first=Markup(resolve_links(chunks[0].html, chunk_of_page)),
+        **common, chunks=chunks,
+        inlined=[Markup(resolve_links(c.html, chunk_of_page)) for c in chunks[:inlined]],
         toc=_nest(inline),
         toc_complete=len(inline) == len(toc))
     (out_dir / "index.html").write_text(index, encoding="utf-8")
@@ -644,7 +673,7 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
     # The manifest carries the same top-level contents as the inline list; the full
     # contents (every provider in a directory) stays in toc.json.
     manifest = make_manifest(doc, title, lang, rtl, chunks, inline, labels or {}, has_page_images,
-                             version, page_widths)
+                             version, page_widths, inlined)
     manifest["tocComplete"] = len(inline) == len(toc)
     if ltr_lang:
         manifest["ltrLang"] = ltr_lang  # the language of the left-to-right blocks
