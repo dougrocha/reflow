@@ -14,7 +14,7 @@ from reflow.render.language import (
     is_rtl_text,
     normalize_tag,
     resolve_language,
-    short_latin_language,
+    second_block_language,
 )
 
 SPANISH = ("Las vacunas son seguras y eficaces para los niños. Si usted tiene preguntas, "
@@ -150,9 +150,10 @@ def test_english_text_with_contradicting_lang_is_en_and_reported():
     assert document_language(doc) == ("en", False)
 
 
-def test_short_spanish_heading_uses_specific_paired_lexical_cues():
-    assert short_latin_language("AHCCCS Cuidado Completo") == "es"
-    assert short_latin_language("AHCCCS Complete Care") is None
+def test_secondary_language_requires_two_detected_blocks():
+    doc = doc_with([Node(Role.P, page=1, text=SPANISH), Node(Role.P, page=1, text=SPANISH)])
+    assert second_block_language(doc, "en-US") == "es"
+    assert second_block_language(doc_with([Node(Role.P, page=1, text=SPANISH)]), "en-US") is None
 
 
 def test_spanish_text_with_contradicting_lang_is_es_and_reported():
