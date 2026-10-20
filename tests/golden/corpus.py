@@ -2,6 +2,12 @@
 
 A conversion is reused while src/reflow, the PDF and OCR availability are unchanged. The cache lives
 under .pytest_cache/reflow-golden/<slug>/<hash>/ in the repository root.
+
+Quick mode (`pytest -m golden --quick`, or REFLOW_GOLDEN_QUICK=1) converts only the pages the
+selected tests need, with QUICK_CONTEXT pages either side plus a spread of pages for the font
+statistics, cut from a copy of each document longer than QUICK_FULL_PAGES. Whole-document heuristics (running headers, the title, chunking) see that
+excerpt instead of the whole document, so quick results are for iterating: run the full suite
+before merging.
 """
 
 from __future__ import annotations
@@ -15,6 +21,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
+import pikepdf
 import pypdfium2 as pdfium
 
 from reflow.ingest.ocr import make_runner
@@ -24,6 +31,17 @@ from checks import Assertion, Node, parse_html
 REPO = Path(__file__).resolve().parents[2]
 SPEC_DIR = Path(__file__).resolve().parent / "pages"
 CACHE_ROOT = REPO / ".pytest_cache" / "reflow-golden"
+QUICK_CACHE_ROOT = REPO / ".pytest_cache" / "reflow-golden-quick"
+QUICK_FULL_PAGES = 20  # documents up to this long are converted whole even in quick mode
+QUICK_CONTEXT = 2  # pages kept either side of a tested page, so running headers still repeat
+# Heading levels rank font sizes over the whole document, so an excerpt also keeps the front
+# matter and pages spread evenly through the rest, to see every heading size.
+QUICK_FRONT = 6
+QUICK_SPREAD = 40
+
+
+def quick_mode() -> bool:
+    return os.environ.get("REFLOW_GOLDEN_QUICK", "") not in ("", "0")
 
 # Slugs match web/src/docs.ts, so a golden page can be looked up on the test page.
 DOCUMENTS = {
@@ -120,9 +138,10 @@ def code_hash() -> str:
 class DocOutput:
     """A converted document: the page transcript and the PDF's text layer."""
 
-    def __init__(self, slug: str, out_dir: Path):
+    def __init__(self, slug: str, out_dir: Path, page_map: dict[int, int] | None = None):
         self.slug = slug
         self.out_dir = out_dir
+        self.page_map = page_map  # source page → excerpt page, for a quick-mode excerpt
         self.manifest = json.loads((out_dir / "manifest.json").read_text(encoding="utf-8"))
         self._chunks: dict[str, dict[int, Node]] = {}
         self._shell: Node | None = None
@@ -146,6 +165,10 @@ class DocOutput:
         return self._shell
 
     def page(self, number: int) -> Node:
+        if self.page_map is not None:
+            if number not in self.page_map:
+                raise KeyError(f"{self.slug}: page {number} is not in the quick excerpt")
+            number = self.page_map[number]
         for c in self.manifest["chunks"]:
             if c["first"] <= number <= c["last"]:
                 pages = self._chunk_pages(c["href"])
@@ -167,11 +190,13 @@ class DocOutput:
 
 class Corpus:
     """Converts documents (all the ones a run needs at once, in `prepare`) and keeps the
-    results for the session."""
+    results for the session. In quick mode `prepare` also takes the pages each document needs."""
 
-    def __init__(self) -> None:
+    def __init__(self, quick: bool | None = None) -> None:
+        self.quick = quick_mode() if quick is None else quick
         self._docs: dict[str, DocOutput] = {}
         self._errors: dict[str, BaseException] = {}
+        self._pages: dict[str, tuple[int, ...]] = {}  # quick mode: the excerpt's source pages
 
     def doc(self, slug: str) -> DocOutput:
         if slug not in self._docs:
@@ -179,48 +204,95 @@ class Corpus:
                 self.prepare([slug])
             if slug in self._errors:
                 raise RuntimeError(f"{slug}: conversion failed") from self._errors[slug]
-            self._docs[slug] = DocOutput(slug, self._path(slug))
+            pages = self._pages.get(slug)
+            page_map = {p: i for i, p in enumerate(pages, 1)} if pages else None
+            self._docs[slug] = DocOutput(slug, self._path(slug), page_map)
         return self._docs[slug]
 
-    @staticmethod
-    def _key(slug: str) -> str:
+    def _key(self, slug: str) -> str:
         h = hashlib.sha256(code_hash().encode())
         h.update((REPO / DOCUMENTS[slug]).read_bytes())
         h.update(b"ocr" if make_runner("auto") is not None else b"no-ocr")
+        if pages := self._pages.get(slug):
+            h.update(b"pages:" + ",".join(map(str, pages)).encode())
         return h.hexdigest()[:16]
 
     def _path(self, slug: str) -> Path:
-        return CACHE_ROOT / slug / self._key(slug)
+        return (QUICK_CACHE_ROOT if self._pages.get(slug) else CACHE_ROOT) / slug / self._key(slug)
 
     def _cached(self, slug: str) -> bool:
         return (self._path(slug) / "manifest.json").exists()
 
-    def prepare(self, slugs: Iterable[str], *, jobs: int | None = None, max_docs: int = 2) -> None:
-        """Convert every document in `slugs` that is not cached (keyed by code, PDF and OCR
-        availability), `max_docs` at a time on one shared process pool. A document that fails is
-        remembered and raised when its tests ask for it, so the others still run."""
+    def _excerpt_pages(self, slug: str, wanted: Iterable[int]) -> tuple[int, ...] | None:
+        """The source pages of a quick excerpt, or None to convert the whole document."""
+        with pikepdf.open(REPO / DOCUMENTS[slug]) as pdf:
+            count = len(pdf.pages)
+        if count <= QUICK_FULL_PAGES:
+            return None
+        keep = {p for w in wanted for p in range(w - QUICK_CONTEXT, w + QUICK_CONTEXT + 1)}
+        keep |= set(range(1, QUICK_FRONT + 1))
+        keep |= {1 + i * (count - 1) // (QUICK_SPREAD - 1) for i in range(QUICK_SPREAD)}
+        return tuple(sorted(p for p in keep if 1 <= p <= count))
+
+    @staticmethod
+    def _write_excerpt(slug: str, pages: tuple[int, ...], dest: Path) -> Path:
+        """A copy of the document with only `pages`. Deleting the other pages keeps the
+        catalog: the tag tree, the form fields and the outline stay for the pages kept."""
+        with pikepdf.open(REPO / DOCUMENTS[slug]) as pdf:
+            keep = set(pages)
+            for i in reversed(range(len(pdf.pages))):
+                if i + 1 not in keep:
+                    del pdf.pages[i]
+            if "/PageLabels" in pdf.Root:
+                del pdf.Root.PageLabels  # labels number the original pages
+            pdf.save(dest)
+        return dest
+
+    def prepare(self, slugs: Iterable[str], *, pages: dict[str, set[int]] | None = None,
+                jobs: int | None = None, max_docs: int = 2) -> None:
+        """Convert every document in `slugs` that is not cached (keyed by code, PDF, OCR
+        availability and, in quick mode, the excerpt's pages), `max_docs` at a time on one
+        shared process pool. A document that fails is remembered and raised when its tests ask
+        for it, so the others still run. In quick mode `pages` names the pages each document's
+        tests need; a document missing from it is converted whole."""
         from reflow.convert import convert_many, default_jobs
 
-        todo = [s for s in dict.fromkeys(slugs) if s not in self._errors and not self._cached(s)]
+        slugs = list(dict.fromkeys(slugs))
+        if self.quick and pages:
+            for slug in slugs:
+                if slug in pages and slug not in self._pages:
+                    if excerpt := self._excerpt_pages(slug, pages[slug]):
+                        self._pages[slug] = excerpt
+        todo = [s for s in slugs if s not in self._errors and not self._cached(s)]
         if not todo:
             return
         # Biggest first, so the long documents don't start last and run alone at the end.
-        todo.sort(key=lambda s: (REPO / DOCUMENTS[s]).stat().st_size, reverse=True)
-        tmps = {}
+        todo.sort(key=lambda s: len(self._pages.get(s, ())) or (REPO / DOCUMENTS[s]).stat().st_size,
+                  reverse=True)
+        tmps, sources = {}, {}
         for slug in todo:
-            slug_dir = CACHE_ROOT / slug
+            slug_dir = self._path(slug).parent
             slug_dir.mkdir(parents=True, exist_ok=True)
             tmps[slug] = slug_dir / f".{self._key(slug)}.tmp-{os.getpid()}"
             shutil.rmtree(tmps[slug], ignore_errors=True)
-        results = convert_many([(REPO / DOCUMENTS[s], tmps[s]) for s in todo],
+            sources[slug] = REPO / DOCUMENTS[slug]
+            if excerpt := self._pages.get(slug):
+                # Keep the document's file name: the filename-fallback title depends on it.
+                src_dir = slug_dir / f".{self._key(slug)}.src-{os.getpid()}"
+                shutil.rmtree(src_dir, ignore_errors=True)
+                src_dir.mkdir()
+                sources[slug] = self._write_excerpt(slug, excerpt, src_dir / sources[slug].name)
+        results = convert_many([(sources[s], tmps[s]) for s in todo],
                                jobs=jobs or default_jobs(), max_docs=max_docs, page_images=False)
         for slug, result in zip(todo, results):
+            if sources[slug].parent.name.startswith("."):
+                shutil.rmtree(sources[slug].parent, ignore_errors=True)
             if not result.ok:
                 self._errors[slug] = result.error
                 shutil.rmtree(tmps[slug], ignore_errors=True)
                 continue
             key = self._key(slug)
-            slug_dir = CACHE_ROOT / slug
+            slug_dir = self._path(slug).parent
             out = slug_dir / key
             shutil.rmtree(out, ignore_errors=True)
             tmps[slug].rename(out)
