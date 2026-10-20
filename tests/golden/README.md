@@ -24,7 +24,9 @@ Whole-document results differ in an excerpt, so quick mode:
   the whole document);
 - skips `test_calibration.py`, which counts review items over whole documents.
 
-Quick conversions are cached separately, under `.pytest_cache/reflow-golden-quick/`. Run the
+Conversions are cached in the main checkout (`.pytest_cache/reflow-golden/`, and
+`reflow-golden-quick/` for excerpts), shared by every worktree and keyed by the code, so a
+branch reuses whatever another branch with the same code already converted. Run the
 full suite (`-m golden`, about ten minutes) before merging.
 
 ## What a golden page is
