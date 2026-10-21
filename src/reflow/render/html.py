@@ -88,6 +88,14 @@ def _ordered_attrs(markers: list[str]) -> str:
     return ""
 
 
+# Authoring-tool defaults that say nothing about the field: "Text1", "Text Field 3",
+# "undefined_2", "Check Box1", "fill_4", "Field12", a bare number.
+_JUNK_FIELD_NAME = re.compile(
+    r"^(?:(?:text(?: ?field| ?box)?|check ?box|checkbox|radio(?: ?button)?|button|"
+    r"combo(?: ?box)?|list(?: ?box)?|dropdown|drop down|undefined|fill|field|f)"
+    r" ?\d*(?: \d+)?|\d+)$", re.I)
+
+
 @dataclass
 class Chunk:
     number: int
@@ -452,7 +460,7 @@ class NodeRenderer:
         raw = str(node.attrs.get("name") or "")
         segment = next((s for s in reversed(raw.split(".")) if re.sub(r"\[\d+\]$", "", s)), "")
         words = re.sub(r"[_\-\s]+", " ", re.sub(r"\[\d+\]$", "", segment)).strip()
-        if words:
+        if words and not _JUNK_FIELD_NAME.match(words):
             return words[:160]
         kind = node.attrs.get("kind")
         what = {"checkbox": "Checkbox", "radio": "Option"}.get(kind, "Form field")

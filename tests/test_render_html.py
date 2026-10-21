@@ -2,6 +2,8 @@ import hashlib
 import json
 import re
 
+import pytest
+
 from reflow.analyze.review import queue
 from reflow.model import Document, Node, PageInfo, Role
 from reflow.render import html as render
@@ -661,3 +663,14 @@ def test_a_field_with_a_printed_label_or_tooltip_keeps_its_own_name(tmp_path):
     tip = field_html(tmp_path / "b", name="Text1", aria="Date of birth", tooltip="Date of birth",
                      label="tooltip") if (tmp_path / "b").mkdir() is None else ""
     assert 'aria-label="Date of birth"' in tip and "Text1" not in tip
+
+
+@pytest.mark.parametrize("name", ["Text1", "Text Field 3", "undefined", "undefined_2",
+                                  "Check Box1", "fill_4", "Field12", "7",
+                                  "topmostSubform[0].Page1[0].Text1[0]"])
+@pytest.mark.parametrize("kind,generic", [("text", "Form field on page 1"),
+                                          ("checkbox", "Checkbox on page 1"),
+                                          ("radio", "Option on page 1")])
+def test_junk_pdf_field_names_fall_back_to_a_generic_name(tmp_path, name, kind, generic):
+    out = field_html(tmp_path, kind=kind, name=name, label="none")
+    assert f'aria-label="{generic}"' in out

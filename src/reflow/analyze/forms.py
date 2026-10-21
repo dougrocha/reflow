@@ -162,6 +162,14 @@ class _Planner:
                 return True
         return False
 
+    def _starts_below(self, w: Widget, line: Line) -> bool:
+        """Another control starts under the line within a line height: the line likely labels
+        that next row instead."""
+        height = max(line.bottom - line.top, 1)
+        return any(v is not w and v.bbox[1] >= line.top
+                   and v.bbox[1] - line.bottom <= height and _overlaps_x(v.bbox, line.bbox)
+                   for v in self.widgets)
+
     def _free(self, line: Line) -> bool:
         text = norm(line.text).lower()
         return (id(line) not in self.taken and not line.rotated
@@ -266,12 +274,13 @@ class _Planner:
         # line just below, starting within the field's width.
         below = [line for line in self.lines if not line.rotated
                  and 0 <= line.top - w.bbox[3] <= BELOW_GAP
-                 and w.bbox[0] - 6 <= line.x0 < w.bbox[2]
+                 and w.bbox[0] - 6 <= line.x0 and line.x1 <= w.bbox[2] + 6
                  and w.kind in ("text", "combo", "list")
                  and any(c.isalpha() for c in line.text)
                  and len(norm(line.text)) <= MAX_LEFT_LABEL
                  and _cell_at(self.tables, _centre(line.bbox)) == self.place[w.index]
-                 and not self._near_other_widget(w, line)]
+                 and not self._near_other_widget(w, line)
+                 and not self._starts_below(w, line)]
         if below:
             return Claim([min(below, key=lambda line: line.top)], "nearby")
         return None
