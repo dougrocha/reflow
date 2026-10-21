@@ -42,13 +42,14 @@ class Link:
     dest_top: float | None = None  # for page links: the destination's y on the target page
 
 
-def read_links(pdf: Path, pages: list[int] | None = None, *,
-               reader: PageReader | None = None) -> dict[int, list[Link]]:
-    """Per page, the usable link annotations in /Annots order. {} when there are none. A
-    conversion's `reader` (reflow.extract.pagecontent) supplies the parsed pages, which the
-    tag tree shares; without one the pages are parsed here, in this process."""
+type Pending = dict[int, list[tuple[BBox, str, str, float | None]]]
+
+
+def scan_links(pdf: Path, pages: list[int] | None = None) -> Pending:
+    """The usable link annotations of the pages (all, when None), by page, in /Annots order:
+    box, target, kind and destination height. pikepdf only; no page is parsed."""
     wanted = None if pages is None else set(pages)
-    pending: dict[int, list[tuple[BBox, str, str, float | None]]] = {}
+    pending: Pending = {}
     with pikepdf.open(pdf) as doc:
         index = {page.obj.objgen: number for number, page in enumerate(doc.pages, start=1)}
         lookup = _named_destinations(doc)
@@ -66,6 +67,17 @@ def read_links(pdf: Path, pages: list[int] | None = None, *,
                 if target is None:
                     continue
                 pending.setdefault(number, []).append((_to_model(frame, rect), *target))
+    return pending
+
+
+def read_links(pdf: Path, pages: list[int] | None = None, *,
+               reader: PageReader | None = None,
+               scanned: Pending | None = None) -> dict[int, list[Link]]:
+    """Per page, the usable link annotations in /Annots order. {} when there are none. A
+    conversion's `reader` (reflow.extract.pagecontent) supplies the parsed pages, which the
+    tag tree shares; without one the pages are parsed here, in this process. `scanned` is
+    scan_links(pdf, pages) when the caller has made it already."""
+    pending = scanned if scanned is not None else scan_links(pdf, pages)
 
     links: dict[int, list[Link]] = {}
     if pending:
@@ -232,9 +244,10 @@ class LinkWitness:
         self._links = links
 
     @classmethod
-    def open(cls, pdf: Path, *, reader: PageReader | None = None) -> LinkWitness | None:
+    def open(cls, pdf: Path, *, reader: PageReader | None = None,
+             scanned: Pending | None = None) -> LinkWitness | None:
         """None when the PDF has no usable links, so callers can skip it."""
-        links = read_links(pdf, reader=reader)
+        links = read_links(pdf, reader=reader, scanned=scanned)
         return cls(links) if links else None
 
     def pages(self) -> set[int]:
