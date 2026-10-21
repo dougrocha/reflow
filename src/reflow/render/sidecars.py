@@ -41,16 +41,30 @@ def sidecar_name(page: int) -> str:
     return f"{SIDECAR_DIR}/{page:04d}.json"
 
 
-def page_sidecar(doc: Document, page: int) -> dict[str, Any]:
-    """The sidecar for one page (see the module docstring)."""
+def _by_page(doc: Document) -> tuple[dict[int, list], dict[int, list]]:
+    """The tree walked once: its nodes with a box, and its sections, grouped by page (the
+    section's by the page of its heading), each in document order."""
+    nodes: dict[int, list] = {}
+    sections: dict[int, list] = {}
+    for node in doc.root.walk():
+        if node.page is not None and node.bbox is not None:
+            nodes.setdefault(node.page, []).append(node)
+        if node.role == Role.SECTION:
+            sections.setdefault(heading_of(node).page, []).append(node)
+    return nodes, sections
+
+
+def page_sidecar(doc: Document, page: int,
+                 grouped: tuple[dict[int, list], dict[int, list]] | None = None) -> dict[str, Any]:
+    """The sidecar for one page (see the module docstring). `grouped` is `_by_page(doc)`, to
+    walk the tree once for all its pages rather than once for each."""
     info = next((p for p in doc.pages if p.number == page), None)
     if info is None:
         raise KeyError(f"no page {page} in the document")
+    on_page, sections = grouped or _by_page(doc)
     nodes: list[dict[str, Any]] = []
     review: list[str] = []
-    for node in doc.root.walk():
-        if node.page != page or node.bbox is None:
-            continue
+    for node in on_page.get(page, ()):
         nodes.append({
             "id": node.id,
             "role": node.role.value,
@@ -70,8 +84,7 @@ def page_sidecar(doc: Document, page: int) -> dict[str, Any]:
         "h": info.height,
         "sections": [
             {"id": heading_of(sec).id, "level": sec.attrs.get("level", 0), "bbox": list(box)}
-            for sec in doc.root.walk() if sec.role == Role.SECTION
-            if heading_of(sec).page == page and (box := section_region(sec, page))],
+            for sec in sections.get(page, ()) if (box := section_region(sec, page))],
         "nodes": nodes,
         "labels": {c: CODES[c].label for c in codes if c in CODES},
         "review": review,
@@ -83,8 +96,9 @@ def write_page_layouts(doc: Document, out_dir: Path) -> int:
     layout_dir = out_dir / SIDECAR_DIR
     layout_dir.mkdir(parents=True, exist_ok=True)
     count = 0
+    grouped = _by_page(doc)
     for info in doc.pages:
-        sidecar = page_sidecar(doc, info.number)
+        sidecar = page_sidecar(doc, info.number, grouped)
         path = out_dir / sidecar_name(info.number)
         path.write_text(json.dumps(sidecar, separators=(",", ":"), ensure_ascii=False),
                         encoding="utf-8")
