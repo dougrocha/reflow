@@ -137,3 +137,53 @@ def test_reordered_page_with_distinct_blocks_is_flagged_even_with_extra_blocks()
     witness = blocks[5:] + blocks[:5]
     verdict = oe.compare_page(1, Source.TAGS, blocks, witness)
     assert verdict and verdict.disagrees and verdict.matched == 10
+
+
+# -- notes tagged out of the flow --------------------------------------------------------
+
+
+def _el(tag, i, children=(), text=None, box=None):
+    from reflow.extract.tags import TagElement
+    top = 10.0 + 20 * i
+    return TagElement(tag, 1, box or (10.0, top, 100.0, top + 10),
+                      text or f"word{i} alpha{i} beta{i}", 1, children=list(children))
+
+
+def _page(elements):
+    from reflow.extract.tags import TagPage
+    return TagPage(1, elements, 1.0)
+
+
+def test_note_tagged_after_the_flow_is_an_aside():
+    # six paragraphs in one /Sect; the note printed between #2 and #3 is tagged last, in a
+    # /Sect of its own: the tag tree's position for it is a choice, not evidence
+    body = [_el("/P", i) for i in (0, 1, 3, 4, 5, 6)]
+    note = _el("/P", 2)
+    main = _el("/Sect", 0, body, box=(10.0, 10.0, 100.0, 140.0))
+    doc = _el("/Document", 0, [main, _el("/Sect", 2, [note])], box=(10.0, 10.0, 100.0, 140.0))
+    tags = oe.tag_blocks(_page([doc]))
+    assert [b.aside for b in tags] == [False] * 6 + [True]
+
+    heuristic = [block(i) for i in range(7)]   # printed order: the note sits at #2
+    verdict = oe.compare_page(1, Source.TAGS, heuristic, tags)
+    assert verdict and verdict.tau == 1.0 and not verdict.disagrees
+    # without the aside rule the same page is flagged
+    plain = [oe.Block(b.bbox, b.words) for b in tags]
+    assert oe.compare_page(1, Source.TAGS, heuristic, plain).disagrees
+
+
+def test_second_section_outside_the_first_is_not_an_aside():
+    first = _el("/Sect", 0, [_el("/P", i) for i in range(3)], box=(10.0, 10.0, 100.0, 70.0))
+    second = _el("/Sect", 5, [_el("/P", 5)])
+    doc = _el("/Document", 0, [first, second], box=(10.0, 10.0, 100.0, 120.0))
+    assert [b.aside for b in oe.tag_blocks(_page([doc]))] == [False] * 4
+
+
+def test_displaced_block_inside_the_flow_still_disagrees():
+    # one block read out of place inside a single /Sect is a real disagreement
+    order = [0, 1, 4, 2, 3, 5, 6, 7]
+    main = _el("/Sect", 0, [_el("/P", i) for i in order], box=(10.0, 10.0, 100.0, 180.0))
+    tags = oe.tag_blocks(_page([main]))
+    assert not any(b.aside for b in tags)
+    verdict = oe.compare_page(1, Source.TAGS, [block(i) for i in range(8)], tags)
+    assert verdict and verdict.disagrees
