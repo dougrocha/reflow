@@ -131,7 +131,8 @@ def witness(run: Run, backbone: Backbone) -> FusionReport | None:
     if choice.origin in ("heading", "docling"):
         promote_title(doc.root.children, choice)
     doc.root.attrs["title"] = choice.text
-    links = LinkWitness.open(run.working, reader=reader_for(run))   # annotations → inline spans
+    links = LinkWitness.open(run.working, reader=reader_for(run),
+                             scanned=run.cache.pop("links_scan", None))   # annotations → inline spans
     if links is not None:
         links.attach(doc.root.children)
     doc.root.facts += choice.facts

@@ -217,30 +217,47 @@ def _build(raw: _Raw, page: int, content: PageContent) -> TagElement | None:
                       raw.alt, raw.actual_text, raw.scope, list(mcids), children)
 
 
-def read_tags(pdf: Path, pages: list[int] | None = None, *, jobs: int | None = None,
-              executor: Executor | None = None,
-              reader: PageReader | None = None) -> dict[int, TagPage]:
-    """Per page, the structure elements that have content on it. {} for an untagged PDF.
-    Pages without content under the tree are absent. `jobs` caps the workers that parse
-    pages (None: up to MAX_WORKERS for a long document; 1: this process only). With
-    `executor` (a conversion's pool, reflow.run.Workers) the page work is mapped on it and
-    no pool is made here. A `reader` (a conversion's, see reflow.extract.pagecontent) supplies
-    the parsed pages instead, and `jobs` and `executor` are not used."""
+@dataclass
+class Walked:
+    """The tag tree read from the file, before any page content is: its top-level elements and
+    the (page, mcid) pairs under a standard role. Empty for an untagged or unreadable PDF."""
+    top: list[_Raw] = field(default_factory=list)
+    standard_mcids: set[tuple[int, int]] = field(default_factory=set)
+
+
+def walk_tags(pdf: Path) -> Walked:
+    """Walk the structure tree (pikepdf only, no page is parsed)."""
     try:
         with pikepdf.open(pdf) as doc:
             root = doc.Root.get("/StructTreeRoot")
             if root is None or root.get("/K") is None:
-                return {}
+                return Walked()
             walker = _Walker(_rolemap(root), _page_numbers(doc))
             top = [raw for leaf in _as_list(root.get("/K"))
                    if isinstance(leaf, pikepdf.Dictionary) and "/S" in leaf
                    if (raw := walker.walk(leaf, None, 0, False)) is not None]
     except pikepdf.PdfError:
-        return {}
+        return Walked()
+    return Walked(top, walker.standard_mcids)
+
+
+def read_tags(pdf: Path, pages: list[int] | None = None, *, jobs: int | None = None,
+              executor: Executor | None = None,
+              reader: PageReader | None = None, walked: Walked | None = None
+              ) -> dict[int, TagPage]:
+    """Per page, the structure elements that have content on it. {} for an untagged PDF.
+    Pages without content under the tree are absent. `jobs` caps the workers that parse
+    pages (None: up to MAX_WORKERS for a long document; 1: this process only). With
+    `executor` (a conversion's pool, reflow.run.Workers) the page work is mapped on it and
+    no pool is made here. A `reader` (a conversion's, see reflow.extract.pagecontent) supplies
+    the parsed pages instead, and `jobs` and `executor` are not used. `walked` is the tree
+    when the caller has walked it already (walk_tags)."""
+    walked = walked if walked is not None else walk_tags(pdf)
+    top = walked.top
     present = sorted({p for raw in top for p in raw.by_page})
     wanted = [p for p in present if pages is None or p in pages]
     under_standard: dict[int, list[int]] = defaultdict(list)
-    for page, mcid in walker.standard_mcids:
+    for page, mcid in walked.standard_mcids:
         under_standard[page].append(mcid)
     result: dict[int, TagPage] = {}
     reader = reader or PageReader(pdf, jobs=jobs, executor=executor)
@@ -393,7 +410,8 @@ def shared_tags(run) -> dict[int, TagPage]:
         tags: dict[int, TagPage] = {}
         if len(run.doc.pages) <= MAX_TAG_PAGES:
             try:
-                tags = read_tags(run.working, reader=reader_for(run))
+                tags = read_tags(run.working, reader=reader_for(run),
+                                 walked=run.cache.pop("walked", None))
             except Exception as error:  # optional evidence: any failure leaves the tags unread
                 detail = f"{type(error).__name__}: {error}"
                 _log.warning("tag tree unreadable, structure and reading-order checks "
