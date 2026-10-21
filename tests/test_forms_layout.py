@@ -348,3 +348,24 @@ def test_same_row_checkboxes_far_apart_are_not_grouped():
                Widget(1, 1, "checkbox", (500, 90, 508, 98), name="b")]
     plan = _plan(widgets)
     assert all(n.role != Role.GROUP for n in plan.flow)
+
+
+def test_a_caption_that_belongs_to_the_next_row_is_not_taken_by_the_field_above():
+    lines = [_line("Phone", (72, 118, 110, 128))]
+    widgets = [Widget(1, 0, "text", (72, 100, 292, 114), name="a"),
+               Widget(1, 1, "text", (72, 130, 292, 144), name="b")]
+    first = _plan(widgets, lines).flow[0]
+    assert first.attrs.get("aria") != "Phone"
+
+
+def test_a_caption_wider_than_its_field_is_not_taken_from_below():
+    lines = [_line("Print first and last name of the signer", (72, 118, 400, 128))]
+    [node] = _plan([Widget(1, 0, "text", (72, 100, 292, 114), name="a")], lines).flow
+    assert node.attrs.get("aria") != lines[0].text
+
+
+def test_a_caption_under_a_signature_line_labels_it():
+    lines = [_line("Signature of applicant", (72, 118, 180, 128))]
+    [node] = _plan([Widget(1, 0, "text", (72, 100, 292, 114), name="a")], lines).flow
+    assert node.attrs["aria"] == "Signature of applicant"
+    assert node.attrs["label"] == "printed-nearby"
