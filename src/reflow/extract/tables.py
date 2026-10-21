@@ -420,6 +420,7 @@ GRID_COLUMN_SHARE = 0.6  # a column of the grid has a cell in this share of the 
 GRID_HEADER_GAP = 1.0  # header lines closer than this many line heights are one header
 GRID_BODY_GAP = 1.6  # ... and the header lies this close above the first row
 GRID_ROW_SPLIT = 0.4  # a clear band this tall (line heights) between lines is a header-row break
+GRID_FAR_ROWS = 3.0  # an end label this many pitches from the rest is not a row
 GRID_COLUMN_TOL = 6.0  # cell left edges this close are one column
 GRID_LABELLED = 0.6  # share of the columns the header must name
 MAX_GRID_HEADER_WORDS = 4  # a header cell is a label, not a sentence
@@ -483,8 +484,26 @@ def _joined(cells: Iterable[_Cell]) -> str:
     return text
 
 
+def _trim_stubs(stubs: list[_Cell]) -> list[_Cell]:
+    """A title or a note on the stub's left edge, far above or below the labels (more than
+    GRID_FAR_ROWS times their usual pitch, and several lines), is not one of them."""
+    stubs = list(stubs)
+    while len(stubs) > MIN_GRID_ROWS:
+        for end, near in ((0, 1), (-1, -2)):
+            rest = stubs[1:] if end == 0 else stubs[:-1]
+            pitch = [b.cy - a.cy for a, b in zip(rest, rest[1:])]
+            gap = abs(stubs[near].cy - stubs[end].cy)
+            if gap > GRID_FAR_ROWS * max(_median(pitch), stubs[end].height):
+                del stubs[end]
+                break
+        else:
+            return stubs
+    return stubs
+
+
 def _ocr_grid(page: int, stubs: list[_Cell], cells: list[_Cell], lines: Sequence[Line]
               ) -> tuple[TableData, set[int]] | None:
+    stubs = _trim_stubs(stubs)
     height = _median([c.height for c in stubs])
     pitch = [b.cy - a.cy for a, b in zip(stubs, stubs[1:])]
     if min(pitch) < 0.6 * height:
@@ -565,7 +584,7 @@ def _grid_header(cells: list[_Cell], grid: list[list[list[_Cell]]],
     first = min(c.top for cs in grid[0] for c in cs)
     right = max(c.x1 for row in grid for cs in row for c in cs) + 3 * LEFT_TOL
     above = sorted((c for c in cells if id(c.line) not in held and c.bottom <= first + 0.3 * c.height
-                    and c.x0 >= left and c.x1 <= right), key=lambda c: -c.bottom)
+                    and c.cx >= left and c.x0 <= right), key=lambda c: -c.bottom)
     chain: list[_Cell] = []
     top = first
     for c in above:
