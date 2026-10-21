@@ -667,6 +667,9 @@ def _starts_new_line(cur: list[_Char], c: _Char, tracking: float | Callable[[], 
     return overlap < MIN_LINE_OVERLAP * max(c.bottom - c.top, 0.1)
 
 
+MATH_BEFORE_SUP = "=+-\u2212\u00d7\u00f7*/^)]}"  # a raised letter right after these is an exponent
+
+
 def _raised_runs(chars: list[_Char], starts: list[int], size: float) -> tuple[tuple[int, int], ...]:
     """Offsets in the line text of runs of footnote-marker glyphs set small and raised: at most
     SUP_SIZE of the line's size, with their bottom above the baseline of the line's other glyphs
@@ -685,7 +688,19 @@ def _raised_runs(chars: list[_Char], starts: list[int], size: float) -> tuple[tu
                 runs[-1] = (runs[-1][0], end)
             else:
                 runs.append((starts[i], end))
-    return tuple(runs)
+    return tuple(r for r in runs if not _glued_letters(chars, starts, r))
+
+
+def _glued_letters(chars: list[_Char], starts: list[int], run: tuple[int, int]) -> bool:
+    """Whether a raised run of letters is not a note marker: an ordinal suffix (1st, 2nd, 3rd,
+    4th) or a letter set against a digit or a math sign (an exponent: 10n, x=2a)."""
+    first = next(i for i, st in enumerate(starts) if st == run[0])
+    if not chars[first].ch.isalpha():
+        return False
+    if first == 0 or chars[first].space_before:
+        return False
+    prev = chars[first - 1].ch
+    return prev.isdigit() or prev in MATH_BEFORE_SUP
 
 
 def _make_line(page: int, chars: list[_Char]) -> Line:
