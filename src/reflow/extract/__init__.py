@@ -436,6 +436,20 @@ class _Run(NamedTuple):
     invisible: bool
 
 
+# Check boxes drawn from a symbol font's letters: the text layer says "P" or "o", the page shows a
+# box. Keyed by font family (the name after the subset prefix, spaces and hyphens removed).
+SYMBOL_BOXES = {
+    "wingdings2": {"P": "\u2611", "R": "\u2612", "T": "\u2612", "Q": "\u2610", "S": "\u2610"},
+    "wingdings": {"o": "\u2610", "q": "\u2610", "x": "\u2612", "\u00fe": "\u2611", "\u00fd": "\u2612",
+                  "\u00a8": "\u2610", "\u00fb": "\u2612", "\u00fc": "\u2611"},
+}
+
+
+def _symbol_box(font: str, ch: str) -> str | None:
+    family = re.sub(r"[^a-z0-9]", "", font.rpartition("+")[2].lower())
+    return SYMBOL_BOXES.get(family, {}).get(ch)
+
+
 def _chars(page: pdfium.PdfPage, glyphs: _GlyphNames | None = None,
            number: int = 0) -> Iterator[_Char | None]:
     """Yield characters in pdfium's order; None marks a line break. `glyphs` names the
@@ -530,6 +544,8 @@ def _chars(page: pdfium.PdfPage, glyphs: _GlyphNames | None = None,
                 info = read_run(i, obj)
                 if run is not None:
                     runs[run] = info
+            if letters is None and (box_glyph := _symbol_box(info.font, ch)):
+                ch = box_glyph
             for piece in (letters if letters is not None else ch):
                 yield _Char(
                     ch=piece, x0=box[0], top=box[1], x1=box[2], bottom=box[3],

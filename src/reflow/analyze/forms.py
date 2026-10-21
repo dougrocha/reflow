@@ -117,6 +117,14 @@ def _tooltip(text: str) -> str:
     return text
 
 
+def _is_section_title(line: Line) -> bool:
+    """A bold numbered title ("3. PROPERTY IDENTIFICATION INFORMATION") or bold line of
+    capitals heads its section, whatever form group sits under it."""
+    text = line.text.strip()
+    return line.bold and (bool(re.match(r"^(?:section\s+)?\d{1,2}\.\s+\S", text, re.I))
+                          or (text.isupper() and len(text.split()) >= 2 and len(text) <= 60))
+
+
 class _Planner:
     def __init__(self, page: PageContent, lines: Sequence[Line], flow: Sequence[Line],
                  tables: Sequence[TableData]):
@@ -474,10 +482,13 @@ class _Planner:
         for members, kids in pending:
             legend = self.legend(members)
             is_radio = members[0].kind == "radio"
-            if legend is not None:
+            # A section title above the box names the group for assistive technology, but stays
+            # in the page as the heading it is.
+            titled = legend is not None and all(_is_section_title(l) for l in legend.lines)
+            if legend is not None and not titled:
                 self.taken.update(id(l) for l in legend.lines)
             text = None
-            if legend is not None and self.consume(legend, self.place[members[0].index]):
+            if legend is not None and not titled and self.consume(legend, self.place[members[0].index]):
                 text = legend.text
             attrs = {"kind": "group", "radio": is_radio}
             if legend is None:
