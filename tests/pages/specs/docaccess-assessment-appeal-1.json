@@ -70,6 +70,16 @@
       "no_text": [
         "PROPERTY TYPE P"
       ]
+    },
+    {
+      "field_labels": {
+        "CITY": 2,
+        "STATE": 2,
+        "ZIP CODE": 2,
+        "DAYTIME TELEPHONE": 2,
+        "ALTERNATE TELEPHONE": 2,
+        "FAX TELEPHONE": 2
+      }
     }
   ]
 }

@@ -41,7 +41,7 @@ from reflow.analyze.figures import (
     rotated_labels,
     size_text,
 )
-from reflow.analyze.forms import place_flow, plan_forms
+from reflow.analyze.forms import apply_cuts, place_flow, plan_forms, split_captions
 from reflow.analyze.headings import (
     body_size,
     fix_heading_levels,
@@ -301,6 +301,8 @@ def _plan_page(page: PageContent, doc: _Document, page_tables: list[TableData],
     # flow, and the labels they take leave the text (see analyze.forms).
     plan = None
     if page.widgets:
+        cuts = split_captions(page, kept)  # captions joined across neighbouring cells
+        kept, lines = apply_cuts(kept, cuts), apply_cuts(lines, cuts)
         plan = plan_forms(page, kept, lines, page_tables)
         page_tables = plan.tables
         lines = [l for l in lines if id(l) not in plan.consumed]
