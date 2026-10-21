@@ -52,6 +52,10 @@ CODES: dict[str, CodeSpec] = {
     # cross-engine and tag agreement (#43, #58)
     "order-disagreement": CodeSpec("Reading order disputed by another engine", -0.3,
                                    "warning", "page"),
+    # Docling's order is a weaker witness than the author's tags (it misreads some multi-column
+    # pages): it only corroborates other doubts, never makes a review item on its own.
+    "order-disagreement-docling": CodeSpec("Reading order differs from Docling's", -0.1,
+                                           None, "page"),
     "order-unchecked": CodeSpec("Reading order not checked against the tag tree", 0.0,
                                 None, "doc"),
     "role-agreement": CodeSpec("Role confirmed by the tag tree", 0.1, None),
@@ -63,6 +67,7 @@ CODES: dict[str, CodeSpec] = {
     "untagged": CodeSpec("No tag covers this block in a tagged document", -0.1, None),
     "tag-alt": CodeSpec("Alt text taken from the PDF tags", 0.3, None),
     "tag-scope": CodeSpec("Header scope taken from the PDF tags", 0.2, None),
+    "tag-heading": CodeSpec("Heading role taken from the tag tree", 0.2, None),
     "bookmark-level": CodeSpec("Heading level taken from the bookmarks", 0.2, None),
     "link": CodeSpec("Link from the PDF", 0.0, None),
     "docling-rejected": CodeSpec("Docling's table or figure was not adopted", -0.1,
