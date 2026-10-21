@@ -13,6 +13,7 @@ nothing and reads the document as it is given.
 from __future__ import annotations
 
 import json
+import math
 import re
 import shutil
 from collections import Counter
@@ -546,12 +547,19 @@ def page_text_sizes(doc: Document) -> dict[int, list[int]]:
     return sizes
 
 
-def _round_sig(n: int, digits: int) -> int:
-    """`n` rounded to `digits` significant digits (small numbers stay exact)."""
-    if n < 10 ** digits:
-        return n
-    step = 10 ** (len(str(n)) - digits)
-    return round(n / step) * step
+TEXT_SIZE_BASE = 1.1  # the manifest's "textBase": each size step is a factor of 1.1
+
+
+def _encode_size(n: int) -> int:
+    """`n` as a step on a geometric scale: k = round(log(n + 1) / log(TEXT_SIZE_BASE)).
+    Decoded (round(base**k - 1), as the viewer does) it is off by at most half a step, a
+    relative error of sqrt(1.1) - 1 = 4.9%, plus up to 0.5 of integer rounding: at most 5.3% for
+    counts from 30 up, at most 1 below."""
+    return round(math.log(n + 1) / math.log(TEXT_SIZE_BASE))
+
+
+def _decode_size(k: int) -> int:
+    return round(TEXT_SIZE_BASE ** k - 1)
 
 
 def make_manifest(doc: Document, title: str, lang: str, rtl: bool, chunks: list[Chunk],
@@ -562,8 +570,8 @@ def make_manifest(doc: Document, title: str, lang: str, rtl: bool, chunks: list[
 
     v2 format: uses the most common page size as default and only includes page
     entries for pages that differ. Page→chunk mapping is derived from chunks.
-    "text" is one [characters, blocks, lines] triple per page, in page order, rounded (see
-    page_text_sizes); it is a parallel array rather than page entries, because every page
+    "text" is one [characters, blocks, lines] triple per page, in page order, each count
+    encoded by _encode_size (see page_text_sizes); it is a parallel array rather than page entries, because every page
     has one.
     "inlineChunks" is how many chunks, from the first, index.html already contains.
     "v" is the format number (2) unless `version` is given: the caller passes a digest of
@@ -616,9 +624,12 @@ def make_manifest(doc: Document, title: str, lang: str, rtl: bool, chunks: list[
         "toc": [{"level": e["level"], "text": e["text"], "href": e["href"], "page": e["page"]}
                 for e in toc],
         # Only used to size a page's placeholder before its chunk loads, so the counts are
-        # rounded (characters to 1 significant digit, blocks and lines to 2): exact numbers
-        # cost ~10 KB gzip on a 2,600-page document and change the estimate by a few percent.
-        "text": [[_round_sig(c, 1), _round_sig(b, 2), _round_sig(l, 2)]
+        # stored as steps of a geometric scale (_encode_size; "textBase" marks it, absent: the
+        # plain counts of older manifests): exact numbers cost ~10 KB gzip on a 2,600-page
+        # document, and a step is within 4.9% of the count, so a placeholder is never more
+        # than ~5% off.
+        "textBase": TEXT_SIZE_BASE,
+        "text": [[_encode_size(c), _encode_size(b), _encode_size(l)]
                  for c, b, l in (sizes[p.number] for p in doc.pages)],
     }
 
