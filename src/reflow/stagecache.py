@@ -1,19 +1,23 @@
 """An opt-in cache of the conversion's slowest early stages, for the page-check harness.
 
-Editing analysis or rendering code should not repeat the PDF reading. Two stages are cached on
+Editing analysis or rendering code should not repeat the PDF reading. Four stages are cached on
 disk, each keyed by the source PDF's bytes and a hash of only the code it runs:
 
+  * Ingest (`load_ingest` / `save_ingest`): the working copy qpdf writes and the Document of
+    facts and page info read from it.
   * OCR (`CachedRunner` wraps the OCR runner): the text-layered copy it wrote.
   * Extraction (`load_extract` / `save_extract`): every page's lines, drawings and ruled tables.
+  * Page reads for the tag tree and links (`load` / `save`, see reflow.extract.pagecontent).
 
 The code hash is never a hand-kept list. `code_hash(entries)` walks the import graph from the
 stage's entry modules (static imports, including ones inside functions; `if TYPE_CHECKING`
 blocks are skipped) and hashes every reflow module it reaches, so an import added to extraction
 code puts the new module in the key. A parent package's `__init__` is hashed because importing
 a module runs it, but its own imports are not followed (they are reached through the module
-that needs them). Only `Options.stage_cache` turns this on; the CLI never sets it. Tag reads
-are not cached: reflow.extract.tags imports the analysis evidence module, so its key would
-change with most analysis edits.
+that needs them). Only `Options.stage_cache` turns this on; the CLI never sets it. The tag tree
+and link reads are not cached whole (reflow.extract.tags imports the analysis evidence module,
+so its key would change with most analysis edits); what is cached is the pdfplumber parse of
+the pages, which lives in a module that imports no analysis code.
 """
 
 from __future__ import annotations
@@ -31,6 +35,8 @@ PACKAGE_ROOT = Path(__file__).resolve().parent.parent   # the directory holding 
 KEEP = 3   # entries kept per source PDF and stage
 # Every module the cached stages run: extraction, the working copy's repair (qpdf) and OCR.
 EXTRACT_ENTRIES = ("reflow.extract.parallel", "reflow.ingest.load", "reflow.ingest.ocr")
+# Ingest: the working copy qpdf writes and the document facts and page info read from it.
+INGEST_ENTRIES = ("reflow.ingest.pages", "reflow.ingest.load")
 OCR_ENTRIES = ("reflow.ingest.ocr", "reflow.ingest.load")
 
 
@@ -147,6 +153,48 @@ def _readable_pdf(path: Path) -> bool:
         return False
 
 
+def _ingest_entry(root: Path, pdf: Path) -> Path:
+    return _entry(root, "ingest", pdf, stage_key(INGEST_ENTRIES, pdf.name))   # the name is in meta
+
+
+def load_ingest(root: Path, pdf: Path, working: Path):
+    """The Document saved for this source PDF (bytes and file name) and ingest code; its
+    working copy is written to `working`. None on a miss, including an entry that is
+    incomplete or corrupt (which is removed)."""
+    entry = _ingest_entry(root, pdf)
+    if not entry.is_dir():
+        return None
+    try:
+        with (entry / "doc.pkl").open("rb") as f:
+            value = pickle.load(f)
+        if not _readable_pdf(entry / "working.pdf"):
+            raise ValueError("unreadable working copy")
+        shutil.copyfile(entry / "working.pdf", working)
+    except Exception:  # noqa: BLE001 - any failure to read the entry is a miss
+        _remove(entry)
+        return None
+    try:
+        os.utime(entry)
+    except OSError:
+        pass
+    return value
+
+
+def save_ingest(root: Path, pdf: Path, working: Path, value) -> None:
+    """Keep `value` (the Document ingest built) and the working copy for `load_ingest`."""
+    entry = _ingest_entry(root, pdf)
+    tmp = entry.with_name(f".{entry.name}.tmp-{os.getpid()}")
+    try:
+        _remove(tmp)
+        tmp.mkdir(parents=True)
+        shutil.copyfile(working, tmp / "working.pdf")
+        with (tmp / "doc.pkl").open("wb") as f:
+            pickle.dump(value, f, protocol=pickle.HIGHEST_PROTOCOL)
+        _publish(tmp, entry)
+    except Exception:  # noqa: BLE001 - the cache is best effort
+        _remove(tmp)
+
+
 class CachedRunner:
     """An OCR runner that reuses an earlier run's output for the same source PDF, pages,
     languages and OCR code/tool versions."""
@@ -173,14 +221,20 @@ class CachedRunner:
             pass   # the cache is best effort
 
 
+def _pickled_entry(root: Path, kind: str, entries: tuple[str, ...], pdf: Path,
+                   parts: tuple) -> Path:
+    return _entry(root, kind, pdf, stage_key(entries, *parts))
+
+
 def _extract_entry(root: Path, pdf: Path, runner: str, done: list[int]) -> Path:
-    key = stage_key(EXTRACT_ENTRIES, runner, tuple(done))
-    return _entry(root, "extract", pdf, key)
+    return _pickled_entry(root, "extract", EXTRACT_ENTRIES, pdf, (runner, tuple(done)))
 
 
-def load_extract(root: Path, pdf: Path, runner: str, done: list[int]):
-    """(pages, tables) saved for this source PDF, OCR outcome and extraction code, or None."""
-    entry = _extract_entry(root, pdf, runner, done)
+def load(root: Path, kind: str, entries: tuple[str, ...], pdf: Path, *parts):
+    """The value saved under `kind` for this source PDF, the code `entries` run and `parts`
+    (anything else the result depends on), or None. A corrupt or truncated entry is a miss and
+    is removed."""
+    entry = _pickled_entry(root, kind, entries, pdf, parts)
     try:
         with entry.open("rb") as f:
             value = pickle.load(f)
@@ -196,8 +250,9 @@ def load_extract(root: Path, pdf: Path, runner: str, done: list[int]):
     return value
 
 
-def save_extract(root: Path, pdf: Path, runner: str, done: list[int], value) -> None:
-    entry = _extract_entry(root, pdf, runner, done)
+def save(root: Path, kind: str, entries: tuple[str, ...], pdf: Path, value, *parts) -> None:
+    """Save `value` for `load` to find: written beside the entry, then renamed into place."""
+    entry = _pickled_entry(root, kind, entries, pdf, parts)
     tmp = entry.with_name(f".{entry.name}.tmp-{os.getpid()}")
     try:
         entry.parent.mkdir(parents=True, exist_ok=True)
@@ -206,3 +261,12 @@ def save_extract(root: Path, pdf: Path, runner: str, done: list[int], value) -> 
         _publish(tmp, entry)
     except Exception:  # noqa: BLE001 - the cache is best effort
         _remove(tmp)
+
+
+def load_extract(root: Path, pdf: Path, runner: str, done: list[int]):
+    """(pages, tables) saved for this source PDF, OCR outcome and extraction code, or None."""
+    return load(root, "extract", EXTRACT_ENTRIES, pdf, runner, tuple(done))
+
+
+def save_extract(root: Path, pdf: Path, runner: str, done: list[int], value) -> None:
+    save(root, "extract", EXTRACT_ENTRIES, pdf, value, runner, tuple(done))

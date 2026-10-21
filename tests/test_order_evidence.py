@@ -84,7 +84,8 @@ def run_with(tmp_path, monkeypatch, exc=None):
     monkeypatch.setattr(tags, "read_tags", boom)
     doc = Document(root=Node(Role.DOC), pages=[PageInfo(number=1, width=100, height=100)])
     workers = SimpleNamespace(jobs=1, pool=None)
-    return SimpleNamespace(doc=doc, working=tmp_path / "w.pdf", workers=workers, cache={}), logging
+    return SimpleNamespace(doc=doc, working=tmp_path / "w.pdf", workers=workers, cache={},
+                           options=SimpleNamespace(stage_cache=None)), logging
 
 
 def test_failing_tag_read_does_not_break_apply(tmp_path, monkeypatch, caplog):
