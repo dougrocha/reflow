@@ -1,0 +1,63 @@
+// Run with `bun test`. setMarkup is the part of the transcript download that decides which
+// attributes record what the reader typed; it takes a small interface instead of a DOM
+// element, so it is tested here with plain objects. The browser path (fillMarkup on real
+// markup, and the filled PDF) was checked in headless Chromium.
+
+import { describe, expect, test } from "bun:test";
+import { setMarkup, type MarkupControl } from "./form-values";
+
+function fake(kind: MarkupControl["kind"], optionValues: string[] = []) {
+  const attrs = new Map<string, string>();
+  const optionAttrs = optionValues.map(() => new Map<string, string>());
+  let text = "";
+  const control: MarkupControl = {
+    kind,
+    setAttribute: (n, v) => void attrs.set(n, v),
+    removeAttribute: (n) => void attrs.delete(n),
+    setText: (s) => { text = s; },
+    options: optionValues.map((value, i) => ({
+      value,
+      setAttribute: (n, v) => void optionAttrs[i].set(n, v),
+      removeAttribute: (n) => void optionAttrs[i].delete(n),
+    })),
+  };
+  return { control, attrs, optionAttrs, text: () => text };
+}
+
+describe("setMarkup", () => {
+  test("a text input gets a value attribute", () => {
+    const f = fake("text");
+    setMarkup(f.control, { text: 'Ann "A" <b>' });
+    expect(f.attrs.get("value")).toBe('Ann "A" <b>');
+  });
+
+  test("a textarea gets its text", () => {
+    const f = fake("textarea");
+    setMarkup(f.control, { text: "line one\nline two" });
+    expect(f.text()).toBe("line one\nline two");
+  });
+
+  test("a checkbox or radio gets, or loses, the checked attribute", () => {
+    for (const kind of ["checkbox", "radio"] as const) {
+      const f = fake(kind);
+      f.attrs.set("checked", "");
+      setMarkup(f.control, { checked: false });
+      expect(f.attrs.has("checked")).toBe(false);
+      setMarkup(f.control, { checked: true });
+      expect(f.attrs.has("checked")).toBe(true);
+    }
+  });
+
+  test("a select marks exactly the chosen options", () => {
+    const f = fake("select", ["CA", "NY", "TX"]);
+    f.optionAttrs[0].set("selected", ""); // the converted default
+    setMarkup(f.control, { selected: ["TX"] });
+    expect(f.optionAttrs.map((m) => m.has("selected"))).toEqual([false, false, true]);
+  });
+
+  test("a password is never written", () => {
+    const f = fake("password");
+    setMarkup(f.control, { text: "secret" });
+    expect(f.attrs.size).toBe(0);
+  });
+});

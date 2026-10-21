@@ -662,7 +662,7 @@ def test_a_field_with_a_printed_label_or_tooltip_keeps_its_own_name(tmp_path):
         printed.split("</label>")[1].split("</div>")[0]
     tip = field_html(tmp_path / "b", name="Text1", aria="Date of birth", tooltip="Date of birth",
                      label="tooltip") if (tmp_path / "b").mkdir() is None else ""
-    assert 'aria-label="Date of birth"' in tip and "Text1" not in tip
+    assert 'aria-label="Date of birth"' in tip and "aria-label=\"Text1\"" not in tip
 
 
 @pytest.mark.parametrize("name", ["Text1", "Text Field 3", "undefined", "undefined_2",

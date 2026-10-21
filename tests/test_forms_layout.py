@@ -92,6 +92,27 @@ def test_render_labels_fieldset_select_and_note(form_pdf, tmp_path):
         assert target in ids
 
 
+def test_controls_carry_their_pdf_field_name_and_export_value(form_pdf, tmp_path):
+    """The viewer fills the original PDF from these: field name on every control, the export
+    value on checkboxes and radios, and the manifest says the document is fillable."""
+    html, doc = _converted(form_pdf, tmp_path)
+    names = {n["attrs"]["name"] for n in _walk(doc["root"]) if n["role"] == "field"}
+    for name in names:
+        assert f'data-pdf-field="{name}"' in html
+    radios = re.findall(r'<input type="radio"[^>]*>', html)
+    assert len(radios) == 2
+    assert all('data-pdf-field="' in r for r in radios)
+    assert sorted(re.search(r'data-pdf-value="([^"]+)"', r).group(1) for r in radios) == [
+        "email", "phone"]
+    assert "data-pdf-value" not in re.search(r'<input type="text"[^>]*>', html).group(0)
+    assert json.loads((tmp_path / "out" / "manifest.json").read_text())["fillable"] is True
+
+
+def test_a_document_without_fields_is_not_fillable(tmp_path):
+    _converted(make_pdf(tmp_path / "plain.pdf", ["text"]), tmp_path)
+    assert "fillable" not in json.loads((tmp_path / "out" / "manifest.json").read_text())
+
+
 def test_no_form_means_no_note_and_no_controls(tmp_path):
     html, _ = _converted(make_pdf(tmp_path / "plain.pdf", ["text"]), tmp_path)
     assert "form-note" not in html and "<input" not in html

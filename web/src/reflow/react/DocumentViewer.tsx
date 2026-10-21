@@ -14,6 +14,7 @@ import { ViewModeToggle } from "./ViewModeToggle";
 import { useFind } from "./useFind";
 import { clearMarks, markMatch } from "./find";
 import { shortcutFor } from "./shortcuts";
+import { record, restore, type TypedValues } from "./form-values";
 
 // React.lazy, not next/dynamic: Next's loadable wrapper would be part of the first load.
 const ErrorState = lazy(() => import("@/components/app/error-state").then((m) => ({ default: m.ErrorState })));
@@ -130,6 +131,12 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
   const contentsTrigger = useRef<HTMLButtonElement>(null);
   const [downloading, setDownloading] = useState(false);
   const [printing, setPrinting] = useState(false);
+  const [fillMessage, setFillMessage] = useState("");
+  const [fillingPdf, setFillingPdf] = useState<"download" | "print" | null>(null);
+  // What the reader typed into the transcript's form controls, by control id. Kept here, not
+  // read back from the DOM: a page card that scrolls away and returns is mounted again from the
+  // converted HTML (PageCard restores from this), and the downloads need every page.
+  const [typed] = useState<TypedValues>(() => new Map());
   const [findQuery, setFindQuery] = useState("");
   const [findOpen, setFindOpen] = useState(false);
   const [findFocus, setFindFocus] = useState(0);
@@ -424,7 +431,7 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
     say("Preparing the transcript download…");
     try {
       const { buildTranscriptFile, downloadFile } = await import("./transcript-file");
-      const file = await buildTranscriptFile(manifest, base, readChunk);
+      const file = await buildTranscriptFile(manifest, base, readChunk, typed);
       downloadFile(file, `${base.split("/").filter(Boolean).pop() ?? "document"}-transcript.html`);
       say("The transcript download has started.");
     } catch {
@@ -434,13 +441,62 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
     }
   };
 
+  // Remember what is typed into a form control (the events bubble from the page cards).
+  const onTyped = (e: React.SyntheticEvent) => record(typed, e.target as Element);
+
+  // The original PDF with the typed values in its AcroForm fields, filled here in the browser
+  // (fill-pdf.ts and pdf-lib load on the first click). Download, or open in a tab to print.
+  // Announced to screen readers and shown under the buttons, for everyone else.
+  const tell = (text: string) => { say(text); setFillMessage(text); };
+  const fillOriginal = async (how: "download" | "print") => {
+    if (!manifest?.original || fillingPdf) return;
+    setFillingPdf(how);
+    setFillMessage("");
+    tell("Filling the PDF…");
+    // A tab for the print has to be opened inside the click, before anything is awaited.
+    const tab = how === "print" ? window.open("", "_blank") : null;
+    try {
+      const { collectFills, fillPdf, FillError } = await import("./fill-pdf");
+      const { downloadBlob } = await import("./transcript-file");
+      try {
+        const html: string[] = [];
+        for (const chunk of manifest.chunks) html.push(...(await readChunk(chunk.href)).values());
+        const fills = collectFills(html, typed);
+        const res = await fetch(resolve(base, manifest.original, manifest.version));
+        if (!res.ok) throw new FillError("The original PDF could not be loaded.");
+        const report = await fillPdf(await res.arrayBuffer(), fills);
+        const blob = new Blob([report.bytes], { type: "application/pdf" });
+        const note = [
+          report.skipped.length ? ` ${report.skipped.length} ${report.skipped.length === 1 ? "field was" : "fields were"} left out because the PDF would not take ${report.skipped.length === 1 ? "it" : "them"}.` : "",
+          report.droppedXfa ? " This form's XFA layer was dropped so the filled values show in any PDF reader." : "",
+        ].join("");
+        if (how === "print") {
+          if (tab) { tab.location.href = URL.createObjectURL(blob); tell(`The filled PDF is open in a new tab, where you can print it.${note}`); }
+          else { downloadBlob(blob, "filled.pdf"); tell(`Your browser blocked the new tab, so the filled PDF was downloaded instead. Open it to print.${note}`); }
+        } else {
+          downloadBlob(blob, `${base.split("/").filter(Boolean).pop() ?? "document"}-filled.pdf`);
+          tell(`The filled PDF download has started.${note}`);
+        }
+      } catch (err) {
+        tab?.close();
+        if (err instanceof FillError) tell(err.message);
+        else throw err;
+      }
+    } catch {
+      tab?.close();
+      tell("The filled PDF could not be prepared. Try again, or download the transcript (HTML).");
+    } finally {
+      setFillingPdf(null);
+    }
+  };
+
   const printTranscript = async () => {
     if (!manifest || printing) return;
     setPrinting(true);
     say("Preparing the transcript to print…");
     try {
       const { buildTranscriptFile, printFile } = await import("./transcript-file");
-      printFile(await buildTranscriptFile(manifest, base, readChunk));
+      printFile(await buildTranscriptFile(manifest, base, readChunk, typed));
       say("The transcript is ready to print.");
     } catch {
       say("The transcript could not be prepared for printing. Some pages did not load.");
@@ -559,6 +615,10 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
     onDownloadTranscript: downloadTranscript,
     printing,
     onPrintTranscript: printTranscript,
+    fillable: !!manifest?.fillable && !!manifest.original,
+    fillingPdf,
+    fillMessage,
+    onFillPdf: fillOriginal,
   };
 
   return (
@@ -627,6 +687,7 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
         {/* A scrollable region must be reachable by keyboard even when no page in it holds a
             focusable element (axe scrollable-region-focusable): tabIndex 0, named as a region. */}
         <div ref={scroller} tabIndex={0} role="region" aria-label={manifest ? `Pages of ${manifest.title}` : "Document pages"}
+             onInput={onTyped} onChange={onTyped}
              className="relative flex min-h-0 flex-col gap-6 overflow-y-auto bg-muted/40 px-2 pt-4 pb-16 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:px-4 lg:px-8">
           {!manifest && <p aria-busy="true" className="p-8 text-muted-foreground">Loading document…</p>}
           {manifest?.pages.map((p) => {
@@ -643,7 +704,7 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
                         onShowSource={showSource}
                         onGoToPage={goTo}
                         source={source?.page === p.number ? source : null}
-                        onBack={backToTranscript} />
+                        typed={typed} onBack={backToTranscript} />
             );
           })}
         </div>
@@ -659,7 +720,7 @@ const RTL_LETTER = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
 
 function Contents({
   pageCount, outline, tocComplete, lang, dir, ltrLang, original, allLoaded, loadingAll, onLoadAll, onPick,
-  mode, downloading, onDownloadTranscript, printing, onPrintTranscript,
+  mode, downloading, onDownloadTranscript, printing, onPrintTranscript, fillable, fillingPdf, fillMessage, onFillPdf,
 }: {
   pageCount: number | null;
   outline: TocEntry[];
@@ -679,6 +740,11 @@ function Contents({
   onDownloadTranscript: () => void;
   printing: boolean;
   onPrintTranscript: () => void;
+  /** The document has fillable form fields and an original PDF to fill. */
+  fillable: boolean;
+  fillingPdf: "download" | "print" | null;
+  fillMessage: string;
+  onFillPdf: (how: "download" | "print") => void;
   onPick: (page: number, id: string, text: string) => void;
 }) {
   return (
@@ -719,6 +785,19 @@ function Contents({
               </Button>
             ) : pageCount ? (
               <p className="type-small text-muted-foreground">Printing is offered once the entire document is loaded.</p>
+            ) : null}
+            {fillable ? (
+              <>
+                <Button type="button" onClick={() => onFillPdf("download")} disabled={!!fillingPdf}>
+                  <Download aria-hidden="true" />
+                  Download filled PDF
+                </Button>
+                <Button type="button" variant="outline" onClick={() => onFillPdf("print")} disabled={!!fillingPdf}>
+                  <Printer aria-hidden="true" />
+                  Print filled PDF<span className="sr-only">, opens the filled PDF in a new tab, where you can print it</span>
+                </Button>
+                {fillMessage ? <p className="type-small text-muted-foreground">{fillMessage}</p> : null}
+              </>
             ) : null}
           </>
         ) : original ? (
@@ -800,7 +879,7 @@ function PageError({ height, label, first, onRetry }: { height: number; label: s
   );
 }
 
-const PageCard = memo(function PageCard({ page, base, version, imageWidths, mode, lang, dir, html, count, contentWidth, chunkState, chunkHref, chunkFirst, onRetry, canShowSource, onShowSource, onGoToPage, source, onBack }: {
+const PageCard = memo(function PageCard({ page, base, version, imageWidths, mode, lang, dir, html, count, contentWidth, chunkState, chunkHref, chunkFirst, onRetry, canShowSource, onShowSource, onGoToPage, source, typed, onBack }: {
   page: ManifestPage; base: string;
   /** The manifest's document digest: page image URLs carry it (see core.resolve). */
   version: string | undefined;
@@ -821,6 +900,8 @@ const PageCard = memo(function PageCard({ page, base, version, imageWidths, mode
   onShowSource: (page: number, nodeId: string, text: string) => void;
   /** A "#pN" link in the transcript jumps the viewer to page N. */
   onGoToPage: (page: number) => void;
+  /** What the reader has typed (see form-values.ts), put back when the card is mounted again. */
+  typed: TypedValues;
   /** The section being shown on this page's image, if any. */
   source: SourceView | null;
   onBack: () => void;
@@ -838,6 +919,10 @@ const PageCard = memo(function PageCard({ page, base, version, imageWidths, mode
   // its button. It is a sibling of the heading, not inside it, so the heading's accessible name
   // and the text find searches stay as they were. The HTML is React's (dangerouslySetInnerHTML)
   // and is replaced whenever the card re-mounts, so this runs again then.
+  useLayoutEffect(() => {
+    if (body.current) restore(body.current, typed);
+  }, [html, mode, typed]);
+
   useLayoutEffect(() => {
     const root = body.current;
     if (!root) return;
