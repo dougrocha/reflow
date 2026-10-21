@@ -452,6 +452,7 @@ def test_page_lines_of_p17_match_the_recorded_baseline():
                     d = dataclasses.asdict(line)
                     assert d.pop("ocr") is False  # the new provenance field is not in the fixture
                     d.pop("sup")                  # nor are the raised runs (tested on their own)
+                    d.pop("ligature_words")  # measured after the baseline was recorded
                     d["bbox"] = list(d["bbox"])
                     got.append(d)
             finally:

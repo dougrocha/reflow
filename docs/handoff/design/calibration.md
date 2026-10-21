@@ -6,7 +6,7 @@ pages with that document's `review.json`. Run it with
 
 ## What it asserts
 
-1. At least `PAGE_FLOOR` of the 15 xfail pages carry a review item on that page (aim 80%).
+1. At least `PAGE_FLOOR` (0.80) of the 15 xfail pages carry a review item on that page.
 2. `budget-appendix` and `p17` each have at least 20 review items.
 3. No document's non-error, born-digital items exceed 5% of its born-digital node count.
    Items with severity `error` (missing alt text, image-only pages) are left out: a person
@@ -23,33 +23,34 @@ on its nodes. The 5% limit and all converter confidence scores and thresholds ar
 
 ## Before and after
 
-No weight or threshold was changed. Tuning could not reach 80% without flagging most headings and
-paragraphs, which breaks assertion 3, so the stop rule applies: the floor is the measured share.
+Two text detectors (`analyze/text_evidence.py`) closed the `fw9-2` and `scotus-mahmoud-v-taylor-5`
+gaps without touching any weight or threshold:
+
+- `unfinished-sentence` (warning, -0.3): a prose paragraph or list item whose sentence the next block, below it in the same column, carries on (an unclosed parenthesis the next block closes; a dangling ending before a lowercase start; a capitalised "See What Is" cross-reference). Number-heavy or leader-dot text is skipped.
+  A block ending its page or column is skipped: it may continue there.
+- `dropped-ligature` (error, -0.3): measured geometry, not spelling. `extract` finds an `f`
+  drawn at least 1.25 times as wide as the same font and size's usual `f` (a fi/fl ligature glyph
+  whose text mapping kept only the `f`; 5.0pt against 3.6pt on the scotus sample) and records the
+  word on the line. Real words with odd pairs (halfback, Afghanistan) have ordinary `f` widths and
+  never fire. Reported once per page on the first affected block; it names the word and repairs.
+  Geometric evidence is firm, hence an error; a document dropping the ligature everywhere
+  (scotus) then stays out of the 5% cap.
+
+Two table detectors followed once the provider-guide pages joined the xfail set (17 of 22, 77.3%,
+fell under the floor; 19 of 22, 86.4%, with them):
+
+- `literal-bullets` (warning, -0.2): a paragraph, list item or cell whose text still holds `•`-style
+  glyphs that open items (a box of examples read as one table cell). Seen on `provider-guide-05-admin-5`.
+- `empty-header-row` (warning, -0.2): a table whose first row has two or more cells and no text in
+  any of them, above rows that do. Seen on `provider-guide-05-admin-5` and `-9`.
 
 | Measure | Before | After | Target |
 |---|---|---|---|
-| xfail pages with a review item | 10 of 15 (66.7%) | 10 of 15 (66.7%) | 80% (floor set to 66%) |
-| `budget-appendix` items | 4455 (0.8% of nodes) | unchanged | at least 20 |
-| `p17` items | 47 (0.2% of nodes) | unchanged | at least 20 |
-| Worst non-error share | `scotus-mahmoud-v-taylor` 3.8% | unchanged | at most 5% |
+| xfail pages with a review item | 11 of 15 (73.3%) | 13 of 15 (86.7%) | 80% (floor now 0.80) |
+| `budget-appendix` items | 4455 | 1736 (1720 of them `low-confidence`; 11 `unfinished-sentence`) | at least 20 |
+| `p17` items | 47 | 146 (64 `unfinished-sentence`) | at least 20 |
+| `maricopa-directory` items | n/a | 144 | not single digits |
+| Worst non-error share | `scotus-mahmoud-v-taylor` 3.8% | scotus 0.3% (1 non-error item; 84 ligature errors) | at most 5% |
 
-## Why weights alone do not reach 80%
-
-The five pages with no item have nodes whose ledger holds only the engine's `prior`, so no code
-fired and the score is the prior (0.6 for heuristic headings, 0.7 for paragraphs and list items).
-The role thresholds sit below those priors. Raising them to catch these pages would flag every
-heading or paragraph: `frcp-2025` has 216 `h4` nodes at 0.6 (6% of 3451 nodes) and `naca` has 478
-`p` nodes at 0.55 (58% of 819). Catching these pages needs a new detector, which this phase does
-not add.
-
-| Page | What the xfail describes | Why the queue is silent |
-|---|---|---|
-| `frcp-2025-20` | a two-line title split into two paragraphs | plain `p` and `h4` nodes at the prior; nothing records a split title |
-| `fw9-2` | sentences broken across a list item and the next paragraph | `li` and `p` at 0.7, prior only |
-| `naca-2` | OCR cells merged into one bounding box in a table | no table node is built, so no table code fires |
-| `p17-3` | bold run-in lead-ins promoted to headings; a bullet split from its body | `h5` at 0.6 and `p` at 0.7, prior only |
-| `scotus-mahmoud-v-taylor-5` | a list item holding nested items; a dropped `fi` ligature | `p` at 0.7, and no unicode-errors fact for a ligature the font maps to nothing |
-
-To close the gap, add detectors that record a fact for these cases (a split-title check, a
-sentence-continuation check across blocks, a run-in heading check), then raise `PAGE_FLOOR`
-toward 0.80.
+Still silent: `frcp-2025-20` (a title split into two paragraphs) and `p17-3` (run-in
+lead-ins promoted to headings), which other work addresses.

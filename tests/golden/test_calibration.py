@@ -16,10 +16,8 @@ from corpus import Corpus, load_specs
 
 pytestmark = pytest.mark.golden
 
-# Share of xfail pages that carry at least one review item on that page. The aim is 0.80, but
-# weights alone reach 10 of 15 pages (66.7%): the other five have no signal at all, so they
-# need new detectors. This is the measured share; calibration.md lists the five pages.
-PAGE_FLOOR = 0.66
+# Share of xfail pages that carry at least one review item on that page (the issue's 80% aim).
+PAGE_FLOOR = 0.80
 # Documents whose queue must leave the single digits.
 MIN_ITEMS = {"budget-appendix": 20, "p17": 20}
 MAX_ITEM_SHARE = 0.05
