@@ -60,7 +60,8 @@ def test_unfinished_block_is_a_review_item_only_when_it_continues_below_in_its_c
     wrap = _p("Payments are due in the next calendar year of the", bbox=(50, 700, 280, 720))
     column = _p("year after filing.", bbox=(320, 90, 560, 110))
     doc = _doc(broken, rest, wrap, column)
-    assert flag_text(doc) == {"unfinished-sentence": 1, "dropped-ligature": 0}
+    counts = flag_text(doc)
+    assert (counts["unfinished-sentence"], counts["dropped-ligature"]) == (1, 0)
     assert flag_text(doc)["unfinished-sentence"] == 0   # idempotent
     items = queue(doc)
     assert [(i["warn"], i["id"] == broken.id) for i in items] == [("unfinished-sentence", True)]
@@ -117,3 +118,38 @@ def test_dropped_ligature_is_reported_once_per_page_with_the_repairs():
 def test_without_measured_geometry_no_word_is_called_a_dropped_ligature():
     node = _p("Afghanistan halfback dwarfs specifcally")
     assert flag_text(_doc(node), [])["dropped-ligature"] == 0
+
+
+def _table(*rows: list[str]) -> Node:
+    return Node(Role.TABLE, page=1, children=[
+        Node(Role.TR, page=1, children=[Node(Role.TD, page=1, text=t) for t in row])
+        for row in rows])
+
+
+def test_literal_bullets_count_only_glyphs_that_open_an_item():
+    from reflow.analyze.text_evidence import literal_bullets
+    assert literal_bullets("Incorrect examples: \u2022 Contracted with BCBS. \u2022 We are Blue.") == 2
+    assert literal_bullets("\u2022 Single item") == 1
+    assert literal_bullets("No bullets here, only a dot. And a point.") == 0
+    assert literal_bullets("trailing bullet \u2022") == 0
+
+
+def test_literal_bullets_in_cells_and_paragraphs_are_flagged_but_lists_are_not():
+    cell = _p("Correct examples: \u2022 one \u2022 two", Role.TD)
+    clean = _p("Correct examples", Role.TD)
+    item = _p("Contracted with Blue Cross", Role.LI)
+    doc = _doc(_p("Intro text here."), Node(Role.TABLE, page=1, children=[
+        Node(Role.TR, page=1, children=[cell, clean])]), item)
+    assert flag_text(doc)["literal-bullets"] == 1
+    assert [f.code for f in cell.facts] == ["literal-bullets"] and item.facts == []
+
+
+def test_empty_header_row_needs_a_whole_row_of_empty_cells_above_content():
+    from reflow.analyze.text_evidence import empty_header_row
+    assert empty_header_row(_table(["", "", ""], ["Correct", "x", "y"]))
+    assert not empty_header_row(_table(["", "Name"], ["a", "b"]))   # a blank corner is fine
+    assert not empty_header_row(_table(["", ""], ["", ""]))          # nothing to head
+    assert not empty_header_row(_table(["", ""]))                    # one row
+    doc = _doc(_table(["", ""], ["a", "b"]))
+    assert flag_text(doc)["empty-header-row"] == 1
+    assert [i["warn"] for i in queue(doc)] == ["empty-header-row"]

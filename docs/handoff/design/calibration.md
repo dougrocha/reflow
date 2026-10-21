@@ -36,6 +36,14 @@ gaps without touching any weight or threshold:
   Geometric evidence is firm, hence an error; a document dropping the ligature everywhere
   (scotus) then stays out of the 5% cap.
 
+Two table detectors followed once the provider-guide pages joined the xfail set (17 of 22, 77.3%,
+fell under the floor; 19 of 22, 86.4%, with them):
+
+- `literal-bullets` (warning, -0.2): a paragraph, list item or cell whose text still holds `•`-style
+  glyphs that open items (a box of examples read as one table cell). Seen on `provider-guide-05-admin-5`.
+- `empty-header-row` (warning, -0.2): a table whose first row has two or more cells and no text in
+  any of them, above rows that do. Seen on `provider-guide-05-admin-5` and `-9`.
+
 | Measure | Before | After | Target |
 |---|---|---|---|
 | xfail pages with a review item | 11 of 15 (73.3%) | 13 of 15 (86.7%) | 80% (floor now 0.80) |
