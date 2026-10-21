@@ -64,6 +64,57 @@ class FormPlan:
     flow: list[Node] = field(default_factory=list)  # fields and groups that sit in the text flow
 
 
+CAPTION_SLACK = 6.0  # points: a caption word starts this near its own field's left edge
+
+
+def split_captions(page: PageContent, lines: Sequence[Line]) -> dict[int, list[Line]]:
+    """Captions that the text layer joined across neighbouring cells, cut at the fields under
+    them: "STATE ZIP CODE" over a narrow STATE box and a ZIP CODE box is two captions. A line is
+    cut only when two or more fields sit under it, side by side, and the start of one of its
+    words lies at each field's left edge (word positions are estimated from the character
+    count). Returns {id(line): parts}."""
+    fields = [w for w in page.widgets if w.kind in ("text", "combo", "list") and not w.comb]
+    cuts: dict[int, list[Line]] = {}
+    for line in lines:
+        words = list(re.finditer(r"\S+", line.text))
+        if line.rotated or len(words) < 2 or line.x1 <= line.x0:
+            continue
+        under = sorted((w for w in fields if -(line.bottom - line.top) <= w.bbox[1] - line.bottom <= ABOVE_GAP
+                        and line.x0 - CAPTION_SLACK <= w.bbox[0] < line.x1), key=lambda w: w.bbox[0])
+        if len(under) < 2 or any(b.bbox[0] - a.bbox[2] > 3 * line.size or b.bbox[0] < a.bbox[0] + 1
+                                 for a, b in zip(under, under[1:])):
+            continue
+        whole = norm(line.text).lower()
+        if any(whole in norm(_tooltip(w.tooltip)).lower() for w in under):
+            continue  # a field named by the whole caption ("Daytime Telephone" area code and number)
+        per_char = (line.x1 - line.x0) / max(len(line.text), 1)
+        starts = [0]
+        for w in under[1:]:
+            near = [(abs(line.x0 + m.start() * per_char - w.bbox[0]), m.start()) for m in words[1:]
+                    if m.start() > starts[-1]]
+            best = min(near, default=None)
+            if best is None or best[0] > CAPTION_SLACK:
+                starts = []
+                break
+            starts.append(best[1])
+        if not starts:
+            continue
+        ends = starts[1:] + [len(line.text)]
+        parts = [replace(line, text=line.text[a:b].strip(),
+                         bbox=(line.x0 + a * per_char, line.top, line.x0 + b * per_char, line.bottom))
+                 for a, b in zip(starts, ends)]
+        # The author's own names for the fields must agree with the cut ("STATE", "ZIP CODE").
+        if all(not (name := norm(_tooltip(w.tooltip)).lower())
+               or norm(part.text).lower() in name or name in norm(part.text).lower()
+               for part, w in zip(parts, under)):
+            cuts[id(line)] = parts
+    return cuts
+
+
+def apply_cuts(lines: Sequence[Line], cuts: dict[int, list[Line]]) -> list[Line]:
+    return [part for l in lines for part in cuts.get(id(l), [l])]
+
+
 def _centre(b: BBox) -> tuple[float, float]:
     return (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
 
@@ -115,6 +166,14 @@ def _tooltip(text: str) -> str:
     if " " not in text and not re.fullmatch(r"[^\W\d_]+(?:[-'’][^\W\d_]+)*", text):
         return ""
     return text
+
+
+def _is_section_title(line: Line) -> bool:
+    """A bold numbered title ("3. PROPERTY IDENTIFICATION INFORMATION") or bold line of
+    capitals heads its section, whatever form group sits under it."""
+    text = line.text.strip()
+    return line.bold and (bool(re.match(r"^(?:section\s+)?\d{1,2}\.\s+\S", text, re.I))
+                          or (text.isupper() and len(text.split()) >= 2 and len(text) <= 60))
 
 
 class _Planner:
@@ -474,10 +533,13 @@ class _Planner:
         for members, kids in pending:
             legend = self.legend(members)
             is_radio = members[0].kind == "radio"
-            if legend is not None:
+            # A section title above the box names the group for assistive technology, but stays
+            # in the page as the heading it is.
+            titled = legend is not None and all(_is_section_title(l) for l in legend.lines)
+            if legend is not None and not titled:
                 self.taken.update(id(l) for l in legend.lines)
             text = None
-            if legend is not None and self.consume(legend, self.place[members[0].index]):
+            if legend is not None and not titled and self.consume(legend, self.place[members[0].index]):
                 text = legend.text
             attrs = {"kind": "group", "radio": is_radio}
             if legend is None:

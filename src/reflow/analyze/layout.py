@@ -41,7 +41,7 @@ from reflow.analyze.figures import (
     rotated_labels,
     size_text,
 )
-from reflow.analyze.forms import place_flow, plan_forms
+from reflow.analyze.forms import apply_cuts, place_flow, plan_forms, split_captions
 from reflow.analyze.headings import (
     body_size,
     fix_heading_levels,
@@ -301,6 +301,8 @@ def _plan_page(page: PageContent, doc: _Document, page_tables: list[TableData],
     # flow, and the labels they take leave the text (see analyze.forms).
     plan = None
     if page.widgets:
+        cuts = split_captions(page, kept)  # captions joined across neighbouring cells
+        kept, lines = apply_cuts(kept, cuts), apply_cuts(lines, cuts)
         plan = plan_forms(page, kept, lines, page_tables)
         page_tables = plan.tables
         lines = [l for l in lines if id(l) not in plan.consumed]
@@ -313,6 +315,8 @@ def _plan_page(page: PageContent, doc: _Document, page_tables: list[TableData],
     form = [d.bbox for d in page.drawings if d.rules >= MIN_RULED_RULES
             and not any(geometry.overlap(d.bbox, t.bbox) > 0 for t in page_tables)]
     blocks = join_wrapped_headings(blocks, doc.body, form)
+    for b in blocks:  # a notice in the bottom margin is not the heading of what follows on the next page
+        b.foot = len(b.lines) == 1 and b.bbox[3] > FOOT_MARGIN * page.height
     ctx = PageContext(page, blocks, figures, page_tables, columns, fig_why, fig_labels, form,
                       plan, {id(l) for l in kept if id(l) in unheld}, turned)
     _record(ctx, content, doc, chart_grids, unheld, info, trace)
@@ -448,6 +452,9 @@ def _page_nodes(ctx: PageContext, doc: _Document, levels: dict) -> list[Node]:
     return nodes + merge_context(group_lists(page_nodes))
 
 
+FOOT_MARGIN = 0.94  # of the page height: text below this line sits in the bottom margin
+
+
 def _block_node(block: Block, blocks: list[Block], page: int, body: float, levels: dict,
                 columns: int, form: Sequence[BBox] = ()) -> Node:
     text = block.text
@@ -476,6 +483,7 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
                     confidence=CONF_PARAGRAPH, source=source)
     if style:
         role = HEADING_ROLES[levels[style] - 1]
+        text = text.rstrip(" \u2610\u2611\u2612") or text  # a drawn check box beside a title is no part of it
         if role == Role.H1 and is_section_heading(text):
             role = Role.H2
         conf = CONF_SIZE_HEADING if style[0] >= body * HEADING_SCALE else CONF_BOLD_HEADING

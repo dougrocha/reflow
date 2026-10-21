@@ -1,0 +1,62 @@
+{
+  "doc": "docaccess-assessment-appeal",
+  "page": 2,
+  "description": "Assessment appeal application page 2: sections 5-8 and Certification are headings at the level of sections 1-4.",
+  "assertions": [
+    {
+      "min_recall": 90
+    },
+    {
+      "heading": {
+        "text": "5. TYPE OF ASSESSMENT BEING APPEALED",
+        "levels": [
+          2,
+          2
+        ]
+      }
+    },
+    {
+      "heading": {
+        "text": "6. REASON FOR FILING APPEAL (FACTS)",
+        "levels": [
+          2,
+          2
+        ]
+      }
+    },
+    {
+      "heading": {
+        "text": "7. WRITTEN FINDINGS OF FACTS",
+        "contains": true,
+        "levels": [
+          2,
+          2
+        ]
+      }
+    },
+    {
+      "heading": {
+        "text": "8. THIS APPLICATION IS DESIGNATED AS A CLAIM FOR REFUND",
+        "contains": true,
+        "levels": [
+          2,
+          2
+        ]
+      }
+    },
+    {
+      "heading": {
+        "text": "CERTIFICATION",
+        "levels": [
+          2,
+          2
+        ]
+      }
+    },
+    {
+      "not_heading": [
+        "*Must attach copy of notice or bill, where applicable"
+      ]
+    }
+  ]
+}
