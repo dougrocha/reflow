@@ -204,7 +204,7 @@ def test_apply_compares_docling_when_untagged():
     run, paras = _docling_run()
     got = oe.apply(run, docling=paras[4:] + paras[:4])
     assert [v.source for v in got] == [Source.DOCLING]
-    assert [f.code for f in run.doc.pages[0].facts] == ["order-disagreement"]
+    assert [f.code for f in run.doc.pages[0].facts] == ["order-disagreement-docling"]
     run2, paras2 = _docling_run()
     assert oe.apply(run2, docling=paras2)[0].tau == 1.0
     assert run2.doc.pages[0].facts == []
