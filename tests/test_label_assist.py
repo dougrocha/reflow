@@ -368,3 +368,35 @@ def test_providers_are_selectable_and_cli_is_the_default():
         la.make_provider("nope", "m")
     with pytest.raises(ValueError):
         Options(assist_labels_provider="nope")
+
+
+# -- the wrapped-caption trigger -------------------------------------------------------------
+
+
+def printed(text, kind="text", **attrs):
+    return Node(Role.FIELD, page=1, bbox=(100, 200, 200, 214), text=text,
+                attrs={"kind": kind, "name": "f", "label": "printed", **attrs})
+
+
+def test_a_printed_label_that_is_the_tail_of_a_wrapped_caption_is_asked_about():
+    assert la.is_fragment(printed("code (if any)"))
+    assert la.is_fragment(printed("entity’s name on line 2.)"))
+    assert not la.is_fragment(printed("Social security number"))
+    assert not la.is_fragment(printed("Name (as shown)"))
+    assert not la.is_fragment(printed("yes", kind="checkbox"))
+    assert not la.is_fragment(printed("code (if any)", aria="Exemption code"))
+    assert not la.is_fragment(printed("code (if any)", label="tooltip"))
+
+
+def test_a_fragment_label_is_offered_back_as_the_rules_guess_and_can_be_replaced(tmp_path):
+    f = printed("code (if any)")
+    doc = document(para("Exemption code", (100, 170, 190, 182)),
+                   para("Other caption", (100, 150, 190, 162)), f)
+    q = la.questions(doc)[0]
+    assert [c.text for c in q.candidates][-1] == "code (if any)"
+    stats = run(doc, FakeProvider("c1"), tmp_path)
+    assert stats["accepted"] == 1 and f.attrs["aria"] == "Exemption code"
+    kept = document(para("Exemption code", (100, 170, 190, 182)),
+                    para("Other caption", (100, 150, 190, 162)), printed("code (if any)"))
+    stats = la.assist(kept, FakeProvider("c3"), tmp_path / "other.json", image_for=png)
+    assert stats["confirmed"] == 1
