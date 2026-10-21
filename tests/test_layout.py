@@ -1,8 +1,10 @@
 from dataclasses import replace
 
 from conftest import make_text_pdf
-from reflow.analyze.layout import (PUA_BULLETS, Block, analyze, choose_title, join_lines,
-                                   join_wrapped, marker_of, visual_lines, worksheet_rows)
+from reflow.analyze.blocks import Block, join_lines, join_wrapped, marker_of, visual_lines
+from reflow.analyze.headings import choose_title
+from reflow.analyze.layout import PUA_BULLETS, analyze
+from reflow.analyze.worksheets import worksheet_rows
 from reflow.extract import SOFT_HYPHEN, PageContent, extract_pages
 from reflow.model import Role
 
@@ -474,7 +476,7 @@ def test_bold_numbers_without_a_run_beside_text_stay_paragraphs(tmp_path):
 
 
 def test_sibling_headings_share_a_level():
-    from reflow.analyze.layout import fix_heading_levels
+    from reflow.analyze.headings import fix_heading_levels
     from reflow.model import Node
     nodes = [Node(Role(r), text=t) for r, t in
              [("h2", "Specialty"), ("h3", "City"), ("h5", "Provider A"), ("h5", "Provider B"),
@@ -533,7 +535,8 @@ def test_merge_context_flags_orphan_content():
 
 
 def test_bare_continued_joins_the_running_header_above(tmp_path):
-    from reflow.analyze.layout import Block, attach_continued
+    from reflow.analyze.blocks import Block
+    from reflow.analyze.breaks import attach_continued
     from reflow.extract import Line
     header = Line(page=1, bbox=(65, 68, 191, 84), text="NON-PHYSICIANS", size=14.0,
                   bold=True, italic=False, font="F")
@@ -544,7 +547,7 @@ def test_bare_continued_joins_the_running_header_above(tmp_path):
 
 
 def test_rule_only_drawings_are_never_figures():
-    from reflow.analyze.layout import figure_boxes
+    from reflow.analyze.figures import figure_boxes
     from reflow.extract import Drawing, PageContent
     rules = Drawing((72, 100, 540, 300), paths=12, rules=12)    # booktabs-style table
     chart = Drawing((72, 400, 540, 600), paths=40, rules=10)    # curves and boxes
@@ -614,7 +617,7 @@ def _directory():
 
 
 def test_legend_from_footer_repeated_on_pages():
-    from reflow.analyze.layout import find_legend
+    from reflow.analyze.figures import find_legend
     assert find_legend(_directory()) == {OK: "Accepting New Patients",
                                          NO: "Not Accepting New Patients"}
 
@@ -637,7 +640,7 @@ def test_legend_icons_mark_the_text_beside_them():
 
 
 def test_one_legend_counts_when_its_icon_marks_text_elsewhere():
-    from reflow.analyze.layout import find_legend
+    from reflow.analyze.figures import find_legend
     used = [_directory_page(1, [("Hasley, Patricia, ANP (F)", OK)]),
             _directory_page(2, [("Hobbs, Michael T, FNP (M)", OK)], legend=False)]
     assert find_legend(used) == {OK: "Accepting New Patients"}
@@ -645,7 +648,7 @@ def test_one_legend_counts_when_its_icon_marks_text_elsewhere():
 
 
 def test_icons_before_names_are_not_a_legend():
-    from reflow.analyze.layout import find_legend
+    from reflow.analyze.figures import find_legend
     from reflow.extract import PageContent
     pages = []
     for n in range(1, 6):
@@ -667,7 +670,7 @@ def test_paragraph_beside_a_legend_icon_gets_the_status():
 
 
 def test_shapes_behind_prose_are_backdrops_not_figures():
-    from reflow.analyze.layout import figure_boxes
+    from reflow.analyze.figures import figure_boxes
     from reflow.extract import Drawing, PageContent
     backdrop = Drawing((30, 60, 330, 400), paths=8, rules=0)   # header bars and side tab
     lines = [_line(40, 190 + 13 * i, text) for i, text in enumerate([
@@ -678,7 +681,7 @@ def test_shapes_behind_prose_are_backdrops_not_figures():
 
 
 def test_label_absorption_does_not_chain_through_short_lines():
-    from reflow.analyze.layout import figure_boxes
+    from reflow.analyze.figures import figure_boxes
     from reflow.extract import Drawing, PageContent
     chart = Drawing((100, 100, 300, 250), paths=30, rules=4)
     label = _line(120, 255, "iter. (1e4)")                       # 5pt below the chart
@@ -817,7 +820,7 @@ def test_address_blocks_keep_their_lines(tmp_path):
 
 
 def test_wrapped_web_addresses_and_suites_stay_on_one_line():
-    from reflow.analyze.layout import visual_lines
+    from reflow.analyze.blocks import visual_lines
     assert visual_lines(["Website: www.", "optimalreliefandwellness.", "com",
                          "Language: English"]) == [
         "Website: www.optimalreliefandwellness.com", "Language: English"]
@@ -848,7 +851,7 @@ def _span(x0, x1, top, text, size=10.0):
 
 
 def _order(lines):
-    from reflow.analyze.layout import xy_cut
+    from reflow.analyze.columns import xy_cut
     ordered, _ = xy_cut(lines, 10.0 * 1.2)
     return [l.text for l in ordered]
 
@@ -918,7 +921,7 @@ def test_numeric_cells_beside_labels_read_row_by_row():
 
 
 def test_a_ruled_box_does_not_reorder_its_cells():
-    from reflow.analyze.layout import xy_cut
+    from reflow.analyze.columns import xy_cut
     # Two columns of prose cells, with one cell across both (so no clean gutter), in a ruled box.
     # The box does not make every line a separate break: a form's boxes are read cell by cell,
     # as the same lines read without the box.
@@ -1001,7 +1004,7 @@ def test_a_title_across_a_form_header_stays_one_unit_beside_the_columns():
 def test_a_hyphen_at_a_line_end_does_not_join_the_line_of_another_column():
     # "afford-" ends a line of the left column; the next line in reading order is in the right
     # column. The word is not rejoined across the columns.
-    from reflow.analyze.layout import make_blocks
+    from reflow.analyze.breaks import make_blocks
     left = _span(40, 290, 100, "help make afford-", 10)
     right = _span(306, 540, 100, "rural homes for people", 10)
     blocks = make_blocks([left, right])
@@ -1070,7 +1073,7 @@ def _rotated(number, x0, top, text):
 
 
 def test_rotated_side_tab_repeated_on_every_page_is_furniture():
-    from reflow.analyze.layout import artifact_reasons
+    from reflow.analyze.artifacts import artifact_reasons
     pages = [_page(n, [_rotated(n, 20, 300, "Pima County"), _span(72, 100, 100, f"body {n}")])
              for n in range(1, 5)]
     tabs = [l for p in pages for l in p.lines if l.rotated]
@@ -1079,7 +1082,8 @@ def test_rotated_side_tab_repeated_on_every_page_is_furniture():
 
 
 def test_rotated_instruction_on_one_page_is_content_read_in_its_place():
-    from reflow.analyze.layout import analyze, artifact_reasons
+    from reflow.analyze.artifacts import artifact_reasons
+    from reflow.analyze.layout import analyze
     stamp = _rotated(1, 34, 154, "Print or type. See Specific Instructions on page 3.")
     page = _page(1, [_span(72, 300, 100, "1 Name of entity"), stamp,
                      _span(72, 300, 200, "3a Check the appropriate box")])
@@ -1092,7 +1096,8 @@ def test_rotated_instruction_on_one_page_is_content_read_in_its_place():
 def test_a_block_of_rotated_rows_repeating_on_every_page_is_content():
     # A sideways table printed the same way on several pages: its rows are a block, not a stamp,
     # so none is dropped, and the rows read in their turned order (here, left to right).
-    from reflow.analyze.layout import analyze, artifact_reasons
+    from reflow.analyze.artifacts import artifact_reasons
+    from reflow.analyze.layout import analyze
     pages = []
     for n in range(1, 5):
         rows = [_rotated(n, 100 + 12 * i, 150, f"row {i} of the table") for i in range(8)]
@@ -1105,7 +1110,7 @@ def test_a_block_of_rotated_rows_repeating_on_every_page_is_content():
 def test_a_running_footer_turned_on_landscape_pages_is_still_furniture():
     # census: 10 portrait pages print the footer at the same height; 3 landscape pages, read as
     # displayed, carry it sideways mid-way down the edge. Both kinds are page furniture.
-    from reflow.analyze.layout import artifact_reasons
+    from reflow.analyze.artifacts import artifact_reasons
     footer = "Income and Poverty in the United States: 2020"
     pages = [_page(n, [_span(72, 300, 100, f"body {n}"), _span(400, 560, 746, f"{footer} {n}")])
              for n in range(1, 11)]
@@ -1317,7 +1322,7 @@ def test_a_roman_run_starting_at_i_is_numerals(tmp_path):
 def test_capital_letter_before_a_roman_run_is_still_its_sibling(tmp_path):
     # "(H)" then the indented numerals (i)-(iii), then "(I)" back at the level of "(H)": the
     # letter guard must not read "(H)" as the letter before "(i)".
-    from reflow.analyze.layout import make_blocks
+    from reflow.analyze.breaks import make_blocks
     from reflow.extract import extract_pages
     page = [[
         (192, 100, 10, _long("(H) Proceedings exempt from initial disclosure, which are these:")),
@@ -1380,7 +1385,7 @@ def test_a_title_on_an_index_like_page_stays_a_heading(tmp_path):
 def test_a_short_side_tab_is_furniture_even_on_one_page():
     # "Pima County" in the outer margin: three words or fewer at the page edge is a tab, however
     # few pages it appears on. A longer sideways instruction is content (see the test above).
-    from reflow.analyze.layout import artifact_reasons
+    from reflow.analyze.artifacts import artifact_reasons
     tab = _rotated(1, 8, 300, "Pima County")
     assert artifact_reasons([_page(1, [tab, _span(72, 100, 100, "body")])])[id(tab)] == (
         "rotated text (margin stamp)")

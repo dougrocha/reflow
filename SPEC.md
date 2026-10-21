@@ -232,7 +232,10 @@ src/reflow/
   extract/            # text lines, fonts, images (pypdfium2)
   analyze/
     ocr.py            # OCRmyPDF wrapper
-    layout.py         # Docling adapter + heuristics → Node tree
+    layout.py         # heuristics → Node tree: runs the stages in order (analyze)
+    geometry.py       # box arithmetic, defined once
+    artifacts.py columns.py blocks.py breaks.py lists.py worksheets.py headings.py figures.py
+                      # the layout stages; constants.py holds tunables shared between them
     enrich.py         # LLM alt text / headings / tables (pluggable provider, offline no-op)
     confidence.py
   checks/

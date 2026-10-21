@@ -1,0 +1,378 @@
+"""Figures: picture and drawing boxes, chart labels and axis text, legends and
+icon marks.
+"""
+
+from __future__ import annotations
+
+import re
+from collections import Counter
+from collections.abc import Sequence
+
+from reflow.analyze import geometry
+from reflow.analyze.constants import CAPTION_KEPT
+from reflow.extract import Icon, Line, PageContent
+from reflow.model import BBox
+
+
+CAPTION = re.compile(r"^(figure|fig\.|chart|exhibit|image|table)\s+[0-9]+[a-z]?\b", re.I)
+
+
+# Images smaller than this share of the page are decorations (bullets, rules, logos).
+MIN_FIGURE_AREA = 0.01
+
+
+# A cluster of vector drawing operations is a figure (chart, diagram) when it has at
+# least this many paths, covers MIN_DRAWING_AREA of the page, and text covers less than
+# MAX_DRAWING_TEXT of its area. Ruled tables are full of text, so they don't qualify.
+MIN_DRAWING_PATHS = 8
+MIN_DRAWING_AREA = 0.01
+MAX_DRAWING_TEXT = 0.3
+
+
+# Solid shapes with no outlines (banners, backdrops, bars) with this many lines of words on
+# them are text on a background, not a picture: the lines stay text. Diagrams and charts have
+# strokes (box outlines, arrows, axes) and are never fill-only.
+BACKDROP_WORD_LINES = 2
+# Short lines (labels) this close to a vector figure belong to it.
+LABEL_DISTANCE = 12.0
+LABEL_MAX_CHARS = 20
+
+
+# A shape with this many prose-length lines (≥ PROSE_CHARS) inside is a backdrop behind
+# text (shaded boxes, header bars, side tabs), not a figure.
+PROSE_LINES = 3
+PROSE_CHARS = 20
+
+
+# Two images are pieces of one picture when they touch or overlap along a whole side: a collage
+# cut on a diagonal is two overlapping image objects with the same top and bottom edges. A gutter
+# wider than this between them (a grid of photos) keeps them apart.
+PIECE_GAP = 1.0
+PIECE_EDGE = 3.0  # their shared edges (top and bottom, or left and right) agree within this
+
+
+def _pieces(a: BBox, b: BBox) -> bool:
+    """Whether two boxes together make one rectangle: they overlap or touch across one axis
+    (within PIECE_GAP) and have the same extent along the other (within PIECE_EDGE)."""
+    def joined(lo: int, hi: int, plo: int, phi: int) -> bool:
+        return (max(a[lo], b[lo]) - min(a[hi], b[hi]) <= PIECE_GAP
+                and abs(a[plo] - b[plo]) <= PIECE_EDGE and abs(a[phi] - b[phi]) <= PIECE_EDGE)
+    return joined(0, 2, 1, 3) or joined(1, 3, 0, 2)
+
+
+def _join_pieces(boxes: list[BBox]) -> list[BBox]:
+    """Merge the images that are pieces of one rectangular picture (see _pieces) into one box."""
+    boxes = list(boxes)
+    merged = True
+    while merged:
+        merged = False
+        for i, a in enumerate(boxes):
+            j = next((j for j in range(i + 1, len(boxes)) if _pieces(a, boxes[j])), None)
+            if j is not None:
+                b = boxes.pop(j)
+                boxes[i] = (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]))
+                merged = True
+                break
+    return boxes
+
+
+# Figures that are columns or rows of one picture (a diagram drawn as three side-by-side
+# networks) touch along one side and sit within this many body-text sizes of each other on the
+# other; they are one figure when one caption sits under all of them, each one under its span.
+FIGURE_GUTTER = 3.0
+FIGURE_CAPTION_GAP = 2.0
+
+
+def figure_groups(figures: Sequence[BBox], captions: Sequence[BBox], body: float) -> list[list[BBox]]:
+    """Group the figure boxes that are pieces of one figure (see FIGURE_GUTTER), each group
+    sitting above a caption that spans every piece. Other boxes stay alone."""
+    def adjacent(a: BBox, b: BBox) -> bool:
+        gap_x = max(a[0], b[0]) - min(a[2], b[2])
+        gap_y = max(a[1], b[1]) - min(a[3], b[3])
+        near = FIGURE_GUTTER * body
+        return (gap_x <= 0 and gap_y <= near) or (gap_y <= 0 and gap_x <= near)
+
+    parent = list(range(len(figures)))
+
+    def root(i: int) -> int:
+        while parent[i] != i:
+            i = parent[i]
+        return i
+
+    for i, a in enumerate(figures):
+        for j in range(i + 1, len(figures)):
+            if adjacent(a, figures[j]):
+                parent[root(j)] = root(i)
+    components: dict[int, list[BBox]] = {}
+    for i, f in enumerate(figures):
+        components.setdefault(root(i), []).append(f)
+    groups: list[list[BBox]] = []
+    for members in components.values():
+        bottom = max(m[3] for m in members)
+        capped = any(
+            0 <= cap[1] - bottom <= FIGURE_CAPTION_GAP * body
+            and all(min(cap[2], m[2]) > max(cap[0], m[0]) for m in members)
+            for cap in captions)
+        if len(members) > 1 and capped:
+            groups.append(members)
+        else:
+            groups.extend([m] for m in members)
+    return groups
+
+
+def figure_boxes(page: PageContent, lines: list[Line], body: float | None = None,
+                 why: dict[BBox, str] | None = None,
+                 labels: dict[BBox, list[Line]] | None = None) -> list[BBox]:
+    """Raster images and vector drawings that look like figures, with the text labels
+    next to them (axis labels, legends) folded into the figure's box. `body` is the body
+    text size; labels are no larger than it. If `why` is given, it's filled with the reason
+    each box counts as a figure, keyed by box. A chart (a drawing with chart marks, see
+    chart_marks) that a backdrop gate would reject is accepted; then `labels` gets the lines
+    that move into it, keyed by box. Its caption, notes and source stay in the flow."""
+    area = page.width * page.height
+    boxes = _join_pieces([b for b in page.images
+                          if MIN_FIGURE_AREA * area <= geometry.area(b)
+                          and (geometry.area(b) < 0.9 * area or page.raster_text.get(b, False))
+                          and (b not in page.raster_text or page.raster_text[b])])
+    if labels is not None:
+        for box in boxes:
+            if any(geometry.overlap(box, region) > 0.5 * geometry.area(box)
+                   for region in page.raster_text):
+                labels[box] = []  # its words stay in the transcript beside its pictures
+    for b in boxes:
+        if why is not None:
+            why[b] = f"raster image, {round(b[2] - b[0])}×{round(b[3] - b[1])} pt"
+    for d in page.drawings:
+        box = d.bbox
+        # Only rules (table lines, underlines): never a picture. Its text stays text,
+        # even if the table itself wasn't recognized.
+        if d.only_rules or d.paths < MIN_DRAWING_PATHS:
+            continue
+        if not MIN_DRAWING_AREA * area <= geometry.area(box) < 0.9 * area:
+            continue
+        inside = [l for l in lines if geometry.inside(l.bbox, box, slack=6)]
+        # A backdrop (prose on a shape, or words on solid fills) is text, not a picture, unless
+        # the shape has chart marks: repeated bars, dots, wedges or ticks (see extract.chart_marks).
+        prose_backdrop = sum(1 for l in inside if len(l.text.strip()) >= PROSE_CHARS) >= PROSE_LINES
+        solid_backdrop = (d.fill_only
+                          and sum(1 for l in inside if len(l.text.split()) >= 2) >= BACKDROP_WORD_LINES)
+        if (prose_backdrop or solid_backdrop) and not d.marks:
+            continue  # its text is content and stays text (prose), or a banner (solid fills)
+        if sum(geometry.area(l.bbox) for l in inside) < MAX_DRAWING_TEXT * geometry.area(box):
+            grown = _with_labels(box, lines, body)
+            if d.marks:
+                grown = _with_axis_text(grown, lines, [l for l in page.lines if l.rotated], body)
+            boxes.append(grown)
+            if d.marks and labels is not None and not (prose_backdrop or solid_backdrop):
+                # The axis text inside the box moves with it: no text is left only in the picture.
+                labels[grown] = chart_labels(grown, lines)
+            if prose_backdrop or solid_backdrop:
+                if why is not None:
+                    why[grown] = (f"chart: {_mark_text(d.marks)}, {size_text(grown)}, "
+                                  f"not a {'prose' if prose_backdrop else 'solid'} backdrop")
+                if labels is not None:
+                    labels[grown] = chart_labels(grown, lines)
+            elif why is not None:
+                why[grown] = (f"vector drawing of {d.paths} paths ({d.outlines} outlined), "
+                              f"{size_text(grown)}, with outlines, not a solid backdrop")
+    return boxes
+
+
+MARK_WORDS = {"bars": "repeated bars", "dots": "dots of one size",
+              "wedges": "wedges sharing a centre", "ticks": "axis ticks"}
+
+
+def _mark_text(marks: tuple[tuple[str, int], ...]) -> str:
+    return " + ".join(f"{n} {MARK_WORDS.get(kind, kind)}" for kind, n in marks)
+
+
+def size_text(b: BBox) -> str:
+    return f"{round(b[2] - b[0])}×{round(b[3] - b[1])} pt"
+
+
+NOTE_KEPT = re.compile(r"^(notes?|sources?)\s*[:.]", re.I)
+
+
+def _stacked(prev: Line, line: Line, same_size: bool = True) -> bool:
+    """Whether `line` is set directly under `prev` (the caller also checks the reverse): a gap
+    under half the font size, overlapping columns, and, unless `same_size` is False, the same size."""
+    height = prev.bbox[3] - prev.bbox[1]
+    gap = line.bbox[1] - prev.bbox[3]
+    return (-height < gap <= 0.5 * prev.size and (not same_size or abs(line.size - prev.size) <= 0.5)
+            and min(line.bbox[2], prev.bbox[2]) > max(line.bbox[0], prev.bbox[0]))
+
+
+def chart_labels(box: BBox, lines: Sequence[Line]) -> list[Line]:
+    """The lines inside a chart's box that move into the figure as its labels (its axis names,
+    category and value labels). The caption, with the title and subtitle set under it, and the
+    notes and source, with the lines set against them, stay in the flow (see CAPTION_KEPT)."""
+    inside = sorted((l for l in lines if geometry.inside(l.bbox, box, slack=6)),
+                    key=lambda l: (l.bbox[1], l.bbox[0]))
+    caption = [l for l in inside if CAPTION_KEPT.match(l.text.strip())]
+    notes = [l for l in inside if NOTE_KEPT.match(l.text.strip())]
+    grew = True
+    while grew:
+        grew = False
+        for l in inside:
+            if any(l is k for k in caption + notes):
+                continue
+            # A caption's title is often set larger than the caption, so its run ignores size.
+            if any(_stacked(k, l, same_size=False) or _stacked(l, k, same_size=False) for k in caption):
+                caption.append(l)
+            elif any(_stacked(k, l) or _stacked(l, k) for k in notes):
+                notes.append(l)
+            else:
+                continue
+            grew = True
+    return [l for l in inside if not any(l is k for k in caption + notes)]
+
+
+def _with_labels(box: BBox, lines: list[Line], body: float | None = None) -> BBox:
+    """Grow a vector figure's box to take in nearby short labels (axis names, arrows).
+    Distances are measured from the drawing itself, never from the grown box, so the
+    box can't chain through a column of short lines (phone numbers, "Language: ...")."""
+    x0, top, x1, bottom = box
+    for line in lines:
+        text = line.text.strip()
+        if len(text) > LABEL_MAX_CHARS or CAPTION.match(text):
+            continue
+        if body is not None and line.size > body:
+            continue
+        l = line.bbox
+        dx = max(box[0] - l[2], l[0] - box[2], 0)
+        dy = max(box[1] - l[3], l[1] - box[3], 0)
+        if dx <= LABEL_DISTANCE and dy <= LABEL_DISTANCE:
+            x0, top, x1, bottom = min(x0, l[0]), min(top, l[1]), max(x1, l[2]), max(bottom, l[3])
+    return (x0, top, x1, bottom)
+
+
+AXIS_PAD = 2.0  # pt of margin around axis text the box grows to take in, so descenders aren't cut
+
+
+def _with_axis_text(box: BBox, lines: Sequence[Line], rotated: Sequence[Line],
+                    body: float | None = None) -> BBox:
+    """Grow a chart's box to the rest of its axis text that _with_labels stopped short of: the
+    wrapped second and third lines of a category label ("Race and" / "ethnicity"), each set
+    directly under a label already in the box, and a rotated axis title right beside it.
+    Only short lines no larger than the body text, in the chart's own columns, so a caption,
+    a note or a body paragraph under the chart is never taken in."""
+    x0, top, x1, bottom = box
+    held = [l for l in lines if geometry.inside(l.bbox, (x0, top, x1, bottom), slack=6)
+            and _is_axis_label(l, body)]
+    grew = True
+    while grew:
+        grew = False
+        for line in lines:
+            if any(line is h for h in held) or not _is_axis_label(line, body):
+                continue
+            if not x0 <= (line.bbox[0] + line.bbox[2]) / 2 <= x1:
+                continue
+            if any(_stacked(h, line) for h in held):
+                held.append(line)
+                bottom = max(bottom, line.bbox[3] + AXIS_PAD)
+                grew = True
+    for line in rotated:
+        l = line.bbox
+        if (_is_axis_label(line, body) and top <= (l[1] + l[3]) / 2 <= bottom
+                and max(x0 - l[2], l[0] - x1, 0) <= LABEL_DISTANCE):
+            x0, x1 = min(x0, l[0] - AXIS_PAD), max(x1, l[2] + AXIS_PAD)
+    return (x0, top, x1, bottom)
+
+
+def _is_axis_label(line: Line, body: float | None) -> bool:
+    """A short line no larger than the body text that can be a chart's label: not a caption,
+    a note, or a body-length line."""
+    text = line.text.strip()
+    return (len(text) <= LABEL_MAX_CHARS and not CAPTION_KEPT.match(text)
+            and not NOTE_KEPT.match(text) and not CAPTION.match(text)
+            and (body is None or line.size <= body))
+
+
+def rotated_labels(box: BBox, rotated: Sequence[Line], body: float | None = None) -> list[Line]:
+    """The rotated lines inside a figure that are its labels: a chart's y-axis title ('error (%)'),
+    which reads up or down beside the axis. They are laid out apart from the page's text (see
+    _rotated_nodes), so without this they would be running text next to the figure."""
+    return [l for l in rotated if geometry.inside(l.bbox, box, slack=6) and _is_axis_label(l, body)]
+
+
+# A legend entry is an icon with a short label right after it: "✓ Accepting New Patients".
+LEGEND_MAX_CHARS = 40
+LEGEND_GAP = 1.0  # label starts within this many icon widths of the icon's right edge
+# The icon → label pair repeats on this many pages (a legend in every page's footer)...
+LEGEND_MIN_PAGES = 3
+# ...and is this many times more common than any other label beside that icon.
+LEGEND_DOMINANCE = 3
+# An icon marks the text line on its row within this many icon widths, on either side.
+ICON_REACH = 1.5
+
+
+def _same_row(icon: BBox, line: Line) -> bool:
+    overlap = min(icon[3], line.bottom) - max(icon[1], line.top)
+    return overlap >= 0.5 * min(icon[3] - icon[1], line.height)
+
+
+def _label_after(icon: Icon, lines: list[Line]) -> Line | None:
+    """The short line starting just right of the icon on its row, if any."""
+    reach = LEGEND_GAP * icon.width
+    best = min((l for l in lines if -1 <= l.x0 - icon.bbox[2] <= reach
+                and _same_row(icon.bbox, l)), key=lambda l: l.x0, default=None)
+    if best is None or len(best.text.strip()) > LEGEND_MAX_CHARS:
+        return None
+    return best
+
+
+def find_legend(pages: list[PageContent]) -> dict[str, str]:
+    """Icon key → meaning, from legend entries: an icon followed by a short label.
+
+    A pair counts when it repeats on LEGEND_MIN_PAGES pages, or appears at least once
+    while the icon also marks other text elsewhere; either way the label must be at
+    least LEGEND_DOMINANCE times as common (in pages) as any other text after that icon,
+    so icons that simply precede names ("✓ Smith, Jane") don't become a legend.
+    """
+    pairs: dict[str, dict[str, set[int]]] = {}
+    uses: Counter[str] = Counter()
+    labelled: Counter[str] = Counter()
+    for page in pages:
+        for icon in page.icons:
+            uses[icon.key] += 1
+            label = _label_after(icon, page.lines)
+            if label is not None:
+                labelled[icon.key] += 1
+                text = " ".join(label.text.split())
+                pairs.setdefault(icon.key, {}).setdefault(text, set()).add(page.number)
+    legend = {}
+    for key, labels in pairs.items():
+        ranked = sorted(labels.items(), key=lambda kv: -len(kv[1]))
+        text, on = ranked[0]
+        runner_up = len(ranked[1][1]) if len(ranked) > 1 else 0
+        if len(on) < LEGEND_DOMINANCE * runner_up:
+            continue
+        if len(on) >= LEGEND_MIN_PAGES or uses[key] > labelled[key]:
+            legend[key] = text
+    return legend
+
+
+def mark_icons(page: PageContent, legend: dict[str, str]) -> tuple[dict[int, str], set[int]]:
+    """Apply the legend to one page. Returns (id(line) → meaning) for text lines that a
+    legend icon marks, and the ids of the legend's own label lines."""
+    marks: dict[int, str] = {}
+    legend_lines: set[int] = set()
+    for icon in page.icons:
+        meaning = legend.get(icon.key)
+        if meaning is None:
+            continue
+        label = _label_after(icon, page.lines)
+        if label is not None and " ".join(label.text.split()) == meaning:
+            legend_lines.add(id(label))  # the legend entry itself
+            continue
+        reach = ICON_REACH * icon.width
+        near = [(max(l.x0 - icon.bbox[2], icon.bbox[0] - l.x1), l) for l in page.lines
+                if _same_row(icon.bbox, l)]
+        near = [(gap, l) for gap, l in near if -1 <= gap <= reach]
+        if near:
+            marks.setdefault(id(min(near, key=lambda g: g[0])[1]), meaning)
+    # A legend entry's label is never a provider's line, even when another legend icon
+    # sits right after it ("✓ Accepting New Patients ✖ Not Accepting New Patients").
+    for line_id in legend_lines:
+        marks.pop(line_id, None)
+    return marks, legend_lines

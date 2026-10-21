@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
 from reflow.analyze import geometry, title
-from reflow.analyze.layout import fix_heading_levels, is_section_heading
+from reflow.analyze.headings import fix_heading_levels, is_section_heading
 from reflow.model import BBox, Document, Fact, Node, Role, Source
 
 if TYPE_CHECKING:

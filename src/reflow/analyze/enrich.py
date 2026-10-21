@@ -390,7 +390,7 @@ def figure_contexts(doc: Document) -> dict[str, FigureContext]:
     """Caption, nearest preceding heading and paragraph for each figure, in reading order."""
     out: dict[str, FigureContext] = {}
     heading = paragraph = ""
-    for node in doc.root.children:
+    for node in doc.flow():
         if node.role in HEADINGS:
             heading = node.text or ""
         elif node.role == Role.P and node.text:

@@ -77,7 +77,7 @@ def to_nodes(doc: Any) -> list[Node]:
         elif text:
             nodes.append(_node(Role.P, page, bbox, text))
 
-    from reflow.analyze.layout import fix_heading_levels
+    from reflow.analyze.headings import fix_heading_levels
     fix_heading_levels(nodes)
     return nodes
 
