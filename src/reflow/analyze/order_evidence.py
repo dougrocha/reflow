@@ -20,21 +20,26 @@ How a page is compared:
      letter backwards), and geometry still matches there.
   3. Inside one witness block the order is the text's: a heuristic block whose first words
      occur in the witness block at offset k sorts by k (a tagged /P holding a whole row of
-     check boxes still orders the boxes). Without an offset, blocks of one witness block tie.
+     check boxes still orders the boxes). That holds only when every block in the witness
+     block has its own offset; otherwise they collapse into one anchor, so a broad tag block
+     over many heuristic blocks gives no verdict instead of a false agreement.
   4. The agreement is Kendall's tau-b between the heuristic order and the witness order over
      the matched pairs, ties on the witness side counted. 1.0 is the same order, 0 unrelated,
-     -1 reversed. A page with fewer than MIN_MATCHED matched blocks has no verdict.
+     -1 reversed. A page with fewer than MIN_MATCHED distinct anchors has no verdict.
 
 Calibration (docs/handoff/design/calibration.md): TAU_MIN is the value that keeps every golden
 contains_in_order xfail page on the disagreeing side and the clean tagged pages above it.
 
-This module is self-contained on purpose. Full witness fusion (phase-next U20, evidence.fuse)
+This module is self-contained on purpose. The Docling comparison (compare_docling) is
+written but PENDING: the hybrid engine does not expose its Docling nodes to `apply`, so
+`docling` is empty in a conversion until that is wired. Full witness fusion (phase-next U20, evidence.fuse)
 will fold these comparisons into the same pass as role and attribute evidence; until then
 `apply` is the one entry point and `compare_page` the testable core.
 """
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 import unicodedata
@@ -68,6 +73,8 @@ TAG_WRAPPERS = frozenset({"/Document", "/Part", "/Art", "/Sect", "/Div", "/NonSt
                           "/L", "/Table", "/THead", "/TBody", "/TFoot", "/TR", "/TOC",
                           "/TOCI", "/BlockQuote", "/Index"})
 
+log = logging.getLogger(__name__)
+
 _WORD = re.compile(r"\w+")
 
 
@@ -89,7 +96,7 @@ class OrderAgreement:
     page: int
     source: Source
     tau: float            # Kendall tau-b over the matched blocks
-    matched: int          # heuristic blocks placed in the witness' order
+    matched: int          # distinct anchors compared (heuristic blocks collapsed per witness block)
     blocks: int           # heuristic blocks on the page
 
     @property
@@ -219,15 +226,40 @@ def kendall_tau_b(keys: Sequence[tuple[int, int | None]]) -> float | None:
     return (concordant - discordant) / math.sqrt(pairs * (pairs - tied))
 
 
+def _anchors(blocks: Sequence[Block], witness: Sequence[Block]) -> list[tuple[int, int | None]]:
+    """One (witness block, offset) key per distinct anchor, in the heuristic order.
+
+    Several heuristic blocks can sit in one broad witness block. They are ordered by their
+    word offsets only when every one of them has an offset and no two share one; otherwise
+    the witness did not say how they are ordered, and the whole group is a single anchor (at
+    the position of its first block). Counting them separately would make ties that shrink
+    the comparison until a reordered page scores near-perfect."""
+    placed: list[tuple[int, int | None]] = []
+    members: dict[int, list[int | None]] = {}
+    for block in blocks:
+        at = _match(block, witness)
+        if at is not None:
+            key = (at, _offset(block, witness[at]))
+            placed.append(key)
+            members.setdefault(at, []).append(key[1])
+    anchored = {at for at, offsets in members.items()
+                if len(offsets) > 1 and None not in offsets and len(set(offsets)) == len(offsets)}
+    keys: list[tuple[int, int | None]] = []
+    seen: set[int] = set()
+    for at, offset in placed:
+        if at in anchored or len(members[at]) == 1:
+            keys.append((at, offset if at in anchored else None))
+        elif at not in seen:
+            seen.add(at)
+            keys.append((at, None))
+    return keys
+
+
 def compare_page(page: int, source: Source, blocks: Sequence[Block],
                  witness: Sequence[Block]) -> OrderAgreement | None:
     """The agreement of `blocks` (heuristic order) with `witness` (the witness' order) on one
     page; None when fewer than MIN_MATCHED blocks are placed."""
-    keys: list[tuple[int, int | None]] = []
-    for block in blocks:
-        at = _match(block, witness)
-        if at is not None:
-            keys.append((at, _offset(block, witness[at])))
+    keys = _anchors(blocks, witness)
     if len(keys) < MIN_MATCHED:
         return None
     tau = kendall_tau_b(keys)
@@ -280,15 +312,23 @@ def flag(doc: Document, agreements: Iterable[OrderAgreement]) -> list[OrderAgree
 def apply(run: Run, docling: Sequence[Node] = (),
           tags: dict[int, TagPage] | None = None) -> list[OrderAgreement]:
     """Compare the tree's reading order with the tag tree's and, when the hybrid engine
-    already ran it, Docling's; flag the pages that disagree. Docling is never run for this.
+    already ran it, Docling's (pending: convert.py passes none yet); flag the pages that disagree. Docling is never run for this.
 
     `tags` is a tag read the caller already has (U20 shares one); otherwise the tag tree is
-    read here, on the run's workers, unless the document is longer than MAX_TAG_PAGES."""
+    read here (TagWitness.open is not called during a run yet, so there is no parsed read to
+    reuse), on the run's workers, unless the document is longer than MAX_TAG_PAGES."""
     doc = run.doc
     verdicts: list[OrderAgreement] = []
     if tags is None and len(doc.pages) <= MAX_TAG_PAGES:
         from reflow.extract.tags import read_tags
-        tags = read_tags(run.working, jobs=run.workers.jobs, executor=run.workers.pool)
+        try:
+            tags = read_tags(run.working, jobs=run.workers.jobs, executor=run.workers.pool)
+        except Exception as error:  # optional evidence: any read failure leaves the order unchecked
+            detail = f"{type(error).__name__}: {error}"
+            log.warning("reading-order check skipped, tag tree unreadable: %s", detail)
+            doc.root.facts.append(Fact("order-unchecked", Source.TAGS,
+                                       f"The tag tree could not be read ({detail})"))
+            tags = None
     if tags:
         verdicts += compare_tags(doc, tags)
     if docling:
