@@ -375,15 +375,21 @@ def match_claims(nodes: Sequence[Node], claims: Sequence[Claim]) -> list[Match]:
     two) and a node several claims (two tagged /P the heuristics joined); both are kept, the
     best (highest IoU) first. The order comparison (#58) works on the pairs."""
     matches = []
+    boxes = [(claim, claim.bbox) for claim in claims]
     for node in nodes:
         if node.bbox is None:
             continue
+        nx0, ntop, nx1, nbottom = node.bbox
         scored = []
-        for claim in claims:
-            part = geometry.share(node.bbox, claim.bbox)
-            whole = geometry.share(claim.bbox, node.bbox)
+        for claim, box in boxes:
+            # A share of at least MATCH_SHARE (> 0) needs the boxes to overlap: skip the
+            # claims that are clear of the node before measuring anything.
+            if box[2] <= nx0 or box[0] >= nx1 or box[3] <= ntop or box[1] >= nbottom:
+                continue
+            part = geometry.share(node.bbox, box)
+            whole = geometry.share(box, node.bbox)
             if max(part, whole) >= MATCH_SHARE:
-                scored.append((geometry.iou(node.bbox, claim.bbox), claim))
+                scored.append((geometry.iou(node.bbox, box), claim))
         if scored:
             scored.sort(key=lambda pair: -pair[0])   # stable: the witness' order breaks ties
             matches.append(Match(node, [c for _, c in scored], scored[0][0]))
