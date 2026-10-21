@@ -70,6 +70,21 @@ def test_ocr_rule_of_underscores_ends_the_cell():
     assert not _starts_new_line(cell, _ocr_chars("_", 445)[0])
 
 
+def test_ocr_form_blank_in_a_sentence_stays_one_line():
+    cell = _ocr_chars("Name: ____", 400)
+    assert not _starts_new_line(cell, _ocr_chars("o", 452)[0])  # an ordinary word space
+
+
+def test_ocr_jitter_on_the_same_baseline_stays_one_line():
+    line = _ocr_chars("Length of the", 400)  # ends at x=465
+    assert not _starts_new_line(line, _ocr_chars("w", 430)[0])  # lands inside the line
+
+
+def test_ocr_hanging_indent_on_the_next_row_starts_a_new_line():
+    line = _ocr_chars("Length of the bar", 400)
+    assert _starts_new_line(line, _ocr_chars("x", 420, top=112)[0])
+
+
 def test_visible_text_is_not_split_by_underscores_or_backsteps():
     cell = _ocr_chars("Name: ____", 400, invisible=False)
     assert not _starts_new_line(cell, _ocr_chars("D", 460, invisible=False)[0])

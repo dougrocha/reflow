@@ -43,9 +43,12 @@ MIN_LINE_OVERLAP = 0.3
 # An OCR layer lists a scanned table's cells in the order it read them, so the text can jump
 # back across the page, and it spells the cell rules as runs of underscores. A jump back of
 # more than OCR_BACKSTEP font sizes starts another line, and so does a run of at least
-# OCR_RULE_RUN underscores: both mark the end of a cell.
+# OCR_RULE_RUN underscores: both mark the end of a cell. Only a jump back onto the line's start
+# (or to another baseline) counts, and only a gap of OCR_CELL_GAP font sizes after the rule, so
+# OCR ordering noise and a form blank in a sentence ("Name: ____ on file") stay one line.
 OCR_BACKSTEP = 3.0
 OCR_RULE_RUN = 3
+OCR_CELL_GAP = 1.0
 # Drawing operations closer than this many points belong to the same figure. Only shapes that
 # touch (or nearly do) are one drawing: a side tab 4 pt from a banner is a separate shape, not
 # part of its box (directory pages put the county tab next to the category banners).
@@ -615,10 +618,16 @@ def _ocr_cell_break(cur: list[_Char], c: _Char) -> bool:
     prev = cur[-1]
     if c.rotated or prev.rotated:
         return False
-    if (c.x0 < prev.x1 - OCR_BACKSTEP * max(c.size, prev.size, 1.0)
+    size = max(c.size, prev.size, 1.0)
+    if (c.x0 < prev.x1 - OCR_BACKSTEP * size
             and sum(ch.ch.isalnum() for ch in cur) >= OCR_RULE_RUN):
-        return True  # a stray mark ahead of the text is not a cell
-    if c.ch.strip("_") and prev.ch == "_" and len(cur) >= OCR_RULE_RUN:
+        # Back to the line's start, or onto another baseline: a new cell. A jump back that
+        # lands inside the line on the same baseline is OCR ordering noise.
+        shifted = abs((c.top + c.bottom) - (prev.top + prev.bottom)) > 0.6 * size
+        if shifted or c.x0 <= min(ch.x0 for ch in cur) + size:
+            return True  # a stray mark ahead of the text is not a cell
+    if (c.ch.strip("_") and prev.ch == "_" and len(cur) >= OCR_RULE_RUN
+            and c.x0 - prev.x1 > OCR_CELL_GAP * size):
         return all(ch.ch == "_" for ch in cur[-OCR_RULE_RUN:])
     return False
 
