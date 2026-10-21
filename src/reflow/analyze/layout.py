@@ -483,6 +483,7 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
                     confidence=CONF_PARAGRAPH, source=source)
     if style:
         role = HEADING_ROLES[levels[style] - 1]
+        text = text.rstrip(" \u2610\u2611\u2612") or text  # a drawn check box beside a title is no part of it
         if role == Role.H1 and is_section_heading(text):
             role = Role.H2
         conf = CONF_SIZE_HEADING if style[0] >= body * HEADING_SCALE else CONF_BOLD_HEADING
