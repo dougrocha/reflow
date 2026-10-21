@@ -469,6 +469,7 @@ class TagWitness:
     only when it holds text itself and no ancestor was claimed, so a /Span inside a /P adds
     nothing but a bare /Div paragraph or a /Formula still counts."""
     source = Source.TAGS
+    name = "tag tree"
 
     def __init__(self, tags: dict[int, TagPage]):
         self._tags = tags
@@ -527,6 +528,7 @@ class BookmarkWitness:
     A claim needs a box: the page's full width (Bookmark.width, 612 when unknown) and the
     band [top - 2, top + 14]. A bookmark without a destination y is skipped."""
     source = Source.TAGS
+    name = "bookmarks"
     MIN_BOOKMARKS = 3
     RESOLVED_SHARE = 0.8
 
