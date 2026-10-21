@@ -1,0 +1,17 @@
+{
+  "doc": "az-medical-claim-es",
+  "page": 1,
+  "description": "Spanish claim form: fields are named by their printed Spanish captions.",
+  "assertions": [
+    {
+      "labelled_once": [
+        "2. NOMBRE DEL PACIENTE (apellido, primer nombre, inicial del segundo nombre)"
+      ]
+    },
+    {
+      "no_control_names": [
+        "2. Patient's Name (last, first, middle)"
+      ]
+    }
+  ]
+}
