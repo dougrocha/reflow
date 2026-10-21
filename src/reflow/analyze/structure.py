@@ -5,7 +5,8 @@ their line here (U22 footnotes, U21 sections) rather than in reflow.convert."""
 
 from __future__ import annotations
 
-from reflow.analyze import row_headers
+from reflow.analyze import notes, row_headers
+from reflow.analyze.layout import body_size
 from reflow.analyze.engine import Backbone
 from reflow.analyze.page_numbers import fill_labels
 from reflow.analyze.table_evidence import flag_structure
@@ -20,5 +21,7 @@ def finish(run: Run, backbone: Backbone) -> None:
     list] → fill_labels → ensure_unique_ids after every node exists (SECTIONs included)."""
     flag_structure(run.doc.root)
     row_headers.apply(run.doc.root)
+    if backbone.pages:
+        notes.attach_footnotes(run.doc.root.children, backbone.pages, body_size(backbone.pages))
     fill_labels(run.doc, backbone.pages)
     run.doc.ensure_unique_ids()
