@@ -237,3 +237,15 @@ def test_a_box_that_matches_but_a_different_text_gets_no_scope():
     table = Node(Role.TABLE, page=1, bbox=(50, 100, 550, 300), children=[Node(Role.TR, children=[cell])])
     fuse(doc(table), [Fake(page(Claim((60, 150, 100, 170), Role.TH, "Tax", {"scope": "row"})))])
     assert "scope" not in cell.attrs
+
+
+def test_a_tagged_paragraph_over_our_list_is_not_a_disagreement():
+    lst = Node(Role.LIST, page=1, bbox=(50, 100, 550, 300))
+    fuse(doc(lst), [Fake(page(Claim((50, 100, 550, 300), Role.P)))])
+    assert "role-disagreement" not in codes(lst)
+
+
+def test_text_inside_a_tagged_figure_is_not_a_disagreement():
+    label = block(Role.P, "axis label", 150)
+    fuse(doc(label), [Fake(page(Claim((50, 100, 550, 500), Role.FIGURE)))])
+    assert "role-disagreement" not in codes(label)
