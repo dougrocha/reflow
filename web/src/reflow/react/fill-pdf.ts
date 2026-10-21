@@ -4,7 +4,7 @@
 // fetched from the same place the viewer already got it, filled in memory, and handed to the
 // browser as a download or a new tab.
 
-import { CONTROL_SELECTOR, type TypedValues } from "./form-values";
+import { CONTROL_SELECTOR, typedFor, type TypedValues } from "./form-values";
 
 /** One typed control, mapped to its PDF field by the converter's data-pdf-* attributes. */
 export type FieldFill = {
@@ -22,6 +22,9 @@ export type FillReport = {
   filled: number;
   /** Fields the PDF did not have, or whose value it would not take. */
   skipped: string[];
+  /** Text fields whose value the standard font cannot draw (CJK and the like). The value is
+   *  stored in the field and the form is marked for redrawing, but no appearance was made. */
+  noAppearance: string[];
   /** The form carried an XFA layer, which was dropped so the AcroForm values are the ones shown. */
   droppedXfa: boolean;
 };
@@ -41,7 +44,7 @@ export function collectFills(pageHtml: Iterable<string>, values: TypedValues): F
     const tpl = document.createElement("template");
     tpl.innerHTML = html;
     for (const el of tpl.content.querySelectorAll(CONTROL_SELECTOR)) {
-      const t = values.get(el.id);
+      const t = typedFor(el, values);
       const field = el.getAttribute("data-pdf-field");
       if (!t || !field) continue;
       const type = (el.getAttribute("type") ?? "text").toLowerCase();
@@ -54,43 +57,88 @@ export function collectFills(pageHtml: Iterable<string>, values: TypedValues): F
   return fills;
 }
 
+/** True when the standard (WinAnsi) font can draw every character of `text`. */
+export function drawable(encode: (text: string) => unknown, text: string): boolean {
+  try {
+    encode(text.replace(/[\r\n\t]/g, " "));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Fill the PDF's bytes. Throws FillError when there is nothing to fill. */
 export async function fillPdf(source: ArrayBuffer, fills: FieldFill[]): Promise<FillReport> {
-  const { PDFDocument, PDFName, PDFCheckBox, PDFDropdown, PDFOptionList, PDFRadioGroup, PDFTextField } = await import("pdf-lib");
+  const { PDFDocument, PDFName, PDFDict, PDFHexString, PDFBool, StandardFonts, PDFCheckBox, PDFDropdown, PDFOptionList, PDFRadioGroup, PDFTextField } = await import("pdf-lib");
   let doc;
   try {
     doc = await PDFDocument.load(source, { updateMetadata: false });
   } catch {
     throw new FillError("This PDF is protected or damaged, so it cannot be filled in the browser. Download the transcript (HTML) instead.");
   }
+  // Look for an XFA layer before getForm(), which would hide it. An XFA layer takes precedence
+  // in Adobe's reader and would hide the AcroForm values, so it is dropped from the copy.
+  const acro = doc.catalog.lookupMaybe(PDFName.of("AcroForm"), PDFDict);
+  const xfa = PDFName.of("XFA");
+  const droppedXfa = !!acro?.has(xfa);
+  if (acro && droppedXfa) acro.delete(xfa);
+
   const form = doc.getForm();
   if (form.getFields().length === 0) {
     throw new FillError("This PDF no longer has fillable fields (it was flattened, or its form is XFA only), so it cannot be filled. Download the transcript (HTML) to keep what you typed.");
   }
-  // An XFA layer takes precedence in Adobe's reader and would hide the AcroForm values.
-  const xfa = PDFName.of("XFA");
-  const droppedXfa = form.acroForm.dict.has(xfa);
-  if (droppedXfa) form.acroForm.dict.delete(xfa);
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const needRedraw = () => form.acroForm.dict.set(PDFName.of("NeedAppearances"), PDFBool.True);
 
-  // Checkboxes that share a field (several widgets, one name) are decided together.
-  const checkboxes = new Map<string, boolean>();
-  for (const f of fills) if (f.kind === "checkbox") checkboxes.set(f.field, (checkboxes.get(f.field) ?? false) || !!f.checked);
+  // Checkboxes that share a field (several widgets) are decided together: the export values
+  // ticked for it, in order.
+  const ticked = new Map<string, string[]>();
+  for (const f of fills) {
+    if (f.kind !== "checkbox") continue;
+    const list = ticked.get(f.field) ?? [];
+    if (f.checked && f.exportValue) list.push(f.exportValue);
+    if (f.checked && !f.exportValue) list.push("");
+    ticked.set(f.field, list);
+  }
 
   const skipped: string[] = [];
+  const noAppearance: string[] = [];
+  const textFields: string[] = [];
+  const done = new Set<string>();
   let filled = 0;
   for (const f of fills) {
     const field = form.getFieldMaybe(f.field);
     try {
       if (!field) throw new Error("missing");
       if (f.kind === "checkbox" && field instanceof PDFCheckBox) {
-        if (checkboxes.get(f.field)) field.check(); else field.uncheck();
+        if (done.has(f.field)) continue;
+        done.add(f.field);
+        const want = ticked.get(f.field)?.at(-1);
+        const widgets = field.acroField.getWidgets();
+        const match = want ? widgets.find((w) => w.getOnValue()?.decodeText() === want) : undefined;
+        if (want === undefined) field.uncheck();
+        else if (!match) field.check(); // no widget has this export value: the field's own on-value
+        else {
+          // Tick this export value's widget(s), not the first widget's on-value.
+          const on = match.getOnValue()!;
+          field.acroField.dict.set(PDFName.of("V"), on);
+          for (const w of widgets) w.setAppearanceState(w.getOnValue()?.decodeText() === want ? on : PDFName.of("Off"));
+        }
       } else if (f.kind === "radio" && field instanceof PDFRadioGroup) {
         if (!f.exportValue) throw new Error("no export value");
         field.select(f.exportValue);
       } else if (f.kind === "select" && (field instanceof PDFDropdown || field instanceof PDFOptionList)) {
         field.select(f.selected ?? []);
       } else if (f.kind === "text" && field instanceof PDFTextField) {
-        if (f.text) field.setText(f.text); else field.setText(undefined);
+        const text = f.text ?? "";
+        if (!text) field.setText(undefined);
+        else if (drawable((t) => font.encodeText(t), text)) { field.setText(text); textFields.push(f.field); }
+        else {
+          // Store the value only (UTF-16), with no appearance; readers redraw it from /V.
+          field.acroField.setValue(PDFHexString.fromText(text));
+          noAppearance.push(f.field);
+          needRedraw();
+        }
       } else {
         throw new Error("type mismatch");
       }
@@ -99,6 +147,19 @@ export async function fillPdf(source: ArrayBuffer, fills: FieldFill[]): Promise<
       skipped.push(f.field);
     }
   }
-  const bytes = new Uint8Array(await doc.save()) as Uint8Array<ArrayBuffer>;
-  return { bytes, filled, skipped, droppedXfa };
+  // One bad field must never block the export: if drawing the fields fails, save with the
+  // values only and let the reader redraw them.
+  let bytes: Uint8Array;
+  try {
+    bytes = await doc.save();
+  } catch {
+    needRedraw();
+    noAppearance.push(...textFields);
+    try {
+      bytes = await doc.save({ updateFieldAppearances: false });
+    } catch {
+      throw new FillError("The filled PDF could not be written. Download the transcript (HTML) to keep what you typed.");
+    }
+  }
+  return { bytes: new Uint8Array(bytes) as Uint8Array<ArrayBuffer>, filled, skipped, noAppearance, droppedXfa };
 }
