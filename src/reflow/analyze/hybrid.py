@@ -28,7 +28,6 @@ page break.
 
 from __future__ import annotations
 
-from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -37,7 +36,7 @@ from reflow.analyze.blocks import ends_hyphenated, join_lines
 from reflow.analyze.constants import HEADING_ROLES, SPLIT_SOFT, TERMINAL
 from reflow.analyze.headings import fix_heading_levels
 from reflow.analyze.layout import analyze, caption_for
-from reflow.analyze.table_evidence import RECALL_MIN, compare, node_text
+from reflow.analyze.table_evidence import compare, node_text
 from reflow.extract import PageContent
 from reflow.extract.tables import TableData
 from reflow.model import Node, PageInfo, PageKind, Role, Source
