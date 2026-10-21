@@ -138,6 +138,15 @@ def _publish(tmp: Path, dest: Path) -> None:
         _remove(old)
 
 
+def _readable_pdf(path: Path) -> bool:
+    import pikepdf
+    try:
+        with pikepdf.open(path):
+            return True
+    except Exception:  # noqa: BLE001 - any failure to read means the entry is unusable
+        return False
+
+
 class CachedRunner:
     """An OCR runner that reuses an earlier run's output for the same source PDF, pages,
     languages and OCR code/tool versions."""
@@ -149,15 +158,19 @@ class CachedRunner:
     def run(self, src: Path, dst: Path, pages: list[int], langs: tuple[str, ...]) -> None:
         key = stage_key(OCR_ENTRIES, self.inner.name, tuple(pages), tuple(langs))
         entry = _entry(self.root, "ocr", self.pdf, key)
-        if entry.is_file():
+        if entry.is_file() and _readable_pdf(entry):
             shutil.copyfile(entry, dst)
             os.utime(entry)
             return
+        _remove(entry)   # absent, or corrupt: redo it
         self.inner.run(src, dst, pages, langs)
-        entry.parent.mkdir(parents=True, exist_ok=True)
-        tmp = entry.with_name(f".{entry.name}.tmp-{os.getpid()}")
-        shutil.copyfile(dst, tmp)
-        _publish(tmp, entry)
+        try:
+            entry.parent.mkdir(parents=True, exist_ok=True)
+            tmp = entry.with_name(f".{entry.name}.tmp-{os.getpid()}")
+            shutil.copyfile(dst, tmp)
+            _publish(tmp, entry)
+        except OSError:
+            pass   # the cache is best effort
 
 
 def _extract_entry(root: Path, pdf: Path, runner: str, done: list[int]) -> Path:
@@ -171,16 +184,25 @@ def load_extract(root: Path, pdf: Path, runner: str, done: list[int]):
     try:
         with entry.open("rb") as f:
             value = pickle.load(f)
-    except (OSError, pickle.UnpicklingError, EOFError, AttributeError, ImportError):
+    except FileNotFoundError:
         return None
-    os.utime(entry)
+    except Exception:  # noqa: BLE001 - a corrupt or truncated entry is a miss
+        _remove(entry)
+        return None
+    try:
+        os.utime(entry)
+    except OSError:
+        pass
     return value
 
 
 def save_extract(root: Path, pdf: Path, runner: str, done: list[int], value) -> None:
     entry = _extract_entry(root, pdf, runner, done)
-    entry.parent.mkdir(parents=True, exist_ok=True)
     tmp = entry.with_name(f".{entry.name}.tmp-{os.getpid()}")
-    with tmp.open("wb") as f:
-        pickle.dump(value, f, protocol=pickle.HIGHEST_PROTOCOL)
-    _publish(tmp, entry)
+    try:
+        entry.parent.mkdir(parents=True, exist_ok=True)
+        with tmp.open("wb") as f:
+            pickle.dump(value, f, protocol=pickle.HIGHEST_PROTOCOL)
+        _publish(tmp, entry)
+    except Exception:  # noqa: BLE001 - the cache is best effort
+        _remove(tmp)
