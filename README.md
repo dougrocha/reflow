@@ -87,22 +87,22 @@ Other scripts:
 
 ## Tests
 
-Fast unit tests (the default; the golden suite is excluded):
+Fast unit tests (the default; the page-check suite is excluded):
 
 ```sh
 uv run pytest -q
 ```
 
-Golden pages: the sample PDFs are converted and checked against expected results. This
+Page checks: the sample PDFs are converted and checked against expected results. This
 takes minutes, so it is opt-in.
 
 ```sh
-uv run pytest -m golden -q
-uv run python tests/golden/report.py   # summary of the golden results
+uv run pytest -m pages -q
+uv run python tests/pages/report.py   # summary of the page checks results
 ```
 
-Converted golden documents are cached in `.pytest_cache/reflow-golden/`. See
-[tests/golden/README.md](tests/golden/README.md) for what is checked and how to add pages.
+Converted page-check documents are cached in `.pytest_cache/reflow-page-checks/`. See
+[tests/pages/README.md](tests/pages/README.md) for what is checked and how to add pages.
 
 Accessibility check of the web app: start the server in one terminal, then run the check
 in another.
@@ -132,5 +132,5 @@ settings are in `pyproject.toml`. Mypy is advisory until the existing code is cl
 - [AGENTS.md](AGENTS.md): conventions for contributors and coding agents
 - [docs/handoff/design/phase-next.md](docs/handoff/design/phase-next.md): design for the next phase
 - [docs/handoff/design/phase-next-plan.md](docs/handoff/design/phase-next-plan.md): implementation plan for the next phase, split into units
-- [tests/golden/README.md](tests/golden/README.md): golden suite
+- [tests/pages/README.md](tests/pages/README.md): page-check suite
 - [samples/README.md](samples/README.md): sample PDFs and what each one covers

@@ -16,7 +16,7 @@ Wave 1 built eleven modules that `_convert` never calls (`#65`). Wiring them one
 unit would take `_convert` from ~120 lines to ~200 and leave it as the place every later
 unit (U20 fuse, U21 sections, U22 notes, U33 widths) edits, so parallel worktrees collide on
 it. The constraints that shape the answer: `convert(...)` kwargs are called from five test
-files, `convert_many` and the golden corpus and cannot change shape; `convert_many` runs
+files, `convert_many` and the page-check corpus and cannot change shape; `convert_many` runs
 documents on threads with one shared process pool and `PDFIUM_LOCK` guards pdfium in the
 parent (`convert.py:32-35`); `TagWitness.open` starts its own spawn pool for long documents
 (`tags.py:287-299`); `render_html` writes `review.json` by calling `confidence.apply` itself
@@ -321,7 +321,7 @@ A reader traces the whole conversion from `_convert` plus three signatures.
   opener call: one new line in `convert.py`, and the `NotImplementedError` scaffolds are never
   reachable in between (no half-wired path, no `if fuse_available` switch).
 - **`Options` is validated at the boundary, then trusted.** `convert(**kwargs)` keeps its
-  public shape (tests, `convert_many`, golden corpus unchanged); it builds `Options` and calls
+  public shape (tests, `convert_many`, page-check corpus unchanged); it builds `Options` and calls
   `opts.check()` before `staged()`, so a bad `--ocr` name still leaves the previous output
   untouched (`test_bad_options_leave_the_previous_output_alone`). `jobs`/`executor`/
   `on_progress` stay separate arguments because they describe the run, not the document, and
@@ -430,7 +430,7 @@ Dependence on the seven questions in #72:
    constant; the exit-3 path and `RestrictedPdf` stay either way.
 2. OCR tools: with `--ocr auto` and no engine, `prepare` returns `runner="none"`, the CLI prints
    the red line with "no OCR engine; see reflow doctor". If the answer is "install", nothing
-   in this shape changes; the golden `scan-1` xfail is removed then.
+   in this shape changes; the page checks `scan-1` xfail is removed then.
 3. Docling OCR: would be another `Runner` behind `make_runner("docling")`; `prepare` is
    unchanged.
 4. Remote alt text: `Options.alt_text` is validated by `make_provider`, so `claude` becomes
@@ -542,7 +542,7 @@ and do not touch `convert.py`.
   `--allow-restricted` converts and flags; `reflow convert samples/scan.pdf` prints the red
   `6 image-only pages without text` and `review.json` holds 7 errors; `convert_many` of two
   PDFs on one pool gives output byte-identical to `convert(jobs=1)` (except `original.pdf`,
-  now byte-identical to the input, and `working.pdf`'s /ID); golden `-k "fw9 or resnet or scan"`
+  now byte-identical to the input, and `working.pdf`'s /ID); page checks `-k "fw9 or resnet or scan"`
   has no new failures and the `scan-1` xfails that now pass are removed (or kept if OCR tools
   are absent, open question 2); `wc -l src/reflow/convert.py` under 240.
 - **Model:** sonnet. **Depends on:** U18a, U18b, U18c, U13 merged. Runs alone.
@@ -553,9 +553,9 @@ and do not touch `convert.py`.
 |---|---|---|---|---|
 | U20 fuse | sonnet | `evidence.py` (`fuse`, `open_witnesses`, `Witnesses`), `tags.py` (`executor=`), `finish.py` (2 lines: pass witnesses, store report), `hybrid.py` (`Routing.docling_nodes`), `engines.py` (expose it) | **one line** (`witnesses = open_witnesses(...)`) | U18d |
 | U21 sections | sonnet | `finish.py` (one line), `model.flow`, `html.py`, `sidecars.py`, web source-region | no | U18d |
-| U22 notes | sonnet | `finish.py` (one line), `html.py` NOTE branch, golden check | no | U21, U23 |
-| U23 spans | haiku | `html.py` `inline()`, golden `links` check | no | U18d |
-| U24 calibration | sonnet | weights only + `tests/golden/test_calibration.py` | no | U20, U22 |
+| U22 notes | sonnet | `finish.py` (one line), `html.py` NOTE branch, page check | no | U21, U23 |
+| U23 spans | haiku | `html.py` `inline()`, page checks `links` check | no | U18d |
+| U24 calibration | sonnet | weights only + `tests/pages/test_calibration.py` | no | U20, U22 |
 | U25 lang/CSS/title | haiku | `language.py`, `html.py`, `viewer.css` | no | U23 |
 | U27 forms | sonnet | `forms.py` | no | U18d |
 | U28–U30 | sonnet | `tables.py`, `layout.py` | no | — (serial merges) |
@@ -563,7 +563,7 @@ and do not touch `convert.py`.
 | U32 viewer diet | sonnet | web | no | U17 |
 | U33 srcset | haiku | `pages.py`, `html.py` manifest, `Options.page_widths` → CLI alias `PageWidthsOpt`, `build-docs.ts` | **one argument** (`widths=opts.page_widths` to `render_pages`) | U32 |
 | U34 home | haiku | web | no | — |
-| U35 scorecard/perf | sonnet | `tests/golden/score.py`, `perf-check.ts` | no | U15, U16 |
+| U35 scorecard/perf | sonnet | `tests/pages/score.py`, `perf-check.ts` | no | U15, U16 |
 | U36 table headers | haiku | `html.py` `_table`, `viewer.js` | no | U8 |
 
 Wave 3 (U40 split, U41 parallel analysis, U42 docs) is unchanged by this design; `finish`

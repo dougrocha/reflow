@@ -8,8 +8,8 @@ named with the region each unit may touch and a merge order.
 Commands (from the worktree root unless stated):
 
 - fast suite: `/home/doug/dev/work/reflow/.venv/bin/python -m pytest -o pythonpath=src -q`
-- golden (from the main checkout, `/home/doug/dev/work/reflow`, after the merge):
-  `/home/doug/dev/work/reflow/.venv/bin/python -m pytest -o pythonpath=src -q -m golden -k <slug>`
+- page checks (from the main checkout, `/home/doug/dev/work/reflow`, after the merge):
+  `/home/doug/dev/work/reflow/.venv/bin/python -m pytest -o pythonpath=src -q -m pages -k <slug>`
 - web: `cd web && bun run typecheck && bun run lint` (`bun run build` where the brief says)
 
 Ground rules from `phase-next-plan.md` apply (conventional commits, no attribution, no installs,
@@ -85,8 +85,8 @@ flips `Options.device`'s default in `run.py` and the `DeviceOpt` help in `cli.py
   `review.json` equals `review.items` on the reloaded `document.json`; `convert_many` of two
   PDFs on one pool gives output byte-identical to `convert(jobs=1)` except `working.pdf`'s
   `/ID`; `reflow convert samples/fw9.pdf -o /tmp/fw9` prints the `Title:`, counts, review and
-  `Time:` lines; golden `-k "fw9 or resnet or p17"` has the same pass/xfail table as before
-  (`tests/golden/report.py`).
+  `Time:` lines; page checks `-k "fw9 or resnet or p17"` has the same pass/xfail table as before
+  (`tests/pages/report.py`).
 - **Blocked on:** D1 [Summary dataclass: yes], D2 [one private pool per run: yes], D3
   [`PageInfo.label` additive: yes], Q4 [`Options.device` default stays `"cuda"`].
 
@@ -113,8 +113,8 @@ flips `Options.device`'s default in `run.py` and the `DeviceOpt` help in `cli.py
 - **Closes:** #17. **Model:** sonnet. **Depends on:** nothing. **Batch:** 1.
 - **Owns:** as the plan: `src/reflow/extract/tables.py` (aligned-table functions only),
   `src/reflow/analyze/layout.py` (`_attach_tables` only), `tests/test_tables.py`,
-  `tests/golden/pages/resnet-{5,7,11,12}.json`.
-- **Done when:** the plan's U28 acceptance (golden suite no FAIL, fixed xfails removed,
+  `tests/pages/specs/resnet-{5,7,11,12}.json`.
+- **Done when:** the plan's U28 acceptance (page-check suite no FAIL, fixed xfails removed,
   `report.py` before/after in the report, fast suite passes).
 - **Blocked on:** nothing.
 
@@ -154,7 +154,7 @@ flips `Options.device`'s default in `run.py` and the `DeviceOpt` help in `cli.py
   flags `extract-forbidden`; fw9's `document.json` pages carry labels and `fill_labels` opens
   no pdfium (`grep -n pdfium src/reflow/analyze/page_numbers.py` empty); `reflow convert
   samples/scan.pdf -o /tmp/scan` prints a red `6 image-only pages without text` and `review.json`
-  holds 7 errors; golden `-k "fw9 or resnet or scan"` has no new failures; `scan-1` xfails that
+  holds 7 errors; page checks `-k "fw9 or resnet or scan"` has no new failures; `scan-1` xfails that
   now pass are removed (Q2: if OCR tools are absent, they stay and the report says so).
 - **Blocked on:** Q1 [refuse; `REFUSE_RESTRICTED` stays the switch], Q2 [skip with a reason],
   Q7 [`samples/scan.pdf` is the fixture], D5 [re-read OCR'd pages], D6 [no OCR throttle].
@@ -193,7 +193,7 @@ flips `Options.device`'s default in `run.py` and the `DeviceOpt` help in `cli.py
   in every conversion). **Batch:** 2.
 - **Owns:** `src/reflow/render/html.py` (**`_table` only**), `src/reflow/viewer/viewer.js`,
   the React page-card mount effect or `transcript-style.ts`, `tests/test_render_html.py`
-  (additions), `tests/golden/checks.py` (`row_headers`), `tests/golden/pages/resnet-{3,5}.json`.
+  (additions), `tests/pages/checks.py` (`row_headers`), `tests/pages/specs/resnet-{3,5}.json`.
 - **Done when:** as the plan (`row_headers` passes on resnet Tables 1 and 3; `bun run a11y
   resnet budget-appendix` zero violations; no static `tabindex="0"` in the budget's chunks).
 
@@ -215,7 +215,7 @@ leaf renderers' `escape(node.text)`/`linkify` call sites; U21 owns `make_chunks`
   `render.html.anchor`; `html.py` imports it: one import line, called out as the only `html.py`
   edit), `tests/test_evidence.py`. **Not** `convert.py`, **not** `structure.py`.
 - **Done when:** the plan's U20 acceptance (p17 pages 1–20 keep at least 90% of links as spans;
-  fw9's `/TH` cells gain `scope`; golden `-k p17` unchanged); `Summary.facts` of fw9 shows
+  fw9's `/TH` cells gain `scope`; page checks `-k p17` unchanged); `Summary.facts` of fw9 shows
   `tag-scope` without any `Summary`/`cli.py` edit; fast suite passes.
 
 ### U21 — Sections in the tree, `flow()`, section rendering and chunking
@@ -231,10 +231,10 @@ leaf renderers' `escape(node.text)`/`linkify` call sites; U21 owns `make_chunks`
   `engine.py`, `structure.py`, `sections.py`, `evidence.py` (title candidates read the flat list
   before nesting) and `hybrid.py`; `bun run typecheck`.
 
-### U23 — Inline span rendering and the golden `links` check
+### U23 — Inline span rendering and the page checks `links` check
 
 - **Closes:** output half of #43's links, #59's links. **Model:** haiku. **Depends on:** U18a.
-  **Batch:** 3. **Owns / done when:** as the plan (its `html.py` region above; `links` golden
+  **Batch:** 3. **Owns / done when:** as the plan (its `html.py` region above; `links` page checks
   assertions `xfail` until U20 merges).
 
 ### U27 — Form control names and groups
@@ -275,8 +275,8 @@ leaf renderers' `escape(node.text)`/`linkify` call sites; U21 owns `make_chunks`
 - **Closes:** notes part of #59, #18. **Model:** sonnet. **Depends on:** U21, U23. **Batch:** 4.
 - **Owns:** `src/reflow/analyze/notes.py`, `src/reflow/analyze/structure.py` (**one line** before
   `nest_sections`, guarded by `backbone.pages is not None`), `src/reflow/render/html.py`
-  (`Role.NOTE` branch, `_note`), `tests/test_notes.py`, `tests/golden/pages/resnet-*.json`,
-  `tests/golden/checks.py` (`footnotes`, `noterefs`). **Not** `convert.py`.
+  (`Role.NOTE` branch, `_note`), `tests/test_notes.py`, `tests/pages/specs/resnet-*.json`,
+  `tests/pages/checks.py` (`footnotes`, `noterefs`). **Not** `convert.py`.
 - **Done when:** the plan's U22 acceptance.
 
 ### U25 — Per-block `lang`, logical CSS, title kept on page 1
@@ -302,7 +302,7 @@ leaf renderers' `escape(node.text)`/`linkify` call sites; U21 owns `make_chunks`
 
 - **Closes:** done-when of #42 and #58. **Model:** sonnet. **Depends on:** U20, U22.
   **Batch:** 5. **Owns / done when:** as the plan (`confidence.py` weights and thresholds,
-  `evidence.py` constants, `tests/golden/test_calibration.py`, `docs/handoff/design/calibration.md`).
+  `evidence.py` constants, `tests/pages/test_calibration.py`, `docs/handoff/design/calibration.md`).
 
 ---
 

@@ -5,7 +5,7 @@ Date: 2026-10-14. Base: `feat/table-evidence` at `200c13f`. Scope: GitHub issues
 The scaffold is committed next to this document (`feat(model): scaffold evidence ledger …`).
 
 Ten Haiku workers are fixing #1, #4–#14, #18–#36, #38, #50, #52 and #61 in parallel, mostly
-in `analyze/layout.py`, `extract/tables.py`, `render/html.py`, `web/src/**` and the golden
+in `analyze/layout.py`, `extract/tables.py`, `render/html.py`, `web/src/**` and the page checks
 JSON. This design keeps the first wave out of those files and lands the `layout.py` split
 last.
 
@@ -36,8 +36,8 @@ Five things are wrong at once, and they share one root.
    section regions on the client (`web/src/lib/source-region.ts`). Links in the output are
    `linkify`'s regex matches (`html.py:119-160`). Row headers never happen in the heuristic
    path (`html.py:278` emits `scope="col"` for every TH).
-4. **The corpus is not measured.** 8 of 24 samples have golden pages; the only metric is word
-   recall (`tests/golden/checks.py:132`); there is no CI, no scorecard, no perf measurement.
+4. **The corpus is not measured.** 8 of 24 samples have page checks; the only metric is word
+   recall (`tests/pages/checks.py:132`); there is no CI, no scorecard, no perf measurement.
 5. **The web app ignores its own budgets.** `/view/resnet` ships 256 KB of gzipped JS against
    a 200 KB total budget, `a11y-check.ts` counts only the HTML, `docs-data.ts:111-149` holds
    every `document.json` (up to 109 MB) in memory, every `/docs/*` file is served with
@@ -131,9 +131,9 @@ reflow doctor                       # tesseract, ocrmypdf, docling, cuda, chromi
 
 ```
 pytest -o pythonpath=src -q                              # fast, every unit
-pytest -o pythonpath=src -m golden -k <slug>              # one document
-python tests/golden/score.py [--json scorecard.json]      # recall, heading P/R, cell F1, order
-pytest -o pythonpath=src -m golden tests/golden/test_calibration.py   # 80% of xfail pages flagged
+pytest -o pythonpath=src -m pages -k <slug>              # one document
+python tests/pages/score.py [--json scorecard.json]      # recall, heading P/R, cell F1, order
+pytest -o pythonpath=src -m pages tests/pages/test_calibration.py   # 80% of xfail pages flagged
 ```
 
 ## Shape
@@ -174,7 +174,7 @@ cannot know and the witness is authoritative on (alt, scope, href, bookmark leve
 For tagged PDFs, build the tree from the struct tree (roles, order, scope, alt, links) and
 use the heuristics only to fill text lines; untagged PDFs keep today's path.
 
-- Strength: #43's "tagged-PDF heading goldens pass without the heuristics" falls out.
+- Strength: #43's "tagged-PDF heading page checks pass without the heuristics" falls out.
 - Red flags: *two ways to do one task* (two tree builders, two sets of block rules, two
   places that lose text). Tag trees are often junk (budget-app has a struct tree that is a
   `/Div` soup; fw9's chars are tagged `Content`/`Caption` only), so the "well formed" switch
@@ -244,7 +244,7 @@ Invariants, each owned once:
 - Importable internals: `hybrid.py` imports `_caption_for`, `_text` from `layout` and
   `table_evidence`; U40 makes them public. `extract/tags.py` exposes no pikepdf objects.
 - Hand-synced lists: `OUTPUT_NAMES`, `review.ts` labels, `SAMPLE_DOCS` vs
-  `tests/golden/corpus.py:DOCUMENTS`. The first two are fixed in this phase (U9, U31); the
+  `tests/pages/corpus.py:DOCUMENTS`. The first two are fixed in this phase (U9, U31); the
   third is listed as an open question.
 
 ## Synthesis decision
@@ -260,7 +260,7 @@ Invariants, each owned once:
 ## Tradeoffs accepted
 
 1. **Calibration is a table plus a test**, not a fitted model. Weights in `CODES` are tuned
-   until `test_calibration` passes (80% of golden xfail pages carry an item). A learned
+   until `test_calibration` passes (80% of page-check xfail pages carry an item). A learned
    calibration would need labelled data the corpus does not have yet; the scorecard (U35)
    produces it for a later phase.
 2. **`needs`/`warn` stay in `review.json` for one phase** as derived fields, so the web and
@@ -309,9 +309,9 @@ Decisions needed from the user (also listed in the report):
 1. **Restricted PDFs (#44).** When `allow.extract` is False: refuse the conversion (exit 3,
    `--allow-restricted` to proceed and flag), or always proceed and flag? The plan assumes
    refuse-by-default.
-2. **OCR engine.** OCRmyPDF/Tesseract are not installed here. Install them for the golden
+2. **OCR engine.** OCRmyPDF/Tesseract are not installed here. Install them for the page checks
    suite (`paru -S ocrmypdf tesseract tesseract-data-eng`), or accept that `scan.pdf`'s
-   golden page runs only where they exist (skip with a reason)? The plan assumes the latter
+   page check runs only where they exist (skip with a reason)? The plan assumes the latter
    with a fake runner in the fast tests.
 3. **Docling OCR as a second runner.** Worth a `DoclingRunner` behind the same protocol for
    machines with a GPU and no Tesseract? Not in the plan by default.
@@ -320,10 +320,10 @@ Decisions needed from the user (also listed in the report):
    redaction requirement before images leave the machine?
 5. **Page image widths (#62).** Accept the storage cost for the published corpus, or render
    1600 px only for documents under N pages?
-6. **The corpus list is duplicated** (`web/src/docs.ts:SAMPLE_DOCS`, `tests/golden/corpus.py:
+6. **The corpus list is duplicated** (`web/src/docs.ts:SAMPLE_DOCS`, `tests/pages/corpus.py:
    DOCUMENTS`, `samples/README.md`). Move it to one `samples/corpus.json` read by all three?
    Not in the plan; it touches the workers' files.
-7. **`scan.pdf` is a scan of fw9.** For a golden page with `min_recall` it is ideal (the
+7. **`scan.pdf` is a scan of fw9.** For a page check with `min_recall` it is ideal (the
    ground truth is fw9's text layer); confirm that is acceptable as the OCR fixture.
 
 Risks:
@@ -350,6 +350,6 @@ Run wave 1 of `phase-next-plan.md`: U1 (geometry), U2 (model: `Source.TAGS`, spa
 validation), U3 (confidence + review over the ledger, with `legacy_facts` reading today's
 `needs`/`warn`/`why`), U4 (tags), U5 (links), U6 (OCR), U7 (title), U8 (row headers), U9
 (original vs working PDF, public/internal names), U10 (#40), U11 (#47 extraction), U12
-(sidecars), U13 (audit/doctor), U14 (#57), U15 (golden pages), U16 (CI), U17 (headers and the
+(sidecars), U13 (audit/doctor), U14 (#57), U15 (page checks), U16 (CI), U17 (headers and the
 total transfer budget). All of them are new modules or files outside the workers' set, so they
 can start now. Wave 2 starts when the workers' point fixes have merged into `main`.

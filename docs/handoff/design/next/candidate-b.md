@@ -57,7 +57,7 @@ console.print(f"{r['errors']} errors, {r['warnings']} warnings on {r['pages']} p
 (restricted), `pikepdf.PasswordError` / `pikepdf.PdfError` before or during work; the CLI maps
 them to exit codes and nothing else. No option is validated in the CLI.
 
-### Call site 2: the golden corpus and `convert-many` (unchanged shape)
+### Call site 2: the page-check corpus and `convert-many` (unchanged shape)
 
 ```python
 results = convert_many([(pdf, out) for ...], jobs=default_jobs(), max_docs=2, page_images=False)
@@ -525,7 +525,7 @@ site (index, chunks, toc, manifest, assets) because chunking is the renderer's k
 copy, when to lock pdfium, which engine, where the title comes from, how figures are named,
 which files are written, how the summary dict is shaped) and nine wave-1 modules need to be
 threaded into it in the right places, after which six wave-2 units each want another line in
-it. Constraints: `convert(pdf, out, **kw)` and `convert_many` are called by the CLI, the golden
+it. Constraints: `convert(pdf, out, **kw)` and `convert_many` are called by the CLI, the page checks
 corpus and five test files with keyword options; outputs must stay byte-identical for
 `jobs=1` vs a shared pool; pdfium must stay under one process-wide lock; `convert_many` must
 not grow processes beyond its pool; `render_html`, `layout.py` and `html.py` are in the
@@ -605,7 +605,7 @@ the ledger, which is why wave-2 units add no summary code.
 ### Next implementation step
 
 U18a: create `run.py`, move today's `_convert` body into `prepare`/`build`/`describe`/`publish`
-with no behaviour change, make the fast suite and golden `-k "fw9 or resnet"` pass identically,
+with no behaviour change, make the fast suite and page checks `-k "fw9 or resnet"` pass identically,
 then merge so U18b–e and U13 can start in parallel.
 
 ## Red-flag screen
@@ -652,7 +652,7 @@ below where dependencies require. Fast suite: `.venv/bin/python -m pytest -o pyt
   returns the four `SiteStats` numbers), `src/reflow/model.py` (`Document.flow`, `PageInfo.label`),
   `src/reflow/cli.py` (read `Summary` attributes; no new flags), `tests/test_convert.py`
   (monkeypatch target; `Summary` type), `tests/test_parallel.py` (`.summary.pages`).
-- **Done when:** fast suite passes; golden `-k "fw9 or resnet or p17"` output identical to
+- **Done when:** fast suite passes; page checks `-k "fw9 or resnet or p17"` output identical to
   before except `review.json` ordering if `items` differs from `review_items` (it should not:
   same function); `grep -n "perf_counter" src/reflow/convert.py` finds nothing;
   `wc -l src/reflow/convert.py` under 200.
@@ -717,9 +717,9 @@ below where dependencies require. Fast suite: `.venv/bin/python -m pytest -o pyt
 |---|---|---|
 | U20 fuse | `analyze/evidence.py`, `analyze/hybrid.py`, tests | `convert.py` not touched; `witness` already has bookmarks and the pool |
 | U21 sections | `analyze/sections.py`, `model.py` (`flow` already exists: extend only if needed), `render/html.py`, `render/sidecars.py`, `analyze/structure.py` (one line), web files | after U22 in `finish` |
-| U22 notes | `analyze/notes.py`, `render/html.py`, `analyze/structure.py` (one line), golden | needs `backbone.pages`; skipped for `--engine docling` |
-| U23 spans | `render/html.py`, golden checks | unchanged |
-| U24 calibration | `confidence.py`, `evidence.py` constants, golden test | unchanged |
+| U22 notes | `analyze/notes.py`, `render/html.py`, `analyze/structure.py` (one line), page checks | needs `backbone.pages`; skipped for `--engine docling` |
+| U23 spans | `render/html.py`, page checks | unchanged |
+| U24 calibration | `confidence.py`, `evidence.py` constants, page check | unchanged |
 | U25 lang | `render/language.py`, `render/html.py`, `viewer.css` | unchanged |
 | U27–U30 | as planned | unchanged |
 | U31 web | as planned; `audit.json` from `reflow audit --json` | unchanged |

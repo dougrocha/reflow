@@ -1,17 +1,17 @@
-"""Per-page pass / xfail / fail table for the golden suite, for the QA loop.
+"""Per-page pass / xfail / fail table for the page-check suite, for the QA loop.
 
-    uv run python tests/golden/report.py            # every page (converts every document)
-    uv run python tests/golden/report.py fw9        # pages whose id contains "fw9"
-    uv run python tests/golden/report.py -v maricopa-directory-508
-    uv run python tests/golden/report.py --quick --scorecard      # plus a per-document scorecard
-    uv run python tests/golden/report.py --quick --write docs/corpus-scorecard.md
+    uv run python tests/pages/report.py            # every page (converts every document)
+    uv run python tests/pages/report.py fw9        # pages whose id contains "fw9"
+    uv run python tests/pages/report.py -v maricopa-directory-508
+    uv run python tests/pages/report.py --quick --scorecard      # plus a per-document scorecard
+    uv run python tests/pages/report.py --quick --write docs/corpus-scorecard.md
 
 Status per assertion: pass (holds), xfail (known open defect, fails as expected), FAIL (a
 regression, or a new check that does not hold), XPASS (an xfail that now holds: remove
 its "xfail" from the spec so it guards the fix). Exit status 1 on FAIL or XPASS.
 
 The scorecard has one row per document: assertion outcomes, mean measured recall and mean
-min_recall floor over its golden pages, review items from review.json, and conversion seconds
+min_recall floor over its page checks, review items from review.json, and conversion seconds
 and pages per second from the timing the harness records when it converts a document.
 """
 
@@ -50,11 +50,11 @@ def main(argv: list[str] | None = None) -> int:
                          "their conversion timing for the scorecard")
     args = ap.parse_args(argv)
     if args.quick:
-        os.environ["REFLOW_GOLDEN_QUICK"] = "1"
+        os.environ["REFLOW_PAGE_CHECKS_QUICK"] = "1"
 
     specs = load_specs(args.filter)
     if not specs:
-        print(f"no golden pages match {args.filter!r}")
+        print(f"no page checks match {args.filter!r}")
         return 1
     corpus = Corpus()
     needed: dict[str, set[int]] = {}
@@ -87,7 +87,7 @@ def main(argv: list[str] | None = None) -> int:
             continue
         for a in spec.assertions:
             if doc.page_map is not None and a.check == "heading" and not a.xfail:
-                # As in test_golden.py: an excerpt ranks font sizes over its own pages, so
+                # As in test_pages.py: an excerpt ranks font sizes over its own pages, so
                 # check the heading, not its level.
                 a = replace(a, value={k: v for k, v in a.value.items() if k != "levels"})
 
@@ -165,8 +165,8 @@ class DocCard:
 
     def __init__(self, slug: str) -> None:
         self.slug = slug
-        self.pages = 0                   # golden pages tested
-        self.errors = 0                  # golden pages that did not convert or were not found
+        self.pages = 0                   # page checks tested
+        self.errors = 0                  # page checks that did not convert or were not found
         self.counts: Counter = Counter()
         self.recalls: list[float] = []   # measured recall of each tested page
         self.floors: list[float] = []    # each min_recall floor in the specs
@@ -227,12 +227,12 @@ def _scorecard_total(cards: dict[str, DocCard]) -> str:
     for c in cards.values():
         t.update(c.counts)
         t["FAIL"] += c.errors
-    return (f"{len(cards)} documents, {sum(c.pages for c in cards.values())} golden pages: "
+    return (f"{len(cards)} documents, {sum(c.pages for c in cards.values())} page checks: "
             f"{t['pass']} pass, {t['xfail']} xfail, {t['FAIL']} fail, {t['XPASS']} xpass")
 
 
 def _scorecard_notes(quick: bool) -> list[str]:
-    notes = ["pages = golden pages tested. mean recall = measured word recall over those pages; "
+    notes = ["pages = page checks tested. mean recall = measured word recall over those pages; "
              "mean floor = their min_recall floors. Only pages with a min_recall check count.",
              "review err / warn = items in the conversion's review.json.",
              "convert s = summed stage seconds of the conversion; pages/s = pages converted "
@@ -259,12 +259,12 @@ def scorecard(cards: dict[str, DocCard], *, quick: bool) -> str:
 
 
 def scorecard_markdown(cards: dict[str, DocCard], *, quick: bool, filter: str | None) -> str:
-    scope = f"pages matching `{filter}`" if filter else "all golden pages"
+    scope = f"pages matching `{filter}`" if filter else "all page checks"
     lines = [
         "# Corpus fidelity scorecard", "",
-        f"Generated {datetime.date.today().isoformat()} by `tests/golden/report.py` ({scope}, "
+        f"Generated {datetime.date.today().isoformat()} by `tests/pages/report.py` ({scope}, "
         f"{'quick mode' if quick else 'whole documents'}). Regenerate with:", "",
-        "    .venv/bin/python tests/golden/report.py " + ("--quick " if quick else "")
+        "    .venv/bin/python tests/pages/report.py " + ("--quick " if quick else "")
         + "--write docs/corpus-scorecard.md", "",
         "| " + " | ".join(SCORECARD_HEAD) + " |",
         "|" + "|".join(["---"] + ["---:"] * (len(SCORECARD_HEAD) - 1)) + "|",

@@ -1,9 +1,9 @@
-"""Sample documents, conversions cached by code, PDF and OCR availability, and golden specs.
+"""Sample documents, conversions cached by code, PDF and OCR availability, and page-check specs.
 
 A conversion is reused while src/reflow, the PDF and OCR availability are unchanged. The cache lives
-under .pytest_cache/reflow-golden/<slug>/<hash>/ in the main checkout, shared by every worktree.
+under .pytest_cache/reflow-page-checks/<slug>/<hash>/ in the main checkout, shared by every worktree.
 
-Quick mode (`pytest -m golden --quick`, or REFLOW_GOLDEN_QUICK=1) converts only the pages the
+Quick mode (`pytest -m pages --quick`, or REFLOW_PAGE_CHECKS_QUICK=1) converts only the pages the
 selected tests need, with QUICK_CONTEXT pages either side plus a spread of pages for the font
 statistics, cut from a copy of each document longer than QUICK_FULL_PAGES. Whole-document heuristics (running headers, the title, chunking) see that
 excerpt instead of the whole document, so quick results are for iterating: run the full suite
@@ -32,13 +32,13 @@ from reflow.ingest.ocr import make_runner
 from checks import Assertion, Node, parse_html
 
 REPO = Path(__file__).resolve().parents[2]
-SPEC_DIR = Path(__file__).resolve().parent / "pages"
+SPEC_DIR = Path(__file__).resolve().parent / "specs"
 
 
 def _shared_root() -> Path:
     """The main checkout, which every git worktree of the repository shares, so one warm cache
-    serves all of them. REFLOW_GOLDEN_CACHE overrides the directory."""
-    if override := os.environ.get("REFLOW_GOLDEN_CACHE"):
+    serves all of them. REFLOW_PAGE_CHECKS_CACHE overrides the directory."""
+    if override := (os.environ.get("REFLOW_PAGE_CHECKS_CACHE") or os.environ.get("REFLOW_GOLDEN_CACHE")):
         return Path(override)
     try:
         common = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
@@ -49,8 +49,8 @@ def _shared_root() -> Path:
 
 
 # Entries are keyed by the code's hash, so branches with different code can share the cache.
-CACHE_ROOT = _shared_root() / "reflow-golden"
-QUICK_CACHE_ROOT = _shared_root() / "reflow-golden-quick"
+CACHE_ROOT = _shared_root() / "reflow-page-checks"
+QUICK_CACHE_ROOT = _shared_root() / "reflow-page-checks-quick"
 KEEP_VERSIONS = 8  # conversions kept per document (the most recently used), across branches
 QUICK_FULL_PAGES = 20  # documents up to this long are converted whole even in quick mode
 QUICK_CONTEXT = 2  # pages kept either side of a tested page, so running headers still repeat
@@ -61,7 +61,7 @@ QUICK_SPREAD = 40
 
 
 def quick_mode() -> bool:
-    return os.environ.get("REFLOW_GOLDEN_QUICK", "") not in ("", "0")
+    return (os.environ.get("REFLOW_PAGE_CHECKS_QUICK") or os.environ.get("REFLOW_GOLDEN_QUICK") or "") not in ("", "0")
 
 
 def converted_whole(slug: str) -> bool:
@@ -69,7 +69,7 @@ def converted_whole(slug: str) -> bool:
     with pikepdf.open(REPO / DOCUMENTS[slug]) as pdf:
         return len(pdf.pages) <= QUICK_FULL_PAGES
 
-# Slugs match web/src/docs.ts, so a golden page can be looked up on the test page.
+# Slugs match web/src/docs.ts, so a page check can be looked up on the test page.
 DOCUMENTS = {
     "resnet": "samples/resnet.pdf",
     "fw9": "samples/fw9.pdf",
@@ -92,7 +92,7 @@ DOCUMENTS = {
     "cdc-antibiotics-korean": "samples/corpus/cdc-antibiotics-korean.pdf",
     "scan": "samples/scan.pdf",
     "arxiv": "samples/arxiv.pdf",
-    # Not on the site (web/src/docs.ts): kept as goldens only.
+    # Not on the site (web/src/docs.ts): kept as page checks only.
     "bluejourney-directory": "samples/azblue/ma-provider-directory-bluejourney-sp.pdf",
     "practitioner-data-form": "samples/azblue/practitioner-data-form.pdf",
     "provider-guide-05-admin": "samples/azblue/provider-guide-05-admin.pdf",
@@ -101,7 +101,7 @@ DOCUMENTS = {
 
 @dataclass
 class PageSpec:
-    id: str  # e.g. "fw9-1"; the file is tests/golden/pages/<id>.json
+    id: str  # e.g. "fw9-1"; the file is tests/pages/specs/<id>.json
     doc: str
     page: int
     description: str
@@ -165,7 +165,7 @@ def code_hash() -> str:
     return _code_hash
 
 
-TIMING_FILE = "golden-timing.json"
+TIMING_FILE = "page-checks-timing.json"
 
 
 def ocr_failed(summary) -> bool:
@@ -198,7 +198,7 @@ def publish(tmp: Path, out: Path, *, replace: bool = False) -> None:
 
 def _write_timing(out_dir: Path, summary) -> None:
     """Keep the conversion's stage seconds and page count next to its output, for the scorecard
-    (tests/golden/report.py --scorecard). Entries converted before this existed have no file."""
+    (tests/pages/report.py --scorecard). Entries converted before this existed have no file."""
     seconds = {k: round(float(v), 3) for k, v in dict(summary.seconds).items()}
     (out_dir / TIMING_FILE).write_text(
         json.dumps({"pages": summary.pages, "seconds": seconds}), encoding="utf-8")

@@ -11,7 +11,7 @@ Per-role thresholds replace the single global review threshold. The registry bel
 one source of the review labels and severities, so web/src/lib/review.ts no longer keeps
 its own list: review.json carries `label`.
 
-Calibration (U24) is a test, not a formula: at least 80% of the golden xfail pages must
+Calibration (U24) is a test, not a formula: at least 80% of the page-check xfail pages must
 carry a review item on that page, and the budget/p17/maricopa item counts must leave the
 single digits. Tune `weight` and `ROLE_THRESHOLD` against that test.
 """

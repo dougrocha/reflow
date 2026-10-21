@@ -1,8 +1,8 @@
-"""Calibration of the review queue (#42, L15): does it flag the pages the goldens know are bad?
+"""Calibration of the review queue (#42, L15): does it flag the pages the page checks know are bad?
 
-Joins each golden spec's xfail pages with that document's review.json and asserts that the
+Joins each page-check spec's xfail pages with that document's review.json and asserts that the
 queue is neither blind to the known-bad pages nor so noisy that it stops being usable.
-Run with `pytest -m golden tests/golden/test_calibration.py`; the numbers are in
+Run with `pytest -m pages tests/pages/test_calibration.py`; the numbers are in
 docs/handoff/design/calibration.md.
 """
 
@@ -14,7 +14,7 @@ import pytest
 
 from corpus import Corpus, converted_whole, load_specs, quick_mode
 
-pytestmark = pytest.mark.golden
+pytestmark = pytest.mark.pages
 
 # Share of xfail pages that carry at least one review item on that page (the issue's 80% aim).
 PAGE_FLOOR = 0.80

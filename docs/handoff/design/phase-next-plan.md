@@ -9,10 +9,10 @@ can act on it.
 
 - Work in your own worktree branched from the integration branch; merge back with
   `git merge --no-ff`. Commits are conventional (`feat(evidence): …`, `fix(tables): …`,
-  `test(golden): …`), with no `Co-Authored-By` and no AI attribution (AGENTS.md).
+  `test(pages): …`), with no `Co-Authored-By` and no AI attribution (AGENTS.md).
 - Run the fast tests from the worktree root with
   `/home/doug/dev/work/reflow/.venv/bin/python -m pytest -o pythonpath=src -q`. Never set
-  `PYTHONPATH=`. Golden: add `-m golden -k <slug>`. Web: `cd web && bun run typecheck &&
+  `PYTHONPATH=`. Page checks: add `-m pages -k <slug>`. Web: `cd web && bun run typecheck &&
   bun run lint && bun run build`.
 - Do not install anything; do not use pip, uv or pipx. If a tool is missing (tesseract,
   ocrmypdf, ruff, mypy), make the code degrade and the test skip with a reason, and say so in
@@ -21,7 +21,7 @@ can act on it.
   "asks", and the wiring unit (U18) or the owner makes it.
 - Every scaffold body you implement loses its `raise NotImplementedError` and its `TODO(Ux)`
   comment. A scaffold function you do not implement stays as it is.
-- Golden JSON: keep the hand formatting; one assertion per line; `xfail` only for a defect
+- Page checks JSON: keep the hand formatting; one assertion per line; `xfail` only for a defect
   you verified against the page image.
 - Report: files changed, tests added, the acceptance command and its output, and anything
   you could not do.
@@ -30,7 +30,7 @@ can act on it.
 
 Wave 1 units touch new modules or files outside the point-fix workers' set
 (`analyze/layout.py`, `extract/tables.py`, `render/html.py` except one function,
-`web/src/**`, existing golden JSON). Wave 2 starts when those workers have merged. Wave 3 is
+`web/src/**`, existing page-check JSON). Wave 2 starts when those workers have merged. Wave 3 is
 the layout split, after everything else that edits `layout.py`.
 
 | Wave | ID | Title | Model | Closes | Depends on | Parallel with |
@@ -49,14 +49,14 @@ the layout split, after everything else that edits `layout.py`.
 | 1 | U12 | Per-page layout sidecars | haiku | #48 (writer) | — | all |
 | 1 | U13 | `reflow audit` and `reflow doctor` | haiku | #64 | U4 (soft) | all |
 | 1 | U14 | Device `auto` and a remote alt-text provider | sonnet | #57 | — | all |
-| 1 | U15a/b | Golden pages for the 16 samples without one | haiku ×2 | #54 (pages) | — | all |
+| 1 | U15a/b | Page checks for the 16 samples without one | haiku ×2 | #54 (pages) | — | all |
 | 1 | U16 | CI workflow, ruff/mypy config, README | haiku | #55 (CI, README) | — | all |
 | 1 | U17 | Security and cache headers; total-transfer budget measured | haiku | #63 (headers), #46 (measure) | — | all |
 | 1 end | U18 | Wire wave 1 into `convert.py` and the CLI | haiku | #41 (now), #44, #48, #49, #51, #57 | U3, U6, U7, U8, U9, U12, U14 | — (runs alone) |
 | 2 | U20 | `fuse`: witnesses recorded as facts, attributes filled | sonnet | #43, #58 | U18, U4, U5 | U21–U36 except U24 |
 | 2 | U21 | Sections in the tree, `flow()`, section rendering and chunking | sonnet | #59 (sections) | U18 | U20, U23–U36 |
 | 2 | U22 | Footnotes as NOTE and noteref | sonnet | #59 (notes), #18 | U21, U23 | U20, U24–U36 |
-| 2 | U23 | Inline span rendering and the golden `links` check | haiku | #43 (output), #59 (links) | U18 | U20, U21, U24–U36 |
+| 2 | U23 | Inline span rendering and the page checks `links` check | haiku | #43 (output), #59 (links) | U18 | U20, U21, U24–U36 |
 | 2 | U24 | Calibration test and weight tuning | sonnet | #42 (done-when), #58 (done-when) | U20, U22 | U25–U36 |
 | 2 | U25 | Per-block `lang`, logical CSS, title kept on page 1 | haiku | #53, #49 (render) | U23 | U20–U22, U24, U26–U36 |
 | 2 | U27 | Form control names and groups | sonnet | #45 | U18 | all of wave 2 |
@@ -388,13 +388,13 @@ serialize them, and the briefs name the functions each owns.
      / `explicit_horizontal_lines` built from `Drawing.rules` boxes in the page's drawings
      (the caller has them: change `candidate_pages` to return `{page: rules}` and
      `find_tables(path, rules_by_page)`); keep the `ruled` table output identical on the
-     golden pages.
+     page checks.
 - **Tests:** output equality: `page_lines` on the first 20 pages of `samples/p17.pdf` before
   and after (serialize the `Line`s from the base branch into
   `tests/fixtures/p17-lines-20.json` first, as the baseline); `chunk_ranges` sizing cases;
   `find_tables` equality on resnet pages 5–7 and budget 127 (same `TableData.rows`).
-- **Accept:** golden `-k "resnet or budget-appendix or p17"` unchanged (same pass/xfail
-  table from `tests/golden/report.py`); `time reflow convert samples/p17.pdf -o /tmp/p17
+- **Accept:** page checks `-k "resnet or budget-appendix or p17"` unchanged (same pass/xfail
+  table from `tests/pages/report.py`); `time reflow convert samples/p17.pdf -o /tmp/p17
   --no-page-images -j 1` extract under 15 s; `-j 8` at least 4.8× faster than `-j 1` for
   the extract stage (report the `seconds` dict).
 
@@ -471,12 +471,12 @@ serialize them, and the briefs name the functions each owns.
 - **Asks (for U18):** `--device` default `"auto"` on both CLI commands; `--alt-text` help
   names `claude`.
 
-### U15a / U15b — Golden pages for the samples without one
+### U15a / U15b — Page checks for the samples without one
 
 - **Model:** haiku, two agents. **Closes:** the pages half of #54.
-- **Owns:** new files only under `tests/golden/pages/`, plus `tests/golden/corpus.py:
+- **Owns:** new files only under `tests/pages/specs/`, plus `tests/pages/corpus.py:
   DOCUMENTS` (append the missing slugs; the same slugs as `web/src/docs.ts`) and
-  `tests/golden/README.md` (one line per new check kind, if any).
+  `tests/pages/README.md` (one line per new check kind, if any).
 - **U15a:** `nchs-bar-chart-2`, `census-p60-273-22`, `cdc-firstline-slides-es-3`,
   `irs-w4-2026-1`, `cdc-hepb-arabic-1`, `scotus-mahmoud-v-taylor-5`, `frcp-2025-20`,
   `nasa-se-handbook-47`.
@@ -493,15 +493,15 @@ serialize them, and the briefs name the functions each owns.
   `{"min_recall": 60.0, "xfail": "no OCR yet (#41); passes once U6 and U18 land"}`, and
   `{"contains": ["Request for Taxpayer"]}` likewise xfail; the ground truth is fw9 page 1.
   `arxiv` is not in `web/src/docs.ts`; add it to `DOCUMENTS` only (`"arxiv": "samples/arxiv.pdf"`).
-- **Tests:** the new specs themselves. Run `pytest -o pythonpath=src -m golden -k <slug>`
+- **Tests:** the new specs themselves. Run `pytest -o pythonpath=src -m pages -k <slug>`
   for each; every non-xfail assertion passes and every xfail fails.
-- **Accept:** `python tests/golden/report.py` lists the new pages with no FAIL rows;
-  `pytest -o pythonpath=src -q tests/golden/test_checks.py` passes.
+- **Accept:** `python tests/pages/report.py` lists the new pages with no FAIL rows;
+  `pytest -o pythonpath=src -q tests/pages/test_checks.py` passes.
 
 ### U16 — CI workflow, lint and type configuration, README
 
 - **Model:** haiku. **Closes:** the CI and README halves of #55 (perf is U35).
-- **Owns:** `.github/workflows/ci.yml`, `.github/workflows/golden-nightly.yml`,
+- **Owns:** `.github/workflows/ci.yml`, `.github/workflows/page-checks-nightly.yml`,
   `pyproject.toml` (new `[tool.ruff]`, `[tool.mypy]` tables and a `lint` dependency group
   only), `README.md`.
 - **Do:**
@@ -513,15 +513,15 @@ serialize them, and the briefs name the functions each owns.
   web/public/docs/resnet --no-page-images` and `fw9` likewise, starts `bun run start` in the
   background, and runs `bun run a11y resnet fw9`. Cache uv and bun. Target under 10 minutes;
   print the timings in the job summary.
-  2. `golden-nightly.yml`: cron, `uv run pytest -m golden -q`, caching
-  `.pytest_cache/reflow-golden` keyed on the samples' hashes; upload `tests/golden/report.py`
+  2. `page-checks-nightly.yml`: cron, `uv run pytest -m pages -q`, caching
+  `.pytest_cache/reflow-page-checks` keyed on the samples' hashes; upload `tests/pages/report.py`
   output as an artifact.
   3. `pyproject.toml`: `[tool.ruff] line-length = 100`, `target-version = "py312"`, select
   `E, F, I, UP, B` with `ignore = ["E501"]` for now; `[tool.mypy] python_version = "3.12"`,
   `warn_unused_ignores = true`; `[dependency-groups] lint = ["ruff>=0.8", "mypy>=1.13"]`.
   Do not install them here; the workflow does.
   4. `README.md`: what reflow is (two paragraphs), install (`uv sync`, extras), convert, the
-  web app (`bun install`, `bun run docs:build`, `bun run dev`), tests (fast, golden, a11y),
+  web app (`bun install`, `bun run docs:build`, `bun run dev`), tests (fast, page checks, a11y),
   where the design docs are. Under 150 lines.
 - **Tests:** none beyond `uv run --with pyyaml python -c "import yaml, sys; [yaml.safe_load(
   open(p)) for p in sys.argv[1:]]" .github/workflows/*.yml` — if `uv run` is not allowed,
@@ -603,7 +603,7 @@ serialize them, and the briefs name the functions each owns.
   code 3 path and the summary lines.
 - **Accept:** fast suite passes; `reflow convert samples/scan.pdf -o /tmp/scan` prints a
   red `6 image-only pages without text` and `review.json` holds 7 errors (6 pages + 1 doc);
-  golden `-k "fw9 or resnet"` unchanged except the `review.json`-dependent checks.
+  page checks `-k "fw9 or resnet"` unchanged except the `review.json`-dependent checks.
 
 ---
 
@@ -655,7 +655,7 @@ briefs are from `200c13f`.
 - **Accept:** fast suite passes; `reflow convert samples/p17.pdf -o /tmp/p17
   --no-page-images` keeps at least 90% of the URI links and resolvable internal links of
   pages 1–20 as spans (count `/Link` annots with `read_links` vs spans in `document.json`,
-  print both); golden `-k p17` unchanged.
+  print both); page checks `-k p17` unchanged.
 
 ### U21 — Sections in the tree, `flow()`, section rendering and chunking
 
@@ -695,7 +695,7 @@ briefs are from `200c13f`.
   on page 2, and `bun run a11y` passes axe's `landmark-unique` / `region` rules on resnet;
   chunk split still happens at a level-2 section; `toc.json` unchanged for the existing
   render tests.
-- **Accept:** fast suite passes; golden suite for `resnet`, `p17`, `fw9` unchanged (sections
+- **Accept:** fast suite passes; page-check suite for `resnet`, `p17`, `fw9` unchanged (sections
   add no text); `bun run a11y resnet p17` zero violations; `web/src/lib/source-region.ts`
   tests (if any) pass; `bun run typecheck`.
 
@@ -706,8 +706,8 @@ briefs are from `200c13f`.
   branch of `render`, and a `_note` method), `src/reflow/convert.py` (one line before
   `nest_sections`: `notes.attach_footnotes(doc.root.children, pages, body)`; `body` from
   `layout.body_size(pages)` when `pages` is not None), `tests/test_notes.py`,
-  `tests/golden/pages/resnet-*.json` (the page with the footnote: add a `contains` on the
-  note text and a new check kind if needed; see below), `tests/golden/checks.py` (a new
+  `tests/pages/specs/resnet-*.json` (the page with the footnote: add a `contains` on the
+  note text and a new check kind if needed; see below), `tests/pages/checks.py` (a new
   `footnotes` check: `{"footnotes": N}` counts `[role="doc-footnote"]`; and `noterefs`).
 - **Do:** per the module docstring. Superscripts: a `Line` whose `size <= 0.75 × body` and
   whose `bottom` sits above the neighbouring line's baseline by more than 0.2 × size, and
@@ -723,20 +723,20 @@ briefs are from `200c13f`.
   the right offsets, HTML with the two roles and matching ids; no reference → no change;
   two notes on one page keep their order.
 - **Accept:** resnet's footnote (page 1, the arXiv/affiliation note, verify on the image)
-  renders as a noteref/footnote pair; golden `-k resnet` passes with the new assertion;
+  renders as a noteref/footnote pair; page checks `-k resnet` passes with the new assertion;
   `bun run a11y resnet` zero violations.
 
-### U23 — Inline span rendering and the golden `links` check
+### U23 — Inline span rendering and the page checks `links` check
 
 - **Model:** haiku. **Closes:** the output half of #43's links, #59's links.
 - **Owns:** `src/reflow/render/html.py` (a new module function `inline(node: Node) -> Markup`
   used wherever `escape(node.text)` or `linkify(node.text)` is applied to a block's text:
   headings, paragraphs, list items, cells, captions, notes; `linkify` runs only on the
   stretches not covered by spans), `tests/test_render_html.py` (additions),
-  `tests/golden/checks.py` (`links` check: `{"links": [{"text": "see chapter 10", "href":
+  `tests/pages/checks.py` (`links` check: `{"links": [{"text": "see chapter 10", "href":
   "#p…" | "https://…" | {"prefix": "#p"}}]}` asserting an `<a>` whose text contains `text`
-  and whose href equals or starts with the given value), `tests/golden/README.md` (the row),
-  `tests/golden/pages/p17-3.json` (two `links` assertions for the URI links on that page;
+  and whose href equals or starts with the given value), `tests/pages/README.md` (the row),
+  `tests/pages/specs/p17-3.json` (two `links` assertions for the URI links on that page;
   U15b created the file; add only).
 - **Do:** `inline`: escape the text, then wrap each span's range in order; overlapping spans
   → keep the first; `link` → `<a href="{target}">`, with `rel="noopener"` for `http(s)`;
@@ -745,17 +745,17 @@ briefs are from `200c13f`.
   `resolve_links`) so they point at the right chunk file.
 - **Tests:** a paragraph with one link span and one noteref span renders both and escapes
   `<` outside and inside; a span across a `linkify` URL does not double-wrap; the `links`
-  golden check passes and fails on the right inputs (`tests/golden/test_checks.py`).
-- **Accept:** fast suite passes; golden `-k p17-3` passes its `links` assertions after U20
+  page check passes and fails on the right inputs (`tests/pages/test_checks.py`).
+- **Accept:** fast suite passes; page checks `-k p17-3` passes its `links` assertions after U20
   is merged (until then they are `xfail` with reason "U20 not merged").
 
 ### U24 — Calibration test and weight tuning
 
 - **Model:** sonnet. **Closes:** the done-when of #42 and #58.
-- **Owns:** `tests/golden/test_calibration.py` (new), `src/reflow/analyze/confidence.py`
+- **Owns:** `tests/pages/test_calibration.py` (new), `src/reflow/analyze/confidence.py`
   (`CODES` weights and `ROLE_THRESHOLD` values only), `src/reflow/analyze/evidence.py`
   (`ORDER_TAU_MIN`, `ORDER_MIN_REGIONS` only), `docs/handoff/design/calibration.md`.
-- **Do:** the test converts every document with golden specs (reuse `tests/golden/corpus.py`),
+- **Do:** the test converts every document with page-check specs (reuse `tests/pages/corpus.py`),
   joins each spec's `xfail` assertions with the document's `review.json`, and asserts:
   (a) at least 80% of the pages with an xfail carry at least one review item on that page;
   (b) every page with an xfail `contains_in_order` carries an `order-disagreement` item
@@ -764,8 +764,8 @@ briefs are from `200c13f`.
   `budget-appendix`, `p17` and `maricopa-directory` are at least 20 each; (d) no document's
   item count exceeds 5% of its node count (the queue must stay usable). Tune the weights and
   thresholds until it passes; record every change and the before/after table in
-  `calibration.md`. Mark the test `golden` and `slow`.
-- **Accept:** `pytest -o pythonpath=src -m golden tests/golden/test_calibration.py` passes;
+  `calibration.md`. Mark the test `pages` and `slow`.
+- **Accept:** `pytest -o pythonpath=src -m pages tests/pages/test_calibration.py` passes;
   the fast suite's `test_code_registry_is_well_formed` still passes.
 
 ### U25 — Per-block `lang`, logical CSS, title kept on page 1
@@ -775,7 +775,7 @@ briefs are from `200c13f`.
   ltr_lang: str | None) -> str | None`), `src/reflow/render/html.py` (`NodeRenderer._dir` →
   `_lang_dir(text)` returning both attributes; the `Role.H1` branch of `render`),
   `src/reflow/viewer/viewer.css`, `tests/test_language.py`, `tests/test_render_html.py`
-  (additions), `tests/golden/pages/cdc-hepb-arabic-1.json` (add a `contains` on an English
+  (additions), `tests/pages/specs/cdc-hepb-arabic-1.json` (add a `contains` on an English
   block; U15a created the file).
 - **Do:** `block_language`: `detect_latin_language([text])` with `MIN_STOPWORDS` scaled to
   the block (at least 4 for blocks under 40 words) returning a tag only when it differs from
@@ -788,17 +788,17 @@ briefs are from `200c13f`.
 - **Tests:** an English paragraph in a Spanish document gets `lang="en"`; a short Spanish
   heading in a Spanish document gets nothing; the Arabic leaflet's English blocks keep
   `dir="ltr" lang="en"`; the H1 renders as `<p class="title">` and `index.html` still has one
-  `<h1>`; the golden `resnet-1` "paper title is not in the output" xfail (if the point-fix
+  `<h1>`; the page checks `resnet-1` "paper title is not in the output" xfail (if the point-fix
   worker for #34 left it) is removed. A screenshot of `samples/corpus/cdc-hepb-arabic.pdf`'s
   standalone `index.html` with headless Chromium (`/usr/bin/chromium --headless=new
   --screenshot`) shows the tables right-aligned; attach the path in the report.
-- **Accept:** fast suite passes; golden `-k "cdc-hepb-arabic or resnet-1"` passes.
+- **Accept:** fast suite passes; page checks `-k "cdc-hepb-arabic or resnet-1"` passes.
 
 ### U27 — Form control names and groups
 
 - **Model:** sonnet. **Closes:** #45.
 - **Owns:** `src/reflow/analyze/forms.py`, `tests/test_forms_layout.py`, `tests/test_forms.py`,
-  `tests/golden/pages/fw9-1.json`, `uscis-i9-1.json`, `irs-w4-2026-1.json` (`fields`
+  `tests/pages/specs/fw9-1.json`, `uscis-i9-1.json`, `irs-w4-2026-1.json` (`fields`
   assertions; the check exists per the README: verify, else add it in `checks.py`).
 - **Do:** in `_Planner` (around `forms.py:295-310`): the accessible-name order is tooltip
   (`w.tooltip`, when it is not an internal-looking name: no digits-only tokens, has a space
@@ -814,11 +814,11 @@ briefs are from `200c13f`.
   for federal tax classification".
 - **Tests:** unit: a widget with name `f1_03`, no tooltip, no label, in a cell under header
   "City" gets `aria == "City"`; with nothing → no aria and a `label-missing` fact; the fw9
-  group. Golden: `fields` assertions for the first few controls of each form, by accessible
+  group. Page checks: `fields` assertions for the first few controls of each form, by accessible
   name.
 - **Accept:** `reflow convert samples/fw9.pdf -o /tmp/fw9` output has no `aria-label` that
   matches `^[a-z]\d? \d+$`; every `FIELD` with `attrs.label == "none"` has a matching
-  `label-missing` review item; golden `-k "fw9 or uscis-i9 or irs-w4"` passes; `bun run
+  `label-missing` review item; page checks `-k "fw9 or uscis-i9 or irs-w4"` passes; `bun run
   a11y fw9 uscis-i9 irs-w4-2026` zero violations.
 
 ### U28 — Remaining ResNet tables
@@ -827,7 +827,7 @@ briefs are from `200c13f`.
 - **Owns:** `src/reflow/extract/tables.py` (the aligned-table functions: `_columns`,
   `_assign`, `_table`, `_heading_rows`, `_split_merged`), `src/reflow/analyze/layout.py`
   (`_attach_tables` only if placement is the problem), `tests/test_tables.py`,
-  `tests/golden/pages/resnet-5.json`, `resnet-7.json`, `resnet-11.json`, `resnet-12.json`
+  `tests/pages/specs/resnet-5.json`, `resnet-7.json`, `resnet-11.json`, `resnet-12.json`
   (remove the xfails you fix; keep the assertions).
 - **Do:** one table at a time, in this order (easiest first): Table 13 (p12: a two-line
   header band and a split VGG row), Table 6 (p7: rows and columns interleaved: the lines
@@ -835,9 +835,9 @@ briefs are from `200c13f`.
   and 11 (p11: 4×24 grids whose per-class columns come out as paragraphs). For each: dump the
   page's lines (`reflow convert --engine heuristic` writes `trace/0005.json`), find where the
   grid is lost, fix with a rule that is general (describe it in the function docstring),
-  then run the whole golden suite: no regression anywhere is the bar. Stop and report if a
+  then run the whole page-check suite: no regression anywhere is the bar. Stop and report if a
   table needs more than a day; partial progress with removed xfails is a success.
-- **Accept:** golden suite: no FAIL, the fixed checks' `xfail` keys removed; `report.py`
+- **Accept:** page-check suite: no FAIL, the fixed checks' `xfail` keys removed; `report.py`
   before/after table in the report; fast suite passes; `conserve.py`
   (`docs/handoff/tools/conserve.py`) on resnet shows no new losses.
 
@@ -846,7 +846,7 @@ briefs are from `200c13f`.
 - **Model:** sonnet. **Closes:** #37.
 - **Owns:** `src/reflow/analyze/layout.py` (`join_lines`, `join_wrapped`, `Block.text`),
   `src/reflow/render/language.py` (if a per-line bidi helper is needed),
-  `tests/test_layout.py`, `tests/test_language.py`, `tests/golden/pages/cdc-hepb-arabic-1.json`.
+  `tests/test_layout.py`, `tests/test_language.py`, `tests/pages/specs/cdc-hepb-arabic-1.json`.
 - **Do:** the per-line text is already in logical order (`_logical_joined_arabic`); the
   defect is that `Block.text` joins the lines in an order that is right for LTR but the RTL
   block's lines were ordered or joined so that the second line's text precedes the first.
@@ -854,14 +854,14 @@ briefs are from `200c13f`.
   with the block's text), fix it so lines join top to bottom for every script, and make sure
   `join_wrapped`'s hyphen handling is skipped for RTL text. English blocks in the same
   document must not change (assert on the page's English `contains_in_order`).
-- **Accept:** the transcript contains "هل أنت معرض للخطر؟" as one run; golden
-  `-k cdc-hepb-arabic` passes; fast suite passes; golden suite no regressions.
+- **Accept:** the transcript contains "هل أنت معرض للخطر؟" as one run; page checks
+  `-k cdc-hepb-arabic` passes; fast suite passes; page-check suite no regressions.
 
 ### U30 — FRCP chained legal labels
 
 - **Model:** sonnet. **Closes:** #39.
 - **Owns:** `src/reflow/analyze/layout.py` (`marker_of`, `_resolve_romans`, `_list_items`,
-  `_join_legal_wraps`, `_nest_items`), `tests/test_layout.py`, `tests/golden/pages/frcp-2025-20.json`
+  `_join_legal_wraps`, `_nest_items`), `tests/test_layout.py`, `tests/pages/specs/frcp-2025-20.json`
   (U15a) and one more FRCP page with chained labels (new file).
 - **Do:** `marker_of` recognizes a chain `(a)(1)`, `(A)(i)` as a list of markers; the item
   for a chain opens the outer level with an empty-text item holding the inner item (a nested
@@ -870,8 +870,8 @@ briefs are from `200c13f`.
   printed labels stay visible (`attrs["marker"]`, already rendered). Count the remaining
   `^\((?:[a-z]+|\d+|[A-Z]+|[ivx]+)\)` paragraphs before and after on `frcp-2025` and put both
   numbers in the report.
-- **Accept:** the count drops from about 50 to under 10; golden `-k frcp` passes with the
-  new assertions; golden suite no regressions (W-4 and p17 lists especially).
+- **Accept:** the count drops from about 50 to under 10; page checks `-k frcp` passes with the
+  new assertions; page-check suite no regressions (W-4 and p17 lists especially).
 
 ### U31 — Web data layer on sidecars; internal files out of `public/`; labels from `review.json`
 
@@ -963,13 +963,13 @@ briefs are from `200c13f`.
 ### U35 — Corpus scorecard and the §6 performance test
 
 - **Model:** sonnet. **Closes:** the scorecard of #54 and the perf half of #55.
-- **Owns:** `tests/golden/score.py` (new), `tests/golden/README.md`, `web/scripts/
+- **Owns:** `tests/pages/score.py` (new), `tests/pages/README.md`, `web/scripts/
   perf-check.ts` (new), `web/package.json` (`perf` script), `.github/workflows/
-  golden-nightly.yml` (upload the scorecard; U16 created it), `docs/scorecard/README.md`.
+  page-checks-nightly.yml` (upload the scorecard; U16 created it), `docs/scorecard/README.md`.
 - **Do:** `score.py`: per document: word recall over every page (pypdfium2 text vs
   transcript, `checks.recall`); heading precision/recall against the bookmarks where the
   document has them (`extract.tags.read_bookmarks`; match by normalized text on the same
-  page); table-cell F1 against the golden `table` specs with `exact: true` (cells present ÷
+  page); table-cell F1 against the page checks `table` specs with `exact: true` (cells present ÷
   expected); reading-order agreement against the tag tree's order (`evidence.order_agreement`
   on tagged documents); review items per 100 pages. Output a Markdown table and `--json`.
   `perf-check.ts`: Playwright on `/view/maricopa-directory`: time to first readable content
@@ -977,7 +977,7 @@ briefs are from `200c13f`.
   `longtask`), JS heap after scrolling the whole document (`page.metrics()` /
   `performance.memory`), a TOC jump to the last entry under 1 s; prints a table against the
   §6 budgets and exits non-zero over budget.
-- **Accept:** `python tests/golden/score.py` prints the table for all documents with golden
+- **Accept:** `python tests/pages/score.py` prints the table for all documents with page checks
   pages (commit the first scorecard under `docs/scorecard/2026-MM-DD.md`); `bun run perf`
   prints the four numbers for maricopa (whether or not they pass; report them).
 
@@ -987,9 +987,9 @@ briefs are from `200c13f`.
 - **Owns:** `src/reflow/render/html.py` (`_table` only), `src/reflow/viewer/viewer.js`
   (about 10 lines), `web/src/reflow/react/transcript-style.ts` or the React page card's
   mount effect (one `ResizeObserver` that sets `tabindex` on `.table-wrap` only when
-  `scrollWidth > clientWidth`), `tests/test_render_html.py`, `tests/golden/checks.py`
+  `scrollWidth > clientWidth`), `tests/test_render_html.py`, `tests/pages/checks.py`
   (`table` spec gains `"row_headers": true`: every data row's first cell is a `th
-  scope="row"`), `tests/golden/pages/resnet-5.json`, `resnet-3.json` (add `row_headers`).
+  scope="row"`), `tests/pages/specs/resnet-5.json`, `resnet-3.json` (add `row_headers`).
 - **Do:** `_table`: `scope` from `attrs["scope"]` (`row` or `col`), `id` and `headers` from
   the attrs U8 sets; the wrapper no longer carries `tabindex="0"` statically; the script
   adds it on overflow (and removes it on resize).
@@ -1014,11 +1014,11 @@ briefs are from `200c13f`.
   under 60 lines; `_caption_for` and `_text` become public (`caption_for`, `node_text`) and
   `hybrid` imports those; every place that set `attrs["needs"]`/`attrs["warn"]` or the
   `why` markers that `legacy_facts` parsed now appends the Fact directly (`node.fact(...)`),
-  then delete `legacy_facts`. After every commit: fast suite, then golden for the documents
-  whose pages the moved code touches; at the end the full golden suite must be identical
+  then delete `legacy_facts`. After every commit: fast suite, then page checks for the documents
+  whose pages the moved code touches; at the end the full page-check suite must be identical
   (`report.py` diff empty).
 - **Accept:** `wc -l` under 1,000 for every module; `grep -rn "def _area" src/` finds one;
-  `analyze()` under 60 lines; golden suite identical; fast suite passes.
+  `analyze()` under 60 lines; page-check suite identical; fast suite passes.
 
 ### U41 — Parallel per-page analysis
 
