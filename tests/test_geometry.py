@@ -1,7 +1,6 @@
 import random
 
-from reflow.analyze import geometry, hybrid, layout
-from reflow.extract import tables as extract_tables
+from reflow.analyze import geometry
 from reflow.model import BBox
 
 
@@ -112,19 +111,3 @@ def test_horizontal_overlap_and_vertical_gap_partial():
     assert geometry.vertical_gap(a, b) == 15.0
     assert geometry.vertical_gap(b, a) == 15.0
 
-
-def test_matches_the_existing_private_helpers_on_random_boxes():
-    rng = random.Random(2026)
-    overlapping = 0
-    for i in range(50):
-        # Every fifth first box and every seventh second box is inverted, on purpose.
-        a = random_box(rng, inverted=i % 5 == 0)
-        b = random_box(rng, inverted=i % 7 == 0)
-        assert geometry.area(a) == layout._area(a) == extract_tables._area(a)
-        assert geometry.overlap(a, b) == layout._overlap(a, b) == extract_tables._overlap(a, b)
-        assert geometry.share(a, b) == hybrid._share(a, b)
-        assert geometry.inside(a, b) == layout._inside(a, b) == extract_tables._inside_box(a, b)
-        if geometry.overlap(a, b) > 0:
-            overlapping += 1
-    # Guard against the test quietly comparing zeros: a fifth of the pairs must really overlap.
-    assert overlapping >= 10

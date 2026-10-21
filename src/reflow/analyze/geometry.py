@@ -1,9 +1,6 @@
-"""Box arithmetic, defined once (phase-next U1; closes the duplication named in #56).
+"""Box arithmetic, defined once for every analysis and extraction module (#56).
 
-Boxes are the model's BBox: PDF points, top-left origin, (x0, top, x1, bottom). Today the
-same helpers live three times (`layout._area`, `tables._area`, `hybrid._area`; `_overlap`
-twice; `_inside` and `_inside_box`). Those modules switch to these in the layout split (U40);
-new code imports from here from the start.
+Boxes are the model's BBox: PDF points, top-left origin, (x0, top, x1, bottom).
 """
 
 from __future__ import annotations

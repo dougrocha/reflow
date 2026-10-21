@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Protocol
 import pypdfium2 as pdfium
 from PIL import Image, ImageDraw
 
+from reflow.analyze import sections
 from reflow.analyze.enrich import ProviderError, first_json_object
 from reflow.ingest.ocr import MIN_LETTER_SHARE, _letter_share
 from reflow.model import BBox, Document, Fact, Node, PageKind, Role, Source, make_id
@@ -202,10 +203,7 @@ def draft(doc: Document, candidates: list[tuple[Region, bytes]], provider: Trans
                           model=provider.cache_id, image_sha256=hashlib.sha256(image).hexdigest())
                 if not any(n.id == node.id for n in doc.root.walk()):
                     # Keep the engine's baseline intact and put the draft on its source page.
-                    at = next((k for k, n in enumerate(doc.root.children)
-                               if n.page is not None and n.page > region.page),
-                              len(doc.root.children))
-                    doc.root.children.insert(at, node)
+                    sections.insert_by_page(doc.root.children, node, region.page)
         except ProviderError as error:
             stats["failed"] += 1
             pages[region.page].facts.append(Fact("ai-assist-failed", Source.LLM, str(error)))

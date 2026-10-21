@@ -6,7 +6,7 @@ import re
 from collections import Counter
 from statistics import StatisticsError, mode
 
-from reflow.analyze.layout import collect_page_number_candidates
+from reflow.analyze.artifacts import collect_page_number_candidates
 from reflow.extract import PageContent
 from reflow.model import Document
 

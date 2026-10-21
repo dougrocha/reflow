@@ -1,16 +1,11 @@
 """The reasons and trace that the heuristic layout records (attrs.why, trace/NNNN.json)."""
 
-from reflow.analyze.layout import (
-    SPLIT_COLUMNS,
-    SPLIT_NAMES,
-    Block,
-    analyze,
-    artifact_reasons,
-    break_reason,
-    find_artifacts,
-    heading_decision,
-    heading_style,
-)
+from reflow.analyze.artifacts import artifact_reasons, find_artifacts
+from reflow.analyze.blocks import Block
+from reflow.analyze.breaks import break_reason
+from reflow.analyze.constants import SPLIT_COLUMNS, SPLIT_NAMES
+from reflow.analyze.headings import heading_decision, heading_style
+from reflow.analyze.layout import analyze
 from reflow.extract import Line, PageContent
 from reflow.model import Document, Node, PageInfo, Role, Source
 from reflow.analyze.review import queue as review_items
@@ -137,7 +132,7 @@ def test_analyze_trace_records_lines_split_and_gutters():
 
 def test_a_callout_label_between_a_hyphenated_line_and_its_word_does_not_split_the_paragraph():
     # p17 p94: "...your standard de-" / CAUTION / "duction may be limited."
-    from reflow.analyze.layout import make_blocks
+    from reflow.analyze.breaks import make_blocks
     lines = [line(100, "If you can be claimed as a dependent, your standard de-", size=8.0),
              line(115, "CAUTION", size=4.4, width=24.0),
              line(112, "duction may be limited. See Standard Deduction.", size=8.0)]

@@ -45,9 +45,14 @@ def test_code_registry_is_well_formed():
         assert isinstance(role, Role) and 0 < threshold < 1
 
 
-def test_scaffold_is_not_implemented_yet():
-    with pytest.raises(NotImplementedError):
-        Document(root=Node(Role.DOC)).flow()
+def test_flow_opens_sections_and_keeps_other_containers_whole():
+    para = Node(Role.P, page=1, text="a")
+    lst = Node(Role.LIST, page=1, children=[Node(Role.LI, page=1, text="x")])
+    head = Node(Role.H2, page=1, text="H")
+    inner = Node(Role.SECTION, children=[Node(Role.H3, page=1, text="h3")])
+    section = Node(Role.SECTION, children=[head, lst, inner])
+    doc = Document(root=Node(Role.DOC, children=[para, section]))
+    assert [n.role for n in doc.flow()] == [Role.P, Role.H2, Role.LIST, Role.H3]
 
 
 @pytest.mark.parametrize("start, end, kind", [
