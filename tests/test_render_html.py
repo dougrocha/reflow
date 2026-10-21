@@ -76,6 +76,7 @@ def test_english_slash_heading_and_unconfirmed_translation_are_untagged(tmp_path
 
 def test_chunks_split_at_sections_and_stay_valid_pages(tmp_path, monkeypatch):
     monkeypatch.setattr(render, "MIN_BYTES", 10)
+    monkeypatch.setattr(render, "FIRST_TARGET_BYTES", 10)
     doc = doc_with([Node(Role.H2, page=1, text="One"), Node(Role.P, page=1, text="a"),
                     Node(Role.H2, page=2, text="Two"), Node(Role.P, page=2, text="b")])
     summary, index = write(tmp_path, doc)
@@ -277,6 +278,7 @@ def test_manifest_carries_version_digest_when_given():
 
 def test_standalone_assets_and_chunk_slots_carry_version(tmp_path, monkeypatch):
     monkeypatch.setattr(render, "MIN_BYTES", 10)
+    monkeypatch.setattr(render, "FIRST_TARGET_BYTES", 10)
     figure = Node(Role.FIGURE, page=2, bbox=(0, 0, 10, 10))
     doc = doc_with([Node(Role.H2, page=1, text="One"),
                     Node(Role.H2, page=2, text="Two"), figure])
@@ -302,7 +304,8 @@ def test_standalone_assets_without_version_keep_bare_urls(tmp_path):
 def test_manifest_gives_each_page_its_transcript_size(tmp_path):
     """"text" holds [characters, blocks, lines] per page: list items and table rows are
     blocks, a paragraph that breaks its lines counts each line, and the H1 title is a paragraph.
-    Artifacts are not printed, and a page with no text is [0, 0, 0]."""
+    Artifacts are not printed, and a page with no text is [0, 0, 0]. The counts are stored on a
+    geometric scale (_encode_size) and decoded here."""
     table = Node(Role.TABLE, page=3, children=[
         Node(Role.CAPTION, page=3, text="Fees"),
         Node(Role.TR, page=3, children=[Node(Role.TD, page=3, text="ab"),
@@ -319,7 +322,8 @@ def test_manifest_gives_each_page_its_transcript_size(tmp_path):
     ], pages=4)
     render_html(doc, "Annual Report", tmp_path)
     m = json.loads((tmp_path / "manifest.json").read_text())
-    assert m["text"] == [[18, 3, 4], [3, 2, 2], [7, 2, 2], [0, 0, 0]]
+    decoded = [[render._decode_size(k) for k in page] for page in m["text"]]
+    assert decoded == [[18, 3, 4], [3, 2, 2], [7, 2, 2], [0, 0, 0]]
 
 
 def test_manifest_holds_top_level_contents_only_when_large(tmp_path, monkeypatch):
@@ -549,3 +553,83 @@ def test_manifest_lists_the_image_widths_written():
     m = render.make_manifest(doc, "T", "en", False, [], [], {}, True, page_widths=(800, 1200))
     assert m["imageWidths"] == [800, 1200]
     assert "imageWidths" not in render.make_manifest(doc, "T", "en", False, [], [], {}, False)
+
+
+def _long_pages(count, per_page=8):
+    """`count` pages of body text (about 1 KB each of HTML) under a section heading on page 1."""
+    nodes = [Node(Role.H2, page=1, text="One")]
+    for n in range(1, count + 1):
+        nodes += [Node(Role.P, page=n, text=f"Page {n} text. " * 30) for _ in range(per_page)]
+    return nodes
+
+
+def test_the_first_chunk_is_capped_and_the_shell_inlines_the_first_section(tmp_path, monkeypatch):
+    monkeypatch.setattr(render, "FIRST_TARGET_BYTES", 4_000)
+    monkeypatch.setattr(render, "MIN_BYTES", 10_000)
+    nodes = _long_pages(8) + [Node(Role.H2, page=9, text="Two"), Node(Role.P, page=9, text="b")]
+    summary, index = write(tmp_path, doc_with(nodes, pages=9))
+    manifest = json.loads((tmp_path / "manifest.json").read_text())
+    chunks = manifest["chunks"]
+    first_bytes = len((tmp_path / "chunks/0001.html").read_text().encode())
+    assert chunks[0]["last"] < 8  # a small first chunk, not the whole first section
+    assert first_bytes < 4_000 + 3_000
+    # The shell carries the chunks up to the page that opens section two, from the same list.
+    inline = manifest["inlineChunks"]
+    assert 1 < inline < len(chunks)
+    assert chunks[inline - 1]["last"] == 8 and chunks[inline]["first"] == 9
+    assert index.count('data-loaded="1"') == inline
+    assert 'id="p8"' in index and 'id="p9"' not in index
+    assert 'Continue reading: pages 9' in index
+    assert summary["chunks"] == len(chunks)
+
+
+def test_a_first_section_on_page_one_is_the_first_chunk_and_the_inlined_section(tmp_path, monkeypatch):
+    monkeypatch.setattr(render, "MIN_BYTES", 10)
+    monkeypatch.setattr(render, "FIRST_TARGET_BYTES", 4_000)
+    # Page 1 alone is over the cap, so chunk 1 is page 1; page 2 opens the next section.
+    nodes = _long_pages(1, per_page=60) + [Node(Role.H2, page=2, text="Two"),
+                                           Node(Role.P, page=2, text="b")]
+    _, index = write(tmp_path, doc_with(nodes, pages=2))
+    manifest = json.loads((tmp_path / "manifest.json").read_text())
+    assert [(c["first"], c["last"]) for c in manifest["chunks"]] == [(1, 1), (2, 2)]
+    assert manifest["inlineChunks"] == 1
+    assert manifest["chunks"][0]["heading"] == "One"
+    assert 'id="p1"' in index and 'id="p2"' not in index
+    assert index.count('data-loaded="1"') == 1
+    toc = json.loads((tmp_path / "toc.json").read_text())
+    assert [(e["text"], e["href"].split("#")[0]) for e in toc] == [
+        ("One", "chunks/0001.html"), ("Two", "chunks/0002.html")]
+
+
+def test_a_cover_page_chunk_has_no_label_and_no_empty_parentheses(tmp_path, monkeypatch):
+    monkeypatch.setattr(render, "FIRST_TARGET_BYTES", 10)
+    monkeypatch.setattr(render, "MIN_BYTES", 10 ** 9)  # the shell never stops at a section
+    monkeypatch.setattr(render, "TARGET_BYTES", 1)  # ...but takes only the first chunk
+    nodes = [Node(Role.P, page=1, text="Cover"), Node(Role.H2, page=2, text="Intro"),
+             Node(Role.P, page=2, text="b")]
+    _, index = write(tmp_path, doc_with(nodes, pages=2))
+    manifest = json.loads((tmp_path / "manifest.json").read_text())
+    assert manifest["chunks"][0]["heading"] is None
+    assert manifest["chunks"][1]["heading"] == "Intro"
+    assert "()" not in index and "( )" not in index
+    assert 'Continue reading: pages 2 (Intro)' in index
+
+
+def test_manifest_text_sizes_are_within_about_five_percent_of_the_counts():
+    worst = 0.0
+    for n in list(range(0, 5000)) + [10 ** 5, 10 ** 6, 3 * 10 ** 7]:
+        back = render._decode_size(render._encode_size(n))
+        if n >= 30:
+            worst = max(worst, abs(back - n) / n)
+        else:
+            assert abs(back - n) <= 1  # small counts are off by at most one
+    assert worst <= 0.053  # 4.9% from the scale, plus integer rounding near 30
+    assert render._decode_size(render._encode_size(1499)) in range(1425, 1575)
+    assert render._encode_size(0) == 0
+
+
+def test_manifest_marks_the_size_encoding(tmp_path):
+    _, _ = write(tmp_path, doc_with([Node(Role.P, page=1, text="Cover")], pages=1))
+    manifest = json.loads((tmp_path / "manifest.json").read_text())
+    assert manifest["textBase"] == render.TEXT_SIZE_BASE
+    assert len(manifest["text"]) == 1
