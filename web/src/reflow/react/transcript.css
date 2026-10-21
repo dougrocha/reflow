@@ -17,6 +17,9 @@
   .reflow-transcript .form-note { @apply rounded-md border border-border border-s-4 border-s-ring px-3 py-2 text-[0.92rem]; }
   .reflow-transcript .field { @apply my-1; }
   .reflow-transcript .field label { @apply mb-0.5 block text-[0.88rem] text-muted-foreground; }
+  .reflow-transcript .field-row { @apply flex items-end gap-x-2; }
+  .reflow-transcript .field-row > .field { @apply min-w-0 flex-[0_1_auto]; }
+  .reflow-transcript .field-row .field input[type=text] { @apply w-[max(var(--w,5rem),2.5rem)] min-w-10; }
   .reflow-transcript .field-check { @apply flex items-baseline gap-2; }
   .reflow-transcript .field-check label { @apply m-0 inline text-base text-foreground; }
   .reflow-transcript .field :is(input[type=text],select,textarea) { @apply box-border min-h-8 w-[min(100%,max(var(--w,12rem),6rem))] max-w-full rounded-[3px] border border-muted-foreground bg-background px-1.5 py-1 text-foreground; }

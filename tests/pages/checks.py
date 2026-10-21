@@ -562,6 +562,38 @@ def _field_labels(spec, pg, pdf_text):
             _fail(f"{len(got)} labels {text!r} bound to a control, expected {n}")
 
 
+def _control_name(n: Node, pg: Node) -> str:
+    """A control's accessible name: its aria-label, else the text of the label bound to it."""
+    if n.attrs.get("aria-label"):
+        return norm(n.attrs["aria-label"])
+    return next((text_of(l) for l in pg.find_all("label") if l.attrs.get("for") == n.attrs.get("id")), "")
+
+
+def _control_names(values, pg, pdf_text):
+    """Each text is the accessible name of at least one control (aria-label, else its bound label)."""
+    names = {_control_name(n, pg) for n in pg.walk() if n.tag in ("input", "select", "textarea")}
+    for s in values:
+        if norm(s) not in names:
+            _fail(f"no control is named {s!r}")
+
+
+def _no_control_names(values, pg, pdf_text):
+    """No control is named any of these texts (an English tooltip or field name, say)."""
+    names = {_control_name(n, pg) for n in pg.walk() if n.tag in ("input", "select", "textarea")}
+    for s in values:
+        if norm(s) in names:
+            _fail(f"a control is named {s!r}")
+
+
+def _field_rows(values, pg, pdf_text):
+    """Each entry lists the names of controls that share one row (a div.field-row), in order."""
+    rows = [[_control_name(n, pg) for n in row.walk() if n.tag == "input"]
+            for row in pg.walk() if row.tag == "div" and row.has_class("field-row")]
+    for want in values:
+        if [norm(w) for w in want] not in rows:
+            _fail(f"no row of controls named {want}; rows are {rows}")
+
+
 def _shell_contains(values, shell: Node) -> None:
     """Each text is in the document shell: the header and the first chunk's pages, not one page.
     The renderer prints the title once in the shell header, so a page-level check cannot see it."""
@@ -597,6 +629,9 @@ CHECKS: dict[str, Callable] = {
     "field_group": _field_group,
     "labelled_once": _labelled_once,
     "field_labels": _field_labels,
+    "control_names": _control_names,
+    "no_control_names": _no_control_names,
+    "field_rows": _field_rows,
     "tables": _count("table", "tables"),
     "footnotes": _footnotes,
     "noterefs": _noterefs,
