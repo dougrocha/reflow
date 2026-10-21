@@ -10,7 +10,8 @@ from reflow.model import Document, Node, PageInfo, Role
 def fake_run(tmp_path, pages=1):
     doc = Document(root=Node(Role.DOC), pages=[PageInfo(i + 1, 100, 100) for i in range(pages)])
     return SimpleNamespace(doc=doc, working=tmp_path / "w.pdf", cache={},
-                           workers=SimpleNamespace(jobs=1, pool=None))
+                           workers=SimpleNamespace(jobs=1, pool=None),
+                           options=SimpleNamespace(stage_cache=None))
 
 
 def test_a_raising_reader_does_not_abort(tmp_path, monkeypatch):
