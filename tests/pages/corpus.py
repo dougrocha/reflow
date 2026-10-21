@@ -35,17 +35,32 @@ REPO = Path(__file__).resolve().parents[2]
 SPEC_DIR = Path(__file__).resolve().parent / "specs"
 
 
-def _shared_root() -> Path:
-    """The main checkout, which every git worktree of the repository shares, so one warm cache
-    serves all of them. REFLOW_PAGE_CHECKS_CACHE overrides the directory."""
-    if override := (os.environ.get("REFLOW_PAGE_CHECKS_CACHE") or os.environ.get("REFLOW_GOLDEN_CACHE")):
-        return Path(override)
+def _main_checkout() -> Path:
+    """The main checkout, which every git worktree of the repository shares."""
     try:
         common = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
                                 cwd=REPO, capture_output=True, text=True, check=True).stdout.strip()
-        return Path(common).parent / ".pytest_cache"
+        return Path(common).parent
     except (OSError, subprocess.CalledProcessError):
-        return REPO / ".pytest_cache"
+        return REPO
+
+
+MAIN = _main_checkout()
+
+
+def _shared_root() -> Path:
+    """The main checkout's .pytest_cache, so one warm cache serves every worktree.
+    REFLOW_PAGE_CHECKS_CACHE overrides the directory."""
+    if override := (os.environ.get("REFLOW_PAGE_CHECKS_CACHE") or os.environ.get("REFLOW_GOLDEN_CACHE")):
+        return Path(override)
+    return MAIN / ".pytest_cache"
+
+
+def source(slug: str) -> Path:
+    """The document's PDF. Some samples are gitignored and live only in the main checkout, so a
+    fresh worktree reads them from there."""
+    here = REPO / DOCUMENTS[slug]
+    return here if here.exists() else MAIN / DOCUMENTS[slug]
 
 
 # Entries are keyed by the code's hash, so branches with different code can share the cache.
@@ -67,7 +82,7 @@ def quick_mode() -> bool:
 
 def converted_whole(slug: str) -> bool:
     """True when quick mode converts the document whole, so its output matches a full run."""
-    with pikepdf.open(REPO / DOCUMENTS[slug]) as pdf:
+    with pikepdf.open(source(slug)) as pdf:
         return len(pdf.pages) <= QUICK_FULL_PAGES
 
 # Slugs match web/src/docs.ts, so a page check can be looked up on the test page.
@@ -143,7 +158,7 @@ def load_specs(only: str | None = None) -> list[PageSpec]:
 
 def source_text(slug: str, page: int) -> str:
     """Read a 1-based source PDF page's text layer without converting the document."""
-    with pdfium.PdfDocument(str(REPO / DOCUMENTS[slug])) as pdf:
+    with pdfium.PdfDocument(str(source(slug))) as pdf:
         with closing(pdf[page - 1]) as pdf_page:
             with closing(pdf_page.get_textpage()) as textpage:
                 return textpage.get_text_range()
@@ -249,7 +264,7 @@ class DocOutput:
 
     def pdf_text(self, number: int) -> str:
         if self._pdf is None:
-            self._pdf = pdfium.PdfDocument(str(REPO / DOCUMENTS[self.slug]))
+            self._pdf = pdfium.PdfDocument(str(source(self.slug)))
         page = self._pdf[number - 1]
         textpage = page.get_textpage()
         try:
@@ -286,7 +301,7 @@ class Corpus:
 
     def _key(self, slug: str) -> str:
         h = hashlib.sha256(code_hash().encode())
-        h.update((REPO / DOCUMENTS[slug]).read_bytes())
+        h.update(source(slug).read_bytes())
         h.update(b"ocr" if make_runner("auto") is not None else b"no-ocr")
         if pages := self._pages.get(slug):
             h.update(b"pages:" + ",".join(map(str, pages)).encode())
@@ -305,7 +320,7 @@ class Corpus:
 
     def _excerpt_pages(self, slug: str, wanted: Iterable[int]) -> tuple[int, ...] | None:
         """The source pages of a quick excerpt, or None to convert the whole document."""
-        with pikepdf.open(REPO / DOCUMENTS[slug]) as pdf:
+        with pikepdf.open(source(slug)) as pdf:
             count = len(pdf.pages)
         if count <= QUICK_FULL_PAGES:
             return None
@@ -318,7 +333,7 @@ class Corpus:
     def _write_excerpt(slug: str, pages: tuple[int, ...], dest: Path) -> Path:
         """A copy of the document with only `pages`. Deleting the other pages keeps the
         catalog: the tag tree, the form fields and the outline stay for the pages kept."""
-        with pikepdf.open(REPO / DOCUMENTS[slug]) as pdf:
+        with pikepdf.open(source(slug)) as pdf:
             keep = set(pages)
             for i in reversed(range(len(pdf.pages))):
                 if i + 1 not in keep:
@@ -351,7 +366,7 @@ class Corpus:
         if not todo:
             return
         # Biggest first, so the long documents don't start last and run alone at the end.
-        todo.sort(key=lambda s: len(self._pages.get(s, ())) or (REPO / DOCUMENTS[s]).stat().st_size,
+        todo.sort(key=lambda s: len(self._pages.get(s, ())) or source(s).stat().st_size,
                   reverse=True)
         tmps, sources = {}, {}
         for slug in todo:
@@ -359,7 +374,7 @@ class Corpus:
             slug_dir.mkdir(parents=True, exist_ok=True)
             tmps[slug] = slug_dir / f".{self._key(slug)}.tmp-{os.getpid()}"
             shutil.rmtree(tmps[slug], ignore_errors=True)
-            sources[slug] = REPO / DOCUMENTS[slug]
+            sources[slug] = source(slug)
             if excerpt := self._pages.get(slug):
                 # Keep the document's file name: the filename-fallback title depends on it.
                 src_dir = slug_dir / f".{self._key(slug)}.src-{os.getpid()}"
