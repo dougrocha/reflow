@@ -32,20 +32,15 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from reflow.analyze.layout import (
-    HEADING_ROLES,
-    SPLIT_SOFT,
-    TERMINAL,
-    _caption_for,
-    _ends_hyphenated,
-    analyze,
-    fix_heading_levels,
-    join_lines,
-)
-from reflow.analyze.table_evidence import RECALL_MIN, _text, compare
+from reflow.analyze import geometry
+from reflow.analyze.blocks import ends_hyphenated, join_lines
+from reflow.analyze.constants import HEADING_ROLES, SPLIT_SOFT, TERMINAL
+from reflow.analyze.headings import fix_heading_levels
+from reflow.analyze.layout import analyze, caption_for
+from reflow.analyze.table_evidence import RECALL_MIN, compare, node_text
 from reflow.extract import PageContent
 from reflow.extract.tables import TableData
-from reflow.model import BBox, Node, PageInfo, PageKind, Role, Source
+from reflow.model import Node, PageInfo, PageKind, Role, Source
 
 # Routing rules (see the module docstring).
 ROUTE_SOFT_SPLIT = True
@@ -124,20 +119,6 @@ def docling_nodes(pdf: Path, pages: list[int], converter) -> list[Node]:
     return nodes
 
 
-def _area(b: BBox) -> float:
-    return max(b[2] - b[0], 0) * max(b[3] - b[1], 0)
-
-
-def _share(part: BBox, whole: BBox) -> float:
-    """Share of `part`'s own area that lies inside `whole`."""
-    own = _area(part)
-    if not own:
-        return 0.0
-    inside = (max(part[0], whole[0]), max(part[1], whole[1]),
-              min(part[2], whole[2]), min(part[3], whole[3]))
-    return _area(inside) / own
-
-
 def _dims(table: Node) -> tuple[int, int]:
     """(rows, columns) of a TABLE node: columns are the widest row's cell spans."""
     rows = [tr for tr in table.children if tr.role == Role.TR]
@@ -170,12 +151,12 @@ def _adopt(nodes: list[Node], d: Node, page: int, decisions: list[dict]) -> list
         if n.bbox is None or n.role in (Role.CAPTION, Role.ARTIFACT):
             continue
         if n.source == Source.DOCLING:
-            share, replaceable = _share(n.bbox, d.bbox), False  # already adopted: never twice
+            share, replaceable = geometry.share(n.bbox, d.bbox), False  # already adopted: never twice
         elif n.role in (Role.TABLE, Role.FIGURE):
-            share = max(_share(n.bbox, d.bbox), _share(d.bbox, n.bbox))
+            share = max(geometry.share(n.bbox, d.bbox), geometry.share(d.bbox, n.bbox))
             replaceable = True
         else:
-            share = _share(n.bbox, d.bbox)
+            share = geometry.share(n.bbox, d.bbox)
             replaceable = n.role not in (Role.LIST, Role.NOTE)
         if replaceable and share >= REPLACE_SHARE:
             replaced.append(n)
@@ -215,19 +196,19 @@ def _adopt(nodes: list[Node], d: Node, page: int, decisions: list[dict]) -> list
                           split_rows=comparison.split_rows)
     else:
         prose = [n for n in replaced if n.role not in (Role.TABLE, Role.FIGURE)
-                 and len(" ".join(_text(n)).split()) > LABEL_MAX_WORDS]
+                 and len(" ".join(node_text(n)).split()) > LABEL_MAX_WORDS]
         if prose:
-            words = len(" ".join(_text(prose[0])).split())
+            words = len(" ".join(node_text(prose[0])).split())
             return reject(f"a replaced {prose[0].role.value} block has {words} words: body "
                           f"text, not chart labels", prose[:1])
-    labels = [s for n in replaced for s in _text(n)] if not table else []
+    labels = [s for n in replaced for s in node_text(n)] if not table else []
 
     # Captions: the replaced objects' own, else the nearest heuristic caption of this kind.
     caps = [c for n in replaced for c in n.children if c.role == Role.CAPTION]
     from_top = None
     if not caps:
         rest = [n for n in nodes if id(n) not in replaced_ids]
-        from_top = _caption_for(d.bbox, rest, table=table)
+        from_top = caption_for(d.bbox, rest, table=table)
         if from_top is not None:
             caps = [from_top]
 
@@ -297,7 +278,7 @@ def _open_sentence(text: str) -> bool:
     needs no test of its own: the join also requires the next paragraph to go on in lower
     case, and that already tells the sentence goes on."""
     t = text.rstrip()
-    return _ends_hyphenated(t) or not t.endswith(TERMINAL)
+    return ends_hyphenated(t) or not t.endswith(TERMINAL)
 
 
 def _joined(a: Node, b: Node, pages: list[int]) -> Node:
@@ -328,7 +309,7 @@ def join_across_pages(nodes: list[Node], hard: set[int] | None = None) -> list[N
             if (b.page == pages[-1] + 1
                     and (hard is None or {pages[-1], b.page} & hard)
                     and _open_sentence(a.text)
-                    and (_ends_hyphenated(a.text) or b.text.lstrip()[:1].islower())):
+                    and (ends_hyphenated(a.text) or b.text.lstrip()[:1].islower())):
                 out[-1] = _joined(a, b, [*pages, b.page])
                 continue
         out.append(b)

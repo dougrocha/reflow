@@ -1,6 +1,7 @@
 """Which blocks are headings: fragments, bullets, index entries, single characters, folios."""
 
-from reflow.analyze.layout import Block, heading_decision, join_wrapped_headings
+from reflow.analyze.blocks import Block
+from reflow.analyze.headings import heading_decision, join_wrapped_headings
 from reflow.extract import Line
 import pytest
 
@@ -69,12 +70,13 @@ def test_a_bold_heading_with_regular_text_far_to_the_right_stays_a_heading():
 def test_a_list_bullet_keeps_its_same_baseline_body_text():
     from collections import Counter
 
-    from reflow.analyze.layout import _list_items, marker_of
+    from reflow.analyze.blocks import marker_of
+    from reflow.analyze.lists import list_items
 
     item_line = line(100, "• No tax on car loan interest.", x0=100)
     item = Block([item_line], marker=marker_of(item_line.text))
     body = Block([line(108, "If you paid qualified loan interest.", x0=110)])
-    blocks = _list_items([item, body], Counter({(100, 10.0): 2}))
+    blocks = list_items([item, body], Counter({(100, 10.0): 2}))
 
     assert len(blocks) == 1
     assert blocks[0].item
@@ -84,11 +86,12 @@ def test_a_list_bullet_keeps_its_same_baseline_body_text():
 def _bullet_and(body):
     from collections import Counter
 
-    from reflow.analyze.layout import _list_items, marker_of
+    from reflow.analyze.blocks import marker_of
+    from reflow.analyze.lists import list_items
 
     item_line = line(100, "• No tax on car loan interest.", x0=100, width=150)
     item = Block([item_line], marker=marker_of(item_line.text))
-    return _list_items([item, body], Counter({(100, 10.0): 2}))
+    return list_items([item, body], Counter({(100, 10.0): 2}))
 
 
 def test_a_bullet_does_not_absorb_aligned_text_from_another_column():
@@ -265,7 +268,7 @@ def test_a_style_gets_the_same_level_in_a_small_and_a_large_directory():
     # Their provider names must get the same level, whatever the size of the directory.
     from collections import Counter
 
-    from reflow.analyze.layout import heading_levels
+    from reflow.analyze.headings import heading_levels
     pima = Counter({(18.0, True): 12, (14.0, True): 250, (12.0, True): 313,
                     (11.0, False): 4827})
     maricopa = Counter({(18.0, True): 96, (14.0, True): 689, (12.0, True): 1451,
@@ -297,7 +300,7 @@ def index_page(top=300.0):
 
 
 def joined(blocks, body=8.0, ruled=()):
-    from reflow.analyze.layout import join_wrapped_headings
+    from reflow.analyze.headings import join_wrapped_headings
     return join_wrapped_headings(blocks, body, ruled)
 
 
@@ -429,7 +432,7 @@ def test_a_short_documents_lone_display_line_does_not_push_its_sections_down():
     # document's top level under the title (h2); the 12 pt and 10 pt sub-parts go below them.
     from collections import Counter
 
-    from reflow.analyze.layout import heading_levels
+    from reflow.analyze.headings import heading_levels
     w4 = Counter({(24.0, True): 1, (14.0, True): 3, (12.0, True): 2, (10.0, True): 2})
     levels = heading_levels(w4)
     assert levels[(14.0, True)] == 2
@@ -609,7 +612,7 @@ def test_a_numbered_title_in_capitals_a_size_under_the_body_is_a_heading():
 
 
 def test_index_letters_take_the_level_below_the_index_heading_capped_at_3():
-    from reflow.analyze.layout import fix_heading_levels
+    from reflow.analyze.headings import fix_heading_levels
     from reflow.model import Node, Role
     # the index letters share the entries' style (h5) in the document-wide ranking
     nodes = [Node(Role.H2, page=1, text="Rights"), Node(Role.H3, page=1, text="Help"),
@@ -621,7 +624,7 @@ def test_index_letters_take_the_level_below_the_index_heading_capped_at_3():
 
 
 def test_a_single_letter_heading_without_an_index_marker_keeps_the_stack_level():
-    from reflow.analyze.layout import fix_heading_levels
+    from reflow.analyze.headings import fix_heading_levels
     from reflow.model import Node, Role
     nodes = [Node(Role.H2, page=1, text="Index"), Node(Role.H4, page=1, text="B")]
     fix_heading_levels(nodes)
