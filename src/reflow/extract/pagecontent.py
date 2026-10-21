@@ -25,7 +25,8 @@ from reflow.model import BBox
 
 # The saved pages depend on this module and what it imports, nothing else.
 CACHE_ENTRIES = ("reflow.extract.pagecontent",)
-PAGES_PER_WORKER = 12
+PAGES_PER_WORKER = 12        # a pool made here costs a process start per worker
+PAGES_PER_POOL_WORKER = 2    # the conversion's pool is running already
 MAX_WORKERS = 8
 
 type Word = tuple[str, float, float, float, float]   # text, x0, x1, top, bottom
@@ -101,8 +102,9 @@ def read_contents(pdf: Path, numbers: list[int], jobs: int | None,
                   executor: Executor | None = None, words: bool = False):
     """(page, content) for each page in `numbers`, in order: parsed serially, on the caller's
     `executor`, or on a spawn pool made here when there is none."""
+    per_worker = PAGES_PER_POOL_WORKER if executor is not None else PAGES_PER_WORKER
     workers = min(jobs if jobs else MAX_WORKERS, MAX_WORKERS, os.cpu_count() or 1,
-                  -(-len(numbers) // PAGES_PER_WORKER))
+                  -(-len(numbers) // per_worker))
     if workers <= 1:
         yield from read_pages(pdf, numbers, words).items()
         return
@@ -138,6 +140,12 @@ class PageReader:
             self._tried.update((n, words) for n in missing)
             self._pages.update(self._load_or_read(missing, words))
         return {n: self._pages[n] for n in wanted if n in self._pages}
+
+    def seed(self, contents: dict[int, PageContent]) -> None:
+        """Keep pages parsed elsewhere (the table finder's parse of a page), so `get` does not
+        parse them again. A page seeded without words is read again if words are asked for."""
+        for n, content in contents.items():
+            self._pages.setdefault(n, content)
 
     def _load_or_read(self, numbers: list[int], words: bool) -> dict[int, PageContent]:
         if self.stage is None:

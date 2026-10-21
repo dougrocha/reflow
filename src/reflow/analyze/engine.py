@@ -42,13 +42,25 @@ def _extract(run: Run) -> tuple[list[PageContent], dict[int, list[TableData]]]:
             from reflow import stagecache
             if (hit := stagecache.load_extract(root, run.pdf, run.ocr.runner, run.ocr.done)):
                 tick(len(run.doc.pages))
-                return hit
+                return _hand_over_parse(run, hit)
         result = extract_document(run.working, len(run.doc.pages), jobs=run.workers.jobs,
                                   chunk_pages=run.options.chunk_pages,
                                   executor=run.workers.pool, on_pages=tick)
         if root is not None:
             stagecache.save_extract(root, run.pdf, run.ocr.runner, run.ocr.done, result)
-        return result
+        return _hand_over_parse(run, result)
+
+
+def _hand_over_parse(run: Run, result: tuple[list[PageContent], dict[int, list[TableData]]]
+                     ) -> tuple[list[PageContent], dict[int, list[TableData]]]:
+    """The pages pdfplumber parsed to find ruled tables go to the conversion's PageReader, for
+    the tag tree and the links, and come off the pages."""
+    from reflow.extract.pagecontent import reader_for
+    pages, _ = result
+    reader_for(run).seed({p.number: p.plumber for p in pages if p.plumber is not None})
+    for p in pages:
+        p.plumber = None
+    return result
 
 
 def _heuristic(run: Run) -> tuple[list[Node], Backbone]:
