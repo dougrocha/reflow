@@ -187,6 +187,10 @@ Only if editing/annotation features are added later: consider **PDFium-in-WASM**
 | Memory after scrolling the full document | < 300 MB |
 | TOC/search jump to any page | < 1 s |
 
+The viewer's first load (document, scripts, styles, manifest and first chunk, compressed) has a
+soft target of 200 KB: `bun run a11y` warns over it (and early, above 180 KB) but does not fail.
+The shell + first-chunk HTML transfer above stays a hard limit.
+
 ## 7. Checks
 
 ### Source checks (Phase 1, on the original PDF)

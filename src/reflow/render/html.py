@@ -88,6 +88,14 @@ def _ordered_attrs(markers: list[str]) -> str:
     return ""
 
 
+# Authoring-tool defaults that say nothing about the field: "Text1", "Text Field 3",
+# "undefined_2", "Check Box1", "fill_4", "Field12", a bare number.
+_JUNK_FIELD_NAME = re.compile(
+    r"^(?:(?:text(?: ?field| ?box)?|check ?box|checkbox|radio(?: ?button)?|button|"
+    r"combo(?: ?box)?|list(?: ?box)?|dropdown|drop down|undefined|fill|field|f)"
+    r" ?\d*(?: \d+)?|\d+)$", re.I)
+
+
 @dataclass
 class Chunk:
     number: int
@@ -445,14 +453,28 @@ class NodeRenderer:
         return (f'<div class="table-wrap" role="region" aria-label="{escape(label[:120])}"'
                 f'><table id="{anchor(node)}" data-node="{escape(node.id)}">{cap}{head}{body}</table></div>')
 
+    def _field_name(self, node: Node) -> str:
+        """The accessible name of a control with no tooltip, printed label or cell header: its
+        PDF field name (last segment, without index brackets), else a generic one. The review
+        queue still flags the field; this only keeps the control from being unnamed."""
+        raw = str(node.attrs.get("name") or "")
+        segment = next((s for s in reversed(raw.split(".")) if re.sub(r"\[\d+\]$", "", s)), "")
+        words = re.sub(r"[_\-\s]+", " ", re.sub(r"\[\d+\]$", "", segment)).strip()
+        if words and not _JUNK_FIELD_NAME.match(words):
+            return words[:160]
+        kind = node.attrs.get("kind")
+        what = {"checkbox": "Checkbox", "radio": "Option"}.get(kind, "Form field")
+        return f"{what} on page {self.labels.get(node.page or 0, node.page)}"
+
     def _field(self, node: Node) -> str:
         """A form control and its label. Typing is for reading along only: nothing is submitted
         (there is no <form>), and ids are the page and annotation index, unique per document."""
         a = node.attrs
         kind, fid = a.get("kind"), str(a.get("fid"))
         attrs = [f'id="{escape(fid)}"', f'data-node="{escape(node.id)}"']
-        if a.get("aria"):
-            attrs.append(f'aria-label="{escape(a["aria"])}"')
+        name = a.get("aria") or ("" if node.text else self._field_name(node))
+        if name:
+            attrs.append(f'aria-label="{escape(name)}"')
         tip = a.get("tooltip")
         if tip and tip != a.get("aria"):
             attrs.append(f'title="{escape(tip)}"')

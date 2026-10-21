@@ -2,6 +2,8 @@ import hashlib
 import json
 import re
 
+import pytest
+
 from reflow.analyze.review import queue
 from reflow.model import Document, Node, PageInfo, Role
 from reflow.render import html as render
@@ -633,3 +635,42 @@ def test_manifest_marks_the_size_encoding(tmp_path):
     manifest = json.loads((tmp_path / "manifest.json").read_text())
     assert manifest["textBase"] == render.TEXT_SIZE_BASE
     assert len(manifest["text"]) == 1
+
+
+def field_html(tmp_path, **attrs):
+    attrs.setdefault("kind", "text")
+    attrs.setdefault("fid", "f1-0")
+    text = attrs.pop("text", None)
+    doc = doc_with([Node(Role.FIELD, page=1, text=text, attrs=attrs)])
+    return write(tmp_path, doc)[1] + (tmp_path / "chunks/0001.html").read_text()
+
+
+def test_a_field_with_no_label_is_named_from_its_pdf_field_name(tmp_path):
+    out = field_html(tmp_path, name="topmostSubform[0].Page1[0].Patient_Name[0]", label="none")
+    assert re.search(r'<input type="text"[^>]*aria-label="Patient Name"', out)
+
+
+def test_unnamed_checkboxes_and_fields_get_a_generic_accessible_name(tmp_path):
+    out = field_html(tmp_path, kind="checkbox", name="", label="none")
+    assert re.search(r'<input type="checkbox"[^>]*aria-label="Checkbox on page 1"', out)
+
+
+def test_a_field_with_a_printed_label_or_tooltip_keeps_its_own_name(tmp_path):
+    printed = field_html(tmp_path / "a", name="Text1", text="Last name", label="printed") \
+        if (tmp_path / "a").mkdir() is None else ""
+    assert '<label for="f1-0"' in printed and "aria-label" not in printed.split("<label")[0] + \
+        printed.split("</label>")[1].split("</div>")[0]
+    tip = field_html(tmp_path / "b", name="Text1", aria="Date of birth", tooltip="Date of birth",
+                     label="tooltip") if (tmp_path / "b").mkdir() is None else ""
+    assert 'aria-label="Date of birth"' in tip and "Text1" not in tip
+
+
+@pytest.mark.parametrize("name", ["Text1", "Text Field 3", "undefined", "undefined_2",
+                                  "Check Box1", "fill_4", "Field12", "7",
+                                  "topmostSubform[0].Page1[0].Text1[0]"])
+@pytest.mark.parametrize("kind,generic", [("text", "Form field on page 1"),
+                                          ("checkbox", "Checkbox on page 1"),
+                                          ("radio", "Option on page 1")])
+def test_junk_pdf_field_names_fall_back_to_a_generic_name(tmp_path, name, kind, generic):
+    out = field_html(tmp_path, kind=kind, name=name, label="none")
+    assert f'aria-label="{generic}"' in out
