@@ -13,7 +13,7 @@ Sidecar shape (one file per page; keys short, like the manifest):
                 "attrs": {only the keys the inspector shows: why, method, rows, columns,
                           header_rows, needs, warn, alt, label, marker, level},
                 "facts": [...]}],                       # every node with a bbox on the page
-     "sections": [{"id": <section heading id>, "level": 2, "bbox": [...]}],  
+     "sections": [{"id": <section heading id>, "level": 2, "bbox": [...]}],
      "labels": {fact code: review label, for the codes this page's facts use},
      "review": [item ids on the page]}
 
