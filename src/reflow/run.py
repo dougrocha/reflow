@@ -71,6 +71,11 @@ class Options:
     device: str = "auto"               # resolved to a concrete device when a model needs one
     alt_text: str = "none"
     assist: str = "none"
+    # Opt-in AI choice of which printed caption labels a form field the rules could not name
+    # (analyze.label_assist). Sends page crops to a remote model: off by default.
+    assist_labels: bool = False
+    assist_labels_model: str = "claude-haiku-5-5"   # label_assist.DEFAULT_MODEL
+    assist_labels_max_calls: int = 25               # uncached questions asked per document
     ocr: str = "auto"                  # ingest.ocr.OCR_MODES; prepare acts on it from U18b
     allow_restricted: bool = False     # prepare acts on it from U18b
     chunk_pages: int | None = CHUNK_PAGES
@@ -84,6 +89,8 @@ class Options:
             raise ValueError(f"unknown alt-text provider: {self.alt_text!r} (use none or local)")
         if self.assist not in ("none", "local"):
             raise ValueError(f"unknown assist provider: {self.assist!r} (use none or local)")
+        if self.assist_labels_max_calls < 0 or not self.assist_labels_model.strip():
+            raise ValueError("assist_labels_model must be set and assist_labels_max_calls >= 0")
         if self.engine not in ENGINES:
             raise ValueError(f"unknown engine: {self.engine!r} (use {', '.join(ENGINES)})")
         if self.device not in DEVICES:
