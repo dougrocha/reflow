@@ -646,11 +646,23 @@ def inline_count(chunks: list[Chunk]) -> int:
 
 
 def toc_entries(doc: Document, chunks: list[Chunk]) -> list[dict]:
+    """The contents: the headings, or, when the PDF's bookmarks name them (root attrs
+    "toc" == "bookmarks", set by analyze.evidence.outline_toc), the bookmarked headings
+    with the bookmarks' titles, nested as the bookmarks nest (their top level is level 2,
+    under the title)."""
     chunk_of = {p: c for c in chunks for p in c.pages}
-    return [{"level": HEADINGS[n.role], "text": n.text, "id": anchor(n), "page": n.page,
-             "href": f"{chunk_of[n.page].href}#{anchor(n)}"}
-            for n in doc.flow()
-            if n.role in HEADINGS and n.role != Role.H1 and n.page in chunk_of]
+    outline = doc.root.attrs.get("toc") == "bookmarks"
+    entries = []
+    for n in doc.flow():
+        if n.role not in HEADINGS or n.role == Role.H1 or n.page not in chunk_of:
+            continue
+        mark = n.attrs.get("outline") if outline else None
+        if outline and not mark:
+            continue
+        entries.append({"level": min(mark["level"] + 1, 6) if mark else HEADINGS[n.role],
+                        "text": mark["title"] if mark else n.text, "id": anchor(n),
+                        "page": n.page, "href": f"{chunk_of[n.page].href}#{anchor(n)}"})
+    return entries
 
 
 def _lines(node: Node) -> int:
