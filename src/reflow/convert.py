@@ -27,6 +27,7 @@ from reflow.analyze import (
     prefetch,
     review,
     structure,
+    structure_assist,
 )
 from reflow.analyze.enrich import Described, make_provider
 from reflow.extract.parallel import make_pool
@@ -69,6 +70,9 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
             order_evidence.apply(                       # pages whose tag-tree or Docling order disagrees (#58)
                 run, docling=backbone.routing.docling if backbone.routing else ())
             structure.finish(run, backbone)             # structure facts, row headers, labels, ids
+            if opts.assist_structure:                   # opt-in, remote: heading, label or value
+                structure_assist.run_pass(run, label_provider or label_assist.make_provider(
+                    opts.assist_labels_provider, opts.assist_labels_model))
             if opts.assist_labels:                      # opt-in, remote: which caption labels a field
                 label_assist.run_pass(run, label_provider or label_assist.make_provider(
                     opts.assist_labels_provider, opts.assist_labels_model))
@@ -116,6 +120,7 @@ class Summary:
     alt_text_errors: list[str]
     assist: dict[str, int | str] = field(default_factory=dict)
     label_assist: dict[str, int | str] = field(default_factory=dict)   # meta["label_assist"]
+    structure_assist: dict[str, int | str] = field(default_factory=dict)   # meta["structure_assist"]
     seconds: dict[str, float] = field(default_factory=dict)
     device: str = ""               # the device models ran on; "" when no model ran
     device_notes: list[str] = field(default_factory=list)   # fallbacks and slow-on-CPU warnings
@@ -151,6 +156,7 @@ class Summary:
             alt_text={"provider": figures.provider, **figures.stats},
             alt_text_errors=list(figures.errors), assist=dict(doc.meta.get("ai_assist", {})),
             label_assist=dict(doc.meta.get("label_assist", {})),
+            structure_assist=dict(doc.meta.get("structure_assist", {})),
             seconds=dict(run.seconds),
             srcset_cutoff=(run.options.srcset_max_pages
                            if run.options.page_images
