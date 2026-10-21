@@ -178,5 +178,6 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         return
     skip = pytest.mark.skip(reason="quick mode: calibration counts whole documents")
     for item in items:
-        if "test_calibration" in item.nodeid:
+        # The queue-size cap still runs, over the documents quick mode converts whole.
+        if "test_calibration" in item.nodeid and "test_queue_stays_usable" not in item.nodeid:
             item.add_marker(skip)

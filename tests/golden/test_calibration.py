@@ -12,7 +12,7 @@ import json
 
 import pytest
 
-from corpus import Corpus, load_specs
+from corpus import Corpus, converted_whole, load_specs, quick_mode
 
 pytestmark = pytest.mark.golden
 
@@ -24,11 +24,27 @@ MAX_ITEM_SHARE = 0.05
 
 
 @pytest.fixture(scope="module")
-def corpus() -> Corpus:
+def corpus(request: pytest.FixtureRequest) -> Corpus:
     c = Corpus()
-    wanted = {doc for doc, _, _ in _xfail_pages()} | set(MIN_ITEMS)
-    c.prepare(sorted(wanted))
+    covered = _calibrated_docs()
+    if quick_mode():
+        skipped = sorted(_all_docs() - set(covered))
+        reporter = request.config.pluginmanager.get_plugin("terminalreporter")
+        if reporter:
+            reporter.write_line(f"\nquick mode, queue covered: {', '.join(covered)}")
+            reporter.write_line(f"quick mode, queue skipped (excerpted): {', '.join(skipped)}")
+    c.prepare(covered)
     return c
+
+
+def _all_docs() -> set[str]:
+    return {doc for doc, _, _ in _xfail_pages()} | set(MIN_ITEMS)
+
+
+def _calibrated_docs() -> list[str]:
+    """Every document the calibration measures. In quick mode only the ones it converts whole:
+    an excerpt's node and item counts say nothing about the whole document's queue."""
+    return sorted(d for d in _all_docs() if not quick_mode() or converted_whole(d))
 
 
 def _review(corpus: Corpus, slug: str) -> list[dict]:
@@ -71,7 +87,8 @@ def test_queue_stays_usable(corpus: Corpus) -> None:
     legitimately review-worthy, so neither belongs in the capped item count. OCR nodes
     also leave the denominator so they cannot dilute born-digital false positives."""
     over = []
-    for slug in sorted({doc for doc, _, _ in _xfail_pages()} | set(MIN_ITEMS)):
+    covered = _calibrated_docs()
+    for slug in covered:
         doc = json.loads((corpus.doc(slug).out_dir / "document.json").read_text(encoding="utf-8"))
         # OCR provenance is recorded on the page; extracted nodes may still say heuristic.
         # A "mixed" page is a scan that already carried an OCR text layer (naca).
