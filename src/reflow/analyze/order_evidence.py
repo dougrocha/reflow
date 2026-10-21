@@ -39,7 +39,6 @@ will fold these comparisons into the same pass as role and attribute evidence; u
 
 from __future__ import annotations
 
-import logging
 import math
 import re
 import unicodedata
@@ -63,17 +62,11 @@ MIN_MATCHED = 6
 MATCH_SHARE = 0.5
 # Words of a block looked up inside a witness block to place it within that block.
 ANCHOR_WORDS = 3
-# Documents longer than this skip the tag-tree read (pdfplumber costs about 0.4 s a dense
-# page); the shared tag read of phase-next U20 lifts the limit.
-MAX_TAG_PAGES = 300
-
 # Wrappers: opened, not compared as a block.
 HEURISTIC_WRAPPERS = frozenset({Role.LIST, Role.TABLE, Role.TR, Role.GROUP, Role.SECTION})
 TAG_WRAPPERS = frozenset({"/Document", "/Part", "/Art", "/Sect", "/Div", "/NonStruct",
                           "/L", "/Table", "/THead", "/TBody", "/TFoot", "/TR", "/TOC",
                           "/TOCI", "/BlockQuote", "/Index"})
-
-log = logging.getLogger(__name__)
 
 _WORD = re.compile(r"\w+")
 
@@ -314,21 +307,14 @@ def apply(run: Run, docling: Sequence[Node] = (),
     """Compare the tree's reading order with the tag tree's and, when the hybrid engine
     already ran it, Docling's (pending: convert.py passes none yet); flag the pages that disagree. Docling is never run for this.
 
-    `tags` is a tag read the caller already has (U20 shares one); otherwise the tag tree is
-    read here (TagWitness.open is not called during a run yet, so there is no parsed read to
-    reuse), on the run's workers, unless the document is longer than MAX_TAG_PAGES."""
+    `tags` is a tag read the caller already has; otherwise the run's shared read is used
+    (reflow.extract.tags.shared_tags: made once for the whole conversion, capped at
+    MAX_TAG_PAGES, a failure recorded as an "order-unchecked" fact)."""
     doc = run.doc
     verdicts: list[OrderAgreement] = []
-    if tags is None and len(doc.pages) <= MAX_TAG_PAGES:
-        from reflow.extract.tags import read_tags
-        try:
-            tags = read_tags(run.working, jobs=run.workers.jobs, executor=run.workers.pool)
-        except Exception as error:  # optional evidence: any read failure leaves the order unchecked
-            detail = f"{type(error).__name__}: {error}"
-            log.warning("reading-order check skipped, tag tree unreadable: %s", detail)
-            doc.root.facts.append(Fact("order-unchecked", Source.TAGS,
-                                       f"The tag tree could not be read ({detail})"))
-            tags = None
+    if tags is None:
+        from reflow.extract.tags import shared_tags
+        tags = shared_tags(run)
     if tags:
         verdicts += compare_tags(doc, tags)
     if docling:

@@ -203,9 +203,11 @@ def _number(arr: pikepdf.Array, i: int) -> float | None:
 
 
 class LinkWitness:
-    """Links as claims with role None and attrs {"href": target, "words": words}; `fuse`
-    maps the words to offsets in the matched node's text and appends a Span."""
+    """Links as claims with role None and attrs {"href": target, "words": words}. `attach`
+    (called by evidence.witness) maps the words to offsets in the host node's text and
+    appends a Span; `fuse` is not given this witness."""
     source = Source.TAGS
+    name = "link annotations"
 
     def __init__(self, links: dict[int, list[Link]]):
         self._links = links

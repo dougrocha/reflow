@@ -23,6 +23,7 @@ read_tags parses pages on up to MAX_WORKERS spawned processes for a long documen
 
 from __future__ import annotations
 
+import logging
 import multiprocessing
 import os
 from collections import defaultdict
@@ -35,7 +36,7 @@ import pikepdf
 
 from reflow.analyze import geometry
 from reflow.analyze.evidence import Claim, PageClaims
-from reflow.model import BBox, Role, Source
+from reflow.model import BBox, Fact, Role, Source
 
 TRUSTED_SHARE = 0.8
 # Standard structure types → model roles. Anything else maps to None (order only).
@@ -460,6 +461,36 @@ def _heading_role(level: int) -> Role:
     return _HEADING_ROLES[min(max(level, 1), 6) - 1]
 
 
+# Documents longer than this skip the tag-tree read (pdfplumber costs about 0.4 s a dense page).
+MAX_TAG_PAGES = 300
+
+_log = logging.getLogger(__name__)
+
+
+def shared_tags(run) -> dict[int, TagPage]:
+    """The run's tag read: made once, bounded and failure-safe, then reused by every pass
+    (evidence.witness for facts and fills, order_evidence.apply for the reading order).
+
+    {} for an untagged PDF, a document over MAX_TAG_PAGES, or a read that failed; a failure
+    leaves an "order-unchecked" fact on the root and a log line, and never aborts the
+    conversion. The result is kept in `run.cache` ("tags")."""
+    cache = run.cache
+    if "tags" not in cache:
+        tags: dict[int, TagPage] = {}
+        if len(run.doc.pages) <= MAX_TAG_PAGES:
+            try:
+                tags = read_tags(run.working, jobs=run.workers.jobs, executor=run.workers.pool)
+            except Exception as error:  # optional evidence: any failure leaves the tags unread
+                detail = f"{type(error).__name__}: {error}"
+                _log.warning("tag tree unreadable, structure and reading-order checks "
+                             "skipped: %s", detail)
+                run.doc.root.facts.append(Fact(
+                    "order-unchecked", Source.TAGS,
+                    f"The tag tree could not be read ({detail})"))
+        cache["tags"] = tags
+    return cache["tags"]
+
+
 class TagWitness:
     """The tag tree as a Witness: one Claim per element with a role or with content, in
     tree order (which is the author's reading order).
@@ -469,6 +500,7 @@ class TagWitness:
     only when it holds text itself and no ancestor was claimed, so a /Span inside a /P adds
     nothing but a bare /Div paragraph or a /Formula still counts."""
     source = Source.TAGS
+    name = "tag tree"
 
     def __init__(self, tags: dict[int, TagPage]):
         self._tags = tags
@@ -527,6 +559,7 @@ class BookmarkWitness:
     A claim needs a box: the page's full width (Bookmark.width, 612 when unknown) and the
     band [top - 2, top + 14]. A bookmark without a destination y is skipped."""
     source = Source.TAGS
+    name = "bookmarks"
     MIN_BOOKMARKS = 3
     RESOLVED_SHARE = 0.8
 

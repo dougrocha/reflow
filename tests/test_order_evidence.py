@@ -84,7 +84,7 @@ def run_with(tmp_path, monkeypatch, exc=None):
     monkeypatch.setattr(tags, "read_tags", boom)
     doc = Document(root=Node(Role.DOC), pages=[PageInfo(number=1, width=100, height=100)])
     workers = SimpleNamespace(jobs=1, pool=None)
-    return SimpleNamespace(doc=doc, working=tmp_path / "w.pdf", workers=workers), logging
+    return SimpleNamespace(doc=doc, working=tmp_path / "w.pdf", workers=workers, cache={}), logging
 
 
 def test_failing_tag_read_does_not_break_apply(tmp_path, monkeypatch, caplog):
@@ -92,7 +92,7 @@ def test_failing_tag_read_does_not_break_apply(tmp_path, monkeypatch, caplog):
     assert oe.apply(run) == []
     fact = run.doc.root.facts[0]
     assert fact.code == "order-unchecked" and "worker pool died" in fact.detail
-    assert "reading-order check skipped" in caplog.text
+    assert "tag tree unreadable" in caplog.text
 
 
 def wide(text, top=0.0, bottom=1000.0):
