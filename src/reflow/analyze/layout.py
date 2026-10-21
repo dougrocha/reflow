@@ -13,9 +13,10 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Sequence
+from concurrent.futures import Executor
 from dataclasses import dataclass, field, replace
 
-from reflow.analyze import geometry
+from reflow.analyze import geometry, pageplan
 from reflow.analyze.artifacts import artifact_reasons
 from reflow.analyze.blocks import Block, address_lines, wrap_offsets
 from reflow.analyze.breaks import attach_continued, link_pages, make_blocks
@@ -215,18 +216,26 @@ class _Document:
 
 def analyze(pages: list[PageContent],
             tables: dict[int, list[TableData]] | None = None,
-            info: dict | None = None, trace: dict | None = None) -> list[Node]:
+            info: dict | None = None, trace: dict | None = None,
+            executor: Executor | None = None, jobs: int = 1) -> list[Node]:
     """Turn extracted pages into content nodes in reading order (artifacts included).
     `tables` (from reflow.extract.tables) replaces the text inside each table's box.
     If `info` is given, it's filled with the body size, the heading-style → level map,
     and per-page signals (reading-order split, figures, tables, blocks, short blocks)
     for callers that route hard pages elsewhere (reflow.analyze.hybrid). If `trace` is
     given, it's filled with what each step saw: every line of each page, why it was dropped
-    if it was, the reading-order split and its gutters, and the figure boxes."""
+    if it was, the reading-order split and its gutters, and the figure boxes.
+    With an `executor` (a process pool of `jobs` workers) the per-page planning runs there; the
+    nodes are the same as without one (reflow.analyze.pageplan)."""
     tables = tables or {}
-    doc = _prepare(pages)
+    pooled = executor if executor is not None and info is None and len(pages) >= pageplan.MIN_PAGES else None
+    doc = _prepare(pages, pooled, jobs)
     # First pass: a context per page, so heading styles can be ranked across the document.
-    contexts = [_plan_page(page, doc, tables.get(page.number, []), info, trace) for page in pages]
+    if pooled is not None:
+        contexts = pageplan.plan_pages(pages, tables, doc, trace, pooled, jobs)
+    else:
+        contexts = [_plan_page(page, doc, tables.get(page.number, []), info, trace)
+                    for page in pages]
     link_pages(contexts)
     continue_roman_items(contexts)
     promote_legal_labels(contexts)
@@ -240,7 +249,8 @@ def analyze(pages: list[PageContent],
     return nodes
 
 
-def _prepare(pages: list[PageContent]) -> _Document:
+def _prepare(pages: list[PageContent], executor: Executor | None = None,
+             jobs: int = 1) -> _Document:
     """Clean the text layer and find what is shared across pages: the body size, the running
     artifacts, the icon legend, and the document's hanging indents."""
     # Map PUA bullets to the bullets they show before anything reads the text. Other PUA
@@ -258,6 +268,9 @@ def _prepare(pages: list[PageContent]) -> _Document:
     body = body_size(pages)
     reasons = artifact_reasons(pages, body)
     doc = _Document(body, reasons, set(reasons), find_legend(pages))
+    if executor is not None:
+        doc.offsets += pageplan.offsets_of(pages, reasons, body, executor, jobs)
+        return doc
     for page in pages:
         lines = [l for l in page.lines if id(l) not in doc.artifacts and not l.rotated]
         doc.offsets += wrap_offsets(xy_cut(merge_list_markers(lines), body * 1.2)[0])
@@ -318,8 +331,9 @@ def _plan_page(page: PageContent, doc: _Document, page_tables: list[TableData],
     blocks = join_wrapped_headings(blocks, doc.body, form)
     for b in blocks:  # a notice in the bottom margin is not the heading of what follows on the next page
         b.foot = len(b.lines) == 1 and b.bbox[3] > FOOT_MARGIN * page.height
+    held = [l for l in kept if id(l) in unheld]
     ctx = PageContext(page, blocks, figures, page_tables, columns, fig_why, fig_labels, form,
-                      plan, {id(l) for l in kept if id(l) in unheld}, turned)
+                      plan, {id(l) for l in held}, turned, held)
     _record(ctx, content, doc, chart_grids, unheld, info, trace)
     doc.styles.update(s for b in blocks if (s := heading_style(b, doc.body, blocks, form)))
     return ctx

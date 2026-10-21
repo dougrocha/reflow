@@ -506,8 +506,9 @@ def describe(run: Run, provider: Provider) -> Described:
     nodes = [n for n in run.doc.root.walk() if n.role == Role.FIGURE and n.bbox]
     names = [(n.page, n.bbox, f"p{n.page:04d}-{i}.webp") for i, n in enumerate(nodes)]
     out = run.stage / FIGURES_DIR
-    with run.step("figures"), run.workers.pdfium:
-        sizes = render_figures(run.working, names, out) if names else {}
+    with run.step("figures"):
+        sizes = render_figures(run.working, names, out, executor=run.workers.pool,
+                               jobs=run.workers.jobs, lock=run.workers.pdfium) if names else {}
     files: Figures = {n.id: (name, *sizes[name]) for n, (_, _, name) in zip(nodes, names)}
     label = f"Describing figures ({provider.name})"
     with run.step("alt_text"):

@@ -29,3 +29,4 @@ class PageContext:
     plan: FormPlan | None = None  # set on pages with form widgets
     guarded: set[int] = field(default_factory=set)  # id() of lines the table text-loss guard kept
     label_turned: set[int] = field(default_factory=set)  # id() of rotated lines figures keep as labels
+    guarded_lines: list[Line] = field(default_factory=list)  # the lines `guarded` holds, so they can cross a process boundary
