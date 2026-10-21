@@ -1,0 +1,70 @@
+"""The structure-assist evaluation (scripts/eval_structure_assist.py), its hand-labelled lines and
+the committed cache of real model answers. Nothing here calls a model."""
+
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+from reflow.analyze import structure_assist as sa
+from reflow.convert import convert
+
+ROOT = Path(__file__).parent.parent
+spec = importlib.util.spec_from_file_location("eval_structure_assist", ROOT / "scripts/eval_structure_assist.py")
+ev = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = ev
+spec.loader.exec_module(ev)
+
+FORM = "az-ma-appeals-form-2026"
+PDF = ev.source_pdf(json.loads(ev.LABELS.read_text())["forms"][FORM]["pdf"])
+needs_pdf = pytest.mark.skipif(not PDF.exists(), reason="sample missing")
+
+
+def test_the_labelled_lines_are_well_formed():
+    forms = json.loads(ev.LABELS.read_text())["forms"]
+    assert len(forms) >= 6 and any(name.startswith("az-") for name in forms)
+    lines = [line for entry in forms.values() for line in entry["lines"]]
+    assert len(lines) >= 30
+    assert {line["kind"] for line in lines} == {"heading", "label", "value"}
+    for line in lines:
+        assert line["text"] and line["page"] >= 1 and len(line["at"]) == 2
+
+
+def test_the_committed_cache_holds_only_recorded_structure_answers():
+    cache = json.loads(ev.CACHE.read_text())
+    assert cache
+    for entry in cache.values():
+        assert entry["kind"] == "structure" and entry["model"] == ev.label_assist.DEFAULT_MODEL
+        assert entry["prompt_version"] == sa.STRUCTURE_PROMPT_VERSION
+        assert entry["answer"] in sa.KINDS
+
+
+@needs_pdf
+def test_replaying_the_committed_cache_beats_the_rules_and_calls_nothing():
+    rows = ev.evaluate(forms={FORM})
+    assert len(rows) == 7 and all(r.found for r in rows)
+    assert sum(r.assisted for r in rows) > sum(r.rules for r in rows)
+    assert all(r.cached for r in rows)
+    assert "rules + cached assist" in ev.report(rows, ev.label_assist.DEFAULT_MODEL)
+
+
+@needs_pdf
+def test_convert_is_off_by_default_and_replays_the_cache_when_on(tmp_path):
+    off = convert(PDF, tmp_path / "off", page_images=False)
+    assert off.structure_assist == {} and "structure_assist" not in off.seconds
+    assert "structure-assisted" not in off.facts
+    out = tmp_path / "on"
+    out.mkdir()
+    (out / "ai-assist-cache.json").write_text(ev.CACHE.read_text())
+
+    class Refuse:
+        cache_id = ev.label_assist.DEFAULT_MODEL
+
+        def choose(self, *a):
+            raise AssertionError("a replayed answer must not call the provider")
+
+    on = convert(PDF, out, page_images=False, assist_structure=True, label_provider=Refuse())
+    assert on.structure_assist["calls"] == 0 and on.structure_assist["accepted"] > 0
+    assert on.facts["structure-assisted"] == on.structure_assist["accepted"]
