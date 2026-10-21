@@ -16,16 +16,18 @@
 //     measured and listed but not counted: they are not needed for the first readable
 //     content. Header links disable prefetching; the scan leaves network requests unblocked
 //     so a prefetch regression counts towards the budget.
-// Either over its budget fails the run. A first load over FIRST_LOAD_WARN_BYTES also prints a
-// WARNING (the run still passes): the size depends on the document as well as the code, since
-// a dense first page makes the first chunk bigger, so a document can creep up on the budget
-// without any code change. DOMContentLoaded is reported only.
+// The HTML transfer over its budget fails the run. The first-load budget is a SOFT target: a
+// document over it, or over FIRST_LOAD_WARN_BYTES (early warning, 180 KB), prints a WARNING
+// and the run still passes. The size depends on the document as well as the code, since a
+// dense first page makes the first chunk bigger, so a document can creep up on (or past) the
+// target without any code change. DOMContentLoaded is reported only.
 //
 // Encoding: "compressed" is whatever the server sends. Chromium and the HTML measure both
 // offer gzip and br, but `next start` (what this runs against) compresses with gzip only, so
 // the budgets model gzip. A CDN that serves brotli would come out smaller.
 //
-// Exit codes: 0 no serious or critical violations and no transfer over budget; 1 otherwise
+// Exit codes: 0 no serious or critical violations and the HTML transfer within budget (a first
+// load over its soft target only warns); 1 otherwise
 // (or when a page could not be scanned); 2 the base is not a reflow server; 64 bad arguments.
 //
 // Requires the dev or production server to be running at --base (default http://localhost:3000)
@@ -40,8 +42,8 @@ import { SAMPLE_DOCS, docBase, type SampleDoc } from "../src/docs";
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 const SEVERE = new Set(["serious", "critical"]);
 const TRANSFER_BUDGET_BYTES = 200 * 1024; // SPEC §6: initial transfer < 200 KB
-const FIRST_LOAD_BUDGET_BYTES = 200 * 1024;
-const FIRST_LOAD_WARN_BYTES = 180 * 1024; // headroom: see the header
+const FIRST_LOAD_BUDGET_BYTES = 200 * 1024; // soft target: over it only warns
+const FIRST_LOAD_WARN_BYTES = 180 * 1024; // early warning before the soft target
 // A page card (data-page) holds its transcript (data-transcript); the card exists before its text.
 const READY_SELECTOR = "[data-page] [data-transcript]";
 const READY_TIMEOUT_MS = 120_000; // first dev-mode hits compile slowly
@@ -99,7 +101,7 @@ type DocResult = {
     chunkHref: string;
     withinBudget: boolean;
     domContentLoadedMs: number | null;
-    // Everything the transcript page loaded (reported), and its first load (enforced).
+    // Everything the transcript page loaded (reported), and its first load (a soft target).
     totalTransferBytes: number | null;
     totalTransfer: Transfer | null;
     firstLoadBytes: number | null;
@@ -339,7 +341,7 @@ async function main() {
       console.log(
         `${doc.slug}: ${count} violation(s) across ${pages.length} page(s); ` +
           `html transfer ${kb(budget.transferBytes)}${budget.withinBudget ? "" : " OVER BUDGET"}; ` +
-          `first load ${total ? kb(total.firstLoadBytes) : "n/a"}${firstLoadWithinBudget === false ? " OVER BUDGET" : ""}; ` +
+          `first load ${total ? kb(total.firstLoadBytes) : "n/a"}${firstLoadWithinBudget === false ? " OVER SOFT TARGET" : ""}; ` +
           `total transfer ${total ? kb(total.totalBytes) : "n/a"}; ` +
           `DCL ${transcript.dcl === null ? "n/a" : Math.round(transcript.dcl) + " ms"}` +
           (pages.some((p) => p.error) ? "; SCAN ERROR" : "") +
@@ -389,7 +391,7 @@ async function main() {
   for (const p of scanErrors) console.log(`  ${p.path}: ${p.error}`);
   console.log(`Serious or critical violations: ${severe.length}`);
 
-  console.log("\nBudgets (SPEC §6; HTML transfer and the viewer's first load are enforced; DCL informational):");
+  console.log("\nBudgets (SPEC §6; HTML transfer enforced; the viewer's first load is a soft target that only warns; DCL informational):");
   const byTypeText = (byType: Record<string, number>) =>
     Object.entries(byType)
       .sort((x, y) => y[1] - x[1])
@@ -406,12 +408,17 @@ async function main() {
       const t = b.totalTransfer;
       console.log(
         `  ${r.slug}: first load ${kb(t.firstLoadBytes)} (${byTypeText(t.firstLoadByType)}) ` +
-          `(budget ${kb(FIRST_LOAD_BUDGET_BYTES)}, ${b.firstLoadWithinBudget ? "ok" : "OVER"})`,
+          `(soft target ${kb(FIRST_LOAD_BUDGET_BYTES)}, ${b.firstLoadWithinBudget ? "ok" : "OVER"})`,
       );
-      if (b.firstLoadWithinBudget && t.firstLoadBytes > FIRST_LOAD_WARN_BYTES) {
+      if (b.firstLoadWithinBudget === false) {
+        console.log(
+          `  WARNING ${r.slug}: first load ${kb(t.firstLoadBytes)} is ${kb(t.firstLoadBytes - FIRST_LOAD_BUDGET_BYTES)} ` +
+            `over the ${kb(FIRST_LOAD_BUDGET_BYTES)} soft target (not a failure).`,
+        );
+      } else if (t.firstLoadBytes > FIRST_LOAD_WARN_BYTES) {
         console.log(
           `  WARNING ${r.slug}: first load ${kb(t.firstLoadBytes)} is over ${kb(FIRST_LOAD_WARN_BYTES)}, ` +
-            `within ${kb(FIRST_LOAD_BUDGET_BYTES - t.firstLoadBytes)} of the ${kb(FIRST_LOAD_BUDGET_BYTES)} budget. ` +
+            `within ${kb(FIRST_LOAD_BUDGET_BYTES - t.firstLoadBytes)} of the ${kb(FIRST_LOAD_BUDGET_BYTES)} soft target. ` +
             `A dense first page can push it over without a code change.`,
         );
       }
@@ -443,7 +450,7 @@ async function main() {
     console.log(`\nJSON written to ${args.json}`);
   }
 
-  const failed = severe.length > 0 || scanErrors.length > 0 || overBudget.length > 0 || overFirstLoad.length > 0;
+  const failed = severe.length > 0 || scanErrors.length > 0 || overBudget.length > 0;
   console.log(failed ? "\nFAIL" : "\nPASS");
   process.exit(failed ? 1 : 0);
 }

@@ -35,6 +35,7 @@ LEGEND_GAP = 18.0
 GROUP_ROW_GAP = 24.0  # × box width: same-row checkboxes group when no further apart than this
 MAX_CELL_LABEL = 100  # a cell's text is a label up to this long; more is a paragraph
 MAX_LEFT_LABEL = 80  # a longer line to the left is a sentence about the row, not a label
+BELOW_GAP = 14  # a caption printed under its field sits this close (pt)
 MAX_ARIA = 160  # a tooltip longer than this is a paragraph, not a name
 OPTION_MARKER = re.compile(r"[\uf000-\uf8ff•◦▪▫●○■□‣⁃➢✓◆❖➔⇨]")
 
@@ -261,6 +262,18 @@ class _Planner:
                               for v in self.widgets)]
         if beside:
             return Claim([max(beside, key=lambda line: line.x1)], "nearby")
+        # Forms that print the caption under a rule ("Print first and last name"): the nearest
+        # line just below, starting within the field's width.
+        below = [line for line in self.lines if not line.rotated
+                 and 0 <= line.top - w.bbox[3] <= BELOW_GAP
+                 and w.bbox[0] - 6 <= line.x0 < w.bbox[2]
+                 and w.kind in ("text", "combo", "list")
+                 and any(c.isalpha() for c in line.text)
+                 and len(norm(line.text)) <= MAX_LEFT_LABEL
+                 and _cell_at(self.tables, _centre(line.bbox)) == self.place[w.index]
+                 and not self._near_other_widget(w, line)]
+        if below:
+            return Claim([min(below, key=lambda line: line.top)], "nearby")
         return None
 
     # -- groups ---------------------------------------------------------------------------
@@ -397,7 +410,10 @@ class _Planner:
             if on:
                 attrs[key] = True
         text = label.text if label is not None and bound else None
-        if tooltip:
+        if text and w.kind in ("radio", "checkbox") and bound:
+            # A group's members share one tooltip (the question); each is named by its option.
+            attrs["label"] = "printed"
+        elif tooltip:
             attrs["aria"], attrs["label"] = tooltip[:MAX_ARIA], "tooltip"
         elif text:
             attrs["label"] = "printed"
