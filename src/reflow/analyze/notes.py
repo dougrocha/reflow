@@ -43,9 +43,12 @@ def attach_footnotes(nodes: list[Node], pages: list[PageContent], body: float) -
     the end of its page's nodes, keeping the notes' order; the body node gets a "noteref"
     Span over the marker; the note's text loses its leading marker (attrs["marker"] has it)."""
     made = 0
+    all_feet = {page.number: _candidates([n for n in nodes if n.page == page.number], page, body)
+                for page in pages}
+    lettered = _letters_are_a_sequence({m for feet in all_feet.values() for _, m in feet})
     for page in pages:
         on_page = [n for n in nodes if n.page == page.number]
-        feet = _candidates(on_page, page, body)
+        feet = [(n, m) for n, m in all_feet[page.number] if lettered or not m.isalpha()]
         if not feet:
             continue
         refs = find_references(page, {marker for _, marker in feet})
@@ -54,13 +57,16 @@ def attach_footnotes(nodes: list[Node], pages: list[PageContent], body: float) -
                  for h in top.walk() if h.role in HOSTS and h.bbox and h.text]
         notes: list[Node] = []
         for note, marker in feet:
-            span = _place(note, marker, refs, page, hosts)
-            if span is None:
+            placed = _place(note, marker, refs, page, hosts)
+            if not placed:
                 continue
-            host, start, end = span
             _turn_into_note(note, marker)
-            host.spans.append(Span(start, end, "noteref", note.id))
-            host.spans.sort(key=lambda s: s.start)
+            for count, (host, start, end) in enumerate(placed, 1):
+                # The first reference targets the note's id; later ones "<id>#<n>".
+                target = note.id if count == 1 else f"{note.id}#{count}"
+                host.spans.append(Span(start, end, "noteref", target))
+                host.spans.sort(key=lambda s: s.start)
+            note.attrs["refs"] = len(placed)
             notes.append(note)
         if not notes:
             continue
@@ -111,10 +117,20 @@ def _inside(line, node: Node) -> bool:
     return x0 <= cx <= x1 and top <= cy <= bottom
 
 
+def _letters_are_a_sequence(markers: set[str]) -> bool:
+    """Whether the lettered foot paragraphs of the document form a run of consecutive letters
+    (a, b, c), as lettered notes do. A single raised letter is more likely an exponent or an
+    ordinal than a note, so letter markers are used only when the document's notes agree."""
+    letters = sorted(ord(m) for m in markers if len(m) == 1 and m.isalpha())
+    return len(letters) >= 2 and letters[-1] - letters[0] == len(letters) - 1
+
+
 def _place(note: Node, marker: str, refs, page: PageContent,
-           hosts: list[Node]) -> tuple[Node, int, int] | None:
-    """The host node and the offsets of the first reference to `marker` that sits above
-    the note and can be found in a node's text."""
+           hosts: list[Node]) -> list[tuple[Node, int, int]]:
+    """The host node and offsets of every reference to `marker` that sits above the note and
+    can be found in a node's text, in reading order. The spans found are claimed as they go
+    (a temporary span) so two references do not land on the same text."""
+    placed: list[tuple[Node, int, int]] = []
     for index, found, offset in refs:
         if found != marker:
             continue
@@ -126,21 +142,25 @@ def _place(note: Node, marker: str, refs, page: PageContent,
             continue
         inside = [h for h in hosts if _inside(line, h)]
         for host in sorted(inside, key=_area):
-            at = _find_free(host, context + marker, len(context))
+            at = _find_free(host, context + marker, len(context), placed)
             if at is not None:
                 start = at + len(context)
-                return host, start, start + len(marker)
-    return None
+                placed.append((host, start, start + len(marker)))
+                break
+    return placed
 
 
-def _find_free(host: Node, needle: str, tail: int) -> int | None:
+def _find_free(host: Node, needle: str, tail: int,
+               claimed: list[tuple[Node, int, int]] = ()) -> int | None:
     """The first place `needle` occurs in the host's text where no span covers the part from
     offset `tail` on (the marker; the context before it may sit next to another reference)."""
     text = host.text or ""
     at = text.find(needle)
     while at >= 0:
         start, end = at + tail, at + len(needle)
-        if not any(s.start < end and start < s.end for s in host.spans):
+        taken = [(s.start, s.end) for s in host.spans]
+        taken += [(a, b) for h, a, b in claimed if h is host]
+        if not any(a < end and start < b for a, b in taken):
             return at
         at = text.find(needle, at + 1)
     return None
