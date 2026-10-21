@@ -84,7 +84,15 @@ AssistLabelsOpt = Annotated[bool, typer.Option(
         "Code CLI and your login by default, or the Anthropic API) which printed caption labels each form "
         "field the rules could not name. Sends, per question, a PNG crop of the page around "
         "the field, the candidate captions' texts and boxes, and the field's PDF name and "
-        "tooltip: forms can hold personal data. See docs/label-assist.md.")]
+        "tooltip: forms can hold personal data. See docs/assist.md.")]
+AssistStructureOpt = Annotated[bool, typer.Option(
+    "--assist-structure", help="Off by default. Ask a remote model (same provider and model as "
+        "--assist-labels) whether each heading of a form that the rules are unsure of is really a "
+        "heading, a label or a value. Sends, per question, a PNG crop of the page around the "
+        "line, its text, box and neighbouring lines. See docs/assist.md.")]
+AssistStructureMaxCallsOpt = Annotated[int, typer.Option(
+    "--assist-structure-max-calls", min=0,
+    help="Most uncached questions asked per document by --assist-structure.")]
 AssistLabelsModelOpt = Annotated[str, typer.Option(
     "--assist-labels-model", help="Model for --assist-labels.")]
 AssistLabelsProviderOpt = Annotated[str, typer.Option(
@@ -162,6 +170,13 @@ def report(summary: Summary, out_dir: Path, console: Console, err: Console) -> N
         a = s.assist
         console.print(f"AI transcription ({a['provider']}): {a['drafted']} drafted, "
                       f"{a['cached']} from cache, {a['failed']} failed (see review.json)")
+    if s.structure_assist:
+        a = s.structure_assist
+        console.print(f"AI structure assist ({a['model']}): {a['accepted']} lines turned into "
+                      f"paragraphs, {a['confirmed']} headings kept, {a['none']} unsure, "
+                      f"{a['rejected']} rejected by the page, {a['cached']} from cache, "
+                      f"{a['calls']} calls, {a['failed']} failed, {a['skipped']} left to the rules "
+                      "(see review.json)")
     if s.label_assist:
         a = s.label_assist
         console.print(f"AI label assist ({a['model']}): {a['accepted']} captions chosen, "
@@ -190,6 +205,8 @@ def convert(
     alt_text: AltTextOpt = "none",
     assist: AssistOpt = "none",
     assist_labels: AssistLabelsOpt = False,
+    assist_structure: AssistStructureOpt = False,
+    assist_structure_max_calls: AssistStructureMaxCallsOpt = DEFAULT_LABEL_MAX_CALLS,
     assist_labels_model: AssistLabelsModelOpt = DEFAULT_LABEL_MODEL,
     assist_labels_provider: AssistLabelsProviderOpt = DEFAULT_LABEL_PROVIDER,
     assist_labels_max_calls: AssistLabelsMaxCallsOpt = DEFAULT_LABEL_MAX_CALLS,
@@ -212,6 +229,8 @@ def convert(
                                   srcset_max_pages=srcset_max_pages,
                                   engine=engine, device=device, alt_text=alt_text, assist=assist, ocr=ocr,
                                   assist_labels=assist_labels,
+                                  assist_structure=assist_structure,
+                                  assist_structure_max_calls=assist_structure_max_calls,
                                   assist_labels_model=assist_labels_model,
                                   assist_labels_provider=assist_labels_provider,
                                   assist_labels_max_calls=assist_labels_max_calls,

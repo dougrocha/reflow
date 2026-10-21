@@ -26,7 +26,7 @@ could not name or named by a guess, and only when the user turned it on (`--assi
   At most `max_calls` uncached questions are asked per document; the rest are left to the rules.
 
 What leaves the machine, per question and only for uncached ones, is listed in
-docs/label-assist.md: a PNG crop of the page around the control and its candidates, the
+docs/assist.md: a PNG crop of the page around the control and its candidates, the
 candidate texts with ids and boxes, the control's /T name and /TU tooltip, its box and the
 crop's box. Never the rest of the page, its other fields' values, or the PDF.
 
@@ -113,9 +113,19 @@ class Question:
     tooltip: str           # the PDF tooltip (/TU)
     candidates: tuple[Candidate, ...]
 
+    answer_key = "candidate"   # the one property of the structured reply
+
+    @property
+    def system_prompt(self) -> str:
+        return SYSTEM_PROMPT
+
     @property
     def choices(self) -> list[str]:
         return [c.id for c in self.candidates] + [NONE]
+
+    @property
+    def instruction(self) -> str:
+        return f"The candidate id you choose must be one of {', '.join(self.choices)}."
 
     def crop_box(self, page_size: tuple[float, float]) -> BBox:
         boxes = [self.bbox, *(c.bbox for c in self.candidates)]
@@ -138,8 +148,8 @@ class Question:
 
     def schema(self) -> dict:
         return {"type": "object",
-                "properties": {"candidate": {"type": "string", "enum": self.choices}},
-                "required": ["candidate"], "additionalProperties": False}
+                "properties": {self.answer_key: {"type": "string", "enum": self.choices}},
+                "required": [self.answer_key], "additionalProperties": False}
 
 
 class LabelProvider(Protocol):
@@ -179,7 +189,7 @@ class AnthropicLabelProvider:
             client = self._client or anthropic.Anthropic()
             self._client = client
             response = client.messages.create(
-                model=self.model, max_tokens=self.max_tokens, system=SYSTEM_PROMPT,
+                model=self.model, max_tokens=self.max_tokens, system=question.system_prompt,
                 output_config={"effort": "low",
                                "format": {"type": "json_schema", "schema": question.schema()}},
                 messages=[{"role": "user", "content": [
@@ -237,11 +247,11 @@ class ClaudeCliLabelProvider:
 
     def command(self, question: Question, directory: Path, image: Path, crop: BBox) -> list[str]:
         prompt = (f"Read the image file {image} (a crop of a PDF form page) with the Read tool, "
-                  "then answer the question below. The candidate id you choose must be one of "
-                  f"{', '.join(question.choices)}.\n\n" + question.prompt(crop))
+                  "then answer the question below. " + question.instruction + "\n\n"
+                  + question.prompt(crop))
         return [self._exe(), "-p", prompt, "--model", self.model, "--output-format", "json",
                 "--json-schema", json.dumps(question.schema()), "--tools", "Read",
-                "--add-dir", str(directory), "--system-prompt", SYSTEM_PROMPT,
+                "--add-dir", str(directory), "--system-prompt", question.system_prompt,
                 "--setting-sources", "", "--disable-slash-commands", "--strict-mcp-config",
                 "--no-session-persistence", "--effort", "low"]
 
@@ -296,9 +306,9 @@ def parse_answer(text: str, question: Question) -> str:
     """The candidate id (or "none") in a structured reply; anything else is an error."""
     try:
         data = json.loads(text)
-        answer = data["candidate"]
+        answer = data[question.answer_key]
     except (ValueError, KeyError, TypeError):
-        raise ProviderError("reply is not the {candidate} object") from None
+        raise ProviderError(f"reply is not the {{{question.answer_key}}} object") from None
     if answer not in question.choices:
         raise ProviderError(f"reply names {answer!r}, which was not offered")
     return answer
@@ -488,8 +498,24 @@ def assist(doc: Document, provider: LabelProvider | None, cache_path: Path, *,
 
 
 def _ask_all(doc, provider, cache, by_id, sha, model, image_for, max_calls, stats) -> None:
-    for question in questions(doc):
-        key = cache_key(sha, question, model)
+    def key(question):
+        return cache_key(sha, question, model)
+
+    def apply(question, answer):
+        return apply_answer(by_id[question.node], question, answer, model)
+
+    ask_questions(questions(doc), key, apply, provider, cache, image_for, max_calls, stats,
+                  kind="label", version=PROMPT_VERSION, model=model)
+
+
+def ask_questions(qs, key_of, apply, provider, cache, image_for, max_calls, stats, *,
+                  kind: str, version: int, model: str, none: str = NONE) -> None:
+    """The shared loop of every assist pass: replay a cached answer or ask (up to `max_calls`
+    real questions), record it, and hand it to `apply(question, answer)`, which returns the
+    stats key for what became of it. `none` is the answer that changes nothing (counted as
+    such); a pass applies its answers itself, and may defer them."""
+    for question in qs:
+        key = key_of(question)
         entry = cache.get(key)
         answer = entry.get("answer") if isinstance(entry, dict) else None
         if answer is not None and answer in question.choices:
@@ -507,14 +533,14 @@ def _ask_all(doc, provider, cache, by_id, sha, model, image_for, max_calls, stat
             except ProviderError:
                 stats["failed"] += 1
                 continue
-            cache[key] = {"kind": "label", "answer": answer, "model": model,
-                          "prompt_version": PROMPT_VERSION, "page": question.page,
+            cache[key] = {"kind": kind, "answer": answer, "model": model,
+                          "prompt_version": version, "page": question.page,
                           "node": question.node}
         stats["asked"] += 1
-        if answer == NONE:
+        if answer == none:
             stats["none"] += 1
         else:
-            stats[apply_answer(by_id[question.node], question, answer, model)] += 1
+            stats[apply(question, answer)] += 1
 
 
 def run_pass(run: Run, provider: LabelProvider | None) -> None:
@@ -539,4 +565,4 @@ def run_pass(run: Run, provider: LabelProvider | None) -> None:
 
 
 __all__ = ["AnthropicLabelProvider", "Candidate", "ClaudeCliLabelProvider", "LabelProvider", "Question", "assist",
-           "cache_key", "make_provider", "questions", "run_pass"]
+           "ask_questions", "cache_key", "make_provider", "questions", "run_pass"]

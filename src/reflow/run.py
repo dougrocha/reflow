@@ -77,6 +77,10 @@ class Options:
     assist_labels_model: str = "claude-haiku-5-5"   # label_assist.DEFAULT_MODEL
     assist_labels_provider: str = "claude-cli"      # label_assist.PROVIDERS: claude-cli | anthropic
     assist_labels_max_calls: int = 25               # uncached questions asked per document
+    # Opt-in AI choice of whether a low-confidence heading on a form is a heading, a label or a
+    # value (analyze.structure_assist). Uses the provider and model of assist_labels.
+    assist_structure: bool = False
+    assist_structure_max_calls: int = 25            # uncached questions asked per document
     ocr: str = "auto"                  # ingest.ocr.OCR_MODES; prepare acts on it from U18b
     allow_restricted: bool = False     # prepare acts on it from U18b
     chunk_pages: int | None = CHUNK_PAGES
@@ -92,6 +96,8 @@ class Options:
             raise ValueError(f"unknown assist provider: {self.assist!r} (use none or local)")
         if self.assist_labels_max_calls < 0 or not self.assist_labels_model.strip():
             raise ValueError("assist_labels_model must be set and assist_labels_max_calls >= 0")
+        if self.assist_structure_max_calls < 0:
+            raise ValueError("assist_structure_max_calls must be >= 0")
         if self.assist_labels_provider not in ("claude-cli", "anthropic"):
             raise ValueError(f"unknown label provider: {self.assist_labels_provider!r} "
                              "(use claude-cli or anthropic)")
