@@ -45,6 +45,9 @@ export type Manifest = {
   ltrLang?: string;
   pageCount: number;
   original: string | null;
+  /** The original PDF has named AcroForm fields, and the transcript's controls say which
+   *  (data-pdf-field, data-pdf-value). Absent in older manifests and for documents with no form. */
+  fillable?: boolean;
   pages: ManifestPage[];
   chunks: ManifestChunk[];
   /** How many chunks, from the first, the standalone index.html already contains. */
@@ -181,6 +184,7 @@ export function normalizeManifest(raw: Raw): Manifest {
     chunks,
     imageWidths: widthList(raw.imageWidths),
     inlineChunks: typeof raw.inlineChunks === "number" ? raw.inlineChunks : undefined,
+    fillable: raw.fillable === true ? true : undefined,
     tocComplete: raw.tocComplete !== false,
     // "v" is the format number (2) unless the converter wrote a document digest into it.
     version: typeof raw.v === "string" ? raw.v : undefined,

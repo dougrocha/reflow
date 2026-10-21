@@ -3,6 +3,7 @@
 
 import { resolve, type Manifest } from "../core";
 import { pageText } from "@/lib/pages";
+import { fillMarkup, type TypedValues } from "./form-values";
 
 /** Text made safe to put between HTML tags or in a double-quoted attribute. */
 function escapeHtml(text: string): string {
@@ -13,18 +14,20 @@ function escapeHtml(text: string): string {
  * Every page's HTML in a single document with the stylesheet inlined. (The printable
  * index.html is a shell that fills in chunks as you scroll, so printing or saving it would
  * miss the sections not yet loaded.) Page images and figures stay links to this site, so
- * they need a connection.
+ * they need a connection. What the reader typed into form fields (`values`) is written into the
+ * controls' value, checked and selected attributes; with nothing typed the markup is as converted.
  */
 export async function buildTranscriptFile(
   manifest: Manifest,
   base: string,
   readChunk: (href: string) => Promise<Map<number, string>>,
+  values?: TypedValues,
 ): Promise<string> {
   const sections: string[] = [];
   for (const chunk of manifest.chunks) {
     for (const [n, html] of await readChunk(chunk.href)) {
       const label = pageText(n, manifest.pages[n - 1]?.label);
-      sections.push(`<section id="p${n}" data-page="${n}"><h2 class="pg-label">Page ${escapeHtml(label)}</h2>${html}</section>`);
+      sections.push(`<section id="p${n}" data-page="${n}"><h2 class="pg-label">Page ${escapeHtml(label)}</h2>${values ? fillMarkup(html, values) : html}</section>`);
     }
   }
   const css = await fetch(resolve(base, "assets/viewer.css", manifest.version)).then((r) => (r.ok ? r.text() : "")).catch(() => "");
@@ -35,7 +38,12 @@ export async function buildTranscriptFile(
 
 /** Offer the file as a download named after the document. */
 export function downloadFile(file: string, name: string) {
-  const url = URL.createObjectURL(new Blob([file], { type: "text/html" }));
+  downloadBlob(new Blob([file], { type: "text/html" }), name);
+}
+
+/** Offer any blob as a download. */
+export function downloadBlob(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
   a.download = name;
