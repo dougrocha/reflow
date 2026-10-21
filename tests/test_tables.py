@@ -919,3 +919,64 @@ def test_scanned_columns_of_sentences_are_not_a_table():
         for x in (100, 230, 360, 490):
             lines.append(_ocr(x, 100 + 12 * i, "the quick brown fox jumps over the lazy dog"))
     assert aligned_tables(1, lines, PAGE_WIDTH) == []
+
+
+def test_short_sentences_in_headed_columns_are_not_a_table():
+    sentences = ("We went home.", "It was late.", "They left early.", "She read it.")
+    lines = [_ocr(x, 60, head) for x, head in
+             zip((100, 230, 360, 490), ("News", "Travel", "Science", "Culture"))]
+    for i, text in enumerate(sentences):
+        for x in (100, 230, 360, 490):
+            lines.append(_ocr(x, 90 + 12 * i, text))
+    assert aligned_tables(1, lines, PAGE_WIDTH) == []
+
+
+def test_columns_that_do_not_follow_the_stub_rows_are_not_a_table():
+    # Four columns of words side by side, each with its own line pitch: not one row per label.
+    lines = [_ocr(x, 60, head) for x, head in
+             zip((100, 230, 360, 490), ("Name", "City", "Trade", "Note"))]
+    for k, x in enumerate((100, 230, 360, 490)):
+        for i in range(4):
+            lines.append(_ocr(x, 90 + (12 + 8 * k) * i, f"word{k}{i}"))
+    assert aligned_tables(1, lines, PAGE_WIDTH) == []
+
+
+def test_a_nearby_sentence_and_a_numbered_title_are_not_header_lines():
+    lines = _scanned_units() + [_ocr(230, 44, "Read this first.")]
+    [table] = aligned_tables(1, lines, PAGE_WIDTH)
+    assert table.header_rows == 2
+    texts = {cell for row in table.rows for cell in row}
+    assert "Read this first." not in texts and not any("FUNDAMENTAL" in (t or "") for t in texts)
+
+
+def test_a_cell_between_two_rows_stays_in_the_row_its_column_order_gives():
+    lines = [replace(l, bbox=(l.x0, l.top + 7, l.x1, l.bottom + 7)) if l.text == "second" else l
+             for l in _scanned_units()]
+    [table] = aligned_tables(1, lines, PAGE_WIDTH)
+    assert [row[2] for row in table.rows[2:]] == ["meter", "second", "kilogram", "watt"]
+
+
+def test_a_cell_far_from_every_row_is_never_filed_in_one():
+    lines = [replace(l, bbox=(l.x0, l.top + 40, l.x1, l.bottom + 40)) if l.text == "second" else l
+             for l in _scanned_units()]
+    tables = aligned_tables(1, lines, PAGE_WIDTH)
+    assert all("second" not in (cell or "") for t in tables for row in t.rows for cell in row)
+
+
+def test_an_abbreviation_after_a_rule_is_its_own_cell_in_a_grid_only():
+    lines = _scanned_units()
+    fused = [replace(l, text="foot _____ ____ ft", bbox=(380, l.top, 475, l.bottom))
+             if l.text == "foot" else l for l in lines]
+    fused = [l for l in fused if l.text != "ft"]
+    [table] = aligned_tables(1, fused, PAGE_WIDTH)
+    assert table.rows[2][4] == "foot" and table.rows[2][5] == "ft"
+    # Outside a grid the same line is left whole.
+    [line] = [replace(l, text="Name: _____ on file", bbox=(40, 40, 140, 50)) for l in lines[:1]]
+    assert aligned_tables(1, [line], PAGE_WIDTH) == []
+
+
+def test_a_page_of_scattered_ocr_text_tries_only_a_few_stub_columns():
+    from reflow.extract.tables import MAX_GRID_STUBS, _stub_columns, _cell
+    lines = [_ocr(10 + 20 * c, 20 + 12 * r, f"w{c}{r}") for c in range(40) for r in range(4)]
+    cells = [_cell(l) for l in lines]
+    assert len(_stub_columns(cells)) <= MAX_GRID_STUBS

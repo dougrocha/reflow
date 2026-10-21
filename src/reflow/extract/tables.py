@@ -420,6 +420,14 @@ GRID_COLUMN_SHARE = 0.6  # a column of the grid has a cell in this share of the 
 GRID_HEADER_GAP = 1.0  # header lines closer than this many line heights are one header
 GRID_BODY_GAP = 1.6  # ... and the header lies this close above the first row
 GRID_ROW_SPLIT = 0.4  # a clear band this tall (line heights) between lines is a header-row break
+GRID_SKEW = 0.6  # a column's cells sit this close (line heights, on average) to their row's label
+GRID_SENTENCES = 0.3  # share of the cells that may be sentences before the grid is prose
+MAX_GRID_ROWS = 80  # a stub longer than this is not read (keeps the work per page small)
+MAX_GRID_STUBS = 12  # stub columns tried on one page
+RULE_TAIL = re.compile(r"^(.*_)\s+([^\s_][^_]{0,13})$")  # "foot ____ ft": a cell, a rule, a cell
+SENTENCE_END = re.compile(r"\w[.!?]$")
+SECTION_TITLE = re.compile(r"^\d+[.)]\s")
+GRID_EMPTY_ROW = 0.5  # cost of a row a column leaves empty, in row pitches
 GRID_FAR_ROWS = 3.0  # an end label this many pitches from the rest is not a row
 GRID_COLUMN_TOL = 6.0  # cell left edges this close are one column
 GRID_LABELLED = 0.6  # share of the columns the header must name
@@ -432,7 +440,13 @@ def ocr_grid_tables(page: int, lines: Sequence[Line]) -> tuple[list[TableData], 
     """Tables of words found in scanned text (OCR lines) by their stub column, with the ids of
     the lines they hold. Only OCR text is read this way: a text layer that was typeset has
     its own alignment to go by, and aligned words there are prose until a rule frames them."""
-    cells = [c for l in lines if l.ocr and not l.rotated and (c := _cell(l)) is not None
+    origin: dict[int, int] = {}  # a piece cut from a fused line → the line it came from
+    work: list[Line] = []
+    for l in lines:
+        pieces = _cut_rule_tail(l) if l.ocr and not l.rotated else [l]
+        origin.update({id(p): id(l) for p in pieces})
+        work += pieces
+    cells = [c for l in work if l.ocr and not l.rotated and (c := _cell(l)) is not None
              and any(ch.isalnum() for ch in c.text)]
     if len(cells) < MIN_GRID_ROWS * MIN_GRID_COLS:
         return [], set()
@@ -443,12 +457,29 @@ def ocr_grid_tables(page: int, lines: Sequence[Line]) -> tuple[list[TableData], 
         stubs = [s for s in stubs if id(s.line) not in held]
         if len(stubs) < MIN_GRID_ROWS:
             continue
-        found = _ocr_grid(page, stubs, free, lines)
+        found = _ocr_grid(page, stubs, free, work)
         if found is not None:
             table, used = found
             tables.append(table)
-            held |= used
+            held |= {origin[i] for i in used}
     return tables, held
+
+
+def _cut_rule_tail(line: Line) -> list[Line]:
+    """An OCR line that ends in a short token after a rule of underscores ("foot (or mile)
+    _____ ____ ft (or mi)") is two cells: the scan's cell rule and then the next cell. The
+    cut is by the text's width. The line is cut only for the grid reading; a line that ends
+    up in no grid stays whole in the text."""
+    m = RULE_TAIL.match(line.text.strip())
+    if m is None or len(m[2].split()) > 3:
+        return [line]
+    run = re.search(r"[_\s]+$", m[1])
+    if run is None or run[0].count("_") < 3:
+        return [line]
+    text = line.text.strip()
+    x = line.x0 + (line.x1 - line.x0) * _ink(m[1] + " ") / max(_ink(text), 1e-6)
+    return [replace(line, bbox=(line.x0, line.top, round(x, 2), line.bottom), text=m[1]),
+            replace(line, bbox=(round(x, 2), line.top, line.x1, line.bottom), text=m[2])]
 
 
 def _stub_columns(cells: list[_Cell]) -> list[list[_Cell]]:
@@ -460,7 +491,10 @@ def _stub_columns(cells: list[_Cell]) -> list[list[_Cell]]:
             groups[-1].append(c)
         else:
             groups.append([c])
-    return [sorted(g, key=lambda c: c.cy) for g in groups if len(g) >= MIN_GRID_ROWS]
+    # Few stub columns are tried, the longest first, so a page of scattered text stays cheap.
+    big = sorted((g for g in groups if len(g) >= MIN_GRID_ROWS), key=len, reverse=True)
+    return [sorted(g, key=lambda c: c.cy)
+            for g in sorted(big[:MAX_GRID_STUBS], key=lambda g: g[0].x0)]
 
 
 def _median(values: Sequence[float]) -> float:
@@ -504,6 +538,8 @@ def _trim_stubs(stubs: list[_Cell]) -> list[_Cell]:
 def _ocr_grid(page: int, stubs: list[_Cell], cells: list[_Cell], lines: Sequence[Line]
               ) -> tuple[TableData, set[int]] | None:
     stubs = _trim_stubs(stubs)
+    if len(stubs) > MAX_GRID_ROWS:
+        return None
     height = _median([c.height for c in stubs])
     pitch = [b.cy - a.cy for a, b in zip(stubs, stubs[1:])]
     if min(pitch) < 0.6 * height:
@@ -538,10 +574,22 @@ def _ocr_grid(page: int, stubs: list[_Cell], cells: list[_Cell], lines: Sequence
         return max(0, bisect.bisect(starts, x0 + GRID_COLUMN_TOL) - 1)
 
     grid: list[list[list[_Cell]]] = [[[] for _ in spans] for _ in stubs]
-    for s in stubs:
-        grid[bisect.bisect(bounds, s.cy)][0].append(s)
+    for i, s in enumerate(stubs):
+        grid[i][0].append(s)
+    by_column: list[list[_Cell]] = [[] for _ in spans]
     for c in body:
-        grid[bisect.bisect(bounds, c.cy)][column_of(c.x0)].append(c)
+        by_column[column_of(c.x0)].append(c)
+    if by_column[0]:
+        return None  # text between the stub and its first column belongs to no cell
+    for k in range(1, len(spans)):
+        placed = _place_column(by_column[k], stubs, step)
+        if placed is None:
+            return None  # a cell far from every row, or rows it cannot fill: the rows are not read
+        if placed and sum(abs(c.cy - stubs[i].cy) for c, i in placed) / len(placed) \
+                > GRID_SKEW * height:
+            return None  # the column does not follow the rows of the stub
+        for c, i in placed:
+            grid[i][k].append(c)
     rows: list[list[str | None]] = [[_joined(cs) for cs in row] for row in grid]
     filled = sum(1 for row in rows for t in row if t)
     if filled < GRID_FILL * len(rows) * len(spans):
@@ -549,6 +597,10 @@ def _ocr_grid(page: int, stubs: list[_Cell], cells: list[_Cell], lines: Sequence
     words = [len(t.split()) for row in rows for t in row if t]
     if sum(words) / len(words) > MAX_CELL_WORDS:
         return None
+    full = [t for row in rows for t in row if t]
+    if sum(1 for t in full if SENTENCE_END.search(t) and len(t.split()) >= 2) \
+            > GRID_SENTENCES * len(full):
+        return None  # cells that end like sentences: columns of prose
 
     head = _grid_header(cells, grid, spans, edge - LEFT_TOL, height)
     if head is None:
@@ -571,6 +623,49 @@ def _ocr_grid(page: int, stubs: list[_Cell], cells: list[_Cell], lines: Sequence
                       header_rows=len(header_rows), cells=boxes, why=why), used)
 
 
+def _place_column(cells: list[_Cell], stubs: list[_Cell], reach: float
+                  ) -> list[tuple[_Cell, int]] | None:
+    """The row of each cell of one column, in order down the column, each within `reach` of
+    its row's label. Skew moves a cell off its row's baseline, so the nearest label is not
+    always its row; the order down the column is the surer guide. Rows never run backwards
+    down a column, and each row left empty costs GRID_EMPTY_ROW of a row pitch, so a cell
+    that sits between two rows goes where it leaves no gap. None when no assignment keeps
+    every cell within reach: the rows cannot be told apart, and the table is not read."""
+    cells = sorted(cells, key=lambda c: c.cy)
+    n, r = len(cells), len(stubs)
+    if n == 0:
+        return []
+    inf = math.inf
+    gap = GRID_EMPTY_ROW * reach
+
+    def cost(i: int, j: int) -> float:
+        d = abs(cells[i].cy - stubs[j].cy)
+        return d if d <= reach else inf
+
+    best = [[inf] * r for _ in range(n)]
+    came = [[-1] * r for _ in range(n)]
+    for j in range(r):
+        best[0][j] = cost(0, j) + gap * j
+    for i in range(1, n):
+        for j in range(r):
+            here = cost(i, j)
+            if here == inf:
+                continue
+            for pj in range(j + 1):
+                skipped = j - pj - 1 if pj < j else 0
+                total = best[i - 1][pj] + here + gap * skipped
+                if total < best[i][j]:
+                    best[i][j], came[i][j] = total, pj
+    j = min(range(r), key=lambda j: best[n - 1][j] + gap * (r - 1 - j))
+    if best[n - 1][j] == inf:
+        return None
+    rows = [0] * n
+    for i in range(n - 1, -1, -1):
+        rows[i] = j
+        j = came[i][j]
+    return list(zip(cells, rows))
+
+
 def _grid_header(cells: list[_Cell], grid: list[list[list[_Cell]]],
                  spans: list[tuple[float, float]], left: float, height: float
                  ) -> tuple[list[list[str | None]], list[_Cell]] | None:
@@ -583,15 +678,22 @@ def _grid_header(cells: list[_Cell], grid: list[list[list[_Cell]]],
     held = {id(c.line) for row in grid for cs in row for c in cs}
     first = min(c.top for cs in grid[0] for c in cs)
     right = max(c.x1 for row in grid for cs in row for c in cs) + 3 * LEFT_TOL
+    # A header may run past its column, up to where the next one starts.
+    starts = [lo for lo, _ in spans]
+    reach = list(zip(starts, starts[1:] + [right]))
     above = sorted((c for c in cells if id(c.line) not in held and c.bottom <= first + 0.3 * c.height
-                    and c.cx >= left and c.x0 <= right), key=lambda c: -c.bottom)
+                    and c.cx >= left and c.x0 <= right
+                    and any(c.x1 >= lo - LEFT_TOL and c.x0 <= hi for lo, hi in reach)),
+                   key=lambda c: -c.bottom)
     chain: list[_Cell] = []
     top = first
     for c in above:
         limit = GRID_BODY_GAP if not chain else GRID_HEADER_GAP
         if top - c.bottom > limit * max(c.height, height) \
-                or len(c.text.split()) > MAX_GRID_HEADER_WORDS:
-            break
+                or len(c.text.split()) > MAX_GRID_HEADER_WORDS \
+                or (SENTENCE_END.search(c.text) and len(c.text.split()) >= 2) \
+                or SECTION_TITLE.match(c.text):
+            break  # a sentence or a numbered title ends the header
         chain.append(c)
         top = min(top, c.top)
     if not chain:

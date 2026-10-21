@@ -48,7 +48,7 @@ MIN_LINE_OVERLAP = 0.3
 # OCR ordering noise and a form blank in a sentence ("Name: ____ on file") stay one line.
 OCR_BACKSTEP = 3.0
 OCR_RULE_RUN = 3
-OCR_CELL_GAP = 0.6
+OCR_CELL_GAP = 1.0
 # Drawing operations closer than this many points belong to the same figure. Only shapes that
 # touch (or nearly do) are one drawing: a side tab 4 pt from a banner is a separate shape, not
 # part of its box (directory pages put the county tab next to the category banners).

@@ -493,7 +493,9 @@ def test_an_ordinal_suffix_is_not_a_marker():
     assert _marked(_raised_line("the 1st and 4th", {5, 6, 13, 14})) == []
 
 
-def test_ocr_cell_after_a_rule_starts_a_new_line_at_a_cell_gap():
-    cell = _ocr_chars("foot ____", 400)  # ends at x=445, 10 pt type
-    assert _starts_new_line(cell, _ocr_chars("f", 453)[0])  # a cell's width away
-    assert not _starts_new_line(cell, _ocr_chars("f", 449)[0])  # a word space
+def test_ocr_form_blank_followed_by_a_gap_under_a_font_size_stays_one_line():
+    # "Name: ____    on file": 0.7 and 0.9 font sizes after the blank are still prose.
+    cell = _ocr_chars("Name: ____", 400)  # ends at x=450, 10 pt type
+    assert not _starts_new_line(cell, _ocr_chars("o", 457)[0])
+    assert not _starts_new_line(cell, _ocr_chars("o", 459)[0])
+    assert _starts_new_line(cell, _ocr_chars("o", 461)[0])  # a full font size: another cell
