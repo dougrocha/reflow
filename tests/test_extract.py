@@ -491,3 +491,11 @@ def test_a_raised_exponent_letter_after_a_digit_or_sign_is_not_a_marker():
 
 def test_an_ordinal_suffix_is_not_a_marker():
     assert _marked(_raised_line("the 1st and 4th", {5, 6, 13, 14})) == []
+
+
+def test_ocr_form_blank_followed_by_a_gap_under_a_font_size_stays_one_line():
+    # "Name: ____    on file": 0.7 and 0.9 font sizes after the blank are still prose.
+    cell = _ocr_chars("Name: ____", 400)  # ends at x=450, 10 pt type
+    assert not _starts_new_line(cell, _ocr_chars("o", 457)[0])
+    assert not _starts_new_line(cell, _ocr_chars("o", 459)[0])
+    assert _starts_new_line(cell, _ocr_chars("o", 461)[0])  # a full font size: another cell
