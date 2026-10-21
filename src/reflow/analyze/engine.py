@@ -12,6 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from reflow.analyze import prefetch
 from reflow.analyze.layout import analyze
 from reflow.extract import PageContent
 from reflow.extract.parallel import extract_document
@@ -68,7 +69,8 @@ def _heuristic(run: Run) -> tuple[list[Node], Backbone]:
     trace: dict = {}  # what the layout saw, line by line (output.publish writes one file per page)
     with run.step("layout", "Analyzing layout"):
         nodes = analyze(pages, tables, trace=trace, executor=run.workers.pool,
-                        jobs=run.workers.jobs)
+                        jobs=run.workers.jobs, on_planning=lambda: prefetch.start(run))
+    prefetch.start(run)   # a document too short for the pool: reads begin now
     return nodes, Backbone(pages, tables, trace, None)
 
 
