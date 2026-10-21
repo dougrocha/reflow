@@ -13,7 +13,7 @@ Sidecar shape (one file per page; keys short, like the manifest):
                 "attrs": {only the keys the inspector shows: why, method, rows, columns,
                           header_rows, needs, warn, alt, label, marker, level},
                 "facts": [...]}],                       # every node with a bbox on the page
-     "sections": [{"id": <section heading id>, "level": 2, "bbox": [...]}],  # U21
+     "sections": [{"id": <section heading id>, "level": 2, "bbox": [...]}],  
      "labels": {fact code: review label, for the codes this page's facts use},
      "review": [item ids on the page]}
 
@@ -28,7 +28,8 @@ from pathlib import Path
 from typing import Any
 
 from reflow.analyze.confidence import CODES
-from reflow.model import Document
+from reflow.analyze.sections import heading_of, section_region
+from reflow.model import Document, Role
 
 SIDECAR_DIR = "layout"
 TEXT_LIMIT = 200
@@ -67,8 +68,10 @@ def page_sidecar(doc: Document, page: int) -> dict[str, Any]:
         "n": page,
         "w": info.width,
         "h": info.height,
-        # Filled by U21 (sections nested into SECTION nodes); empty until then.
-        "sections": [],
+        "sections": [
+            {"id": heading_of(sec).id, "level": sec.attrs.get("level", 0), "bbox": list(box)}
+            for sec in doc.root.walk() if sec.role == Role.SECTION
+            if heading_of(sec).page == page and (box := section_region(sec, page))],
         "nodes": nodes,
         "labels": {c: CODES[c].label for c in codes if c in CODES},
         "review": review,
