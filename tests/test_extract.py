@@ -4,7 +4,7 @@ import pikepdf
 from pikepdf import Dictionary, Name
 
 from conftest import make_text_pdf
-from reflow.extract import SOFT_HYPHEN, _Char, _starts_new_line, extract_pages
+from reflow.extract import SOFT_HYPHEN, _Char, _make_line, _starts_new_line, extract_pages
 
 
 def lines_of(tmp_path, items):
@@ -461,3 +461,32 @@ def test_page_lines_of_p17_match_the_recorded_baseline():
         doc.close()
     assert len(got) == len(expected)
     assert [d for d, e in zip(got, expected) if d != e] == []
+
+
+def _raised_line(text, raised):
+    """A line of 10 pt `text` whose characters at the indexes in `raised` are 6 pt and raised."""
+    chars = []
+    for i, ch in enumerate(text):
+        small = i in raised
+        chars.append(_Char(ch, i * 5.0, 100 - (4 if small else 0), i * 5.0 + 5,
+                           110 - (4 if small else 0), 6 if small else 10, False, False, "F",
+                           False, False, False, 1))
+    return _make_line(1, chars)
+
+
+def _marked(line):
+    return [line.text[a:b] for a, b in line.sup]
+
+
+def test_a_raised_letter_after_a_space_is_a_possible_marker():
+    line = _raised_line("Some wordsa here", {10})
+    assert _marked(line) == ["a"]
+
+
+def test_a_raised_exponent_letter_after_a_digit_or_sign_is_not_a_marker():
+    assert _marked(_raised_line("area is 10n units", {10})) == []
+    assert _marked(_raised_line("so x=+a here", {5})) == []
+
+
+def test_an_ordinal_suffix_is_not_a_marker():
+    assert _marked(_raised_line("the 1st and 4th", {5, 6, 13, 14})) == []
