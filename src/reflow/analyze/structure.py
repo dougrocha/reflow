@@ -6,7 +6,7 @@ their line here (U22 footnotes, U21 sections) rather than in reflow.convert."""
 from __future__ import annotations
 
 from reflow.analyze import notes, row_headers
-from reflow.analyze.layout import body_size
+from reflow.analyze.headings import body_size
 from reflow.analyze.engine import Backbone
 from reflow.analyze.page_numbers import fill_labels
 from reflow.analyze.table_evidence import flag_structure

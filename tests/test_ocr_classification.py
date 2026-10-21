@@ -2,7 +2,9 @@
 
 import pytest
 
-from reflow.analyze.layout import Block, analyze, heading_decision
+from reflow.analyze.blocks import Block
+from reflow.analyze.headings import heading_decision
+from reflow.analyze.layout import analyze
 from reflow.extract import Line, PageContent
 from reflow.model import Role, Source
 

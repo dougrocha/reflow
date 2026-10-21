@@ -33,20 +33,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from reflow.analyze import geometry
-from reflow.analyze.layout import (
-    HEADING_ROLES,
-    SPLIT_SOFT,
-    TERMINAL,
-    _caption_for,
-    _ends_hyphenated,
-    analyze,
-    fix_heading_levels,
-    join_lines,
-)
+from reflow.analyze.blocks import ends_hyphenated, join_lines
+from reflow.analyze.constants import HEADING_ROLES, SPLIT_SOFT, TERMINAL
+from reflow.analyze.headings import fix_heading_levels
+from reflow.analyze.layout import analyze, caption_for
 from reflow.analyze.table_evidence import RECALL_MIN, _text, compare
 from reflow.extract import PageContent
 from reflow.extract.tables import TableData
-from reflow.model import BBox, Node, PageInfo, PageKind, Role, Source
+from reflow.model import Node, PageInfo, PageKind, Role, Source
 
 # Routing rules (see the module docstring).
 ROUTE_SOFT_SPLIT = True
@@ -214,7 +208,7 @@ def _adopt(nodes: list[Node], d: Node, page: int, decisions: list[dict]) -> list
     from_top = None
     if not caps:
         rest = [n for n in nodes if id(n) not in replaced_ids]
-        from_top = _caption_for(d.bbox, rest, table=table)
+        from_top = caption_for(d.bbox, rest, table=table)
         if from_top is not None:
             caps = [from_top]
 
@@ -284,7 +278,7 @@ def _open_sentence(text: str) -> bool:
     needs no test of its own: the join also requires the next paragraph to go on in lower
     case, and that already tells the sentence goes on."""
     t = text.rstrip()
-    return _ends_hyphenated(t) or not t.endswith(TERMINAL)
+    return ends_hyphenated(t) or not t.endswith(TERMINAL)
 
 
 def _joined(a: Node, b: Node, pages: list[int]) -> Node:
@@ -315,7 +309,7 @@ def join_across_pages(nodes: list[Node], hard: set[int] | None = None) -> list[N
             if (b.page == pages[-1] + 1
                     and (hard is None or {pages[-1], b.page} & hard)
                     and _open_sentence(a.text)
-                    and (_ends_hyphenated(a.text) or b.text.lstrip()[:1].islower())):
+                    and (ends_hyphenated(a.text) or b.text.lstrip()[:1].islower())):
                 out[-1] = _joined(a, b, [*pages, b.page])
                 continue
         out.append(b)
