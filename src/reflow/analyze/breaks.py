@@ -27,6 +27,7 @@ from reflow.analyze.constants import (
     CONTINUED,
     INDEX_REFERENCE,
     LIST_MARKER,
+    NUMBERED_TITLE,
     WORKSHEET_SUB_START,
 )
 from reflow.analyze.context import PageContext
@@ -67,6 +68,9 @@ def break_reason(prev: Line, line: Line, starts: bool | None = None,
     if prev.bold != line.bold and not word_split:
         return "bold changes"
     gap = line.top - prev.bottom
+    if (prev.bold and prev.font != line.font and gap < -0.5 * prev.height
+            and NUMBERED_TITLE.match(prev.text.strip())):
+        return "a note set beside a numbered section title, in another font"
     if gap > 0.5 * max(prev.size, line.size):
         return f"gap of {gap:.1f} pt is more than half the font size"
     if gap < -prev.height:

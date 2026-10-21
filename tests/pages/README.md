@@ -103,6 +103,7 @@ legitimate improvement does not break them. The check kinds are:
 | `same_block` | each pair is in one paragraph, list item, table cell or table row |
 | `separate_blocks` | each pair is not in one block (two index entries that were merged) |
 | `same_entry` | a heading holding the name is followed, before the next heading, by the text (a directory entry: name, then its address) |
+| `field_labels` | each text (a key) is the text of exactly that many labels (the value), each bound with `for=` to a control: neighbouring captions are separate labels |
 | `heading` | a heading with that text (exact, or `"contains": true`) is at a level in `levels` (default 1-6) |
 | `not_heading` | none of the texts is a heading |
 | `max_headings` | the page has at most that many headings |

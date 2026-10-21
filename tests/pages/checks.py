@@ -551,6 +551,17 @@ def _labelled_once(values, pg, pdf_text):
             _fail(f"{s!r} is on the page {t.count(want)} times, expected 1")
 
 
+def _field_labels(spec, pg, pdf_text):
+    """Each key is the text of exactly `n` labels (the value), each bound with for= to a control
+    on the page: neighbouring captions are separate labels, one per control."""
+    ids = {n.attrs.get("id") for n in pg.walk() if n.tag in ("input", "select", "textarea")}
+    for text, n in spec.items():
+        want = norm(text)
+        got = [l for l in pg.find_all("label") if text_of(l) == want and l.attrs.get("for") in ids]
+        if len(got) != int(n):
+            _fail(f"{len(got)} labels {text!r} bound to a control, expected {n}")
+
+
 def _shell_contains(values, shell: Node) -> None:
     """Each text is in the document shell: the header and the first chunk's pages, not one page.
     The renderer prints the title once in the shell header, so a page-level check cannot see it."""
@@ -585,6 +596,7 @@ CHECKS: dict[str, Callable] = {
     "fields": _fields,
     "field_group": _field_group,
     "labelled_once": _labelled_once,
+    "field_labels": _field_labels,
     "tables": _count("table", "tables"),
     "footnotes": _footnotes,
     "noterefs": _noterefs,

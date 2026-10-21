@@ -12,6 +12,7 @@ from dataclasses import replace
 from reflow.analyze import geometry
 from reflow.analyze.blocks import Block, ends_hyphenated
 from reflow.analyze.constants import (
+    NUMBERED_TITLE,
     BULLET_GLYPHS,
     CALLOUT_LABEL,
     CAPTION_BLOCK,
@@ -74,15 +75,22 @@ def body_size(pages: Iterable[PageContent]) -> float:
     return sizes.most_common(1)[0][0] if sizes else 10.0
 
 
+SECTION_LABEL = re.compile(r"^section\s+\d{1,2}\.?$", re.I)
+
+
 def _has_row_twin(block: Block, blocks: list[Block]) -> bool:
     """Another block in the same style right beside this one on the same row: a grid of
     names or labels (e.g. a paper's author list), not a heading. Blocks further apart
     than TWIN_GAP font sizes are in separate columns (directory listings) and don't
     count."""
+    if block.bold and (NUMBERED_TITLE.match(block.text) or SECTION_LABEL.match(block.text)):
+        return False  # a numbered section title is not one of a grid of labels
     top, bottom = block.bbox[1], block.bbox[3]
     for other in blocks:
         if other is block or other.size != block.size or other.bold != block.bold:
             continue
+        if SECTION_LABEL.match(other.text):
+            continue  # "SECTION 4." beside its title "VALUE": the two make one heading
         o = other.bbox
         gap = max(o[0] - block.bbox[2], block.bbox[0] - o[2])
         if gap > TWIN_GAP * block.size:
@@ -185,10 +193,36 @@ def _continues_label(block: Block, under: Block, blocks: list[Block]) -> bool:
                and min(b.bbox[3], bottom) - max(b.bbox[1], top) > 0 for b in blocks)
 
 
+# Not titles however large: an address, an amount, or a "PAY TO:" / "MAIL TO:" label with its value.
+LABEL_VALUE = re.compile(
+    r"^(?:pay|mail|send|make\s+checks\s+payable|return|submit|deliver|remit)\s+(?:to|payable\s+to)\s*:"
+    r"|^(?:fees?|amount|total|cost|price|balance|payment)\b[^.]{0,40}\$\s?\d"
+    r"|^(?:fax|phone|tel(?:ephone)?|e-?mail|attn|attention|address|from|to|date)\s*:\s+\S", re.I)
+ADDRESS_TAIL = re.compile(r"\b[A-Z]{2}\s+\d{5}(?:-\d{4})?$")
+
+
+def is_label_value(text: str) -> bool:
+    """A "LABEL: value" line of a form, an address ending in a state and ZIP code, or a fee."""
+    text = text.strip()
+    return bool(LABEL_VALUE.match(text) or (ADDRESS_TAIL.search(text) and text[:1].isdigit()))
+
+
+def _is_title_note(block: Block, blocks: list[Block]) -> bool:
+    """A line set on the row of a numbered section title, to its right and in another font
+    ("6. REASON FOR FILING APPEAL (FACTS)   See instructions before completing this section.")."""
+    first = block.first
+    return any(o is not block and o.bold and NUMBERED_TITLE.match(o.text)
+               and o.first.font != first.font and first.x0 >= o.first.x1 - 1
+               and abs(o.first.top - first.top) < 0.5 * first.height
+               for o in blocks)
+
+
 def _is_form_label(block: Block, body: float, ruled: Sequence[BBox], blocks: list[Block]) -> bool:
     """A one- or two-word label in small type, inside or just beside a ruled form area ("or",
     "Sign", "Here" on a tax form), with no body text under it. A title set in a ruled box is
     large, and a question with an answer under it is body text: both stay as they are."""
+    if block.bold and NUMBERED_TITLE.match(block.text):
+        return False  # "4. VALUE": a numbered section title, in a box or not
     slack = 1.5 * block.size
     if not (len(block.text.split()) <= 2 and block.size < 1.5 * body):
         return False
@@ -345,8 +379,12 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
         return None, "more than 3 lines"
     if not text:
         return None, "no text"
+    if block.foot:
+        return None, "set in the bottom margin: a footer notice, nothing follows it"
     if block.entry:
         return None, "a wrapped index entry: its page number ends it"
+    if text.startswith("*"):
+        return None, "starts with an asterisk: a footnote to the form"
     if text.lstrip()[:1] in BULLET_GLYPHS:
         return None, "starts with a bullet"
     index_letter = is_index_letter(block, blocks)
@@ -370,6 +408,10 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
         return None, "a caption: starts with Figure, Table or Chart and a number"
     if text.endswith(":") and (why := _index_evidence(block, blocks)) is not None:
         return None, f"ends with a colon and {why}"
+    if _is_title_note(block, blocks):
+        return None, "a note set beside a numbered section title"
+    if is_label_value(text):
+        return None, "an address, a fee or a label with its value: form data, not a heading"
     if _has_row_twin(block, blocks):
         return None, "same style beside it on the row (a grid of names or labels)"
     if _is_form_label(block, body, ruled, blocks):
@@ -381,7 +423,8 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
     if block.size >= body * HEADING_SCALE and len(text) <= HEADING_MAX_CHARS:
         return (block.size, block.bold), f"{block.size:g} pt is {block.size / body:.2f}× body text ({body:g} pt)"
     if (block.bold and block.size >= body - 0.5 and len(text) <= BOLD_HEADING_MAX_CHARS
-            and (not text.endswith((".", ",", ";")) or _is_standalone_bold_sentence(block, blocks))):
+            and (not text.endswith((".", ",", ";")) or _is_standalone_bold_sentence(block, blocks)
+                 or NUMBERED_TITLE.match(text))):
         if block.size < body and not text.isupper():  # capitals are a section title, not an entry
             return None, f"bold but smaller than body text ({block.size:g} pt): an index entry"
         return (block.size, True), f"bold, short, at body size ({block.size:g} pt)"
@@ -521,6 +564,14 @@ def join_wrapped_headings(blocks: list[Block], body: float,
             if _wraps_around_overlay(top, nxt, continuation, body, blocks, ruled):
                 blocks[i:i + 3] = [Block(top.lines + continuation.lines, why=top.why), nxt]
                 continue
+        if SECTION_LABEL.match(top.text) and top.bold:  # "SECTION 4." and its title "VALUE", set beside it
+            title = next((b for b in blocks[i + 1:] if b.bold and b.size == top.size
+                          and b.first.x0 >= top.first.x1 - 1
+                          and abs(b.first.top - top.first.top) < 0.5 * top.size), None)
+            if title is not None:
+                blocks.remove(title)
+                blocks[i] = Block(top.lines + title.lines, why=top.why)
+                continue
         if _numeral_joins(top, nxt, body, blocks, ruled):
             blocks[i:i + 2] = [Block(top.lines + nxt.lines, why=top.why)]
             continue  # the joined block may take another line
@@ -565,6 +616,11 @@ FREQUENT_USES = 10
 MIN_HEADINGS_FOR_FILTER = 20  # short documents: every style counts
 
 
+RARE_LARGER_MAX_STYLES = 4  # see heading_levels: a form or short notice, not a noisy scan or a book
+RARE_LARGER_GAP = 0.4  # points: a style this much larger than the frequent ones ranks above them
+RARE_LARGER_SCALE = 1.25  # but not display type: one-off huge text takes the nearest level
+
+
 def heading_levels(styles: Counter) -> dict[tuple[float, bool], int]:
     """Map heading styles to levels 2-6 (level 1 is reserved for the document title).
     Frequent styles are ranked larger first, bold before regular at the same size;
@@ -582,6 +638,14 @@ def heading_levels(styles: Counter) -> dict[tuple[float, bool], int]:
             display = top
     frequent = sorted((st for st, n in styles.items() if n >= min_uses and st != display),
                       key=lambda st: (-st[0], not st[1]))
+    if frequent and len(styles) <= RARE_LARGER_MAX_STYLES:
+        # In a short document a style set larger than every frequent one, even once, is a part
+        # title over the sections ("Information and Instructions" over "Section 1."), so it
+        # ranks above them instead of sharing their level.
+        top_size = frequent[0][0]
+        frequent = sorted({*frequent, *(st for st in styles if st != display
+                                        and top_size + RARE_LARGER_GAP <= st[0] <= RARE_LARGER_SCALE * top_size)},
+                          key=lambda st: (-st[0], not st[1]))
     levels = {st: min(i + 2, 6) for i, st in enumerate(frequent)}
     for st in styles:
         if st not in levels:

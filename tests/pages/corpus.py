@@ -94,6 +94,7 @@ DOCUMENTS = {
     "arxiv": "samples/arxiv.pdf",
     # Not on the site (web/src/docs.ts): kept as page checks only.
     "bluejourney-directory": "samples/azblue/ma-provider-directory-bluejourney-sp.pdf",
+    "docaccess-assessment-appeal": "samples/docaccess/03-assessment-appeal-application.pdf",
     "practitioner-data-form": "samples/azblue/practitioner-data-form.pdf",
     "provider-guide-05-admin": "samples/azblue/provider-guide-05-admin.pdf",
 }

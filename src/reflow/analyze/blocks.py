@@ -127,6 +127,7 @@ class Block:
     entry: bool = False  # a wrapped index entry and its page number (see join_wrapped_headings)
     label: str | None = None  # a worksheet line number: lines[0] is the number (see worksheet_rows)
     row: bool = False  # a lettered worksheet row, kept whole as a paragraph (see worksheet_rows)
+    foot: bool = False  # set in the bottom margin: nothing follows it, so it opens no section
 
     @property
     def first(self) -> Line: return self.lines[0]
