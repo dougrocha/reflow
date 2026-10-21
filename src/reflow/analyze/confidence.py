@@ -63,6 +63,7 @@ CODES: dict[str, CodeSpec] = {
     "untagged": CodeSpec("No tag covers this block in a tagged document", -0.1, None),
     "tag-alt": CodeSpec("Alt text taken from the PDF tags", 0.3, None),
     "tag-scope": CodeSpec("Header scope taken from the PDF tags", 0.2, None),
+    "tag-heading": CodeSpec("Heading role taken from the tag tree", 0.2, None),
     "bookmark-level": CodeSpec("Heading level taken from the bookmarks", 0.2, None),
     "link": CodeSpec("Link from the PDF", 0.0, None),
     "docling-rejected": CodeSpec("Docling's table or figure was not adopted", -0.1,
