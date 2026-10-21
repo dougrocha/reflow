@@ -4,11 +4,13 @@ owns; the Document and its fact ledger are all they change, and `Summary` is der
 
 from __future__ import annotations
 
+import multiprocessing
 import os
+import pickle
 import threading
 from collections import Counter
 from collections.abc import Callable, Sequence
-from concurrent.futures import Executor, ThreadPoolExecutor
+from concurrent.futures import Executor, ThreadPoolExecutor, as_completed
 from concurrent.futures.process import BrokenProcessPool, ProcessPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -182,7 +184,55 @@ class DocResult:
         return self.error is None
 
 
+def _convert_in_process(pdf: Path, out_dir: Path, jobs: int, options: dict) -> DocResult:
+    """One document of convert_many(isolate=True), run in its own worker process."""
+    try:
+        return DocResult(pdf, out_dir, summary=convert(pdf, out_dir, jobs=jobs, **options))
+    except Exception as e:  # noqa: BLE001 - reported per document
+        try:
+            pickle.dumps(e)
+        except Exception:  # noqa: BLE001 - an exception that cannot cross the process boundary
+            e = RuntimeError(f"{type(e).__name__}: {e}")
+        return DocResult(pdf, out_dir, error=e)
+
+
+def _convert_many_isolated(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_docs: int,
+                           big_pages: int, on_start, on_done, options: dict) -> list[DocResult]:
+    """convert_many with every document in its own process. The serial steps (layout, review,
+    publishing) are plain Python, so documents on threads of one process take turns on the GIL;
+    separate processes run them side by side. A document of more than `big_pages` pages also
+    gets `jobs` page workers of its own; shorter ones convert serially in their process."""
+    import pikepdf
+
+    def pages(pdf: Path) -> int:
+        try:
+            with pikepdf.open(pdf) as doc:
+                return len(doc.pages)
+        except Exception:  # noqa: BLE001 - convert reports the real error
+            return 0
+
+    results: list[DocResult | None] = [None] * len(docs)
+    with ProcessPoolExecutor(max_workers=max(1, max_docs),
+                             mp_context=multiprocessing.get_context("spawn")) as pool:
+        futures = {}
+        for i, (pdf, out_dir) in enumerate(docs):
+            if on_start:
+                on_start(i)
+            futures[pool.submit(_convert_in_process, pdf, out_dir,
+                                jobs if pages(pdf) > big_pages else 1, options)] = i
+        for future in as_completed(futures):
+            i = futures[future]
+            try:
+                results[i] = future.result()
+            except Exception as e:  # noqa: BLE001 - a crashed worker fails the documents on it
+                results[i] = DocResult(docs[i][0], docs[i][1], error=e)
+            if on_done:
+                on_done(i, results[i])
+    return results  # type: ignore[return-value]
+
+
 def convert_many(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_docs: int = 2,
+                 isolate: bool = False, big_pages: int = 200,
                  on_start: Callable[[int], None] | None = None,
                  on_done: Callable[[int, DocResult], None] | None = None,
                  on_progress: Callable[[int, str, int, int | None], None] | None = None,
@@ -197,7 +247,15 @@ def convert_many(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_docs: int 
     failing never stops the others: it comes back as a DocResult with `error`. Results are in
     input order and each output is byte-identical to `convert(..., jobs=1)` (except
     working.pdf, which qpdf rewrites with a fresh /ID). `on_start(i)` / `on_done(i, result)` /
-    `on_progress(i, stage, done, total)` are called from the document threads."""
+    `on_progress(i, stage, done, total)` are called from the document threads.
+
+    `isolate=True` instead gives every document a process of its own, `max_docs` at a time
+    (documents over `big_pages` pages also get `jobs` page workers; no shared pool, and
+    `on_progress` is not called). Output is the same."""
+    if isolate and options.get("engine", "heuristic") == "heuristic" \
+            and options.get("alt_text", "none") == "none":
+        return _convert_many_isolated(docs, jobs=jobs, max_docs=max_docs, big_pages=big_pages,
+                                      on_start=on_start, on_done=on_done, options=options)
     results: list[DocResult | None] = [None] * len(docs)
     if options.get("engine", "heuristic") != "heuristic" or options.get("alt_text", "none") != "none":
         max_docs = 1  # models in the parent (GPU memory, pdfium) are not made for two at once
