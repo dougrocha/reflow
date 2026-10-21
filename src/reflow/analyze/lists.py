@@ -29,6 +29,7 @@ from reflow.analyze.constants import (
     PAGE_REFERENCE,
     ROMAN_VALUES,
 )
+from reflow.analyze.context import PageContext
 from reflow.extract import Line
 from reflow.model import Node, Role
 
@@ -322,13 +323,13 @@ def _join_legal_wraps(blocks: list[Block], lines: Sequence[Line]) -> list[Block]
 LEGAL_DOCUMENT_ITEMS = 30
 
 
-def promote_legal_labels(page_blocks: list[tuple]) -> None:
+def promote_legal_labels(contexts: list[PageContext]) -> None:
     """In a legal text (rules, statutes: hundreds of "(a)", "(1)", "(A)", "(ii)" items), a block
     that opens with a printed legal label and a word is an item even when it stands alone on its
     page or in its column, with no run of labels beside it to show it: the first "(c)" after a
     page break, or "(a) REAL PARTY IN INTEREST." over its "(1)". Documents with few legal items
     are left to the context rules of list_items."""
-    pool = [b for entry in page_blocks for b in entry[1]]
+    pool = [b for ctx in contexts for b in ctx.blocks]
     if sum(1 for b in pool if b.item and legal(b.marker)) < LEGAL_DOCUMENT_ITEMS:
         return
     for b in pool:
@@ -358,15 +359,15 @@ def _roman_label(m: Marker) -> int | None:
     return 1 if m.kind == "alpha" and m.text == "(i)" else None
 
 
-def continue_roman_items(page_blocks: list[tuple]) -> None:
+def continue_roman_items(contexts: list[PageContext]) -> None:
     """A page can open with the next roman subitem of a list from the page before: "(i)" ends
     one page and "(ii)" starts the next. The sequence context is across the page break, so a
     parenthesized roman label that follows the previous page's last block, itself a list item
     with the previous roman label, is an item. Without that item before it, it stays a paragraph."""
-    for prev, nxt in zip(page_blocks, page_blocks[1:]):
-        if nxt[0].number != prev[0].number + 1 or not prev[1] or not nxt[1]:
+    for prev, nxt in zip(contexts, contexts[1:]):
+        if nxt.page.number != prev.page.number + 1 or not prev.blocks or not nxt.blocks:
             continue
-        tail, head = prev[1][-1], nxt[1][0]
+        tail, head = prev.blocks[-1], nxt.blocks[0]
         if (tail.item and head.marker is not None and tail.marker is not None
                 and head.marker.kind == "roman" and head.marker.text.startswith("(")
                 and head.text[len(head.marker.text):].strip()
