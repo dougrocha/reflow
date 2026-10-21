@@ -187,3 +187,48 @@ def test_displaced_block_inside_the_flow_still_disagrees():
     assert not any(b.aside for b in tags)
     verdict = oe.compare_page(1, Source.TAGS, [block(i) for i in range(8)], tags)
     assert verdict and verdict.disagrees
+
+
+def _docling_run(n_pages=1, tags=None):
+    from types import SimpleNamespace
+    doc = Document(root=Node(Role.DOC), pages=[PageInfo(number=i + 1, width=100, height=100)
+                                               for i in range(n_pages)])
+    paras = [Node(Role.P, text=f"word{i} alpha{i} beta{i}", page=1,
+                  bbox=(10.0, 20.0 * i, 90.0, 20.0 * i + 10)) for i in range(8)]
+    doc.root.children = paras
+    run = SimpleNamespace(doc=doc, cache={"tags": tags or {}})
+    return run, paras
+
+
+def test_apply_compares_docling_when_untagged():
+    run, paras = _docling_run()
+    got = oe.apply(run, docling=paras[4:] + paras[:4])
+    assert [v.source for v in got] == [Source.DOCLING]
+    assert [f.code for f in run.doc.pages[0].facts] == ["order-disagreement"]
+    run2, paras2 = _docling_run()
+    assert oe.apply(run2, docling=paras2)[0].tau == 1.0
+    assert run2.doc.pages[0].facts == []
+
+
+def test_apply_tags_win_over_docling(monkeypatch):
+    run, paras = _docling_run(tags={1: object()})
+    monkeypatch.setattr(oe, "compare_tags", lambda doc, tags: [])
+    called = []
+    monkeypatch.setattr(oe, "compare_docling", lambda *a: called.append(1) or [])
+    oe.apply(run, docling=paras)
+    assert not called
+
+
+def test_apply_docling_failure_and_page_cap(monkeypatch):
+    run, paras = _docling_run()
+
+    def boom(*a):
+        raise RuntimeError("bad node")
+
+    monkeypatch.setattr(oe, "compare_docling", boom)
+    assert oe.apply(run, docling=paras) == []
+    called = []
+    monkeypatch.setattr(oe, "compare_docling", lambda *a: called.append(1) or [])
+    big, paras = _docling_run(n_pages=301)
+    oe.apply(big, docling=paras)
+    assert not called

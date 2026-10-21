@@ -69,6 +69,9 @@ class Routing:
     hard: dict[int, list[str]] = field(default_factory=dict)  # page → reasons
     # One entry per Docling table or figure on a hard page: adopted or not, and why.
     decisions: list[dict] = field(default_factory=list)
+    # Docling's nodes on the hard pages, kept as computed (no extra pass) so the reading-order
+    # check can compare against Docling's order (order_evidence.apply).
+    docling: list[Node] = field(default_factory=list)
 
     @property
     def pages(self) -> list[int]:
@@ -347,6 +350,7 @@ def analyze_hybrid(pdf: Path, pages: list[PageContent], tables: dict[int, list[T
     from reflow.analyze.docling_layout import make_converter
     converter = converter or make_converter(device=device)
     docling = docling_nodes(pdf, routing.pages, converter)
+    routing.docling = docling
     # Heading levels are the heuristic ranking's on every page: back on the same scale
     # (style rank) before normalizing once.
     for n in heuristic:
