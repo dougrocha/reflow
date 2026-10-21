@@ -36,7 +36,9 @@ heading size). The excerpt keeps the tag tree, form fields and outline for the p
 Whole-document results differ in an excerpt, so quick mode:
 - checks that a heading exists on an excerpt but not its level (levels rank font sizes over
   the whole document);
-- skips `test_calibration.py`, which counts review items over whole documents.
+- skips `test_calibration.py`, which counts review items over whole documents, except
+  `test_queue_stays_usable`: it still checks the 5% review-queue cap, over the documents quick
+  mode converts whole, and lists the excerpted ones it skipped.
 
 Conversions are cached in the main checkout (`.pytest_cache/reflow-golden/`, and
 `reflow-golden-quick/` for excerpts), shared by every worktree and keyed by the code, so a
