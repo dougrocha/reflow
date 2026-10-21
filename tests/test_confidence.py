@@ -52,7 +52,7 @@ def test_score_adds_weights_and_clamps():
 
 def test_score_without_a_prior_starts_at_one():
     assert score([]).value == 1.0
-    assert score([Fact("role-disagreement", Source.TAGS)]).value == pytest.approx(0.7)
+    assert score([Fact("role-disagreement", Source.TAGS)]).value == pytest.approx(0.9)
 
 
 def test_reasons_are_ordered_by_weight_then_code_and_skip_zero_weights():

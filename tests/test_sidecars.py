@@ -10,7 +10,7 @@ def _doc() -> Document:
              attrs={"why": "large type", "secret": "x"}),
         Node(Role.TABLE, page=1, bbox=(72, 120, 500, 300), children=[
             Node(Role.TD, page=1, bbox=(72, 120, 200, 140), text="cell",
-                 facts=[Fact("role-disagreement", Source.HEURISTIC, "tag says p")]),
+                 facts=[Fact("table-giant-cell", Source.HEURISTIC, "one cell")]),
         ]),
         Node(Role.P, page=2, bbox=(72, 80, 500, 120), text="Second page",
              facts=[Fact("role-agreement", Source.DOCLING)]),
@@ -56,7 +56,7 @@ def test_attrs_are_filtered_to_inspector_keys():
 
 def test_facts_serialized_with_to_dict():
     td = page_sidecar(_doc(), 1)["nodes"][2]
-    assert td["facts"] == [Fact("role-disagreement", Source.HEURISTIC, "tag says p").to_dict()]
+    assert td["facts"] == [Fact("table-giant-cell", Source.HEURISTIC, "one cell").to_dict()]
 
 
 def test_review_lists_only_nodes_with_a_severity_fact():
@@ -87,5 +87,5 @@ def test_file_is_compact_and_keeps_unicode(tmp_path):
 def test_labels_cover_the_fact_codes_on_the_page():
     from reflow.analyze.confidence import CODES
     assert page_sidecar(_doc(), 1)["labels"] == {
-        "role-disagreement": CODES["role-disagreement"].label}
+        "table-giant-cell": CODES["table-giant-cell"].label}
     assert page_sidecar(_doc(), 2)["labels"] == {"role-agreement": CODES["role-agreement"].label}

@@ -340,8 +340,10 @@ def _compare(report: FusionReport, witness: Witness, node: Node, match: Match,
     if witness.name == "bookmarks" and ours not in ("heading", "text"):
         return                      # a bookmark's band can lie over a table or a figure
     if ours != theirs:
-        if ours in ("list", "table") and match.share < MATCH_SHARE:
-            return                  # a /LI or /TD inside our list or table is a member, not a rival
+        if ours in ("list", "table") and (match.share < MATCH_SHARE or theirs == "text"):
+            return                  # a /LI, /P or /TD inside our list or table is a member, not a rival
+        if theirs in ("list", "table", "figure") and match.share < MATCH_SHARE:
+            return                  # our block lies inside a tagged list, table or figure (a chart's labels)
         _note(report, node, Fact("role-disagreement", witness.source,
                                  f"the {witness.name} says {claim.role.value}, not {node.role.value}",
                                  {"ours": node.role.value, "theirs": claim.role.value}))
