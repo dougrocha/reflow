@@ -128,19 +128,36 @@ class Block:
     label: str | None = None  # a worksheet line number: lines[0] is the number (see worksheet_rows)
     row: bool = False  # a lettered worksheet row, kept whole as a paragraph (see worksheet_rows)
     foot: bool = False  # set in the bottom margin: nothing follows it, so it opens no section
+    # `bbox`, `size`, `bold` and `text` are asked for many times per block (heading passes). They are kept with
+    # the identity of the lines and the label they were computed from, so a pass that appends
+    # to `lines`, replaces one, or sets `label` makes the next read compute them again. A Line's
+    # text and box do not change once blocks exist (layout.analyze fixes PUA bullets first).
+    _memo: dict = field(default_factory=dict, init=False, repr=False, compare=False)
+
+    def _cached(self, name: str, compute):
+        key = (self.label, tuple(map(id, self.lines)))
+        hit = self._memo.get(name)
+        if hit is None or hit[0] != key:
+            hit = self._memo[name] = (key, compute())
+        return hit[1]
 
     @property
     def first(self) -> Line: return self.lines[0]
     @property
     def bbox(self) -> BBox:
-        return (min(l.x0 for l in self.lines), min(l.top for l in self.lines),
-                max(l.x1 for l in self.lines), max(l.bottom for l in self.lines))
+        return self._cached("bbox", lambda: (
+            min(l.x0 for l in self.lines), min(l.top for l in self.lines),
+            max(l.x1 for l in self.lines), max(l.bottom for l in self.lines)))
     @property
-    def size(self) -> float: return Counter(l.size for l in self.lines).most_common(1)[0][0]
+    def size(self) -> float:
+        return self._cached("size", lambda: Counter(l.size for l in self.lines).most_common(1)[0][0])
     @property
-    def bold(self) -> bool: return all(l.bold for l in self.lines)
+    def bold(self) -> bool: return self._cached("bold", lambda: all(l.bold for l in self.lines))
     @property
     def text(self) -> str:
+        return self._cached("text", self._joined)
+
+    def _joined(self) -> str:
         lines = self.lines
         if self.label is not None and self.label.isdigit():
             lines = lines[1:]  # the number is not text
