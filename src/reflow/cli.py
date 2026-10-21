@@ -15,6 +15,8 @@ from rich.progress import Progress
 from rich.table import Table
 
 from reflow.analyze.enrich import ProviderUnavailable
+from reflow.analyze.label_assist import DEFAULT_MAX_CALLS as DEFAULT_LABEL_MAX_CALLS
+from reflow.analyze.label_assist import DEFAULT_MODEL as DEFAULT_LABEL_MODEL
 from reflow.convert import DocResult, Summary, convert_many, default_jobs
 from reflow.convert import convert as run_convert
 from reflow.ingest import RestrictedPdf, ingest
@@ -76,6 +78,17 @@ AssistOpt = Annotated[str, typer.Option(
     "--assist", help="none (default) or local: draft missing figure alt text and transcribe "
                      "hard scans/handwriting after OCR. All drafts are labelled and queued "
                      "for review. Requires torch, transformers and a CUDA GPU.")]
+AssistLabelsOpt = Annotated[bool, typer.Option(
+    "--assist-labels", help="Off by default. Ask a remote model (Anthropic API, needs the "
+        "anthropic package and ANTHROPIC_API_KEY) which printed caption labels each form "
+        "field the rules could not name. Sends, per question, a PNG crop of the page around "
+        "the field, the candidate captions' texts and boxes, and the field's PDF name and "
+        "tooltip: forms can hold personal data. See docs/label-assist.md.")]
+AssistLabelsModelOpt = Annotated[str, typer.Option(
+    "--assist-labels-model", help="Model for --assist-labels.")]
+AssistLabelsMaxCallsOpt = Annotated[int, typer.Option(
+    "--assist-labels-max-calls", min=0,
+    help="Most uncached questions asked per document by --assist-labels.")]
 OcrOpt = Annotated[str, typer.Option(
     "--ocr", help=f"OCR for image-only pages: {', '.join(OCR_MODES)}. auto (default) runs "
                   "OCRmyPDF when it is installed and flags the pages otherwise; none never "
@@ -144,6 +157,12 @@ def report(summary: Summary, out_dir: Path, console: Console, err: Console) -> N
         a = s.assist
         console.print(f"AI transcription ({a['provider']}): {a['drafted']} drafted, "
                       f"{a['cached']} from cache, {a['failed']} failed (see review.json)")
+    if s.label_assist:
+        a = s.label_assist
+        console.print(f"AI label assist ({a['model']}): {a['accepted']} captions chosen, "
+                      f"{a['confirmed']} rules' guesses kept, {a['none']} none, {a['rejected']} rejected by the page, "
+                      f"{a['cached']} from cache, {a['calls']} calls, {a['failed']} failed, "
+                      f"{a['skipped']} left to the rules (see review.json)")
     r = s.review
     if r["errors"] or r["warnings"]:
         errors = f"[red]{r['errors']} errors[/red]" if r["errors"] else "0 errors"
@@ -165,6 +184,9 @@ def convert(
     device: DeviceOpt = "auto",
     alt_text: AltTextOpt = "none",
     assist: AssistOpt = "none",
+    assist_labels: AssistLabelsOpt = False,
+    assist_labels_model: AssistLabelsModelOpt = DEFAULT_LABEL_MODEL,
+    assist_labels_max_calls: AssistLabelsMaxCallsOpt = DEFAULT_LABEL_MAX_CALLS,
     ocr: OcrOpt = "auto",
     allow_restricted: AllowRestrictedOpt = False,
     jobs: JobsOpt = default_jobs(),
@@ -183,6 +205,9 @@ def convert(
                                   page_widths=parse_widths(page_widths),
                                   srcset_max_pages=srcset_max_pages,
                                   engine=engine, device=device, alt_text=alt_text, assist=assist, ocr=ocr,
+                                  assist_labels=assist_labels,
+                                  assist_labels_model=assist_labels_model,
+                                  assist_labels_max_calls=assist_labels_max_calls,
                                   allow_restricted=allow_restricted, jobs=jobs,
                                   on_progress=update)
     except RestrictedPdf as e:

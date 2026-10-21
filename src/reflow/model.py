@@ -54,6 +54,7 @@ class Source(StrEnum):
     DOCLING = "docling"
     OCR = "ocr"
     LLM = "llm"
+    ASSIST = "assist"  # an opt-in AI answer to a narrow question, checked against the page
     HUMAN = "human"
 
 

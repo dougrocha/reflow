@@ -21,6 +21,7 @@ from reflow.analyze import (
     engine,
     enrich,
     evidence,
+    label_assist,
     order_evidence,
     page_integrity,
     review,
@@ -42,7 +43,8 @@ def default_jobs() -> int:
 
 
 def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | None = None,
-            on_progress: Progress | None = None, **options) -> Summary:
+            on_progress: Progress | None = None,
+            label_provider: label_assist.LabelProvider | None = None, **options) -> Summary:
     """Convert `pdf` into `out_dir`; returns what was produced.
 
     `options` are the fields of reflow.run.Options. `jobs` > 1 runs the page work (text,
@@ -50,7 +52,8 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
     `executor` (a process pool, see convert_many) that pool is used and `jobs` is its size.
     The output is built beside `out_dir` and replaces it only once the conversion succeeds
     (reflow.output.staged). Raises ValueError (bad option, foreign files in out_dir),
-    ProviderUnavailable, pikepdf.PasswordError / PdfError. Nothing is written before the checks."""
+    ProviderUnavailable, pikepdf.PasswordError / PdfError. Nothing is written before the checks.
+    `label_provider` replaces the Anthropic provider of `assist_labels` (tests, other models)."""
     opts = Options(**options)                       # ValueError before any work
     name = opts.assist if opts.assist != "none" else opts.alt_text
     provider = make_provider(name, device=opts.device) if name == "local" else make_provider(name)
@@ -62,6 +65,9 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
         order_evidence.apply(                       # pages whose tag-tree or Docling order disagrees (#58)
             run, docling=backbone.routing.docling if backbone.routing else ())
         structure.finish(run, backbone)             # structure facts, row headers, labels, ids
+        if opts.assist_labels:                      # opt-in, remote: which caption labels a field
+            label_assist.run_pass(run, label_provider or label_assist.AnthropicLabelProvider(
+                opts.assist_labels_model))
         if opts.assist != "none":
             assist.transcribe(run, provider)
         figures = enrich.describe(run, provider)    # figure crops + alt text
@@ -101,6 +107,7 @@ class Summary:
     alt_text: dict[str, int | str]  # provider, described, cached, decorative, failed
     alt_text_errors: list[str]
     assist: dict[str, int | str] = field(default_factory=dict)
+    label_assist: dict[str, int | str] = field(default_factory=dict)   # meta["label_assist"]
     seconds: dict[str, float] = field(default_factory=dict)
     device: str = ""               # the device models ran on; "" when no model ran
     device_notes: list[str] = field(default_factory=list)   # fallbacks and slow-on-CPU warnings
@@ -135,6 +142,7 @@ class Summary:
             docling_pages=dict(backbone.routing.hard) if backbone.routing else {},
             alt_text={"provider": figures.provider, **figures.stats},
             alt_text_errors=list(figures.errors), assist=dict(doc.meta.get("ai_assist", {})),
+            label_assist=dict(doc.meta.get("label_assist", {})),
             seconds=dict(run.seconds),
             srcset_cutoff=(run.options.srcset_max_pages
                            if run.options.page_images
