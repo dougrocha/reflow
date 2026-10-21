@@ -1,5 +1,6 @@
 """The opt-in stage cache: hits, invalidation by stage code, and corrupt entries."""
 
+import os
 from pathlib import Path
 
 import pikepdf
@@ -102,3 +103,141 @@ def test_ocr_runner_hit_and_corrupt_entry(tmp_path):
     assert inner.calls == 3
     with pikepdf.open(tmp_path / "o4.pdf"):
         pass
+
+
+def _prepare(pdf: Path, stage: Path, root: Path | None, **extra):
+    from reflow import ingest
+    from reflow.run import Options, Workers
+    stage.mkdir(parents=True, exist_ok=True)
+    return ingest.prepare(pdf, stage, Options(ocr="none", stage_cache=root, **extra),
+                          Workers.serial())
+
+
+def test_ingest_hit_reuses_working_copy_and_document(tmp_path, monkeypatch):
+    from conftest import make_pdf
+
+    from reflow.ingest import pages as ingest_pages
+    pdf, root = make_pdf(tmp_path / "a.pdf", ["text", "text"]), tmp_path / "cache"
+    first = _prepare(pdf, tmp_path / "s1", root)
+    calls = []
+    real = ingest_pages.ingest
+    monkeypatch.setattr("reflow.ingest.ingest", lambda *a, **k: calls.append(1) or real(*a, **k))
+    second = _prepare(pdf, tmp_path / "s2", root)
+    assert not calls   # not read again
+    assert second.doc == first.doc
+    assert (tmp_path / "s2" / "working.pdf").is_file()
+    with pikepdf.open(tmp_path / "s2" / "working.pdf") as out:
+        assert len(out.pages) == 2
+
+
+def test_ingest_off_by_default(tmp_path):
+    from conftest import make_pdf
+    pdf = make_pdf(tmp_path / "a.pdf", ["text"])
+    _prepare(pdf, tmp_path / "s1", None)
+    assert not (tmp_path / "cache").exists()
+
+
+def test_ingest_keyed_on_bytes_and_name(tmp_path):
+    from conftest import make_pdf
+    pdf, root = make_pdf(tmp_path / "a.pdf", ["text"]), tmp_path / "cache"
+    other = make_pdf(tmp_path / "b.pdf", ["text", "text"])
+    assert _prepare(pdf, tmp_path / "s1", root).doc.meta["page_count"] == 1
+    assert _prepare(other, tmp_path / "s2", root).doc.meta["page_count"] == 2
+    copy = tmp_path / "renamed.pdf"
+    copy.write_bytes(pdf.read_bytes())
+    assert _prepare(copy, tmp_path / "s3", root).doc.meta["filename"] == "renamed.pdf"
+    assert _prepare(pdf, tmp_path / "s4", root).doc.meta["filename"] == "a.pdf"
+
+
+def test_ingest_invalidated_by_ingest_code(tmp_path):
+    root = tmp_path / "root"
+    (root / "reflow" / "ingest").mkdir(parents=True)
+    (root / "reflow" / "ingest" / "pages.py").write_text("x = 1\n")
+    before = stagecache.stage_key(("reflow.ingest.pages",), root=root)
+    (root / "reflow" / "ingest" / "pages.py").write_text("x = 2\n")
+    assert stagecache.stage_key(("reflow.ingest.pages",), root=root) != before
+
+
+def test_real_ingest_closure_excludes_analysis_render_and_output():
+    names = {p.relative_to(stagecache.PACKAGE_ROOT).as_posix() for p in
+             stagecache.closure(stagecache.INGEST_ENTRIES)}
+    assert "reflow/ingest/pages.py" in names and "reflow/ingest/classify.py" in names
+    assert not {n for n in names if n.startswith(("reflow/analyze/", "reflow/render", "reflow/output"))}
+
+
+def test_corrupt_ingest_entries_are_misses(tmp_path):
+    from conftest import make_pdf
+    pdf, root = make_pdf(tmp_path / "a.pdf", ["text"]), tmp_path / "cache"
+    _prepare(pdf, tmp_path / "s1", root)
+    (entry,) = [d for d in (root / "ingest").rglob("*") if d.is_dir()
+                and (d / "doc.pkl").exists()]
+    for damage in (lambda: (entry / "doc.pkl").write_bytes(b"junk"),
+                   lambda: (entry / "working.pdf").write_bytes(b"junk"),
+                   lambda: (entry / "doc.pkl").unlink()):
+        damage()
+        run = _prepare(pdf, tmp_path / "s2", root)   # read again, entry rewritten
+        assert run.doc.meta["page_count"] == 1
+        with pikepdf.open(tmp_path / "s2" / "working.pdf"):
+            pass
+        assert (entry / "doc.pkl").exists() and stagecache.load_ingest(
+            root, pdf, tmp_path / "w.pdf") is not None
+
+
+def test_ingest_partial_temp_dirs_are_not_entries_and_old_ones_pruned(tmp_path):
+    from conftest import make_pdf
+    pdf, root = make_pdf(tmp_path / "a.pdf", ["text"]), tmp_path / "cache"
+    _prepare(pdf, tmp_path / "s1", root)
+    parent = next((root / "ingest").iterdir())
+    assert not [p for p in parent.iterdir() if p.name.startswith(".")]
+    for i in range(5):   # entries of other ingest code versions
+        (parent / f"old{i}").mkdir()
+        (parent / f"old{i}" / "doc.pkl").write_bytes(b"x")
+        os.utime(parent / f"old{i}", (1000 + i, 1000 + i))
+    (parent / next(d.name for d in parent.iterdir() if not d.name.startswith("old"))).rename(
+        parent / "moved")
+    stagecache.save_ingest(root, pdf, tmp_path / "s1" / "working.pdf", "again")
+    assert len([d for d in parent.iterdir() if not d.name.startswith(".")]) <= stagecache.KEEP
+
+
+def test_ingest_not_cached_with_a_password(tmp_path):
+    from conftest import make_pdf
+    pdf = make_pdf(tmp_path / "a.pdf", ["text"], password="pw")
+    root = tmp_path / "cache"
+    _prepare(pdf, tmp_path / "s1", root, password="pw")
+    assert not (root / "ingest").exists()
+
+
+def test_page_reader_shares_pages_between_tags_and_links_and_caches(tmp_path, monkeypatch):
+    from conftest import make_tagged_pdf
+
+    from reflow.extract import pagecontent
+    from reflow.extract.pagecontent import PageReader
+    pdf, root = make_tagged_pdf(tmp_path / "t.pdf"), tmp_path / "cache"
+    parsed = []
+    real = pagecontent.read_pages
+    monkeypatch.setattr(pagecontent, "read_pages",
+                        lambda p, numbers, words=False: parsed.append((tuple(numbers), words))
+                        or real(p, numbers, words))
+    stage = (root, pdf, "none", [])
+    reader = PageReader(pdf, jobs=1, stage=stage)
+    first = reader.get([1, 2], words=True)
+    assert reader.get([1, 2]) is not None and reader.get([2]).keys() == {2}
+    assert parsed == [((1, 2), True)]            # the second ask is served from memory
+    assert all(c.words is not None for c in first.values())
+    again = PageReader(pdf, jobs=1, stage=stage).get([1, 2], words=True)   # new run: from disk
+    assert parsed == [((1, 2), True)]
+    assert {n: c.chars for n, c in again.items()} == {n: c.chars for n, c in first.items()}
+    PageReader(pdf, jobs=1, stage=stage).get([1])                           # other pages: parsed
+    assert parsed[-1] == ((1,), False)
+    for entry in [p for p in (root / "pages-words").rglob("*") if p.is_file()]:
+        entry.write_bytes(b"garbage")
+    PageReader(pdf, jobs=1, stage=stage).get([1, 2], words=True)           # corrupt: a miss
+    assert parsed[-1] == ((1, 2), True) and len(parsed) == 3
+
+
+def test_page_code_key_ignores_analysis_code():
+    names = {p.relative_to(stagecache.PACKAGE_ROOT).as_posix() for p in
+             stagecache.closure(("reflow.extract.pagecontent",))}
+    assert "reflow/extract/pagecontent.py" in names
+    assert not {n for n in names if n.startswith(("reflow/analyze/evidence", "reflow/analyze/engine",
+                                                  "reflow/extract/tags", "reflow/extract/links"))}

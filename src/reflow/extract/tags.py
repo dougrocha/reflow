@@ -17,25 +17,24 @@ A tree can cover only some pages (budget-app.pdf: 5 of 1,298, nasa-se-handbook.p
 356); the others are absent from read_tags and from TagWitness.pages(), and a page whose
 chars sit mostly under /Div or /Span (uscis-i9.pdf page 1: 31%) is read but not trusted.
 
-Cost: pdfplumber needs about 0.4 s of CPU per dense page (p17: 142 pages, 55 s), so
-read_tags parses pages on up to MAX_WORKERS spawned processes for a long document.
+Cost: pdfplumber needs about 0.4 s of CPU per dense page (p17: 142 pages, 55 s). The parsing
+is reflow.extract.pagecontent's: a PageReader parses pages on up to MAX_WORKERS processes for
+a long document, once for the tags and the links together, and can keep them on disk.
 """
 
 from __future__ import annotations
 
 import logging
-import multiprocessing
-import os
 from collections import defaultdict
-from concurrent.futures import Executor, ProcessPoolExecutor
+from concurrent.futures import Executor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import pdfplumber
 import pikepdf
 
 from reflow.analyze import geometry
 from reflow.analyze.evidence import Claim, PageClaims
+from reflow.extract.pagecontent import PageContent, PageReader, reader_for
 from reflow.model import BBox, Fact, Role, Source
 
 TRUSTED_SHARE = 0.8
@@ -204,62 +203,7 @@ class _Walker:
                 self.standard_mcids.add((page, mcid))
 
 
-class _PageContent:
-    """The chars and graphics of one page, grouped by marked-content id, as plain tuples
-    (so a worker process can return them): chars are (text, x0, top, x1, bottom, size)."""
-
-    def __init__(self, total: int, chars: dict[int, list[tuple]],
-                 graphics: dict[int, list[BBox]]):
-        self.total = total
-        self.chars = chars
-        self.graphics = graphics
-        self._memo: dict[tuple[int, ...], tuple[BBox | None, str]] = {}
-
-    @classmethod
-    def from_page(cls, page) -> _PageContent:
-        chars: dict[int, list[tuple]] = defaultdict(list)
-        graphics: dict[int, list[BBox]] = defaultdict(list)
-        for char in page.chars:
-            if char.get("mcid") is not None:
-                chars[char["mcid"]].append((char["text"], char["x0"], char["top"],
-                                            char["x1"], char["bottom"], char["size"] or 0.0))
-        for kind in ("image", "rect", "curve", "line"):
-            for obj in page.objects.get(kind, ()):
-                if obj.get("mcid") is not None:
-                    graphics[obj["mcid"]].append(
-                        (obj["x0"], obj["top"], obj["x1"], obj["bottom"]))
-        return cls(len(page.chars), dict(chars), dict(graphics))
-
-    def summary(self, mcids: list[int]) -> tuple[BBox | None, str]:
-        """The box and text of the content under these MCIDs (chars first, graphics when
-        there are no chars). Chains of single-child wrappers share their MCIDs: memoized."""
-        key = tuple(mcids)
-        found = self._memo.get(key)
-        if found is None:
-            chars = [c for m in mcids for c in self.chars.get(m, ())]
-            boxes = [(c[1], c[2], c[3], c[4]) for c in chars]
-            if not boxes:
-                boxes = [b for m in mcids for b in self.graphics.get(m, ())]
-            found = self._memo[key] = (geometry.union(boxes), _join(chars))
-        return found
-
-
-def _join(chars: list[tuple]) -> str:
-    """The chars in content order as text: a space where a char starts more than a third
-    of its size after the previous one ends, or on another line."""
-    out: list[str] = []
-    prev = None
-    for char in chars:
-        text, x0, _, _, bottom, size = char
-        if prev is not None and text.strip() and not out[-1].isspace():
-            if abs(bottom - prev[4]) > size / 2 or x0 - prev[3] > size / 3:
-                out.append(" ")
-        out.append(text)
-        prev = char
-    return " ".join("".join(out).split())
-
-
-def _build(raw: _Raw, page: int, content: _PageContent) -> TagElement | None:
+def _build(raw: _Raw, page: int, content: PageContent) -> TagElement | None:
     mcids = raw.by_page.get(page)
     if not mcids:
         return None
@@ -273,46 +217,15 @@ def _build(raw: _Raw, page: int, content: _PageContent) -> TagElement | None:
                       raw.alt, raw.actual_text, raw.scope, list(mcids), children)
 
 
-# Parsing a page with pdfplumber costs about 0.3 s of CPU on a dense page (p17: 142 pages),
-# so a long document is read by a few worker processes, each opening the file itself.
-PAGES_PER_WORKER = 12
-MAX_WORKERS = 8
-
-
-def _read_pages(pdf: Path, numbers: list[int]) -> dict[int, _PageContent]:
-    with pdfplumber.open(pdf) as plumber:
-        return {n: _PageContent.from_page(plumber.pages[n - 1])
-                for n in numbers if 1 <= n <= len(plumber.pages)}
-
-
-def _read_contents(pdf: Path, numbers: list[int], jobs: int | None,
-                   executor: Executor | None = None):
-    """The content of each page in `numbers`, in order, parsed serially, on the caller's
-    `executor`, or on a spawn pool made here when there is none."""
-    workers = min(jobs if jobs else MAX_WORKERS, MAX_WORKERS, os.cpu_count() or 1,
-                  -(-len(numbers) // PAGES_PER_WORKER))
-    if workers <= 1:
-        yield from _read_pages(pdf, numbers).items()
-        return
-    size = -(-len(numbers) // workers)
-    runs = [numbers[i:i + size] for i in range(0, len(numbers), size)]
-    if executor is not None:
-        for part in executor.map(_read_pages, [pdf] * len(runs), runs):
-            yield from part.items()
-        return
-    context = multiprocessing.get_context("spawn")
-    with ProcessPoolExecutor(max_workers=len(runs), mp_context=context) as pool:
-        for part in pool.map(_read_pages, [pdf] * len(runs), runs):
-            yield from part.items()
-
-
 def read_tags(pdf: Path, pages: list[int] | None = None, *, jobs: int | None = None,
-              executor: Executor | None = None) -> dict[int, TagPage]:
+              executor: Executor | None = None,
+              reader: PageReader | None = None) -> dict[int, TagPage]:
     """Per page, the structure elements that have content on it. {} for an untagged PDF.
     Pages without content under the tree are absent. `jobs` caps the workers that parse
     pages (None: up to MAX_WORKERS for a long document; 1: this process only). With
     `executor` (a conversion's pool, reflow.run.Workers) the page work is mapped on it and
-    no pool is made here."""
+    no pool is made here. A `reader` (a conversion's, see reflow.extract.pagecontent) supplies
+    the parsed pages instead, and `jobs` and `executor` are not used."""
     try:
         with pikepdf.open(pdf) as doc:
             root = doc.Root.get("/StructTreeRoot")
@@ -330,7 +243,8 @@ def read_tags(pdf: Path, pages: list[int] | None = None, *, jobs: int | None = N
     for page, mcid in walker.standard_mcids:
         under_standard[page].append(mcid)
     result: dict[int, TagPage] = {}
-    for number, content in _read_contents(pdf, wanted, jobs, executor):
+    reader = reader or PageReader(pdf, jobs=jobs, executor=executor)
+    for number, content in reader.get(wanted).items():
         elements = [e for raw in top if (e := _build(raw, number, content)) is not None]
         if not elements:
             continue
@@ -479,7 +393,7 @@ def shared_tags(run) -> dict[int, TagPage]:
         tags: dict[int, TagPage] = {}
         if len(run.doc.pages) <= MAX_TAG_PAGES:
             try:
-                tags = read_tags(run.working, jobs=run.workers.jobs, executor=run.workers.pool)
+                tags = read_tags(run.working, reader=reader_for(run))
             except Exception as error:  # optional evidence: any failure leaves the tags unread
                 detail = f"{type(error).__name__}: {error}"
                 _log.warning("tag tree unreadable, structure and reading-order checks "

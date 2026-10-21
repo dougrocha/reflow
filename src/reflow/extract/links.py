@@ -16,12 +16,12 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-import pdfplumber
 import pikepdf
 from pikepdf import Name
 
 from reflow.analyze.evidence import Claim, PageClaims
 from reflow.extract.objects import displayed
+from reflow.extract.pagecontent import PageReader, Word
 from reflow.model import BBox, Node, Role, Source, Span
 
 ANCHOR_TOLERANCE = 24.0  # points
@@ -40,8 +40,11 @@ class Link:
     dest_top: float | None = None  # for page links: the destination's y on the target page
 
 
-def read_links(pdf: Path, pages: list[int] | None = None) -> dict[int, list[Link]]:
-    """Per page, the usable link annotations in /Annots order. {} when there are none."""
+def read_links(pdf: Path, pages: list[int] | None = None, *,
+               reader: PageReader | None = None) -> dict[int, list[Link]]:
+    """Per page, the usable link annotations in /Annots order. {} when there are none. A
+    conversion's `reader` (reflow.extract.pagecontent) supplies the parsed pages, which the
+    tag tree shares; without one the pages are parsed here, in this process."""
     wanted = None if pages is None else set(pages)
     pending: dict[int, list[tuple[BBox, str, str, float | None]]] = {}
     with pikepdf.open(pdf) as doc:
@@ -64,16 +67,15 @@ def read_links(pdf: Path, pages: list[int] | None = None) -> dict[int, list[Link
 
     links: dict[int, list[Link]] = {}
     if pending:
-        with pdfplumber.open(pdf) as plumber:
-            for number in sorted(pending):
-                words = plumber.pages[number - 1].extract_words(keep_blank_chars=False)
-                kept = []
-                for box, target, kind, dest_top in pending[number]:
-                    under = tuple(w["text"] for w in words if _centre_within(w, box))
-                    if under:
-                        kept.append(Link(number, box, target, kind, under, dest_top))
-                if kept:
-                    links[number] = kept
+        reader = reader or PageReader(pdf, jobs=1)
+        for number, page in sorted(reader.get(sorted(pending), words=True).items()):
+            kept = []
+            for box, target, kind, dest_top in pending[number]:
+                under = tuple(w[0] for w in page.words or () if _centre_within(w, box))
+                if under:
+                    kept.append(Link(number, box, target, kind, under, dest_top))
+            if kept:
+                links[number] = kept
     return links
 
 
@@ -112,9 +114,10 @@ def _displayed_y(frame: Frame, x: float, y: float) -> float:
     return round(point[1], 2)
 
 
-def _centre_within(word: dict, box: BBox) -> bool:
-    cx = (word["x0"] + word["x1"]) / 2
-    cy = (word["top"] + word["bottom"]) / 2
+def _centre_within(word: Word, box: BBox) -> bool:
+    _, wx0, wx1, wtop, wbottom = word
+    cx = (wx0 + wx1) / 2
+    cy = (wtop + wbottom) / 2
     x0, top, x1, bottom = box
     return x0 <= cx <= x1 and top <= cy <= bottom
 
@@ -213,9 +216,9 @@ class LinkWitness:
         self._links = links
 
     @classmethod
-    def open(cls, pdf: Path) -> LinkWitness | None:
+    def open(cls, pdf: Path, *, reader: PageReader | None = None) -> LinkWitness | None:
         """None when the PDF has no usable links, so callers can skip it."""
-        links = read_links(pdf)
+        links = read_links(pdf, reader=reader)
         return cls(links) if links else None
 
     def pages(self) -> set[int]:
