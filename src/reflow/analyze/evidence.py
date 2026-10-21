@@ -139,10 +139,13 @@ def witness(run: Run, backbone: Backbone) -> FusionReport | None:
     witnesses: list[Witness] = []
     tagged = shared_tags(run)             # one bounded, failure-safe read, shared with #58
     if tagged:
-        witnesses.append(TagWitness(tagged))
+        tags = TagWitness(tagged)
+        witnesses.append(tags)
+        tag_headings(doc, tags)           # a trustworthy tag tree sets heading role and level
     if bookmarks:
         texts = {p.number: [line.text for line in p.lines] for p in backbone.pages or ()}
         witnesses.append(BookmarkWitness(bookmarks, texts))
+        outline_toc(doc, bookmarks)       # bookmarks that name the headings are the contents
     return fuse(doc, witnesses)
 
 
@@ -159,6 +162,197 @@ def promote_title(nodes: list[Node], choice: title.TitleChoice) -> Node | None:
             fix_heading_levels(nodes)
             return node
     return None
+
+
+# Tagged headings (#43). A tag tree is believed about headings when, over the blocks it covers
+# and has a role for, at least TAG_AGREE_SHARE sit in the same kind (heading or text) as ours,
+# it names a heading, and its headings are not all one level (when there are TAG_LEVELS_MIN or
+# more of them): a tree that tags everything /P, or every heading /H1, is an export default,
+# not an outline.
+TAG_AGREE_SHARE = 0.75
+TAG_COMPARED_MIN = 3
+TAG_LEVELS_MIN = 4
+# Our block must lie this much inside the tagged element to be what it says.
+TAG_INSIDE = 0.8
+# A heading is body text only when the tagged /P is about that block alone; a /P much larger
+# than it is a paragraph that opens with a bold run-in heading.
+TAG_WHOLE = 2.0
+# ...and only when it is not set in a larger size than the body text (a cover title the
+# tags left as /P is still a heading).
+TAG_BODY_SIZE = 1.1
+# Bookmarks become the contents when this share of at least OUTLINE_MIN of them name a heading.
+OUTLINE_MIN = 3
+OUTLINE_MATCH_SHARE = 0.7
+
+
+@dataclass
+class TagHeadings:
+    """What `tag_headings` did: whether the tree was believed, and the changes made."""
+    trusted: bool = False
+    why: str = ""
+    promoted: int = 0
+    demoted: int = 0
+    merged: int = 0
+    releveled: int = 0
+
+
+def _tag_pairs(doc: Document, tags) -> list[tuple[Node, Claim]]:
+    """Each heading or paragraph with a box and the best tagged claim that has a role and
+    covers it, for every page the tag tree reads, in reading order."""
+    by_page: dict[int, list[Node]] = {}
+    for node in doc.root.children:
+        if node.page is not None and node.bbox is not None and (
+                node.role in TITLE_ROLES or node.role == Role.P):
+            by_page.setdefault(node.page, []).append(node)
+    pairs = []
+    for number in sorted(tags.pages()):
+        claims = tags.claims(number)
+        if claims is None or not by_page.get(number):
+            continue
+        for match in match_claims(by_page[number], claims.order):
+            claim = _role_claim(match)
+            if claim is not None and KIND.get(claim.role) in ("heading", "text"):
+                pairs.append((match.node, claim))
+    return pairs
+
+
+def _believe_tags(pairs: Sequence[tuple[Node, Claim]]) -> tuple[bool, str]:
+    """Whether the tag tree's headings are to be believed, and why not or why."""
+    heading_claims = [c for _, c in pairs if KIND.get(c.role) == "heading"]
+    if not heading_claims:
+        return False, "the tag tree names no heading"
+    if len(pairs) < TAG_COMPARED_MIN:
+        return False, "too few tagged blocks to compare"
+    agree = sum(KIND.get(n.role) == KIND.get(c.role) for n, c in pairs)
+    if agree < TAG_AGREE_SHARE * len(pairs):
+        return False, f"the tag tree agrees with {agree} of {len(pairs)} blocks"
+    levels = {c.attrs.get("level") for c in heading_claims if not c.attrs.get("generic")}
+    if len(heading_claims) >= TAG_LEVELS_MIN and len(levels) <= 1:
+        return False, "the tag tree gives every heading the same level"
+    return True, f"the tag tree agrees with {agree} of {len(pairs)} blocks"
+
+
+def tag_headings(doc: Document, tags) -> TagHeadings:
+    """Set heading role and level from the tag tree when it is believed (`_believe_tags`).
+
+    Only headings are touched, on the pages the tree covers, block by block:
+      * a paragraph inside a tagged heading becomes a heading at the tagged level; several of
+        our blocks inside one tagged heading (a title the layout split in two) are joined;
+      * a heading inside a tagged /P is a paragraph: the tree says it is body text;
+      * a heading we already have keeps its place and takes the tagged level.
+    A bare /H gives the role but not the level (the /Sect nesting it is read from is a
+    guess): a block it promotes takes the level of the heading before it. Tagged level 1 is
+    the title's, so when the tree uses /H1 on more than one page every level moves down one. The
+    document's title (our one H1) is never demoted or re-levelled. The levels are then made
+    gap-free like every outline (fix_heading_levels). Each change leaves a "tag-heading"
+    fact on the block."""
+    report = TagHeadings()
+    pairs = _tag_pairs(doc, tags)
+    report.trusted, report.why = _believe_tags(pairs)
+    if not report.trusted:
+        return report
+    nodes = doc.root.children
+    order = {id(n): i for i, n in enumerate(nodes)}
+    pairs.sort(key=lambda pair: order[id(pair[0])])
+    title = next((n for n in nodes if n.role == Role.H1), None)
+    h1_pages = {n.page for n, c in pairs if c.attrs.get("level") == 1
+                and not c.attrs.get("generic") and KIND.get(c.role) == "heading"}
+    shift = int(len(h1_pages) > 1)      # /H1 on several pages: sections, not just the title
+    covered: dict[int, list[Node]] = {}
+    inside: set[int] = set()
+    for node, claim in pairs:
+        if node is not title and geometry.share(node.bbox, claim.bbox) >= TAG_INSIDE:
+            covered.setdefault(id(claim), []).append(node)
+            inside.add(id(node))
+    gone: set[int] = set()
+    last = 2
+    sizes = sorted(n.attrs["font_size"] for n in nodes if n.role == Role.P
+                   and n.attrs.get("font_size"))
+    body = sizes[len(sizes) // 2] if sizes else 0.0
+    for node, claim in pairs:
+        if node is title or id(node) in gone or id(node) not in inside:
+            continue
+        was = node.role
+        if KIND.get(claim.role) == "heading":
+            said = claim.attrs.get("level")
+            level = (_level(was) or last) if claim.attrs.get("generic") or said is None \
+                else min(max(said + shift, 2), 6)
+            parts = covered[id(claim)]
+            if len(parts) > 1:
+                if not _adjacent(order, parts):
+                    continue            # pieces of one heading with other blocks between
+                if parts[0] is node:
+                    _join(parts)
+                    gone.update(id(p) for p in parts[1:])
+                    report.merged += len(parts) - 1
+            node.role = TITLE_ROLES[level - 1]
+            if was == Role.P:
+                report.promoted += 1
+            elif was != node.role:
+                report.releveled += 1
+        elif (claim.role == Role.P and was in TITLE_ROLES
+              and (node.attrs.get("font_size") or 0) <= TAG_BODY_SIZE * body
+              and geometry.area(claim.bbox) <= TAG_WHOLE * geometry.area(node.bbox)):
+            node.role = Role.P
+            report.demoted += 1
+        if node.role in TITLE_ROLES:
+            last = _level(node.role)
+        if node.role != was:
+            node.facts.append(Fact("tag-heading", Source.TAGS,
+                                   f"the tag tree has this as {claim.role.value}",
+                                   {"was": was.value, "now": node.role.value}))
+    if gone:
+        nodes[:] = [n for n in nodes if id(n) not in gone]
+    fix_heading_levels(nodes)
+    return report
+
+
+def _adjacent(order: dict[int, int], parts: list[Node]) -> bool:
+    """Whether `parts` follow one another in the reading order, on one page."""
+    spots = [order[id(p)] for p in parts]
+    return (spots == list(range(spots[0], spots[0] + len(spots)))
+            and len({p.page for p in parts}) == 1)
+
+
+def _join(parts: list[Node]) -> None:
+    """Fold the blocks after the first into it: text joined, boxes united."""
+    first = parts[0]
+    first.text = " ".join(" ".join(p.text.split()) for p in parts if p.text)
+    first.bbox = geometry.union([p.bbox for p in parts])
+
+
+def outline_toc(doc: Document, bookmarks: list) -> int:
+    """Mark the headings the bookmarks name, so the contents lists the author's outline.
+
+    A bookmark names a heading when its title and the heading's text start alike on the
+    bookmark's page (case and spacing folded). When at least OUTLINE_MATCH_SHARE of at least
+    OUTLINE_MIN bookmarks do, each matched heading gets attrs["outline"] = {"title", "level"}
+    (the bookmark's title and its depth, 1 at the top) and the root attrs["toc"] = "bookmarks";
+    render.html.toc_entries then lists exactly those headings. Otherwise nothing is marked and
+    the contents lists the headings. Returns the number matched."""
+    headings: dict[int, list[Node]] = {}
+    for node in doc.root.children:
+        if node.role in TITLE_ROLES and node.text and node.page is not None:
+            headings.setdefault(node.page, []).append(node)
+    taken: set[int] = set()
+    found: list[tuple[Node, object]] = []
+    usable = [b for b in bookmarks if b.page is not None and b.title.strip()]
+    for bookmark in usable:
+        title = _fold(bookmark.title)
+        for node in headings.get(bookmark.page, ()):
+            text = _fold(node.text)
+            if id(node) not in taken and node.role != Role.H1 and (
+                    text.startswith(title) or title.startswith(text)):
+                taken.add(id(node))
+                found.append((node, bookmark))
+                break
+    if len(usable) < OUTLINE_MIN or len(found) < OUTLINE_MATCH_SHARE * len(usable):
+        return 0
+    for node, bookmark in found:
+        node.attrs["outline"] = {"title": " ".join(bookmark.title.split()),
+                                 "level": bookmark.level}
+    doc.root.attrs["toc"] = "bookmarks"
+    return len(found)
 
 
 def match_claims(nodes: Sequence[Node], claims: Sequence[Claim]) -> list[Match]:
