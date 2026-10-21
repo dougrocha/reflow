@@ -852,3 +852,70 @@ def test_a_heading_over_two_number_columns_in_a_header_row_spans_them():
     assert table.rows[0] == ["data", "COCO train", None]
     assert table.rows[1] == ["mAP", "@.5", "@[.5, .95]"]
     assert table.header_rows == 2 and len(table.rows) == 5
+
+
+# --- grids of scanned words ---------------------------------------------------------------
+
+def _ocr(x0, top, text, x1=None):
+    line = _line_at(x0, top, text, size=10.0, x1=x1)
+    return replace(line, ocr=True)
+
+
+def _scanned_units(skew=0.0, header=True):
+    """A units table as a scan gives it: no rules, a header on three levels and a hyphenated
+    word, labels in the first column, the cells of a row a few points off its baseline."""
+    lines = [_ocr(100, 30, "1. FUNDAMENTAL UNITS")]
+    if header:
+        lines += [_ocr(250, 60, "Metric"), _ocr(390, 60, "English"), _ocr(160, 76, "Symbol"),
+                  _ocr(230, 88, "Unit"), _ocr(300, 86, "Abbrevia-"), _ocr(305, 94, "tion"),
+                  _ocr(380, 88, "Unit"), _ocr(460, 86, "Abbrevia-"), _ocr(465, 94, "tion")]
+    rows = [("Length", "l", "meter", "m", "foot", "ft"), ("Time", "t", "second", "s", "hour", "hr"),
+            ("Force", "F", "kilogram", "kg", "pound", "lb"), ("Power", "P", "watt", "W", "horse", "hp")]
+    for i, cells in enumerate(rows):
+        top = 116 + 12 * i
+        for x, text, shift in zip((100, 160, 230, 300, 380, 460), cells, (0, 1, -1, 2, -2, 1)):
+            lines.append(_ocr(x, top + skew * shift, text))
+    return lines
+
+
+def test_scanned_words_in_columns_are_a_table_without_rules():
+    [table] = aligned_tables(1, _scanned_units(), PAGE_WIDTH)
+    assert table.rows[2] == ["Length", "l", "meter", "m", "foot", "ft"]
+    assert table.rows[5][0] == "Power"
+    assert len(table.rows) == 6
+
+
+def test_row_skew_does_not_split_a_row():
+    [table] = aligned_tables(1, _scanned_units(skew=2.0), PAGE_WIDTH)
+    assert [row[2] for row in table.rows[2:]] == ["meter", "second", "kilogram", "watt"]
+    assert [row[5] for row in table.rows[2:]] == ["ft", "hr", "lb", "hp"]
+
+
+def test_a_header_split_over_lines_is_one_header():
+    [table] = aligned_tables(1, _scanned_units(), PAGE_WIDTH)
+    assert table.header_rows == 2
+    assert table.rows[0] == ["", "", "Metric", None, "English", None]  # spans its two columns
+    assert table.rows[1] == ["", "Symbol", "Unit", "Abbreviation", "Unit", "Abbreviation"]
+
+
+def test_the_section_title_above_a_scanned_header_is_not_part_of_the_table():
+    [table] = aligned_tables(1, _scanned_units(), PAGE_WIDTH)
+    assert table.bbox[1] >= 60
+    assert all("FUNDAMENTAL" not in (cell or "") for row in table.rows for cell in row)
+
+
+def test_scanned_words_without_a_header_are_not_a_table():
+    assert aligned_tables(1, _scanned_units(header=False), PAGE_WIDTH) == []
+
+
+def test_typeset_words_in_columns_are_still_not_a_table():
+    lines = [replace(l, ocr=False) for l in _scanned_units()]
+    assert aligned_tables(1, lines, PAGE_WIDTH) == []
+
+
+def test_scanned_columns_of_sentences_are_not_a_table():
+    lines = []
+    for i in range(4):
+        for x in (100, 230, 360, 490):
+            lines.append(_ocr(x, 100 + 12 * i, "the quick brown fox jumps over the lazy dog"))
+    assert aligned_tables(1, lines, PAGE_WIDTH) == []
