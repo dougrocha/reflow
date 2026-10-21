@@ -23,7 +23,12 @@ How a page is compared:
      check boxes still orders the boxes). That holds only when every block in the witness
      block has its own offset; otherwise they collapse into one anchor, so a broad tag block
      over many heuristic blocks gives no verdict instead of a false agreement.
-  4. The agreement is Kendall's tau-b between the heuristic order and the witness order over
+  4. A witness block the tag tree sets aside is not evidence of order: a note or aside the
+     author tagged in a section of its own after the main flow, though it sits inside the
+     main flow's extent (a chart's footnote, tagged last, printed under the chart). Where it
+     is read is a choice, not a fact, so neither it nor the heuristic block that sits in it
+     is compared. Left in, one such block costs a short page 0.2 to 0.4 of tau.
+  5. The agreement is Kendall's tau-b between the heuristic order and the witness order over
      the matched pairs, ties on the witness side counted. 1.0 is the same order, 0 unrelated,
      -1 reversed. A page with fewer than MIN_MATCHED distinct anchors has no verdict.
 
@@ -44,7 +49,7 @@ import math
 import re
 import unicodedata
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from reflow.analyze import geometry
@@ -88,6 +93,7 @@ class Block:
     """A text-bearing region of a page, in some reading order."""
     bbox: BBox
     words: tuple[str, ...]
+    aside: bool = False   # tag side only: tagged out of the main flow (see tag_blocks)
 
 
 @dataclass(frozen=True)
@@ -145,24 +151,34 @@ def node_blocks(nodes: Iterable[Node]) -> dict[int, list[Block]]:
 
 def tag_blocks(page: TagPage) -> list[Block]:
     """The blocks of one tagged page: elements in tree order, wrappers with text-bearing
-    children opened, anything else taken whole."""
-    out: list[Block] = []
+    children opened, anything else taken whole.
 
-    def visit(element: TagElement) -> None:
+    A later wrapper holding a single block, whose box lies inside an earlier sibling wrapper
+    holding several, is tagged out of the flow it is printed in: its block is an `aside`
+    (a chart's footnote, a sidebar), kept in the list but not compared."""
+
+    def visit(element: TagElement) -> list[Block]:
         kids = [c for c in element.children if c.text.strip()]
         if element.tag in TAG_WRAPPERS and kids:
-            for child in element.children:
-                visit(child)
-            return
+            parts = [visit(child) for child in element.children]
+            for j, part in enumerate(parts):
+                if len(part) == 1 and any(_inside(element.children[j], element.children[i])
+                                          and len(parts[i]) > 1 for i in range(j)):
+                    parts[j] = [replace(part[0], aside=True)]
+            return [block for part in parts for block in part]
         if element.tag == "/Artifact":
-            return
+            return []
         block = _block(element.bbox, element.text)
-        if block is not None:
-            out.append(block)
+        return [block] if block is not None else []
 
-    for element in page.elements:
-        visit(element)
-    return out
+    return [block for element in page.elements for block in visit(element)]
+
+
+def _inside(element: TagElement, other: TagElement) -> bool:
+    """Whether most of `element`'s box lies in `other`'s."""
+    if element.bbox is None or other.bbox is None or not geometry.area(element.bbox):
+        return False
+    return geometry.overlap(element.bbox, other.bbox) / geometry.area(element.bbox) >= MATCH_SHARE
 
 
 # -- agreement ----------------------------------------------------------------------------
@@ -238,7 +254,7 @@ def _anchors(blocks: Sequence[Block], witness: Sequence[Block]) -> list[tuple[in
     members: dict[int, list[int | None]] = {}
     for block in blocks:
         at = _match(block, witness)
-        if at is not None:
+        if at is not None and not witness[at].aside:
             key = (at, _offset(block, witness[at]))
             placed.append(key)
             members.setdefault(at, []).append(key[1])
