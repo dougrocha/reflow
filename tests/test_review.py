@@ -166,3 +166,20 @@ def test_repeated_errors_remain_individually_reviewable():
     items = queue(build(*nodes))
     assert [i["id"] for i in items] == [node.id for node in nodes]
     assert all(i["severity"] == "error" and "group" not in i for i in items)
+
+
+def test_docling_order_disagreement_alone_makes_no_item_but_corroborates():
+    """A resnet-p1-style Docling misordering of a two-column page: no page item, and a node
+    is queued only when other doubt already has it near its threshold."""
+    left = Node(Role.P, page=1, text="left column", bbox=(50.0, 250.0, 287.0, 420.0),
+                confidence=0.9)
+    right = Node(Role.P, page=1, text="right column", bbox=(309.0, 360.0, 545.0, 490.0),
+                 confidence=0.9)
+    shaky = Node(Role.P, page=1, text="doubtful", bbox=(50.0, 430.0, 287.0, 500.0),
+                 confidence=0.45)
+    fact = Fact("order-disagreement-docling", Source.DOCLING, "tau 0.38", {"tau": 0.38})
+    items = queue(build(left, right, shaky, p1=[fact]))
+    assert [i["id"] for i in items] == [shaky.id]
+    assert items[0]["warn"] == "low-confidence"
+    assert not any(i["role"] == "page" for i in items)
+    assert left.confidence == pytest.approx(0.8) and right.confidence == pytest.approx(0.8)
