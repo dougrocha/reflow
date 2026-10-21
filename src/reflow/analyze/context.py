@@ -1,0 +1,31 @@
+"""What the page stages decide about one page, kept together.
+
+analyze() plans every page first (blocks, figures, tables, reading order), because heading
+styles are ranked and lists are linked across pages, and only then builds the nodes. A
+PageContext is that plan for one page.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from reflow.analyze.blocks import Block
+from reflow.analyze.forms import FormPlan
+from reflow.extract import Line, PageContent
+from reflow.extract.tables import TableData
+from reflow.model import BBox
+
+
+@dataclass
+class PageContext:
+    page: PageContent
+    blocks: list[Block]
+    figures: list[BBox]
+    tables: list[TableData]
+    columns: int  # reading-order split (index into SPLIT_NAMES)
+    fig_why: dict[BBox, str]
+    fig_labels: dict[BBox, list[Line]]
+    form: list[BBox]  # ruled boxes that are not tables: where form labels may sit
+    plan: FormPlan | None = None  # set on pages with form widgets
+    guarded: set[int] = field(default_factory=set)  # id() of lines the table text-loss guard kept
+    label_turned: set[int] = field(default_factory=set)  # id() of rotated lines figures keep as labels

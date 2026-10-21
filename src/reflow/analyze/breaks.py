@@ -29,6 +29,7 @@ from reflow.analyze.constants import (
     LIST_MARKER,
     WORKSHEET_SUB_START,
 )
+from reflow.analyze.context import PageContext
 from reflow.analyze.lists import continuable, index_items, list_items
 from reflow.analyze.worksheets import worksheet_rows
 from reflow.extract import Line
@@ -207,19 +208,19 @@ def _paragraph_ends(prev: Line, line: Line, lines: Sequence[Line]) -> bool:
     return column_right(prev, lines) - prev.x1 > PARAGRAPH_GAP * prev.size
 
 
-def link_pages(page_blocks: list[tuple]) -> None:
+def link_pages(contexts: list[PageContext]) -> None:
     """Continue a legal run across a page break: "(a)" at the foot of one page and "(b)" at the
     head of the next are one list, as they would be on one page. Only the last legal label of
     a page and the first item at its indent on the next are compared: the same kind, the next
     value. Sub-items at the top of the next page continue the sub-list, not this one, so they
     are skipped. Anything else is left as it was."""
-    for prev, nxt in zip(page_blocks, page_blocks[1:]):
-        if nxt[0].number != prev[0].number + 1:
+    for prev, nxt in zip(contexts, contexts[1:]):
+        if nxt.page.number != prev.page.number + 1:
             continue
-        tail = next((b for b in reversed(prev[1]) if continuable(b)), None)
+        tail = next((b for b in reversed(prev.blocks) if continuable(b)), None)
         if tail is None:
             continue
-        head = next((b for b in nxt[1] if continuable(b)
+        head = next((b for b in nxt.blocks if continuable(b)
                      and abs(b.first.x0 - tail.first.x0) <= ALIGN_TOL * b.first.size), None)
         if head is None:
             continue
