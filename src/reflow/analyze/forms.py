@@ -32,6 +32,7 @@ STACK_GAP = 3.0  # lines this close, left-aligned, are one label
 MAX_LABEL_LINES = 3
 GROUP_STEP = 14.0  # stacked checkboxes: the next one starts at most this far below
 LEGEND_GAP = 18.0
+LEGEND_OVERLAP = 2.0  # a box this little inside the legend line's height (a trailing box glyph, a field above) is not beside it
 GROUP_ROW_GAP = 24.0  # × box width: same-row checkboxes group when no further apart than this
 MAX_CELL_LABEL = 100  # a cell's text is a label up to this long; more is a paragraph
 MAX_LEFT_LABEL = 80  # a longer line to the left is a sentence about the row, not a label
@@ -388,7 +389,7 @@ class _Planner:
             return claim
         cands = [l for l in self.lines if self._free(l) and l.bottom <= top + 2
                  and top - l.bottom <= LEGEND_GAP and l.x0 <= left + 24 and l.x1 > left
-                 and not any(v.bbox[1] < l.bottom and v.bbox[3] > l.top
+                 and not any(v.bbox[1] < l.bottom - LEGEND_OVERLAP and v.bbox[3] > l.top + LEGEND_OVERLAP
                              and v.bbox[0] < l.x1 and v.bbox[2] > l.x0 for v in self.widgets)]
         if cands:
             stack = [max(cands, key=lambda l: l.bottom)]
@@ -545,7 +546,7 @@ class _Planner:
             if legend is None:
                 attrs["label"] = "none"
             elif text is None:
-                attrs["aria"] = legend.text[:MAX_ARIA]
+                attrs["aria"] = legend.text.rstrip(" \u2610\u2611\u2612")[:MAX_ARIA]
             box = (min(m.bbox[0] for m in members), min(m.bbox[1] for m in members),
                    max(m.bbox[2] for m in members), max(m.bbox[3] for m in members))
             if is_radio:

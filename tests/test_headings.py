@@ -629,3 +629,50 @@ def test_a_single_letter_heading_without_an_index_marker_keeps_the_stack_level()
     nodes = [Node(Role.H2, page=1, text="Index"), Node(Role.H4, page=1, text="B")]
     fix_heading_levels(nodes)
     assert nodes[1].role == Role.H3
+
+
+def _outline(items):
+    """Run fix_heading_levels over (natural level, page, text, label_caps) and return the levels."""
+    from reflow.analyze.constants import HEADING_ROLES
+    from reflow.analyze.headings import fix_heading_levels
+    from reflow.model import Node
+    nodes = [Node(HEADING_ROLES[level - 1], page=page, text=text, attrs={"label_caps": True} if caps else {})
+             for level, page, text, caps in items]
+    fix_heading_levels(nodes)
+    return [HEADING_ROLES.index(n.role) + 1 for n in nodes]
+
+
+def test_a_bold_caps_label_under_a_numbered_section_ranks_one_level_below_it():
+    assert _outline([(2, 1, "3. PROPERTY IDENTIFICATION INFORMATION", False),
+                     (2, 1, "ENTER APPLICABLE NUMBER FROM YOUR NOTICE", True),
+                     (2, 1, "PROPERTY TYPE", True),
+                     (2, 1, "4. VALUE", False)]) == [2, 3, 3, 2]
+
+
+def test_a_numbered_heading_is_never_demoted():
+    assert _outline([(2, 1, "3. PROPERTY", False), (2, 1, "4. VALUE ADDED", True)]) == [2, 2]
+
+
+def test_a_label_on_another_page_or_after_a_plain_heading_keeps_its_level():
+    assert _outline([(2, 1, "3. PROPERTY", False), (2, 2, "PROPERTY TYPE", True)]) == [2, 2]
+    assert _outline([(2, 1, "3. PROPERTY", False), (2, 1, "Certification", False),
+                     (2, 1, "SIGNATURE OF APPLICANT", True)]) == [2, 2, 2]
+
+
+def test_a_single_word_label_is_a_section_of_its_own():
+    assert _outline([(2, 2, "8. REFUND", False), (2, 2, "CERTIFICATION", True)]) == [2, 2]
+
+
+def test_a_section_n_heading_does_not_open_a_numbered_section():
+    assert _outline([(2, 3, "SECTION 2. CONTACT INFORMATION", False),
+                     (2, 3, "AUTHORIZATION OF AGENT", True)]) == [2, 2]
+
+
+def test_a_label_only_drops_when_it_shares_the_sections_level():
+    assert _outline([(3, 1, "3. PROPERTY", False), (2, 1, "PROPERTY TYPE", True)]) == [2, 2]
+
+
+def test_a_demoted_label_never_goes_below_h6():
+    assert _outline([(2, 1, "Part", False), (3, 1, "Chapter", False), (4, 1, "Topic", False),
+                     (5, 1, "Item", False), (6, 1, "3. DEEP", False),
+                     (6, 1, "DEEP LABEL", True)]) == [2, 3, 4, 5, 6, 6]
