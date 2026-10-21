@@ -12,8 +12,7 @@
      "heading": {"text": "الالتهاب الكبدي ب"}},
     {"xfail": "The title and subtitle come after the left-column body and the footer in text order; the subtitle 'هل أنت مُعرّض للخطر؟' should come first, before 'من يجب أن يقوم بإجراء اختبار'.",
      "contains_in_order": ["هل أنت", "من يجب أن يقوم بإجراء اختبار"]},
-    {"xfail": "The two-line heading 'هل يشعر المصابون بالالتهاب الكبدي ب بالمرض؟' is split into two separate headings.",
-     "same_block": [["هل يشعر المصابون بالالتهاب", "الكبدي ب بالمرض؟"]]},
+    {"same_block": [["هل يشعر المصابون بالالتهاب", "الكبدي ب بالمرض؟"]]},
     {"xfail": "The three bulleted items are paragraph text before the ul; each li holds only a stray character.",
      "list_items": {"ordered": false, "items": [
        "الأشخاص من مواليد العديد من المناطق في أفريقيا أو الشرق الأوسط",
