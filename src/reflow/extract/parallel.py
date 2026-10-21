@@ -22,6 +22,7 @@ from pathlib import Path
 from reflow.extract import PageContent, extract_pages
 from reflow.extract.forms import read_widgets
 from reflow.extract.pagecontent import PageContent as PlumberPage
+from reflow.extract.rulings import ruled_pages
 from reflow.extract.tables import TableData, candidate_pages, find_tables
 
 CHUNK_PAGES: int | None = None  # pages per task; None sizes the chunks from the job count
@@ -51,7 +52,7 @@ def extract_chunk(path: Path, first: int, last: int
     widgets = read_widgets(path, first, last)
     for p in pages:
         p.widgets = widgets.get(p.number, [])
-    candidates = candidate_pages({p.number: p.drawings for p in pages})
+    candidates = ruled_pages(path, candidate_pages({p.number: p.drawings for p in pages}))
     # find_tables opens the whole PDF in pdfplumber: skip that for a run with no ruled pages.
     contents: dict[int, PlumberPage] = {}
     tables = find_tables(path, candidates, contents) if candidates else {}
