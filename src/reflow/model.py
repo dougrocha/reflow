@@ -279,8 +279,13 @@ class Document:
         children, not itself; every other top-level node is yielded whole (lists and tables
         keep their own children).
         """
-        # TODO(phase-next U21): depth-first over root.children; descend into Role.SECTION only.
-        raise NotImplementedError("phase-next U21: Document.flow")
+        stack = list(reversed(self.root.children))
+        while stack:
+            node = stack.pop()
+            if node.role == Role.SECTION:
+                stack.extend(reversed(node.children))
+            else:
+                yield node
 
     def to_dict(self) -> dict[str, Any]:
         return {
