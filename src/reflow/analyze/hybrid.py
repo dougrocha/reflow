@@ -37,7 +37,7 @@ from reflow.analyze.blocks import ends_hyphenated, join_lines
 from reflow.analyze.constants import HEADING_ROLES, SPLIT_SOFT, TERMINAL
 from reflow.analyze.headings import fix_heading_levels
 from reflow.analyze.layout import analyze, caption_for
-from reflow.analyze.table_evidence import RECALL_MIN, _text, compare
+from reflow.analyze.table_evidence import RECALL_MIN, compare, node_text
 from reflow.extract import PageContent
 from reflow.extract.tables import TableData
 from reflow.model import Node, PageInfo, PageKind, Role, Source
@@ -196,12 +196,12 @@ def _adopt(nodes: list[Node], d: Node, page: int, decisions: list[dict]) -> list
                           split_rows=comparison.split_rows)
     else:
         prose = [n for n in replaced if n.role not in (Role.TABLE, Role.FIGURE)
-                 and len(" ".join(_text(n)).split()) > LABEL_MAX_WORDS]
+                 and len(" ".join(node_text(n)).split()) > LABEL_MAX_WORDS]
         if prose:
-            words = len(" ".join(_text(prose[0])).split())
+            words = len(" ".join(node_text(prose[0])).split())
             return reject(f"a replaced {prose[0].role.value} block has {words} words: body "
                           f"text, not chart labels", prose[:1])
-    labels = [s for n in replaced for s in _text(n)] if not table else []
+    labels = [s for n in replaced for s in node_text(n)] if not table else []
 
     # Captions: the replaced objects' own, else the nearest heuristic caption of this kind.
     caps = [c for n in replaced for c in n.children if c.role == Role.CAPTION]

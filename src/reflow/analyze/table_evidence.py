@@ -80,7 +80,7 @@ def _letters(texts: Sequence[str]) -> Counter[str]:
     return Counter(char for char in normalized if char.isalpha())
 
 
-def _text(node: Node) -> list[str]:
+def node_text(node: Node) -> list[str]:
     """Text content, excluding captions and TR row labels."""
     if node.role == Role.CAPTION:
         return []
@@ -88,7 +88,7 @@ def _text(node: Node) -> list[str]:
     if node.text and node.role != Role.TR:
         parts.append(node.text)
     for child in node.children:
-        parts.extend(_text(child))
+        parts.extend(node_text(child))
     return parts
 
 
@@ -119,8 +119,8 @@ def compare(replaced: Sequence[Node], candidate: Node) -> Comparison:
     text blocks). Row checks apply only to replaced TABLE nodes; text blocks have no rows.
     Captions are not content. Row labels and captions are excluded, as in the hybrid
     engine's former text collector."""
-    wanted = [part for node in replaced for part in _text(node)]
-    have = _text(candidate)
+    wanted = [part for node in replaced for part in node_text(node)]
+    have = node_text(candidate)
     wanted_count = _letters_digits(wanted)
     have_count = _letters_digits(have)
     total = sum(wanted_count.values())
@@ -147,7 +147,7 @@ def compare(replaced: Sequence[Node], candidate: Node) -> Comparison:
     split_rows = 0
     for node in replaced_tables if comparable_rows else ():
         for row in (child for child in node.children if child.role == Role.TR):
-            row_parts = [part for cell in row.children for part in _text(cell)]
+            row_parts = [part for cell in row.children for part in node_text(cell)]
             row_numbers = Counter(number for value in row_parts for number in numbers(value))
             row_letters = _letters(row_parts)
             # When a row has letters, a candidate row must preserve those letters as
@@ -155,10 +155,10 @@ def compare(replaced: Sequence[Node], candidate: Node) -> Comparison:
             if row_numbers and not any(
                     not (row_numbers - Counter(
                         number for cell in candidate_row.children
-                        for value in _text(cell) for number in numbers(value)))
+                        for value in node_text(cell) for number in numbers(value)))
                     and (not row_letters or (
                         sum((row_letters & _letters([
-                            part for cell in candidate_row.children for part in _text(cell)
+                            part for cell in candidate_row.children for part in node_text(cell)
                         ])).values()) / sum(row_letters.values()) >= RECALL_MIN
                     ))
                     for candidate_row in candidate_rows):
