@@ -5,7 +5,9 @@ independently: the PDF's tag tree, whose order is the author's (reflow.extract.t
 Docling, whose layout model orders the page it was run on (hybrid hard pages). When the
 engine's order and a witness' order disagree, one of them is wrong, and the page needs a
 person: the page gets an "order-disagreement" fact (a review item; weight in
-reflow.analyze.confidence).
+reflow.analyze.confidence). Docling is a weaker witness (it reads some multi-column pages
+wrongly, resnet p1), so its verdict is the separate "order-disagreement-docling" fact: a small
+penalty that corroborates other doubts and never makes a page item on its own.
 
 How a page is compared:
 
@@ -303,7 +305,8 @@ def compare_docling(doc: Document, docling: Sequence[Node]) -> list[OrderAgreeme
 
 
 def flag(doc: Document, agreements: Iterable[OrderAgreement]) -> list[OrderAgreement]:
-    """Put an "order-disagreement" fact on the page of each disagreeing verdict (one per
+    """Put an "order-disagreement" fact (a Docling verdict: "order-disagreement-docling", which
+    never makes a review item by itself) on the page of each disagreeing verdict (one per
     page and source; idempotent). Returns the verdicts that flagged."""
     pages = {p.number: p for p in doc.pages}
     flagged = []
@@ -311,9 +314,11 @@ def flag(doc: Document, agreements: Iterable[OrderAgreement]) -> list[OrderAgree
         info = pages.get(verdict.page)
         if info is None or not verdict.disagrees:
             continue
-        if any(f.code == "order-disagreement" and f.source == verdict.source for f in info.facts):
+        code = "order-disagreement-docling" if verdict.source == Source.DOCLING \
+            else "order-disagreement"
+        if any(f.code == code and f.source == verdict.source for f in info.facts):
             continue
-        info.facts.append(Fact("order-disagreement", verdict.source, verdict.detail(),
+        info.facts.append(Fact(code, verdict.source, verdict.detail(),
                                {"tau": verdict.tau, "matched": verdict.matched,
                                 "blocks": verdict.blocks}))
         flagged.append(verdict)

@@ -52,6 +52,10 @@ CODES: dict[str, CodeSpec] = {
     # cross-engine and tag agreement (#43, #58)
     "order-disagreement": CodeSpec("Reading order disputed by another engine", -0.3,
                                    "warning", "page"),
+    # Docling's order is a weaker witness than the author's tags (it misreads some multi-column
+    # pages): it only corroborates other doubts, never makes a review item on its own.
+    "order-disagreement-docling": CodeSpec("Reading order differs from Docling's", -0.1,
+                                           None, "page"),
     "order-unchecked": CodeSpec("Reading order not checked against the tag tree", 0.0,
                                 None, "doc"),
     "role-agreement": CodeSpec("Role confirmed by the tag tree", 0.1, None),
