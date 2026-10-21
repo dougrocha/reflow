@@ -1,6 +1,6 @@
 # Label assist (opt-in, remote)
 
-`reflow convert --assist-labels` asks a remote model one narrow question about form fields the
+`reflow convert --assist-labels` asks a remote model (Claude Haiku 5.5 by default) one narrow question about form fields the
 rules could not name: which printed caption labels this field, or none. It is off by default,
 chosen per conversion, and the rules remain the engine. Issue #76, first rollout step.
 
@@ -14,7 +14,8 @@ per document; the rest stay with the rules.
 
 ## What is sent
 
-For each uncached question, one request to the Anthropic Messages API:
+For each uncached question, one request, made by the provider chosen with
+`--assist-labels-provider` (see Providers below):
 
 - A PNG crop of the page (2 pixels per point) covering the control and its candidate captions,
   plus 12 points of margin. Nothing outside that rectangle. The crop is the rendered page, so
@@ -31,9 +32,32 @@ the document. Field values typed into a control are not in the JSON; they are in
 if they are drawn in the appearance stream inside the rectangle. Forms often hold personal data:
 leave the flag off for those. Anthropic's data handling terms for the API apply to what is sent.
 
-Credentials come from the `anthropic` SDK's usual sources (`ANTHROPIC_API_KEY`). The package is
-imported only when a question has to be asked; a conversion that replays only cached answers
-needs neither the package nor a key.
+Privacy: whichever provider is used, the crop and the JSON above leave the machine and go to
+Anthropic. With the default `claude-cli` provider they go through Claude Code, under your own
+Claude Code login and that account's data terms; the crop is written to a temporary directory
+that is deleted after the question. With `anthropic` they go to the Messages API under your API
+key's terms.
+
+## Providers
+
+- `claude-cli` (default): runs `claude -p` once per question, with the user's Claude Code login,
+  so no API key and no SDK. The command is `claude -p <prompt> --model <model> --output-format
+  json --json-schema <schema> --tools Read --add-dir <tmpdir> --system-prompt <SYSTEM_PROMPT>
+  --setting-sources "" --disable-slash-commands --strict-mcp-config --no-session-persistence
+  --effort low`, run inside the temporary directory. The model is told to Read the crop and
+  answer; the schema is the same enum. Read is the only tool and the temporary directory the only
+  extra directory; no settings, slash commands, MCP servers or session files are loaded or kept.
+  The subprocess environment is an allowlist (PATH, HOME, locale, XDG and CLAUDE_CONFIG_DIR, proxy
+  and CA variables): `ANTHROPIC_*` keys and other secrets are not passed. Each question has a 120
+  second timeout. A timeout, a non-zero exit, an error result or an answer outside the offered
+  ids is a failed question (counted in `failed`, the control keeps the rules' name). A missing
+  `claude` or a login failure stops the pass with a clear message instead. The model alias
+  `haiku` resolves to Claude Haiku 5.5; the default is the full id `claude-haiku-5-5` so the
+  cache key is stable.
+- `anthropic`: the Anthropic SDK. Needs the `anthropic` package and `ANTHROPIC_API_KEY` (the
+  SDK's usual sources); it is imported only when a question has to be asked.
+
+A conversion that replays only cached answers needs neither.
 
 ## What comes back, and what is accepted
 

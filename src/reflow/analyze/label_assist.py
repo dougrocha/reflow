@@ -28,7 +28,8 @@ docs/label-assist.md: a PNG crop of the page around the control and its candidat
 candidate texts with ids and boxes, the control's /T name and /TU tooltip, its box and the
 crop's box. Never the rest of the page, its other fields' values, or the PDF.
 
-The provider is a small protocol. AnthropicLabelProvider imports the `anthropic` SDK only when
+The provider is a small protocol. ClaudeCliLabelProvider (the default) shells out to the local
+`claude` CLI; AnthropicLabelProvider imports the `anthropic` SDK only when
 it first asks a question, so the package is optional.
 """
 
@@ -37,6 +38,10 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
+import shutil
+import subprocess
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -177,6 +182,101 @@ class AnthropicLabelProvider:
             raise ProviderError(f"model stopped: {response.stop_reason}")
         text = next((b.text for b in response.content if b.type == "text"), "")
         return parse_answer(text, question)
+
+PROVIDERS = ("claude-cli", "anthropic")
+DEFAULT_PROVIDER = "claude-cli"
+CLI_TIMEOUT = 120.0   # seconds per question; a CLI start-up plus one image read is about 3-8
+# What the `claude` subprocess may inherit: where it finds its login and config, locale and
+# proxies. Everything else (notably ANTHROPIC_* keys and any other secret) stays behind.
+CLI_ENV_KEYS = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "TERM",
+                "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME",
+                "XDG_RUNTIME_DIR", "CLAUDE_CONFIG_DIR", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY",
+                "https_proxy", "http_proxy", "no_proxy", "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS")
+
+
+class ClaudeCliLabelProvider:
+    """Structured output from the local Claude Code CLI (`claude -p`), using the user's own
+    Claude Code login: no API key and no SDK. The crop goes to Anthropic through Claude Code.
+
+    The crop is written to a throwaway directory that is the only directory the session may
+    read; the only tool offered is Read; settings, slash commands and MCP servers are not
+    loaded, and nothing is persisted."""
+
+    def __init__(self, model: str = DEFAULT_MODEL, timeout: float = CLI_TIMEOUT,
+                 executable: str | None = None) -> None:
+        self.cache_id = model
+        self.model = model
+        self.timeout = timeout
+        self.executable = executable
+
+    def _exe(self) -> str:
+        exe = self.executable or shutil.which("claude") \
+            or str(Path.home() / ".local/bin/claude")
+        if not Path(exe).exists() and not shutil.which(exe):
+            raise ProviderUnavailable(
+                "--assist-labels needs the Claude Code CLI (`claude`), which was not found. "
+                "Install it and log in, or rerun without --assist-labels.")
+        return exe
+
+    @staticmethod
+    def environment() -> dict[str, str]:
+        return {k: os.environ[k] for k in CLI_ENV_KEYS if k in os.environ}
+
+    def command(self, question: Question, directory: Path, image: Path, crop: BBox) -> list[str]:
+        prompt = (f"Read the image file {image} (a crop of a PDF form page) with the Read tool, "
+                  "then answer the question below. The candidate id you choose must be one of "
+                  f"{', '.join(question.choices)}.\n\n" + question.prompt(crop))
+        return [self._exe(), "-p", prompt, "--model", self.model, "--output-format", "json",
+                "--json-schema", json.dumps(question.schema()), "--tools", "Read",
+                "--add-dir", str(directory), "--system-prompt", SYSTEM_PROMPT,
+                "--setting-sources", "", "--disable-slash-commands", "--strict-mcp-config",
+                "--no-session-persistence", "--effort", "low"]
+
+    def choose(self, question: Question, image: bytes, crop: BBox) -> str:
+        with tempfile.TemporaryDirectory(prefix="reflow-label-") as tmp:
+            directory = Path(tmp)
+            path = directory / "crop.png"
+            path.write_bytes(image)
+            cmd = self.command(question, directory, path, crop)
+            try:
+                done = subprocess.run(cmd, capture_output=True, text=True, cwd=directory,
+                                      env=self.environment(), timeout=self.timeout,
+                                      stdin=subprocess.DEVNULL)
+            except subprocess.TimeoutExpired:
+                raise ProviderError(f"claude timed out after {self.timeout:.0f}s") from None
+            except OSError as e:
+                raise ProviderError(f"claude could not be run: {e}") from e
+        return parse_cli_output(done.stdout, done.returncode, done.stderr, question)
+
+
+def parse_cli_output(stdout: str, returncode: int, stderr: str, question: Question) -> str:
+    """The answer in `claude -p --output-format json` output: its `structured_output`, else the
+    JSON text in `result`. A login problem makes every question fail, so it is Unavailable."""
+    try:
+        data = json.loads(stdout)
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        raise ProviderError(f"claude exited {returncode} without a JSON result: "
+                            f"{(stderr or stdout).strip()[:200]!r}")
+    if data.get("is_error") or returncode != 0:
+        detail = str(data.get("result") or stderr).strip()[:200]
+        if data.get("api_error_status") in (401, 403) or "log in" in detail.lower() \
+                or "login" in detail.lower():
+            raise ProviderUnavailable(f"Claude Code is not logged in or was refused: {detail}")
+        raise ProviderError(f"claude failed ({data.get('subtype') or returncode}): {detail}")
+    structured = data.get("structured_output")
+    if isinstance(structured, dict):
+        return parse_answer(json.dumps(structured), question)
+    return parse_answer(str(data.get("result") or ""), question)
+
+
+def make_provider(name: str, model: str) -> LabelProvider:
+    if name == "claude-cli":
+        return ClaudeCliLabelProvider(model)
+    if name == "anthropic":
+        return AnthropicLabelProvider(model)
+    raise ValueError(f"unknown label provider: {name!r} (use {' or '.join(PROVIDERS)})")
 
 
 def parse_answer(text: str, question: Question) -> str:
@@ -410,5 +510,5 @@ def run_pass(run: Run, provider: LabelProvider | None) -> None:
         run.doc.meta["label_assist"] = {"model": opts.assist_labels_model, **stats}
 
 
-__all__ = ["AnthropicLabelProvider", "Candidate", "LabelProvider", "Question", "assist",
-           "cache_key", "questions", "run_pass"]
+__all__ = ["AnthropicLabelProvider", "Candidate", "ClaudeCliLabelProvider", "LabelProvider", "Question", "assist",
+           "cache_key", "make_provider", "questions", "run_pass"]
