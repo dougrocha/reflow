@@ -99,6 +99,8 @@ CODES: dict[str, CodeSpec] = {
     "extract-forbidden": CodeSpec("The PDF forbids text extraction", 0.0, "error", "doc"),
     # alt text drafts (enrich.py)
     "ai-drafted": CodeSpec("AI-drafted, not reviewed", 0.0, "warning"),
+    "label-assisted": CodeSpec("Form control named by AI from the printed captions, to check",
+                               0.0, "warning"),
     "ai-assist-failed": CodeSpec("AI transcription failed", 0.0, "warning", "page"),
     "suggested-alt": CodeSpec("Suggested alt text to check", 0.0, "warning"),
     "suggested-description": CodeSpec("Suggested description to check", 0.0, "warning"),

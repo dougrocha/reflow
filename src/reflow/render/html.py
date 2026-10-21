@@ -483,6 +483,8 @@ class NodeRenderer:
         name = a.get("aria") or ("" if node.text else self._field_name(node))
         if name:
             attrs.append(f'aria-label="{escape(name)}"')
+        if a.get("label") == "assist":
+            attrs.append('data-label-source="assist"')   # an AI answer, not a rule's
         tip = a.get("tooltip")
         if tip and tip != a.get("aria"):
             attrs.append(f'title="{escape(tip)}"')
