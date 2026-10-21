@@ -6,6 +6,10 @@ so confidence and the review queue treat it like any other doubt:
   * "unfinished-sentence": a prose paragraph or list item whose sentence stops where the next
     block, set right below it, carries on: an unclosed parenthesis the next block closes, or an
     ending no sentence can have followed by a block that starts lowercase;
+  * "literal-bullets": text that still carries bullet glyphs the list detection did not turn
+    into list items (a box of examples read as one table cell);
+  * "empty-header-row": a table whose first row has no text in any cell, so the headers were
+    lost or the table's real first row was taken for rules;
   * "dropped-ligature": a word in which the PDF draws an "f" as wide as a fi or fl ligature but
     the text layer kept only the "f" (reflow.extract measures this per font and size). The
     word and its repairs go in the message. Reported once per page, on the first block affected.
@@ -29,6 +33,28 @@ MIN_WORDS = 5
 MAX_DIGIT_SHARE = 0.12
 LEADERS = re.compile(r"\.{4,}|(?:\. ){4,}|_{3,}")
 CONTINUATION_START = re.compile(r"[a-z]|[)\]”’,;:]")
+
+
+# Bullet glyphs that start a list item when they open a line or follow a sentence.
+BULLET = re.compile(r"(?:^|(?<=\s))[•◦▪●■‣▫○](?=\s+\S)")
+BULLET_ROLES = (Role.P, Role.LI, Role.TD, Role.TH)
+
+
+def literal_bullets(text: str) -> int:
+    """How many bullet glyphs in `text` open an item (a glyph followed by text)."""
+    return len(BULLET.findall(text))
+
+
+def empty_header_row(table: Node) -> bool:
+    """Whether the first row of `table` has two or more cells, none with text, while a later
+    row has text: a header row that holds nothing."""
+    rows = [r for r in table.children if r.role == Role.TR]
+    if len(rows) < 2:
+        return False
+    first = [c for c in rows[0].children if c.role in (Role.TD, Role.TH)]
+    if len(first) < 2 or any((c.text or "").strip() for c in first):
+        return False
+    return any((c.text or "").strip() for r in rows[1:] for c in r.children)
 
 
 def _squash(text: str) -> str:
@@ -99,7 +125,22 @@ def _suspects(node: Node, pages: Sequence) -> list[str]:
 def flag_text(doc: Document, pages: Sequence | None = None) -> dict[str, int]:
     """Append the facts above to the blocks of `doc`. `pages` are the extract layer's
     PageContents (None: no ligature check). Idempotent. Returns the count per code."""
-    counts = {"unfinished-sentence": 0, "dropped-ligature": 0}
+    counts = {"unfinished-sentence": 0, "dropped-ligature": 0, "literal-bullets": 0,
+              "empty-header-row": 0}
+    for node in doc.root.walk():
+        have = {f.code for f in node.facts}
+        if node.source == Source.OCR:
+            continue
+        if (node.role in BULLET_ROLES and node.text and "literal-bullets" not in have
+                and (n := literal_bullets(node.text))):
+            node.facts.append(Fact("literal-bullets", Source.HEURISTIC,
+                                   f"{n} bullet glyph(s) in the text were not made a list",
+                                   {"count": n}))
+            counts["literal-bullets"] += 1
+        if node.role == Role.TABLE and "empty-header-row" not in have and empty_header_row(node):
+            node.facts.append(Fact("empty-header-row", Source.HEURISTIC,
+                                   "The table's first row has no text in any cell"))
+            counts["empty-header-row"] += 1
     blocks = [n for n in doc.root.walk() if n.role in BLOCKS and n.text and n.text.strip()
               and n.source != Source.OCR]
     seen_pages: set[int | None] = set()
