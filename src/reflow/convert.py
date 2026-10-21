@@ -59,7 +59,8 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
         run = ingest.prepare(pdf, stage, opts, workers, progress=on_progress)
         backbone = engine.build(run)                # root.children; lines, tables, trace, routing
         evidence.witness(run, backbone)             # the title (U20: witnesses → facts and fills)
-        order_evidence.apply(run)                   # pages whose tag-tree order disagrees (#58)
+        order_evidence.apply(                       # pages whose tag-tree or Docling order disagrees (#58)
+            run, docling=backbone.routing.docling if backbone.routing else ())
         structure.finish(run, backbone)             # structure facts, row headers, labels, ids
         if opts.assist != "none":
             assist.transcribe(run, provider)

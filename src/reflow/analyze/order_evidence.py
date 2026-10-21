@@ -5,7 +5,9 @@ independently: the PDF's tag tree, whose order is the author's (reflow.extract.t
 Docling, whose layout model orders the page it was run on (hybrid hard pages). When the
 engine's order and a witness' order disagree, one of them is wrong, and the page needs a
 person: the page gets an "order-disagreement" fact (a review item; weight in
-reflow.analyze.confidence).
+reflow.analyze.confidence). Docling is a weaker witness (it reads some multi-column pages
+wrongly, resnet p1), so its verdict is the separate "order-disagreement-docling" fact: a small
+penalty that corroborates other doubts and never makes a page item on its own.
 
 How a page is compared:
 
@@ -35,15 +37,16 @@ How a page is compared:
 Calibration (docs/handoff/design/calibration.md): TAU_MIN is the value that keeps every page checks
 contains_in_order xfail page on the disagreeing side and the clean tagged pages above it.
 
-This module is self-contained on purpose. The Docling comparison (compare_docling) is
-written but PENDING: the hybrid engine does not expose its Docling nodes to `apply`, so
-`docling` is empty in a conversion until that is wired. Full witness fusion (phase-next U20, evidence.fuse)
+This module is self-contained on purpose. The Docling comparison (compare_docling) covers the
+hard pages the hybrid engine sent to Docling (Routing.docling), and only for a document with
+no tag read: where the tags exist they are the author's order and win. Full witness fusion (phase-next U20, evidence.fuse)
 will fold these comparisons into the same pass as role and attribute evidence; until then
 `apply` is the one entry point and `compare_page` the testable core.
 """
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 import unicodedata
@@ -73,6 +76,7 @@ TAG_WRAPPERS = frozenset({"/Document", "/Part", "/Art", "/Sect", "/Div", "/NonSt
                           "/L", "/Table", "/THead", "/TBody", "/TFoot", "/TR", "/TOC",
                           "/TOCI", "/BlockQuote", "/Index"})
 
+_log = logging.getLogger(__name__)
 _WORD = re.compile(r"\w+")
 
 
@@ -301,7 +305,8 @@ def compare_docling(doc: Document, docling: Sequence[Node]) -> list[OrderAgreeme
 
 
 def flag(doc: Document, agreements: Iterable[OrderAgreement]) -> list[OrderAgreement]:
-    """Put an "order-disagreement" fact on the page of each disagreeing verdict (one per
+    """Put an "order-disagreement" fact (a Docling verdict: "order-disagreement-docling", which
+    never makes a review item by itself) on the page of each disagreeing verdict (one per
     page and source; idempotent). Returns the verdicts that flagged."""
     pages = {p.number: p for p in doc.pages}
     flagged = []
@@ -309,19 +314,28 @@ def flag(doc: Document, agreements: Iterable[OrderAgreement]) -> list[OrderAgree
         info = pages.get(verdict.page)
         if info is None or not verdict.disagrees:
             continue
-        if any(f.code == "order-disagreement" and f.source == verdict.source for f in info.facts):
+        code = "order-disagreement-docling" if verdict.source == Source.DOCLING \
+            else "order-disagreement"
+        if any(f.code == code and f.source == verdict.source for f in info.facts):
             continue
-        info.facts.append(Fact("order-disagreement", verdict.source, verdict.detail(),
+        info.facts.append(Fact(code, verdict.source, verdict.detail(),
                                {"tau": verdict.tau, "matched": verdict.matched,
                                 "blocks": verdict.blocks}))
         flagged.append(verdict)
     return flagged
 
 
+def _max_pages() -> int:
+    from reflow.extract.tags import MAX_TAG_PAGES
+    return MAX_TAG_PAGES
+
+
 def apply(run: Run, docling: Sequence[Node] = (),
           tags: dict[int, TagPage] | None = None) -> list[OrderAgreement]:
-    """Compare the tree's reading order with the tag tree's and, when the hybrid engine
-    already ran it, Docling's (pending: convert.py passes none yet); flag the pages that disagree. Docling is never run for this.
+    """Compare the tree's reading order with the tag tree's and flag the pages that disagree.
+    Where there is no tag read (untagged, over the page cap, or failed), `docling` (the nodes
+    the hybrid engine already got from Docling, hard pages only) is the witness instead.
+    Docling is never run for this.
 
     `tags` is a tag read the caller already has; otherwise the run's shared read is used
     (reflow.extract.tags.shared_tags: made once for the whole conversion, capped at
@@ -333,7 +347,10 @@ def apply(run: Run, docling: Sequence[Node] = (),
         tags = shared_tags(run)
     if tags:
         verdicts += compare_tags(doc, tags)
-    if docling:
-        verdicts += compare_docling(doc, docling)
+    elif docling and len(doc.pages) <= _max_pages():
+        try:
+            verdicts += compare_docling(doc, docling)
+        except Exception as error:  # optional evidence: never aborts the conversion
+            _log.warning("Docling order comparison skipped: %s: %s", type(error).__name__, error)
     flag(doc, verdicts)
     return verdicts
