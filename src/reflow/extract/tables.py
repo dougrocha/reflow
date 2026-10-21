@@ -1784,7 +1784,7 @@ def find_tables(path: Path, pages: Iterable[int],
                                     for b in row.cells] for row in complete.rows]
                         table = complete
                     else:
-                        rows = [[_clean(c) for c in row] for row in table.extract()]
+                        rows = [[_clean(c) for c in row] for row in _extract(page, table)]
                     if len(rows) < 2 or max(len(r) for r in rows) < 2:
                         continue
                     if not any(c for row in rows for c in row):
@@ -1805,6 +1805,23 @@ def find_tables(path: Path, pages: Iterable[int],
             finally:
                 page.close()
     return found
+
+
+class _Chars:
+    """A page's chars narrowed to a table, in the form Table.extract reads them."""
+
+    def __init__(self, chars: list[dict]):
+        self.chars = chars
+
+
+def _extract(page, table) -> list[list[str | None]]:
+    """table.extract(), read from the chars inside the table only. Table.extract tests every
+    char of the page against every row, which costs seconds on a page of tall tables; a char
+    outside the table's box is in none of its rows, so the text is the same."""
+    x0, top, x1, bottom = table.bbox
+    chars = [c for c in page.chars
+             if x0 <= (c["x0"] + c["x1"]) / 2 < x1 and top <= (c["top"] + c["bottom"]) / 2 < bottom]
+    return pdfplumber.table.Table(_Chars(chars), table.cells).extract()
 
 
 def _complete_open_sides(page, table):
