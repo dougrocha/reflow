@@ -58,6 +58,8 @@ CODES: dict[str, CodeSpec] = {
     "role-disagreement": CodeSpec("Role disputed by the tag tree", -0.3, "warning"),
     "level-disagreement": CodeSpec("Heading level differs from the bookmarks", -0.2,
                                    "warning"),
+    "levels-unreliable": CodeSpec("Heading levels follow a different scheme than the PDF's outline",
+                                  0.0, None, "doc"),
     "untagged": CodeSpec("No tag covers this block in a tagged document", -0.1, None),
     "tag-alt": CodeSpec("Alt text taken from the PDF tags", 0.3, None),
     "tag-scope": CodeSpec("Header scope taken from the PDF tags", 0.2, None),
