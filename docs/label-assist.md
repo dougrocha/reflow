@@ -6,11 +6,14 @@ chosen per conversion, and the rules remain the engine. Issue #76, first rollout
 
 ## When it runs
 
-Only for a form control (field or group) that either carries a `label-missing` fact, or was
-named from nearby text or a table header (`label` is `printed-nearby` or `cell-header`) and has
-at least two candidate captions near it. Controls with a tooltip or a bound printed label are
-never asked about. At most `--assist-labels-max-calls` (default 25) uncached questions are asked
-per document; the rest stay with the rules.
+Only for a form control (field or group) that carries a `label-missing` fact; or was named from
+nearby text or a table header (`label` is `printed-nearby` or `cell-header`); or is a text box
+bound to a printed label that is only the tail of a wrapped caption (the text starts in lower
+case, like "code (if any)", or closes a bracket it never opened, like "entity's name on line
+2.)"). In the last two cases there must be at least two candidate captions near it, and the
+rules' own name is offered as a candidate so the model can keep it. Controls with a tooltip or
+any other bound printed label are never asked about. At most `--assist-labels-max-calls`
+(default 25) uncached questions are asked per document; the rest stay with the rules.
 
 ## What is sent
 
@@ -82,6 +85,23 @@ makes no call. Tests never reach the network: they use a scripted provider or th
 ## Evaluation
 
 `tests/label_assist/labels.json` holds hand-labelled field-to-caption pairs for fw9, the I-9 and
-the DocAccess assessment appeal form. `scripts/eval_label_assist.py` reports rules-only accuracy
-and, where `tests/label_assist/answers-cache.json` holds answers for the model, rules plus
-assist. The committed cache is empty: no model accuracy has been measured.
+the DocAccess assessment appeal form (51 in all). `scripts/eval_label_assist.py` reports
+rules-only accuracy and, from the replay cache `tests/label_assist/answers-cache.json`, rules
+plus assist.
+
+Measured with `claude-haiku-5-5` through the `claude-cli` provider (answers recorded by real
+conversions; the committed cache replays them):
+
+| trigger | rules only | rules + assist | questions asked | latency per question |
+| --- | --- | --- | --- | --- |
+| `label-missing`, guessed names | 45/51 (88%) | 45/51 (88%) | 11 | mean 4.4 s, max 6 s |
+| plus wrapped-caption fragments | 45/51 (88%) | 47/51 (92%) | 13 | mean 4.5 s, max 7 s |
+
+Model answers vary between runs on borderline controls (a checkbox in fw9 flipped between two
+plausible captions across runs), so one run is a sample, not a guarantee. No answer was rejected
+by the geometry check and no question failed. Cost was about one cent per document.
+
+Failures the assist cannot reach: the I-9 "Document Title 1" (a long, wrong-section tooltip that
+does name the field), the DocAccess "No" checkbox (its printed label has swallowed the following
+question; the right text is only in the tooltip), and fw9 "Name of entity/individual" (asked now,
+but its caption is longer than 160 characters so it is not offered as a candidate).

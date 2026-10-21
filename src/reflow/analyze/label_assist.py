@@ -4,8 +4,10 @@ The rules in analyze.forms stay the engine. This pass only asks about the contro
 could not name or named by a guess, and only when the user turned it on (`--assist-labels`):
 
 - Trigger: a FIELD or GROUP carrying a `label-missing` fact, or named from nearby text or a
-  table header (`attrs["label"]` is "printed-nearby" or "cell-header") with two or more caption
-  candidates close by. A control with a tooltip or a bound printed label is never asked about.
+  table header (`attrs["label"]` is "printed-nearby" or "cell-header"), or bound to a printed
+  label that is only the tail of a wrapped caption (it starts in lower case or closes a bracket
+  it never opened; text boxes only), with two or more caption candidates close by. A control
+  with a tooltip or any other bound printed label is never asked about.
 - Question: "which candidate labels this field, or none". Candidates are the document's own
   text nodes (paragraphs, table cells, headings, list items) within OFFER_RADIUS points of the
   control, offered to the model as c1..cN with their boxes.
@@ -305,8 +307,23 @@ def _norm(text: str) -> str:
     return " ".join(text.split())
 
 
+def is_fragment(node: Node) -> bool:
+    """A text box or list bound to a printed label that is only the tail of a wrapped caption:
+    it starts in lower case ("code (if any)") or closes a bracket it never opened ("entity's
+    name on line 2.)"). Option labels of checkboxes and radios are exempt."""
+    text = _norm(node.text or "")
+    if node.attrs.get("label") != "printed" or not text or node.attrs.get("kind") in (
+            "checkbox", "radio") or node.attrs.get("aria"):
+        return False
+    return text[0].islower() or text.count(")") > text.count("(")
+
+
+def _guess_text(node: Node) -> str:
+    return _norm(str(node.attrs.get("aria") or node.text or ""))
+
+
 def _is_guess(node: Node) -> bool:
-    return node.attrs.get("label") in GUESSED_LABELS
+    return node.attrs.get("label") in GUESSED_LABELS or is_fragment(node)
 
 
 def asked(node: Node) -> bool:
@@ -329,7 +346,7 @@ def candidates_for(node: Node, texts: list[Node]) -> tuple[Candidate, ...]:
             near.append((gap, t.bbox[1], t.bbox[0], t.id, text, t.bbox))
     near.sort(key=lambda n: n[:4])
     found = [(nid, text, bbox) for _, _, _, nid, text, bbox in near[:MAX_CANDIDATES]]
-    guess = _norm(str(node.attrs.get("aria") or ""))
+    guess = _guess_text(node)
     if _is_guess(node) and guess and guess not in {text for _, text, _ in found}:
         # The rules' own answer is often text another control already took as its label, so it
         # is no longer a node of the document. Offer it, boxed as the control itself, so the
