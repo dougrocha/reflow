@@ -67,6 +67,25 @@ def is_section_heading(text: str | None) -> bool:
     return bool(SECTION_HEADING.match((text or "").strip()))
 
 
+# A heading that opens with its section number: "3. PROPERTY IDENTIFICATION", "Section 3. VALUE".
+NUMBERED_HEADING = re.compile(r"^(?:section\s+)?\d{1,2}[.)]\s+\S", re.I)
+# Only a bare number ("3. ...") opens a form's numbered section; "Section 3." headings are
+# instruction parts whose neighbours are sections of their own.
+NUMBERED_SECTION = re.compile(r"^\d{1,2}[.)]\s+\S")
+
+
+def is_numbered_heading(text: str | None) -> bool:
+    return bool(NUMBERED_HEADING.match((text or "").strip()))
+
+
+def is_label_caps(text: str | None) -> bool:
+    """A bold line of capitals of two or more words ("PROPERTY TYPE"), the shape of a form's
+    sub-label. One word ("CERTIFICATION") is a section of its own."""
+    text = (text or "").strip()
+    return (text.isupper() and 2 <= len(text.split()) and len(text) <= 60
+            and not is_numbered_heading(text))
+
+
 def body_size(pages: Iterable[PageContent]) -> float:
     sizes: Counter[float] = Counter()
     for page in pages:
@@ -665,6 +684,9 @@ def fix_heading_levels(nodes: list[Node]) -> None:
     """
     stack: list[int] = []
     index_level: int | None = None  # the natural level of the nearest "Index" heading
+    # The numbered form section open on the page (its natural level and page): a bold-caps label
+    # of the same level under it is the section's sub-label, one level down, until the next heading.
+    section: tuple[int, int] | None = None
     for node in nodes:
         if node.role not in HEADING_ROLES:
             continue
@@ -679,6 +701,13 @@ def fix_heading_levels(nodes: list[Node]) -> None:
             # The section letters of an index sit under its heading, one level down at most
             # to the third: the document-wide size ranking puts them with the entries.
             natural = min(index_level + 1, 3)
+        if NUMBERED_SECTION.match(node.text.strip()):
+            section = (natural, node.page)
+        elif (section and node.attrs.get("label_caps") and natural == section[0]
+                and node.page == section[1] and is_label_caps(node.text)):
+            natural = min(natural + 1, 6)
+        else:
+            section = None
         while stack and stack[-1] >= natural:
             stack.pop()
         stack.append(natural)
