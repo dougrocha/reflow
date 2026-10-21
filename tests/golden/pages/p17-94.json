@@ -31,6 +31,9 @@
     {"contains": ["Persons not eligible for the standard deduction."]},
     {"contains": ["standard deduction may be limited."]},
     {"contains_in_order": ["Part Three.", "What's New", "Introduction", "Standard Deduction Amount", "Higher Standard Deduction for Age", "Use Table 10-2 to figure the standard deduction amount."]},
-    {"tables": 0}
+    {"tables": 0},
+    {"links": [
+      {"text": "chapter 10", "internal": true}
+    ]}
   ]
 }

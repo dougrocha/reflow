@@ -16,6 +16,10 @@
     ]}},
     {"list_items": {"ordered": false, "items": ["You file a joint return, or", "Your spouse is filing a separate return."]}},
     {"contains_in_order": ["it available to you.", "Garnished wages.", "Check received or available.", "No constructive receipt.", "Income paid in advance.", "A limited deferral until the next tax year", "Social Security Number (SSN)", "No SSN.", "Adoption taxpayer identification number", "Individual taxpayer identification number"]},
-    {"same_block": [["Exception. If your child was born and died in 2025", "DIED"]]}
+    {"same_block": [["Exception. If your child was born and died in 2025", "DIED"]]},
+    {"links": [
+      {"text": "Individual taxpayer identification number", "internal": true},
+      {"text": "(ITIN),", "internal": true}
+    ]}
   ]
 }

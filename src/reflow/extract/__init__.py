@@ -64,6 +64,11 @@ ICON_MAX_SIDE = 16.0
 INVISIBLE_SIZE = 0.5
 # Glyphs that mark a note when they are set small and raised (see _ends_marker).
 FOOTNOTE_MARKS = frozenset("0123456789*†‡")
+SUP_SYMBOLS = frozenset("§¶")
+# A superscript is set at most this share of the line's size and sits above the others'
+# baseline by more than SUP_RAISE of that size.
+SUP_SIZE = 0.8
+SUP_RAISE = 0.2
 
 SOFT_HYPHEN = "­"
 ITALIC_FLAG = 1 << 6  # PDF font descriptor flag
@@ -90,6 +95,9 @@ class Line:
     angle: float = 0.0  # the baseline's direction in [0, 2π), counter-clockwise (rotated text)
     ink: float = 1.0  # how dark the glyphs look on white: 1 black, 0 white (see _ink)
     ocr: bool = False  # invisible text layer, including OCR already present in the input PDF
+    # Runs of small, raised characters inside `text` (start, end offsets): the footnote
+    # markers set as superscripts in body text. See _raised_runs.
+    sup: tuple[tuple[int, int], ...] = ()
 
     @property
     def x0(self) -> float: return self.bbox[0]
@@ -659,8 +667,50 @@ def _starts_new_line(cur: list[_Char], c: _Char, tracking: float | Callable[[], 
     return overlap < MIN_LINE_OVERLAP * max(c.bottom - c.top, 0.1)
 
 
+MATH_BEFORE_SUP = "=+-\u2212\u00d7\u00f7*/^)]}"  # a raised letter right after these is an exponent
+
+
+def _raised_runs(chars: list[_Char], starts: list[int], size: float) -> tuple[tuple[int, int], ...]:
+    """Offsets in the line text of runs of footnote-marker glyphs set small and raised: at most
+    SUP_SIZE of the line's size, with their bottom above the baseline of the line's other glyphs
+    by more than SUP_RAISE of that size. A line made only of small glyphs has no baseline to
+    compare with, so it has none."""
+    normal = [c.bottom for c in chars if c.size > SUP_SIZE * size]
+    if not normal:
+        return ()
+    baseline = median(normal)
+    runs: list[tuple[int, int]] = []
+    for i, c in enumerate(chars):
+        if (c.size <= SUP_SIZE * size and c.bottom < baseline - SUP_RAISE * size
+                and (c.ch in FOOTNOTE_MARKS or c.ch in SUP_SYMBOLS or c.ch.isalpha())):
+            end = starts[i] + len(c.ch)
+            if runs and runs[-1][1] == starts[i] and not c.space_before:
+                runs[-1] = (runs[-1][0], end)
+            else:
+                runs.append((starts[i], end))
+    return tuple(r for r in runs if not _glued_letters(chars, starts, r))
+
+
+def _glued_letters(chars: list[_Char], starts: list[int], run: tuple[int, int]) -> bool:
+    """Whether a raised run of letters is not a note marker: an ordinal suffix (1st, 2nd, 3rd,
+    4th) or a letter set against a digit or a math sign (an exponent: 10n, x=2a)."""
+    first = next(i for i, st in enumerate(starts) if st == run[0])
+    if not chars[first].ch.isalpha():
+        return False
+    if first == 0 or chars[first].space_before:
+        return False
+    prev = chars[first - 1].ch
+    return prev.isdigit() or prev in MATH_BEFORE_SUP
+
+
 def _make_line(page: int, chars: list[_Char]) -> Line:
-    text = "".join((" " if c.space_before and i else "") + c.ch for i, c in enumerate(chars))
+    parts, starts, at = [], [], 0
+    for i, c in enumerate(chars):
+        lead = " " if c.space_before and i else ""
+        starts.append(at + len(lead))
+        parts.append(lead + c.ch)
+        at += len(lead) + len(c.ch)
+    text = "".join(parts)
     weights = Counter()
     for c in chars:
         weights[c.size] += 1
@@ -673,6 +723,7 @@ def _make_line(page: int, chars: list[_Char]) -> Line:
               round(max(c.x1 for c in chars), 2), round(max(c.bottom for c in chars), 2)),
         text=text,
         size=weights.most_common(1)[0][0],
+        sup=_raised_runs(chars, starts, weights.most_common(1)[0][0]),
         bold=bold,
         italic=italic,
         font=Counter(c.font for c in chars).most_common(1)[0][0],
