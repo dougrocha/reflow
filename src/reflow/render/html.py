@@ -17,6 +17,7 @@ import math
 import re
 import shutil
 from collections import Counter
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
@@ -300,6 +301,13 @@ class NodeRenderer:
                 f'data-handwritten="{str(handwritten).lower()}" data-bbox="{bbox}">'
                 f'<small class="ai-badge" role="note">{label}</small>{html}</div>')
 
+    def section(self, heading: Node | None, body: str) -> str:
+        """A <section> named by its heading. `heading` is None for the part of a section that
+        continues from an earlier page: it has no heading here to name it, so it is a plain
+        grouping and not a landmark."""
+        label = f' aria-labelledby="{anchor(heading)}"' if heading is not None else ""
+        return f"<section{label}>{body}</section>"
+
     def _render(self, node: Node) -> str:
         role = node.role
         text = escape(node.text or "")
@@ -311,6 +319,8 @@ class NodeRenderer:
             n = HEADINGS[role]
             return (f'<h{n} id="{anchor(node)}"{self._lang_dir(node.text or "")} '
                     f'data-node="{escape(node.id)}">{text}{status(node)}</h{n}>')
+        if role == Role.SECTION:
+            return self.section(node.children[0], "".join(self.render(c) for c in node.children))
         if role == Role.LIST:
             return self._list(node)
         if role == Role.FIGURE:
@@ -528,13 +538,53 @@ FORM_NOTE = ('<p class="form-note" role="note">This document has fillable fields
              'anywhere.</p>')
 
 
-def _page_html(number: int, label: str, nodes: list[Node], r: NodeRenderer,
+@dataclass
+class Slice:
+    """The part of a SECTION that falls on one page."""
+    section: Node
+    items: list[Node | Slice]
+
+
+def split_by_page(children: list[Node], out: dict[int, list[Node | Slice]]) -> None:
+    """Distribute reading-order nodes over pages, keeping each SECTION as a Slice on every
+    page it touches. Artifacts are dropped; nodes on pages outside `out` are dropped."""
+    for node in children:
+        if node.role == Role.SECTION:
+            inner: dict[int, list[Node | Slice]] = {number: [] for number in out}
+            split_by_page(node.children, inner)
+            for number, items in inner.items():
+                if items:
+                    out[number].append(Slice(node, items))
+        elif node.role != Role.ARTIFACT and node.page in out:
+            out[node.page].append(node)
+
+
+def leaves(items: list[Node | Slice]) -> Iterator[Node]:
+    for item in items:
+        if isinstance(item, Slice):
+            yield from leaves(item.items)
+        else:
+            yield item
+
+
+def _items_html(items: list[Node | Slice], r: NodeRenderer) -> str:
+    out = []
+    for item in items:
+        if isinstance(item, Slice):
+            heading = item.items[0] if item.items[0] is item.section.children[0] else None
+            out.append(r.section(heading, _items_html(item.items, r)))
+        else:
+            out.append(r.render(item))
+    return "".join(out)
+
+
+def _page_html(number: int, label: str, items: list[Node | Slice], r: NodeRenderer,
                has_image: bool, note: str = "") -> str:
     view = (f' <a href="pages/{page_filename(number)}{r.version_query}">View original page {escape(label)}</a>'
             if has_image else "")
-    body = "".join(r.render(n) for n in nodes)
     return (f'<div class="pg" id="p{number}" data-page="{number}">'
-            f'<p class="pg-label"><span>Page {escape(label)}</span>{view}</p>{note}{body}</div>')
+            f'<p class="pg-label"><span>Page {escape(label)}</span>{view}</p>{note}'
+            f'{_items_html(items, r)}</div>')
 
 
 def resolve_links(html: str, chunk_of_page: dict[int, Chunk]) -> str:
@@ -551,17 +601,17 @@ def resolve_links(html: str, chunk_of_page: dict[int, Chunk]) -> str:
 
 
 def make_chunks(doc: Document, r: NodeRenderer, has_images: bool) -> list[Chunk]:
-    by_page: dict[int, list[Node]] = {p.number: [] for p in doc.pages}
-    for node in doc.root.children:
-        if node.role != Role.ARTIFACT and node.page in by_page:
-            by_page[node.page].append(node)
+    by_page: dict[int, list[Node | Slice]] = {p.number: [] for p in doc.pages}
+    split_by_page(doc.root.children, by_page)
 
     chunks = [Chunk(1)]
     size = 0
     note = FORM_NOTE if any(n.role == Role.FIELD for n in doc.root.walk()) else ""
-    for number, nodes in by_page.items():
-        opens_section = bool(nodes) and nodes[0].role == Role.H2
-        html = _page_html(number, r.labels.get(number, str(number)), nodes, r, has_images,
+    for number, items in by_page.items():
+        # A page opens a section when its first block is the heading of a top-level one.
+        lead = next(leaves(items), None)
+        opens_section = lead is not None and lead.role == Role.H2
+        html = _page_html(number, r.labels.get(number, str(number)), items, r, has_images,
                           note if number == next(iter(by_page)) else "")
         first = len(chunks) == 1
         if chunks[-1].pages and (
@@ -576,7 +626,7 @@ def make_chunks(doc: Document, r: NodeRenderer, has_images: bool) -> list[Chunk]
         chunk.html += html
         size += len(html)
         if chunk.first_heading is None:
-            chunk.first_heading = next((n.text for n in nodes
+            chunk.first_heading = next((n.text for n in leaves(items)
                                         if n.role in HEADINGS and n.role != Role.H1), None)
     return chunks
 
@@ -599,7 +649,7 @@ def toc_entries(doc: Document, chunks: list[Chunk]) -> list[dict]:
     chunk_of = {p: c for c in chunks for p in c.pages}
     return [{"level": HEADINGS[n.role], "text": n.text, "id": anchor(n), "page": n.page,
              "href": f"{chunk_of[n.page].href}#{anchor(n)}"}
-            for n in doc.root.children
+            for n in doc.flow()
             if n.role in HEADINGS and n.role != Role.H1 and n.page in chunk_of]
 
 
@@ -615,7 +665,7 @@ def page_text_sizes(doc: Document) -> dict[int, list[int]]:
     heading, caption, note, figure, list item or table row. Artifacts are not printed,
     so they are not counted."""
     sizes = {p.number: [0, 0, 0] for p in doc.pages}
-    for node in doc.root.children:
+    for node in doc.flow():
         if node.role == Role.ARTIFACT or node.page not in sizes:
             continue
         size = sizes[node.page]

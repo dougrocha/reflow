@@ -9,7 +9,8 @@ import math
 import pikepdf
 from pikepdf import Dictionary, Name
 
-from reflow.analyze.layout import analyze, figure_boxes
+from reflow.analyze.figures import figure_boxes
+from reflow.analyze.layout import analyze
 from reflow.extract import Drawing, Line, PageContent, SubPath, chart_marks, extract_pages
 from reflow.extract.tables import TableData, chart_grid, find_tables
 from reflow.model import Role
