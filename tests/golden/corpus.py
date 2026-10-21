@@ -63,6 +63,12 @@ QUICK_SPREAD = 40
 def quick_mode() -> bool:
     return os.environ.get("REFLOW_GOLDEN_QUICK", "") not in ("", "0")
 
+
+def converted_whole(slug: str) -> bool:
+    """True when quick mode converts the document whole, so its output matches a full run."""
+    with pikepdf.open(REPO / DOCUMENTS[slug]) as pdf:
+        return len(pdf.pages) <= QUICK_FULL_PAGES
+
 # Slugs match web/src/docs.ts, so a golden page can be looked up on the test page.
 DOCUMENTS = {
     "resnet": "samples/resnet.pdf",
