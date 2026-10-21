@@ -19,6 +19,7 @@ from pathlib import Path
 import pikepdf
 from pikepdf import Name
 
+from reflow.analyze import geometry
 from reflow.analyze.evidence import Claim, PageClaims
 from reflow.extract.objects import displayed
 from reflow.extract.pagecontent import PageReader, Word
@@ -300,7 +301,7 @@ def attach_links(nodes: list[Node], links: dict[int, list[Link]]) -> int:
             cx = (link.bbox[0] + link.bbox[2]) / 2
             cy = (link.bbox[1] + link.bbox[3]) / 2
             candidates = sorted((n for n in hosts_on.get(page, []) if _holds(n.bbox, cx, cy)),
-                                key=_area)
+                                key=lambda n: geometry.area(n.bbox))
             for table in tables_on.get(page, []):
                 if _holds(table.bbox, cx, cy):
                     candidates += [c for c in table.walk()
@@ -319,7 +320,3 @@ def attach_links(nodes: list[Node], links: dict[int, list[Link]]) -> int:
 def _holds(box: BBox, x: float, y: float) -> bool:
     return box[0] <= x <= box[2] and box[1] <= y <= box[3]
 
-
-def _area(node: Node) -> float:
-    x0, top, x1, bottom = node.bbox
-    return (x1 - x0) * (bottom - top)
