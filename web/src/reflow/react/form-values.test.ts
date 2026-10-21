@@ -4,7 +4,7 @@
 // markup, and the filled PDF) was checked in headless Chromium.
 
 import { describe, expect, test } from "bun:test";
-import { setMarkup, type MarkupControl } from "./form-values";
+import { radioKey, setMarkup, typedFor, type MarkupControl, type TypedValues } from "./form-values";
 
 function fake(kind: MarkupControl["kind"], optionValues: string[] = []) {
   const attrs = new Map<string, string>();
@@ -59,5 +59,19 @@ describe("setMarkup", () => {
     const f = fake("password");
     setMarkup(f.control, { text: "secret" });
     expect(f.attrs.size).toBe(0);
+  });
+});
+
+describe("typedFor", () => {
+  const radio = (id: string, field: string) =>
+    ({ id, getAttribute: (n: string) => ({ "data-pdf-field": field, type: "radio" })[n] ?? null }) as unknown as Element;
+
+  test("a radio group split over pages follows the latest choice for its PDF field", () => {
+    const values: TypedValues = new Map();
+    values.set("f1-3", { checked: true }); // an earlier per-page record
+    values.set(radioKey("choice"), { text: "f2-7" }); // the latest choice, on another page
+    expect(typedFor(radio("f1-3", "choice"), values)).toEqual({ checked: false });
+    expect(typedFor(radio("f2-7", "choice"), values)).toEqual({ checked: true });
+    expect(typedFor(radio("f2-8", "other"), values)).toBeUndefined();
   });
 });

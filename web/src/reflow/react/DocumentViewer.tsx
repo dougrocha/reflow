@@ -64,6 +64,8 @@ const PAGE_INPUT = `${INPUT_CLASS} w-16 text-right tabular-nums`;
 const noSubscription = () => () => {};
 
 const OUTLINE_DEPTH = 3;
+// How long a filled PDF opened for printing keeps its blob URL.
+const PRINT_URL_MS = 60_000;
 // How long a heading stays outlined after a jump to it.
 const JUMP_MARK_MS = 1800;
 // How long after the page has loaded the viewer starts fetching the chunks ahead of the reader.
@@ -131,6 +133,12 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
   const contentsTrigger = useRef<HTMLButtonElement>(null);
   const [downloading, setDownloading] = useState(false);
   const [printing, setPrinting] = useState(false);
+  // Blob URLs of filled PDFs opened for printing, revoked on a timer and when the viewer goes.
+  const printUrls = useRef(new Set<string>());
+  useEffect(() => {
+    const urls = printUrls.current;
+    return () => { for (const u of urls) URL.revokeObjectURL(u); urls.clear(); };
+  }, []);
   const [fillMessage, setFillMessage] = useState("");
   const [fillingPdf, setFillingPdf] = useState<"download" | "print" | null>(null);
   // What the reader typed into the transcript's form controls, by control id. Kept here, not
@@ -468,11 +476,18 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
         const blob = new Blob([report.bytes], { type: "application/pdf" });
         const note = [
           report.skipped.length ? ` ${report.skipped.length} ${report.skipped.length === 1 ? "field was" : "fields were"} left out because the PDF would not take ${report.skipped.length === 1 ? "it" : "them"}.` : "",
+          report.noAppearance.length ? ` ${report.noAppearance.length} ${report.noAppearance.length === 1 ? "value uses" : "values use"} characters the PDF's standard font cannot draw; ${report.noAppearance.length === 1 ? "it is" : "they are"} saved in the form and show in readers that redraw fields, such as Acrobat.` : "",
           report.droppedXfa ? " This form's XFA layer was dropped so the filled values show in any PDF reader." : "",
         ].join("");
         if (how === "print") {
-          if (tab) { tab.location.href = URL.createObjectURL(blob); tell(`The filled PDF is open in a new tab, where you can print it.${note}`); }
-          else { downloadBlob(blob, "filled.pdf"); tell(`Your browser blocked the new tab, so the filled PDF was downloaded instead. Open it to print.${note}`); }
+          if (tab) {
+            const url = URL.createObjectURL(blob);
+            printUrls.current.add(url);
+            tab.location.href = url;
+            // The tab has long since loaded it; free the bytes after a generous delay.
+            window.setTimeout(() => { URL.revokeObjectURL(url); printUrls.current.delete(url); }, PRINT_URL_MS);
+            tell(`The filled PDF is open in a new tab, where you can print it.${note}`);
+          } else { downloadBlob(blob, "filled.pdf"); tell(`Your browser blocked the new tab, so the filled PDF was downloaded instead. Open it to print.${note}`); }
         } else {
           downloadBlob(blob, `${base.split("/").filter(Boolean).pop() ?? "document"}-filled.pdf`);
           tell(`The filled PDF download has started.${note}`);

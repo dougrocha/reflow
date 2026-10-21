@@ -12,6 +12,12 @@ type Control = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 /** The controls the converter writes: inputs, textareas and selects with a document-unique id. */
 export const CONTROL_SELECTOR = "input[id], textarea[id], select[id]";
 
+/**
+ * Radios are decided by PDF field, not by page: one group can have members on several pages.
+ * The store holds the latest choice under this key, as the chosen control's id in `text`.
+ */
+export const radioKey = (field: string) => `radio:${field}`;
+
 const isToggle = (el: Element): el is HTMLInputElement =>
   el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio");
 
@@ -28,6 +34,10 @@ export function readControl(el: Control): Typed {
  */
 export function record(values: TypedValues, el: Element): void {
   if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) || !el.id) return;
+  if (el instanceof HTMLInputElement && el.type === "radio") {
+    const field = el.getAttribute("data-pdf-field");
+    if (field) values.set(radioKey(field), { text: el.id }); // the latest choice wins
+  }
   if (el instanceof HTMLInputElement && el.type === "radio" && el.name) {
     const scope = el.closest("[data-transcript]") ?? document;
     for (const r of scope.querySelectorAll<HTMLInputElement>('input[type="radio"][id]')) {
@@ -38,11 +48,21 @@ export function record(values: TypedValues, el: Element): void {
   values.set(el.id, readControl(el));
 }
 
+/** A control's recorded state; a radio whose PDF field has a recorded choice follows that choice. */
+export function typedFor(el: Element, values: TypedValues): Typed | undefined {
+  const field = el.getAttribute("data-pdf-field");
+  if (field && el.getAttribute("type") === "radio") {
+    const chosen = values.get(radioKey(field));
+    if (chosen) return { checked: chosen.text === el.id };
+  }
+  return values.get(el.id);
+}
+
 /** Put recorded state back into live controls (a page card that has been mounted again). */
 export function restore(root: Element, values: TypedValues): void {
   if (!values.size) return;
   for (const el of root.querySelectorAll<Control>(CONTROL_SELECTOR)) {
-    const t = values.get(el.id);
+    const t = typedFor(el, values);
     if (!t) continue;
     if (el instanceof HTMLSelectElement) {
       for (const o of el.options) o.selected = !!t.selected?.includes(o.value);
@@ -120,7 +140,7 @@ export function fillMarkup(html: string, values: TypedValues): string {
   tpl.innerHTML = html;
   let touched = false;
   for (const el of tpl.content.querySelectorAll(CONTROL_SELECTOR)) {
-    const t = values.get(el.id);
+    const t = typedFor(el, values);
     const c = t && asMarkupControl(el);
     if (!c || !t) continue;
     setMarkup(c, t);
