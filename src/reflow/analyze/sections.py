@@ -1,8 +1,7 @@
 """Sections: nest the flat reading order under its headings, once (phase-next U21; #59).
 
-Today the contents nesting is rebuilt in render.html._nest, chunking looks for an H2 at a
-page start, and "Show on page" derives section regions on the client. After U21 the tree
-itself holds SECTION nodes and the three read them.
+Contents nesting (render.html.toc_entries), chunking (render.html.opens_top_section) and "Show on
+page" (the page sidecar's `sections`, render.sidecars) all read the SECTION nodes.
 
 Shape: a SECTION has role SECTION, page None, bbox None, text None, attrs {"level": n};
 its first child is the heading (heading_of), the rest are
