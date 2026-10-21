@@ -264,6 +264,16 @@ def tag_headings(doc: Document, tags) -> TagHeadings:
         if node is not title and geometry.share(node.bbox, claim.bbox) >= TAG_INSIDE:
             covered.setdefault(id(claim), []).append(node)
             inside.add(id(node))
+    # A style whose tagged headings all carry one tagged level is only echoed by the tags: they
+    # rank it exactly as we do, but cannot see the chapters above it (every section in Pub 17 is
+    # an /H1), and re-levelling just the blocks that lie inside their element would split
+    # siblings. Such headings keep their level; a style the tags split between levels is
+    # re-levelled as the tags say.
+    tagged: dict[object, set] = {}
+    for node, claim in pairs:
+        if (id(node) in inside and node.role in TITLE_ROLES and KIND.get(claim.role) == "heading"
+                and not claim.attrs.get("generic") and "style_level" in node.attrs):
+            tagged.setdefault(node.attrs["style_level"], set()).add(claim.attrs.get("level"))
     gone: set[int] = set()
     last = 2
     sizes = sorted(n.attrs["font_size"] for n in nodes if n.role == Role.P
@@ -273,6 +283,9 @@ def tag_headings(doc: Document, tags) -> TagHeadings:
         if node is title or id(node) in gone or id(node) not in inside:
             continue
         was = node.role
+        if (KIND.get(claim.role) == "heading" and was in TITLE_ROLES and len(covered[id(claim)]) == 1
+                and len(tagged.get(node.attrs.get("style_level"), ())) == 1):
+            continue
         if KIND.get(claim.role) == "heading":
             said = claim.attrs.get("level")
             level = (_level(was) or last) if claim.attrs.get("generic") or said is None \
