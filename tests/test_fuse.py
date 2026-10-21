@@ -77,12 +77,12 @@ def test_text_kinds_agree_with_each_other():
 def test_heading_levels_are_compared_after_the_usual_offset():
     # A promoted title moved every heading one level down: the tags' H1s are our H2s.
     heads = [block(Role.H2, f"h{i}", 100 + 40 * i) for i in range(3)]
-    odd = block(Role.H4, "odd", 300)
-    claims = [claim(Role.H1, 100 + 40 * i, level=1) for i in range(3)] + [claim(Role.H2, 300, level=2)]
+    odd = block(Role.H4, "odd", 300)    # nests two levels under its sibling here, one level in the tags' outline
+    claims = [claim(Role.H1, 100 + 40 * i, level=1) for i in range(3)] + [claim(Role.H1, 300, level=1)]
     fuse(doc(*heads, odd), [Fake(page(*claims))])
     assert all(codes(h) == ["role-agreement"] for h in heads)
     assert codes(odd) == ["level-disagreement"]
-    assert odd.facts[0].data == {"ours": 4, "theirs": 2, "offset": 1}
+    assert odd.facts[0].data == {"ours": 4, "theirs": 1, "offset": 1}
 
 
 def test_a_bookmark_that_names_the_level_is_recorded():
@@ -155,3 +155,85 @@ def test_a_tagged_item_inside_our_list_is_not_a_disagreement():
     whole = Node(Role.LIST, page=1, bbox=(50, 100, 550, 300))
     fuse(doc(whole), [Fake(page(Claim((50, 100, 550, 300), Role.TABLE)))])
     assert codes(whole) == ["role-disagreement"]
+
+
+# -- level comparison that survives differently outlined sections -------------------------
+
+
+def test_a_constant_gap_in_part_of_the_document_does_not_flood_the_queue():
+    # fw9: the tags put every "Line N" at level 4 where we have 3, the parts agree at 1 and 2.
+    nodes, claims = [], []
+    top = 100
+    for i, (ours, theirs) in enumerate([(1, 1), (2, 2)] + [(3, 4)] * 12 + [(2, 2)]):
+        nodes.append(block({1: Role.H1, 2: Role.H2, 3: Role.H3}[ours], f"h{i}", top))
+        claims.append(claim(Role.H1, top, level=theirs))
+        top += 30
+    claims = [Claim(c.bbox, {1: Role.H1, 2: Role.H2, 4: Role.H4}[c.attrs["level"]], None, c.attrs)
+              for c in claims]
+    fuse(doc(*nodes), [Fake(page(*claims))])
+    assert not any("level-disagreement" in codes(n) for n in nodes)
+
+
+def test_mostly_disagreeing_levels_make_one_document_fact():
+    # nesting disagrees almost everywhere: ours alternates, theirs is flat
+    nodes = [block(Role.H2 if i % 2 else Role.H3, f"h{i}", 100 + 30 * i) for i in range(12)]
+    claims = [claim(Role.H1, 100 + 30 * i, level=1) for i in range(12)]
+    d = doc(*nodes)
+    report = fuse(d, [Fake(page(*claims))])
+    assert not any("level-disagreement" in codes(n) for n in nodes)
+    assert [f.code for f in d.root.facts] == ["levels-unreliable"]
+    assert report.facts["levels-unreliable"] == 1
+
+
+# -- alt text ------------------------------------------------------------------------------
+
+
+def alt_figure(alt):
+    fig = Node(Role.FIGURE, page=1, bbox=(50, 100, 550, 300))
+    fuse(doc(fig), [Fake(page(Claim((50, 100, 550, 300), Role.FIGURE, None, {"alt": alt})))])
+    return fig
+
+
+def test_junk_alt_is_not_copied():
+    for junk in ("", "  ", "Image", "picture", "Figure 3", "graphic", "Photo", "IMG_0042.JPG",
+                 "chart.png", "untitled", "Untitled", "image_12"):
+        fig = alt_figure(junk)
+        assert "alt" not in fig.attrs and "tag-alt" not in codes(fig), junk
+
+
+def test_a_real_alt_is_copied_with_its_source():
+    fig = alt_figure("Bar chart of 2023 revenue by region")
+    assert fig.attrs["alt"] == "Bar chart of 2023 revenue by region"
+    assert fig.attrs["alt-source"] == "tags"
+
+
+# -- header scopes with duplicate labels ---------------------------------------------------
+
+
+def test_duplicate_header_labels_take_their_own_scope_by_position():
+    row_total = Node(Role.TH, text="Total", bbox=(60, 200, 100, 220))
+    col_total = Node(Role.TH, text="Total", bbox=(300, 110, 340, 130))
+    table = Node(Role.TABLE, page=1, bbox=(50, 100, 550, 300), children=[
+        Node(Role.TR, children=[col_total]), Node(Role.TR, children=[row_total])])
+    claims = page(Claim((60, 200, 100, 220), Role.TH, "Total", {"scope": "row"}),
+                  Claim((300, 110, 340, 130), Role.TH, "Total", {"scope": "col"}))
+    fuse(doc(table), [Fake(claims)])
+    assert row_total.attrs["scope"] == "row"
+    assert "scope" not in col_total.attrs
+
+
+def test_a_header_cell_without_a_box_and_with_an_ambiguous_label_gets_no_scope():
+    a, b = Node(Role.TH, text="Total"), Node(Role.TH, text="Total")
+    table = Node(Role.TABLE, page=1, bbox=(50, 100, 550, 300), children=[
+        Node(Role.TR, children=[a]), Node(Role.TR, children=[b])])
+    claims = page(Claim((60, 200, 100, 220), Role.TH, "Total", {"scope": "row"}),
+                  Claim((300, 110, 340, 130), Role.TH, "Total", {"scope": "both"}))
+    fuse(doc(table), [Fake(claims)])
+    assert "scope" not in a.attrs and "scope" not in b.attrs
+
+
+def test_a_box_that_matches_but_a_different_text_gets_no_scope():
+    cell = Node(Role.TH, text="Wages", bbox=(60, 150, 100, 170))
+    table = Node(Role.TABLE, page=1, bbox=(50, 100, 550, 300), children=[Node(Role.TR, children=[cell])])
+    fuse(doc(table), [Fake(page(Claim((60, 150, 100, 170), Role.TH, "Tax", {"scope": "row"})))])
+    assert "scope" not in cell.attrs

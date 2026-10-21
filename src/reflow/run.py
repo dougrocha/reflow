@@ -151,6 +151,7 @@ class Run:
     working: Path              # stage / output.WORKING_PDF
     ocr: OcrResult
     seconds: dict[str, float] = field(default_factory=dict)
+    cache: dict = field(default_factory=dict)   # reads shared between passes ("tags")
 
     @contextmanager
     def step(self, name: str, label: str | None = None, total: int | None = None
