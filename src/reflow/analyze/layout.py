@@ -50,6 +50,7 @@ from reflow.analyze.headings import (
     heading_style,
     is_index_letter,
     is_index_lines,
+    is_label_caps,
     is_section_heading,
     join_wrapped_headings,
     ocr_noise,
@@ -508,6 +509,8 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
     if style:
         attrs["font_size"] = style[0]
         attrs["style_level"] = levels[style]  # before fix_heading_levels normalizes it
+        if block.bold and is_label_caps(text):
+            attrs["label_caps"] = True  # may rank under a numbered form section (see fix_heading_levels)
         if is_index_letter(block, blocks):
             attrs["index_letter"] = True  # its level comes from the "Index" heading (see fix_heading_levels)
     if role == Role.LI:

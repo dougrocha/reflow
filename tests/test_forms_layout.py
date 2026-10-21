@@ -390,3 +390,13 @@ def test_a_caption_under_a_signature_line_labels_it():
     [node] = _plan([Widget(1, 0, "text", (72, 100, 292, 114), name="a")], lines).flow
     assert node.attrs["aria"] == "Signature of applicant"
     assert node.attrs["label"] == "printed-nearby"
+
+
+def test_a_bold_caps_title_whose_box_glyph_overlaps_the_field_above_still_names_its_group():
+    title = Line(1, (36, 535, 128, 555.25), "PROPERTY TYPE ☑", 10, True, False, "Helvetica")
+    lines = [title, _line("Single family", (50, 556, 120, 566)), _line("Condominium", (50, 570, 120, 580))]
+    widgets = [Widget(1, 0, "text", (35, 522, 382, 536), name="address"),
+               Widget(1, 1, "checkbox", (36.7, 555.1, 44, 563.4), name="a"),
+               Widget(1, 2, "checkbox", (36.7, 569.2, 44, 577.4), name="b")]
+    [group] = [n for n in _plan(widgets, lines).flow if n.role == Role.GROUP]
+    assert group.attrs["aria"] == "PROPERTY TYPE"  # the heading stays in the page; the legend names the group
