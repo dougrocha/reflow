@@ -472,6 +472,13 @@ class NodeRenderer:
         a = node.attrs
         kind, fid = a.get("kind"), str(a.get("fid"))
         attrs = [f'id="{escape(fid)}"', f'data-node="{escape(node.id)}"']
+        # Where the control lives in the PDF: the AcroForm field's fully qualified name, and for
+        # a checkbox or radio its export value. The viewer's "Download filled PDF" fills the
+        # original with these (radios of one group share the field name).
+        if a.get("name"):
+            attrs.append(f'data-pdf-field="{escape(str(a["name"]))}"')
+            if kind in ("checkbox", "radio") and a.get("export"):
+                attrs.append(f'data-pdf-value="{escape(str(a["export"]))}"')
         name = a.get("aria") or ("" if node.text else self._field_name(node))
         if name:
             attrs.append(f'aria-label="{escape(name)}"')
@@ -556,8 +563,9 @@ class NodeRenderer:
 
 
 FORM_NOTE = ('<p class="form-note" role="note">This document has fillable fields. They are '
-             'here for reading and typing along: what you type is not saved or sent '
-             'anywhere.</p>')
+             'here for reading and typing along: what you type stays in your '
+             'browser and is not sent anywhere. You can download or print it from the '
+             'contents.</p>')
 
 
 @dataclass
@@ -882,6 +890,8 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
     manifest = make_manifest(doc, title, lang, rtl, chunks, inline, labels or {}, has_page_images,
                              version, page_widths, inlined)
     manifest["tocComplete"] = len(inline) == len(toc)
+    if any(n.role == Role.FIELD and n.attrs.get("name") for n in doc.root.walk()):
+        manifest["fillable"] = True  # the original PDF has named AcroForm fields to fill
     if ltr_lang:
         manifest["ltrLang"] = ltr_lang  # the language of the left-to-right blocks
     (out_dir / "manifest.json").write_text(
