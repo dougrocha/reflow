@@ -60,11 +60,57 @@ def test_tagged_headings_set_role_and_level():
     assert methods.facts[-1].code == "tag-heading" and methods.facts[-1].data["was"] == "p"
 
 
-def test_a_tree_with_one_heading_level_is_not_believed():
+def test_a_tree_with_one_heading_level_promotes_but_keeps_our_levels_and_demotes_nothing():
+    nodes = [block(Role.H2, "Part", 10), block(Role.H3, "Sub one", 40), block(Role.P, "Sub two", 70),
+             block(Role.H3, "Sub three", 100), block(Role.H3, "Sub four", 130),
+             block(Role.H3, "Called P", 160), block(Role.P, "Body one", 190),
+             block(Role.P, "Body two", 220), block(Role.P, "Body three", 250)]
+    tags = FakeTags({1: [claim(Role.H1, 10, 1), claim(Role.H1, 40, 1), claim(Role.H1, 70, 1),
+                         claim(Role.H1, 100, 1), claim(Role.H1, 130, 1), claim(Role.P, 160),
+                         claim(Role.P, 190), claim(Role.P, 220), claim(Role.P, 250)]})
+    report = evidence.tag_headings(doc_of(nodes), tags)
+    assert report.trusted and report.flat and report.promoted == 1 and report.demoted == 0
+    assert [n.role for n in nodes[:6]] == [Role.H2, Role.H3, Role.H3, Role.H3, Role.H3, Role.H3]
+
+
+def test_a_tree_that_tags_everything_h1_over_paragraphs_is_not_believed():
     nodes = [block(Role.P, f"Head {i}", 30 * i) for i in range(5)]
     tags = FakeTags({1: [claim(Role.H1, 30 * i, 1) for i in range(5)]})
     report = evidence.tag_headings(doc_of(nodes), tags)
     assert not report.trusted and all(n.role == Role.P for n in nodes)
+
+
+def test_a_line_that_continues_a_list_item_is_not_a_heading_even_in_a_tree_not_believed():
+    nodes = [block(Role.H2, f"Head {i}", 30 * i) for i in range(4)] + [
+        block(Role.H4, "different from 2019 (Figure 9).", 200),
+        block(Role.H4, "Numbered Form Label", 230)]
+    tags = FakeTags({1: [claim(Role.P, 30 * i) for i in range(4)] + [
+        claim(Role.LI, 200), claim(Role.LI, 230)]})
+    report = evidence.tag_headings(doc_of(nodes), tags)
+    assert not report.trusted and report.demoted == 1
+    assert [n.role for n in nodes[4:]] == [Role.P, Role.H4]
+
+
+def test_a_column_top_line_that_ends_a_tagged_paragraph_is_not_a_heading():
+    text = "A long paragraph that runs on and on until it reaches the end, not statistically different."
+    key = text[:40] + "…" + text[-20:]
+    nodes = [block(Role.H2, "Head", 10), block(Role.H4, "not statistically different.", 300)]
+    tags = FakeTags({1: [claim(Role.P, 10), Claim((50.0, 100.0, 400.0, 314.0), Role.P, key, {})]})
+    report = evidence.tag_headings(doc_of(nodes), tags)
+    assert report.demoted == 1 and nodes[1].role == Role.P
+
+
+def test_a_heading_split_in_blocks_is_joined_though_the_tag_box_sits_below_ours():
+    # Our line boxes reach above the tag's glyph boxes: each block is only ~0.7 inside it.
+    nodes = [block(Role.P, "Intro", 10), block(Role.H4, "Does the first", 90),
+             block(Role.H4, "line wrap?", 108), block(Role.P, "Body", 140),
+             block(Role.H2, "Next", 170), block(Role.P, "Tail", 200)]
+    tags = FakeTags({1: [claim(Role.P, 10),
+                         Claim((50.0, 94.0, 400.0, 126.0), Role.H2, None, {"level": 2}),
+                         claim(Role.P, 140), claim(Role.H3, 170, 3), claim(Role.P, 200)]})
+    doc = doc_of(nodes)
+    assert evidence.tag_headings(doc, tags).merged == 1
+    assert "Does the first line wrap?" in [n.text for n in doc.root.children]
 
 
 def test_a_tree_that_tags_everything_p_names_no_heading():

@@ -175,12 +175,18 @@ TAG_COMPARED_MIN = 3
 TAG_LEVELS_MIN = 4
 # Our block must lie this much inside the tagged element to be what it says.
 TAG_INSIDE = 0.8
+# ...or this much, when the block's centre lies in the element and the layout split the element
+# in several blocks of one size: our line boxes reach above the glyphs a tag's box is made of (an Arabic
+# title's tops sit 11 points under ours).
+TAG_INSIDE_CENTRED = 0.55
 # A heading is body text only when the tagged /P is about that block alone; a /P much larger
 # than it is a paragraph that opens with a bold run-in heading.
 TAG_WHOLE = 2.0
 # ...and only when it is not set in a larger size than the body text (a cover title the
 # tags left as /P is still a heading).
 TAG_BODY_SIZE = 1.1
+# A claim's text key ends with this many characters of the element's text (tags._KEY_TAIL).
+TAG_TAIL_MIN = 20
 # Bookmarks become the contents when this share of at least OUTLINE_MIN of them name a heading.
 OUTLINE_MIN = 3
 OUTLINE_MATCH_SHARE = 0.7
@@ -191,6 +197,7 @@ class TagHeadings:
     """What `tag_headings` did: whether the tree was believed, and the changes made."""
     trusted: bool = False
     why: str = ""
+    flat: bool = False          # every heading has one tagged level: roles are believed, levels are not
     promoted: int = 0
     demoted: int = 0
     merged: int = 0
@@ -218,7 +225,9 @@ def _tag_pairs(doc: Document, tags) -> list[tuple[Node, Claim]]:
 
 
 def _believe_tags(pairs: Sequence[tuple[Node, Claim]]) -> tuple[bool, str]:
-    """Whether the tag tree's headings are to be believed, and why not or why."""
+    """Whether the tag tree's headings are to be believed, and why not or why. A tree that
+    gives every heading one level still says which blocks are headings, so it is believed
+    for that (see `_flat`) but not for their levels."""
     heading_claims = [c for _, c in pairs if KIND.get(c.role) == "heading"]
     if not heading_claims:
         return False, "the tag tree names no heading"
@@ -228,9 +237,15 @@ def _believe_tags(pairs: Sequence[tuple[Node, Claim]]) -> tuple[bool, str]:
     if agree < TAG_AGREE_SHARE * len(pairs):
         return False, f"the tag tree agrees with {agree} of {len(pairs)} blocks"
     levels = {c.attrs.get("level") for c in heading_claims if not c.attrs.get("generic")}
-    if len(heading_claims) >= TAG_LEVELS_MIN and len(levels) <= 1:
-        return False, "the tag tree gives every heading the same level"
+    if _flat(heading_claims):
+        return True, f"the tag tree agrees with {agree} of {len(pairs)} blocks, but gives every heading the same level"
     return True, f"the tag tree agrees with {agree} of {len(pairs)} blocks"
+
+
+def _flat(heading_claims: Sequence[Claim]) -> bool:
+    """Whether the tagged headings carry no level information: enough of them, all at one level."""
+    levels = {c.attrs.get("level") for c in heading_claims if not c.attrs.get("generic")}
+    return len(heading_claims) >= TAG_LEVELS_MIN and len(levels) <= 1
 
 
 def tag_headings(doc: Document, tags) -> TagHeadings:
@@ -246,25 +261,40 @@ def tag_headings(doc: Document, tags) -> TagHeadings:
     the title's, so when the tree uses /H1 on more than one page every level moves down one. The
     document's title (our one H1) is never demoted or re-levelled. The levels are then made
     gap-free like every outline (fix_heading_levels). Each change leaves a "tag-heading"
-    fact on the block."""
+    fact on the block. A tree that gives every heading one level (`flat`) is believed for which
+    blocks are headings, not for their levels or for which are not: it promotes and joins, it
+    does not demote."""
     report = TagHeadings()
     pairs = _tag_pairs(doc, tags)
+    report.demoted += _demote_body_lines(doc, tags)
     report.trusted, report.why = _believe_tags(pairs)
     if not report.trusted:
         return report
+    report.flat = _flat([c for _, c in pairs if KIND.get(c.role) == "heading"])
     nodes = doc.root.children
     order = {id(n): i for i, n in enumerate(nodes)}
     pairs.sort(key=lambda pair: order[id(pair[0])])
     title = next((n for n in nodes if n.role == Role.H1), None)
     h1_pages = {n.page for n, c in pairs if c.attrs.get("level") == 1
                 and not c.attrs.get("generic") and KIND.get(c.role) == "heading"}
-    shift = int(len(h1_pages) > 1)      # /H1 on several pages: sections, not just the title
+    shift = int(len(h1_pages) > 1 and not report.flat)      # /H1 on several pages: sections, not just the title
     covered: dict[int, list[Node]] = {}
     inside: set[int] = set()
+    loose: dict[int, list[Node]] = {}
     for node, claim in pairs:
-        if node is not title and geometry.share(node.bbox, claim.bbox) >= TAG_INSIDE:
+        if node is title:
+            continue
+        if _within(node.bbox, claim.bbox):
             covered.setdefault(id(claim), []).append(node)
             inside.add(id(node))
+        elif _within(node.bbox, claim.bbox, centred=True):
+            loose.setdefault(id(claim), []).append(node)
+    for key, nodes_ in loose.items():       # only the pieces of a heading the layout split in blocks
+        pieces = sorted(covered.get(key, []) + nodes_, key=lambda n: order[id(n)])
+        if (len(pieces) > 1 and _adjacent(order, pieces)
+                and len({p.attrs.get("font_size") for p in pieces}) == 1):
+            covered[key] = pieces
+            inside.update(id(n) for n in nodes_)
     # A style whose tagged headings all carry one tagged level is only echoed by the tags: they
     # rank it exactly as we do, but cannot see the chapters above it (every section in Pub 17 is
     # an /H1), and re-levelling just the blocks that lie inside their element would split
@@ -289,9 +319,13 @@ def tag_headings(doc: Document, tags) -> TagHeadings:
             continue
         if KIND.get(claim.role) == "heading":
             said = claim.attrs.get("level")
-            level = (_level(was) or last) if claim.attrs.get("generic") or said is None \
-                else min(max(said + shift, 2), 6)
             parts = covered[id(claim)]
+            if claim.attrs.get("generic") or said is None or report.flat:
+                # The tags give no level: keep ours, the deepest of the pieces of the heading that
+                # already were one, or else the level of the heading before it.
+                level = max((_level(p.role) or 0 for p in parts), default=0) or last
+            else:
+                level = min(max(said + shift, 2), 6)
             if len(parts) > 1:
                 if not _adjacent(order, parts):
                     continue            # pieces of one heading with other blocks between
@@ -304,7 +338,7 @@ def tag_headings(doc: Document, tags) -> TagHeadings:
                 report.promoted += 1
             elif was != node.role:
                 report.releveled += 1
-        elif (claim.role == Role.P and was in TITLE_ROLES
+        elif (claim.role == Role.P and was in TITLE_ROLES and not report.flat
               and (node.attrs.get("font_size") or 0) <= TAG_BODY_SIZE * body
               and geometry.area(claim.bbox) <= TAG_WHOLE * geometry.area(node.bbox)):
             node.role = Role.P
@@ -319,6 +353,61 @@ def tag_headings(doc: Document, tags) -> TagHeadings:
         nodes[:] = [n for n in nodes if id(n) not in gone]
     fix_heading_levels(nodes)
     return report
+
+
+def _demote_body_lines(doc: Document, tags) -> int:
+    """A heading the tag tree has as part of a list item or as the end of a paragraph (the
+    layout took a bullet's line, or the top of a column that continues a paragraph, for a
+    heading) is body text, whether or not the tree is believed in general: authors who tag
+    little else right still tag their lists and paragraphs. Only a block that starts in lower
+    case is considered (a numbered form label tagged /LI is a heading; a line that continues a
+    sentence is not). It must lie inside the element and either fill it (a list item not much
+    larger than the block) or be what the element ends with and not what it opens with. The
+    document's title is never demoted."""
+    nodes = doc.root.children
+    title = next((n for n in nodes if n.role == Role.H1), None)
+    by_page: dict[int, list[Node]] = {}
+    for node in nodes:
+        if node.page is not None and node.bbox is not None and node.role in TITLE_ROLES \
+                and node is not title:
+            by_page.setdefault(node.page, []).append(node)
+    demoted = 0
+    for number in sorted(tags.pages()):
+        claims = tags.claims(number)
+        if claims is None or not by_page.get(number):
+            continue
+        for match in match_claims(by_page[number], claims.order):
+            node, text = match.node, " ".join((match.node.text or "").split())
+            if not text[:1].islower():
+                continue            # a heading may open a list item; a continuation never starts in lower case
+            for claim in match.claims:
+                if claim.role not in (Role.LI, Role.P) or not _within(node.bbox, claim.bbox):
+                    continue
+                whole = geometry.area(claim.bbox) <= TAG_WHOLE * geometry.area(node.bbox)
+                tail = (claim.text is not None and "…" in claim.text and len(text) >= TAG_TAIL_MIN
+                        and text[-TAG_TAIL_MIN:] == claim.text[-TAG_TAIL_MIN:]
+                        and text[:TAG_TAIL_MIN] != claim.text[:TAG_TAIL_MIN])
+                if (whole and claim.role == Role.LI) or tail:
+                    was = node.role
+                    node.role = Role.P
+                    node.facts.append(Fact(
+                        "tag-heading", Source.TAGS,
+                        "the tag tree has this as " + ("a list item" if whole else "the end of "
+                                                       + ("an item" if claim.role == Role.LI else "a paragraph")),
+                        {"was": was.value, "now": node.role.value}))
+                    demoted += 1
+                    break
+    return demoted
+
+
+def _within(box: BBox, claim: BBox, *, centred: bool = False) -> bool:
+    """Whether a block lies in a tagged element: nearly all of it, or with `centred` most of it
+    with its centre."""
+    share = geometry.share(box, claim)
+    if share >= TAG_INSIDE:
+        return not centred
+    x, y = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+    return centred and share >= TAG_INSIDE_CENTRED and claim[0] <= x <= claim[2] and claim[1] <= y <= claim[3]
 
 
 def _adjacent(order: dict[int, int], parts: list[Node]) -> bool:
