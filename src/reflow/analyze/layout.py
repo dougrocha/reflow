@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Sequence
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 
 from reflow.analyze import geometry
 from reflow.analyze.artifacts import artifact_reasons
@@ -31,6 +31,7 @@ from reflow.analyze.constants import (
     SHORT_BLOCK_WORDS,
     SPLIT_NAMES,
 )
+from reflow.analyze.context import PageContext
 from reflow.analyze.figures import (
     chart_labels,
     figure_boxes,
@@ -40,7 +41,7 @@ from reflow.analyze.figures import (
     rotated_labels,
     size_text,
 )
-from reflow.analyze.forms import FormPlan, place_flow, plan_forms
+from reflow.analyze.forms import place_flow, plan_forms
 from reflow.analyze.headings import (
     body_size,
     fix_heading_levels,
@@ -198,6 +199,19 @@ def _place_rotated(nodes: list[Node], rotated: list[Node]) -> list[Node]:
     return nodes[:at] + rotated + nodes[at:]
 
 
+@dataclass
+class _Document:
+    """What the page stages share across the whole document."""
+    body: float
+    reasons: dict[int, str]  # id(line) → why it was dropped
+    artifacts: set[int]  # id() of dropped lines
+    legend: object
+    marks: dict[int, str] = field(default_factory=dict)  # id(line) → what the icon beside it means
+    # Hanging indents across the whole document, by marker x (see text_offset).
+    offsets: Counter[tuple[int, float]] = field(default_factory=Counter)
+    styles: Counter[tuple[float, bool]] = field(default_factory=Counter)
+
+
 def analyze(pages: list[PageContent],
             tables: dict[int, list[TableData]] | None = None,
             info: dict | None = None, trace: dict | None = None) -> list[Node]:
@@ -209,6 +223,25 @@ def analyze(pages: list[PageContent],
     given, it's filled with what each step saw: every line of each page, why it was dropped
     if it was, the reading-order split and its gutters, and the figure boxes."""
     tables = tables or {}
+    doc = _prepare(pages)
+    # First pass: a context per page, so heading styles can be ranked across the document.
+    contexts = [_plan_page(page, doc, tables.get(page.number, []), info, trace) for page in pages]
+    link_pages(contexts)
+    continue_roman_items(contexts)
+    promote_legal_labels(contexts)
+    levels = heading_levels(doc.styles)
+    if info is not None:
+        info["body"], info["levels"] = doc.body, levels
+    nodes: list[Node] = []
+    for ctx in contexts:
+        nodes += _page_nodes(ctx, doc, levels)
+    fix_heading_levels(nodes)
+    return nodes
+
+
+def _prepare(pages: list[PageContent]) -> _Document:
+    """Clean the text layer and find what is shared across pages: the body size, the running
+    artifacts, the icon legend, and the document's hanging indents."""
     # Map PUA bullets to the bullets they show before anything reads the text. Other PUA
     # characters have no mapping, so they stay as they are.
     for page in pages:
@@ -223,185 +256,196 @@ def analyze(pages: list[PageContent],
             line.ocr = line.ocr or scanned
     body = body_size(pages)
     reasons = artifact_reasons(pages, body)
-    artifacts = set(reasons)
-    legend = find_legend(pages)
-    marks: dict[int, str] = {}  # id(line) → what the icon beside it means
-    # Hanging indents across the whole document, by marker x (see text_offset).
-    document_offsets: Counter[tuple[int, float]] = Counter()
+    doc = _Document(body, reasons, set(reasons), find_legend(pages))
     for page in pages:
-        lines = [l for l in page.lines if id(l) not in artifacts and not l.rotated]
-        document_offsets += wrap_offsets(xy_cut(merge_list_markers(lines), body * 1.2)[0])
+        lines = [l for l in page.lines if id(l) not in doc.artifacts and not l.rotated]
+        doc.offsets += wrap_offsets(xy_cut(merge_list_markers(lines), body * 1.2)[0])
+    return doc
 
-    # First pass: blocks per page, so heading styles can be ranked across the document.
-    page_blocks: list[tuple[PageContent, list[Block], list[BBox], list[TableData], int,
-                            dict[BBox, str], list[BBox]]] = []
-    guarded: dict[int, str] = {}  # lines the table text-loss guard kept in the text
-    chart_grids: dict[int, list[dict]] = {}  # ruled tables vetoed as chart gridlines, per page
-    label_turned: dict[int, set[int]] = {}  # rotated lines a figure keeps as labels, per page
-    form_plans: dict[int, FormPlan] = {}  # pages with form widgets
-    styles: Counter[tuple[float, bool]] = Counter()
-    for page in pages:
-        if legend:
-            page_marks, legend_lines = mark_icons(page, legend)
-            marks |= page_marks
-            # Each marked line now carries the meaning; the legend itself is redundant.
-            artifacts |= legend_lines
-            for lid in legend_lines:
-                reasons.setdefault(lid, "icon legend, its meaning is kept on the line it marks")
-        # A chart's gridlines are not a table (see chart_grid). The veto runs here, before the
-        # figures are weighed against the tables, so the chart can stand as a figure; the
-        # lines it drops stay in the text (or become the figure's labels).
-        ruled = []
-        grids: list[BBox] = []  # the vetoed chart gridlines' boxes
-        for t in tables.get(page.number, []):
-            why = chart_grid(t, page.drawings)
-            if why is None:
-                ruled.append(t)
-            else:
-                grids.append(t.bbox)
-                chart_grids.setdefault(page.number, []).append({"bbox": list(t.bbox), "why": why})
-        lines = [l for l in page.lines if id(l) not in artifacts and not l.rotated
-                 and not any(geometry.inside(l.bbox, t.bbox, slack=2) for t in ruled)]
-        # A table's rules are drawings too; they mustn't become a picture of the table.
-        fig_why: dict[BBox, str] = {}
-        fig_labels: dict[BBox, list[Line]] = {}
-        figures = [f for f in figure_boxes(page, lines, body, fig_why, fig_labels)
-                   if fig_labels.get(f) == []
-                   or not any(geometry.overlap(f, t.bbox) > 0.5 * min(geometry.area(f), geometry.area(t.bbox))
-                              for t in ruled)]
-        # Pieces of one figure that share a caption beneath them are one figure (see figure_groups).
-        captions = [l.bbox for l in lines if CAPTION_KEPT.match(l.text.strip())]
-        pieced = []
-        for group in figure_groups(figures, captions, body):
-            if len(group) == 1:
-                pieced.append(group[0])
-                continue
-            box = (min(g[0] for g in group), min(g[1] for g in group),
-                   max(g[2] for g in group), max(g[3] for g in group))
-            fig_why[box] = f"{len(group)} pieces under one caption, {size_text(box)}"
-            if any(g in fig_labels for g in group):
-                # Once one piece keeps its text as labels, the text of the whole figure does: no
-                # text is left in the flow beside a picture that holds it (a line across two pieces too).
-                fig_labels[box] = chart_labels(box, lines)
-            pieced.append(box)
-        figures = pieced
-        # The text of a vetoed grid lies in its chart. Whichever route took the chart, its labels
-        # move into the figure (as a rescued chart's do), so no text is left only in a picture.
-        for f in figures:
-            if f not in fig_labels and any(geometry.overlap(f, g) > 0.5 * min(geometry.area(f), geometry.area(g))
-                                           for g in grids):
-                fig_labels[f] = chart_labels(f, lines)
-        # A chart's rotated axis titles are its labels as well. They join the figure's labels, in
-        # reading order, and are kept out of the rotated text laid out beside the page.
-        turned = [l for l in page.lines if l.rotated and id(l) not in artifacts]
-        for f in figures:
-            extra = rotated_labels(f, turned, body)
-            if extra:
-                label_turned.setdefault(page.number, set()).update(id(l) for l in extra)
-                fig_labels[f] = sorted(fig_labels.get(f, []) + extra,
-                                       key=lambda l: (l.bbox[1], l.bbox[0]))
-        # Tables with no full grid: found from the text alignment outside figures. Lines inside
-        # a ruled table stay in: a ruled table that is only partly ruled (its other columns
-        # unruled) is completed by the aligned table that covers it (see merge_tables).
-        # Dashes and other lines with no letters or digits are artifacts, but a table's
-        # "–" placeholder is cell text: they stay visible to the alignment step.
-        glyphs = [l for l in page.lines if id(l) in artifacts
-                  and reasons.get(id(l)) == "rule or icon, no letters or digits"]
-        text = [l for l in page.lines if id(l) not in artifacts and not l.rotated] + glyphs
-        text = [l for l in text if not any(
-            geometry.inside(l.bbox, f, slack=6) and fig_labels.get(f) != [] for f in figures)]
-        rules = [d.bbox for d in page.drawings if d.rules]
-        page_tables = merge_tables(ruled, aligned_tables(page.number, text, page.width, rules),
-                                   text)
-        # The text-loss guard: a line inside a table's box that no cell holds stays in the
-        # text flow, so it can't vanish from the page.
-        kept = [l for l in page.lines if id(l) not in artifacts and not l.rotated]
-        # A ruled table whose cells lost lines gets them back where it can (see repair_ruled).
-        page_tables = [repair_ruled(t, kept, glyphs) if t.method == "ruled" else t
-                       for t in page_tables]
-        unheld = {id(l): t for t in page_tables for l in unheld_lines(t, kept)}
-        lines = [l for l in kept if id(l) in unheld
-                 or not any(_in_table(l, t) for t in page_tables)]
-        figures = [f for f in figures
-                   if fig_labels.get(f) == []
-                   or not any(geometry.overlap(f, t.bbox) > 0.5 * min(geometry.area(f), geometry.area(t.bbox))
-                              for t in page_tables)]
-        # Form fields: each is bound to its printed label, placed in its table cell or in the
-        # flow, and the labels they take leave the text (see analyze.forms).
-        if page.widgets:
-            plan = plan_forms(page, kept, lines, page_tables)
-            form_plans[page.number] = plan
-            page_tables = plan.tables
-            lines = [l for l in lines if id(l) not in plan.consumed]
-        content = [l for l in lines if not _leaves_flow(l, figures, fig_labels)]
-        ruled = [d.bbox for d in page.drawings if d.rules >= MIN_RULED_RULES]
-        ordered, columns = xy_cut(merge_list_markers(content), body * 1.2, ruled)
-        blocks = attach_continued(make_blocks(ordered, document_offsets, is_index_lines(ordered)),
-                                  [l for l in page.lines if id(l) in artifacts])
-        # Ruled boxes that are not tables: the form areas that labels may sit in (see heading_decision).
-        form = [d.bbox for d in page.drawings if d.rules >= MIN_RULED_RULES
-                and not any(geometry.overlap(d.bbox, t.bbox) > 0 for t in page_tables)]
-        blocks = join_wrapped_headings(blocks, body, form)
-        if info is not None:
-            info.setdefault("pages", {})[page.number] = {
-                "split": columns, "figures": len(figures), "tables": len(page_tables),
-                "vector_figures": sum(1 for f in figures if not fig_why.get(f, "").startswith("raster")),
-                "rules": sum(d.rules for d in page.drawings), "blocks": len(blocks),
-                "short_blocks": sum(1 for b in blocks if len(b.text.split()) <= SHORT_BLOCK_WORDS),
-            }
-        guarded.update({id(l): UNHELD_WHY for l in kept if id(l) in unheld})
-        if trace is not None:
-            trace.setdefault("pages", {})[page.number] = {
-                "lines": [{"bbox": list(l.bbox), "text": l.text, "size": l.size,
-                           "artifact": reasons.get(id(l)),
-                           **({"kept_in_text": UNHELD_WHY} if id(l) in unheld else {})}
-                          for l in page.lines],
-                "split": SPLIT_NAMES[columns],
-                "chart_grids": chart_grids.get(page.number, []),
-                "gutters": [list(g) for g in empty_gaps([(l.x0, l.x1) for l in content],
-                                                   min_gutter(content))]
-                if content else [],
-            }
-        page_blocks.append((page, blocks, figures, page_tables, columns, fig_why, fig_labels, form))
-        styles.update(s for b in blocks if (s := heading_style(b, body, blocks, form)))
-    link_pages(page_blocks)
-    continue_roman_items(page_blocks)
-    promote_legal_labels(page_blocks)
-    levels = heading_levels(styles)
+
+def _plan_page(page: PageContent, doc: _Document, page_tables: list[TableData],
+               info: dict | None, trace: dict | None) -> PageContext:
+    """Find a page's figures and tables, take their text out of the flow, and cut the rest into
+    blocks in reading order."""
+    if doc.legend:
+        page_marks, legend_lines = mark_icons(page, doc.legend)
+        doc.marks |= page_marks
+        # Each marked line now carries the meaning; the legend itself is redundant.
+        doc.artifacts |= legend_lines
+        for lid in legend_lines:
+            doc.reasons.setdefault(lid, "icon legend, its meaning is kept on the line it marks")
+    # A chart's gridlines are not a table (see chart_grid). The veto runs here, before the
+    # figures are weighed against the tables, so the chart can stand as a figure; the
+    # lines it drops stay in the text (or become the figure's labels).
+    ruled: list[TableData] = []
+    grids: list[BBox] = []  # the vetoed chart gridlines' boxes
+    chart_grids: list[dict] = []
+    for t in page_tables:
+        why = chart_grid(t, page.drawings)
+        if why is None:
+            ruled.append(t)
+        else:
+            grids.append(t.bbox)
+            chart_grids.append({"bbox": list(t.bbox), "why": why})
+    lines = [l for l in page.lines if id(l) not in doc.artifacts and not l.rotated
+             and not any(geometry.inside(l.bbox, t.bbox, slack=2) for t in ruled)]
+    figures, fig_why, fig_labels, turned = _find_figures(page, lines, doc, ruled, grids)
+    page_tables, kept = _find_tables(page, doc, ruled, figures, fig_labels)
+    # The text-loss guard: a line inside a table's box that no cell holds stays in the
+    # text flow, so it can't vanish from the page.
+    unheld = {id(l): t for t in page_tables for l in unheld_lines(t, kept)}
+    lines = [l for l in kept if id(l) in unheld
+             or not any(_in_table(l, t) for t in page_tables)]
+    figures = [f for f in figures if fig_labels.get(f) == [] or not _covered(f, page_tables)]
+    # Form fields: each is bound to its printed label, placed in its table cell or in the
+    # flow, and the labels they take leave the text (see analyze.forms).
+    plan = None
+    if page.widgets:
+        plan = plan_forms(page, kept, lines, page_tables)
+        page_tables = plan.tables
+        lines = [l for l in lines if id(l) not in plan.consumed]
+    content = [l for l in lines if not _leaves_flow(l, figures, fig_labels)]
+    ruled_boxes = [d.bbox for d in page.drawings if d.rules >= MIN_RULED_RULES]
+    ordered, columns = xy_cut(merge_list_markers(content), doc.body * 1.2, ruled_boxes)
+    blocks = attach_continued(make_blocks(ordered, doc.offsets, is_index_lines(ordered)),
+                              [l for l in page.lines if id(l) in doc.artifacts])
+    # Ruled boxes that are not tables: the form areas that labels may sit in (see heading_decision).
+    form = [d.bbox for d in page.drawings if d.rules >= MIN_RULED_RULES
+            and not any(geometry.overlap(d.bbox, t.bbox) > 0 for t in page_tables)]
+    blocks = join_wrapped_headings(blocks, doc.body, form)
+    ctx = PageContext(page, blocks, figures, page_tables, columns, fig_why, fig_labels, form,
+                      plan, {id(l) for l in kept if id(l) in unheld}, turned)
+    _record(ctx, content, doc, chart_grids, unheld, info, trace)
+    doc.styles.update(s for b in blocks if (s := heading_style(b, doc.body, blocks, form)))
+    return ctx
+
+
+def _covered(figure: BBox, tables: Sequence[TableData]) -> bool:
+    """Whether a table overlaps more than half of the figure (or of itself, if it is smaller)."""
+    return any(geometry.overlap(figure, t.bbox) > 0.5 * min(geometry.area(figure), geometry.area(t.bbox))
+               for t in tables)
+
+
+def _find_figures(page: PageContent, lines: list[Line], doc: _Document, ruled: list[TableData],
+                  grids: list[BBox]) -> tuple[list[BBox], dict[BBox, str], dict[BBox, list[Line]], set[int]]:
+    """The page's figure boxes, why each is one, the lines each keeps as labels, and the ids
+    of the rotated lines that became labels."""
+    # A table's rules are drawings too; they mustn't become a picture of the table.
+    fig_why: dict[BBox, str] = {}
+    fig_labels: dict[BBox, list[Line]] = {}
+    figures = [f for f in figure_boxes(page, lines, doc.body, fig_why, fig_labels)
+               if fig_labels.get(f) == [] or not _covered(f, ruled)]
+    # Pieces of one figure that share a caption beneath them are one figure (see figure_groups).
+    captions = [l.bbox for l in lines if CAPTION_KEPT.match(l.text.strip())]
+    pieced = []
+    for group in figure_groups(figures, captions, doc.body):
+        if len(group) == 1:
+            pieced.append(group[0])
+            continue
+        box = (min(g[0] for g in group), min(g[1] for g in group),
+               max(g[2] for g in group), max(g[3] for g in group))
+        fig_why[box] = f"{len(group)} pieces under one caption, {size_text(box)}"
+        if any(g in fig_labels for g in group):
+            # Once one piece keeps its text as labels, the text of the whole figure does: no
+            # text is left in the flow beside a picture that holds it (a line across two pieces too).
+            fig_labels[box] = chart_labels(box, lines)
+        pieced.append(box)
+    figures = pieced
+    # The text of a vetoed grid lies in its chart. Whichever route took the chart, its labels
+    # move into the figure (as a rescued chart's do), so no text is left only in a picture.
+    for f in figures:
+        if f not in fig_labels and any(geometry.overlap(f, g) > 0.5 * min(geometry.area(f), geometry.area(g))
+                                       for g in grids):
+            fig_labels[f] = chart_labels(f, lines)
+    # A chart's rotated axis titles are its labels as well. They join the figure's labels, in
+    # reading order, and are kept out of the rotated text laid out beside the page.
+    turned_lines = [l for l in page.lines if l.rotated and id(l) not in doc.artifacts]
+    turned: set[int] = set()
+    for f in figures:
+        extra = rotated_labels(f, turned_lines, doc.body)
+        if extra:
+            turned.update(id(l) for l in extra)
+            fig_labels[f] = sorted(fig_labels.get(f, []) + extra,
+                                   key=lambda l: (l.bbox[1], l.bbox[0]))
+    return figures, fig_why, fig_labels, turned
+
+
+def _find_tables(page: PageContent, doc: _Document, ruled: list[TableData], figures: list[BBox],
+                 fig_labels: dict[BBox, list[Line]]) -> tuple[list[TableData], list[Line]]:
+    """The page's tables (ruled ones completed by aligned ones) and the lines still in play."""
+    # Tables with no full grid: found from the text alignment outside figures. Lines inside
+    # a ruled table stay in: a ruled table that is only partly ruled (its other columns
+    # unruled) is completed by the aligned table that covers it (see merge_tables).
+    # Dashes and other lines with no letters or digits are artifacts, but a table's
+    # "–" placeholder is cell text: they stay visible to the alignment step.
+    glyphs = [l for l in page.lines if id(l) in doc.artifacts
+              and doc.reasons.get(id(l)) == "rule or icon, no letters or digits"]
+    text = [l for l in page.lines if id(l) not in doc.artifacts and not l.rotated] + glyphs
+    text = [l for l in text if not any(
+        geometry.inside(l.bbox, f, slack=6) and fig_labels.get(f) != [] for f in figures)]
+    rules = [d.bbox for d in page.drawings if d.rules]
+    page_tables = merge_tables(ruled, aligned_tables(page.number, text, page.width, rules), text)
+    kept = [l for l in page.lines if id(l) not in doc.artifacts and not l.rotated]
+    # A ruled table whose cells lost lines gets them back where it can (see repair_ruled).
+    page_tables = [repair_ruled(t, kept, glyphs) if t.method == "ruled" else t
+                   for t in page_tables]
+    return page_tables, kept
+
+
+def _record(ctx: PageContext, content: list[Line], doc: _Document, chart_grids: list[dict],
+            unheld: dict[int, TableData], info: dict | None, trace: dict | None) -> None:
+    """Fill the caller's `info` and `trace` with what this page's steps saw."""
+    page, blocks = ctx.page, ctx.blocks
     if info is not None:
-        info["body"], info["levels"] = body, levels
+        info.setdefault("pages", {})[page.number] = {
+            "split": ctx.columns, "figures": len(ctx.figures), "tables": len(ctx.tables),
+            "vector_figures": sum(1 for f in ctx.figures if not ctx.fig_why.get(f, "").startswith("raster")),
+            "rules": sum(d.rules for d in page.drawings), "blocks": len(blocks),
+            "short_blocks": sum(1 for b in blocks if len(b.text.split()) <= SHORT_BLOCK_WORDS),
+        }
+    if trace is not None:
+        trace.setdefault("pages", {})[page.number] = {
+            "lines": [{"bbox": list(l.bbox), "text": l.text, "size": l.size,
+                       "artifact": doc.reasons.get(id(l)),
+                       **({"kept_in_text": UNHELD_WHY} if id(l) in unheld else {})}
+                      for l in page.lines],
+            "split": SPLIT_NAMES[ctx.columns],
+            "chart_grids": chart_grids,
+            "gutters": [list(g) for g in empty_gaps([(l.x0, l.x1) for l in content],
+                                               min_gutter(content))]
+            if content else [],
+        }
 
-    nodes: list[Node] = []
-    for page, blocks, figures, page_tables, columns, fig_why, fig_labels, form in page_blocks:
-        for line in page.lines:
-            if id(line) in artifacts:
-                nodes.append(Node(Role.ARTIFACT, page=page.number, bbox=line.bbox,
-                                  text=line.text.replace(SOFT_HYPHEN, ""),
-                                  attrs={"why": [f"dropped: {reasons.get(id(line), 'running text')}"]}))
-        page_nodes = [_block_node(b, blocks, page.number, body, levels, columns, form)
-                      for b in blocks]
-        for b, node in zip(blocks, page_nodes):
-            if any(id(l) in guarded for l in b.lines):
-                node.attrs.setdefault("why", []).append(UNHELD_WHY)
-        if marks:
-            _apply_marks(blocks, page_nodes, marks)
-        plan = form_plans.get(page.number)
-        page_nodes = _attach_tables(page_nodes, page_tables, plan.cells if plan else None)
-        for node in (n for top in page_nodes for n in top.walk()):
-            if (node.text or node.role == Role.TABLE) and node.bbox and any(
-                    geometry.inside(node.bbox, region, slack=6) for region in page.raster_text):
-                node.source = Source.OCR
-                node.confidence = min(node.confidence, 0.35)
-                node.fact("ocr-image-text", Source.OCR, "Text recovered from a text-heavy image")
-        page_nodes = _attach_figures(page_nodes, figures, page.number, fig_why, fig_labels)
-        if plan and plan.flow:
-            page_nodes = place_flow(page_nodes, plan.flow)
-        held = artifacts | label_turned.get(page.number, set())
-        page_nodes = _place_rotated(page_nodes, _rotated_nodes(page, held))
-        nodes += merge_context(group_lists(page_nodes))
 
-    fix_heading_levels(nodes)
-    return nodes
+def _page_nodes(ctx: PageContext, doc: _Document, levels: dict) -> list[Node]:
+    """Build a page's nodes: artifacts, then blocks with the tables, figures, form fields and
+    rotated text placed among them."""
+    page, blocks = ctx.page, ctx.blocks
+    nodes = [Node(Role.ARTIFACT, page=page.number, bbox=line.bbox,
+                  text=line.text.replace(SOFT_HYPHEN, ""),
+                  attrs={"why": [f"dropped: {doc.reasons.get(id(line), 'running text')}"]})
+             for line in page.lines if id(line) in doc.artifacts]
+    page_nodes = [_block_node(b, blocks, page.number, doc.body, levels, ctx.columns, ctx.form)
+                  for b in blocks]
+    for b, node in zip(blocks, page_nodes):
+        if any(id(l) in ctx.guarded for l in b.lines):
+            node.attrs.setdefault("why", []).append(UNHELD_WHY)
+    if doc.marks:
+        _apply_marks(blocks, page_nodes, doc.marks)
+    plan = ctx.plan
+    page_nodes = _attach_tables(page_nodes, ctx.tables, plan.cells if plan else None)
+    for node in (n for top in page_nodes for n in top.walk()):
+        if (node.text or node.role == Role.TABLE) and node.bbox and any(
+                geometry.inside(node.bbox, region, slack=6) for region in page.raster_text):
+            node.source = Source.OCR
+            node.confidence = min(node.confidence, 0.35)
+            node.fact("ocr-image-text", Source.OCR, "Text recovered from a text-heavy image")
+    page_nodes = _attach_figures(page_nodes, ctx.figures, page.number, ctx.fig_why, ctx.fig_labels)
+    if plan and plan.flow:
+        page_nodes = place_flow(page_nodes, plan.flow)
+    held = doc.artifacts | ctx.label_turned
+    page_nodes = _place_rotated(page_nodes, _rotated_nodes(page, held))
+    return nodes + merge_context(group_lists(page_nodes))
 
 
 def _block_node(block: Block, blocks: list[Block], page: int, body: float, levels: dict,
