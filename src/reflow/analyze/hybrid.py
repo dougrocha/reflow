@@ -32,6 +32,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from reflow.analyze import geometry
 from reflow.analyze.layout import (
     HEADING_ROLES,
     SPLIT_SOFT,
@@ -124,20 +125,6 @@ def docling_nodes(pdf: Path, pages: list[int], converter) -> list[Node]:
     return nodes
 
 
-def _area(b: BBox) -> float:
-    return max(b[2] - b[0], 0) * max(b[3] - b[1], 0)
-
-
-def _share(part: BBox, whole: BBox) -> float:
-    """Share of `part`'s own area that lies inside `whole`."""
-    own = _area(part)
-    if not own:
-        return 0.0
-    inside = (max(part[0], whole[0]), max(part[1], whole[1]),
-              min(part[2], whole[2]), min(part[3], whole[3]))
-    return _area(inside) / own
-
-
 def _dims(table: Node) -> tuple[int, int]:
     """(rows, columns) of a TABLE node: columns are the widest row's cell spans."""
     rows = [tr for tr in table.children if tr.role == Role.TR]
@@ -170,12 +157,12 @@ def _adopt(nodes: list[Node], d: Node, page: int, decisions: list[dict]) -> list
         if n.bbox is None or n.role in (Role.CAPTION, Role.ARTIFACT):
             continue
         if n.source == Source.DOCLING:
-            share, replaceable = _share(n.bbox, d.bbox), False  # already adopted: never twice
+            share, replaceable = geometry.share(n.bbox, d.bbox), False  # already adopted: never twice
         elif n.role in (Role.TABLE, Role.FIGURE):
-            share = max(_share(n.bbox, d.bbox), _share(d.bbox, n.bbox))
+            share = max(geometry.share(n.bbox, d.bbox), geometry.share(d.bbox, n.bbox))
             replaceable = True
         else:
-            share = _share(n.bbox, d.bbox)
+            share = geometry.share(n.bbox, d.bbox)
             replaceable = n.role not in (Role.LIST, Role.NOTE)
         if replaceable and share >= REPLACE_SHARE:
             replaced.append(n)
