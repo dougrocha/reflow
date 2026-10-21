@@ -259,6 +259,7 @@ def test_convert_is_off_by_default_and_replays_from_the_cache_when_on(tmp_path, 
         raise AssertionError("the network provider must not be created or asked")
 
     monkeypatch.setattr(la.AnthropicLabelProvider, "choose", refuse)
+    monkeypatch.setattr(la.ClaudeCliLabelProvider, "choose", refuse)
     second = convert(pdf, tmp_path / "on", page_images=False, assist_labels=True)
     assert second.label_assist["calls"] == 0
     assert second.label_assist["cached"] == first.label_assist["calls"]
@@ -268,3 +269,134 @@ def test_convert_is_off_by_default_and_replays_from_the_cache_when_on(tmp_path, 
 def test_facts_roundtrip_with_the_assist_source():
     fact = Fact("label-assisted", Source.ASSIST, "d", {"model": "m"})
     assert Fact.from_dict(fact.to_dict()) == fact
+
+
+# -- the Claude Code CLI provider (subprocess is always faked) -------------------------------
+
+
+def cli_question():
+    return la.questions(document(para("A", (100, 180, 160, 192)), field()))[0]
+
+
+def cli_output(**kw):
+    return json.dumps({"type": "result", "subtype": "success", "is_error": False,
+                       "result": '{"candidate":"c1"}', "structured_output": {"candidate": "c1"},
+                       **kw})
+
+
+class FakeRun:
+    def __init__(self, stdout="", returncode=0, stderr="", raises=None):
+        self.args = (stdout, returncode, stderr)
+        self.raises = raises
+        self.calls = []
+
+    def __call__(self, cmd, **kw):
+        import subprocess
+        self.calls.append((cmd, kw))
+        if self.raises:
+            raise self.raises
+        stdout, returncode, stderr = self.args
+        return subprocess.CompletedProcess(cmd, returncode, stdout, stderr)
+
+
+def test_cli_provider_command_env_and_temp_image(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "secret")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "secret")
+    seen = {}
+
+    def fake(cmd, **kw):
+        crop = Path(cmd[cmd.index("--add-dir") + 1]) / "crop.png"
+        seen["image"] = crop.read_bytes()
+        seen["dir"] = crop.parent
+        seen["env"] = kw["env"]
+        return FakeRun(cli_output())(cmd, **kw)
+
+    monkeypatch.setattr(la.subprocess, "run", fake)
+    provider = la.ClaudeCliLabelProvider("haiku", timeout=7, executable="/bin/true")
+    q = cli_question()
+    assert provider.choose(q, b"PNGDATA", (0, 0, 1, 1)) == "c1"
+    assert seen["image"] == b"PNGDATA" and not seen["dir"].exists()   # removed afterwards
+    assert "ANTHROPIC_API_KEY" not in seen["env"] and "AWS_SECRET_ACCESS_KEY" not in seen["env"]
+    cmd = provider.command(q, Path("/t"), Path("/t/crop.png"), (0, 0, 1, 1))
+    assert cmd[1] == "-p" and "/t/crop.png" in cmd[2]
+    assert cmd[cmd.index("--tools") + 1] == "Read"
+    assert cmd[cmd.index("--model") + 1] == "haiku"
+    assert json.loads(cmd[cmd.index("--json-schema") + 1]) == q.schema()
+
+
+def test_cli_provider_failures_are_failed_questions(monkeypatch):
+    import subprocess
+    q = cli_question()
+    provider = la.ClaudeCliLabelProvider(executable="/bin/true", timeout=1)
+    for fake in (FakeRun(raises=subprocess.TimeoutExpired("claude", 1)),
+                 FakeRun(raises=FileNotFoundError("claude")),
+                 FakeRun("not json", 1, "boom"),
+                 FakeRun(cli_output(is_error=True, result="API Error")),
+                 FakeRun(cli_output(structured_output={"candidate": "c9"})),
+                 FakeRun(json.dumps({"is_error": False, "result": "free text"}))):
+        monkeypatch.setattr(la.subprocess, "run", fake)
+        with pytest.raises(ProviderError):
+            provider.choose(q, b"png", (0, 0, 1, 1))
+
+
+def test_cli_provider_login_failure_is_unavailable(monkeypatch):
+    out = json.dumps({"is_error": True, "result": "Not logged in - please run /login",
+                      "api_error_status": None})
+    monkeypatch.setattr(la.subprocess, "run", FakeRun(out, 1))
+    provider = la.ClaudeCliLabelProvider(executable="/bin/true")
+    with pytest.raises(ProviderUnavailable, match="logged in"):
+        provider.choose(cli_question(), b"png", (0, 0, 1, 1))
+
+
+def test_cli_provider_without_the_cli_is_unavailable(monkeypatch):
+    monkeypatch.setattr(la.shutil, "which", lambda name: None)
+    monkeypatch.setattr(la.Path, "home", lambda: Path("/nonexistent"))
+    with pytest.raises(ProviderUnavailable, match="Claude Code CLI"):
+        la.ClaudeCliLabelProvider().choose(cli_question(), b"png", (0, 0, 1, 1))
+
+
+def test_parse_cli_output_falls_back_to_the_result_text():
+    out = json.dumps({"is_error": False, "result": '{"candidate":"none"}'})
+    assert la.parse_cli_output(out, 0, "", cli_question()) == "none"
+
+
+def test_providers_are_selectable_and_cli_is_the_default():
+    assert Options().assist_labels_provider == la.DEFAULT_PROVIDER == "claude-cli"
+    assert isinstance(la.make_provider("claude-cli", "haiku"), la.ClaudeCliLabelProvider)
+    assert isinstance(la.make_provider("anthropic", "m"), la.AnthropicLabelProvider)
+    with pytest.raises(ValueError):
+        la.make_provider("nope", "m")
+    with pytest.raises(ValueError):
+        Options(assist_labels_provider="nope")
+
+
+# -- the wrapped-caption trigger -------------------------------------------------------------
+
+
+def printed(text, kind="text", **attrs):
+    return Node(Role.FIELD, page=1, bbox=(100, 200, 200, 214), text=text,
+                attrs={"kind": kind, "name": "f", "label": "printed", **attrs})
+
+
+def test_a_printed_label_that_is_the_tail_of_a_wrapped_caption_is_asked_about():
+    assert la.is_fragment(printed("code (if any)"))
+    assert la.is_fragment(printed("entity’s name on line 2.)"))
+    assert not la.is_fragment(printed("Social security number"))
+    assert not la.is_fragment(printed("Name (as shown)"))
+    assert not la.is_fragment(printed("yes", kind="checkbox"))
+    assert not la.is_fragment(printed("code (if any)", aria="Exemption code"))
+    assert not la.is_fragment(printed("code (if any)", label="tooltip"))
+
+
+def test_a_fragment_label_is_offered_back_as_the_rules_guess_and_can_be_replaced(tmp_path):
+    f = printed("code (if any)")
+    doc = document(para("Exemption code", (100, 170, 190, 182)),
+                   para("Other caption", (100, 150, 190, 162)), f)
+    q = la.questions(doc)[0]
+    assert [c.text for c in q.candidates][-1] == "code (if any)"
+    stats = run(doc, FakeProvider("c1"), tmp_path)
+    assert stats["accepted"] == 1 and f.attrs["aria"] == "Exemption code"
+    kept = document(para("Exemption code", (100, 170, 190, 182)),
+                    para("Other caption", (100, 150, 190, 162)), printed("code (if any)"))
+    stats = la.assist(kept, FakeProvider("c3"), tmp_path / "other.json", image_for=png)
+    assert stats["confirmed"] == 1

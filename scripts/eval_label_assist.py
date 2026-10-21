@@ -3,9 +3,9 @@
 Reads the hand-labelled pairs in tests/label_assist/labels.json, converts each form with the
 rules only, and scores every labelled field: is its accessible name (aria, else its label text)
 the printed caption the human wrote down? Then it replays the assist's cached answers over the
-same documents and scores again. Nothing here calls a model: with no cached answers (the
-committed cache is empty until someone runs `reflow convert --assist-labels` with a key and
-copies the carried ai-assist-cache.json in) the second figure is reported as not measured.
+same documents and scores again. Nothing here calls a model: it replays the committed cache (real answers, recorded by running
+`reflow convert --assist-labels` and copying the carried ai-assist-cache.json in); with no
+cached answers the second figure is reported as not measured.
 
     .venv/bin/python scripts/eval_label_assist.py [--cache FILE] [--model ID] [--labels FILE]
 """
