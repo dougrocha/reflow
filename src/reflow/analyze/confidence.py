@@ -76,6 +76,13 @@ CODES: dict[str, CodeSpec] = {
     "table-collapsed": CodeSpec("Table columns probably collapsed", -0.3, "warning"),
     "heading-fragment": CodeSpec("Heading looks like a fragment or a label", -0.3,
                                  "warning"),
+    # text evidence (analyze.text_evidence)
+    "unfinished-sentence": CodeSpec("Block stops mid-sentence", -0.3, "warning"),
+    # An error: the words are demonstrably misspelled, and a person must fix them.
+    "dropped-ligature": CodeSpec("Words missing the letters of a fi ligature", -0.3, "error"),
+    "literal-bullets": CodeSpec("Bullet glyphs left in the text instead of a list", -0.2,
+                                "warning"),
+    "empty-header-row": CodeSpec("Table header row is empty", -0.2, "warning"),
     # the title (analyze.title via evidence.witness): which candidate won, for Summary
     "title": CodeSpec("Document title chosen", 0.0, None, "doc"),
     # things a person must add
