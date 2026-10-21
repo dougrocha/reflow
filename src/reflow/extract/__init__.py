@@ -1134,6 +1134,9 @@ class PageContent:
     icons: list[Icon] = field(default_factory=list)  # images ≤ ICON_MAX_SIDE, with keys
     widgets: list[Widget] = field(default_factory=list)  # fillable form fields (extract.forms)
     raster_text: dict[BBox, bool] = field(default_factory=dict)  # text image → also has pictures
+    # What pdfplumber read from a page the table finder parsed anyway (pagecontent.PageContent):
+    # engine._extract hands it to the conversion's PageReader and clears it.
+    plumber: object | None = field(default=None, repr=False, compare=False)
 
 
 def _image_key(obj: pdfium.PdfObject) -> str | None:
