@@ -1,0 +1,640 @@
+"""Headings: which blocks are headings, their levels, wrapped headings, and
+the document title.
+"""
+
+from __future__ import annotations
+
+import re
+from collections import Counter
+from collections.abc import Iterable, Sequence
+from dataclasses import replace
+
+from reflow.analyze import geometry
+from reflow.analyze.blocks import Block, ends_hyphenated
+from reflow.analyze.constants import (
+    BULLET_GLYPHS,
+    CALLOUT_LABEL,
+    CAPTION_BLOCK,
+    CENTRE_TOL,
+    DOT_LEADER,
+    HANGING_MIN,
+    HEADING_ROLES,
+    HEADING_SCALE,
+    INDEX_REFERENCE,
+    PAGE_REFERENCE,
+    TERMINAL,
+)
+from reflow.analyze.text_quality import ocr_noise_reason
+from reflow.extract import Line, PageContent
+from reflow.leaders import is_contents_entry
+from reflow.model import BBox, Node, Role
+
+
+TWIN_GAP = 3.0  # see _has_row_twin
+HEADING_MAX_CHARS = 200
+BOLD_HEADING_MAX_CHARS = 120
+
+
+# A page is an index when at least this many of its blocks end in page references, and at least
+# this share of them do.
+INDEX_PAGE_MIN = 5
+INDEX_PAGE_SHARE = 0.25
+
+
+# A stray dash that an OCR text layer puts before a title's second line: "- CURVE OF A ...".
+TITLE_DASH = re.compile(r"^\s*-\s+")
+
+
+# An index entry line: words, then page numbers, with no brackets (a phone number is not one).
+ENTRY_REFERENCE = re.compile(r"^[A-Za-z][^()]*\s\d[\d,\s–-]*$")
+# A sentence's modal verb in lower case: "Employers can register to use" is not a title.
+MODALS = frozenset({"can", "could", "may", "might", "must", "should", "will", "would", "shall"})
+
+
+# A lone roman numeral: a folio ("i") or a list letter, never a heading.
+ROMAN_ONLY = re.compile(r"^(?=[ivxlcdm])m{0,4}(cm|cd|d?c{0,3})(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})[.)]?$",
+                        re.I)
+
+
+# A caption label with its title and no punctuation: "Table D-1 Requirements Verification"
+CAPTION_TITLE = re.compile(r"^(figure|fig\.|chart|exhibit|table)\s+[A-Z]{0,2}-?[0-9]+(-[0-9]+|-[A-Z])?\s+[A-Za-z]",
+                           re.I)
+SECTION_HEADING = re.compile(r"^section\s+\d+\s*[-–—:]\s+\S", re.I)
+
+
+def is_section_heading(text: str | None) -> bool:
+    return bool(SECTION_HEADING.match((text or "").strip()))
+
+
+def body_size(pages: Iterable[PageContent]) -> float:
+    sizes: Counter[float] = Counter()
+    for page in pages:
+        for line in page.lines:
+            sizes[line.size] += len(line.text)
+    return sizes.most_common(1)[0][0] if sizes else 10.0
+
+
+def _has_row_twin(block: Block, blocks: list[Block]) -> bool:
+    """Another block in the same style right beside this one on the same row: a grid of
+    names or labels (e.g. a paper's author list), not a heading. Blocks further apart
+    than TWIN_GAP font sizes are in separate columns (directory listings) and don't
+    count."""
+    top, bottom = block.bbox[1], block.bbox[3]
+    for other in blocks:
+        if other is block or other.size != block.size or other.bold != block.bold:
+            continue
+        o = other.bbox
+        gap = max(o[0] - block.bbox[2], block.bbox[0] - o[2])
+        if gap > TWIN_GAP * block.size:
+            continue
+        # The row is the line a name sits on: a name joined with a second line ("(F)") does not
+        # move the row of the names beside it.
+        first = other.first
+        if min(bottom, first.bottom) - max(top, first.top) > 0.5 * (bottom - top):
+            return True
+    return False
+
+
+def _continues(block: Block, nxt: Block) -> bool:
+    """Whether `nxt` is set directly under `block`, in the same column, close enough to go on
+    with it: a gap under half the font size and horizontal overlap."""
+    last = block.lines[-1]
+    gap = nxt.first.top - last.bottom
+    return (-last.height < gap <= 0.5 * last.size
+            and nxt.first.x0 < last.x1 and last.x0 < nxt.first.x1)
+
+
+# How far, in font sizes, regular text may start from the end of the bold phrase it continues
+RUN_IN_GAP = 1.5
+
+
+def _runs_in(block: Block, nxt: Block, blocks: list[Block]) -> bool:
+    """Whether the regular text of `nxt` goes on from the bold phrase that ends `block`, with no
+    column gutter between them. It starts right after the phrase on its line (a gap under
+    RUN_IN_GAP font sizes), or it is the next line of the same column, which proves a lead-in
+    only when the phrase runs to the column's edge and wraps ("Trump account and new Form" /
+    "4547. Recent ..."). A short bold line with body text under it is a heading."""
+    lead, text = block.lines[-1], nxt.first
+    if text.x0 < lead.x1 and lead.x0 < text.x1:
+        return _fills_line(block, blocks)
+    return -0.5 * lead.size <= text.x0 - lead.x1 <= RUN_IN_GAP * lead.size
+
+
+def _is_fragment(block: Block, blocks: list[Block]) -> str | None:
+    """Why this block is part of a sentence rather than a heading: it ends in a line-end
+    hyphen (its word goes on in the next line), it reads as a sentence (a lower-case modal
+    verb and no full stop: "Employers can register to use"), or the block right under it, in
+    the same column, starts in lowercase or with a bracket (a bold lead-in or a split word:
+    "Getting tax forms and publica" / "tions. Go to IRS.gov"). None when it stands on its own."""
+    last = block.lines[-1]
+    if ends_hyphenated(last.text):
+        return "ends in a hyphenated split: the word goes on below"
+    if (any(w in MODALS for w in block.text.split())
+            and not block.text.rstrip().endswith((".", "?", "!"))):
+        return "a sentence: a modal verb and no full stop, so it goes on below"
+    idx = next((k for k, b in enumerate(blocks) if b is block), None)
+    if idx is None or idx + 1 >= len(blocks):
+        return None
+    nxt = blocks[idx + 1]
+    if (block.bold and not nxt.bold and nxt.first.size == last.size
+            and not block.text.rstrip().endswith(TERMINAL)
+            and nxt.first.top <= last.bottom - 0.1 * last.size
+            and _runs_in(block, nxt, blocks)):
+        return "regular text continues on the same baseline: a run-in lead, not a heading"
+    if not _continues(block, nxt):
+        return None
+    head = blocks[idx + 1].first.text.strip()[:1]
+    if (is_contents_entry(blocks[idx + 1].text) and not block.text.rstrip().endswith(TERMINAL)
+            and not INDEX_REFERENCE.search(block.text)
+            and (head.islower() or _fills_line(block, blocks))):
+        return "a wrapped index entry: its page number is on the line below"
+    if head.islower():
+        return "the next line goes on in lowercase: a run-in lead or a split sentence"
+    if head == "(" and nxt_word(blocks[idx + 1]):
+        return "the next line opens with a bracket: a run-in lead or a split name"
+    return None
+
+
+def _index_evidence(block: Block, blocks: list[Block]) -> str | None:
+    """Why a candidate that ends in a colon is an index entry rather than a heading, or None.
+    A label such as "Requirements:" or "Detailed Budget Estimates by Agency:" stays a heading.
+    Evidence: its indented sub-entries end in page references ("Emergency Fund ....1201"), or
+    the page is an index (many of its lines end in page references)."""
+    idx = next((k for k, b in enumerate(blocks) if b is block), None)
+    if idx is not None and idx + 1 < len(blocks):
+        nxt = blocks[idx + 1]
+        if (nxt.first.x0 > block.first.x0 + HANGING_MIN * block.size
+                and PAGE_REFERENCE.search(nxt.text)):
+            return "its indented sub-entries end in page references"
+    refs = sum(1 for b in blocks if PAGE_REFERENCE.search(b.text))
+    if refs >= INDEX_PAGE_MIN and refs >= INDEX_PAGE_SHARE * len(blocks):
+        return "the page is an index: many of its lines end in page references"
+    return None
+
+
+def _continues_label(block: Block, under: Block, blocks: list[Block]) -> bool:
+    """Whether `under` is the second line of the same short label ("Sign" over "Here"): a
+    one- or two-word line in the same style, set right under it, with the smaller type of a
+    form row beside them ("Signature of" and "U.S. person"). A heading over a heading has none."""
+    gap = under.first.top - block.lines[-1].bottom
+    if not (len(under.text.split()) <= 2 and under.size == block.size and under.bold == block.bold
+            and -block.size < gap <= block.size):
+        return False
+    top, bottom = block.bbox[1], block.bbox[3]
+    return any(b is not block and b.size < block.size - 1.0 and b.bbox[0] >= block.bbox[2]
+               and min(b.bbox[3], bottom) - max(b.bbox[1], top) > 0 for b in blocks)
+
+
+def _is_form_label(block: Block, body: float, ruled: Sequence[BBox], blocks: list[Block]) -> bool:
+    """A one- or two-word label in small type, inside or just beside a ruled form area ("or",
+    "Sign", "Here" on a tax form), with no body text under it. A title set in a ruled box is
+    large, and a question with an answer under it is body text: both stay as they are."""
+    slack = 1.5 * block.size
+    if not (len(block.text.split()) <= 2 and block.size < 1.5 * body):
+        return False
+    box = next((box for box in ruled if geometry.inside(block.bbox, box, slack=slack)), None)
+    if box is None:
+        return False
+    idx = next((k for k, b in enumerate(blocks) if b is block), None)
+    if idx is None or idx + 1 >= len(blocks):
+        return True
+    # Only what is set inside the same box counts as under the label: a heading below the box
+    # is the next section's, not the label's.
+    under = next((b for b in blocks[idx + 1:idx + 6] if b.first.top >= block.bbox[1]
+                  and b.first.top < box[3]
+                  and b.first.x0 < block.bbox[2] and block.bbox[0] < b.bbox[2]), None)
+    if under is None:
+        return True  # nothing set under it, in its column
+    if under.size >= body * HEADING_SCALE or (under.bold and under.size >= body - 0.5):
+        if not _continues_label(block, under, blocks):
+            return False  # a heading under it: a section label of a directory, not a form label
+    gap = under.first.top - block.lines[-1].bottom
+    return not (-block.size < gap <= 2 * block.size and len(under.text.split()) > 3
+                and under.size >= body - 0.5)  # body text right under it stays body text
+
+
+def _is_column_label(block: Block, blocks: list[Block]) -> bool:
+    """A one- or two-word label set in light type on the same row as a larger block, but not under
+    it: a column header ("Page" beside "TABLE OF CONTENTS"), not a heading of its own. A bold
+    label is a heading, whatever is beside it."""
+    if len(block.text.split()) > 2 or block.bold:
+        return False
+    top, bottom = block.bbox[1], block.bbox[3]
+    for other in blocks:
+        if other is block or other.size < block.size + 1.0:
+            continue
+        o = other.bbox
+        if min(bottom, o[3]) - max(top, o[1]) <= 0.5 * (bottom - top):
+            continue  # not on the same row
+        if o[2] <= block.bbox[0] or o[0] >= block.bbox[2]:
+            return True
+    return False
+
+
+def _is_checklist_label(block: Block, body: float, blocks: list[Block]) -> bool:
+    """A short bold label at body size with a bare number a few lines above or below it, in the
+    same column: the column header of a checklist ("Publication" over "501") or its last label
+    ("Schedule A (Form 1040)" after "970"). Such a label names the numbers, it is not a heading.
+    A bold heading in larger type, or with no number beside it, is not affected."""
+    if not (block.bold and body - 0.5 <= block.size < body * HEADING_SCALE
+            and len(block.text.split()) <= 4):
+        return False
+    top, bottom = block.bbox[1], block.bbox[3]
+    reach = 3 * block.size
+    for other in blocks:
+        if other is block or not other.text.strip().isdigit():
+            continue
+        o = other.bbox
+        if min(block.bbox[2], o[2]) - max(block.bbox[0], o[0]) <= 0:
+            continue  # not in the same column
+        if max(o[1] - bottom, top - o[3]) <= reach:
+            return True
+    return False
+
+
+STEP_LABEL = re.compile(r"^Step\s+[0-9]+:\s")
+
+
+def _is_form_step_label(block: Block, blocks: list[Block]) -> bool:
+    """A bold "Step N:" lead-in of a form section, set in a narrow left column so that its title
+    wraps onto several lines ("Step 1:" / "Enter" / "Personal" / "Information" on the W-4), with
+    the form's instructions beside it. Its line count alone does not make it body text. A run-in
+    sentence whose text goes on in regular type is not bold all through, so it stays as it is."""
+    if not (block.bold and len(block.lines) <= 5 and STEP_LABEL.match(block.text)):
+        return False
+    top, bottom = block.bbox[1], block.bbox[3]
+    return any(b is not block and b.bbox[0] >= block.bbox[2] and b.bbox[1] < bottom
+               and b.bbox[3] > top for b in blocks)
+
+
+NUMBERED_CAPS = re.compile(r"^\d{1,2}\.\s+[A-Z][A-Z ,&'-]+$")
+NUMBERED_CAPS_SCALE = 0.8  # of the body size
+STACKED_TITLE_SCALE = 1.5  # a part title is set at least this much larger than the body text
+STACKED_TITLE_LINES = 8
+STACKED_TITLE_WORDS = 3  # words per line, on average: a title wraps in a narrow column, prose does not
+
+
+def _is_stacked_title(block: Block, body: float) -> bool:
+    """A title set large in a narrow column, so that it runs over many short lines ("Standard /
+    Deduction, / Itemized / Deductions, and / Other / Deductions" under "Part Three."). Display
+    type that big is a title, not a paragraph; prose would not be set in lines of a word or two."""
+    if block.size < body * STACKED_TITLE_SCALE or len(block.lines) > STACKED_TITLE_LINES:
+        return False
+    if len(block.text) > HEADING_MAX_CHARS or any(l.size != block.size for l in block.lines):
+        return False
+    return len(block.text.split()) <= STACKED_TITLE_WORDS * len(block.lines)
+
+
+def _is_standalone_bold_sentence(block: Block, blocks: list[Block]) -> bool:
+    """A subheading that is one bold sentence ("Ways to check on the status of your refund."):
+    the whole block is bold, and the block under it is set in the regular weight, apart from it.
+    A bold lead-in that runs on into its paragraph shares a line with regular type, so its line
+    is not bold and the block is not either; a bold item of a list or a sentence that goes on
+    below is not a subheading."""
+    text = block.text.strip()
+    if (not text.endswith(".") or block.item or block.marker is not None or block.entry
+            or len(block.lines) > 2 or not text[:1].isupper() or len(text.split()) < 3
+            or re.search(r"[.!?]\s", text) or _fills_line(block, blocks)):
+        return False
+    idx = next((k for k, b in enumerate(blocks) if b is block), None)
+    if idx is None or idx + 1 >= len(blocks):
+        return False
+    under = blocks[idx + 1]
+    head = under.first.text.strip()[:1]
+    return (not any(l.bold for l in under.lines) and under.size >= block.size - 0.5
+            and bool(head) and not head.islower()
+            and under.first.top >= block.lines[-1].top
+            and under.first.x0 < block.bbox[2] and block.bbox[0] < under.first.x1)
+
+
+def _is_centred_caps(block: Block, body: float, blocks: list[Block], ruled: Sequence[BBox]) -> bool:
+    """A title in capitals on one line at about body size, centred on the text of its page ("AERO-
+    NAUTIC SYMBOLS" over a symbols table): a section title, not a paragraph. A line in a ruled box
+    is a label of the box, not a title."""
+    if len(block.lines) != 1 or len(block.text.split()) < 2 or len(block.text) > BOLD_HEADING_MAX_CHARS:
+        return False
+    # A numbered title ("1. FUNDAMENTAL AND DERIVED UNITS") is set a size under the title of the
+    # page, and the body size of a document is the size of its long lines, so it may be smaller.
+    floor = body * NUMBERED_CAPS_SCALE if NUMBERED_CAPS.match(block.text.strip()) else body - 0.5
+    if block.size < floor or not block.text.isupper() or any(geometry.inside(block.bbox, box) for box in ruled):
+        return False
+    x0 = min(b.bbox[0] for b in blocks)
+    x1 = max(b.bbox[2] for b in blocks)
+    return abs((block.bbox[0] + block.bbox[2]) - (x0 + x1)) / 2 <= CENTRE_TOL
+
+
+def ocr_noise(block: Block) -> str | None:
+    for line in block.lines:
+        if line.ocr and (reason := ocr_noise_reason(line.text, line.unicode_errors)):
+            return reason
+    return None
+
+
+def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequence[BBox],
+                   fragments: bool) -> tuple[tuple[float, bool] | None, str]:
+    """The heading decision without its sentence check when `fragments` is False. The
+    checks that need the blocks around the candidate are made here, so a candidate that a
+    wrapped-heading join would complete is judged in the same context."""
+    text = block.text
+    if reason := ocr_noise(block):
+        return None, reason
+    if block.label is not None:
+        return None, "a worksheet line number: a list item, not a heading"
+    if (len(block.lines) > 3 and not _is_form_step_label(block, blocks)
+            and not _is_stacked_title(block, body)):
+        return None, "more than 3 lines"
+    if not text:
+        return None, "no text"
+    if block.entry:
+        return None, "a wrapped index entry: its page number ends it"
+    if text.lstrip()[:1] in BULLET_GLYPHS:
+        return None, "starts with a bullet"
+    index_letter = is_index_letter(block, blocks)
+    if not index_letter and len(re.sub(r"[^\w]", "", text)) < 2:
+        return None, "a single character or symbol"
+    if not index_letter and ROMAN_ONLY.match(text.strip()):
+        return None, "a lone roman numeral (a folio or a list letter)"
+    if not any(c.isalpha() for c in text):
+        return None, "a number alone (a folio, a form number or a logo numeral)"
+    if CALLOUT_LABEL.match(text.strip()):
+        return None, "a callout label (TIP, CAUTION...): a note, not a heading"
+    if fragments and (why := _is_fragment(block, blocks)) is not None:
+        display_title = (block.bold and 1 < len(block.lines) <= 3
+                         and block.size >= 2 * body and len(text) <= HEADING_MAX_CHARS)
+        if not display_title:
+            return None, why
+    if DOT_LEADER.search(text):
+        return None, "dot leaders: an index or table of contents entry"
+    if CAPTION_BLOCK.match(text.lstrip()) or CAPTION_TITLE.match(text.lstrip()):
+        # A caption at heading size is still a caption; it must not shift the heading levels
+        return None, "a caption: starts with Figure, Table or Chart and a number"
+    if text.endswith(":") and (why := _index_evidence(block, blocks)) is not None:
+        return None, f"ends with a colon and {why}"
+    if _has_row_twin(block, blocks):
+        return None, "same style beside it on the row (a grid of names or labels)"
+    if _is_form_label(block, body, ruled, blocks):
+        return None, "a short label inside a ruled form area"
+    if _is_column_label(block, blocks):
+        return None, "a lone column header beside a larger heading"
+    if _is_checklist_label(block, body, blocks):
+        return None, "a label of a checklist: the numbers in its column name it, not a heading"
+    if block.size >= body * HEADING_SCALE and len(text) <= HEADING_MAX_CHARS:
+        return (block.size, block.bold), f"{block.size:g} pt is {block.size / body:.2f}× body text ({body:g} pt)"
+    if (block.bold and block.size >= body - 0.5 and len(text) <= BOLD_HEADING_MAX_CHARS
+            and (not text.endswith((".", ",", ";")) or _is_standalone_bold_sentence(block, blocks))):
+        if block.size < body and not text.isupper():  # capitals are a section title, not an entry
+            return None, f"bold but smaller than body text ({block.size:g} pt): an index entry"
+        return (block.size, True), f"bold, short, at body size ({block.size:g} pt)"
+    if _is_centred_caps(block, body, blocks, ruled):
+        return (block.size, block.bold), f"one centred line of capitals at body size ({block.size:g} pt)"
+    if block.size >= body * HEADING_SCALE:
+        return None, f"longer than {HEADING_MAX_CHARS} characters"
+    if block.bold and block.size >= body - 0.5:
+        return None, f"bold but longer than {BOLD_HEADING_MAX_CHARS} characters or ends with punctuation"
+    return None, f"{block.size:g} pt is body text ({body:g} pt)"
+
+
+def heading_decision(block: Block, body: float, blocks: list[Block],
+                     ruled: Sequence[BBox] = ()) -> tuple[tuple[float, bool] | None, str]:
+    """(style, why): the (size, bold) style if this block looks like a heading, else None,
+    and the reason either way. `ruled` are the boxes of ruled form areas on the page."""
+    return _heading_style(block, body, blocks, ruled, fragments=True)
+
+
+def heading_style(block: Block, body: float, blocks: list[Block],
+                  ruled: Sequence[BBox] = ()) -> tuple[float, bool] | None:
+    """(size, bold) if this block looks like a heading, else None."""
+    return heading_decision(block, body, blocks, ruled)[0]
+
+
+def nxt_word(block: Block) -> bool:
+    """Whether a block that opens with a bracket goes on in words ("(ATIN)", "(F)") rather
+    than a number ("(877) 276-9637" is a phone number, a line of its own)."""
+    return block.first.text.strip()[1:2].isalpha()
+
+
+INDEX_LINE_SHARE = 0.4  # on an index page, this share of the lines end in page numbers
+INDEX_PAGE_LINES = 10  # and at least this many lines do: a short page of figures is not one
+# An index line ends in a page number of two or more digits ("Losses 23", "Tax 62-66, 76")
+INDEX_LINE = re.compile(r"^[A-Za-z][^()]*\s\d{2}[\d,\s–-]*$")
+
+
+def is_index_lines(lines: Sequence[Line]) -> bool:
+    """Whether a page is an index, by its lines: most end in page numbers, with or without
+    dot leaders ("Losses 23", "Emergency Fund ....1201")."""
+    refs = sum(1 for l in lines if INDEX_LINE.search(l.text.strip())
+               or PAGE_REFERENCE.search(l.text))
+    return refs >= INDEX_PAGE_LINES and refs >= INDEX_LINE_SHARE * len(lines)
+
+
+def _index_page(blocks: list[Block]) -> bool:
+    """Whether the blocks are an index: many of them end in page numbers (see _index_evidence)."""
+    refs = sum(1 for b in blocks if PAGE_REFERENCE.search(b.text) or ENTRY_REFERENCE.search(b.text))
+    return refs >= INDEX_PAGE_MIN and refs >= INDEX_PAGE_SHARE * len(blocks)
+
+
+def is_index_letter(block: Block, blocks: list[Block]) -> bool:
+    """Whether the block is a section letter of an index ("Q", "R"): a lone capital set larger
+    than the index entries on its page. A single character is never a heading elsewhere, but
+    on an index the entries are the smaller text, so the letter is a heading."""
+    if not re.fullmatch(r"[A-Z]", block.text.strip()) or not _index_page(blocks):
+        return False
+    entry_sizes = [b.size for b in blocks
+                   if PAGE_REFERENCE.search(b.text) or ENTRY_REFERENCE.search(b.text)]
+    return bool(entry_sizes) and block.size > max(entry_sizes)
+
+
+def _fills_line(block: Block, blocks: list[Block]) -> bool:
+    """Whether the block's last line runs to the right edge of its column (the widest block that
+    sits beside it), so that the text went on to a next line rather than ending there."""
+    right = max([b.bbox[2] for b in blocks if b is not block
+                 and b.bbox[0] < block.bbox[2] and b.bbox[2] > block.bbox[0]] or [block.bbox[2]])
+    return block.lines[-1].x1 >= right - 4 * block.size
+
+
+def _wrap_kind(top: Block, nxt: Block, body: float, blocks: list[Block],
+               ruled: Sequence[BBox], indexy: bool) -> str | None:
+    """How `nxt` completes the heading candidate `top`, so that the two are one unit: "index"
+    for a wrapped index entry and its page number ("Telecommunications Relay Services Fund,
+    Federal Communications" / "Commission 1163"), "style" for a name or title set on two lines
+    in the same style ("Felix Tacoronte, Carmen L, MD" / "(F)"), or None. A run-in lead in
+    another style is not joined: heading_decision demotes it."""
+    if len(top.lines) + len(nxt.lines) > 3 or not _continues(top, nxt):
+        return None
+    if DOT_LEADER.search(nxt.text) or is_contents_entry(nxt.text):
+        return None  # a contents entry: its own path (see reflow.leaders)
+    if not _fills_line(top, blocks) or _heading_style(top, body, blocks, ruled, False)[0] is None:
+        return None
+    if (indexy and top.size <= body + 0.5 and not top.text.rstrip().endswith(TERMINAL)
+            and len(nxt.text.split()) <= 4
+            and ENTRY_REFERENCE.search(nxt.text) and not re.search(r"\(\s*cont", top.text, re.I)):
+        return "index"
+    head = nxt.first.text.strip()[:1]
+    if nxt.size == top.size and nxt.bold == top.bold and (head.islower() or (head == "(" and nxt_word(nxt))):
+        return "style"
+    if _is_title_line(top, nxt):
+        return "title"
+    return None
+
+
+def _is_title_line(top: Block, nxt: Block) -> bool:
+    """Whether `nxt` is the second line of a centred title whose text layer starts it with a
+    stray dash ("- CURVE OF A VIBRATING CANTILEVER BEAM" under "EFFECT OF ... ELASTIC"): the same
+    style, and both lines centred on one axis."""
+    if nxt.size != top.size or nxt.bold != top.bold or not TITLE_DASH.match(nxt.first.text):
+        return False
+    return abs((top.bbox[0] + top.bbox[2]) - (nxt.bbox[0] + nxt.bbox[2])) / 2 <= CENTRE_TOL
+
+
+CHAPTER_NUMERAL = re.compile(r"^\d{1,2}\.$")  # a chapter number set alone on its line: "10."
+
+
+def _numeral_joins(top: Block, nxt: Block, body: float, blocks: list[Block],
+                   ruled: Sequence[BBox]) -> bool:
+    """Whether `top` is a chapter numeral set alone above the title `nxt` that starts at the same
+    left edge ("10." over "Standard Deduction"): the two are one heading. The numeral is set in
+    display type and the title sits under it within a line of the numeral. A list number hangs
+    to the left of its text and so never overlaps it; a bare number with no title is no heading."""
+    if len(top.lines) != 1 or not CHAPTER_NUMERAL.match(top.text.strip()):
+        return False
+    if top.size < body * HEADING_SCALE:
+        return False
+    gap = nxt.first.top - top.lines[-1].bottom
+    if not 0 <= gap <= top.size:
+        return False
+    if not (nxt.first.x0 < top.lines[-1].x1 and top.first.x0 < nxt.first.x1):
+        return False
+    return _heading_style(nxt, body, blocks, ruled, False)[0] is not None
+
+
+def join_wrapped_headings(blocks: list[Block], body: float,
+                          ruled: Sequence[BBox] = ()) -> list[Block]:
+    """Join the blocks that one heading candidate runs into (see _is_wrap). A joined index
+    entry is marked as one (Block.entry): its page number ends it, so it is never a heading."""
+    blocks = list(blocks)
+    indexy = _index_page(blocks)
+    i = 0
+    while i < len(blocks) - 1:
+        top, nxt = blocks[i], blocks[i + 1]
+        if i + 2 < len(blocks):
+            continuation = blocks[i + 2]
+            if _wraps_around_overlay(top, nxt, continuation, body, blocks, ruled):
+                blocks[i:i + 3] = [Block(top.lines + continuation.lines, why=top.why), nxt]
+                continue
+        if _numeral_joins(top, nxt, body, blocks, ruled):
+            blocks[i:i + 2] = [Block(top.lines + nxt.lines, why=top.why)]
+            continue  # the joined block may take another line
+        if (kind := _wrap_kind(top, nxt, body, blocks, ruled, indexy)) is not None:
+            lines = nxt.lines
+            if kind == "title":  # the stray dash is in the text layer only, not on the page
+                lines = [replace(lines[0], text=TITLE_DASH.sub("", lines[0].text, count=1))] + lines[1:]
+            blocks[i:i + 2] = [Block(top.lines + lines, why=top.why, entry=kind == "index")]
+            continue  # the joined block may take another line
+        i += 1
+    return blocks
+
+
+def _wraps_around_overlay(top: Block, overlay: Block, continuation: Block, body: float,
+                          blocks: list[Block], ruled: Sequence[BBox]) -> bool:
+    """Keep a display heading together when a small, right-aligned label overlaps its wrap."""
+    return (
+        bool(_heading_style(top, body, blocks, ruled, False)[0])
+        and _continues(top, continuation)
+        and continuation.size == top.size
+        and continuation.bold == top.bold
+        and continuation.first.text.strip()[:1].islower()
+        and abs(continuation.first.x0 - top.first.x0) <= 3
+        and len(overlay.lines) <= 2
+        and overlay.text.isupper()
+        and len(overlay.text.split()) <= 3
+        and overlay.size <= 0.6 * top.size
+        and overlay.first.x0 > top.first.x0 + (top.bbox[2] - top.bbox[0]) / 2
+        and min(top.bbox[3], overlay.bbox[3]) > max(top.bbox[1], overlay.bbox[1])
+    )
+
+
+# A heading style gets its own level only if this share of headings (and at least 2)
+# use it; one-off cover text and decorative numbers would otherwise take the top levels.
+FREQUENT_STYLE = 0.002
+
+
+# The share is capped at this many uses. Without the cap, a large document needs more uses of a
+# style than a smaller one to give it a level, so one extra style (18 pt plan names: 96 uses in
+# maricopa, 12 in pima) moved every smaller style down a level in one directory and not the other.
+FREQUENT_USES = 10
+MIN_HEADINGS_FOR_FILTER = 20  # short documents: every style counts
+
+
+def heading_levels(styles: Counter) -> dict[tuple[float, bool], int]:
+    """Map heading styles to levels 2-6 (level 1 is reserved for the document title).
+    Frequent styles are ranked larger first, bold before regular at the same size;
+    rare styles take the level of the frequent style closest in size."""
+    total = sum(styles.values())
+    short = total < MIN_HEADINGS_FOR_FILTER
+    min_uses = 1 if short else max(2, min(FREQUENT_STYLE * total, FREQUENT_USES))
+    # In a short document the largest style, used once, is a display line (a form number such as
+    # "W-4"), not a section style. It takes the level nearest its size instead of a level of its own,
+    # so the sections under it start at h2 rather than h3.
+    display = None
+    if short and len(styles) > 1:
+        top = min(styles, key=lambda st: (-st[0], not st[1]))
+        if styles[top] == 1:
+            display = top
+    frequent = sorted((st for st, n in styles.items() if n >= min_uses and st != display),
+                      key=lambda st: (-st[0], not st[1]))
+    levels = {st: min(i + 2, 6) for i, st in enumerate(frequent)}
+    for st in styles:
+        if st not in levels:
+            nearest = min(frequent, key=lambda f: (abs(f[0] - st[0]), f[0] < st[0]),
+                          default=None)
+            levels[st] = levels[nearest] if nearest else 2
+    return levels
+
+
+def fix_heading_levels(nodes: list[Node]) -> None:
+    """No skipped levels (OUT-H-001), with siblings kept level.
+
+    Each heading's current level is its "natural" level. A stack holds the natural levels
+    of the open sections; a heading closes every section at its level or deeper, opens
+    its own, and its output level is its depth in the stack (h2 at the top, under the
+    h1 title). So natural levels 2, 3, 5, 5 come out as h2, h3, h4, h4.
+    """
+    stack: list[int] = []
+    index_level: int | None = None  # the natural level of the nearest "Index" heading
+    for node in nodes:
+        if node.role not in HEADING_ROLES:
+            continue
+        if node.role == Role.H1:  # the title, from choose_title
+            stack = []
+            index_level = None
+            continue
+        natural = max(HEADING_ROLES.index(node.role) + 1, 2)
+        if node.text.strip().lower() == "index":
+            index_level = natural
+        elif node.attrs.get("index_letter") and index_level is not None:
+            # The section letters of an index sit under its heading, one level down at most
+            # to the third: the document-wide size ranking puts them with the entries.
+            natural = min(index_level + 1, 3)
+        while stack and stack[-1] >= natural:
+            stack.pop()
+        stack.append(natural)
+        node.role = HEADING_ROLES[min(len(stack) + 1, 6) - 1]
+
+
+def choose_title(nodes: list[Node], meta_title: str | None) -> str | None:
+    """The document's h1. Use the metadata title if there is one (the renderer prints it);
+    otherwise promote the largest heading on the first page that has headings."""
+    if meta_title:
+        return meta_title
+    headings = [n for n in nodes if n.role in HEADING_ROLES]
+    if not headings:
+        return None
+    first_page = headings[0].page
+    candidates = [n for n in headings if n.page == first_page
+                  and not is_section_heading(n.text)]
+    if not candidates:
+        return None
+    title = max(candidates, key=lambda n: n.attrs.get("font_size", 0))
+    title.role = Role.H1
+    fix_heading_levels(nodes)  # the headings under the title move up a level
+    return title.text

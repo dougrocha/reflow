@@ -2,7 +2,7 @@
 
 import math
 
-from reflow.analyze.layout import artifact_reasons
+from reflow.analyze.artifacts import artifact_reasons
 from reflow.extract import Drawing, Line, PageContent
 
 WIDTH, HEIGHT = 612.0, 792.0
