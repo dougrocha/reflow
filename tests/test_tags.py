@@ -8,7 +8,7 @@ import pytest
 from conftest import make_pdf, make_tagged_pdf
 
 from reflow.analyze.evidence import Claim
-from reflow.extract import tags
+from reflow.extract import pagecontent, tags
 from reflow.extract.tags import (
     Bookmark,
     BookmarkWitness,
@@ -107,18 +107,18 @@ class TestReadTags:
         assert only[2].elements[0].text == "continues here. Details Name Value"
 
     def test_parallel_read_equals_serial(self, tagged, monkeypatch):
-        monkeypatch.setattr(tags, "PAGES_PER_WORKER", 1)
+        monkeypatch.setattr(pagecontent, "PAGES_PER_WORKER", 1)
         assert read_tags(tagged, jobs=2) == read_tags(tagged, jobs=1)
 
     def test_executor_is_used_instead_of_a_pool(self, tagged, monkeypatch):
         """A conversion hands read_tags its own pool (reflow.run.Workers); a thread pool
         stands in here, so no process is spawned and none may be."""
-        monkeypatch.setattr(tags, "PAGES_PER_WORKER", 1)
+        monkeypatch.setattr(pagecontent, "PAGES_PER_WORKER", 1)
 
         def no_pool(*args, **kwargs):
             raise AssertionError("read_tags made its own process pool")
 
-        monkeypatch.setattr(tags, "ProcessPoolExecutor", no_pool)
+        monkeypatch.setattr(pagecontent, "ProcessPoolExecutor", no_pool)
         with ThreadPoolExecutor(max_workers=2) as pool:
             mapped = []
             original = pool.map
@@ -129,7 +129,7 @@ class TestReadTags:
 
             pool.map = counting_map
             assert read_tags(tagged, jobs=2, executor=pool) == read_tags(tagged, jobs=1)
-            assert mapped == [tags._read_pages]
+            assert mapped == [pagecontent.read_pages]
             witness = TagWitness.open(tagged, jobs=2, executor=pool)
         assert witness is not None and witness.pages() == {1, 2}
 

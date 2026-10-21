@@ -121,6 +121,7 @@ def witness(run: Run, backbone: Backbone) -> FusionReport | None:
     they confirm or dispute, and the alt text and header scopes they state. The link
     annotations become inline spans. TODO(U20): the Docling witness."""
     from reflow.extract.links import LinkWitness  # links imports Claim from this module
+    from reflow.extract.pagecontent import reader_for
     from reflow.extract.tags import BookmarkWitness, TagWitness, read_bookmarks, shared_tags
 
     doc = run.doc
@@ -130,7 +131,7 @@ def witness(run: Run, backbone: Backbone) -> FusionReport | None:
     if choice.origin in ("heading", "docling"):
         promote_title(doc.root.children, choice)
     doc.root.attrs["title"] = choice.text
-    links = LinkWitness.open(run.working)     # annotations → inline spans
+    links = LinkWitness.open(run.working, reader=reader_for(run))   # annotations → inline spans
     if links is not None:
         links.attach(doc.root.children)
     doc.root.facts += choice.facts
