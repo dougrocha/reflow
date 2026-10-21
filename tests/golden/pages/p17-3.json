@@ -13,6 +13,12 @@
     {"same_block": [["No tax on tips.", "You may be eligible to take a deduction for qualified tips paid to you in 2025"]]},
     {"not_heading": ["Trump account and new Form", "Main home was in the United"]},
     {"contains": ["Standard deduction amount increased.", "Enhanced deduction for seniors."]},
-    {"same_block": [["No tax on car loan interest.", "If you paid or accrued qualified passenger vehicle loan interest"]]}
+    {"same_block": [["No tax on car loan interest.", "If you paid or accrued qualified passenger vehicle loan interest"]]},
+    {"links": [
+      {"text": "Direct Pay,", "href": "https://www.irs.gov/directpay"},
+      {"text": "IRS.gov/Payments", "href": "https://www.irs.gov/payments"},
+      {"text": "ModernPayments.", "href": "https://www.irs.gov/modernpayments"},
+      {"text": "chapter 1,", "internal": true}
+    ]}
   ]
 }
