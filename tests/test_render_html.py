@@ -4,6 +4,7 @@ import re
 
 import pytest
 
+from reflow.analyze.sections import nest_sections
 from reflow.analyze.review import queue
 from reflow.model import Document, Node, PageInfo, Role
 from reflow.render import html as render
@@ -11,7 +12,7 @@ from reflow.render.html import render_html, linkify
 
 
 def doc_with(nodes, pages=2):
-    return Document(root=Node(Role.DOC, children=nodes),
+    return Document(root=Node(Role.DOC, children=nest_sections(nodes)),
                     pages=[PageInfo(n, 612, 792) for n in range(1, pages + 1)],
                     meta={"lang": "en-US"})
 
@@ -674,3 +675,13 @@ def test_a_field_with_a_printed_label_or_tooltip_keeps_its_own_name(tmp_path):
 def test_junk_pdf_field_names_fall_back_to_a_generic_name(tmp_path, name, kind, generic):
     out = field_html(tmp_path, kind=kind, name=name, label="none")
     assert f'aria-label="{generic}"' in out
+
+
+def test_the_contents_nest_by_section_not_by_heading_level():
+    doc = doc_with([Node(Role.H2, page=1, text="A"), Node(Role.H4, page=1, text="Deep"),
+                    Node(Role.H3, page=1, text="B"), Node(Role.H2, page=1, text="C")], pages=1)
+    chunk = render.Chunk(1)
+    chunk.pages.append(1)
+    tree = render.nest_toc(render.toc_entries(doc, [chunk]))
+    assert [(e["text"], [c["text"] for c in e["children"]]) for e in tree] == [
+        ("A", ["Deep", "B"]), ("C", [])]

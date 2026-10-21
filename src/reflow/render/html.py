@@ -25,6 +25,7 @@ from pathlib import Path
 from jinja2 import Environment, PackageLoader, select_autoescape
 from markupsafe import Markup, escape
 
+from reflow.analyze.sections import heading_of
 from reflow.model import Document, Node, Role
 from reflow.render.language import (
     block_language,
@@ -630,6 +631,14 @@ def resolve_links(html: str, chunk_of_page: dict[int, Chunk]) -> str:
     return PAGE_LINK.sub(link, html)
 
 
+def opens_top_section(items: list[Node | Slice]) -> bool:
+    """Whether the page starts a top-level section: its first item is the slice of a level-2
+    SECTION that begins here, with the heading as its first node."""
+    first = items[0] if items else None
+    return (isinstance(first, Slice) and first.section.attrs.get("level") == 2
+            and first.items[0] is first.section.children[0])
+
+
 def make_chunks(doc: Document, r: NodeRenderer, has_images: bool) -> list[Chunk]:
     by_page: dict[int, list[Node | Slice]] = {p.number: [] for p in doc.pages}
     split_by_page(doc.root.children, by_page)
@@ -638,9 +647,7 @@ def make_chunks(doc: Document, r: NodeRenderer, has_images: bool) -> list[Chunk]
     size = 0
     note = FORM_NOTE if any(n.role == Role.FIELD for n in doc.root.walk()) else ""
     for number, items in by_page.items():
-        # A page opens a section when its first block is the heading of a top-level one.
-        lead = next(leaves(items), None)
-        opens_section = lead is not None and lead.role == Role.H2
+        opens_section = opens_top_section(items)
         html = _page_html(number, r.labels.get(number, str(number)), items, r, has_images,
                           note if number == next(iter(by_page)) else "")
         first = len(chunks) == 1
@@ -682,17 +689,49 @@ def toc_entries(doc: Document, chunks: list[Chunk]) -> list[dict]:
     under the title)."""
     chunk_of = {p: c for c in chunks for p in c.pages}
     outline = doc.root.attrs.get("toc") == "bookmarks"
-    entries = []
-    for n in doc.flow():
+    entries: list[dict] = []
+    by_level: list[dict] = []  # the open entries by level, for headings outside any SECTION
+
+    def add(n: Node, parent: str | None, by_section: bool) -> dict | None:
         if n.role not in HEADINGS or n.role == Role.H1 or n.page not in chunk_of:
-            continue
+            return None
         mark = n.attrs.get("outline") if outline else None
         if outline and not mark:
-            continue
-        entries.append({"level": min(mark["level"] + 1, 6) if mark else HEADINGS[n.role],
-                        "text": mark["title"] if mark else n.text, "id": anchor(n),
-                        "page": n.page, "href": f"{chunk_of[n.page].href}#{anchor(n)}"})
+            return None
+        entry = {"level": min(mark["level"] + 1, 6) if mark else HEADINGS[n.role],
+                 "text": mark["title"] if mark else n.text, "id": anchor(n),
+                 "page": n.page, "href": f"{chunk_of[n.page].href}#{anchor(n)}"}
+        if not by_section:
+            while by_level and by_level[-1]["level"] >= entry["level"]:
+                by_level.pop()
+            parent = by_level[-1]["id"] if by_level else None
+            by_level.append(entry)
+        entry["parent"] = parent
+        entries.append(entry)
+        return entry
+
+    def walk(nodes: list[Node], parent: str | None) -> None:
+        for n in nodes:
+            if n.role == Role.SECTION:
+                # The bookmarks nest by their own levels, not by the sections.
+                entry = add(heading_of(n), parent, by_section=not outline)
+                walk(n.children[1:], entry["id"] if entry else parent)
+            else:
+                add(n, None, by_section=False)
+
+    walk(doc.root.children, None)
     return entries
+
+
+def nest_toc(entries: list[dict]) -> list[dict]:
+    """The contents entries as the nested list the <ol> renders: each under its `parent`
+    (the entry of the enclosing SECTION's heading), when that one is in `entries`."""
+    nested = {e["id"]: {**e, "children": []} for e in entries}
+    root: list[dict] = []
+    for e in entries:
+        parent = nested.get(e["parent"]) if e["parent"] else None
+        (parent["children"] if parent else root).append(nested[e["id"]])
+    return root
 
 
 def _lines(node: Node) -> int:
@@ -826,19 +865,6 @@ def make_manifest(doc: Document, title: str, lang: str, rtl: bool, chunks: list[
     }
 
 
-def _nest(entries: list[dict]) -> list[dict]:
-    """Flat headings → nested list for the contents <ol>."""
-    root: list[dict] = []
-    stack: list[tuple[int, list[dict]]] = [(1, root)]
-    for e in entries:
-        while stack[-1][0] >= e["level"]:
-            stack.pop()
-        item = {**e, "children": []}
-        stack[-1][1].append(item)
-        stack.append((e["level"], item["children"]))
-    return root
-
-
 def render_html(doc: Document, title: str, out_dir: Path, *,
                 figures: dict[str, tuple[str, int, int]] | None = None,
                 labels: dict[int, str] | None = None, has_page_images: bool = True,
@@ -881,7 +907,7 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
     index = env.get_template("index.html").render(
         **common, chunks=chunks,
         inlined=[Markup(resolve_links(c.html, chunk_of_page)) for c in chunks[:inlined]],
-        toc=_nest(inline),
+        toc=nest_toc(inline),
         toc_complete=len(inline) == len(toc))
     (out_dir / "index.html").write_text(index, encoding="utf-8")
     (out_dir / "toc.json").write_text(json.dumps(toc, ensure_ascii=False), encoding="utf-8")
