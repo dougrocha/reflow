@@ -27,7 +27,7 @@ import pdfplumber
 import pypdfium2 as pdfium
 
 from reflow.analyze import geometry
-from reflow.extract import Drawing, Line
+from reflow.extract import Drawing, Line, pagecontent
 from reflow.leaders import is_contents_entry
 from reflow.model import BBox
 
@@ -906,19 +906,25 @@ def _neighbours(rows: list[_Row], i: int) -> bool:
 MIN_STRICT_CELLS = 6  # cells a lone line must fall into when only one row of cells is near
 
 
-def _cut_cell(cell: _Cell, rows: list[_Row], i: int, strict: bool) -> list[_Cell] | None:
+def _cut_cell(cell: _Cell, rows: list[_Row], i: int, strict: bool,
+              tops: list[float] | None = None, bottoms: list[float] | None = None
+              ) -> list[_Cell] | None:
     """A cell of several words cut into the columns of a neighbouring row: one piece per cell
     of that row inside this cell's span (see _group_words). The rows nearby are tried from
     the one with most cells inside the span, nearest first. With `strict` (a line on its own
     next to one row of cells, which may be text under a table), the row must have
     MIN_STRICT_CELLS cells inside the span and each piece must be of the kind of the cell it
-    falls into (a figure under a figure, words under words). None when nothing cuts."""
+    falls into (a figure under a figure, words under words). None when nothing cuts.
+    `tops` and `bottoms` are the rows' own (a row's top and bottom are a min and a max over
+    its cells; _split_glued keeps them for the whole pass)."""
     if len(cell.text.split()) < 2 or CAPTION.match(cell.text):
         return None
     tol = CUT_TOL * cell.height
-    near = [j for j in range(len(rows)) if j != i
-            and rows[j].top <= rows[i].bottom + 3 * cell.height
-            and rows[j].bottom >= rows[i].top - 3 * cell.height]
+    if tops is None or bottoms is None:
+        tops, bottoms = [r.top for r in rows], [r.bottom for r in rows]
+    reach = 3 * cell.height
+    low, high = bottoms[i] + reach, tops[i] - reach
+    near = [j for j in range(len(rows)) if j != i and tops[j] <= low and bottoms[j] >= high]
     candidates = []
     for j in near:
         inside = [c for c in rows[j].cells if cell.x0 < c.cx < cell.x1
@@ -947,6 +953,7 @@ def _split_glued(rows: list[_Row]) -> list[_Row]:
     repeats until nothing changes."""
     for _ in range(4):
         changed = False
+        tops, bottoms = [r.top for r in rows], [r.bottom for r in rows]
         for i, row in enumerate(rows):
             if len(row.cells) == 1:
                 if _neighbours(rows, i):
@@ -960,13 +967,14 @@ def _split_glued(rows: list[_Row]) -> list[_Row]:
                 strict = False
             cells: list[_Cell] = []
             for cell in row.cells:
-                pieces = _cut_cell(cell, rows, i, strict)
+                pieces = _cut_cell(cell, rows, i, strict, tops, bottoms)
                 if pieces:
                     changed = True
                     cells += pieces
                 else:
                     cells.append(cell)
             row.cells = sorted(cells, key=lambda c: c.x0)
+            tops[i], bottoms[i] = row.top, row.bottom
         if not changed:
             break
     return rows
@@ -1749,13 +1757,20 @@ def candidate_pages(drawings_by_page: dict[int, list[Drawing]]) -> list[int]:
             if sum(d.rules for d in drawings) >= MIN_PATHS]
 
 
-def find_tables(path: Path, pages: Iterable[int]) -> dict[int, list[TableData]]:
+def find_tables(path: Path, pages: Iterable[int],
+                contents: dict[int, pagecontent.PageContent] | None = None
+                ) -> dict[int, list[TableData]]:
+    """The ruled tables on these pages. pdfplumber parses each page here (the cost of table
+    finding); with a `contents` dict, the same parse also fills it with the page's
+    PageContent for the tag tree and the links, so no later reader parses the page again."""
     found: dict[int, list[TableData]] = {}
     with pdfplumber.open(path) as pdf, ExitStack() as stack:
         text_pdf = None
         for n in pages:
             page = pdf.pages[n - 1]
             try:
+                if contents is not None:
+                    contents[n] = pagecontent.PageContent.from_page(page, words=bool(page.page_obj.annots))
                 for table in page.find_tables():
                     complete = _complete_open_sides(page, table)
                     if complete is not table:
