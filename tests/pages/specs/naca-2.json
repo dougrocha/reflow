@@ -9,7 +9,6 @@
     {"contains": ["Weight=mg", "Mass=", "Kinematic viscosity", "Aspect ratio"]},
     {"heading": {"text": "AERONAUTIC SYMBOLS", "levels": [1, 3]}},
     {"heading": {"text": "1. FUNDAMENTAL AND DERIVED UNITS", "levels": [2, 4]}},
-    {"xfail": "OCR cells are now separate lines (the layer is split where its text jumps back or after a rule of underscores), but the table is still not accepted: the section heading does not end the run, a singleton Symbol header sits inside it, the words-only grid has no vector rules, and the scan skew puts one row on overlapping y bands so rows split (Time becomes two rows). Each guard also keeps aligned prose out of tables.",
-     "table": {"rows": 3, "cols": 4, "cells": ["Metric", "English", "Symbol", "Length"]}}
+    {"table": {"rows": 3, "cols": 4, "cells": ["Metric", "English", "Symbol", "Length"]}}
   ]
 }
