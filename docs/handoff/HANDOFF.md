@@ -51,7 +51,7 @@ This supersedes the 2026-10-08 status below. Haiku agents did the work in worktr
     - English blocks in an RTL document get `dir="ltr"`;
     - Contents entries take their own direction.
   - Page images are 800 px (`PAGE_WIDTH` in `render/pages.py`). High-DPI screens get a 1200 px image through `srcset` (U33; skipped past 300 pages, see `LARGE_WIDTH_MAX_PAGES` and the design doc).
-  - `bun run a11y` (axe-core plus the SPEC §6 transfer budget).
+  - `bun run a11y` (axe-core plus the SPEC §6 transfer budget; the 200 KB viewer first load is a soft target and only warns).
 - **Open:**
   - ResNet tables:
     - Tables 1, 6, 7 and 9–11 need columns split at the line stage;

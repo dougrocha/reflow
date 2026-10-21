@@ -264,7 +264,7 @@ def test_a_missing_control_name_reaches_review_json(tmp_path):
     html, doc = _converted(pdf, tmp_path)
     [node] = [n for n in _walk(doc["root"]) if n.get("attrs", {}).get("name") == "first"]
     assert node["attrs"]["label"] == "none"
-    assert not re.search(r'<input[^>]*id="f1-0"[^>]*aria-label=', html)
+    assert re.search(r'<input[^>]*id="f1-0"[^>]*aria-label="first"', html)  # falls back to the field name
     review = json.loads((tmp_path / "out" / "review.json").read_text())
     [item] = [i for i in review if i["id"] == node["id"]]
     assert (item["needs"], item["label"]) == ("label", "Form control has no accessible name")

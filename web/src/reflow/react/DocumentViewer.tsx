@@ -624,8 +624,10 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
         </aside>
 
         {/* relative: the sr-only labels inside must not escape this scroller (that would scroll the window). */}
-        <div ref={scroller} tabIndex={-1}
-             className="relative flex min-h-0 flex-col gap-6 overflow-y-auto bg-muted/40 px-2 pt-4 pb-16 focus:outline-none sm:px-4 lg:px-8">
+        {/* A scrollable region must be reachable by keyboard even when no page in it holds a
+            focusable element (axe scrollable-region-focusable): tabIndex 0, named as a region. */}
+        <div ref={scroller} tabIndex={0} role="region" aria-label={manifest ? `Pages of ${manifest.title}` : "Document pages"}
+             className="relative flex min-h-0 flex-col gap-6 overflow-y-auto bg-muted/40 px-2 pt-4 pb-16 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:px-4 lg:px-8">
           {!manifest && <p aria-busy="true" className="p-8 text-muted-foreground">Loading document…</p>}
           {manifest?.pages.map((p) => {
             const chunk = chunkFor(manifest, p.number);
