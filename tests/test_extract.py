@@ -451,6 +451,7 @@ def test_page_lines_of_p17_match_the_recorded_baseline():
                 for line in page_lines(page, i + 1, glyphs):
                     d = dataclasses.asdict(line)
                     assert d.pop("ocr") is False  # the new provenance field is not in the fixture
+                    d.pop("sup")                  # nor are the raised runs (tested on their own)
                     d["bbox"] = list(d["bbox"])
                     got.append(d)
             finally:
