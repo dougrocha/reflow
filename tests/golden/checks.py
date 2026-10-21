@@ -455,6 +455,10 @@ def _noterefs(value, pg, pdf_text):
     refs = [a for a in pg.find_all("a") if a.attrs.get("role") == "doc-noteref"]
     if len(refs) != int(value):
         _fail(f"{len(refs)} note references (role=doc-noteref) on the page, expected {value}")
+    ids = [n.attrs["id"] for n in pg.walk() if n.attrs.get("id")]
+    dupes = sorted({i for i in ids if ids.count(i) > 1})
+    if dupes:
+        _fail(f"duplicate ids on the page: {dupes}")
     notes = {a.attrs.get("id"): a for a in pg.find_all("aside")
              if a.attrs.get("role") == "doc-footnote"}
     for ref in refs:

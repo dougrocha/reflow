@@ -178,14 +178,20 @@ def _href(target: str) -> str | None:
     return target if SAFE_LINK.match(target) else None
 
 
+def ref_id(note: str, count: str | int = "") -> str:
+    """The id of a note reference: "r-<note>" for the first, "r-<note>-<n>" for the n-th."""
+    return f"r-{note}" + (f"-{count}" if count and str(count) != "1" else "")
+
+
 def _anchor(text: str, span: Span, page: int | None) -> str:
     label = escape(text)
     if span.kind == "noteref":
         # The note is on the same page; a bare "#n-<id>" would resolve against the chunk's
         # <base href="../">, so it goes through the page placeholder like a page link.
-        frag = f"n-{span.target}"
+        note, _, count = span.target.partition("#")
+        frag = f"n-{note}"
         href = f"\x00p{page}:{frag}\x00" if page is not None else f"#{frag}"
-        return (f'<a role="doc-noteref" href="{escape(href)}" id="r-{escape(span.target)}">'
+        return (f'<a role="doc-noteref" href="{escape(href)}" id="{escape(ref_id(note, count))}">'
                 f'{label}</a>')
     href = _href(span.target)
     if href is None:
@@ -342,15 +348,22 @@ class NodeRenderer:
 
     def _footnote(self, node: Node) -> str:
         """A footnote: DPUB-ARIA doc-footnote, with a backlink to the reference (the noteref
-        span on the body text carries id "r-<id>")."""
+        span on the body text carries id "r-<id>", later ones "r-<id>-2"...; one backlink per reference)."""
         marker = str(node.attrs["marker"])
         page = node.page
-        back = f"\x00p{page}:r-{node.id}\x00" if page is not None else f"#r-{node.id}"
+        backs = []
+        for count in range(1, int(node.attrs.get("refs", 1)) + 1):
+            frag = ref_id(node.id, count)
+            back = f"\x00p{page}:{frag}\x00" if page is not None else f"#{frag}"
+            many = int(node.attrs.get("refs", 1)) > 1
+            label = f"Back to reference {count} to note {marker}" if many \
+                else f"Back to the reference to note {marker}"
+            text = marker if count == 1 else f"\u21a9{count}"
+            backs.append(f'<a role="doc-backlink" href="{escape(back)}" '
+                         f'aria-label="{escape(label)}">{escape(text)}</a>')
         return (f'<aside class="footnote" role="doc-footnote" id="n-{escape(node.id)}"'
                 f'{self._lang_dir(node.text or "")} data-node="{escape(node.id)}">'
-                f'<a role="doc-backlink" href="{escape(back)}" '
-                f'aria-label="Back to the reference to note {escape(marker)}">{escape(marker)}</a> '
-                f'{inline(node)}</aside>')
+                f'{" ".join(backs)} {inline(node)}</aside>')
 
     def _item(self, node: Node, label: bool = False) -> str:
         # An item may hold a nested list: its sub-entries, or lettered sub-items. In a legal

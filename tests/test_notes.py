@@ -1,3 +1,4 @@
+import re
 from reflow.analyze import notes
 from reflow.extract import Line, PageContent
 from reflow.model import Node, Role, Span
@@ -96,3 +97,59 @@ def test_link_spans_on_the_note_shift_with_the_stripped_marker():
     foot.spans = [Span(2, 9, "link", "http://example.org/challenge")]
     notes.attach_footnotes([body, foot], [lines], BODY)
     assert foot.spans == [Span(0, 7, "link", "http://example.org/challenge")]
+
+
+def two_refs_scene():
+    text = "First mention1 here and second mention1 there."
+    ones = [i for i, ch in enumerate(text) if ch == "1"]
+    lines = page(body_line(text, 100, sup=[(i, i + 1) for i in ones]),
+                 foot_line("1 The note.", 720))
+    return lines, para(text, 100, 110), para("1 The note.", 720, 727)
+
+
+def test_every_reference_to_a_note_is_marked():
+    lines, body, foot = two_refs_scene()
+    assert notes.attach_footnotes([body, foot], [lines], BODY) == 1
+    assert [s.target for s in body.spans] == [foot.id, f"{foot.id}#2"]
+    assert foot.attrs["refs"] == 2
+
+
+def test_rendered_references_have_unique_ids_and_each_has_a_backlink():
+    from reflow.render.html import NodeRenderer
+    lines, body, foot = two_refs_scene()
+    notes.attach_footnotes([body, foot], [lines], BODY)
+    r = NodeRenderer({}, {})
+    html = r.render(body) + r.render(foot)
+    ids = re.findall(r'\bid="([^"]+)"', html)
+    assert len(ids) == len(set(ids))
+    assert f'id="r-{foot.id}"' in html and f'id="r-{foot.id}-2"' in html
+    backs = re.findall(r'role="doc-backlink" href="[^"]*#?[^"]*r-([^"\x00]+)', html)
+    assert len(backs) == 2
+
+
+def letter_scene(letters):
+    """Raised letters after "word" in the body, a foot paragraph per letter."""
+    text = "Some words" + "".join(f"{c} and" for c in letters) + " end."
+    runs = []
+    at = 0
+    for c in letters:
+        i = text.index(f"{c} and", at)
+        runs.append((i, i + 1))
+        at = i + 1
+    feet = [foot_line(f"{c} Note {c}.", 700 + 10 * k) for k, c in enumerate(letters)]
+    lines = page(body_line(text, 100, sup=runs), *feet)
+    body = para(text, 100, 110)
+    foots = [para(f"{c} Note {c}.", 700 + 10 * k, 707 + 10 * k) for k, c in enumerate(letters)]
+    return lines, body, foots
+
+
+def test_a_lone_raised_letter_is_not_a_note_marker():
+    lines, body, foots = letter_scene("a")
+    assert notes.attach_footnotes([body, *foots], [lines], BODY) == 0
+    assert foots[0].role == Role.P
+
+
+def test_lettered_footnotes_in_sequence_pair():
+    lines, body, foots = letter_scene("abc")
+    assert notes.attach_footnotes([body, *foots], [lines], BODY) == 3
+    assert [f.attrs["marker"] for f in foots] == ["a", "b", "c"]
