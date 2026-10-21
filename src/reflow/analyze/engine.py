@@ -37,9 +37,18 @@ class Backbone:
 def _extract(run: Run) -> tuple[list[PageContent], dict[int, list[TableData]]]:
     """Text, drawings and ruled tables, page by page, on the run's workers."""
     with run.step("extract", "Extracting text and tables", total=len(run.doc.pages)) as tick:
-        return extract_document(run.working, len(run.doc.pages), jobs=run.workers.jobs,
-                                chunk_pages=run.options.chunk_pages,
-                                executor=run.workers.pool, on_pages=tick)
+        root = run.options.stage_cache
+        if root is not None:   # opt-in (reflow.stagecache): only the page-check harness sets it
+            from reflow import stagecache
+            if (hit := stagecache.load_extract(root, run.pdf, run.ocr.runner, run.ocr.done)):
+                tick(len(run.doc.pages))
+                return hit
+        result = extract_document(run.working, len(run.doc.pages), jobs=run.workers.jobs,
+                                  chunk_pages=run.options.chunk_pages,
+                                  executor=run.workers.pool, on_pages=tick)
+        if root is not None:
+            stagecache.save_extract(root, run.pdf, run.ocr.runner, run.ocr.done, result)
+        return result
 
 
 def _heuristic(run: Run) -> tuple[list[Node], Backbone]:

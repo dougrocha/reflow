@@ -51,6 +51,7 @@ def _shared_root() -> Path:
 # Entries are keyed by the code's hash, so branches with different code can share the cache.
 CACHE_ROOT = _shared_root() / "reflow-page-checks"
 QUICK_CACHE_ROOT = _shared_root() / "reflow-page-checks-quick"
+STAGE_ROOT = _shared_root() / "reflow-page-checks-stages"   # OCR and extraction, see reflow.stagecache
 KEEP_VERSIONS = 8  # conversions kept per document (the most recently used), across branches
 QUICK_FULL_PAGES = 20  # documents up to this long are converted whole even in quick mode
 QUICK_CONTEXT = 2  # pages kept either side of a tested page, so running headers still repeat
@@ -323,14 +324,17 @@ class Corpus:
                     del pdf.pages[i]
             if "/PageLabels" in pdf.Root:
                 del pdf.Root.PageLabels  # labels number the original pages
-            pdf.save(dest)
+            pdf.save(dest, static_id=True)  # same bytes each run, so stage caches can key on them
         return dest
 
     def prepare(self, slugs: Iterable[str], *, pages: dict[str, set[int]] | None = None,
-                jobs: int | None = None, max_docs: int = 2, fresh: bool = False) -> None:
+                jobs: int | None = None, max_docs: int | None = None, fresh: bool = False) -> None:
         """Convert every document in `slugs` that is not cached (keyed by code, PDF, OCR
-        availability and, in quick mode, the excerpt's pages), `max_docs` at a time on one
-        shared process pool. A document that fails is remembered and raised when its tests ask
+        availability and, in quick mode, the excerpt's pages), `max_docs` at a time, each in
+        a process of its own (documents of more than 200 pages also get `jobs` page workers).
+        The PDF reading (OCR, extraction) is kept in STAGE_ROOT, keyed by the PDF and only the
+        code it runs (reflow.stagecache), so an edit to analysis or rendering code redoes
+        only the later stages. A document that fails is remembered and raised when its tests ask
         for it, so the others still run. In quick mode `pages` names the pages each document's
         tests need; a document missing from it is converted whole. `fresh` converts even a cached
         document, to record its conversion timing again."""
@@ -361,8 +365,10 @@ class Corpus:
                 shutil.rmtree(src_dir, ignore_errors=True)
                 src_dir.mkdir()
                 sources[slug] = self._write_excerpt(slug, excerpt, src_dir / sources[slug].name)
-        results = convert_many([(sources[s], tmps[s]) for s in todo],
-                               jobs=jobs or default_jobs(), max_docs=max_docs, page_images=False)
+        results = convert_many([(sources[s], tmps[s]) for s in todo], isolate=True,
+                               jobs=jobs or min(4, default_jobs()),
+                               max_docs=max_docs or max(2, (os.cpu_count() or 1) // 2),
+                               page_images=False, stage_cache=STAGE_ROOT)
         for slug, result in zip(todo, results):
             if sources[slug].parent.name.startswith("."):
                 shutil.rmtree(sources[slug].parent, ignore_errors=True)

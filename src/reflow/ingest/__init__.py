@@ -102,6 +102,9 @@ def prepare(pdf: Path, stage: Path, options: Options, workers: Workers, *,
 
     report: Progress = progress or (lambda *_: None)
     runner = make_runner(options.ocr)
+    if runner is not None and options.stage_cache is not None:
+        from reflow.stagecache import CachedRunner
+        runner = CachedRunner(runner, options.stage_cache, pdf)
     start = time.monotonic()
     publish_original(pdf, stage / ORIGINAL_PDF)
     working = stage / WORKING_PDF
