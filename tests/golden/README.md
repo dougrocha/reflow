@@ -76,6 +76,9 @@ legitimate improvement does not break them. The check kinds are:
 | `contains` | each snippet is on the page |
 | `shell_contains` | each snippet is in the document shell (the header with the title, and the first chunk's pages), which the page checks cannot see |
 | `contains_in_order` | the snippets are on the page, each after the previous one, in reading order |
+| `links` | each entry is a link on the page: an `<a>` with that `text` whose `href` is the given `href`, goes to `page` N, or (`"internal": true`) goes to any page of the document. Use `internal` for p17 and other long documents: a `--quick` excerpt renumbers the pages it keeps, so a page number holds only in the full run |
+| `footnotes` | the page has this many `doc-footnote` asides |
+| `noterefs` | the page has this many `doc-noteref` links, each pointing at a footnote on the page whose backlink points back |
 | `no_text` | none of the strings is on the page (use for `�`, letter-spaced junk, dropped words) |
 | `same_block` | each pair is in one paragraph, list item, table cell or table row |
 | `separate_blocks` | each pair is not in one block (two index entries that were merged) |

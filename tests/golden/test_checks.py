@@ -347,3 +347,56 @@ def test_prepare_does_not_cache_a_conversion_with_failed_ocr(tmp_path, monkeypat
     fresh = corpus_module.Corpus(quick=False)
     fresh.prepare(["scan"])
     assert (fresh._path("scan") / "manifest.json").exists()  # a clean conversion is cached
+
+
+NOTE_PAGE = (
+    '<p>See chapter 1, later.<a role="doc-noteref" href="chunks/0001.html#n-1:a" id="r-1:a">1</a>'
+    ' <a href="chunks/0001.html#p8">chapter 1</a> and <a href="https://irs.gov/x">IRS.gov/x</a></p>'
+    '<aside role="doc-footnote" id="n-1:a"><a role="doc-backlink" href="chunks/0001.html#r-1:a">1</a>'
+    ' The note.</aside>')
+
+
+def _run(check: str, value, html: str) -> None:
+    CHECKS[check](value, parse_html(html), lambda: "")
+
+
+def test_footnotes_and_noterefs_count_the_aria_roles():
+    _run("footnotes", 1, NOTE_PAGE)
+    _run("noterefs", 1, NOTE_PAGE)
+    with pytest.raises(CheckFailed, match="0 footnotes"):
+        _run("footnotes", 1, "<p>none</p>")
+    with pytest.raises(CheckFailed, match="note references"):
+        _run("noterefs", 2, NOTE_PAGE)
+
+
+def test_noterefs_need_a_footnote_with_a_backlink():
+    orphan = NOTE_PAGE.replace('id="n-1:a"', 'id="n-9:z"')
+    with pytest.raises(CheckFailed, match="points at no footnote"):
+        _run("noterefs", 1, orphan)
+    no_back = NOTE_PAGE.replace('role="doc-backlink"', "")
+    with pytest.raises(CheckFailed, match="no backlink"):
+        _run("noterefs", 1, no_back)
+
+
+LINKS_HTML = ('<p>See <a href="chunks/0001.html#p8">chapter 1,</a> and <a '
+              'href="https://www.irs.gov/payments">IRS.gov/Payments</a>.</p>')
+
+
+def test_links_check_matches_text_with_a_url_or_a_page():
+    pg = parse_html(LINKS_HTML)
+    run_check(Assertion("links", [{"text": "IRS.gov/Payments",
+                                   "href": "https://www.irs.gov/payments"},
+                                  {"text": "chapter 1,", "page": 8},
+                                  {"text": "chapter 1,", "internal": True}]),
+              pg, lambda: "")
+
+
+@pytest.mark.parametrize("want, message", [
+    ({"text": "chapter 1,", "page": 80}, r"no link 'chapter 1,' to page 80 \(it goes to"),
+    ({"text": "chapter 1,", "href": "https://x.test"}, "to https://x.test"),
+    ({"text": "IRS.gov/Payments", "internal": True}, "to a page of the document"),
+    ({"text": "absent", "internal": True}, "no link 'absent'"),
+])
+def test_links_check_rejects_a_wrong_or_missing_link(want, message):
+    with pytest.raises(CheckFailed, match=message):
+        run_check(Assertion("links", [want]), parse_html(LINKS_HTML), lambda: "")
