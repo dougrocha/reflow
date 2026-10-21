@@ -14,7 +14,16 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from reflow import ingest, output
-from reflow.analyze import assist, engine, enrich, evidence, page_integrity, review, structure
+from reflow.analyze import (
+    assist,
+    engine,
+    enrich,
+    evidence,
+    order_evidence,
+    page_integrity,
+    review,
+    structure,
+)
 from reflow.analyze.enrich import Described, make_provider
 from reflow.extract.parallel import make_pool
 from reflow.ingest.ocr import OcrResult
@@ -48,6 +57,7 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
         run = ingest.prepare(pdf, stage, opts, workers, progress=on_progress)
         backbone = engine.build(run)                # root.children; lines, tables, trace, routing
         evidence.witness(run, backbone)             # the title (U20: witnesses → facts and fills)
+        order_evidence.apply(run)                   # pages whose tag-tree order disagrees (#58)
         structure.finish(run, backbone)             # structure facts, row headers, labels, ids
         if opts.assist != "none":
             assist.transcribe(run, provider)
