@@ -313,6 +313,8 @@ def _plan_page(page: PageContent, doc: _Document, page_tables: list[TableData],
     form = [d.bbox for d in page.drawings if d.rules >= MIN_RULED_RULES
             and not any(geometry.overlap(d.bbox, t.bbox) > 0 for t in page_tables)]
     blocks = join_wrapped_headings(blocks, doc.body, form)
+    for b in blocks:  # a notice in the bottom margin is not the heading of what follows on the next page
+        b.foot = len(b.lines) == 1 and b.bbox[3] > FOOT_MARGIN * page.height
     ctx = PageContext(page, blocks, figures, page_tables, columns, fig_why, fig_labels, form,
                       plan, {id(l) for l in kept if id(l) in unheld}, turned)
     _record(ctx, content, doc, chart_grids, unheld, info, trace)
@@ -446,6 +448,9 @@ def _page_nodes(ctx: PageContext, doc: _Document, levels: dict) -> list[Node]:
     held = doc.artifacts | ctx.label_turned
     page_nodes = _place_rotated(page_nodes, _rotated_nodes(page, held))
     return nodes + merge_context(group_lists(page_nodes))
+
+
+FOOT_MARGIN = 0.94  # of the page height: text below this line sits in the bottom margin
 
 
 def _block_node(block: Block, blocks: list[Block], page: int, body: float, levels: dict,

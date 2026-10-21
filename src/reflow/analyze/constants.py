@@ -75,3 +75,6 @@ HEADING_ROLES = [Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6]
 # against them: a wrapped note, or a footnote just above). Everything else inside the chart is a label.
 CAPTION_KEPT = re.compile(r"^(figure|fig\.|chart|exhibit|image|table)\s+[A-Z]?-?[0-9]+(-[0-9]+)?[a-z]?\s*[.:]",
                           re.I)  # "Figure D-1." too (CAPTION_BLOCK has digits only)
+
+# A form's numbered section title: "3. PROPERTY IDENTIFICATION INFORMATION", "Section 1. Applicant".
+NUMBERED_TITLE = re.compile(r"^(?:section\s+)?\d{1,2}\.\s+[A-Z]", re.I)
