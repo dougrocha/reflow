@@ -1,0 +1,208 @@
+"""An opt-in cache of the conversion's slowest early stages, for the page-check harness.
+
+Editing analysis or rendering code should not repeat the PDF reading. Two stages are cached on
+disk, each keyed by the source PDF's bytes and a hash of only the code it runs:
+
+  * OCR (`CachedRunner` wraps the OCR runner): the text-layered copy it wrote.
+  * Extraction (`load_extract` / `save_extract`): every page's lines, drawings and ruled tables.
+
+The code hash is never a hand-kept list. `code_hash(entries)` walks the import graph from the
+stage's entry modules (static imports, including ones inside functions; `if TYPE_CHECKING`
+blocks are skipped) and hashes every reflow module it reaches, so an import added to extraction
+code puts the new module in the key. A parent package's `__init__` is hashed because importing
+a module runs it, but its own imports are not followed (they are reached through the module
+that needs them). Only `Options.stage_cache` turns this on; the CLI never sets it. Tag reads
+are not cached: reflow.extract.tags imports the analysis evidence module, so its key would
+change with most analysis edits.
+"""
+
+from __future__ import annotations
+
+import ast
+import hashlib
+import importlib.metadata
+import os
+import pickle
+import shutil
+from functools import lru_cache
+from pathlib import Path
+
+PACKAGE_ROOT = Path(__file__).resolve().parent.parent   # the directory holding reflow/
+KEEP = 3   # entries kept per source PDF and stage
+# Every module the cached stages run: extraction, the working copy's repair (qpdf) and OCR.
+EXTRACT_ENTRIES = ("reflow.extract.parallel", "reflow.ingest.load", "reflow.ingest.ocr")
+OCR_ENTRIES = ("reflow.ingest.ocr", "reflow.ingest.load")
+
+
+def _module_file(root: Path, module: str) -> Path | None:
+    base = root.joinpath(*module.split("."))
+    for candidate in (base.with_suffix(".py"), base / "__init__.py"):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _imports(path: Path) -> set[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    skipped: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.If) and "TYPE_CHECKING" in ast.dump(node.test):
+            skipped.update(id(n) for n in ast.walk(node))
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if id(node) in skipped:
+            continue
+        if isinstance(node, ast.Import):
+            found.update(a.name for a in node.names if a.name.split(".")[0] == "reflow")
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module \
+                and node.module.split(".")[0] == "reflow":
+            found.add(node.module)
+            found.update(f"{node.module}.{a.name}" for a in node.names)  # may be a submodule
+    return found
+
+
+def closure(entries: tuple[str, ...], root: Path = PACKAGE_ROOT) -> list[Path]:
+    """The reflow files `entries` import, transitively, sorted."""
+    seen: dict[Path, None] = {}
+    todo = list(entries)
+    while todo:
+        module = todo.pop()
+        path = _module_file(root, module)
+        if path is None or path in seen:
+            continue
+        seen[path] = None
+        parts = module.split(".")
+        for i in range(1, len(parts)):   # parent packages run too, but are not followed
+            if parent := _module_file(root, ".".join(parts[:i])):
+                seen.setdefault(parent)
+        todo.extend(_imports(path))
+    return sorted(seen)
+
+
+def code_hash(entries: tuple[str, ...], root: Path = PACKAGE_ROOT) -> str:
+    h = hashlib.sha256()
+    for path in closure(entries, root):
+        h.update(str(path.relative_to(root)).encode())
+        h.update(path.read_bytes())
+    return h.hexdigest()
+
+
+@lru_cache(maxsize=None)
+def _file_hash(path: str, size: int, mtime: int) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def source_hash(pdf: Path) -> str:
+    st = pdf.stat()
+    return _file_hash(str(pdf.resolve()), st.st_size, st.st_mtime_ns)
+
+
+def _tool_versions() -> str:
+    out = []
+    for name in ("ocrmypdf", "pikepdf", "pypdfium2", "pdfplumber"):
+        try:
+            out.append(f"{name}={importlib.metadata.version(name)}")
+        except importlib.metadata.PackageNotFoundError:
+            out.append(f"{name}=absent")
+    return ";".join(out)
+
+
+def stage_key(entries: tuple[str, ...], *parts: object, root: Path = PACKAGE_ROOT) -> str:
+    h = hashlib.sha256(code_hash(entries, root).encode())
+    h.update(_tool_versions().encode())
+    h.update(repr(parts).encode())
+    return h.hexdigest()[:20]
+
+
+def _entry(root: Path, kind: str, pdf: Path, key: str) -> Path:
+    return root / kind / source_hash(pdf)[:16] / key
+
+
+def _remove(path: Path) -> None:
+    if path.is_dir():
+        shutil.rmtree(path, ignore_errors=True)
+    else:
+        path.unlink(missing_ok=True)
+
+
+def _publish(tmp: Path, dest: Path) -> None:
+    """Rename a finished entry into place; keep the existing one if another process won."""
+    try:
+        tmp.rename(dest)
+    except OSError:
+        _remove(tmp)
+        return
+    siblings = sorted((d for d in dest.parent.iterdir() if not d.name.startswith(".")),
+                      key=lambda d: d.stat().st_mtime, reverse=True)
+    for old in siblings[KEEP:]:
+        _remove(old)
+
+
+def _readable_pdf(path: Path) -> bool:
+    import pikepdf
+    try:
+        with pikepdf.open(path):
+            return True
+    except Exception:  # noqa: BLE001 - any failure to read means the entry is unusable
+        return False
+
+
+class CachedRunner:
+    """An OCR runner that reuses an earlier run's output for the same source PDF, pages,
+    languages and OCR code/tool versions."""
+
+    def __init__(self, inner, root: Path, pdf: Path) -> None:
+        self.inner, self.root, self.pdf = inner, root, pdf
+        self.name = inner.name
+
+    def run(self, src: Path, dst: Path, pages: list[int], langs: tuple[str, ...]) -> None:
+        key = stage_key(OCR_ENTRIES, self.inner.name, tuple(pages), tuple(langs))
+        entry = _entry(self.root, "ocr", self.pdf, key)
+        if entry.is_file() and _readable_pdf(entry):
+            shutil.copyfile(entry, dst)
+            os.utime(entry)
+            return
+        _remove(entry)   # absent, or corrupt: redo it
+        self.inner.run(src, dst, pages, langs)
+        try:
+            entry.parent.mkdir(parents=True, exist_ok=True)
+            tmp = entry.with_name(f".{entry.name}.tmp-{os.getpid()}")
+            shutil.copyfile(dst, tmp)
+            _publish(tmp, entry)
+        except OSError:
+            pass   # the cache is best effort
+
+
+def _extract_entry(root: Path, pdf: Path, runner: str, done: list[int]) -> Path:
+    key = stage_key(EXTRACT_ENTRIES, runner, tuple(done))
+    return _entry(root, "extract", pdf, key)
+
+
+def load_extract(root: Path, pdf: Path, runner: str, done: list[int]):
+    """(pages, tables) saved for this source PDF, OCR outcome and extraction code, or None."""
+    entry = _extract_entry(root, pdf, runner, done)
+    try:
+        with entry.open("rb") as f:
+            value = pickle.load(f)
+    except FileNotFoundError:
+        return None
+    except Exception:  # noqa: BLE001 - a corrupt or truncated entry is a miss
+        _remove(entry)
+        return None
+    try:
+        os.utime(entry)
+    except OSError:
+        pass
+    return value
+
+
+def save_extract(root: Path, pdf: Path, runner: str, done: list[int], value) -> None:
+    entry = _extract_entry(root, pdf, runner, done)
+    tmp = entry.with_name(f".{entry.name}.tmp-{os.getpid()}")
+    try:
+        entry.parent.mkdir(parents=True, exist_ok=True)
+        with tmp.open("wb") as f:
+            pickle.dump(value, f, protocol=pickle.HIGHEST_PROTOCOL)
+        _publish(tmp, entry)
+    except Exception:  # noqa: BLE001 - the cache is best effort
+        _remove(tmp)
