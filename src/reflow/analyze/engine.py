@@ -67,7 +67,8 @@ def _heuristic(run: Run) -> tuple[list[Node], Backbone]:
     pages, tables = _extract(run)
     trace: dict = {}  # what the layout saw, line by line (output.publish writes one file per page)
     with run.step("layout", "Analyzing layout"):
-        nodes = analyze(pages, tables, trace=trace)
+        nodes = analyze(pages, tables, trace=trace, executor=run.workers.pool,
+                        jobs=run.workers.jobs)
     return nodes, Backbone(pages, tables, trace, None)
 
 
