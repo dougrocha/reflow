@@ -240,7 +240,7 @@ def _convert_many_isolated(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_
 
 
 def convert_many(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_docs: int = 2,
-                 isolate: bool = False, big_pages: int = 200,
+                 isolate: bool = False, big_pages: int = 100,
                  on_start: Callable[[int], None] | None = None,
                  on_done: Callable[[int, DocResult], None] | None = None,
                  on_progress: Callable[[int, str, int, int | None], None] | None = None,
