@@ -70,3 +70,70 @@ def test_flag_adds_one_fact_per_page_and_source():
     assert [(f.code, f.source) for f in facts] == [("order-disagreement", Source.TAGS)]
     assert facts[0].data["tau"] == 0.2
     assert isinstance(facts[0], Fact)
+
+
+def run_with(tmp_path, monkeypatch, exc=None):
+    import logging
+    from types import SimpleNamespace
+
+    import reflow.extract.tags as tags
+
+    def boom(*a, **k):
+        raise exc
+
+    monkeypatch.setattr(tags, "read_tags", boom)
+    doc = Document(root=Node(Role.DOC), pages=[PageInfo(number=1, width=100, height=100)])
+    workers = SimpleNamespace(jobs=1, pool=None)
+    return SimpleNamespace(doc=doc, working=tmp_path / "w.pdf", workers=workers), logging
+
+
+def test_failing_tag_read_does_not_break_apply(tmp_path, monkeypatch, caplog):
+    run, _ = run_with(tmp_path, monkeypatch, RuntimeError("worker pool died"))
+    assert oe.apply(run) == []
+    fact = run.doc.root.facts[0]
+    assert fact.code == "order-unchecked" and "worker pool died" in fact.detail
+    assert "reading-order check skipped" in caplog.text
+
+
+def wide(text, top=0.0, bottom=1000.0):
+    return oe.Block((0.0, top, 100.0, bottom), tuple(oe.words(text)))
+
+
+def test_broad_tag_block_over_many_blocks():
+    # one /P over everything: with text offsets the real order is compared; without any, no verdict
+    blocks = [block(i) for i in range(12)]
+    broad = oe.Block((0.0, 0.0, 100.0, 300.0), tuple(w for b in blocks for w in b.words))
+    shuffled = blocks[6:] + blocks[:6]
+    for order in (blocks, shuffled):
+        got = oe.compare_page(1, Source.TAGS, order, [broad])
+        assert got is not None and got.matched == 12
+    assert oe.compare_page(1, Source.TAGS, shuffled, [broad]).disagrees
+    same = [oe.Block(b.bbox, ("unrelated", "text", str(i))) for i, b in enumerate(blocks)]
+    assert oe.compare_page(1, Source.TAGS, same, [broad]) is None
+
+
+def test_repeated_text_in_one_witness_block_collapses():
+    texts = ["same words here"] * 8
+    boxes = [oe.Block((0.0, 10.0 * i, 100.0, 10.0 * i + 9), tuple(oe.words(t)))
+             for i, t in enumerate(texts)]
+    big = oe.Block((0.0, 0.0, 100.0, 80.0), tuple(oe.words(" ".join(texts))))
+    assert oe.compare_page(1, Source.TAGS, boxes, [big]) is None
+
+
+def test_duplicate_geometry_counts_once():
+    dup = [block(i) for i in range(3) for _ in range(4)]
+    witness = [block(i) for i in range(3)]
+    assert oe.compare_page(1, Source.TAGS, dup, witness) is None
+
+
+def test_many_blocks_one_distinct_anchor_cannot_agree_falsely():
+    blocks = [block(i) for i in range(10)]
+    broad = oe.Block((0.0, 0.0, 100.0, 300.0), ("unrelated",))
+    assert oe.compare_page(1, Source.TAGS, blocks, [broad]) is None
+
+
+def test_reordered_page_with_distinct_blocks_is_flagged_even_with_extra_blocks():
+    blocks = [block(i) for i in range(10)]
+    witness = blocks[5:] + blocks[:5]
+    verdict = oe.compare_page(1, Source.TAGS, blocks, witness)
+    assert verdict and verdict.disagrees and verdict.matched == 10
