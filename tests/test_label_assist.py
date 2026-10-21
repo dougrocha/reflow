@@ -400,3 +400,20 @@ def test_a_fragment_label_is_offered_back_as_the_rules_guess_and_can_be_replaced
                     para("Other caption", (100, 150, 190, 162)), printed("code (if any)"))
     stats = la.assist(kept, FakeProvider("c3"), tmp_path / "other.json", image_for=png)
     assert stats["confirmed"] == 1
+
+
+def test_a_long_caption_is_offered_whole_but_sent_clipped_with_exact_ids(tmp_path):
+    long = ("Name of entity/individual. For a sole proprietor or disregarded entity, enter the "
+            "owner's name on line 1, and enter the business/disregarded entity's name on line 2 "
+            "(see instructions for the reasons).")
+    assert 160 < len(long) <= la.MAX_CANDIDATE_CHARS
+    q = la.questions(document(para(long, (100, 180, 500, 192)), field()))[0]
+    cand = q.candidates[0]
+    assert cand.text == long and cand.id == "c1"
+    sent = json.loads(q.prompt((88, 168, 512, 226)))["candidates"][0]
+    assert sent["id"] == "c1" and len(sent["text"]) <= la.SENT_CANDIDATE_CHARS
+    assert sent["text"].startswith("Name of entity") and sent["text"].endswith("reasons).")
+    doc = document(para(long, (100, 180, 500, 192)), field())
+    run(doc, FakeProvider("c1"), tmp_path)
+    assert next(n for n in doc.root.walk() if n.role == Role.FIELD).attrs["aria"] == long
+    assert la.clip("short") == "short"

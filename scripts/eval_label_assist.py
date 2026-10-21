@@ -116,6 +116,28 @@ def evaluate(labels_path: Path = LABELS, cache_path: Path = CACHE,
     return rows
 
 
+def record(labels_path: Path = LABELS, cache_path: Path = CACHE, forms: set[str] | None = None,
+           **assist_options) -> dict[str, dict]:
+    """Convert each labelled form with the assist on and REAL model calls (the provider named by
+    the options, `claude-cli` by default), merge the answers into the cache file and return the
+    per-form assist stats. Entries recorded under an older prompt version are dropped."""
+    spec = json.loads(labels_path.read_text())["forms"]
+    cache = {k: v for k, v in label_assist.load_cache(cache_path).items()
+             if v.get("prompt_version") == label_assist.PROMPT_VERSION}
+    stats = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        for form, entry in spec.items():
+            if forms and form not in forms:
+                continue
+            pdf = source_pdf(entry["pdf"])
+            out = Path(tmp) / form
+            summary = convert(pdf, out, page_images=False, jobs=1, assist_labels=True, **assist_options)
+            stats[form] = summary.label_assist
+            cache.update(label_assist.load_cache(out / "ai-assist-cache.json"))
+    cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
+    return stats
+
+
 def report(rows: list[Row], model: str) -> str:
     out = [f"label assist evaluation (model key: {model})"]
     forms = list(dict.fromkeys(r.form for r in rows))
@@ -148,7 +170,15 @@ def main() -> None:
     parser.add_argument("--cache", type=Path, default=CACHE)
     parser.add_argument("--model", default=label_assist.DEFAULT_MODEL)
     parser.add_argument("--form", action="append", help="only this form (repeatable)")
+    parser.add_argument("--record", action="store_true",
+                        help="make REAL model calls (claude-cli) for every labelled form and merge "
+                             "the answers into --cache before scoring")
     args = parser.parse_args()
+    if args.record:
+        import time
+        t = time.time()
+        stats = record(args.labels, args.cache, set(args.form or []), assist_labels_model=args.model)
+        print(f"recorded in {time.time() - t:.0f}s: " + json.dumps(stats))
     print(report(evaluate(args.labels, args.cache, args.model, forms=set(args.form or [])), args.model))
 
 
