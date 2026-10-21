@@ -546,6 +546,14 @@ def page_text_sizes(doc: Document) -> dict[int, list[int]]:
     return sizes
 
 
+def _round_sig(n: int, digits: int) -> int:
+    """`n` rounded to `digits` significant digits (small numbers stay exact)."""
+    if n < 10 ** digits:
+        return n
+    step = 10 ** (len(str(n)) - digits)
+    return round(n / step) * step
+
+
 def make_manifest(doc: Document, title: str, lang: str, rtl: bool, chunks: list[Chunk],
                   toc: list[dict], labels: dict[int, str], has_page_images: bool,
                   version: str = "", page_widths: tuple[int, ...] = (PAGE_WIDTH,),
@@ -554,7 +562,7 @@ def make_manifest(doc: Document, title: str, lang: str, rtl: bool, chunks: list[
 
     v2 format: uses the most common page size as default and only includes page
     entries for pages that differ. Page→chunk mapping is derived from chunks.
-    "text" is one [characters, blocks, lines] triple per page, in page order (see
+    "text" is one [characters, blocks, lines] triple per page, in page order, rounded (see
     page_text_sizes); it is a parallel array rather than page entries, because every page
     has one.
     "inlineChunks" is how many chunks, from the first, index.html already contains.
@@ -607,7 +615,11 @@ def make_manifest(doc: Document, title: str, lang: str, rtl: bool, chunks: list[
                     "heading": c.first_heading} for c in chunks],
         "toc": [{"level": e["level"], "text": e["text"], "href": e["href"], "page": e["page"]}
                 for e in toc],
-        "text": [sizes[p.number] for p in doc.pages],
+        # Only used to size a page's placeholder before its chunk loads, so the counts are
+        # rounded (characters to 1 significant digit, blocks and lines to 2): exact numbers
+        # cost ~10 KB gzip on a 2,600-page document and change the estimate by a few percent.
+        "text": [[_round_sig(c, 1), _round_sig(b, 2), _round_sig(l, 2)]
+                 for c, b, l in (sizes[p.number] for p in doc.pages)],
     }
 
 
