@@ -166,6 +166,65 @@ def linkify(text: str) -> str:
     return Markup(html_text)
 
 
+SAFE_LINK = re.compile(r"^(https?://|mailto:|tel:|ftp://|#)", re.I)
+
+
+def _href(target: str) -> str | None:
+    """The href a link span's target becomes, or None when the target is not one a page may
+    link to. "#p12" is a page: a placeholder resolve_links points at the chunk file holding it."""
+    page = re.fullmatch(r"#p(\d+)", target)
+    if page:
+        return f"\x00p{page.group(1)}\x00"
+    return target if SAFE_LINK.match(target) else None
+
+
+def _anchor(text: str, span: Span, page: int | None) -> str:
+    label = escape(text)
+    if span.kind == "noteref":
+        # The note is on the same page; a bare "#n-<id>" would resolve against the chunk's
+        # <base href="../">, so it goes through the page placeholder like a page link.
+        frag = f"n-{span.target}"
+        href = f"\x00p{page}:{frag}\x00" if page is not None else f"#{frag}"
+        return (f'<a role="doc-noteref" href="{escape(href)}" id="r-{escape(span.target)}">'
+                f'{label}</a>')
+    href = _href(span.target)
+    if href is None:
+        return str(label)
+    rel = ' rel="noopener"' if re.match(r"https?://", href, re.I) else ""
+    return f'<a href="{escape(href)}"{rel}>{label}</a>'
+
+
+def _inline_range(text: str, spans: list[Span], lo: int, hi: int, page: int | None,
+                  auto: bool) -> Markup:
+    """text[lo:hi] with each span (an offset range over the whole text) wrapped in place; the
+    stretches between spans are escaped and, when `auto`, scanned for URLs, emails and phones
+    (linkify). Spans that overlap an earlier one, or fall outside the text, are ignored."""
+    out: list[str] = []
+    at = lo
+    last = 0
+    for span in sorted(spans, key=lambda sp: (sp.start, sp.end)):
+        if span.start < last or span.end > len(text):
+            continue
+        last = span.end
+        start, end = max(span.start, lo), min(span.end, hi)
+        if end <= start:
+            continue
+        gap = text[at:start]
+        out.append(str(linkify(gap)) if auto else str(escape(gap)))
+        out.append(_anchor(text[start:end], span, page))
+        at = end
+    gap = text[at:hi]
+    out.append(str(linkify(gap)) if auto else str(escape(gap)))
+    return Markup("".join(out))
+
+
+def inline(node: Node, *, auto: bool = True) -> Markup:
+    """The node's text as HTML: its spans (links, note references) in place, and linkify over
+    the stretches they do not cover. `auto=False` leaves the rest as plain escaped text."""
+    text = node.text or ""
+    return _inline_range(text, node.spans, 0, len(text), node.page, auto)
+
+
 def status(node: Node) -> str:
     """What a status icon beside the node's text means, from the page's legend
     ("Accepting New Patients"); see reflow.analyze.layout.find_legend."""
@@ -175,7 +234,8 @@ def status(node: Node) -> str:
 
 # A contents page number links to its page with a placeholder, filled in by resolve_links once
 # the chunks exist (the chunk a page lands in is only known after rendering).
-PAGE_LINK = re.compile("\x00p(\\d+)\x00")
+# "\x00p12\x00" points at page 12; "\x00p12:n-ab\x00" at the element n-ab, which is on page 12.
+PAGE_LINK = re.compile("\x00p(\\d+)(?::([^\x00]*))?\x00")
 
 
 class NodeRenderer:
@@ -232,7 +292,7 @@ class NodeRenderer:
         role = node.role
         text = escape(node.text or "")
         if role in HEADINGS:
-            text = self._heading_text(node.text or "")
+            text = inline(node, auto=False) if node.spans else self._heading_text(node.text or "")
             if role == Role.H1:
                 return (f'<p class="title"{self._lang_dir(node.text or "")} '
                         f'data-node="{escape(node.id)}">{text}</p>')
@@ -250,11 +310,13 @@ class NodeRenderer:
         if role == Role.GROUP:
             return self._group(node)
         if role == Role.CAPTION:
-            text = linkify(node.text or "")
+            text = inline(node)
             return (f'<p class="caption"{self._lang_dir(node.text or "")} '
                     f'data-node="{escape(node.id)}">{text}</p>')
+        if role == Role.NOTE and node.attrs.get("marker"):
+            return self._footnote(node)
         if role == Role.NOTE:
-            text = linkify(node.text or "")
+            text = inline(node)
             return (f'<p class="note"{self._lang_dir(node.text or "")} '
                     f'data-node="{escape(node.id)}">{text}</p>')
         if node.attrs.get("context"):
@@ -262,11 +324,33 @@ class NodeRenderer:
                     f'data-node="{escape(node.id)}">{text}</p>')
         # Linkify paragraphs but not headings
         lines = node.attrs.get("lines")
-        text = (Markup("<br>").join(linkify(l) for l in lines) if lines
-                else linkify(node.text or ""))
+        text = self._lines(node, lines) if lines else inline(node)
         css = ' class="i"' if node.attrs.get("italic") else ""
         dir_attr = self._lang_dir(node.text or " ".join(lines or []))
         return f'<p{css}{dir_attr} data-node="{escape(node.id)}">{text}{status(node)}</p>'
+
+    def _lines(self, node: Node, lines: list[str]) -> Markup:
+        """A paragraph set line by line (an address): `node.text` is the lines joined by one
+        space, so each line takes the spans that fall in its range."""
+        text, at, parts = node.text or "", 0, []
+        if not node.spans or text != " ".join(lines):
+            return Markup("<br>").join(linkify(l) for l in lines)
+        for line in lines:
+            parts.append(_inline_range(text, node.spans, at, at + len(line), node.page, True))
+            at += len(line) + 1
+        return Markup("<br>").join(parts)
+
+    def _footnote(self, node: Node) -> str:
+        """A footnote: DPUB-ARIA doc-footnote, with a backlink to the reference (the noteref
+        span on the body text carries id "r-<id>")."""
+        marker = str(node.attrs["marker"])
+        page = node.page
+        back = f"\x00p{page}:r-{node.id}\x00" if page is not None else f"#r-{node.id}"
+        return (f'<aside class="footnote" role="doc-footnote" id="n-{escape(node.id)}"'
+                f'{self._lang_dir(node.text or "")} data-node="{escape(node.id)}">'
+                f'<a role="doc-backlink" href="{escape(back)}" '
+                f'aria-label="Back to the reference to note {escape(marker)}">{escape(marker)}</a> '
+                f'{inline(node)}</aside>')
 
     def _item(self, node: Node, label: bool = False) -> str:
         # An item may hold a nested list: its sub-entries, or lettered sub-items. In a legal
@@ -276,7 +360,7 @@ class NodeRenderer:
             shown = (f'<span class="marker">{escape(node.attrs.get("marker", ""))}</span> '
                      if label and node.attrs.get("marker") else "")
             return (f'<li{self._lang_dir(node.text or "")} data-node="{escape(node.id)}">'
-                    f'{shown}{linkify(node.text or "")}{status(node)}{nested}</li>')
+                    f'{shown}{inline(node)}{status(node)}{nested}</li>')
         # A contents entry: the title, then its page number (linked when it is a page here).
         ref = node.attrs.get("page_ref", "")
         target = self.page_of_label.get(ref)
@@ -320,12 +404,12 @@ class NodeRenderer:
                            if c.attrs.get("headers") else "")
                 fields = "".join(self.render(f) for f in c.children
                                  if f.role in (Role.FIELD, Role.GROUP))
-                out.append(f"<{tag}{scope}{span}{cell_id}{headers}>{linkify(c.text or '')}{fields}</{tag}>")
+                out.append(f"<{tag}{scope}{span}{cell_id}{headers}>{inline(c)}{fields}</{tag}>")
             return f"<tr>{''.join(out)}</tr>"
 
         label = (caption.text if caption and caption.text
                  else f"Table on page {self.labels.get(node.page or 0, node.page)}")
-        cap = f"<caption>{linkify(caption.text or '')}</caption>" if caption else ""
+        cap = f"<caption>{inline(caption)}</caption>" if caption else ""
         head = f"<thead>{''.join(row_html(r) for r in header)}</thead>" if header else ""
         body = f"<tbody>{''.join(row_html(r) for r in rows[len(header):])}</tbody>"
         # The viewer makes this region keyboard-focusable only while the table overflows.
@@ -440,7 +524,10 @@ def resolve_links(html: str, chunk_of_page: dict[int, Chunk]) -> str:
     "#pN" or "NNNN.html#pN" would resolve against the output root, not against chunks/."""
     def link(match: re.Match[str]) -> str:
         page = int(match.group(1))
-        return f"{chunk_of_page[page].href}#p{page}"
+        chunk = chunk_of_page.get(page)
+        if chunk is None:
+            return "#"
+        return f"{chunk.href}#{match.group(2) or f'p{page}'}"
     return PAGE_LINK.sub(link, html)
 
 
