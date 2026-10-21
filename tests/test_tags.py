@@ -222,7 +222,7 @@ class TestTagWitness:
         alone = TagElement("/H", 1, (0, 0, 10, 10), "Top", 0)
         claims = TagWitness({1: TagPage(1, [outer, alone], 1.0)}).claims(1).order
         assert [(c.role, c.attrs) for c in claims] == [
-            (Role.H2, {"level": 2, "generic": True}), (Role.H1, {"level": 1})]
+            (Role.H2, {"level": 2, "generic": True}), (Role.H1, {"level": 1, "generic": True})]
 
     def test_bare_blocks_count_but_inline_spans_do_not(self):
         span = TagElement("/Span", 1, (0, 0, 5, 5), "in", 2)
