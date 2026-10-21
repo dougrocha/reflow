@@ -12,6 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from reflow.analyze import prefetch
 from reflow.analyze.layout import analyze
 from reflow.extract import PageContent
 from reflow.extract.parallel import extract_document
@@ -36,6 +37,7 @@ class Backbone:
 
 def _extract(run: Run) -> tuple[list[PageContent], dict[int, list[TableData]]]:
     """Text, drawings and ruled tables, page by page, on the run's workers."""
+    prefetch.early(run)   # the tag tree and the links, read from the file while the pool extracts
     with run.step("extract", "Extracting text and tables", total=len(run.doc.pages)) as tick:
         root = run.options.stage_cache
         if root is not None:   # opt-in (reflow.stagecache): only the page-check harness sets it
@@ -67,7 +69,9 @@ def _heuristic(run: Run) -> tuple[list[Node], Backbone]:
     pages, tables = _extract(run)
     trace: dict = {}  # what the layout saw, line by line (output.publish writes one file per page)
     with run.step("layout", "Analyzing layout"):
-        nodes = analyze(pages, tables, trace=trace)
+        nodes = analyze(pages, tables, trace=trace, executor=run.workers.pool,
+                        jobs=run.workers.jobs, on_planning=lambda: prefetch.start(run))
+    prefetch.start(run)   # a document too short for the pool: reads begin now
     return nodes, Backbone(pages, tables, trace, None)
 
 
