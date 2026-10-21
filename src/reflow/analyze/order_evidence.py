@@ -32,7 +32,7 @@ How a page is compared:
      the matched pairs, ties on the witness side counted. 1.0 is the same order, 0 unrelated,
      -1 reversed. A page with fewer than MIN_MATCHED distinct anchors has no verdict.
 
-Calibration (docs/handoff/design/calibration.md): TAU_MIN is the value that keeps every golden
+Calibration (docs/handoff/design/calibration.md): TAU_MIN is the value that keeps every page checks
 contains_in_order xfail page on the disagreeing side and the clean tagged pages above it.
 
 This module is self-contained on purpose. The Docling comparison (compare_docling) is

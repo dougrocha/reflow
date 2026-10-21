@@ -1,4 +1,4 @@
-"""Unit tests for the golden check helpers. Fast and unmarked, so the default run includes them."""
+"""Unit tests for the page check helpers. Fast and unmarked, so the default run includes them."""
 
 from __future__ import annotations
 
@@ -39,12 +39,12 @@ def test_source_text_reads_a_pdf_text_layer():
     assert source_text("scan", 1) == ""
 
 
-def test_golden_runner_reads_the_reference_without_converting_it(monkeypatch):
-    import test_golden as golden
+def test_page_runner_reads_the_reference_without_converting_it(monkeypatch):
+    import test_pages as page_tests
 
     a = Assertion("min_recall", {"floor": 100, "reference": {"doc": "fw9", "page": 1}})
     spec = PageSpec("reference-1", "scan", 1, "Reference recall", [a])
-    monkeypatch.setattr(golden, "SPECS", {spec.id: spec})
+    monkeypatch.setattr(page_tests, "SPECS", {spec.id: spec})
     pg = parse_html(f"<p>{escape(source_text('fw9', 1))}</p>")
 
     def doc(slug):
@@ -52,7 +52,7 @@ def test_golden_runner_reads_the_reference_without_converting_it(monkeypatch):
         return SimpleNamespace(page=lambda number: pg, pdf_text=lambda number: "", shell=None,
                                page_map=None)
 
-    golden.test_golden(SimpleNamespace(doc=doc), spec.id, 0)
+    page_tests.test_page(SimpleNamespace(doc=doc), spec.id, 0)
 
 
 def test_report_evaluates_reference_recall_on_a_scan(monkeypatch, capsys, tmp_path):
@@ -280,7 +280,7 @@ def test_report_scorecard_summarises_a_document(monkeypatch, capsys, tmp_path):
 
     (tmp_path / "review.json").write_text(json.dumps(
         [{"severity": "error"}, {"severity": "warning"}, {"severity": "warning"}]))
-    (tmp_path / "golden-timing.json").write_text(json.dumps(
+    (tmp_path / "page-checks-timing.json").write_text(json.dumps(
         {"pages": 10, "seconds": {"extract": 2.0, "layout": 3.0}}))
     passing = Assertion("min_recall", 90)
     xfailing = Assertion("contains", ["absent"], xfail="known open")

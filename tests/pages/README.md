@@ -1,24 +1,24 @@
-# Golden-page regression tests
+# Page-check regression tests
 
-The golden suite checks the converter's output on the sample PDFs in `samples/`, one page at
+The page-check suite checks the converter's output on the sample PDFs in `samples/`, one page at
 a time. It converts real documents, so it is slow and opt-in: the default `uv run pytest`
 skips it.
 
-    uv run pytest -m golden                     # every golden page (converts every document)
-    uv run pytest -m golden -k fw9              # only pages whose id contains "fw9" (converts fw9 only)
-    uv run pytest -m golden -k "p17-138"        # one page
-    uv run pytest -m golden --quick             # only the tested pages of long documents: minutes, not ten
-    uv run python tests/golden/report.py        # pass / xfail / fail table per page
-    uv run python tests/golden/report.py -v pima   # with the message for each failure and xfail
-    uv run python tests/golden/report.py --quick --scorecard      # plus a per-document scorecard
-    uv run python tests/golden/report.py --quick --write          # write docs/corpus-scorecard.md
+    uv run pytest -m pages                     # every page check (converts every document)
+    uv run pytest -m pages -k fw9              # only pages whose id contains "fw9" (converts fw9 only)
+    uv run pytest -m pages -k "p17-138"        # one page
+    uv run pytest -m pages --quick             # only the tested pages of long documents: minutes, not ten
+    uv run python tests/pages/report.py        # pass / xfail / fail table per page
+    uv run python tests/pages/report.py -v pima   # with the message for each failure and xfail
+    uv run python tests/pages/report.py --quick --scorecard      # plus a per-document scorecard
+    uv run python tests/pages/report.py --quick --write          # write docs/corpus-scorecard.md
 
 ## Scorecard
 
 `report.py --scorecard` prints one row per document: assertion pass / xfail / fail / xpass
-counts, mean measured recall and mean `min_recall` floor over its golden pages, review items
+counts, mean measured recall and mean `min_recall` floor over its page checks, review items
 (errors and warnings from `review.json`), and conversion seconds and pages per second. The
-timing is recorded by the harness next to each conversion (`golden-timing.json`), so a cache
+timing is recorded by the harness next to each conversion (`page-checks-timing.json`), so a cache
 entry made before that shows `-` until `--reconvert` converts the selected documents again.
 `--write [PATH]` writes the same table as markdown (default `docs/corpus-scorecard.md`); the
 committed scorecard should come from a full run on an idle machine. In
@@ -27,7 +27,7 @@ timings are wall-clock stage sums, so they move with machine load.
 
 ## Quick mode
 
-`--quick` (or `REFLOW_GOLDEN_QUICK=1`) is for iterating on a branch. Documents up to 20 pages
+`--quick` (or `REFLOW_PAGE_CHECKS_QUICK=1`) is for iterating on a branch. Documents up to 20 pages
 are converted whole, as usual. Longer ones are converted from an excerpt: a copy of the PDF that
 keeps only the tested pages with two pages either side (so running headers still repeat), the
 first six pages and 40 pages spread through the document (so the font statistics see every
@@ -40,10 +40,10 @@ Whole-document results differ in an excerpt, so quick mode:
   `test_queue_stays_usable`: it still checks the 5% review-queue cap, over the documents quick
   mode converts whole, and lists the excerpted ones it skipped.
 
-Conversions are cached in the main checkout (`.pytest_cache/reflow-golden/`, and
-`reflow-golden-quick/` for excerpts), shared by every worktree and keyed by the code, so a
+Conversions are cached in the main checkout (`.pytest_cache/reflow-page-checks/`, and
+`reflow-page-checks-quick/` for excerpts), shared by every worktree and keyed by the code, so a
 branch reuses whatever another branch with the same code already converted. Run the
-full suite (`-m golden`, about ten minutes) before merging. `bluejourney-directory` (2,640
+full suite (`-m pages`, about ten minutes) before merging. `bluejourney-directory` (2,640
 pages) is whole-document in the full suite and adds about as much time as `maricopa-directory`.
 
 A conversion is published to the cache by renaming, so a concurrent run never reads a partial
@@ -53,7 +53,7 @@ where an OCR runner was available but failed on some pages is used for the run b
 
 ## Quick mode
 
-`--quick` (or `REFLOW_GOLDEN_QUICK=1`) is for iterating on a branch. Documents up to 20 pages
+`--quick` (or `REFLOW_PAGE_CHECKS_QUICK=1`) is for iterating on a branch. Documents up to 20 pages
 are converted whole, as usual. Longer ones are converted from an excerpt: a copy of the PDF that
 keeps only the tested pages with two pages either side (so running headers still repeat), the
 first six pages and 40 pages spread through the document (so the font statistics see every
@@ -64,12 +64,12 @@ Whole-document results differ in an excerpt, so quick mode:
   the whole document);
 - skips `test_calibration.py`, which counts review items over whole documents.
 
-Conversions are cached in the main checkout (`.pytest_cache/reflow-golden/`, and
-`reflow-golden-quick/` for excerpts), shared by every worktree and keyed by the code, so a
+Conversions are cached in the main checkout (`.pytest_cache/reflow-page-checks/`, and
+`reflow-page-checks-quick/` for excerpts), shared by every worktree and keyed by the code, so a
 branch reuses whatever another branch with the same code already converted. Run the
-full suite (`-m golden`, about ten minutes) before merging.
+full suite (`-m pages`, about ten minutes) before merging.
 
-## What a golden page is
+## What a page check is
 
 `pages/<doc>-<page>.json` describes one page of one sample document:
 
@@ -136,7 +136,7 @@ a bad snippet in a spec all fail as errors, because xfail only accepts assertion
 ## Conversions are cached
 
 Each document is converted once per code version, PDF version and OCR availability, into
-`.pytest_cache/reflow-golden/<doc>/<hash>/`. The hash covers every file under `src/reflow`
+`.pytest_cache/reflow-page-checks/<doc>/<hash>/`. The hash covers every file under `src/reflow`
 (code, rendering templates and viewer assets), the PDF bytes and OCR runner availability.
 A run with unchanged inputs reuses that output. Changing OCR availability invalidates the
 cache so a textless conversion cannot satisfy an OCR-enabled run, or vice versa. Only the
@@ -171,4 +171,4 @@ including repeated words. An empty source text layer fails with `no source text 
    site build.
 2. Write the spec. Assert what is correct on the image. Use `xfail` for a real defect, with a
    reason that names it.
-3. Run `uv run python tests/golden/report.py -v <id>` until it shows only `pass` and `xfail`.
+3. Run `uv run python tests/pages/report.py -v <id>` until it shows only `pass` and `xfail`.

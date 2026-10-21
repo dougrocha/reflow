@@ -1,18 +1,18 @@
 # Checkpoint, 2026-10-19
 
-Main (2225db6, pushed) passes the fast suite, `-m golden --quick`, and the full `-m golden`
+Main (2225db6, pushed) passes the fast suite, `-m pages --quick`, and the full `-m pages`
 run (584 passed, 47 xfailed, 0 failed). Every branch below is local only, in its own worktree
 under `.claude/worktrees/`. A branch's last commit is `chore(wip): checkpoint …` when its
 agent stopped mid-task: that work is unverified, so check it before merging.
 
-Use quick mode while working (see AGENTS.md), and the full golden run once on main after
+Use quick mode while working (see AGENTS.md), and the full page checks run once on main after
 merging.
 
 ## Ready to merge, after a check
 
 - **#42 review queue** (`fix/issue-42-calibration`, already reviewed). It flags sentences cut
   off mid-block, and dropped `fi` ligatures measured from glyph widths. `checkpoint/main-with-42`
-  is main with it merged; there the fast suite and quick golden pass, but
+  is main with it merged; there the fast suite and quick page checks pass, but
   `test_calibration::test_xfail_pages_carry_review_items` fails at 77.3% (17 of 22 pages,
   floor 80%): #54 added new xfail pages.
   - Fix in progress on `fix/issue-42-new-pages` (WIP): one more detector. Candidates are a table
@@ -43,7 +43,7 @@ merging.
   owner for inline links (#59, unit U23) and drop the other's copy, before finishing either.
 - **#58 reading order** (`feat/issue-58-reading-order`): no work saved yet. Restart it from the
   brief: compare the heuristic order with the tag-tree order per page, in a new module.
-- **#75 rename to "page checks"** (`chore/issue-75-page-checks`): `scripts/rename-golden-to-page-checks.sh`
+- **#75 rename to "page checks"** (`chore/issue-75-page-checks`): `scripts/rename-page checks-to-page-checks.sh`
   (dfd1669), with its result applied as WIP.
   - Rename: `tests/pages/` with specs in `tests/pages/specs/`, marker `-m pages`, env vars
     `REFLOW_PAGE_CHECKS_*` (the old names still work).

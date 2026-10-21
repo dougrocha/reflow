@@ -163,18 +163,18 @@ def make_tagged_pdf(path: Path) -> Path:
 
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption("--quick", action="store_true",
-                     help="golden: convert only the tested pages of long documents (with "
+                     help="page checks: convert only the tested pages of long documents (with "
                           "neighbours), not whole documents. For iterating; run the full suite "
                           "before merging.")
 
 
 def pytest_configure(config: pytest.Config) -> None:
     if config.getoption("--quick"):
-        os.environ["REFLOW_GOLDEN_QUICK"] = "1"
+        os.environ["REFLOW_PAGE_CHECKS_QUICK"] = "1"
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    if os.environ.get("REFLOW_GOLDEN_QUICK", "") in ("", "0"):
+    if (os.environ.get("REFLOW_PAGE_CHECKS_QUICK") or os.environ.get("REFLOW_GOLDEN_QUICK") or "") in ("", "0"):
         return
     skip = pytest.mark.skip(reason="quick mode: calibration counts whole documents")
     for item in items:

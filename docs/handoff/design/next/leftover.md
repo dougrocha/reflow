@@ -47,7 +47,7 @@ Classes: **a** = already fixed here (close on push); **b** = partly done (remain
 | 32 | b | Fix 4840436 is on `wip/issue-32-run-space`, unverified → L1 |
 | 33 | a | 9f83300 |
 | 34 | a | `resnet-1` uses `shell_contains` (merge 561fcad) |
-| 35 | a | `tests/golden/corpus.py:code_hash` hashes every file under `src/reflow` (561fcad) |
+| 35 | a | `tests/pages/corpus.py:code_hash` hashes every file under `src/reflow` (561fcad) |
 | 36 | a | merge 62c86e3 |
 | 37 | c | Planned as U29; depends on U28 → L8 |
 | 38 | a | 62e47f0; `resnet-8` `no_block`/`in_figure` on "error (%)" |
@@ -66,7 +66,7 @@ Classes: **a** = already fixed here (close on push); **b** = partly done (remain
 | 51 | b | The model side and the wiring are done. The render half (`id`/`headers`, static `tabindex="0"` at `html.py:296`) is not → L12 |
 | 52 | a | 8fece79 |
 | 53 | c | `viewer/viewer.css` uses physical properties (lines 58, 59, 63, 64, 83, 84, 90); `lang` is only set on LTR blocks in RTL documents → L5 |
-| 54 | d | Golden pages for every sample are done (U15a/b). The scorecard (U35) is new capability |
+| 54 | d | Page checks for every sample are done (U15a/b). The scorecard (U35) is new capability |
 | 55 | b | CI and the README are done (U16). The rest is #71 (excluded) and the perf test in U35 (d). No unit |
 | 56 | d | Geometry is done (U1). The `layout.py` split (U40) is a wave-3 refactor that would collide with L7, L8 and L9; defer it |
 | 57 | d | Out of scope |
@@ -79,7 +79,7 @@ Classes: **a** = already fixed here (close on push); **b** = partly done (remain
 | 64 | b | The commands are done (7c9616d). The review page's "not converted" rows don't link to an audit yet → L13 |
 | 65 | a | merges 397a19d, 6217c58, d250079. Device `auto` belongs to #57 (d) |
 | 66 | a | d83d12c, 114cddf. The standalone viewer still uses bare URLs → L5 (listed in #74) |
-| 67 | c | `tests/golden/checks.py:recall` returns 100 when the source is empty → L2 |
+| 67 | c | `tests/pages/checks.py:recall` returns 100 when the source is empty → L2 |
 | 68 | c | `inspect/[slug]/page.tsx:97` and `TopBar.tsx:152` use `Number()` → L3 |
 | 69 | c | → L3 (inspector transcript heading) |
 | 70 | c | → L14 (browser verification of #5, #11 and #13) |
@@ -97,9 +97,9 @@ Counts: a 39 · b 13 · c 11 · d 8 · x 3 (74 issues).
   (`AGENTS.md`). Do not push, and do not comment on or close issues.
 - **Fast suite** (run from the worktree root): `/home/doug/dev/work/reflow/.venv/bin/python -m pytest -o pythonpath=src -q`.
   The baseline is 757 passed, 1 skipped.
-- **Golden** (the worktree has `samples/`, which is tracked; its first run is cold, about 9 min in
-  full): add `-m golden` and `-k <slug>` to the fast-suite command. Use
-  `.venv/bin/python tests/golden/report.py` for the xfail table. Golden xfails are **strict**. An
+- **Page checks** (the worktree has `samples/`, which is tracked; its first run is cold, about 9 min in
+  full): add `-m pages` and `-k <slug>` to the fast-suite command. Use
+  `.venv/bin/python tests/pages/report.py` for the xfail table. Page checks xfails are **strict**. An
   XPASS in a spec you own: remove its `"xfail"` key and keep the assertion. An XPASS in a spec you
   don't own: list it in your report and leave the file alone.
 - **No installs.** There is no tesseract, ocrmypdf or ruff. Call `reflow` as
@@ -113,17 +113,17 @@ Counts: a 39 · b 13 · c 11 · d 8 · x 3 (74 issues).
   - Rebuild one document after a Python renderer change: `bun run docs:build <slug>`.
 - **Integration step (the parent, after each batch):**
   1. Merge the batch's units `--no-ff` in the listed order.
-  2. On `feat/table-evidence`, run the fast suite and the full golden suite.
-  3. Remove the `"xfail"` key from any XPASS, in any `tests/golden/pages/*.json`. Change nothing
+  2. On `feat/table-evidence`, run the fast suite and the full page-check suite.
+  3. Remove the `"xfail"` key from any XPASS, in any `tests/pages/specs/*.json`. Change nothing
      else in those files.
-  4. Commit as `test(golden): drop xfails fixed by batch N`.
+  4. Commit as `test(pages): drop xfails fixed by batch N`.
   5. Record the `report.py` table.
   6. A FAIL blocks the next batch.
 
 ## 3. Units
 
 ### L1: #32, word space between text runs (S)
-- **Owns:** `src/reflow/extract/__init__.py`, `tests/test_extract.py`, `tests/golden/pages/budget-appendix-127.json`.
+- **Owns:** `src/reflow/extract/__init__.py`, `tests/test_extract.py`, `tests/pages/specs/budget-appendix-127.json`.
 - **Do:**
   1. `git cherry-pick 4840436` from `wip/issue-32-run-space`. It adds `RUN_SPACE = 0.15` and
      `_run_break_is_space`, which `page_lines` uses, plus two tests.
@@ -132,27 +132,27 @@ Counts: a 39 · b 13 · c 11 · d 8 · x 3 (74 issues).
      two dumps. Every new space must sit between two words. A split inside a word (for example
      tracked capitals or a drop cap) means raising `RUN_SPACE` or excluding that case. Put the
      counts in the report.
-- **Done when:** the fast suite passes; `budget-appendix-127` assertion 7 XPASSes and its xfail is removed; the full golden suite has no FAIL.
+- **Done when:** the fast suite passes; `budget-appendix-127` assertion 7 XPASSes and its xfail is removed; the full page-check suite has no FAIL.
 - **Note:** this changes text everywhere. The parent merges it **after U28** and reruns `-k resnet`.
   The `cdc-hepb-arabic-1` "space before ب lost" xfail may flip; the integration step handles that.
 
 ### L2: #67 (and the #41 recall check), recall against a reference (S)
-- **Owns:** `tests/golden/checks.py` (`recall`, `_min_recall`), `tests/golden/corpus.py`
-  (`load_specs`, plus a new `source_text(slug, page)`), `tests/golden/test_golden.py`,
-  `tests/golden/test_checks.py`, `tests/golden/README.md`, `tests/golden/pages/scan-1.json`.
+- **Owns:** `tests/pages/checks.py` (`recall`, `_min_recall`), `tests/pages/corpus.py`
+  (`load_specs`, plus a new `source_text(slug, page)`), `tests/pages/test_pages.py`,
+  `tests/pages/test_checks.py`, `tests/pages/README.md`, `tests/pages/specs/scan-1.json`.
 - **Do:**
   1. `recall()`: when `page_tokens(pdf_text)` is empty, fail with `CheckFailed("no source text on
      this page")` instead of returning 100.
   2. Accept `min_recall` as a number or as `{"floor": 60, "reference": {"doc": "fw9", "page": 1}}`.
-  3. In `test_golden.py`, when a reference is given, pass a `pdf_text` callable that reads the
+  3. In `test_pages.py`, when a reference is given, pass a `pdf_text` callable that reads the
      reference document's text layer through `corpus.source_text`. It uses pdfium only and does not
      convert the reference document.
   4. Add `{"xfail": "No OCR runs in this environment…", "min_recall": {"floor": 60, "reference": {"doc": "fw9", "page": 1}}}` to `scan-1.json`.
   5. Document the field in `README.md`.
 - **Done when:**
-  - `tests/golden/test_checks.py` tests: an empty source fails; a reference recall is computed.
-  - Golden `-k scan` shows the new assertion as XFAIL.
-  - The full golden suite has no FAIL. Confirm that no other spec checks `min_recall` on a page with no text.
+  - `tests/pages/test_checks.py` tests: an empty source fails; a reference recall is computed.
+  - Page checks `-k scan` shows the new assertion as XFAIL.
+  - The full page-check suite has no FAIL. Confirm that no other spec checks `min_recall` on a page with no text.
 
 ### L3: #68, #73, #69, small web fixes (S)
 - **Owns:** `web/src/app/(workspace)/inspect/[slug]/page.tsx` (line 97 only),
@@ -209,7 +209,7 @@ Counts: a 39 · b 13 · c 11 · d 8 · x 3 (74 issues).
 - **Owns:** `src/reflow/render/html.py` (everything except `_table`), `src/reflow/render/language.py`,
   `src/reflow/render/templates/index.html`, `src/reflow/render/templates/chunk.html`,
   `src/reflow/viewer/viewer.js`, `src/reflow/viewer/viewer.css`, `tests/test_render_html.py`,
-  `tests/test_language.py`, `tests/golden/pages/resnet-1.json`.
+  `tests/test_language.py`, `tests/pages/specs/resnet-1.json`.
 - **Do:**
   - **#53:**
     - Add `language.block_language(text, doc_lang, ltr_lang) -> str | None`. It wraps
@@ -238,14 +238,14 @@ Counts: a 39 · b 13 · c 11 · d 8 · x 3 (74 issues).
   - The Arabic leaflet's English blocks keep `dir="ltr" lang="en"`.
   - The H1 renders as `p.title`, and `index.html` still has exactly one `<h1>`.
   - `index.html` and `chunk.html` reference `viewer.js?v=` and `viewer.css?v=`.
-  - The fast suite and the full golden suite pass. The new `resnet-1` assertion passes.
+  - The fast suite and the full page-check suite pass. The new `resnet-1` assertion passes.
   - `bun run docs:build cdc-hepb-arabic resnet` (in a web worktree set up as in §2).
   - A headless Chromium screenshot of `/docs/cdc-hepb-arabic/index.html` shows right-aligned tables; give its path in the report.
   - `curl -I` on `…/assets/viewer.js?v=…` shows `immutable`.
 
 ### L6: #45, form control names and groups (M)
 - **Owns:** `src/reflow/analyze/forms.py`, `tests/test_forms_layout.py`, `tests/test_forms.py`,
-  `tests/golden/pages/fw9-1.json`, `uscis-i9-1.json`, `irs-w4-2026-1.json` (add `fields` assertions only).
+  `tests/pages/specs/fw9-1.json`, `uscis-i9-1.json`, `irs-w4-2026-1.json` (add `fields` assertions only).
   `render/html.py` `_field` already omits `aria-label` when there is no `aria`, so it needs no edit.
 - **Do:**
   1. In `_Planner` (about `forms.py:295-365`), name each control from the first source that exists:
@@ -262,11 +262,11 @@ Counts: a 39 · b 13 · c 11 · d 8 · x 3 (74 issues).
   - Unit tests: `f1_03` under the header "City" gets `aria == "City"`; a control with no source gets no aria and the fact; the fw9 group.
   - `reflow convert samples/fw9.pdf -o /tmp/fw9` has no `aria-label` matching `^[a-z]\d? \d+$`.
   - Every FIELD with `label == "none"` has a `label-missing` item in `review.json`.
-  - Golden `-k "fw9 or uscis-i9 or irs-w4"` has no FAIL; the fast suite passes.
+  - Page checks `-k "fw9 or uscis-i9 or irs-w4"` has no FAIL; the fast suite passes.
 
 ### L8: #37, wrapped Arabic lines in logical order (M; needs U28 merged)
 - **Owns:** `src/reflow/analyze/layout.py` (`Block.text`, `join_wrapped`, `join_lines`,
-  `visual_lines`), `tests/test_layout.py`, `tests/golden/pages/cdc-hepb-arabic-1.json`.
+  `visual_lines`), `tests/test_layout.py`, `tests/pages/specs/cdc-hepb-arabic-1.json`.
   Not `render/language.py`: put any bidi helper you need in `layout.py`.
 - **Do:**
   1. Convert `samples/corpus/cdc-hepb-arabic.pdf` with `--engine heuristic`.
@@ -276,10 +276,10 @@ Counts: a 39 · b 13 · c 11 · d 8 · x 3 (74 issues).
   4. Add `{"contains": ["هل أنت معرض للخطر؟"]}`, and a `contains_in_order` over the page's English
      block, to show the English text is unchanged.
 - **Done when:** the fast suite passes with a unit test of two RTL lines joined in logical order;
-  golden `-k cdc-hepb-arabic` has the new assertions passing; the full golden suite has no FAIL.
+  page checks `-k cdc-hepb-arabic` has the new assertions passing; the full page-check suite has no FAIL.
 
 ### L11: #23, the NACA units table (M; needs U28 merged)
-- **Owns:** `src/reflow/extract/tables.py` (aligned-table functions), `tests/test_tables.py`, `tests/golden/pages/naca-2.json`.
+- **Owns:** `src/reflow/extract/tables.py` (aligned-table functions), `tests/test_tables.py`, `tests/pages/specs/naca-2.json`.
 - **Do:**
   1. Dump `naca` page 2's lines from the trace. Find why the Metric/English × Symbol/Unit/Abbreviation
      grid isn't an aligned table: column detection, a header band over two levels, or the row minimum.
@@ -287,34 +287,34 @@ Counts: a 39 · b 13 · c 11 · d 8 · x 3 (74 issues).
   3. Time-box the work to one day. If it's still blocked, keep the xfail, update its reason with what
      was found, and stop.
 - **Done when:** `naca-2` assertion 5 passes with its xfail removed (or the reason is updated, with
-  the report saying why); the full golden suite has no FAIL; `docs/handoff/tools/conserve.py` on naca shows no new losses.
+  the report saying why); the full page-check suite has no FAIL; `docs/handoff/tools/conserve.py` on naca shows no new losses.
 
 ### L12: #51 render half: header ids, row headers, focus only on overflow (S; needs U28 merged)
 - **Owns:** `src/reflow/render/html.py` (`_table` only), `src/reflow/viewer/viewer.js` (overflow
   only), `web/src/reflow/react/DocumentViewer.tsx` (`PageCard` mount effect only),
-  `tests/test_render_html.py`, `tests/golden/checks.py` (`_table`: `row_headers`),
-  `tests/golden/pages/resnet-3.json`, `resnet-5.json`.
+  `tests/test_render_html.py`, `tests/pages/checks.py` (`_table`: `row_headers`),
+  `tests/pages/specs/resnet-3.json`, `resnet-5.json`.
 - **Do:**
   - `_table`: emit `id` from `c.attrs["id"]` and `headers="…"` (space-joined) from
     `c.attrs["headers"]`. `analyze/row_headers.py` sets both.
   - Drop the static `tabindex="0"`.
   - `viewer.js` and the `PageCard` `useLayoutEffect`: a `ResizeObserver` sets `tabindex=0` on
     `.table-wrap` only when `scrollWidth > clientWidth`, and removes it otherwise.
-  - Golden `table` spec gains `"row_headers": true`: every tbody row's first cell is `th[scope=row]`.
+  - Page checks `table` spec gains `"row_headers": true`: every tbody row's first cell is `th[scope=row]`.
     Add it to resnet Tables 1 and 3.
 - **Done when:**
   - The fast suite passes, with a test that a header band emits `id` and `headers`.
   - `grep -c 'tabindex="0"'` on budget chunks is 0 after `bun run docs:build budget-appendix`.
     This build is long, so run it in the background, or check `fw9` instead and note it.
   - `bun run a11y resnet` reports zero violations.
-  - Golden `-k resnet` has no FAIL.
+  - Page checks `-k resnet` has no FAIL.
 
 ### L7: #22, #24, #28, Publication 17 and NACA headings (M)
 - **Owns:** `src/reflow/analyze/layout.py` (heading functions: `_heading_style`,
   `heading_decision`, `_is_index_letter`, `heading_levels`, `fix_heading_levels`,
   `join_wrapped_headings`, `_is_centred_caps`, plus `break_reason`/`make_blocks` for the CALLOUT
   interleave only), `tests/test_headings.py`, `tests/test_trace.py`,
-  `tests/golden/pages/p17-94.json`, `p17-130.json`, `p17-138.json`, `naca-2.json`.
+  `tests/pages/specs/p17-94.json`, `p17-130.json`, `p17-138.json`, `naca-2.json`.
 - **Do:** one fix per issue, each with a unit test and the xfail removed.
   - **#24 index letters:** a heading that `_is_index_letter` accepts on an index page gets the
     level of the nearest preceding "Index" heading plus 1, capped at 3, in `fix_heading_levels`.
@@ -331,8 +331,8 @@ Counts: a 39 · b 13 · c 11 · d 8 · x 3 (74 issues).
     `naca-2.json`. Then extend `_is_centred_caps` or add a rule for a numbered all-caps line at
     body size that starts a block.
 - **Done when:**
-  - Golden `-k "p17 or naca"`: the five named xfails pass, with no new FAIL.
-  - The full golden suite has no FAIL; the fast suite passes.
+  - Page checks `-k "p17 or naca"`: the five named xfails pass, with no new FAIL.
+  - The full page-check suite has no FAIL; the fast suite passes.
   - Any fix that misses its time-box keeps its xfail, with an updated reason.
 
 ### L13: #48, #63, #64, web data layer on the sidecars (L)
@@ -365,7 +365,7 @@ Counts: a 39 · b 13 · c 11 · d 8 · x 3 (74 issues).
 ### L9: #39, #30, FRCP chained legal labels and Publication 17 worksheet values (L)
 - **Owns:** `src/reflow/analyze/layout.py` (`marker_of`, `_resolve_romans`, `_list_items`,
   `_join_legal_wraps`, `_nest_items`, `worksheet_rows`, `_lettered_sub_lines`, `_label_runs`),
-  `tests/test_layout.py`, `tests/golden/pages/frcp-2025-20.json`, a new `frcp-2025-<N>.json`, `p17-65.json`.
+  `tests/test_layout.py`, `tests/pages/specs/frcp-2025-20.json`, a new `frcp-2025-<N>.json`, `p17-65.json`.
 - **Do:**
   - **#39:** follow U30 (`phase-next-plan.md:860-874`).
     - `marker_of` returns a chain for `(a)(1)` or `(A)(i)`; a chained item opens the outer item
@@ -377,8 +377,8 @@ Counts: a 39 · b 13 · c 11 · d 8 · x 3 (74 issues).
   - Do #39 first. Time-box #30 to one day; if still blocked, keep the xfail with a new reason.
 - **Done when:**
   - The frcp count drops from about 50 to under 10.
-  - Golden `-k "frcp or p17 or irs-w4"` has no FAIL, with the new assertions passing.
-  - The full golden suite has no FAIL; the fast suite passes.
+  - Page checks `-k "frcp or p17 or irs-w4"` has no FAIL, with the new assertions passing.
+  - The full page-check suite has no FAIL; the fast suite passes.
 
 ### L14: #70, browser verification of #5, #11, #13 (S)
 - **Owns (fixes only if a check fails):** `web/src/reflow/react/DocumentViewer.tsx`,
@@ -394,11 +394,11 @@ Counts: a 39 · b 13 · c 11 · d 8 · x 3 (74 issues).
   Every failure has a fix commit and a re-check. Issue comments are left to the human (Q4).
 
 ### L15: #42, calibration test and weight tuning (L)
-- **Owns:** `tests/golden/test_calibration.py` (new; marked `golden` and `slow`),
+- **Owns:** `tests/pages/test_calibration.py` (new; marked `pages` and `slow`),
   `src/reflow/analyze/confidence.py` (`CODES` weights, `ROLE_THRESHOLD`, `DEFAULT_THRESHOLD` only),
   `src/reflow/analyze/table_evidence.py` (thresholds only), `docs/handoff/design/calibration.md`.
 - **Do:** follow U24 (`phase-next-plan.md:752-769`) without clause (b). Order disagreement needs #58,
-  which is out of scope. Reuse `tests/golden/corpus.py` and join each spec's xfail pages with that
+  which is out of scope. Reuse `tests/pages/corpus.py` and join each spec's xfail pages with that
   document's `review.json`. Assert:
   1. at least 80% of xfail pages carry at least one review item on that page;
   2. `budget-appendix` and `p17` each have at least 20 items;
@@ -406,10 +406,10 @@ Counts: a 39 · b 13 · c 11 · d 8 · x 3 (74 issues).
   Tune only the weights and thresholds. **Stop rule:** if 1 can't be reached without new detectors,
   set the test's floor to the measured share, document the gap per page in `calibration.md`, and stop.
 - **Done when:**
-  - `pytest -o pythonpath=src -m golden tests/golden/test_calibration.py` passes.
+  - `pytest -o pythonpath=src -m pages tests/pages/test_calibration.py` passes.
   - `test_code_registry_is_well_formed` passes.
   - The before/after table is in `calibration.md`.
-  - The full golden suite has no FAIL.
+  - The full page-check suite has no FAIL.
 
 ## 4. Batches (no shared owned file inside a batch; merge in the listed order)
 
@@ -423,7 +423,7 @@ Counts: a 39 · b 13 · c 11 · d 8 · x 3 (74 issues).
 
 `layout.py` units (L8 → L7 → L9) are serialized one per batch. `html.py` passes from L5 (batch 1)
 to L12 (batch 2). `viewer.js` passes L5 → L12 → L14. `DocumentViewer.tsx` passes L12 → L14.
-`tests/golden/checks.py` passes L2 → L12. `naca-2.json` passes L11 → L7. Golden page files not
+`tests/pages/checks.py` passes L2 → L12. `naca-2.json` passes L11 → L7. Page check files not
 owned by a unit are edited only by the integration step, and only to remove markers.
 
 ## 5. Risks and open questions (the default applies until the human answers)
@@ -437,14 +437,14 @@ owned by a unit are edited only by the integration step, and only to remove mark
 - **R3 L4 `cn` replacement can change class merging.** *Default:* only after the prefetch and CSS
   trims; screenshots required. If 200 KB stays out of reach, lower the budget to the measured value
   and leave #74 open with the numbers.
-- **R4 Golden cost.** Each worktree's golden cache starts cold (about 9 min in full), and budget and
+- **R4 Page checks cost.** Each worktree's page checks cache starts cold (about 9 min in full), and budget and
   maricopa conversions are long. *Default:* units run `-k` subsets while they iterate and one full
   run before reporting. The parent runs the full suite at each integration.
 - **R5 #69 placement.** A heading inside every `.pg` in `render/html.py` would change heading counts
-  and the outline in every golden spec and in the standalone transcript. *Default:* the inspector's
+  and the outline in every page-check spec and in the standalone transcript. *Default:* the inspector's
   `TranscriptPanel` only (L3). Revisit after #59 adds sections.
 - **R6 L5 page-1 title adds text** to page 1 of every document, which could re-anchor
-  `contains_in_order`. *Default:* keep `<p class="title">`; any golden FAIL caused by it is fixed in
+  `contains_in_order`. *Default:* keep `<p class="title">`; any page checks FAIL caused by it is fixed in
   the spec only when the image shows the title there.
 - **R7 L13 `build-docs` and `uv`.** The stale `uv.lock` (#71) can make `uv run` try to sync.
   *Default:* `uv run --frozen`, or `.venv/bin/reflow` when the venv exists.

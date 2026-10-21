@@ -177,7 +177,7 @@ def test_every_leading_header_row_is_in_thead(tmp_path):
 
 def test_header_band_ids_and_relationships_reach_the_html(tmp_path):
     from reflow.analyze.row_headers import apply
-    from golden.checks import parse_html
+    from pages.checks import parse_html
 
     def cell(role, text, **attrs):
         return Node(role, page=1, text=text, attrs=attrs)
@@ -205,7 +205,7 @@ def test_header_band_ids_and_relationships_reach_the_html(tmp_path):
 
 
 def test_table_header_attributes_are_escaped(tmp_path):
-    from golden.checks import parse_html
+    from pages.checks import parse_html
 
     table = Node(Role.TABLE, page=1, children=[Node(Role.TR, page=1, children=[
         Node(Role.TH, page=1, text="Name", attrs={"id": 'header"<&'}),

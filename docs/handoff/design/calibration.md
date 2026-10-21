@@ -1,8 +1,8 @@
 # Review-queue calibration (#42, L15)
 
-`tests/golden/test_calibration.py` (marked `golden` and `slow`) joins every golden spec's xfail
+`tests/pages/test_calibration.py` (marked `pages` and `slow`) joins every page-check spec's xfail
 pages with that document's `review.json`. Run it with
-`pytest -o pythonpath=src -m golden tests/golden/test_calibration.py`.
+`pytest -o pythonpath=src -m pages tests/pages/test_calibration.py`.
 
 ## What it asserts
 

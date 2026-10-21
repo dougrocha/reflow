@@ -1,9 +1,9 @@
-"""Assertion checks for golden pages.
+"""Assertion checks for page checks.
 
-A golden page is a converted page of HTML (the `<div class="pg" data-page=N>` element
+A page check is a converted page of HTML (the `<div class="pg" data-page=N>` element
 written by reflow) plus the page's text layer from the PDF. Checks are deliberately
 about structure and words, never about exact markup, so a legitimate improvement only
-breaks the goldens that describe what was wrong before.
+breaks the page checks that describe what was wrong before.
 
 Stdlib only: the HTML is parsed with html.parser into a small tree of Node objects.
 """

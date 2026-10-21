@@ -1,4 +1,4 @@
-"""Golden-page regression tests: run with `uv run pytest -m golden`.
+"""Page-check regression tests: run with `uv run pytest -m pages`.
 
 Each spec in pages/*.json becomes one test per assertion, so `-k fw9-1` runs one page and
 `-k fw9` converts only fw9.pdf. Assertions marked "xfail" are strict: when a fix makes one
@@ -14,7 +14,7 @@ import pytest
 from checks import CheckFailed, run_check
 from corpus import Corpus, load_specs, source_text
 
-pytestmark = pytest.mark.golden
+pytestmark = pytest.mark.pages
 
 SPECS = {s.id: s for s in load_specs()}
 
@@ -39,7 +39,7 @@ def corpus(request: pytest.FixtureRequest) -> Corpus:
     # In quick mode only the tested pages (and their neighbours) of long documents are converted.
     needed: dict[str, set[int]] = {}
     for item in request.session.items:
-        if getattr(item, "originalname", None) == "test_golden" and hasattr(item, "callspec"):
+        if getattr(item, "originalname", None) == "test_page" and hasattr(item, "callspec"):
             spec = SPECS[item.callspec.params["spec_id"]]
             needed.setdefault(spec.doc, set()).add(spec.page)
     c.prepare(needed, pages=needed)
@@ -47,7 +47,7 @@ def corpus(request: pytest.FixtureRequest) -> Corpus:
 
 
 @pytest.mark.parametrize("spec_id,index", list(_params()))
-def test_golden(corpus: Corpus, spec_id: str, index: int) -> None:
+def test_page(corpus: Corpus, spec_id: str, index: int) -> None:
     spec = SPECS[spec_id]
     a = spec.assertions[index]
     doc = corpus.doc(spec.doc)

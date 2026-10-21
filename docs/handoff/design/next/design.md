@@ -19,7 +19,7 @@ how figures are named, which files are written, and the summary dict's shape. Ni
 `row_headers`, `make_manifest(version=)`, `TagWitness` pool) must be threaded into it, and six
 wave-2 units (U20, U21, U22, U33 and two web asks) each want one more line in it. Constraints
 that shape the answer: `convert(pdf, out, **kw)` is called with keyword options from `cli.py`,
-`tests/golden/corpus.py`, `test_convert.py`, `test_forms_layout.py` and `test_parallel.py`;
+`tests/pages/corpus.py`, `test_convert.py`, `test_forms_layout.py` and `test_parallel.py`;
 `convert_many` runs documents on threads of one process over one shared process pool, with
 `PDFIUM_LOCK` around every pdfium use in the parent; `render_html` writes `review.json` by calling
 `confidence.apply` itself (`html.py:547-550, 613`); `review.items` requires `apply` to have run;
@@ -590,7 +590,7 @@ without a cycle only while `render.language` imports the model alone: keep it so
 
 U18a: create `run.py`, move today's `_convert` body into `prepare`/`build`/`witness`/`finish`/
 `describe`/`publish` with no behaviour change beyond the four one-line wirings (sidecars, digest,
-row headers, review from the ledger), make the fast suite and golden `-k "fw9 or resnet or p17"`
+row headers, review from the ledger), make the fast suite and page checks `-k "fw9 or resnet or p17"`
 pass identically, and merge so U18b, U18c and wave 2 can start in their own worktrees.
 
 
