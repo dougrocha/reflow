@@ -134,6 +134,20 @@ class Block:
     # text and box do not change once blocks exist (layout.analyze fixes PUA bullets first).
     _memo: dict = field(default_factory=dict, init=False, repr=False, compare=False)
 
+    def __getstate__(self) -> dict:
+        """The memo travels as plain values (its keys are ids, which mean nothing in another
+        process); entries that are stale are left behind."""
+        state = self.__dict__.copy()
+        key = (self.label, tuple(map(id, self.lines)))
+        state["_memo"] = {name: hit[1] for name, hit in self._memo.items() if hit[0] == key}
+        return state
+
+    def __setstate__(self, state: dict) -> None:
+        memo = state.pop("_memo", {})
+        self.__dict__.update(state)
+        key = (self.label, tuple(map(id, self.lines)))
+        self._memo = {name: (key, value) for name, value in memo.items()}
+
     def _cached(self, name: str, compute):
         key = (self.label, tuple(map(id, self.lines)))
         hit = self._memo.get(name)

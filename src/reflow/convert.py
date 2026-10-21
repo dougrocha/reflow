@@ -24,6 +24,7 @@ from reflow.analyze import (
     label_assist,
     order_evidence,
     page_integrity,
+    prefetch,
     review,
     structure,
 )
@@ -60,22 +61,29 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
     output.check_replaceable(out_dir)
     with output.staged(out_dir) as stage, workers_for(executor, jobs) as workers:
         run = ingest.prepare(pdf, stage, opts, workers, progress=on_progress)
-        backbone = engine.build(run)                # root.children; lines, tables, trace, routing
-        evidence.witness(run, backbone)             # the title (U20: witnesses → facts and fills)
-        order_evidence.apply(                       # pages whose tag-tree or Docling order disagrees (#58)
-            run, docling=backbone.routing.docling if backbone.routing else ())
-        structure.finish(run, backbone)             # structure facts, row headers, labels, ids
-        if opts.assist_labels:                      # opt-in, remote: which caption labels a field
-            label_assist.run_pass(run, label_provider or label_assist.make_provider(
-                opts.assist_labels_provider, opts.assist_labels_model))
-        if opts.assist != "none":
-            assist.transcribe(run, provider)
-        figures = enrich.describe(run, provider)    # figure crops + alt text
-        with run.workers.pdfium:
-            page_integrity.flag_empty(run.doc, run.working)
-            page_integrity.flag_scanned_ink(run.doc, run.working, backbone.pages)
-        items = review.queue(run.doc)               # confidence.apply, then the review items
-        site = output.publish(run, backbone, figures.files, items)   # every derived file
+        try:
+            backbone = engine.build(run)                # root.children; lines, tables, trace, routing
+            output.start_page_images(run)               # on the pool, while the serial passes run
+            prefetch.finish(run)                        # the pages the evidence reads, parsed on the pool
+            evidence.witness(run, backbone)             # the title (U20: witnesses → facts and fills)
+            order_evidence.apply(                       # pages whose tag-tree or Docling order disagrees (#58)
+                run, docling=backbone.routing.docling if backbone.routing else ())
+            structure.finish(run, backbone)             # structure facts, row headers, labels, ids
+            if opts.assist_labels:                      # opt-in, remote: which caption labels a field
+                label_assist.run_pass(run, label_provider or label_assist.make_provider(
+                    opts.assist_labels_provider, opts.assist_labels_model))
+            if opts.assist != "none":
+                assist.transcribe(run, provider)
+            figures = enrich.describe(run, provider)    # figure crops + alt text
+            with run.workers.pdfium:
+                page_integrity.flag_empty(run.doc, run.working)
+                page_integrity.flag_scanned_ink(run.doc, run.working, backbone.pages)
+            items = review.queue(run.doc)               # confidence.apply, then the review items
+            site = output.publish(run, backbone, figures.files, items)   # every derived file
+        finally:                                        # a failed run leaves nothing writing into the stage
+            if (images := run.cache.pop("page_images", None)) is not None:
+                images.cancel()
+            prefetch.abandon(run)
     return Summary.of(run, backbone, figures, items, site)
 
 
