@@ -26,7 +26,7 @@ from reflow.model import BBox
 # The saved pages depend on this module and what it imports, nothing else.
 CACHE_ENTRIES = ("reflow.extract.pagecontent",)
 PAGES_PER_WORKER = 12        # a pool made here costs a process start per worker
-PAGES_PER_POOL_WORKER = 2    # the conversion's pool is running already
+PAGES_PER_POOL_WORKER = 4    # the conversion's pool is running already
 MAX_WORKERS = 8
 
 type Word = tuple[str, float, float, float, float]   # text, x0, x1, top, bottom
@@ -102,7 +102,8 @@ def read_contents(pdf: Path, numbers: list[int], jobs: int | None,
                   executor: Executor | None = None, words: bool = False):
     """(page, content) for each page in `numbers`, in order: parsed serially, on the caller's
     `executor`, or on a spawn pool made here when there is none."""
-    per_worker = PAGES_PER_POOL_WORKER if executor is not None else PAGES_PER_WORKER
+    per_worker = min(PAGES_PER_WORKER, PAGES_PER_POOL_WORKER) if executor is not None \
+        else PAGES_PER_WORKER
     workers = min(jobs if jobs else MAX_WORKERS, MAX_WORKERS, os.cpu_count() or 1,
                   -(-len(numbers) // per_worker))
     if workers <= 1:
