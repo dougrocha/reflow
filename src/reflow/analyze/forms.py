@@ -37,6 +37,7 @@ GROUP_ROW_GAP = 24.0  # × box width: same-row checkboxes group when no further 
 MAX_CELL_LABEL = 100  # a cell's text is a label up to this long; more is a paragraph
 MAX_LEFT_LABEL = 80  # a longer line to the left is a sentence about the row, not a label
 BELOW_GAP = 14  # a caption printed under its field sits this close (pt)
+BELOW_OVERLAP = 3  # the caption may start this far inside the field box (a rule drawn as the box edge)
 MAX_ARIA = 160  # a tooltip longer than this is a paragraph, not a name
 OPTION_MARKER = re.compile(r"[\uf000-\uf8ff•◦▪▫●○■□‣⁃➢✓◆❖➔⇨]")
 
@@ -330,10 +331,12 @@ class _Planner:
                               for v in self.widgets)]
         if beside:
             return Claim([max(beside, key=lambda line: line.x1)], "nearby")
+        if run := self._run_label(w):
+            return run
         # Forms that print the caption under a rule ("Print first and last name"): the nearest
         # line just below, starting within the field's width.
         below = [line for line in self.lines if not line.rotated
-                 and 0 <= line.top - w.bbox[3] <= BELOW_GAP
+                 and -BELOW_OVERLAP <= line.top - w.bbox[3] <= BELOW_GAP
                  and w.bbox[0] - 6 <= line.x0 and line.x1 <= w.bbox[2] + 6
                  and w.kind in ("text", "combo", "list")
                  and any(c.isalpha() for c in line.text)
@@ -344,6 +347,36 @@ class _Planner:
         if below:
             return Claim([min(below, key=lambda line: line.top)], "nearby")
         return None
+
+    def _run_label(self, w: Widget) -> Claim | None:
+        """The second and later boxes of one row of text boxes (month / day / year) are named
+        by the row's caption and their place in it: "Fecha de nacimiento: 2/3". The caption is
+        read where it is printed, left of the first box; it stays in the page as text."""
+        if w.kind not in ("text", "combo"):
+            return None
+        cell = self.place[w.index]
+        row = sorted((v for v in self.widgets if v.kind in ("text", "combo")
+                      and self.place[v.index] == cell
+                      and abs(_centre(v.bbox)[1] - _centre(w.bbox)[1]) <= 3),
+                     key=lambda v: v.bbox[0])
+        at = row.index(w)
+        first = at
+        while first > 0 and row[first].bbox[0] - row[first - 1].bbox[2] <= LEFT_GAP:
+            first -= 1
+        if first == at:
+            return None
+        last = at
+        while last + 1 < len(row) and row[last + 1].bbox[0] - row[last].bbox[2] <= LEFT_GAP:
+            last += 1
+        head = row[first]
+        beside = [line for line in self.lines if not line.rotated and self._row(head, line)
+                  and line.x1 <= head.bbox[0] + 1 and head.bbox[0] - line.x1 <= LEFT_GAP * 2
+                  and any(c.isalpha() for c in line.text)
+                  and _cell_at(self.tables, _centre(line.bbox)) == cell]
+        if not beside:
+            return None
+        caption = norm(max(beside, key=lambda line: line.x1).text)
+        return Claim([], "nearby", f"{caption} {at - first + 1}/{last - first + 1}")
 
     # -- groups ---------------------------------------------------------------------------
 

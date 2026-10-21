@@ -37,6 +37,8 @@ type Props = {
   onClose?: () => void;
   /** id for the dialog's accessible name. Only used in dialog mode. */
   titleId?: string;
+  /** The document's display title, for the pages region's name. The manifest's title is the file name when the PDF has none. */
+  documentTitle?: string;
   /** Page to jump to once the document has loaded (the /view page's ?page=N). */
   initialPage?: number;
   /** Called when the page at the reading line changes. */
@@ -108,7 +110,7 @@ function estimateCardHeight(page: ManifestPage, mode: ViewMode, contentWidth: nu
   return Math.max(m.minPx, Math.round(px));
 }
 
-export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChange, pageSourceUrl }: Props) {
+export function DocumentViewer({ base, onClose, titleId, documentTitle, initialPage, onPageChange, pageSourceUrl }: Props) {
   const doc = useReflowDocument(base);
   const { manifest, error, pages, chunkStates, ensurePage, retryChunk, readChunk, loadAll, mode, setMode } = doc;
   const fallbackId = useId();
@@ -701,7 +703,7 @@ export function DocumentViewer({ base, onClose, titleId, initialPage, onPageChan
         {/* relative: the sr-only labels inside must not escape this scroller (that would scroll the window). */}
         {/* A scrollable region must be reachable by keyboard even when no page in it holds a
             focusable element (axe scrollable-region-focusable): tabIndex 0, named as a region. */}
-        <div ref={scroller} tabIndex={0} role="region" aria-label={manifest ? `Pages of ${manifest.title}` : "Document pages"}
+        <div ref={scroller} tabIndex={0} role="region" aria-label={manifest ? `Pages of ${documentTitle || manifest.title}` : "Document pages"}
              onInput={onTyped} onChange={onTyped}
              className="relative flex min-h-0 flex-col gap-6 overflow-y-auto bg-muted/40 px-2 pt-4 pb-16 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:px-4 lg:px-8">
           {!manifest && <p aria-busy="true" className="p-8 text-muted-foreground">Loading document…</p>}

@@ -260,6 +260,15 @@ def status(node: Node) -> str:
 PAGE_LINK = re.compile("\x00p(\\d+)(?::([^\x00]*))?\x00")
 
 
+FIELD_RUN_GAP = 36.0  # boxes this close on one row are one row of a date or a number (pt)
+
+
+def _same_row_run(a: Node, b: Node) -> bool:
+    """b is a text box right after a on the same printed row."""
+    return (abs((a.bbox[1] + a.bbox[3]) / 2 - (b.bbox[1] + b.bbox[3]) / 2) <= 3
+            and -1 <= b.bbox[0] - a.bbox[2] <= FIELD_RUN_GAP)
+
+
 class NodeRenderer:
     def __init__(self, figures: dict[str, tuple[str, int, int]], labels: dict[int, str],
                  page_of_label: dict[str, int] | None = None, rtl_document: bool = False,
@@ -329,7 +338,7 @@ class NodeRenderer:
             return (f'<h{n} id="{anchor(node)}"{self._lang_dir(node.text or "")} '
                     f'data-node="{escape(node.id)}">{text}{status(node)}</h{n}>')
         if role == Role.SECTION:
-            return self.section(node.children[0], "".join(self.render(c) for c in node.children))
+            return self.section(node.children[0], self._cell_fields(node.children))
         if role == Role.LIST:
             return self._list(node)
         if role == Role.FIGURE:
@@ -440,8 +449,8 @@ class NodeRenderer:
                 cell_id = f' id="{escape(c.attrs["id"])}"' if c.attrs.get("id") else ""
                 headers = (f' headers="{escape(" ".join(c.attrs["headers"]))}"'
                            if c.attrs.get("headers") else "")
-                fields = "".join(self.render(f) for f in c.children
-                                 if f.role in (Role.FIELD, Role.GROUP))
+                fields = self._cell_fields([f for f in c.children
+                                            if f.role in (Role.FIELD, Role.GROUP)])
                 out.append(f"<{tag}{scope}{span}{cell_id}{headers}>{inline(c)}{fields}</{tag}>")
             return f"<tr>{''.join(out)}</tr>"
 
@@ -467,6 +476,54 @@ class NodeRenderer:
         what = {"checkbox": "Checkbox", "radio": "Option"}.get(kind, "Form field")
         return f"{what} on page {self.labels.get(node.page or 0, node.page)}"
 
+    def _cell_fields(self, fields: list, other=None) -> str:
+        """Controls in reading order. Text boxes printed side by side (month / day / year) stay
+        on one row; everything else stacks. `other` renders what is not a control."""
+        other = other or self.render
+
+        def box(f) -> bool:
+            return (isinstance(f, Node) and f.role == Role.FIELD
+                    and f.attrs.get("kind") in ("text", "combo") and bool(f.bbox))
+
+        out, run = [], []
+
+        def flush() -> None:
+            if len(run) > 1:
+                out.append('<div class="field-row">' + "".join(self.render(f) for f in run) + "</div>")
+            else:
+                out.extend(self.render(f) for f in run)
+            run.clear()
+
+        for f in fields:
+            if box(f) and run and _same_row_run(run[-1], f):
+                run.append(f)
+                continue
+            flush()
+            if box(f):
+                run.append(f)
+            else:
+                out.append(other(f))
+        flush()
+        return "".join(out)
+
+    def _prefers_caption(self, node: Node) -> bool:
+        """A field of a non-English document whose tooltip is English but whose printed caption
+        is bound to it: the reader hears the caption, not a translation of the form's source."""
+        a = node.attrs
+        if a.get("label") != "tooltip" or not node.text or not a.get("aria"):
+            return False
+        if self.doc_lang.split("-", 1)[0].lower() == "en":
+            return False
+        caption = detect_latin_language([node.text], min_stopwords=1)
+        tooltip = detect_latin_language([a["aria"]], min_stopwords=1)
+        if caption == "en" or tooltip not in (None, "en"):
+            return False
+        # Short names ("Patient Name") have no function words to detect, so a tooltip that
+        # shares no word with the caption is taken for a translation of it, not the same words.
+        def words(text: str) -> set[str]:
+            return {w for w in re.findall(r"[^\W\d_]{3,}", text.lower())}
+        return not words(a["aria"]) & words(node.text)
+
     def _field(self, node: Node) -> str:
         """A form control and its label. Typing is for reading along only: nothing is submitted
         (there is no <form>), and ids are the page and annotation index, unique per document."""
@@ -481,12 +538,14 @@ class NodeRenderer:
             if kind in ("checkbox", "radio") and a.get("export"):
                 attrs.append(f'data-pdf-value="{escape(str(a["export"]))}"')
         name = a.get("aria") or ("" if node.text else self._field_name(node))
+        if self._prefers_caption(node):
+            name = ""   # the <label> names it; the English tooltip stays as its title
         if name:
             attrs.append(f'aria-label="{escape(name)}"')
         if a.get("label") == "assist":
             attrs.append('data-label-source="assist"')   # an AI answer, not a rule's
         tip = a.get("tooltip")
-        if tip and tip != a.get("aria"):
+        if tip and tip != name:
             attrs.append(f'title="{escape(tip)}"')
         if a.get("required"):
             attrs.append("required")
@@ -601,14 +660,13 @@ def leaves(items: list[Node | Slice]) -> Iterator[Node]:
 
 
 def _items_html(items: list[Node | Slice], r: NodeRenderer) -> str:
-    out = []
-    for item in items:
+    def one(item: Node | Slice) -> str:
         if isinstance(item, Slice):
             heading = item.items[0] if item.items[0] is item.section.children[0] else None
-            out.append(r.section(heading, _items_html(item.items, r)))
-        else:
-            out.append(r.render(item))
-    return "".join(out)
+            return r.section(heading, _items_html(item.items, r))
+        return r.render(item)
+
+    return r._cell_fields(items, one)
 
 
 def _page_html(number: int, label: str, items: list[Node | Slice], r: NodeRenderer,
