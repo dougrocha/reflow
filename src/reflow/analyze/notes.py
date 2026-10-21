@@ -22,6 +22,7 @@ from __future__ import annotations
 import re
 from statistics import median
 
+from reflow.analyze import geometry
 from reflow.extract import PageContent
 from reflow.model import Node, Role, Span
 
@@ -141,7 +142,7 @@ def _place(note: Node, marker: str, refs, page: PageContent,
         if not context:
             continue
         inside = [h for h in hosts if _inside(line, h)]
-        for host in sorted(inside, key=_area):
+        for host in sorted(inside, key=lambda n: geometry.area(n.bbox)):
             at = _find_free(host, context + marker, len(context), placed)
             if at is not None:
                 start = at + len(context)
@@ -165,10 +166,6 @@ def _find_free(host: Node, needle: str, tail: int,
         at = text.find(needle, at + 1)
     return None
 
-
-def _area(node: Node) -> float:
-    x0, top, x1, bottom = node.bbox
-    return (x1 - x0) * (bottom - top)
 
 
 def _turn_into_note(note: Node, marker: str) -> None:
