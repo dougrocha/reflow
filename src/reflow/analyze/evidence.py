@@ -114,7 +114,8 @@ def witness(run: Run, backbone: Backbone) -> FusionReport | None:
     doubtful ("title-suspect"). A heading that wins becomes the tree's H1 and the headings
     under it move up a level, as before; a metadata or bookmark title leaves the tree alone.
     TODO(U20): the witness list (tags, links, bookmarks, Docling) and `fuse`."""
-    from reflow.extract.tags import read_bookmarks  # tags imports Claim from this module
+    from reflow.extract.links import LinkWitness  # links imports Claim from this module
+    from reflow.extract.tags import read_bookmarks
 
     doc = run.doc
     bookmarks = read_bookmarks(run.working)   # pikepdf: no pdfium lock
@@ -123,6 +124,9 @@ def witness(run: Run, backbone: Backbone) -> FusionReport | None:
     if choice.origin in ("heading", "docling"):
         promote_title(doc.root.children, choice)
     doc.root.attrs["title"] = choice.text
+    links = LinkWitness.open(run.working)     # annotations → inline spans (U20's fuse will own this)
+    if links is not None:
+        links.attach(doc.root.children)
     doc.root.facts += choice.facts
     doc.root.facts.append(Fact("title", Source.HEURISTIC, f"from the {choice.origin}",
                                {"origin": choice.origin, "score": round(choice.score, 2)}))

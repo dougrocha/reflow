@@ -13,7 +13,10 @@
     {"tables": 0},
     {"figures": 0},
     {"not_heading": ["Plain Network.", "Here x and y are the input and output vectors of the layers considered."]},
-    {"contains_in_order": ["way networks have not demonstrated accuracy gains", "3. Deep Residual Learning", "3.2. Identity Mapping by Shortcuts", "This hypothesis, however, is still an open question.", "3.3. Network Architectures", "Plain Network.", "The total number of weighted layers is 34"]},
-    {"same_block": [["Here x and y are the input and output vectors", "The function F(x, {Wi}) represents the"]]}
+    {"contains_in_order": ["way networks have not demonstrated accuracy gains", "3. Deep Residual Learning", "3.2. Identity Mapping by Shortcuts", "3.3. Network Architectures", "Plain Network.", "The total number of weighted layers is 34"]},
+    {"same_block": [["Here x and y are the input and output vectors", "The function F(x, {Wi}) represents the"]]},
+    {"footnotes": 1},
+    {"noterefs": 1},
+    {"contains": ["This hypothesis, however, is still an open question. See [28]."]}
   ]
 }

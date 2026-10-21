@@ -439,6 +439,60 @@ def _figures(value, pg, pdf_text):
     _count("figure", "figures")(value, pg, pdf_text)
 
 
+def _fragment(href: str) -> str:
+    return href.partition("#")[2]
+
+
+def _footnotes(value, pg, pdf_text):
+    n = len([a for a in pg.find_all("aside") if a.attrs.get("role") == "doc-footnote"])
+    if n != int(value):
+        _fail(f"{n} footnotes (role=doc-footnote) on the page, expected {value}")
+
+
+def _noterefs(value, pg, pdf_text):
+    """`value` references (role=doc-noteref), each pointing at a footnote on the page whose
+    backlink points back at it."""
+    refs = [a for a in pg.find_all("a") if a.attrs.get("role") == "doc-noteref"]
+    if len(refs) != int(value):
+        _fail(f"{len(refs)} note references (role=doc-noteref) on the page, expected {value}")
+    ids = [n.attrs["id"] for n in pg.walk() if n.attrs.get("id")]
+    dupes = sorted({i for i in ids if ids.count(i) > 1})
+    if dupes:
+        _fail(f"duplicate ids on the page: {dupes}")
+    notes = {a.attrs.get("id"): a for a in pg.find_all("aside")
+             if a.attrs.get("role") == "doc-footnote"}
+    for ref in refs:
+        note = notes.get(_fragment(ref.attrs.get("href", "")))
+        if note is None:
+            _fail(f"note reference {text_of(ref)!r} points at no footnote on the page")
+        back = [a for a in note.find_all("a") if a.attrs.get("role") == "doc-backlink"]
+        if not any(_fragment(a.attrs.get("href", "")) == ref.attrs.get("id") for a in back):
+            _fail(f"footnote {text_of(note)[:40]!r} has no backlink to its reference")
+
+
+def _links(values, pg, pdf_text):
+    """Each entry names a link on the page: an <a> whose text is `text` (after normalising)
+    and whose href is `href` exactly, points at page `page` (a chunk file's "#pN"), or, with
+    `"internal": true`, points at some page of the document. Use `internal` where the page
+    number depends on the conversion: a --quick excerpt renumbers the pages it keeps."""
+    anchors = [(text_of(a), a.attrs.get("href", "")) for a in pg.find_all("a")]
+    for want in values:
+        text = norm(want["text"])
+        if want.get("internal"):
+            hits = [h for t, h in anchors if t == text and re.search(r"#p\d+$", h)]
+            target = "a page of the document"
+        elif "page" in want:
+            target = f"#p{want['page']}"
+            hits = [h for t, h in anchors if t == text and h.endswith(target)]
+            target = f"page {want['page']}"
+        else:
+            target = want["href"]
+            hits = [h for t, h in anchors if t == text and h == target]
+        if not hits:
+            seen = [h for t, h in anchors if t == text]
+            _fail(f"no link {text!r} to {target}" + (f" (it goes to {seen})" if seen else ""))
+
+
 def _controls(pg: Node) -> dict[str, int]:
     """Form controls on the page by kind: text (inputs and textareas), select, checkbox, radio."""
     counts = {"text": 0, "select": 0, "checkbox": 0, "radio": 0}
@@ -532,4 +586,7 @@ CHECKS: dict[str, Callable] = {
     "field_group": _field_group,
     "labelled_once": _labelled_once,
     "tables": _count("table", "tables"),
+    "footnotes": _footnotes,
+    "noterefs": _noterefs,
+    "links": _links,
 }

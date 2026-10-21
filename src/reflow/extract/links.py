@@ -12,7 +12,7 @@ in fuse because only the tree knows the anchors); /GoToR, /Launch, /JavaScript â
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -22,7 +22,7 @@ from pikepdf import Name
 
 from reflow.analyze.evidence import Claim, PageClaims
 from reflow.extract.objects import displayed
-from reflow.model import BBox, Source
+from reflow.model import BBox, Node, Role, Source, Span
 
 ANCHOR_TOLERANCE = 24.0  # points
 
@@ -219,6 +219,10 @@ class LinkWitness:
     def pages(self) -> set[int]:
         return set(self._links)
 
+    def attach(self, nodes: list[Node]) -> int:
+        """Put the links on the tree as Spans; see attach_links."""
+        return attach_links(nodes, self._links)
+
     def claims(self, page: int) -> PageClaims | None:
         links = self._links.get(page)
         if not links:
@@ -243,14 +247,74 @@ def _folded(text: str) -> tuple[str, list[int]]:
     return "".join(chars), origin
 
 
-def offsets_of(words: tuple[str, ...], text: str) -> tuple[int, int] | None:
+def offsets_of(words: tuple[str, ...], text: str,
+               taken: Sequence[Span] = ()) -> tuple[int, int] | None:
     """Where the words sit in `text` as one run (start, end), or None when they don't
-    appear in order. Whitespace and soft hyphens between the words are tolerated."""
+    appear in order. Whitespace and soft hyphens between the words are tolerated. A place
+    that overlaps a span in `taken` is passed over, so a repeated word ("12" twice in a
+    contents line) takes the next free occurrence."""
     needle, _ = _folded("".join(words))
     if not needle:
         return None
     haystack, origin = _folded(text)
     at = haystack.find(needle)
-    if at < 0:
-        return None
-    return origin[at], origin[at + len(needle) - 1] + 1
+    while at >= 0:
+        start, end = origin[at], origin[at + len(needle) - 1] + 1
+        if not any(s.start < end and start < s.end for s in taken):
+            return start, end
+        at = haystack.find(needle, at + 1)
+    return None
+
+
+# Roles whose own text can carry a link (containers such as lists and tables hold none).
+LINK_HOSTS = (Role.P, Role.LI, Role.CAPTION, Role.TD, Role.TH, Role.NOTE,
+              Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6)
+
+
+def attach_links(nodes: list[Node], links: dict[int, list[Link]]) -> int:
+    """Annotate the exact text each link rectangle covers with a Span(kind="link"). The host
+    is the smallest text node whose box holds the rectangle's centre; a table cell has no box
+    of its own, so the cells of the table holding the centre are tried next. The offsets are
+    where the covered words sit in the host's text. A link whose words can't be found in the
+    host (the text was joined or reworded) is dropped, as is one that overlaps a span already
+    there. Each host that gains a span records a "link" Fact. Returns the number of spans
+    added. Page links keep "#p{n}"; the renderer points them at the chunk holding the page."""
+    hosts_on: dict[int, list[Node]] = {}
+    tables_on: dict[int, list[Node]] = {}
+    for top in nodes:
+        for node in top.walk():
+            if node.page not in links or not node.bbox:
+                continue
+            if node.role in LINK_HOSTS and node.text:
+                hosts_on.setdefault(node.page, []).append(node)
+            elif node.role == Role.TABLE:
+                tables_on.setdefault(node.page, []).append(node)
+    added = 0
+    for page, found in links.items():
+        for link in found:
+            cx = (link.bbox[0] + link.bbox[2]) / 2
+            cy = (link.bbox[1] + link.bbox[3]) / 2
+            candidates = sorted((n for n in hosts_on.get(page, []) if _holds(n.bbox, cx, cy)),
+                                key=_area)
+            for table in tables_on.get(page, []):
+                if _holds(table.bbox, cx, cy):
+                    candidates += [c for c in table.walk()
+                                   if c.role in (Role.TD, Role.TH) and c.text and not c.bbox]
+            for host in candidates:
+                at = offsets_of(link.words, host.text or "", host.spans)
+                if at is not None:
+                    host.spans.append(Span(at[0], at[1], "link", link.target))
+                    host.spans.sort(key=lambda s: s.start)
+                    host.fact("link", Source.TAGS, link.target)
+                    added += 1
+                    break
+    return added
+
+
+def _holds(box: BBox, x: float, y: float) -> bool:
+    return box[0] <= x <= box[2] and box[1] <= y <= box[3]
+
+
+def _area(node: Node) -> float:
+    x0, top, x1, bottom = node.bbox
+    return (x1 - x0) * (bottom - top)

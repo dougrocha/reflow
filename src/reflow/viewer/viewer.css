@@ -77,6 +77,8 @@ p, ul, ol { margin-block: 0 .9em; margin-inline: 0; }
 .caption, figcaption { color: var(--muted); font-size: .95rem; }
 .continued { color: var(--muted); font-size: .95rem; font-style: italic; }
 .status { font-weight: 400; font-size: .9em; }
+.footnote { font-size: .9rem; color: var(--muted); margin: .25rem 0; }
+.footnote a[role="doc-backlink"] { margin-inline-end: .35em; }
 figure { margin-block: 1.5rem; margin-inline: 0; }
 .table-wrap { overflow-x: auto; margin-block: 1.5rem; margin-inline: 0; }
 table { border-collapse: collapse; font-size: .95rem; }
