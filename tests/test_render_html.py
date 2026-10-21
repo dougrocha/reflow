@@ -304,8 +304,8 @@ def test_standalone_assets_without_version_keep_bare_urls(tmp_path):
 def test_manifest_gives_each_page_its_transcript_size(tmp_path):
     """"text" holds [characters, blocks, lines] per page: list items and table rows are
     blocks, a paragraph that breaks its lines counts each line, and the H1 title is a paragraph.
-    Artifacts are not printed, and a page with no text is [0, 0, 0]. Characters are kept to one
-    significant digit (18 is 20), blocks and lines to two."""
+    Artifacts are not printed, and a page with no text is [0, 0, 0]. The counts are stored on a
+    geometric scale (_encode_size) and decoded here."""
     table = Node(Role.TABLE, page=3, children=[
         Node(Role.CAPTION, page=3, text="Fees"),
         Node(Role.TR, page=3, children=[Node(Role.TD, page=3, text="ab"),
@@ -322,7 +322,8 @@ def test_manifest_gives_each_page_its_transcript_size(tmp_path):
     ], pages=4)
     render_html(doc, "Annual Report", tmp_path)
     m = json.loads((tmp_path / "manifest.json").read_text())
-    assert m["text"] == [[20, 3, 4], [3, 2, 2], [7, 2, 2], [0, 0, 0]]
+    decoded = [[render._decode_size(k) for k in page] for page in m["text"]]
+    assert decoded == [[18, 3, 4], [3, 2, 2], [7, 2, 2], [0, 0, 0]]
 
 
 def test_manifest_holds_top_level_contents_only_when_large(tmp_path, monkeypatch):
@@ -614,6 +615,21 @@ def test_a_cover_page_chunk_has_no_label_and_no_empty_parentheses(tmp_path, monk
     assert 'Continue reading: pages 2 (Intro)' in index
 
 
-def test_manifest_rounds_the_transcript_sizes_it_only_estimates_with():
-    assert [render._round_sig(n, 1) for n in (0, 9, 18, 1449, 1550)] == [0, 9, 20, 1000, 2000]
-    assert [render._round_sig(n, 2) for n in (7, 99, 104, 1449)] == [7, 99, 100, 1400]
+def test_manifest_text_sizes_are_within_about_five_percent_of_the_counts():
+    worst = 0.0
+    for n in list(range(0, 5000)) + [10 ** 5, 10 ** 6, 3 * 10 ** 7]:
+        back = render._decode_size(render._encode_size(n))
+        if n >= 30:
+            worst = max(worst, abs(back - n) / n)
+        else:
+            assert abs(back - n) <= 1  # small counts are off by at most one
+    assert worst <= 0.053  # 4.9% from the scale, plus integer rounding near 30
+    assert render._decode_size(render._encode_size(1499)) in range(1425, 1575)
+    assert render._encode_size(0) == 0
+
+
+def test_manifest_marks_the_size_encoding(tmp_path):
+    _, _ = write(tmp_path, doc_with([Node(Role.P, page=1, text="Cover")], pages=1))
+    manifest = json.loads((tmp_path / "manifest.json").read_text())
+    assert manifest["textBase"] == render.TEXT_SIZE_BASE
+    assert len(manifest["text"]) == 1

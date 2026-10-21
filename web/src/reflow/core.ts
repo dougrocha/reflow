@@ -145,6 +145,11 @@ export function normalizeManifest(raw: Raw): Manifest {
     const labelOffset = Number(raw.labelOffset ?? 0);
     const hasImages = raw.images !== false;
     // "text" is a parallel array: [characters, blocks, lines] for each page, in page order.
+    // With "textBase" each count is a step k on a geometric scale (count = base^k - 1, within
+    // 5% of the true count); without it (older manifests) the counts are plain numbers.
+    const textBase = Number(raw.textBase);
+    const count = (k: unknown) =>
+      textBase > 1 ? Math.round(Math.pow(textBase, Number(k)) - 1) : Number(k);
     const textSizes = Array.isArray(raw.text) ? (raw.text as unknown[]) : [];
     pages = [];
     for (let n = 1; n <= pageCount; n++) {
@@ -159,7 +164,7 @@ export function normalizeManifest(raw: Raw): Manifest {
         image: hasImages ? defaultImage : null,
         chunk: chunkFor.get(n) ?? "",
         ...(Array.isArray(size)
-          ? { text: { chars: Number(size[0]), blocks: Number(size[1]), lines: Number(size[2]) } }
+          ? { text: { chars: count(size[0]), blocks: count(size[1]), lines: count(size[2]) } }
           : {}),
       });
     }
