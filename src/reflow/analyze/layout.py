@@ -16,6 +16,7 @@ from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from statistics import median
 
+from reflow.analyze import geometry
 from reflow.analyze.forms import FormPlan, place_flow, plan_forms
 from reflow.analyze.text_quality import ocr_noise_reason
 from reflow.extract import SOFT_HYPHEN, Icon, Line, PageContent
@@ -693,8 +694,8 @@ def _is_diagonal(line: Line) -> bool:
 
 def _on_backdrop(line: Line, page: PageContent) -> bool:
     """Whether a line sits on a filled drawing or an image: a label on a banner, not a watermark."""
-    return (any(d.fills and _inside(line.bbox, d.bbox, slack=1) for d in page.drawings)
-            or any(_inside(line.bbox, box, slack=1) for box in page.images))
+    return (any(d.fills and geometry.inside(line.bbox, d.bbox, slack=1) for d in page.drawings)
+            or any(geometry.inside(line.bbox, box, slack=1) for box in page.images))
 
 
 def _watermarks(pages: list[PageContent]) -> dict[int, str]:
@@ -2274,7 +2275,7 @@ def _is_form_label(block: Block, body: float, ruled: Sequence[BBox], blocks: lis
     slack = 1.5 * block.size
     if not (len(block.text.split()) <= 2 and block.size < 1.5 * body):
         return False
-    box = next((box for box in ruled if _inside(block.bbox, box, slack=slack)), None)
+    box = next((box for box in ruled if geometry.inside(block.bbox, box, slack=slack)), None)
     if box is None:
         return False
     idx = next((k for k, b in enumerate(blocks) if b is block), None)
@@ -2398,7 +2399,7 @@ def _is_centred_caps(block: Block, body: float, blocks: list[Block], ruled: Sequ
     # A numbered title ("1. FUNDAMENTAL AND DERIVED UNITS") is set a size under the title of the
     # page, and the body size of a document is the size of its long lines, so it may be smaller.
     floor = body * NUMBERED_CAPS_SCALE if NUMBERED_CAPS.match(block.text.strip()) else body - 0.5
-    if block.size < floor or not block.text.isupper() or any(_inside(block.bbox, box) for box in ruled):
+    if block.size < floor or not block.text.isupper() or any(geometry.inside(block.bbox, box) for box in ruled):
         return False
     x0 = min(b.bbox[0] for b in blocks)
     x1 = max(b.bbox[2] for b in blocks)
@@ -2728,20 +2729,11 @@ def _in_table(line: Line, table: TableData) -> bool:
     """Whether a line is one of the table's cells. A table's box can hold other text (a prose
     line beside a schedule), which stays text; a table with no cell boxes uses its box."""
     if not table.cells:
-        return _inside(line.bbox, table.bbox, slack=2)
+        return geometry.inside(line.bbox, table.bbox, slack=2)
     # A line split into cells (a row code and its label, a row of figures) overlaps them: most of
     # its box is in cells.
-    area = _area(line.bbox)
-    return sum(_overlap(line.bbox, cell) for cell in table.cells) >= 0.5 * area
-
-
-def _inside(inner: BBox, outer: BBox, slack: float = 2.0) -> bool:
-    return (inner[0] >= outer[0] - slack and inner[1] >= outer[1] - slack
-            and inner[2] <= outer[2] + slack and inner[3] <= outer[3] + slack)
-
-
-def _area(b: BBox) -> float:
-    return max(b[2] - b[0], 0) * max(b[3] - b[1], 0)
+    area = geometry.area(line.bbox)
+    return sum(geometry.overlap(line.bbox, cell) for cell in table.cells) >= 0.5 * area
 
 
 # Two images are pieces of one picture when they touch or overlap along a whole side: a collage
@@ -2831,12 +2823,12 @@ def figure_boxes(page: PageContent, lines: list[Line], body: float | None = None
     that move into it, keyed by box. Its caption, notes and source stay in the flow."""
     area = page.width * page.height
     boxes = _join_pieces([b for b in page.images
-                          if MIN_FIGURE_AREA * area <= _area(b)
-                          and (_area(b) < 0.9 * area or page.raster_text.get(b, False))
+                          if MIN_FIGURE_AREA * area <= geometry.area(b)
+                          and (geometry.area(b) < 0.9 * area or page.raster_text.get(b, False))
                           and (b not in page.raster_text or page.raster_text[b])])
     if labels is not None:
         for box in boxes:
-            if any(_overlap(box, region) > 0.5 * _area(box)
+            if any(geometry.overlap(box, region) > 0.5 * geometry.area(box)
                    for region in page.raster_text):
                 labels[box] = []  # its words stay in the transcript beside its pictures
     for b in boxes:
@@ -2848,9 +2840,9 @@ def figure_boxes(page: PageContent, lines: list[Line], body: float | None = None
         # even if the table itself wasn't recognized.
         if d.only_rules or d.paths < MIN_DRAWING_PATHS:
             continue
-        if not MIN_DRAWING_AREA * area <= _area(box) < 0.9 * area:
+        if not MIN_DRAWING_AREA * area <= geometry.area(box) < 0.9 * area:
             continue
-        inside = [l for l in lines if _inside(l.bbox, box, slack=6)]
+        inside = [l for l in lines if geometry.inside(l.bbox, box, slack=6)]
         # A backdrop (prose on a shape, or words on solid fills) is text, not a picture, unless
         # the shape has chart marks: repeated bars, dots, wedges or ticks (see extract.chart_marks).
         prose_backdrop = sum(1 for l in inside if len(l.text.strip()) >= PROSE_CHARS) >= PROSE_LINES
@@ -2858,7 +2850,7 @@ def figure_boxes(page: PageContent, lines: list[Line], body: float | None = None
                           and sum(1 for l in inside if len(l.text.split()) >= 2) >= BACKDROP_WORD_LINES)
         if (prose_backdrop or solid_backdrop) and not d.marks:
             continue  # its text is content and stays text (prose), or a banner (solid fills)
-        if sum(_area(l.bbox) for l in inside) < MAX_DRAWING_TEXT * _area(box):
+        if sum(geometry.area(l.bbox) for l in inside) < MAX_DRAWING_TEXT * geometry.area(box):
             grown = _with_labels(box, lines, body)
             if d.marks:
                 grown = _with_axis_text(grown, lines, [l for l in page.lines if l.rotated], body)
@@ -2911,7 +2903,7 @@ def _chart_labels(box: BBox, lines: Sequence[Line]) -> list[Line]:
     """The lines inside a chart's box that move into the figure as its labels (its axis names,
     category and value labels). The caption, with the title and subtitle set under it, and the
     notes and source, with the lines set against them, stay in the flow (see CAPTION_KEPT)."""
-    inside = sorted((l for l in lines if _inside(l.bbox, box, slack=6)),
+    inside = sorted((l for l in lines if geometry.inside(l.bbox, box, slack=6)),
                     key=lambda l: (l.bbox[1], l.bbox[0]))
     caption = [l for l in inside if CAPTION_KEPT.match(l.text.strip())]
     notes = [l for l in inside if NOTE_KEPT.match(l.text.strip())]
@@ -2962,7 +2954,7 @@ def _with_axis_text(box: BBox, lines: Sequence[Line], rotated: Sequence[Line],
     Only short lines no larger than the body text, in the chart's own columns, so a caption,
     a note or a body paragraph under the chart is never taken in."""
     x0, top, x1, bottom = box
-    held = [l for l in lines if _inside(l.bbox, (x0, top, x1, bottom), slack=6)
+    held = [l for l in lines if geometry.inside(l.bbox, (x0, top, x1, bottom), slack=6)
             and _is_axis_label(l, body)]
     grew = True
     while grew:
@@ -2997,7 +2989,7 @@ def _rotated_labels(box: BBox, rotated: Sequence[Line], body: float | None = Non
     """The rotated lines inside a figure that are its labels: a chart's y-axis title ('error (%)'),
     which reads up or down beside the axis. They are laid out apart from the page's text (see
     _rotated_nodes), so without this they would be running text next to the figure."""
-    return [l for l in rotated if _inside(l.bbox, box, slack=6) and _is_axis_label(l, body)]
+    return [l for l in rotated if geometry.inside(l.bbox, box, slack=6) and _is_axis_label(l, body)]
 
 
 # --- icon legends ------------------------------------------------------------------------
@@ -3224,13 +3216,13 @@ def analyze(pages: list[PageContent],
                 grids.append(t.bbox)
                 chart_grids.setdefault(page.number, []).append({"bbox": list(t.bbox), "why": why})
         lines = [l for l in page.lines if id(l) not in artifacts and not l.rotated
-                 and not any(_inside(l.bbox, t.bbox, slack=2) for t in ruled)]
+                 and not any(geometry.inside(l.bbox, t.bbox, slack=2) for t in ruled)]
         # A table's rules are drawings too; they mustn't become a picture of the table.
         fig_why: dict[BBox, str] = {}
         fig_labels: dict[BBox, list[Line]] = {}
         figures = [f for f in figure_boxes(page, lines, body, fig_why, fig_labels)
                    if fig_labels.get(f) == []
-                   or not any(_overlap(f, t.bbox) > 0.5 * min(_area(f), _area(t.bbox))
+                   or not any(geometry.overlap(f, t.bbox) > 0.5 * min(geometry.area(f), geometry.area(t.bbox))
                               for t in ruled)]
         # Pieces of one figure that share a caption beneath them are one figure (see _figure_groups).
         captions = [l.bbox for l in lines if CAPTION_KEPT.match(l.text.strip())]
@@ -3251,7 +3243,7 @@ def analyze(pages: list[PageContent],
         # The text of a vetoed grid lies in its chart. Whichever route took the chart, its labels
         # move into the figure (as a rescued chart's do), so no text is left only in a picture.
         for f in figures:
-            if f not in fig_labels and any(_overlap(f, g) > 0.5 * min(_area(f), _area(g))
+            if f not in fig_labels and any(geometry.overlap(f, g) > 0.5 * min(geometry.area(f), geometry.area(g))
                                            for g in grids):
                 fig_labels[f] = _chart_labels(f, lines)
         # A chart's rotated axis titles are its labels as well. They join the figure's labels, in
@@ -3272,7 +3264,7 @@ def analyze(pages: list[PageContent],
                   and reasons.get(id(l)) == "rule or icon, no letters or digits"]
         text = [l for l in page.lines if id(l) not in artifacts and not l.rotated] + glyphs
         text = [l for l in text if not any(
-            _inside(l.bbox, f, slack=6) and fig_labels.get(f) != [] for f in figures)]
+            geometry.inside(l.bbox, f, slack=6) and fig_labels.get(f) != [] for f in figures)]
         rules = [d.bbox for d in page.drawings if d.rules]
         page_tables = merge_tables(ruled, aligned_tables(page.number, text, page.width, rules),
                                    text)
@@ -3287,7 +3279,7 @@ def analyze(pages: list[PageContent],
                  or not any(_in_table(l, t) for t in page_tables)]
         figures = [f for f in figures
                    if fig_labels.get(f) == []
-                   or not any(_overlap(f, t.bbox) > 0.5 * min(_area(f), _area(t.bbox))
+                   or not any(geometry.overlap(f, t.bbox) > 0.5 * min(geometry.area(f), geometry.area(t.bbox))
                               for t in page_tables)]
         # Form fields: each is bound to its printed label, placed in its table cell or in the
         # flow, and the labels they take leave the text (see analyze.forms).
@@ -3303,7 +3295,7 @@ def analyze(pages: list[PageContent],
                                   [l for l in page.lines if id(l) in artifacts])
         # Ruled boxes that are not tables: the form areas that labels may sit in (see heading_decision).
         form = [d.bbox for d in page.drawings if d.rules >= MIN_RULED_RULES
-                and not any(_overlap(d.bbox, t.bbox) > 0 for t in page_tables)]
+                and not any(geometry.overlap(d.bbox, t.bbox) > 0 for t in page_tables)]
         blocks = join_wrapped_headings(blocks, body, form)
         if info is not None:
             info.setdefault("pages", {})[page.number] = {
@@ -3352,7 +3344,7 @@ def analyze(pages: list[PageContent],
         page_nodes = _attach_tables(page_nodes, page_tables, plan.cells if plan else None)
         for node in (n for top in page_nodes for n in top.walk()):
             if (node.text or node.role == Role.TABLE) and node.bbox and any(
-                    _inside(node.bbox, region, slack=6) for region in page.raster_text):
+                    geometry.inside(node.bbox, region, slack=6) for region in page.raster_text):
                 node.source = Source.OCR
                 node.confidence = min(node.confidence, 0.35)
                 node.fact("ocr-image-text", Source.OCR, "Text recovered from a text-heavy image")
@@ -3487,7 +3479,7 @@ def merge_context(nodes: list[Node]) -> list[Node]:
 def _leaves_flow(line: Line, figures: Sequence[BBox], labels: dict[BBox, list[Line]]) -> bool:
     """Whether a line's text moves into a figure. A line inside a chart stays in the flow unless
     it is one of the chart's labels, which the figure keeps (see figure_boxes and _attach_figures)."""
-    return any(_inside(line.bbox, f, slack=6)
+    return any(geometry.inside(line.bbox, f, slack=6)
                and (f not in labels or any(line is l for l in labels[f]))
                for f in figures)
 
@@ -3579,10 +3571,6 @@ def table_node(t: TableData, fields: dict[tuple[int, int], list[Node]] | None = 
         if i < len(table.children) and table.children[i].children:
             table.children[i].children[0].children.extend(left)
     return table
-
-
-def _overlap(a: BBox, b: BBox) -> float:
-    return _area((max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])))
 
 
 def _caption_for(fig: BBox, nodes: list[Node], table: bool) -> Node | None:
