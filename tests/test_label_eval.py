@@ -1,8 +1,8 @@
 """The label-assist evaluation harness (scripts/eval_label_assist.py) and its hand-labelled set.
 
 The scripted provider below answers from the labels themselves, so the "assisted" score it
-produces proves the replay plumbing works and nothing about any model. No accuracy figure for a
-real model exists until someone runs the assist with a key and commits its cache."""
+produces proves the replay plumbing works and nothing about any model. The committed
+answers-cache.json holds real answers recorded with the Claude Code CLI provider."""
 
 import importlib.util
 import json
@@ -33,8 +33,14 @@ def test_the_label_set_covers_the_three_forms_and_is_well_formed():
             assert label["caption"] and label["page"] >= 1 and ("name" in label) != ("at" in label)
 
 
-def test_the_committed_cache_holds_no_invented_answers():
-    assert json.loads(ev.CACHE.read_text()) == {}
+def test_the_committed_cache_holds_only_recorded_model_answers():
+    """Real answers from `reflow convert --assist-labels` (carried ai-assist-cache.json)."""
+    cache = json.loads(ev.CACHE.read_text())
+    assert cache
+    for entry in cache.values():
+        assert entry["kind"] == "label" and entry["model"] == la.DEFAULT_MODEL
+        assert entry["prompt_version"] == la.PROMPT_VERSION
+        assert entry["answer"] == "none" or entry["answer"].startswith("c")
 
 
 def test_normalization_and_matching():
@@ -43,7 +49,9 @@ def test_normalization_and_matching():
 
 @needs_fw9
 def test_rules_only_scores_and_empty_cache_reports_assist_as_not_measured(tmp_path):
-    rows = ev.evaluate(cache_path=ev.CACHE, forms={"fw9"}, work=tmp_path)
+    empty = tmp_path / "empty.json"
+    empty.write_text("{}")
+    rows = ev.evaluate(cache_path=empty, forms={"fw9"}, work=tmp_path)
     assert len(rows) == 18 and all(r.found for r in rows)
     assert 0 < sum(r.rules for r in rows) < len(rows)
     assert not any(r.cached for r in rows)
