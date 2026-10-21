@@ -132,6 +132,18 @@ def page_widths(run: Run, page_count: int) -> tuple[int, ...]:
     return widths_for(run.options.page_widths, page_count, run.options.srcset_max_pages)
 
 
+def start_page_images(run: Run) -> None:
+    """Start the page images on the run's pool, if it has one; `publish` collects them. They
+    need only the working PDF, so the pool renders them while the parent does its serial passes."""
+    if not run.options.page_images or run.workers.pool is None:
+        return
+    from reflow.render.pages import start_page_images as start
+    widths = page_widths(run, len(run.doc.pages))
+    run.cache["page_images"] = start(
+        run.working, run.stage / PAGES_DIR, len(run.doc.pages), run.workers.pool,
+        width=widths[0], extra_widths=widths[1:], workers=run.workers.jobs)
+
+
 def publish(run: Run, backbone: Backbone, figures: Figures, items: list[ReviewItem]
             ) -> SiteStats:
     """Write every file derived from the finished Document into run.stage, in one place:
@@ -153,9 +165,13 @@ def publish(run: Run, backbone: Backbone, figures: Figures, items: list[ReviewIt
                 done += k
                 run.progress("Rendering page images", done, len(doc.pages))
 
-            # No pool (jobs=1) renders in this process, as the CLI's --jobs help promises.
-            render_pages(run.working, stage / PAGES_DIR, len(doc.pages), width=widths[0],
-                         extra_widths=widths[1:], on_done=page_done, executor=run.workers.pool, workers=run.workers.jobs)
+            started = run.cache.pop("page_images", None)
+            if started is not None:   # begun by start_page_images, on the pool
+                started.finish(page_done)
+            else:   # no pool (jobs=1) renders in this process, as the CLI's --jobs help promises
+                render_pages(run.working, stage / PAGES_DIR, len(doc.pages), width=widths[0],
+                             extra_widths=widths[1:], on_done=page_done,
+                             executor=run.workers.pool, workers=run.workers.jobs)
         body = doc.to_json(indent=None)
         digest = hashlib.sha256(body.encode("utf-8")).hexdigest()[:12]
         (stage / DOCUMENT_JSON).write_text(body, encoding="utf-8")

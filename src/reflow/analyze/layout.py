@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import Executor
 from dataclasses import dataclass, field, replace
 
@@ -217,7 +217,8 @@ class _Document:
 def analyze(pages: list[PageContent],
             tables: dict[int, list[TableData]] | None = None,
             info: dict | None = None, trace: dict | None = None,
-            executor: Executor | None = None, jobs: int = 1) -> list[Node]:
+            executor: Executor | None = None, jobs: int = 1,
+            on_planning: Callable[[], None] | None = None) -> list[Node]:
     """Turn extracted pages into content nodes in reading order (artifacts included).
     `tables` (from reflow.extract.tables) replaces the text inside each table's box.
     If `info` is given, it's filled with the body size, the heading-style → level map,
@@ -226,13 +227,14 @@ def analyze(pages: list[PageContent],
     given, it's filled with what each step saw: every line of each page, why it was dropped
     if it was, the reading-order split and its gutters, and the figure boxes.
     With an `executor` (a process pool of `jobs` workers) the per-page planning runs there; the
-    nodes are the same as without one (reflow.analyze.pageplan)."""
+    nodes are the same as without one (reflow.analyze.pageplan); `on_planning()` is called once
+    the pages are on the pool (never, when they are planned here)."""
     tables = tables or {}
     pooled = executor if executor is not None and info is None and len(pages) >= pageplan.MIN_PAGES else None
     doc = _prepare(pages, pooled, jobs)
     # First pass: a context per page, so heading styles can be ranked across the document.
     if pooled is not None:
-        contexts = pageplan.plan_pages(pages, tables, doc, trace, pooled, jobs)
+        contexts = pageplan.plan_pages(pages, tables, doc, trace, pooled, jobs, on_planning)
     else:
         contexts = [_plan_page(page, doc, tables.get(page.number, []), info, trace)
                     for page in pages]

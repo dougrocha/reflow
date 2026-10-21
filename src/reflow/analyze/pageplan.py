@@ -18,7 +18,7 @@ from __future__ import annotations
 import io
 import pickle
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import Executor
 
 from reflow.analyze.blocks import wrap_offsets
@@ -149,9 +149,11 @@ def plan_chunk(pages: list[PageContent], tables: dict[int, list[TableData]], bod
 
 
 def plan_pages(pages: list[PageContent], tables: dict[int, list[TableData]], doc,
-               trace: dict | None, executor: Executor, jobs: int) -> list[PageContext]:
+               trace: dict | None, executor: Executor, jobs: int,
+               submitted: Callable[[], None] | None = None) -> list[PageContext]:
     """layout._plan_page for every page, on the pool; `doc` and `trace` come out as they would
-    from the pages planned one after another."""
+    from the pages planned one after another. `submitted()` is called once every chunk is on the
+    pool: work queued then runs behind the planning."""
     ranges = chunk_ranges(len(pages), None, jobs)
     futures = []
     try:
@@ -162,6 +164,8 @@ def plan_pages(pages: list[PageContent], tables: dict[int, list[TableData]], doc
                 {p.number: tables[p.number] for p in chunk if p.number in tables},
                 doc.body, doc.legend, doc.offsets, _reasons_for(chunk, doc.reasons),
                 trace is not None))
+        if submitted is not None:
+            submitted()
         contexts: list[PageContext] = []
         for (a, b), future in zip(ranges, futures):
             chunk = pages[a - 1:b]

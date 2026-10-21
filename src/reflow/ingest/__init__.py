@@ -70,9 +70,10 @@ def prepare(pdf: Path, stage: Path, options: Options, workers: Workers, *,
             report("Reading pages", len(doc.pages), len(doc.pages))
     if doc is None:
         normalize(pdf, working, options.password)
-        with workers.pdfium:
-            doc = ingest(working, options.password, original=pdf,
-                         on_page=lambda d, n: report("Reading pages", d, n))
+        # A long document is read on the pool; otherwise ingest holds pdfium's lock for the read.
+        doc = ingest(working, options.password, original=pdf,
+                     on_page=lambda d, n: report("Reading pages", d, n),
+                     executor=workers.pool, jobs=workers.jobs, lock=workers.pdfium)
         if root is not None:
             stagecache.save_ingest(root, pdf, working, doc)
 

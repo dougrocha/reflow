@@ -12,6 +12,7 @@ in fuse because only the tree knows the anchors); /GoToR, /Launch, /JavaScript â
 
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -71,8 +72,9 @@ def read_links(pdf: Path, pages: list[int] | None = None, *,
         reader = reader or PageReader(pdf, jobs=1)
         for number, page in sorted(reader.get(sorted(pending), words=True).items()):
             kept = []
+            centres = _Centres(page.words or ())
             for box, target, kind, dest_top in pending[number]:
-                under = tuple(w[0] for w in page.words or () if _centre_within(w, box))
+                under = centres.within(box)
                 if under:
                     kept.append(Link(number, box, target, kind, under, dest_top))
             if kept:
@@ -115,12 +117,25 @@ def _displayed_y(frame: Frame, x: float, y: float) -> float:
     return round(point[1], 2)
 
 
-def _centre_within(word: Word, box: BBox) -> bool:
-    _, wx0, wx1, wtop, wbottom = word
-    cx = (wx0 + wx1) / 2
-    cy = (wtop + wbottom) / 2
-    x0, top, x1, bottom = box
-    return x0 <= cx <= x1 and top <= cy <= bottom
+class _Centres:
+    """A page's words by the height of their centres, so the words whose centre lies in a
+    link's box are found without testing every word: the same words, in content order."""
+
+    def __init__(self, words: Sequence[Word]) -> None:
+        self._words = words
+        self._by_height = sorted(range(len(words)), key=lambda i: self._cy(words[i]))
+        self._heights = [self._cy(words[i]) for i in self._by_height]
+
+    @staticmethod
+    def _cy(word: Word) -> float:
+        return (word[3] + word[4]) / 2
+
+    def within(self, box: BBox) -> tuple[str, ...]:
+        x0, top, x1, bottom = box
+        lo, hi = bisect_left(self._heights, top), bisect_right(self._heights, bottom)
+        found = sorted(self._by_height[lo:hi])
+        return tuple(self._words[i][0] for i in found
+                     if x0 <= (self._words[i][1] + self._words[i][2]) / 2 <= x1)
 
 
 def _named_destinations(doc: pikepdf.Pdf) -> Callable[[str], pikepdf.Object | None]:
