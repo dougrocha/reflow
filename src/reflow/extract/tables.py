@@ -26,6 +26,7 @@ from pathlib import Path
 import pdfplumber
 import pypdfium2 as pdfium
 
+from reflow.analyze import geometry
 from reflow.extract import Drawing, Line
 from reflow.leaders import is_contents_entry
 from reflow.model import BBox
@@ -1040,7 +1041,7 @@ def _table(page: int, run: list[_Row], rules: Sequence[BBox], width: float = 0.0
         return None  # figures with no label above them: not a table of figures
     bbox = (round(min(b[0] for b in boxes), 2), round(min(b[1] for b in boxes), 2),
             round(max(b[2] for b in boxes), 2), round(max(b[3] for b in boxes), 2))
-    framed = any(_overlap(bbox, r) >= 0.5 * _area(bbox) for r in rules)
+    framed = any(geometry.overlap(bbox, r) >= 0.5 * geometry.area(bbox) for r in rules)
     if not numeric and not framed:
         return None  # words in columns with no rules around them: a directory, not a table
     return TableData(page, bbox, grid, method="aligned", header_rows=header_rows, cells=boxes,
@@ -1129,12 +1130,12 @@ def merge_tables(ruled: list[TableData], aligned: list[TableData],
     two overlap."""
     kept = list(ruled)
     for a in aligned:
-        overlapping = [r for r in kept if _overlap(a.bbox, r.bbox) > 0]
+        overlapping = [r for r in kept if geometry.overlap(a.bbox, r.bbox) > 0]
         if not overlapping:
             kept.append(a)
             continue
-        if all(_area(a.bbox) >= 1.2 * _area(r.bbox)
-               and _overlap(a.bbox, r.bbox) >= 0.8 * _area(r.bbox) for r in overlapping) \
+        if all(geometry.area(a.bbox) >= 1.2 * geometry.area(r.bbox)
+               and geometry.overlap(a.bbox, r.bbox) >= 0.8 * geometry.area(r.bbox) for r in overlapping) \
                 or (lines and all(_holds_more(a, r, lines) for r in overlapping)):
             kept = [r for r in kept if r not in overlapping] + [a]
     return sorted(kept, key=lambda t: (t.bbox[1], t.bbox[0]))
@@ -1143,11 +1144,11 @@ def merge_tables(ruled: list[TableData], aligned: list[TableData],
 def _holds_more(aligned: TableData, ruled: TableData, lines: Sequence[Line]) -> bool:
     """Whether the aligned table holds more of the text lines in the ruled table's box than
     the ruled table does, and covers most of the box."""
-    if not ruled.grid or _overlap(aligned.bbox, ruled.bbox) < 0.8 * _area(ruled.bbox):
+    if not ruled.grid or geometry.overlap(aligned.bbox, ruled.bbox) < 0.8 * geometry.area(ruled.bbox):
         return False
-    inside = [l for l in lines if _inside_box(l.bbox, ruled.bbox)]
+    inside = [l for l in lines if geometry.inside(l.bbox, ruled.bbox)]
     lost = len(unheld_lines(ruled, inside))
-    theirs = sum(1 for l in inside if any(_overlap(l.bbox, c) >= 0.5 * _area(l.bbox)
+    theirs = sum(1 for l in inside if any(geometry.overlap(l.bbox, c) >= 0.5 * geometry.area(l.bbox)
                                           for c in aligned.cells))
     return theirs > len(inside) - lost
 
@@ -1163,7 +1164,7 @@ def repair_ruled(table: TableData, lines: Sequence[Line], glyphs: Sequence[Line]
         return table
     best = adopt_unheld(table, lost)
     left = unheld_lines(best, lines)
-    inside = sum(1 for l in lines if _inside_box(l.bbox, table.bbox))
+    inside = sum(1 for l in lines if geometry.inside(l.bbox, table.bbox))
     if left and len(left) >= MIN_LOSS_SHARE * inside:
         again = refill_ruled(table, [*lines, *glyphs])
         if again is not None and len(unheld_lines(again, lines)) < len(left):
@@ -1252,7 +1253,7 @@ def refill_ruled(table: TableData, lines: Sequence[Line]) -> TableData | None:
     last = len(columns) - 1
     put: dict[tuple[int, int], list[Line]] = {}
     spanning: list[tuple[int, list[int], Line]] = []
-    for line in _split_merged([l for l in lines if _inside_box(l.bbox, table.bbox)],
+    for line in _split_merged([l for l in lines if geometry.inside(l.bbox, table.bbox)],
                               minimum=2, flags=True):
         cy = (line.top + line.bottom) / 2
         holding = [(band[1] - band[0], i) for i, band in enumerate(bands)
@@ -1309,11 +1310,6 @@ def _covered_cells(line: Line, boxes: list[BBox | None]) -> list[int]:
             if b is not None and min(b[2], line.x1) - max(b[0], line.x0) >= width / 3]
 
 
-def _inside_box(inner: BBox, outer: BBox, slack: float = 2.0) -> bool:
-    return (inner[0] >= outer[0] - slack and inner[1] >= outer[1] - slack
-            and inner[2] <= outer[2] + slack and inner[3] <= outer[3] + slack)
-
-
 def _alnum(text: str) -> Counter[str]:
     return Counter(ch for ch in text if ch.isalnum())
 
@@ -1330,7 +1326,7 @@ def unheld_lines(table: TableData, lines: Sequence[Line]) -> list[Line]:
              if box is not None]
     have_in = [_alnum(t) for _, t in cells]
     lost: list[Line] = []
-    for line in sorted((l for l in lines if _inside_box(l.bbox, table.bbox)),
+    for line in sorted((l for l in lines if geometry.inside(l.bbox, table.bbox)),
                        key=lambda l: (l.top, l.x0)):
         need = _alnum(line.text)
         if not need:
@@ -1344,14 +1340,6 @@ def unheld_lines(table: TableData, lines: Sequence[Line]) -> list[Line]:
         if any(need[ch] > have[ch] for ch in need):
             lost.append(line)
     return lost
-
-
-def _area(b: BBox) -> float:
-    return max(b[2] - b[0], 0) * max(b[3] - b[1], 0)
-
-
-def _overlap(a: BBox, b: BBox) -> float:
-    return _area((max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])))
 
 
 # --- ruled tables --------------------------------------------------------------------------
@@ -1411,8 +1399,8 @@ def chart_grid(table: TableData, drawings: Sequence[Drawing]) -> str | None:
     cells = [c for row in table.rows for c in row if c is not None]  # None: a merged cell
     fill = sum(1 for c in cells if c) / len(cells) if cells else 1.0
     sparse = fill < MIN_FILL
-    area = _area(table.bbox)
-    marks = [m for d in drawings if area and _overlap(table.bbox, d.bbox) >= 0.9 * area
+    area = geometry.area(table.bbox)
+    marks = [m for d in drawings if area and geometry.overlap(table.bbox, d.bbox) >= 0.9 * area
              for m in d.marks if m[0] in CHART_GRID_MARKS and m[1] >= CHART_GRID_MARKS[m[0]]]
     if marks:
         return f"gridlines inside a chart ({', '.join(f'{n} {k}' for k, n in marks)})"

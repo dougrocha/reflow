@@ -6,6 +6,8 @@ export type PageSource = {
   width: number;
   height: number;
   nodes: { id: string; role: string; bbox: number[] }[];
+  /** The page's sections as the conversion wrote them: the heading's id and the section's box. */
+  sections?: { id: string; level: number; bbox: number[] }[];
 };
 
 export type SourceRegion = { bbox: [number, number, number, number]; width: number; height: number };
@@ -16,12 +18,19 @@ const headingLevel = (role: string): number | null => {
 };
 
 /**
- * The region of a section on its page: the heading's box joined with the boxes of the blocks
- * after it, up to the next heading of the same or a higher level (or the end of the page). The
- * level comes from the node's role, not from the HTML tag. Null when the heading is not on the
- * page's list (older output), or is not a heading.
+ * The region of a section on its page. The conversion nests headings into SECTION nodes and
+ * writes each one's box on the page into the page's layout, so this reads it. Output made before
+ * that has no `sections` list; for it the box is derived from the block order: the heading's box
+ * joined with the boxes of the blocks after it, up to the next heading of the same or a higher
+ * level (or the end of the page). Null when the heading is not on the page's list, or is not a
+ * heading.
  */
 export function sectionRegion(source: PageSource, headingId: string): SourceRegion | null {
+  const section = source.sections?.find((s) => s.id === headingId);
+  if (section) {
+    const [x0, top, x1, bottom] = section.bbox;
+    return { bbox: [x0, top, x1, bottom], width: source.width, height: source.height };
+  }
   const start = source.nodes.findIndex((n) => n.id === headingId);
   if (start < 0) return null;
   const level = headingLevel(source.nodes[start].role);
