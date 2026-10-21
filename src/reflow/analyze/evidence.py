@@ -174,6 +174,12 @@ TAG_COMPARED_MIN = 3
 TAG_LEVELS_MIN = 4
 # Our block must lie this much inside the tagged element to be what it says.
 TAG_INSIDE = 0.8
+# A heading is body text only when the tagged /P is about that block alone; a /P much larger
+# than it is a paragraph that opens with a bold run-in heading.
+TAG_WHOLE = 2.0
+# ...and only when it is not set in a larger size than the body text (a cover title the
+# tags left as /P is still a heading).
+TAG_BODY_SIZE = 1.1
 # Bookmarks become the contents when this share of at least OUTLINE_MIN of them name a heading.
 OUTLINE_MIN = 3
 OUTLINE_MATCH_SHARE = 0.7
@@ -260,6 +266,9 @@ def tag_headings(doc: Document, tags) -> TagHeadings:
             inside.add(id(node))
     gone: set[int] = set()
     last = 2
+    sizes = sorted(n.attrs["font_size"] for n in nodes if n.role == Role.P
+                   and n.attrs.get("font_size"))
+    body = sizes[len(sizes) // 2] if sizes else 0.0
     for node, claim in pairs:
         if node is title or id(node) in gone or id(node) not in inside:
             continue
@@ -269,16 +278,21 @@ def tag_headings(doc: Document, tags) -> TagHeadings:
             level = (_level(was) or last) if claim.attrs.get("generic") or said is None \
                 else min(max(said + shift, 2), 6)
             parts = covered[id(claim)]
-            if len(parts) > 1 and parts[0] is node and _adjacent(order, parts):
-                _join(parts)
-                gone.update(id(p) for p in parts[1:])
-                report.merged += len(parts) - 1
+            if len(parts) > 1:
+                if not _adjacent(order, parts):
+                    continue            # pieces of one heading with other blocks between
+                if parts[0] is node:
+                    _join(parts)
+                    gone.update(id(p) for p in parts[1:])
+                    report.merged += len(parts) - 1
             node.role = TITLE_ROLES[level - 1]
             if was == Role.P:
                 report.promoted += 1
             elif was != node.role:
                 report.releveled += 1
-        elif claim.role == Role.P and was in TITLE_ROLES:
+        elif (claim.role == Role.P and was in TITLE_ROLES
+              and (node.attrs.get("font_size") or 0) <= TAG_BODY_SIZE * body
+              and geometry.area(claim.bbox) <= TAG_WHOLE * geometry.area(node.bbox)):
             node.role = Role.P
             report.demoted += 1
         if node.role in TITLE_ROLES:
