@@ -34,8 +34,24 @@ How a page is compared:
      the matched pairs, ties on the witness side counted. 1.0 is the same order, 0 unrelated,
      -1 reversed. A page with fewer than MIN_MATCHED distinct anchors has no verdict.
 
-Calibration (docs/handoff/design/calibration.md): TAU_MIN is the value that keeps every page checks
-contains_in_order xfail page on the disagreeing side and the clean tagged pages above it.
+Calibration of TAU_MIN (#58), tau against the tag tree over every tagged document of the
+page-check corpus that is within MAX_TAG_PAGES (208 pages with at least MIN_MATCHED anchors, in
+11 documents; the untagged and over-cap documents have no tag verdict):
+
+  - pages with a contains_in_order xfail (the known-bad order): cdc-hepb-arabic p1 0.026,
+    practitioner-data-form p4 0.891.
+  - pages with a passing contains_in_order check (17 with a verdict): 0.818 (cdc-antibiotics-
+    trifold p1), 0.881 (p17 p94), 0.905 (census-p60-273 p22), 0.954 (fw9 p1), 0.956
+    (practitioner-data-form p1), 0.964 (irs-w4-2026 p1), then 0.975 to 1.0 (nine pages).
+  - the other 189 pages: 139 in 0.95 to 1.0, 18 in 0.90 to 0.95, 32 below 0.90 (p17 and
+    census-p60-273 hold most; a few are near 0).
+
+The two groups overlap: a passing check covers a few strings, not the whole page, so a page
+that passes can still differ from the tags (the tags, not we, may be wrong). No threshold
+separates them. 0.97 flagged 77 of the 208 pages and caught nothing 0.92 does not; it only added
+three known-good pages (0.954, 0.956, 0.964). 0.92 catches both known-bad pages with 0.03 to
+spare above the closer one (0.891), flags 41 pages, and keeps the review queue under its 5% cap
+(tests/pages/test_calibration.py). Do not go below 0.90: practitioner-data-form p4 is lost.
 
 This module is self-contained on purpose. The Docling comparison (compare_docling) covers the
 hard pages the hybrid engine sent to Docling (Routing.docling), and only for a document with
@@ -62,7 +78,7 @@ if TYPE_CHECKING:
     from reflow.run import Run
 
 # Below this tau-b the page gets an "order-disagreement" fact.
-TAU_MIN = 0.97
+TAU_MIN = 0.92
 # A page with fewer matched blocks has no order to compare.
 MIN_MATCHED = 6
 # A block and a witness block are the same region when this share of the smaller box lies in

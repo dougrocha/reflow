@@ -76,6 +76,18 @@ def test_xfail_pages_carry_review_items(corpus: Corpus) -> None:
                                  f"(floor {PAGE_FLOOR:.0%}); none on: {', '.join(missed)}")
 
 
+def test_order_xfail_pages_carry_a_reading_order_item(corpus: Corpus) -> None:
+    """Every page with an xfail contains_in_order check (a known reading-order error) gets the
+    "order-disagreement" review item (#58)."""
+    pages = sorted({(s.doc, s.page, s.id) for s in load_specs()
+                    for a in s.assertions if a.check == "contains_in_order" and a.xfail})
+    assert pages, "no contains_in_order xfail: nothing to measure"
+    missed = [spec_id for slug, page, spec_id in pages
+              if not any(i["page"] == page and i["warn"] == "order-disagreement"
+                         for i in _review(corpus, slug))]
+    assert not missed, f"no reading-order review item on: {', '.join(missed)}"
+
+
 @pytest.mark.parametrize("slug,minimum", sorted(MIN_ITEMS.items()))
 def test_big_documents_leave_the_single_digits(corpus: Corpus, slug: str, minimum: int) -> None:
     count = len(_review(corpus, slug))

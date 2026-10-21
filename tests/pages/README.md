@@ -173,3 +173,11 @@ including repeated words. An empty source text layer fails with `no source text 
 2. Write the spec. Assert what is correct on the image. Use `xfail` for a real defect, with a
    reason that names it.
 3. Run `uv run python tests/pages/report.py -v <id>` until it shows only `pass` and `xfail`.
+
+## Reading-order calibration (#58)
+
+`order_evidence.TAU_MIN` (0.92) was chosen from tau against the tag tree over the tagged
+page-check documents: the two `contains_in_order` xfail pages score 0.026 and 0.891, the 17
+passing ones 0.82 to 1.0 (six below 0.97). The groups overlap, so no threshold separates them;
+see the module docstring for the figures. `test_calibration.py` asserts each xfail page keeps its
+reading-order review item.
