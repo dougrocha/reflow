@@ -28,11 +28,12 @@ Usage (reflow.convert, after the engine produced `doc.root.children`):
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
-from reflow.analyze import title
+from reflow.analyze import geometry, title
 from reflow.analyze.layout import fix_heading_levels, is_section_heading
 from reflow.model import BBox, Document, Fact, Node, Role, Source
 
@@ -79,8 +80,10 @@ class PageClaims:
 
 
 class Witness(Protocol):
-    """A source of claims. `pages()` lists the pages it has anything to say about."""
+    """A source of claims. `pages()` lists the pages it has anything to say about; `name` is
+    how a Fact's detail calls it ("tag tree", "bookmarks")."""
     source: Source
+    name: str
 
     def pages(self) -> set[int]: ...
     def claims(self, page: int) -> PageClaims | None: ...
@@ -113,9 +116,12 @@ def witness(run: Run, backbone: Backbone) -> FusionReport | None:
     (Fact "title", data.origin, which Summary.title_origin reads) and why a weak one is
     doubtful ("title-suspect"). A heading that wins becomes the tree's H1 and the headings
     under it move up a level, as before; a metadata or bookmark title leaves the tree alone.
-    TODO(U20): the witness list (tags, links, bookmarks, Docling) and `fuse`."""
+
+    The tag tree and the bookmarks are then fused into the tree (`fuse`): facts on the nodes
+    they confirm or dispute, and the alt text and header scopes they state. The link
+    annotations become inline spans. TODO(U20): the Docling witness."""
     from reflow.extract.links import LinkWitness  # links imports Claim from this module
-    from reflow.extract.tags import read_bookmarks
+    from reflow.extract.tags import BookmarkWitness, TagWitness, read_bookmarks, shared_tags
 
     doc = run.doc
     bookmarks = read_bookmarks(run.working)   # pikepdf: no pdfium lock
@@ -124,13 +130,20 @@ def witness(run: Run, backbone: Backbone) -> FusionReport | None:
     if choice.origin in ("heading", "docling"):
         promote_title(doc.root.children, choice)
     doc.root.attrs["title"] = choice.text
-    links = LinkWitness.open(run.working)     # annotations → inline spans (U20's fuse will own this)
+    links = LinkWitness.open(run.working)     # annotations → inline spans
     if links is not None:
         links.attach(doc.root.children)
     doc.root.facts += choice.facts
     doc.root.facts.append(Fact("title", Source.HEURISTIC, f"from the {choice.origin}",
                                {"origin": choice.origin, "score": round(choice.score, 2)}))
-    return None
+    witnesses: list[Witness] = []
+    tagged = shared_tags(run)             # one bounded, failure-safe read, shared with #58
+    if tagged:
+        witnesses.append(TagWitness(tagged))
+    if bookmarks:
+        texts = {p.number: [line.text for line in p.lines] for p in backbone.pages or ()}
+        witnesses.append(BookmarkWitness(bookmarks, texts))
+    return fuse(doc, witnesses)
 
 
 def promote_title(nodes: list[Node], choice: title.TitleChoice) -> Node | None:
@@ -152,10 +165,21 @@ def match_claims(nodes: Sequence[Node], claims: Sequence[Claim]) -> list[Match]:
     """Pair each node that has a bbox with the claims covering it (share >= MATCH_SHARE of
     the smaller box). A claim may cover several nodes (a tagged /P the heuristics split in
     two) and a node several claims (two tagged /P the heuristics joined); both are kept, the
-    order comparison works on the pairs."""
-    # TODO(U20): for each node with a bbox, best = max over claims of geometry.share both
-    # ways; keep claims >= MATCH_SHARE; text keys break ties when two claims tie.
-    raise NotImplementedError("phase-next U20: evidence.match_claims")
+    best (highest IoU) first. The order comparison (#58) works on the pairs."""
+    matches = []
+    for node in nodes:
+        if node.bbox is None:
+            continue
+        scored = []
+        for claim in claims:
+            part = geometry.share(node.bbox, claim.bbox)
+            whole = geometry.share(claim.bbox, node.bbox)
+            if max(part, whole) >= MATCH_SHARE:
+                scored.append((geometry.iou(node.bbox, claim.bbox), claim))
+        if scored:
+            scored.sort(key=lambda pair: -pair[0])   # stable: the witness' order breaks ties
+            matches.append(Match(node, [c for _, c in scored], scored[0][0]))
+    return matches
 
 
 def order_agreement(nodes: Sequence[Node], matches: Sequence[Match],
@@ -167,24 +191,254 @@ def order_agreement(nodes: Sequence[Node], matches: Sequence[Match],
     raise NotImplementedError("phase-next U20: evidence.order_agreement")
 
 
+# What a node is, for deciding whether a witness' role contradicts it. Roles in the same kind
+# agree: a heuristic paragraph under a tagged /Note, /Caption or /LI is not a disagreement.
+KIND = {**{r: "heading" for r in TITLE_ROLES}, Role.P: "text", Role.NOTE: "text",
+        Role.CAPTION: "text", Role.LI: "text", Role.TABLE: "table", Role.FIGURE: "figure",
+        Role.LIST: "list"}
+# A heading's level is compared after removing the document's usual offset between the
+# witness' levels and ours (a promoted title moves every other heading down one).
+LEVEL_OFFSET_MIN = 3
+# When more than this share of at least LEVEL_DOC_MIN compared headings disagree, the outlines
+# follow different schemes: one document-level fact, no per-heading warnings.
+LEVEL_DOC_MIN = 8
+LEVEL_DOC_SHARE = 0.25
+
+
+def _level(role: Role) -> int | None:
+    return TITLE_ROLES.index(role) + 1 if role in TITLE_ROLES else None
+
+
+def _fold(text: str) -> str:
+    return " ".join(text.split()).casefold()
+
+
 def fuse(doc: Document, witnesses: Iterable[Witness], *,
          pages: Iterable[int] | None = None) -> FusionReport:
     """Record every witness' agreement with the tree as Facts, and fill the attributes a
-    trusted witness is authoritative on. `pages` limits the work (hybrid's hard pages for
-    Docling); by default every page a witness knows about.
+    trusted witness is authoritative on. `pages` limits the work; by default every page a
+    witness knows about. Nothing here changes node.confidence (that is confidence.apply's
+    job) or a node's role.
 
-    Per page and witness:
-      1. nodes = the page's nodes in reading order (doc.flow(), filtered by page);
-      2. matches = match_claims(nodes, claims.order);
-      3. tau = order_agreement(...); if tau < ORDER_TAU_MIN: PageInfo.facts +=
-         Fact("order-disagreement", witness.source, detail, {"tau": tau});
-      4. for each match with a role on both sides: Fact("role-agreement" |
-         "role-disagreement" | "level-disagreement", ...) on the node;
-      5. if claims.trusted: fill attrs alt / scope / level / spans when the node lacks them,
-         and record Fact("tag-alt" | "tag-scope" | "bookmark-level" | "link", ...);
-      6. nodes on the page with no claim at all from a trusted tag tree: Fact("untagged").
-    Nothing here changes node.confidence; that is confidence.apply's job."""
-    raise NotImplementedError("phase-next U20: evidence.fuse")
+    Per page and witness, the page's nodes with a box are matched to its claims by geometry
+    (`match_claims`), then for each node and the best claim that has a role:
+      * same kind of block: Fact "role-agreement"; a different kind (a heading the tags call
+        a /P, a paragraph the tags call a /Table): "role-disagreement". Only a trusted
+        witness is compared; a claim with no role (a /Div) says nothing;
+      * a heading both name: its level is compared with the claim's after the document's
+        usual offset between the two is removed; a bookmark's level that fits is "bookmark-level",
+        one that does not is "level-disagreement" (data: ours, theirs, offset) only when the
+        heading also nests differently from the one before it; when more than LEVEL_DOC_SHARE
+        of the compared headings do, one "levels-unreliable" fact on the root replaces them;
+      * a figure with no alt text takes the claim's /Alt unless it is junk (`useful_alt`),
+        with attrs["alt-source"] = "tags" (Fact "tag-alt");
+      * a header cell takes the /Scope of the tagged header at its position (geometry inside
+        the matched table, the text as a check; none when two tagged headers could be it)
+        when that scope is "row" or "both" (Fact "tag-scope"); "col" is what the renderer
+        assumes already.
+    A node on a page where a trusted tag tree exists but that no claim covers gets "untagged".
+    The reading-order comparison (tau, "order-disagreement") belongs to #58 and is not run."""
+    report = FusionReport()
+    wanted = None if pages is None else set(pages)
+    by_page: dict[int, list[Node]] = {}
+    for node in doc.root.walk():
+        if node.page is not None and node.bbox is not None and node.role != Role.ARTIFACT:
+            by_page.setdefault(node.page, []).append(node)
+    for witness in witnesses:
+        found: list[tuple[Node, Match, PageClaims]] = []
+        for number in sorted(witness.pages()):
+            if wanted is not None and number not in wanted:
+                continue
+            claims = witness.claims(number)
+            if claims is None or not claims.order:
+                continue
+            report.pages_compared += 1
+            nodes = by_page.get(number, [])
+            matches = match_claims(nodes, claims.order)
+            matched = {id(m.node) for m in matches}
+            for match in matches:
+                found.append((match.node, match, claims))
+            if claims.trusted and witness.name == "tag tree":
+                for node in nodes:
+                    if id(node) not in matched and node.role in KIND:
+                        _note(report, node, Fact("untagged", witness.source,
+                                                 "no tag covers this block"))
+            _fill_scopes(report, witness, nodes, claims)
+        offset = _level_offset(found)
+        conflicts, compared = _level_conflicts(found, offset)
+        if compared >= LEVEL_DOC_MIN and len(conflicts) > LEVEL_DOC_SHARE * compared:
+            # The two outlines are built on different schemes: say so once, not per heading.
+            doc.root.facts.append(Fact(
+                "levels-unreliable", witness.source,
+                f"the {witness.name} and this outline disagree on {len(conflicts)} of "
+                f"{compared} heading levels; levels were not compared one by one",
+                {"disagree": len(conflicts), "compared": compared}))
+            report.facts["levels-unreliable"] = report.facts.get("levels-unreliable", 0) + 1
+            conflicts = set()
+        for node, match, claims in found:
+            _compare(report, witness, node, match, claims, offset, conflicts)
+    return report
+
+
+def _note(report: FusionReport, node: Node, fact: Fact) -> None:
+    node.facts.append(fact)
+    report.facts[fact.code] = report.facts.get(fact.code, 0) + 1
+
+
+def _role_claim(match: Match) -> Claim | None:
+    return next((c for c in match.claims if c.role is not None), None)
+
+
+def _level_pairs(found: list[tuple[Node, Match, PageClaims]]) -> list[tuple[Node, int, int]]:
+    """(node, our level, the witness' level) for the headings both name, in document order."""
+    pairs = []
+    for node, match, claims in found:
+        claim = _role_claim(match)
+        if claims.trusted and claim and _level(node.role) and claim.attrs.get("level"):
+            pairs.append((node, _level(node.role), claim.attrs["level"]))
+    return pairs
+
+
+def _level_offset(found: list[tuple[Node, Match, PageClaims]]) -> int:
+    """The usual (our level - the witness' level) over the headings both name, 0 when fewer
+    than LEVEL_OFFSET_MIN agree to say."""
+    gaps = [ours - theirs for _, ours, theirs in _level_pairs(found)]
+    if len(gaps) < LEVEL_OFFSET_MIN:
+        return 0
+    return max(set(gaps), key=gaps.count)
+
+
+def _sign(n: int) -> int:
+    return (n > 0) - (n < 0)
+
+
+def _level_conflicts(found: list[tuple[Node, Match, PageClaims]],
+                     offset: int) -> tuple[set[int], int]:
+    """The ids of the headings whose level really disagrees, and how many were compared.
+
+    One offset cannot describe a document whose sections are outlined differently (a form
+    whose tags put every "Line N" two levels below the part, ours one), so a level that is off
+    the offset only counts when the heading also stands in a different relation to the
+    heading before it (deeper, same, shallower) in the two outlines. The first heading has
+    no predecessor and is never flagged."""
+    pairs = _level_pairs(found)
+    conflicts: set[int] = set()
+    for (_, pours, ptheirs), (node, ours, theirs) in zip(pairs, pairs[1:]):
+        if ours - theirs != offset and _sign(ours - pours) != _sign(theirs - ptheirs):
+            conflicts.add(id(node))
+    return conflicts, max(len(pairs) - 1, 0)
+
+
+def _compare(report: FusionReport, witness: Witness, node: Node, match: Match,
+             claims: PageClaims, offset: int, conflicts: set[int]) -> None:
+    claim = _role_claim(match)
+    if claim is None or not claims.trusted:
+        return
+    ours, theirs = KIND.get(node.role), KIND.get(claim.role)
+    if ours is None or theirs is None:
+        return
+    if witness.name == "bookmarks" and ours not in ("heading", "text"):
+        return                      # a bookmark's band can lie over a table or a figure
+    if ours != theirs:
+        if ours in ("list", "table") and (match.share < MATCH_SHARE or theirs == "text"):
+            return                  # a /LI, /P or /TD inside our list or table is a member, not a rival
+        if theirs in ("list", "table", "figure") and match.share < MATCH_SHARE:
+            return                  # our block lies inside a tagged list, table or figure (a chart's labels)
+        _note(report, node, Fact("role-disagreement", witness.source,
+                                 f"the {witness.name} says {claim.role.value}, not {node.role.value}",
+                                 {"ours": node.role.value, "theirs": claim.role.value}))
+        return
+    level, said = _level(node.role), claim.attrs.get("level")
+    if level is None or said is None:
+        _note(report, node, Fact("role-agreement", witness.source,
+                                 f"the {witness.name} agrees it is {claim.role.value}"))
+        return
+    data = {"ours": level, "theirs": said, "offset": offset}
+    if level - said == offset:
+        code = "bookmark-level" if witness.name == "bookmarks" else "role-agreement"
+        _note(report, node, Fact(code, witness.source,
+                                 f"the {witness.name} give level {said}", data))
+    elif id(node) in conflicts:
+        _note(report, node, Fact("level-disagreement", witness.source,
+                                 f"the {witness.name} give level {said}, this is level {level}",
+                                 data))
+    else:       # off the usual offset, but nested the way the witness nests it
+        _note(report, node, Fact("role-agreement", witness.source,
+                                 f"the {witness.name} agrees it is {claim.role.value}"))
+
+
+JUNK_ALT = frozenset({"image", "picture", "figure", "graphic", "photo", "photograph", "img",
+                      "logo", "icon", "untitled", "image not available", "null", "none"})
+_FILE_ALT = re.compile(r"^[\w\- .()]*\.(png|jpe?g|gif|bmp|tiff?|svg|webp|emf|wmf|pdf)$", re.I)
+
+
+def useful_alt(alt: object) -> str | None:
+    """The alt text if it says something: not empty, not a generic word ("image", "figure"),
+    not a file name, not "untitled" or "image 3". None otherwise."""
+    if not isinstance(alt, str):
+        return None
+    text = " ".join(alt.split())
+    plain = re.sub(r"[\W_]+", " ", text).strip().casefold()
+    plain = re.sub(r"\s*\d+$", "", plain)         # "Image 3", "figure_12"
+    if not plain or plain in JUNK_ALT or _FILE_ALT.match(text):
+        return None
+    return text
+
+
+def _header_claim(cell: Node, scoped: list[Claim]) -> Claim | None:
+    """The tagged header that is this cell: the one over its box (the most overlap), when the
+    text agrees (or one side has none). Without a box on the cell, the one tagged header with
+    its text. None when two tagged headers could be it."""
+    text = _fold(cell.text or "")
+    if cell.bbox is not None:
+        near = [(geometry.iou(cell.bbox, c.bbox), c) for c in scoped
+                if max(geometry.share(cell.bbox, c.bbox), geometry.share(c.bbox, cell.bbox))
+                >= MATCH_SHARE]
+        if not near:
+            return None
+        near.sort(key=lambda pair: -pair[0])
+        if len(near) > 1 and near[0][0] - near[1][0] < 0.1 \
+                and near[0][1].attrs.get("scope") != near[1][1].attrs.get("scope"):
+            return None
+        claim = near[0][1]
+        said = _fold(claim.text or "")
+        if text and said and text != said and text not in said and said not in text:
+            return None
+        return claim
+    same = [c for c in scoped if _fold(c.text or "") == text]
+    return same[0] if text and len(same) == 1 else None
+
+
+def _fill_scopes(report: FusionReport, witness: Witness, nodes: list[Node],
+                 claims: PageClaims) -> None:
+    """Alt text for figures, /Scope for header cells. Only a trusted witness fills."""
+    if not claims.trusted:
+        return
+    figures = [n for n in nodes if n.role == Role.FIGURE and not n.attrs.get("alt")]
+    for figure in figures:
+        for claim in claims.order:
+            alt = useful_alt(claim.attrs.get("alt"))
+            if (alt and claim.role == Role.FIGURE
+                    and geometry.iou(figure.bbox, claim.bbox) >= MATCH_SHARE):
+                figure.attrs["alt"] = alt
+                figure.attrs["alt-source"] = "tags"
+                report.filled["alt"] = report.filled.get("alt", 0) + 1
+                _note(report, figure, Fact("tag-alt", witness.source, "alt text from the tag tree"))
+                break
+    headers = [c for c in claims.order if c.role == Role.TH and c.attrs.get("scope")]
+    if not headers:
+        return
+    for table in (n for n in nodes if n.role == Role.TABLE):
+        inside = [c for c in headers if geometry.share(c.bbox, table.bbox) >= MATCH_SHARE]
+        for cell in table.walk():
+            if cell.role != Role.TH or "scope" in cell.attrs:
+                continue
+            claim = _header_claim(cell, inside)
+            if claim is not None and claim.attrs["scope"] in ("row", "both"):
+                cell.attrs["scope"] = claim.attrs["scope"]
+                report.filled["scope"] = report.filled.get("scope", 0) + 1
+                _note(report, cell, Fact("tag-scope", witness.source,
+                                         f"scope {claim.attrs['scope']} from the tag tree"))
 
 
 class DoclingWitness:
@@ -193,6 +447,7 @@ class DoclingWitness:
     reflow.analyze.hybrid._adopt); it only lets the review queue see where Docling's reading
     order disagrees with the heuristics (#58)."""
     source = Source.DOCLING
+    name = "Docling"
 
     def __init__(self, nodes: Sequence[Node]):
         self._nodes = nodes

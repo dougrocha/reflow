@@ -40,7 +40,7 @@ def title_facts(run: Run) -> list:
 def test_meta_title_wins_and_leaves_the_headings_alone(plain):
     nodes = [heading("Annual Report", 18.0), heading("Introduction", 12.0)]
     run = make_run(plain, nodes, {"title": "Annual Report"})
-    assert evidence.witness(run, BACKBONE) is None
+    assert evidence.witness(run, BACKBONE).facts == {}      # nothing tagged to fuse
     assert run.doc.root.attrs["title"] == "Annual Report"
     (fact,) = run.doc.root.facts
     assert fact.code == "title" and fact.data["origin"] == "meta"
