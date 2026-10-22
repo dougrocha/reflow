@@ -8,16 +8,28 @@ dependency. Coordinates are points, top-left origin, like Line.bbox and Widget.b
 A candidate is certain exactly when it has no doubts. Doubts are the only route to "asked":
 the scan-field assist (analyze.scan_fields) asks the model about candidates with doubts, and
 the rules alone keep only the certain ones.
+
+How the page is read: dark pixels are found row by row as runs (`re` over the row's bytes),
+and runs stacked in adjacent rows merge into thin rules; the transposed image gives the
+vertical ones. Every shape is built from rules, never from OCR glyph boxes (OCR reads a
+checkbox as "O" or "]"), and a bold glyph's stem never counts: a box needs a top and a bottom
+rule that span both of its sides.
 """
 
 from __future__ import annotations
 
+import bisect
+import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
+from itertools import pairwise
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, NamedTuple
 
+from PIL.Image import Resampling, Transpose
+
+from reflow.analyze.forms import ABOVE_GAP, LEFT_GAP, OPTION_MARKER, RIGHT_GAP
 from reflow.model import BBox
 
 if TYPE_CHECKING:
@@ -26,6 +38,34 @@ if TYPE_CHECKING:
     from reflow.extract import Line
 
 SCALE = 150 / 72   # px per point the page is read at: 150 dpi, a scan's usual resolution
+
+DARK = 160              # gray level below which a pixel is ink
+FAINT = 235             # mean gray of a pixel column below which a pale comb divider runs there
+MIN_RULE = 4.0          # pt: the shortest run kept as a rule or a box side
+MAX_THICK = 3.0         # pt: a thicker run is a fill (a black bar), not a rule
+TOL = 1.5               # pt: rules meet at a corner within this
+SQUARE_SIDE = (6.0, 16.0)  # pt: a checkbox's side; glyph counters stay under it
+COMB_WIDTH = (6.0, 30.0)   # pt: a comb box's width
+MAX_BOX = 32.0          # pt: the tallest box a square or a comb is made of
+BLANK = 0.04            # ink share of an area above which it is not clean
+FILLED = 0.15           # ink share above which an area is filled in, not a place to write
+SOLID = 0.6             # ink share above which a small box is a solid mark, not a checkbox
+CAPTION_DROP = 12.0     # pt: a cell's caption starts at most this far under its top rule
+MAX_CELL = 150.0        # pt: the tallest ruled band or box read as one cell
+MIN_STRIP = 9.0         # pt: the lowest blank box that can be written in
+MIN_CELL_STRIP = 12.0   # pt: the lowest blank strip under a caption that can be written in
+MULTILINE = 28.0        # pt: a blank at least this tall takes two handwritten lines
+WRITE_ABOVE = 11.0      # pt: the space above an underline that is written in
+MIN_UNDERLINE = 18.0    # pt: the shortest underline, and the narrowest cell
+PREFIX = 12.0           # pt: the most of a box a caption printed into it may take ("$")
+LONG_RULE = 0.6         # share of the page width: a rule this long may be a separator
+MAX_RULE = 0.85         # share of the page width: a rule this long is one
+MIN_CERTAIN = 2         # a page with fewer certain candidates is not taken for a form
+LEADER = re.compile(r"[.…·_\-–\s]+")
+# What OCR reads an empty checkbox square as: a token made only of these.
+BOX_GLYPHS = re.compile(r"[\[\]|()Oo0D£¢©®]{1,2}")
+MARKER = "□"       # matches forms.OPTION_MARKER, so the planner splits the row's labels
+assert OPTION_MARKER.fullmatch(MARKER)
 
 
 class Shape(StrEnum):
@@ -78,20 +118,581 @@ class Candidate:
         return not self.doubts
 
 
+# -- raster primitives ------------------------------------------------------------------------
+
+class _Rule(NamedTuple):
+    """A thin straight run of ink, in points: from `lo` to `hi` along it, `a` to `b` across."""
+    lo: float
+    hi: float
+    a: float
+    b: float
+
+    @property
+    def at(self) -> float:
+        return (self.a + self.b) / 2
+
+    def spans(self, lo: float, hi: float) -> bool:
+        return self.lo <= lo + TOL and self.hi >= hi - TOL
+
+
+def _rules(bw: Image) -> list[_Rule]:
+    """Runs of ink at least MIN_RULE long in each row, merged with the runs of about the same
+    extent in the rows under them; the merged stacks no thicker than MAX_THICK."""
+    width, height = bw.size
+    data = bw.tobytes()
+    run = re.compile(rb"\x00{%d,}" % round(MIN_RULE * SCALE))
+    slack = 3  # px: a rule's rows may start or end a pixel or two apart
+    done: list[list[int]] = []
+    open_: list[list[int]] = []   # x0, y0, x1, y1, last row's x0, last row's x1
+    for y in range(height):
+        base = y * width
+        grown: list[list[int]] = []
+        for m in run.finditer(data, base, base + width):
+            x0, x1 = m.start() - base, m.end() - base
+            for s in open_:
+                if abs(s[4] - x0) <= slack and abs(s[5] - x1) <= slack:
+                    s[0], s[2], s[3], s[4], s[5] = min(s[0], x0), max(s[2], x1), y, x0, x1
+                    open_.remove(s)
+                    grown.append(s)
+                    break
+            else:
+                grown.append([x0, y, x1, y, x0, x1])
+        done.extend(open_)
+        open_ = grown
+    done.extend(open_)
+    # Stacks that touch are one rule when they cover nearly the same extent (a scan's rows
+    # start and end a pixel apart), or when one is a sliver of a row lying along the other (a
+    # rule's row broken in pieces). A black bar under a rule is neither, so the rule stays thin.
+    thick = MAX_THICK * SCALE
+    done.sort(key=lambda s: s[1])
+    merged: list[list[int]] = []
+    near: list[list[int]] = []   # the merged stacks that reach the current row
+    for s in done:
+        near = [m for m in near if m[3] >= s[1] - 1]
+        for m in near:
+            overlap = min(m[2], s[2]) - max(m[0], s[0])
+            if overlap >= 0.8 * max(m[2] - m[0], s[2] - s[0]) or (
+                    overlap >= 0.8 * min(m[2] - m[0], s[2] - s[0]) and s[3] - s[1] <= 1
+                    and max(m[3], s[3]) - min(m[1], s[1]) + 1 <= thick):
+                m[0], m[2], m[3] = min(m[0], s[0]), max(m[2], s[2]), max(m[3], s[3])
+                break
+        else:
+            merged.append(s)
+            near.append(s)
+    return [_Rule(x0 / SCALE, x1 / SCALE, y0 / SCALE, (y1 + 1) / SCALE)
+            for x0, y0, x1, y1, _, _ in merged if (y1 + 1 - y0) / SCALE <= MAX_THICK]
+
+
+def _px(box: BBox) -> tuple[int, int, int, int]:
+    x0, y0, x1, y1 = (round(v * SCALE) for v in box)
+    return x0, y0, x1, y1
+
+
+def _inset(box: BBox, d: float) -> BBox:
+    return box[0] + d, box[1] + d, box[2] - d, box[3] - d
+
+
+def _centre_in(line: Line, box: BBox) -> bool:
+    return (box[0] <= (line.x0 + line.x1) / 2 <= box[2]
+            and box[1] <= (line.top + line.bottom) / 2 <= box[3])
+
+
+class _Box(NamedTuple):
+    """A closed rectangle of rules: two horizontals and the verticals between them."""
+    bbox: BBox   # the sides' centre lines
+    top: _Rule
+    bottom: _Rule
+    ink: float   # inside, clear of the sides
+
+
+_Claims = dict[_Rule, list[tuple[float, float]]]   # the stretches of rules boxes and bands use
+
+
+class _Page:
+    """One page's rules and lines, and the queries the shape rules make of them."""
+
+    def __init__(self, image: Image, lines: Sequence[Line]):
+        self.gray = image
+        self.bw = image.point(lambda v: 0 if v < DARK else 255)
+        self.width = image.width / SCALE
+        self.h = sorted(_rules(self.bw), key=lambda r: r.at)
+        self.h_at = [r.at for r in self.h]
+        self.v = sorted(_rules(self.bw.transpose(Transpose.TRANSPOSE)), key=lambda r: r.at)
+        self.v_at = [r.at for r in self.v]
+        self.lines = [l for l in lines if not l.rotated and any(c.isalnum() for c in l.text)]
+
+    def ink(self, box: BBox) -> float:
+        """The share of dark pixels in `box`."""
+        x0, y0, x1, y1 = _px(box)
+        if x1 <= x0 or y1 <= y0:
+            return 0.0
+        return self.bw.crop((x0, y0, x1, y1)).histogram()[0] / ((x1 - x0) * (y1 - y0))
+
+    def sides(self, x0: float, x1: float, top: float, bottom: float) -> list[_Rule]:
+        """The vertical rules between x0 and x1 that run from top to bottom, left to right."""
+        i = bisect.bisect_left(self.v_at, x0 - TOL)
+        j = bisect.bisect_right(self.v_at, x1 + TOL)
+        found: list[_Rule] = []
+        for r in self.v[i:j]:
+            if r.spans(top, bottom) and (not found or r.at - found[-1].at > TOL):
+                found.append(r)
+        return found
+
+    def verticals(self, x0: float, x1: float, top: float, bottom: float) -> list[float]:
+        return [r.at for r in self.sides(x0, x1, top, bottom)]
+
+    def horizontals(self, top: float, bottom: float) -> list[_Rule]:
+        return self.h[bisect.bisect_left(self.h_at, top):bisect.bisect_right(self.h_at, bottom)]
+
+    def rule_over(self, line: Line, x: float | None = None) -> _Rule | None:
+        """The rule a caption starting at `x` hangs from: the nearest one at most CAPTION_DROP
+        above the line that runs on under its first words. Read against the line's middle,
+        since OCR can make a line's box taller than its text."""
+        x = line.x0 if x is None else x
+        under = min(line.x1, x + 24)
+        middle = (line.top + line.bottom) / 2
+        return max((r for r in self.horizontals(line.top - CAPTION_DROP, middle - 2)
+                    if r.spans(x, under)), key=lambda r: r.at, default=None)
+
+    def boxes(self) -> list[_Box]:
+        """Every closed rectangle no taller than MAX_CELL that no rule crosses."""
+        found: dict[tuple[int, ...], _Box] = {}
+        hs = [r for r in self.h if r.hi - r.lo >= SQUARE_SIDE[0]]
+        ats = [r.at for r in hs]
+        for i, top in enumerate(hs):
+            for j in range(i + 1, len(hs)):
+                height = ats[j] - ats[i]
+                if height > MAX_CELL:
+                    break
+                bottom = hs[j]
+                lo, hi = max(top.lo, bottom.lo), min(top.hi, bottom.hi)
+                # Past a comb's height a box is a cell, at least as wide as an underline.
+                if height < SQUARE_SIDE[0] or hi - lo < (
+                        SQUARE_SIDE[0] if height <= MAX_BOX else MIN_UNDERLINE):
+                    continue
+                for x0, x1 in pairwise(self.verticals(lo, hi, top.at, bottom.at)):
+                    bbox = (x0, top.at, x1, bottom.at)
+                    key = _px(bbox)
+                    if x1 - x0 < SQUARE_SIDE[0] or key in found or any(
+                            r.spans(x0 + TOL, x1 - TOL)
+                            for r in self.horizontals(top.b + TOL / 2, bottom.a - TOL / 2)):
+                        continue
+                    inside = _inset(bbox, min(1.5, (x1 - x0) / 4, height / 4))
+                    found[key] = _Box(bbox, top, bottom, self.ink(inside))
+        return list(found.values())
+
+    def dividers(self, box: BBox) -> list[float]:
+        """Pale vertical lines splitting a blank box at an even pitch into three or more: a
+        comb drawn in light gray, its dividers too pale to be rules."""
+        x0, y0, x1, y1 = _px(_inset(box, 1.0))
+        if x1 - x0 < 8 or y1 - y0 < 4:
+            return []
+        means = self.gray.crop((x0, y0, x1, y1)).resize((x1 - x0, 1), Resampling.BOX).tobytes()
+        runs = [m.span() for m in re.finditer(rb"[\x00-%c]+" % (FAINT - 1), means)]
+        cuts = [(x0 + (a + b - 1) / 2) / SCALE for a, b in runs]
+        if len(cuts) < 2:
+            return []
+        pitches = [b - a for a, b in pairwise([box[0], *cuts, box[2]])]
+        pitch = sum(pitches) / len(pitches)
+        if not COMB_WIDTH[0] <= pitch <= COMB_WIDTH[1] or \
+                any(abs(p - pitch) > 0.2 * pitch for p in pitches):
+            return []
+        return cuts
+
+
+# -- shapes -----------------------------------------------------------------------------------
+
+def _on_row(line: Line, box: BBox) -> bool:
+    """The line's middle is level with the box, as forms._Planner._row reads it."""
+    cy = (line.top + line.bottom) / 2
+    return box[1] - 3 <= cy <= box[3] + 3
+
+
+def _caption_above(line: Line, box: BBox) -> bool:
+    return -3 <= box[1] - line.bottom <= ABOVE_GAP and line.x0 < box[2] and line.x1 > box[0] - 6
+
+
+def _caption_left(line: Line, box: BBox, reach: float = LEFT_GAP) -> bool:
+    return _on_row(line, box) and line.x1 <= box[0] + 2 and box[0] - line.x1 <= reach
+
+
+def _width(box: _Box) -> float:
+    return box.bbox[2] - box.bbox[0]
+
+
+def _span(run: list[_Box]) -> BBox:
+    return run[0].bbox[0], run[0].bbox[1], run[-1].bbox[2], run[0].bbox[3]
+
+
+def _neighbours(box: _Box, boxes: Sequence[_Box]) -> list[_Box]:
+    """The boxes of about the same width right above or below: the next rows of a column."""
+    return [o for o in boxes if (o.bottom is box.top or o.top is box.bottom)
+            and o.bbox[0] < box.bbox[2] - TOL and o.bbox[2] > box.bbox[0] + TOL
+            and abs(_width(o) - _width(box)) <= 0.3 * _width(box)]
+
+
+def _squares_and_combs(page: _Page, boxes: list[_Box], number: int
+                       ) -> tuple[list[Candidate], set[_Box]]:
+    """Checkboxes, and the runs of adjacent equal boxes of a comb; also the boxes they took."""
+    rows: dict[tuple[int, int], list[_Box]] = {}
+    for box in boxes:
+        if box.bbox[3] - box.bbox[1] <= MAX_BOX:
+            rows.setdefault((id(box.top), id(box.bottom)), []).append(box)
+    out: list[Candidate] = []
+    used: set[_Box] = set()
+    combs: list[tuple[list[_Box], set[Doubt]]] = []
+    for row in rows.values():
+        row.sort(key=lambda b: b.bbox[0])
+        runs: list[list[_Box]] = []
+        for box in row:
+            width = _width(box)
+            # A ticked box is still a checkbox; a solid one is a bullet.
+            if box.ink > SOLID or not COMB_WIDTH[0] <= width <= COMB_WIDTH[1]:
+                runs.append([])
+            elif runs and runs[-1] and runs[-1][-1].bbox[2] == box.bbox[0] \
+                    and abs(width - _width(runs[-1][-1])) <= 0.3 * width \
+                    and box.ink <= BLANK and runs[-1][-1].ink <= BLANK:
+                runs[-1].append(box)
+            else:
+                runs.append([box])
+        for run in filter(None, runs):
+            grid = any(_neighbours(box, boxes) for box in run)
+            if len(run) >= 2:
+                combs.append((run, {Doubt.GRID_CELL} if grid else set()))
+                used.update(run)
+                continue
+            box = run[0]
+            w, h = _width(box), box.bbox[3] - box.bbox[1]
+            if not (SQUARE_SIDE[0] <= min(w, h) and max(w, h) <= SQUARE_SIDE[1]
+                    and max(w, h) <= 1.34 * min(w, h)):
+                continue
+            used.add(box)
+            doubts = set()
+            if grid:
+                doubts.add(Doubt.GRID_CELL)
+            if box.ink > BLANK:
+                doubts.add(Doubt.INK_INSIDE)
+            if not any(_on_row(l, box.bbox) and (
+                    l.x1 > box.bbox[2] + 2 and l.x0 <= box.bbox[2] + RIGHT_GAP
+                    or l.x1 <= box.bbox[0] + 2 and box.bbox[0] - l.x1 <= LEFT_GAP)
+                    for l in page.lines):
+                doubts.add(Doubt.NO_CAPTION)
+            out.append(Candidate(number, Shape.SQUARE, box.bbox, doubts=frozenset(doubts)))
+    spans = [_span(run) for run, _ in combs]
+    for (run, doubts), bbox in zip(combs, spans, strict=True):
+        # The runs of one number (SSN 3-2-4) sit on one row a box or two apart, under one
+        # caption.
+        number_ = [bbox]
+        for box in number_:
+            number_ += [s for s in spans if s not in number_ and abs(s[1] - box[1]) <= TOL
+                        and max(s[0], box[0]) - min(s[2], box[2]) <= 2 * _width(run[0])]
+        if len(run) == 2 and len(number_) == 1:
+            doubts.add(Doubt.SHORT_COMB)
+        whole = (min(s[0] for s in number_), bbox[1], max(s[2] for s in number_), bbox[3])
+        if not any(_caption_above(l, whole) or _caption_left(l, whole) for l in page.lines):
+            doubts.add(Doubt.NO_CAPTION)
+        out.append(Candidate(number, Shape.COMB, bbox, cells=len(run), doubts=frozenset(doubts)))
+    return out, used
+
+
+def _blank_boxes(page: _Page, boxes: list[_Box], used: set[_Box], number: int
+                 ) -> list[Candidate]:
+    """Closed boxes with nothing printed inside, captioned from outside: above, or on the left
+    (often in a cell of their own). A pale comb inside makes one a COMB. A box with a note
+    printed along its bottom ("Check here if...") offers the tall blank above the note."""
+    out: list[Candidate] = []
+    for box in boxes:
+        x0, y0, x1, y1 = box.bbox
+        if box in used or x1 - x0 < max(MIN_UNDERLINE, y1 - y0) or y1 - y0 < MIN_STRIP \
+                or box.ink > FILLED:
+            continue
+        # OCR reads a pale comb's dividers as text ("[ITTTITTT1]"): a line counts as printed
+        # only when there is ink under it.
+        inner = _inset(box.bbox, 1.5)
+        printed = [l for l in page.lines if _centre_in(l, box.bbox)
+                   and page.ink(_clip(l.bbox, inner)) > BLANK]
+        area, caption = _after_caption(box.bbox, [l for l in page.lines if l not in printed],
+                                       PREFIX)
+        ink = box.ink if caption is None else page.ink(_inset(area, 1.5))
+        if printed:
+            area = (area[0], area[1], x1, min(l.top for l in printed) - 1)
+            if area[3] - y0 < MULTILINE:
+                continue
+            ink = page.ink(_inset(area, 1.5))
+        doubts = set()
+        if ink > BLANK:
+            doubts.add(Doubt.INK_INSIDE)
+        if caption is None and not any(_caption_above(l, area) or _caption_left(l, area)
+                                       for l in page.lines):
+            doubts.add(Doubt.NO_CAPTION)
+        if _in_table(box, boxes, page):
+            doubts.add(Doubt.GRID_CELL)
+        if not printed and (cuts := page.dividers(area)):
+            out.append(Candidate(number, Shape.COMB, area, cells=len(cuts) + 1,
+                                 doubts=frozenset(doubts)))
+        else:
+            out.append(Candidate(number, Shape.CELL, area, multiline=area[3] - area[1] >= MULTILINE,
+                                 doubts=frozenset(doubts)))
+    return out
+
+
+def _clip(a: BBox, b: BBox) -> BBox:
+    return max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])
+
+
+def _in_table(box: _Box, boxes: list[_Box], page: _Page) -> bool:
+    """Most of the box's column holds printed text: an empty cell of a table, not a column of
+    blanks to fill in (with at most a heading over it)."""
+    column, seen = [box], {box}
+    for b in column:
+        for o in _neighbours(b, boxes):
+            if o not in seen:
+                seen.add(o)
+                column.append(o)
+    texted = sum(any(_centre_in(l, o.bbox) for l in page.lines) for o in column[1:])
+    return texted > 1 and texted >= len(column) - 1 - texted
+
+
+def _cells(page: _Page, boxes: list[_Box], claims: _Claims, number: int) -> list[Candidate]:
+    """Blank strips of ruled bands, each under the caption printed at the top of its band.
+    Each claims its stretch of its band's top and bottom rules from the underlines."""
+    seen: set[tuple[int, ...]] = set()
+    out: list[Candidate] = []
+    for line in page.lines:
+        # OCR may read the captions of two cells side by side as one line: a divider that
+        # crosses the line starts another caption.
+        middle = (line.top + line.bottom) / 2
+        splits = page.verticals(line.x0 + 2, line.x1 - 2, middle - 6, middle + 6)
+        for x in [line.x0, *(s + 1 for s in splits)]:
+            top = page.rule_over(line, x)
+            if top is None:
+                continue
+            under = min(line.x1, x + 24)
+            bottom = next((r for r in page.horizontals(line.bottom - 1, top.at + MAX_CELL)
+                           if r.spans(x, under)), None)
+            if bottom is None:
+                continue
+            band = (max(top.lo, bottom.lo), min(top.hi, bottom.hi))
+            # The cell's sides need only reach a strip's height under the caption: a cell can
+            # end where its dividers do, on a pale fill's edge that is no rule.
+            sides = page.sides(*band, top.at, line.bottom + MIN_STRIP)
+            left = max((s for s in sides if s.at <= x + 1), key=lambda s: s.at, default=None)
+            right = min((s for s in sides if s.at > x + 1), key=lambda s: s.at, default=None)
+            x0 = left.at if left else band[0]
+            x1 = right.at if right else band[1]
+            floor = min([bottom.at] + [s.hi for s in (left, right) if s and s.hi < bottom.at - TOL])
+            cell = (x0, top.at, x1, floor)
+            if _px(cell) in seen or x1 - x0 < MIN_UNDERLINE:
+                continue
+            seen.add(_px(cell))
+            inside = [l for l in page.lines if _centre_in(l, cell)]
+            # The strip is under the caption's own column of text, the words of its first row
+            # that follow on from `x`; text further right in the same cell (the "Check here"
+            # note beside the I-9's additional information) ends the strip there.
+            reach = max(line.x1, x)
+            for l in sorted(inside, key=lambda l: l.x0):
+                if _on_row(l, line.bbox) and x <= l.x0 <= reach + LEFT_GAP:
+                    reach = max(reach, l.x1)
+            column = [l for l in [line, *inside] if l.x0 < reach and l.x1 > x]
+            strip_top = max(l.bottom for l in column)
+            x1 = min([x1] + [l.x0 - 2 for l in inside if l.x0 >= reach
+                             and l.bottom > strip_top + 1])
+            strip = (x0, strip_top, x1, floor)
+            if floor - strip_top < MIN_CELL_STRIP \
+                    or x1 - x0 < max(MIN_UNDERLINE, 2 * (floor - strip_top)) or any(
+                    b.bbox[0] >= x0 - TOL and b.bbox[2] <= x1 + TOL
+                    and b.bbox[1] >= strip_top - TOL and b.bbox[3] <= floor + TOL for b in boxes):
+                continue
+            ink = page.ink((x0 + 2, strip_top + 1, x1 - 2, floor - 1.5))
+            if ink > FILLED:
+                continue
+            bbox = (x0 + 1.5, strip_top, x1 - 1, floor)
+            doubts = {Doubt.INK_INSIDE} if ink > BLANK else set()
+            multiline = floor - strip_top >= MULTILINE
+            if _slack(page, strip, cell, top):
+                doubts.add(Doubt.GRID_CELL)
+            for rule in (top, bottom):
+                claims.setdefault(rule, []).append((x0, x1))
+            out.append(Candidate(number, Shape.CELL, bbox, multiline=multiline,
+                                 doubts=frozenset(doubts)))
+    return out
+
+
+def _slack(page: _Page, strip: BBox, cell: BBox, top: _Rule) -> bool:
+    """Text in another cell of the strip's ruled band runs on level with the strip, down into
+    its last MIN_STRIP: the strip is the slack under a short entry of a table row, not a place
+    to write. Text that starts a cell of its own under a rule of its own (fw9's "6 City"
+    beside the requester's box), or whose paragraph runs on past the band (a heading or a
+    note beside several rows), does not count."""
+    def runs_on(l: Line) -> bool:
+        return any(o is not l and l.top < o.top <= l.bottom + 3 and abs(o.x0 - l.x0) <= 3
+                   and o.bottom > strip[3] + 1 for o in page.lines)
+
+    return any(l.top < strip[3] - 1 and max(strip[1], strip[3] - MIN_STRIP) + 1 < l.bottom
+               <= strip[3] + 1
+               and top.lo <= l.x0 <= top.hi and not cell[0] <= (l.x0 + l.x1) / 2 <= cell[2]
+               and ((own := page.rule_over(l)) is None or own.at <= top.at + TOL)
+               and not runs_on(l)
+               for l in page.lines)
+
+
+def _underlines(page: _Page, claims: _Claims, number: int) -> list[Candidate]:
+    """The free stretches of rules with room to write above them: no box or band claims
+    them, no frame closes both ends, nothing hangs under them (a divider starting at the
+    rule makes it the top of a table, a black bar the edge of a label)."""
+    out: list[Candidate] = []
+    for rule in page.h:
+        for lo, hi in _unclaimed(rule, claims.get(rule, [])):
+            length = hi - lo
+            if length < MIN_UNDERLINE or length > MAX_RULE * page.width:
+                continue
+            if page.verticals(lo - TOL, lo + TOL, rule.a - 2, rule.a) and \
+                    page.verticals(hi - TOL, hi + TOL, rule.a - 2, rule.a):
+                continue
+            if page.ink((lo, rule.b, hi, rule.b + 2)) > 0.5 or any(
+                    rule.a - TOL <= r.lo <= rule.b + TOL and r.hi - rule.b >= MIN_STRIP
+                    for r in page.sides(lo, hi, rule.b + 1, rule.b + 1)):
+                continue
+            bbox, caption = _after_caption((lo, rule.at - WRITE_ABOVE, hi, rule.at), page.lines,
+                                           length / 2)
+            if bbox[2] - bbox[0] < MIN_UNDERLINE:
+                continue
+            ink = page.ink((bbox[0] + 1, rule.a - WRITE_ABOVE, bbox[2] - 1, rule.a - 1))
+            if ink > FILLED:
+                continue
+            doubts = set()
+            if ink > BLANK:
+                doubts.add(Doubt.INK_INSIDE)
+            if caption is not None and _crossed(page, rule, lo, hi) and any(
+                    0 <= caption.top - l.bottom <= 3 and min(l.x1, caption.x1)
+                    - max(l.x0, caption.x0) >= (caption.x1 - caption.x0) / 2 for l in page.lines):
+                doubts.add(Doubt.GRID_CELL)   # the slack after a paragraph in a table's cell
+            if length > LONG_RULE * page.width:
+                doubts.add(Doubt.LONG_RULE)
+            if any(l.top < rule.a - 2 and l.bottom > bbox[1] + 2 and l.x0 < bbox[2]
+                   and l.x1 > bbox[0] and not LEADER.fullmatch(l.text) and l is not caption
+                   for l in page.lines):
+                doubts.add(Doubt.TEXT_INSIDE)
+            if caption is None and not any(
+                    _caption_left(l, bbox, 2 * LEFT_GAP) or _caption_above(l, bbox)
+                    or 0 <= l.top - rule.at <= ABOVE_GAP and l.x0 >= lo - 6 and l.x0 < hi
+                    for l in page.lines):
+                doubts.add(Doubt.NO_CAPTION)
+            out.append(Candidate(number, Shape.UNDERLINE, bbox, doubts=frozenset(doubts)))
+    return out
+
+
+def _crossed(page: _Page, rule: _Rule, lo: float, hi: float) -> bool:
+    """A divider runs through the stretch of the rule, on from the row above to the row below."""
+    return bool(page.sides(lo, hi, rule.a - MIN_STRIP, rule.b + MIN_STRIP))
+
+
+def _unclaimed(rule: _Rule, claimed: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """The stretches of the rule no box or band claims, at least MIN_UNDERLINE long."""
+    pieces, at = [], rule.lo
+    for lo, hi in sorted(claimed):
+        if lo - at >= MIN_UNDERLINE:
+            pieces.append((at, lo))
+        at = max(at, hi)
+    if rule.hi - at >= MIN_UNDERLINE:
+        pieces.append((at, rule.hi))
+    return pieces
+
+
+def _after_caption(area: BBox, lines: Sequence[Line], reach: float
+                   ) -> tuple[BBox, Line | None]:
+    """The area to write in after a caption printed into its left end, at most `reach` into
+    it: a label over the start of its rule, the "$" before an amount. The area starts after
+    the caption, on its row."""
+    caption = max((l for l in lines if area[0] < l.x1 <= area[0] + reach
+                   and area[1] - 2 <= (l.top + l.bottom) / 2 <= area[3] + 2
+                   and l.x0 <= area[0] + 6 and not LEADER.fullmatch(l.text)),
+                  key=lambda l: l.x1, default=None)
+    if caption is None:
+        return area, None
+    return (caption.x1 + 1, max(area[1], caption.top - 1), area[2], area[3]), caption
+
+
+_RANK = {Shape.SQUARE: 0, Shape.COMB: 1, Shape.CELL: 2, Shape.UNDERLINE: 3}
+
+
+def _overlap(a: BBox, b: BBox) -> float:
+    w = min(a[2], b[2]) - max(a[0], b[0])
+    h = min(a[3], b[3]) - max(a[1], b[1])
+    if w <= 0 or h <= 0:
+        return 0.0
+    area = lambda r: (r[2] - r[0]) * (r[3] - r[1])  # noqa: E731
+    return w * h / (area(a) + area(b) - w * h)
+
+
 def propose(image: Image, lines: Sequence[Line], page: int) -> list[Candidate]:
     """Every candidate on one page, in (top, x0) order. `image` is the page in mode "L" at
     SCALE px per point."""
-    raise NotImplementedError
+    scan = _Page(image, lines)
+    boxes = scan.boxes()
+    found, used = _squares_and_combs(scan, boxes, page)
+    found += _blank_boxes(scan, boxes, used, page)
+    claims: _Claims = {}
+    for box in boxes:
+        for rule in (box.top, box.bottom):
+            claims.setdefault(rule, []).append((box.bbox[0], box.bbox[2]))
+    found += _cells(scan, boxes, claims, page)
+    found += _underlines(scan, claims, page)
+    # One place, one candidate: the surest, then the most specific shape.
+    kept: list[Candidate] = []
+    for c in sorted(found, key=lambda c: (len(c.doubts), _RANK[c.shape])):
+        if all(_overlap(c.bbox, k.bbox) < 0.5 for k in kept):
+            kept.append(c)
+    if sum(c.certain for c in kept) < MIN_CERTAIN:
+        kept = [replace(c, doubts=c.doubts | {Doubt.FEW_FIELDS}) for c in kept]
+    return sorted(kept, key=lambda c: (c.bbox[1], c.bbox[0]))
 
+
+# -- OCR repair -------------------------------------------------------------------------------
 
 def scrub(lines: Sequence[Line], candidates: Sequence[Candidate]) -> list[Line]:
     """The page's lines with OCR noise that a kept candidate explains taken out: the glyphs
     OCR reads a checkbox square as ("O", "]", "[") and leader dots before an underline, so the
-    form rules can bind the captions. Lines that touch no candidate come back unchanged."""
-    raise NotImplementedError
+    form rules can bind the captions. Lines that touch no candidate come back unchanged.
+
+    A row's square glyphs become MARKER, which forms.OPTION_MARKER splits the row's option
+    labels at, when there are as many of them as squares on the row; a line made only of
+    leader dots (or the dash between a comb's runs) just left of a candidate is dropped, as is
+    a scrap of dots and box glyphs ("- o") right before a square."""
+    squares = [c.bbox for c in candidates if c.shape is Shape.SQUARE]
+    out: list[Line] = []
+    for line in lines:
+        words = line.text.split()
+        if LEADER.fullmatch(line.text) and any(_caption_left(line, c.bbox, 2 * LEFT_GAP)
+                                               for c in candidates):
+            continue
+        if all(LEADER.fullmatch(w) or BOX_GLYPHS.fullmatch(w) for w in words) and any(
+                _caption_left(line, b, RIGHT_GAP) for b in squares):
+            continue
+        on_line = [b for b in squares if _on_row(line, b)
+                   and line.x0 - 2 <= (b[0] + b[2]) / 2 <= line.x1]
+        if on_line:
+            junk = [i for i, w in enumerate(words) if BOX_GLYPHS.fullmatch(w)]
+            if len(junk) == len(on_line):
+                for i in junk:
+                    words[i] = MARKER
+                line = replace(line, text=" ".join(words))
+        out.append(line)
+    return out
 
 
 def detect(pdf: Path, number: int, lines: Sequence[Line]) -> list[Candidate]:
     """Render page `number` of `pdf` at SCALE in grayscale and propose. Picklable, for the
     pool; the caller holds the pdfium lock when it runs in-process."""
-    raise NotImplementedError
+    import pypdfium2 as pdfium
+
+    doc = pdfium.PdfDocument(pdf)
+    try:
+        page = doc[number - 1]
+        try:
+            image = page.render(scale=SCALE, grayscale=True).to_pil().convert("L")
+        finally:
+            page.close()
+    finally:
+        doc.close()
+    return propose(image, lines, number)
