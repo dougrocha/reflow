@@ -1,0 +1,401 @@
+"""Accuracy of field detection on scanned forms (no AcroForm): the rules alone, and the rules plus
+the scan-field assist replayed from its committed answers.
+
+Reads the hand-labelled fields in tests/scan_fields/fields.json, converts each scanned form twice
+(`scan_fields`: certain candidates only; `assist_scan_fields`: also the model's answers, replayed
+from tests/scan_fields/answers-cache.json, with a provider that refuses every call so nothing
+reaches a model), reads the FIELD nodes from document.json and scores them against the labels:
+
+- A detected field matches a label on the same page and of the same kind when the label's centre
+  lies inside the detected box grown by PAD points. Pairs are taken greedily, highest IoU first,
+  each label and each detected field at most once.
+- Labels marked "invisible" (a widget with nothing printed to write in) are dropped before
+  matching. A detection that matches an "optional" label (a blank a person could fill in, such
+  as a signature line) is neither a hit nor a false positive, and the label is not a miss.
+- Precision = hits / (hits + false positives), recall = hits / (hits + misses), overall and per
+  kind. Caption accuracy is over the hits: the normalized label caption, or an "accept"
+  alternate, is contained in the field's accessible name (aria, else label text).
+
+`--record` makes REAL calls through --provider (a local Ollama server by default) for every
+labelled form, writes each call's wall time, question kind ("scan-field" or "label"), answer and
+page as a row of --calls-csv, and merges the run's ai-assist-cache.json entries into --cache.
+Median and p90 per-call latency are printed from that CSV when it exists.
+
+    .venv/bin/python scripts/eval_scan_fields.py [--record] [--form NAME] [--model ID]
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import math
+import sys
+import tempfile
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from eval_label_assist import norm, source_pdf  # noqa: E402
+
+from reflow.analyze import label_assist  # noqa: E402
+from reflow.analyze.enrich import ProviderError  # noqa: E402
+from reflow.convert import convert  # noqa: E402
+from reflow.model import BBox, Document, Role  # noqa: E402
+
+LABELS = REPO / "tests/scan_fields/fields.json"
+CACHE = REPO / "tests/scan_fields/answers-cache.json"
+CALLS_CSV = REPO / "docs/assist-scan-fields-calls.csv"
+CSV_COLUMNS = ("form", "model", "kind", "page", "seconds", "answer")
+PAD = 3.0            # points a detected box is grown by before it must contain a label's centre
+KINDS = ("text", "checkbox")
+RECORD_MAX_CALLS = 200
+
+
+@dataclass(frozen=True)
+class Label:
+    page: int
+    kind: str
+    box: BBox
+    caption: str
+    accept: tuple[str, ...] = ()
+    invisible: bool = False
+    optional: bool = False
+    widget: str | None = None
+
+
+@dataclass(frozen=True)
+class Found:
+    page: int
+    kind: str
+    box: BBox
+    name: str = ""   # the accessible name: aria, else label text
+
+
+@dataclass(frozen=True)
+class Hit:
+    label: Label
+    found: Found
+    iou: float
+    caption_ok: bool
+
+
+@dataclass
+class Score:
+    hits: list[Hit] = field(default_factory=list)
+    misses: list[Label] = field(default_factory=list)
+    false_positives: list[Found] = field(default_factory=list)
+    absorbed: list[Hit] = field(default_factory=list)   # matched an optional label: not scored
+
+    @property
+    def precision(self) -> float | None:
+        n = len(self.hits) + len(self.false_positives)
+        return len(self.hits) / n if n else None
+
+    @property
+    def recall(self) -> float | None:
+        n = len(self.hits) + len(self.misses)
+        return len(self.hits) / n if n else None
+
+    @property
+    def caption_accuracy(self) -> float | None:
+        return sum(h.caption_ok for h in self.hits) / len(self.hits) if self.hits else None
+
+    def of_kind(self, kind: str) -> Score:
+        return Score([h for h in self.hits if h.label.kind == kind],
+                     [m for m in self.misses if m.kind == kind],
+                     [f for f in self.false_positives if f.kind == kind],
+                     [h for h in self.absorbed if h.label.kind == kind])
+
+
+def merge(scores: list[Score]) -> Score:
+    return Score([h for s in scores for h in s.hits], [m for s in scores for m in s.misses],
+                 [f for s in scores for f in s.false_positives], [h for s in scores for h in s.absorbed])
+
+
+def iou(a: BBox, b: BBox) -> float:
+    w = min(a[2], b[2]) - max(a[0], b[0])
+    h = min(a[3], b[3]) - max(a[1], b[1])
+    if w <= 0 or h <= 0:
+        return 0.0
+    inter = w * h
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+    return inter / union if union > 0 else 0.0
+
+
+def contains_centre(found: BBox, label: BBox, pad: float = PAD) -> bool:
+    cx, cy = (label[0] + label[2]) / 2, (label[1] + label[3]) / 2
+    return found[0] - pad <= cx <= found[2] + pad and found[1] - pad <= cy <= found[3] + pad
+
+
+def caption_ok(label: Label, name: str) -> bool:
+    got = norm(name)
+    return bool(got) and any(w and w in got for w in (norm(c) for c in (label.caption, *label.accept)))
+
+
+def score(labels: list[Label], found: list[Found], pad: float = PAD) -> Score:
+    """Match detected fields to labels (the rule is in the module docstring) and tally them."""
+    labels = [label for label in labels if not label.invisible]
+    pairs = sorted(
+        (-iou(label.box, f.box), li, fi)
+        for li, label in enumerate(labels) for fi, f in enumerate(found)
+        if label.page == f.page and label.kind == f.kind and contains_centre(f.box, label.box, pad))
+    label_of: dict[int, int] = {}
+    found_of: dict[int, int] = {}
+    for _, li, fi in pairs:
+        if li not in label_of and fi not in found_of:
+            label_of[li], found_of[fi] = fi, li
+    result = Score()
+    for li, label in enumerate(labels):
+        if li in label_of:
+            f = found[label_of[li]]
+            hit = Hit(label, f, iou(label.box, f.box), caption_ok(label, f.name))
+            (result.absorbed if label.optional else result.hits).append(hit)
+        elif not label.optional:
+            result.misses.append(label)
+    result.false_positives = [f for fi, f in enumerate(found) if fi not in found_of]
+    return result
+
+
+def nearest_caption(box: BBox, page: int, labels: list[Label]) -> str:
+    cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+
+    def distance(label: Label) -> float:
+        return math.hypot((label.box[0] + label.box[2]) / 2 - cx, (label.box[1] + label.box[3]) / 2 - cy)
+
+    on_page = [label for label in labels if label.page == page]
+    return min(on_page, key=distance).caption if on_page else ""
+
+
+def percentile(values: list[float], q: float) -> float:
+    """Nearest-rank percentile, q in (0, 1]."""
+    ordered = sorted(values)
+    return ordered[max(0, math.ceil(q * len(ordered)) - 1)]
+
+
+def load_labels(path: Path = LABELS) -> dict[str, tuple[dict, list[Label]]]:
+    spec = json.loads(path.read_text())["forms"]
+    return {name: (entry, [Label(f["page"], f["kind"], tuple(f["box"]), f["caption"], tuple(f.get("accept", [])),
+                                 bool(f.get("invisible")), bool(f.get("optional")), f.get("widget"))
+                           for f in entry["fields"]])
+            for name, entry in spec.items()}
+
+
+def found_fields(doc: Document) -> list[Found]:
+    return [Found(n.page, str(n.attrs.get("kind")), tuple(n.bbox), str(n.attrs.get("aria") or n.text or ""))
+            for n in doc.root.walk()
+            if n.role == Role.FIELD and n.page and n.bbox and n.attrs.get("kind") in KINDS]
+
+
+class Refuse:
+    """The provider of a replay: a question the cache cannot answer fails and nothing is sent."""
+
+    cache_id = ""
+    last_confidence = None
+
+    def choose(self, question, image, crop):
+        raise ProviderError("replay only: a call would reach a model")
+
+
+@dataclass
+class FormResult:
+    form: str
+    labels: list[Label]
+    rules: Score
+    assist: Score | None   # None: no cached answers for this model
+    stats: dict = field(default_factory=dict)
+
+
+def _read(out: Path) -> Document:
+    return Document.from_json((out / "document.json").read_text())
+
+
+def cached_for(cache_path: Path, model: str) -> int:
+    return sum(1 for e in label_assist.load_cache(cache_path).values()
+               if isinstance(e, dict) and e.get("model") == model)
+
+
+def evaluate(labels_path: Path = LABELS, cache_path: Path = CACHE, model: str = label_assist.DEFAULT_MODEL,
+             forms: set[str] | None = None, work: Path | None = None) -> list[FormResult]:
+    results: list[FormResult] = []
+    replay = cached_for(cache_path, model) > 0
+    with tempfile.TemporaryDirectory() as tmp:
+        for form, (entry, labels) in load_labels(labels_path).items():
+            if forms and form not in forms:
+                continue
+            pdf = source_pdf(entry["pdf"])
+            if not pdf.exists():
+                print(f"skip {form}: {pdf} is missing", file=sys.stderr)
+                continue
+            root = (work or Path(tmp)) / form
+            root.mkdir(parents=True, exist_ok=True)
+            convert(pdf, root / "rules", page_images=False, jobs=1, scan_fields=True)
+            rules = score(labels, found_fields(_read(root / "rules")))
+            assist, stats = None, {}
+            if replay:
+                out = root / "assist"
+                out.mkdir()
+                (out / "ai-assist-cache.json").write_text(cache_path.read_text())
+                convert(pdf, out, page_images=False, jobs=1, assist_scan_fields=True,
+                        assist_provider=label_assist.DEFAULT_PROVIDER, assist_model=model, label_provider=Refuse())
+                doc = _read(out)
+                assist = score(labels, found_fields(doc))
+                stats = {k: doc.meta[k] for k in ("scan_fields", "label_assist") if k in doc.meta}
+            results.append(FormResult(form, labels, rules, assist, stats))
+    return results
+
+
+class TimedProvider:
+    """Wraps the real provider: every call's wall time, question kind, answer and page become a CSV row."""
+
+    def __init__(self, inner, form: str, rows: list[dict]) -> None:
+        self.inner, self.form, self.rows = inner, form, rows
+        self.cache_id = inner.cache_id
+
+    @property
+    def last_confidence(self):
+        return getattr(self.inner, "last_confidence", None)
+
+    def choose(self, question, image, crop):
+        kind = "label" if isinstance(question, label_assist.Question) else "scan-field"
+        start, answer = time.perf_counter(), "error"
+        try:
+            answer = self.inner.choose(question, image, crop)
+            return answer
+        finally:
+            self.rows.append({"form": self.form, "model": self.cache_id, "kind": kind, "page": question.page,
+                              "seconds": round(time.perf_counter() - start, 3), "answer": answer})
+
+
+def record(labels_path: Path = LABELS, cache_path: Path = CACHE, calls_csv: Path = CALLS_CSV,
+           forms: set[str] | None = None, provider: str = label_assist.DEFAULT_PROVIDER,
+           model: str | None = None, max_calls: int = RECORD_MAX_CALLS) -> dict[str, dict]:
+    """Convert each labelled form with the assist on and REAL model calls; append the calls to the CSV and
+    merge the answers into the cache file. Returns the per-form scan-field stats."""
+    model = label_assist.resolve_model(provider, model)
+    cache = label_assist.load_cache(cache_path)
+    rows: list[dict] = []
+    stats = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        for form, (entry, _) in load_labels(labels_path).items():
+            if forms and form not in forms:
+                continue
+            out = Path(tmp) / form
+            summary = convert(source_pdf(entry["pdf"]), out, page_images=False, jobs=1, assist_scan_fields=True,
+                              assist_provider=provider, assist_model=model, assist_scan_fields_max_calls=max_calls,
+                              label_provider=TimedProvider(label_assist.make_provider(provider, model), form, rows))
+            stats[form] = getattr(summary, "scan_fields", {})
+            cache.update(label_assist.load_cache(out / "ai-assist-cache.json"))
+    cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
+    fresh = not calls_csv.exists()
+    calls_csv.parent.mkdir(parents=True, exist_ok=True)
+    with calls_csv.open("a", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, CSV_COLUMNS)
+        if fresh:
+            writer.writeheader()
+        writer.writerows(rows)
+    return stats
+
+
+def latency(calls_csv: Path = CALLS_CSV) -> dict[tuple[str, str], tuple[int, float, float]]:
+    """(model, kind) -> (calls, median seconds, p90 seconds) from the CSV; empty when it does not exist."""
+    if not calls_csv.exists():
+        return {}
+    grouped: dict[tuple[str, str], list[float]] = {}
+    with calls_csv.open(newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            grouped.setdefault((row["model"], row["kind"]), []).append(float(row["seconds"]))
+    return {key: (len(v), percentile(v, 0.5), percentile(v, 0.9)) for key, v in sorted(grouped.items())}
+
+
+def pct(part: int, whole: int) -> str:
+    return f"{part}/{whole} = {part / whole:.0%}" if whole else f"{part}/0"
+
+
+def summary_line(name: str, mode: str, s: Score) -> str:
+    kinds = "  ".join(
+        f"{k} P {pct(len(sk.hits), len(sk.hits) + len(sk.false_positives))} R {pct(len(sk.hits), len(sk.hits) + len(sk.misses))}"
+        for k in KINDS for sk in [s.of_kind(k)])
+    return (f"{name:10} {mode:7} precision {pct(len(s.hits), len(s.hits) + len(s.false_positives))}"
+            f"  recall {pct(len(s.hits), len(s.hits) + len(s.misses))}"
+            f"  | {kinds}  | caption {pct(sum(h.caption_ok for h in s.hits), len(s.hits))}")
+
+
+def box_text(box: BBox) -> str:
+    return "[" + ", ".join(f"{v:.0f}" for v in box) + "]"
+
+
+def problems(r: FormResult, mode: str, s: Score) -> list[str]:
+    out = [f"{r.form} {mode} misses ({len(s.misses)}):"]
+    out += [f"  p{m.page} {m.kind} {box_text(m.box)} {m.caption!r}" for m in s.misses]
+    out.append(f"{r.form} {mode} false positives ({len(s.false_positives)}):")
+    out += [f"  p{f.page} {f.kind} {box_text(f.box)} near {nearest_caption(f.box, f.page, r.labels)!r}"
+            f"{f' named {f.name!r}' if f.name else ''}" for f in s.false_positives]
+    wrong = [h for h in s.hits if not h.caption_ok]
+    out.append(f"{r.form} {mode} wrong captions ({len(wrong)}):")
+    out += [f"  p{h.label.page} {h.label.kind} {box_text(h.found.box)} wanted {h.label.caption!r} got {h.found.name!r}"
+            for h in wrong]
+    return out
+
+
+def report(results: list[FormResult], model: str) -> str:
+    out = [f"scan field evaluation (model key: {model})"]
+    modes = [("rules", lambda r: r.rules), ("assist", lambda r: r.assist)]
+    for name, pick in modes:
+        sel = [(r, pick(r)) for r in results]
+        for r, s in sel:
+            out.append(summary_line(r.form, name, s) if s else
+                       f"{r.form:10} {name:7} not measured (no cached answers for {model})")
+        have = [s for _, s in sel if s]
+        if len(sel) > 1 and have:
+            out.append(summary_line("ALL", name, merge(have)))
+    for r in results:
+        for name, pick in modes:
+            if pick(r):
+                out.extend(problems(r, name, pick(r)))
+        if r.stats:
+            out.append(f"{r.form} assist stats: " + json.dumps(r.stats))
+    return "\n".join(out)
+
+
+def latency_report(calls_csv: Path) -> str:
+    rows = latency(calls_csv)
+    if not rows:
+        return ""
+    return "\n".join(["per-call latency (" + str(calls_csv) + "):"] + [
+        f"  {model} {kind}: {n} calls, median {med:.1f}s, p90 {p90:.1f}s" for (model, kind), (n, med, p90) in rows.items()])
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--labels", type=Path, default=LABELS)
+    parser.add_argument("--cache", type=Path, default=CACHE)
+    parser.add_argument("--calls-csv", type=Path, default=CALLS_CSV)
+    parser.add_argument("--provider", default=label_assist.DEFAULT_PROVIDER, choices=label_assist.PROVIDERS,
+                        help="provider used by --record")
+    parser.add_argument("--model", default=None, help="model key to replay / record (default: the provider's default)")
+    parser.add_argument("--form", action="append", help="only this form (repeatable)")
+    parser.add_argument("--max-calls", type=int, default=RECORD_MAX_CALLS,
+                        help="--record: uncached questions asked per form (assist_scan_fields_max_calls)")
+    parser.add_argument("--record", action="store_true",
+                        help="make REAL calls through --provider for every labelled form, append them to --calls-csv "
+                             "and merge the answers into --cache before scoring")
+    args = parser.parse_args()
+    model = label_assist.resolve_model(args.provider, args.model)
+    forms = set(args.form or [])
+    if args.record:
+        started = time.time()
+        stats = record(args.labels, args.cache, args.calls_csv, forms, args.provider, model, args.max_calls)
+        print(f"recorded in {time.time() - started:.0f}s: " + json.dumps(stats))
+    print(report(evaluate(args.labels, args.cache, model, forms=forms), model))
+    text = latency_report(args.calls_csv)
+    if text:
+        print(text)
+
+
+if __name__ == "__main__":
+    main()
