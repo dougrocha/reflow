@@ -371,6 +371,17 @@ def test_doubtful_candidates_are_asked_only_in_assist_mode(tmp_path, monkeypatch
                for e in entries)
 
 
+def test_a_page_not_taken_for_a_form_is_never_asked_about(tmp_path, monkeypatch):
+    lone = sr.Candidate(1, Shape.CELL, (72, 300, 300, 320),
+                        doubts=frozenset({Doubt.FEW_FIELDS, Doubt.GRID_CELL}))
+    found(monkeypatch, lone)
+    provider = FakeProvider("field")
+    summary = convert_scan(tmp_path, assist_scan_fields=True, label_provider=provider)
+    assert provider.calls == []
+    assert (summary.scan_fields["doubtful"], summary.scan_fields["unasked"],
+            summary.scan_fields["injected"]) == (1, 1, 0)
+
+
 def test_rules_only_never_asks_even_when_a_provider_is_given(tmp_path, monkeypatch):
     found(monkeypatch, LAST)
     provider = FakeProvider()
@@ -482,7 +493,7 @@ def test_the_model_sees_the_page_around_the_candidate_with_it_outlined(tmp_path,
     colours = dict((colour, n) for n, colour in image.getcolors(maxcolors=1 << 24))
     assert colours.get(sf.OUTLINE, 0) > 100
     prompt = json.loads(question.prompt((0, 0, 100, 100)))
-    assert prompt["candidate"]["shape"] == "underline" and prompt["candidate"]["proposed_as"] == "field"
+    assert prompt["candidate"]["shape"] == "underline" and "proposed_as" not in prompt["candidate"]
     assert prompt["candidate"]["doubts"] == [sr.DOUBT_TEXT[Doubt.LONG_RULE]]
     assert [n["text"] for n in prompt["nearby"]] == ["Last name", "I agree to the terms", "First name"]
     assert "pdf" not in json.dumps(prompt).lower() and "scan.pdf" not in json.dumps(prompt)
