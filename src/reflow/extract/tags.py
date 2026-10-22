@@ -224,6 +224,11 @@ class Walked:
     top: list[_Raw] = field(default_factory=list)
     standard_mcids: set[tuple[int, int]] = field(default_factory=set)
 
+    @property
+    def pages(self) -> list[int]:
+        """The pages the tree has content on, in order."""
+        return sorted({p for raw in self.top for p in raw.by_page})
+
 
 def walk_tags(pdf: Path) -> Walked:
     """Walk the structure tree (pikepdf only, no page is parsed)."""
@@ -254,8 +259,7 @@ def read_tags(pdf: Path, pages: list[int] | None = None, *, jobs: int | None = N
     when the caller has walked it already (walk_tags)."""
     walked = walked if walked is not None else walk_tags(pdf)
     top = walked.top
-    present = sorted({p for raw in top for p in raw.by_page})
-    wanted = [p for p in present if pages is None or p in pages]
+    wanted = [p for p in walked.pages if pages is None or p in pages]
     under_standard: dict[int, list[int]] = defaultdict(list)
     for page, mcid in walked.standard_mcids:
         under_standard[page].append(mcid)
