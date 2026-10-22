@@ -1,7 +1,7 @@
 """What pdfplumber reads from a page for the tag tree and the link annotations.
 
-Parsing a page with pdfplumber costs about 0.3 s of CPU on a dense page (p17: 142 pages), and
-both the tag tree (chars and graphics grouped by marked-content id) and the link annotations
+Parsing a page with pdfminer costs about 0.07 s of CPU on a page of p17 (142 pages; the densest
+takes 0.43 s), and both the tag tree (chars and graphics grouped by marked-content id) and the link annotations
 (the words under each rectangle) need it. `PageReader` parses a page once for both, on the
 conversion's pool when it has one, and, when the page-check harness opted into the stage cache
 (`Options.stage_cache`), keeps the result on disk keyed by the source PDF and this module's code
@@ -14,11 +14,14 @@ from __future__ import annotations
 import multiprocessing
 import os
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from concurrent.futures import Executor, ProcessPoolExecutor
 from pathlib import Path
+from typing import NamedTuple
 
 import pdfplumber
+from pdfminer.layout import LTContainer
+from pdfplumber.utils import extract_words, resolve_all
 
 from reflow.analyze import geometry
 from reflow.model import BBox
@@ -30,6 +33,24 @@ PAGES_PER_POOL_WORKER = 4    # the conversion's pool is running already
 MAX_WORKERS = 8
 
 type Word = tuple[str, float, float, float, float]   # text, x0, x1, top, bottom
+# Which pages to read the words of: every page asked for, none, or these pages.
+type WordsOf = bool | Collection[int]
+
+GRAPHIC_KINDS = ("image", "rect", "curve", "line")
+# pdfplumber's object kind for each pdfminer class it lists in Page.objects (Page.process_object
+# takes the lowercase class name without "LT"); the others, such as LTAnno, are not objects.
+_KINDS = {"LTChar": "char", "LTImage": "image", "LTRect": "rect", "LTCurve": "curve",
+          "LTLine": "line"}
+
+
+def _leaves(items):
+    """The layout objects that are not containers, in pdfplumber's order (Page.iter_layout_objects
+    without laparams: figures are walked into and are not objects themselves)."""
+    for item in items:
+        if isinstance(item, LTContainer):
+            yield from _leaves(item._objs)
+        else:
+            yield item
 
 
 class PageContent:
@@ -44,16 +65,63 @@ class PageContent:
         self.graphics = graphics
         self.words = words
         self._memo: dict[tuple[int, ...], tuple[BBox | None, str]] = {}
+        self._pieces: dict[int, _Piece] | None = None
 
     @classmethod
     def from_page(cls, page, *, words: bool = False) -> PageContent:
+        """What this module keeps of a pdfplumber page, read from pdfminer's layout objects.
+
+        `page.chars` and `page.objects` build a dict of some 25 attributes for every object, and
+        that is more than half of the cost of a page; this takes the five numbers it uses from the
+        pdfminer objects, with pdfplumber's own arithmetic (Page.process_object), so the values
+        are the same bit for bit. The words are pdfplumber's, grouped from the same chars.
+        Falls back to the dicts when pdfplumber lays the page out in text boxes (laparams)."""
+        if page.pdf.laparams is not None:
+            return cls._from_objects(page, words)
+        height, (mb_x0, mb_top) = page.height, page.mediabox[:2]
+        shifted = mb_x0 != 0
+        chars: dict[int, list[tuple]] = defaultdict(list)
+        drawn: dict[str, list[tuple[int, BBox]]] = {kind: [] for kind in GRAPHIC_KINDS}
+        plain: list[dict] | None = [] if words else None
+        total = 0
+        for obj in _leaves(page.layout._objs):
+            kind = _KINDS.get(type(obj).__name__)
+            if kind is None:
+                continue
+            top, bottom = (height - obj.y1) + mb_top, (height - obj.y0) + mb_top
+            x0, x1 = (obj.x0 + mb_x0, obj.x1 + mb_x0) if shifted else (obj.x0, obj.x1)
+            if kind == "char":
+                total += 1
+                size = resolve_all(obj.size)
+                text = obj.get_text()
+                if plain is not None:
+                    plain.append({"text": text, "x0": x0, "x1": x1, "top": top, "bottom": bottom,
+                                  "doctop": top, "upright": obj.upright, "size": size})
+                mcid = resolve_all(getattr(obj, "mcid", None))
+                if mcid is not None:
+                    chars[mcid].append((text, x0, top, x1, bottom, size or 0.0))
+            else:
+                mcid = resolve_all(getattr(obj, "mcid", None))
+                if mcid is not None:
+                    drawn[kind].append((mcid, (x0, top, x1, bottom)))
+        graphics: dict[int, list[BBox]] = defaultdict(list)
+        for kind in GRAPHIC_KINDS:   # by kind, as page.objects lists them
+            for mcid, box in drawn[kind]:
+                graphics[mcid].append(box)
+        found = ([(w["text"], w["x0"], w["x1"], w["top"], w["bottom"])
+                  for w in extract_words(plain, keep_blank_chars=False)]
+                 if plain is not None else None)
+        return cls(total, dict(chars), dict(graphics), found)
+
+    @classmethod
+    def _from_objects(cls, page, words: bool) -> PageContent:
         chars: dict[int, list[tuple]] = defaultdict(list)
         graphics: dict[int, list[BBox]] = defaultdict(list)
         for char in page.chars:
             if char.get("mcid") is not None:
                 chars[char["mcid"]].append((char["text"], char["x0"], char["top"],
                                             char["x1"], char["bottom"], char["size"] or 0.0))
-        for kind in ("image", "rect", "curve", "line"):
+        for kind in GRAPHIC_KINDS:
             for obj in page.objects.get(kind, ()):
                 if obj.get("mcid") is not None:
                     graphics[obj["mcid"]].append(
@@ -64,42 +132,75 @@ class PageContent:
 
     def summary(self, mcids: list[int]) -> tuple[BBox | None, str]:
         """The box and text of the content under these MCIDs (chars first, graphics when
-        there are no chars). Chains of single-child wrappers share their MCIDs: memoized."""
+        there are no chars). Chains of single-child wrappers share their MCIDs: memoized.
+
+        An element's chars are those of its descendants, so a char would be read once for every
+        level of the tree above it. The page's chars are read once into `_pieces` (one per MCID)
+        and an element joins the pieces of its MCIDs. The result is the same as `_join` of the
+        chars in order and the union of their boxes."""
         key = tuple(mcids)
         found = self._memo.get(key)
         if found is None:
-            chars = [c for m in mcids for c in self.chars.get(m, ())]
-            boxes = [(c[1], c[2], c[3], c[4]) for c in chars]
-            if not boxes:
-                boxes = [b for m in mcids for b in self.graphics.get(m, ())]
-            found = self._memo[key] = (geometry.union(boxes), _join(chars))
+            if self._pieces is None:
+                self._pieces = {m: _piece(chars) for m, chars in self.chars.items()}
+            pieces = [p for m in mcids if (p := self._pieces.get(m)) is not None]
+            if pieces:
+                box = geometry.union(p.box for p in pieces)
+                parts: list[str] = []
+                for before, p in zip([None, *pieces], pieces):
+                    if before is not None and _spaced(before.last, p.first):
+                        parts.append(" ")
+                    parts.append(p.raw)
+                found = (box, " ".join("".join(parts).split()))
+            else:
+                found = (geometry.union(b for m in mcids for b in self.graphics.get(m, ())), "")
+            self._memo[key] = found
         return found
 
 
+class _Piece(NamedTuple):
+    """The chars of one marked-content id, ready to be joined with those of the next."""
+    raw: str       # their text and the spaces _spaced puts between them; whitespace not collapsed
+    first: tuple
+    last: tuple
+    box: BBox
+
+
+def _spaced(prev: tuple, char: tuple) -> bool:
+    """Whether a space goes between two chars in content order: the second is not blank, the
+    first does not end in a space, and the second starts more than a third of its size after
+    the first ends, or on another line."""
+    text, x0, _, _, bottom, size = char
+    return bool(text.strip()) and not prev[0].isspace() and (
+        abs(bottom - prev[4]) > size / 2 or x0 - prev[3] > size / 3)
+
+
+def _piece(chars: list[tuple]) -> _Piece:
+    out = [chars[0][0]]
+    for prev, char in zip(chars, chars[1:]):
+        if _spaced(prev, char):
+            out.append(" ")
+        out.append(char[0])
+    return _Piece("".join(out), chars[0], chars[-1],
+                  geometry.union((c[1], c[2], c[3], c[4]) for c in chars))
+
+
 def _join(chars: list[tuple]) -> str:
-    """The chars in content order as text: a space where a char starts more than a third
-    of its size after the previous one ends, or on another line."""
-    out: list[str] = []
-    prev = None
-    for char in chars:
-        text, x0, _, _, bottom, size = char
-        if prev is not None and text.strip() and not out[-1].isspace():
-            if abs(bottom - prev[4]) > size / 2 or x0 - prev[3] > size / 3:
-                out.append(" ")
-        out.append(text)
-        prev = char
-    return " ".join("".join(out).split())
+    """The chars in content order as text, spaced by _spaced, whitespace collapsed."""
+    return " ".join(_piece(chars).raw.split()) if chars else ""
 
 
-def read_pages(pdf: Path, numbers: list[int], words: bool = False) -> dict[int, PageContent]:
+def read_pages(pdf: Path, numbers: list[int], words: WordsOf = False) -> dict[int, PageContent]:
     """Parse these 1-based pages of `pdf` (pages beyond its end are left out)."""
     with pdfplumber.open(pdf) as plumber:
-        return {n: PageContent.from_page(plumber.pages[n - 1], words=words)
+        return {n: PageContent.from_page(
+                    plumber.pages[n - 1],
+                    words=words if isinstance(words, bool) else n in words)
                 for n in numbers if 1 <= n <= len(plumber.pages)}
 
 
 def read_contents(pdf: Path, numbers: list[int], jobs: int | None,
-                  executor: Executor | None = None, words: bool = False):
+                  executor: Executor | None = None, words: WordsOf = False):
     """(page, content) for each page in `numbers`, in order: parsed serially, on the caller's
     `executor`, or on a spawn pool made here when there is none."""
     per_worker = min(PAGES_PER_WORKER, PAGES_PER_POOL_WORKER) if executor is not None \
@@ -122,10 +223,10 @@ def read_contents(pdf: Path, numbers: list[int], jobs: int | None,
 
 
 class PageReader:
-    """Pages parsed once and kept: `get` parses only the pages not read yet (and, when words
-    are asked for, those read without them). A page is marked tried only once the read has
-    returned, so a parse that raises leaves the pages unread and the next `get` parses them
-    and raises again. `stage` is (stage cache root, the source PDF, OCR
+    """Pages parsed once and kept: `get` parses only the pages not read yet (and, for the pages
+    whose words are asked for, those read without them). A page is marked tried only once the
+    read has returned, so a parse that raises leaves the pages unread and the next `get` parses
+    them and raises again. `stage` is (stage cache root, the source PDF, OCR
     runner name, OCR'd pages) when the stage cache is on; the working copy is a function of
     those, so they key the saved pages."""
 
@@ -135,13 +236,21 @@ class PageReader:
         self._pages: dict[int, PageContent] = {}
         self._tried: set[tuple[int, bool]] = set()
 
-    def get(self, numbers: Iterable[int], words: bool = False) -> dict[int, PageContent]:
+    def get(self, numbers: Iterable[int], words: WordsOf = False) -> dict[int, PageContent]:
+        """The contents of these pages. `words` is True for the words of every page, or the
+        pages among `numbers` whose words are wanted: one request can ask for the links' pages
+        with their words and the tag tree's without, in one parse."""
         wanted = list(dict.fromkeys(numbers))
-        missing = [n for n in wanted if (n, words) not in self._tried
-                   and (n not in self._pages or (words and self._pages[n].words is None))]
+        wordy = frozenset(wanted if words is True else () if words is False else words)
+        missing = [n for n in wanted if (n, n in wordy) not in self._tried
+                   and (n not in self._pages or (n in wordy and self._pages[n].words is None))]
         if missing:
-            self._pages.update(self._load_or_read(missing, words))
-            self._tried.update((n, words) for n in missing)
+            asked = wordy.intersection(missing)
+            # True or False when it is the same for every page: what a caller or a cache entry
+            # of one kind sees; otherwise the pages, sorted (they key the saved read).
+            kinds = True if len(asked) == len(missing) else tuple(sorted(asked))
+            self._pages.update(self._load_or_read(missing, kinds or False))
+            self._tried.update((n, n in wordy) for n in missing)
         return {n: self._pages[n] for n in wanted if n in self._pages}
 
     def seed(self, contents: dict[int, PageContent]) -> None:
@@ -150,7 +259,7 @@ class PageReader:
         for n, content in contents.items():
             self._pages.setdefault(n, content)
 
-    def _load_or_read(self, numbers: list[int], words: bool) -> dict[int, PageContent]:
+    def _load_or_read(self, numbers: list[int], words: WordsOf) -> dict[int, PageContent]:
         if self.stage is None:
             return dict(read_contents(self.pdf, numbers, self.jobs, self.executor, words))
         from reflow import stagecache

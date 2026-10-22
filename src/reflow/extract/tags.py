@@ -17,7 +17,7 @@ A tree can cover only some pages (budget-app.pdf: 5 of 1,298, nasa-se-handbook.p
 356); the others are absent from read_tags and from TagWitness.pages(), and a page whose
 chars sit mostly under /Div or /Span (uscis-i9.pdf page 1: 31%) is read but not trusted.
 
-Cost: pdfplumber needs about 0.4 s of CPU per dense page (p17: 142 pages, 55 s). The parsing
+Cost: a page needs about 0.07 s of CPU to parse (p17: 142 pages, 10 s). The parsing
 is reflow.extract.pagecontent's: a PageReader parses pages on up to MAX_WORKERS processes for
 a long document, once for the tags and the links together, and can keep them on disk.
 """
@@ -224,6 +224,11 @@ class Walked:
     top: list[_Raw] = field(default_factory=list)
     standard_mcids: set[tuple[int, int]] = field(default_factory=set)
 
+    @property
+    def pages(self) -> list[int]:
+        """The pages the tree has content on, in order."""
+        return sorted({p for raw in self.top for p in raw.by_page})
+
 
 def walk_tags(pdf: Path) -> Walked:
     """Walk the structure tree (pikepdf only, no page is parsed)."""
@@ -254,8 +259,7 @@ def read_tags(pdf: Path, pages: list[int] | None = None, *, jobs: int | None = N
     when the caller has walked it already (walk_tags)."""
     walked = walked if walked is not None else walk_tags(pdf)
     top = walked.top
-    present = sorted({p for raw in top for p in raw.by_page})
-    wanted = [p for p in present if pages is None or p in pages]
+    wanted = [p for p in walked.pages if pages is None or p in pages]
     under_standard: dict[int, list[int]] = defaultdict(list)
     for page, mcid in walked.standard_mcids:
         under_standard[page].append(mcid)
@@ -392,7 +396,7 @@ def _heading_role(level: int) -> Role:
     return _HEADING_ROLES[min(max(level, 1), 6) - 1]
 
 
-# Documents longer than this skip the tag-tree read (pdfplumber costs about 0.4 s a dense page).
+# Documents longer than this skip the tag-tree read (a page costs about 0.07 s of CPU to parse).
 MAX_TAG_PAGES = 300
 
 _log = logging.getLogger(__name__)
