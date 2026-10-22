@@ -407,3 +407,91 @@ def test_a_long_caption_is_offered_whole_but_sent_clipped_with_exact_ids(tmp_pat
     run(doc, FakeProvider("c1"), tmp_path)
     assert next(n for n in doc.root.walk() if n.role == Role.FIELD).attrs["aria"] == long
     assert la.clip("short") == "short"
+
+
+# -- decision models (Ollama /v1/systemone) ---------------------------------------------------
+
+
+def decision_reply(choice, confidence=0.947, key=la.DECISION_QUESTION):
+    probs = {"c1": 0.99, "none": 0.01} if choice == "c1" else {"c1": 0.1, "none": 0.9}
+    return {"model": "clef-flash:9b", "usage": {"input_tokens": 486, "output_tokens": 3},
+            "answers": {key: {"type": "choice", "choice": choice, "probabilities": probs,
+                              "confidence": confidence}}}
+
+
+def test_the_decision_model_table_is_keyed_on_the_name_without_its_tag():
+    assert la.is_decision_model("clef-flash:9b") and la.is_decision_model("d1:3b")
+    assert la.is_decision_model("D1") and not la.is_decision_model("qwen3-vl:8b")
+    assert not la.is_decision_model("d10:3b")
+
+
+def test_a_decision_model_is_asked_one_choice_question_on_the_systemone_endpoint(monkeypatch):
+    fake = FakeHttp(decision_reply("c1"))
+    monkeypatch.setattr("urllib.request.urlopen", fake)
+    monkeypatch.delenv("OLLAMA_HOST", raising=False)
+    q = ollama_question()
+    provider = la.OllamaLabelProvider("clef-flash:9b")
+    assert provider.choose(q, b"PNG", (0, 0, 1, 1)) == "c1"
+    request, _ = fake.requests[0]
+    sent = json.loads(request.data)
+    assert request.full_url == "http://localhost:11434/v1/systemone"
+    import base64
+    assert sent["model"] == "clef-flash:9b" and sent["images"] == [base64.b64encode(b"PNG").decode()]
+    assert sent["state"] == q.prompt((0, 0, 1, 1))
+    asked = sent["questions"][la.DECISION_QUESTION]
+    assert asked["type"] == "choice" and list(asked["criteria"]) == ["c1", "none"]
+    assert asked["criteria"]["c1"] == "A" and q.system_prompt in asked["instructions"]
+    assert "messages" not in sent and "format" not in sent
+    assert provider.last_confidence == pytest.approx(0.947)
+    assert provider.last_stats["usage"] == {"input_tokens": 486, "output_tokens": 3}
+
+
+def test_a_chat_model_keeps_the_chat_endpoint_with_thinking_off(monkeypatch):
+    fake = FakeHttp({"message": {"content": '{"candidate": "none"}'}, "eval_count": 4,
+                     "prompt_eval_count": 90, "eval_duration": 7, "model": "x"})
+    monkeypatch.setattr("urllib.request.urlopen", fake)
+    provider = la.OllamaLabelProvider("qwen3-vl:8b")
+    assert provider.choose(ollama_question(), b"PNG", (0, 0, 1, 1)) == "none"
+    assert json.loads(fake.requests[0][0].data)["think"] is False
+    assert provider.last_confidence is None
+    assert provider.last_stats == {"eval_count": 4, "prompt_eval_count": 90, "eval_duration": 7}
+
+
+def test_bad_decision_replies_are_failed_questions(monkeypatch):
+    q = ollama_question()
+    bad = [decision_reply("c9"), decision_reply("c1", key="other"), {"answers": {}}, [],
+           {"answers": {la.DECISION_QUESTION: {"type": "score", "score": 1}}}]
+    for reply in bad:
+        monkeypatch.setattr("urllib.request.urlopen", FakeHttp(reply))
+        with pytest.raises(ProviderError):
+            la.OllamaLabelProvider("d1:3b").choose(q, b"png", (0, 0, 1, 1))
+
+
+def test_a_missing_confidence_is_none(monkeypatch):
+    reply = decision_reply("none")
+    del reply["answers"][la.DECISION_QUESTION]["confidence"]
+    monkeypatch.setattr("urllib.request.urlopen", FakeHttp(reply))
+    provider = la.OllamaLabelProvider("d1:3b")
+    assert provider.choose(ollama_question(), b"png", (0, 0, 1, 1)) == "none"
+    assert provider.last_confidence is None
+
+
+def test_the_confidence_is_recorded_in_the_cache_and_on_the_fact_and_survives_replay(
+        monkeypatch, tmp_path):
+    monkeypatch.setattr("urllib.request.urlopen", FakeHttp(decision_reply("c1", 0.8123)))
+    f = field()
+    doc = document(para("First name", (100, 180, 160, 192)), f)
+    stats = run(doc, la.OllamaLabelProvider("clef-flash:9b"), tmp_path)
+    assert stats["accepted"] == 1 and f.facts[0].data["confidence"] == 0.812
+    cached = list(json.loads((tmp_path / "cache.json").read_text()).values())
+    assert cached[0]["confidence"] == 0.812
+    g = field()
+    again = document(para("First name", (100, 180, 160, 192)), g)
+    assert run(again, None, tmp_path, model="clef-flash:9b")["cached"] == 1
+    assert g.facts[0].data["confidence"] == 0.812
+
+
+def test_a_provider_without_a_confidence_leaves_the_fact_without_one(tmp_path):
+    f = field()
+    run(document(para("First name", (100, 180, 160, 192)), f), FakeProvider("c1"), tmp_path)
+    assert "confidence" not in f.facts[0].data
