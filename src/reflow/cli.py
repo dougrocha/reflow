@@ -16,7 +16,6 @@ from rich.table import Table
 
 from reflow.analyze.enrich import ProviderUnavailable
 from reflow.analyze.label_assist import DEFAULT_MAX_CALLS as DEFAULT_LABEL_MAX_CALLS
-from reflow.analyze.label_assist import DEFAULT_MODEL as DEFAULT_LABEL_MODEL
 from reflow.analyze.label_assist import DEFAULT_PROVIDER as DEFAULT_LABEL_PROVIDER
 from reflow.convert import DocResult, Summary, convert_many, default_jobs
 from reflow.convert import convert as run_convert
@@ -80,8 +79,8 @@ AssistOpt = Annotated[str, typer.Option(
                      "hard scans/handwriting after OCR. All drafts are labelled and queued "
                      "for review. Requires torch, transformers and a CUDA GPU.")]
 AssistLabelsOpt = Annotated[bool, typer.Option(
-    "--assist-labels", help="Off by default. Ask a remote model (through the local Claude "
-        "Code CLI and your login by default, or the Anthropic API) which printed caption labels each form "
+    "--assist-labels", help="Off by default. Ask a model (on this machine by default; see "
+        "--assist-provider) which printed caption labels each form "
         "field the rules could not name. Sends, per question, a PNG crop of the page around "
         "the field, the candidate captions' texts and boxes, and the field's PDF name and "
         "tooltip: forms can hold personal data. See docs/assist.md.")]
@@ -93,12 +92,14 @@ AssistStructureOpt = Annotated[bool, typer.Option(
 AssistStructureMaxCallsOpt = Annotated[int, typer.Option(
     "--assist-structure-max-calls", min=0,
     help="Most uncached questions asked per document by --assist-structure.")]
-AssistLabelsModelOpt = Annotated[str, typer.Option(
-    "--assist-labels-model", help="Model for --assist-labels.")]
-AssistLabelsProviderOpt = Annotated[str, typer.Option(
-    "--assist-labels-provider", help="How --assist-labels reaches the model: claude-cli "
-        "(default; runs `claude -p`, uses your Claude Code login, no key) or anthropic (the "
-        "Anthropic SDK, needs the anthropic package and ANTHROPIC_API_KEY).")]
+AssistProviderOpt = Annotated[str, typer.Option(
+    "--assist-provider", help="Where --assist-labels and --assist-structure run the model: "
+        "ollama (default; a local Ollama server, nothing leaves the machine: `ollama serve`, "
+        "`ollama pull qwen3-vl:8b`) or anthropic (the Anthropic API; needs the anthropic "
+        "package and ANTHROPIC_API_KEY).")]
+AssistModelOpt = Annotated[str | None, typer.Option(
+    "--assist-model", help="Model for --assist-labels and --assist-structure (default: "
+        "qwen3-vl:8b for ollama, claude-haiku-5-5 for anthropic).")]
 AssistLabelsMaxCallsOpt = Annotated[int, typer.Option(
     "--assist-labels-max-calls", min=0,
     help="Most uncached questions asked per document by --assist-labels.")]
@@ -207,8 +208,8 @@ def convert(
     assist_labels: AssistLabelsOpt = False,
     assist_structure: AssistStructureOpt = False,
     assist_structure_max_calls: AssistStructureMaxCallsOpt = DEFAULT_LABEL_MAX_CALLS,
-    assist_labels_model: AssistLabelsModelOpt = DEFAULT_LABEL_MODEL,
-    assist_labels_provider: AssistLabelsProviderOpt = DEFAULT_LABEL_PROVIDER,
+    assist_provider: AssistProviderOpt = DEFAULT_LABEL_PROVIDER,
+    assist_model: AssistModelOpt = None,
     assist_labels_max_calls: AssistLabelsMaxCallsOpt = DEFAULT_LABEL_MAX_CALLS,
     ocr: OcrOpt = "auto",
     allow_restricted: AllowRestrictedOpt = False,
@@ -231,8 +232,8 @@ def convert(
                                   assist_labels=assist_labels,
                                   assist_structure=assist_structure,
                                   assist_structure_max_calls=assist_structure_max_calls,
-                                  assist_labels_model=assist_labels_model,
-                                  assist_labels_provider=assist_labels_provider,
+                                  assist_provider=assist_provider,
+                                  assist_model=assist_model,
                                   assist_labels_max_calls=assist_labels_max_calls,
                                   allow_restricted=allow_restricted, jobs=jobs,
                                   on_progress=update)

@@ -2,7 +2,8 @@
 
 The scripted provider below answers from the labels themselves, so the "assisted" score it
 produces proves the replay plumbing works and nothing about any model. The committed
-answers-cache.json holds real answers recorded with the Claude Code CLI provider."""
+answers-cache.json holds reference answers recorded once with Claude (claude-haiku-5-5) during
+development, with the owner's permission, plus answers recorded with local Ollama models."""
 
 import importlib.util
 import json
@@ -34,11 +35,11 @@ def test_the_label_set_covers_the_three_forms_and_is_well_formed():
 
 
 def test_the_committed_cache_holds_only_recorded_model_answers():
-    """Real answers from `reflow convert --assist-labels` (carried ai-assist-cache.json)."""
+    """Answers from `reflow convert --assist-labels` (carried ai-assist-cache.json)."""
     cache = json.loads(ev.CACHE.read_text())
-    assert cache
+    assert cache and any(e["model"] == la.REFERENCE_MODEL for e in cache.values())
     for entry in cache.values():
-        assert entry["kind"] == "label" and entry["model"] == la.DEFAULT_MODEL
+        assert entry["kind"] == "label" and entry["model"]
         assert entry["prompt_version"] == la.PROMPT_VERSION
         assert entry["answer"] == "none" or entry["answer"].startswith("c")
 
@@ -83,7 +84,8 @@ def test_replaying_scripted_answers_changes_only_the_asked_fields(tmp_path):
     cache = tmp_path / "cache.json"
     stats = la.assist(doc, Oracle(), cache, image_for=lambda q: (b"", (0, 0, 1, 1)))
     assert stats["calls"] > 0
-    rows = ev.evaluate(cache_path=cache, forms={"fw9"}, work=tmp_path / "again")
+    rows = ev.evaluate(cache_path=cache, model=la.DEFAULT_MODEL, forms={"fw9"},
+                       work=tmp_path / "again")
     asked = [r for r in rows if r.cached]
     assert asked and all(r.assisted >= r.rules for r in rows)
     assert all(r.assisted == r.rules for r in rows if not r.cached)

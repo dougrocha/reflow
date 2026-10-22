@@ -5,8 +5,9 @@ Reads the hand-labelled lines in tests/label_assist/structure.json: each is a he
 produced that the assist would be asked about, with what a person reading the page says it is.
 A line is scored correct when the document's treatment agrees: a `heading` is still a heading,
 a `label` or a `value` is no longer one. The rules-only figure converts with the assist off; the
-assisted figure replays the committed cache tests/label_assist/structure-cache.json (real model
-answers) and calls nothing. `--record` makes REAL calls (claude -p) and rewrites that cache.
+assisted figure replays the committed cache tests/label_assist/structure-cache.json (model answers: reference
+answers recorded once with Claude (claude-haiku-5-5) during development with the owner's permission,
+plus local models) and calls nothing. `--record` makes REAL calls through --provider (a local Ollama server by default) and rewrites that cache.
 
     .venv/bin/python scripts/eval_structure_assist.py [--record] [--form NAME] [--model ID]
 """
@@ -144,14 +145,19 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--labels", type=Path, default=LABELS)
     parser.add_argument("--cache", type=Path, default=CACHE)
-    parser.add_argument("--model", default=label_assist.DEFAULT_MODEL)
+    parser.add_argument("--provider", default=label_assist.DEFAULT_PROVIDER,
+                        choices=label_assist.PROVIDERS, help="provider used by --record")
+    parser.add_argument("--model", default=None,
+                        help="model key to replay / record (default: the provider's default; "
+                             f"the Claude reference is {label_assist.REFERENCE_MODEL})")
     parser.add_argument("--form", action="append", help="only this form (repeatable)")
     parser.add_argument("--record", action="store_true",
-                        help="make REAL model calls (claude-cli) and rewrite --cache before scoring")
+                        help="make REAL calls through --provider (a local Ollama server by default) and rewrite --cache before scoring")
     args = parser.parse_args()
+    args.model = label_assist.resolve_model(args.provider, args.model)
     if args.record:
         t = time.time()
-        stats = record(args.labels, args.cache, set(args.form or []), assist_labels_model=args.model)
+        stats = record(args.labels, args.cache, set(args.form or []), assist_provider=args.provider, assist_model=args.model)
         print(f"recorded in {time.time() - t:.0f}s: " + json.dumps(stats))
     print(report(evaluate(args.labels, args.cache, args.model, forms=set(args.form or [])), args.model))
 

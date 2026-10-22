@@ -34,20 +34,20 @@ def test_the_labelled_lines_are_well_formed():
 
 def test_the_committed_cache_holds_only_recorded_structure_answers():
     cache = json.loads(ev.CACHE.read_text())
-    assert cache
+    assert cache and any(e["model"] == ev.label_assist.REFERENCE_MODEL for e in cache.values())
     for entry in cache.values():
-        assert entry["kind"] == "structure" and entry["model"] == ev.label_assist.DEFAULT_MODEL
+        assert entry["kind"] == "structure" and entry["model"]
         assert entry["prompt_version"] == sa.STRUCTURE_PROMPT_VERSION
         assert entry["answer"] in sa.KINDS
 
 
 @needs_pdf
 def test_replaying_the_committed_cache_beats_the_rules_and_calls_nothing():
-    rows = ev.evaluate(forms={FORM})
+    rows = ev.evaluate(model=ev.label_assist.REFERENCE_MODEL, forms={FORM})
     assert len(rows) == 7 and all(r.found for r in rows)
     assert sum(r.assisted for r in rows) > sum(r.rules for r in rows)
     assert all(r.cached for r in rows)
-    assert "rules + cached assist" in ev.report(rows, ev.label_assist.DEFAULT_MODEL)
+    assert "rules + cached assist" in ev.report(rows, ev.label_assist.REFERENCE_MODEL)
 
 
 @needs_pdf
@@ -60,11 +60,12 @@ def test_convert_is_off_by_default_and_replays_the_cache_when_on(tmp_path):
     (out / "ai-assist-cache.json").write_text(ev.CACHE.read_text())
 
     class Refuse:
-        cache_id = ev.label_assist.DEFAULT_MODEL
+        cache_id = ev.label_assist.REFERENCE_MODEL
 
         def choose(self, *a):
             raise AssertionError("a replayed answer must not call the provider")
 
-    on = convert(PDF, out, page_images=False, assist_structure=True, label_provider=Refuse())
+    on = convert(PDF, out, page_images=False, assist_structure=True,
+                  assist_provider="anthropic", label_provider=Refuse())
     assert on.structure_assist["calls"] == 0 and on.structure_assist["accepted"] > 0
     assert on.facts["structure-assisted"] == on.structure_assist["accepted"]

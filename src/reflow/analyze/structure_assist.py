@@ -27,8 +27,7 @@ unsure of, only when the user turned it on (`--assist-structure`):
   `max_calls` uncached questions are asked per document; the rest stay with the rules.
 
 What leaves the machine is listed in docs/assist.md: a PNG crop of the page around the line and
-its neighbours, and the JSON of Question.prompt. The provider and model are those of
-`--assist-labels-provider` / `--assist-labels-model`.
+its neighbours, and the JSON of Question.prompt. The provider (`--assist-provider`) and model (`--assist-model`) are those of `--assist-labels`.
 """
 
 from __future__ import annotations
@@ -321,11 +320,11 @@ def run_pass(run: Run, provider: la.LabelProvider | None) -> None:
     with run.step("structure_assist"):
         try:
             stats = assist(run.doc, provider, run.stage / ASSIST_CACHE, image_for=image_for,
-                           max_calls=opts.assist_structure_max_calls, model=opts.assist_labels_model)
+                           max_calls=opts.assist_structure_max_calls, model=opts.assist_model_id)
         finally:
             with run.workers.pdfium:
                 renderer.close()
-        run.doc.meta["structure_assist"] = {"model": opts.assist_labels_model, **stats}
+        run.doc.meta["structure_assist"] = {"model": opts.assist_model_id, **stats}
 
 
 __all__ = ["StructureQuestion", "assist", "cache_key", "questions", "run_pass"]

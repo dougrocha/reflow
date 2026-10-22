@@ -230,7 +230,7 @@ def test_the_anthropic_provider_needs_the_sdk_only_when_it_asks():
         q = la.questions(document(para("A", (100, 180, 160, 192)), field()))[0]
         with pytest.raises(ProviderUnavailable, match="anthropic package"):
             provider.choose(q, b"png", (0, 0, 1, 1))
-    assert provider.cache_id == la.DEFAULT_MODEL == "claude-haiku-5-5"
+    assert provider.cache_id == la.ANTHROPIC_MODEL == "claude-haiku-5-5"
 
 
 def test_options_reject_a_negative_cap():
@@ -250,7 +250,7 @@ def test_convert_is_off_by_default_and_replays_from_the_cache_when_on(tmp_path, 
     first = convert(pdf, tmp_path / "on", page_images=False, assist_labels=True,
                     label_provider=provider)
     assert first.label_assist["calls"] == len(provider.calls) > 0
-    assert first.label_assist["model"] == "claude-haiku-5-5"
+    assert first.label_assist["model"] == la.DEFAULT_MODEL
     saved = json.loads((tmp_path / "on/ai-assist-cache.json").read_text())
     assert len(saved) == first.label_assist["calls"]
 
@@ -259,7 +259,7 @@ def test_convert_is_off_by_default_and_replays_from_the_cache_when_on(tmp_path, 
         raise AssertionError("the network provider must not be created or asked")
 
     monkeypatch.setattr(la.AnthropicLabelProvider, "choose", refuse)
-    monkeypatch.setattr(la.ClaudeCliLabelProvider, "choose", refuse)
+    monkeypatch.setattr(la.AnthropicLabelProvider, "choose", refuse)
     second = convert(pdf, tmp_path / "on", page_images=False, assist_labels=True)
     assert second.label_assist["calls"] == 0
     assert second.label_assist["cached"] == first.label_assist["calls"]
@@ -271,103 +271,93 @@ def test_facts_roundtrip_with_the_assist_source():
     assert Fact.from_dict(fact.to_dict()) == fact
 
 
-# -- the Claude Code CLI provider (subprocess is always faked) -------------------------------
+def test_ollama_is_the_default_provider_and_anthropic_the_only_other():
+    assert Options().assist_provider == la.DEFAULT_PROVIDER == "ollama"
+    assert Options().assist_model is None and Options().assist_model_id == la.OLLAMA_MODEL
+    assert Options(assist_provider="anthropic").assist_model_id == "claude-haiku-5-5"
+    assert Options(assist_model="m").assist_model_id == "m"
+    provider = la.make_provider("anthropic", "some-model")
+    assert isinstance(provider, la.AnthropicLabelProvider) and provider.cache_id == "some-model"
+    assert isinstance(la.make_provider("ollama"), la.OllamaLabelProvider)
+    with pytest.raises(ValueError):
+        la.make_provider("claude-cli")
+    with pytest.raises(ValueError):
+        Options(assist_provider="claude-cli")
+    assert not hasattr(Options(), "assist_labels_provider")
+    with pytest.raises(ValueError):
+        Options(assist_model=" ")
 
 
-def cli_question():
+class FakeHttp:
+    """Stands in for urllib.request.urlopen: records the request, returns or raises."""
+
+    def __init__(self, reply=None, error=None):
+        self.reply, self.error, self.requests = reply, error, []
+
+    def __call__(self, request, timeout=None):
+        import io
+        self.requests.append((request, timeout))
+        if self.error:
+            raise self.error
+        return io.BytesIO(json.dumps(self.reply).encode())
+
+
+def ollama_question():
     return la.questions(document(para("A", (100, 180, 160, 192)), field()))[0]
 
 
-def cli_output(**kw):
-    return json.dumps({"type": "result", "subtype": "success", "is_error": False,
-                       "result": '{"candidate":"c1"}', "structured_output": {"candidate": "c1"},
-                       **kw})
+def test_the_ollama_request_carries_the_image_the_schema_and_a_fixed_seed(monkeypatch):
+    fake = FakeHttp({"message": {"content": '{"candidate": "c1"}'}})
+    monkeypatch.setattr("urllib.request.urlopen", fake)
+    monkeypatch.setenv("OLLAMA_HOST", "box:9999")
+    q = ollama_question()
+    assert la.OllamaLabelProvider("m").choose(q, b"PNG", (0, 0, 1, 1)) == "c1"
+    request, _ = fake.requests[0]
+    sent = json.loads(request.data)
+    assert request.full_url == "http://box:9999/api/chat"
+    assert sent["model"] == "m" and sent["stream"] is False and sent["format"] == q.schema()
+    assert sent["options"] == {"temperature": 0, "seed": 0}
+    import base64
+    assert sent["messages"][1]["images"] == [base64.b64encode(b"PNG").decode()]
 
 
-class FakeRun:
-    def __init__(self, stdout="", returncode=0, stderr="", raises=None):
-        self.args = (stdout, returncode, stderr)
-        self.raises = raises
-        self.calls = []
-
-    def __call__(self, cmd, **kw):
-        import subprocess
-        self.calls.append((cmd, kw))
-        if self.raises:
-            raise self.raises
-        stdout, returncode, stderr = self.args
-        return subprocess.CompletedProcess(cmd, returncode, stdout, stderr)
+def test_ollama_default_host(monkeypatch):
+    monkeypatch.delenv("OLLAMA_HOST", raising=False)
+    assert la.OllamaLabelProvider().url() == "http://localhost:11434/api/chat"
+    assert la.OllamaLabelProvider(host="http://h:1/").url() == "http://h:1/api/chat"
 
 
-def test_cli_provider_command_env_and_temp_image(monkeypatch):
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "secret")
-    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "secret")
-    seen = {}
-
-    def fake(cmd, **kw):
-        crop = Path(cmd[cmd.index("--add-dir") + 1]) / "crop.png"
-        seen["image"] = crop.read_bytes()
-        seen["dir"] = crop.parent
-        seen["env"] = kw["env"]
-        return FakeRun(cli_output())(cmd, **kw)
-
-    monkeypatch.setattr(la.subprocess, "run", fake)
-    provider = la.ClaudeCliLabelProvider("haiku", timeout=7, executable="/bin/true")
-    q = cli_question()
-    assert provider.choose(q, b"PNGDATA", (0, 0, 1, 1)) == "c1"
-    assert seen["image"] == b"PNGDATA" and not seen["dir"].exists()   # removed afterwards
-    assert "ANTHROPIC_API_KEY" not in seen["env"] and "AWS_SECRET_ACCESS_KEY" not in seen["env"]
-    cmd = provider.command(q, Path("/t"), Path("/t/crop.png"), (0, 0, 1, 1))
-    assert cmd[1] == "-p" and "/t/crop.png" in cmd[2]
-    assert cmd[cmd.index("--tools") + 1] == "Read"
-    assert cmd[cmd.index("--model") + 1] == "haiku"
-    assert json.loads(cmd[cmd.index("--json-schema") + 1]) == q.schema()
-
-
-def test_cli_provider_failures_are_failed_questions(monkeypatch):
-    import subprocess
-    q = cli_question()
-    provider = la.ClaudeCliLabelProvider(executable="/bin/true", timeout=1)
-    for fake in (FakeRun(raises=subprocess.TimeoutExpired("claude", 1)),
-                 FakeRun(raises=FileNotFoundError("claude")),
-                 FakeRun("not json", 1, "boom"),
-                 FakeRun(cli_output(is_error=True, result="API Error")),
-                 FakeRun(cli_output(structured_output={"candidate": "c9"})),
-                 FakeRun(json.dumps({"is_error": False, "result": "free text"}))):
-        monkeypatch.setattr(la.subprocess, "run", fake)
+def test_ollama_replies_outside_the_enum_are_failed_questions(monkeypatch):
+    q = ollama_question()
+    for content in ('{"candidate": "c9"}', "free text", '{"other": 1}', ""):
+        monkeypatch.setattr("urllib.request.urlopen", FakeHttp({"message": {"content": content}}))
         with pytest.raises(ProviderError):
-            provider.choose(q, b"png", (0, 0, 1, 1))
+            la.OllamaLabelProvider("m").choose(q, b"png", (0, 0, 1, 1))
 
 
-def test_cli_provider_login_failure_is_unavailable(monkeypatch):
-    out = json.dumps({"is_error": True, "result": "Not logged in - please run /login",
-                      "api_error_status": None})
-    monkeypatch.setattr(la.subprocess, "run", FakeRun(out, 1))
-    provider = la.ClaudeCliLabelProvider(executable="/bin/true")
-    with pytest.raises(ProviderUnavailable, match="logged in"):
-        provider.choose(cli_question(), b"png", (0, 0, 1, 1))
+def test_ollama_down_or_model_missing_is_unavailable(monkeypatch):
+    import io
+    import urllib.error
+    q = ollama_question()
+    monkeypatch.setattr("urllib.request.urlopen",
+                        FakeHttp(error=urllib.error.URLError(ConnectionRefusedError())))
+    with pytest.raises(ProviderUnavailable, match="ollama serve"):
+        la.OllamaLabelProvider("m").choose(q, b"png", (0, 0, 1, 1))
+    missing = urllib.error.HTTPError("u", 404, "nf", {}, io.BytesIO(b'{"error":"model \'m\' not found"}'))
+    monkeypatch.setattr("urllib.request.urlopen", FakeHttp(error=missing))
+    with pytest.raises(ProviderUnavailable, match="ollama pull m"):
+        la.OllamaLabelProvider("m").choose(q, b"png", (0, 0, 1, 1))
+    monkeypatch.setattr("urllib.request.urlopen", FakeHttp(error=TimeoutError()))
+    with pytest.raises(ProviderError):
+        la.OllamaLabelProvider("m").choose(q, b"png", (0, 0, 1, 1))
 
 
-def test_cli_provider_without_the_cli_is_unavailable(monkeypatch):
-    monkeypatch.setattr(la.shutil, "which", lambda name: None)
-    monkeypatch.setattr(la.Path, "home", lambda: Path("/nonexistent"))
-    with pytest.raises(ProviderUnavailable, match="Claude Code CLI"):
-        la.ClaudeCliLabelProvider().choose(cli_question(), b"png", (0, 0, 1, 1))
-
-
-def test_parse_cli_output_falls_back_to_the_result_text():
-    out = json.dumps({"is_error": False, "result": '{"candidate":"none"}'})
-    assert la.parse_cli_output(out, 0, "", cli_question()) == "none"
-
-
-def test_providers_are_selectable_and_cli_is_the_default():
-    assert Options().assist_labels_provider == la.DEFAULT_PROVIDER == "claude-cli"
-    assert isinstance(la.make_provider("claude-cli", "haiku"), la.ClaudeCliLabelProvider)
-    assert isinstance(la.make_provider("anthropic", "m"), la.AnthropicLabelProvider)
-    with pytest.raises(ValueError):
-        la.make_provider("nope", "m")
-    with pytest.raises(ValueError):
-        Options(assist_labels_provider="nope")
+def test_the_anthropic_provider_without_a_key_is_unavailable(monkeypatch):
+    pytest.importorskip("anthropic")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    q = la.questions(document(para("A", (100, 180, 160, 192)), field()))[0]
+    with pytest.raises(ProviderUnavailable, match="ANTHROPIC_API_KEY"):
+        la.AnthropicLabelProvider().choose(q, b"png", (0, 0, 1, 1))
 
 
 # -- the wrapped-caption trigger -------------------------------------------------------------
