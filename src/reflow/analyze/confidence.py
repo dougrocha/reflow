@@ -101,6 +101,10 @@ CODES: dict[str, CodeSpec] = {
     "ai-drafted": CodeSpec("AI-drafted, not reviewed", 0.0, "warning"),
     "label-assisted": CodeSpec("Form control named by AI from the printed captions, to check",
                                0.0, "warning"),
+    "field-assisted": CodeSpec("Form field found on a scanned page by AI, to check",
+                               0.0, "warning"),
+    "scan-fields": CodeSpec("Form fields on this scanned page were found by reading its image; "
+                            "check them against the page", 0.0, "warning", "page"),
     "structure-assisted": CodeSpec("Form line judged by AI to be a label or value, not a "
                                    "heading; to check", 0.0, "warning"),
     "ai-assist-failed": CodeSpec("AI transcription failed", 0.0, "warning", "page"),
