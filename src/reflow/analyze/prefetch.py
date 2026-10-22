@@ -6,9 +6,12 @@ nothing the layout decides:
   1. Reading the tag tree and the link annotations from the file (pikepdf: `walk_tags`,
      `scan_links`). They need only the working PDF, so `early` runs them on a thread while the
      parent waits for extraction, when it has nothing else to do.
-  2. Parsing the pages they then ask the conversion's PageReader for (pdfplumber, on the pool).
-     `start` asks for them as soon as the page planning has been handed to the pool, so the pool
-     parses them behind the planning and the evidence pass finds them read.
+  2. Parsing the pages they then ask the conversion's PageReader for (pdfplumber, on the pool):
+     the pages with a link and the pages the tag tree has content on, in one request. `start` asks
+     as soon as the page planning has been handed to the pool, so the pool parses them behind
+     the planning and the evidence pass finds them read. One request, because the pool runs its
+     tasks in the order they were submitted: a second request made after the first returned
+     would queue behind the page images, which `convert` starts in between.
 
 Both leave their results in `run.cache` for the evidence pass ("walked", "links_scan") or in the
 PageReader. The reader is not thread-safe: while the parse thread runs it is the only caller, and
@@ -46,17 +49,13 @@ class _Early(threading.Thread):
 
 
 class _Parse(threading.Thread):
-    def __init__(self, run: Run, links: list[int], tagged: bool) -> None:
+    def __init__(self, run: Run, links: list[int], tagged: list[int]) -> None:
         super().__init__(name="reflow-prefetch-parse", daemon=True)
         self.run_, self.links, self.tagged = run, links, tagged
 
     def run(self) -> None:
         try:
-            reader = reader_for(self.run_)
-            if self.links:
-                reader.get(self.links, words=True)   # the order evidence.witness asks in
-            if self.tagged:
-                reader.get(range(1, len(self.run_.doc.pages) + 1))
+            reader_for(self.run_).get(sorted({*self.links, *self.tagged}), words=self.links)
         except Exception:  # noqa: BLE001 - the evidence pass reads what is missing, and fails as it did
             pass
 
@@ -88,7 +87,7 @@ def start(run: Run) -> None:
     walked, scan = run.cache.get("walked"), run.cache.get("links_scan")
     if walked is None or scan is None:   # not read early (or it failed): the evidence pass reads
         return
-    links, tagged = sorted(scan), bool(walked.top)
+    links, tagged = sorted(scan), walked.pages
     if links or tagged:
         thread = run.cache[PARSE] = _Parse(run, links, tagged)
         thread.start()
