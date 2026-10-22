@@ -291,7 +291,9 @@ page that got fields stays with the heuristic layout instead of going to Docling
   certain and becomes a field with no question. A candidate with doubts (no caption beside it, a
   cell of a table, a line long enough to be a separator, ink inside it, text overlapping it, a
   run of only two boxes, a page with too few other candidates) is left out by `--scan-fields`
-  and asked about by `--assist-scan-fields`. The list of doubts lives in
+  and asked about by `--assist-scan-fields`, with one exception: a page with fewer than two
+  certain candidates is not taken for a form, and nothing on it is asked (on the instruction
+  pages of the W-9 the model called nearly every blank a field). The list of doubts lives in
   `analyze/scan_rules.py` (`Doubt`, `DOUBT_TEXT`).
 - The fields are added to the page after the text is extracted and before the layout, so the
   forms rules bind captions, group checkboxes and build the controls exactly as they do for a
@@ -309,8 +311,9 @@ each, one request:
 - A PNG crop of the page (2 pixels per point) covering the candidate and the OCR lines near it,
   plus 12 points of margin, with the candidate outlined in red. The crop is the rendered page,
   so anything printed or written inside the rectangle is visible to the model.
-- JSON text with exactly: `candidate` (its shape: underline, cell, comb or square; the kind the
-  rules propose, field or checkbox; its box; the doubts in plain words), `image` (page number,
+- JSON text with exactly: `candidate` (its shape: underline, cell, comb or square; its box; the
+  doubts in plain words; not the kind the rules propose, which made the model agree with it),
+  `image` (page number,
   crop box, pixels per point) and `nearby` (up to 6 OCR lines within 72 points, each its text,
   at most 160 characters, and its box).
 - A fixed system prompt (`analyze/scan_fields.py`, `SYSTEM_PROMPT`) and a JSON schema whose only
@@ -336,7 +339,8 @@ Structured output `{"kind": "<word>"}`; anything else is a failed question and c
   page that got fields carries one `scan-fields` page fact instead ("Form fields on this scanned
   page were found by reading its image; check them against the page").
 - `document.json` meta gets a `scan_fields` object of counts: `mode`, `model`, `pages`,
-  `certain`, `doubtful`, `asked`, `cached`, `accepted`, `dropped`, `rejected`, `none`, `failed`,
+  `certain`, `doubtful`, `unasked` (doubtful, on a page not taken for a form), `asked`,
+  `cached`, `accepted`, `dropped`, `rejected`, `none`, `failed`,
   `skipped`, `calls` and `injected` (the fields added). The CLI prints one line of them.
 
 ## Cache and determinism
@@ -364,7 +368,51 @@ every field keeps its page and box, so it can be added later.
 
 ## Evaluation
 
-Evaluation: see below (filled in by the eval run).
+`tests/scan_fields/fields.json` holds the hand-labelled fields of three scanned forms:
+`samples/scan.pdf` (the W-9, six pages, fields on page 1 only), `samples/scan-i9.pdf` and
+`samples/scan-w4.pdf` (I-9 and W-4 form pages made with `scripts/make_scan.py`). The labels were
+seeded from the source PDFs' widgets and checked by eye on the page images: a widget with nothing
+printed to write in is marked invisible and left out, and a blank with no widget (the W-9's
+signature and date) is optional. 201 fields are scored (180 text, 21 checkboxes).
+`scripts/eval_scan_fields.py` converts each form with `--scan-fields`, then with
+`--assist-scan-fields` replaying `tests/scan_fields/answers-cache.json`, and matches each detected
+field to a label of the same kind whose centre lies inside it (grown by 3 points). `--record`
+makes real calls and appends one row per call to `docs/assist-scan-fields-calls.csv`.
+
+Measured on one RTX 3090 shared with the desktop, Ollama 0.40.7, one pass, model loaded before
+the pass (prompt version 2):
+
+| | precision | recall | text P / R | checkbox P / R | captions right |
+| --- | --- | --- | --- | --- | --- |
+| rules only (`--scan-fields`) | 183/184 (99%) | 183/201 (91%) | 167/168, 167/180 | 16/16, 16/21 | 132/183 (72%) |
+| rules + `gemma4:e4b` | 194/202 (96%) | 194/201 (97%) | 177/185, 177/180 | 17/17, 17/21 | 136/194 (70%) |
+| rules + `gemma4:12b` (not committed) | 192/198 (97%) | 192/201 (96%) | | | 138/192 (72%) |
+
+Per form, rules only: W-9 23/23 found, no false field; I-9 115/130, none false; W-4 45/48, one
+false. With `gemma4:e4b`: 25 kind questions (13 more W-9 candidates sit on instruction pages and
+are not asked), 19 accepted, 6 none; 34 caption questions. Latency per call, model warm: kind
+question median 0.3 s, p90 0.3 s; caption question median 0.4 s, p90 0.5 s (`gemma4:12b`: 0.6 s
+and 0.7 s).
+
+What the numbers say:
+
+- The rules carry the feature. The model turns 18 misses into 7 at the price of 7 false fields.
+  Of the 25 candidates it was asked about, it accepted 11 of the 14 real fields and 8 of the 11
+  others, so it discriminates only weakly; `gemma4:12b` does no better.
+- The first prompt told the model the kind the rules proposed and asked about every doubtful
+  candidate, instruction pages included: 37 of 38 answers were "field", and precision fell to
+  197/220 (90%). Dropping the proposed kind from the prompt (version 2) and not asking on pages
+  that are not taken for forms gave the table above.
+- Still missed with the assist: the four I-9 "alternative procedure" checkboxes, which the
+  rules never propose, and three I-9 List A cells the model answered `none` for. Without the
+  assist the rules also leave out the stacked List A to C cells that have no caption of their
+  own and the W-4 exemption checkbox.
+- Captions are the weak part. OCR misreads ("Middle Inital", "2P Code") count as wrong. On the
+  W-4 worksheets the rules bind the line number printed beside the box ("1a", "8b") as the
+  caption, which question 1 never asks about because it looks like a printed label: 13/45 right.
+- 201 labelled fields on three forms, two of them rendered from born-digital PDFs rather than
+  scanned on paper: no skew, no noise, no handwriting. Treat the figures as an upper bound for
+  real scans.
 
 # Benchmark of the local models
 
