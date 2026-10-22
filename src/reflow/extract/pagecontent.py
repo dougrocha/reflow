@@ -123,7 +123,9 @@ def read_contents(pdf: Path, numbers: list[int], jobs: int | None,
 
 class PageReader:
     """Pages parsed once and kept: `get` parses only the pages not read yet (and, when words
-    are asked for, those read without them). `stage` is (stage cache root, the source PDF, OCR
+    are asked for, those read without them). A page is marked tried only once the read has
+    returned, so a parse that raises leaves the pages unread and the next `get` parses them
+    and raises again. `stage` is (stage cache root, the source PDF, OCR
     runner name, OCR'd pages) when the stage cache is on; the working copy is a function of
     those, so they key the saved pages."""
 
@@ -138,8 +140,8 @@ class PageReader:
         missing = [n for n in wanted if (n, words) not in self._tried
                    and (n not in self._pages or (words and self._pages[n].words is None))]
         if missing:
-            self._tried.update((n, words) for n in missing)
             self._pages.update(self._load_or_read(missing, words))
+            self._tried.update((n, words) for n in missing)
         return {n: self._pages[n] for n in wanted if n in self._pages}
 
     def seed(self, contents: dict[int, PageContent]) -> None:
