@@ -1,0 +1,305 @@
+"""Scan-field rules on drawn pages: what each shape proposes, which doubts it carries, and how
+scrub repairs the OCR text around the fields it explains."""
+
+from dataclasses import replace
+
+import pytest
+from PIL import Image, ImageDraw
+
+from reflow.analyze import scan_rules as sr
+from reflow.analyze.forms import plan_forms
+from reflow.analyze.scan_rules import Doubt, Shape
+from reflow.extract import Line, PageContent
+from reflow.extract.forms import FF_COMB, Widget
+from reflow.model import Role
+
+S = sr.SCALE
+
+
+class Page:
+    """A white US Letter page at the rules' resolution, drawn in points."""
+
+    def __init__(self):
+        self.image = Image.new("L", (round(612 * S), round(792 * S)), 255)
+        self.draw = ImageDraw.Draw(self.image)
+        self.lines: list[Line] = []
+
+    def hline(self, x0, x1, y, gray=0):
+        y = round(y * S)
+        self.draw.rectangle([round(x0 * S), y, round(x1 * S), y + 1], fill=gray)
+
+    def vline(self, x, y0, y1, gray=0):
+        x = round(x * S)
+        self.draw.rectangle([x, round(y0 * S), x + 1, round(y1 * S)], fill=gray)
+
+    def box(self, x0, y0, x1, y1):
+        self.hline(x0, x1, y0)
+        self.hline(x0, x1, y1)
+        self.vline(x0, y0, y1)
+        self.vline(x1, y0, y1)
+
+    def text(self, text, x0, top, x1=None, size=7.0):
+        """An OCR line, with glyph-like ink under it: a stem every 2.5 pt."""
+        x1 = x1 if x1 is not None else x0 + 4.5 * len(text)
+        bbox = (x0, top, x1, top + size)
+        for i in range(int((x1 - x0) / 2.5)):
+            x = x0 + 1 + 2.5 * i
+            self.draw.rectangle([round(x * S), round((top + 1) * S), round(x * S) + 1,
+                                 round((top + size - 1) * S)], fill=0)
+        line = Line(1, bbox, text, size, False, False, "GlyphLessFont", ocr=True)
+        self.lines.append(line)
+        return line
+
+    def propose(self):
+        return sr.propose(self.image, self.lines, 1)
+
+
+def near(a, b, tol=1.5):
+    return all(abs(p - q) <= tol for p, q in zip(a, b, strict=True))
+
+
+def only(found, shape):
+    return [c for c in found if c.shape is shape]
+
+
+def test_checkbox_squares_with_option_text_are_certain():
+    page = Page()
+    for x in (72, 180, 288):
+        page.box(x, 180, x + 8, 188)
+        page.text("option", x + 12, 180.5)
+    squares = only(page.propose(), Shape.SQUARE)
+    assert [c.bbox[0] for c in squares] == pytest.approx([72, 180, 288], abs=1)
+    assert all(c.certain and c.kind == "checkbox" for c in squares)
+
+
+def test_a_square_with_a_tick_inside_has_ink_inside():
+    page = Page()
+    page.box(72, 180, 80, 188)
+    page.text("ticked", 84, 180.5)
+    page.box(72, 200, 80, 208)
+    page.text("blank", 84, 200.5)
+    page.draw.line([(73.5 * S, 182 * S), (78.5 * S, 187 * S)], fill=0, width=3)
+    ticked, blank = sorted(only(page.propose(), Shape.SQUARE), key=lambda c: c.bbox[1])
+    assert Doubt.INK_INSIDE in ticked.doubts
+    assert Doubt.INK_INSIDE not in blank.doubts
+
+
+def test_a_square_with_no_text_beside_it_has_no_caption():
+    page = Page()
+    page.box(300, 400, 308, 408)
+    page.box(72, 180, 80, 188)
+    page.text("captioned", 84, 180.5)
+    lone = next(c for c in page.propose() if c.bbox[0] > 290)
+    assert Doubt.NO_CAPTION in lone.doubts
+
+
+def _comb(page, x0, y0, cells, width=14.4, height=24):
+    page.hline(x0, x0 + cells * width, y0)
+    page.hline(x0, x0 + cells * width, y0 + height)
+    for i in range(cells + 1):
+        page.vline(x0 + i * width, y0, y0 + height)
+
+
+def test_an_ssn_comb_is_three_runs_with_their_box_counts():
+    page = Page()
+    page.text("Social security number", 418, 362)
+    _comb(page, 418, 372, 3)
+    _comb(page, 475, 372, 2)
+    _comb(page, 518, 372, 4)
+    combs = only(page.propose(), Shape.COMB)
+    assert [c.cells for c in combs] == [3, 2, 4]
+    assert near(combs[0].bbox, (418, 372, 461.2, 396))
+    assert all(c.certain for c in combs)
+
+
+def test_a_lone_pair_of_boxes_is_a_short_comb():
+    page = Page()
+    page.text("Code", 100, 362)
+    _comb(page, 100, 372, 2)
+    _comb(page, 300, 372, 5)
+    page.text("Number", 300, 362)
+    pair = next(c for c in only(page.propose(), Shape.COMB) if c.cells == 2)
+    assert Doubt.SHORT_COMB in pair.doubts
+
+
+def test_a_comb_drawn_in_pale_gray_is_read_through_its_dividers():
+    page = Page()
+    page.text("U.S. Social Security Number", 150, 214)
+    for i in range(1, 9):
+        page.vline(150 + i * 105 / 9, 226, 238, gray=200)
+    page.box(150, 226, 255, 238)
+    page.text("Last name", 300, 214)
+    page.hline(300, 500, 210)
+    page.hline(300, 500, 240)
+    comb = next(c for c in page.propose() if c.bbox[0] == pytest.approx(150, abs=1))
+    assert (comb.shape, comb.cells, comb.certain) == (Shape.COMB, 9, True)
+
+
+def test_a_ruled_cell_offers_the_blank_strip_under_its_caption():
+    page = Page()
+    page.hline(57, 576, 96)
+    page.hline(57, 576, 132)
+    page.vline(57, 96, 132)
+    page.text("1 Name of entity/individual", 62, 98.5)
+    page.hline(57, 576, 170)
+    page.text("2 Requester's name and address", 62, 134.5)
+    one, two = only(page.propose(), Shape.CELL)
+    assert near(one.bbox, (58.5, 105.5, 575, 132), tol=2)
+    assert one.certain and not one.multiline
+    assert two.multiline
+
+
+def test_the_slack_under_a_short_entry_of_a_table_row_is_doubtful():
+    page = Page()
+    for y in (300, 330, 360):
+        page.hline(36, 296, y)
+    page.vline(166, 300, 360)
+    page.text("If the payment is for", 38, 302)
+    page.text("Then it is exempt for", 168, 302)
+    page.text("all payees except 7", 168, 311)
+    page.text("and 8 through 13", 168, 320)
+    page.text("Interest", 38, 332)
+    page.text("All payees", 168, 332)
+    page.text("except those listed", 168, 341)
+    page.text("under section 4", 168, 350)
+    assert not [c for c in page.propose() if c.certain]
+    slack = only(page.propose(), Shape.CELL)
+    assert slack and all(Doubt.GRID_CELL in c.doubts for c in slack)
+
+
+def test_an_underline_after_its_caption_is_the_space_above_it():
+    page = Page()
+    page.text("Exempt payee code (if any)", 420, 194)
+    page.hline(544, 576, 203.5)
+    page.text("Other (see instructions)", 72, 230, x1=158)
+    page.hline(162, 446, 239.5)
+    first, second = only(page.propose(), Shape.UNDERLINE)
+    assert near(first.bbox, (544, 193, 576, 204), tol=1)
+    assert near(second.bbox, (162, 229, 446, 240), tol=1)
+    assert first.certain and second.certain
+
+
+def test_a_caption_printed_on_the_rule_starts_the_space_after_it():
+    page = Page()
+    page.text("Name", 100, 192, x1=125)
+    page.hline(100, 300, 200)
+    page.text("City", 100, 222, x1=118)
+    page.hline(100, 300, 230)
+    name, city = only(page.propose(), Shape.UNDERLINE)
+    assert name.bbox[0] == pytest.approx(126, abs=1) and name.certain
+
+
+def test_an_underline_with_nothing_near_it_has_no_caption():
+    page = Page()
+    page.hline(300, 400, 600)
+    page.text("Date", 72, 190)
+    page.hline(110, 200, 197)
+    page.text("Place", 72, 220)
+    page.hline(110, 200, 227)
+    lone = next(c for c in page.propose() if c.bbox[1] > 500)
+    assert Doubt.NO_CAPTION in lone.doubts
+
+
+def test_a_page_with_one_field_is_not_taken_for_a_form():
+    page = Page()
+    page.text("Signature", 72, 190)
+    page.hline(120, 300, 197)
+    (field,) = page.propose()
+    assert field.doubts == {Doubt.FEW_FIELDS}
+
+
+def test_glyph_stems_and_bold_counters_make_no_fields():
+    page = Page()
+    for i in range(40):
+        x = 72 + 7 * i
+        stem = [round(x * S), round(100 * S), round((x + 1.5) * S), round(110 * S)]
+        page.draw.rectangle(stem, fill=0)
+        if i % 3 == 0:  # a "T": its bar on two stems is no box
+            page.draw.rectangle([round((x - 2) * S), round(100 * S), round((x + 3.5) * S),
+                                 round(101.5 * S)], fill=0)
+    for i in range(10):  # bold "o"s: counters smaller than any checkbox
+        x = 72 + 9 * i
+        page.draw.rectangle([round(x * S), round(130 * S), round((x + 5) * S), round(135 * S)],
+                            outline=0, width=3)
+    assert page.propose() == []
+
+
+def test_a_black_label_bar_under_a_rule_is_no_underline():
+    page = Page()
+    page.hline(36, 576, 348)
+    page.draw.rectangle([round(36 * S), round(349 * S), round(72 * S), round(360 * S)], fill=0)
+    page.text("Part I", 80, 350)
+    assert only(page.propose(), Shape.UNDERLINE) == []
+
+
+def _options_page():
+    page = Page()
+    row = page.text("O individual ] C corporation ] Partnership", 72, 180, x1=300)
+    squares = [sr.Candidate(1, Shape.SQUARE, (x, 180, x + 8, 188)) for x in (73, 160, 240)]
+    return page, row, squares
+
+
+def test_scrub_marks_the_squares_ocr_read_as_glyphs_so_each_box_gets_its_option():
+    page, _, squares = _options_page()
+    lines = sr.scrub(page.lines, squares)
+    widgets = [Widget(1, i, "checkbox", c.bbox) for i, c in enumerate(squares)]
+    content = PageContent(1, 612, 792, lines, images=[], widgets=widgets)
+    plan = plan_forms(content, lines, lines, [])
+    labels = [n.text for g in plan.flow if g.role is Role.GROUP for n in g.children]
+    assert labels == ["individual", "C corporation", "Partnership"]
+
+
+def test_scrub_leaves_a_row_alone_when_its_glyphs_do_not_match_its_squares():
+    page, row, squares = _options_page()
+    assert sr.scrub(page.lines, squares[:2]) == [row]
+
+
+def test_scrub_drops_leader_dots_before_an_underline_and_keeps_unrelated_lines():
+    page = Page()
+    caption = page.text("Enter the code", 72, 192, x1=140)
+    dots = [page.text(".", x, 192, x1=x + 1) for x in (150, 160, 170)]
+    elsewhere = page.text(".", 400, 500, x1=401)
+    underline = sr.Candidate(1, Shape.UNDERLINE, (180, 192, 230, 203))
+    kept = sr.scrub([caption, *dots, elsewhere], [underline])
+    assert kept == [caption, elsewhere]
+    assert kept[0] is caption
+
+
+def test_scrub_drops_the_dash_between_the_runs_of_a_comb():
+    dash = Line(1, (451, 429, 455.5, 437), "-", 8, False, False, "GlyphLessFont", ocr=True)
+    runs = [sr.Candidate(1, Shape.COMB, (418, 420, 446, 444), cells=2),
+            sr.Candidate(1, Shape.COMB, (461, 420, 562, 444), cells=7)]
+    assert sr.scrub([dash], runs) == []
+
+
+def test_detect_reads_the_page_of_a_scanned_pdf(tmp_path):
+    page = Page()
+    page.text("Social security number", 418, 362)
+    _comb(page, 418, 372, 3)
+    _comb(page, 475, 372, 2)
+    pdf = tmp_path / "scan.pdf"
+    page.image.save(pdf, resolution=150)
+    found = sr.detect(pdf, 1, page.lines)
+    assert [(c.shape, c.cells, c.certain) for c in found] == [(Shape.COMB, 3, True),
+                                                             (Shape.COMB, 2, True)]
+    assert all(near(a.bbox, b.bbox, tol=1) for a, b in zip(found, page.propose(), strict=True))
+
+
+def test_a_candidate_comb_becomes_a_comb_widget_the_planner_names():
+    page = Page()
+    page.text("Social security number", 418, 362)
+    _comb(page, 418, 372, 3)
+    _comb(page, 475, 372, 2)
+    found = page.propose()
+    widgets = [Widget(1, i, c.kind, c.bbox, flags=FF_COMB, maxlen=c.cells)
+               for i, c in enumerate(found)]
+    content = PageContent(1, 612, 792, page.lines, images=[], widgets=widgets)
+    plan = plan_forms(content, page.lines, page.lines, [])
+    fields = [n for n in plan.flow if n.role is Role.FIELD]
+    assert [f.attrs["maxlen"] for f in fields] == [3, 2]
+    assert all("Social security number" in (f.text or f.attrs.get("aria", "")) for f in fields)
+
+
+def test_every_doubt_has_text_for_the_model():
+    assert set(sr.DOUBT_TEXT) == set(Doubt)
+    assert replace(sr.Candidate(1, Shape.CELL, (0, 0, 1, 1)), doubts=frozenset()).certain
