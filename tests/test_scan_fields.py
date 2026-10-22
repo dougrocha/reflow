@@ -25,7 +25,7 @@ from reflow.analyze.confidence import CODES
 from reflow.convert import convert
 from reflow.extract import Line, PageContent
 from reflow.extract.forms import Detection, Widget
-from reflow.model import Document, Fact, Node, PageInfo, Role, Source
+from reflow.model import Document, Fact, Node, PageInfo, PageKind, Role, Source
 from reflow.render.html import FORM_NOTE, SCAN_FORM_NOTE
 from reflow.run import Options, Workers
 
@@ -584,3 +584,14 @@ def test_the_widget_provenance_reaches_the_node_through_the_forms_planner():
     assert fact.source == Source.ASSIST and fact.data["confidence"] == 0.9
     assert fact.data["doubts"] == ["long-rule"] and fact.data["model"] == "m"
     assert [f.code for f in second.facts] == ["label-missing"]   # a rules field has no assist fact
+
+
+def test_hybrid_keeps_a_page_with_detected_fields_off_docling():
+    from reflow.analyze.hybrid import route
+
+    info = {"pages": {n: {"split": 0, "figures": 0, "tables": 1, "rules": 0, "blocks": 5,
+                          "short_blocks": 0} for n in (1, 2)}}
+    pages = [PageInfo(1, 612, 792, kind=PageKind.MIXED,
+                      facts=[Fact("scan-fields", Source.HEURISTIC, "found")]),
+             PageInfo(2, 612, 792, kind=PageKind.MIXED)]
+    assert route(info, pages).hard == {2: ["tables"]}
