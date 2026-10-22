@@ -81,6 +81,12 @@ class Options:
     # value (analyze.structure_assist). Shares assist_model with assist_labels.
     assist_structure: bool = False
     assist_structure_max_calls: int = 25            # uncached questions asked per document
+    # Fields on scanned forms with no AcroForm (analyze.scan_fields). scan_fields: the rules read
+    # the page image and keep the places they are sure of; no model. assist_scan_fields: also asks
+    # the model about the doubtful ones (and implies scan_fields). Shares assist_model.
+    scan_fields: bool = False
+    assist_scan_fields: bool = False
+    assist_scan_fields_max_calls: int = 25          # uncached questions asked per document
     ocr: str = "auto"                  # ingest.ocr.OCR_MODES; prepare acts on it from U18b
     allow_restricted: bool = False     # prepare acts on it from U18b
     chunk_pages: int | None = CHUNK_PAGES
@@ -109,8 +115,13 @@ class Options:
             raise ValueError("assist_model must not be blank")
         if self.assist_structure_max_calls < 0:
             raise ValueError("assist_structure_max_calls must be >= 0")
+        if self.assist_scan_fields_max_calls < 0:
+            raise ValueError("assist_scan_fields_max_calls must be >= 0")
         if self.engine not in ENGINES:
             raise ValueError(f"unknown engine: {self.engine!r} (use {', '.join(ENGINES)})")
+        if self.detect_scan_fields and self.engine == "docling":
+            raise ValueError("--scan-fields and --assist-scan-fields need page text and "
+                             "lines, which --engine docling does not produce; use heuristic or hybrid.")
         if self.device not in DEVICES:
             raise ValueError(f"unknown device: {self.device!r} (use {', '.join(DEVICES)})")
         if self.ocr not in OCR_MODES:
@@ -123,6 +134,11 @@ class Options:
         object.__setattr__(self, "device_requested", self.device)
         if self.uses_model:
             object.__setattr__(self, "device", resolve_device(self.device))
+
+    @property
+    def detect_scan_fields(self) -> bool:
+        """Whether the scanned-form field pass runs: asked for, or implied by its assist."""
+        return self.scan_fields or self.assist_scan_fields
 
     @property
     def uses_model(self) -> bool:
