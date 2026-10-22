@@ -276,8 +276,8 @@ rules drew, never a box of its own.
 | `--assist-scan-fields-max-calls` | uncached questions asked per document (default 25) | |
 
 It shares `--assist-provider`, `--assist-model`, the cache file and the privacy terms of question
-1. `--engine docling` is refused with either flag (it has no page text); `hybrid` works, because
-scanned pages never go to Docling.
+1. `--engine docling` is refused with either flag (it has no page text); `hybrid` works, and a
+page that got fields stays with the heuristic layout instead of going to Docling.
 
 ## When it runs
 
