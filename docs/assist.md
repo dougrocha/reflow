@@ -1,7 +1,8 @@
-# AI assist (opt-in, remote)
+# AI assist (opt-in)
 
-Two independent, opt-in questions can be put to a remote model. Both are off by default, chosen
-per conversion, share the providers, the model, the cache file and the privacy terms below, and
+Two independent, opt-in questions can be put to a model, by default one running on your own
+machine through Ollama. Both are off by default, chosen
+per conversion, share the provider, the model, the cache file and the privacy terms below, and
 leave the rules as the engine. Each answer is a constrained choice that is checked against the
 page before it changes anything, is recorded with `source=assist` and shows in the review queue
 as a warning to check. Issue #76.
@@ -13,7 +14,7 @@ as a warning to check. Issue #76.
 
 # Question 1: which caption labels a field (`--assist-labels`)
 
-`reflow convert --assist-labels` asks a remote model (Claude Haiku 5.5 by default) one narrow question about form fields the
+`reflow convert --assist-labels` asks a model (a local Ollama model by default) one narrow question about form fields the
 rules could not name: which printed caption labels this field, or none. It is off by default,
 chosen per conversion, and the rules remain the engine. Issue #76, first rollout step.
 
@@ -31,7 +32,7 @@ any other bound printed label are never asked about. At most `--assist-labels-ma
 ## What is sent
 
 For each uncached question, one request, made by the provider chosen with
-`--assist-labels-provider` (see Providers below):
+`--assist-provider` (see Providers below):
 
 - A PNG crop of the page (2 pixels per point) covering the control and its candidate captions,
   plus 12 points of margin. Nothing outside that rectangle. The crop is the rendered page, so
@@ -48,33 +49,32 @@ For each uncached question, one request, made by the provider chosen with
 
 Not sent: the PDF, other pages, other fields' values, the file name, any identifier of you or
 the document. Field values typed into a control are not in the JSON; they are in the crop only
-if they are drawn in the appearance stream inside the rectangle. Forms often hold personal data:
-leave the flag off for those. Anthropic's data handling terms for the API apply to what is sent.
+if they are drawn in the appearance stream inside the rectangle. Forms often hold personal data.
 
-Privacy: whichever provider is used, the crop and the JSON above leave the machine and go to
-Anthropic. With the default `claude-cli` provider they go through Claude Code, under your own
-Claude Code login and that account's data terms; the crop is written to a temporary directory
-that is deleted after the question. With `anthropic` they go to the Messages API under your API
-key's terms.
+Privacy: with the default `ollama` provider the crop and the JSON go to the Ollama server on
+your machine (`localhost:11434`, or `OLLAMA_HOST`) and nothing leaves it. If you point
+`OLLAMA_HOST` at another machine, they go there. With the optional `anthropic` provider they
+leave the machine and go to the Anthropic API under the API terms that apply to the owner of
+`ANTHROPIC_API_KEY`; leave the flag off, or stay on `ollama`, for forms with personal data.
 
 ## Providers
 
-- `claude-cli` (default): runs `claude -p` once per question, with the user's Claude Code login,
-  so no API key and no SDK. The command is `claude -p <prompt> --model <model> --output-format
-  json --json-schema <schema> --tools Read --add-dir <tmpdir> --system-prompt <SYSTEM_PROMPT>
-  --setting-sources "" --disable-slash-commands --strict-mcp-config --no-session-persistence
-  --effort low`, run inside the temporary directory. The model is told to Read the crop and
-  answer; the schema is the same enum. Read is the only tool and the temporary directory the only
-  extra directory; no settings, slash commands, MCP servers or session files are loaded or kept.
-  The subprocess environment is an allowlist (PATH, HOME, locale, XDG and CLAUDE_CONFIG_DIR, proxy
-  and CA variables): `ANTHROPIC_*` keys and other secrets are not passed. Each question has a 120
-  second timeout. A timeout, a non-zero exit, an error result or an answer outside the offered
-  ids is a failed question (counted in `failed`, the control keeps the rules' name). A missing
-  `claude` or a login failure stops the pass with a clear message instead. The model alias
-  `haiku` resolves to Claude Haiku 5.5; the default is the full id `claude-haiku-5-5` so the
-  cache key is stable.
-- `anthropic`: the Anthropic SDK. Needs the `anthropic` package and `ANTHROPIC_API_KEY` (the
-  SDK's usual sources); it is imported only when a question has to be asked.
+Chosen with `--assist-provider` (`Options.assist_provider`), with one model for both questions,
+`--assist-model` (`Options.assist_model`).
+
+- `ollama` (default), model `qwen3-vl:8b` unless `--assist-model` says otherwise. Setup:
+  `ollama serve` (or the system service), then `ollama pull qwen3-vl:8b`. The provider calls
+  Ollama's native API, `POST {OLLAMA_HOST or http://localhost:11434}/api/chat`, with the crop
+  as base64 in the message's `images`, the answer schema in `format` (so the reply is
+  constrained to the offered ids), `temperature` 0, `seed` 0 and `keep_alive` 10 minutes. Only
+  the standard library is used. The reply is still validated against the enum. If the server
+  is not reachable or the model is not pulled, the pass stops with a message telling you to run
+  `ollama serve` and `ollama pull <model>`; a timeout, an HTTP error or an answer outside the
+  offered ids is a failed question (counted in `failed`, the control keeps the rules' name).
+- `anthropic` (optional), default model `claude-haiku-5-5`: the Anthropic SDK. Install the
+  `anthropic` package (`paru -S python-anthropic`) and set `ANTHROPIC_API_KEY`; the package is
+  imported only when a question has to be asked. Without either, the pass stops with a message
+  saying so.
 
 A conversion that replays only cached answers needs neither.
 
@@ -94,9 +94,9 @@ gets a `label_assist` object of counts.
 ## Cache and determinism
 
 Answers are cached in the carried `ai-assist-cache.json` in the output directory, keyed on
-(PDF sha256, page, question, model, prompt version). The question includes the control, its /T
+(PDF sha256, page, question, model, prompt version), so the answers of different models never mix. The question includes the control, its /T
 and /TU and the candidates' texts and boxes, so a changed layout asks again. Replaying a cache
-makes no call. Tests never reach the network: they use a scripted provider or the cache.
+makes no call. Tests never reach a model or the network: they use a scripted provider, a faked HTTP layer or the cache.
 
 ## Evaluation
 
@@ -105,14 +105,22 @@ the DocAccess assessment appeal form (51 in all). `scripts/eval_label_assist.py`
 rules-only accuracy and, from the replay cache `tests/label_assist/answers-cache.json`, rules
 plus assist.
 
-Measured with `claude-haiku-5-5` through the `claude-cli` provider (answers recorded by real
-conversions; the committed cache replays them):
+Reference answers, recorded once with Claude (`claude-haiku-5-5`) during development with the
+owner's permission and committed in the replay cache (they are development reference data, not
+something the product calls; re-record only with permission):
 
-| trigger | rules only | rules + assist | questions asked | latency per question |
+| trigger | rules only | rules + reference | questions asked | latency per question |
 | --- | --- | --- | --- | --- |
 | `label-missing`, guessed names | 45/51 (88%) | 45/51 (88%) | 11 | mean 4.4 s, max 6 s |
 | plus wrapped-caption fragments | 45/51 (88%) | 47/51 (92%) | 13 | mean 4.5 s, max 7 s |
 | plus captions up to 400 characters offered (prompt version 2) | 46/51 (90%) | 48/51 (94%) | 12 | about 4.5 s |
+
+Local Ollama models (replay with `scripts/eval_label_assist.py --model <name>` after
+`--record`; each model's answers sit in the same cache under its own key):
+
+| model | rules + assist | latency per question | VRAM |
+| --- | --- | --- | --- |
+| `qwen3-vl:8b` (default) | to be measured | to be measured | to be measured |
 
 (The rules-only figure moved from 45 to 46 when other work landed on main between the rows.)
 The 400-character change fixed fw9 "Name of entity/individual", whose caption is about 165
@@ -120,7 +128,7 @@ characters: fw9 is now 18/18 with the assist.
 
 Model answers vary between runs on borderline controls (a checkbox in fw9 flipped between two
 plausible captions across runs), so one run is a sample, not a guarantee. No answer was rejected
-by the geometry check and no question failed. Cost was about one cent per document.
+by the geometry check and no question failed. 
 
 Failures the assist cannot reach: the I-9 "Document Title 1" (a long, wrong-section tooltip that
 does name the field) and the DocAccess "No" checkbox (its printed label has swallowed the
@@ -132,8 +140,8 @@ following question; the right text is only the tooltip), neither of which is eve
 a heading, a label or a value. Forms are full of lines set large or bold that are not titles: an
 address, a fee, a "pay to" line, "Mail:", a sentence of instructions. The rules already catch
 many (`is_label_value`, `_is_form_label`); this pass asks about the ones left, and only those.
-It uses the provider, model and cache file of `--assist-labels` (`--assist-labels-provider`,
-`--assist-labels-model`) and its own cap `--assist-structure-max-calls` (default 25 uncached
+It uses the provider, model and cache file of `--assist-labels` (`--assist-provider`,
+`--assist-model`) and its own cap `--assist-structure-max-calls` (default 25 uncached
 questions per document, the rest stay with the rules).
 
 ## When it runs
@@ -191,18 +199,21 @@ appeal form, the I-9 and five AZ Blue forms (the AZ Blue PDFs live only in the m
 `samples/azblue/site`). Each is a heading the rules produced and the trigger asks about. A line
 counts as right when a `heading` is still a heading and a `label` or `value` is not.
 `scripts/eval_structure_assist.py` scores rules only, then rules plus the committed replay cache
-`tests/label_assist/structure-cache.json`; `--record` makes real calls and rewrites the cache.
+`tests/label_assist/structure-cache.json`; `--record` makes real calls through `--provider` (Ollama by default) and merges them into the cache.
 The set is the rules' own output at the trigger, so it measures the call on the hard lines, not
 accuracy over all headings.
 
-Measured with `claude-haiku-5-5` through `claude-cli` (36 questions, 0 failed, 1 rejected by the
-checks, about 3.5 s per question including conversion):
+Reference answers recorded once with Claude (`claude-haiku-5-5`) during development, with the
+owner's permission (36 questions, 0 failed, 1 rejected by the checks):
 
-| | rules only | rules + assist |
+| | rules only | rules + reference |
 | --- | --- | --- |
 | 36 labelled lines | 19/36 (53%) | 33/36 (92%) |
 
-Still wrong with the assist: one heading wrongly demoted ("Indíquenos cuándo dejar de compartir
+Local Ollama models: to be measured (`qwen3-vl:8b`, the default, and others; run
+`scripts/eval_structure_assist.py --record`, then replay with `--model <name>`).
+
+Still wrong with the Claude reference answers: one heading wrongly demoted ("Indíquenos cuándo dejar de compartir
 su información:", a bold section title the model called a label); the bold caption "PROPERTY
 TYPE" over check boxes, which the set calls a label and the model kept as a heading; and "Sign,
 save, and email this form to ...", which the model called a value but the checks rejected (the
