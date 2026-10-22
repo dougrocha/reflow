@@ -1,7 +1,7 @@
 """What pdfplumber reads from a page for the tag tree and the link annotations.
 
-Parsing a page with pdfplumber costs about 0.3 s of CPU on a dense page (p17: 142 pages), and
-both the tag tree (chars and graphics grouped by marked-content id) and the link annotations
+Parsing a page with pdfminer costs about 0.07 s of CPU on a page of p17 (142 pages; the densest
+takes 0.43 s), and both the tag tree (chars and graphics grouped by marked-content id) and the link annotations
 (the words under each rectangle) need it. `PageReader` parses a page once for both, on the
 conversion's pool when it has one, and, when the page-check harness opted into the stage cache
 (`Options.stage_cache`), keeps the result on disk keyed by the source PDF and this module's code

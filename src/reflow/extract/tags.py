@@ -17,7 +17,7 @@ A tree can cover only some pages (budget-app.pdf: 5 of 1,298, nasa-se-handbook.p
 356); the others are absent from read_tags and from TagWitness.pages(), and a page whose
 chars sit mostly under /Div or /Span (uscis-i9.pdf page 1: 31%) is read but not trusted.
 
-Cost: pdfplumber needs about 0.4 s of CPU per dense page (p17: 142 pages, 55 s). The parsing
+Cost: a page needs about 0.07 s of CPU to parse (p17: 142 pages, 10 s). The parsing
 is reflow.extract.pagecontent's: a PageReader parses pages on up to MAX_WORKERS processes for
 a long document, once for the tags and the links together, and can keep them on disk.
 """
@@ -396,7 +396,7 @@ def _heading_role(level: int) -> Role:
     return _HEADING_ROLES[min(max(level, 1), 6) - 1]
 
 
-# Documents longer than this skip the tag-tree read (pdfplumber costs about 0.4 s a dense page).
+# Documents longer than this skip the tag-tree read (a page costs about 0.07 s of CPU to parse).
 MAX_TAG_PAGES = 300
 
 _log = logging.getLogger(__name__)
