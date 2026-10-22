@@ -1,7 +1,7 @@
 # AI assist (opt-in)
 
-Two independent, opt-in questions can be put to a model, by default one running on your own
-machine through Ollama. Both are off by default, chosen
+Three independent, opt-in questions can be put to a model, by default one running on your own
+machine through Ollama. All are off by default, chosen
 per conversion, share the provider, the model, the cache file and the privacy terms below, and
 leave the rules as the engine. Each answer is a constrained choice that is checked against the
 page before it changes anything, is recorded with `source=assist` and shows in the review queue
@@ -11,6 +11,7 @@ as a warning to check. Issue #76.
 | --- | --- | --- |
 | `--assist-labels` | which printed caption labels this form field | an offered candidate id, or `none` |
 | `--assist-structure` | is this low-confidence line of a form a heading, a label or a value | `heading`, `label`, `value`, `unsure` |
+| `--assist-scan-fields` | is this place the rules found on a scanned form a field, a checkbox, printed text or neither (`--scan-fields` runs the rules alone, no model) | `field`, `checkbox`, `label`, `none` |
 
 # Question 1: which caption labels a field (`--assist-labels`)
 
@@ -258,6 +259,160 @@ save, and email this form to ...", which the model called a value but the checks
 rules had made the line after it a sub-heading of this one, and a heading with sub-headings is
 never demoted). Answers vary between runs on borderline
 lines, so one run is a sample.
+
+# Question 3: fields on scanned forms (`--scan-fields`, `--assist-scan-fields`)
+
+A scanned form is an image with an invisible OCR text layer. The PDF names no fields, so the
+transcript has none, and a screen reader user cannot tell where to write. `reflow convert
+--scan-fields` finds them from the page image, and `--assist-scan-fields` also asks a model about
+the places the rules are unsure of. Both are off by default, and with both off the output is
+byte-identical to before. The rules propose every candidate; the model can only accept one the
+rules drew, never a box of its own.
+
+| flag | what runs | model |
+| --- | --- | --- |
+| `--scan-fields` | rules read the page image and keep the candidates they are sure of | none, nothing leaves the machine |
+| `--assist-scan-fields` | the same (it implies `--scan-fields`), then the model is asked about each doubtful candidate; then the caption question of question 1 for the fields found | yes |
+| `--assist-scan-fields-max-calls` | uncached questions asked per document (default 25) | |
+
+It shares `--assist-provider`, `--assist-model`, the cache file and the privacy terms of question
+1. `--engine docling` is refused with either flag (it has no page text); `hybrid` works, and a
+page that got fields stays with the heuristic layout instead of going to Docling.
+
+## When it runs
+
+- A document with any fillable (AcroForm) field is skipped whole: its form is the PDF's own.
+- A page is eligible when it is an image-only scan with lines: the page image covers it (at
+  least 90% of the page, or at least 30% when OCR recognized the page in this run) and most of
+  its text is the invisible layer. Born-digital pages are never read, and a scan OCR could not
+  read (`--ocr none`, or no OCR engine) has no lines to bind captions to.
+- On an eligible page the rules find underlines, blank ruled cells, rows of single-character
+  boxes (comb fields) and small empty squares (checkboxes). A candidate with no doubt about it is
+  certain and becomes a field with no question. A candidate with doubts (no caption beside it, a
+  cell of a table, a line long enough to be a separator, ink inside it, text overlapping it, a
+  run of only two boxes, a page with too few other candidates) is left out by `--scan-fields`
+  and asked about by `--assist-scan-fields`, with one exception: a page with fewer than two
+  certain candidates is not taken for a form, and nothing on it is asked (on the instruction
+  pages of the W-9 the model called nearly every blank a field). The list of doubts lives in
+  `analyze/scan_rules.py` (`Doubt`, `DOUBT_TEXT`).
+- The fields are added to the page after the text is extracted and before the layout, so the
+  forms rules bind captions, group checkboxes and build the controls exactly as they do for a
+  PDF's own form. OCR noise the fields explain (the `O` or `]` OCR reads a checkbox square as,
+  leader dots before an underline) is removed from the page's lines first. With
+  `--assist-scan-fields`, the fields found on scanned pages that the rules could not name then go
+  through the caption question of question 1 (under `--assist-labels-max-calls`, and only for the
+  detected fields unless `--assist-labels` is also on).
+
+## What is sent
+
+Only with `--assist-scan-fields`, and only for a doubtful candidate not already in the cache. For
+each, one request:
+
+- A PNG crop of the page (2 pixels per point) covering the candidate and the OCR lines near it,
+  plus 12 points of margin, with the candidate outlined in red. The crop is the rendered page,
+  so anything printed or written inside the rectangle is visible to the model.
+- JSON text with exactly: `candidate` (its shape: underline, cell, comb or square; its box; the
+  doubts in plain words; not the kind the rules propose, which made the model agree with it),
+  `image` (page number,
+  crop box, pixels per point) and `nearby` (up to 6 OCR lines within 72 points, each its text,
+  at most 160 characters, and its box).
+- A fixed system prompt (`analyze/scan_fields.py`, `SYSTEM_PROMPT`) and a JSON schema whose only
+  property is `kind`, an enum of `field`, `checkbox`, `label` and `none`.
+
+Not sent: the PDF, other pages, the file name, anything that identifies you or the document. The
+caption question that follows sends what question 1 sends. Scanned forms often hold personal
+data, handwriting included.
+
+## What comes back, and what is accepted
+
+Structured output `{"kind": "<word>"}`; anything else is a failed question and changes nothing.
+
+- `field` is accepted only for a candidate the rules proposed as text (underline, cell or
+  comb), `checkbox` only for a square. The opposite is rejected, and counted as such; a cached
+  answer is checked the same way.
+- `label` (the model reads printed text, not a blank) leaves the candidate out and is counted as
+  dropped. `none` leaves it out and is counted as none.
+- An accepted candidate becomes a field. Its `attrs.detected` is `assist`, it gets a
+  `field-assisted` fact with `source=assist` (data: model, shape, doubts, confidence when the
+  model gave one) and review shows it as a warning to check. A certain candidate has
+  `attrs.detected = "rules"` and no fact of its own: a scanned page can hold dozens, and each
+  page that got fields carries one `scan-fields` page fact instead ("Form fields on this scanned
+  page were found by reading its image; check them against the page").
+- `document.json` meta gets a `scan_fields` object of counts: `mode`, `model`, `pages`,
+  `certain`, `doubtful`, `unasked` (doubtful, on a page not taken for a form), `asked`,
+  `cached`, `accepted`, `dropped`, `rejected`, `none`, `failed`,
+  `skipped`, `calls` and `injected` (the fields added). The CLI prints one line of them.
+
+## Cache and determinism
+
+Answers are cached in the carried `ai-assist-cache.json`, keyed on (PDF sha256, page, the
+candidate's shape, box, cell count and doubts, the nearby lines' texts and boxes, model, prompt
+version). A different page layout, a different OCR reading or a changed prompt asks again.
+Replaying a cache makes no call and needs no credentials. At most `--assist-scan-fields-max-calls`
+questions are asked; the rest stay with the rules. Tests never reach a model: they use a
+scripted provider or the cache.
+
+## Rendering and filling
+
+The fields are real controls: `<input type="text">` and `<input type="checkbox">` with a
+`<label for>` when a printed caption was bound, an `aria-label` when only the model chose one.
+Each carries `data-field-source="scan"`, and the form note says the fields were found by reading
+the scanned page and may be missing or misplaced. Documents with no detected field render as
+before.
+
+Filling means typing into the transcript, nothing more. A scan has no PDF field to write, so the
+controls carry no `data-pdf-field`, `manifest.json` does not say `fillable`, and the viewer does
+not offer "Download filled PDF". What you type is kept in the browser and goes into the HTML
+transcript you download or print from the contents. Stamping text onto the scan is not done;
+every field keeps its page and box, so it can be added later.
+
+## Evaluation
+
+`tests/scan_fields/fields.json` holds the hand-labelled fields of three scanned forms:
+`samples/scan.pdf` (the W-9, six pages, fields on page 1 only), `samples/scan-i9.pdf` and
+`samples/scan-w4.pdf` (I-9 and W-4 form pages made with `scripts/make_scan.py`). The labels were
+seeded from the source PDFs' widgets and checked by eye on the page images: a widget with nothing
+printed to write in is marked invisible and left out, and a blank with no widget (the W-9's
+signature and date) is optional. 201 fields are scored (180 text, 21 checkboxes).
+`scripts/eval_scan_fields.py` converts each form with `--scan-fields`, then with
+`--assist-scan-fields` replaying `tests/scan_fields/answers-cache.json`, and matches each detected
+field to a label of the same kind whose centre lies inside it (grown by 3 points). `--record`
+makes real calls and appends one row per call to `docs/assist-scan-fields-calls.csv`.
+
+Measured on one RTX 3090 shared with the desktop, Ollama 0.40.7, one pass, model loaded before
+the pass (prompt version 2):
+
+| | precision | recall | text P / R | checkbox P / R | captions right |
+| --- | --- | --- | --- | --- | --- |
+| rules only (`--scan-fields`) | 183/184 (99%) | 183/201 (91%) | 167/168, 167/180 | 16/16, 16/21 | 132/183 (72%) |
+| rules + `gemma4:e4b` | 194/202 (96%) | 194/201 (97%) | 177/185, 177/180 | 17/17, 17/21 | 136/194 (70%) |
+| rules + `gemma4:12b` (not committed) | 192/198 (97%) | 192/201 (96%) | | | 138/192 (72%) |
+
+Per form, rules only: W-9 23/23 found, no false field; I-9 115/130, none false; W-4 45/48, one
+false. With `gemma4:e4b`: 25 kind questions (13 more W-9 candidates sit on instruction pages and
+are not asked), 19 accepted, 6 none; 34 caption questions. Latency per call, model warm: kind
+question median 0.3 s, p90 0.3 s; caption question median 0.4 s, p90 0.5 s (`gemma4:12b`: 0.6 s
+and 0.7 s).
+
+What the numbers say:
+
+- The rules carry the feature. The model turns 18 misses into 7 at the price of 7 false fields.
+  Of the 25 candidates it was asked about, it accepted 11 of the 14 real fields and 8 of the 11
+  others, so it discriminates only weakly; `gemma4:12b` does no better.
+- The first prompt told the model the kind the rules proposed and asked about every doubtful
+  candidate, instruction pages included: 37 of 38 answers were "field", and precision fell to
+  197/220 (90%). Dropping the proposed kind from the prompt (version 2) and not asking on pages
+  that are not taken for forms gave the table above.
+- Still missed with the assist: the four I-9 "alternative procedure" checkboxes, which the
+  rules never propose, and three I-9 List A cells the model answered `none` for. Without the
+  assist the rules also leave out the stacked List A to C cells that have no caption of their
+  own and the W-4 exemption checkbox.
+- Captions are the weak part. OCR misreads ("Middle Inital", "2P Code") count as wrong. On the
+  W-4 worksheets the rules bind the line number printed beside the box ("1a", "8b") as the
+  caption, which question 1 never asks about because it looks like a printed label: 13/45 right.
+- 201 labelled fields on three forms, two of them rendered from born-digital PDFs rather than
+  scanned on paper: no skew, no noise, no handwriting. Treat the figures as an upper bound for
+  real scans.
 
 # Benchmark of the local models
 
