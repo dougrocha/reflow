@@ -60,13 +60,18 @@ PROMPT_VERSION = 2  # part of the cache key: bump with any change to the prompt 
 PROVIDERS = ("ollama", "anthropic")
 DEFAULT_PROVIDER = "ollama"
 ANTHROPIC_MODEL = "claude-haiku-5-5"
-OLLAMA_MODEL = "qwen3-vl:8b"
+OLLAMA_MODEL = "gemma4:e4b"
 DEFAULT_MODELS = {"ollama": OLLAMA_MODEL, "anthropic": ANTHROPIC_MODEL}
 # Ollama "decision" models answer through POST /v1/systemone (a state, images and typed questions
 # in; the chosen option with per-option probabilities and a confidence out), not /api/chat. The
 # table is keyed on the model name without its tag.
 DECISION_MODELS = frozenset({"clef-flash", "d1"})
 DECISION_QUESTION = "answer"   # the name of the one question sent to a decision model
+# Ollama 0.40 ignores `think: false` for the thinking-only qwen3-vl tags (their renderer is
+# qwen3-vl-thinking): the model reasons for thousands of tokens and, with a `format`, never
+# answers. An assistant turn that closes an empty think block makes it answer at once.
+EMPTY_THINK_MODELS = frozenset({"qwen3-vl"})
+EMPTY_THINK = "<think>\n\n</think>\n\n"
 OLLAMA_TIMEOUT = 180.0   # seconds per question; a cold model load is the slow part
 DEFAULT_MODEL = OLLAMA_MODEL
 # The answers recorded once with Claude during development (with the owner's permission) and kept
@@ -188,6 +193,13 @@ def is_decision_model(model: str) -> bool:
     return model.split(":", 1)[0].strip().lower() in DECISION_MODELS
 
 
+def needs_empty_think(model: str) -> bool:
+    """Whether `think: false` does not stop this model reasoning (see EMPTY_THINK_MODELS); the
+    instruct tags of the same family do not think and are left alone."""
+    name, _, tag = model.strip().lower().partition(":")
+    return name in EMPTY_THINK_MODELS and "instruct" not in tag
+
+
 class OllamaLabelProvider:
     """A local Ollama server (stdlib urllib). Most models use the native chat API
     (`POST {OLLAMA_HOST}/api/chat`): the crop goes in the message's `images`; the answer schema
@@ -230,11 +242,13 @@ class OllamaLabelProvider:
                         "type": "choice",
                         "instructions": f"{question.system_prompt}\n{question.instruction}",
                         "criteria": question.criteria}}}
+        messages = [{"role": "system", "content": question.system_prompt},
+                    {"role": "user", "content": question.prompt(crop), "images": [picture]}]
+        if needs_empty_think(self.model):
+            messages.append({"role": "assistant", "content": EMPTY_THINK})
         return {"model": self.model, "stream": False, "think": False, "format": question.schema(),
                 "keep_alive": self.keep_alive, "options": {"temperature": 0, "seed": 0},
-                "messages": [
-                    {"role": "system", "content": question.system_prompt},
-                    {"role": "user", "content": question.prompt(crop), "images": [picture]}]}
+                "messages": messages}
 
     def choose(self, question: Question, image: bytes, crop: BBox) -> str:
         import urllib.error

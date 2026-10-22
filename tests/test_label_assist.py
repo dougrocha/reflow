@@ -457,6 +457,15 @@ def test_a_chat_model_keeps_the_chat_endpoint_with_thinking_off(monkeypatch):
     assert provider.last_stats == {"eval_count": 4, "prompt_eval_count": 90, "eval_duration": 7}
 
 
+def test_a_thinking_only_tag_gets_an_empty_think_turn_so_it_answers(monkeypatch):
+    assert la.needs_empty_think("qwen3-vl:8b") and la.needs_empty_think("Qwen3-VL:30b")
+    assert not la.needs_empty_think("qwen3-vl:8b-instruct") and not la.needs_empty_think("gemma4:12b")
+    sent = la.OllamaLabelProvider("qwen3-vl:8b").payload(ollama_question(), b"PNG", (0, 0, 1, 1))
+    assert sent["messages"][-1] == {"role": "assistant", "content": la.EMPTY_THINK}
+    other = la.OllamaLabelProvider("gemma4:12b").payload(ollama_question(), b"PNG", (0, 0, 1, 1))
+    assert [m["role"] for m in other["messages"]] == ["system", "user"]
+
+
 def test_bad_decision_replies_are_failed_questions(monkeypatch):
     q = ollama_question()
     bad = [decision_reply("c9"), decision_reply("c1", key="other"), {"answers": {}}, [],
