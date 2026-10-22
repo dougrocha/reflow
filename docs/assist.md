@@ -62,15 +62,29 @@ leave the machine and go to the Anthropic API under the API terms that apply to 
 Chosen with `--assist-provider` (`Options.assist_provider`), with one model for both questions,
 `--assist-model` (`Options.assist_model`).
 
-- `ollama` (default), model `qwen3-vl:8b` unless `--assist-model` says otherwise. Setup:
-  `ollama serve` (or the system service), then `ollama pull qwen3-vl:8b`. The provider calls
+- `ollama` (default), model `gemma4:e4b` unless `--assist-model` says otherwise (chosen by the
+  benchmark below). Setup: `ollama serve` (or the system service), then
+  `ollama pull gemma4:e4b`. The provider calls
   Ollama's native API, `POST {OLLAMA_HOST or http://localhost:11434}/api/chat`, with the crop
   as base64 in the message's `images`, the answer schema in `format` (so the reply is
-  constrained to the offered ids), `temperature` 0, `seed` 0 and `keep_alive` 10 minutes. Only
+  constrained to the offered ids), `think` false, `temperature` 0, `seed` 0 and `keep_alive`
+  10 minutes. Ollama 0.40 ignores `think: false` for the thinking-only `qwen3-vl` tags (the
+  model reasons for thousands of tokens and never reaches the schema), so for those the
+  request ends with an assistant turn that closes an empty think block, which makes it answer
+  at once. Only
   the standard library is used. The reply is still validated against the enum. If the server
   is not reachable or the model is not pulled, the pass stops with a message telling you to run
   `ollama serve` and `ollama pull <model>`; a timeout, an HTTP error or an answer outside the
   offered ids is a failed question (counted in `failed`, the control keeps the rules' name).
+  Decision models (`clef-flash`, `d1`; the table `DECISION_MODELS` in `label_assist.py`) are
+  served by a different endpoint, `POST /v1/systemone`. The provider sends the same JSON text
+  as the `state`, the crop in `images`, and one `choice` question whose options are the offered
+  ids (each described by its caption text) plus `none`, or `heading`, `label`, `value` and
+  `unsure`. The reply holds the chosen option, a probability per option and a `confidence`
+  from 0 to 1 (how concentrated the probabilities are, not the chance of being right). The
+  chosen option goes through the same enum, geometry and tree checks; the confidence is
+  stored in the cache entry and in the `label-assisted` / `structure-assisted` fact
+  (`data.confidence`) so a threshold can be applied later. No threshold is applied today.
 - `anthropic` (optional), default model `claude-haiku-5-5`: the Anthropic SDK. Install the
   `anthropic` package (`paru -S python-anthropic`) and set `ANTHROPIC_API_KEY`; the package is
   imported only when a question has to be asked. Without either, the pass stops with a message
@@ -118,9 +132,21 @@ something the product calls; re-record only with permission):
 Local Ollama models (replay with `scripts/eval_label_assist.py --model <name>` after
 `--record`; each model's answers sit in the same cache under its own key):
 
-| model | rules + assist | latency per question | VRAM |
+| model | rules + assist | median latency per question | peak VRAM above idle |
 | --- | --- | --- | --- |
-| `qwen3-vl:8b` (default) | to be measured | to be measured | to be measured |
+| rules only | 46/51 | | |
+| Claude reference (`claude-haiku-5-5`) | 48/51 | about 4.5 s | |
+| `gemma4:e4b` (default) | 47/51 | 0.32 s | 5.7 GB |
+| `ornith-1.5:9b` | 47/51 | 0.52 s | 7.7 GB |
+| `qwen3-vl:8b` | 47/51 | 0.92 s | 11.5 GB |
+| `gemma4:12b` | 46/51 | 0.76 s | 9.9 GB |
+| `clef-flash:9b` | 46/51 | 0.36 s | 13.9 GB |
+| `d1:3b` | 46/51 | 0.15 s | 4.4 GB |
+| `bonsai-2:9b` | 45/51 | 0.50 s | 4.9 GB |
+
+Only 12 of the 51 fields are ever asked about (10 of them have a hand label that could change);
+the rest are named by the rules, so these figures differ by one or two answers. The full
+method, errors, power and caveats are in "Benchmark of the local models" at the end.
 
 (The rules-only figure moved from 45 to 46 when other work landed on main between the rows.)
 The 400-character change fixed fw9 "Name of entity/individual", whose caption is about 165
@@ -210,8 +236,20 @@ owner's permission (36 questions, 0 failed, 1 rejected by the checks):
 | --- | --- | --- |
 | 36 labelled lines | 19/36 (53%) | 33/36 (92%) |
 
-Local Ollama models: to be measured (`qwen3-vl:8b`, the default, and others; run
-`scripts/eval_structure_assist.py --record`, then replay with `--model <name>`).
+Local Ollama models (all 36 questions asked of each; replay with
+`scripts/eval_structure_assist.py --model <name>`):
+
+| model | rules + assist | wrongly demoted headings | failed | rejected by the checks |
+| --- | --- | --- | --- | --- |
+| rules only | 19/36 | | | |
+| Claude reference (`claude-haiku-5-5`) | 33/36 | 1 | 0 | 1 |
+| `gemma4:e4b` (default) | 34/36 | 0 | 0 | 2 |
+| `ornith-1.5:9b` | 33/36 | 2 | 0 | 2 |
+| `gemma4:12b` | 33/36 | 1 | 0 | 1 |
+| `qwen3-vl:8b` | 32/36 | 1 | 0 | 2 |
+| `bonsai-2:9b` | 30/36 | 2 | 0 | 1 |
+| `clef-flash:9b` | 29/36 | 4 | 0 | 3 |
+| `d1:3b` | 25/36 | 8 | 5 (HTTP 500) | 2 |
 
 Still wrong with the Claude reference answers: one heading wrongly demoted ("Indíquenos cuándo dejar de compartir
 su información:", a bold section title the model called a label); the bold caption "PROPERTY
@@ -220,3 +258,145 @@ save, and email this form to ...", which the model called a value but the checks
 rules had made the line after it a sub-heading of this one, and a heading with sub-headings is
 never demoted). Answers vary between runs on borderline
 lines, so one run is a sample.
+
+# Benchmark of the local models
+
+`scripts/bench_assist_models.py` asks every question of both evals straight through
+`OllamaLabelProvider.choose`, with the crops and candidates the converter produces (extracted
+once from 10 conversions: 12 label questions and 36 structure questions, 48 in all), so no
+conversion time and no replay-cache hit is in the timings. Raw data: `docs/assist-bench-runs.csv`
+(one row per model, power and VRAM included) and `docs/assist-bench-questions.csv` (one row per
+request: answer, confidence, latency, token counts, Ollama's timing fields, error).
+
+Verdict: five of the seven models beat the rules clearly on the structure question and match or
+slightly beat them on labels, at 0.3 to 0.9 s a question on one RTX 3090 against about 4.5 s for
+the Claude reference, with nothing leaving the machine. The accuracy default is `gemma4:e4b`.
+The differences among the top models are one or two answers out of 36 or 51 on a single pass, so
+they are not a ranking; the gaps to `clef-flash`, `bonsai-2` and `d1` are larger.
+
+## Setup and how to read the numbers
+
+- Machine: RTX 3090 (24 GB), 16 cores, Ollama 0.40.7 (`ollama serve` started for the run). The
+  desktop held about 2.3 GB of VRAM and 5 to 35 % utilisation throughout (load average 1 to 8
+  from other applications), so the GPU was shared, not idle. Nothing was stopped.
+- Same settings for every model: temperature 0, seed 0, `think` false (see Providers for
+  `qwen3-vl`, which ignores it), `keep_alive` 30 minutes, the default tag of each model (no
+  quantisation override), the same prompt and crop. The context length was left at Ollama's
+  default, which on this card is 32768 for every chat model (16384 for the two decision models,
+  from their Modelfiles). The VRAM figures include that key-value cache; requests are about 1 to
+  2 thousand tokens, so a smaller `num_ctx` would lower them (not measured).
+- One pass of 48 questions per model, the seven models interleaved in a rotated order (one pass
+  means the order is not balanced: `qwen3-vl`, `gemma4:12b`, `gemma4:e4b`, `ornith-1.5`,
+  `bonsai-2`, `clef-flash`, `d1`). The decision models ran in the same interleaved pass, not after the chat models. Each model was unloaded
+  (`ollama stop`), loaded by one discarded warm-up question (a copy of the first question with a
+  different field name), then asked the 48. **Latency therefore comes from one pass of 48
+  questions per model on a desktop GPU shared with other apps (about 2 GB, 5 to 35 % busy), not
+  from 5 repeated runs.** A second pass for the top two was not run: their median latencies
+  (0.32 s and 0.52 s) differ by more than 20 %.
+- The two decision models and the five chat models use different endpoints, so their latency
+  covers different server paths; the request, crop and candidates are the same.
+- The label eval has 51 hand-labelled fields, but the converter asks about only 12 of them (the
+  rest are named by the rules), so there are 48 questions, not 87.
+
+## Results (one pass, 48 questions each)
+
+Accuracy is rules plus that model's answers, replayed through the real evals (the figures match
+`scripts/eval_label_assist.py` and `scripts/eval_structure_assist.py` with `--model`). Rules
+only: 46/51 and 19/36. Claude reference: 48/51 and 33/36.
+
+| model | download, quant | labels /51 | structure /36 | latency median, p95, range | cold first request | peak VRAM above idle | failed | rejected | Wh per question (net of idle) | $ per 1,000 questions |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `gemma4:e4b` (default) | 6.6 GB, Q4_K_M | 47 | 34 | 0.32, 0.44, 0.22 to 0.48 s | 6.3 s | 5.7 GB | 0 | 2 | 0.028 (0.017) | 0.004 |
+| `ornith-1.5:9b` | 6.6 GB, Q4_K_M | 47 | 33 | 0.52, 0.68, 0.37 to 0.78 s | 5.1 s | 7.7 GB | 0 | 2 | 0.048 (0.032) | 0.007 |
+| `qwen3-vl:8b` | 6.2 GB, Q4_K_M | 47 | 32 | 0.92, 0.98, 0.27 to 1.00 s | 4.8 s | 11.5 GB | 0 | 3 | 0.082 (0.054) | 0.012 |
+| `gemma4:12b` | 8.0 GB, Q4_K_M | 46 | 33 | 0.76, 0.93, 0.50 to 0.98 s | 5.6 s | 9.9 GB | 0 | 1 | 0.060 (0.036) | 0.009 |
+| `clef-flash:9b` | 10 GB, Q8_0 | 46 | 29 | 0.36, 0.52, 0.19 to 0.60 s | 7.5 s | 13.9 GB | 0 | 3 | 0.039 (0.027) | 0.006 |
+| `d1:3b` | 3.7 GB, Q8_0 | 46 | 25 | 0.15, 0.32, 0.08 to 0.32 s | 3.4 s | 4.4 GB | 5 | 2 | 0.016 (0.011) | 0.002 |
+| `bonsai-2:9b` | 3.2 GB, Q2_0 | 45 | 30 | 0.50, 0.62, 0.29 to 0.77 s | 3.5 s | 4.9 GB | 0 | 1 | 0.043 (0.026) | 0.007 |
+| rules only | | 46 | 19 | | | | | | | |
+| Claude `claude-haiku-5-5` | API | 48 | 33 | about 4.5 s | | | 0 | 1 | | 0.11 to 0.26 |
+
+- Cold first request is the wall time of the first request after `ollama stop`, load included
+  (the model files were mostly in the page cache, 16 GB of it, so a first load from disk is
+  slower: `gemma4:e4b` took 89 s the first time after it was pulled).
+- Failed: requests that returned an error. Only `d1:3b` failed: 5 of 48 returned HTTP 500
+  `failed to process mtmd chunk`, all on the wider crops of the structure set (it has no answer
+  for them, so the rules stand). Nothing timed out and no reply was malformed or outside the
+  enum. Rejected: answers dropped by the geometry or tree checks (replayed over the documents).
+- Energy: `nvidia-smi` power.draw averaged over the timed 48 questions times their duration, GPU
+  board only (not CPU or the rest of the machine). The first figure includes the idle floor of
+  110 to 124 W; the figure in brackets subtracts the idle power measured just after the unload.
+  Price at an assumed $0.15 per kWh (the dollars column uses the first figure). About 1
+  cent per 1,000 questions or less; electricity is not the cost of this feature, speed and
+  VRAM are.
+- Claude Haiku cost: mean request of about 1,060 input tokens (462 for the image at width times
+  height over 750, the rest estimated at 3.5 characters a token, not counted with
+  `count_tokens`) at $0.10 per million input and $0.50 per million output (the `claude-api`
+  skill's table, prompts under 100K tokens). $0.11 per 1,000 questions if the answer is the 15
+  tokens of the JSON object; $0.26 if it also thinks for 300 tokens. The input side alone is
+  $0.11.
+
+## What limits the speed
+
+Prefill, not generation. Ollama's own timing fields, mean per question: `gemma4:e4b` 0.21 s of
+prompt evaluation (942 tokens) and 0.09 s of generation (10 tokens) of a 0.33 s request;
+`ornith-1.5` 0.32 s and 0.12 s of 0.53 s; `qwen3-vl` 0.66 s (1,800 tokens, its image takes more
+tokens) and 0.09 s of 0.86 s; `gemma4:12b` 0.43 s and 0.10 s of 0.74 s; `bonsai-2` 0.31 s and
+0.11 s of 0.49 s. The answer is 8 to 13 tokens, so the image and the text are 70 to 80 % of the
+request and the rest is image preprocessing and the HTTP round trip. The decision models report
+no timings, but they generate 0 to 3 tokens, so their 0.15 and 0.36 s are prefill and image
+encoding. The GPU was 56 to 88 % busy during the passes and drew 290 to 377 W against a 420 W
+cap. VRAM: the weights plus the default 32768-token cache; `clef-flash` (Q8, 9 B) needs 14 GB
+and `qwen3-vl` 11.5 GB, so those two do not fit next to a larger desktop load on a 12 GB card.
+Timing sanity: the fastest prefill is `qwen3-vl` at about 2,700 tokens a second, well inside what
+a 3090 does for an 8 B model, and the server log shows exactly the requests the client sent (59
+POSTs per model: 1 warm-up, 48 timed, 10 repeats).
+
+## Determinism
+
+Ten questions (fixed seed) were asked a second time right after each model's pass: all seven
+models gave the same answer to all ten at temperature 0, seed 0. Only one pass was run, so
+nothing is known about answers across separate loads; the earlier note that borderline controls
+flipped between runs came from the Claude reference.
+
+## Confidence as a reject threshold (decision models)
+
+`clef-flash` and `d1` return a confidence. Against the hand labels (46 and 41 answers where a
+truth is known):
+
+| model | right answers, median confidence | wrong answers, median confidence | chance a right answer has the higher confidence | at confidence 0.7: keeps, of them right; wrong rejected |
+| --- | --- | --- | --- | --- |
+| `clef-flash:9b` | 0.78 | 0.51 | 0.77 | 24 of 46, 21 right; 9 of 12 |
+| `d1:3b` | 0.70 | 0.54 | 0.78 | 13 of 41, 10 right; 18 of 21 |
+
+It carries signal, but it is a weak filter: no confidence above 0.95 was ever seen, a threshold
+that removes most wrong answers removes about half of the right ones, and the models start from
+74 % and 49 % correct. Rejecting below 0.7 would raise `clef-flash` from 74 % to 88 % right on
+what it keeps at the price of dropping 13 correct answers. Nothing uses it yet; it is stored in
+`data.confidence` so a later rule can. Neither decision model beats `gemma4:e4b` even with a
+threshold.
+
+## Recommendation
+
+- Accuracy default: `gemma4:e4b` (now the `ollama` default). Best labels-plus-structure total
+  (47 + 34), no wrongly demoted heading, fastest of the chat models at 0.32 s, 5.7 GB of VRAM.
+  Its edge over `ornith-1.5:9b` and `gemma4:12b` is one answer: treat them as equals and
+  choose by speed and memory. It is not better than the Claude reference on labels (47 against
+  48), and slightly better on structure (34 against 33).
+- Low-resource machines (under about 6 GB of VRAM free): `bonsai-2:9b` (3.2 GB download, 4.9 GB
+  VRAM at the default context) for `--assist-structure` only: it lifts structure from 19 to 30
+  but costs one label (45 against the rules' 46), so leave `--assist-labels` off with it.
+  `d1:3b` is the smallest and fastest, but it fails on 10 % of the crops, gains nothing on
+  labels and demotes eight real headings; do not use it. `gemma4:e4b` itself needs only 0.8 GB
+  more VRAM than `bonsai-2` and is much more accurate, so use it whenever 6 GB are free.
+
+## Caveats
+
+- One pass, 48 questions per model, a shared GPU: differences below about 20 % in latency and
+  of one or two answers in accuracy are not established. The 5-run, interleaved design in the
+  benchmark checklist was shortened to one pass on request.
+- Cold-load numbers depend on the page cache. VRAM numbers depend on the default context.
+- The hand labels are small (51 and 36) and the structure set is the rules' own hard cases.
+- Energy is GPU board power only.
+- `d1:3b` failures look like an image-handling limit of the model's runner in Ollama 0.40.7;
+  they may go away in a later version.
