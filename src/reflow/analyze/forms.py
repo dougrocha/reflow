@@ -525,7 +525,15 @@ class _Planner:
             attrs["aria"], attrs["label"] = header[:MAX_ARIA], "cell-header"
         else:
             attrs["label"] = "none"
+        if w.detected is not None:
+            attrs["detected"] = w.detected.source
         node = Node(Role.FIELD, page=w.page, bbox=w.bbox, text=text, attrs=attrs)
+        if w.detected is not None and w.detected.source == "assist":
+            d = w.detected
+            extra = {} if d.confidence is None else {"confidence": round(d.confidence, 3)}
+            node.fact("field-assisted", Source.ASSIST,
+                      f"AI judged this {d.shape} of a scanned page to be a form field",
+                      model=d.model, shape=d.shape, doubts=list(d.doubts), **extra)
         if attrs["label"] == "none":
             node.fact("label-missing", Source.HEURISTIC, "no tooltip, printed label or cell header")
         return node

@@ -444,13 +444,21 @@ def candidates_for(node: Node, texts: list[Node]) -> tuple[Candidate, ...]:
     return tuple(Candidate(f"c{i}", nid, text, bbox) for i, (nid, text, bbox) in enumerate(found, 1))
 
 
-def questions(doc: Document) -> list[Question]:
-    """One question per control the rules did not settle, in page and reading order."""
+def detected(node: Node) -> bool:
+    """Whether the control was found on a scanned page (analyze.scan_fields) rather than read
+    from the PDF's form. A group is detected when its member fields are."""
+    return bool(node.attrs.get("detected")) or (
+        node.role == Role.GROUP and any(c.attrs.get("detected") for c in node.children))
+
+
+def questions(doc: Document, only_detected: bool = False) -> list[Question]:
+    """One question per control the rules did not settle, in page and reading order.
+    `only_detected` leaves out the controls that came from the PDF's own form."""
     texts = [n for n in doc.root.walk() if n.role in CANDIDATE_ROLES and n.bbox and n.page
              and n.text]
     out = []
     for node in doc.root.walk():
-        if not asked(node):
+        if not asked(node) or (only_detected and not detected(node)):
             continue
         cands = candidates_for(node, texts)
         # A guessed name needs a real choice; an unnamed control needs only one candidate.
@@ -547,7 +555,7 @@ class CropRenderer:
 
 def assist(doc: Document, provider: LabelProvider | None, cache_path: Path, *,
            image_for: Callable[[Question], tuple[bytes, BBox]], max_calls: int = DEFAULT_MAX_CALLS,
-           model: str | None = None) -> dict[str, int]:
+           model: str | None = None, only_detected: bool = False) -> dict[str, int]:
     """Ask the uncertain questions, apply the accepted answers, return the counts.
 
     `provider` None replays the cache only (no network, no credentials). `image_for` renders a
@@ -559,7 +567,8 @@ def assist(doc: Document, provider: LabelProvider | None, cache_path: Path, *,
     stats = {"asked": 0, "cached": 0, "accepted": 0, "confirmed": 0, "none": 0, "rejected": 0,
              "failed": 0, "skipped": 0, "calls": 0}
     try:
-        _ask_all(doc, provider, cache, by_id, sha, model, image_for, max_calls, stats)
+        _ask_all(doc, provider, cache, by_id, sha, model, image_for, max_calls, stats,
+                 only_detected)
     finally:
         if stats["calls"]:
             cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=1),
@@ -567,15 +576,16 @@ def assist(doc: Document, provider: LabelProvider | None, cache_path: Path, *,
     return stats
 
 
-def _ask_all(doc, provider, cache, by_id, sha, model, image_for, max_calls, stats) -> None:
+def _ask_all(doc, provider, cache, by_id, sha, model, image_for, max_calls, stats,
+             only_detected=False) -> None:
     def key(question):
         return cache_key(sha, question, model)
 
     def apply(question, answer, confidence=None):
         return apply_answer(by_id[question.node], question, answer, model, confidence)
 
-    ask_questions(questions(doc), key, apply, provider, cache, image_for, max_calls, stats,
-                  kind="label", version=PROMPT_VERSION, model=model)
+    ask_questions(questions(doc, only_detected), key, apply, provider, cache, image_for,
+                  max_calls, stats, kind="label", version=PROMPT_VERSION, model=model)
 
 
 def ask_questions(qs, key_of, apply, provider, cache, image_for, max_calls, stats, *,
@@ -617,8 +627,9 @@ def ask_questions(qs, key_of, apply, provider, cache, image_for, max_calls, stat
             stats[apply(question, answer, confidence)] += 1
 
 
-def run_pass(run: Run, provider: LabelProvider | None) -> None:
-    """The pipeline pass (after structure.finish, before the review queue is built)."""
+def run_pass(run: Run, provider: LabelProvider | None, only_detected: bool = False) -> None:
+    """The pipeline pass (after structure.finish, before the review queue is built).
+    `only_detected` asks only about the fields analyze.scan_fields found on scanned pages."""
     from reflow.output import ASSIST_CACHE
 
     opts = run.options
@@ -631,7 +642,8 @@ def run_pass(run: Run, provider: LabelProvider | None) -> None:
     with run.step("label_assist"):
         try:
             stats = assist(run.doc, provider, run.stage / ASSIST_CACHE, image_for=image_for,
-                           max_calls=opts.assist_labels_max_calls, model=opts.assist_model_id)
+                           max_calls=opts.assist_labels_max_calls, model=opts.assist_model_id,
+                           only_detected=only_detected)
         finally:
             with run.workers.pdfium:
                 renderer.close()

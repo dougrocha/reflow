@@ -16,6 +16,7 @@ import logging
 import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 import pikepdf
 import pypdfium2 as pdfium
@@ -41,6 +42,18 @@ KINDS = {
 }  # push buttons and signature fields have nothing to type: they are left out
 
 
+@dataclass(frozen=True)
+class Detection:
+    """How a widget that is not in the PDF came to be: read from the image of a scanned page
+    (analyze.scan_fields). `source` is "rules" for a candidate the rules were sure of and
+    "assist" for one the model accepted."""
+    source: Literal["rules", "assist"]
+    shape: str                          # analyze.scan_rules.Shape
+    doubts: tuple[str, ...] = ()        # analyze.scan_rules.Doubt values, sorted
+    model: str = ""                     # assist only
+    confidence: float | None = None     # a decision model's, when it gave one
+
+
 @dataclass
 class Widget:
     page: int
@@ -56,6 +69,7 @@ class Widget:
     checked: bool = False
     export: str = ""  # a checkbox's or radio's "on" value
     maxlen: int | None = None
+    detected: Detection | None = None  # set on the widgets scan_fields makes; None for AcroForm ones
 
     @property
     def multiline(self) -> bool: return bool(self.flags & FF_MULTILINE)
