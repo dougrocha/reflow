@@ -92,13 +92,27 @@ AssistStructureOpt = Annotated[bool, typer.Option(
 AssistStructureMaxCallsOpt = Annotated[int, typer.Option(
     "--assist-structure-max-calls", min=0,
     help="Most uncached questions asked per document by --assist-structure.")]
+ScanFieldsOpt = Annotated[bool, typer.Option(
+    "--scan-fields", help="Off by default. Find the form fields of a scanned form that has no "
+        "fillable fields: rules read the page image (underlines, blank cells, digit boxes, "
+        "checkbox squares) and keep the places they are sure of. No model, nothing leaves the "
+        "machine. Skipped for a PDF with a form of its own. See docs/assist.md.")]
+AssistScanFieldsOpt = Annotated[bool, typer.Option(
+    "--assist-scan-fields", help="Off by default; implies --scan-fields. Also ask a model (same "
+        "provider and model as --assist-labels) about the places the rules are unsure of, and "
+        "which printed caption names each field it found. Sends, per question, a PNG crop of the "
+        "scanned page around the place with the place outlined, its shape and box, and the "
+        "nearby text: forms can hold personal data. See docs/assist.md.")]
+AssistScanFieldsMaxCallsOpt = Annotated[int, typer.Option(
+    "--assist-scan-fields-max-calls", min=0,
+    help="Most uncached questions asked per document by --assist-scan-fields.")]
 AssistProviderOpt = Annotated[str, typer.Option(
-    "--assist-provider", help="Where --assist-labels and --assist-structure run the model: "
+    "--assist-provider", help="Where --assist-labels, --assist-structure and --assist-scan-fields run the model: "
         "ollama (default; a local Ollama server, nothing leaves the machine: `ollama serve`, "
         "`ollama pull gemma4:e4b`) or anthropic (the Anthropic API; needs the anthropic "
         "package and ANTHROPIC_API_KEY).")]
 AssistModelOpt = Annotated[str | None, typer.Option(
-    "--assist-model", help="Model for --assist-labels and --assist-structure (default: "
+    "--assist-model", help="Model for --assist-labels, --assist-structure and --assist-scan-fields (default: "
         "gemma4:e4b for ollama, claude-haiku-5-5 for anthropic).")]
 AssistLabelsMaxCallsOpt = Annotated[int, typer.Option(
     "--assist-labels-max-calls", min=0,
@@ -178,6 +192,20 @@ def report(summary: Summary, out_dir: Path, console: Console, err: Console) -> N
                       f"{a['rejected']} rejected by the page, {a['cached']} from cache, "
                       f"{a['calls']} calls, {a['failed']} failed, {a['skipped']} left to the rules "
                       "(see review.json)")
+    if s.scan_fields:
+        a = s.scan_fields
+        if a["mode"] == "assist":
+            console.print(f"AI scan-field assist ({a['model']}): {a['injected']} fields on "
+                          f"{a['pages']} scanned pages, {a['certain']} sure from the rules, "
+                          f"{a['accepted']} accepted, {a['none']} none, {a['dropped']} printed text, "
+                          f"{a['rejected']} rejected by the page, {a['cached']} from cache, "
+                          f"{a['calls']} calls, {a['failed']} failed, {a['skipped']} left out "
+                          "(see review.json)")
+        else:
+            left = f"; {a['doubtful']} doubtful places left out (--assist-scan-fields asks the model)" \
+                if a["doubtful"] else ""
+            console.print(f"Scan fields: {a['injected']} fields on {a['pages']} scanned pages "
+                          f"(see review.json){left}")
     if s.label_assist:
         a = s.label_assist
         console.print(f"AI label assist ({a['model']}): {a['accepted']} captions chosen, "
@@ -208,6 +236,9 @@ def convert(
     assist_labels: AssistLabelsOpt = False,
     assist_structure: AssistStructureOpt = False,
     assist_structure_max_calls: AssistStructureMaxCallsOpt = DEFAULT_LABEL_MAX_CALLS,
+    scan_fields: ScanFieldsOpt = False,
+    assist_scan_fields: AssistScanFieldsOpt = False,
+    assist_scan_fields_max_calls: AssistScanFieldsMaxCallsOpt = DEFAULT_LABEL_MAX_CALLS,
     assist_provider: AssistProviderOpt = DEFAULT_LABEL_PROVIDER,
     assist_model: AssistModelOpt = None,
     assist_labels_max_calls: AssistLabelsMaxCallsOpt = DEFAULT_LABEL_MAX_CALLS,
@@ -232,6 +263,9 @@ def convert(
                                   assist_labels=assist_labels,
                                   assist_structure=assist_structure,
                                   assist_structure_max_calls=assist_structure_max_calls,
+                                  scan_fields=scan_fields,
+                                  assist_scan_fields=assist_scan_fields,
+                                  assist_scan_fields_max_calls=assist_scan_fields_max_calls,
                                   assist_provider=assist_provider,
                                   assist_model=assist_model,
                                   assist_labels_max_calls=assist_labels_max_calls,

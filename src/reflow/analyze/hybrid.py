@@ -74,9 +74,12 @@ class Routing:
 
 def route(info: dict, page_infos: list[PageInfo]) -> Routing:
     kinds = {p.number: p.kind for p in page_infos}
+    # A scan OCR recognized is re-read as MIXED, so its kind does not keep it from Docling; the
+    # fields found on it (analyze.scan_fields) exist only in the heuristic layout.
+    fielded = {p.number for p in page_infos if any(f.code == "scan-fields" for f in p.facts)}
     routing = Routing()
     for n, s in info.get("pages", {}).items():
-        if kinds.get(n) in (PageKind.SCANNED, PageKind.EMPTY):
+        if kinds.get(n) in (PageKind.SCANNED, PageKind.EMPTY) or n in fielded:
             continue
         reasons = []
         if ROUTE_SOFT_SPLIT and s["split"] >= SPLIT_SOFT:
