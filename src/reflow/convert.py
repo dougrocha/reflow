@@ -55,7 +55,7 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
     The output is built beside `out_dir` and replaces it only once the conversion succeeds
     (reflow.output.staged). Raises ValueError (bad option, foreign files in out_dir),
     ProviderUnavailable, pikepdf.PasswordError / PdfError. Nothing is written before the checks.
-    `label_provider` replaces the provider (`assist_labels_provider`) of `assist_labels` (tests, other models)."""
+    `label_provider` replaces the provider (`assist_provider`) of `assist_labels` and `assist_structure` (tests)."""
     opts = Options(**options)                       # ValueError before any work
     name = opts.assist if opts.assist != "none" else opts.alt_text
     provider = make_provider(name, device=opts.device) if name == "local" else make_provider(name)
@@ -72,10 +72,10 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
             structure.finish(run, backbone)             # structure facts, row headers, labels, ids
             if opts.assist_structure:                   # opt-in, remote: heading, label or value
                 structure_assist.run_pass(run, label_provider or label_assist.make_provider(
-                    opts.assist_labels_provider, opts.assist_labels_model))
+                    opts.assist_provider, opts.assist_model_id))
             if opts.assist_labels:                      # opt-in, remote: which caption labels a field
                 label_assist.run_pass(run, label_provider or label_assist.make_provider(
-                    opts.assist_labels_provider, opts.assist_labels_model))
+                    opts.assist_provider, opts.assist_model_id))
             if opts.assist != "none":
                 assist.transcribe(run, provider)
             figures = enrich.describe(run, provider)    # figure crops + alt text

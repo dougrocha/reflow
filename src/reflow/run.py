@@ -74,11 +74,11 @@ class Options:
     # Opt-in AI choice of which printed caption labels a form field the rules could not name
     # (analyze.label_assist). Sends page crops to a remote model: off by default.
     assist_labels: bool = False
-    assist_labels_model: str = "claude-haiku-5-5"   # label_assist.DEFAULT_MODEL
-    assist_labels_provider: str = "claude-cli"      # label_assist.PROVIDERS: claude-cli | anthropic
+    assist_provider: str = "ollama"                  # label_assist.PROVIDERS: ollama (local server, default) | anthropic
+    assist_model: str | None = None                 # both assist steps; None: the provider's default model
     assist_labels_max_calls: int = 25               # uncached questions asked per document
     # Opt-in AI choice of whether a low-confidence heading on a form is a heading, a label or a
-    # value (analyze.structure_assist). Uses the provider and model of assist_labels.
+    # value (analyze.structure_assist). Shares assist_model with assist_labels.
     assist_structure: bool = False
     assist_structure_max_calls: int = 25            # uncached questions asked per document
     ocr: str = "auto"                  # ingest.ocr.OCR_MODES; prepare acts on it from U18b
@@ -89,18 +89,26 @@ class Options:
     stage_cache: Path | None = field(default=None, compare=False, repr=False)  # reflow.stagecache; page-check harness only
     srcset_max_pages: int | None = LARGE_WIDTH_MAX_PAGES   # longer documents get the first only; None/0: no limit
 
+    @property
+    def assist_model_id(self) -> str:
+        """The model the assist steps use: assist_model, else the provider's default."""
+        from reflow.analyze.label_assist import resolve_model
+        return resolve_model(self.assist_provider, self.assist_model)
+
     def __post_init__(self) -> None:
         if self.alt_text not in ("none", "local"):
             raise ValueError(f"unknown alt-text provider: {self.alt_text!r} (use none or local)")
         if self.assist not in ("none", "local"):
             raise ValueError(f"unknown assist provider: {self.assist!r} (use none or local)")
-        if self.assist_labels_max_calls < 0 or not self.assist_labels_model.strip():
-            raise ValueError("assist_labels_model must be set and assist_labels_max_calls >= 0")
+        if self.assist_labels_max_calls < 0:
+            raise ValueError("assist_labels_max_calls must be >= 0")
+        if self.assist_provider not in ("ollama", "anthropic"):
+            raise ValueError(f"unknown assist provider: {self.assist_provider!r} "
+                             "(use ollama or anthropic)")
+        if self.assist_model is not None and not self.assist_model.strip():
+            raise ValueError("assist_model must not be blank")
         if self.assist_structure_max_calls < 0:
             raise ValueError("assist_structure_max_calls must be >= 0")
-        if self.assist_labels_provider not in ("claude-cli", "anthropic"):
-            raise ValueError(f"unknown label provider: {self.assist_labels_provider!r} "
-                             "(use claude-cli or anthropic)")
         if self.engine not in ENGINES:
             raise ValueError(f"unknown engine: {self.engine!r} (use {', '.join(ENGINES)})")
         if self.device not in DEVICES:

@@ -30,9 +30,11 @@ docs/assist.md: a PNG crop of the page around the control and its candidates, th
 candidate texts with ids and boxes, the control's /T name and /TU tooltip, its box and the
 crop's box. Never the rest of the page, its other fields' values, or the PDF.
 
-The provider is a small protocol. ClaudeCliLabelProvider (the default) shells out to the local
-`claude` CLI; AnthropicLabelProvider imports the `anthropic` SDK only when
-it first asks a question, so the package is optional.
+The provider is a small protocol (tests inject fakes). The default, OllamaLabelProvider, talks
+to a local Ollama server over HTTP (stdlib only), so nothing leaves the machine; its answer is
+constrained by the schema and validated against the enum. The optional AnthropicLabelProvider
+imports the `anthropic` SDK only when it first asks a question, so the package is optional; it
+also needs ANTHROPIC_API_KEY.
 """
 
 from __future__ import annotations
@@ -41,9 +43,6 @@ import hashlib
 import io
 import json
 import os
-import shutil
-import subprocess
-import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -51,14 +50,23 @@ from typing import TYPE_CHECKING, Protocol
 
 import pypdfium2 as pdfium
 
-from reflow.analyze.enrich import ProviderError, ProviderUnavailable
+from reflow.analyze.enrich import ProviderError, ProviderUnavailable, first_json_object
 from reflow.model import BBox, Document, Fact, Node, Role, Source
 
 if TYPE_CHECKING:
     from reflow.run import Run
 
 PROMPT_VERSION = 2  # part of the cache key: bump with any change to the prompt or the schema
-DEFAULT_MODEL = "claude-haiku-5-5"
+PROVIDERS = ("ollama", "anthropic")
+DEFAULT_PROVIDER = "ollama"
+ANTHROPIC_MODEL = "claude-haiku-5-5"
+OLLAMA_MODEL = "qwen3-vl:8b"
+DEFAULT_MODELS = {"ollama": OLLAMA_MODEL, "anthropic": ANTHROPIC_MODEL}
+OLLAMA_TIMEOUT = 180.0   # seconds per question; a cold model load is the slow part
+DEFAULT_MODEL = OLLAMA_MODEL
+# The answers recorded once with Claude during development (with the owner's permission) and kept
+# in tests/label_assist/ as the reference the local model is compared with.
+REFERENCE_MODEL = ANTHROPIC_MODEL
 DEFAULT_MAX_CALLS = 25
 NONE = "none"
 RULES_GUESS = "rules"    # Candidate.node of the name the rules had already given the control
@@ -162,10 +170,75 @@ class LabelProvider(Protocol):
         ...
 
 
+class OllamaLabelProvider:
+    """A local Ollama server, native API (`POST {OLLAMA_HOST}/api/chat`, stdlib urllib). The
+    crop goes in the message's `images`; the answer schema goes in `format`, so the reply is
+    constrained to the offered ids. Temperature 0 and a fixed seed make a run repeatable.
+    Nothing leaves the machine. The reply is still validated against the enum."""
+
+    def __init__(self, model: str = OLLAMA_MODEL, host: str | None = None,
+                 timeout: float = OLLAMA_TIMEOUT, keep_alive: str = "10m") -> None:
+        self.cache_id = model
+        self.model = model
+        self.timeout = timeout
+        self.keep_alive = keep_alive
+        self.host = host
+
+    def url(self) -> str:
+        host = (self.host or os.environ.get("OLLAMA_HOST") or "").strip() or "localhost:11434"
+        if "://" not in host:
+            host = "http://" + host
+        host = host.rstrip("/").replace("//0.0.0.0", "//localhost")
+        if host.count(":") < 2:
+            host += ":11434"
+        return host + "/api/chat"
+
+    def payload(self, question: Question, image: bytes, crop: BBox) -> dict:
+        import base64
+
+        return {"model": self.model, "stream": False, "format": question.schema(),
+                "keep_alive": self.keep_alive, "options": {"temperature": 0, "seed": 0},
+                "messages": [
+                    {"role": "system", "content": question.system_prompt},
+                    {"role": "user", "content": question.prompt(crop),
+                     "images": [base64.standard_b64encode(image).decode("ascii")]}]}
+
+    def choose(self, question: Question, image: bytes, crop: BBox) -> str:
+        import urllib.error
+        import urllib.request
+
+        request = urllib.request.Request(
+            self.url(), json.dumps(self.payload(question, image, crop)).encode(),
+            {"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                data = json.loads(response.read())
+        except urllib.error.HTTPError as e:
+            detail = e.read().decode("utf-8", "replace")[:200]
+            if e.code == 404 and "not found" in detail.lower():
+                raise ProviderUnavailable(
+                    f"Ollama does not have the model {self.model!r}: start it with "
+                    f"`ollama serve`, then `ollama pull {self.model}`.") from None
+            raise ProviderError(f"Ollama answered {e.code}: {detail}") from e
+        except TimeoutError:
+            raise ProviderError(f"Ollama timed out after {self.timeout:.0f}s") from None
+        except (urllib.error.URLError, ConnectionError) as e:
+            if isinstance(getattr(e, "reason", None), TimeoutError):
+                raise ProviderError(f"Ollama timed out after {self.timeout:.0f}s") from None
+            raise ProviderUnavailable(
+                f"Ollama is not reachable at {self.url()} ({e}): start it with `ollama serve`, "
+                f"then `ollama pull {self.model}`.") from None
+        except ValueError as e:
+            raise ProviderError(f"Ollama sent a reply that is not JSON: {e}") from e
+        message = data.get("message") if isinstance(data, dict) else None
+        text = message.get("content", "") if isinstance(message, dict) else ""
+        return parse_answer(json.dumps(first_json_object(text or "")), question)
+
+
 class AnthropicLabelProvider:
     """Structured output from the Anthropic Messages API (official SDK, imported lazily)."""
 
-    def __init__(self, model: str = DEFAULT_MODEL, client: object | None = None,
+    def __init__(self, model: str = ANTHROPIC_MODEL, client: object | None = None,
                  max_tokens: int = 2048) -> None:
         self.cache_id = model
         self.model = model
@@ -177,8 +250,14 @@ class AnthropicLabelProvider:
             import anthropic
         except ImportError:
             raise ProviderUnavailable(
-                "--assist-labels needs the anthropic package (not installed) and an "
-                "ANTHROPIC_API_KEY. Install the SDK, or rerun without --assist-labels.") from None
+                "--assist-provider anthropic needs the anthropic package, which is not installed. "
+                "Install it (paru -S python-anthropic) and set ANTHROPIC_API_KEY, or use the "
+                "default --assist-provider ollama."
+            ) from None
+        if not self._client and not os.environ.get("ANTHROPIC_API_KEY"):
+            raise ProviderUnavailable(
+                "AI assist needs ANTHROPIC_API_KEY, which is not set. Export your Anthropic API "
+                "key, or rerun without --assist-labels/--assist-structure.")
         return anthropic
 
     def choose(self, question: Question, image: bytes, crop: BBox) -> str:
@@ -206,100 +285,18 @@ class AnthropicLabelProvider:
         text = next((b.text for b in response.content if b.type == "text"), "")
         return parse_answer(text, question)
 
-PROVIDERS = ("claude-cli", "anthropic")
-DEFAULT_PROVIDER = "claude-cli"
-CLI_TIMEOUT = 120.0   # seconds per question; a CLI start-up plus one image read is about 3-8
-# What the `claude` subprocess may inherit: where it finds its login and config, locale and
-# proxies. Everything else (notably ANTHROPIC_* keys and any other secret) stays behind.
-CLI_ENV_KEYS = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "TERM",
-                "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME",
-                "XDG_RUNTIME_DIR", "CLAUDE_CONFIG_DIR", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY",
-                "https_proxy", "http_proxy", "no_proxy", "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS")
+def resolve_model(provider: str, model: str | None) -> str:
+    """The model id for `provider`: the one asked for, else that provider's default."""
+    return (model or "").strip() or DEFAULT_MODELS[provider]
 
 
-class ClaudeCliLabelProvider:
-    """Structured output from the local Claude Code CLI (`claude -p`), using the user's own
-    Claude Code login: no API key and no SDK. The crop goes to Anthropic through Claude Code.
-
-    The crop is written to a throwaway directory that is the only directory the session may
-    read; the only tool offered is Read; settings, slash commands and MCP servers are not
-    loaded, and nothing is persisted."""
-
-    def __init__(self, model: str = DEFAULT_MODEL, timeout: float = CLI_TIMEOUT,
-                 executable: str | None = None) -> None:
-        self.cache_id = model
-        self.model = model
-        self.timeout = timeout
-        self.executable = executable
-
-    def _exe(self) -> str:
-        exe = self.executable or shutil.which("claude") \
-            or str(Path.home() / ".local/bin/claude")
-        if not Path(exe).exists() and not shutil.which(exe):
-            raise ProviderUnavailable(
-                "--assist-labels needs the Claude Code CLI (`claude`), which was not found. "
-                "Install it and log in, or rerun without --assist-labels.")
-        return exe
-
-    @staticmethod
-    def environment() -> dict[str, str]:
-        return {k: os.environ[k] for k in CLI_ENV_KEYS if k in os.environ}
-
-    def command(self, question: Question, directory: Path, image: Path, crop: BBox) -> list[str]:
-        prompt = (f"Read the image file {image} (a crop of a PDF form page) with the Read tool, "
-                  "then answer the question below. " + question.instruction + "\n\n"
-                  + question.prompt(crop))
-        return [self._exe(), "-p", prompt, "--model", self.model, "--output-format", "json",
-                "--json-schema", json.dumps(question.schema()), "--tools", "Read",
-                "--add-dir", str(directory), "--system-prompt", question.system_prompt,
-                "--setting-sources", "", "--disable-slash-commands", "--strict-mcp-config",
-                "--no-session-persistence", "--effort", "low"]
-
-    def choose(self, question: Question, image: bytes, crop: BBox) -> str:
-        with tempfile.TemporaryDirectory(prefix="reflow-label-") as tmp:
-            directory = Path(tmp)
-            path = directory / "crop.png"
-            path.write_bytes(image)
-            cmd = self.command(question, directory, path, crop)
-            try:
-                done = subprocess.run(cmd, capture_output=True, text=True, cwd=directory,
-                                      env=self.environment(), timeout=self.timeout,
-                                      stdin=subprocess.DEVNULL)
-            except subprocess.TimeoutExpired:
-                raise ProviderError(f"claude timed out after {self.timeout:.0f}s") from None
-            except OSError as e:
-                raise ProviderError(f"claude could not be run: {e}") from e
-        return parse_cli_output(done.stdout, done.returncode, done.stderr, question)
-
-
-def parse_cli_output(stdout: str, returncode: int, stderr: str, question: Question) -> str:
-    """The answer in `claude -p --output-format json` output: its `structured_output`, else the
-    JSON text in `result`. A login problem makes every question fail, so it is Unavailable."""
-    try:
-        data = json.loads(stdout)
-    except ValueError:
-        data = None
-    if not isinstance(data, dict):
-        raise ProviderError(f"claude exited {returncode} without a JSON result: "
-                            f"{(stderr or stdout).strip()[:200]!r}")
-    if data.get("is_error") or returncode != 0:
-        detail = str(data.get("result") or stderr).strip()[:200]
-        if data.get("api_error_status") in (401, 403) or "log in" in detail.lower() \
-                or "login" in detail.lower():
-            raise ProviderUnavailable(f"Claude Code is not logged in or was refused: {detail}")
-        raise ProviderError(f"claude failed ({data.get('subtype') or returncode}): {detail}")
-    structured = data.get("structured_output")
-    if isinstance(structured, dict):
-        return parse_answer(json.dumps(structured), question)
-    return parse_answer(str(data.get("result") or ""), question)
-
-
-def make_provider(name: str, model: str) -> LabelProvider:
-    if name == "claude-cli":
-        return ClaudeCliLabelProvider(model)
-    if name == "anthropic":
-        return AnthropicLabelProvider(model)
-    raise ValueError(f"unknown label provider: {name!r} (use {' or '.join(PROVIDERS)})")
+def make_provider(name: str = DEFAULT_PROVIDER, model: str | None = None) -> LabelProvider:
+    if name not in PROVIDERS:
+        raise ValueError(f"unknown assist provider: {name!r} (use {' or '.join(PROVIDERS)})")
+    model = resolve_model(name, model)
+    if name == "ollama":
+        return OllamaLabelProvider(model)
+    return AnthropicLabelProvider(model)
 
 
 def parse_answer(text: str, question: Question) -> str:
@@ -557,12 +554,13 @@ def run_pass(run: Run, provider: LabelProvider | None) -> None:
     with run.step("label_assist"):
         try:
             stats = assist(run.doc, provider, run.stage / ASSIST_CACHE, image_for=image_for,
-                           max_calls=opts.assist_labels_max_calls, model=opts.assist_labels_model)
+                           max_calls=opts.assist_labels_max_calls, model=opts.assist_model_id)
         finally:
             with run.workers.pdfium:
                 renderer.close()
-        run.doc.meta["label_assist"] = {"model": opts.assist_labels_model, **stats}
+        run.doc.meta["label_assist"] = {"model": opts.assist_model_id, **stats}
 
 
-__all__ = ["AnthropicLabelProvider", "Candidate", "ClaudeCliLabelProvider", "LabelProvider", "Question", "assist",
-           "ask_questions", "cache_key", "make_provider", "questions", "run_pass"]
+__all__ = ["AnthropicLabelProvider", "Candidate", "LabelProvider", "OllamaLabelProvider", "Question",
+           "assist", "ask_questions", "cache_key", "make_provider", "questions", "resolve_model",
+           "run_pass"]

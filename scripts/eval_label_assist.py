@@ -3,7 +3,7 @@
 Reads the hand-labelled pairs in tests/label_assist/labels.json, converts each form with the
 rules only, and scores every labelled field: is its accessible name (aria, else its label text)
 the printed caption the human wrote down? Then it replays the assist's cached answers over the
-same documents and scores again. Nothing here calls a model: it replays the committed cache (real answers, recorded by running
+same documents and scores again. Nothing here calls a model: it replays the committed cache (model answers, recorded once with claude-haiku-5-5 by running
 `reflow convert --assist-labels` and copying the carried ai-assist-cache.json in); with no
 cached answers the second figure is reported as not measured.
 
@@ -118,8 +118,8 @@ def evaluate(labels_path: Path = LABELS, cache_path: Path = CACHE,
 
 def record(labels_path: Path = LABELS, cache_path: Path = CACHE, forms: set[str] | None = None,
            **assist_options) -> dict[str, dict]:
-    """Convert each labelled form with the assist on and REAL model calls (the provider named by
-    the options, `claude-cli` by default), merge the answers into the cache file and return the
+    """Convert each labelled form with the assist on and REAL model calls (through `assist_provider`, a local
+    Ollama server by default), merge the answers into the cache file and return the
     per-form assist stats. Entries recorded under an older prompt version are dropped."""
     spec = json.loads(labels_path.read_text())["forms"]
     cache = {k: v for k, v in label_assist.load_cache(cache_path).items()
@@ -168,16 +168,21 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--labels", type=Path, default=LABELS)
     parser.add_argument("--cache", type=Path, default=CACHE)
-    parser.add_argument("--model", default=label_assist.DEFAULT_MODEL)
+    parser.add_argument("--provider", default=label_assist.DEFAULT_PROVIDER,
+                        choices=label_assist.PROVIDERS, help="provider used by --record")
+    parser.add_argument("--model", default=None,
+                        help="model key to replay / record (default: the provider's default; "
+                             f"the Claude reference is {label_assist.REFERENCE_MODEL})")
     parser.add_argument("--form", action="append", help="only this form (repeatable)")
     parser.add_argument("--record", action="store_true",
-                        help="make REAL model calls (claude-cli) for every labelled form and merge "
+                        help="make REAL calls through --provider (a local Ollama server by default) for every labelled form and merge "
                              "the answers into --cache before scoring")
     args = parser.parse_args()
+    args.model = label_assist.resolve_model(args.provider, args.model)
     if args.record:
         import time
         t = time.time()
-        stats = record(args.labels, args.cache, set(args.form or []), assist_labels_model=args.model)
+        stats = record(args.labels, args.cache, set(args.form or []), assist_provider=args.provider, assist_model=args.model)
         print(f"recorded in {time.time() - t:.0f}s: " + json.dumps(stats))
     print(report(evaluate(args.labels, args.cache, args.model, forms=set(args.form or [])), args.model))
 
