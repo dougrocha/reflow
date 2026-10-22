@@ -95,11 +95,11 @@ AssistStructureMaxCallsOpt = Annotated[int, typer.Option(
 AssistProviderOpt = Annotated[str, typer.Option(
     "--assist-provider", help="Where --assist-labels and --assist-structure run the model: "
         "ollama (default; a local Ollama server, nothing leaves the machine: `ollama serve`, "
-        "`ollama pull qwen3-vl:8b`) or anthropic (the Anthropic API; needs the anthropic "
+        "`ollama pull gemma4:e4b`) or anthropic (the Anthropic API; needs the anthropic "
         "package and ANTHROPIC_API_KEY).")]
 AssistModelOpt = Annotated[str | None, typer.Option(
     "--assist-model", help="Model for --assist-labels and --assist-structure (default: "
-        "qwen3-vl:8b for ollama, claude-haiku-5-5 for anthropic).")]
+        "gemma4:e4b for ollama, claude-haiku-5-5 for anthropic).")]
 AssistLabelsMaxCallsOpt = Annotated[int, typer.Option(
     "--assist-labels-max-calls", min=0,
     help="Most uncached questions asked per document by --assist-labels.")]
