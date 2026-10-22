@@ -1,5 +1,7 @@
-"""PageContent.from_page reads pdfminer's layout directly; it must give what pdfplumber's dicts give."""
+"""PageContent: from_page reads pdfminer's layout directly and must give what pdfplumber's dicts
+give; summary joins the pieces of a page's MCIDs and must give what the chars one by one give."""
 
+import random
 from pathlib import Path
 
 import pdfplumber
@@ -8,6 +10,7 @@ import pytest
 from conftest import make_tagged_pdf
 from pikepdf import Dictionary, Name
 
+from reflow.analyze import geometry
 from reflow.extract.pagecontent import PageContent
 
 FW9 = Path(__file__).resolve().parent.parent / "samples" / "fw9.pdf"
@@ -75,3 +78,50 @@ def test_one_marked_content_id_with_rects_and_an_image(tmp_path):
     pdf.save(path)
     (content,) = same_content(path, range(1, 2))
     assert len(content.graphics[1]) == 3
+
+
+def reference_summary(content: PageContent, mcids: list[int]):
+    """The box and text of the chars under these MCIDs, taken char by char in content order."""
+    chars = [c for m in mcids for c in content.chars.get(m, ())]
+    boxes = [(c[1], c[2], c[3], c[4]) for c in chars]
+    if not boxes:
+        boxes = [b for m in mcids for b in content.graphics.get(m, ())]
+    out, prev = [], None
+    for char in chars:
+        text, x0, _, _, bottom, size = char
+        if prev is not None and text.strip() and not out[-1].isspace():
+            if abs(bottom - prev[4]) > size / 2 or x0 - prev[3] > size / 3:
+                out.append(" ")
+        out.append(text)
+        prev = char
+    return geometry.union(boxes), " ".join("".join(out).split())
+
+
+def random_content(rng: random.Random) -> PageContent:
+    texts = ["a", "b", "W", " ", "  ", "", "fi", "(cid:7)", " ", "-", "x\n", "ا"]
+    chars, graphics = {}, {}
+    for mcid in range(rng.randint(0, 7)):
+        if rng.random() < 0.15:
+            continue
+        run, x, top = [], rng.uniform(0, 300), rng.uniform(0, 700)
+        for _ in range(rng.randint(1, 12)):
+            size = rng.choice([0.0, 6.0, 10.0, 11.5])
+            x += rng.choice([0.0, size * 0.1, size * 0.5, size, -20.0, 40.0])
+            top += rng.choice([0.0, 0.0, 0.0, size, -size / 2, size * 3])
+            run.append((rng.choice(texts), x, top, x + size * 0.5, top + size, size))
+        chars[mcid] = run
+    for mcid in range(rng.randint(0, 9)):
+        if rng.random() < 0.4:
+            graphics[mcid] = [(rng.uniform(0, 100), rng.uniform(0, 100), 150.0, 160.0)
+                              for _ in range(rng.randint(1, 3))]
+    return PageContent(0, chars, graphics)
+
+
+def test_summary_is_what_the_chars_give_one_by_one():
+    rng = random.Random(7)
+    for _ in range(400):
+        content = random_content(rng)
+        for _ in range(12):
+            mcids = [rng.randint(0, 9) for _ in range(rng.randint(0, 6))]
+            assert content.summary(mcids) == reference_summary(content, mcids), \
+                (content.chars, mcids)

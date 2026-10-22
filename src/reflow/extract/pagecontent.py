@@ -17,6 +17,7 @@ from collections import defaultdict
 from collections.abc import Collection, Iterable
 from concurrent.futures import Executor, ProcessPoolExecutor
 from pathlib import Path
+from typing import NamedTuple
 
 import pdfplumber
 from pdfminer.layout import LTContainer
@@ -64,6 +65,7 @@ class PageContent:
         self.graphics = graphics
         self.words = words
         self._memo: dict[tuple[int, ...], tuple[BBox | None, str]] = {}
+        self._pieces: dict[int, _Piece] | None = None
 
     @classmethod
     def from_page(cls, page, *, words: bool = False) -> PageContent:
@@ -130,31 +132,62 @@ class PageContent:
 
     def summary(self, mcids: list[int]) -> tuple[BBox | None, str]:
         """The box and text of the content under these MCIDs (chars first, graphics when
-        there are no chars). Chains of single-child wrappers share their MCIDs: memoized."""
+        there are no chars). Chains of single-child wrappers share their MCIDs: memoized.
+
+        An element's chars are those of its descendants, so a char would be read once for every
+        level of the tree above it. The page's chars are read once into `_pieces` (one per MCID)
+        and an element joins the pieces of its MCIDs. The result is the same as `_join` of the
+        chars in order and the union of their boxes."""
         key = tuple(mcids)
         found = self._memo.get(key)
         if found is None:
-            chars = [c for m in mcids for c in self.chars.get(m, ())]
-            boxes = [(c[1], c[2], c[3], c[4]) for c in chars]
-            if not boxes:
-                boxes = [b for m in mcids for b in self.graphics.get(m, ())]
-            found = self._memo[key] = (geometry.union(boxes), _join(chars))
+            if self._pieces is None:
+                self._pieces = {m: _piece(chars) for m, chars in self.chars.items()}
+            pieces = [p for m in mcids if (p := self._pieces.get(m)) is not None]
+            if pieces:
+                box = geometry.union(p.box for p in pieces)
+                parts: list[str] = []
+                for before, p in zip([None, *pieces], pieces):
+                    if before is not None and _spaced(before.last, p.first):
+                        parts.append(" ")
+                    parts.append(p.raw)
+                found = (box, " ".join("".join(parts).split()))
+            else:
+                found = (geometry.union(b for m in mcids for b in self.graphics.get(m, ())), "")
+            self._memo[key] = found
         return found
 
 
+class _Piece(NamedTuple):
+    """The chars of one marked-content id, ready to be joined with those of the next."""
+    raw: str       # their text and the spaces _spaced puts between them; whitespace not collapsed
+    first: tuple
+    last: tuple
+    box: BBox
+
+
+def _spaced(prev: tuple, char: tuple) -> bool:
+    """Whether a space goes between two chars in content order: the second is not blank, the
+    first does not end in a space, and the second starts more than a third of its size after
+    the first ends, or on another line."""
+    text, x0, _, _, bottom, size = char
+    return bool(text.strip()) and not prev[0].isspace() and (
+        abs(bottom - prev[4]) > size / 2 or x0 - prev[3] > size / 3)
+
+
+def _piece(chars: list[tuple]) -> _Piece:
+    out = [chars[0][0]]
+    for prev, char in zip(chars, chars[1:]):
+        if _spaced(prev, char):
+            out.append(" ")
+        out.append(char[0])
+    return _Piece("".join(out), chars[0], chars[-1],
+                  geometry.union((c[1], c[2], c[3], c[4]) for c in chars))
+
+
 def _join(chars: list[tuple]) -> str:
-    """The chars in content order as text: a space where a char starts more than a third
-    of its size after the previous one ends, or on another line."""
-    out: list[str] = []
-    prev = None
-    for char in chars:
-        text, x0, _, _, bottom, size = char
-        if prev is not None and text.strip() and not out[-1].isspace():
-            if abs(bottom - prev[4]) > size / 2 or x0 - prev[3] > size / 3:
-                out.append(" ")
-        out.append(text)
-        prev = char
-    return " ".join("".join(out).split())
+    """The chars in content order as text, spaced by _spaced, whitespace collapsed."""
+    return " ".join(_piece(chars).raw.split()) if chars else ""
 
 
 def read_pages(pdf: Path, numbers: list[int], words: WordsOf = False) -> dict[int, PageContent]:
