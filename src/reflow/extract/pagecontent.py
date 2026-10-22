@@ -14,7 +14,7 @@ from __future__ import annotations
 import multiprocessing
 import os
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from concurrent.futures import Executor, ProcessPoolExecutor
 from pathlib import Path
 
@@ -32,6 +32,8 @@ PAGES_PER_POOL_WORKER = 4    # the conversion's pool is running already
 MAX_WORKERS = 8
 
 type Word = tuple[str, float, float, float, float]   # text, x0, x1, top, bottom
+# Which pages to read the words of: every page asked for, none, or these pages.
+type WordsOf = bool | Collection[int]
 
 GRAPHIC_KINDS = ("image", "rect", "curve", "line")
 # pdfplumber's object kind for each pdfminer class it lists in Page.objects (Page.process_object
@@ -155,15 +157,17 @@ def _join(chars: list[tuple]) -> str:
     return " ".join("".join(out).split())
 
 
-def read_pages(pdf: Path, numbers: list[int], words: bool = False) -> dict[int, PageContent]:
+def read_pages(pdf: Path, numbers: list[int], words: WordsOf = False) -> dict[int, PageContent]:
     """Parse these 1-based pages of `pdf` (pages beyond its end are left out)."""
     with pdfplumber.open(pdf) as plumber:
-        return {n: PageContent.from_page(plumber.pages[n - 1], words=words)
+        return {n: PageContent.from_page(
+                    plumber.pages[n - 1],
+                    words=words if isinstance(words, bool) else n in words)
                 for n in numbers if 1 <= n <= len(plumber.pages)}
 
 
 def read_contents(pdf: Path, numbers: list[int], jobs: int | None,
-                  executor: Executor | None = None, words: bool = False):
+                  executor: Executor | None = None, words: WordsOf = False):
     """(page, content) for each page in `numbers`, in order: parsed serially, on the caller's
     `executor`, or on a spawn pool made here when there is none."""
     per_worker = min(PAGES_PER_WORKER, PAGES_PER_POOL_WORKER) if executor is not None \
@@ -186,10 +190,10 @@ def read_contents(pdf: Path, numbers: list[int], jobs: int | None,
 
 
 class PageReader:
-    """Pages parsed once and kept: `get` parses only the pages not read yet (and, when words
-    are asked for, those read without them). A page is marked tried only once the read has
-    returned, so a parse that raises leaves the pages unread and the next `get` parses them
-    and raises again. `stage` is (stage cache root, the source PDF, OCR
+    """Pages parsed once and kept: `get` parses only the pages not read yet (and, for the pages
+    whose words are asked for, those read without them). A page is marked tried only once the
+    read has returned, so a parse that raises leaves the pages unread and the next `get` parses
+    them and raises again. `stage` is (stage cache root, the source PDF, OCR
     runner name, OCR'd pages) when the stage cache is on; the working copy is a function of
     those, so they key the saved pages."""
 
@@ -199,13 +203,21 @@ class PageReader:
         self._pages: dict[int, PageContent] = {}
         self._tried: set[tuple[int, bool]] = set()
 
-    def get(self, numbers: Iterable[int], words: bool = False) -> dict[int, PageContent]:
+    def get(self, numbers: Iterable[int], words: WordsOf = False) -> dict[int, PageContent]:
+        """The contents of these pages. `words` is True for the words of every page, or the
+        pages among `numbers` whose words are wanted: one request can ask for the links' pages
+        with their words and the tag tree's without, in one parse."""
         wanted = list(dict.fromkeys(numbers))
-        missing = [n for n in wanted if (n, words) not in self._tried
-                   and (n not in self._pages or (words and self._pages[n].words is None))]
+        wordy = frozenset(wanted if words is True else () if words is False else words)
+        missing = [n for n in wanted if (n, n in wordy) not in self._tried
+                   and (n not in self._pages or (n in wordy and self._pages[n].words is None))]
         if missing:
-            self._pages.update(self._load_or_read(missing, words))
-            self._tried.update((n, words) for n in missing)
+            asked = wordy.intersection(missing)
+            # True or False when it is the same for every page: what a caller or a cache entry
+            # of one kind sees; otherwise the pages, sorted (they key the saved read).
+            kinds = True if len(asked) == len(missing) else tuple(sorted(asked))
+            self._pages.update(self._load_or_read(missing, kinds or False))
+            self._tried.update((n, n in wordy) for n in missing)
         return {n: self._pages[n] for n in wanted if n in self._pages}
 
     def seed(self, contents: dict[int, PageContent]) -> None:
@@ -214,7 +226,7 @@ class PageReader:
         for n, content in contents.items():
             self._pages.setdefault(n, content)
 
-    def _load_or_read(self, numbers: list[int], words: bool) -> dict[int, PageContent]:
+    def _load_or_read(self, numbers: list[int], words: WordsOf) -> dict[int, PageContent]:
         if self.stage is None:
             return dict(read_contents(self.pdf, numbers, self.jobs, self.executor, words))
         from reflow import stagecache
