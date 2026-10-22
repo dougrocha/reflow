@@ -55,15 +55,21 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
     The output is built beside `out_dir` and replaces it only once the conversion succeeds
     (reflow.output.staged). Raises ValueError (bad option, foreign files in out_dir),
     ProviderUnavailable, pikepdf.PasswordError / PdfError. Nothing is written before the checks.
-    `label_provider` replaces the provider (`assist_provider`) of `assist_labels` and `assist_structure` (tests)."""
+    `label_provider` replaces the provider (`assist_provider`) of `assist_labels`, `assist_structure` and `assist_scan_fields` (tests)."""
     opts = Options(**options)                       # ValueError before any work
     name = opts.assist if opts.assist != "none" else opts.alt_text
     provider = make_provider(name, device=opts.device) if name == "local" else make_provider(name)
     output.check_replaceable(out_dir)
+
+    def ask_provider():
+        return label_provider or label_assist.make_provider(opts.assist_provider,
+                                                            opts.assist_model_id)
+
     with output.staged(out_dir) as stage, workers_for(executor, jobs) as workers:
         run = ingest.prepare(pdf, stage, opts, workers, progress=on_progress)
         try:
-            backbone = engine.build(run)                # root.children; lines, tables, trace, routing
+            # root.children; lines, tables, trace, routing. The scan-field pass asks the model.
+            backbone = engine.build(run, ask_provider() if opts.assist_scan_fields else None)
             output.start_page_images(run)               # on the pool, while the serial passes run
             prefetch.finish(run)                        # the pages the evidence reads, parsed on the pool
             evidence.witness(run, backbone)             # the title (U20: witnesses → facts and fills)
@@ -71,11 +77,12 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
                 run, docling=backbone.routing.docling if backbone.routing else ())
             structure.finish(run, backbone)             # structure facts, row headers, labels, ids
             if opts.assist_structure:                   # opt-in, remote: heading, label or value
-                structure_assist.run_pass(run, label_provider or label_assist.make_provider(
-                    opts.assist_provider, opts.assist_model_id))
-            if opts.assist_labels:                      # opt-in, remote: which caption labels a field
-                label_assist.run_pass(run, label_provider or label_assist.make_provider(
-                    opts.assist_provider, opts.assist_model_id))
+                structure_assist.run_pass(run, ask_provider())
+            detected = bool(run.doc.meta.get("scan_fields", {}).get("injected"))
+            if opts.assist_labels or (opts.assist_scan_fields and detected):
+                # opt-in, remote: which caption labels a field; for --assist-scan-fields alone,
+                # only the fields it found on scanned pages
+                label_assist.run_pass(run, ask_provider(), only_detected=not opts.assist_labels)
             if opts.assist != "none":
                 assist.transcribe(run, provider)
             figures = enrich.describe(run, provider)    # figure crops + alt text
@@ -121,6 +128,7 @@ class Summary:
     assist: dict[str, int | str] = field(default_factory=dict)
     label_assist: dict[str, int | str] = field(default_factory=dict)   # meta["label_assist"]
     structure_assist: dict[str, int | str] = field(default_factory=dict)   # meta["structure_assist"]
+    scan_fields: dict[str, int | str] = field(default_factory=dict)   # meta["scan_fields"]
     seconds: dict[str, float] = field(default_factory=dict)
     device: str = ""               # the device models ran on; "" when no model ran
     device_notes: list[str] = field(default_factory=list)   # fallbacks and slow-on-CPU warnings
@@ -157,6 +165,7 @@ class Summary:
             alt_text_errors=list(figures.errors), assist=dict(doc.meta.get("ai_assist", {})),
             label_assist=dict(doc.meta.get("label_assist", {})),
             structure_assist=dict(doc.meta.get("structure_assist", {})),
+            scan_fields=dict(doc.meta.get("scan_fields", {})),
             seconds=dict(run.seconds),
             srcset_cutoff=(run.options.srcset_max_pages
                            if run.options.page_images

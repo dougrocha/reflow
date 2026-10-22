@@ -544,6 +544,8 @@ class NodeRenderer:
             attrs.append(f'aria-label="{escape(name)}"')
         if a.get("label") == "assist":
             attrs.append('data-label-source="assist"')   # an AI answer, not a rule's
+        if a.get("detected"):
+            attrs.append('data-field-source="scan"')   # found on a scanned page, not in the PDF
         tip = a.get("tooltip")
         if tip and tip != name:
             attrs.append(f'title="{escape(tip)}"')
@@ -629,6 +631,12 @@ FORM_NOTE = ('<p class="form-note" role="note">This document has fillable fields
              'browser and is not sent anywhere. You can download or print it from the '
              'contents.</p>')
 
+SCAN_FORM_NOTE = ('<p class="form-note" role="note">The fields in this document were found by '
+                  'reading the scanned page, so some may be missing or in the wrong place. '
+                  'Typing is for reading along: what you type stays in your browser and is not '
+                  'sent anywhere. You can download or print the transcript with what you typed '
+                  'from the contents.</p>')
+
 
 @dataclass
 class Slice:
@@ -705,7 +713,10 @@ def make_chunks(doc: Document, r: NodeRenderer, has_images: bool) -> list[Chunk]
 
     chunks = [Chunk(1)]
     size = 0
-    note = FORM_NOTE if any(n.role == Role.FIELD for n in doc.root.walk()) else ""
+    fields = [n for n in doc.root.walk() if n.role == Role.FIELD]
+    note = ""
+    if fields:
+        note = SCAN_FORM_NOTE if any(n.attrs.get("detected") for n in fields) else FORM_NOTE
     for number, items in by_page.items():
         opens_section = opens_top_section(items)
         html = _page_html(number, r.labels.get(number, str(number)), items, r, has_images,
