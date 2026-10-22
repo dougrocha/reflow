@@ -62,6 +62,11 @@ DEFAULT_PROVIDER = "ollama"
 ANTHROPIC_MODEL = "claude-haiku-5-5"
 OLLAMA_MODEL = "qwen3-vl:8b"
 DEFAULT_MODELS = {"ollama": OLLAMA_MODEL, "anthropic": ANTHROPIC_MODEL}
+# Ollama "decision" models answer through POST /v1/systemone (a state, images and typed questions
+# in; the chosen option with per-option probabilities and a confidence out), not /api/chat. The
+# table is keyed on the model name without its tag.
+DECISION_MODELS = frozenset({"clef-flash", "d1"})
+DECISION_QUESTION = "answer"   # the name of the one question sent to a decision model
 OLLAMA_TIMEOUT = 180.0   # seconds per question; a cold model load is the slow part
 DEFAULT_MODEL = OLLAMA_MODEL
 # The answers recorded once with Claude during development (with the owner's permission) and kept
@@ -135,6 +140,13 @@ class Question:
     def instruction(self) -> str:
         return f"The candidate id you choose must be one of {', '.join(self.choices)}."
 
+    @property
+    def criteria(self) -> dict[str, str]:
+        """What each option means, for a decision model: a candidate is described by its text."""
+        out = {c.id: clip(c.text) for c in self.candidates}
+        out[NONE] = "No candidate is the caption of this control."
+        return out
+
     def crop_box(self, page_size: tuple[float, float]) -> BBox:
         boxes = [self.bbox, *(c.bbox for c in self.candidates)]
         x0 = max(0.0, min(b[0] for b in boxes) - CROP_PAD)
@@ -162,6 +174,7 @@ class Question:
 
 class LabelProvider(Protocol):
     cache_id: str   # the model; part of the cache key
+    last_confidence: float | None   # a decision model's confidence in the last answer, else None
 
     def choose(self, question: Question, image: bytes, crop: BBox) -> str:
         """The id of the candidate that labels the control, or "none". `image` is the PNG of
@@ -170,11 +183,21 @@ class LabelProvider(Protocol):
         ...
 
 
+def is_decision_model(model: str) -> bool:
+    """Whether Ollama serves this model through /v1/systemone (see DECISION_MODELS)."""
+    return model.split(":", 1)[0].strip().lower() in DECISION_MODELS
+
+
 class OllamaLabelProvider:
-    """A local Ollama server, native API (`POST {OLLAMA_HOST}/api/chat`, stdlib urllib). The
-    crop goes in the message's `images`; the answer schema goes in `format`, so the reply is
-    constrained to the offered ids. Temperature 0 and a fixed seed make a run repeatable.
-    Nothing leaves the machine. The reply is still validated against the enum."""
+    """A local Ollama server (stdlib urllib). Most models use the native chat API
+    (`POST {OLLAMA_HOST}/api/chat`): the crop goes in the message's `images`; the answer schema
+    goes in `format`, so the reply is constrained to the offered ids. Thinking is off. Decision
+    models (DECISION_MODELS: clef-flash, d1) use `POST /v1/systemone` instead: one `choice`
+    question whose options are the offered ids, answered with the chosen option, a probability
+    per option and a confidence, which is kept in `last_confidence` and recorded with the answer.
+    Temperature 0 and a fixed seed make a run repeatable. Nothing leaves the machine. The reply
+    is still validated against the enum. `last_stats` holds the numbers Ollama reported for the
+    last request (token counts and durations), for benchmarks."""
 
     def __init__(self, model: str = OLLAMA_MODEL, host: str | None = None,
                  timeout: float = OLLAMA_TIMEOUT, keep_alive: str = "10m") -> None:
@@ -183,6 +206,9 @@ class OllamaLabelProvider:
         self.timeout = timeout
         self.keep_alive = keep_alive
         self.host = host
+        self.decision = is_decision_model(model)
+        self.last_confidence: float | None = None
+        self.last_stats: dict = {}
 
     def url(self) -> str:
         host = (self.host or os.environ.get("OLLAMA_HOST") or "").strip() or "localhost:11434"
@@ -191,22 +217,31 @@ class OllamaLabelProvider:
         host = host.rstrip("/").replace("//0.0.0.0", "//localhost")
         if host.count(":") < 2:
             host += ":11434"
-        return host + "/api/chat"
+        return host + ("/v1/systemone" if self.decision else "/api/chat")
 
     def payload(self, question: Question, image: bytes, crop: BBox) -> dict:
         import base64
 
-        return {"model": self.model, "stream": False, "format": question.schema(),
+        picture = base64.standard_b64encode(image).decode("ascii")
+        if self.decision:
+            return {"model": self.model, "keep_alive": self.keep_alive,
+                    "state": question.prompt(crop), "images": [picture],
+                    "questions": {DECISION_QUESTION: {
+                        "type": "choice",
+                        "instructions": f"{question.system_prompt}\n{question.instruction}",
+                        "criteria": question.criteria}}}
+        return {"model": self.model, "stream": False, "think": False, "format": question.schema(),
                 "keep_alive": self.keep_alive, "options": {"temperature": 0, "seed": 0},
                 "messages": [
                     {"role": "system", "content": question.system_prompt},
-                    {"role": "user", "content": question.prompt(crop),
-                     "images": [base64.standard_b64encode(image).decode("ascii")]}]}
+                    {"role": "user", "content": question.prompt(crop), "images": [picture]}]}
 
     def choose(self, question: Question, image: bytes, crop: BBox) -> str:
         import urllib.error
         import urllib.request
 
+        self.last_confidence = None
+        self.last_stats = {}
         request = urllib.request.Request(
             self.url(), json.dumps(self.payload(question, image, crop)).encode(),
             {"Content-Type": "application/json"})
@@ -230,9 +265,30 @@ class OllamaLabelProvider:
                 f"then `ollama pull {self.model}`.") from None
         except ValueError as e:
             raise ProviderError(f"Ollama sent a reply that is not JSON: {e}") from e
+        if self.decision:
+            return self._decision_answer(data, question)
+        if isinstance(data, dict):
+            self.last_stats = {k: v for k, v in data.items() if k.endswith(("_count", "_duration"))}
         message = data.get("message") if isinstance(data, dict) else None
         text = message.get("content", "") if isinstance(message, dict) else ""
         return parse_answer(json.dumps(first_json_object(text or "")), question)
+
+    def _decision_answer(self, data: object, question: Question) -> str:
+        """The chosen option of a /v1/systemone reply, with its confidence kept for the caller."""
+        answers = data.get("answers") if isinstance(data, dict) else None
+        answer = answers.get(DECISION_QUESTION) if isinstance(answers, dict) else None
+        if not isinstance(answer, dict) or answer.get("type") != "choice":
+            raise ProviderError("Ollama's decision reply has no choice answer")
+        usage = data.get("usage") if isinstance(data, dict) else None
+        self.last_stats = {"usage": usage if isinstance(usage, dict) else {},
+                           "probabilities": answer.get("probabilities")}
+        choice = answer.get("choice")
+        if choice not in question.choices:
+            raise ProviderError(f"reply names {choice!r}, which was not offered")
+        confidence = answer.get("confidence")
+        if isinstance(confidence, (int, float)) and not isinstance(confidence, bool):
+            self.last_confidence = float(confidence)
+        return choice
 
 
 class AnthropicLabelProvider:
@@ -244,6 +300,7 @@ class AnthropicLabelProvider:
         self.model = model
         self.max_tokens = max_tokens   # thinking tokens count: leave room, the answer is tiny
         self._client = client
+        self.last_confidence: float | None = None
 
     def _sdk(self):
         try:
@@ -424,7 +481,8 @@ def load_cache(path: Path) -> dict:
 # -- the pass --------------------------------------------------------------------------------
 
 
-def apply_answer(node: Node, question: Question, answer: str, model: str) -> str:
+def apply_answer(node: Node, question: Question, answer: str, model: str,
+                 confidence: float | None = None) -> str:
     """Record an answer on the control and say what became of it: "accepted" (the control now
     carries the chosen caption), "confirmed" (the model kept the rules' own guess, nothing
     changes) or "rejected" (not an offered id, or the page contradicts it; the control is left
@@ -439,8 +497,9 @@ def apply_answer(node: Node, question: Question, answer: str, model: str) -> str
     node.attrs["aria"] = chosen.text[:MAX_NAME_CHARS]
     node.attrs["label"] = "assist"
     node.facts[:] = [f for f in node.facts if f.code != "label-missing"]
+    extra = {} if confidence is None else {"confidence": round(confidence, 3)}
     node.fact("label-assisted", Source.ASSIST, f"AI chose the printed caption {chosen.text!r}",
-              model=model, candidate=chosen.node, asked=question.node)
+              model=model, candidate=chosen.node, asked=question.node, **extra)
     return "accepted"
 
 
@@ -498,8 +557,8 @@ def _ask_all(doc, provider, cache, by_id, sha, model, image_for, max_calls, stat
     def key(question):
         return cache_key(sha, question, model)
 
-    def apply(question, answer):
-        return apply_answer(by_id[question.node], question, answer, model)
+    def apply(question, answer, confidence=None):
+        return apply_answer(by_id[question.node], question, answer, model, confidence)
 
     ask_questions(questions(doc), key, apply, provider, cache, image_for, max_calls, stats,
                   kind="label", version=PROMPT_VERSION, model=model)
@@ -509,12 +568,13 @@ def ask_questions(qs, key_of, apply, provider, cache, image_for, max_calls, stat
                   kind: str, version: int, model: str, none: str = NONE) -> None:
     """The shared loop of every assist pass: replay a cached answer or ask (up to `max_calls`
     real questions), record it, and hand it to `apply(question, answer)`, which returns the
-    stats key for what became of it. `none` is the answer that changes nothing (counted as
+    stats key for what became of it (`confidence` is a decision model's, else None). `none` is the answer that changes nothing (counted as
     such); a pass applies its answers itself, and may defer them."""
     for question in qs:
         key = key_of(question)
         entry = cache.get(key)
         answer = entry.get("answer") if isinstance(entry, dict) else None
+        confidence = entry.get("confidence") if isinstance(entry, dict) else None
         if answer is not None and answer in question.choices:
             stats["cached"] += 1
         else:
@@ -525,6 +585,7 @@ def ask_questions(qs, key_of, apply, provider, cache, image_for, max_calls, stat
             try:
                 image, crop = image_for(question)
                 answer = provider.choose(question, image, crop)
+                confidence = getattr(provider, "last_confidence", None)
                 if answer not in question.choices:
                     raise ProviderError(f"reply names {answer!r}, which was not offered")
             except ProviderError:
@@ -533,11 +594,13 @@ def ask_questions(qs, key_of, apply, provider, cache, image_for, max_calls, stat
             cache[key] = {"kind": kind, "answer": answer, "model": model,
                           "prompt_version": version, "page": question.page,
                           "node": question.node}
+            if confidence is not None:
+                cache[key]["confidence"] = round(confidence, 3)
         stats["asked"] += 1
         if answer == none:
             stats["none"] += 1
         else:
-            stats[apply(question, answer)] += 1
+            stats[apply(question, answer, confidence)] += 1
 
 
 def run_pass(run: Run, provider: LabelProvider | None) -> None:
