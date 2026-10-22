@@ -203,3 +203,19 @@ def test_the_cache_key_changes_with_the_prompt_version_and_the_model():
         assert sa.cache_key("abc", q, "m") != base
     finally:
         sa.STRUCTURE_PROMPT_VERSION = old
+
+
+def test_a_decision_model_confidence_is_recorded_on_the_fact_and_in_the_cache(tmp_path):
+    class Confident(FakeProvider):
+        last_confidence = 0.9137
+
+    doc = form()
+    run(doc, Confident(lambda q: "label" if q.text == "Mail:" else "heading"), tmp_path)
+    mail = next(n for n in doc.root.walk() if n.text == "Mail:")
+    assert mail.facts[-1].data == {"model": "fake-model", "kind": "label", "confidence": 0.914}
+    stored = json.loads((tmp_path / "cache.json").read_text()).values()
+    assert {e["confidence"] for e in stored} == {0.914}
+    again = form()
+    assert run(again, None, tmp_path, model="fake-model")["cached"] == 2
+    replayed = next(n for n in again.root.walk() if n.text == "Mail:")
+    assert replayed.facts[-1].data["confidence"] == 0.914
