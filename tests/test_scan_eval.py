@@ -21,6 +21,7 @@ spec.loader.exec_module(ev)
 
 SPEC = json.loads(ev.LABELS.read_text())["forms"]
 PAGES = {"fw9-scan": 6, "i9-scan": 3, "w4-scan": 3}
+REAL = {"census1970-scan": 2, "census1960-scan": 2}   # physical paper scans, labelled by eye only
 
 
 def label(box=(100, 100, 200, 120), kind="text", caption="Last name", page=1, **extra):
@@ -31,17 +32,22 @@ def found(box=(100, 100, 200, 120), kind="text", name="Last name", page=1):
     return ev.Found(page, kind, box, name)
 
 
-def test_the_label_set_covers_the_three_scanned_forms():
-    assert set(SPEC) == set(PAGES)
+def test_the_label_set_covers_the_three_synthetic_forms_and_the_real_scans():
+    assert set(SPEC) == set(PAGES) | set(REAL)
     assert "about" in json.loads(ev.LABELS.read_text())
     for name, pages in PAGES.items():
         fields = SPEC[name]["fields"]
         assert len(fields) >= 20
         assert {f["kind"] for f in fields} == {"text", "checkbox"}
         assert len(SPEC[name]["source_pages"]) == pages
+        assert not SPEC[name].get("real")
+    for name, pages in REAL.items():
+        entry = SPEC[name]
+        assert entry["real"] is True and entry["source"].startswith("https://www.census.gov/")
+        assert len(entry["source_pages"]) == pages and len(entry["fields"]) >= 50
 
 
-@pytest.mark.parametrize("form", sorted(PAGES))
+@pytest.mark.parametrize("form", sorted(PAGES) + sorted(REAL))
 def test_every_label_is_well_formed_and_inside_its_page(form):
     entry = SPEC[form]
     pdf = pdfium.PdfDocument(ev.source_pdf(entry["pdf"]))
@@ -54,7 +60,8 @@ def test_every_label_is_well_formed_and_inside_its_page(form):
         w, h = sizes[f["page"] - 1]
         x0, top, x1, bottom = f["box"]
         assert 0 <= x0 < x1 <= w and 0 <= top < bottom <= h, f
-        assert f["widget"] is not None or f.get("optional"), "a blank with no widget must be optional"
+        assert form in REAL or f["widget"] is not None or f.get("optional"), \
+            "a blank with no widget must be optional"
         assert not (f.get("optional") and f.get("invisible"))
         assert f["widget"] is None or "widget" in f
 
@@ -225,6 +232,16 @@ def test_the_report_names_misses_false_positives_and_unmeasured_assist():
     text = ev.report([result], "m")
     assert "precision 1/2 = 50%" in text and "recall 1/2 = 50%" in text
     assert "'First name'" in text and "near 'First name'" in text and "not measured" in text
+
+
+def test_real_scans_are_reported_in_their_own_row_apart_from_the_synthetic_forms():
+    labels = [label()]
+    synthetic = ev.FormResult("w4-scan", labels, ev.score(labels, [found()]), None)
+    real = ev.FormResult("census-scan", labels, ev.score(labels, []), None, real=True)
+    text = ev.report([synthetic, real], "m")
+    [real_row] = [line for line in text.splitlines() if line.startswith("REAL")]
+    assert "recall 0/1 = 0%" in real_row
+    assert not any(line.startswith("ALL") for line in text.splitlines()), "one synthetic form needs no total"
 
 
 def test_evaluate_converts_twice_and_replays_the_cache_through_a_refusing_provider(tmp_path, monkeypatch):
