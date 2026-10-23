@@ -72,7 +72,7 @@ class Options:
     alt_text: str = "none"
     assist: str = "none"
     # Opt-in AI choice of which printed caption labels a form field the rules could not name
-    # (analyze.label_assist). Sends page crops to a remote model: off by default.
+    # (analyze.label_assist). Sends page crops to a model: off by default.
     assist_labels: bool = False
     assist_provider: str = "ollama"                  # label_assist.PROVIDERS: ollama (local server, default) | anthropic
     assist_model: str | None = None                 # both assist steps; None: the provider's default model
