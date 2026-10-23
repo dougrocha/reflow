@@ -11,7 +11,7 @@ from reflow.extract.pagecontent import PageContent, PageReader
 def test_a_failed_read_is_raised_again_by_the_next_get(monkeypatch):
     calls = []
 
-    def read_contents(pdf, numbers, jobs, executor=None, words=False):
+    def read_contents(pdf, numbers, jobs, executor=None, words=False, weights=None):
         calls.append(list(numbers))
         if len(calls) == 1:
             raise RuntimeError("pdfplumber could not parse page 2")
@@ -30,7 +30,7 @@ def test_a_failed_read_is_raised_again_by_the_next_get(monkeypatch):
 def test_a_page_past_the_end_is_not_read_again(monkeypatch):
     calls = []
 
-    def read_contents(pdf, numbers, jobs, executor=None, words=False):
+    def read_contents(pdf, numbers, jobs, executor=None, words=False, weights=None):
         calls.append(list(numbers))
         return [(n, PageContent(0, {}, {})) for n in numbers if n <= 1]
 
@@ -44,7 +44,7 @@ def test_a_page_past_the_end_is_not_read_again(monkeypatch):
 def _recording(monkeypatch):
     calls = []
 
-    def read_contents(pdf, numbers, jobs, executor=None, words=False):
+    def read_contents(pdf, numbers, jobs, executor=None, words=False, weights=None):
         calls.append((list(numbers), words))
         return [(n, PageContent(0, {}, {}, [] if words is True or (words is not False and n in words)
                                 else None)) for n in numbers]
