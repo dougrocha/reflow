@@ -28,6 +28,7 @@ import pypdfium2 as pdfium
 
 from reflow.analyze import geometry
 from reflow.extract import Drawing, Line, pagecontent
+from reflow.extract.grid import find_ruled_tables
 from reflow.leaders import is_contents_entry
 from reflow.model import BBox
 
@@ -1771,7 +1772,7 @@ def find_tables(path: Path, pages: Iterable[int],
             try:
                 if contents is not None:
                     contents[n] = pagecontent.PageContent.from_page(page, words=bool(page.page_obj.annots))
-                for table in page.find_tables():
+                for table in find_ruled_tables(page):
                     complete = _complete_open_sides(page, table)
                     if complete is not table:
                         if text_pdf is None:
@@ -1807,21 +1808,32 @@ def find_tables(path: Path, pages: Iterable[int],
     return found
 
 
-class _Chars:
-    """A page's chars narrowed to a table, in the form Table.extract reads them."""
-
-    def __init__(self, chars: list[dict]):
-        self.chars = chars
-
-
 def _extract(page, table) -> list[list[str | None]]:
-    """table.extract(), read from the chars inside the table only. Table.extract tests every
-    char of the page against every row, which costs seconds on a page of tall tables; a char
-    outside the table's box is in none of its rows, so the text is the same."""
+    """table.extract(), with the same text. Table.extract tests every char of the page against
+    every row and then every cell of the row, and works out each char's centre every time. Here
+    the centres are worked out once, only the chars inside the table are tested, and a cell tests
+    only the chars of its row. The test is Table.extract's (centre at or after the box's left and
+    top edge, before its right and bottom edge), and the text of a cell is pdfplumber's extract_text."""
     x0, top, x1, bottom = table.bbox
-    chars = [c for c in page.chars
-             if x0 <= (c["x0"] + c["x1"]) / 2 < x1 and top <= (c["top"] + c["bottom"]) / 2 < bottom]
-    return pdfplumber.table.Table(_Chars(chars), table.cells).extract()
+    inside = []
+    for c in page.chars:
+        h, v = (c["x0"] + c["x1"]) / 2, (c["top"] + c["bottom"]) / 2
+        if x0 <= h < x1 and top <= v < bottom:
+            inside.append((h, v, c))
+    out: list[list[str | None]] = []
+    for row in table.rows:
+        left, upper, right, lower = row.bbox
+        in_row = [m for m in inside if left <= m[0] < right and upper <= m[1] < lower]
+        texts: list[str | None] = []
+        for cell in row.cells:
+            if cell is None:
+                texts.append(None)
+                continue
+            cx0, ctop, cx1, cbottom = cell
+            chars = [m[2] for m in in_row if cx0 <= m[0] < cx1 and ctop <= m[1] < cbottom]
+            texts.append(pdfplumber.utils.extract_text(chars) if chars else "")
+        out.append(texts)
+    return out
 
 
 def _complete_open_sides(page, table):
@@ -1843,7 +1855,7 @@ def _complete_open_sides(page, table):
         left = min(e["x0"] for e in group)
         right = max(e["x1"] for e in group)
         crop = page.crop((left, top, right, bottom))
-        candidates = crop.find_tables({"explicit_vertical_lines": [left, right]})
+        candidates = find_ruled_tables(crop, {"explicit_vertical_lines": [left, right]})
         for candidate in candidates:
             if all(abs(a - b) <= 1 for a, b in
                    zip(candidate.bbox, (left, top, right, bottom))) \

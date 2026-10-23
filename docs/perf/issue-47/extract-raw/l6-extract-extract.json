@@ -1,0 +1,69 @@
+{
+ "pdf": "samples/p17.pdf",
+ "results": {
+  "previous": [
+   {
+    "wall": 15.21,
+    "cpu": 15.18,
+    "digest": "c6e035251e67c1f3",
+    "load": "0.63"
+   },
+   {
+    "wall": 15.27,
+    "cpu": 15.24,
+    "digest": "c6e035251e67c1f3",
+    "load": "0.77"
+   },
+   {
+    "wall": 15.31,
+    "cpu": 15.28,
+    "digest": "c6e035251e67c1f3",
+    "load": "0.86"
+   },
+   {
+    "wall": 15.17,
+    "cpu": 15.14,
+    "digest": "c6e035251e67c1f3",
+    "load": "0.93"
+   },
+   {
+    "wall": 15.25,
+    "cpu": 15.21,
+    "digest": "c6e035251e67c1f3",
+    "load": "0.96"
+   }
+  ],
+  "new": [
+   {
+    "wall": 14.72,
+    "cpu": 14.69,
+    "digest": "c6e035251e67c1f3",
+    "load": "0.71"
+   },
+   {
+    "wall": 14.84,
+    "cpu": 14.81,
+    "digest": "c6e035251e67c1f3",
+    "load": "0.83"
+   },
+   {
+    "wall": 14.81,
+    "cpu": 14.77,
+    "digest": "c6e035251e67c1f3",
+    "load": "0.90"
+   },
+   {
+    "wall": 14.72,
+    "cpu": 14.69,
+    "digest": "c6e035251e67c1f3",
+    "load": "0.94"
+   },
+   {
+    "wall": 14.73,
+    "cpu": 14.69,
+    "digest": "c6e035251e67c1f3",
+    "load": "0.97"
+   }
+  ]
+ }
+}

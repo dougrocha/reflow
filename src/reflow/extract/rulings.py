@@ -6,7 +6,8 @@ of the time serial extraction takes). pdfium already holds the page's paths, and
 segments is cheap. This module rebuilds the edge list pdfplumber would make (pdfminer's reading
 of a path: `ml` is a line, a closed square `mlllh` a rectangle, the rest a curve whose edges
 join its end points) and runs pdfplumber's own table finder (`TableFinder`: edge merging,
-intersections, cells) over it. `worth_parsing` says whether that finds a table.
+intersections, cells; `grid` finds the cells faster) over it. `worth_parsing` says whether that
+finds a table.
 
 It is a filter, not a replacement: a page it passes is parsed by pdfplumber as before, so the
 tables, their text and their colours are pdfplumber's. A page it rejects has no table for
@@ -24,8 +25,8 @@ from pathlib import Path
 
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
-from pdfplumber.table import TableFinder
 
+from reflow.extract.grid import RuledFinder
 from reflow.extract.objects import iter_placed
 
 SLACK = 0.01   # points: coordinates this close are equal (pdfium rounds to float32)
@@ -155,7 +156,7 @@ def worth_parsing(page: pdfium.PdfPage) -> bool:
     the page's rulings, finds a table of at least two rows and two columns (the least
     tables.find_tables keeps), or one that _complete_open_sides might widen."""
     edges = page_edges(page)
-    for table in TableFinder(_Page(edges)).tables:
+    for table in RuledFinder(_Page(edges)).tables:
         rows = len({c[1] for c in table.cells})
         cols = len({c[0] for c in table.cells})
         if (rows >= 2 and cols >= 2) or _may_complete(edges, table.bbox):

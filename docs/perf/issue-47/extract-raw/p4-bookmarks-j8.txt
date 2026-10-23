@@ -1,0 +1,21 @@
+start 22:00:54  22:00:54 up 10:51,  1 user,  load average: 0.79, 3.31, 3.84
+cores 16, jobs 8, 7 runs per side, samples/p17.pdf
+run 1 previous wall  12.40  extract  2.79  load 0.79
+run 1 new      wall  11.56  extract  2.70  load 2.13
+run 2 previous wall  12.57  extract  2.70  load 2.95
+run 2 new      wall  12.41  extract  2.72  load 3.81
+run 3 previous wall  12.27  extract  2.72  load 3.78
+run 3 new      wall  11.94  extract  2.87  load 4.51
+run 4 previous wall  11.75  extract  2.72  load 4.73
+run 4 new      wall  12.49  extract  2.75  load 5.31
+run 5 previous wall  12.05  extract  2.73  load 5.12
+run 5 new      wall  12.27  extract  2.80  load 5.35
+run 6 previous wall  12.40  extract  2.78  load 5.29
+run 6 new      wall  12.72  extract  2.79  load 5.27
+run 7 previous wall  12.12  extract  2.70  load 5.23
+run 7 new      wall  12.64  extract  2.77  load 5.74
+
+median (range) over 7 runs, seconds
+previous wall  12.27 (11.75-12.57) | extract   2.72 (2.70-2.79) | prefetch.finish   0.20 (0.19-0.40) | witness   1.94 (1.69-2.86) | read_tags   0.75 (0.70-1.18) | read_links   0.15 (0.04-0.23)
+new      wall  12.41 (11.56-12.72) | extract   2.77 (2.70-2.87) | prefetch.finish   0.21 (0.19-0.48) | witness   2.57 (1.62-2.92) | read_tags   1.17 (0.69-1.26) | read_links   0.08 (0.04-0.21)
+end 22:03:48  22:03:48 up 10:54,  1 user,  load average: 5.90, 4.62, 4.26

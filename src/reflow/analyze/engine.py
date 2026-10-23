@@ -16,6 +16,7 @@ from reflow.analyze import prefetch
 from reflow.analyze.layout import analyze
 from reflow.extract import PageContent
 from reflow.extract.parallel import extract_document
+from reflow.extract.weights import page_weights
 from reflow.extract.tables import TableData
 from reflow.leaders import normalize_document
 from reflow.model import Node
@@ -50,6 +51,10 @@ def _extract(run: Run, provider: LabelProvider | None = None
 
 def _read_pages(run: Run) -> tuple[list[PageContent], dict[int, list[TableData]]]:
     """Text, drawings and ruled tables, page by page, on the run's workers."""
+    # What each page weighs, to cut the chunks by. Read before `early` starts its thread: with the
+    # thread running, the parent loop that reads them waits for the GIL on every call (0.7 s on p17).
+    weights = page_weights(run.working, len(run.doc.pages)) if run.workers.pool is not None else None
+    run.cache["page_weights"] = weights   # the reader cuts its parse runs by them too
     prefetch.early(run)   # the tag tree and the links, read from the file while the pool extracts
     with run.step("extract", "Extracting text and tables", total=len(run.doc.pages)) as tick:
         root = run.options.stage_cache
@@ -60,7 +65,7 @@ def _read_pages(run: Run) -> tuple[list[PageContent], dict[int, list[TableData]]
                 return _hand_over_parse(run, hit)
         result = extract_document(run.working, len(run.doc.pages), jobs=run.workers.jobs,
                                   chunk_pages=run.options.chunk_pages,
-                                  executor=run.workers.pool, on_pages=tick)
+                                  executor=run.workers.pool, weights=weights, on_pages=tick)
         if root is not None:
             stagecache.save_extract(root, run.pdf, run.ocr.runner, run.ocr.done, result)
         return _hand_over_parse(run, result)

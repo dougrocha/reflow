@@ -22,7 +22,7 @@ def fake_run(pages: int) -> SimpleNamespace:
 def prefetched(monkeypatch, *, pages, link_pages, tagged_pages):
     requests = []
 
-    def read_contents(pdf, numbers, jobs, executor=None, words=False):
+    def read_contents(pdf, numbers, jobs, executor=None, words=False, weights=None):
         requests.append((list(numbers), words))
         return [(n, PageContent(0, {}, {})) for n in numbers]
 

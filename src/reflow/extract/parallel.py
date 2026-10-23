@@ -24,10 +24,12 @@ from reflow.extract.forms import read_widgets
 from reflow.extract.pagecontent import PageContent as PlumberPage
 from reflow.extract.rulings import ruled_pages
 from reflow.extract.tables import TableData, candidate_pages, find_tables
+from reflow.extract.weights import weighted_chunks
 
 CHUNK_PAGES: int | None = None  # pages per task; None sizes the chunks from the job count
 FALLBACK_CHUNK_PAGES = 20  # with no size and no job count: big enough to amortize opening the PDF
 CHUNKS_PER_JOB = 4  # enough tasks per worker to even out pages that cost more than others
+WEIGHTED_CHUNKS_PER_JOB = 8  # the same, when the chunks are cut by what the pages weigh
 
 
 def chunk_ranges(page_count: int, size: int | None = None, jobs: int | None = None
@@ -68,6 +70,7 @@ def make_pool(jobs: int) -> ProcessPoolExecutor:
 def extract_document(path: Path, page_count: int, *, jobs: int = 1,
                      chunk_pages: int | None = CHUNK_PAGES,
                      executor: Executor | None = None,
+                     weights: list[int] | None = None,
                      on_pages: Callable[[int], None] | None = None
                      ) -> tuple[list[PageContent], dict[int, list[TableData]]]:
     """All pages' content and ruled tables, in page order.
@@ -76,7 +79,9 @@ def extract_document(path: Path, page_count: int, *, jobs: int = 1,
     over the whole document, in this process. Otherwise chunks go to `executor`, or to a pool
     made here for the call (no larger than the number of chunks). With `chunk_pages` None the
     chunk size follows `jobs` (see chunk_ranges); with an executor, `jobs` is its worker count.
-    `on_pages(n)` is called with the page count of each chunk as it is collected."""
+    With `weights` (page_weights) and no `chunk_pages`, the chunks are cut by weight and the
+    heaviest is submitted first; the caller computes them, since reading them takes the GIL
+    from any thread that is running. `on_pages(n)` is called with the page count of each chunk as it is collected."""
     ranges = chunk_ranges(page_count, chunk_pages, jobs)
     if executor is None and (jobs <= 1 or len(ranges) <= 1):
         pages, tables = extract_chunk(path, 1, page_count)
@@ -84,14 +89,24 @@ def extract_document(path: Path, page_count: int, *, jobs: int = 1,
             on_pages(len(pages))
         return pages, tables
 
+    # Cut by weight and start the heaviest chunk first: with equal page counts, the three chunks
+    # of tax tables in p17 take 8 of its 18 CPU-seconds, and when they start last they set the time.
+    order = list(range(len(ranges)))
+    if chunk_pages is None and weights is not None and len(weights) == page_count:
+        ranges = weighted_chunks(weights, max(jobs, 1) * WEIGHTED_CHUNKS_PER_JOB)
+        order = sorted(range(len(ranges)),
+                       key=lambda k: -sum(weights[ranges[k][0] - 1:ranges[k][1]]))
+
     own = executor is None
     pool = executor or make_pool(min(jobs, len(ranges)))
     futures = []
     try:
-        futures = [pool.submit(extract_chunk, path, a, b) for a, b in ranges]
+        futures = [None] * len(ranges)
+        for k in order:
+            futures[k] = pool.submit(extract_chunk, path, *ranges[k])
         pages: list[PageContent] = []
         tables: dict[int, list[TableData]] = {}
-        for future in futures:  # in submission order, so pages come back in page order
+        for future in futures:  # in page order, whatever order the chunks were submitted in
             chunk_pages, chunk_tables = future.result()
             pages.extend(chunk_pages)
             tables.update(chunk_tables)
@@ -100,7 +115,8 @@ def extract_document(path: Path, page_count: int, *, jobs: int = 1,
         return pages, tables
     except BaseException:
         for f in futures:
-            f.cancel()
+            if f is not None:
+                f.cancel()
         raise
     finally:
         if own:
