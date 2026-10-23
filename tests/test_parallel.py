@@ -5,6 +5,7 @@ from conftest import make_pdf
 from reflow.convert import convert, convert_many
 from reflow.extract import extract_pages
 from reflow.extract.parallel import chunk_ranges, extract_chunk, extract_document
+from reflow.extract.weights import page_weights, weighted_chunks
 
 SAMPLES = Path(__file__).parent.parent / "samples"
 
@@ -37,6 +38,53 @@ def test_chunk_ranges_size_follows_the_job_count():
     for count, jobs in ((1, 8), (31, 3), (142, 8), (1298, 16)):
         pages = [n for a, b in chunk_ranges(count, jobs=jobs) for n in range(a, b + 1)]
         assert pages == list(range(1, count + 1))
+
+
+def _pdf_with_text_lengths(path: Path, lengths: list[int]) -> Path:
+    import pikepdf
+    from pikepdf import Dictionary, Name
+
+    pdf = pikepdf.new()
+    font = pdf.make_indirect(Dictionary(Type=Name.Font, Subtype=Name.Type1, BaseFont=Name.Helvetica))
+    for n in lengths:
+        page = pdf.add_blank_page(page_size=(612, 792))
+        page.Resources = Dictionary(Font=Dictionary(F1=font))
+        page.Contents = pdf.make_stream(
+            b"BT /F1 12 Tf 72 720 Td (" + b"word " * n + b") Tj ET")
+    pdf.save(path)
+    return path
+
+
+def test_weighted_chunks_cover_every_page_once_in_order_and_close_near_their_share():
+    weights = [10] * 20 + [100] * 6 + [10] * 20
+    ranges = weighted_chunks(weights, 8)
+    assert [n for a, b in ranges for n in range(a, b + 1)] == list(range(1, 47))
+    share = sum(weights) / 8
+    for a, b in ranges:   # a run closes at its share: it overshoots by at most its last page
+        assert sum(weights[a - 1:b - 1]) < share
+    assert sum(1 for a, b in ranges if a <= 26 and b >= 21) >= 4   # the heavy pages are spread out
+    assert weighted_chunks([5, 5, 5], 1) == [(1, 3)]
+    assert weighted_chunks([5, 5, 5], 99) == [(1, 1), (2, 2), (3, 3)]
+    assert weighted_chunks([], 4) == []
+
+
+def test_page_weights_are_the_declared_content_sizes(tmp_path):
+    pdf = _pdf_with_text_lengths(tmp_path / "p.pdf", [1, 300, 1])
+    weights = page_weights(pdf, 3)
+    assert weights is not None and weights[1] > weights[0] == weights[2] > 0
+    assert page_weights(pdf, 4) is None                      # not the page count the caller expects
+    assert page_weights(tmp_path / "missing.pdf", 3) is None
+    assert page_weights(make_pdf(tmp_path / "blank.pdf", ["empty", "empty"]), 2) is None
+
+
+def test_extract_document_cuts_by_weight_and_returns_pages_in_order(tmp_path):
+    pdf = _pdf_with_text_lengths(tmp_path / "p.pdf", [1, 1, 1, 400, 400, 1, 1, 1])
+    seen = []
+    weights = page_weights(pdf, 8)
+    pages, tables = extract_document(pdf, 8, jobs=2, weights=weights, on_pages=seen.append)
+    assert [p.number for p in pages] == list(range(1, 9))
+    assert sum(seen) == 8 and len(seen) > 2
+    assert (pages, tables) == extract_document(pdf, 8, jobs=1)
 
 
 def test_extract_document_sizes_its_chunks_from_the_job_count(tmp_path):

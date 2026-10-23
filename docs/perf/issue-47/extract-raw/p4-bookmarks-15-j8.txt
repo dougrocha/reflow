@@ -1,0 +1,37 @@
+start 22:04:28  22:04:28 up 10:55,  1 user,  load average: 4.25, 4.37, 4.19
+cores 16, jobs 8, 15 runs per side, samples/p17.pdf
+run 1 previous wall  12.53  extract  2.73  load 4.25
+run 1 new      wall  11.69  extract  2.77  load 4.98
+run 2 previous wall  12.47  extract  2.69  load 4.61
+run 2 new      wall  12.01  extract  2.75  load 5.21
+run 3 previous wall  12.35  extract  2.71  load 4.87
+run 3 new      wall  12.61  extract  2.77  load 5.06
+run 4 previous wall  12.90  extract  2.79  load 5.70
+run 4 new      wall  12.81  extract  2.80  load 6.13
+run 5 previous wall  12.41  extract  2.73  load 5.91
+run 5 new      wall  12.19  extract  2.78  load 6.47
+run 6 previous wall  12.87  extract  2.77  load 6.56
+run 6 new      wall  12.73  extract  2.83  load 6.54
+run 7 previous wall  12.54  extract  2.92  load 6.33
+run 7 new      wall  12.63  extract  2.77  load 6.35
+run 8 previous wall  13.02  extract  2.78  load 6.68
+run 8 new      wall  12.71  extract  2.72  load 6.42
+run 9 previous wall  12.92  extract  2.75  load 6.82
+run 9 new      wall  12.21  extract  2.78  load 6.68
+run 10 previous wall  12.90  extract  2.77  load 6.19
+run 10 new      wall  12.50  extract  2.70  load 6.03
+run 11 previous wall  12.18  extract  2.75  load 6.05
+run 11 new      wall  12.73  extract  2.78  load 6.43
+run 12 previous wall  12.38  extract  2.76  load 6.92
+run 12 new      wall  12.68  extract  2.79  load 7.40
+run 13 previous wall  12.11  extract  2.73  load 7.29
+run 13 new      wall  12.09  extract  2.78  load 7.70
+run 14 previous wall  12.86  extract  2.79  load 7.36
+run 14 new      wall  12.73  extract  2.77  load 7.54
+run 15 previous wall  12.43  extract  2.69  load 7.01
+run 15 new      wall  12.51  extract  2.80  load 6.81
+
+median (range) over 15 runs, seconds
+previous wall  12.53 (12.11-13.02) | extract   2.75 (2.69-2.92) | prefetch.finish   0.24 (0.18-0.39) | witness   2.82 (1.82-3.18) | read_tags   1.17 (0.74-1.26) | read_links   0.09 (0.04-0.23)
+new      wall  12.61 (11.69-12.81) | extract   2.78 (2.70-2.83) | prefetch.finish   0.20 (0.19-0.33) | witness   2.78 (1.59-2.93) | read_tags   1.25 (0.69-1.26) | read_links   0.15 (0.04-0.22)
+end 22:10:49  22:10:49 up 11:01,  1 user,  load average: 7.07, 6.20, 5.08
