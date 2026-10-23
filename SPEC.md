@@ -41,34 +41,119 @@ compliance claims in marketing.
 
 ## 3. Pipeline
 
+`reflow convert` runs one conversion as a fixed sequence of passes, in
+`src/reflow/convert.py`. Each pass reads a frozen `Run` (the options, the worker pool, the
+staging folder, and the `Document`) and changes only the `Document` and its fact ledger (§5).
+Nothing is written until the options, the model provider, and the output directory pass their
+checks. The output is built in a staging folder that replaces the output directory only when
+the conversion succeeds, so a failed run leaves the previous output as it was.
+
 ```
-Upload ─▶ Ingest ─▶ Classify ─▶ OCR ─▶ Layout ─▶ Semantic ─▶ AI enrich ─▶ Confidence ─▶ Review ─▶ Render ─▶ Validate ─▶ Publish
-          (repair,   (born-     (scanned  (blocks,  model      (alt text,   scoring      queue     HTML     axe-core   CDN
-          linearize) digital/   pages)    order,    (one       headings,                (humans)   chunks,  + custom
-                     scanned)             tables)   tree)      tables)                             page     checks
-                                                                                                   images
+ingest.prepare                    source: original.pdf, working.pdf, page info, OCR
+analyze.engine.build              engine: the node tree
+analyze.evidence.witness          evidence: title, links, tag tree, bookmarks
+analyze.order_evidence.apply      evidence: reading order
+analyze.structure.finish          structure: tables, footnotes, sections, page labels, ids
+analyze.structure_assist          opt-in: --assist-structure
+analyze.label_assist              opt-in: --assist-labels, --assist-scan-fields
+analyze.assist.transcribe         opt-in: --assist local
+analyze.enrich.describe           figures: crops and alt text
+analyze.page_integrity            pages whose ink has no text
+analyze.review.queue              confidence from the facts, then the review items
+output.publish                    every derived file
 ```
 
-1. **Ingest:** open with pikepdf (repair if damaged, decrypt with a known password),
-   `qpdf --linearize` a copy for fast web viewing, compute a content hash for
-   dedupe/caching.
-2. **Classify:** per page, decide born-digital / scanned / mixed.
-3. **OCR:** OCRmyPDF/Tesseract on scanned pages only.
-4. **Layout analysis:** Docling (and/or heuristics) for blocks, columns, reading order,
-   headings, lists, tables, figures, captions, headers/footers/page numbers (→ artifacts).
-5. **Semantic model:** one normalized document tree (`reflow.model`), see §5.
-6. **AI enrichment (pluggable, optional):** vision LLM drafts alt text, decides
-   decorative vs. informative, fixes heading levels, fills in table headers and summaries
-   for complex tables, and turns forms into accessible descriptions.
-7. **Confidence scoring:** every node gets a `confidence` value and `source`
-   (`heuristic|docling|ocr|llm|human`). Anything below the threshold goes to review.
-8. **Human review:** side-by-side UI (page image ↔ generated HTML) for only the flagged
-   items. Decisions are saved as overrides, so re-runs are deterministic.
-9. **Render:** semantic HTML, chunked (see §6), plus per-page WebP images of the original.
-10. **Validate:** axe-core over every chunk, plus custom structural checks (§7). Publishing
-    is blocked on failures.
-11. **Publish:** static assets to object storage/CDN. Pages are immutable and
-    content-addressed.
+1. **Source** (`ingest.prepare`). Copies the input byte for byte to `original.pdf`. Writes
+   `working.pdf`, which qpdf repairs, decrypts, and linearizes, and which every later pass
+   reads. Records the metadata, the input's SHA-256, and each page's kind (born-digital,
+   scanned, mixed, or empty) and printed label. A PDF whose owner forbids text extraction is
+   refused (exit 3) unless `--allow-restricted` is given, which converts it and flags it.
+   OCRmyPDF adds a text layer to image-only pages (`--ocr auto|none|ocrmypdf`). With `auto`
+   and no OCRmyPDF installed, those pages are flagged instead. Nothing writes `working.pdf`
+   after this pass.
+2. **Engine** (`analyze.engine.build`). Runs the layout engine that `--engine` names and puts
+   its tree under the root.
+   - `heuristic` (default). pypdfium2 reads each page's text lines and drawings, and
+     pdfplumber finds ruled tables. `analyze.layout.analyze` then finds running headers,
+     footers, and page numbers (artifacts), columns and reading order, blocks, headings,
+     lists, paragraphs, tables, figures, and form fields. Each page is planned on its own.
+     Then heading styles are ranked over the whole document, and a list that continues
+     across a page break is joined.
+   - `docling`. Docling's models over the whole document (the `docling` extra).
+   - `hybrid`. The heuristic engine on every page, and Docling on the pages that need it:
+     soft column gutters, ruled tables, vector figures, or many short blocks. A Docling table
+     or figure replaces the heuristic one only when it keeps the page's text.
+
+   With `--scan-fields`, in a PDF with no form fields of its own, rules read the image of
+   each scanned page and add the blanks, boxes, and check boxes they are sure of
+   (`analyze.scan_fields`) before layout. `--assist-scan-fields` also asks a model about the doubtful ones. Whatever the
+   engine, the tree's text holds no U+FFFD.
+3. **Evidence** (`analyze.evidence.witness`, `analyze.order_evidence.apply`). Chooses the
+   title from the metadata, the first bookmark, the first page's top heading, Docling's title,
+   and the file name. Turns link annotations into inline links. Compares the tag tree
+   (documents of up to 300 pages) and the bookmarks with the tree: each agreement or
+   disagreement becomes a fact, and the tags supply alt text, header scope, and heading levels
+   that the heuristics cannot know. Then compares each page's reading order with the tag
+   tree's (Kendall's tau-b), or, in an untagged document, with Docling's on hybrid hard pages.
+   A page that disagrees gets an `order-disagreement` fact.
+4. **Structure** (`analyze.structure.finish`). Flags doubtful tables and headings and text
+   problems (dropped ligatures, literal bullets, unfinished sentences). Fills row headers,
+   links footnotes to their references, nests the flat node list into `SECTION` nodes, fills
+   the page labels the file does not declare, and makes node ids unique.
+5. **Opt-in assist.** Off by default. Each pass asks a model one narrow question and checks
+   the answer against the page before it changes anything.
+   - `--assist-structure`: is a doubtful heading on a form a heading, a label, or a value?
+   - `--assist-labels`: which printed caption labels a form field the rules could not name?
+     `--assist-scan-fields` asks the same about the fields it found on scanned pages.
+   - `--assist local`: transcribes hard scans and handwriting after OCR, with an on-device
+     model.
+
+   The structure, label, and scan-field questions run on a local Ollama model by default
+   (`gemma4:e4b`), or on the Anthropic API with the user's own key
+   (`--assist-provider anthropic`). Answers are cached in `ai-assist-cache.json`, the
+   uncached questions are capped per document, and each accepted answer is a fact with source
+   `assist` that review lists as a warning. `docs/assist.md` lists what leaves the machine.
+6. **Figures** (`analyze.enrich.describe`). Crops each figure to WebP. With
+   `--alt-text local` (or `--assist local`), an on-device vision model (Qwen3-VL-8B) drafts alt
+   text from the crop, its caption, and the text near it. Drafts are cached in
+   `alt-text-cache.json` and still listed for review. Then `analyze.page_integrity` flags pages
+   with no text in the transcript, and scanned pages with ink that the text layer does not
+   explain.
+7. **Review** (`analyze.review.queue`). `analyze.confidence.apply` scores every node from its
+   facts: the engine's prior plus each fact's weight, against a threshold per role. Every fact
+   with a severity, and every node below its role's threshold, becomes a review item.
+8. **Publish** (`output.publish`). Writes `document.json`, `review.json`, the per-page layout
+   sidecars, the heuristic engine's per-page trace, the page images, and the site
+   (`index.html`, `chunks/`, `toc.json`, `manifest.json`, `assets/`, see §6) into the staging
+   folder. `output.staged` then swaps the staging folder in for the output directory.
+
+### Parallel work
+
+With `--jobs N` above 1 (the default is the CPU count minus 2), one pool of N spawned worker
+processes serves the whole conversion. The pool reads the page info of a long document,
+extracts text and tables in runs of pages, and, for the heuristic engine, plans the layout of each
+page of a document of six pages or more. It also parses the pages the tag tree and the links need, renders the page
+images, and crops the figures. The parent process keeps every cross-page step. Two threads in
+the parent start the evidence pass's reads early. One reads the tag tree and the link
+annotations while the pool extracts. The other asks the pool to parse their pages behind the
+layout planning. The page
+images start once the engine pass ends and render while the serial passes run.
+
+The output of `--jobs N` is the same as the output of `--jobs 1`. `mise run verify-parallel`
+checks this with a TLA+ model of the orchestration and Hypothesis tests on the real code.
+`reflow convert-many` converts several documents at once (`--max-docs`, default 2) on threads
+that share one pool. A document that fails does not stop the others. With `--engine docling`
+or `hybrid`, or with `--alt-text local`, it converts one document at a time.
+
+### Not in the pipeline yet
+
+- **Validation.** axe-core runs against the web viewer (`bun run a11y` in `web/`), not inside
+  `reflow convert`, and it does not block publishing.
+- **Human review.** The web app lists the review items. Decisions are not yet saved as
+  overrides keyed by node id (Phase 4).
+- **Publishing to object storage or a CDN.** The output is a static folder.
+- **AI repair of headings and tables beyond the assist passes**, and decorative-or-informative
+  decisions for figures.
 
 ## 4. Phases
 
