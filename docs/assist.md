@@ -368,51 +368,126 @@ every field keeps its page and box, so it can be added later.
 
 ## Evaluation
 
-`tests/scan_fields/fields.json` holds the hand-labelled fields of three scanned forms:
-`samples/scan.pdf` (the W-9, six pages, fields on page 1 only), `samples/scan-i9.pdf` and
-`samples/scan-w4.pdf` (I-9 and W-4 form pages made with `scripts/make_scan.py`). The labels were
-seeded from the source PDFs' widgets and checked by eye on the page images: a widget with nothing
-printed to write in is marked invisible and left out, and a blank with no widget (the W-9's
-signature and date) is optional. 201 fields are scored (180 text, 21 checkboxes).
+`tests/scan_fields/fields.json` holds the hand-labelled fields of five scanned forms, in two groups.
+
+The synthetic group is `samples/scan.pdf` (the W-9, six pages, fields on page 1 only), `samples/scan-i9.pdf`
+and `samples/scan-w4.pdf` (I-9 and W-4 form pages made with `scripts/make_scan.py`). These are renders
+of born-digital PDFs: no skew, no noise, no handwriting. The labels were seeded from the source PDFs'
+widgets and checked by eye on the page images. A widget with nothing printed to write in is marked
+invisible and left out, and a blank with no widget (the W-9's signature and date) is optional. 201
+fields are scored (180 text, 21 checkboxes).
+
+The real group is two physical paper scans of US Census Bureau questionnaires, a US government work,
+each with its source URL and file hashes in `samples/README.md`. They are reported on their own row.
+
+- `samples/scan-census-1970.pdf` is pages 1 and 2 of the 1970 questionnaire. It is image-only: 400 dpi
+  CCITT images, no fonts, no text layer. Its write-in places are dashed rules, and its answer marks
+  are fill-in circles.
+- `samples/scan-census-1960.pdf` is pages 2 and 4 of the 1960 questionnaire. It is 600 dpi JPEG pages
+  on grey paper with a poor Acrobat OCR layer ("PU.ASE OTE"). It has square checkboxes and dotted
+  write-in lines.
+
+Both are copies of the original pages, unchanged. The page-profile skew of each is under 0.1 degrees,
+so what they add over the synthetic forms is paper tone, speckle and halftone, a bad OCR layer and
+layouts the rules were not tuned on, not tilt. There is no widget to seed from, so the labels were
+made by eye: every box was measured on page images with a 20-point grid, repeated rows were placed
+with the measured row pitch, each label was drawn back over the page and checked, and the pages
+were swept for blanks without one. The rules' output was not used to seed them. Only write-in blanks
+and squares are labelled (78 fields on the 1970 form, 3 of them optional, and 135 on the 1960 form). The 1970 form's fill-in circles are not, because the
+rules propose no round shape.
+
 `scripts/eval_scan_fields.py` converts each form with `--scan-fields`, then with
 `--assist-scan-fields` replaying `tests/scan_fields/answers-cache.json`, and matches each detected
 field to a label of the same kind whose centre lies inside it (grown by 3 points). `--record`
 makes real calls and appends one row per call to `docs/assist-scan-fields-calls.csv`.
 
 Measured on one RTX 3090 shared with the desktop, Ollama 0.40.7, one pass, model loaded before
-the pass (prompt version 2):
+the pass (prompt version 2). The answers were recorded again for this table, with the caption
+change described below, on a separate `ollama serve` (295 calls: 210 kind questions and 85 caption
+questions, kind question median 0.3 s and p90 0.3 s, caption question median 0.4 s and p90 0.5 s).
+
+Synthetic forms (201 labelled fields):
 
 | | precision | recall | text P / R | checkbox P / R | captions right |
 | --- | --- | --- | --- | --- | --- |
-| rules only (`--scan-fields`) | 183/184 (99%) | 183/201 (91%) | 167/168, 167/180 | 16/16, 16/21 | 132/183 (72%) |
-| rules + `gemma4:e4b` | 194/202 (96%) | 194/201 (97%) | 177/185, 177/180 | 17/17, 17/21 | 136/194 (70%) |
-| rules + `gemma4:12b` (not committed) | 192/198 (97%) | 192/201 (96%) | | | 138/192 (72%) |
+| rules only (`--scan-fields`) | 183/184 (99%) | 183/201 (91%) | 167/168, 167/180 | 16/16, 16/21 | 150/183 (82%) |
+| rules + `gemma4:e4b` | 194/202 (96%) | 194/201 (97%) | 177/185, 177/180 | 17/17, 17/21 | 154/194 (79%) |
+
+The `gemma4:12b` row (192/198 precision, 192/201 recall) was measured before the caption change and
+was not recorded again.
+
+Real scans (210 labelled fields):
+
+| | form | found | false | captions right |
+| --- | --- | --- | --- | --- |
+| rules only | 1970, dashed rules and circles | 0/75 | 31 | none found |
+| rules only | 1960, squares and dotted lines | 52/135 | 1 | 1/52 |
+| rules + `gemma4:e4b` | 1970 | 5/75 | 123 | 1/5 |
+| rules + `gemma4:e4b` | 1960 | 105/135 | 14 | 3/105 |
 
 Per form, rules only: W-9 23/23 found, no false field; I-9 115/130, none false; W-4 45/48, one
-false. With `gemma4:e4b`: 25 kind questions (13 more W-9 candidates sit on instruction pages and
-are not asked), 19 accepted, 6 none; 34 caption questions. Latency per call, model warm: kind
-question median 0.3 s, p90 0.3 s; caption question median 0.4 s, p90 0.5 s (`gemma4:12b`: 0.6 s
-and 0.7 s).
+false. With `gemma4:e4b`: 25 kind questions on the synthetic forms (13 more W-9 candidates sit on
+instruction pages and are not asked), 19 accepted, 6 none; 35 caption questions.
+
+Captions right, before and after the worksheet change (the fields found are the same in both):
+
+| form | fields found, rules | captions right, rules, before | after | captions right, with `gemma4:e4b`, before | after |
+| --- | --- | --- | --- | --- | --- |
+| W-9 | 23 | 18/23 | 18/23 | 19/23 | 19/23 |
+| I-9 | 115 | 101/115 | 101/115 | 104/123 | 104/123 |
+| W-4 | 45 | 13/45 | 31/45 | 13/48 | 31/48 |
+| all three | 183 | 132/183 (72%) | 150/183 (82%) | 136/194 (70%) | 154/194 (79%) |
+
+False fields do not change: none on the W-9, none on the I-9 and one on the W-4 with the rules alone;
+none, 5 and 3 with the assist.
+
+How the W-4 captions changed. A worksheet row prints the entry text, dotted leader, a line number,
+then the box. The forms planner took the nearest line left of the box as the caption, which was
+the line number ("1a", "8b"). A caption candidate is now one of two kinds. A line number is a line
+made only of one to three digits and an optional letter (and the "$" that heads the box). Anything
+else with letters is text. The planner skips line numbers and takes the nearest text further left, however
+long the leader between them. It adds the lines of that entry that wrap above it, a line
+joining the one above when it starts in lower case or the line above does not end a sentence. A
+line number with no text before it stays the caption. The rule is in `analyze/forms.py`
+(`LINE_NUMBER`, `_left`, `_entry`) and applies to any form, not only scans. The 14 W-4 captions
+still wrong are 6 on page 1 that never had a line number (the two-jobs checkbox, two Step 3 boxes and
+the employer block), 4 on the multiple-jobs worksheet where OCR fused the leader dots and the number
+into one line ("0L L. 2a $", "DS", "2 §", "4 3"), and 4 on the deductions worksheet where OCR lost the
+line number, read noise or merged the bracketed options.
 
 What the numbers say:
 
-- The rules carry the feature. The model turns 18 misses into 7 at the price of 7 false fields.
-  Of the 25 candidates it was asked about, it accepted 11 of the 14 real fields and 8 of the 11
-  others, so it discriminates only weakly; `gemma4:12b` does no better.
+- On the synthetic forms the rules carry the feature. The model turns 18 misses into 7 at the price
+  of 7 false fields. Of the 25 candidates it was asked about, it accepted 11 of the 14 real fields
+  and 8 of the 11 others, so it discriminates only weakly; `gemma4:12b` does no better.
 - The first prompt told the model the kind the rules proposed and asked about every doubtful
   candidate, instruction pages included: 37 of 38 answers were "field", and precision fell to
   197/220 (90%). Dropping the proposed kind from the prompt (version 2) and not asking on pages
-  that are not taken for forms gave the table above.
-- Still missed with the assist: the four I-9 "alternative procedure" checkboxes, which the
-  rules never propose, and three I-9 List A cells the model answered `none` for. Without the
-  assist the rules also leave out the stacked List A to C cells that have no caption of their
-  own and the W-4 exemption checkbox.
-- Captions are the weak part. OCR misreads ("Middle Inital", "2P Code") count as wrong. On the
-  W-4 worksheets the rules bind the line number printed beside the box ("1a", "8b") as the
-  caption, which question 1 never asks about because it looks like a printed label: 13/45 right.
-- 201 labelled fields on three forms, two of them rendered from born-digital PDFs rather than
-  scanned on paper: no skew, no noise, no handwriting. Treat the figures as an upper bound for
-  real scans.
+  that are not taken for forms gave the synthetic numbers above.
+- Still missed with the assist on the synthetic forms: the four I-9 "alternative procedure"
+  checkboxes, which the rules never propose, and three I-9 List A cells the model answered `none`
+  for. Without the assist the rules also leave out the stacked List A to C cells that have no
+  caption of their own and the W-4 exemption checkbox.
+- The synthetic numbers are an upper bound, and the real scans show how far. On the 1960 form
+  the rules alone are right when they fire (52 of 53) but find 39% of the labelled fields. Of the
+  83 they miss, 66 are checkbox squares the rules did find but held back for the doubt "no caption
+  beside it" (their text sits left of the box, past a dotted leader), 15 are dotted write-in lines
+  with no candidate at all, and 2 are other cases. The dots are too faint to pass the ink threshold on
+  this grey paper: the band under a labelled line holds no rule and no ink. The model accepts 52 of
+  those 66 squares and one text place, which lifts recall to 78% (checkboxes 102/116 with none
+  false) at a cost of 13 false text fields.
+- On the 1970 form the rules find nothing. 73 of the 78 labelled blanks have no candidate. They are
+  dashed rules, and the rule finder reads each 4 to 5 point dash as a separate rule (34 of them
+  under one name line) and never joins them. None of the 31 certain candidates is a labelled blank.
+  The assist makes it worse. It accepts 97 of the 104 doubtful candidates as fields, so precision
+  is 4%. It cannot fix a shape the rules do not propose.
+- Captions on the real scans are close to useless: 1 of 52 and 3 of 105 on the 1960 form. This
+  form prints each option's text left of its box, joined by a dotted leader, and the planner names a
+  checkbox only from text on its right (`_right` in `analyze/forms.py`), so a box gets no name or an
+  unrelated nearby line. The OCR layer is also bad. The assist's caption questions stop at 25 calls
+  a document, so they covered 25 of 53 questions on the 1970 form and 25 of 41 on the 1960 form.
+- The real-scan labels are one person's measurement of two forms, 210 fields, one pass. They show
+  the failure modes but not a rate to expect on other forms.
 
 # Benchmark of the local models
 
