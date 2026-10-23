@@ -8,6 +8,7 @@ from hypothesis import strategies as st
 from pdfplumber.table import TableFinder, edges_to_intersections, intersections_to_cells
 
 from reflow.extract.grid import RuledFinder, cells_of
+from reflow.extract.tables import _extract
 
 SAMPLES = Path(__file__).resolve().parent.parent / "samples"
 
@@ -48,3 +49,14 @@ def test_a_page_of_a_real_document_has_the_same_tables():
             assert ours.cells == theirs.cells
             assert [t.cells for t in ours.tables] == [t.cells for t in theirs.tables]
             assert [t.bbox for t in ours.tables] == [t.bbox for t in theirs.tables]
+
+
+def test_the_text_of_a_table_is_what_table_extract_gives():
+    seen = 0
+    for name in ("fw9", "resnet"):
+        with pdfplumber.open(SAMPLES / f"{name}.pdf") as pdf:
+            for page in pdf.pages[:6]:
+                for table in RuledFinder(page).tables:
+                    assert _extract(page, table) == table.extract()
+                    seen += 1
+    assert seen
