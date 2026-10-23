@@ -376,6 +376,8 @@ def test_a_printed_label_that_is_the_tail_of_a_wrapped_caption_is_asked_about():
     assert not la.is_fragment(printed("yes", kind="checkbox"))
     assert not la.is_fragment(printed("code (if any)", aria="Exemption code"))
     assert not la.is_fragment(printed("code (if any)", label="tooltip"))
+    assert not la.is_fragment(printed("a Qualified tips. If your total income is less than $150,000"))
+    assert la.is_fragment(printed("a person who is a spouse"))
 
 
 def test_a_fragment_label_is_offered_back_as_the_rules_guess_and_can_be_replaced(tmp_path):
