@@ -24,6 +24,7 @@ from pdfminer.layout import LTContainer
 from pdfplumber.utils import extract_words, resolve_all
 
 from reflow.analyze import geometry
+from reflow.extract.weights import weighted_chunks
 from reflow.model import BBox
 
 # The saved pages depend on this module and what it imports, nothing else.
@@ -31,6 +32,7 @@ CACHE_ENTRIES = ("reflow.extract.pagecontent",)
 PAGES_PER_WORKER = 12        # a pool made here costs a process start per worker
 PAGES_PER_POOL_WORKER = 4    # the conversion's pool is running already
 MAX_WORKERS = 8
+RUNS_PER_POOL_WORKER = 1     # weighted runs per worker; more runs waited longer (docs/perf/issue-47)
 
 type Word = tuple[str, float, float, float, float]   # text, x0, x1, top, bottom
 # Which pages to read the words of: every page asked for, none, or these pages.
@@ -200,15 +202,33 @@ def read_pages(pdf: Path, numbers: list[int], words: WordsOf = False) -> dict[in
 
 
 def read_contents(pdf: Path, numbers: list[int], jobs: int | None,
-                  executor: Executor | None = None, words: WordsOf = False):
+                  executor: Executor | None = None, words: WordsOf = False,
+                  weights: list[int] | None = None):
     """(page, content) for each page in `numbers`, in order: parsed serially, on the caller's
-    `executor`, or on a spawn pool made here when there is none."""
+    `executor`, or on a spawn pool made here when there is none. With `weights` (one per page
+    of the document, see reflow.extract.weights) and an executor, the runs are cut by weight and
+    the heaviest is submitted first."""
     per_worker = min(PAGES_PER_WORKER, PAGES_PER_POOL_WORKER) if executor is not None \
         else PAGES_PER_WORKER
     workers = min(jobs if jobs else MAX_WORKERS, MAX_WORKERS, os.cpu_count() or 1,
                   -(-len(numbers) // per_worker))
     if workers <= 1:
         yield from read_pages(pdf, numbers, words).items()
+        return
+    if executor is not None and weights is not None and max(numbers) <= len(weights):
+        cuts = weighted_chunks([weights[n - 1] for n in numbers], workers * RUNS_PER_POOL_WORKER)
+        runs = [numbers[a - 1:b] for a, b in cuts]
+        order = sorted(range(len(runs)), key=lambda k: -sum(weights[n - 1] for n in runs[k]))
+        futures = [None] * len(runs)
+        try:
+            for k in order:
+                futures[k] = executor.submit(read_pages, pdf, runs[k], words)
+            for future in futures:
+                yield from future.result().items()
+        finally:
+            for future in futures:
+                if future is not None:
+                    future.cancel()
         return
     size = -(-len(numbers) // workers)
     runs = [numbers[i:i + size] for i in range(0, len(numbers), size)]
@@ -231,8 +251,10 @@ class PageReader:
     those, so they key the saved pages."""
 
     def __init__(self, pdf: Path, *, jobs: int | None = None, executor: Executor | None = None,
-                 stage: tuple[Path, Path, str, list[int]] | None = None):
+                 stage: tuple[Path, Path, str, list[int]] | None = None,
+                 weights: list[int] | None = None):
         self.pdf, self.jobs, self.executor, self.stage = pdf, jobs, executor, stage
+        self.weights = weights
         self._pages: dict[int, PageContent] = {}
         self._tried: set[tuple[int, bool]] = set()
 
@@ -261,14 +283,16 @@ class PageReader:
 
     def _load_or_read(self, numbers: list[int], words: WordsOf) -> dict[int, PageContent]:
         if self.stage is None:
-            return dict(read_contents(self.pdf, numbers, self.jobs, self.executor, words))
+            return dict(read_contents(self.pdf, numbers, self.jobs, self.executor, words,
+                                      self.weights))
         from reflow import stagecache
         root, source, runner, done = self.stage
         kind = "pages-words" if words else "pages"
         parts = (runner, tuple(done), tuple(numbers), words)
         if (hit := stagecache.load(root, kind, CACHE_ENTRIES, source, *parts)) is not None:
             return hit
-        found = dict(read_contents(self.pdf, numbers, self.jobs, self.executor, words))
+        found = dict(read_contents(self.pdf, numbers, self.jobs, self.executor, words,
+                                   self.weights))
         stagecache.save(root, kind, CACHE_ENTRIES, source, found, *parts)
         return found
 
@@ -281,5 +305,6 @@ def reader_for(run) -> PageReader:
         stage = ((options.stage_cache, run.pdf, run.ocr.runner, run.ocr.done)
                  if options.stage_cache is not None else None)
         run.cache["pages"] = PageReader(run.working, jobs=run.workers.jobs,
-                                        executor=run.workers.pool, stage=stage)
+                                        executor=run.workers.pool, stage=stage,
+                                        weights=run.cache.get("page_weights"))
     return run.cache["pages"]
