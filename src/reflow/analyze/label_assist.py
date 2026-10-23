@@ -51,6 +51,7 @@ from typing import TYPE_CHECKING, Protocol
 import pypdfium2 as pdfium
 
 from reflow.analyze.enrich import ProviderError, ProviderUnavailable, first_json_object
+from reflow.analyze.forms import starts_lower
 from reflow.model import BBox, Document, Fact, Node, Role, Source
 
 if TYPE_CHECKING:
@@ -398,13 +399,14 @@ def _norm(text: str) -> str:
 
 def is_fragment(node: Node) -> bool:
     """A text box or list bound to a printed label that is only the tail of a wrapped caption:
-    it starts in lower case ("code (if any)") or closes a bracket it never opened ("entity's
-    name on line 2.)"). Option labels of checkboxes and radios are exempt."""
+    it starts in lower case ("code (if any)"; a list marker such as "a Qualified tips" does not
+    count) or closes a bracket it never opened ("entity's name on line 2.)"). Option labels of
+    checkboxes and radios are exempt."""
     text = _norm(node.text or "")
     if node.attrs.get("label") != "printed" or not text or node.attrs.get("kind") in (
             "checkbox", "radio") or node.attrs.get("aria"):
         return False
-    return text[0].islower() or text.count(")") > text.count("(")
+    return starts_lower(text) or text.count(")") > text.count("(")
 
 
 def _guess_text(node: Node) -> str:
