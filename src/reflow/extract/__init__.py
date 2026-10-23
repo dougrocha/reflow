@@ -17,6 +17,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from statistics import median
 from typing import NamedTuple
@@ -445,9 +446,14 @@ SYMBOL_BOXES = {
 }
 
 
-def _symbol_box(font: str, ch: str) -> str | None:
+@lru_cache(maxsize=None)
+def _symbol_boxes(font: str) -> dict[str, str]:
     family = re.sub(r"[^a-z0-9]", "", font.rpartition("+")[2].lower())
-    return SYMBOL_BOXES.get(family, {}).get(ch)
+    return SYMBOL_BOXES.get(family, {})
+
+
+def _symbol_box(font: str, ch: str) -> str | None:
+    return _symbol_boxes(font).get(ch)
 
 
 def _chars(page: pdfium.PdfPage, glyphs: _GlyphNames | None = None,
