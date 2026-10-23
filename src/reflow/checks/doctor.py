@@ -70,7 +70,7 @@ def _cuda() -> Probe:
 
 
 def _chromium() -> Probe:
-    needed = "PDF/UA export and the web a11y checks"
+    needed = "the web a11y checks"
     for name in _CHROMIUM:
         path = shutil.which(name)
         if path:
@@ -84,7 +84,7 @@ PROBES: tuple[tuple[str, str, Callable[[], Probe]], ...] = (
     ("ocrmypdf", "OCR of scanned pages (--ocr ocrmypdf)", _ocrmypdf),
     ("docling", "ML layout (--engine docling|hybrid) and local alt text", _docling),
     ("cuda", "optional GPU to speed up docling and local alt text (they run on the CPU without one)", _cuda),
-    ("chromium", "PDF/UA export and the web a11y checks", _chromium),
+    ("chromium", "the web a11y checks", _chromium),
 )
 
 

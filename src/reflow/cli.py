@@ -85,7 +85,7 @@ AssistLabelsOpt = Annotated[bool, typer.Option(
         "the field, the candidate captions' texts and boxes, and the field's PDF name and "
         "tooltip: forms can hold personal data. See docs/assist.md.")]
 AssistStructureOpt = Annotated[bool, typer.Option(
-    "--assist-structure", help="Off by default. Ask a remote model (same provider and model as "
+    "--assist-structure", help="Off by default. Ask a model (same provider and model as "
         "--assist-labels) whether each heading of a form that the rules are unsure of is really a "
         "heading, a label or a value. Sends, per question, a PNG crop of the page around the "
         "line, its text, box and neighbouring lines. See docs/assist.md.")]
