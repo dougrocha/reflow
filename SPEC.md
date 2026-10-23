@@ -86,8 +86,8 @@ output.publish                    every derived file
 
    With `--scan-fields`, in a PDF with no form fields of its own, rules read the image of
    each scanned page and add the blanks, boxes, and check boxes they are sure of
-   (`analyze.scan_fields`) before layout. `--assist-scan-fields` also asks a model about the doubtful ones. Whatever the
-   engine, the tree's text holds no U+FFFD.
+   (`analyze.scan_fields`) before layout. `--assist-scan-fields` also asks a model about the
+   doubtful ones. Whatever the engine, the tree's text holds no U+FFFD.
 3. **Evidence** (`analyze.evidence.witness`, `analyze.order_evidence.apply`). Chooses the
    title from the metadata, the first bookmark, the first page's top heading, Docling's title,
    and the file name. Turns link annotations into inline links. Compares the tag tree
@@ -131,13 +131,13 @@ output.publish                    every derived file
 
 With `--jobs N` above 1 (the default is the CPU count minus 2), one pool of N spawned worker
 processes serves the whole conversion. The pool reads the page info of a long document,
-extracts text and tables in runs of pages, and, for the heuristic engine, plans the layout of each
-page of a document of six pages or more. It also parses the pages the tag tree and the links need, renders the page
-images, and crops the figures. The parent process keeps every cross-page step. Two threads in
-the parent start the evidence pass's reads early. One reads the tag tree and the link
-annotations while the pool extracts. The other asks the pool to parse their pages behind the
-layout planning. The page
-images start once the engine pass ends and render while the serial passes run.
+extracts text and tables in runs of pages, and, for the heuristic engine, plans the layout of
+each page of a document of six pages or more. It also parses the pages the tag tree and the
+links need, renders the page images, and crops the figures. The parent process keeps every
+cross-page step. Two threads in the parent start the evidence pass's reads early. One reads the
+tag tree and the link annotations while the pool extracts. The other asks the pool to parse
+their pages behind the layout planning. The page images start once the engine pass ends and
+render while the serial passes run.
 
 The output of `--jobs N` is the same as the output of `--jobs 1`. `mise run verify-parallel`
 checks this with a TLA+ model of the orchestration and Hypothesis tests on the real code.
