@@ -13,6 +13,8 @@ as a warning to check. Issue #76.
 | `--assist-structure` | is this low-confidence line of a form a heading, a label or a value | `heading`, `label`, `value`, `unsure` |
 | `--assist-scan-fields` | is this place the rules found on a scanned form a field, a checkbox, printed text or neither (`--scan-fields` runs the rules alone, no model) | `field`, `checkbox`, `label`, `none` |
 
+`--scan-fields` is not one of the three: it runs rules on the page image and calls no model.
+
 # Question 1: which caption labels a field (`--assist-labels`)
 
 `reflow convert --assist-labels` asks a model (a local Ollama model by default) one narrow question about form fields the
@@ -278,6 +280,15 @@ rules drew, never a box of its own.
 It shares `--assist-provider`, `--assist-model`, the cache file and the privacy terms of question
 1. `--engine docling` is refused with either flag (it has no page text); `hybrid` works, and a
 page that got fields stays with the heuristic layout instead of going to Docling.
+
+**Which to use.** Use `--scan-fields` for a scanned form. Add `--assist-scan-fields` only when
+missing fields cost more than wrong ones and you will check the review queue. On the born-digital
+renders the model finds more fields (97% against 91%) but adds false ones (8 against 1), and on
+the 1970 census scan it accepted 97 of 104 doubtful candidates, nearly all of them false. A wrong
+field tells a screen reader user the form asks for something it does not; a missed field leaves
+the page as it was before this feature. Neither flag is on by default: the field names are right
+for only 82% of the fields found, the rules find 0 of 75 and 52 of 135 fields on the two real
+paper scans, and rendering every page of a long scanned report to find no form costs time for nothing.
 
 ## When it runs
 
