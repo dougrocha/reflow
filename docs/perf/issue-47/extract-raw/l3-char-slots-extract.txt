@@ -1,0 +1,15 @@
+samples/p17.pdf, 5 runs per side
+run 1 previous wall  21.77  cpu  21.58  load 3.51  digest c6e035251e67c1f3
+run 1 new      wall  21.38  cpu  21.27  load 3.08  digest c6e035251e67c1f3
+run 2 previous wall  21.58  cpu  21.40  load 3.03  digest c6e035251e67c1f3
+run 2 new      wall  21.32  cpu  21.12  load 2.74  digest c6e035251e67c1f3
+run 3 previous wall  21.19  cpu  20.99  load 4.20  digest c6e035251e67c1f3
+run 3 new      wall  21.26  cpu  21.10  load 3.80  digest c6e035251e67c1f3
+run 4 previous wall  21.10  cpu  20.94  load 5.66  digest c6e035251e67c1f3
+run 4 new      wall  20.61  cpu  20.39  load 4.61  digest c6e035251e67c1f3
+run 5 previous wall  20.65  cpu  20.50  load 3.58  digest c6e035251e67c1f3
+run 5 new      wall  20.51  cpu  20.35  load 4.00  digest c6e035251e67c1f3
+
+median (range) over 5 runs, seconds
+previous wall  21.19 (20.65-21.77) | cpu  20.99 (20.50-21.58) | digests ['c6e035251e67c1f3']
+new      wall  21.26 (20.51-21.38) | cpu  21.10 (20.35-21.27) | digests ['c6e035251e67c1f3']
