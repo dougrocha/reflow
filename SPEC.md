@@ -193,23 +193,42 @@ or `hybrid`, or with `--alt-text local`, it converts one document at a time.
 
 ## 5. Document model (sketch)
 
+The model is in `src/reflow/model.py`. Coordinates are PDF points with a top-left origin, and
+pages are 1-based.
+
 ```python
 class Node:
-    id: str                 # stable: f"{page}:{hash(bbox, text)}" so overrides survive re-runs
-    role: Literal["doc", "section", "h1".."h6", "p", "list", "li", "table", "tr", "th",
-                  "td", "figure", "caption", "link", "note", "form", "field", "artifact"]
-    page: int
-    bbox: tuple[float, float, float, float]
+    role: Role              # doc, section, h1..h6, p, list, li, table, tr, th, td, figure,
+                            # caption, link, note, form, field, group, artifact
+    id: str                 # f"{page}:{sha1(rounded bbox, text)[:12]}": survives re-runs and
+                            # a change of role, so overrides can key on it
+    page: int | None
+    bbox: tuple[float, float, float, float] | None
     text: str | None
-    attrs: dict             # alt, lang, scope, colspan, href, level...
-    children: list["Node"]
-    confidence: float       # 0..1
-    source: str             # heuristic | docling | ocr | llm | human
+    attrs: dict             # alt, lang, scope, colspan, level, label...
+    children: list[Node]
+    confidence: float       # 0..1, written only by analyze.confidence.apply
+    source: Source          # heuristic | tags | docling | ocr | llm | assist | human
+    facts: list[Fact]       # the evidence about this node
+    spans: list[Span]       # inline links and note references, as offsets into text
+
+class Fact:                 # who found what; never what it is worth
+    code: str               # "order-disagreement", "alt-missing", "label-assisted"...
+    source: Source
+    detail: str             # the reason a reviewer reads
+    data: dict              # measurements, JSON scalars only
+
+class PageInfo:             # number, size, rotation, kind, label, and the page's facts
+class Document:             # root: Node, pages: list[PageInfo], meta: dict
 ```
 
-Every stage reads and writes this tree. The HTML renderer, PDF/UA writer, audit
-checks, and review UI are all consumers of it, so detection, decisions, and output stay
-decoupled and testable.
+Every pass reads and writes this tree (§3). Facts are the ledger: an engine or a pass
+appends what it found, and `analyze.confidence.CODES` is the one place that gives each code
+its label, severity, and weight. A node's confidence is its engine's prior plus the weights
+of its facts, and `analyze.review` reads the review items from the same facts. The HTML
+renderer, the review queue, and the web app's inspector all read the tree, so detection,
+decisions, and output stay separate and testable. `document.json` is the serialized
+`Document`.
 
 ## 6. Web viewer & performance (1,000+ page documents)
 
@@ -221,17 +240,25 @@ decoupled and testable.
   the purpose. Keep content in the DOM and let the browser skip rendering it instead.
 
 ### Accessible HTML view (primary)
-- **Chunking:** split server-side by section (fallback: every ~25 pages), aiming for
-  ~100–300 KB HTML per chunk. Output:
+- **Chunking:** split server-side into runs of whole pages (`render/html.py`). The first
+  chunk keeps within 30 KB, because the viewer fetches it first. A later chunk ends at a page
+  boundary once it reaches 150 KB, or at a page that opens a top-level section once it has
+  40 KB. Output:
   ```
   out/
-    index.html          # shell: title, lang, skip link, TOC, search box, first chunk inline
-    toc.json            # full heading tree → chunk + anchor
-    chunks/0001.html …  # semantic fragments
-    pages/0001.webp …   # original page renders (multiple widths via srcset)
-    search/             # prebuilt index (e.g. Pagefind) or server-side search endpoint
-    original.pdf        # linearized copy for download
+    index.html          # shell: title, lang, skip link, contents, the first chunks inline
+    toc.json            # every heading → chunk + anchor
+    manifest.json       # chunks, pages and their sizes, contents, version: for other front ends
+    chunks/0001.html …  # semantic fragments, each also a standalone page
+    pages/0001.webp …   # page renders, 800 px; 0001-1200.webp for srcset (up to 300 pages)
+    figures/            # figure crops, p0001-0.webp …
+    assets/             # viewer.css, viewer.js
+    review.json         # the review queue
+    original.pdf        # the input, byte for byte, for download
   ```
+  The output folder also keeps working files that are not for the reader: `working.pdf`
+  (qpdf's linearized copy), `document.json`, `layout/` and `trace/` (per-page records), and
+  the alt-text and assist caches that the next run reuses.
 - **Loading:** first chunk inlined for fast first paint. Next chunks prefetched when
   the reader nears the end of the current one (IntersectionObserver sentinel). Jumping
   through the TOC or search loads the target chunk directly. Chunks stay in the DOM once loaded.
@@ -239,10 +266,11 @@ decoupled and testable.
   off-screen content costs almost nothing to render but stays in the DOM and in the
   accessibility tree.
 - **Page parity:** each page is wrapped with a marker such as
-  `<div class="pg" id="p37"><span class="pg-label" role="note">Page 37</span>…`, so
+  `<div class="pg" id="p37" data-page="37"><p class="pg-label"><span>Page 37</span>…`, so
   "see page 37" works and `#p37` deep links work.
-- **Search:** full-document search with a prebuilt static index (Pagefind; works on a
-  CDN, no server) or a backend endpoint. Results deep-link to `#p37` / heading anchors.
+- **Search (not built yet):** full-document search with a prebuilt static index (Pagefind;
+  works on a CDN, no server) or a backend endpoint. Results deep-link to `#p37` / heading
+  anchors.
 - **Images:** `loading="lazy"`, explicit width/height (no layout shift), alt text from the model.
 - **Progressive enhancement:** without JS, the TOC links to standalone chunk pages
   (each chunk is also served as a full HTML page). JS adds continuous scrolling.
@@ -311,32 +339,47 @@ The shell + first-chunk HTML transfer above stays a hard limit.
 
 ```
 src/reflow/
-  cli.py              # typer: inspect | audit | convert | review | serve | doctor
-  model.py            # Node tree (§5) + (de)serialization
-  ingest/             # pikepdf load/repair/linearize, page classification
-  extract/            # text lines, fonts, images (pypdfium2)
+  cli.py              # typer: inspect | convert | convert-many | audit | doctor
+  convert.py          # the order of the passes (§3), Summary, convert_many
+  run.py              # Options (validated once), Workers (the pool and the pdfium lock), Run
+  model.py            # Node tree, facts and spans (§5) + (de)serialization
+  output.py           # output names, the staging folder and swap, publish
+  stagecache.py       # opt-in cache of ingest, OCR and extraction, for the page-check harness
+  ingest/             # load, repair and linearize (qpdf), classify pages, OCR (OCRmyPDF)
+  extract/            # text lines and drawings (pypdfium2), tables, form fields, tags,
+                      # links, the pool's page chunks (parallel.py)
   analyze/
-    ocr.py            # OCRmyPDF wrapper
+    engine.py         # the engine pass: heuristic, docling or hybrid
     layout.py         # heuristics → Node tree: runs the stages in order (analyze)
-    geometry.py       # box arithmetic, defined once
-    artifacts.py columns.py blocks.py breaks.py lists.py worksheets.py headings.py figures.py
+    pageplan.py       # per-page layout planning on the worker pool
+    artifacts.py columns.py blocks.py breaks.py lists.py worksheets.py headings.py
+    figures.py forms.py
                       # the layout stages; constants.py holds tunables shared between them
-    enrich.py         # LLM alt text / headings / tables (pluggable provider, offline no-op)
-    confidence.py
+    geometry.py       # box arithmetic, defined once
+    docling_layout.py hybrid.py   # the Docling and hybrid engines
+    evidence.py order_evidence.py title.py prefetch.py   # the evidence pass
+    structure.py      # the structure pass: row headers, notes, sections, labels, ids
+    scan_rules.py scan_fields.py   # fields on scanned forms
+    structure_assist.py label_assist.py assist.py   # the opt-in assist passes
+    enrich.py         # figure crops and alt text (local vision model, or none)
+    confidence.py review.py   # scoring from facts, the review queue
   checks/
-    source/           # Phase 1 PDF checks
-    output/           # HTML checks (axe-core via Playwright)
+    source.py         # Phase 1 PDF checks (SRC-*)
+    doctor.py         # which optional tools this machine has
   render/
     html.py           # Node tree → chunked semantic HTML (Jinja2)
-    pages.py          # page → WebP (pypdfium2) at multiple widths
-    search.py         # Pagefind index build
-    templates/        # shell, chunk, standalone chunk page
-  viewer/             # small vanilla JS + CSS (no framework); chunk loader, TOC, search
-  review/             # overrides sidecar + FastAPI review app (Phase 4)
-  export/pdfua.py     # Phase 5
-tests/
-  fixtures/           # untagged, scanned, 2-column, tables, forms, 1,000-page synthetic doc
+    pages.py          # page → WebP (pypdfium2) at each srcset width, figure crops
+    language.py sidecars.py
+    templates/        # index.html (shell), chunk.html (standalone chunk page)
+  viewer/             # small vanilla JS + CSS (no framework); chunk loader, contents
+tests/                # unit tests; pages/ holds the page checks on the sample PDFs
+web/                  # Next.js app (bun): document pages, viewer, inspector, review list,
+                      # a11y check (scripts/a11y-check.ts)
 ```
+
+Not built yet: a search index (`render/search.py`, Pagefind), HTML output checks inside the
+pipeline (`checks/output/`), the review overrides and service (`review/`, Phase 4), and PDF/UA
+export (`export/pdfua.py`, Phase 5).
 
 ## 9. Technology choices
 
@@ -344,18 +387,18 @@ tests/
 |---|---|---|
 | Env / packaging | **uv**, Python ≥ 3.12 | `uv run reflow`, `uv tool install` |
 | PDF object access | **pikepdf** (qpdf) | MPL-2.0; repair, linearize, read tags/metadata |
-| Text extraction | **pypdfium2**; pdfplumber kept for table detection | ~6x faster than pdfplumber (19 vs 124 ms/page on p17) |
+| Text extraction | **pypdfium2**; pdfplumber kept for ruled tables and for the page parse the tag tree and links need | ~6x faster than pdfplumber (19 vs 124 ms/page on p17) |
 | Page rasterization | **pypdfium2** | Apache/BSD; fast; avoids PyMuPDF's AGPL |
-| Layout analysis | **Docling** | MIT; reading order, tables, headings |
+| Layout analysis | heuristics (default); **Docling** optional (`--engine docling`, `hybrid`) | Docling is MIT; reading order, tables, headings |
 | OCR | **OCRmyPDF** + Tesseract | system deps |
-| AI enrichment | Claude vision via `anthropic` SDK | optional; must support fully offline mode |
+| AI enrichment | alt text: Qwen3-VL-8B on the machine (transformers); assist passes: **Ollama** (`gemma4:e4b`) by default, or the Anthropic API with the user's own key | optional and off by default; the default runs fully offline |
 | HTML templating | **Jinja2** | |
-| Search | **Pagefind** | static index, CDN-friendly |
-| Viewer | vanilla JS + CSS, no framework | small, fast, easy to audit for a11y |
+| Search | **Pagefind** (not built yet) | static index, CDN-friendly |
+| Viewer | vanilla JS + CSS, no framework, in every output; the Next.js app in `web/` | small, fast, easy to audit for a11y |
 | "View original" | page WebP images; optional **PDF.js** | range requests, `disableAutoFetch` |
-| Validation | **axe-core** via **Playwright**; veraPDF (Phase 1/5) | |
+| Validation | **axe-core** via **Playwright** (`bun run a11y`); veraPDF (Phase 1/5, not used yet) | |
 | Service (Phase 4) | FastAPI + job queue (e.g. arq/RQ) + S3-compatible storage | |
-| Tests | pytest, golden HTML snapshots, Playwright perf/a11y tests | |
+| Tests | pytest and Hypothesis; page checks on the sample PDFs; a TLA+ model of parallel conversion; Playwright a11y check | |
 
 ## 10. Key risks
 
@@ -384,14 +427,15 @@ tests/
 This is a **proof of concept**. Defaults until we decide otherwise:
 - Local CLI only (`reflow convert file.pdf -o out/`) plus a static viewer opened from disk/`python -m http.server`.
 - Born-digital PDFs first; OCR and AI enrichment are stretch goals.
-- No review UI, service, auth, or storage; low-confidence items are just listed in the output.
+- No review editing, service, auth, or storage. Review items are listed in `review.json` and on the web app's Review page.
 - WCAG 2.1 AA as the target; legal positioning is deferred.
 - Success = a 1,000-page PDF converts to HTML that passes axe-core and meets the §6 budgets.
 
 ### Deferred questions (post-POC)
 
 1. **Deployment:** CLI/library only, or a hosted multi-tenant service from day one?
-2. **AI:** external LLM allowed, or local-only models required?
+2. **AI:** external LLM allowed, or local-only models required? Decided for the assist passes:
+   a local model through Ollama by default, the Anthropic API only with the user's own key.
 3. **Corpus:** what do the real inputs look like (agendas/minutes, scanned forms, long
    reports, financial statements)? This sets which analyzers to build first.
 4. **Review staffing:** do customers review their own docs, or do we provide specialists
