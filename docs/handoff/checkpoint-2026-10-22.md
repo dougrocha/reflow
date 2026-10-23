@@ -29,6 +29,19 @@ Fast suite: 1378 passed.
   It is not merged.
 - Its own resume note is `docs/perf/issue-47/RESUME.md` on that branch: kept levers, numbers,
   what is verified, and next steps.
+- Paused at 49eea0a, with a clean tree. One quiet comparison of main and 6d1bf93 on p17, 5
+  alternating runs:
+  - extract at -j 1: 18.52 s to 14.15 s, meeting the 15 s target at load about 1. It was 21.6 s
+    at load 4 to 6.
+  - -j 8: 15.48 s to 12.65 s.
+  - Speed-up ratio: 4.02x to 4.58x, against the 4.8x target.
+- Not run on the final tree yet:
+  - `diff -rq` on the 12 documents;
+  - the fast suite and `--quick`;
+  - the final timings;
+  - the README rewrite.
+- verify-parallel passed on 6d1bf93.
+- Use the `interim-*` files as the baseline; `baseline-*` was taken under heavy load.
 - To resume:
   1. Read RESUME.md.
   2. Finish the measurement:
