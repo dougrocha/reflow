@@ -282,6 +282,7 @@ def _normalize_presentation(ch: str) -> str:
     return ch
 
 
+@lru_cache(maxsize=4096)
 def _is_arabic(text: str) -> bool:
     """Whether every character of `text` is an Arabic letter (digits and marks are not)."""
     return bool(text) and all(
