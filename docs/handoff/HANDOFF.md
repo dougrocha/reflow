@@ -1,183 +1,126 @@
-# Handoff: converter rounds 3–4 (written 2026-10-07, night)
+# Handoff: the state of main (2026-10-22)
 
-Everything paused because the API session limit was hit (it resets at 11:50pm America/Phoenix). Nothing is lost:
-- Round 3 B's work is committed on its branch.
-- Rounds 4 B, C and E had made no commits. Their worktrees were cleaned up automatically, so they restart from their briefs.
+reflow converts PDFs into accessible HTML. The Python CLI is in `src/reflow`, and the Next.js
+app that shows the converted documents is in `web/`. [SPEC.md](../../SPEC.md) is the product
+spec, and its §3 describes the passes a conversion runs. [README.md](../../README.md) lists the
+commands and options. This file is for the next person working on the code: where things
+stand, how to run the checks, and where things live. The daily notes are in
+`checkpoint-YYYY-MM-DD.md` beside this file.
 
-Working style the user asked for:
-- Keep units of work small.
-- Keep Haiku 5.5 subagents (high effort) under a 100k context window.
-- When a task needs more context, use a Sonnet 5.5 medium-effort agent to drive the Haiku implementers.
-- Use git worktrees and always merge back into main.
-- Commits use conventional commit messages with no Co-Authored-By (AGENTS.md).
+## Status
 
-## Final status (2026-10-09): improvement round merged
+Main is `b3bd327`.
 
-This supersedes the 2026-10-08 status below. Haiku agents did the work in worktrees, and each unit was merged into main with `--no-ff`.
+- Fast suite: 1370 passed, 1 skipped.
+- Full page checks: 628 passed, 43 xfailed, 0 failed, over 84 pages of 28 documents. The
+  per-document figures are in [docs/corpus-scorecard.md](../corpus-scorecard.md), generated
+  from the full run's cached conversions of the current code.
+- `mise run verify-parallel` passes (about 30 s).
 
-- **main**: the round is the 44 commits `bbca613..bb64a89`, plus this handoff.
-- **Tests:**
-  - fast: 444 passed (was 384);
-  - page checks: 339 passed / 28 xfailed / 0 failed (was 284 / 20 / 0);
-  - web typecheck, lint and build pass, all rerun after the last change.
-- **Docs:** all 19 were rebuilt with `bun run docs:build` (`public/docs` is 1010M), then `cdc-hepb-arabic` again after the direction fix.
-- **Dev server:** :3001 (`web/.dev-bg.log`). Port 3000 is the user's unrelated portfolio app.
-- **a11y:** `bun run a11y --base http://localhost:3001` passes, with zero axe violations and every document under the 200 KB budget. It covers `/`, `/about`, `/view/*` and `/docs/*`, but not `/inspect` or `/review`. `cdc-hepb-arabic` was rechecked after the direction fix and still passes.
-- **Fixed:**
-  - Arabic joined-glyph order.
-  - budget p933 gutter, and the per-band gutter below a full-width caption (ResNet Table 12).
-  - Hybrid:
-    - converts each hard page on its own;
-    - keeps the heuristic text;
-    - adopts Docling tables and figures only when they keep ≥95% of the text, with the reason in `attrs["why"]`.
-  - ResNet:
-    - acceptance page checks, with the new `"exact": true` table mode;
-    - Table 14 header;
-    - chart detection;
-    - Figure 3 kept as one figure;
-    - conserve mismatched pages went from 7 to 2, both extra-only.
-  - frcp cross-page legal runs.
-  - W-4:
-    - worksheet sub-lines nested;
-    - short-document heading levels (sections at h2);
-    - "Step N:" labels as headings.
-  - "Figure N." captions are never headings.
-  - Language:
-    - `conserve.py` counts figure labels;
-    - text language detection, with `language-missing` / `language-mismatch` review warnings;
-    - the Spanish slides now have `lang="es"`.
-  - Direction:
-    - RTL `dir` in the manifest, viewer and inspector;
-    - English blocks in an RTL document get `dir="ltr"`;
-    - Contents entries take their own direction.
-  - Page images are 800 px (`PAGE_WIDTH` in `render/pages.py`). High-DPI screens get a 1200 px image through `srcset` (U33; skipped past 300 pages, see `LARGE_WIDTH_MAX_PAGES` and the design doc).
-  - `bun run a11y` (axe-core plus the SPEC §6 transfer budget; the 200 KB viewer first load is a soft target and only warns).
-- **Open:**
-  - ResNet tables:
-    - Tables 1, 6, 7 and 9–11 need columns split at the line stage;
-    - Table 13 needs header-band and implicit-border row splitting.
-  - ResNet p8: chart axis titles ("error (%)") stay in the text flow.
-  - Arabic: lines are joined in visual order across lines ("ض للخطر؟ هل أنت معر").
-  - The English blocks in the Arabic leaflet inherit `lang="ar"`. They need a per-block `lang`, which is WCAG 3.1.2.
-  - frcp: about 50 label-led paragraphs remain, including chained "(a)(1)".
-  - Hybrid paragraphs are split at page breaks, and the hyphen at the break is kept.
-  - The "Step N:" heading rule was checked only through page checks, not across every document.
-  - Merge `ff87f3b` has a leftover `# Conflicts:` block in its message (history not rewritten).
-- **Codex review: blocked.** `codex-review/scripts/review.sh` hit the Codex usage limit, which resets at 8:51 PM 2026-10-09. The brief is in `/tmp/codex-brief.txt` (scope `bbca613..bb64a89`). Rerun it before treating this round as reviewed. The skill's SKILL.md is also missing; only `scripts/review.sh` exists.
-- **Left alone:** the six older worktrees from other sessions.
+Tracking issue #72 (phase next). Waves 1 and 2 are done except U11, which is #47. In wave 3,
+U40 (layout split) and U41 (parallel per-page analysis) are done, and U42 (these docs) is on
+`docs/issue-72-u42`. U14 (device `auto`, remote alt text) is on hold and not scheduled.
 
-## Final status (2026-10-08): rounds 3–4 merged, ready for review
+Open issues:
 
-The sections further down are the plan as written on 2026-10-07; this one supersedes them.
+- **#47, speed.** The tag read is under its 20 s budget (13.7 s). p17 at `-j 8` takes 17.3 s.
+  Still open: serial extraction (20 s against a 15 s target) and `-j 8` scaling (3.86x against
+  a 4.8x target). The measurements are in `docs/perf/issue-47/`.
+- **#76, opt-in AI assist.** Steps 1 (labels), 2 (heading, label, or value) and 3 (fields on
+  scanned forms) are merged. All three run on local Ollama by default (`gemma4:e4b`). Still
+  open: the W-4 worksheet captions, and an evaluation on a real paper scan.
 
-- **main is `138208a`.** Merged: 3B, 4A, 4B(2) and 4B(3), 4C(1)–(3), 4D(1)–(4), 4E(1)–(4).
-- **Tests:** fast 352 passed. Page checks 270 passed / 20 xfailed / 0 failed. Web typecheck, lint and build pass.
-- **Docs:** all 19 rebuilt with `bun run docs:build` in 6 min 36 s, no failures. The dev server is running on :3000.
-- **Smoke test:** `/`, `/review`, `/about`, `/docs/<slug>`, `/view/<slug>`, `/inspect/<slug>?page=N` and the view toggle all work, with no console errors. frcp p20's legal lists show their printed labels.
-- **Dev flow (4E):**
-  - `uv run reflow convert-many a.pdf out/a b.pdf out/b [--jobs N] [--max-docs 2] [--no-page-images]`
-  - `cd web && bun run docs:build [--parallel N] [--out DIR] [--pdfs DIR] [slug ...]`. The default is 4 at a time: measured about 6% faster than 2, at 3.9 GB vs 3.4 GB peak memory (PSS). The logs are in this session's scratchpad `bench-par/`.
-  - Page checks convert the documents it needs up front, two at a time. A cold run takes about 5.5–7 min, down from about 15–18 min.
-- **Left alone:**
-  - the six older worktrees from other sessions;
-  - worktrees `agent-a665bfb…` and `agent-a59429e…`: both are merged, but locked by an old agent process (pid 12784). Run `git worktree unlock` then `remove` once that process is gone.
-- **New open issues:**
-  - budget p933 "2025 est." column misplaced (`_layout_gutter`);
-  - "Figure N." captions read as h5;
-  - Spanish slides tagged `en`;
-  - Arabic extraction: lam-alef and transposed letters;
-  - the web manifest has no rtl direction;
-  - frcp: about 83 label-looking paragraphs remain (caps run-in heads, "(A)(i)", cross-page runs);
-  - W-4 p1 Step 4 (a) is still a paragraph; W-4 sub-lines a/b are not nested;
-  - W-4 heading levels moved down one (title h2, sections h3, steps h4) once its fake headings were gone;
-  - chart_grid drops a ruled grid holding 10 or more dots regardless of fill, which would hit a hypothetical radio-button form;
-  - `conserve.py` doesn't count figure `attrs.labels`, so census chart pages show false "losses".
+The smaller open items are in [TODO.md](../../TODO.md). The known defects that page checks
+track are the 43 xfails: `.venv/bin/python tests/pages/report.py -v` lists them with their
+reasons.
 
-- **Viewer ideas from the DocAccess review, for later:**
-  - (6) forms as real HTML form controls: fieldsets, labelled inputs, checkboxes and radios. This is the AcroForm item; investigate how fw9, W-4 and I-9 are built first.
-  - (7) document summary, Ask a Question and Translate, which need a backend or model.
-  - Items 1–5 (outline highlight, Alt+Shift shortcuts, view-aware actions, show on page, find) are merged in `ef6902a`.
+## Rules for working here
 
-## Where things stood (2026-10-07)
+[AGENTS.md](../../AGENTS.md) is the full list. The ones that bite:
 
-### main
-- `63df2b9`. The converter work is up to `b03fbc9`; the two nvim commits after it came from another session.
-- Page-check suite: **270 passed / 20 xfailed / 0 failed** (`uv run pytest -m pages`).
-- Fast tests: 243 passing (`uv run pytest -q`).
-- Uncommitted changes that are NOT mine (another session; leave them alone):
-  - `web/src/app/(site)/page.tsx`
-  - `web/src/app/(workspace)/inspect/[slug]/page.tsx`
-  - the untracked `docs/project-guide.html` and `docs/review-findings.md`
+- Commit with conventional commit messages, with no co-author line.
+- In a worktree, use the main checkout's venv: `/home/doug/dev/work/reflow/.venv/bin/python`.
+- Several agents run tests on this machine at once. Stop only the PIDs you started, never a
+  pattern (`pkill -f pytest`).
+- Never use port 3000. It is the owner's unrelated app.
+- The product never calls `claude -p` or Claude Code. The assist runs on Ollama, or on the
+  Anthropic API with the user's own key.
 
-### Round 3 B: almost done, review and merge first
-- Branch `worktree-agent-a94e3e7b7771e19d5`, worktree `.claude/worktrees/agent-a94e3e7b7771e19d5`. Clean, 531+/32− across 9 files.
-- The original brief and its follow-ups are in `briefs/3b-original.md`.
-- Commits on the branch:
-  - `77aea2f` fix(tables): keep budget rows with line codes as a table (budget p127)
-  - `3a8fffb` fix(extract): read rotated pages as displayed, split sideways text into rows (census rotated tables)
-  - `ad0c933` fix(layout): join form rows, keep rotated text unless it is a stamp (fw9 "Date", fw9 margin instruction)
-  - `9028b46` fix(layout): stamp rotated text by repetition, form labels in running type
-  - `3af326b` merge of main (page-check suite)
-  - `426fe80` fix(tables): keep a header-less schedule within one half of the page (the budget **p933** interleaving regression)
-  - `8bccfdd` fix(layout): side tabs of three words or fewer are furniture at the edge
-- The last time-boxed checklist was cut off by the limit, so its report never arrived. Still to verify before merging:
-  1. p933: check against its image that the two schedules are separate.
-  2. Count how many of the 70 maricopa and 5 pima rotated lines are still kept. All of them should now be gone, apart from real content.
-  3. Census pp 36/40/54/63: check the tables against their images, and explain the 426 character-level differences (expected: token re-splits or cell regrouping, nothing lost).
-  4. Budget: image-check 10 changed pages (seed 51), including p933.
-  5. Run conservation for all 7 original documents plus census, `uv run pytest -q`, and `uv run pytest -m pages` (must stay 270/20/0; XPASS means promote the check).
-- This is small enough to do directly, or with one Haiku agent per item. Then merge with `git merge --no-ff`, writing the message to a file first (`git merge -F file`; `-F -` doesn't work).
+## Run the checks
 
-### Round 4: not started (or lost); start from the briefs
-Every brief points at base `b03fbc9`; use current main instead. Split each one into smaller Haiku units, one problem per agent, as shown:
+In a worktree, run these from the worktree with the main checkout's venv (`.venv/bin/python`
+below means that path).
 
-| Pkg | Brief | Suggested small units |
-|---|---|---|
-| **4E** parallel conversion | `briefs/4e-parallel.md` | (1) per-page chunked extract plus tables in a spawn ProcessPool, with `--jobs` and byte-identical output vs `--jobs 1`; (2) `convert_many(max_docs=2)` on a shared pool, plus the CLI entry; (3) `build-docs.ts --parallel 2` and page checks `corpus.py`; (4) timing and RSS measurements. Unit 1 needs a Sonnet driver: check for module-level state (`_FontCache`) and pdfium thread-safety first. |
-| **4B** chart detection | `briefs/4b-charts.md` | (1) dump the drawings for nchs p1/p2, census p11/21/22, pima p136 and maricopa p2400, and write up the evidence; (2) a chart-vs-banner rule in `figure_boxes` (repeated marks, axes, gridlines) with `attrs.why`; (3) keep gridlined charts out of ruled tables (census p22); (4) fold labels into the figure without dropping text. |
-| **4C** lists | `briefs/4c-lists.md` | (1) PUA bullets (U+F0B7, F0D8, …) and never output a raw PUA character (nasa p47), the easiest; (2) legal enumerations (a)→(1)→(A)→(i) with visible printed labels, roman vs letter (frcp p20, p58); (3) W-4 p4 worksheet line numbers become a list, not headings. |
-| **4A** table rows | none yet | EPA `epa-ghg-inventory-2024` p41: the CO2/PFCs/LULUCF rows are missing from the table. Find where the rows drop (tables.py row grouping or the cell filter), fix it, and add a **silent text-loss guard**: after the tables are built, every source line inside the table bbox must appear in a cell or in the flow. Start after 3B merges, because it touches tables.py too. |
-| **4D** text hygiene | none yet | Four separate units: (1) ligature repair: "fi"/"ff" lost in some fonts; map U+FB00–FB06 and the unmapped glyphs; corpus QA showed "ﬁ" losses. (2) watermark detection: SCOTUS "Page Proof Pending Publication" is diagonal, light and repeated on every page, so it should become furniture. (3) a valid BCP 47 `lang`: the CDC Korean doc emitted `lang="Korean"`, which should be `ko`. (4) `dir="rtl"` for Arabic/Hebrew text. Start after 3B merges, because it overlaps artifact_reasons. |
+| Check | Command | Time |
+| --- | --- | --- |
+| Fast suite | `.venv/bin/python -m pytest -o pythonpath=src -q` | about 45 s |
+| Page checks, quick | `.venv/bin/python -m pytest -o pythonpath=src -q -m pages --quick` (add `-k <doc>`) | about 40 s warm |
+| Page checks, full | `.venv/bin/python -m pytest -o pythonpath=src -q -m pages` | about 10 min |
+| Page-check table | `PYTHONPATH=src .venv/bin/python tests/pages/report.py [-v] [doc]` | seconds when cached |
+| Scorecard | `PYTHONPATH=src .venv/bin/python tests/pages/report.py --write` | seconds when cached |
+| Parallel output | `mise run verify-parallel` | about 30 s |
+| Web | `cd web && bun run typecheck && bun run lint` | |
+| Web a11y | `cd web && bun run a11y --base http://localhost:<port> resnet fw9` (the default base is port 3000) | |
 
-Order: merge 3B → run 4C(1), 4E(1) and 4B(1) in parallel → 4A and 4D → the remaining units.
+Run the full page checks once on main after a merge, not on a branch, unless you are asked
+to. Quick mode converts only the tested pages of a long document, so a whole-document
+heuristic (running headers, the title, chunking) sees an excerpt. `tests/pages/README.md`
+explains quick mode, the specs in `tests/pages/specs/`, the xfails, and how to add a page.
 
-Every package must:
-- keep page checks at 270 passed / 0 failed (and promote any XPASS)
-- conserve text (tool below)
-- add tests
-- never touch `web/public/docs` except through `docs:build`
+`mise run verify-parallel` runs `.claude/skills/verify-parallel-conversion/run.sh`: a TLA+
+model of how `convert` orders the pool, the prefetch threads, and the staging folder, and
+Hypothesis checks that `--jobs N` publishes what `--jobs 1` publishes. Run it before merging a
+change to any file in the coverage list of that skill's `SKILL.md` (`convert.py`, `run.py`,
+`output.py`, `analyze/engine.py`, `analyze/layout.py`, `analyze/pageplan.py`,
+`analyze/prefetch.py`, `extract/parallel.py`, `extract/pagecontent.py`, `extract/tags.py`,
+`extract/links.py`, `render/pages.py`). It needs mise for Java, and it downloads
+`tla2tools.jar` to `~/.cache/reflow/tla/` the first time.
 
-### After all the merges
-1. `cd web && bun run docs:build` to rebuild all 19 documents. It uses an atomic swap, so it's safe; with 4E merged it gains `--parallel 2`.
-2. Restart the dev server. Find the PID with `ss -ltnp | grep 3000`; don't use `pkill -f`, because it matches its own shell. Then run `nohup bun run dev > .dev-bg.log 2>&1 &`.
-3. Run pytest, page checks, and web `bun run typecheck`, `bun run lint` and `bun run build`. Then do a browser smoke test: `/`, `/review`, `/docs/<slug>`, `/inspect/<slug>?page=N`, and the view toggle.
-4. Remove the merged worktrees and branches. Leave the six older worktrees from other sessions alone: `agent-a196…`, `a33d…`, `a5d7…`, `ac26…`, `ac35…`, `af94…`.
-5. Write the final status into this file, then stop so the user can review the whole app.
+The `verify-reflow-web` skill in `.claude/skills/` drives the web app in headless Chromium for
+screenshots and DOM proof of a viewer change.
 
-## Known open issues (not scheduled)
-- Fillable PDF form fields (AcroForm) aren't supported; this is a large project.
-- Full RTL reading order: this is beyond `dir`.
-- Scanned and OCR quality.
-- Smaller defects:
-  - p17 p65 worksheet; resnet p7 Table 6 (hybrid does better); naca p4.
-  - budget Employment Summary; running heads read as table rows.
-  - NASA Spinoff and BLS were skipped from the corpus.
-- The decorative logo is flagged as needing alt text, and the NASA Venn diagram is split into tiles. Some false-positive headings remain in the corpus.
-- The maricopa manifest is 211KB raw, against a 200KB budget.
-- Mobile height calibration for the honest scrollbar estimates.
-- The bar-chart risk of the "single straight stroke counts as a rule" change (`7231e6e`); watch it during 4B.
-- 20 page-check xfails are still open: see `uv run python tests/pages/report.py`.
+## The caches
 
-## Reference
-- **Conservation**:
-  - Run `uv run python docs/handoff/tools/conserve.py <pdf> <outdir>` for letters and digits per page, source vs output nodes.
-  - Always compare against main's output for the same document. `tools/compare.py` diffs two output folders.
-- **Page checks**:
-  - Run `uv run pytest -m pages [-k doc]`, or `uv run python tests/pages/report.py` for the table.
-  - The specs are in `tests/pages/specs/*.json`; keep their hand formatting.
-  - The cache is `.pytest_cache/reflow-page-checks`.
-- **Converting into scratch**: `uv run reflow convert <pdf> -o <dir> --no-page-images`. Budget (1,298 pages, about 8 min serial) and maricopa (2,616 pages) should run in the background.
-- **Corpus**: `samples/corpus/*.pdf` (12 files). The selection rationale is in `corpus-proposal.md`; the sources are in `samples/README.md` and `web/src/docs.ts` (19 docs).
-- **Web design spec**: the site layout by Opus, all 6 packages implemented, is in `design/spec.md` and `design/packages/`.
-- **Disk**: `/tmp` is a 16G tmpfs and filled once. Delete agent scratch outputs when they're done.
-- **Headless screenshots**: the Chrome extension's screenshots hang often. Use `/usr/bin/chromium --headless=new --screenshot --virtual-time-budget=…` against a warm dev server, or puppeteer-core.
+The page-check harness keeps three caches in the main checkout's `.pytest_cache/`, shared by
+every worktree. Don't delete them.
+
+- `reflow-page-checks/<doc>/<key>/`: whole conversions, keyed by a hash of `src/reflow`, the
+  PDF, and OCR availability. Each keeps `page-checks-timing.json`, which the scorecard reads.
+  The last 8 per document are kept, across branches.
+- `reflow-page-checks-quick/`: the quick-mode conversions of excerpts.
+- `reflow-page-checks-stages/`: the stage cache (`reflow.stagecache`). It holds ingest, OCR,
+  extraction, and the pdfplumber page parses, each keyed by the PDF and a hash of only the
+  modules that stage imports. Editing analysis or render code then reruns only analysis and
+  render. Only the harness turns it on (`Options.stage_cache`). The CLI never does.
+
+`REFLOW_PAGE_CHECKS_CACHE` moves all three. `--reconvert` on `report.py` converts the selected
+documents again.
+
+## Where things live
+
+| Path | What it holds |
+| --- | --- |
+| `src/reflow/convert.py` | The order of the passes, `Summary`, and `convert_many` |
+| `src/reflow/run.py` | `Options` (validated once), `Workers` (the pool and the pdfium lock), `Run` |
+| `src/reflow/ingest/` | The source pass: original, working copy, page info, OCR |
+| `src/reflow/extract/` | Text, drawings, tables, form fields, tags, links, the pool's page chunks |
+| `src/reflow/analyze/` | The engines, the layout stages, evidence, structure, assist, figures, review |
+| `src/reflow/output.py` | Output names, the staging folder, and `publish` |
+| `src/reflow/render/` | HTML chunks, page images, language, sidecars |
+| `src/reflow/checks/` | `reflow audit` (SRC-* checks) and `reflow doctor` |
+| `tests/` | Unit tests. `tests/pages/` holds the page checks, `report.py`, and the specs |
+| `web/` | The Next.js app. `web/scripts/` holds `build-docs.ts` and `a11y-check.ts` |
+| `scripts/` | Benchmarks and evaluations: conversion speed, tag reads, the assist evaluations |
+| `samples/` | The sample PDFs, described in `samples/README.md` |
+| `docs/assist.md` | The opt-in AI assist and what it sends |
+| `docs/perf/` | Performance measurements (#47) |
+| `docs/handoff/design/` | The phase-next design (`next/design.md`) and plan (`next/units.md`) |
+| `docs/handoff/tools/` | `conserve.py` (letters and digits per page, source against output) and `compare.py` (diff two outputs) |
+| `.claude/skills/` | `verify-parallel-conversion` and `verify-reflow-web` |
+
+`samples/docaccess` and `samples/azblue/site` are gitignored. A fresh worktree reads them,
+and the conversion caches, from the main checkout, so there is nothing to copy.
+
+To rebuild the documents the web app shows, run `cd web && bun run docs:build`. It converts
+every sample with one `reflow convert-many` process into `web/.reflow/`, and copies the public
+files to `web/public/docs/`. Never edit `web/public/docs` by hand.
