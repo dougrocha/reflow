@@ -480,13 +480,15 @@ def _chars(page: pdfium.PdfPage, glyphs: _GlyphNames | None = None,
     has_map_error = pdfium_c.FPDFText_HasUnicodeMapError
     is_hyphen = pdfium_c.FPDFText_IsHyphen
     get_box = pdfium_c.FPDFText_GetLooseCharBox
-    void_p, cast = ctypes.c_void_p, ctypes.cast
+    addressof = ctypes.addressof
+
+    upright = rotation % 360 == 0  # displayed() returns the box as it is
 
     def box_of(i: int) -> BBox:
         if not get_box(textpage, i, rect):
             raise pdfium.PdfiumError("Failed to get charbox.")
-        return displayed((rect.left - left, top_edge - rect.top, rect.right - left,
-                          top_edge - rect.bottom), width, height, rotation)
+        box = (rect.left - left, top_edge - rect.top, rect.right - left, top_edge - rect.bottom)
+        return box if upright else displayed(box, width, height, rotation)
 
     def read_run(i: int, obj) -> _Run:
         font, bold, italic = fonts.lookup(textpage, i, matrix, obj)
@@ -545,7 +547,7 @@ def _chars(page: pdfium.PdfPage, glyphs: _GlyphNames | None = None,
             # advance); the second letter continues the first's glyph.
             continues = (letters is None and prev_ch == "f" and ch in "fil"
                          and prev_box is not None and _same_box(box, prev_box))
-            run = cast(obj, void_p).value if obj else None
+            run = addressof(obj.contents) if obj else None  # the object's address
             info = runs.get(run) if run is not None else None
             if info is None:
                 info = read_run(i, obj)
