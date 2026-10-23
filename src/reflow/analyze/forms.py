@@ -4,6 +4,9 @@ checkboxes, and decide where each control goes (a ruled table's cell, or the tex
 The rules, all from geometry because few forms say more than a tooltip:
 - A text field or combo is labelled by the printed text just above it (up to three stacked
   lines, starting within the field's width), else by the text just left of it on its row.
+  A worksheet row prints `entry text, leader dots, line number, box`: the line number ("1a",
+  "10") names the line, not what it asks, so the label is the entry text the line number sits
+  after, with the lines of the entry that wrap above it.
 - A checkbox or radio is labelled by the text just right of it on its row.
 - Checkboxes sharing a name stem, row or stack, and radios sharing a name, form a group;
   the question above or to the left is the legend. Missing names become review facts.
@@ -39,6 +42,14 @@ MAX_LEFT_LABEL = 80  # a longer line to the left is a sentence about the row, no
 BELOW_GAP = 14  # a caption printed under its field sits this close (pt)
 BELOW_OVERLAP = 3  # the caption may start this far inside the field box (a rule drawn as the box edge)
 MAX_ARIA = 160  # a tooltip longer than this is a paragraph, not a name
+ENTRY_GAP = 6.0  # a wrapped entry's lines are at most this far apart
+MAX_ENTRY_LINES = 5
+# A line number printed between an entry's text and its box: the whole line is a short number,
+# optionally with a letter ("1a", "10", "8b") and the "$" that heads the box.
+LINE_NUMBER = re.compile(r"\d{1,3}[a-z]?(?:\s*\$)?")
+# A list marker that starts an entry ("a Qualified tips"): one lower-case letter, then a capital.
+LIST_MARKER = re.compile(r"[a-z]\s+[A-Z0-9$(\u201c\"]")
+SENTENCE_END = (".", ":", "?", "!")
 OPTION_MARKER = re.compile(r"[\uf000-\uf8ff•◦▪▫●○■□‣⁃➢✓◆❖➔⇨]")
 
 
@@ -170,6 +181,17 @@ def _tooltip(text: str) -> str:
     return text
 
 
+def is_line_number(line: Line) -> bool:
+    return bool(LINE_NUMBER.fullmatch(line.text.strip()))
+
+
+def starts_lower(text: str) -> bool:
+    """The text starts in lower case and not with a list marker ("an estimate ..." wraps the line
+    above it; "a Qualified tips" starts an entry)."""
+    text = text.strip()
+    return text[:1].islower() and not LIST_MARKER.match(text)
+
+
 def _is_section_title(line: Line) -> bool:
     """A bold numbered title ("3. PROPERTY IDENTIFICATION INFORMATION") or bold line of
     capitals heads its section, whatever form group sits under it."""
@@ -272,14 +294,39 @@ class _Planner:
 
     def _left(self, w: Widget) -> Claim | None:
         cands = [l for l in self.lines if self._free(l) and self._row(w, l)
-                 and l.x1 <= w.bbox[0] + 1 and w.bbox[0] - l.x1 <= LEFT_GAP]
-        cands = [l for l in cands if not any(
-            v is not w and v.bbox[2] <= w.bbox[0] and v.bbox[2] > l.x1 and
-            v.bbox[1] < l.bottom and v.bbox[3] > l.top for v in self.widgets)]
-        cands = [l for l in cands if len(norm(l.text)) <= MAX_LEFT_LABEL]
+                 and l.x1 <= w.bbox[0] + 1
+                 and not any(v is not w and v.bbox[2] <= w.bbox[0] and v.bbox[2] > l.x1 and
+                             v.bbox[1] < l.bottom and v.bbox[3] > l.top for v in self.widgets)]
+        cands.sort(key=lambda l: -l.x1)
+        numbers = 0
+        while numbers < len(cands) and is_line_number(cands[numbers]):
+            numbers += 1
+        if numbers and numbers < len(cands):
+            # Entry text, then its line number(s), then the box: the leader dots between them
+            # may run any length, so the text need not be near the box.
+            return Claim(self._entry(cands[numbers]), "left")
+        cands = [l for l in cands if w.bbox[0] - l.x1 <= LEFT_GAP
+                 and len(norm(l.text)) <= MAX_LEFT_LABEL]
         if not cands:
             return None
-        return Claim([max(cands, key=lambda l: l.x1)], "left")
+        return Claim([cands[0]], "left")
+
+    def _entry(self, last: Line) -> list[Line]:
+        """The lines of the entry that ends with `last`, top first: `last` continues the line
+        above it when it starts in lower case or that line does not end a sentence."""
+        stack = [last]
+        while len(stack) < MAX_ENTRY_LINES:
+            top = stack[0]
+            above = [l for l in self.lines if self._free(l) and l not in stack
+                     and not is_line_number(l) and 0 <= top.top - l.bottom <= ENTRY_GAP
+                     and l.x0 <= top.x0 + 3 and l.x1 > top.x0]
+            if not above:
+                break
+            nearest = max(above, key=lambda l: l.bottom)
+            if not (starts_lower(top.text) or not norm(nearest.text).endswith(SENTENCE_END)):
+                break
+            stack.insert(0, nearest)
+        return stack
 
     def _right(self, w: Widget) -> Claim | None:
         if w.index in self.option_labels:

@@ -208,6 +208,7 @@ class FormResult:
     rules: Score
     assist: Score | None   # None: no cached answers for this model
     stats: dict = field(default_factory=dict)
+    real: bool = False     # a physical scan of paper, not a render of a born-digital PDF
 
 
 def _read(out: Path) -> Document:
@@ -245,7 +246,7 @@ def evaluate(labels_path: Path = LABELS, cache_path: Path = CACHE, model: str = 
                 doc = _read(out)
                 assist = score(labels, found_fields(doc))
                 stats = {k: doc.meta[k] for k in ("scan_fields", "label_assist") if k in doc.meta}
-            results.append(FormResult(form, labels, rules, assist, stats))
+            results.append(FormResult(form, labels, rules, assist, stats, bool(entry.get("real"))))
     return results
 
 
@@ -350,9 +351,10 @@ def report(results: list[FormResult], model: str) -> str:
         for r, s in sel:
             out.append(summary_line(r.form, name, s) if s else
                        f"{r.form:10} {name:7} not measured (no cached answers for {model})")
-        have = [s for _, s in sel if s]
-        if len(sel) > 1 and have:
-            out.append(summary_line("ALL", name, merge(have)))
+        for label, real in (("ALL", False), ("REAL", True)):
+            have = [s for r, s in sel if s and r.real == real]
+            if have and (real or sum(not r.real for r in results) > 1):
+                out.append(summary_line(label, name, merge(have)))
     for r in results:
         for name, pick in modes:
             if pick(r):

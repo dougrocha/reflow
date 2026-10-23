@@ -400,3 +400,53 @@ def test_a_bold_caps_title_whose_box_glyph_overlaps_the_field_above_still_names_
                Widget(1, 2, "checkbox", (36.7, 569.2, 44, 577.4), name="b")]
     [group] = [n for n in _plan(widgets, lines).flow if n.role == Role.GROUP]
     assert group.attrs["aria"] == "PROPERTY TYPE"  # the heading stays in the page; the legend names the group
+
+
+# -- worksheet rows: entry text, leader dots, line number, box ---------------------------------
+
+
+def _worksheet_row(entry_lines, number, top=100.0, box=(504, 0, 576, 0)):
+    """The lines of one worksheet entry (wrapping, top to bottom), the line number printed
+    beside the last of them, and the answer box on that row."""
+    lines = [_line(text, (65 if i == 0 else 80, top + 11 * i, 400, top + 11 * i + 10))
+             for i, text in enumerate(entry_lines)]
+    last = lines[-1].bbox
+    lines.append(_line(number, (489, last[1], 498, last[3])))
+    return lines, Widget(1, 0, "text", (box[0], last[1] - 1, box[2], last[3] + 1))
+
+
+def test_a_line_number_beside_the_box_is_not_the_caption_of_a_worksheet_row():
+    lines, widget = _worksheet_row(["Add lines 3a and 3b. Enter the result here"], "4")
+    [node] = _plan([widget], lines).flow
+    assert node.text == "Add lines 3a and 3b. Enter the result here"
+    assert node.attrs["label"] == "printed"
+
+
+def test_a_worksheet_row_is_named_by_the_whole_wrapped_entry():
+    lines, widget = _worksheet_row(
+        ["a Qualified tips. If your total income is less than $150,000, enter",
+         "an estimate of your qualified tips up to $25,000"], "1a")
+    [node] = _plan([widget], lines).flow
+    assert node.text == ("a Qualified tips. If your total income is less than $150,000, enter "
+                         "an estimate of your qualified tips up to $25,000")
+
+
+def test_a_wrapped_entry_stops_at_the_sentence_that_ends_before_it():
+    before = _line("Seniors age 65 or older. If your income is under $75,000:", (65, 89, 400, 99))
+    lines, widget = _worksheet_row(["a Enter $6,000 if you are age 65 or older"], "3a")
+    [node] = _plan([widget], [before, *lines]).flow
+    assert node.text == "a Enter $6,000 if you are age 65 or older"
+    assert node.text.count("Seniors") == 0
+
+
+def test_a_lone_line_number_stays_the_caption_when_no_text_precedes_it():
+    widget = Widget(1, 0, "text", (504, 100, 576, 112))
+    [node] = _plan([widget], [_line("1a", (489, 101, 498, 111))]).flow
+    assert node.text == "1a"
+
+
+def test_a_number_that_is_part_of_the_text_is_not_a_line_number():
+    label = _line("Line 4", (440, 101, 480, 111))
+    widget = Widget(1, 0, "text", (484, 100, 576, 112))
+    [node] = _plan([widget], [label]).flow
+    assert node.text == "Line 4"
