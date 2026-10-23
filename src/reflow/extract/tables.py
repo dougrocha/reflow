@@ -28,6 +28,7 @@ import pypdfium2 as pdfium
 
 from reflow.analyze import geometry
 from reflow.extract import Drawing, Line, pagecontent
+from reflow.extract.grid import find_ruled_tables
 from reflow.leaders import is_contents_entry
 from reflow.model import BBox
 
@@ -1771,7 +1772,7 @@ def find_tables(path: Path, pages: Iterable[int],
             try:
                 if contents is not None:
                     contents[n] = pagecontent.PageContent.from_page(page, words=bool(page.page_obj.annots))
-                for table in page.find_tables():
+                for table in find_ruled_tables(page):
                     complete = _complete_open_sides(page, table)
                     if complete is not table:
                         if text_pdf is None:
@@ -1843,7 +1844,7 @@ def _complete_open_sides(page, table):
         left = min(e["x0"] for e in group)
         right = max(e["x1"] for e in group)
         crop = page.crop((left, top, right, bottom))
-        candidates = crop.find_tables({"explicit_vertical_lines": [left, right]})
+        candidates = find_ruled_tables(crop, {"explicit_vertical_lines": [left, right]})
         for candidate in candidates:
             if all(abs(a - b) <= 1 for a, b in
                    zip(candidate.bbox, (left, top, right, bottom))) \
