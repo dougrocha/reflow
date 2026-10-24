@@ -1,21 +1,178 @@
 # Issue 47: p17's tag read, extract and scaling
 
-p17 is 142 tagged pages. Issue 47 set three targets for it. The work went in two rounds:
+p17 is 142 tagged pages. Issue 47 set three targets for it. The work went in three rounds:
 
 1. **The tag tree.** This round sped up the tag read and the link parse.
 2. **Extract and scaling.** This round made `extract_chunk` cheaper and split the pool's work by
    content size.
+3. **The parent.** This round cut the serial Python that the parent runs while the pool waits or
+   works behind it.
 
-The tag-read target and the extract target are met. The scaling target is not, and the
-second round explains why it pulls against the extract target.
+All three targets are met after round 3. The scaling target is met by 2% to 3%, and round 3 also
+shows what limits `-j 8` from here (see "What limits `-j 8` now").
 
 ## Targets
 
-| target (issue 47) | main before round 1 | main before round 2 (b3bd327) | after round 2 | met |
-|---|---|---|---|---|
-| `read_tags(p17)` under 20 s | 22.9 s | 13.7 s | 13.7 s | yes |
-| p17 extract at `-j 1` under 15 s | 20.2 s | 19.6 s | 14.95 s (14.15 s on an idle machine) | yes, narrowly |
-| speed-up 4.8x at `-j 8` | 3.67x | 3.91x | 4.37x (4.58x on an idle machine) | no |
+| target (issue 47) | main before round 1 | main before round 2 (b3bd327) | after round 2 | main before round 3 (0dc1f03) | after round 3 | met |
+|---|---|---|---|---|---|---|
+| `read_tags(p17)` under 20 s | 22.9 s | 13.7 s | 13.7 s | 13.6 s | 13.4 s | yes |
+| p17 extract at `-j 1` under 15 s | 20.2 s | 19.6 s | 14.95 s (14.15 s on an idle machine) | 14.18 s | 14.16 s | yes |
+| speed-up 4.8x at `-j 8` | 3.67x | 3.91x | 4.37x (4.58x on an idle machine) | 4.64x to 4.74x | 4.91x to 4.94x | yes |
+
+The round 3 columns are `parent-raw/final-*.txt`, `read-tags-cold.txt`:
+
+| | main (0dc1f03) | branch | change |
+|---|---|---|---|
+| `-j 1` wall, 5 runs, load 1.0 to 6.3 (1.0 to 1.9 after the first pair) | 58.26 (58.21 to 59.19) | 56.76 (56.68 to 56.78) | -1.50 s, branch faster in 5 of 5 pairs |
+| `-j 8` wall, 7 runs, load 4.2 to 6.9 | 12.55 (11.86 to 14.24) | 11.57 (11.54 to 12.08) | -0.98 s, faster in 7 of 7 pairs |
+| `-j 8` wall, 7 runs, load 0.9 to 6.0 (a second set) | 12.30 (11.97 to 12.50) | 11.48 (11.02 to 11.61) | -0.82 s, faster in 7 of 7 pairs |
+| speed-up, `-j 1` over `-j 8` | 4.64x (4.74x with the second set) | 4.91x (4.94x) | |
+
+The `-j 1` runs and the first `-j 8` set ran back to back. A burst of other agents' tests started
+during the `-j 8` runs, so the `-j 8` loads are higher than the `-j 1` ones; the two sides of each
+pair share the load.
+
+## Round 3: the parent
+
+Branch `perf/issue-47-parent`. The base is main at 0dc1f03. The raw runs are in `parent-raw/` and the
+scripts in `parent-tools/`, next to round 2's `extract-tools/`. The runs use p17 on the same
+16-thread (8-core) i7-11700K as the other rounds, shared with other agents. The load average is in
+each raw file. During most of this round it was 4 to 9, and in a few runs 20 or more, because other
+agents ran test suites. The sides of every comparison alternate, but a wall time moves by up to a
+second between runs at that load, and a lever of 0.3 s does not show in it. So each lever below is
+judged on the time of the pass it changes (`bench_conversion.py` reports them) or on a
+best-of-12 micro-timing (`parent-tools/micro_parent.py`), and the wall pairs are listed as they came.
+
+### Where the parent's time goes
+
+`parent-raw/pyspy-parent-j8.raw` (py-spy, 200 Hz, `-j 8`, p17) and the event trace in
+`parent-raw/trace-j8.txt`. The parent's main thread was active for 8.3 s of a 13.5 s run; the rest it
+waited for the pool. `parent-tools/agg_raw.py`, `tree.py` and `callers.py` read the profile. The
+top, as seconds of the main thread:
+
+| item | time |
+|---|---|
+| evidence pass (`witness`) | 2.85: the tag tree's build in `read_tags` 1.25 (`summary` of each element 0.70), `fuse` 0.57 (`match_claims` 0.46), `tag_headings` 0.21, links 0.39 |
+| layout | 1.9: `_page_nodes` (the heading decision of every block) 1.1, `_prepare` 0.45 (`artifact_reasons`) |
+| publish | 1.2: `render_html` 0.67 (page HTML 0.38, the language of the document 0.29), `to_json` 0.24 |
+| order check | 0.91: `tag_blocks` 0.47, `compare_page` 0.41 |
+| `normalize` | 0.49 (qpdf's save, linearized) |
+| structure, describe, `review.queue` | 0.28, 0.28, 0.29 |
+
+By self time the top was `geometry.area` 0.65 s, `Block._cached` 0.51 s and pikepdf's `save` 0.47 s.
+The geometry helpers (`area`, `overlap`, `union`, `share`, `iou`) were called from the order check,
+`fuse`, the tag build and the layout.
+
+The trace shows which of these cost wall time. At `-j 8` the parent's serial work is:
+
+- `ingest.prepare` 0 to 0.99 s, with the pool idle until 0.57 s;
+- the parent's `_prepare` (the artifact search) from 4.41 to 4.89 s, with the pool idle;
+- the stitching from 6.16 to 7.30 s. It runs beside the pool's parse, which ends at 7.78 s, so a
+  faster stitching only lengthens the wait that follows (0.5 s). It is not a lever;
+- everything from `prefetch.finish` on, 7.84 to 13.47 s: the evidence pass, the order check,
+  structure, describe, publish. All parent, 5.6 s. The pool renders the page images beside it.
+
+So the levers went at `_prepare` and at the passes after the parse. Cutting a parent pass lowers
+`-j 1` by the same amount, wherever it sits.
+
+### Result
+
+Each lever is one commit. The wall pairs are the branch against the commit before it, `-j 8`,
+7 runs unless noted.
+
+1. **`6aa3bfd` geometry without temporary boxes.** `overlap`, `share`, `iou` and `union` are written
+   out; `union` is one pass with no list. `area(intersection(a, b))` built a box for every
+   overlap. `tests/test_geometry.py` checks all four against their definitions on random boxes,
+   some inverted.
+   - against main, load 0.7 to 6.4: `witness` 2.72 s to 2.49 s, `read_tags` 1.19 s to 0.95 s;
+   - wall faster in 5 of 7 pairs, median pair -0.25 s.
+2. **`8ebff32` the order check.** `tag_blocks` tests `len(parts[i]) > 1` before the geometry, and
+   only against the siblings that hold several blocks. `_match` measures the block's area once.
+   - `order_evidence.apply` 1.19 s to 0.60 s (7 runs, load 5 to 8) and 1.08 s to 0.77 s (9 runs,
+     load 5 to 9);
+   - wall faster in 4 of 7 pairs and in 5 of 9 (noise).
+3. **`dffd520` `match_claims`.** One overlap and two areas per node and claim, for the two shares and
+   the IoU. `tests/test_fuse.py` checks the pairs, scores and order against `share` and `iou`.
+   - wall faster in 6 of 7 pairs, median -0.17 s; `witness` 2.13 s to 2.03 s.
+4. **`4821fa9` a tag piece in one pass.** `_piece` joins the chars, spaces them and takes the union
+   of their boxes in one loop (`_spaced` written out); `summary` takes the only piece's box; `_build`
+   makes its box tuple without a generator.
+   - micro, best of 12: `read_tags` 0.546 s to 0.416 s (`micro-parent.txt`);
+   - bench: `read_tags` 1.02 s to 0.77 s, wall faster in 5 of 7 pairs, median -0.15 s.
+5. **`42d0c72` `TagWitness.claims` once per page.** The heading pass, the body-line pass and `fuse`
+   each built the same claims. Nothing changes a claim or its list.
+   - micro: the three asks on all 142 pages, 0.123 s to 0.042 s.
+6. **`70c01ab` `_match` skips the witness blocks that do not overlap the block.** A share of at
+   least `MATCH_SHARE` (0.5) needs an overlap. `tests/test_order_evidence.py` checks it against the
+   rule written with `geometry.overlap`, on random blocks.
+   - `order_evidence.apply` 0.85 s to 0.52 s (`lever6-match-skip-j8.txt`); wall faster in 4 of 7 pairs.
+7. **`facc21a` the margin-line searches.** `_is_text_block` and `_shares_row` read a line's box once
+   instead of through four properties per other line. They run in the parent's `_prepare`, while the
+   pool is idle.
+   - micro: `_prepare` up to the offsets (body size, artifact search, legend) 0.366 s to 0.218 s.
+8. **`ddc0734` `resolve_language` remembers its last answer.** `review.queue` and `render_html` ask
+   about the same text. The answer is kept with the texts and the declared language it came from,
+   and used only when both are equal. Both asks are after the page images, in the parent.
+   - on p17's `document.json`: 96 ms for the first ask, 4 ms for the second.
+
+All eight together, `-j 8`, against main: `witness` 2.83 s to 1.80 s, `order_evidence.apply` 0.99 s to
+0.55 s, `read_tags` 1.25 s to 0.76 s. At `-j 1`: `witness` 10.99 s to 10.35 s, `order_evidence.apply`
+0.83 s to 0.35 s, `publish` 23.88 s to 23.63 s (the geometry).
+
+### What limits `-j 8` now
+
+At `-j 8` the parent now reaches `describe` before the pool has finished the page images. An event
+trace of the branch with levers 1 to 7 (`trace-j8-levers1-7.txt`, load 2): the page images run from
+6.5 to 10.6 s, 28.9 CPU-s on eight workers, and `describe` starts at 9.7 s. The figure crops queue
+behind the images, so `describe` waits. It shows in the passes: `enrich.describe` grows from 0.28 s
+to 0.74 s and `structure.finish` from 0.31 s to 0.57 s (the workers render beside it and share its
+core). The wall is about the end of the page images plus 1.2 s: the crops, the page-integrity pass,
+`review.queue` and publish, which are all parent.
+
+So a cut in a parent pass before `describe` shows in `-j 1` and not in `-j 8` any more. It still
+raises the ratio, because `-j 1` falls by all of it. A cut in the pool's work (extract, the parse, the
+images) lowers the ratio, as round 2 found: `-j 1` falls by all of it and `-j 8` by an eighth.
+
+### Output
+
+- `conversions-lever1.txt`, `conversions-levers2-7.txt` and `conversions-final.txt` compare whole
+  conversions at `-j 1` and `-j 8` against main with `scripts/compare_conversions.py` and
+  `diff -rq -x working.pdf`. The first is lever 1, the second levers 1 to 7, the third all eight.
+  `parent-tools/check_output.sh` runs it on the twelve documents of round 1. Every document is
+  identical in all three.
+- `mise run verify-parallel` and `mise run verify-parallel selftest` pass. The levers touch
+  `match_claims`, `_piece` and `summary`, `_build` and `TagWitness.claims`, none of which is in the
+  coverage record (`_build` is called by `read_tags`, and only the way it makes its box tuple
+  changed), and no schedule: no pool task, thread or wait changed. The model and the real-code
+  checks are unchanged. The sync commit in the skill moved to `ddc0734`.
+- The fast suite (1405 passed) and `-m pages --quick` (631 passed) pass.
+
+### Tried and not kept
+
+- **The tag pieces made in the pool's parse** (`dropped-pieces-in-parse-j8.txt`). `PageReader.get`
+  took a `pieces` hint and `from_page` made each MCID's piece in the worker. `read_tags` fell from
+  0.66 s to 0.52 s, but the parent's wait on the parse (`prefetch.finish`) rose from 0.21 s to
+  0.51 s: the parse is the pool's critical item, and the 0.7 CPU-s moved onto it cost more than they
+  saved. Wall slower in 6 of 7 pairs; median wall 12.92 s to 13.39 s.
+- **Smaller page-image batches** (`dropped-render-batches-j8.txt`). Three and two pages per batch
+  instead of five. The two last runs fell in a load of 26 and are void. Of the first five, three
+  pages was -0.09 s (median) and two pages +0.59 s. A schedule simulation from the trace's batch
+  times (five pages 11.55 s, one page 11.3 s with no per-batch cost, 11.55 s with the 14 ms that
+  opening the PDF costs) says there is nothing to gain.
+- **Not built:**
+  - *Starting the page images behind the parse, not after the build.* The simulation gives 0.14 s,
+    and the model's order of `ImgStart` would change.
+  - *A first wave of the parse in the gap while the parent runs `_prepare`.* At most 0.4 s of pool
+    time, with the reader's one-caller rule and the model to rework. The pool's queue is first in,
+    first out, so a task that is too long delays the planning behind it.
+  - *Crops queued ahead of the page images.* The figure list is not final until `structure.finish`.
+  - *Warming the pool during `normalize`.* The first task starts 0.15 s after the first submit;
+    round 2 measured 0.11 s and no change in the wall.
+  - *The heading decision's per-block scans (`_has_row_twin`, `_is_title_note`) and
+    `Block._cached`'s key.* They sit behind the parse at `-j 8` (the stitching), and the key is
+    what lets a pass replace a line; a cheaper key would change that rule.
+  - *`linkify`'s regex and `second_block_language`.* About 0.1 s each in the profile, and no
+    exact way to skip the work.
 
 ## Round 2: extract and scaling
 
