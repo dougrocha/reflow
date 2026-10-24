@@ -603,9 +603,37 @@ def _shell_contains(values, shell: Node) -> None:
             _fail(f"text not in the document shell: {s!r}")
 
 
+def _doc_lang(value, shell: Node) -> None:
+    """The document's `<html lang>` is this tag, exactly."""
+    html = next((n for n in [shell, *shell.walk()] if n.tag == "html"), None)
+    got = html.attrs.get("lang") if html else None
+    if got != value:
+        _fail(f"<html lang> is {got!r}, expected {value!r}")
+
+
+def _block_lang(values, pg, pdf_text):
+    """Each entry (a `text` and its `lang`) is a block whose text holds the snippet, with that
+    language set on it or on an element around it, and no other language on the way."""
+    def blocks(node: Node, lang: str | None):
+        for c in node.children:
+            if isinstance(c, Node):
+                here = c.attrs.get("lang", lang)
+                yield c, here
+                yield from blocks(c, here)
+
+    found = [(text_of(n), lang) for n, lang in blocks(pg, None)]
+    for want in values:
+        text = norm(want["text"])
+        langs = {lang for t, lang in found if text in t}
+        if want["lang"] not in langs:
+            _fail(f"no element holding {want['text']!r} is in language {want['lang']!r}; "
+                  f"it is in {sorted(map(str, langs))}")
+
+
 # Checks that read the document shell (index.html) instead of one page.
 SHELL_CHECKS: dict[str, Callable] = {
     "shell_contains": _shell_contains,
+    "doc_lang": _doc_lang,
 }
 
 CHECKS: dict[str, Callable] = {
@@ -636,4 +664,5 @@ CHECKS: dict[str, Callable] = {
     "footnotes": _footnotes,
     "noterefs": _noterefs,
     "links": _links,
+    "block_lang": _block_lang,
 }

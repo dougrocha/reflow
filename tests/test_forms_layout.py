@@ -450,3 +450,54 @@ def test_a_number_that_is_part_of_the_text_is_not_a_line_number():
     widget = Widget(1, 0, "text", (484, 100, 576, 112))
     [node] = _plan([widget], [label]).flow
     assert node.text == "Line 4"
+
+
+# -- printed check boxes: the text layer holds a "■" for each box, the widget is the box ----------
+
+
+def _analysed(widgets, lines, tables=()):
+    from reflow.analyze.layout import analyze
+    nodes = analyze([PageContent(1, 612, 792, list(lines), images=[], widgets=widgets)])
+    return [n for top in nodes for n in top.walk()]
+
+
+def _yes_no_boxes(top, first=0):
+    return [Widget(1, first + i, "checkbox", (x, top + 1, x + 9, top + 11), name=f"q{first}")
+            for i, x in enumerate((495, 524))]
+
+
+def test_a_question_printed_before_its_boxes_stays_in_the_text_and_names_them():
+    # "Have you ...? . . . . ■ Yes ■ No": one text run holds the question, its leader dots and
+    # both options. The options label the boxes; the question must not leave with them.
+    question = "1. Have you been diagnosed with ESRD, or any other kidney disease that may require dialysis?"
+    line = _line(f"{question} . . . . . . . . . . . ■ Yes ■ No", (29, 150, 560, 165))
+    nodes = _analysed(_yes_no_boxes(151), [line])
+    [group] = [n for n in nodes if n.role == Role.GROUP]
+    assert group.text == question  # the group's legend, so the question is still on the page
+    assert [c.text for c in group.children] == ["Yes", "No"]
+    assert "label-missing" not in {f.code for n in nodes for f in n.facts}
+
+
+def test_an_option_row_in_a_table_cell_leaves_no_box_glyph_in_the_cell():
+    table = TableData(1, (30, 130, 570, 170), [["Are you an Arizona resident? ■ Yes ■ No"]],
+                      grid=[[(30, 130, 570, 170)]])
+    line = _line("Are you an Arizona resident? ■ Yes ■ No", (40, 140, 254, 155))
+    boxes = [Widget(1, i, "checkbox", (x, 141, x + 9, 151), name="resident")
+             for i, x in enumerate((196, 225))]
+    plan = _plan(boxes, [line], [table])
+    assert "■" not in plan.tables[0].rows[0][0]
+    assert plan.tables[0].rows[0][0].startswith("Are you an Arizona resident?")
+
+
+def test_the_box_of_the_next_option_is_not_part_of_a_checkbox_label():
+    # The text layer reads "A ■" (A, then the box of D) and "M ■ F": each box takes its own word.
+    a = _line("A ■", (77, 164, 102, 179))
+    gender = _line("M ■ F", (209, 539, 241, 554))
+    boxes = [Widget(1, 0, "checkbox", (65, 166, 74, 178), name="plan"),
+             Widget(1, 1, "checkbox", (93, 166, 102, 178), name="plan"),
+             Widget(1, 2, "checkbox", (196, 541, 206, 553), name="gender"),
+             Widget(1, 3, "checkbox", (222, 541, 232, 553), name="gender")]
+    labels = [n.text for n in _plan(boxes, [a, gender]).flow
+              for n in (n.children or [n])]
+    assert all("■" not in t for t in labels if t)
+    assert "M" in labels and "F" in labels
