@@ -3,7 +3,7 @@
 import { ASK_ANSWER_CHARS, ASK_MAX_EVIDENCE, ASK_QUOTE_CHARS } from "@/lib/ask-contract";
 import type { Passage } from "./corpus";
 import type { Label } from "./prompt";
-import { locateQuote, numbersIn } from "./quote";
+import { asciiDigits, locateQuote, numbersIn } from "./quote";
 
 /** A verified citation. `quote` is the document's slice of `passage.text` at the located offsets,
  *  clipped to ASK_QUOTE_CHARS at a word boundary; the model's own string is never forwarded. */
@@ -77,6 +77,24 @@ function plainAnswer(text: string): string {
 
 type Located = { passage: Passage; span: [number, number] };
 
+const REFERENCE = /\b(?:pages?|pp?\.|sections?|sec\.|§|tables?|figures?|fig\.)\s*(\d+(?:\.\d+)*)\.?/giu;
+
+/** The answer without the references to where the cited passages are: "page N" for a cited page,
+ *  "section N", "table N" or "figure N" for a number in a cited heading trail or lead-in, and a
+ *  cited heading or lead-in quoted whole. Any other reference stays, and its number is checked. */
+function withoutReferences(answer: string, kept: Located[]): string {
+  const pages = new Set(kept.map((k) => String(k.passage.page)));
+  const labels = new Set(kept.flatMap((k) => numbersIn(`${k.passage.trail} ${k.passage.lead}`)));
+  const phrases = kept
+    .flatMap((k) => [...k.passage.trail.split(" > "), k.passage.lead])
+    .map((p) => asciiDigits(p).trim().replace(/\.$/, ""))
+    .filter((p) => /\d/.test(p));
+  let text = asciiDigits(answer);
+  for (const phrase of phrases) text = text.split(phrase).join(" ");
+  return text.replace(REFERENCE, (ref, n: string) =>
+    (/^(?:pages?|pp?\.)/i.test(ref) ? pages.has(n) : labels.has(n)) ? " " : ref);
+}
+
 /**
  * Parse and check a raw reply against what was offered (design section 8), in order:
  *  1. extract the first JSON object and shape-check it by hand; not that shape -> malformed
@@ -85,8 +103,9 @@ type Located = { passage: Passage; span: [number, number] };
  *     text, else in any other offered passage (rebind); else the item is dropped
  *  4. no surviving item -> none/unverified
  *  5. the answer, stripped of control characters, is non-empty and at most ASK_ANSWER_CHARS, else
- *     none/unverified; every number in it (numbersIn) must occur in a surviving passage's text, page,
- *     trail or lead-in, or in the question, else none/unverified
+ *     none/unverified; every number in it (numbersIn), apart from references to where a cited passage
+ *     is (its page, section, table or figure), must occur in a cited passage's text or the question,
+ *     else none/unverified
  *  6. at most ASK_MAX_EVIDENCE picks, de-duplicated by (passage, overlapping span)
  * Pure.
  */
@@ -122,13 +141,11 @@ export function validateReply(raw: string, offered: ReadonlyMap<Label, Passage>,
   const answer = plainAnswer(reply.answer);
   if (kept.length === 0 || answer === "" || answer.length > ASK_ANSWER_CHARS) return { kind: "none", why: "unverified" };
 
-  // A number the reader typed ("in 2025") is not the model's to fabricate, so the answer may repeat it;
-  // so may the page and the heading trail or lead-in of a cited passage, which the prompt shows.
-  const known = new Set([
-    ...kept.flatMap((k) => numbersIn(`${k.passage.text} ${k.passage.page} ${k.passage.trail} ${k.passage.lead}`)),
-    ...numbersIn(question),
-  ]);
-  if (!numbersIn(answer).every((n) => known.has(n))) return { kind: "none", why: "unverified" };
+  // A number the reader typed ("in 2025") is not the model's to fabricate, so the answer may repeat it.
+  // A reference to where a cited passage is ("page 7", "section 3.1", its heading or lead-in word for
+  // word) is not a fact of the answer and is set aside; a bare number must still be in the text.
+  const known = new Set([...kept.flatMap((k) => numbersIn(k.passage.text)), ...numbersIn(question)]);
+  if (!numbersIn(withoutReferences(answer, kept)).every((n) => known.has(n))) return { kind: "none", why: "unverified" };
 
   kept.sort((a, b) => a.passage.order - b.passage.order || a.span[0] - b.span[0]);
   const picks = kept.map((k) => ({ passage: k.passage, quote: clip(k.passage.text, k.span[0], k.span[1]) }));
