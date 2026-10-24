@@ -47,19 +47,29 @@ Fast suite: 1378 passed.
   `docs/ask-runs/`.
 - **E2e:** all 10 browser scenarios pass, plus a table passage. axe finds 0 violations.
   `/view/resnet` first load is +6.1 KB, which puts it 1.0 KB over the 200 KB soft target.
-- **Retrieval:** recall@1 is 22/40 and recall@8 is 35/40, just above the 50% and 85% floors.
+- **Retrieval:** BM25 b is now 0.3 (69b6ff9). Recall over 107 golden questions, in tune, hold, new
+  and confirm sets: @1 61 to 68 and @8 94 to 102. `gemma4:e4b` right answers rose from 88 to 93,
+  and mis-cited fell from 11 to 6.
 - **Model gate:** `gemma4:e4b` validates 38/40, with 32 right and 6 mis-cited, and it refuses all
   5 unanswerable questions, at 0.8 s per question. It stays the default. `gemma4:12b` is 38/40
   with 34 right, at 1.5 s.
 - **maricopa-directory:** 61,626 passages; the index builds in 0.3 s and a question takes 1 ms.
 - **Open:**
-  - Retrieval recall@1 is low. Most mis-citations are fair answers from another passage.
+  - 5 questions miss the top 8 because the question and the document use different words. That
+    needs the embedding seam in `Corpus.retrieve`.
   - Real Windows High Contrast is unchecked.
   - The Anthropic provider has no eval run.
-  - A Next 16.4.0 security-advisory message appeared during `bun run build`. Not checked yet; it
-    is the owner's call.
 - **Lesson:** Agent-tool workers die with the Claude session. Run long work as a T3
   `delegate_task`, and have workers commit and save results to files as they go.
+
+### Dependencies: updated (399c855)
+
+- **Web:** Next 16.4.3, React 19.3.1, `@types/node` 24 and `cn` 0.5, plus minor updates.
+- **Python:** docling 2.142, pikepdf 10.17, pillow 13 and transformers 5.20.
+- **Held back:**
+  - TypeScript 7, which breaks ESLint: eslint-config-next needs the TS JS API;
+  - ESLint 10: the jsx-a11y, react and import plugins declare only up to ESLint 9.
+- The page-check cache key now includes the conversion's package versions.
 
 ## Gotchas
 
