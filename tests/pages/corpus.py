@@ -1,7 +1,9 @@
-"""Sample documents, conversions cached by code, PDF and OCR availability, and page-check specs.
+"""Sample documents, conversions cached by code, packages, PDF and OCR availability, and page-check
+specs.
 
-A conversion is reused while src/reflow, the PDF and OCR availability are unchanged. The cache lives
-under .pytest_cache/reflow-page-checks/<slug>/<hash>/ in the main checkout, shared by every worktree.
+A conversion is reused while src/reflow, the conversion's package versions, the PDF and OCR
+availability are unchanged. The cache lives under .pytest_cache/reflow-page-checks/<slug>/<hash>/
+in the main checkout, shared by every worktree.
 
 Quick mode (`pytest -m pages --quick`, or REFLOW_PAGE_CHECKS_QUICK=1) converts only the pages the
 selected tests need, with QUICK_CONTEXT pages either side plus a spread of pages for the font
@@ -14,6 +16,7 @@ from __future__ import annotations
 
 import atexit
 import hashlib
+import importlib.metadata
 import json
 import os
 import shutil
@@ -170,6 +173,22 @@ def source_text(slug: str, page: int) -> str:
 _code_hash: str | None = None
 
 
+# The installed packages the conversion runs, so a dependency upgrade converts again.
+CONVERSION_PACKAGES = ("pypdfium2", "pikepdf", "pillow", "pdfplumber", "pdfminer.six", "jinja2",
+                       "ocrmypdf", "docling", "docling-core", "docling-parse", "docling-ibm-models",
+                       "torch", "transformers")
+
+
+def package_versions() -> str:
+    out = []
+    for name in CONVERSION_PACKAGES:
+        try:
+            out.append(f"{name}={importlib.metadata.version(name)}")
+        except importlib.metadata.PackageNotFoundError:
+            out.append(f"{name}=absent")
+    return ";".join(out)
+
+
 def code_hash() -> str:
     """Hash of every file under src/reflow (code, rendering templates and viewer assets),
     computed once per process. Bytecode caches are skipped: they change on every run."""
@@ -304,6 +323,7 @@ class Corpus:
 
     def _key(self, slug: str) -> str:
         h = hashlib.sha256(code_hash().encode())
+        h.update(package_versions().encode())
         h.update(source(slug).read_bytes())
         h.update(b"ocr" if make_runner("auto") is not None else b"no-ocr")
         if pages := self._pages.get(slug):
