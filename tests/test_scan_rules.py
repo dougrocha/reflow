@@ -19,8 +19,8 @@ S = sr.SCALE
 class Page:
     """A white US Letter page at the rules' resolution, drawn in points."""
 
-    def __init__(self):
-        self.image = Image.new("L", (round(612 * S), round(792 * S)), 255)
+    def __init__(self, paper=255):
+        self.image = Image.new("L", (round(612 * S), round(792 * S)), paper)
         self.draw = ImageDraw.Draw(self.image)
         self.lines: list[Line] = []
 
@@ -37,6 +37,14 @@ class Page:
                 self.hline(x, x + dash, y)
             x += dash + gap
             i += 1
+
+    def dotted(self, x0, x1, y, pitch=5.3, gray=185, size=1.4):
+        """A dotted rule: a row of small specks, pale on grey paper (a scan of a faint print)."""
+        x = x0
+        while x + size <= x1:
+            self.draw.rectangle([round(x * S), round(y * S), round((x + size) * S),
+                                 round((y + size) * S)], fill=gray)
+            x += pitch
 
     def vline(self, x, y0, y1, gray=0):
         x = round(x * S)
@@ -214,6 +222,36 @@ def test_a_dashed_rule_is_not_made_of_text():
     page.text("a line of ordinary words, set in small type that has no rule under it", 72, 300,
               x1=380)
     assert page.propose() == []
+
+
+def test_a_faint_dotted_rule_is_one_underline():
+    page = Page(paper=205)   # grey paper, dots no darker than 185: under every ink threshold
+    page.text("(Last name)", 100, 206, x1=150)
+    page.dotted(100, 300, 202)
+    page.text("(First name)", 100, 406, x1=156)
+    page.dotted(100, 300, 402)
+    last, first = only(page.propose(), Shape.UNDERLINE)
+    assert near(last.bbox, (100, 191, 300, 203), tol=3) and last.certain
+    assert near(first.bbox, (100, 391, 300, 403), tol=3) and first.certain
+
+
+def test_paper_grain_and_a_few_dots_are_no_underline():
+    page = Page(paper=205)
+    for i in range(0, 400, 7):                      # grain: specks scattered over the paper
+        page.draw.point((round((72 + (i * 37) % 300) * S), round((300 + (i * 53) % 90) * S)), fill=195)
+    page.dotted(100, 125, 202)                      # five dots: a short ellipsis, not a rule
+    assert page.propose() == []
+
+
+def test_the_leader_dots_before_a_checkbox_are_no_underline():
+    page = Page(paper=205)
+    page.text("Never attended school", 72, 190)
+    page.dotted(168, 232, 197)
+    page.box(236, 188, 247, 199)
+    page.text("Kindergarten", 72, 215)
+    page.dotted(130, 232, 222)
+    page.box(236, 213, 247, 224)
+    assert only(page.propose(), Shape.UNDERLINE) == []
 
 
 def test_a_caption_printed_on_the_rule_starts_the_space_after_it():
