@@ -1,73 +1,63 @@
 # Checkpoint 2026-10-23
 
-## Sol verification after token exhaustion
+## Resume tomorrow
 
-The earlier status below is historical. Live inspection after the provider switch confirmed:
+This is the current handoff. The owner stopped work for the night. Do not resume implementation, reviews, merges, or servers until asked.
 
-- Main is clean at `3085e42` before this handoff update. All five branch HEADs still match the table below. No branches were merged.
-- The builds and azblue Claude workers failed when usage ran out. They are not still running. The earlier Sol re-reviews were interrupted, so neither branch has a completed re-review approval.
-- The builds worktree `/home/doug/.t3/worktrees/reflow/t3-274a9db0` contains unfinished changes in `web/src/lib/builds/proc.ts` and `record.ts`.
-- The azblue worktree `/home/doug/.t3/worktrees/reflow/t3-ccc1ed32` contains unfinished changes in `src/reflow/analyze/forms.py`, `tests/pages/corpus.py`, and `tests/test_forms_layout.py`.
-- Those changes are preserved in their worktrees and backed up as `reviews-2026-10-23/builds-interrupted.patch` and `azblue-interrupted.patch`. These patches are recovery copies, not approved changes. Do not apply them over the existing dirty worktrees.
-- No process is listening on port 3000 or 11435. No `next dev` or `ollama serve` process was found. The server is stopped; leave it stopped as requested by the owner.
-- GitHub still has two open issues, #79 and #72, and no open PRs. Do not close either issue based on this handoff audit.
+Main was pushed at `fb1640c` before this documentation correction. No feature branches have merged since the earlier handoff. GitHub has two open issues, #79 and #72, and no open PRs, as checked during this handoff.
 
-Three fresh `gpt-6.1-sol` reviews at xhigh are running: builds partial-work audit, scan/azblue audit, and Ollama/accordion re-review. Their durable reports will be added to this directory. Approval remains pending until those reports finish. This verification pass does not merge branches or restart the server.
+The dev server and Ollama are stopped. Ports 3000 and 11435 have no listeners. Do not signal the old PID 221965: it is historical and could be reused. Leave the server stopped unless the owner asks to start it.
 
-## Resume here (end of day)
+All three fresh Sol xhigh audits were cancelled at the owner's request. Their task statuses are `interrupted`, with no pending child runs. They produced preliminary observations, not completed reviews or approvals. No final audit reports were written. The older Ollama and accordion re-reviews were also interrupted. The Claude builds and azblue workers failed when usage ran out. No review or implementation task from this handoff remains active.
 
-The Claude coordinator was cancelled when Claude usage ran low; nothing was merged after `77afe30`. Tomorrow, with each Sol review at `gpt-6.1-sol` xhigh:
+## Branches and preserved work
 
-1. **`feat/ask-ollama-on-demand` at `d4c9af5`:** Sol's three P2s are fixed. The evidence is in `/tmp/ask-fix/`, and the new real-process check is `bun run ask:ollama`. Next is Sol's re-review; ask it to judge the 60 ms SIGTERM-then-SIGKILL at exit.
-2. **`feat/viewer-accordion` at `5cf5926`:** Sol's two P2s are fixed, and the e2e passes 26 of 26. Next is Sol's re-review.
-3. **`feat/builds-ui` at `6946380`:** Sol requested changes on `e3db615`, with 5 P1s (races and process safety) in `/tmp/sol-review-builds-ui.md`. They are not fixed yet. Fix them, then have Sol re-review the whole branch.
-4. **`fix/issue-79-scan-followups` and `test/azblue-pages`:** their workers may have finished. Check the branches, `/tmp/fix-79.md` and `/tmp/azblue-pages.md`.
-5. **Merging:** merge each branch after Sol approves, and combine `web/src/instrumentation.ts` from ollama and builds into one `register()`. Run the full check, then push.
-6. **Closing:** close #79, then #72. The goal is 0 open issues and 0 open PRs.
-7. **Ollama on 11435:** the hand-started Ollama (pid 221965) still serves the owner's dev server on 3000. Stop it and restart the dev server without `OLLAMA_HOST` only after the ollama branch merges.
+All worktrees are under `/home/doug/.t3/worktrees/reflow/`. The following HEADs were checked after cancellation:
 
-**Agents still running at hand-off (05:58 UTC)**, as T3 subagents of thread "Tackle Open Project Issues". Read each one's thread with `t3_thread_read`:
-- **`builds-ui-1`** (Sonnet): fixing Sol's builds-ui findings on top of `6946380`. It may have committed more.
-- **`azblue-pages-fix-1`** (Sonnet): in progress at `0ba5000`. Its report will be at `/tmp/azblue-pages.md`.
-- **`fix-79-1`:** finished at `e36d22e`. Its report is in `reviews-2026-10-23/fix-79.md`, and it needs a Sol review.
+- `feat/ask-ollama-on-demand`, `d4c9af5`, worktree `t3-fc9032a8`. Clean. The author reports fixes for Sol's three P2 findings. Re-review remains required, including the 60 ms SIGTERM-to-SIGKILL exit grace period. Original findings: [Ollama review](reviews-2026-10-23/sol-review-ollama-boot.md). Existing real-process check: `cd web && bun run ask:ollama`.
+- `feat/viewer-accordion`, `5cf5926`, worktree `t3-9854de5d`. Clean. The author reports both P2 findings fixed and 26 browser checks passing. These are prior results, not a new approval. Original findings: [accordion review](reviews-2026-10-23/sol-review-viewer-accordion.md). Re-review remains required.
+- `feat/builds-ui`, `6946380`, worktree `t3-274a9db0`. Uncommitted changes in `web/src/lib/builds/proc.ts` and `web/src/lib/builds/record.ts`. Preserve and inspect these before further edits. The completed [builds review](reviews-2026-10-23/sol-review-builds-ui.md) requested changes on `e3db615`. Later commits address production file serving and 404s, but need verification. The cancelled audit observed partial process-safety and cache-retention work in the dirty files; queue dispatch, claim handling, and cancellation remain unchanged. This is not a completed assessment of the fixes.
+- `fix/issue-79-scan-followups`, `e36d22e`, worktree `t3-1eaac310`. Clean. The worker finished; its [report](reviews-2026-10-23/fix-79.md) lists fixes, prior test results, and documented limitations. Sol review remains required. Do not assume every detection gap is fixed or close #79 before reviewing its acceptance criteria.
+- `test/azblue-pages`, `0ba5000`, worktree `t3-ccc1ed32`. Uncommitted changes in `src/reflow/analyze/forms.py`, `tests/pages/corpus.py`, and `tests/test_forms_layout.py`. The worker stopped before a final report. The cancelled audit observed corpus additions without matching page specifications. Check this before claiming the new documents have page coverage. Complete and review the work before merging.
 
-Copies of the review reports are in `docs/handoff/reviews-2026-10-23/`, because `/tmp` files may not survive a reboot. The review findings are also in each worker's T3 thread.
+The dirty changes remain in their worktrees. Recovery copies are [builds-interrupted.patch](reviews-2026-10-23/builds-interrupted.patch) and [azblue-interrupted.patch](reviews-2026-10-23/azblue-interrupted.patch). They are unapproved snapshots, not commits. Do not apply them over the existing dirty files. Do not reset or clean these worktrees.
 
-State of main at the time of writing: `0b7d1fa`, pushed. Open issues: #72 (tracker) and #79 (scan-field follow-ups). No open PRs.
+## Continue when asked
 
-## Done today
+1. Recheck `git status --short` in main and each worktree, plus the branch HEADs above. Inspect the two dirty worktrees before changing them.
+2. Finish the builds fixes against all findings in the saved review. Five P1s cover duplicate dispatch, unclaimed jobs, claim-deletion races, cancellation exclusion, and PID reuse. Also check restart-driven queue advancement, cache invalidation beyond the newest 20 builds, refresh of an open document, production asset serving, and the initial polling error.
+3. Finish the azblue work and add the missing page specifications. Review #79's remaining documented limitations against the issue.
+4. Request fresh `gpt-6.1-sol` xhigh reviews. Include the original findings, current commits, partial changes, and unresolved objections. Cancelled audits do not count as approval.
+5. After approval, merge each branch with `--no-ff`. Resolve the add/add conflict in `web/src/instrumentation.ts` with one `register()`. Under the Node runtime guard, start Ollama independently of the builds feature gate. Gate only the build-runner startup on `buildsEnabled()`.
+6. Run the required checks below and push after they pass. Close #79 and then #72 only when their acceptance criteria are met. The earlier goal of zero open issues does not override those criteria.
+7. Start the owner's dev server only if requested. After the Ollama branch merges, use the documented startup without the old `OLLAMA_HOST` override so the server manages Ollama itself.
+
+## Verification commands
+
+No new test run completed during this documentation correction. Results in worker reports belong to the stated commits, not to the unfinished changes.
+
+- Fast suite: `.venv/bin/python -m pytest -o pythonpath=src -q`.
+- Page checks on branches: `.venv/bin/python -m pytest -o pythonpath=src -q -m pages --quick`. Narrow with `-k <doc>` when useful.
+- Full page checks: `.venv/bin/python -m pytest -o pythonpath=src -q -m pages`, once on main after merging. Do not run the full suite on a branch unless asked.
+- Web checks: `cd web && bun run typecheck && bun run lint`.
+- In worktrees, use `/home/doug/dev/work/reflow/.venv/bin/python`. The main checkout supplies shared caches and gitignored samples. Do not delete `.pytest_cache/reflow-page-checks*`.
+- Follow [AGENTS.md](../../AGENTS.md), including conventional commits without a co-author line and stopping only owned process IDs.
+
+## Previously completed work
+
+The following entries are retained from the earlier coordinator's report. They are historical results, not fresh measurements from this handoff correction.
+
 
 - **#47 (extraction speed):** closed at 4.91x, against the 4.8x target.
 - **#76 (scan fields):** merged in `2ffb84a` and closed. Its follow-ups are #79.
 - **Printing the transcript:** fixed. The CSP was missing `frame-src 'self' blob:`, and printing now falls back to a new tab.
 - **Ask on every converted document:** `passages.jsonl` was backfilled for all 47 documents in `web/.reflow` from their `document.json`. The output is byte-identical to a fresh conversion.
 - **AGENTS.md:** the ban on port 3000 is removed. The owner runs `bun run dev -p 3000`.
-- **Old work dropped:** `feat/table-compare` (`f6b1e2e`), `perf/issue-47-pdfium-links` (`4d1d182`) and the issues-21-23 stash (`3b10937`). The reasons are in `/tmp/triage-leftovers.md`.
-- **azblue samples:** 27 new PDFs in `samples/azblue/site/` (gitignored), with `SOURCES.tsv`. The report is `/tmp/azblue-collect.md`.
+- **Old work dropped:** `feat/table-compare` (`f6b1e2e`), `perf/issue-47-pdfium-links` (`4d1d182`) and the issues-21-23 stash (`3b10937`). The reasons are in [the triage report](reviews-2026-10-23/triage-leftovers.md).
+- **azblue samples:** 27 new PDFs in `samples/azblue/site/` (gitignored), with `SOURCES.tsv`. The report is [the collection report](reviews-2026-10-23/azblue-collect.md).
 
-## In flight (T3 delegated tasks; branches in `~/.t3/worktrees/reflow/`)
+## Deferred work
 
-| Branch | State | Next |
-|---|---|---|
-| `feat/ask-ollama-on-demand` | Ollama starts with the dev server (`instrumentation.ts`). Fixing Sol's three P2s (`/tmp/sol-review-ollama-boot.md`). | Sol re-review, then merge. `instrumentation.ts` conflicts with `feat/builds-ui`; merge both into one `register()`. |
-| `feat/viewer-accordion` | The sidebar has "Table of contents" and "Ask a question" items, with downloads outside. Fixing Sol's two P2s (`/tmp/sol-review-viewer-accordion.md`). | Sol re-review, then merge. |
-| `feat/builds-ui` | `/builds` page with a queue, progress, cancel, retry and a rebuild button. Fixes so far: first-time documents served without a restart, real 404s for `/builds` and unknown slugs (`proxy.ts`). HEAD `6946380`. | Sol review of `e3db615` is running (`/tmp/sol-review-builds-ui.md`). Fix its findings, re-review, then merge. |
-| `fix/issue-79-scan-followups` | Hollow bullets read as checkboxes, the per-page guard logging, TOC leaders. | Review, merge, close #79. |
-| `test/azblue-pages` | New azblue page checks, plus fixes for an empty transcript, lost "fi" ligature words, a wrong `lang` for zh and es, and `■` checkbox glyphs in table cells. | Review, merge. |
-
-After all of these merge:
-1. Stop the hand-started Ollama: pid 221965, port 11435.
-2. Restart the owner's dev server on 3000 without `OLLAMA_HOST`, so it starts its own Ollama.
-3. Close #72 with a final status.
-
-## Process notes
-
-- **Reviews:** Sol (Codex `gpt-6.1-sol`) reviews features, not Fable.
-- **Implementation:** Claude Sonnet workers.
-- **Merges:** merge with `--no-ff`. Run the full check (fast suite plus `-m pages`) on main before pushing.
-- **Workers:** they run `bun test` under `ulimit -v 6000000` and `timeout`, with `nice`. The `app-t3code-agents.slice` caps CPU at 12 of 16 threads and memory at 26G.
-
-## Later (not started)
 
 - **Find arrows:** the previous/next arrows sit beside the find box with no visible label. Hide them until there are matches, or show "1 of 12" between them.
 - **Ask on new conversions:** it works, but documents converted before Ask need `passages.jsonl`. A one-off backfill command would help, for example `reflow passages <dir>`, which writes it from `document.json`.
