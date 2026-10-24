@@ -470,16 +470,21 @@ def match_claims(nodes: Sequence[Node], claims: Sequence[Claim]) -> list[Match]:
         if node.bbox is None:
             continue
         nx0, ntop, nx1, nbottom = node.bbox
+        node_area = geometry.area(node.bbox)
         scored = []
         for claim, box in boxes:
             # A share of at least MATCH_SHARE (> 0) needs the boxes to overlap: skip the
             # claims that are clear of the node before measuring anything.
             if box[2] <= nx0 or box[0] >= nx1 or box[3] <= ntop or box[1] >= nbottom:
                 continue
-            part = geometry.share(node.bbox, box)
-            whole = geometry.share(box, node.bbox)
+            # geometry.share(node, box), share(box, node) and iou(node, box), from one overlap.
+            shared = geometry.overlap(node.bbox, box)
+            box_area = geometry.area(box)
+            part = shared / node_area if node_area else 0.0
+            whole = shared / box_area if box_area else 0.0
             if max(part, whole) >= MATCH_SHARE:
-                scored.append((geometry.iou(node.bbox, box), claim))
+                union_area = node_area + box_area - shared
+                scored.append((shared / union_area if union_area > 0 else 0.0, claim))
         if scored:
             scored.sort(key=lambda pair: -pair[0])   # stable: the witness' order breaks ties
             matches.append(Match(node, [c for _, c in scored], scored[0][0]))
