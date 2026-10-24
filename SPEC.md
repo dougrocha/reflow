@@ -85,7 +85,7 @@ output.publish                    every derived file
      or figure replaces the heuristic one only when it keeps the page's text.
 
    With `--scan-fields`, in a PDF with no form fields of its own, rules read the image of
-   each scanned page and add the blanks, boxes, and check boxes they are sure of
+   each scanned page and add the blanks, boxes, and check boxes (squares and circles) they are sure of
    (`analyze.scan_fields`) before layout. `--assist-scan-fields` also asks a model about the
    doubtful ones. Whatever the engine, the tree's text holds no U+FFFD.
 3. **Evidence** (`analyze.evidence.witness`, `analyze.order_evidence.apply`). Chooses the
