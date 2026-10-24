@@ -115,7 +115,7 @@ describe("POST /api/ask/[slug]", () => {
         { params: Promise.resolve({ slug: "resnet" }) } as RouteContext<"/api/ask/[slug]">,
       );
       expect(res.status).toBe(400);
-      // Two 1 KiB chunks pass the 2,000-byte cap; the stream must not be drained to the end.
+      // Eight 1 KiB chunks pass the 8,000-byte cap; the stream must not be drained to the end.
       expect(pulled).toBeLessThan(100);
     }
     expect(seen).toEqual([]);
