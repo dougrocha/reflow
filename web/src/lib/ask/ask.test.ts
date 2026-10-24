@@ -179,6 +179,42 @@ describe("ask: the model call", () => {
   });
 });
 
+describe("ask: the minute's budget covers retrieval", () => {
+  test("requests that end in no-match are charged, and the budget refuses the rest before the corpus is touched", async () => {
+    const gate = new Gate({ concurrent: 1, waiting: 1, perMinute: 2 });
+    const { deps, calls } = setup({ gate, hits: [] });
+    let loads = 0;
+    const load = deps.corpus;
+    deps.corpus = async (slug) => (loads++, load(slug));
+    const results: AskResult[] = [];
+    for (let i = 0; i < 4; i++) results.push(await ask(SLUG, { ...REQ, question: `question ${i}` }, live(), deps));
+    expect(results.map((r) => r.kind)).toEqual(["none", "none", "busy", "busy"]);
+    expect(calls.retrieve).toBe(2);
+    expect(loads).toBe(2);
+    expect(calls.complete).toBe(0);
+  });
+
+  test("a request that reaches the model spends one call, not two; a cached repeat spends none", async () => {
+    const gate = new Gate({ concurrent: 1, waiting: 1, perMinute: 2 });
+    const { deps, calls } = setup({ gate });
+    const other = (question: string) => ask(SLUG, { ...REQ, question }, live(), deps);
+    expect((await ask(SLUG, REQ, live(), deps)).kind).toBe("answer");
+    expect((await ask(SLUG, REQ, live(), deps)).kind).toBe("answer");
+    expect(calls.complete).toBe(1);
+    expect((await other("another question")).kind).toBe("answer");
+    expect((await other("a third question")).kind).toBe("busy");
+    expect(calls.complete).toBe(2);
+  });
+
+  test("malformed requests are not charged", async () => {
+    const gate = new Gate({ concurrent: 1, waiting: 1, perMinute: 1 });
+    const { deps } = setup({ gate });
+    await ask(SLUG, { ...REQ, question: "" }, live(), deps);
+    await ask("nope", REQ, live(), deps);
+    expect((await ask(SLUG, REQ, live(), deps)).kind).toBe("answer");
+  });
+});
+
 describe("ask: cache and sharing", () => {
   test("answers and nones are cached; the question is folded", async () => {
     const { deps, calls } = setup();
