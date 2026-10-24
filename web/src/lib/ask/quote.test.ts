@@ -76,6 +76,14 @@ describe("numbersIn", () => {
     expect(numbersIn("1.200 and 1,234,567")).toEqual(["1200", "1234567"]);
   });
 
+  test("fullwidth, superscript, Arabic-Indic and Eastern Arabic-Indic digits count as their ASCII twins", () => {
+    expect(numbersIn("total ２０２５")).toEqual(["2025"]);
+    expect(numbersIn("x² and 10³")).toEqual(["2", "103"]);
+    expect(numbersIn("٣٤ and ١٢٣")).toEqual(["34", "123"]);
+    expect(numbersIn("۴۵ and ۰۹")).toEqual(["45", "09"]);
+    expect(numbersIn("１,２００ and ３.５")).toEqual(["1200", "3.5"]);
+  });
+
   test("none", () => {
     expect(numbersIn("no figures here")).toEqual([]);
   });
