@@ -6,6 +6,10 @@ import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import { DocumentCard } from "@/components/app/document-card";
 import { IssueCounts } from "@/components/app/issue-counts";
 import { StatusBadge } from "@/components/app/status-badge";
+import { BuildStatus } from "@/components/builds/build-status";
+import { BuildsLink } from "@/components/builds/builds-link";
+import { useBuilds } from "@/components/builds/builds-provider";
+import { RebuildButton } from "@/components/builds/rebuild-button";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -97,12 +101,16 @@ function RowActions({ row, size }: { row: DocumentRow; size?: "lg" }) {
           Inspect<span className="sr-only">, {row.title}</span>
         </Link>
       ) : null}
+      <RebuildButton slug={row.slug} title={row.title} size={size} built={row.pages !== null} />
     </>
   );
 }
 
 /** The documents list: `rows` arrive in the server's order; the filter and sort are local. */
 export function DocumentsTable({ rows }: { rows: DocumentRow[] }) {
+  // Set when the server has builds on (a BuildsProvider above): then each row shows its build
+  // status and a Rebuild button, in place of the command that builds it.
+  const builds = useBuilds();
   const filterId = useId();
   const sortId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -166,11 +174,14 @@ export function DocumentsTable({ rows }: { rows: DocumentRow[] }) {
             </select>
           </div>
         </div>
-        <p aria-live="polite" className="type-small text-muted-foreground">
-          {filtered.length === rows.length
-            ? `${rows.length} documents`
-            : `${filtered.length} of ${rows.length} documents`}
-        </p>
+        <div className="flex items-center gap-3">
+          <p aria-live="polite" className="type-small text-muted-foreground">
+            {filtered.length === rows.length
+              ? `${rows.length} documents`
+              : `${filtered.length} of ${rows.length} documents`}
+          </p>
+          <BuildsLink />
+        </div>
       </div>
 
       {/* Phones: cards. The same rows, filter and sort as the table. */}
@@ -184,7 +195,7 @@ export function DocumentsTable({ rows }: { rows: DocumentRow[] }) {
                 doc={row}
                 titleHref={row.href}
                 headingLevel={2}
-                footer={row.pages ? undefined : <BuildCommand slug={row.slug} className="self-start" />}
+                footer={builds ? <BuildStatus slug={row.slug} /> : row.pages ? undefined : <BuildCommand slug={row.slug} className="self-start" />}
                 actions={<RowActions row={row} size="lg" />}
               />
             </li>
@@ -227,17 +238,21 @@ export function DocumentsTable({ rows }: { rows: DocumentRow[] }) {
                       {row.title}
                     </Link>
                     <p className="mt-1 type-small text-muted-foreground">{row.description}</p>
+                    {builds ? <BuildStatus slug={row.slug} className="mt-2 lg:hidden" /> : null}
                   </TableCell>
                   <TableCell className={cn(CELL_BASE, "text-right tabular-nums")}>
                     {row.pages?.toLocaleString("en-US") ?? "—"}
                   </TableCell>
                   <TableCell className={cn(CELL_BASE, "hidden lg:table-cell")}>
                     {row.pages ? (
-                      <StatusBadge converted />
+                      <div className="flex flex-col items-start gap-1.5">
+                        <StatusBadge converted />
+                        {builds ? <BuildStatus slug={row.slug} /> : null}
+                      </div>
                     ) : (
                       <div className="flex flex-col items-start gap-1.5">
                         <StatusBadge converted={false} />
-                        <BuildCommand slug={row.slug} className="text-foreground" />
+                        {builds ? <BuildStatus slug={row.slug} /> : <BuildCommand slug={row.slug} className="text-foreground" />}
                       </div>
                     )}
                   </TableCell>

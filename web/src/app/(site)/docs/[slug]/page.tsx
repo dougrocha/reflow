@@ -100,7 +100,7 @@ export default async function DocumentPage(props: PageProps<"/docs/[slug]">) {
             </Section>
           ) : (
             <Section id="issues" title="Not converted yet">
-              <NotConvertedNotice slug={slug} pdfHref={doc.pdfHref} />
+              <NotConvertedNotice slug={slug} pdfHref={doc.pdfHref} title={doc.title} />
             </Section>
           )}
           {audit ? (
