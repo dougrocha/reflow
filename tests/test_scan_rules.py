@@ -436,6 +436,27 @@ def test_glyph_stems_and_bold_counters_make_no_fields():
     assert page.propose() == []
 
 
+def test_marks_set_at_one_x_in_adjacent_rows_chain_at_no_pitch_and_are_no_rule():
+    # A 1.2 pt speck over a 3 pt one, five times along a row, all starting at the same x: the
+    # pitch between two of them is 0, and the evenness test must not divide by it.
+    marks = []
+    for i in range(5):
+        lo = 100 + 5 * i
+        marks += [sr._Rule(lo, lo + 1.2, 200.0, 200.5), sr._Rule(lo, lo + 3.0, 200.5, 201.0)]
+    clear = Image.new("L", (1275, 1650), 255)
+    assert sr._chains(marks, sr.DOTS, clear) == []
+    assert not sr._evenly([sr._Rule(1.0, 2.0, 0.0, 1.0)] * 8)
+
+
+def test_l_shaped_specks_on_grey_paper_raise_no_error_and_make_no_certain_field():
+    page = Page(paper=205)
+    for i in range(10):   # each: a 3 px row over a 7 px row, same left edge, 5 pt apart
+        x, y = round((100 + 5 * i) * S), round(300 * S)
+        page.draw.rectangle([x, y, x + 2, y], fill=150)
+        page.draw.rectangle([x, y + 1, x + 6, y + 1], fill=150)
+    assert [c for c in page.propose() if c.certain] == []
+
+
 def test_a_black_label_bar_under_a_rule_is_no_underline():
     page = Page()
     page.hline(36, 576, 348)

@@ -292,6 +292,21 @@ def test_a_page_with_detected_fields_carries_the_page_fact_and_a_review_item(tmp
     assert item["severity"] == "warning" and item["label"] == CODES["scan-fields"].label
 
 
+def test_a_page_the_rules_fail_on_is_skipped_with_a_warning_and_the_conversion_goes_on(
+        tmp_path, monkeypatch, caplog):
+    def broken(pdf, number, lines):
+        raise ZeroDivisionError("integer modulo by zero")
+
+    monkeypatch.setattr(sr, "detect", broken)
+    with caplog.at_level("WARNING", logger="reflow.analyze.scan_fields"):
+        summary = convert_scan(tmp_path, scan_fields=True)
+    assert summary.scan_fields["errors"] == 1 and summary.scan_fields["pages"] == 0
+    assert summary.scan_fields["injected"] == 0
+    assert any("page 1" in r.getMessage() and "ZeroDivisionError" in r.getMessage()
+               for r in caplog.records)
+    assert fields(document_json(tmp_path)) == []
+
+
 def test_a_page_with_nothing_detected_gets_no_fact_and_no_note(tmp_path, monkeypatch):
     found(monkeypatch)
     summary = convert_scan(tmp_path, scan_fields=True)

@@ -44,6 +44,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -60,6 +61,8 @@ from reflow.model import BBox, Fact, PageInfo, Source
 
 if TYPE_CHECKING:
     from reflow.run import Run
+
+_log = logging.getLogger(__name__)
 
 SCAN_PROMPT_VERSION = 2     # part of the cache key: bump with any change to the prompt or the schema
 FIELD, CHECKBOX, LABEL, NONE = "field", "checkbox", "label", "none"
@@ -96,7 +99,7 @@ CRITERIA = {
 }
 
 STAT_KEYS = ("pages", "certain", "doubtful", "unasked", "asked", "cached", "accepted", "dropped", "rejected",
-             "none", "failed", "skipped", "calls", "injected")
+             "none", "failed", "skipped", "calls", "injected", "errors")
 
 
 @dataclass(frozen=True)
@@ -290,8 +293,14 @@ def _detect(run: Run, pages: Sequence[PageContent], stats: dict[str, int]
     for page in pages:
         if page.number not in info or not eligible(info[page.number], page):
             continue
-        with run.workers.pdfium:
-            candidates = scan_rules.detect(run.working, page.number, page.lines)
+        try:
+            with run.workers.pdfium:
+                candidates = scan_rules.detect(run.working, page.number, page.lines)
+        except Exception as error:  # optional pass: one odd page never aborts the conversion
+            _log.warning("scan fields skipped on page %d: %s: %s", page.number,
+                         type(error).__name__, error)
+            stats["errors"] += 1
+            continue
         found.append((page, sorted(candidates, key=_rank)))
         stats["pages"] += 1
         stats["certain"] += sum(c.certain for c in candidates)
