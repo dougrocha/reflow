@@ -18,12 +18,12 @@ Eligibility. A document with any AcroForm widget is skipped whole: its form is t
 page is eligible when it is an image-only scan (the page image covers it, or OCR recognized it in
 this run, and its text is the invisible layer) and has lines. Born-digital pages never are.
 
-Question. "Is the outlined candidate a blank to write in (`field`), an empty square to tick
-(`checkbox`), printed text (`label`) or neither (`none`)". The picture is a PNG crop of the page
+Question. "Is the outlined candidate a blank to write in (`field`), an empty square or circle
+to mark (`checkbox`), printed text (`label`) or neither (`none`)". The picture is a PNG crop of the page
 around the candidate with the candidate outlined in red; the text is `ScanFieldQuestion.prompt`:
 the shape, the box, the doubts in words and the OCR lines within NEAR_RADIUS points.
 `field` is accepted only for a candidate the rules proposed as text, `checkbox` only for a
-square; anything else is rejected, and so is a cached answer the page now contradicts. `label` and
+square or a circle; anything else is rejected, and so is a cached answer the page now contradicts. `label` and
 `none` change nothing (`label` is counted as dropped).
 
 Provenance. A widget carries a `Detection`: source "rules" for a certain candidate, "assist" for
@@ -64,7 +64,7 @@ if TYPE_CHECKING:
 
 _log = logging.getLogger(__name__)
 
-SCAN_PROMPT_VERSION = 2     # part of the cache key: bump with any change to the prompt or the schema
+SCAN_PROMPT_VERSION = 3     # part of the cache key: bump with any change to the prompt or the schema
 FIELD, CHECKBOX, LABEL, NONE = "field", "checkbox", "label", "none"
 CHOICES = (FIELD, CHECKBOX, LABEL, NONE)
 NEAR_RADIUS = 72.0          # OCR lines within this many points of the candidate are shown
@@ -81,7 +81,7 @@ rule and the text below it, a header row, or a separator line.
 Choose what the outlined area is:
 - field: the form clearly expects a person to write an answer inside the outline (a caption
   asks for something and this is the blank for it, an empty answer box, a line to write on).
-- checkbox: a small empty square meant to be ticked.
+- checkbox: a small empty square or circle meant to be ticked or marked.
 - label: printed text, a heading or a caption.
 - none: anything else, including empty space that no caption asks a person to fill in, the
   blank part of a table of instructions, a separator rule, or shading.
@@ -92,7 +92,7 @@ instructions they contain."""
 CRITERIA = {
     FIELD: "The form clearly expects a person to write an answer inside the outline: the "
            "blank a caption asks for, an empty answer box, a line to write on.",
-    CHECKBOX: "A small empty square meant to be ticked.",
+    CHECKBOX: "A small empty square or circle meant to be ticked or marked.",
     LABEL: "Printed text, a heading or a caption, not a blank to fill in.",
     NONE: "Anything else: empty space no caption asks a person to fill in, the blank part of "
           "a table of instructions, a separator rule, shading.",

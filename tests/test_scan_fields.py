@@ -460,6 +460,13 @@ def test_a_failed_question_leaves_the_candidate_out(tmp_path, monkeypatch):
         json.loads((tmp_path / "out/ai-assist-cache.json").read_text()) == {}
 
 
+def test_the_prompt_defines_a_checkbox_as_a_square_or_a_circle_and_the_version_moved():
+    # The model is told the shape is "circle" for a ring; "checkbox" must cover it.
+    assert "square or circle" in sf.SYSTEM_PROMPT and "circle" in sf.CRITERIA[sf.CHECKBOX]
+    assert "small empty square meant" not in sf.SYSTEM_PROMPT
+    assert sf.SCAN_PROMPT_VERSION >= 3
+
+
 def test_judge_checks_the_answer_against_the_shape_the_rules_measured():
     assert sf.judge(LAST, "field") == "accepted"
     assert sf.judge(AGREE, "checkbox") == "accepted"
