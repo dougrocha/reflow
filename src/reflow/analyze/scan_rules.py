@@ -56,6 +56,7 @@ MIN_DOTS = 8            # a row of fewer dots is an ellipsis, not a rule
 DOT_FILL = 0.1          # the share of a dotted rule's length that is ink
 DOT_AREA = 4.0          # pt: the radius of the paper a speck is compared with
 FAINT_DELTA = 14        # gray levels under the local mean at which a pixel is a speck of a dotted rule
+LEADER_REACH = 160.0    # pt: a label may be this far left of its box when leader dots run between
 LEADER_END = 10.0       # pt: a dotted rule this close to a box or to text ends in it: a leader
 DASH_CLEAR = 0.1        # ink share of the 3 pt beside a dashed rule's dashes: a letter's bar has a stem
 TOL = 1.5               # pt: rules meet at a corner within this
@@ -77,6 +78,8 @@ LONG_RULE = 0.6         # share of the page width: a rule this long may be a sep
 MAX_RULE = 0.85         # share of the page width: a rule this long is one
 MIN_CERTAIN = 2         # a page with fewer certain candidates is not taken for a form
 LEADER = re.compile(r"[.…·_\-–\s]+")
+# What OCR reads the leader dots before a square as: dots, dashes, underscores and bullets.
+LEADER_TOKEN = re.compile(r"[.…·•_\-–]+")
 # What OCR reads an empty checkbox square as: a token made only of these.
 BOX_GLYPHS = re.compile(r"[\[\]|()Oo0D£¢©®]{1,2}")
 MARKER = "□"       # matches forms.OPTION_MARKER, so the planner splits the row's labels
@@ -338,6 +341,7 @@ class _Page:
         self.v = sorted(_dashed(flipped, _rules(flipped))[0], key=lambda r: r.at)
         self.v_at = [r.at for r in self.v]
         self.lines = [l for l in lines if not l.rotated and any(c.isalnum() for c in l.text)]
+        self.leaders = [l for l in lines if not l.rotated and LEADER.fullmatch(l.text)]
 
     def ink(self, box: BBox) -> float:
         """The share of dark pixels in `box`."""
@@ -449,6 +453,59 @@ def _neighbours(box: _Box, boxes: Sequence[_Box]) -> list[_Box]:
             and abs(_width(o) - _width(box)) <= 0.3 * _width(box)]
 
 
+def _worded(line: Line) -> bool:
+    """The line has words in it: not only the glyphs OCR reads a square or a leader as."""
+    return any(sum(c.isalnum() for c in w) >= 2 for w in line.text.split()
+               if not BOX_GLYPHS.fullmatch(w))
+
+
+def _leader_between(page: _Page, line: Line, box: BBox) -> bool:
+    """Leader dots run on the box's row from the line to the box: a dotted or dashed rule, or an
+    OCR line of dots, that starts after the line and ends at the box."""
+    runs = [(r.lo, r.hi) for r in (*page.dotted, *page.dashed) if box[1] <= r.at <= box[3] + 2]
+    runs += [(l.x0, l.x1) for l in page.leaders if _on_row(l, box)]
+    return any(lo >= line.x1 - 6 and box[0] - LEADER_END <= hi <= box[0] + 2 for lo, hi in runs)
+
+
+def _labelled_left(page: _Page, box: BBox) -> bool:
+    """A line of words ends before the box on its row, close or with leader dots between, or runs
+    on into the box (OCR reads the square as a glyph at the end of its own label)."""
+    for l in page.lines:
+        if not _on_row(l, box) or l.x0 >= box[0] - 3 or not _worded(l):
+            continue
+        if l.x1 <= box[0] + 2:
+            gap = box[0] - l.x1
+            if gap <= LEFT_GAP or gap <= LEADER_REACH and _leader_between(page, l, box):
+                return True
+        elif l.x1 <= box[2] + 4:
+            return True
+    return False
+
+
+def _captions(page: _Page, box: BBox) -> bool:
+    """Something printed on the box's row names it: a line starting just right of it, a line
+    just left of it (any, even a stray glyph), or the label further left."""
+    return any(_on_row(l, box) and (l.x1 > box[2] + 2 and l.x0 <= box[2] + RIGHT_GAP
+                                    or l.x1 <= box[0] + 2 and box[0] - l.x1 <= LEFT_GAP)
+               for l in page.lines) or _labelled_left(page, box)
+
+
+def _with_neighbours(box: _Box, boxes: Sequence[_Box]) -> list[_Box]:
+    """The box and the boxes of its row it runs on into: squares in a run of a few (grades 1 to
+    8) take the label of the run, printed left of its first."""
+    row = sorted((b for b in boxes if abs(b.bbox[1] - box.bbox[1]) <= 2 * TOL
+                  and abs(b.bbox[3] - box.bbox[3]) <= 2 * TOL), key=lambda b: b.bbox[0])
+    at = row.index(box)
+    first = last = at
+    while first > 0 and row[first].bbox[0] - row[first - 1].bbox[2] <= 1.5 * _width(box) \
+            and abs(_width(row[first - 1]) - _width(box)) <= 0.3 * _width(box):
+        first -= 1
+    while last + 1 < len(row) and row[last + 1].bbox[0] - row[last].bbox[2] <= 1.5 * _width(box) \
+            and abs(_width(row[last + 1]) - _width(box)) <= 0.3 * _width(box):
+        last += 1
+    return row[first:last + 1]
+
+
 def _squares_and_combs(page: _Page, boxes: list[_Box], number: int
                        ) -> tuple[list[Candidate], set[_Box]]:
     """Checkboxes, and the runs of adjacent equal boxes of a comb; also the boxes they took."""
@@ -490,10 +547,7 @@ def _squares_and_combs(page: _Page, boxes: list[_Box], number: int
                 doubts.add(Doubt.GRID_CELL)
             if box.ink > BLANK:
                 doubts.add(Doubt.INK_INSIDE)
-            if not any(_on_row(l, box.bbox) and (
-                    l.x1 > box.bbox[2] + 2 and l.x0 <= box.bbox[2] + RIGHT_GAP
-                    or l.x1 <= box.bbox[0] + 2 and box.bbox[0] - l.x1 <= LEFT_GAP)
-                    for l in page.lines):
+            if not any(_captions(page, b.bbox) for b in _with_neighbours(box, boxes)):
                 doubts.add(Doubt.NO_CAPTION)
             out.append(Candidate(number, Shape.SQUARE, box.bbox, doubts=frozenset(doubts)))
     spans = [_span(run) for run, _ in combs]
@@ -824,6 +878,9 @@ def scrub(lines: Sequence[Line], candidates: Sequence[Candidate]) -> list[Line]:
             if len(junk) == len(on_line):
                 for i in junk:
                     words[i] = MARKER
+                # The leader dots between a label and its square, read as "...", "_" or "•"
+                # (the planner takes "•" for an option marker too).
+                words = [w for w in words if not LEADER_TOKEN.fullmatch(w)]
                 line = replace(line, text=" ".join(words))
         out.append(line)
     return out

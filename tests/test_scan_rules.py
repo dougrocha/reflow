@@ -10,7 +10,7 @@ from reflow.analyze import scan_rules as sr
 from reflow.analyze.forms import plan_forms
 from reflow.analyze.scan_rules import Doubt, Shape
 from reflow.extract import Line, PageContent
-from reflow.extract.forms import FF_COMB, Widget
+from reflow.extract.forms import FF_COMB, Detection, Widget
 from reflow.model import Role
 
 S = sr.SCALE
@@ -254,6 +254,51 @@ def test_the_leader_dots_before_a_checkbox_are_no_underline():
     assert only(page.propose(), Shape.UNDERLINE) == []
 
 
+def _row_of_boxes(page, label, x0, xs, y, dots_from=None):
+    """A form row that prints its label first: the label, leader dots, then the boxes."""
+    page.text(label, x0, y + 1)
+    page.dotted(dots_from if dots_from is not None else x0 + 4.5 * len(label) + 3, xs[0] - 4, y + 7)
+    for x in xs:
+        page.box(x, y, x + 11, y + 11)
+
+
+def test_a_square_labelled_on_its_left_past_leader_dots_is_certain():
+    page = Page(paper=205)
+    _row_of_boxes(page, "Never attended school", 72, [236], 188)
+    _row_of_boxes(page, "Kindergarten", 72, [236], 213)
+    squares = only(page.propose(), Shape.SQUARE)
+    assert len(squares) == 2 and all(c.certain for c in squares)
+
+
+def test_a_row_of_squares_takes_the_label_left_of_its_first():
+    page = Page(paper=205)
+    _row_of_boxes(page, "Elementary school", 72, [236, 252, 268, 284], 188)
+    _row_of_boxes(page, "High school", 72, [236, 252], 213)
+    squares = only(page.propose(), Shape.SQUARE)
+    assert len(squares) == 6 and all(c.certain for c in squares)
+
+
+def test_an_ocr_line_that_runs_on_over_its_square_still_labels_it():
+    page = Page(paper=205)
+    for y, label in ((188, "Never attended school"), (213, "Kindergarten")):
+        page.box(236, y, 247, y + 11)
+        line = page.text(label + " O", 72, y + 1, x1=230)
+        # OCR read the square as the glyph "O" and let its label's box run on over it
+        page.lines[-1] = replace(line, bbox=(*line.bbox[:2], 246, line.bbox[3]))
+    squares = only(page.propose(), Shape.SQUARE)
+    assert len(squares) == 2 and all(c.certain for c in squares)
+
+
+def test_a_square_with_text_only_far_to_its_left_has_no_caption():
+    page = Page(paper=205)
+    page.text("Never attended school", 72, 189)
+    page.box(300, 188, 311, 199)
+    page.text("Kindergarten", 72, 214)
+    page.box(300, 213, 311, 224)
+    squares = only(page.propose(), Shape.SQUARE)
+    assert all(Doubt.NO_CAPTION in c.doubts for c in squares)
+
+
 def test_a_caption_printed_on_the_rule_starts_the_space_after_it():
     page = Page()
     page.text("Name", 100, 192, x1=125)
@@ -373,6 +418,54 @@ def test_a_candidate_comb_becomes_a_comb_widget_the_planner_names():
     fields = [n for n in plan.flow if n.role is Role.FIELD]
     assert [f.attrs["maxlen"] for f in fields] == [3, 2]
     assert all("Social security number" in (f.text or f.attrs.get("aria", "")) for f in fields)
+
+
+def _planned(page, found):
+    widgets = [Widget(1, i, c.kind, c.bbox, detected=Detection("rules", c.shape.value))
+               for i, c in enumerate(found)]
+    lines = sr.scrub(page.lines, found)
+    content = PageContent(1, 612, 792, lines, images=[], widgets=widgets)
+    plan = plan_forms(content, lines, lines, [])
+    return [f for n in plan.flow for f in (n.children if n.role is Role.GROUP else [n])]
+
+
+def test_a_checkbox_is_named_by_the_label_printed_left_of_it_past_the_leader():
+    page = Page(paper=205)
+    _row_of_boxes(page, "Never attended school", 72, [236], 188)
+    _row_of_boxes(page, "Kindergarten", 72, [236], 213)
+    fields = _planned(page, only(page.propose(), Shape.SQUARE))
+    assert [f.text or f.attrs.get("aria") for f in fields] == ["Never attended school", "Kindergarten"]
+
+
+def test_a_label_between_two_boxes_belongs_to_the_one_it_is_nearer():
+    page = Page(paper=205)
+    page.text("Finished this grade", 72, 190, x1=160)
+    page.dotted(164, 176, 196)
+    page.box(180, 188, 191, 199)
+    page.text("Did not finish this grade", 205, 190, x1=315)
+    page.dotted(318, 330, 196)
+    page.box(334, 188, 345, 199)
+    page.text("Yes", 72, 220)
+    page.box(100, 218, 111, 229)
+    page.text("No", 72, 245)
+    page.box(100, 243, 111, 254)
+    fields = _planned(page, only(page.propose(), Shape.SQUARE))
+    assert [f.text or f.attrs.get("aria") for f in fields][:2] == [
+        "Finished this grade", "Did not finish this grade"]
+
+
+def test_scrub_marks_the_square_that_ends_its_own_label_and_the_planner_reads_the_row():
+    page = Page(paper=205)
+    labels = ("Never attended school", "Kindergarten")
+    squares = []
+    for y, label in zip((188, 213), labels):
+        page.box(236, y, 247, y + 11)
+        page.text(label + " . . . \u2022\u2022 _ O", 72, y + 1, x1=246)
+        squares.append(sr.Candidate(1, Shape.SQUARE, (236, y, 247, y + 11)))
+    lines = sr.scrub(page.lines, squares)
+    assert [l.text for l in lines] == [f"{label} \u25a1" for label in labels]
+    fields = _planned(page, squares)
+    assert [f.text for f in fields] == list(labels)
 
 
 def test_every_doubt_has_text_for_the_model():
