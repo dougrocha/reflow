@@ -71,6 +71,56 @@ describe("POST /api/ask/[slug]", () => {
     expect((await call("resnet", { ...good, question: "x".repeat(300) })).status).toBe(200);
   });
 
+  test("a body is refused on its Content-Length before any of it is read", async () => {
+    seen.length = 0;
+    let pulled = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled++;
+        // Bounded, so the current code fails the test instead of reading until memory runs out.
+        if (pulled > 20000) controller.close();
+        else controller.enqueue(new Uint8Array(1024));
+      },
+    });
+    const res = await POST(
+      new Request("http://localhost/api/ask/resnet", {
+        method: "POST",
+        headers: { "content-type": "application/json", "content-length": "100000000" },
+        body,
+        duplex: "half",
+      } as RequestInit),
+      { params: Promise.resolve({ slug: "resnet" }) } as RouteContext<"/api/ask/[slug]">,
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ kind: "error", why: "bad-request" });
+    expect(pulled).toBeLessThanOrEqual(1);
+    expect(seen).toEqual([]);
+  });
+
+  test("a streamed body with no or a false Content-Length is cut off at the cap", async () => {
+    seen.length = 0;
+    for (const lie of [undefined, "10"]) {
+      let pulled = 0;
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          pulled++;
+          if (pulled > 5000) controller.close();
+          else controller.enqueue(new Uint8Array(1024).fill(32));
+        },
+      });
+      const headers: Record<string, string> = { "content-type": "application/json" };
+      if (lie) headers["content-length"] = lie;
+      const res = await POST(
+        new Request("http://localhost/api/ask/resnet", { method: "POST", headers, body, duplex: "half" } as RequestInit),
+        { params: Promise.resolve({ slug: "resnet" }) } as RouteContext<"/api/ask/[slug]">,
+      );
+      expect(res.status).toBe(400);
+      // Two 1 KiB chunks pass the 2,000-byte cap; the stream must not be drained to the end.
+      expect(pulled).toBeLessThan(100);
+    }
+    expect(seen).toEqual([]);
+  });
+
   test("an unknown document is 404", async () => {
     expect((await call("nope", good)).status).toBe(404);
   });
