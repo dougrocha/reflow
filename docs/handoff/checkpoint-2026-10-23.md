@@ -1,5 +1,19 @@
 # Checkpoint 2026-10-23
 
+## Resume here (end of day)
+
+The Claude coordinator was cancelled when Claude usage ran low; nothing was merged after `77afe30`. Tomorrow, with each Sol review at `gpt-6.1-sol` xhigh:
+
+1. **`feat/ask-ollama-on-demand` at `d4c9af5`:** Sol's three P2s are fixed. The evidence is in `/tmp/ask-fix/`, and the new real-process check is `bun run ask:ollama`. Next is Sol's re-review; ask it to judge the 60 ms SIGTERM-then-SIGKILL at exit.
+2. **`feat/viewer-accordion` at `5cf5926`:** Sol's two P2s are fixed, and the e2e passes 26 of 26. Next is Sol's re-review.
+3. **`feat/builds-ui` at `6946380`:** Sol requested changes on `e3db615`, with 5 P1s (races and process safety) in `/tmp/sol-review-builds-ui.md`. They are not fixed yet. Fix them, then have Sol re-review the whole branch.
+4. **`fix/issue-79-scan-followups` and `test/azblue-pages`:** their workers may have finished. Check the branches, `/tmp/fix-79.md` and `/tmp/azblue-pages.md`.
+5. **Merging:** merge each branch after Sol approves, and combine `web/src/instrumentation.ts` from ollama and builds into one `register()`. Run the full check, then push.
+6. **Closing:** close #79, then #72. The goal is 0 open issues and 0 open PRs.
+7. **Ollama on 11435:** the hand-started Ollama (pid 221965) still serves the owner's dev server on 3000. Stop it and restart the dev server without `OLLAMA_HOST` only after the ollama branch merges.
+
+`/tmp` files may not survive a reboot. The review findings are also in each worker's T3 thread.
+
 State of main at the time of writing: `0b7d1fa`, pushed. Open issues: #72 (tracker) and #79 (scan-field follow-ups). No open PRs.
 
 ## Done today
