@@ -97,8 +97,10 @@ LONG_RULE = 0.6         # share of the page width: a rule this long may be a sep
 MAX_RULE = 0.85         # share of the page width: a rule this long is one
 MIN_CERTAIN = 2         # a page with fewer certain candidates is not taken for a form
 LEADER = re.compile(r"[.…·_\-–\s]+")
-# A page number: digits, or a roman numeral.
-PAGE_NUMBER = re.compile(r"\d{1,4}|[ivxlcdm]{1,6}", re.I)
+# A page number: digits, a roman numeral, or either with a section prefix ("A-1"), a range
+# ("3-4") or a "p." / "page" before it.
+PAGE_NUMBER = re.compile(r"(?:pp?\.?\s*|page\s+)?(?:[a-z]{1,2}\s?[-–.]\s?)?\d{1,4}(?:\s?[-–]\s?\d{1,4})?"
+                         r"|[ivxlcdm]{1,6}", re.I)
 # What OCR reads the leader dots before a square as: dots, dashes, underscores and bullets.
 LEADER_TOKEN = re.compile(r"[.…·•_\-–]+")
 # What OCR reads an empty checkbox square as: a token made only of these.
@@ -939,7 +941,19 @@ def _leads_to(page: _Page, rule: _Rule, hi: float, boxes: Sequence[_Box]) -> boo
         l.x0 >= hi - 2 and l.x0 - hi <= (LEADER_NUMBER if PAGE_NUMBER.fullmatch(l.text.strip())
                                           else LEADER_END)
         and l.top - 1 <= rule.at <= l.bottom + 1
-        for l in page.lines)
+        for l in page.lines) or _unread_number(page, rule, hi)
+
+
+def _unread_number(page: _Page, rule: _Rule, hi: float) -> bool:
+    """A dotted rule that follows a line of words and ends short of letters OCR did not read, with
+    no line of text starting in between, leads to a page number the OCR missed."""
+    row = (rule.at - 10, rule.at + 3)
+    return (any(_worded(l) and rule.lo - 12 <= l.x1 <= rule.lo + 6 and l.top - 1 <= rule.at <= l.bottom + 1
+                for l in page.lines)
+            and not any(hi - 2 <= l.x0 <= hi + LEADER_NUMBER and l.top - 1 <= rule.at <= l.bottom + 1
+                        for l in page.lines)
+            and any(hi <= g.x0 / SCALE <= hi + LEADER_NUMBER and row[0] <= (g.y0 + g.y1) / 2 / SCALE <= row[1]
+                    and 3 <= (g.y1 - g.y0) / SCALE <= 14 for g in page.glyphs))
 
 
 def _underlines(page: _Page, claims: _Claims, number: int, boxes: Sequence[_Box] = ()

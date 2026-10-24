@@ -300,6 +300,36 @@ def test_the_leader_dots_of_a_table_of_contents_are_no_underline_whatever_the_pa
     assert [c for c in page.propose() if c.certain] == []
 
 
+def _contents(entries, gap=20, read_numbers=True):
+    """A scanned table of contents: a title, a dotted leader and a right-aligned page number
+    per entry. `read_numbers` False leaves the numbers on the page but out of the OCR text."""
+    page = Page(paper=205)
+    for i, (title, number) in enumerate(entries):
+        y = 200 + 20 * i
+        end = 72 + 5.5 * len(title)
+        page.text(title, 72, y, x1=end)
+        page.dotted(end + 6, 480 - gap, y + 6)
+        page.text(number, 480, y, x1=480 + 5 * len(number))
+        if not read_numbers:
+            page.lines.pop()
+    return page
+
+
+@pytest.mark.parametrize("numbers", [("A-1", "B-1", "C-1", "D-1"), ("3-4", "5-9", "10-12", "13-20"),
+                                     ("p. 3", "p. 5", "p. 10", "p. 13"), ("A-1", "A-12", "B-3", "B-14"),
+                                     ("pp. 3-4", "pp. 5-9", "page 10", "page 13")])
+def test_the_leader_dots_before_a_page_number_with_a_prefix_or_a_range_are_no_underline(numbers):
+    page = _contents(zip(("Appendix A", "Chapter 1", "Chapter 2", "Chapter 3"), numbers, strict=True))
+    assert [c for c in page.propose() if c.certain] == []
+
+
+@pytest.mark.parametrize("gap", [4, 20, 50])
+def test_the_leader_dots_before_a_page_number_ocr_missed_are_no_underline(gap):
+    page = _contents((("Introduction", "3"), ("Methods", "17"), ("Results", "42"),
+                      ("Discussion", "58")), gap=gap, read_numbers=False)
+    assert [c for c in page.propose() if c.certain] == []
+
+
 def test_leader_dots_inside_one_ocr_line_that_ends_in_a_page_number_are_no_underline():
     page = Page(paper=205)
     for i, title in enumerate(("Introduction", "Methods", "Results", "Discussion")):
