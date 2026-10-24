@@ -582,7 +582,8 @@ async function main(): Promise<void> {
     await page.keyboard.press("Enter");
     await page.waitForFunction(() => (window as unknown as { __said: string[] }).__said.some((t) => t.startsWith("Searching")), null, { timeout: 5_000 });
     check(await activeIs(page, "form[aria-label^='Ask a question'] button[type=submit]"), "focus stays on Submit while the question is in flight");
-    check((await submit.getAttribute("aria-disabled")) === "true" && !(await submit.isDisabled()), "Submit is aria-disabled, not disabled");
+    // Playwright's isDisabled() counts aria-disabled too, so read the property.
+    check((await submit.getAttribute("aria-disabled")) === "true" && !(await submit.evaluate((b) => (b as HTMLButtonElement).disabled)), "Submit is aria-disabled, not disabled");
     await page.keyboard.press("Enter");
     check(await activeIs(page, "form[aria-label^='Ask a question'] button[type=submit]"), "pressing it again keeps focus and sends nothing new");
     await page.keyboard.press("Escape");
