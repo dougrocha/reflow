@@ -15,7 +15,7 @@ import { ViewModeToggle } from "./ViewModeToggle";
 import { useFind } from "./useFind";
 import { clearMarks, markMatch } from "./find";
 import { clearAskMarks, markQuote } from "./ask-highlight";
-import { highlightedInTranscript, shownOnPage } from "./ask-copy";
+import { highlightedInTranscript, notInTranscript, shownOnPage } from "./ask-copy";
 import type { AskFocusRequest } from "./AskBar";
 import { shortcutFor } from "./shortcuts";
 import { record, restore, type TypedValues } from "./form-values";
@@ -68,7 +68,7 @@ type SourceItem = { page: number; nodeId: string; text: string; region: SourceRe
 /** What is outlined on the page images. A heading's "Show on page" is origin "heading" with one item. */
 type ShownSources = { origin: "heading" | "ask"; items: SourceItem[]; active: number };
 /** An answer's passage to mark in the transcript. `n` makes each request new. */
-type TranscriptMark = { n: number; page: number; node: string; quote: string; section: string };
+type TranscriptMark = { n: number; page: number; node: string; quote: string; section: string; result: AnswerResult; i: number };
 /** What the next view switch should do besides keeping the page. */
 type SwitchIntent = { say?: string; focusBack?: boolean; focusHeading?: boolean };
 
@@ -395,10 +395,14 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
     });
   }, [say]);
 
-  const showEvidenceOnPage = useCallback((result: AnswerResult, i: number) => {
+  const canShowOnPage = useCallback((page: number) => !!manifest?.pages[page - 1]?.image, [manifest]);
+
+  // `said` replaces the announcement when "Show in transcript" fell back to this.
+  const showEvidenceOnPage = useCallback((result: AnswerResult, i: number, said?: (shown: string) => string) => {
     const ev = result.evidence[i];
     const items: SourceItem[] = result.evidence.map((e) => ({ page: e.page, nodeId: e.node, text: e.quote, region: e.region }));
-    const spoken = shownOnPage(labelOf(ev.page), sectionOf(ev));
+    const shownText = shownOnPage(labelOf(ev.page), sectionOf(ev));
+    const spoken = said ? said(shownText) : shownText;
     flushSync(() => { setShown({ origin: "ask", items, active: i }); setTranscriptMark(null); });
     pinned.current = ev.page;
     currentRef.current = ev.page;
@@ -437,13 +441,23 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
     say(shownOnPage(labelOf(item.page), ev ? sectionOf(ev) : ""));
   }, [shown, answer, say, labelOf]);
 
+  // "Show in transcript" could not mark the passage: say so, and show it on the page image instead
+  // when there is one. Once per request.
+  const markFailed = useCallback((m: TranscriptMark) => {
+    if (markDone.current === m.n) return;
+    markDone.current = m.n;
+    if (canShowOnPage(m.page)) showEvidenceOnPage(m.result, m.i, notInTranscript);
+    else say(notInTranscript(null));
+  }, [canShowOnPage, showEvidenceOnPage, say]);
+
   const showEvidenceInTranscript = useCallback((result: AnswerResult, i: number) => {
     const ev = result.evidence[i];
     setShown(null);
-    setTranscriptMark({ n: ++markSeq.current, page: ev.page, node: ev.node, quote: ev.quote, section: ev.section });
-    ensurePage(ev.page).catch(() => {});
+    const m: TranscriptMark = { n: ++markSeq.current, page: ev.page, node: ev.node, quote: ev.quote, section: ev.section, result, i };
+    setTranscriptMark(m);
+    ensurePage(ev.page).catch(() => { if (markSeq.current === m.n) markFailed(m); });
     if (mode !== "transcript") setMode("transcript");
-  }, [mode, setMode, ensurePage]);
+  }, [mode, setMode, ensurePage, markFailed]);
 
   // Alt+Shift+R and "Back to answer": the band opens and focus goes to the answer, or, from "Back
   // to answer", to the "Show on page" button of the passage that was shown.
@@ -473,7 +487,11 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
     if (markHtml === undefined) { ensurePage(m.page).catch(() => {}); return; }
     const card = root.querySelector<HTMLElement>(`[data-page="${m.page}"] [data-transcript]`);
     const block = card?.querySelector<HTMLElement>(`[data-node="${CSS.escape(m.node)}"]`);
-    if (!card || !block) return;
+    if (!card || !block) {
+      // Loaded, but the page has no such block. The microtask keeps flushSync out of this effect.
+      queueMicrotask(() => markFailed(m));
+      return;
+    }
     markDone.current = m.n;
     clearAskMarks(root);
     const mark = markQuote(block, m.quote);
@@ -486,10 +504,9 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
     if (!block.hasAttribute("tabindex")) block.setAttribute("tabindex", "-1");
     block.focus({ preventScroll: true });
     say(highlightedInTranscript(labelOf(m.page), m.section.split(" > ").pop()?.trim() ?? ""));
-  }, [transcriptMark, markHtml, mode, ensurePage, say, labelOf]);
+  }, [transcriptMark, markHtml, mode, ensurePage, say, labelOf, markFailed]);
 
   const askEnabled = !!askUrl && !!manifest?.version;
-  const canShowOnPage = useCallback((page: number) => !!manifest?.pages[page - 1]?.image, [manifest]);
 
   // Find in the whole transcript (useFind reads every chunk's text, not into the page).
   const getStartPage = useCallback(() => currentRef.current, []);

@@ -13,7 +13,7 @@ import { readAskConfig } from "./config";
 import { loadCorpus, type Corpus } from "./corpus";
 import { Gate } from "./gate";
 import { buildPrompt, PROMPT_VERSION } from "./prompt";
-import { createProvider, ProviderFailure, ProviderUnavailable, type ModelProvider } from "./providers";
+import { createProvider, excerpt, ProviderFailure, ProviderUnavailable, type ModelProvider } from "./providers";
 import { validateReply } from "./validate";
 
 export type AskDeps = {
@@ -87,8 +87,10 @@ function remember(cache: Map<string, AskResult>, key: string, result: AskResult)
  * The whole feature server side. Never throws: every failure is an AskResult.
  *  1. unknown slug (docSlug throws) -> error/unknown-document
  *  2. clean the question (trim, collapse whitespace, at most ASK_MAX_QUESTION_CHARS)
- *  3. corpus null -> unavailable/not-indexed; corpus.version !== request.version -> unavailable/stale
- *  4. cache / in-flight lookup (key: slug, version, folded question, provider, model, PROMPT_VERSION)
+ *  3. cache lookup (key: slug, version, folded question, provider, model, PROMPT_VERSION): a hit is
+ *     served without spending the budget
+ *  4. charge the gate's per-minute budget (refused -> busy); an in-flight hit refunds it.
+ *     corpus null -> unavailable/not-indexed; corpus.version !== request.version -> unavailable/stale
  *  5. corpus.retrieve; no hits -> none/no-match WITHOUT a model call
  *  6. provider unavailable -> unavailable; gate.run(buildPrompt -> provider.complete) -> busy if refused;
  *     ProviderFailure -> error/timeout or error/provider-failed
@@ -112,6 +114,23 @@ export async function ask(
     if (question === "" || question.length > ASK_MAX_QUESTION_CHARS) return fail("bad-request");
     if (typeof request.version !== "string") return fail("bad-request");
 
+    const provider = deps.provider();
+    const who = "unavailable" in provider ? "-" : provider.model;
+    const key = JSON.stringify([slug, request.version, foldQuestion(question), who, PROMPT_VERSION]);
+    // A cached answer costs nothing, so it is served even when the minute's budget is spent. It is
+    // keyed by the version the reader has open, so it matches their page.
+    const cached = deps.cache.get(key);
+    if (cached) {
+      remember(deps.cache, key, cached);
+      return cached;
+    }
+
+    // Every other well-formed request spends one of the minute's calls, before the corpus is read
+    // or searched; one served from the cache or another caller's work gives it back below.
+    const spent = deps.gate.charge();
+    if ("busy" in spent) return { kind: "busy", retryAfterSeconds: spent.busy };
+    const charged = spent.charged;
+
     const corpus = await deps.corpus(slug);
     if (!corpus) {
       deps.log(`${slug}: no passages file; convert the document again (bun run docs:build ${slug})`);
@@ -119,25 +138,24 @@ export async function ask(
     }
     if (corpus.version !== request.version) return { kind: "unavailable", why: "stale" };
 
-    const provider = deps.provider();
-    const who = "unavailable" in provider ? "-" : provider.model;
-    const key = JSON.stringify([slug, request.version, foldQuestion(question), who, PROMPT_VERSION]);
-
     for (;;) {
       const hit = deps.cache.get(key);
       if (hit) {
         remember(deps.cache, key, hit);
+        deps.gate.refund(charged);
         return hit;
       }
       const running = deps.inflight.get(key);
       if (!running) break;
       const result = await running;
       // The leader's caller went away; take over unless ours has too.
-      if (!abandoned.has(result)) return result;
-      if (signal.aborted) return result;
+      if (!abandoned.has(result) || signal.aborted) {
+        deps.gate.refund(charged);
+        return result;
+      }
     }
 
-    const work = answer(slug, corpus, question, provider, signal, deps);
+    const work = answer(slug, corpus, question, provider, signal, deps, charged);
     deps.inflight.set(key, work);
     try {
       const result = await work;
@@ -161,6 +179,7 @@ async function answer(
   provider: ReturnType<AskDeps["provider"]>,
   signal: AbortSignal,
   deps: AskDeps,
+  charged: number,
 ): Promise<AskResult> {
   const gone = (): AskResult => {
     const result = fail("provider-failed");
@@ -168,7 +187,10 @@ async function answer(
     return result;
   };
   try {
-    if (signal.aborted) return gone();
+    if (signal.aborted) {
+      deps.gate.refund(charged);
+      return gone();
+    }
     const hits = corpus.retrieve(question, RETRIEVE_K);
     if (hits.length === 0) return { kind: "none", why: "no-match", model: null };
 
@@ -181,7 +203,7 @@ async function answer(
     const started = Date.now();
     let raw: string;
     try {
-      const outcome = await deps.gate.run(() => provider.complete(prompt, signal), signal);
+      const outcome = await deps.gate.run(() => provider.complete(prompt, signal), signal, charged);
       if ("busy" in outcome) return { kind: "busy", retryAfterSeconds: outcome.busy };
       raw = outcome.ran;
     } catch (err) {
@@ -201,11 +223,11 @@ async function answer(
     const verdict = (deps.validateReply ?? validateReply)(raw, prompt.offered, question);
     switch (verdict.kind) {
       case "malformed":
-        deps.log(`${slug}: ${provider.model} gave an unusable reply: ${raw.slice(0, 200)}`);
+        deps.log(`${slug}: ${provider.model} gave an unusable reply: ${excerpt(raw)}`);
         return fail("unusable-reply");
       case "none":
         if (verdict.why === "unverified") {
-          deps.log(`${slug}: ${provider.model} reply failed the citation check (debug): ${raw.slice(0, 200)}`);
+          deps.log(`${slug}: ${provider.model} reply failed the citation check (debug): ${excerpt(raw)}`);
         }
         return { kind: "none", why: verdict.why, model: provider.model };
       case "answer": {

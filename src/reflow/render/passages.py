@@ -84,6 +84,9 @@ def _walk(nodes: list[Node], headings: list[str], lead: str) -> Iterator[Passage
 
 
 def _text_passage(node: Node, kind: PassageKind, trail: str, lead: str) -> Iterator[Passage]:
+    """A model's transcription (assist.py) is not the document's own words, so it is not quoted."""
+    if node.attrs.get("provenance") == "ai-drafted" or node.attrs.get("reviewed") is False:
+        return
     text = (node.text or "").strip()
     if node.page is not None and node.bbox is not None and _has_content(text):
         yield Passage(node.id, node.page, node.bbox, kind, text, trail,

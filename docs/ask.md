@@ -17,7 +17,12 @@ Everything happens in one server route, `POST /api/ask/<slug>`. The design is in
 - On an answer, focus moves to the answer panel. It shows the quote, its page and section, then
   "Summary by <model>", and two buttons per quote: **Show on page** and **Show in transcript**.
   A "Back to answer" button brings the reader back. **Alt+Shift+R** returns to the answer from
-  anywhere. Escape clears the box, a second Escape closes the band.
+  anywhere. While a question is in flight, Submit stays focusable (it is `aria-disabled`, not
+  `disabled`), a different question replaces the one in flight, and Escape cancels it ("Question
+  cancelled."). Otherwise Escape clears the box and a second Escape closes the band.
+- If "Show in transcript" cannot mark the passage (its page did not load, or the loaded page has no
+  such block), the reader hears "Could not find the passage in the transcript." and, when the
+  page has an image, the viewer shows the passage on the page instead.
 - When the document does not say, the panel says "No answer found" with one sentence of why. When
   the model is off, it says the assistant is not running and Find still works.
 - The button appears only on documents that have a `passages.jsonl` (see below).
@@ -34,14 +39,21 @@ What the reader can trust is the quote and the place. The summary is the model's
    900-character window) to the model, and asks for JSON: quotes copied from named passages, then
    `found` and `answer`.
 4. It accepts a quote only if it is found in the passage it names (or another offered one). The
-   quote shown is the document's slice, never the model's string. A number in the summary that is
-   in none of the cited passages is refused. Anything that does not check out is "no answer", not
-   a shaky answer.
+   quote shown is the document's slice, never the model's string. A number in the summary (digits
+   of any script are read as ASCII) that is in none of the cited passages, their page numbers,
+   section trails or lead-ins, or the question is refused. A summary longer than 600 characters is
+   refused, and bidi and other control characters are stripped from it. Anything that does not
+   check out is "no answer", not a shaky answer.
+
+Text that a local model transcribed during conversion (the AI-drafted, not reviewed paragraphs of
+`docs/assist.md`) is not indexed: the quote is always the document's own words.
 
 Limits, per server process: one model call at a time, at most 2 waiting (a call waits at most
 130 s, then the reader is told the server is busy), 20 questions a minute, a model timeout of
 120 s, a cache of the last 200 answers. A question is at most 300 characters. The route refuses a
-request that is not same-origin when the browser says so.
+request that is not same-origin when the browser says so. Every well-formed request is charged to
+the minute's budget before the document is read or searched (so a question with no matching word
+counts too); one answered from the cache, or from another caller's identical question, gives it back.
 
 ## Operator setup
 
@@ -72,6 +84,18 @@ Variables, all read on the server by `web/src/lib/ask/config.ts`:
 
 The Anthropic call is a plain HTTPS request with your key. No SDK is installed for it.
 
+What the route does and does not protect, so you can decide what to put in front of it:
+
+- The 20-a-minute budget (and the queue and the one-call-at-a-time limit) is **per server
+  process**, not per client. One client can use all of it and other readers then see "busy". Several
+  processes each have their own. Every new question counts, even one with no matching passage; a
+  question already answered is served from the cache and does not.
+- A request without a `Sec-Fetch-Site` header is accepted, because non-browser clients (curl,
+  scripts) send none. The same-origin check only stops browsers.
+- With the `anthropic` provider, **anyone who can reach the route spends your API key**, up to the
+  budget. When the route is public, put it behind your own authentication or rate limit.
+- A request body over 8,000 bytes is refused as it streams in; the rest of it is not read.
+
 When something is wrong the reader gets a short sentence and the server log gets the detail:
 `ollama serve`, `ollama pull <model>`, the missing variable, or "convert the document again".
 A document converted before this feature has no `passages.jsonl`, shows no Ask button, and its
@@ -90,8 +114,8 @@ passages for that question, not the whole document) to the provider.
 | `anthropic` | to `api.anthropic.com`, under the API terms of the owner of `ANTHROPIC_API_KEY`. The passages leave the machine. Do not use it for documents with personal data. |
 
 The browser never sees a key or a model address. The server logs the model, the time and the first
-200 characters of an unusable reply, which are document text and model output; it does not log the
-question.
+200 characters of an unusable reply (written as an escaped JSON string, so a crafted document cannot
+forge or hide a log line), which are document text and model output; it does not log the question.
 
 ## Running the checks
 

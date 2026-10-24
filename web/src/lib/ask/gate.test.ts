@@ -47,6 +47,41 @@ describe("Gate", () => {
     expect(await gate.run(async () => 4)).toEqual({ ran: 4 });
   });
 
+  test("a charge spends one call, run takes it over without a second, and refund gives it back", async () => {
+    const gate = new Gate({ concurrent: 1, waiting: 1, perMinute: 2, now: () => 0 });
+    const a = gate.charge();
+    expect(a).toEqual({ charged: 0 });
+    expect(await gate.run(async () => 1, undefined, 0)).toEqual({ ran: 1 });
+    const b = gate.charge();
+    expect("charged" in b && b.charged).toBe(0);
+    expect(gate.charge()).toEqual({ busy: 60 });
+    gate.refund(0);
+    expect(gate.charge()).toEqual({ charged: 0 });
+  });
+
+  test("run refunds a charge when the caller had already gone", async () => {
+    const gate = new Gate({ concurrent: 1, waiting: 1, perMinute: 1, now: () => 0 });
+    const stamp = gate.charge();
+    expect(stamp).toEqual({ charged: 0 });
+    const gone = new AbortController();
+    gone.abort();
+    await expect(gate.run(async () => 1, gone.signal, 0)).rejects.toThrow();
+    expect(gate.charge()).toEqual({ charged: 0 });
+  });
+
+  test("run refunds a charge it could not run: queue full", async () => {
+    const gate = new Gate({ concurrent: 1, waiting: 0, perMinute: 2, now: () => 0 });
+    const hold = deferred();
+    const first = gate.run(() => hold.promise);
+    await tick();
+    const spent = gate.charge();
+    expect(spent).toEqual({ charged: 0 });
+    expect(await gate.run(async () => 2, undefined, 0)).toEqual({ busy: 10 });
+    expect(gate.charge()).toEqual({ charged: 0 }); // the refused call's charge came back
+    hold.resolve();
+    await first;
+  });
+
   test("a failing call releases the slot", async () => {
     const gate = new Gate({ concurrent: 1, waiting: 1, perMinute: 100 });
     await expect(gate.run(async () => { throw new Error("boom"); })).rejects.toThrow("boom");

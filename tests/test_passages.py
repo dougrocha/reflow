@@ -93,6 +93,15 @@ def test_the_excluded_roles_and_empty_text_yield_nothing():
     assert list(passages(doc)) == []
 
 
+def test_ai_drafted_or_unreviewed_text_is_not_indexed_as_the_documents_words():
+    drafted = node(Role.P, "A handwritten note the model transcribed.", provenance="ai-drafted", reviewed=False)
+    unreviewed = node(Role.P, "Another model transcription.", reviewed=False)
+    drafted_item = node(Role.LI, "A drafted list item", provenance="ai-drafted")
+    own = node(Role.P, "Printed text from the document.")
+    doc = document(drafted, unreviewed, node(Role.LIST, children=[drafted_item]), own)
+    assert [p.text for p in passages(doc)] == ["Printed text from the document."]
+
+
 def test_a_heading_trail_keeps_the_innermost_headings_within_its_limit():
     long = "W" * 100
     inner = node(Role.SECTION, children=[node(Role.H3, long + "3"), node(Role.P, "Body text")])

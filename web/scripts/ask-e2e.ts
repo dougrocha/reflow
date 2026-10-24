@@ -571,6 +571,102 @@ async function main(): Promise<void> {
     await fresh.close();
   });
 
+  // 11 ----------------------------------------------------------------------------------------
+  await scenario(11, "Submit keeps focus while asking; Escape cancels the question in flight", async () => {
+    await openViewer(page);
+    await openAsk(page);
+    const input = page.locator("form[aria-label^='Ask a question'] input");
+    const submit = page.locator("form[aria-label^='Ask a question'] button[type=submit]");
+    await input.fill("What problem do deeper networks run into when they are trained?");
+    await submit.focus();
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => (window as unknown as { __said: string[] }).__said.some((t) => t.startsWith("Searching")), null, { timeout: 5_000 });
+    check(await activeIs(page, "form[aria-label^='Ask a question'] button[type=submit]"), "focus stays on Submit while the question is in flight");
+    // Playwright's isDisabled() counts aria-disabled too, so read the property.
+    check((await submit.getAttribute("aria-disabled")) === "true" && !(await submit.evaluate((b) => (b as HTMLButtonElement).disabled)), "Submit is aria-disabled, not disabled");
+    await page.keyboard.press("Enter");
+    check(await activeIs(page, "form[aria-label^='Ask a question'] button[type=submit]"), "pressing it again keeps focus and sends nothing new");
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => (window as unknown as { __said: string[] }).__said.at(-1) === "Question cancelled.", null, { timeout: 5_000 });
+    check((await input.inputValue()).startsWith("What problem"), "the question stays in the box");
+    check((await submit.getAttribute("aria-disabled")) === null, "Submit is active again");
+    await page.waitForTimeout(900);
+    check((await page.locator("article[aria-labelledby]").count()) === 0, "the cancelled question's answer never lands");
+    check((await lastSaid(page)) === "Question cancelled.", `nothing was said after the cancel (${await lastSaid(page)})`);
+    await page.keyboard.press("Escape");
+    check((await input.inputValue()) === "", "the next Escape clears the box");
+  });
+
+  // 12 ----------------------------------------------------------------------------------------
+  await scenario(12, "A find match over the quote: neither kind of mark removes the other", async () => {
+    await openViewer(page);
+    await openAsk(page);
+    const result = await askQuestion(page, QUESTION);
+    if (result.kind !== "answer") throw new Error(`no answer (${result.kind})`);
+    const ev = result.evidence[0];
+    const word = ev.quote.match(/[A-Za-z]{5,}/g)?.sort((a, b) => b.length - a.length)[0];
+    if (!word) throw new Error("the quote has no word to find");
+    const askText = async () => norm((await page.locator("mark[data-ask]").allInnerTexts()).join(" "));
+    const findInside = (sel: string) => page.evaluate(
+      ([outer, node]) => !!document.querySelector(`[data-node="${CSS.escape(node)}"] ${outer}`),
+      [sel, ev.node] as const,
+    );
+    // Find first: its marks are under the quote's block when the match is in it.
+    await page.keyboard.press("Alt+Shift+F");
+    await page.keyboard.type(word);
+    await page.keyboard.press("Enter");
+    await page.waitForSelector("mark[data-find]", { timeout: 15_000 });
+    const findInQuote = async () => page.evaluate((node) => !!document.querySelector("mark[data-find]")?.closest(`[data-node="${CSS.escape(node)}"]`), ev.node);
+    for (let i = 0; i < 20 && !(await findInQuote()); i++) {
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(150);
+    }
+    check(await findInQuote(), `a find match for "${word}" is in the quote's block`);
+    await page.locator("button[data-ask-show-transcript='0']").click();
+    await page.waitForSelector("mark[data-ask]", { timeout: 15_000 });
+    const quoteNorm = norm(ev.quote);
+    check((await askText()) === quoteNorm, "the answer's marks cover the quote with a find mark under them");
+    check(await findInside("mark[data-find]"), "the find mark is still in the block");
+    // Step find on: its old mark is cleared, the answer's marks must stay.
+    await page.keyboard.press("Alt+Shift+F");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(400);
+    check((await askText()) === quoteNorm, `stepping find leaves the answer's marks (${await askText()})`);
+    // Step until the find mark sits inside the answer's mark, then clear the answer.
+    for (let i = 0; i < 20 && !(await page.locator("mark[data-ask] mark[data-find]").count()); i++) {
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(150);
+    }
+    if (await page.locator("mark[data-ask] mark[data-find]").count()) {
+      await page.locator("button", { hasText: "Clear answer" }).click();
+      await page.waitForTimeout(300);
+      check((await page.locator("mark[data-ask]").count()) === 0, "clearing the answer removes its marks");
+      check((await page.locator("mark[data-find]").count()) > 0, "and leaves the find match highlighted");
+    } else {
+      note("no find match fell inside the answer's mark; the second half was skipped");
+    }
+    await shot(page, "marks-overlap");
+  });
+
+  // 13 ----------------------------------------------------------------------------------------
+  await scenario(13, "Show in transcript when the passage's block is not on the page: says so and shows it on the page", async () => {
+    await openViewer(page);
+    await openAsk(page);
+    const result = await askQuestion(page, QUESTION);
+    if (result.kind !== "answer") throw new Error(`no answer (${result.kind})`);
+    const ev = result.evidence[0];
+    // As if the converted page and the loaded HTML disagreed.
+    await page.evaluate((n) => document.querySelector(`[data-node="${CSS.escape(n)}"]`)?.removeAttribute("data-node"), ev.node);
+    await page.locator("button[data-ask-show-transcript='0']").click();
+    await page.waitForSelector("[data-source-overlay]", { timeout: 15_000 });
+    await page.waitForTimeout(400);
+    const heard = await lastSaid(page);
+    check(heard.startsWith("Could not find the passage in the transcript."), `status says it could not find the passage (${heard})`);
+    check(heard.includes(`on page ${ev.page}`), "and where it is shown instead");
+    check((await overlays(page)).length >= 1, "the passage is outlined on the page image");
+    await shot(page, "not-in-transcript");
+  });
+
   // 7 (last: it stops the fake) ---------------------------------------------------------------
   await scenario(7, "Fake model stopped: 'not running right now'; Find and Show on page still work", async () => {
     await openViewer(page);

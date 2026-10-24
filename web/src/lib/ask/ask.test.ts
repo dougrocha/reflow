@@ -146,6 +146,19 @@ describe("ask: the model call", () => {
     expect(calls.log.join()).toContain("not json at all");
   });
 
+  test("the logged excerpt of a reply is escaped and capped: no newline, escape or bidi control gets through", async () => {
+    const nasty = `{"x":\n"[ask] forged line"\u001b[31m\u009b\u202e\u2028}` + "a".repeat(1000);
+    for (const verdict of [{ kind: "malformed" }, { kind: "none", why: "unverified" }] as const) {
+      const { deps, calls } = setup({ verdict, reply: async () => nasty });
+      await ask(SLUG, REQ, live(), deps);
+      expect(calls.log).toHaveLength(1);
+      const line = calls.log[0];
+      expect(line).not.toMatch(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/);
+      expect(line).toContain("forged line");
+      expect(line.length).toBeLessThan(400);
+    }
+  });
+
   test("provider failures map to timeout and provider-failed", async () => {
     const timeout = setup({ reply: async () => { throw new ProviderFailure("timeout", "120 s"); } });
     expect(await ask(SLUG, REQ, live(), timeout.deps)).toEqual({ kind: "error", why: "timeout" });
@@ -176,6 +189,51 @@ describe("ask: the model call", () => {
     expect(result.kind).toBe("busy");
     expect(calls.complete).toBe(0);
     expect(result.kind === "busy" && result.retryAfterSeconds).toBeGreaterThan(0);
+  });
+});
+
+describe("ask: the minute's budget covers retrieval", () => {
+  test("requests that end in no-match are charged, and the budget refuses the rest before the corpus is touched", async () => {
+    const gate = new Gate({ concurrent: 1, waiting: 1, perMinute: 2 });
+    const { deps, calls } = setup({ gate, hits: [] });
+    let loads = 0;
+    const load = deps.corpus;
+    deps.corpus = async (slug) => (loads++, load(slug));
+    const results: AskResult[] = [];
+    for (let i = 0; i < 4; i++) results.push(await ask(SLUG, { ...REQ, question: `question ${i}` }, live(), deps));
+    expect(results.map((r) => r.kind)).toEqual(["none", "none", "busy", "busy"]);
+    expect(calls.retrieve).toBe(2);
+    expect(loads).toBe(2);
+    expect(calls.complete).toBe(0);
+  });
+
+  test("a request that reaches the model spends one call, not two; a cached repeat spends none", async () => {
+    const gate = new Gate({ concurrent: 1, waiting: 1, perMinute: 2 });
+    const { deps, calls } = setup({ gate });
+    const other = (question: string) => ask(SLUG, { ...REQ, question }, live(), deps);
+    expect((await ask(SLUG, REQ, live(), deps)).kind).toBe("answer");
+    expect((await ask(SLUG, REQ, live(), deps)).kind).toBe("answer");
+    expect(calls.complete).toBe(1);
+    expect((await other("another question")).kind).toBe("answer");
+    expect((await other("a third question")).kind).toBe("busy");
+    expect(calls.complete).toBe(2);
+  });
+
+  test("a cached question is answered after the minute's budget is spent", async () => {
+    const gate = new Gate({ concurrent: 1, waiting: 1, perMinute: 1 });
+    const { deps, calls } = setup({ gate });
+    expect((await ask(SLUG, REQ, live(), deps)).kind).toBe("answer");
+    expect((await ask(SLUG, { ...REQ, question: "another question" }, live(), deps)).kind).toBe("busy");
+    expect((await ask(SLUG, REQ, live(), deps)).kind).toBe("answer");
+    expect(calls.complete).toBe(1);
+  });
+
+  test("malformed requests are not charged", async () => {
+    const gate = new Gate({ concurrent: 1, waiting: 1, perMinute: 1 });
+    const { deps } = setup({ gate });
+    await ask(SLUG, { ...REQ, question: "" }, live(), deps);
+    await ask("nope", REQ, live(), deps);
+    expect((await ask(SLUG, REQ, live(), deps)).kind).toBe("answer");
   });
 });
 

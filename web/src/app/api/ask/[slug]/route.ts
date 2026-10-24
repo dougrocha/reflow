@@ -15,6 +15,9 @@ export const maxDuration = 270;
 
 /** A body bigger than this is not a question. */
 const MAX_BODY_CHARS = 2_000;
+/** The same cap in bytes (UTF-8 is at most 4 per character), checked while the body streams in:
+ *  a route handler has no body limit of its own, so reading it whole first would hold any size. */
+const MAX_BODY_BYTES = 4 * MAX_BODY_CHARS;
 
 const NO_STORE = { "Cache-Control": "no-store" };
 
@@ -43,8 +46,8 @@ async function parseAskRequest(req: Request): Promise<AskRequest | null> {
   if (!/^application\/json\s*(;|$)/i.test(type)) return null;
   let body: unknown;
   try {
-    const text = await req.text();
-    if (text.length > MAX_BODY_CHARS) return null;
+    const text = await readCapped(req);
+    if (text === null || text.length > MAX_BODY_CHARS) return null;
     body = JSON.parse(text);
   } catch {
     return null;
@@ -55,4 +58,31 @@ async function parseAskRequest(req: Request): Promise<AskRequest | null> {
   const cleaned = question.replace(/\s+/g, " ").trim();
   if (cleaned === "" || cleaned.length > ASK_MAX_QUESTION_CHARS) return null;
   return { question: cleaned, version };
+}
+
+/** The body as text, or null once it passes MAX_BODY_BYTES, by its Content-Length or as it is
+ *  read (the header may be missing or wrong). */
+async function readCapped(req: Request): Promise<string | null> {
+  if (Number(req.headers.get("content-length")) > MAX_BODY_BYTES) return null;
+  if (!req.body) return "";
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_BODY_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
 }
