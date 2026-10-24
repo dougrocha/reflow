@@ -43,6 +43,12 @@ DARK = 160              # gray level below which a pixel is ink
 FAINT = 235             # mean gray of a pixel column below which a pale comb divider runs there
 MIN_RULE = 4.0          # pt: the shortest run kept as a rule or a box side
 MAX_THICK = 3.0         # pt: a thicker run is a fill (a black bar), not a rule
+MIN_DASH = 2.5          # pt: the shortest dash of a dashed rule
+MAX_DASH = 10.0         # pt: a longer run is a rule of its own, not one dash of a row
+DASH_GAP = 13.0         # pt: dashes of one rule are at most this far apart (a scan loses a dash or two)
+MIN_DASHES = 4          # a row of fewer dashes is a hyphen or a dash in text, not a rule
+DASH_FILL = 0.4         # the share of a dashed rule's length that is ink
+DASH_CLEAR = 0.1        # ink share of the 3 pt beside a dashed rule's dashes: a letter's bar has a stem
 TOL = 1.5               # pt: rules meet at a corner within this
 SQUARE_SIDE = (6.0, 16.0)  # pt: a checkbox's side; glyph counters stay under it
 COMB_WIDTH = (6.0, 30.0)   # pt: a comb box's width
@@ -135,12 +141,12 @@ class _Rule(NamedTuple):
         return self.lo <= lo + TOL and self.hi >= hi - TOL
 
 
-def _rules(bw: Image) -> list[_Rule]:
-    """Runs of ink at least MIN_RULE long in each row, merged with the runs of about the same
+def _rules(bw: Image, shortest: float = MIN_RULE) -> list[_Rule]:
+    """Runs of ink at least `shortest` long in each row, merged with the runs of about the same
     extent in the rows under them; the merged stacks no thicker than MAX_THICK."""
     width, height = bw.size
     data = bw.tobytes()
-    run = re.compile(rb"\x00{%d,}" % round(MIN_RULE * SCALE))
+    run = re.compile(rb"\x00{%d,}" % round(shortest * SCALE))
     slack = 3  # px: a rule's rows may start or end a pixel or two apart
     done: list[list[int]] = []
     open_: list[list[int]] = []   # x0, y0, x1, y1, last row's x0, last row's x1
@@ -183,6 +189,52 @@ def _rules(bw: Image) -> list[_Rule]:
             for x0, y0, x1, y1, _, _ in merged if (y1 + 1 - y0) / SCALE <= MAX_THICK]
 
 
+def _dashed(bw: Image, solid: list[_Rule]) -> list[_Rule]:
+    """The rules, with each run of collinear dashes (MIN_DASHES or more, at most DASH_GAP apart,
+    at least DASH_FILL ink) joined into one rule. A scan of a dashed rule drops dashes and
+    renders the rest a hair under MIN_RULE, so the dashes are read on their own shorter minimum;
+    dashes that join are replaced by the joined rule, and no rule of the solid pass is lost."""
+    chains: list[list[_Rule]] = []
+    open_: list[list[_Rule]] = []
+    for d in sorted((r for r in _rules(bw, MIN_DASH) if r.hi - r.lo <= MAX_DASH),
+                    key=lambda r: r.lo):
+        open_ = [c for c in open_ if d.lo - c[-1].hi <= DASH_GAP]
+        for c in open_:
+            if d.lo >= c[-1].hi - TOL and abs(d.at - c[-1].at) <= 0.8:
+                c.append(d)
+                break
+        else:
+            open_.append([d])
+            chains.append(open_[-1])
+    joined = [_Rule(c[0].lo, c[-1].hi, min(r.a for r in c), max(r.b for r in c))
+              for c in chains if len(c) >= MIN_DASHES
+              and sum(r.hi - r.lo for r in c) >= DASH_FILL * (c[-1].hi - c[0].lo)
+              and _clear(bw, c)]
+    if not joined:
+        return solid
+    # A solid rule the chain already covers (its dashes long enough for the first pass) goes.
+    covered = lambda r: any(abs(r.at - j.at) <= 1.0 and r.lo >= j.lo - TOL and r.hi <= j.hi + TOL  # noqa: E731
+                            for j in joined)
+    return [r for r in solid if not covered(r)] + joined
+
+
+def _clear(bw: Image, dashes: list[_Rule]) -> bool:
+    """Nothing hangs from the dashes or sits on them: the bands just above and just under their
+    middles are each nearly clean. The bars of "T" and "E", the arches of "m" and the baseline
+    of a line of text have a stem or a body on one side."""
+    for sign in (-1, 1):
+        ink = area = 0
+        for r in dashes:
+            a, b = (r.a - 3.0, r.a - 0.5) if sign < 0 else (r.b + 0.5, r.b + 3.0)
+            x0, y0, x1, y1 = (round(v * SCALE) for v in (r.lo + 0.5, a, r.hi - 0.5, b))
+            if x1 > x0 and y1 > y0:
+                ink += bw.crop((x0, y0, x1, y1)).histogram()[0]
+                area += (x1 - x0) * (y1 - y0)
+        if area and ink / area > DASH_CLEAR:
+            return False
+    return True
+
+
 def _px(box: BBox) -> tuple[int, int, int, int]:
     x0, y0, x1, y1 = (round(v * SCALE) for v in box)
     return x0, y0, x1, y1
@@ -215,9 +267,10 @@ class _Page:
         self.gray = image
         self.bw = image.point(lambda v: 0 if v < DARK else 255)
         self.width = image.width / SCALE
-        self.h = sorted(_rules(self.bw), key=lambda r: r.at)
+        self.h = sorted(_dashed(self.bw, _rules(self.bw)), key=lambda r: r.at)
         self.h_at = [r.at for r in self.h]
-        self.v = sorted(_rules(self.bw.transpose(Transpose.TRANSPOSE)), key=lambda r: r.at)
+        flipped = self.bw.transpose(Transpose.TRANSPOSE)
+        self.v = sorted(_dashed(flipped, _rules(flipped)), key=lambda r: r.at)
         self.v_at = [r.at for r in self.v]
         self.lines = [l for l in lines if not l.rotated and any(c.isalnum() for c in l.text)]
 
@@ -569,9 +622,11 @@ def _underlines(page: _Page, claims: _Claims, number: int) -> list[Candidate]:
                 doubts.add(Doubt.GRID_CELL)   # the slack after a paragraph in a table's cell
             if length > LONG_RULE * page.width:
                 doubts.add(Doubt.LONG_RULE)
+            # An OCR line counts as printed only with ink under it, above the rule: a noisy page
+            # reads whole rows of blank paper as text.
             if any(l.top < rule.a - 2 and l.bottom > bbox[1] + 2 and l.x0 < bbox[2]
                    and l.x1 > bbox[0] and not LEADER.fullmatch(l.text) and l is not caption
-                   for l in page.lines):
+                   and page.ink(_clip(l.bbox, (*bbox[:3], rule.a - 1))) > BLANK for l in page.lines):
                 doubts.add(Doubt.TEXT_INSIDE)
             if caption is None and not any(
                     _caption_left(l, bbox, 2 * LEFT_GAP) or _caption_above(l, bbox)

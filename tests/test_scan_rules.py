@@ -28,6 +28,16 @@ class Page:
         y = round(y * S)
         self.draw.rectangle([round(x0 * S), y, round(x1 * S), y + 1], fill=gray)
 
+    def dashed(self, x0, x1, y, dash=3.8, gap=1.5, missing=()):
+        """A rule drawn as a run of short dashes, as a scan of a printed dashed line is; the
+        dashes at the indices in `missing` are left out (a scan drops some)."""
+        x, i = x0, 0
+        while x + dash <= x1 + 0.01:
+            if i not in missing:
+                self.hline(x, x + dash, y)
+            x += dash + gap
+            i += 1
+
     def vline(self, x, y0, y1, gray=0):
         x = round(x * S)
         self.draw.rectangle([x, round(y0 * S), x + 1, round(y1 * S)], fill=gray)
@@ -177,6 +187,33 @@ def test_an_underline_after_its_caption_is_the_space_above_it():
     assert near(first.bbox, (544, 193, 576, 204), tol=1)
     assert near(second.bbox, (162, 229, 446, 240), tol=1)
     assert first.certain and second.certain
+
+
+def test_a_rule_drawn_as_a_run_of_dashes_is_one_underline():
+    page = Page()
+    page.text("Last name", 72, 190, x1=118)
+    page.dashed(122, 330, 199)
+    page.text("First name", 72, 220, x1=124)
+    page.dashed(128, 330, 229, missing={7, 8})   # two dashes the scan lost
+    last, first = only(page.propose(), Shape.UNDERLINE)
+    assert near(last.bbox, (122, 188, 330, 199), tol=3) and last.certain
+    assert near(first.bbox, (128, 218, 330, 229), tol=3) and first.certain
+
+
+def test_a_few_dashes_are_no_underline():
+    page = Page()
+    page.text("Date", 72, 190)
+    page.dashed(110, 125, 197)        # three dashes: a hyphen row, not a rule
+    page.text("Place", 72, 220)
+    page.hline(110, 200, 227)
+    assert [c.bbox[1] for c in only(page.propose(), Shape.UNDERLINE)] == pytest.approx([216], abs=2)
+
+
+def test_a_dashed_rule_is_not_made_of_text():
+    page = Page()
+    page.text("a line of ordinary words, set in small type that has no rule under it", 72, 300,
+              x1=380)
+    assert page.propose() == []
 
 
 def test_a_caption_printed_on_the_rule_starts_the_space_after_it():
