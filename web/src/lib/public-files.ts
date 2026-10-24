@@ -37,11 +37,15 @@ function plain(segment: string): boolean {
   return segment !== "" && !segment.startsWith(".") && !/[\\/\0-\x1f]/.test(segment);
 }
 
-/** The Cache-Control the static files get from next.config.ts: immutable only at a versioned URL. */
+/** The Cache-Control the static files get: next.config.ts's rules (immutable only at a versioned URL
+ *  of pages, figures, chunks and assets; revalidate for the rest of those and the entry JSON), and
+ *  Next's own default for everything else (index.html, the PDFs). */
 export function cacheControlFor(rest: string[], versioned: boolean): string {
-  return versioned && VERSIONED_DIRS.has(rest[0]) && rest.length > 1
-    ? "public, max-age=31536000, immutable"
-    : "public, max-age=0, must-revalidate";
+  if (VERSIONED_DIRS.has(rest[0]) && rest.length > 1) {
+    return versioned ? "public, max-age=31536000, immutable" : "public, max-age=0, must-revalidate";
+  }
+  if (rest.length === 1 && /^(manifest|toc|review)\.json$/.test(rest[0])) return "public, max-age=0, must-revalidate";
+  return "public, max-age=0";
 }
 
 /**
