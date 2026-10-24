@@ -23,7 +23,7 @@ type Builds = {
   rebuild: (slug: string) => Promise<void>;
   cancel: (id: string) => Promise<void>;
   retry: (id: string) => Promise<void>;
-  /** A job row that should take focus when it appears (after Cancel or Retry). */
+  /** A job row that should take focus when it appears (after Cancel or Retry): a job id, or `end:<id>` for the row of that job once it has ended. */
   focusJob: string | null;
   clearFocusJob: () => void;
 };
@@ -114,7 +114,7 @@ export function BuildsProvider({ children }: { children: ReactNode }) {
     try {
       const result = await action();
       if (focus === "result" && result.job) setFocusJob(result.job.id);
-      if (focus === "same") setFocusJob(key);
+      if (focus === "same") setFocusJob(`end:${key}`); // when the job has ended and moved to Recent
     } catch (e) {
       setMessage(e instanceof Error ? e.message : "The request failed.");
     } finally {

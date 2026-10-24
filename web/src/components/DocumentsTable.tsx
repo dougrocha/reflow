@@ -263,8 +263,8 @@ export function DocumentsTable({ rows }: { rows: DocumentRow[] }) {
                       <span className="text-muted-foreground">—</span>
                     )}
                   </TableCell>
-                  <TableCell className={cn(CELL_BASE, "text-right")}>
-                    <div className="flex justify-end gap-2">
+                  <TableCell className={cn(CELL_BASE, "whitespace-normal text-right")}>
+                    <div className="flex flex-wrap justify-end gap-2">
                       <RowActions row={row} />
                     </div>
                   </TableCell>
