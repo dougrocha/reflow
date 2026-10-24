@@ -550,6 +550,45 @@ def test_a_checkbox_is_named_by_the_label_printed_left_of_it_past_the_leader():
     assert [f.text or f.attrs.get("aria") for f in fields] == ["Never attended school", "Kindergarten"]
 
 
+def _born_digital(lines, widgets):
+    """The names the planner gives the AcroForm widgets (`detected` None) under `lines`."""
+    content = PageContent(1, 612, 792, lines, images=[], widgets=widgets)
+    plan = plan_forms(content, lines, lines, [])
+    fields = [f for n in plan.flow for f in (n.children if n.role is Role.GROUP else [n])]
+    return [f.text for f in fields]
+
+
+def _helv(text, x0, top, x1):
+    return Line(1, (x0, top, x1, top + 9), text, 9.0, False, False, "Helv", ocr=False)
+
+
+def test_a_born_digital_form_is_labelled_as_before_the_scan_work():
+    # What main gives, with no scan-detected widget in the row: a label printed before its marker,
+    # or a caption far left of a row of boxes, is not taken for the boxes' label.
+    yes_no = [_helv("Yes \u25a1 No \u25a1", 72, 190, 130), _helv("Name", 72, 300, 100)]
+    boxes = [Widget(1, 0, "checkbox", (90, 188, 100, 198)), Widget(1, 1, "checkbox", (118, 188, 128, 198)),
+             Widget(1, 2, "text", (110, 298, 400, 312))]
+    assert _born_digital(yes_no, boxes) == ["Name", None, None]
+    agree = [_helv("I agree to the terms \u25a1", 72, 190, 172), _helv("Name", 72, 300, 100)]
+    one = [Widget(1, 0, "checkbox", (164, 188, 174, 198)), Widget(1, 1, "text", (110, 298, 400, 312))]
+    assert _born_digital(agree, one) == [None, "Name"]
+    grades = [_helv("Highest grade completed", 72, 190, 176), _helv("Something else entirely", 72, 300, 175.5)]
+    row = [Widget(1, i, "checkbox", (280 + 16 * i, 188, 291 + 16 * i, 199)) for i in range(3)]
+    row.append(Widget(1, 3, "text", (200, 298, 400, 312)))
+    assert _born_digital(grades, row) == ["Something else entirely", None, None, None]
+
+
+def test_the_same_lines_label_the_boxes_the_scan_rules_drew():
+    yes_no = [_helv("Yes \u25a1 No \u25a1", 72, 190, 130)]
+    drawn = Detection("rules", "square")
+    boxes = [Widget(1, 0, "checkbox", (90, 188, 100, 198), detected=drawn),
+             Widget(1, 1, "checkbox", (118, 188, 128, 198), detected=drawn)]
+    assert _born_digital(yes_no, boxes) == ["Yes", "No"]
+    agree = [_helv("I agree to the terms \u25a1", 72, 190, 172)]
+    assert _born_digital(agree, [Widget(1, 0, "checkbox", (164, 188, 174, 198), detected=drawn)]) == [
+        "I agree to the terms"]
+
+
 def test_a_label_between_two_boxes_belongs_to_the_one_it_is_nearer():
     page = Page(paper=205)
     page.text("Finished this grade", 72, 190, x1=160)
