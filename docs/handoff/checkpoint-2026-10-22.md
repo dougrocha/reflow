@@ -41,23 +41,38 @@ Fast suite: 1378 passed.
 
 ## Still open
 
-### Ask this document (viewer question box)
+### Ask this document (viewer question box): in progress
 
-- No code yet. The owner asked for `/pstack:swarm` to implement it after the current fixes.
-- The build order is in the design README:
-  1. A scaffold commit on a branch.
-  2. Slices S1 to S5b in parallel, with disjoint files.
-  3. S6 after they merge: fake Ollama, a browser end-to-end check, `ask-eval.ts`, and
-     `docs/ask.md`.
-- Owner decisions:
-  - One server route.
-  - The provider is server configuration only: Ollama by default, or an Anthropic key in the
-    server environment.
-  - Users never bring their own AI.
-  - Never `claude -p`.
-- Gates before shipping:
-  - `ask-eval.ts --model` on `gemma4:e4b`, and switch the default if it does poorly;
-  - measure the corpus on maricopa-directory.
+- **Branch `feat/ask`**, in worktree `.claude/worktrees/agent-abc55c0bbdc531b6b`, at 12832fc.
+  It has the scaffold (48858cc) and slices S1 to S5b merged.
+- **Combined checks on `feat/ask`:**
+  - `bun test src`: 204 tests pass.
+  - typecheck passes, and lint is clean.
+- **S6 is on `feat/ask-s6`**, in worktree `.claude/worktrees/agent-a15ffd584f4122483`. Five
+  commits so far:
+  - the prompt window now uses the corpus tokenizer;
+  - `fake-ollama.ts` and `ask-e2e.ts` (the 10 browser scenarios);
+  - a fix: the number guard allows numbers that appear in the question;
+  - `ask-eval.ts`;
+  - the README paragraph.
+- **S6 still to do:**
+  - `docs/ask.md`;
+  - re-run the e2e check and the eval, and save their output in the repo;
+  - the `gemma4:e4b` model gate;
+  - the `loadCorpus` benchmark on maricopa-directory;
+  - the final checks.
+- **Then:**
+  1. merge `feat/ask-s6` into `feat/ask`;
+  2. merge `feat/ask` into `main`;
+  3. run the full `-m pages`, then push.
+- **Lesson:** the first S6 worker died when the Claude session ended, because Agent-tool workers
+  run inside the session. Run long work as a T3 `delegate_task`, and have workers commit and save
+  results to files as they go.
+- **Notes from the slices:**
+  - S4 sets `maxDuration` to 270 s and caps the queue wait at 130 s.
+  - The Anthropic default is `claude-haiku-5-5`, over plain fetch.
+  - maricopa-directory gives 61,626 passages, 10.9 MB.
+  - A Next 16.4.0 security-upgrade notice appeared in the dev server's output. Not checked yet.
 
 ## Gotchas
 
