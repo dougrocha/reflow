@@ -71,7 +71,9 @@ function clip(text: string, start: number, end: number): string {
 function plainAnswer(text: string): string {
   return text
     .replace(/[\t\n\r]+/g, " ")
-    .replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "")
+    // Controls, line and paragraph separators, and invisible format characters (bidi, zero width,
+    // BOM, tags), but not the joiners Persian and Indic words and emoji sequences need.
+    .replace(/[\p{Cc}\p{Zl}\p{Zp}]|(?![\u200c\u200d])\p{Cf}/gu, "")
     .trim();
 }
 
