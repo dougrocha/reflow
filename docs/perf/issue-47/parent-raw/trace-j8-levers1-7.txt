@@ -1,0 +1,32 @@
+PARENT (pid 164388)
+    0.00 ->   0.88  ( 0.88)  ingest.prepare
+    0.88 ->   6.51  ( 5.63)  engine.build
+    0.90 ->   0.90  ( 0.00)  prefetch.early
+    0.90 ->   3.90  ( 3.00)  engine.extract_document
+    4.18 ->   4.45  ( 0.27)  pageplan.offsets_of
+    4.45 ->   5.35  ( 0.89)  pageplan.plan_pages
+    4.46 ->   4.46  ( 0.00)  prefetch.start
+    6.47 ->   6.47  ( 0.00)  prefetch.start
+    6.53 ->   6.53  ( 0.00)  output.start_page_images
+    6.53 ->   6.98  ( 0.46)  prefetch.finish
+    6.98 ->   8.67  ( 1.69)  evidence.witness
+    7.44 ->   8.15  ( 0.71)  tags.read_tags
+    8.67 ->   9.18  ( 0.51)  order_evidence.apply
+    9.18 ->   9.74  ( 0.56)  structure.finish
+    9.74 ->  10.56  ( 0.82)  enrich.describe
+   10.89 ->  11.65  ( 0.77)  output.publish
+WORKER TASKS by kind: first start, last end, count, sum, longest
+  pages.read_page_infos          0.69 ->   0.88  n= 29 sum=  1.26 max= 0.09
+  parallel.extract_chunk         0.90 ->   3.90  n= 49 sum= 21.50 max= 1.62
+  pageplan.offsets_chunk         4.19 ->   4.45  n= 29 sum=  0.72 max= 0.22
+  pageplan.plan_chunk            4.46 ->   5.34  n= 29 sum=  4.72 max= 0.49
+  pagecontent.read_pages         4.88 ->   6.92  n=  8 sum= 11.58 max= 1.98
+  pages._render_batch            6.54 ->  10.64  n= 29 sum= 28.91 max= 1.43
+SUBMITS (parent): first, last, count
+  SUBMIT.read_page_infos                 0.54 ->   0.54  n=29
+  SUBMIT.extract_chunk                   0.90 ->   0.90  n=49
+  SUBMIT.offsets_chunk                   4.18 ->   4.18  n=29
+  SUBMIT.plan_chunk                      4.45 ->   4.46  n=29
+  SUBMIT.read_pages                      4.46 ->   4.46  n=8
+  SUBMIT._render_batch                   6.53 ->   6.53  n=29
+  SUBMIT._crop_figures                   9.75 ->   9.75  n=15

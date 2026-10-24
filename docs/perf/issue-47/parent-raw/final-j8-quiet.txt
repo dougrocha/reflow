@@ -1,0 +1,19 @@
+cores 16, jobs 8, 7 runs per side, samples/p17.pdf
+run 1 main     wall  12.07  extract  2.68  load 0.95
+run 1 branch   wall  11.07  extract  2.67  load 1.95
+run 2 main     wall  12.22  extract  2.65  load 2.36
+run 2 branch   wall  11.11  extract  2.66  load 3.55
+run 3 main     wall  12.30  extract  2.74  load 3.57
+run 3 branch   wall  11.02  extract  2.65  load 3.82
+run 4 main     wall  12.30  extract  2.65  load 4.62
+run 4 branch   wall  11.56  extract  2.76  load 4.64
+run 5 main     wall  12.50  extract  2.73  load 5.24
+run 5 branch   wall  11.48  extract  2.67  load 5.50
+run 6 main     wall  12.45  extract  2.74  load 5.97
+run 6 branch   wall  11.49  extract  2.80  load 5.63
+run 7 main     wall  11.97  extract  2.74  load 5.56
+run 7 branch   wall  11.61  extract  2.80  load 6.01
+
+median (range) over 7 runs, seconds
+main     wall  12.30 (11.97-12.50) | extract   2.73 (2.65-2.74) | prefetch.finish   0.22 (0.19-0.78) | witness   2.75 (1.77-2.98) | read_tags   1.18 (0.75-1.26) | read_links   0.17 (0.08-0.23)
+branch   wall  11.48 (11.02-11.61) | extract   2.67 (2.65-2.80) | prefetch.finish   0.30 (0.20-0.82) | witness   1.34 (0.90-1.81) | read_tags   0.50 (0.43-0.76) | read_links   0.15 (0.04-0.23)
