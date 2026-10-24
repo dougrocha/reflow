@@ -210,6 +210,10 @@ class LanguageChoice:
     issue: str | None        # "language-missing" or "language-mismatch", when the text decided
 
 
+# The last answer of resolve_language: (the texts, the /Lang it saw, the choice).
+_resolved: tuple[tuple[str, ...], object, LanguageChoice] | None = None
+
+
 def resolve_language(doc: Document) -> LanguageChoice:
     """The language to publish, and what the PDF said about it.
 
@@ -217,7 +221,12 @@ def resolve_language(doc: Document) -> LanguageChoice:
     in which case the text wins and the mismatch is reported. Without a usable /Lang the
     text decides when it can, else the script decides, else "en".
     """
-    texts = list(_text_of(doc))
+    global _resolved
+    texts = tuple(_text_of(doc))
+    # review.queue and render_html both ask, about the same text: the second ask is the first's.
+    last = _resolved
+    if last is not None and last[0] == texts and last[1] == doc.meta.get("lang"):
+        return last[2]
     counts = count_scripts(texts)
     dominant = counts.most_common(1)[0][0] if counts else None
     declared = normalize_tag(doc.meta.get("lang"))
@@ -234,7 +243,9 @@ def resolve_language(doc: Document) -> LanguageChoice:
         tag = declared
     primary = tag.split("-", 1)[0].lower()
     rtl = primary in RTL_LANGS or dominant in RTL_SCRIPTS
-    return LanguageChoice(tag, rtl, declared, detected, issue)
+    choice = LanguageChoice(tag, rtl, declared, detected, issue)
+    _resolved = (texts, doc.meta.get("lang"), choice)
+    return choice
 
 
 def ltr_block_language(doc: Document) -> str | None:

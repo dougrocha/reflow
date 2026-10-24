@@ -21,13 +21,14 @@ def intersection(a: BBox, b: BBox) -> BBox:
 
 
 def overlap(a: BBox, b: BBox) -> float:
-    """Area shared by the two boxes."""
-    return area(intersection(a, b))
+    """Area shared by the two boxes (`area(intersection(a, b))`, without the temporary box)."""
+    return (max(min(a[2], b[2]) - max(a[0], b[0]), 0)
+            * max(min(a[3], b[3]) - max(a[1], b[1]), 0))
 
 
 def share(part: BBox, whole: BBox) -> float:
     """Share of `part`'s own area that lies inside `whole`, 0..1 (0 for an empty `part`)."""
-    own = area(part)
+    own = max(part[2] - part[0], 0) * max(part[3] - part[1], 0)
     if not own:
         return 0.0
     return overlap(part, whole) / own
@@ -36,7 +37,8 @@ def share(part: BBox, whole: BBox) -> float:
 def iou(a: BBox, b: BBox) -> float:
     """Intersection over union, 0..1."""
     shared = overlap(a, b)
-    union_area = area(a) + area(b) - shared
+    union_area = (max(a[2] - a[0], 0) * max(a[3] - a[1], 0)
+                  + max(b[2] - b[0], 0) * max(b[3] - b[1], 0) - shared)
     if union_area <= 0:
         return 0.0
     return shared / union_area
@@ -50,11 +52,17 @@ def inside(inner: BBox, outer: BBox, slack: float = 2.0) -> bool:
 
 def union(boxes: Iterable[BBox]) -> BBox | None:
     """The smallest box holding every box, or None for no boxes."""
-    items = list(boxes)
-    if not items:
+    it = iter(boxes)
+    first = next(it, None)
+    if first is None:
         return None
-    return (min(b[0] for b in items), min(b[1] for b in items),
-            max(b[2] for b in items), max(b[3] for b in items))
+    x0, top, x1, bottom = first[0], first[1], first[2], first[3]
+    for b in it:
+        if b[0] < x0: x0 = b[0]
+        if b[1] < top: top = b[1]
+        if b[2] > x1: x1 = b[2]
+        if b[3] > bottom: bottom = b[3]
+    return (x0, top, x1, bottom)
 
 
 def horizontal_overlap(a: BBox, b: BBox) -> float:

@@ -174,9 +174,10 @@ def tag_blocks(page: TagPage) -> list[Block]:
         kids = [c for c in element.children if c.text.strip()]
         if element.tag in TAG_WRAPPERS and kids:
             parts = [visit(child) for child in element.children]
+            several = [i for i, part in enumerate(parts) if len(part) > 1]
             for j, part in enumerate(parts):
                 if len(part) == 1 and any(_inside(element.children[j], element.children[i])
-                                          and len(parts[i]) > 1 for i in range(j)):
+                                          for i in several if i < j):
                     parts[j] = [replace(part[0], aside=True)]
             return [block for part in parts for block in part]
         if element.tag == "/Artifact":
@@ -189,9 +190,10 @@ def tag_blocks(page: TagPage) -> list[Block]:
 
 def _inside(element: TagElement, other: TagElement) -> bool:
     """Whether most of `element`'s box lies in `other`'s."""
-    if element.bbox is None or other.bbox is None or not geometry.area(element.bbox):
+    if element.bbox is None or other.bbox is None:
         return False
-    return geometry.overlap(element.bbox, other.bbox) / geometry.area(element.bbox) >= MATCH_SHARE
+    own = geometry.area(element.bbox)
+    return bool(own) and geometry.overlap(element.bbox, other.bbox) / own >= MATCH_SHARE
 
 
 # -- agreement ----------------------------------------------------------------------------
@@ -208,9 +210,17 @@ def _match(block: Block, witness: Sequence[Block]) -> int | None:
     best: tuple[float, float, float] | None = None
     found = None
     first = None
+    area = geometry.area(block.bbox)
+    x0, top, x1, bottom = block.bbox
     for i, other in enumerate(witness):
-        shared = geometry.overlap(block.bbox, other.bbox)
-        if shared / geometry.area(block.bbox) >= MATCH_SHARE:
+        ox0, otop, ox1, obottom = other.bbox
+        # A share of at least MATCH_SHARE (> 0) needs an overlap: most witness blocks are clear
+        # of this one, and are passed over before anything is measured.
+        width, height = min(x1, ox1) - max(x0, ox0), min(bottom, obottom) - max(top, otop)
+        if width <= 0 or height <= 0:
+            continue
+        shared = width * height
+        if shared / area >= MATCH_SHARE:
             text = len(own & set(other.words)) / len(own)
             key = (text, -geometry.area(other.bbox))
             if best is None or key > best:

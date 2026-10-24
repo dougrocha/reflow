@@ -150,6 +150,18 @@ def test_english_text_with_contradicting_lang_is_en_and_reported():
     assert document_language(doc) == ("en", False)
 
 
+def test_the_last_answer_is_reused_only_for_the_same_text_and_lang():
+    doc = doc_with([Node(Role.P, page=1, text=SPANISH)], lang=None)
+    first = resolve_language(doc)
+    assert resolve_language(doc_with([Node(Role.P, page=1, text=SPANISH)], lang=None)) is first
+    other = resolve_language(doc_with([Node(Role.P, page=1, text=ENGLISH)], lang=None))
+    assert (first.tag, other.tag) == ("es", "en")
+    assert resolve_language(doc_with([Node(Role.P, page=1, text=ENGLISH)], lang="es")).tag == "en"
+    assert resolve_language(doc_with([Node(Role.P, page=1, text=ENGLISH)], lang="en-US")).tag == "en-US"
+    doc.root.children[0].text = ENGLISH   # the same document, edited between two asks
+    assert resolve_language(doc).tag == "en"
+
+
 def test_secondary_language_requires_two_detected_blocks():
     doc = doc_with([Node(Role.P, page=1, text=SPANISH), Node(Role.P, page=1, text=SPANISH)])
     assert second_block_language(doc, "en-US") == "es"

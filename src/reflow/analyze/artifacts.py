@@ -106,7 +106,8 @@ def _shares_row(line: Line, page: PageContent, furniture: Collection[int]) -> bo
     bottom band, "4000 Budget authority … 7"). Running headers and footers (`furniture`), other
     margin text (a page's own running head, which varies from page to page), rules, icons and
     rotated stamps don't count."""
-    return any(o is not line and o.top < line.bottom and line.top < o.bottom
+    top, bottom = line.top, line.bottom   # read once: this runs against every line of the page
+    return any(o is not line and o.bbox[1] < bottom and top < o.bbox[3]
                and not o.rotated and any(ch.isalnum() for ch in o.text)
                and id(o) not in furniture
                and (_margin_key(o, page.height) is None or _is_table_text(o))
@@ -187,13 +188,6 @@ def _repeats_in_place(occurrences: list[tuple[PageContent, Line]], page_count: i
     return True
 
 
-def _tight(a: Line, b: Line) -> bool:
-    """Whether b sits within TIGHT_GAP of a's font size above or below a, in the same column."""
-    if b.x0 >= a.x1 or b.x1 <= a.x0:
-        return False
-    return max(b.top - a.bottom, a.top - b.bottom) <= TIGHT_GAP * a.size
-
-
 def _is_text_block(page: PageContent, line: Line) -> bool:
     """Whether a margin line is part of text rather than furniture: a body line sits right
     against it in its column, or the stack of margin lines it sits in is longer than
@@ -201,8 +195,13 @@ def _is_text_block(page: PageContent, line: Line) -> bool:
     stack, frontier = {id(line)}, [line]
     while frontier:
         current = frontier.pop()
+        x0, top, x1, bottom = current.bbox
+        reach = TIGHT_GAP * current.size
         for other in page.lines:
-            if id(other) in stack or not _tight(current, other):
+            ox0, otop, ox1, obottom = other.bbox   # not tight: another column, or not within
+            # TIGHT_GAP of the font size above or below
+            if (ox0 >= x1 or ox1 <= x0 or not max(otop - bottom, top - obottom) <= reach
+                    or id(other) in stack):
                 continue
             if _margin_key(other, page.height) is None:
                 return True  # body text right against the stack

@@ -276,3 +276,13 @@ def test_a_short_number_run_does_not_make_an_artifact_column():
     page.lines = numbers[:4] + body
     reasons = artifact_reasons([page], BODY)
     assert [reasons.get(id(l)) for l in numbers[:4]] == [None] * 4
+
+
+def test_a_margin_line_of_unknown_size_is_not_tight_against_body_text():
+    # A NaN size (or coordinate) makes every gap unknown: such a line is never right against
+    # another, as `gap <= reach` is false for NaN, so it stays furniture rather than text.
+    from reflow.analyze.artifacts import _is_text_block
+    head = line(1, 20, "Annual Report 2025", size=math.nan)
+    page = PageContent(number=1, width=WIDTH, height=HEIGHT, images=[],
+                       lines=[head, line(1, 300, "Body text in the same column.")])
+    assert _is_text_block(page, head) is False
