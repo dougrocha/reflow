@@ -2,11 +2,11 @@ scan field evaluation (rules only)
 fw9-scan   rules   precision 23/23 = 100%  recall 23/23 = 100%  | text P 15/15 = 100% R 15/15 = 100%  checkbox P 8/8 = 100% R 8/8 = 100%  | caption 19/23 = 83%
 i9-scan    rules   precision 115/115 = 100%  recall 115/130 = 88%  | text P 111/111 = 100% R 111/122 = 91%  checkbox P 4/4 = 100% R 4/8 = 50%  | caption 101/115 = 88%
 w4-scan    rules   precision 46/47 = 98%  recall 46/48 = 96%  | text P 41/42 = 98% R 41/43 = 95%  checkbox P 5/5 = 100% R 5/5 = 100%  | caption 31/46 = 67%
-census1970-scan rules   precision 497/529 = 94%  recall 497/568 = 88%  | text P 34/66 = 52% R 34/75 = 45%  checkbox P 463/463 = 100% R 463/493 = 94%  | caption 170/497 = 34%
+census1970-scan rules   precision 497/528 = 94%  recall 497/568 = 88%  | text P 34/65 = 52% R 34/75 = 45%  checkbox P 463/463 = 100% R 463/493 = 94%  | caption 171/497 = 34%
 census1960-scan rules   precision 111/113 = 98%  recall 111/135 = 82%  | text P 15/17 = 88% R 15/19 = 79%  checkbox P 96/96 = 100% R 96/116 = 83%  | caption 22/111 = 20%
 ALL        rules   precision 184/185 = 99%  recall 184/201 = 92%  | text P 167/168 = 99% R 167/180 = 93%  checkbox P 17/17 = 100% R 17/21 = 81%  | caption 151/184 = 82%
-REAL       rules   precision 608/642 = 95%  recall 608/703 = 86%  | text P 49/83 = 59% R 49/94 = 52%  checkbox P 559/559 = 100% R 559/609 = 92%  | caption 192/608 = 32%
-TUNE       rules   precision 457/482 = 95%  recall 457/529 = 86%  | text P 40/65 = 62% R 40/81 = 49%  checkbox P 417/417 = 100% R 417/448 = 93%  | caption 148/457 = 32%
+REAL       rules   precision 608/641 = 95%  recall 608/703 = 86%  | text P 49/82 = 60% R 49/94 = 52%  checkbox P 559/559 = 100% R 559/609 = 92%  | caption 193/608 = 32%
+TUNE       rules   precision 457/481 = 95%  recall 457/529 = 86%  | text P 40/64 = 62% R 40/81 = 49%  checkbox P 417/417 = 100% R 417/448 = 93%  | caption 149/457 = 33%
 HOLD       rules   precision 151/160 = 94%  recall 151/174 = 87%  | text P 9/18 = 50% R 9/13 = 69%  checkbox P 142/142 = 100% R 142/161 = 88%  | caption 44/151 = 29%
 fw9-scan rules misses (0):
 fw9-scan rules false positives (0):
@@ -132,7 +132,7 @@ census1970-scan rules misses (63):
   p1 checkbox [1042, 683, 1047, 689] '8'
   p1 checkbox [200, 724, 205, 729] 'No'
   p1 checkbox [968, 724, 973, 729] 'No'
-census1970-scan rules false positives (24):
+census1970-scan rules false positives (23):
   p1 text [890, 41, 973, 52] near '186' named 'DATE OF BIRTH'
   p1 text [976, 55, 1029, 66] near '0' named 'DATE OF BIRTH'
   p1 text [1020, 55, 1067, 66] near '5' named 'DATE OF BIRTH 2/2'
@@ -152,12 +152,11 @@ census1970-scan rules false positives (24):
   p1 text [882, 353, 902, 364] near 'Oct.-Dec.' named 'BT | Age _________.'
   p1 text [1013, 352, 1034, 363] near '4'
   p1 text [1012, 423, 1034, 434] near '4' named 'O Oct.-Dec. | © 191-4 O 197-5'
-  p1 text [1034, 565, 1064, 576] near '5'
+  p1 text [1034, 423, 1064, 434] near '9' named 'O Oct.-Dec. | © 191-4 O 197-5 2/2'
   p1 text [599, 635, 633, 646] near 'Indian (Amer.)' named '[ | P |'
   p1 text [573, 702, 632, 717] near 'Female' named 'Middle initial - !'
-  p1 text [1004, 702, 1032, 714] near '4' named 'Nage □ Oct.-Dec.| □ 191-1 □ 197'
   p1 text [569, 751, 587, 762] near 'Female' named 'and reason left out.'
-census1970-scan rules wrong captions (265):
+census1970-scan rules wrong captions (264):
   p1 text [79, 172, 302, 183] wanted 'Last name' got 'N'
   p1 text [91, 202, 302, 213] wanted 'First name' got 'N'
   p1 text [77, 242, 302, 253] wanted 'Last name' got ''
@@ -296,11 +295,10 @@ census1970-scan rules wrong captions (265):
   p1 checkbox [1011, 371, 1017, 376] wanted '0' got '□ Hawaiian 3/5'
   p1 checkbox [1011, 381, 1017, 387] wanted '1' got 'Month___ _____. 3/5'
   p1 checkbox [1011, 391, 1017, 397] wanted '2' got '□ Other— Print 3/5'
-  p1 checkbox [1011, 411, 1017, 417] wanted '4' got ''
+  p1 checkbox [1011, 401, 1017, 407] wanted '3' got 'O 8 | O Separated'
+  p1 checkbox [1011, 411, 1017, 417] wanted '4' got '! O9'
   p1 checkbox [1041, 381, 1047, 386] wanted '6' got 'Month___ _____. 4/5'
   p1 checkbox [1042, 391, 1047, 396] wanted '7' got '□ Other— Print 4/5'
-  p1 checkbox [1041, 401, 1046, 407] wanted '8' got 'or Blac it racelvear 4/5'
-  p1 checkbox [1041, 411, 1047, 417] wanted '9' got ''
   p1 checkbox [1072, 381, 1078, 386] wanted 'Widowed' got 'Month___ _____. 5/5'
   p1 checkbox [1072, 391, 1078, 396] wanted 'Divorced' got '□ Other— Print 5/5'
   p1 checkbox [1072, 401, 1077, 407] wanted 'Separated' got 'or Blac it racelvear 5/5'
