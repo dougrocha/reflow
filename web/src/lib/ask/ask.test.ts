@@ -146,6 +146,19 @@ describe("ask: the model call", () => {
     expect(calls.log.join()).toContain("not json at all");
   });
 
+  test("the logged excerpt of a reply is escaped and capped: no newline, escape or bidi control gets through", async () => {
+    const nasty = `{"x":\n"[ask] forged line"\u001b[31m\u009b\u202e\u2028}` + "a".repeat(1000);
+    for (const verdict of [{ kind: "malformed" }, { kind: "none", why: "unverified" }] as const) {
+      const { deps, calls } = setup({ verdict, reply: async () => nasty });
+      await ask(SLUG, REQ, live(), deps);
+      expect(calls.log).toHaveLength(1);
+      const line = calls.log[0];
+      expect(line).not.toMatch(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/);
+      expect(line).toContain("forged line");
+      expect(line.length).toBeLessThan(400);
+    }
+  });
+
   test("provider failures map to timeout and provider-failed", async () => {
     const timeout = setup({ reply: async () => { throw new ProviderFailure("timeout", "120 s"); } });
     expect(await ask(SLUG, REQ, live(), timeout.deps)).toEqual({ kind: "error", why: "timeout" });
