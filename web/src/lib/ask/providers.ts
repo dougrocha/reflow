@@ -44,7 +44,13 @@ export const ANTHROPIC_VERSION = "2026-10-21";
 /** Room for adaptive thinking tokens plus a reply of a few hundred tokens. */
 const ANTHROPIC_MAX_TOKENS = 4096;
 
-type Io = { fetch?: typeof fetch; timeoutMs?: number };
+type Io = {
+  fetch?: typeof fetch;
+  timeoutMs?: number;
+  /** Ollama only: runs the call with the host of a server that is up, which may start one first
+   *  (ollama-supervisor.ts). Absent: the configured host, as it is. */
+  withHost?: <T>(signal: AbortSignal, run: (host: string) => Promise<T>) => Promise<T>;
+};
 type Prompted = Pick<Prompt, "system" | "user" | "schema">;
 
 /** The structured-output subset of JSON Schema: no length or count or range keywords, every object
@@ -121,39 +127,40 @@ const field = (o: unknown, k: string): unknown =>
   o && typeof o === "object" ? (o as Record<string, unknown>)[k] : undefined;
 
 function ollama(config: Extract<AskConfig, { provider: "ollama" }>, io: Io): ModelProvider {
-  const url = `${config.host}/api/chat`;
+  const attempt = async (host: string, prompt: Prompted, signal: AbortSignal): Promise<string> => {
+    const body = {
+      model: config.model,
+      stream: false,
+      think: false,
+      format: prompt.schema,
+      keep_alive: "10m",
+      options: { temperature: 0, seed: 0, num_ctx: 8192 },
+      messages: [
+        { role: "system", content: prompt.system },
+        { role: "user", content: prompt.user },
+      ],
+    };
+    const { res, text } = await post(io, `${host}/api/chat`, {}, body, signal, (e) =>
+      new ProviderUnavailable(
+        "model-offline",
+        `Ollama is not reachable at ${host}: run \`ollama serve\` (${e instanceof Error ? e.message : String(e)})`,
+      ),
+    );
+    const json = parseJson(text);
+    if (!res.ok && /not found/i.test(String(field(json, "error") ?? text))) {
+      throw new ProviderUnavailable("model-offline", `Ollama has no model ${config.model}: run \`ollama pull ${config.model}\``);
+    }
+    if (!res.ok) throw new ProviderFailure("failed", `Ollama answered HTTP ${res.status}: ${excerpt(text)}`);
+    const content = field(field(json, "message"), "content");
+    if (typeof content !== "string" || content === "") {
+      throw new ProviderFailure("failed", `Ollama's reply had no message content: ${excerpt(text)}`);
+    }
+    return content;
+  };
   return {
     model: config.model,
-    async complete(prompt: Prompted, signal: AbortSignal): Promise<string> {
-      const body = {
-        model: config.model,
-        stream: false,
-        think: false,
-        format: prompt.schema,
-        keep_alive: "10m",
-        options: { temperature: 0, seed: 0, num_ctx: 8192 },
-        messages: [
-          { role: "system", content: prompt.system },
-          { role: "user", content: prompt.user },
-        ],
-      };
-      const { res, text } = await post(io, url, {}, body, signal, (e) =>
-        new ProviderUnavailable(
-          "model-offline",
-          `Ollama is not reachable at ${config.host}: run \`ollama serve\` (${e instanceof Error ? e.message : String(e)})`,
-        ),
-      );
-      const json = parseJson(text);
-      if (!res.ok && /not found/i.test(String(field(json, "error") ?? text))) {
-        throw new ProviderUnavailable("model-offline", `Ollama has no model ${config.model}: run \`ollama pull ${config.model}\``);
-      }
-      if (!res.ok) throw new ProviderFailure("failed", `Ollama answered HTTP ${res.status}: ${excerpt(text)}`);
-      const content = field(field(json, "message"), "content");
-      if (typeof content !== "string" || content === "") {
-        throw new ProviderFailure("failed", `Ollama's reply had no message content: ${excerpt(text)}`);
-      }
-      return content;
-    },
+    complete: (prompt, signal) =>
+      io.withHost ? io.withHost(signal, (host) => attempt(host, prompt, signal)) : attempt(config.host, prompt, signal),
   };
 }
 
