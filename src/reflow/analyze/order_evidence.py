@@ -211,8 +211,15 @@ def _match(block: Block, witness: Sequence[Block]) -> int | None:
     found = None
     first = None
     area = geometry.area(block.bbox)
+    x0, top, x1, bottom = block.bbox
     for i, other in enumerate(witness):
-        shared = geometry.overlap(block.bbox, other.bbox)
+        ox0, otop, ox1, obottom = other.bbox
+        # A share of at least MATCH_SHARE (> 0) needs an overlap: most witness blocks are clear
+        # of this one, and are passed over before anything is measured.
+        width, height = min(x1, ox1) - max(x0, ox0), min(bottom, obottom) - max(top, otop)
+        if width <= 0 or height <= 0:
+            continue
+        shared = width * height
         if shared / area >= MATCH_SHARE:
             text = len(own & set(other.words)) / len(own)
             key = (text, -geometry.area(other.bbox))
