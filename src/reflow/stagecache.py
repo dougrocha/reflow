@@ -13,8 +13,9 @@ The code hash is never a hand-kept list. `code_hash(entries)` walks the import g
 stage's entry modules (static imports, including ones inside functions; `if TYPE_CHECKING`
 blocks are skipped) and hashes every reflow module it reaches, so an import added to extraction
 code puts the new module in the key. A parent package's `__init__` is hashed because importing
-a module runs it, but its own imports are not followed (they are reached through the module
-that needs them). Only `Options.stage_cache` turns this on; the CLI never sets it. The tag tree
+a module runs it; its own imports are followed only when a module imports the package itself
+(`from reflow.extract import Line`). The installed packages and OCR tools the stages run are in
+the key too (`tool_versions`). Only `Options.stage_cache` turns this on; the CLI never sets it. The tag tree
 and link reads are not cached whole (reflow.extract.tags imports the analysis evidence module,
 so its key would change with most analysis edits); what is cached is the pdfplumber parse of
 the pages, which lives in a module that imports no analysis code.
@@ -28,6 +29,8 @@ import importlib.metadata
 import os
 import pickle
 import shutil
+import subprocess
+import sys
 from functools import lru_cache
 from pathlib import Path
 
@@ -70,13 +73,15 @@ def _imports(path: Path) -> set[str]:
 def closure(entries: tuple[str, ...], root: Path = PACKAGE_ROOT) -> list[Path]:
     """The reflow files `entries` import, transitively, sorted."""
     seen: dict[Path, None] = {}
+    followed: set[Path] = set()
     todo = list(entries)
     while todo:
         module = todo.pop()
         path = _module_file(root, module)
-        if path is None or path in seen:
+        if path is None or path in followed:
             continue
-        seen[path] = None
+        followed.add(path)
+        seen.setdefault(path)
         parts = module.split(".")
         for i in range(1, len(parts)):   # parent packages run too, but are not followed
             if parent := _module_file(root, ".".join(parts[:i])):
@@ -103,19 +108,42 @@ def source_hash(pdf: Path) -> str:
     return _file_hash(str(pdf.resolve()), st.st_size, st.st_mtime_ns)
 
 
-def _tool_versions() -> str:
-    out = []
-    for name in ("ocrmypdf", "pikepdf", "pypdfium2", "pdfplumber"):
+# The installed packages a conversion runs. A cached stage or a cached conversion made with
+# other versions is stale. The page-check harness (tests/pages/corpus.py) keys on these too.
+CONVERSION_PACKAGES = ("pypdfium2", "pikepdf", "pillow", "pdfplumber", "pdfminer.six", "jinja2",
+                       "ocrmypdf", "docling", "docling-core", "docling-parse", "docling-ibm-models",
+                       "torch", "transformers")
+# OCR runs these programs when the ocrmypdf module is not installed, and tesseract either way.
+OCR_PROGRAMS = ("ocrmypdf", "tesseract")
+
+
+@lru_cache(maxsize=None)
+def _program_version(name: str) -> str:
+    if shutil.which(name) is None:
+        return "absent"
+    try:
+        done = subprocess.run([name, "--version"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    text = (done.stdout or done.stderr).strip()
+    return text.splitlines()[0] if text else "unknown"
+
+
+def tool_versions() -> str:
+    """The Python version, the installed CONVERSION_PACKAGES and the OCR programs on PATH."""
+    out = [f"python={sys.version_info[0]}.{sys.version_info[1]}.{sys.version_info[2]}"]
+    for name in CONVERSION_PACKAGES:
         try:
             out.append(f"{name}={importlib.metadata.version(name)}")
         except importlib.metadata.PackageNotFoundError:
             out.append(f"{name}=absent")
+    out.extend(f"{name}-program={_program_version(name)}" for name in OCR_PROGRAMS)
     return ";".join(out)
 
 
 def stage_key(entries: tuple[str, ...], *parts: object, root: Path = PACKAGE_ROOT) -> str:
     h = hashlib.sha256(code_hash(entries, root).encode())
-    h.update(_tool_versions().encode())
+    h.update(tool_versions().encode())
     h.update(repr(parts).encode())
     return h.hexdigest()[:20]
 
