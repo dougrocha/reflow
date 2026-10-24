@@ -265,7 +265,7 @@ def _evenly(marks: list[_Rule]) -> bool:
 
 
 def _dashed(bw: Image, solid: list[_Rule], short: list[_Rule]) -> tuple[list[_Rule], list[_Rule]]:
-    """The rules, with each run of collinear dashes (MIN_DASHES or more, at most DASH_GAP apart,
+    """The horizontal rules, with each run of collinear dashes (MIN_DASHES or more, at most DASH_GAP apart,
     at least DASH_FILL ink) joined into one rule. A scan of a dashed rule drops dashes and
     renders the rest a hair under MIN_RULE, so the dashes are read on their own shorter minimum;
     dashes that join are replaced by the joined rule, and no rule of the solid pass is lost.
@@ -347,8 +347,7 @@ class _Page:
         self.h = sorted(solid, key=lambda r: r.at)
         self.h_at = [r.at for r in self.h]
         flipped = self.bw.transpose(Transpose.TRANSPOSE)
-        self.v = sorted(_dashed(flipped, _rules(flipped), _rules(flipped, MIN_DASH))[0],
-                        key=lambda r: r.at)
+        self.v = sorted(_rules(flipped), key=lambda r: r.at)
         self.v_at = [r.at for r in self.v]
         self.blobs = _blobs(self.bw, round(CIRCLE_D[1] * SCALE))
         self.lines = [l for l in lines if not l.rotated and any(c.isalnum() for c in l.text)]
