@@ -1,0 +1,189 @@
+# Document builds in the web app
+
+The owner can see every document build, start one from the documents list, watch its progress,
+queue several and cancel or retry them. A build started by an agent from the command line
+(`bun run docs:build resnet`) shows up in the same list as one started from the page.
+
+This is an operator tool. It spawns processes on the machine that runs the server, so it is **off
+unless the server is a development server or `REFLOW_BUILDS=1`** (see [The gate](#the-gate)).
+Nothing here calls `claude -p` or Claude Code.
+
+## One shared build record
+
+Everything lives under `DATA_ROOT/.builds/` (`web/.reflow/.builds/`, or `$REFLOW_DATA_ROOT/.builds/`).
+`.reflow/` is gitignored and never served, and `.builds` cannot be mistaken for a document: it is
+not in `SAMPLE_DOCS`.
+
+```
+.builds/
+  jobs/<id>.json        one file per job
+  jobs/<id>.cancel      exists when a cancel was asked for (see Cancel)
+  claims/<slug>.json    the per-slug lock: {"job": "<id>"}
+```
+
+A job (`JobRecord`, `web/src/lib/builds/record.ts`):
+
+| field | meaning |
+| --- | --- |
+| `id` | `<ms since epoch, base 36>-<8 random hex>`: sorts by time, safe to use as a file name |
+| `slug` | a document from `SAMPLE_DOCS` |
+| `who` | `ui` (queued by the page) or `cli` (`bun run docs:build`) |
+| `state` | `queued`, `running`, `done`, `failed`, `cancelled`, `interrupted` |
+| `stage`, `done`, `total` | the stage reflow is in ("Rendering page images") and its progress in units (pages, chunks); `total` is null when not known |
+| `enqueuedAt`, `startedAt`, `finishedAt` | epoch ms; null until they happen |
+| `error` | one line, for `failed` and `interrupted` |
+| `pid`, `pidStart` | the build process (`build-docs.ts`) and its start time from `/proc/<pid>/stat`, so a reused pid is not mistaken for it |
+| `revalidatedAt` | when the web app expired the document's cached data after the job finished |
+
+**The queue order is not a separate file.** It is the queued jobs sorted by `enqueuedAt`, then `id`.
+Two processes (the server and a CLI build) both add jobs, and a shared list file would need a lock
+of its own; a sort of immutable fields cannot be corrupted or lost.
+
+**Every file is written atomically**: `jobs/<id>.json.<pid>.tmp` is written and `rename`d over the
+target, so a reader sees the old file or the new one, never half of one. A file that fails to parse
+(an editor, a crashed older writer) is skipped, not fatal.
+
+Writers: the server writes `queued`, the `running` + pid hand-off and a fallback end state;
+`build-docs.ts` writes everything about its own run (stage, progress, `done`, `failed`). They never
+write the same job at the same time: the server's fallback runs only after the child has exited,
+and a cancel request is its own marker file, so it is never overwritten by a progress write.
+
+History is kept to the newest 50 finished jobs; older files are deleted when a job is added.
+
+## One build of a slug at a time
+
+`claims/<slug>.json` is created with `open(path, "wx")` (`O_EXCL`), which is atomic on one
+machine, between processes. A job holds its slug's claim from the moment it is queued until it is
+finished. This is what makes every rule below true without another lock:
+
+- A second request for a slug that is queued or running (from the page, from the CLI, from an agent)
+  does not start anything: the UI returns the existing job (`created: false`); `docs:build` prints
+  "already queued/running as job <id>" and skips that slug.
+- A UI build and a CLI build of one document cannot overlap, because one of them did not get the claim.
+- A claim is **stale** when its job is gone, is finished, or is `running`/CLI-`queued` with a
+  process that is dead or no longer a build. The next claimant removes it and takes it. A UI job
+  that is `queued` has no process (it belongs to the queue), so its claim is never stale.
+
+## The runner (in the Next server process)
+
+`web/src/lib/builds/runner.ts` owns the queue of `ui` jobs. A single instance lives on
+`globalThis` (the route handlers and `instrumentation.ts` are bundled separately and would
+otherwise each get their own). `src/instrumentation.ts` starts it when the server starts, so queued jobs
+run after a restart even if nobody opens the page.
+
+- **Concurrency**: `REFLOW_BUILDS_CONCURRENCY`, default 1. Whenever a job is added, one finishes, or the
+  runner starts, it fills the free slots from the front of the queue.
+- **Spawn**: `nice -n 19 bun scripts/build-docs.ts <slug>` in `web/`, with `REFLOW_BUILD_JOB=<id>` in
+  the environment. `bun` is looked up on `PATH` (`REFLOW_BUILDS_BUN` overrides). The slug is
+  validated against `SAMPLE_DOCS` before a job exists, and it is the only variable argument. The
+  runner stores the child's pid and start time in the record.
+- **`build-docs.ts` is the one place that does the build and writes progress**, for the page and
+  for the CLI alike. Given `REFLOW_BUILD_JOB` it adopts that job; without it, it creates one `cli`
+  job per slug it was asked for (state `queued` until `convert-many` starts that document) and
+  takes their claims. CLI jobs carry the script's pid from the start, so a CLI job whose process
+  was killed is found and marked `interrupted` like any other.
+- **Progress** comes from `reflow convert-many --progress-json` (new, opt-in): extra JSON lines
+  on stdout, `{"event":"progress","out":"<output dir>","stage":"Rendering page images","done":12,"total":52}`,
+  at most about four a second per document, plus the last one of each stage. The human lines
+  (`start`/`ok`/`FAILED`, and the stage lines on stderr) are unchanged and still printed. `build-docs.ts` reads the lines,
+  writes the job (throttled to about four writes a second), and does not print them.
+- **Restart recovery** (`recover()`, run when the runner starts and on every `GET /api/builds`): a job
+  that is `running` (or a CLI job still `queued`) whose process is dead, or whose pid is alive but is
+  not a build (checked in `/proc`: the start time must match, `build-docs.ts` must be in
+  its command line, and for a `ui` job `REFLOW_BUILD_JOB=<id>` in its environment) becomes
+  `interrupted` with its claim released. If its cancel marker exists it becomes `cancelled` instead.
+  A `ui` job still `queued` stays queued and is picked up.
+- **Cancel** (`POST /api/builds/<id>/cancel`): a `queued` job is cancelled at once. For a `running`
+  one the cancel marker is written, then the job's own pid and **its descendants** (found by
+  walking `/proc/*/stat` parent ids from that pid) get `SIGTERM`; whatever of those same
+  processes (same pid, same start time) is still alive 5 s later gets `SIGKILL`. Never a pattern,
+  never a process group, never a name match. A CLI job can be cancelled the same way (the script
+  forwards `SIGTERM` to its converter and marks its jobs `cancelled`).
+- **Retry** (`POST /api/builds/<id>/retry`): only for `failed`, `interrupted` or `cancelled`. It is
+  an ordinary enqueue of the same slug, so it makes a new job (or returns the one already queued or
+  running).
+
+## API
+
+All under `/api/builds`, JSON, `Cache-Control: no-store`.
+
+| route | |
+| --- | --- |
+| `GET /api/builds` | `{ concurrency, active: Job[], recent: Job[], built: { [slug]: epoch ms \| null } }`. `active` is running jobs, then queued jobs in order; `recent` is the 20 newest finished. `built` is the modification time of `public/docs/<slug>/manifest.json`. |
+| `POST /api/builds` `{slug}` | 202 `{job, created: true}`; 200 `{job, created: false}` when the slug is already queued or running |
+| `POST /api/builds/<id>/cancel` | 200 `{job}`; 404 unknown job; 409 already finished |
+| `POST /api/builds/<id>/retry` | 202/200 as above; 404; 409 when the job is not failed, interrupted or cancelled |
+
+Errors are `{error: "<sentence>"}`.
+
+### Polling, not SSE
+
+The page polls `GET /api/builds`: every second while a job is queued or running, every 5 s
+otherwise, and not at all while the tab is hidden. Reasons: a build started by the CLI is a
+file the server only learns about by reading the directory, so a stream would be a poll
+inside the server anyway; a poll needs no connection cleanup, no `maxDuration`, nothing a proxy can
+buffer, and it survives a server restart without a reconnect protocol; one poll reads at most
+about 70 files of a few hundred bytes. Latency is one second, which is the resolution of the
+progress anyway.
+
+## The gate
+
+`buildsEnabled(env)`: `NODE_ENV === "development"` or `REFLOW_BUILDS === "1"`. Read on every request
+(never at build time: `next build` runs with `NODE_ENV=production`, and `REFLOW_BUILDS` is set
+when the server starts).
+
+- Off: every `/api/builds` route answers an empty **404**, the `/builds` page renders the not-found
+  page, `instrumentation.ts` does not start the runner, and no button, status or link is rendered.
+- On: the Rebuild button, the status cell and the Builds page exist.
+- Every request: `Sec-Fetch-Site`, when present, must be `same-origin` (a `GET` typed into the address
+  bar sends `none`, which is allowed for `GET` only); `Origin`, when present, must have the host of
+  the request; a `POST` must be `application/json` with a body of at most 1,000 bytes read as it
+  streams in. A request with no `Sec-Fetch-Site` (curl, scripts) is accepted, as for the ask
+  route: this is not authentication, so **do not set `REFLOW_BUILDS=1` on a server the public can
+  reach.** It lets anyone who can reach the port spend the machine's CPU.
+- `slug` must be a string equal to a `SAMPLE_DOCS` slug. Nothing else from a request reaches the child.
+
+On the pages the gate is a small async server component (`BuildsGate`) in a `Suspense`: it calls
+`connection()`, so the check happens per request, outside the prerendered shell.
+
+## After a build
+
+The cached readers in `src/lib/docs-data.ts` (`"use cache"`) are tagged `doc:<slug>`. When
+`GET /api/builds` sees a finished `done` job that has no `revalidatedAt` it calls
+`revalidateTag("doc:<slug>", { expire: 0 })`, so the next render reads the new files, and writes
+`revalidatedAt`. This happens in a request, not in the runner, because `revalidateTag` needs one; it
+also covers a CLI build that finished while the server was running. The page then calls
+`router.refresh()` when it sees a job finish, so the open document or list shows the new output
+without a reload. (A server restart also clears the cache, as before.)
+
+## The interface
+
+- **Documents list** (`DocumentsTable`): a status cell per row (built at a time, queued with its
+  place, building with stage and a progress bar, failed with the error), a Rebuild button per
+  row, and a link to the Builds page with the number of active jobs. On narrow screens the same
+  status sits under the title and in the card.
+- **Not converted** notice: a "Convert now" button in place of the command.
+- **/builds**: the queue (running, then queued, with Cancel) and recent jobs (with Retry), live.
+- **Accessibility**: every button has a name that includes the document; progress is a native
+  `<progress>` with `aria-label`, `aria-valuetext` and visible text ("12 of 52 pages"); one
+  `role="status"` `aria-live="polite"` region per page says "resnet: queued", "resnet: building",
+  "resnet: built", "resnet: failed", "resnet: cancelled", only when a job's state changes, never per
+  tick; a button that is busy stays focusable (`aria-disabled`), and after Cancel or Retry
+  focus moves to the affected row.
+
+## Operator notes
+
+```sh
+cd web
+bun run dev                          # builds are on in development
+REFLOW_BUILDS=1 bun run start -p 3447   # or in a production build, explicitly
+REFLOW_BUILDS_CONCURRENCY=2 ...      # two builds at once (default 1)
+bun run docs:build fw9               # shows up in the page as a "cli" job
+```
+
+Whether `next start` serves files that a build adds to `public/` after the server started is
+checked in the browser run below.
+
+## Verified
+
+(Filled in after the browser check.)
