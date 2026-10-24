@@ -59,11 +59,15 @@ DOT_AREA = 4.0          # pt: the radius of the paper a speck is compared with
 FAINT_DELTA = 14        # gray levels under the local mean at which a pixel is a speck of a dotted rule
 CIRCLE_D = (4.5, 8.5)   # pt: the outer diameter of an answer circle
 SMALL_CIRCLE = 5.4      # pt: a ring this small is drawn with a thin line, or it is a letter
+TINY_CIRCLE = 4.9       # pt: a ring this small, in a line of words, is a bullet or a degree sign
 DISC = 0.85             # ink share of a circle's middle above which it is a solid dot, not a ring
 RING_FAINT = 0.15       # a ring's pixel is ink when this share of the way from the paper to the darkest ink
 RING_POINTS = 24        # points of a circle's circumference that are looked at
 RING = 0.95             # share of a ring's circumference that is ink
 CIRCLE_CLEAR = 0.1      # ink share of the 1.5 pt each side of a circle: a letter in a word has neighbours
+CIRCLE_ROOM = 2.0       # pt: both sides of a circle are paper this far (ring edge to the next ink)
+CIRCLE_NEAR = 12.0      # pt: in a line of words, a circle has ink this near it on one side: its label or its fellows
+WORD_GAP = 1.0          # ring diameters: ink this near it on both sides, in running text: a word, not a circle
 LEADER_REACH = 160.0    # pt: a label may be this far left of its box when leader dots run between
 LEADER_END = 10.0       # pt: a dotted rule this close to a box or to text ends in it: a leader
 DASH_CLEAR = 0.1        # ink share of the 3 pt beside a dashed rule's dashes: a letter's bar has a stem
@@ -90,6 +94,7 @@ LEADER = re.compile(r"[.…·_\-–\s]+")
 LEADER_TOKEN = re.compile(r"[.…·•_\-–]+")
 # What OCR reads an empty checkbox square as: a token made only of these.
 BOX_GLYPHS = re.compile(r"[\[\]|()Oo0D£¢©®]{1,2}")
+ROUND_NOISE = "OoDQ0"  # what OCR makes of a ring
 MARKER = "□"       # matches forms.OPTION_MARKER, so the planner splits the row's labels
 assert OPTION_MARKER.fullmatch(MARKER)
 
@@ -463,10 +468,16 @@ def _neighbours(box: _Box, boxes: Sequence[_Box]) -> list[_Box]:
             and abs(_width(o) - _width(box)) <= 0.3 * _width(box)]
 
 
+def _worded_token(word: str) -> bool:
+    """A word: two or more letters or digits, one of them not what OCR makes of a ring ("O0O0DO00")."""
+    return (sum(c.isalnum() for c in word) >= 2 and not BOX_GLYPHS.fullmatch(word)
+            and any(c.isalnum() and c not in ROUND_NOISE for c in word))
+
+
 def _worded(line: Line) -> bool:
-    """The line has words in it: not only the glyphs OCR reads a square or a leader as."""
-    return any(sum(c.isalnum() for c in w) >= 2 for w in line.text.split()
-               if not BOX_GLYPHS.fullmatch(w))
+    """The line has words in it: not only the glyphs OCR reads a square or a leader as, nor the
+    run of round-glyph noise it reads a row of circles as."""
+    return any(_worded_token(w) for w in line.text.split())
 
 
 def _leader_between(page: _Page, line: Line, box: BBox) -> bool:
@@ -657,10 +668,34 @@ def _blobs(bw: Image, widest: int) -> list[_Blob]:
             and b[3] - b[1] <= widest and b[4] > 0]
 
 
+def _paper_beside(page: _Page, b: _Blob, side: int, reach: float) -> float:
+    """The paper between a piece of ink and the next ink on its left (`side` < 0) or right, in
+    points, at most `reach`; over the piece's own height."""
+    n = round(reach * SCALE)
+    x0, x1 = (max(b.x0 - n, 0), b.x0) if side < 0 else (b.x1, min(b.x1 + n, page.bw.width))
+    if x1 <= x0:
+        return reach
+    near = ImageChops.invert(page.bw.crop((x0, b.y0, x1, b.y1))).getbbox()
+    if near is None:
+        return reach
+    return ((b.x0 - (x0 + near[2])) if side < 0 else (x0 + near[0] - b.x1)) / SCALE
+
+
+def _in_running_text(page: _Page, bbox: BBox) -> bool:
+    """The ring sits within the extent of an OCR line of words: running text, where a lone round
+    glyph is a letter, a number or a bullet. A ring among OCR noise ("O0O0DO00") is a row of
+    answer circles."""
+    cx, cy = (bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2
+    return any(l.top - 1 <= cy <= l.bottom + 1 and l.x0 - 2 <= cx <= l.x1 + 2 and _worded(l)
+               for l in page.lines)
+
+
 def _circles(page: _Page, number: int) -> list[Candidate]:
     """Answer circles: a small piece of ink about as wide as tall and one diameter across, a
-    ring with its middle clear of ink (a tick may be in it), and room either side (a letter in
-    a word has neighbours). A solid disc is a bullet; a ring that is open is a "C"."""
+    ring with its middle clear of ink (a tick may be in it), and room either side. A letter in
+    a word has neighbours close by, a lone "o", "O" or "0" between two words is a word gap from
+    them, and a bullet or degree sign is smaller than any printed circle: none is a circle. A solid
+    disc is a bullet; a ring that is open is a "C"."""
     out: list[Candidate] = []
     lo, hi = (round(v * SCALE) for v in CIRCLE_D)
     for b in page.blobs:
@@ -679,6 +714,15 @@ def _circles(page: _Page, number: int) -> list[Candidate]:
         sides = (page.ink((bbox[0] - 1.5, bbox[1] + 1, bbox[0] - 0.3, bbox[3] - 1)),
                  page.ink((bbox[2] + 0.3, bbox[1] + 1, bbox[2] + 1.5, bbox[3] - 1)))
         if inner > DISC or max(sides) > CIRCLE_CLEAR:
+            continue
+        # An answer circle stands clear of its label or its fellows. A round letter has a neighbour
+        # close by, inside a word, or a word gap away on both sides between two words; inside a
+        # line of words, a ring under TINY_CIRCLE across is a bullet or a degree sign, whatever
+        # room it has, and a ring with nothing near it is a chart's marker or numeral.
+        d = bbox[2] - bbox[0]
+        left, right = (_paper_beside(page, b, side, max(WORD_GAP * d, CIRCLE_NEAR)) for side in (-1, 1))
+        if min(left, right) < CIRCLE_ROOM or _in_running_text(page, bbox) and (
+                max(left, right) < WORD_GAP * d or min(left, right) >= CIRCLE_NEAR or d < TINY_CIRCLE):
             continue
         doubts = set()
         if inner > BLANK:
@@ -985,6 +1029,7 @@ def scrub(lines: Sequence[Line], candidates: Sequence[Candidate]) -> list[Line]:
     leader dots (or the dash between a comb's runs) just left of a candidate is dropped, as is
     a scrap of dots and box glyphs ("- o") right before a square."""
     squares = [c.bbox for c in candidates if c.shape in (Shape.SQUARE, Shape.CIRCLE)]
+    circles = [c.bbox for c in candidates if c.shape is Shape.CIRCLE]
     out: list[Line] = []
     for line in lines:
         words = line.text.split()
@@ -998,7 +1043,10 @@ def scrub(lines: Sequence[Line], candidates: Sequence[Candidate]) -> list[Line]:
                    and line.x0 - 2 <= (b[0] + b[2]) / 2 <= line.x1]
         if on_line:
             junk = [i for i, w in enumerate(words) if BOX_GLYPHS.fullmatch(w)]
-            if len(junk) == len(on_line):
+            # A round letter or digit with words on both sides ("uno o dos", "Type O negative")
+            # is part of the sentence, not an answer circle's glyph.
+            sentence = any(b in circles for b in on_line) and any(_between_words(words, i) for i in junk)
+            if len(junk) == len(on_line) and not sentence:
                 for i in junk:
                     words[i] = MARKER
                 # The leader dots between a label and its square, read as "...", "_" or "•"
@@ -1007,6 +1055,13 @@ def scrub(lines: Sequence[Line], candidates: Sequence[Candidate]) -> list[Line]:
                 line = replace(line, text=" ".join(words))
         out.append(line)
     return out
+
+
+def _between_words(words: list[str], i: int) -> bool:
+    """The token is a lone letter or digit with a plain word right before it and one right after
+    ("uno o dos"); a table row of figures and separators is not a sentence."""
+    return (0 < i < len(words) - 1 and words[i].isalnum()
+            and all(words[j].isalpha() and _worded_token(words[j]) for j in (i - 1, i + 1)))
 
 
 def detect(pdf: Path, number: int, lines: Sequence[Line]) -> list[Candidate]:
