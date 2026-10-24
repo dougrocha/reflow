@@ -3,9 +3,12 @@
 The PDF's /Lang is whatever its author typed: "en-US", "EN", "en_US", "Korean" or nothing.
 A well-formed BCP 47 tag is kept as written, a language name is mapped to its tag, and
 when neither works the letters of the text decide: Hangul, Arabic or Hebrew script each
-name one language unambiguously. Latin-script text is read by its function words, which
+name one language unambiguously, and Han script names Chinese (Traditional or Simplified) or,
+with kana beside it, Japanese. Latin-script text is read by its function words, which
 can fill in a missing /Lang or override one the text clearly contradicts (recorded as a
-review item). Anything else keeps the old default, "en".
+review item). So does a document that is mostly one of those scripts, under a /Lang for a
+language that is not written in it (a Chinese summary of benefits tagged en-US). Anything
+else keeps the old default, "en".
 """
 
 from __future__ import annotations
@@ -60,8 +63,33 @@ _SCRIPT_RANGES = [
 RTL_SCRIPTS = frozenset({"arabic", "hebrew", "syriac", "thaana"})
 RTL_LANGS = frozenset({"ar", "ckb", "dv", "fa", "he", "iw", "ps", "sd", "syr", "ug", "ur", "yi"})
 
-# A script that names one language when a document has no usable /Lang.
+# A script that names one language when a document has no usable /Lang (Han is read by
+# script_language: Chinese or Japanese, Traditional or Simplified).
 SCRIPT_LANG = {"hangul": "ko", "arabic": "ar", "hebrew": "he"}
+
+# The primary language subtags that are written in each of those scripts. A /Lang outside
+# the set contradicts a text that is mostly in the script.
+SCRIPT_LANGS = {
+    "hangul": frozenset({"ko"}),
+    "arabic": frozenset({"ar", "ckb", "fa", "ps", "sd", "ug", "ur"}),
+    "hebrew": frozenset({"he", "iw", "yi"}),
+    "han": frozenset({"zh", "yue", "ja"}),
+}
+
+# The share of a document's letters, and the least number of them, that one non-Latin script
+# needs before it outranks a /Lang written for another language.
+STRONG_SCRIPT_SHARE = 0.6
+MIN_SCRIPT_LETTERS = 40
+
+# Characters of common words that Traditional and Simplified Chinese write differently, as
+# pairs in the same order. Whichever set a text uses more names its script.
+_TRADITIONAL = "這們為說開關體學會與電時國後務險費醫藥計資類項點從對應該買單據員際網號處義療內長當發實經師認證無請聯條擔擇選價額"
+_SIMPLIFIED = "这们为说开关体学会与电时国后务险费医药计资类项点从对应该买单据员际网号处义疗内长当发实经师认证无请联条担择选价额"
+assert len(_TRADITIONAL) == len(_SIMPLIFIED)
+_HAN_VARIANT = {**{c: "zh-Hant" for c in _TRADITIONAL}, **{c: "zh-Hans" for c in _SIMPLIFIED}}
+# Characters in both sets of pairs (会, 后...) say nothing about the script.
+for _c in set(_TRADITIONAL) & set(_SIMPLIFIED):
+    del _HAN_VARIANT[_c]
 
 
 def normalize_tag(value: str | None) -> str | None:
@@ -97,6 +125,30 @@ def script_of(ch: str) -> str | None:
 
 
 _ASCII_LETTER = re.compile(r"[A-Za-z]")
+
+
+def script_language(script: str | None, texts: Iterable[str]) -> str | None:
+    """The language the text's dominant script names, or None when it names none. Han script
+    is Japanese when it has kana beside it, else Chinese: zh-Hant, zh-Hans, or zh when the
+    text uses neither set of variant characters more."""
+    if script in SCRIPT_LANG:
+        return SCRIPT_LANG[script]
+    if script != "han":
+        return None
+    variants: Counter = Counter()
+    letters: Counter = Counter()
+    for text in texts:
+        for ch in text:
+            if variant := _HAN_VARIANT.get(ch):
+                variants[variant] += 1
+            elif kind := script_of(ch):
+                letters[kind] += 1
+    if letters["kana"] >= 0.1 * (letters["han"] + letters["kana"]) and letters["kana"] >= 3:
+        return "ja"
+    ranked = variants.most_common(2)
+    if ranked and (len(ranked) == 1 or ranked[0][1] > ranked[1][1]):
+        return ranked[0][0]
+    return "zh"
 
 
 def count_scripts(texts: Iterable[str]) -> Counter:
@@ -214,6 +266,20 @@ class LanguageChoice:
 _resolved: tuple[tuple[str, ...], object, LanguageChoice] | None = None
 
 
+def _strong_script(counts: Counter, script: str | None) -> bool:
+    """Whether one non-Latin script holds most of the document's letters."""
+    total = sum(counts.values())
+    return (script in SCRIPT_LANGS and counts[script] >= MIN_SCRIPT_LETTERS
+            and counts[script] >= STRONG_SCRIPT_SHARE * total)
+
+
+def _written_in(detected: str, declared: str, script: str | None) -> bool:
+    """Whether the /Lang is a language the text can be in: the detected language's primary
+    subtag, or any language written in the dominant script."""
+    primary = declared.split("-", 1)[0].lower()
+    return primary == detected.split("-", 1)[0].lower() or primary in SCRIPT_LANGS.get(script, ())
+
+
 def resolve_language(doc: Document) -> LanguageChoice:
     """The language to publish, and what the PDF said about it.
 
@@ -228,17 +294,23 @@ def resolve_language(doc: Document) -> LanguageChoice:
     if last is not None and last[0] == texts and last[1] == doc.meta.get("lang"):
         return last[2]
     counts = count_scripts(texts)
+    if "kana" in counts:
+        counts["han"] += counts.pop("kana")  # Japanese writes both: one script for the decision
     dominant = counts.most_common(1)[0][0] if counts else None
     declared = normalize_tag(doc.meta.get("lang"))
     detected = detect_latin_language(texts) if dominant == "latin" else None
+    by_script = script_language(dominant, texts)
     issue = None
     if declared is None:
         if detected:
             tag, issue = detected, "language-missing"
         else:
-            tag = SCRIPT_LANG.get(dominant, DEFAULT_LANG)
-    elif detected and detected != declared.split("-", 1)[0].lower():
+            tag = by_script or DEFAULT_LANG
+    elif detected and not _written_in(detected, declared, dominant):
         tag, issue = detected, "language-mismatch"
+    elif (by_script and _strong_script(counts, dominant)
+          and not _written_in(by_script, declared, dominant)):
+        tag, issue, detected = by_script, "language-mismatch", by_script
     else:
         tag = declared
     primary = tag.split("-", 1)[0].lower()
