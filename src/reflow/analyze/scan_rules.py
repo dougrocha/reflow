@@ -27,6 +27,7 @@ from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
+from PIL import ImageChops, ImageFilter
 from PIL.Image import Resampling, Transpose
 
 from reflow.analyze.forms import ABOVE_GAP, LEFT_GAP, OPTION_MARKER, RIGHT_GAP
@@ -48,6 +49,14 @@ MAX_DASH = 10.0         # pt: a longer run is a rule of its own, not one dash of
 DASH_GAP = 13.0         # pt: dashes of one rule are at most this far apart (a scan loses a dash or two)
 MIN_DASHES = 4          # a row of fewer dashes is a hyphen or a dash in text, not a rule
 DASH_FILL = 0.4         # the share of a dashed rule's length that is ink
+MIN_DOT = 1.0           # pt: the narrowest speck of a dotted rule
+MAX_DOT = 3.5           # pt: a wider run is not a dot
+DOT_GAP = 9.0           # pt: dots of one rule are at most this far apart
+MIN_DOTS = 8            # a row of fewer dots is an ellipsis, not a rule
+DOT_FILL = 0.1          # the share of a dotted rule's length that is ink
+DOT_AREA = 4.0          # pt: the radius of the paper a speck is compared with
+FAINT_DELTA = 14        # gray levels under the local mean at which a pixel is a speck of a dotted rule
+LEADER_END = 10.0       # pt: a dotted rule this close to a box or to text ends in it: a leader
 DASH_CLEAR = 0.1        # ink share of the 3 pt beside a dashed rule's dashes: a letter's bar has a stem
 TOL = 1.5               # pt: rules meet at a corner within this
 SQUARE_SIDE = (6.0, 16.0)  # pt: a checkbox's side; glyph counters stay under it
@@ -141,9 +150,11 @@ class _Rule(NamedTuple):
         return self.lo <= lo + TOL and self.hi >= hi - TOL
 
 
-def _rules(bw: Image, shortest: float = MIN_RULE) -> list[_Rule]:
+def _rules(bw: Image, shortest: float = MIN_RULE, merge: bool = True) -> list[_Rule]:
     """Runs of ink at least `shortest` long in each row, merged with the runs of about the same
-    extent in the rows under them; the merged stacks no thicker than MAX_THICK."""
+    extent in the rows under them; the merged stacks no thicker than MAX_THICK. `merge` False
+    skips the second merge, of stacks that touch: the marks of a dotted or dashed rule are
+    stacks of their own, and there are thousands of them on a page."""
     width, height = bw.size
     data = bw.tobytes()
     run = re.compile(rb"\x00{%d,}" % round(shortest * SCALE))
@@ -171,6 +182,9 @@ def _rules(bw: Image, shortest: float = MIN_RULE) -> list[_Rule]:
     # rule's row broken in pieces). A black bar under a rule is neither, so the rule stays thin.
     thick = MAX_THICK * SCALE
     done.sort(key=lambda s: s[1])
+    if not merge:
+        return [_Rule(x0 / SCALE, x1 / SCALE, y0 / SCALE, (y1 + 1) / SCALE)
+                for x0, y0, x1, y1, _, _ in done if (y1 + 1 - y0) / SCALE <= MAX_THICK]
     merged: list[list[int]] = []
     near: list[list[int]] = []   # the merged stacks that reach the current row
     for s in done:
@@ -189,33 +203,78 @@ def _rules(bw: Image, shortest: float = MIN_RULE) -> list[_Rule]:
             for x0, y0, x1, y1, _, _ in merged if (y1 + 1 - y0) / SCALE <= MAX_THICK]
 
 
-def _dashed(bw: Image, solid: list[_Rule]) -> list[_Rule]:
+class _Chain(NamedTuple):
+    """How a row of marks reads as one rule: the shortest and longest mark, the farthest apart two
+    marks of the rule are, the fewest marks, the share of the rule's length they ink."""
+    shortest: float
+    longest: float
+    gap: float
+    count: int
+    fill: float
+
+
+DASHES = _Chain(MIN_DASH, MAX_DASH, DASH_GAP, MIN_DASHES, DASH_FILL)
+DOTS = _Chain(MIN_DOT, MAX_DOT, DOT_GAP, MIN_DOTS, DOT_FILL)
+
+
+def _chains(marks: list[_Rule], how: _Chain, clear: Image) -> list[_Rule]:
+    """Each row of collinear marks that reads as one rule, as that rule. `clear` is the ink
+    image the bands beside the marks are checked on."""
+    chains: list[list[_Rule]] = []
+    open_: dict[int, list[list[_Rule]]] = {}   # by the whole point its rows lie at
+    for d in sorted((r for r in marks if r.hi - r.lo <= how.longest), key=lambda r: r.lo):
+        row = int(d.at)
+        for key in (row - 1, row, row + 1):
+            if key in open_:
+                open_[key] = [c for c in open_[key] if d.lo - c[-1].hi <= how.gap]
+        near = [(abs(d.at - c[-1].at), key, c) for key in (row - 1, row, row + 1)
+                for c in open_.get(key, ())
+                if d.lo >= c[-1].hi - TOL and abs(d.at - c[-1].at) <= 0.8]
+        if near:
+            _, key, c = min(near, key=lambda n: n[0])
+            open_[key].remove(c)
+            c.append(d)
+            open_.setdefault(row, []).append(c)   # a skewed rule drifts: file it where it is
+        else:
+            chains.append([d])
+            open_.setdefault(row, []).append(chains[-1])
+    return [_Rule(c[0].lo, c[-1].hi, min(r.a for r in c), max(r.b for r in c))
+            for c in chains if len(c) >= how.count
+            and sum(r.hi - r.lo for r in c) >= how.fill * (c[-1].hi - c[0].lo)
+            and _evenly(c) and _clear(clear, c)]
+
+
+def _evenly(marks: list[_Rule]) -> bool:
+    """Most of the marks are one pitch apart, or a whole number of pitches (a scan loses some)."""
+    pitches = sorted(b.lo - a.lo for a, b in pairwise(marks))
+    pitch = pitches[len(pitches) // 2]
+    steps = [(p / pitch, p) for p in pitches]
+    return sum(abs(n - round(n)) <= 0.25 for n, _ in steps) >= 0.7 * len(steps)
+
+
+def _dashed(bw: Image, solid: list[_Rule]) -> tuple[list[_Rule], list[_Rule]]:
     """The rules, with each run of collinear dashes (MIN_DASHES or more, at most DASH_GAP apart,
     at least DASH_FILL ink) joined into one rule. A scan of a dashed rule drops dashes and
     renders the rest a hair under MIN_RULE, so the dashes are read on their own shorter minimum;
-    dashes that join are replaced by the joined rule, and no rule of the solid pass is lost."""
-    chains: list[list[_Rule]] = []
-    open_: list[list[_Rule]] = []
-    for d in sorted((r for r in _rules(bw, MIN_DASH) if r.hi - r.lo <= MAX_DASH),
-                    key=lambda r: r.lo):
-        open_ = [c for c in open_ if d.lo - c[-1].hi <= DASH_GAP]
-        for c in open_:
-            if d.lo >= c[-1].hi - TOL and abs(d.at - c[-1].at) <= 0.8:
-                c.append(d)
-                break
-        else:
-            open_.append([d])
-            chains.append(open_[-1])
-    joined = [_Rule(c[0].lo, c[-1].hi, min(r.a for r in c), max(r.b for r in c))
-              for c in chains if len(c) >= MIN_DASHES
-              and sum(r.hi - r.lo for r in c) >= DASH_FILL * (c[-1].hi - c[0].lo)
-              and _clear(bw, c)]
+    dashes that join are replaced by the joined rule, and no rule of the solid pass is lost.
+    Returns the rules and the joined ones among them."""
+    joined = _chains(_rules(bw, MIN_DASH), DASHES, bw)
     if not joined:
-        return solid
+        return solid, []
     # A solid rule the chain already covers (its dashes long enough for the first pass) goes.
     covered = lambda r: any(abs(r.at - j.at) <= 1.0 and r.lo >= j.lo - TOL and r.hi <= j.hi + TOL  # noqa: E731
                             for j in joined)
-    return [r for r in solid if not covered(r)] + joined
+    return [r for r in solid if not covered(r)] + joined, joined
+
+
+def _dotted(gray: Image, bw: Image) -> list[_Rule]:
+    """The dotted rules: rows of specks that are only a little darker than the paper around
+    them, too pale for DARK on a scan of grey paper. A speck is a pixel FAINT_DELTA under the
+    local mean; the rows are chained like dashes, with the paper's grain and the page's text
+    kept out by the evenness of the pitch and the clear bands beside the specks."""
+    near = gray.filter(ImageFilter.BoxBlur(round(DOT_AREA * SCALE)))
+    specks = ImageChops.subtract(near, gray).point(lambda v: 0 if v >= FAINT_DELTA else 255)
+    return _chains(_rules(specks, MIN_DOT, merge=False), DOTS, specks)
 
 
 def _clear(bw: Image, dashes: list[_Rule]) -> bool:
@@ -267,10 +326,16 @@ class _Page:
         self.gray = image
         self.bw = image.point(lambda v: 0 if v < DARK else 255)
         self.width = image.width / SCALE
-        self.h = sorted(_dashed(self.bw, _rules(self.bw)), key=lambda r: r.at)
+        solid, self.dashed = _dashed(self.bw, _rules(self.bw))
+        self.dotted = [d for d in _dotted(image, self.bw) if not any(
+            abs(d.at - r.at) <= 1.5 and min(d.hi, r.hi) - max(d.lo, r.lo) >= 0.5 * (d.hi - d.lo)
+            for r in solid)]
+        # A dotted rule is a line to write on, never a wall: boxes and cells are built from the
+        # solid ones only.
+        self.h = sorted(solid, key=lambda r: r.at)
         self.h_at = [r.at for r in self.h]
         flipped = self.bw.transpose(Transpose.TRANSPOSE)
-        self.v = sorted(_dashed(flipped, _rules(flipped)), key=lambda r: r.at)
+        self.v = sorted(_dashed(flipped, _rules(flipped))[0], key=lambda r: r.at)
         self.v_at = [r.at for r in self.v]
         self.lines = [l for l in lines if not l.rotated and any(c.isalnum() for c in l.text)]
 
@@ -589,15 +654,29 @@ def _slack(page: _Page, strip: BBox, cell: BBox, top: _Rule) -> bool:
                for l in page.lines)
 
 
-def _underlines(page: _Page, claims: _Claims, number: int) -> list[Candidate]:
+def _leads_to(page: _Page, rule: _Rule, hi: float, boxes: Sequence[_Box]) -> bool:
+    """A dotted rule that runs up to a small box (a checkbox or a digit box) or to the start of a
+    line of text on its row is a leader ("Kindergarten ........ [ ]"), not a place to write."""
+    if rule not in page.dotted:
+        return False
+    return any(b.bbox[0] - 2 <= hi + LEADER_END and b.bbox[0] >= hi - 2
+               and b.bbox[1] - 2 <= rule.at <= b.bbox[3] + 2 and _width(b) <= COMB_WIDTH[1]
+               and b.bbox[3] - b.bbox[1] <= MAX_BOX for b in boxes) or any(
+        l.x0 >= hi - 2 and l.x0 - hi <= LEADER_END and l.top - 1 <= rule.at <= l.bottom + 1
+        for l in page.lines)
+
+
+def _underlines(page: _Page, claims: _Claims, number: int, boxes: Sequence[_Box] = ()
+                ) -> list[Candidate]:
     """The free stretches of rules with room to write above them: no box or band claims
     them, no frame closes both ends, nothing hangs under them (a divider starting at the
     rule makes it the top of a table, a black bar the edge of a label)."""
     out: list[Candidate] = []
-    for rule in page.h:
+    for rule in [*page.h, *page.dotted]:
         for lo, hi in _unclaimed(rule, claims.get(rule, [])):
             length = hi - lo
-            if length < MIN_UNDERLINE or length > MAX_RULE * page.width:
+            if length < MIN_UNDERLINE or length > MAX_RULE * page.width \
+                    or _leads_to(page, rule, hi, boxes):
                 continue
             if page.verticals(lo - TOL, lo + TOL, rule.a - 2, rule.a) and \
                     page.verticals(hi - TOL, hi + TOL, rule.a - 2, rule.a):
@@ -622,11 +701,14 @@ def _underlines(page: _Page, claims: _Claims, number: int) -> list[Candidate]:
                 doubts.add(Doubt.GRID_CELL)   # the slack after a paragraph in a table's cell
             if length > LONG_RULE * page.width:
                 doubts.add(Doubt.LONG_RULE)
-            # An OCR line counts as printed only with ink under it, above the rule: a noisy page
-            # reads whole rows of blank paper as text.
+            # On a rule of dashes or dots, an OCR line counts as printed only with ink under it,
+            # above the rule: the pages of such rules are noisy scans whose OCR reads whole rows
+            # of blank paper as text.
+            joined = rule in page.dashed or rule in page.dotted
             if any(l.top < rule.a - 2 and l.bottom > bbox[1] + 2 and l.x0 < bbox[2]
                    and l.x1 > bbox[0] and not LEADER.fullmatch(l.text) and l is not caption
-                   and page.ink(_clip(l.bbox, (*bbox[:3], rule.a - 1))) > BLANK for l in page.lines):
+                   and (not joined or page.ink(_clip(l.bbox, (*bbox[:3], rule.a - 1))) > BLANK)
+                   for l in page.lines):
                 doubts.add(Doubt.TEXT_INSIDE)
             if caption is None and not any(
                     _caption_left(l, bbox, 2 * LEFT_GAP) or _caption_above(l, bbox)
@@ -680,6 +762,13 @@ def _overlap(a: BBox, b: BBox) -> float:
     return w * h / (area(a) + area(b) - w * h)
 
 
+def _inside(a: BBox, b: BBox, share: float = 0.8) -> bool:
+    """At least `share` of a's area lies in b."""
+    w = min(a[2], b[2]) - max(a[0], b[0])
+    h = min(a[3], b[3]) - max(a[1], b[1])
+    return w > 0 and h > 0 and w * h >= share * (a[2] - a[0]) * (a[3] - a[1])
+
+
 def propose(image: Image, lines: Sequence[Line], page: int) -> list[Candidate]:
     """Every candidate on one page, in (top, x0) order. `image` is the page in mode "L" at
     SCALE px per point."""
@@ -692,12 +781,16 @@ def propose(image: Image, lines: Sequence[Line], page: int) -> list[Candidate]:
         for rule in (box.top, box.bottom):
             claims.setdefault(rule, []).append((box.bbox[0], box.bbox[2]))
     found += _cells(scan, boxes, claims, page)
-    found += _underlines(scan, claims, page)
+    found += _underlines(scan, claims, page, boxes)
     # One place, one candidate: the surest, then the most specific shape.
     kept: list[Candidate] = []
     for c in sorted(found, key=lambda c: (len(c.doubts), _RANK[c.shape])):
         if all(_overlap(c.bbox, k.bbox) < 0.5 for k in kept):
             kept.append(c)
+    # A ruled cell that holds an underline is the same blank, drawn larger: the underline is
+    # the tighter one.
+    kept = [c for c in kept if c.shape is not Shape.CELL or not any(
+        k.shape is Shape.UNDERLINE and _inside(k.bbox, c.bbox) for k in kept)]
     if sum(c.certain for c in kept) < MIN_CERTAIN:
         kept = [replace(c, doubts=c.doubts | {Doubt.FEW_FIELDS}) for c in kept]
     return sorted(kept, key=lambda c: (c.bbox[1], c.bbox[0]))
