@@ -17,11 +17,21 @@
 //
 // Env: REFLOW_ENGINE (heuristic | docling | hybrid) and REFLOW_ALT_TEXT are passed to
 // `reflow convert-many` when set; otherwise the CLI defaults apply.
+//
+// Every build is also written to the shared build record (DATA_ROOT/.builds/, docs/builds.md), so
+// the web app shows it: one job per slug, with the stage and its progress. A slug that already has
+// a queued or running build (from the web app or another run of this script) is skipped, so two
+// builds of one document never run at once. The web app starts this script with REFLOW_BUILD_JOB=<id>
+// for a build it queued; that job is then updated instead of a new one made.
 
 import { existsSync } from "node:fs";
 import { copyFile, cp, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { SAMPLE_DOCS } from "../src/docs";
+import { buildsDir } from "../src/lib/builds/paths";
+import { realProcs } from "../src/lib/builds/proc";
+import type { JobRecord } from "../src/lib/builds/record";
+import { BuildStore } from "../src/lib/builds/store";
 
 const web = resolve(import.meta.dir, "..");
 const repo = resolve(web, "..");
@@ -104,11 +114,59 @@ if (unknown.length) {
   console.error(`unknown slug: ${unknown.join(", ")}`);
   process.exit(2);
 }
-const docs = SAMPLE_DOCS.filter((d) => only.size === 0 || only.has(d.slug));
+const wanted = SAMPLE_DOCS.filter((d) => only.size === 0 || only.has(d.slug));
 
 await mkdir(outRoot, { recursive: true });
 await mkdir(pdfsRoot, { recursive: true });
 await mkdir(data, { recursive: true });
+
+// The build record. A build the web app queued is adopted; otherwise one job per slug is made,
+// which takes the slug's claim, and a slug somebody else is building is left to them.
+const store = new BuildStore({ dir: buildsDir(data) });
+const adopted = process.env.REFLOW_BUILD_JOB;
+const records = new Map<string, JobRecord>(); // slug -> its job
+const self = { pid: process.pid, pidStart: await realProcs.start(process.pid) };
+if (adopted) {
+  const job = await store.get(adopted);
+  if (!job || wanted.length !== 1 || job.slug !== wanted[0].slug) {
+    console.error(`!! REFLOW_BUILD_JOB=${adopted} is not a job for ${wanted.map((d) => d.slug).join(", ")}`);
+    process.exit(2);
+  }
+  if (job.state === "done" || job.state === "failed" || job.state === "cancelled" || job.state === "interrupted") process.exit(0);
+  records.set(job.slug, (await store.update(job.id, self)) ?? job);
+} else {
+  for (const d of wanted) {
+    const { job, created } = await store.enqueue(d.slug, "cli", self);
+    if (created) records.set(d.slug, job);
+    else console.log(`-- ${d.slug}: skipped, already ${job.state} as job ${job.id} (${job.who})`);
+  }
+}
+const docs = wanted.filter((d) => records.has(d.slug));
+if (docs.length === 0 && wanted.length > 0) process.exit(0);
+
+// Writes to one job go one after another, so an old progress line cannot land after a newer one.
+const chains = new Map<string, Promise<unknown>>();
+function record(slug: string, patch: Partial<JobRecord>): Promise<unknown> {
+  const job = records.get(slug);
+  if (!job) return Promise.resolve();
+  const next = (chains.get(slug) ?? Promise.resolve()).then(() => store.update(job.id, patch)).catch((e) => {
+    console.error(`!! could not write the build record of ${slug}: ${String(e)}`);
+  });
+  chains.set(slug, next);
+  return next;
+}
+const settledRecords = new Set<string>();
+function endRecord(slug: string, state: "done" | "failed" | "cancelled" | "interrupted", error: string | null = null) {
+  if (settledRecords.has(slug)) return Promise.resolve();
+  settledRecords.add(slug);
+  const job = records.get(slug);
+  if (!job) return Promise.resolve();
+  const next = (chains.get(slug) ?? Promise.resolve()).then(() => store.finish(job.id, state, error)).catch((e) => {
+    console.error(`!! could not write the build record of ${slug}: ${String(e)}`);
+  });
+  chains.set(slug, next);
+  return next;
+}
 
 // `reflow convert` builds each output beside its folder and swaps it in only on success, so
 // the data folder never holds a half-built document and a failed one keeps its previous output.
@@ -127,9 +185,28 @@ let failed = 0;
 const settled = new Set<string>();
 const publishing: Promise<void>[] = [];
 
-function fail(j: (typeof jobs)[number]) {
+function fail(j: (typeof jobs)[number], why = "The conversion failed; the previous output is kept.") {
   failed++;
   console.error(`!! ${j.doc.slug} failed; the previous output is kept`);
+  void endRecord(j.doc.slug, "failed", why);
+}
+
+// A signal (the web app's Cancel, Ctrl-C) stops the converter and ends this script's jobs: cancelled
+// when the web app asked for it, else interrupted.
+let converter: ReturnType<typeof Bun.spawn> | undefined;
+let stopping = false;
+for (const signal of ["SIGTERM", "SIGINT"] as const) {
+  process.on(signal, async () => {
+    if (stopping) return;
+    stopping = true;
+    converter?.kill("SIGTERM");
+    for (const [slug, job] of records) {
+      const asked = signal === "SIGTERM" && (await store.cancelRequested(job.id));
+      await endRecord(slug, asked ? "cancelled" : "interrupted", asked ? null : `Stopped by ${signal}.`);
+    }
+    await Promise.all(chains.values());
+    process.exit(signal === "SIGINT" ? 130 : 143);
+  });
 }
 
 if (jobs.length) {
@@ -142,24 +219,51 @@ if (jobs.length) {
   args.push("--max-docs", String(parallel));
   if (process.env.REFLOW_ENGINE) args.push("--engine", process.env.REFLOW_ENGINE);
   if (process.env.REFLOW_ALT_TEXT) args.push("--alt-text", process.env.REFLOW_ALT_TEXT);
+  args.push("--progress-json"); // the web app's progress; the lines are not printed
   console.log(`\n== ${jobs.map((j) => j.doc.slug).join(", ")} (${parallel} at a time)`);
   const proc = Bun.spawn(args, { cwd: repo, stdout: "pipe", stderr: "inherit" });
+  converter = proc;
 
   // convert-many prints "start|ok|FAILED<TAB>output dir<TAB>details" as each document begins
-  // or ends.
+  // or ends, and (with --progress-json) JSON progress lines, which go to the build record only.
   const decoder = new TextDecoder();
   let buffer = "";
+  const lastProgress = new Map<string, { stage: string; at: number }>();
+  function progress(line: string) {
+    let event: { event?: string; out?: string; stage?: string; done?: number; total?: number | null };
+    try {
+      event = JSON.parse(line);
+    } catch {
+      console.log(line);
+      return;
+    }
+    const j = event.out ? byOut.get(event.out) : undefined;
+    if (!j || event.event !== "progress" || typeof event.stage !== "string" || settled.has(j.out)) return;
+    const now = Date.now();
+    const last = lastProgress.get(j.out);
+    const finishedStage = typeof event.total === "number" && event.done === event.total;
+    if (last && last.stage === event.stage && !finishedStage && now - last.at < 250) return;
+    lastProgress.set(j.out, { stage: event.stage, at: now });
+    void record(j.doc.slug, { state: "running", stage: event.stage, done: event.done ?? null, total: event.total ?? null });
+  }
   function handle(line: string) {
+    if (line.startsWith("{")) return progress(line);
     console.log(line);
-    const [status, dir] = line.split("\t");
+    const [status, dir, details] = line.split("\t");
     const j = byOut.get(dir);
-    if (!j || settled.has(j.out) || (status !== "ok" && status !== "FAILED")) return;
+    if (!j || settled.has(j.out)) return;
+    if (status === "start") {
+      void record(j.doc.slug, { state: "running", startedAt: Date.now(), stage: "Starting", done: null, total: null });
+      return;
+    }
+    if (status !== "ok" && status !== "FAILED") return;
     settled.add(j.out);
-    if (status === "FAILED") fail(j);
+    if (status === "FAILED") fail(j, details || "The conversion failed.");
     else {
+      void record(j.doc.slug, { stage: "Publishing", done: null, total: null });
       publishing.push(
         publish(j.out, j.site, names).catch((e) => {
-          fail(j);
+          fail(j, `Publishing failed: ${String(e)}`);
           console.error(String(e));
         }),
       );
@@ -180,23 +284,28 @@ if (jobs.length) {
   await proc.exited;
   await Promise.all(publishing);
   // A document that never reported (the process died) counts as failed.
-  for (const j of jobs) if (!settled.has(j.out)) fail(j);
+  for (const j of jobs) if (!settled.has(j.out)) fail(j, "The converter ended without reporting this document.");
 
   // The source audit of every requested sample, converted or not (a few at a time).
   const queue = [...jobs];
   await Promise.all(
     Array.from({ length: Math.min(parallel, queue.length) }, async () => {
       for (let j = queue.shift(); j; j = queue.shift()) {
+        if (settledRecords.has(j.doc.slug)) continue; // a failed conversion
+        void record(j.doc.slug, { stage: "Auditing the source PDF", done: null, total: null });
         try {
           await audit(j.src, join(j.out, "audit.json"));
         } catch (e) {
           console.error(`!! ${j.doc.slug}: audit failed: ${String(e)}`);
         }
+        // The document is published; a failed audit does not undo that. It is the same as before: logged.
+        await endRecord(j.doc.slug, "done");
       }
     }),
   );
 }
 
+await Promise.all(chains.values());
 if (failed) {
   console.error(`\n${failed} of ${docs.length} documents failed`);
   process.exit(1);

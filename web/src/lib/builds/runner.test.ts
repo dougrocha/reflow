@@ -56,7 +56,7 @@ describe("the runner", () => {
     const runner = new Runner(newStore(), { concurrency: 1, spawn: fake.spawn });
     const first = await runner.enqueue("fw9");
     const again = await runner.enqueue("fw9");
-    expect(again).toEqual({ job: await runner.store.get(first.job.id), created: false });
+    expect(again).toEqual({ job: (await runner.store.get(first.job.id))!, created: false });
     expect(fake.children).toHaveLength(1);
   });
 

@@ -43,7 +43,7 @@ const post = (body: unknown, headers: Record<string, string> = {}, raw?: string)
     body: raw ?? JSON.stringify(body),
   }));
 const get = (headers: Record<string, string> = {}) => GET(new Request(URL_, { headers: { host: "localhost:3447", ...headers } }));
-const idCall = (fn: typeof CANCEL, action: string, id: string, headers: Record<string, string> = {}) =>
+const idCall = (fn: (req: Request, ctx: never) => Promise<Response>, action: string, id: string, headers: Record<string, string> = {}) =>
   fn(new Request(`${URL_}/${id}/${action}`, { method: "POST", headers: { host: "localhost:3447", ...headers } }),
     { params: Promise.resolve({ id }) } as never);
 
