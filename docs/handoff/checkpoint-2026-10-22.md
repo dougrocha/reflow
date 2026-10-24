@@ -41,38 +41,25 @@ Fast suite: 1378 passed.
 
 ## Still open
 
-### Ask this document (viewer question box): in progress
+### Ask this document: merged (7d5989d)
 
-- **Branch `feat/ask`**, in worktree `.claude/worktrees/agent-abc55c0bbdc531b6b`, at 12832fc.
-  It has the scaffold (48858cc) and slices S1 to S5b merged.
-- **Combined checks on `feat/ask`:**
-  - `bun test src`: 204 tests pass.
-  - typecheck passes, and lint is clean.
-- **S6 is on `feat/ask-s6`**, in worktree `.claude/worktrees/agent-a15ffd584f4122483`. Five
-  commits so far:
-  - the prompt window now uses the corpus tokenizer;
-  - `fake-ollama.ts` and `ask-e2e.ts` (the 10 browser scenarios);
-  - a fix: the number guard allows numbers that appear in the question;
-  - `ask-eval.ts`;
-  - the README paragraph.
-- **S6 still to do:**
-  - `docs/ask.md`;
-  - re-run the e2e check and the eval, and save their output in the repo;
-  - the `gemma4:e4b` model gate;
-  - the `loadCorpus` benchmark on maricopa-directory;
-  - the final checks.
-- **Then:**
-  1. merge `feat/ask-s6` into `feat/ask`;
-  2. merge `feat/ask` into `main`;
-  3. run the full `-m pages`, then push.
-- **Lesson:** the first S6 worker died when the Claude session ended, because Agent-tool workers
-  run inside the session. Run long work as a T3 `delegate_task`, and have workers commit and save
-  results to files as they go.
-- **Notes from the slices:**
-  - S4 sets `maxDuration` to 270 s and caps the queue wait at 130 s.
-  - The Anthropic default is `claude-haiku-5-5`, over plain fetch.
-  - maricopa-directory gives 61,626 passages, 10.9 MB.
-  - A Next 16.4.0 security-upgrade notice appeared in the dev server's output. Not checked yet.
+- `feat/ask` is merged. That covers the scaffold, S1 to S6, `docs/ask.md`, and the run outputs in
+  `docs/ask-runs/`.
+- **E2e:** all 10 browser scenarios pass, plus a table passage. axe finds 0 violations.
+  `/view/resnet` first load is +6.1 KB, which puts it 1.0 KB over the 200 KB soft target.
+- **Retrieval:** recall@1 is 22/40 and recall@8 is 35/40, just above the 50% and 85% floors.
+- **Model gate:** `gemma4:e4b` validates 38/40, with 32 right and 6 mis-cited, and it refuses all
+  5 unanswerable questions, at 0.8 s per question. It stays the default. `gemma4:12b` is 38/40
+  with 34 right, at 1.5 s.
+- **maricopa-directory:** 61,626 passages; the index builds in 0.3 s and a question takes 1 ms.
+- **Open:**
+  - Retrieval recall@1 is low. Most mis-citations are fair answers from another passage.
+  - Real Windows High Contrast is unchecked.
+  - The Anthropic provider has no eval run.
+  - A Next 16.4.0 security-advisory message appeared during `bun run build`. Not checked yet; it
+    is the owner's call.
+- **Lesson:** Agent-tool workers die with the Claude session. Run long work as a T3
+  `delegate_task`, and have workers commit and save results to files as they go.
 
 ## Gotchas
 
