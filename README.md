@@ -154,6 +154,16 @@ Other scripts:
 | `bun run lint` | ESLint |
 | `bun run test` | Unit tests (`bun test src`) |
 | `bun run a11y resnet fw9` | Accessibility check of the viewer pages (needs a running server) |
+| `bun run ask:e2e` | Browser check of "Ask this document" against a fake model (needs `build` first) |
+| `bun run ask:eval` | Golden questions for "Ask this document": retrieval recall, or with `-- --model` the real model |
+
+### Ask this document
+
+The viewer has an Ask button that answers a question from the document and shows where the
+answer is: the quote, its page, and the place highlighted on the page image or in the transcript.
+The server finds the passages, asks a local Ollama model by default (or the Anthropic API with
+your key), and checks that the quote is really in the document before it shows anything. Setup,
+privacy, how to run the checks, and the measured numbers are in [docs/ask.md](docs/ask.md).
 
 ## Tests
 
