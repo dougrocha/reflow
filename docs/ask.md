@@ -244,4 +244,18 @@ wrong places matter more than speed, `gemma4:12b` is the one to try. The default
 18 questions failed and the median was 35 s; `docs/assist.md` explains why. I stopped it by hand, so its
 row is partial.
 
+**After the retrieval change** (`ask-runs/model-gemma4-e4b-b0.75.txt` and `model-gemma4-e4b-b0.3.txt`):
+`gemma4:e4b` on all 107 answerable questions, once with the old ranking (b 0.75) and once with the new
+one (b 0.3), same model, same prompt, same documents. Retrieval puts the expected passage in the top 8
+for 94 and then 102 of 107.
+
+| | found | validated | right | mis-cited | unverified | declined | refused of 5 unanswerable | invented |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| b 0.75 | 103 | 99 | 88 | 11 | 4 | 4 | 5 | 0 |
+| b 0.3 | 104 | 99 | 93 | 6 | 5 | 3 | 5 | 0 |
+
+That is 5 more right answers of 107 (82% to 87%) and 5 fewer from the wrong place, with no answer
+invented for the unanswerable questions. The model's own run-to-run noise on a single pass is a few
+questions, so read it as the direction the retrieval numbers predict, not as a precise gain.
+
 Model replies vary a little between runs, so one run is a sample, not a guarantee.
