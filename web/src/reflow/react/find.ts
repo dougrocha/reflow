@@ -74,15 +74,23 @@ export function countIn(text: string, q: string): number {
   return n;
 }
 
-/** Take the highlight off every match under `root`, putting the text back as it was. */
+/** Take `mark` out of the tree, leaving its children (text, and any other kind of mark nested in
+ *  it) in its place. Returns the parent it was in, or null for a mark that was not in a tree. */
+export function unwrapMark(mark: Element): Node | null {
+  const parent = mark.parentNode;
+  if (!parent) return null;
+  while (mark.firstChild) parent.insertBefore(mark.firstChild, mark);
+  parent.removeChild(mark);
+  return parent;
+}
+
+/** Take the highlight off every match under `root`, putting the text back as it was. Answer marks
+ *  (mark[data-ask]) that overlap a match stay. */
 export function clearMarks(root: ParentNode) {
-  const marks = root.querySelectorAll("mark[data-find]");
   const parents = new Set<Node>();
-  marks.forEach((m) => {
-    const parent = m.parentNode;
-    if (!parent) return;
-    parent.replaceChild(document.createTextNode(m.textContent ?? ""), m);
-    parents.add(parent);
+  root.querySelectorAll("mark[data-find]").forEach((m) => {
+    const parent = unwrapMark(m);
+    if (parent) parents.add(parent);
   });
   parents.forEach((p) => p.normalize());
 }

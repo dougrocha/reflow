@@ -1,7 +1,7 @@
 // Marking an answer's quote in the transcript. Separate from find's marks: <mark data-ask> versus
 // <mark data-find>, so neither clears the other.
 
-import { collectText } from "./find";
+import { collectText, unwrapMark } from "./find";
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -46,14 +46,13 @@ export function markQuote(block: HTMLElement, quote: string): HTMLElement | null
   return marks[0] ?? null;
 }
 
-/** Remove every mark[data-ask] under `root`, restoring its text, and every data-ask-block attribute. */
+/** Remove every mark[data-ask] under `root`, restoring its text, and every data-ask-block attribute.
+ *  Find marks (mark[data-find]) that overlap the quote stay. */
 export function clearAskMarks(root: ParentNode): void {
   const parents = new Set<Node>();
   root.querySelectorAll("mark[data-ask]").forEach((m) => {
-    const parent = m.parentNode;
-    if (!parent) return;
-    parent.replaceChild(document.createTextNode(m.textContent ?? ""), m);
-    parents.add(parent);
+    const parent = unwrapMark(m);
+    if (parent) parents.add(parent);
   });
   parents.forEach((p) => p.normalize());
   root.querySelectorAll("[data-ask-block]").forEach((el) => el.removeAttribute("data-ask-block"));

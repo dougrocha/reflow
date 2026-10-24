@@ -596,6 +596,57 @@ async function main(): Promise<void> {
     check((await input.inputValue()) === "", "the next Escape clears the box");
   });
 
+  // 12 ----------------------------------------------------------------------------------------
+  await scenario(12, "A find match over the quote: neither kind of mark removes the other", async () => {
+    await openViewer(page);
+    await openAsk(page);
+    const result = await askQuestion(page, QUESTION);
+    if (result.kind !== "answer") throw new Error(`no answer (${result.kind})`);
+    const ev = result.evidence[0];
+    const word = ev.quote.match(/[A-Za-z]{5,}/g)?.sort((a, b) => b.length - a.length)[0];
+    if (!word) throw new Error("the quote has no word to find");
+    const askText = async () => norm((await page.locator("mark[data-ask]").allInnerTexts()).join(" "));
+    const findInside = (sel: string) => page.evaluate(
+      ([outer, node]) => !!document.querySelector(`[data-node="${CSS.escape(node)}"] ${outer}`),
+      [sel, ev.node] as const,
+    );
+    // Find first: its marks are under the quote's block when the match is in it.
+    await page.keyboard.press("Alt+Shift+F");
+    await page.keyboard.type(word);
+    await page.keyboard.press("Enter");
+    await page.waitForSelector("mark[data-find]", { timeout: 15_000 });
+    const findInQuote = async () => page.evaluate((node) => !!document.querySelector("mark[data-find]")?.closest(`[data-node="${CSS.escape(node)}"]`), ev.node);
+    for (let i = 0; i < 20 && !(await findInQuote()); i++) {
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(150);
+    }
+    check(await findInQuote(), `a find match for "${word}" is in the quote's block`);
+    await page.locator("button[data-ask-show-transcript='0']").click();
+    await page.waitForSelector("mark[data-ask]", { timeout: 15_000 });
+    const quoteNorm = norm(ev.quote);
+    check((await askText()) === quoteNorm, "the answer's marks cover the quote with a find mark under them");
+    check(await findInside("mark[data-find]"), "the find mark is still in the block");
+    // Step find on: its old mark is cleared, the answer's marks must stay.
+    await page.keyboard.press("Alt+Shift+F");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(400);
+    check((await askText()) === quoteNorm, `stepping find leaves the answer's marks (${await askText()})`);
+    // Step until the find mark sits inside the answer's mark, then clear the answer.
+    for (let i = 0; i < 20 && !(await page.locator("mark[data-ask] mark[data-find]").count()); i++) {
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(150);
+    }
+    if (await page.locator("mark[data-ask] mark[data-find]").count()) {
+      await page.locator("button", { hasText: "Clear answer" }).click();
+      await page.waitForTimeout(300);
+      check((await page.locator("mark[data-ask]").count()) === 0, "clearing the answer removes its marks");
+      check((await page.locator("mark[data-find]").count()) > 0, "and leaves the find match highlighted");
+    } else {
+      note("no find match fell inside the answer's mark; the second half was skipped");
+    }
+    await shot(page, "marks-overlap");
+  });
+
   // 7 (last: it stops the fake) ---------------------------------------------------------------
   await scenario(7, "Fake model stopped: 'not running right now'; Find and Show on page still work", async () => {
     await openViewer(page);
