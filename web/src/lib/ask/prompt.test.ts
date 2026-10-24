@@ -72,6 +72,14 @@ describe("buildPrompt", () => {
     expect(shown.length).toBeLessThan(WINDOW_CHARS + 100);
   });
 
+  test("the window uses the corpus tokenizer: plurals fold, stopwords do not count", () => {
+    const filler = "lorem ipsum dolor sit amet ".repeat(120);
+    const decoy = "the and of the and of the and of the and of ".repeat(5);
+    const text = `${decoy}${filler}the permits are listed here ${filler}`;
+    const p = buildPrompt("What is the permit?", hits(passage(0, text)));
+    expect(p.user).toContain("permits are listed here");
+  });
+
   test("a text of 900 characters or less is shown whole", () => {
     const text = "a ".repeat(450).trim();
     const p = buildPrompt("q", hits(passage(0, text)));
