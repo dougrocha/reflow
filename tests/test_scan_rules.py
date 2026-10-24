@@ -448,6 +448,14 @@ def test_hollow_bullets_and_degree_signs_in_a_line_of_words_are_no_certain_circl
     assert scrubbed == [ln.text for ln in lines]
 
 
+@pytest.mark.parametrize("name", ["sans", "bold", "serif", "dejavu"])
+@pytest.mark.parametrize("size", [18, 20, 24, 28, 36])
+def test_a_small_hollow_bullet_between_words_in_large_type_is_no_certain_circle(name, size):
+    image, lines = _prose(name, size, texts=["Items ◦ first ◦ second ◦ third", "Options: ◦ one ◦ two"])
+    circles = [c for c in sr.propose(image, lines, 1) if c.shape is Shape.CIRCLE]
+    assert [c for c in circles if c.certain] == []
+
+
 BULLET_ITEMS = [
     ["Option one", "Option two", "Option three", "Option four"],
     ["The committee shall meet every second Tuesday", "Members may attend by video link",
