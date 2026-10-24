@@ -76,7 +76,7 @@ export function AskPanel({ result, lang, dir, pageLabel, canShowOnPage, active, 
         <p className="m-0">{result.answer}</p>
       </div>
       <div className="mt-3">
-        <Button type="button" variant="ghost" size="sm" onClick={onClear}>Clear answer</Button>
+        <Button type="button" variant="ghost" size="sm" data-ask-clear="" onClick={onClear}>Clear answer</Button>
       </div>
     </article>
   );

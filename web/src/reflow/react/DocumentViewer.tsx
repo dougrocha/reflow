@@ -19,6 +19,7 @@ import { highlightedInTranscript, notInTranscript, shownOnPage } from "./ask-cop
 import type { AskFocusRequest } from "./AskSection";
 import { AccordionSection } from "./SidebarAccordion";
 import { useSidebarSections, type SectionId, type Sections } from "./sidebar-sections";
+import { findSpot, focusWhenPossible, spotOf, type FocusSpot } from "./sidebar-focus";
 import { shortcutFor } from "./shortcuts";
 import { record, restore, type TypedValues } from "./form-values";
 
@@ -87,6 +88,8 @@ const noSubscription = () => () => {};
 // The sidebar is a column from Tailwind's lg breakpoint up and a sheet below it.
 const TOC_TITLE = "Table of contents";
 const ASK_TITLE = "Ask a question";
+/** What the column, the sheet and the button that opens the sheet are called. */
+const sidebarLabel = (ask: boolean) => (ask ? `${TOC_TITLE} and ${ASK_TITLE.toLowerCase()}` : TOC_TITLE);
 const WIDE = "(min-width: 64rem)";
 const subscribeWide = (onChange: () => void) => {
   const query = window.matchMedia(WIDE);
@@ -191,8 +194,30 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
   const [sheetAskHost, setSheetAskHost] = useState<HTMLDivElement | null>(null);
   const columnAskHeader = useRef<HTMLButtonElement>(null);
   const sheetAskHeader = useRef<HTMLButtonElement>(null);
+  // Where focus is in the sidebar, for when the window crosses the breakpoint: by then the focused
+  // control is gone, and a control that is hidden or removed under focus fires no focusin for what
+  // replaces it. So the last focusin is kept (a focusout is no sign: the window can fire one while
+  // it is resized), and cleared when focus goes somewhere else (a focusin outside the sidebar, or a
+  // click outside it, which can leave focus on <body> with no focusin). A listener on the media
+  // query reads the focus too, registered before the one that re-renders (the effects run in order).
+  const focusSpot = useRef<FocusSpot | null>(null);
+  useEffect(() => {
+    const into = (e: Event) => { focusSpot.current = spotOf(e.target); };
+    const query = window.matchMedia(WIDE);
+    const crossing = () => { focusSpot.current = spotOf(document.activeElement) ?? focusSpot.current; };
+    document.addEventListener("focusin", into);
+    document.addEventListener("pointerdown", into, true);
+    query.addEventListener("change", crossing);
+    return () => {
+      document.removeEventListener("focusin", into);
+      document.removeEventListener("pointerdown", into, true);
+      query.removeEventListener("change", crossing);
+    };
+  }, []);
   const wide = useSyncExternalStore(subscribeWide, isWide, () => true);
   const askHost = wide ? columnAskHost : sheetAskHost;
+  // The sheet is for narrow windows: on a wide one it is not open, whatever it was a moment ago.
+  if (wide && contentsOpen) setContentsOpen(false);
   const [boxRequest, setBoxRequest] = useState(0);
   const [answerRequest, setAnswerRequest] = useState<AskFocusRequest>({ n: 0, evidence: null });
   const markDone = useRef(0);
@@ -480,14 +505,18 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
     if (mode !== "transcript") setMode("transcript");
   }, [mode, setMode, ensurePage, markFailed]);
 
-  const openContents = useCallback(() => { setContentsMounted(true); setContentsOpen(true); }, []);
+  const openContents = useCallback(() => {
+    pickedFromSheet.current = false;
+    setContentsMounted(true);
+    setContentsOpen(true);
+  }, []);
 
   // Make the Ask section show: open it in the column, or, when only the sheet is on screen, open the
   // sheet with it. The controller loads on the first call (askSeen) and then moves focus.
   const revealAsk = useCallback(() => {
     setSection("ask", true);
     setAskSeen(true);
-    if (!isWide()) { pickedFromSheet.current = false; openContents(); }
+    if (!isWide()) openContents();
   }, [setSection, openContents]);
 
   // Escape in the empty question box: collapse the section, focus its header.
@@ -740,16 +769,40 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
 
   const openHelp = useCallback(() => { setHelpMounted(true); setHelpOpen(true); }, []);
 
+  // Crossing the breakpoint is a change of home for the sidebar, and for focus with it.
+  //  - To wide with the sheet open: the sheet is a modal over a layout that has the column, so it
+  //    closes (above, where `wide` is read); focus goes to the same control in the column (the
+  //    answer, the box with its draft, a passage button, a contents entry), or the table of
+  //    contents header when it has no twin.
+  //  - To narrow with focus in the column: the control is gone. The sheet is not opened for the
+  //    reader (a modal that covers the page they are reading, because the window was zoomed or
+  //    turned, is a change they did not ask for); focus goes to the toolbar button that opens it,
+  //    and the status says where the sidebar went. The question, the draft and the answer are kept
+  //    by the controller and are there when the sheet opens (the button, or Alt+Shift+A).
+  const wasWide = useRef(wide);
+  useEffect(() => {
+    if (wasWide.current === wide) return;
+    wasWide.current = wide;
+    const spot = focusSpot.current;
+    if (wide) {
+      pickedFromSheet.current = true; // the sheet has closed (see where `wide` is read); its button is not on screen
+      if (spot?.home === "sheet") return focusWhenPossible(() => findSpot("column", spot));
+    } else if (spot?.home === "column") {
+      contentsTrigger.current?.focus();
+      say(`The sidebar is now in a panel. Press the ${sidebarLabel(askEnabled)} button to open it.`);
+    }
+  }, [wide, askEnabled, say]);
+
   // Keyboard shortcuts (see shortcuts.ts). Alt+Shift chords only, matched on e.code. In a text
   // field only the ones that move focus away still work. Shortcuts pause while a dialog or the
   // contents sheet is open: they would act on the page behind it. The two Ask shortcuts are the
-  // exception for the sheet, since the Ask section is in it. The listener is replaced only when
+  // exception for the sheet, since the Ask item is in it, and so is the outline. The listener is replaced only when
   // something it reads changes, not on every render.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const shortcut = shortcutFor(e);
       if (!shortcut || !manifest || helpOpen) return;
-      if (contentsOpen && shortcut.id !== "ask" && shortcut.id !== "answer") return;
+      if (contentsOpen && shortcut.id !== "ask" && shortcut.id !== "answer" && shortcut.id !== "outline") return;
       const t = e.target as HTMLElement | null;
       const typing = !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
       if (typing && !shortcut.inFields) return;
@@ -763,18 +816,19 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
           pageInputRef.current?.select();
           break;
         case "outline": {
-          const aside = asideRef.current;
-          // The table of contents item may be collapsed: open it first so its links can take focus.
+          // Open the table of contents item if it is collapsed, then land on the entry for the page
+          // being read, in whichever sidebar shows: the column, or the sheet (opened if need be).
           if (!sections.toc) flushSync(() => setSection("toc", true));
-          if (aside && aside.offsetParent !== null) {
-            // The contents column is on screen: land on the entry for the page being read.
-            const links = [...aside.querySelectorAll<HTMLElement>("nav a")];
+          const home = isWide() ? "column" : "sheet";
+          const entry = () => {
+            const root = document.querySelector<HTMLElement>(home === "column" ? "aside[aria-label]" : "[data-slot=sheet-content]");
+            const links = [...(root?.querySelectorAll<HTMLElement>("nav a") ?? [])];
             let at = -1;
-            outline.forEach((entry, i) => { if (entry.page <= current) at = i; });
-            (links[Math.max(0, at)] ?? aside.querySelector<HTMLElement>("a, button"))?.focus();
-          } else {
-            openContents();
-          }
+            outline.forEach((e, i) => { if (e.page <= current) at = i; });
+            return links[Math.max(0, at)] ?? root?.querySelector<HTMLElement>("a, button") ?? null;
+          };
+          if (home === "sheet" && !contentsOpen) openContents();
+          focusWhenPossible(entry);
           break;
         }
         case "next":
@@ -854,7 +908,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
   };
 
   // Names the column and the sheet (and the toolbar button that opens it).
-  const sidebarName = askEnabled ? `${TOC_TITLE} and ${ASK_TITLE.toLowerCase()}` : TOC_TITLE;
+  const sidebarName = sidebarLabel(askEnabled);
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col bg-background text-foreground">
