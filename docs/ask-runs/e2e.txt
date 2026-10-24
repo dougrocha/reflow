@@ -1,0 +1,44 @@
+$ bun scripts/ask-e2e.ts --out "/tmp/reflow-ask-e2e/s6-run1"
+PASS  1. Alt+Shift+A focuses the box; a question gives an answer with a verified quote
+        status said: ["Searching the document for an answer…","Answer found on page 1."]
+        screenshot /tmp/reflow-ask-e2e/s6-run1/01-answer.png
+PASS  2. Show on page: original view, the overlay matches the layout box, focus on Back to answer
+        screenshot /tmp/reflow-ask-e2e/s6-run1/02-show-on-page.png
+PASS  3. Show in transcript: mark equals the quote, the block has focus
+        screenshot /tmp/reflow-ask-e2e/s6-run1/03-show-in-transcript.png
+PASS  4. Alt+Shift+R returns to the answer; Escape, Escape closes the band
+        screenshot /tmp/reflow-ask-e2e/s6-run1/04-back-to-answer.png
+        screenshot /tmp/reflow-ask-e2e/s6-run1/04-closed.png
+PASS  5. A declining model gives 'No answer found', no highlight, no error style
+        screenshot /tmp/reflow-ask-e2e/s6-run1/05-no-answer.png
+PASS  6. A fabricated quote, an unoffered label and a non-JSON reply never reach the reader as answers
+        screenshot /tmp/reflow-ask-e2e/s6-run1/06-fabricated.png
+PASS  8. A two-evidence answer on two pages: both outlines, Next moves the active one and focus
+        screenshot /tmp/reflow-ask-e2e/s6-run1/08-first-of-two.png
+        screenshot /tmp/reflow-ask-e2e/s6-run1/08-second-of-two.png
+PASS  8b. A table passage: the quote is a row, the outline is the whole table
+        evidence node 5:de7624c3e1d4 role table, quote "18 layers | 27.94 | 27.88"
+        transcript highlight: block outline
+        screenshot /tmp/reflow-ask-e2e/s6-run1/8b-table-transcript.png
+        screenshot /tmp/reflow-ask-e2e/s6-run1/8b-table-original.png
+PASS  9. axe with the panel open in both modes; forced colors; reduced motion
+        axe transcript with the answer panel: 0 violations, 0 serious or critical, 30 rules passed
+        screenshot /tmp/reflow-ask-e2e/s6-run1/09-axe-transcript.png
+        axe original pages with the outline: 0 violations, 0 serious or critical, 29 rules passed
+        screenshot /tmp/reflow-ask-e2e/s6-run1/09-axe-original.png
+        axe transcript with the highlighted quote: 0 violations, 0 serious or critical, 30 rules passed
+        forced-colors outline border: rgba(5, 0, 73, 0.8) 3px
+        screenshot /tmp/reflow-ask-e2e/s6-run1/09-forced-colors.png
+        forced-colors highlight: rgba(5, 0, 73, 0.8) | rgb(255, 255, 255) | underline underline 2px
+        reduced-motion console errors: 0
+        320 px wide: horizontal overflow 0px
+PASS  10. Regression: heading Show on page and Back to transcript; first-load cost
+        screenshot /tmp/reflow-ask-e2e/s6-run1/10-heading-show-on-page.png
+        focus after Back: H2:Abstract (heading was "Abstract")
+        screenshot /tmp/reflow-ask-e2e/s6-run1/10-heading-back.png
+        scripts of /view/resnet after opening Ask: 163.0 KB gzip; the Ask chunk is 3.3 KB gzip
+PASS  7. Fake model stopped: 'not running right now'; Find and Show on page still work
+        screenshot /tmp/reflow-ask-e2e/s6-run1/07-model-offline.png
+        screenshot /tmp/reflow-ask-e2e/s6-run1/07-viewer-still-works.png
+
+11 of 11 scenarios passed. Screenshots and logs: /tmp/reflow-ask-e2e/s6-run1
