@@ -537,12 +537,14 @@ Rules only, per code state, on the same labels (found / labelled; false fields i
 | 2. dotted rules | 34 (32) | 65 (2) | 23 (0) | 115 (0) | 45 (1) | 67 (25) | 32 (9) |
 | 3. left labels | 34 (32) | 111 (2) | 23 (0) | 115 (0) | 46 (1) | 83 (25) | 62 (9) |
 | 4. circles | 497 (31) | 111 (2) | 23 (0) | 115 (0) | 46 (1) | 457 (24) | 151 (9) |
+| 5. review fixes | 494 (30) | 111 (2) | 23 (0) | 115 (0) | 46 (1) | 454 (23) | 151 (9) |
 
 All four real-scan rows together: 52 of 703 found with 32 false before, 608 of 703 with 33 false
-after. The two real forms by kind, after: text 49/94 (1970: 34/75, 1960: 15/19), checkboxes
-559/609 (circles 463/493 on the 1970 form, squares 96/116 on the 1960 form), 0 false checkboxes.
-Captions right: 1970 171/497 (none were found before), 1960 22/111 (1/52), W-9 19/23 (18/23), I-9 101/115
-(same), W-4 31/46 (31/45). The caption gain on the real forms is small because their OCR layers are bad
+after (605 with 32 after the review fixes below). The two real forms by kind, after the four gaps:
+text 49/94 (1970: 34/75, 1960: 15/19), checkboxes 559/609 (circles 463/493 on the 1970 form, squares
+96/116 on the 1960 form), 0 false checkboxes; after the review fixes, circles 460/493, 0 false.
+Captions right: 1970 171/497 (none were found before; 169/494 after the review fixes), 1960 22/111
+(1/52), W-9 19/23 (18/23), I-9 101/115 (same), W-4 31/46 (31/45). The caption gain on the real forms is small because their OCR layers are bad
 ("Stoles", "K1nder9orten") and a caption is only right when it contains the labelled text.
 
 1. **Dashed write-in rules.** Collinear dashes are joined into one rule: four or more, at most 13 pt
@@ -573,6 +575,30 @@ Captions right: 1970 171/497 (none were found before), 1960 22/111 (1/52), W-9 1
    the thresholds are the loosest at which the W-9, I-9 and W-4 stay at no false field. 34 to 497
    of 568 on the 1970 form. No circle is proposed that is not labelled, which says little, since the
    labels were seeded from the circles the rules found (see above).
+5. **Review fixes** (`runs/review-fixes.txt`). A review of the four gaps found, and each is fixed with
+   a test that failed first:
+   - Round letters in scanned prose became certain circles, and `scrub` rewrote their words
+     ("uno o dos" to "uno □ dos"). A ring now needs 2 pt of paper on both sides, may not have ink
+     within one ring diameter on both sides inside a line of words (a word between two words), is no
+     circle when it is under 4.9 pt across in such a line (a degree sign, a small hollow bullet) or
+     has nothing within 12 pt of it there (an axis "0" of a chart), and `scrub` leaves a lone letter
+     or digit between two plain words alone. The tests set the glyphs in real fonts (Liberation,
+     DejaVu and the font Pillow bundles, 9 to 18 pt, on white and on grey blurred paper). The eval
+     now counts the certain circles on scanned prose pages: 0 on each of the 12 pages of
+     `samples/naca-ocr.pdf` (15 on them before) and on the rendered pages. The cost is 3 of the 1970
+     form's circles (497 to 494) and 1 false field fewer (31 to 30).
+   - A run of marks that start at one x (a speck over a longer one) has no pitch, and `_evenly` divided
+     by it: the whole conversion died. It now returns False, and `scan_fields` logs a warning, counts
+     an `errors` stat and skips a page whose `detect` raises.
+   - The planner changes for the labels-first row ("Yes □ No □") and the checkbox run label are gated on a
+     scan-detected widget in the row, so a born-digital form is labelled as before (the earlier
+     sentence that it was untouched was not true of `_option_labels`).
+   - A scanned table of contents gained a text field per entry when its page numbers sat more than 10 pt
+     past the dots; dots that end at a page number up to 60 pt off are leaders now.
+   - A dashed table's borders were certain underlines. Dashed verticals are joined and count as walls in
+     the underlines' frame and table tests (boxes and cells are still built from solid rules).
+   - The assist prompt called a checkbox "a small empty square" while the question said "circle": it
+     now says "square or circle" and `SCAN_PROMPT_VERSION` is 3.
 
 Still open:
 
@@ -581,18 +607,25 @@ Still open:
   underline, so one label matches and the others are misses (8 "Middle initial" on 1970 page 1, 1 on
   1960).
 - Dashed boxes. The 1970 "Print exact relationship" and "Print tribe" blanks are dashed boxes (a dashed
-  rule on each side), 16 misses on page 1: dashed rules join, but they are not walls of a box.
+  rule on each side), 16 misses on page 1: dashed rules join, and dashed verticals are walls for the
+  underlines, but a box is still made of solid rules only. Making dashed walls close boxes took two
+  correct "Last name" underlines from the 1970 form and found none of the 16.
 - The 1970 "Age" blank (8) and some "Month"/"Year" blanks (5) carry ink or overlapping OCR text from the
   circles beside them, so they stay doubtful.
-- 30 of the 1970 form's 493 circles and 20 of the 1960 form's 116 squares are still missed: too faint
-  for the ring test, or merged with a neighbour. Looser ring thresholds put false fields back on the
-  W-9.
+- 33 of the 1970 form's 493 circles and 20 of the 1960 form's 116 squares are still missed: too faint
+  for the ring test, merged with a neighbour, or (3 circles) read as a lone glyph between words. Looser
+  ring thresholds put false fields back on the W-9.
+- A hollow bullet or ring as big as a printed answer circle (5 pt across or more) at the start of its
+  text, such as a "○" list marker in a 12 pt bold font, is the same ink as an answer circle and stays
+  a certain circle; so does a lone "o", "O" or "0" that ends its line of text after a word. Round
+  letters set at 14 pt or more also make certain squares on main already (63 on one rendered 18 pt
+  page): not a circle problem, and not changed here.
 - Captions are still wrong where the OCR is: 32% on the real scans.
 - Cost. Reading a page takes 0.8 s where it took 0.19 s on the 1970 page, and 0.4 s where it took
   0.08 s on a letter page. A real scan with no form on it gains false candidates too: on the first 12
-  pages of `samples/naca-ocr.pdf`, a NACA report, the rules propose 154 certain candidates against
-  129 before (11 more underlines, 15 circles, the markers and bold letters of its charts), none a real
-  field. `--scan-fields` stays opt-in for that reason.
+  pages of `samples/naca-ocr.pdf`, a NACA report, the rules propose 137 certain candidates against
+  129 before (8 more, no circle: there were 15, the markers and bold letters of its
+  charts, before the review fixes), none a real field. `--scan-fields` stays opt-in for that reason.
 - The model assist was not measured again: its cached answers are keyed to the candidates the old
   rules drew, so they no longer replay, and the real model calls it would need are not part of
   this change.
