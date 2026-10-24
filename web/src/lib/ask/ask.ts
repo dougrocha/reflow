@@ -198,7 +198,7 @@ async function answer(
     }
     if (signal.aborted) return gone();
 
-    const verdict = (deps.validateReply ?? validateReply)(raw, prompt.offered);
+    const verdict = (deps.validateReply ?? validateReply)(raw, prompt.offered, question);
     switch (verdict.kind) {
       case "malformed":
         deps.log(`${slug}: ${provider.model} gave an unusable reply: ${raw.slice(0, 200)}`);

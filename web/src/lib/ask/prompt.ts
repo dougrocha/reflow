@@ -1,10 +1,10 @@
 // The prompt and the reply schema. Pure: structured candidates in, strings out.
 
 import { ASK_MAX_EVIDENCE, ASK_QUOTE_CHARS } from "@/lib/ask-contract";
-import type { Hit, Passage } from "./corpus";
+import { tokenize, type Hit, type Passage } from "./corpus";
 
 /** Part of the cache key: bump with any change to the prompt text or the schema. */
-export const PROMPT_VERSION = 1;
+export const PROMPT_VERSION = 2;
 
 export type Label = `P${number}`;
 
@@ -35,9 +35,8 @@ const SYSTEM = [
   "- Reply with the JSON object only.",
 ].join("\n");
 
-const words = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-
-/** The `size`-character window of `text` containing the most distinct question tokens, cut at
+/** The `size`-character window of `text` containing the most distinct question tokens (the corpus
+ *  tokenizer, so the window and retrieval agree), cut at
  *  word boundaries. The first such window wins a tie. */
 function bestWindow(text: string, qTokens: ReadonlySet<string>, size: number): string {
   if (text.length <= size) return text;
@@ -47,7 +46,7 @@ function bestWindow(text: string, qTokens: ReadonlySet<string>, size: number): s
   for (let at = 0; ; at += step) {
     const start = Math.min(at, text.length - size);
     const hit = new Set<string>();
-    for (const w of words(text.slice(start, start + size))) if (qTokens.has(w)) hit.add(w);
+    for (const w of tokenize(text.slice(start, start + size))) if (qTokens.has(w)) hit.add(w);
     if (hit.size > bestScore) {
       bestScore = hit.size;
       bestAt = start;
@@ -102,7 +101,7 @@ function replySchema(labels: readonly Label[]): object {
  *  still come from anywhere in the full text). Total candidate text is capped at about 6,000
  *  characters. The system prompt treats passages and question as data, not instructions. */
 export function buildPrompt(question: string, hits: readonly Hit[]): Prompt {
-  const qTokens = new Set(words(question).filter((w) => w.length >= 3));
+  const qTokens = new Set(tokenize(question));
   const offered = new Map<Label, Passage>();
   const blocks: string[] = [];
   let used = 0;
