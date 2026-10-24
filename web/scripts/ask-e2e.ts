@@ -896,6 +896,7 @@ async function main(): Promise<void> {
       await shot(np, "sheet-default");
       await np.locator("[role=dialog] button[aria-controls$='-ask-panel']").click();
       await askForm(np).waitFor({ state: "visible", timeout: 30_000 });
+      await shot(np, "sheet-both-open");
       await np.locator("form[aria-label^='Ask a question'] input").fill(QUESTION);
       const reply = np.waitForResponse((r) => r.url().includes("/api/ask/"), { timeout: 60_000 });
       await np.keyboard.press("Enter");
