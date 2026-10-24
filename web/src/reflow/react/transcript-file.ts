@@ -68,13 +68,33 @@ export function printFile(file: string) {
   frame.tabIndex = -1;
   frame.style.cssText = "position:fixed;width:0;height:0;border:0;visibility:hidden";
   frame.onload = () => {
-    const win = frame.contentWindow;
-    if (!win) return cleanup();
-    win.addEventListener("afterprint", cleanup, { once: true });
-    win.focus();
-    win.print();
+    // A frame the page cannot reach (a policy blocked the blob: URL and the browser put its
+    // error page there) throws on access; print in a new tab instead.
+    try {
+      const win = frame.contentWindow;
+      if (!win) throw new Error("no frame window");
+      win.addEventListener("afterprint", cleanup, { once: true });
+      win.focus();
+      win.print();
+    } catch {
+      cleanup();
+      printInTab(file);
+    }
   };
   window.setTimeout(cleanup, 10 * 60_000);
   frame.src = url;
   document.body.append(frame);
+}
+
+/** Open the file in a new tab to print from there; download it if the browser blocks the tab. */
+function printInTab(file: string) {
+  const blob = new Blob([file], { type: "text/html" });
+  const url = URL.createObjectURL(blob);
+  const tab = window.open(url, "_blank");
+  if (!tab) {
+    URL.revokeObjectURL(url);
+    downloadBlob(blob, "transcript.html");
+    return;
+  }
+  window.setTimeout(() => URL.revokeObjectURL(url), 10 * 60_000);
 }
