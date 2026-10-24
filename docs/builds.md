@@ -84,7 +84,7 @@ run after a restart even if nobody opens the page.
   was killed is found and marked `interrupted` like any other.
 - **Progress** comes from `reflow convert-many --progress-json` (new, opt-in): extra JSON lines
   on stdout, `{"event":"progress","out":"<output dir>","stage":"Rendering page images","done":12,"total":52}`,
-  at most about four a second per document, plus the last one of each stage. The human lines
+  at most about four a second per document, plus the first line of each stage and the one that reaches its total. The human lines
   (`start`/`ok`/`FAILED`, and the stage lines on stderr) are unchanged and still printed. `build-docs.ts` reads the lines,
   writes the job (throttled to about four writes a second), and does not print them.
 - **Restart recovery** (`recover()`, run when the runner starts and on every `GET /api/builds`): a job
@@ -181,9 +181,47 @@ REFLOW_BUILDS_CONCURRENCY=2 ...      # two builds at once (default 1)
 bun run docs:build fw9               # shows up in the page as a "cli" job
 ```
 
-Whether `next start` serves files that a build adds to `public/` after the server started is
-checked in the browser run below.
+Limits worth knowing:
+
+- **`next start` does not serve files that appear in `public/` after it started.** A document built
+  for the first time under a production server gets its transcript and review pages (they read the
+  files themselves) but `/docs/<slug>/manifest.json`, the page images and the other public files
+  answer 404 until the server restarts (measured: fw9, built from the page, `curl
+  /docs/fw9/manifest.json` gave 404). A document that was already there keeps its file names, so a
+  rebuild is served. A development server serves everything at once. Build new documents under
+  `bun run dev`, or restart the production server after the first build of a document.
+- **A command-line build does not count against `REFLOW_BUILDS_CONCURRENCY`.** Only the page's own
+  jobs are limited; the per-slug claim is the only thing that links the two.
+- **`/builds` with builds off is the not-found page with status 200**, not 404: the page streams
+  (`Suspense`, needed for Cache Components) before the gate is read. The API answers a real 404.
+- A page that was open when a build finished is refreshed by the poll (`router.refresh()`), but only
+  while that page's poll runs: a hidden tab updates when it is shown again.
 
 ## Verified
 
-(Filled in after the browser check.)
+Checks: `cd web && bun test src` (323 tests, 0 failing, of which about 100 are new: record, claim,
+queue, runner, restart recovery, cancel, the gate, the routes, the wording; the process helper tests
+start real `sleep` processes and stop them by pid), `bun run typecheck`, `bun run lint`; Python
+`pytest -o pythonpath=src` (1413 passed) and `-m pages --quick` (631 passed).
+
+Browser run (production build, `REFLOW_BUILDS=1 bun run start -p 3447`, headless Chromium through
+`verify-reflow-web`; builds went through a wrapper in `REFLOW_BUILDS_BUN` that sleeps before
+starting `bun`, only so a build stays in view long enough to click it). Screenshots are in
+[`builds-runs/`](builds-runs/):
+
+| what | what was seen | screenshot |
+| --- | --- | --- |
+| Rebuild resnet, then fw9, from the list | resnet "Building / Starting" with an indeterminate bar, fw9 "Queued, next"; buttons read "Building…" and "Queued" and stay focusable (`aria-disabled`); live region said "fw9: queued." | `02-queued-and-starting.png` |
+| Open `/builds` | the running and the queued job, each with Cancel; the finished ones under Recent | `09-builds-queue-running-and-queued.png` |
+| Kill and restart the server (not the build) | the running job is still running (its process was found alive and still a build), the queued one still queued; nothing lost | `10-after-server-restart.png` |
+| Cancel the queued fw9, then the running resnet | both end as "Cancelled"; the running one's whole process tree was gone (`ps`); live region said "fw9: build cancelled." / "resnet: build cancelled."; focus moved to the cancelled job's row in Recent | `12-running-resnet-cancelled.png` |
+| Retry resnet | a new job, running; focus moved to its row; live region "resnet: building." | `13-after-retry-queued.png` |
+| `bun run docs:build fw9` in a terminal while the server ran | a second row, "Started from the command line", stage "Publishing", then "Built just now, took 2 s" | `14-cli-build-visible.png` |
+| `bun run docs:build resnet` while the page's resnet job ran | "-- resnet: skipped, already running as job … (ui)", exit 0, no second job | (terminal) |
+| fw9 not converted: `/docs/fw9` with a "Build" button in the notice, press it | the notice showed "Building / Starting"; when the job finished the page turned into the converted document (6 pages, 12 warnings) without a reload, and focus was on `main` | `07b-…`, `08-doc-page-after-build.png` |
+| Determinate progress | a `<progress value=7 max=12 aria-valuetext="7 of 12">` with "7 of 12" beside it. The builds were too fast to catch a real one in the browser (the job record showed `Reading pages 12/12`, `Rendering page images 1/12` in a poll), so this screenshot is **canned data** injected into the page's `fetch` to check the rendering | `19-determinate-progress-canned-data.png` |
+| `NODE_ENV=production` without `REFLOW_BUILDS` (port 3448) | `GET`/`POST /api/builds` and `POST …/cancel` answer an empty 404; the list has no Builds link, no status, no Rebuild button (0 of each); `/builds` is the not-found page | `17-gate-off-list.png`, `18-gate-off-builds-page.png` |
+
+Found and fixed during the run: the Rebuild button was clipped at 1280 px (the actions cell now
+wraps), and focus did not reach the cancelled job's row (it was given to the row of the running
+job, which was about to move).

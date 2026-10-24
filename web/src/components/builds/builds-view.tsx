@@ -19,15 +19,16 @@ function JobRow({ job, title, position }: { job: JobRecord; title: string; posit
   const builds = useBuilds()!;
   const row = useRef<HTMLLIElement>(null);
   const { focusJob, clearFocusJob } = builds;
-  // After Cancel or Retry the button that was pressed is gone; this row takes focus instead.
+  const active = job.state === "queued" || job.state === "running";
+  // After Cancel or Retry the button that was pressed is gone; this row takes focus instead: the
+  // retried job's new row, or the cancelled job's row once it has moved to Recent.
   useEffect(() => {
-    if (focusJob === job.id && row.current) {
+    if ((focusJob === job.id || (focusJob === `end:${job.id}` && !active)) && row.current) {
       row.current.focus();
       clearFocusJob();
     }
-  }, [focusJob, job.id, clearFocusJob]);
+  }, [focusJob, job.id, active, clearFocusJob]);
 
-  const active = job.state === "queued" || job.state === "running";
   const busy = builds.pending.has(job.id);
   const progress = progressOf(job);
   const when = job.finishedAt ?? job.startedAt ?? job.enqueuedAt;
@@ -99,7 +100,7 @@ export function BuildsView({ titles }: { titles: Record<string, string> }) {
       {error ? <p className="type-small text-destructive">{error}</p> : null}
       <Section
         title="Queue"
-        description={`Up to ${data.concurrency} ${data.concurrency === 1 ? "build runs" : "builds run"} at a time, the rest wait their turn.`}
+        description={`${data.concurrency === 1 ? "One build runs" : `Up to ${data.concurrency} builds run`} at a time, the rest wait their turn.`}
         headingLevel={2}
       >
         {data.active.length === 0 ? (
