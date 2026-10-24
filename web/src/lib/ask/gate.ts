@@ -1,0 +1,109 @@
+// Admission control for model calls: concurrency, queue depth, per-minute budget. Used by ask.ts alone.
+
+export type GateOptions = {
+  concurrent: number;
+  waiting: number;
+  perMinute: number;
+  /** Longest a call may wait in the queue before it is refused as busy. Unset: no limit. It bounds
+   *  a request's total time to maxWaitMs plus one model call. */
+  maxWaitMs?: number;
+  /** Clock in milliseconds, injectable for tests (default Date.now). */
+  now?: () => number;
+};
+
+const MINUTE_MS = 60_000;
+/** The retry hint when the queue is full: roughly one model call's worth of patience. */
+const QUEUE_FULL_RETRY_SECONDS = 10;
+
+type Waiter = {
+  start: () => void;
+  cleanup: () => void;
+};
+
+export class Gate {
+  private running = 0;
+  private readonly queue: Waiter[] = [];
+  /** Admission times within the last minute, oldest first. */
+  private readonly admitted: number[] = [];
+
+  constructor(readonly options: GateOptions) {}
+
+  private now(): number {
+    return (this.options.now ?? Date.now)();
+  }
+
+  /** Runs `fn` when a slot is free. Resolves { busy: seconds-until-a-retry-may-succeed } without
+   *  running when the queue is full, the minute's budget is spent, or the wait outlasts maxWaitMs.
+   *  A waiting call whose `signal` aborts leaves the queue and rejects with the abort reason. The
+   *  slot is released only after `fn` settles (finally). */
+  async run<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<{ ran: T } | { busy: number }> {
+    signal?.throwIfAborted();
+    const now = this.now();
+    while (this.admitted.length > 0 && now - this.admitted[0] >= MINUTE_MS) this.admitted.shift();
+    if (this.admitted.length >= this.options.perMinute) {
+      const oldest = this.admitted[0] ?? now;
+      return { busy: Math.max(1, Math.ceil((oldest + MINUTE_MS - now) / 1000)) };
+    }
+    if (this.running >= this.options.concurrent && this.queue.length >= this.options.waiting) {
+      return { busy: QUEUE_FULL_RETRY_SECONDS };
+    }
+    this.admitted.push(now);
+
+    if (this.running >= this.options.concurrent) {
+      const outcome = await this.wait(now, signal);
+      if (outcome === "timeout") {
+        return { busy: Math.max(1, Math.ceil((this.options.maxWaitMs ?? 0) / 1000)) };
+      }
+    } else {
+      this.running++;
+    }
+    try {
+      return { ran: await fn() };
+    } finally {
+      this.release();
+    }
+  }
+
+  /** Waits for a slot. On "slot" the caller holds it; on "timeout" it holds nothing and its
+   *  budget entry is refunded; on abort it rejects, also refunded. */
+  private wait(stamp: number, signal?: AbortSignal): Promise<"slot" | "timeout"> {
+    return new Promise((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const leave = () => {
+        waiter.cleanup();
+        const at = this.queue.indexOf(waiter);
+        if (at >= 0) this.queue.splice(at, 1);
+        const stampAt = this.admitted.indexOf(stamp);
+        if (stampAt >= 0) this.admitted.splice(stampAt, 1);
+      };
+      const onAbort = () => {
+        leave();
+        reject(signal?.reason);
+      };
+      const waiter: Waiter = {
+        start: () => {
+          waiter.cleanup();
+          this.running++;
+          resolve("slot");
+        },
+        cleanup: () => {
+          if (timer !== undefined) clearTimeout(timer);
+          signal?.removeEventListener("abort", onAbort);
+        },
+      };
+      if (this.options.maxWaitMs !== undefined) {
+        timer = setTimeout(() => {
+          leave();
+          resolve("timeout");
+        }, this.options.maxWaitMs);
+      }
+      signal?.addEventListener("abort", onAbort, { once: true });
+      this.queue.push(waiter);
+    });
+  }
+
+  private release(): void {
+    this.running--;
+    this.queue.shift()?.start();
+  }
+}

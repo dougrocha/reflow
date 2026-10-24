@@ -9,6 +9,9 @@
     "lint": "eslint",
     "docs:build": "bun scripts/build-docs.ts",
     "a11y": "bun scripts/a11y-check.ts",
+    "ask:e2e": "bun scripts/ask-e2e.ts",
+    "ask:eval": "bun scripts/ask-eval.ts",
+    "ask:fake": "bun scripts/fake-ollama.ts",
     "test": "bun test src",
     "typecheck": "next typegen && tsc --noEmit"
   },
