@@ -213,8 +213,8 @@ def _build(raw: _Raw, page: int, content: PageContent) -> TagElement | None:
     box = box or geometry.union(e.bbox for e in children)
     if box is None:
         return None
-    return TagElement(raw.tag, page, tuple(float(v) for v in box), text, raw.depth,
-                      raw.alt, raw.actual_text, raw.scope, list(mcids), children)
+    return TagElement(raw.tag, page, (float(box[0]), float(box[1]), float(box[2]), float(box[3])),
+                      text, raw.depth, raw.alt, raw.actual_text, raw.scope, list(mcids), children)
 
 
 @dataclass
