@@ -39,6 +39,13 @@ class Page:
             x += dash + gap
             i += 1
 
+    def vdashed(self, x, y0, y1, dash=3.8, gap=1.5):
+        """A vertical rule drawn as a run of short dashes."""
+        y = y0
+        while y + dash <= y1 + 0.01:
+            self.vline(x, y, y + dash)
+            y += dash + gap
+
     def dotted(self, x0, x1, y, pitch=5.3, gray=185, size=1.4):
         """A dotted rule: a row of small specks, pale on grey paper (a scan of a faint print)."""
         x = x0
@@ -214,6 +221,24 @@ def test_a_rule_drawn_as_a_run_of_dashes_is_one_underline():
     last, first = only(page.propose(), Shape.UNDERLINE)
     assert near(last.bbox, (122, 188, 330, 199), tol=3) and last.certain
     assert near(first.bbox, (128, 218, 330, 229), tol=3) and first.certain
+
+
+def _dashed_table(page, rows=3, x=(72, 236, 400), top=200, height=20):
+    for r in range(rows + 1):
+        page.dashed(x[0], x[-1], top + height * r)
+    for xv in x:
+        page.vdashed(xv, top, top + height * rows)
+
+
+def test_a_dashed_table_has_no_underline_fields():
+    page = Page()
+    _dashed_table(page)
+    page.text("Item", 76, 203, x1=120)
+    page.text("Amount", 240, 203, x1=300)
+    page.text("Rent", 76, 223, x1=110)
+    page.text("Food", 76, 243, x1=110)
+    page.text("120", 240, 243, x1=260)
+    assert only(page.propose(), Shape.UNDERLINE) == []
 
 
 def test_a_few_dashes_are_no_underline():
