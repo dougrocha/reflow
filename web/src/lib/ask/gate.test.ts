@@ -59,6 +59,16 @@ describe("Gate", () => {
     expect(gate.charge()).toEqual({ charged: 0 });
   });
 
+  test("run refunds a charge when the caller had already gone", async () => {
+    const gate = new Gate({ concurrent: 1, waiting: 1, perMinute: 1, now: () => 0 });
+    const stamp = gate.charge();
+    expect(stamp).toEqual({ charged: 0 });
+    const gone = new AbortController();
+    gone.abort();
+    await expect(gate.run(async () => 1, gone.signal, 0)).rejects.toThrow();
+    expect(gate.charge()).toEqual({ charged: 0 });
+  });
+
   test("run refunds a charge it could not run: queue full", async () => {
     const gate = new Gate({ concurrent: 1, waiting: 0, perMinute: 2, now: () => 0 });
     const hold = deferred();

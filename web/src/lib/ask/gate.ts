@@ -57,7 +57,10 @@ export class Gate {
    *  slot is released only after `fn` settles (finally). A `charged` stamp from `charge` is the
    *  call's budget; run refunds it on every exit that does not run `fn`. */
   async run<T>(fn: () => Promise<T>, signal?: AbortSignal, charged?: number): Promise<{ ran: T } | { busy: number }> {
-    signal?.throwIfAborted();
+    if (signal?.aborted) {
+      if (charged !== undefined) this.refund(charged);
+      signal.throwIfAborted();
+    }
     let stamp = charged;
     if (stamp === undefined) {
       const spent = this.charge();
