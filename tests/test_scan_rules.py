@@ -500,12 +500,12 @@ def test_scrub_marks_the_square_that_ends_its_own_label_and_the_planner_reads_th
     page = Page(paper=205)
     labels = ("Never attended school", "Kindergarten")
     squares = []
-    for y, label in zip((188, 213), labels):
+    for y, label in zip((188, 213), labels, strict=True):
         page.box(236, y, 247, y + 11)
         page.text(label + " . . . \u2022\u2022 _ O", 72, y + 1, x1=246)
         squares.append(sr.Candidate(1, Shape.SQUARE, (236, y, 247, y + 11)))
     lines = sr.scrub(page.lines, squares)
-    assert [l.text for l in lines] == [f"{label} \u25a1" for label in labels]
+    assert [ln.text for ln in lines] == [f"{label} \u25a1" for label in labels]
     fields = _planned(page, squares)
     assert [f.text for f in fields] == list(labels)
 
@@ -517,7 +517,7 @@ def test_scrub_and_the_planner_treat_a_circle_like_a_square():
     circles = [sr.Candidate(1, Shape.CIRCLE, (73, 190.5, 79, 196.5)),
                sr.Candidate(1, Shape.CIRCLE, (73, 205.5, 79, 211.5))]
     lines = sr.scrub(page.lines, circles)
-    assert [l.text for l in lines] == ["\u25a1 Head of household", "\u25a1 Wife of head"]
+    assert [ln.text for ln in lines] == ["\u25a1 Head of household", "\u25a1 Wife of head"]
     assert [f.text for f in _planned(page, circles)] == ["Head of household", "Wife of head"]
 
 
