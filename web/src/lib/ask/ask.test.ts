@@ -105,6 +105,17 @@ describe("ask: decided before the model", () => {
 });
 
 describe("ask: the model call", () => {
+  test("the validator is given the cleaned question, so the answer may repeat its numbers", async () => {
+    const { deps } = setup();
+    const seen: string[] = [];
+    deps.validateReply = (_raw, _offered, question) => {
+      seen.push(question ?? "");
+      return { kind: "none", why: "not-stated" };
+    };
+    await ask(SLUG, { ...REQ, question: "  What is it\n in 2025? " }, live(), deps);
+    expect(seen).toEqual(["What is it in 2025?"]);
+  });
+
   test("an answer carries evidence in document order and the model name", async () => {
     const { deps } = setup({
       verdict: {

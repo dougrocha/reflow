@@ -1,0 +1,45 @@
+$ bun scripts/ask-eval.ts
+MISS    resnet     How many layers is the deepest network evaluated on ImageNet?
+MISS    resnet     What top-5 error did the ensemble achieve on the ImageNet test set?
+rank 1  resnet     Which competition did the residual nets win first place in?
+rank 3  resnet     What is the degradation problem?
+MISS    resnet     What is the formula of a residual building block?
+rank 1  resnet     How many layers does the over 1000 layer network on CIFAR-10 have?
+rank 2  resnet     What weight decay and momentum are used for training on ImageNet?
+rank 1  resnet     What mini-batch size does SGD use?
+rank 1  resnet     What learning rate is used to warm up the 110-layer ResNet?
+rank 1  resnet     What is VLAD?
+rank 1  resnet     What is the validation error of the 34-layer plain network and the 34-layer ResNet in Table 2?
+rank 1  resnet     What are the top-5 localization errors of OverFeat on val and test?
+rank 7  fw9        What percent is backup withholding?
+rank 1  fw9        What is the penalty for failing to furnish your correct TIN to a requester?
+rank 1  fw9        How many days do I have to get a TIN for readily tradable instruments?
+rank 5  fw9        Which kinds of numbers can be a taxpayer identification number?
+rank 1  fw9        Who do I give the form to?
+rank 1  fw9        What code do I enter for the tax classification of an LLC?
+rank 1  fw9        What number is an individual's TIN generally?
+rank 2  fw9        What do I enter on line 1 if I am a sole proprietor?
+rank 1  p17        What is the standard deduction for head of household in 2025?
+rank 1  p17        What is the standard deduction for a single filer in 2025?
+rank 1  p17        What is the standard deduction for married filing jointly in 2025?
+rank 2  p17        When is the due date to file Form 1040 for 2025?
+rank 6  p17        How much can I deduct for qualified tips?
+rank 2  p17        How much qualified overtime compensation can I deduct?
+rank 2  p17        How much car loan interest can I deduct?
+rank 1  p17        What is the 401(k) contribution limit for 2025?
+MISS    p17        What is the limit on the state and local tax deduction?
+rank 2  p17        What is a Trump account?
+rank 4  frcp-2025  How many days does a defendant have to serve an answer after being served with the summons and complaint?
+MISS    frcp-2025  How long does a defendant who waives service have to serve an answer?
+rank 3  frcp-2025  What must a summons contain?
+rank 2  frcp-2025  When is a motion to dismiss treated as one for summary judgment?
+rank 1  frcp-2025  How long do I have to demand a jury trial on other issues after being served with a demand?
+rank 1  frcp-2025  How is the last day of a time period counted when it is a weekend or holiday?
+rank 1  frcp-2025  Can a party amend its pleading once as a matter of course?
+rank 1  frcp-2025  When must initial disclosures be made after the Rule 26(f) conference?
+rank 1  frcp-2025  On what grounds may a court set aside an entry of default?
+rank 1  frcp-2025  Which discovery materials must not be filed until they are used in the proceeding?
+
+recall@1 22/40 = 55.0%   (floor 50%)
+recall@8 35/40 = 87.5%   (floor 85%)
+PASS
