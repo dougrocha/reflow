@@ -46,6 +46,13 @@ class Page:
                                  round((y + size) * S)], fill=gray)
             x += pitch
 
+    def circle(self, cx, cy, d=6.0, width=1.0, fill=None):
+        """An answer circle: a ring `d` pt across, drawn with a line `width` pt thick."""
+        r = d / 2
+        self.draw.ellipse([round((cx - r) * S), round((cy - r) * S), round((cx + r) * S),
+                           round((cy + r) * S)], outline=0, width=max(1, round(width * S)),
+                          fill=fill)
+
     def vline(self, x, y0, y1, gray=0):
         x = round(x * S)
         self.draw.rectangle([x, round(y0 * S), x + 1, round(y1 * S)], fill=gray)
@@ -299,6 +306,41 @@ def test_a_square_with_text_only_far_to_its_left_has_no_caption():
     assert all(Doubt.NO_CAPTION in c.doubts for c in squares)
 
 
+def test_answer_circles_with_option_text_are_certain_checkboxes():
+    page = Page()
+    for y, option in ((190, "Head of household"), (205, "Wife of head"), (220, "Roomer, boarder")):
+        page.circle(76, y + 3.5)
+        page.text(option, 84, y)
+    circles = only(page.propose(), Shape.CIRCLE)
+    assert [round(c.bbox[1]) for c in circles] == pytest.approx([190, 205, 220], abs=1)
+    assert all(c.certain and c.kind == "checkbox" for c in circles)
+    assert near(circles[0].bbox, (73, 190.5, 79, 196.5), tol=1.5)
+
+
+def test_a_filled_dot_a_letter_o_and_a_big_ring_are_no_circles():
+    page = Page()
+    page.circle(76, 193.5, fill=0)               # a bullet
+    page.text("Bullet", 84, 190)
+    page.circle(76, 213.5, d=2.8, width=0.7)     # the counter of a lower-case "o"
+    page.text("Small o", 84, 210)
+    page.circle(76, 243.5, d=26.0)               # a ring far bigger than a checkbox
+    page.text("Big ring", 100, 240)
+    assert only(page.propose(), Shape.CIRCLE) == []
+
+
+def test_a_ticked_circle_has_ink_inside_and_a_circle_with_no_text_has_no_caption():
+    page = Page()
+    page.circle(76, 193.5)
+    for a, b in (((74.3, 191.8), (77.7, 195.2)), ((74.3, 195.2), (77.7, 191.8))):   # an X
+        page.draw.line([round(a[0] * S), round(a[1] * S), round(b[0] * S), round(b[1] * S)], fill=0,
+                       width=2)
+    page.text("ticked", 84, 190)
+    page.circle(76, 223.5)
+    ticked, bare = only(page.propose(), Shape.CIRCLE)
+    assert Doubt.INK_INSIDE in ticked.doubts
+    assert Doubt.NO_CAPTION in bare.doubts
+
+
 def test_a_caption_printed_on_the_rule_starts_the_space_after_it():
     page = Page()
     page.text("Name", 100, 192, x1=125)
@@ -337,8 +379,8 @@ def test_glyph_stems_and_bold_counters_make_no_fields():
         if i % 3 == 0:  # a "T": its bar on two stems is no box
             page.draw.rectangle([round((x - 2) * S), round(100 * S), round((x + 3.5) * S),
                                  round(101.5 * S)], fill=0)
-    for i in range(10):  # bold "o"s: counters smaller than any checkbox
-        x = 72 + 9 * i
+    for i in range(10):  # bold "o"s, set tight as in a word: counters smaller than any checkbox
+        x = 72 + 6 * i
         page.draw.rectangle([round(x * S), round(130 * S), round((x + 5) * S), round(135 * S)],
                             outline=0, width=3)
     assert page.propose() == []
@@ -466,6 +508,17 @@ def test_scrub_marks_the_square_that_ends_its_own_label_and_the_planner_reads_th
     assert [l.text for l in lines] == [f"{label} \u25a1" for label in labels]
     fields = _planned(page, squares)
     assert [f.text for f in fields] == list(labels)
+
+
+def test_scrub_and_the_planner_treat_a_circle_like_a_square():
+    page = Page()
+    page.text("O Head of household", 72, 190, x1=160)
+    page.text("O Wife of head", 72, 205, x1=140)
+    circles = [sr.Candidate(1, Shape.CIRCLE, (73, 190.5, 79, 196.5)),
+               sr.Candidate(1, Shape.CIRCLE, (73, 205.5, 79, 211.5))]
+    lines = sr.scrub(page.lines, circles)
+    assert [l.text for l in lines] == ["\u25a1 Head of household", "\u25a1 Wife of head"]
+    assert [f.text for f in _planned(page, circles)] == ["Head of household", "Wife of head"]
 
 
 def test_every_doubt_has_text_for_the_model():
