@@ -8,7 +8,8 @@
 //   hold   every third of the original questions of each document (the 3rd, 6th, 9th, ... in file
 //          order, counted per document): chosen by position before any tuning, never by outcome
 //   new    questions written afterwards from the documents' own text, on these documents and others
-// A change to retrieval is kept only when it helps `tune` and does not hurt `hold` and `new`.
+//   confirm  a last batch written after the levers to try were fixed, to confirm or refute them
+// A change to retrieval is kept only when it helps `tune` and does not hurt `hold`, `new` and `confirm`.
 
 export type Golden = {
   slug: string;
@@ -16,7 +17,7 @@ export type Golden = {
   expect: string | null;
 };
 
-export type GoldenSet = "tune" | "hold" | "new";
+export type GoldenSet = "tune" | "hold" | "new" | "confirm";
 
 export type TaggedGolden = Golden & { set: GoldenSet };
 
@@ -149,6 +150,29 @@ const NEW: Golden[] = [
   { slug: "epa-ghg-inventory-2024", question: "How much of total emissions did carbon sequestration from land use and forestry offset in 2022?", expect: "offset 14.5 percent of total emissions in 2022" },
 ];
 
+const CONFIRM: Golden[] = [
+  { slug: "resnet", question: "How many FLOPs does the 34-layer baseline have?", expect: "baseline has 3.6 billion FLOPs" },
+  { slug: "resnet", question: "What percent of VGG-19's FLOPs is the 34-layer baseline?", expect: "which is only 18% of VGG-19" },
+  { slug: "resnet", question: "What percent relative improvement did they get on COCO object detection?", expect: "28% relative improvement on the COCO object detection dataset" },
+  { slug: "resnet", question: "How many object categories does the ImageNet detection task involve?", expect: "involves 200 object categories" },
+  { slug: "resnet", question: "How many object categories does MS COCO have?", expect: "involves 80 object categories" },
+  { slug: "resnet", question: "How many training images is the ImageNet classification model trained on?", expect: "trained on the 1.28 million training images" },
+  { slug: "fw9", question: "What does the IRS not request through email?", expect: "does not request personal detailed information through email" },
+  { slug: "fw9", question: "Which form do I use to apply for a social security number?", expect: "get Form SS-5, Application for a Social Security Card" },
+  { slug: "fw9", question: "Which form reports canceled debt?", expect: "Form 1099-C (canceled debt)" },
+  { slug: "fw9", question: "What is the FATCA exemption code for a real estate investment trust?", expect: "G—A real estate investment trust" },
+  { slug: "fw9", question: "What happens if I do not return Form W-9 with a TIN?", expect: "you might be subject to backup withholding" },
+  { slug: "p17", question: "What is the maximum additional child tax credit for each qualifying child?", expect: "The maximum amount of ACTC for each qualifying child is $1,700" },
+  { slug: "scotus-mahmoud-v-taylor", question: "Which justices joined the opinion of the Court?", expect: "in which Roberts, C. J., and Thomas, Gorsuch, Kavanaugh, and Barrett, JJ., joined" },
+  { slug: "scotus-mahmoud-v-taylor", question: "In which school year did the Board introduce the storybooks?", expect: "During the 2022–2023 school year" },
+  { slug: "irs-w4-2026", question: "Where do I find the Multiple Jobs Worksheet?", expect: "Use the Multiple Jobs Worksheet on page 3" },
+  { slug: "irs-w4-2026", question: "What should I do in Step 2 if I have self-employment income?", expect: "If you or your spouse have self-employment income, use this option" },
+  { slug: "census-p60-273", question: "What was the median household income in 2019?", expect: "the 2019 median of $69,560" },
+  { slug: "cdc-antibiotics-trifold", question: "Which infection can diarrhea signal while taking antibiotics?", expect: "diarrhea, since that could be Clostridium difficile infection" },
+  { slug: "uscis-i9", question: "Which supplement is used for reverification or rehire?", expect: "complete Supplement B, Reverification and Rehire on Page 4" },
+  { slug: "cdc-firstline-slides-es", question: "¿Qué medidas de control de infecciones se centran en mantener fuera del aire?", expect: "mantener las gotitas respiratorias fuera del aire" },
+];
+
 const seen = new Map<string, number>();
 
 export const GOLDEN: TaggedGolden[] = [
@@ -159,4 +183,5 @@ export const GOLDEN: TaggedGolden[] = [
     return { ...g, set: i % 3 === 2 ? "hold" : "tune" };
   }),
   ...NEW.map((g): TaggedGolden => ({ ...g, set: "new" })),
+  ...CONFIRM.map((g): TaggedGolden => ({ ...g, set: "confirm" })),
 ];
