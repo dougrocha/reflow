@@ -1,7 +1,7 @@
 "use client";
 
 import { lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { flushSync } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { ArrowLeft, BookOpenText, ChevronLeft, ChevronRight, Download, FileText, Keyboard, ListTree, Printer, RotateCw, X } from "lucide-react";
 import { chunkFor, pageImageSet, resolve, type ManifestPage, type TocEntry } from "../core";
 import { useReflowDocument, type ChunkState, type ViewMode } from "./useReflowDocument";
@@ -16,7 +16,9 @@ import { useFind } from "./useFind";
 import { clearMarks, markMatch } from "./find";
 import { clearAskMarks, markQuote } from "./ask-highlight";
 import { highlightedInTranscript, notInTranscript, shownOnPage } from "./ask-copy";
-import type { AskFocusRequest } from "./AskBar";
+import type { AskFocusRequest } from "./AskSection";
+import { AccordionSection } from "./SidebarAccordion";
+import { useSidebarSections, type SectionId, type Sections } from "./sidebar-sections";
 import { shortcutFor } from "./shortcuts";
 import { record, restore, type TypedValues } from "./form-values";
 
@@ -31,12 +33,12 @@ const ErrorState = lazy(() => import("@/components/app/error-state").then((m) =>
 const ContentsSheet = lazy(() => import("./ContentsSheet").then((m) => ({ default: m.ContentsSheet })));
 const ShortcutsDialog = lazy(() => import("./ShortcutsDialog").then((m) => ({ default: m.ShortcutsDialog })));
 const FindBar = lazy(() => import("./FindBar").then((m) => ({ default: m.FindBar })));
-// "Ask this document": the question state, the button, the band and the answer panel, in one
-// lazily loaded piece, so a viewer that never asks carries none of it.
-const AskController = lazy(() => import("./AskBar").then((m) => ({ default: m.AskController })));
+// "Ask this document": the question state, the form and the answer panel, in one lazily loaded
+// piece. It loads when the Ask section is first opened (or was open when the page was reloaded),
+// so a viewer that never asks carries none of it.
+const AskController = lazy(() => import("./AskSection").then((m) => ({ default: m.AskController })));
 // Holds the field's place while its code arrives, so the toolbar does not shift.
 const FIND_PLACEHOLDER = <div aria-hidden="true" className="hidden h-8 sm:block sm:w-48" />;
-const ASK_PLACEHOLDER = <div aria-hidden="true" className="size-9 sm:h-9 sm:w-16" />;
 
 type Props = {
   /** URL of a reflow output directory, e.g. "/docs/resnet/". */
@@ -58,7 +60,7 @@ type Props = {
   pageSourceUrl?: (page: number) => string;
   /**
    * POST endpoint of "Ask this document" (/api/ask/<slug>). Given only for a document that can
-   * answer (askReady); without it, or without a manifest version, the viewer has no Ask button.
+   * answer (askReady); without it, or without a manifest version, the sidebar has no Ask section.
    */
   askUrl?: string;
 };
@@ -81,6 +83,17 @@ const PAGE_IMAGE_SIZES = "min(64rem, 100vw)";
 const PAGE_INPUT = `${INPUT_CLASS} w-16 text-right tabular-nums`;
 
 const noSubscription = () => () => {};
+
+// The sidebar is a column from Tailwind's lg breakpoint up and a sheet below it.
+const TOC_TITLE = "Table of contents";
+const ASK_TITLE = "Ask a question";
+const WIDE = "(min-width: 64rem)";
+const subscribeWide = (onChange: () => void) => {
+  const query = window.matchMedia(WIDE);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+};
+const isWide = () => window.matchMedia(WIDE).matches;
 
 const OUTLINE_DEPTH = 3;
 // How long a filled PDF opened for printing keeps its blob URL.
@@ -132,7 +145,6 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
   const { manifest, error, pages, chunkStates, ensurePage, retryChunk, readChunk, loadAll, mode, setMode } = doc;
   const fallbackId = useId();
   const headingId = titleId ?? `${fallbackId}-title`;
-  const contentsId = `${fallbackId}-contents`;
   const scroller = useRef<HTMLDivElement>(null);
   const [current, setCurrent] = useState(initialPage ?? 1);
   // The live region's message. Setting the same text twice would change nothing in the DOM and
@@ -171,7 +183,16 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
   const [shown, setShown] = useState<ShownSources | null>(null);
   const [transcriptMark, setTranscriptMark] = useState<TranscriptMark | null>(null);
   const [answer, setAnswer] = useState<AnswerResult | null>(null);
-  const [bandHost, setBandHost] = useState<HTMLDivElement | null>(null);
+  // Ask this document lives in the sidebar's second section: the column's or the sheet's, whichever
+  // shows. Its form is drawn into that section's host element; its header takes focus back on Escape.
+  const [sections, setSection] = useSidebarSections();
+  const [askSeen, setAskSeen] = useState(false);
+  const [columnAskHost, setColumnAskHost] = useState<HTMLDivElement | null>(null);
+  const [sheetAskHost, setSheetAskHost] = useState<HTMLDivElement | null>(null);
+  const columnAskHeader = useRef<HTMLButtonElement>(null);
+  const sheetAskHeader = useRef<HTMLButtonElement>(null);
+  const wide = useSyncExternalStore(subscribeWide, isWide, () => true);
+  const askHost = wide ? columnAskHost : sheetAskHost;
   const [boxRequest, setBoxRequest] = useState(0);
   const [answerRequest, setAnswerRequest] = useState<AskFocusRequest>({ n: 0, evidence: null });
   const markDone = useRef(0);
@@ -459,21 +480,47 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
     if (mode !== "transcript") setMode("transcript");
   }, [mode, setMode, ensurePage, markFailed]);
 
-  // Alt+Shift+R and "Back to answer": the band opens and focus goes to the answer, or, from "Back
-  // to answer", to the "Show on page" button of the passage that was shown.
+  const openContents = useCallback(() => { setContentsMounted(true); setContentsOpen(true); }, []);
+
+  // Make the Ask section show: open it in the column, or, when only the sheet is on screen, open the
+  // sheet with it. The controller loads on the first call (askSeen) and then moves focus.
+  const revealAsk = useCallback(() => {
+    setSection("ask", true);
+    setAskSeen(true);
+    if (!isWide()) { pickedFromSheet.current = false; openContents(); }
+  }, [setSection, openContents]);
+
+  // Escape in the empty question box: collapse the section, focus its header.
+  const collapseAsk = useCallback(() => {
+    setSection("ask", false);
+    (isWide() ? columnAskHeader : sheetAskHeader).current?.focus();
+  }, [setSection]);
+
+  // The Ask buttons that move the view ("Show on page", "Show in transcript") act on the page, which
+  // the open sheet covers: close it first, without sending focus back to its button.
+  const leaveSheet = useCallback(() => {
+    if (!contentsOpen) return;
+    pickedFromSheet.current = true;
+    setContentsOpen(false);
+  }, [contentsOpen]);
+
+  // Alt+Shift+R and "Back to answer": the Ask section opens and focus goes to the answer, or, from
+  // "Back to answer", to the "Show on page" button of the passage that was shown.
   const returnToAnswer = useCallback((evidence: number | null = null) => {
+    revealAsk();
     setAnswerRequest((r) => ({ n: r.n + 1, evidence }));
-  }, []);
+  }, [revealAsk]);
 
   // The controller reports each answer, and none when it is cleared or a new question starts: the
-  // old outlines and marks go.
+  // old outlines and marks go. An answer opens the section if the reader collapsed it meanwhile.
   const onAnswer = useCallback((next: AnswerResult | null) => {
     setAnswer(next);
+    if (next) setSection("ask", true);
     setShown((s) => (s?.origin === "ask" ? null : s));
     setTranscriptMark(null);
     const root = scroller.current;
     if (root) clearAskMarks(root);
-  }, []);
+  }, [setSection]);
 
   // The passage in the transcript: mark the quote (or outline its block when the DOM splits it),
   // scroll to it and focus the block, so reading goes on from the cited place. Waits for the
@@ -507,6 +554,8 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
   }, [transcriptMark, markHtml, mode, ensurePage, say, labelOf, markFailed]);
 
   const askEnabled = !!askUrl && !!manifest?.version;
+  // The controller loads the first time the section is open, and stays (it holds the question).
+  if (askEnabled && sections.ask && !askSeen) setAskSeen(true);
 
   // Find in the whole transcript (useFind reads every chunk's text, not into the page).
   const getStartPage = useCallback(() => currentRef.current, []);
@@ -689,17 +738,18 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
 
   const outline = useMemo(() => manifest?.toc.filter((e) => e.level <= OUTLINE_DEPTH) ?? [], [manifest]);
 
-  const openContents = useCallback(() => { setContentsMounted(true); setContentsOpen(true); }, []);
   const openHelp = useCallback(() => { setHelpMounted(true); setHelpOpen(true); }, []);
 
   // Keyboard shortcuts (see shortcuts.ts). Alt+Shift chords only, matched on e.code. In a text
   // field only the ones that move focus away still work. Shortcuts pause while a dialog or the
-  // contents sheet is open: they would act on the page behind it. The listener is replaced only
-  // when something it reads changes, not on every render.
+  // contents sheet is open: they would act on the page behind it. The two Ask shortcuts are the
+  // exception for the sheet, since the Ask section is in it. The listener is replaced only when
+  // something it reads changes, not on every render.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const shortcut = shortcutFor(e);
-      if (!shortcut || !manifest || helpOpen || contentsOpen) return;
+      if (!shortcut || !manifest || helpOpen) return;
+      if (contentsOpen && shortcut.id !== "ask" && shortcut.id !== "answer") return;
       const t = e.target as HTMLElement | null;
       const typing = !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
       if (typing && !shortcut.inFields) return;
@@ -714,6 +764,8 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
           break;
         case "outline": {
           const aside = asideRef.current;
+          // The table of contents item may be collapsed: open it first so its links can take focus.
+          if (!sections.toc) flushSync(() => setSection("toc", true));
           if (aside && aside.offsetParent !== null) {
             // The contents column is on screen: land on the entry for the page being read.
             const links = [...aside.querySelectorAll<HTMLElement>("nav a")];
@@ -740,7 +792,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
           setFindFocus((n) => n + 1);
           break;
         case "ask":
-          if (askEnabled) setBoxRequest((n) => n + 1);
+          if (askEnabled) { revealAsk(); setBoxRequest((n) => n + 1); }
           break;
         case "answer":
           if (askEnabled) returnToAnswer();
@@ -752,7 +804,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [manifest, helpOpen, contentsOpen, mode, current, outline, goTo, say, setMode, openContents, openHelp, askEnabled, returnToAnswer]);
+  }, [manifest, helpOpen, contentsOpen, mode, current, outline, goTo, say, setMode, openContents, openHelp, askEnabled, returnToAnswer, revealAsk, sections.toc, setSection]);
 
   if (error) {
     return (
@@ -801,6 +853,9 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
     onFillPdf: fillOriginal,
   };
 
+  // Names the column and the sheet (and the toolbar button that opens it).
+  const sidebarName = askEnabled ? `${TOC_TITLE} and ${ASK_TITLE.toLowerCase()}` : TOC_TITLE;
+
   return (
     <div className="relative flex min-h-0 flex-1 flex-col bg-background text-foreground">
       {onClose ? (
@@ -816,7 +871,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
       <div role="toolbar" aria-label="Document view"
            className="flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b bg-background px-2 py-1 sm:px-3">
         {/* A plain button, not a SheetTrigger: the sheet's code is not here until it opens. */}
-        <Button ref={contentsTrigger} variant="outline" size="icon-lg" aria-label="Contents" className="lg:hidden"
+        <Button ref={contentsTrigger} variant="outline" size="icon-lg" aria-label={sidebarName} className="lg:hidden"
                 aria-haspopup="dialog" aria-expanded={contentsOpen}
                 onClick={() => { pickedFromSheet.current = false; openContents(); }}>
           <ListTree aria-hidden="true" />
@@ -828,8 +883,11 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
             onOpenChange={(open) => { if (open) pickedFromSheet.current = false; setContentsOpen(open); }}
             // After a pick, goTo has moved focus to the page label; otherwise back to the button.
             finalFocus={() => (pickedFromSheet.current ? false : contentsTrigger.current)}
+            title={sidebarName}
           >
-            <Contents {...contentsProps} onPick={pickFromSheet} />
+            <Sidebar where="sheet" id={fallbackId} contents={contentsProps} onPick={pickFromSheet}
+                     sections={sections} setSection={setSection} askEnabled={askEnabled} onAskOpen={() => setAskSeen(true)}
+                     askHeader={sheetAskHeader} askHost={setSheetAskHost} />
           </ContentsSheet>
           </Suspense>
         ) : null}
@@ -849,29 +907,19 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
                      open={findOpen} onOpenChange={setFindOpen} inputRef={findInputRef} />
           </Suspense>
         ) : FIND_PLACEHOLDER}
-        {askEnabled && hydrated && askUrl && manifest?.version ? (
-          <Suspense fallback={ASK_PLACEHOLDER}>
-            <AskController url={askUrl} version={manifest.version} say={say} pageLabel={labelOf}
-                           lang={manifest.lang} dir={manifest.dir} canShowOnPage={canShowOnPage}
-                           bandHost={bandHost} boxRequest={boxRequest} answerRequest={answerRequest}
-                           active={shown?.origin === "ask" ? shown.active : null}
-                           onAnswer={onAnswer} onShowOnPage={showEvidenceOnPage} onShowInTranscript={showEvidenceInTranscript} />
-          </Suspense>
-        ) : null}
         <Button type="button" variant="outline" size="icon-lg" className="ml-auto"
                 aria-label="Keyboard shortcuts" aria-keyshortcuts="Alt+Shift+K" aria-haspopup="dialog"
                 onClick={openHelp}>
           <Keyboard aria-hidden="true" />
         </Button>
       </div>
-      {/* The Ask band opens here, right under the toolbar and before the pages. */}
-      <div ref={setBandHost} />
       {helpMounted ? <Suspense fallback={null}><ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} /></Suspense> : null}
 
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] lg:grid-cols-[18rem_minmax(0,1fr)]">
-        <aside ref={asideRef} aria-labelledby={contentsId} className="relative hidden min-h-0 flex-col overflow-y-auto border-r bg-card p-5 lg:flex">
-          <h2 id={contentsId} className="type-h4 mb-3">Contents</h2>
-          <Contents {...contentsProps} onPick={(page, id, text) => goTo(page, id, text)} />
+        <aside ref={asideRef} aria-label={sidebarName} className="relative hidden min-h-0 flex-col overflow-y-auto border-r bg-card lg:flex">
+          <Sidebar where="column" id={fallbackId} contents={contentsProps} onPick={(page, id, text) => goTo(page, id, text)}
+                   sections={sections} setSection={setSection} askEnabled={askEnabled} onAskOpen={() => setAskSeen(true)}
+                   askHeader={columnAskHeader} askHost={setColumnAskHost} />
         </aside>
 
         {/* relative: the sr-only labels inside must not escape this scroller (that would scroll the window). */}
@@ -902,18 +950,77 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
         </div>
       </div>
 
+      {/* The controller owns the question and the answer and draws its form into the Ask section of
+          the sidebar that shows. It is outside the aside and the sheet, so a collapsing section, a
+          closing sheet or a resize does not lose them. */}
+      {askEnabled && hydrated && askSeen && askUrl && manifest?.version ? (
+        <Suspense fallback={askHost ? createPortal(<p className="m-0 type-small text-muted-foreground">Loading…</p>, askHost) : null}>
+          <AskController url={askUrl} version={manifest.version} say={say} pageLabel={labelOf}
+                         lang={manifest.lang} dir={manifest.dir} canShowOnPage={canShowOnPage}
+                         host={askHost} boxRequest={boxRequest} answerRequest={answerRequest}
+                         active={shown?.origin === "ask" ? shown.active : null}
+                         onCollapse={collapseAsk} onAnswer={onAnswer}
+                         onShowOnPage={(result, i) => { leaveSheet(); showEvidenceOnPage(result, i); }}
+                         onShowInTranscript={(result, i) => { leaveSheet(); showEvidenceInTranscript(result, i); }} />
+        </Suspense>
+      ) : null}
+
       {/* Always mounted (outside the aside and the sheet), so announcements are never lost. */}
       <p className="sr-only" role="status" aria-live="polite">{announcement.text}{announcement.n % 2 ? "\u00a0" : ""}</p>
     </div>
   );
 }
 
+/**
+ * The sidebar: an accordion of "Table of contents" and, for a document that can answer, "Ask a
+ * question", with the download, print and load-all buttons under it, outside any item and always
+ * shown. Rendered twice, in the column and in the sheet; only one shows. Each open item scrolls on
+ * its own: with Ask in the accordion the outline is capped (45vh while Ask is open, 55vh when it is
+ * not) and the answer is capped at 50vh, so a long outline can neither hide the "Ask a question"
+ * header nor push the form or its answer out of reach; in the column the accordion scrolls as
+ * a whole above the buttons, and the column itself only when the window is too short even for that.
+ * The Ask item's body is an empty host element: the lazily loaded controller draws the form into it.
+ */
+function Sidebar({ where, id, contents, onPick, sections, setSection, askEnabled, onAskOpen, askHeader, askHost }: {
+  where: "column" | "sheet";
+  id: string;
+  contents: SidebarContents;
+  onPick: (page: number, id: string, text: string) => void;
+  sections: Sections;
+  setSection: (id: SectionId, open: boolean) => void;
+  askEnabled: boolean;
+  /** The Ask item was opened by hand: time to load its controller. */
+  onAskOpen: () => void;
+  askHeader: React.Ref<HTMLButtonElement>;
+  askHost: React.Ref<HTMLDivElement>;
+}) {
+  const base = `${id}-${where}`;
+  return (
+    <>
+      <div className={where === "column" ? "min-h-48 flex-1 overflow-y-auto" : ""}>
+        <AccordionSection id={`${base}-toc`} title={TOC_TITLE} open={sections.toc}
+                          onToggle={() => setSection("toc", !sections.toc)}
+                          panelClassName={askEnabled ? (sections.ask ? "max-h-[45vh] overflow-y-auto" : "max-h-[55vh] overflow-y-auto") : ""}>
+          <Outline {...contents} onPick={onPick} />
+        </AccordionSection>
+        {askEnabled ? (
+          <AccordionSection id={`${base}-ask`} title={ASK_TITLE} open={sections.ask} buttonRef={askHeader} keyShortcuts="Alt+Shift+A"
+                            onToggle={() => { if (!sections.ask) onAskOpen(); setSection("ask", !sections.ask); }}>
+            {/* Empty for React: the controller draws the form into it. */}
+            <div ref={askHost} />
+          </AccordionSection>
+        ) : null}
+      </div>
+      <div className="shrink-0 border-t p-5">
+        <Actions {...contents} />
+      </div>
+    </>
+  );
+}
+
 const RTL_LETTER = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
 
-function Contents({
-  pageCount, outline, tocComplete, lang, dir, ltrLang, original, allLoaded, loadingAll, onLoadAll, onPick,
-  mode, downloading, onDownloadTranscript, printing, onPrintTranscript, fillable, fillingPdf, fillMessage, onFillPdf,
-}: {
+type OutlineProps = {
   pageCount: number | null;
   outline: TocEntry[];
   tocComplete: boolean;
@@ -923,6 +1030,9 @@ function Contents({
   lang?: string;
   dir?: "ltr" | "rtl";
   ltrLang?: string;
+};
+type ActionsProps = {
+  pageCount: number | null;
   original: string | null;
   allLoaded: boolean;
   loadingAll: boolean;
@@ -937,6 +1047,11 @@ function Contents({
   fillingPdf: "download" | "print" | null;
   fillMessage: string;
   onFillPdf: (how: "download" | "print") => void;
+};
+type SidebarContents = OutlineProps & ActionsProps;
+
+/** The table of contents: the page count and the outline, the body of its accordion item. */
+function Outline({ pageCount, outline, tocComplete, lang, dir, ltrLang, onPick }: OutlineProps & {
   onPick: (page: number, id: string, text: string) => void;
 }) {
   return (
@@ -961,7 +1076,17 @@ function Contents({
           ) : null}
         </nav>
       ) : null}
-      <div role="separator" aria-orientation="horizontal" className="h-px w-full shrink-0 bg-border" />
+    </div>
+  );
+}
+
+/** Download, print and load-all: not part of the accordion, always shown under it. */
+function Actions({
+  pageCount, original, allLoaded, loadingAll, onLoadAll,
+  mode, downloading, onDownloadTranscript, printing, onPrintTranscript, fillable, fillingPdf, fillMessage, onFillPdf,
+}: ActionsProps) {
+  return (
+    <div className="flex flex-col gap-4">
       {/* The actions follow the view: what you are reading is what you download or print. */}
       <div className="grid gap-2">
         {mode === "transcript" ? (
