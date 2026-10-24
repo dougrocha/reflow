@@ -132,8 +132,7 @@ progress anyway.
 (never at build time: `next build` runs with `NODE_ENV=production`, and `REFLOW_BUILDS` is set
 when the server starts).
 
-- Off: every `/api/builds` route answers an empty **404**, the `/builds` page renders the not-found
-  page, `instrumentation.ts` does not start the runner, and no button, status or link is rendered.
+- Off: every `/api/builds` route answers an empty **404**, `/builds` is a real **404** (see below), `instrumentation.ts` does not start the runner, and no button, status or link is rendered.
 - On: the Rebuild button, the status cell and the Builds page exist.
 - Every request: `Sec-Fetch-Site`, when present, must be `same-origin` (a `GET` typed into the address
   bar sends `none`, which is allowed for `GET` only); `Origin`, when present, must have the host of
@@ -143,7 +142,13 @@ when the server starts).
   reach.** It lets anyone who can reach the port spend the machine's CPU.
 - `slug` must be a string equal to a `SAMPLE_DOCS` slug. Nothing else from a request reaches the child.
 
-On the pages the gate is a small async server component (`BuildsGate`) in a `Suspense`: it calls
+`/builds` itself is gated in `src/proxy.ts` (matcher `/builds`), which runs before anything renders:
+off, it rewrites to a path that does not exist, so the response is the not-found page with status
+404. A page cannot do this: under Cache Components it streams from inside a `Suspense` boundary
+(the `(site)` layout's `loading.tsx` is one), so by the time its code could call `notFound()` the
+status is already 200. The page still calls `notFound()` as a second guard.
+
+On the other pages the gate is a small async server component (`BuildsGate`) in a `Suspense`: it calls
 `connection()`, so the check happens per request, outside the prerendered shell.
 
 ## After a build
@@ -155,6 +160,28 @@ The cached readers in `src/lib/docs-data.ts` (`"use cache"`) are tagged `doc:<sl
 also covers a CLI build that finished while the server was running. The page then calls
 `router.refresh()` when it sees a job finish, so the open document or list shows the new output
 without a reload. (A server restart also clears the cache, as before.)
+
+## Files of a document built after the server started
+
+`next start` indexes `public/` once, when it boots; a file added later is a 404 (measured: a first
+build of fw9 under `next start` gave 404 for `/docs/fw9/manifest.json`, the page images and the
+PDF). `next.config.ts` therefore has **fallback rewrites**: `/docs/:slug/:path+` and `/pdfs/:file` go
+to `/api/files/docs/...` and `/api/files/pdfs/...` when, and only when, no static file matched
+(`fallback` runs after the filesystem check, so files that existed at boot are still served by Next
+itself, and a development server never reaches the route). The route (`src/lib/public-files.ts`)
+reads the file from `public/` on every request:
+
+- Only `public/docs/<slug>/...` of a `SAMPLE_DOCS` slug and `public/pdfs/<slug>.pdf`. The
+  conversion in DATA_ROOT (`audit.json`, `layout/`, `trace/`) is not under `public/` and is not
+  reachable.
+- Every path segment must be a plain name (no `.`, `..`, empty, leading dot, separators, NUL or
+  control characters); the extension must be one of html, json, css, js, webp, png, jpg, gif, svg,
+  pdf, txt; the resolved real path (symlinks followed) must still be inside that document's real
+  folder, and a file. Anything else is 404.
+- Headers are the static ones: `immutable` at a versioned URL (`?v=`) of `pages`, `figures`,
+  `chunks`, `assets`, `max-age=0, must-revalidate` for the rest of those and the entry JSON,
+  `max-age=0` for the rest; plus `ETag` and `Last-Modified`, 304 for a matching `If-None-Match`, and
+  HEAD.
 
 ## The interface
 
@@ -183,26 +210,34 @@ bun run docs:build fw9               # shows up in the page as a "cli" job
 
 Limits worth knowing:
 
-- **`next start` does not serve files that appear in `public/` after it started.** A document built
-  for the first time under a production server gets its transcript and review pages (they read the
-  files themselves) but `/docs/<slug>/manifest.json`, the page images and the other public files
-  answer 404 until the server restarts (measured: fw9, built from the page, `curl
-  /docs/fw9/manifest.json` gave 404). A document that was already there keeps its file names, so a
-  rebuild is served. A development server serves everything at once. Build new documents under
-  `bun run dev`, or restart the production server after the first build of a document.
+
 - **A command-line build does not count against `REFLOW_BUILDS_CONCURRENCY`.** Only the page's own
   jobs are limited; the per-slug claim is the only thing that links the two.
-- **`/builds` with builds off is the not-found page with status 200**, not 404: the page streams
-  (`Suspense`, needed for Cache Components) before the gate is read. The API answers a real 404.
 - A page that was open when a build finished is refreshed by the poll (`router.refresh()`), but only
   while that page's poll runs: a hidden tab updates when it is shown again.
 
 ## Verified
 
-Checks: `cd web && bun test src` (323 tests, 0 failing, of which 83 are new: record, claim,
+Checks: `cd web && bun test src` (336 tests, 0 failing, of which 96 are new: record, claim,
 queue, runner, restart recovery, cancel, the gate, the routes, the wording; the process helper tests
 start real `sleep` processes and stop them by pid), `bun run typecheck`, `bun run lint`; Python
 `pytest -o pythonpath=src` (1413 passed) and `-m pages --quick` (631 passed).
+
+Follow-up (the two limits of the first version), production build, `next start`:
+
+- `curl -i localhost:3448/builds` with `REFLOW_BUILDS` unset: `HTTP/1.1 404 Not Found`, body "Page
+  not found"; `/builds/x` 404; `/api/builds` 404; `/` 200. With `REFLOW_BUILDS=1`: `/builds` 200.
+- With no `public/docs` at all, a server started, fw9 built from `POST /api/builds` while it ran: no
+  restart, and `/docs/fw9/manifest.json`, `toc.json`, `review.json`, `index.html`, `pages/0001.webp`,
+  `pdfs/fw9.pdf` answered 200 (404 before the build). `?v=740da4dbb44d` URLs got `public,
+  max-age=31536000, immutable`; the same without `v` got `max-age=0, must-revalidate`. `audit.json`
+  and `layout/0001.json` of the conversion answered 404.
+- In headless Chromium, `/view/fw9` loaded the transcript and, under "Original pages", the page
+  images (6 pages, 0 broken images; every `/docs/fw9/...` request 200). Screenshots
+  `20-view-fw9-transcript-no-restart.png` and `21-view-fw9-original-pages-no-restart.png` in
+  [`builds-runs/`](builds-runs/).
+- After restarting the server (the files now existed at boot) the same URLs were served by Next's
+  static handler with the same headers.
 
 Browser run (production build, `REFLOW_BUILDS=1 bun run start -p 3447`, headless Chromium through
 `verify-reflow-web`; builds went through a wrapper in `REFLOW_BUILDS_BUN` that sleeps before
@@ -220,7 +255,7 @@ starting `bun`, only so a build stays in view long enough to click it). Screensh
 | `bun run docs:build resnet` while the page's resnet job ran | "-- resnet: skipped, already running as job … (ui)", exit 0, no second job | (terminal) |
 | fw9 not converted: `/docs/fw9` with a "Build" button in the notice, press it | the notice showed "Building / Starting"; when the job finished the page turned into the converted document (6 pages, 12 warnings) without a reload, and focus was on `main` | `07b-…`, `08-doc-page-after-build.png` |
 | Determinate progress | a `<progress value=7 max=12 aria-valuetext="7 of 12">` with "7 of 12" beside it. The builds were too fast to catch a real one in the browser (the job record showed `Reading pages 12/12`, `Rendering page images 1/12` in a poll), so this screenshot is **canned data** injected into the page's `fetch` to check the rendering | `19-determinate-progress-canned-data.png` |
-| `NODE_ENV=production` without `REFLOW_BUILDS` (port 3448) | `GET`/`POST /api/builds` and `POST …/cancel` answer an empty 404; the list has no Builds link, no status, no Rebuild button (0 of each); `/builds` is the not-found page | `17-gate-off-list.png`, `18-gate-off-builds-page.png` |
+| `NODE_ENV=production` without `REFLOW_BUILDS` (port 3448) | `GET`/`POST /api/builds` and `POST …/cancel` answer an empty 404; the list has no Builds link, no status, no Rebuild button (0 of each); `/builds` is a 404 (see the follow-up above) | `17-gate-off-list.png`, `18-gate-off-builds-page.png` |
 
 Found and fixed during the run: the Rebuild button was clipped at 1280 px (the actions cell now
 wraps), and focus did not reach the cancelled job's row (it was given to the row of the running

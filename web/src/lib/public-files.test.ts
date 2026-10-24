@@ -77,7 +77,9 @@ describe("caching headers match next.config.ts", () => {
     expect((await get("docs", ["fw9", "pages", "0001.webp"], "http://x/y?v=abc")).headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
     expect((await get("docs", ["fw9", "pages", "0001.webp"])).headers.get("cache-control")).toBe("public, max-age=0, must-revalidate");
     expect((await get("docs", ["fw9", "manifest.json"], "http://x/y?v=abc")).headers.get("cache-control")).toBe("public, max-age=0, must-revalidate");
-    expect(cacheControlFor(["assets"], true)).toBe("public, max-age=0, must-revalidate");
+    expect(cacheControlFor(["assets"], true)).toBe("public, max-age=0");
+    expect(cacheControlFor(["index.html"], true)).toBe("public, max-age=0");
+    expect((await get("pdfs", ["fw9.pdf"])).headers.get("cache-control")).toBe("public, max-age=0");
     expect(cacheControlFor(["chunks", "0001.html"], true)).toBe("public, max-age=31536000, immutable");
   });
 });
