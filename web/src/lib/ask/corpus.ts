@@ -53,7 +53,7 @@ const DEFAULT_K = 8;
 const MIN_HITS = 3;
 const SCORE_FLOOR = 0.3;
 const BM25_K1 = 1.2;
-const BM25_B = 0.75;
+const BM25_B = 0.3;
 /** Weight of the trail and lead tokens against the passage's own text. */
 const CONTEXT_WEIGHT = 0.6;
 
