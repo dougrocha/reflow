@@ -110,6 +110,14 @@ describe("validateReply", () => {
     if (v.kind === "answer") expect(v.answer).toBe("Late fees are $25.");
   });
 
+  test("invisible format characters go; the joiners words need stay", () => {
+    const dirty = "Late\u200E fees\u200B are\uFEFF $25\u2028.\u{E0041}";
+    const v = validateReply(good({ answer: dirty }), offered);
+    expect(v.kind === "answer" && v.answer).toBe("Late fees are $25.");
+    const persian = validateReply(good({ answer: "می\u200Cخواهم $25." }), offered);
+    expect(persian.kind === "answer" && persian.answer).toBe("می\u200Cخواهم $25.");
+  });
+
   test("line breaks in the answer become spaces; an answer of only controls is unverified", () => {
     const v = validateReply(good({ answer: "Late fees\nare\t$25." }), offered);
     if (v.kind === "answer") expect(v.answer).toBe("Late fees are $25.");
