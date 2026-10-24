@@ -175,6 +175,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
   const [boxRequest, setBoxRequest] = useState(0);
   const [answerRequest, setAnswerRequest] = useState<AskFocusRequest>({ n: 0, evidence: null });
   const markDone = useRef(0);
+  const markSeq = useRef(0);
   const intent = useRef<SwitchIntent | null>(null);
   const sourceCache = useRef(new Map<number, Promise<PageSource | null>>());
   const asideRef = useRef<HTMLElement>(null);
@@ -439,7 +440,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
   const showEvidenceInTranscript = useCallback((result: AnswerResult, i: number) => {
     const ev = result.evidence[i];
     setShown(null);
-    setTranscriptMark((m) => ({ n: (m?.n ?? 0) + 1, page: ev.page, node: ev.node, quote: ev.quote, section: ev.section }));
+    setTranscriptMark({ n: ++markSeq.current, page: ev.page, node: ev.node, quote: ev.quote, section: ev.section });
     ensurePage(ev.page).catch(() => {});
     if (mode !== "transcript") setMode("transcript");
   }, [mode, setMode, ensurePage]);

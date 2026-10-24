@@ -40,7 +40,7 @@ export function AskPanel({ result, lang, dir, pageLabel, canShowOnPage, active, 
   const quoteIds = result.evidence.map((_, i) => `${id}-q${i}`).join(" ");
   return (
     <article ref={own} tabIndex={-1} aria-labelledby={`${id}-h`} aria-describedby={`${quoteIds} ${id}-a`}
-             className="max-h-[45vh] overflow-y-auto rounded-lg border bg-card p-3 text-card-foreground focus:outline-none focus-visible:ring-3 focus-visible:ring-ring">
+             className="max-h-[32vh] overflow-y-auto rounded-lg border bg-card p-3 text-card-foreground focus:outline-none focus-visible:ring-3 focus-visible:ring-ring">
       <h2 id={`${id}-h`} className="type-label font-semibold">Answer</h2>
       <ol role="list" className="mt-2 flex flex-col gap-3">
         {result.evidence.map((ev, i) => {
