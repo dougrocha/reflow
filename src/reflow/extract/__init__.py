@@ -835,16 +835,22 @@ def _wide_f(chars: list[_Char | None]) -> set[int]:
 
 def _dropped_ligature_words(line: list[_Char], wide: set[int]) -> tuple[str, ...]:
     """The lowercase words of `line` with a wide "f" not followed by the "i" or "f" an
-    intact ligature would show."""
+    intact ligature would show. An "l" shows an intact fl only in the "f"'s own box: pdfium
+    reads the glyph as two characters in one box, while a lost "i" leaves the next letter
+    in a box of its own ("flled" for "filled")."""
     found: list[str] = []
     word: list[_Char] = []
+
+    def intact(i: int) -> bool:
+        nxt = word[i + 1] if i + 1 < len(word) else None
+        return nxt is not None and (nxt.ch in "if" or (
+            nxt.ch == "l" and abs(nxt.x0 - word[i].x0) < 0.5 and abs(nxt.x1 - word[i].x1) < 0.5))
 
     def end() -> None:
         text = "".join(c.ch for c in word)
         if (any(id(c) in wide for c in word) and text.isalpha() and text.islower()
-                and text not in found and not any(
-                    id(c) in wide and i + 1 < len(word) and word[i + 1].ch in "if"
-                    for i, c in enumerate(word))):
+                and text not in found
+                and not any(id(c) in wide and intact(i) for i, c in enumerate(word))):
             found.append(text)
         word.clear()
 
