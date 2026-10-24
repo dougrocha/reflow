@@ -85,8 +85,8 @@ type Located = { passage: Passage; span: [number, number] };
  *     text, else in any other offered passage (rebind); else the item is dropped
  *  4. no surviving item -> none/unverified
  *  5. the answer, stripped of control characters, is non-empty and at most ASK_ANSWER_CHARS, else
- *     none/unverified; every number in it (numbersIn) must occur in a surviving passage's text or in the
- *     question, else none/unverified
+ *     none/unverified; every number in it (numbersIn) must occur in a surviving passage's text, page,
+ *     trail or lead-in, or in the question, else none/unverified
  *  6. at most ASK_MAX_EVIDENCE picks, de-duplicated by (passage, overlapping span)
  * Pure.
  */
@@ -122,8 +122,12 @@ export function validateReply(raw: string, offered: ReadonlyMap<Label, Passage>,
   const answer = plainAnswer(reply.answer);
   if (kept.length === 0 || answer === "" || answer.length > ASK_ANSWER_CHARS) return { kind: "none", why: "unverified" };
 
-  // A number the reader typed ("in 2025") is not the model's to fabricate, so the answer may repeat it.
-  const known = new Set([...kept.flatMap((k) => numbersIn(k.passage.text)), ...numbersIn(question)]);
+  // A number the reader typed ("in 2025") is not the model's to fabricate, so the answer may repeat it;
+  // so may the page and the heading trail or lead-in of a cited passage, which the prompt shows.
+  const known = new Set([
+    ...kept.flatMap((k) => numbersIn(`${k.passage.text} ${k.passage.page} ${k.passage.trail} ${k.passage.lead}`)),
+    ...numbersIn(question),
+  ]);
   if (!numbersIn(answer).every((n) => known.has(n))) return { kind: "none", why: "unverified" };
 
   kept.sort((a, b) => a.passage.order - b.passage.order || a.span[0] - b.span[0]);

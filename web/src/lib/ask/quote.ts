@@ -61,11 +61,17 @@ export function locateQuote(text: string, quote: string): [number, number] | nul
   return [start, end];
 }
 
+/** NFKC (fullwidth, superscript and other compatibility digits become ASCII), then the Arabic-Indic
+ *  (U+0660..0669) and Eastern Arabic-Indic (U+06F0..06F9) digits, which NFKC leaves alone. */
+function asciiDigits(s: string): string {
+  return s.normalize("NFKC").replace(/[٠-٩۰-۹]/g, (d) => String(d.charCodeAt(0) & 0xf));
+}
+
 /** The numbers in `s`, normalised for the number guard ("1,200" -> "1200", "3.57" -> "3.57").
  *  A thousands grouping (1-3 digits, then groups of exactly 3 after "," or ".") loses its
  *  separators unless the integer part is 0; otherwise a decimal comma becomes a point. */
 export function numbersIn(s: string): string[] {
-  const found = s.match(/\d+(?:[.,]\d+)*/g) ?? [];
+  const found = asciiDigits(s).match(/\d+(?:[.,]\d+)*/g) ?? [];
   return found.map((raw) => {
     if (/^\d{1,3}(?:[.,]\d{3})+$/.test(raw) && !/^0[.,]/.test(raw)) return raw.replace(/[.,]/g, "");
     if (/^\d+,\d+$/.test(raw)) return raw.replace(",", ".");

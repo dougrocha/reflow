@@ -140,6 +140,26 @@ describe("validateReply", () => {
     expect(v.kind).toBe("answer");
   });
 
+  test("a digit in another script is held to the same guard as its ASCII twin", () => {
+    expect(validateReply(good({ answer: "Late fees are $３０." }), offered)).toEqual({ kind: "none", why: "unverified" });
+    expect(validateReply(good({ answer: "Late fees are $٣٠." }), offered)).toEqual({ kind: "none", why: "unverified" });
+    expect(validateReply(good({ answer: "Late fees are $۳۰." }), offered)).toEqual({ kind: "none", why: "unverified" });
+    expect(validateReply(good({ answer: "Late fees are $２５." }), offered).kind).toBe("answer");
+  });
+
+  test("the page and the section trail of a cited passage are known numbers; uncited ones are not", () => {
+    const cited = { ...passage(0, "Late fees of $25 apply after the 5th of the month."), page: 7, trail: "3. Fees > 3.1. Late payment", lead: "Table 2. Fees." };
+    const uncited = { ...passage(1, "The office is open Monday to Friday."), page: 9, trail: "4. Hours" };
+    const offer = new Map<Label, Passage>([["P1", cited], ["P2", uncited]]);
+    const ask = (answer: string) =>
+      validateReply(reply({ evidence: [{ passage: "P1", quote: "Late fees of $25 apply after the 5th" }], found: true, answer }), offer);
+    expect(ask("On page 7, section 3.1 says late fees are $25.").kind).toBe("answer");
+    expect(ask("Under 3. Fees, in Table 2, late fees are $25.").kind).toBe("answer");
+    expect(ask("On page 9, late fees are $25.")).toEqual({ kind: "none", why: "unverified" });
+    expect(ask("Section 4 says late fees are $25.")).toEqual({ kind: "none", why: "unverified" });
+    expect(ask("Late fees are $26.")).toEqual({ kind: "none", why: "unverified" });
+  });
+
   test("a number the reader wrote in the question is not a fabrication", () => {
     const hoh = passage(0, "Head of household—$23,625.");
     const offer = new Map<Label, Passage>([["P1", hoh]]);
