@@ -111,3 +111,18 @@ def test_horizontal_overlap_and_vertical_gap_partial():
     assert geometry.vertical_gap(a, b) == 15.0
     assert geometry.vertical_gap(b, a) == 15.0
 
+
+
+def test_overlap_share_iou_and_union_follow_their_definitions():
+    """The module writes each one out without temporary boxes; they must equal the definitions."""
+    rng = random.Random(23)
+    for _ in range(500):
+        a, b = random_box(rng, rng.random() < 0.2), random_box(rng, rng.random() < 0.2)
+        assert geometry.overlap(a, b) == geometry.area(geometry.intersection(a, b))
+        own = geometry.area(a)
+        assert geometry.share(a, b) == (geometry.overlap(a, b) / own if own else 0.0)
+        union_area = geometry.area(a) + geometry.area(b) - geometry.overlap(a, b)
+        assert geometry.iou(a, b) == (geometry.overlap(a, b) / union_area if union_area > 0 else 0.0)
+        boxes = [random_box(rng, rng.random() < 0.2) for _ in range(rng.randint(1, 6))]
+        assert geometry.union(boxes) == (min(x[0] for x in boxes), min(x[1] for x in boxes),
+                                         max(x[2] for x in boxes), max(x[3] for x in boxes))
