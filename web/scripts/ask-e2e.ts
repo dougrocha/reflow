@@ -8,7 +8,9 @@
 //     OLLAMA_HOST pointing at the fake. Needs `bun run build` first and the documents from
 //     `bun run docs:build resnet`. With --no-server it uses a server you already started with
 //     that OLLAMA_HOST.
-// It runs the ten scenarios of docs/handoff/design/ask/base-design.md §11, each with a screenshot in
+// It runs the ten scenarios of docs/handoff/design/ask/base-design.md §11, then the sidebar
+// accordion's (Contents and Ask this document: keyboard and mouse, shortcuts on a collapsed section,
+// the state kept over a reload, axe with both open, the 320 px sheet), each with a screenshot in
 // --out (default /tmp/reflow-ask-e2e/<time>) and DOM assertions, prints PASS or FAIL for each,
 // and exits 1 if any failed. Chromium: $CHROME_PATH, else /usr/bin/chromium, else Playwright's own.
 
@@ -144,13 +146,25 @@ const lastSaid = async (page: Page): Promise<string> => (await said(page)).at(-1
 const activeIs = (page: Page, sel: string): Promise<boolean> =>
   page.evaluate((s) => !!document.activeElement?.matches(s), sel);
 
-async function openViewer(page: Page, slug = "resnet"): Promise<void> {
+// The sidebar's section headers. The page holds two copies of the sidebar (the column and the
+// Contents sheet); only the one on screen is visible.
+const askHeader = (page: Page) => page.locator("button[aria-controls$='-ask-panel']:visible");
+const tocHeader = (page: Page) => page.locator("button[aria-controls$='-toc-panel']:visible");
+const askForm = (page: Page) => page.locator("form[aria-label^='Ask a question']");
+const expanded = async (header: ReturnType<typeof askHeader>): Promise<boolean> => (await header.getAttribute("aria-expanded")) === "true";
+
+/** Opens the viewer. The view mode is remembered per browser profile and the sidebar's sections per
+ *  tab: unless `keepState`, both start from their defaults (transcript; Contents open, Ask closed). */
+async function openViewer(page: Page, slug = "resnet", keepState = false): Promise<void> {
+  if (!keepState) {
+    await page.goto(`${base}/about`, { waitUntil: "domcontentloaded" });
+    await page.evaluate(() => sessionStorage.clear());
+  }
   await page.goto(`${base}/view/${slug}`, { waitUntil: "load" });
-  // The view mode is remembered per browser profile: start every scenario in the transcript.
   const toggle = page.locator("button[aria-label='Accessible transcript']");
   await toggle.waitFor({ timeout: 60_000 });
-  // The saved mode is applied after hydration, which the lazy Ask button follows.
-  await page.locator("button[aria-keyshortcuts='Alt+Shift+A']").waitFor({ timeout: 60_000 });
+  // The Ask header joins once the manifest is in (it is only in the sheet on a narrow screen).
+  await page.locator("button[aria-controls$='-ask-panel']").first().waitFor({ state: "attached", timeout: 60_000 });
   await page.waitForTimeout(500);
   if ((await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
   try {
@@ -164,6 +178,7 @@ async function openViewer(page: Page, slug = "resnet"): Promise<void> {
   await recordStatus(page);
 }
 
+/** Alt+Shift+A: opens the Ask section if it is collapsed and focuses the box. */
 async function openAsk(page: Page): Promise<void> {
   await page.keyboard.press("Alt+Shift+A");
   await page.waitForFunction(() => document.activeElement?.matches("form[aria-label^='Ask a question'] input"), null, { timeout: 30_000 });
@@ -250,11 +265,13 @@ async function main(): Promise<void> {
   let answer: Extract<AskResult, { kind: "answer" }> | undefined;
 
   // 1 -----------------------------------------------------------------------------------------
-  await scenario(1, "Alt+Shift+A focuses the box; a question gives an answer with a verified quote", async () => {
+  await scenario(1, "Alt+Shift+A opens the Ask section and focuses the box; a question gives an answer with a verified quote", async () => {
     await openViewer(page);
     check((await page.locator(STATUS).count()) === 1, "exactly one polite status region");
-    check((await page.locator("button[aria-keyshortcuts='Alt+Shift+A']").count()) >= 1, "the Ask button is present (askReady)");
+    check((await askHeader(page).count()) === 1, "the Ask section's header is present (askReady)");
+    check(!(await expanded(askHeader(page))), "the Ask section starts collapsed");
     await openAsk(page);
+    check(await expanded(askHeader(page)), "Alt+Shift+A opened the Ask section");
     check(await activeIs(page, "form[aria-label^='Ask a question'] input"), "the box has focus after Alt+Shift+A");
     const result = await askQuestion(page, QUESTION);
     check(result.kind === "answer", `the route answered (got ${result.kind})`);
@@ -322,7 +339,7 @@ async function main(): Promise<void> {
   });
 
   // 4 -----------------------------------------------------------------------------------------
-  await scenario(4, "Alt+Shift+R returns to the answer; Escape, Escape closes the band", async () => {
+  await scenario(4, "Alt+Shift+R returns to the answer; Escape, Escape collapses the section and focuses its header", async () => {
     check(await activeIs(page, "[data-node]"), "focus starts inside the transcript");
     await page.keyboard.press("Alt+Shift+R");
     await page.waitForTimeout(300);
@@ -331,11 +348,13 @@ async function main(): Promise<void> {
     await openAsk(page);
     await page.keyboard.press("Escape");
     check((await page.locator("form[aria-label^='Ask a question'] input").inputValue()) === "", "first Escape clears the box");
+    check(await expanded(askHeader(page)), "the section is still open after the first Escape");
     await page.keyboard.press("Escape");
     await page.waitForTimeout(200);
-    check((await page.locator("form[aria-label^='Ask a question']").count()) === 0, "second Escape closes the band");
-    check(await activeIs(page, "button[aria-keyshortcuts='Alt+Shift+A']"), "focus is on the Ask button");
-    check((await page.locator("button[aria-keyshortcuts='Alt+Shift+A']").getAttribute("aria-expanded")) === "false", "the Ask button says collapsed");
+    check(!(await askForm(page).isVisible()), "second Escape collapses the section");
+    check(await activeIs(page, "button[aria-controls$='-ask-panel']"), "focus is on the Ask section's header");
+    check(!(await expanded(askHeader(page))), "the header says collapsed");
+    check(await expanded(tocHeader(page)), "the table of contents is not affected");
     await shot(page, "closed");
   });
 
@@ -513,7 +532,7 @@ async function main(): Promise<void> {
     check(rErrors.length === 0, "no console errors with prefers-reduced-motion");
     await reduced.close();
 
-    // A narrow screen: the band wraps and nothing scrolls sideways.
+    // A narrow screen: the Ask section is in the Contents sheet; nothing scrolls sideways.
     const narrow = await browser.newContext({ viewport: { width: 320, height: 700 } });
     const np = await narrow.newPage();
     await openViewer(np);
@@ -522,6 +541,12 @@ async function main(): Promise<void> {
     const overflow = await np.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     note(`320 px wide: horizontal overflow ${overflow}px`);
     check(overflow <= 0, "no horizontal scrolling at 320 px");
+    const sheetOverflow = await np.evaluate(() => {
+      const el = document.querySelector<HTMLElement>("[data-slot=sheet-content]");
+      return el ? el.scrollWidth - el.clientWidth : 0;
+    });
+    note(`320 px wide: the sheet's horizontal overflow ${sheetOverflow}px`);
+    check(sheetOverflow <= 0, "the sheet does not scroll sideways at 320 px");
     const file4 = join(out, "09-320px.png");
     await np.screenshot({ path: file4 });
     current.shots.push(file4);
@@ -555,19 +580,35 @@ async function main(): Promise<void> {
     const fresh = await context.newPage();
     const scripts = new Set<string>();
     fresh.on("response", (r) => { if (r.request().resourceType() === "script") scripts.add(r.url()); });
+    await fresh.goto(`${base}/about`, { waitUntil: "domcontentloaded" });
+    await fresh.evaluate(() => sessionStorage.clear());
     await fresh.goto(`${base}/view/resnet`, { waitUntil: "load" });
     await fresh.waitForSelector("[data-page] [data-transcript]");
+    await fresh.locator("button[aria-controls$='-ask-panel']:visible").waitFor({ timeout: 30_000 });
+    await fresh.waitForTimeout(1500);
+    const holdsAsk = async (urls: Iterable<string>): Promise<number> => {
+      let found = 0;
+      for (const url of urls) {
+        const body = Buffer.from(await (await fetch(url, { headers: { "accept-encoding": "identity" } })).arrayBuffer());
+        if (body.includes("Ask a question about this document")) found += gzipSync(body).length;
+      }
+      return found;
+    };
+    check((await holdsAsk(scripts)) === 0, "the Ask code is not part of the first load while the section is closed");
+    const closedTotal = await (async () => {
+      let t = 0;
+      for (const url of scripts) t += gzipSync(Buffer.from(await (await fetch(url, { headers: { "accept-encoding": "identity" } })).arrayBuffer())).length;
+      return t;
+    })();
     await fresh.keyboard.press("Alt+Shift+A");
     await fresh.waitForSelector("form[aria-label^='Ask a question']");
     let total = 0;
-    let askChunk = 0;
     for (const url of scripts) {
-      const body = Buffer.from(await (await fetch(url, { headers: { "accept-encoding": "identity" } })).arrayBuffer());
-      const size = gzipSync(body).length;
-      total += size;
-      if (body.includes("Ask a question about this document")) askChunk += size;
+      total += gzipSync(Buffer.from(await (await fetch(url, { headers: { "accept-encoding": "identity" } })).arrayBuffer())).length;
     }
-    note(`scripts of /view/resnet after opening Ask: ${(total / 1024).toFixed(1)} KB gzip; the Ask chunk is ${(askChunk / 1024).toFixed(1)} KB gzip`);
+    const askChunk = await holdsAsk(scripts);
+    check(askChunk > 0, "opening the section loaded the Ask code");
+    note(`scripts of /view/resnet with Ask closed: ${(closedTotal / 1024).toFixed(1)} KB gzip; after opening Ask: ${(total / 1024).toFixed(1)} KB; the Ask chunk is ${(askChunk / 1024).toFixed(1)} KB gzip`);
     await fresh.close();
   });
 
@@ -665,6 +706,259 @@ async function main(): Promise<void> {
     check(heard.includes(`on page ${ev.page}`), "and where it is shown instead");
     check((await overlays(page)).length >= 1, "the passage is outlined on the page image");
     await shot(page, "not-in-transcript");
+  });
+
+  // 14 ----------------------------------------------------------------------------------------
+  await scenario(14, "The sidebar is an accordion: Table of contents, then Ask a question; the downloads stay outside", async () => {
+    await openViewer(page);
+    const headers = page.locator("aside[aria-label] h2 > button");
+    check((await headers.count()) === 2, `two headings with a button in each (got ${await headers.count()})`);
+    const names = (await headers.allInnerTexts()).map((t) => t.trim());
+    check(names[0] === "Table of contents" && names[1] === "Ask a question", `in that order (got ${JSON.stringify(names)})`);
+    for (const header of [tocHeader(page), askHeader(page)]) {
+      const controls = await header.getAttribute("aria-controls");
+      check(!!controls && (await page.evaluate((id) => !!document.getElementById(id), controls)), `aria-controls names an element (${controls})`);
+      check((await header.getAttribute("aria-expanded")) !== null, "aria-expanded is set");
+    }
+    check(await expanded(tocHeader(page)), "the table of contents is open by default");
+    check(!(await expanded(askHeader(page))), "Ask a question is closed by default");
+    check(await page.locator("aside nav[aria-label='Document outline'] a").first().isVisible(), "the outline shows");
+    const inView = await page.evaluate(() => {
+      const b = document.querySelector("aside button[aria-controls$='-ask-panel']")?.getBoundingClientRect();
+      return !!b && b.top >= 0 && b.bottom <= innerHeight;
+    });
+    check(inView, "the Ask header is in view without scrolling, whatever the length of the outline");
+    check((await page.locator("aside [id$='-ask-panel']").getAttribute("hidden")) !== null, "the Ask panel is hidden");
+    check((await askForm(page).count()) === 0, "nothing of Ask is loaded or drawn yet");
+    check((await page.locator("[role=toolbar] button[aria-keyshortcuts='Alt+Shift+A']").count()) === 0, "the toolbar has no Ask button");
+    const ys = [await tocHeader(page).boundingBox(), await askHeader(page).boundingBox()];
+    check(!!ys[0] && !!ys[1] && ys[0].y < ys[1].y, "the table of contents is above Ask");
+    const download = page.locator("aside button", { hasText: "Download transcript (HTML)" });
+    check(await download.isVisible(), "the download button shows in the sidebar");
+    check(await download.evaluate((el) => !el.closest("[id$='-toc-panel'], [id$='-ask-panel']")), "and is outside both accordion items");
+    await tocHeader(page).click();
+    check(await download.isVisible(), "the download button stays when the table of contents is collapsed");
+    await tocHeader(page).click();
+    await shot(page, "default");
+  });
+
+  // 15 ----------------------------------------------------------------------------------------
+  await scenario(15, "Expand and collapse by keyboard and mouse; both items can be open", async () => {
+    await openViewer(page);
+    const ask = askHeader(page);
+    const toc = tocHeader(page);
+    await ask.focus();
+    await page.keyboard.press("Enter");
+    await askForm(page).waitFor({ state: "visible", timeout: 30_000 });
+    check(await expanded(ask), "Enter on the header opens Ask");
+    check(await activeIs(page, "button[aria-controls$='-ask-panel']"), "focus stays on the header");
+    await page.keyboard.press("Space");
+    check(!(await expanded(ask)) && !(await askForm(page).isVisible()), "Space closes it");
+    await ask.click();
+    check((await expanded(ask)) && (await askForm(page).isVisible()), "a click opens it again");
+    check(await expanded(toc), "the table of contents is still open: both are open");
+    await toc.click();
+    check(!(await expanded(toc)) && !(await page.locator("aside nav a").first().isVisible()), "a click on the table of contents closes it");
+    check((await expanded(ask)) && (await askForm(page).isVisible()), "Ask is unaffected");
+    await toc.focus();
+    await page.keyboard.press("Enter");
+    check((await expanded(toc)) && (await page.locator("aside nav a").first().isVisible()), "Enter opens the table of contents");
+    check(await expanded(ask), "both are open at once");
+    await page.keyboard.press("Tab");
+    check(await activeIs(page, "button[aria-controls$='-toc-panel'] ~ *, aside nav a"), "Tab goes from the header into its panel");
+    await shot(page, "both-open");
+  });
+
+  // 16 ----------------------------------------------------------------------------------------
+  await scenario(16, "Alt+Shift+A and Alt+Shift+R open a collapsed Ask item; an answer opens it too", async () => {
+    await openViewer(page);
+    await tocHeader(page).click();
+    check(!(await expanded(askHeader(page))), "Ask starts collapsed");
+    await openAsk(page);
+    check(await expanded(askHeader(page)), "Alt+Shift+A opened Ask");
+    check(!(await expanded(tocHeader(page))), "and left the table of contents as it was");
+    check(await activeIs(page, "form[aria-label^='Ask a question'] input"), "and focused the box");
+    const result = await askQuestion(page, QUESTION);
+    check(result.kind === "answer", "an answer to return to");
+    await askHeader(page).click();
+    check(!(await askForm(page).isVisible()), "the header collapses Ask");
+    await page.locator("[data-page] [data-page-label]").first().focus();
+    await page.keyboard.press("Alt+Shift+R");
+    await page.waitForFunction(() => document.activeElement?.matches("article[aria-labelledby]"), null, { timeout: 5_000 }).catch(() => {});
+    check(await expanded(askHeader(page)), "Alt+Shift+R opened Ask");
+    check(await activeIs(page, "article[aria-labelledby]"), "and focused the answer");
+    await askHeader(page).click();
+    await openAsk(page);
+    check((await expanded(askHeader(page))) && (await activeIs(page, "form[aria-label^='Ask a question'] input")), "Alt+Shift+A on the collapsed item opens it and focuses the box");
+    // A question answered while the item is collapsed opens it, and the answer takes focus.
+    await page.locator("form[aria-label^='Ask a question'] input").fill("What problem do deeper networks run into when they are trained? once more");
+    await page.keyboard.press("Enter");
+    await askHeader(page).click();
+    check(!(await askForm(page).isVisible()), "collapsed while the question is in flight");
+    await page.waitForFunction(() => document.querySelector("button[aria-controls$='-ask-panel']")?.getAttribute("aria-expanded") === "true", null, { timeout: 15_000 }).catch(() => {});
+    check(await expanded(askHeader(page)), "the answer opened the item");
+    await page.waitForTimeout(300);
+    check(await activeIs(page, "article[aria-labelledby]"), "and took focus");
+    await shot(page, "answer-reopened");
+  });
+
+  // 17 ----------------------------------------------------------------------------------------
+  await scenario(17, "Which items are open is remembered over a reload, for the tab", async () => {
+    await openViewer(page);
+    await askHeader(page).click();
+    await tocHeader(page).click();
+    await page.reload({ waitUntil: "load" });
+    await page.locator("button[aria-controls$='-ask-panel']:visible").waitFor({ timeout: 60_000 });
+    check(await expanded(askHeader(page)), "Ask is still open after the reload");
+    check(!(await expanded(tocHeader(page))), "the table of contents is still closed");
+    await askForm(page).waitFor({ state: "visible", timeout: 30_000 });
+    check(!(await activeIs(page, "form[aria-label^='Ask a question'] input")), "the reload does not move focus into the box");
+    note(`stored: ${await page.evaluate(() => sessionStorage.getItem("reflow:sidebar-sections"))}`);
+    await shot(page, "after-reload");
+    const other = await context.newPage();
+    await other.goto(`${base}/view/resnet`, { waitUntil: "load" });
+    await other.locator("button[aria-controls$='-ask-panel']:visible").waitFor({ timeout: 60_000 });
+    check(!(await expanded(askHeader(other))) && (await expanded(tocHeader(other))), "a new tab starts from the defaults");
+    await other.close();
+    await page.reload({ waitUntil: "load" });
+    await page.locator("button[aria-controls$='-ask-panel']:visible").waitFor({ timeout: 60_000 });
+    await askHeader(page).click();
+    await tocHeader(page).click();
+  });
+
+  // 18 ----------------------------------------------------------------------------------------
+  await scenario(18, "axe with both items open (and with Ask closed), in both view modes", async () => {
+    await openViewer(page);
+    await openAsk(page);
+    check((await expanded(askHeader(page))) && (await expanded(tocHeader(page))), "both items are open");
+    const severe = async (label: string) => {
+      const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+      const bad = axe.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
+      note(`axe ${label}: ${axe.violations.length} violations, ${bad.length} serious or critical, ${axe.passes.length} rules passed`);
+      for (const v of axe.violations) note(`  ${v.impact} ${v.id}: ${v.help} (${v.nodes.length} nodes: ${v.nodes.map((n) => n.target.join(" ")).slice(0, 3).join("; ")})`);
+      check(bad.length === 0, `no serious or critical violations in ${label}`);
+    };
+    await severe("transcript, both items open");
+    await page.locator("button[aria-label='Original pages']").click();
+    await page.waitForSelector("[data-page] img", { timeout: 15_000 });
+    await severe("original pages, both items open");
+    await shot(page, "axe-original-both-open");
+    await askHeader(page).click();
+    await severe("original pages, Ask closed");
+    await page.locator("button[aria-label='Accessible transcript']").click();
+    await page.waitForSelector("[data-page] [data-transcript]", { timeout: 15_000 });
+    await severe("transcript, Ask closed");
+  });
+
+  // 19 ----------------------------------------------------------------------------------------
+  await scenario(19, "Layout: both items open, the Ask item and the answer stay in view", async () => {
+    await openViewer(page);
+    await openAsk(page);
+    const result = await askQuestion(page, QUESTION);
+    check(result.kind === "answer", "an answer to lay out");
+    const m = await page.evaluate(() => {
+      const aside = document.querySelector("aside")!;
+      const rect = (el: Element | null) => { const r = el?.getBoundingClientRect(); return r ? { top: r.top, bottom: r.bottom } : null; };
+      const toc = document.querySelector<HTMLElement>("aside [id$='-toc-panel']")!;
+      return {
+        vh: innerHeight,
+        header: rect(document.querySelector("aside button[aria-controls$='-ask-panel']")),
+        article: rect(aside.querySelector("article")),
+        download: rect([...aside.querySelectorAll("button")].find((b) => b.textContent?.includes("Download transcript")) ?? null),
+        tocMax: getComputedStyle(toc).maxHeight,
+        tocClient: toc.clientHeight, tocScroll: toc.scrollHeight,
+      };
+    });
+    note(`layout: ${JSON.stringify(m)}`);
+    check(!!m.header && m.header.bottom <= m.vh, "the Ask header is in the window");
+    check(!!m.article && m.article.top >= 0 && m.article.bottom <= m.vh, "the answer is in the window");
+    check(!!m.download && m.download.bottom <= m.vh, "the download button is in the window");
+    check(Math.abs(parseFloat(m.tocMax) - 0.45 * m.vh) < 2, `the outline is capped at 45vh while Ask is open (${m.tocMax})`);
+    await shot(page, "layout");
+  });
+
+  // 20 ----------------------------------------------------------------------------------------
+  await scenario(20, "320 px: the sheet shows both items; Ask works in it and its buttons leave it", async () => {
+    const narrow = await browser.newContext({ viewport: { width: 320, height: 700 } });
+    const np = await narrow.newPage();
+    try {
+      await openViewer(np);
+      await recordStatus(np);
+      check((await np.locator("aside[aria-label]").isVisible()) === false, "the column is not on screen");
+      const trigger = np.locator("button[aria-label='Table of contents and ask a question']");
+      await trigger.click();
+      const dialog = np.locator("[role=dialog]");
+      await dialog.waitFor({ state: "visible", timeout: 10_000 });
+      const sheetHeaders = dialog.locator("h2 > button");
+      const names = (await sheetHeaders.allInnerTexts()).map((t) => t.trim());
+      check(JSON.stringify(names) === JSON.stringify(["Table of contents", "Ask a question"]), `both items are in the sheet (${JSON.stringify(names)})`);
+      check(await dialog.getByRole("button", { name: /Download transcript/ }).isVisible(), "the download button is under them");
+      await shot(np, "sheet-default");
+      await np.locator("[role=dialog] button[aria-controls$='-ask-panel']").click();
+      await askForm(np).waitFor({ state: "visible", timeout: 30_000 });
+      await np.locator("form[aria-label^='Ask a question'] input").fill(QUESTION);
+      const reply = np.waitForResponse((r) => r.url().includes("/api/ask/"), { timeout: 60_000 });
+      await np.keyboard.press("Enter");
+      await reply;
+      await np.waitForSelector("article[aria-labelledby]", { timeout: 15_000 });
+      check(await activeIs(np, "article[aria-labelledby]"), "the answer takes focus in the sheet");
+      const overflow = await np.evaluate(() => ({
+        page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        sheet: (() => { const el = document.querySelector<HTMLElement>("[data-slot=sheet-content]"); return el ? el.scrollWidth - el.clientWidth : 0; })(),
+      }));
+      check(overflow.page <= 0 && overflow.sheet <= 0, `no sideways scrolling (${JSON.stringify(overflow)})`);
+      await shot(np, "sheet-answer");
+      // Show on page: the sheet gives way to the page, and focus lands on Back to answer.
+      await np.locator("button[data-ask-show-page='0']").click();
+      await np.waitForSelector("[data-source-overlay]", { timeout: 15_000 });
+      await np.waitForFunction(() => document.activeElement?.matches("[data-ask-back]"), null, { timeout: 5_000 }).catch(() => {});
+      // The sheet fades out for 200 ms before it leaves the page.
+      await dialog.waitFor({ state: "hidden", timeout: 3_000 }).catch(() => {});
+      check((await dialog.count()) === 0 || !(await dialog.isVisible()), "Show on page closed the sheet");
+      check(await activeIs(np, "[data-ask-back]"), "focus is on Back to answer");
+      await shot(np, "sheet-show-on-page");
+      // Back to answer: the sheet opens with Ask, and focus is on that passage's Show on page.
+      await np.locator("[data-ask-back]").click();
+      await dialog.waitFor({ state: "visible", timeout: 10_000 });
+      await np.waitForFunction(() => document.activeElement?.matches("button[data-ask-show-page='0']"), null, { timeout: 5_000 }).catch(() => {});
+      check(await activeIs(np, "button[data-ask-show-page='0']"), "Back to answer reopens the sheet and focuses Show on page");
+      // Show in transcript: the same, ending in the transcript.
+      await np.locator("button[data-ask-show-transcript='0']").click();
+      await np.waitForSelector("mark[data-ask], [data-ask-block]", { timeout: 15_000 });
+      await dialog.waitFor({ state: "hidden", timeout: 3_000 }).catch(() => {});
+      check(!(await dialog.isVisible().catch(() => false)), "Show in transcript closed the sheet");
+      check(await activeIs(np, "[data-node]"), "focus is on the passage");
+      // Alt+Shift+A with the sheet closed opens it with Ask and the box.
+      await np.keyboard.press("Alt+Shift+A");
+      await np.waitForFunction(() => document.activeElement?.matches("form[aria-label^='Ask a question'] input"), null, { timeout: 10_000 }).catch(() => {});
+      check(await activeIs(np, "form[aria-label^='Ask a question'] input"), "Alt+Shift+A opens the sheet and focuses the box");
+      // Escape clears, Escape collapses and focuses the header (inside the sheet).
+      await np.keyboard.press("Escape");
+      await np.keyboard.press("Escape");
+      await np.waitForTimeout(200);
+      check(await activeIs(np, "button[aria-controls$='-ask-panel']"), "Escape, Escape focuses the Ask header in the sheet");
+      check(!(await expanded(askHeader(np))), "and collapses it");
+      await np.keyboard.press("Escape");
+      await np.waitForTimeout(500);
+      check(!(await dialog.isVisible().catch(() => false)), "Escape on the header closes the sheet");
+      check(await activeIs(np, "button[aria-label='Table of contents and ask a question']"), "focus returns to the toolbar button");
+    } finally {
+      await narrow.close();
+    }
+  });
+
+  // 21 ----------------------------------------------------------------------------------------
+  await scenario(21, "A viewer with no askUrl (the dialog on /about) has no Ask item", async () => {
+    await page.goto(`${base}/about#reflow=${encodeURIComponent("/pdfs/resnet.pdf")}`, { waitUntil: "load" });
+    await page.waitForSelector("[role=dialog] [data-page] [data-transcript]", { timeout: 60_000 });
+    check((await page.locator("[role=dialog] aside[aria-label] h2 > button").count()) === 1, "one accordion item");
+    check((await page.locator("[role=dialog] aside[aria-label] h2 > button").innerText()).trim() === "Table of contents", "the table of contents");
+    check((await page.locator("[role=dialog] button[aria-controls$='-ask-panel']").count()) === 0, "no Ask item");
+    check((await page.locator("[role=dialog] aside[aria-label]").getAttribute("aria-label")) === "Table of contents", "the column is named for what it holds");
+    await page.keyboard.press("Alt+Shift+A");
+    await page.waitForTimeout(300);
+    check((await askForm(page).count()) === 0, "Alt+Shift+A does nothing");
+    await shot(page, "no-ask");
   });
 
   // 7 (last: it stops the fake) ---------------------------------------------------------------
