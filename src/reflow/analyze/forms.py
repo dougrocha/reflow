@@ -31,6 +31,7 @@ from reflow.model import BBox, Node, Role, Source
 ABOVE_GAP = 14.0  # a label above a field ends at most this far over it (points)
 LEFT_GAP = 36.0  # a label left of a field ends at most this far from it
 RIGHT_GAP = 24.0  # a checkbox's label starts at most this far right of it
+CHECK_LEFT_REACH = 160.0  # a scan-detected checkbox's label ends at most this far left of it (leader dots between)
 STACK_GAP = 3.0  # lines this close, left-aligned, are one label
 MAX_LABEL_LINES = 3
 GROUP_STEP = 14.0  # stacked checkboxes: the next one starts at most this far below
@@ -220,14 +221,22 @@ class _Planner:
         labels: dict[int, Claim] = {}
         for line in self.lines:
             parts = OPTION_MARKER.split(line.text)
-            if len(parts) <= 1 or any(not part.strip() for part in parts[1:]):
+            if len(parts) <= 1:
                 continue
+            # "□ Yes □ No" prints each label after its marker; a scan's "Yes □ No □" before it.
+            labels_first = all(part.strip() for part in parts[:-1]) and not parts[-1].strip()
+            if labels_first:
+                texts = parts[:-1]
+            elif any(not part.strip() for part in parts[1:]):
+                continue
+            else:
+                texts = parts[1:]
             row = [w for w in self.widgets if w.kind in ("checkbox", "radio")
                    and self._row(w, line)
                    and line.bbox[0] <= _centre(w.bbox)[0] <= line.bbox[2]]
-            if len(row) != len(parts) - 1:
+            if len(row) != len(texts) or labels_first and not any(w.detected for w in row):
                 continue
-            for widget, label in zip(sorted(row, key=lambda w: w.bbox[0]), parts[1:]):
+            for widget, label in zip(sorted(row, key=lambda w: w.bbox[0]), texts):
                 labels[widget.index] = Claim([line], "right", norm(label))
         return labels
 
@@ -333,9 +342,34 @@ class _Planner:
             return self.option_labels[w.index]
         cands = [l for l in self.lines if self._free(l) and self._row(w, l)
                  and -1 <= l.x0 - w.bbox[2] <= RIGHT_GAP]
-        if not cands:
-            return None
-        return Claim([min(cands, key=lambda l: l.x0)], "right")
+        if cands:
+            line = min(cands, key=lambda l: l.x0)
+            if w.detected is None or not self._belongs_to_next(w, line):
+                return Claim([line], "right")
+        return self._left_label(w) if w.detected is not None else None
+
+    def _belongs_to_next(self, w: Widget, line: Line) -> bool:
+        """The row prints its label first ("Finished this grade ... [ ] Did not finish ... [ ]"):
+        `w` has words on its left, and the line on its right is followed by another checkbox."""
+        return bool(self._left_candidates(w)) and any(
+            v is not w and v.kind in ("checkbox", "radio") and self._row(v, line)
+            and 0 <= v.bbox[0] - line.x1 <= LEFT_GAP for v in self.widgets)
+
+    def _left_candidates(self, w: Widget) -> list[Line]:
+        return [l for l in self.lines if self._free(l) and self._row(w, l)
+                and l.x1 <= w.bbox[0] + 1 and w.bbox[0] - l.x1 <= CHECK_LEFT_REACH
+                and sum(c.isalnum() for c in l.text) >= 2
+                and not any(v is not w and v.bbox[2] <= w.bbox[0] and v.bbox[2] > l.x1
+                            and v.bbox[1] < l.bottom and v.bbox[3] > l.top for v in self.widgets)]
+
+    def _left_label(self, w: Widget) -> Claim | None:
+        """A scan-detected checkbox with no label on its right takes the words on its row to its
+        left, which may end far from it: the leader dots between were read off the page by the
+        scan rules. A row of boxes (grades 1 to 8) names the later ones by the first one's
+        label and their place in the row, as `_run_label` does for text boxes."""
+        if cands := self._left_candidates(w):
+            return Claim([max(cands, key=lambda l: l.x1)], "left")
+        return self._run_label(w)
 
     def claim(self, w: Widget) -> Claim | None:
         if w.kind in ("checkbox", "radio"):
@@ -398,11 +432,16 @@ class _Planner:
     def _run_label(self, w: Widget) -> Claim | None:
         """The second and later boxes of one row of text boxes (month / day / year) are named
         by the row's caption and their place in it: "Fecha de nacimiento: 2/3". The caption is
-        read where it is printed, left of the first box; it stays in the page as text."""
-        if w.kind not in ("text", "combo"):
+        read where it is printed, left of the first box; it stays in the page as text. A row of
+        checkboxes is named the same way, from the label left of its first box."""
+        if w.kind not in ("text", "combo", "checkbox", "radio"):
             return None
+        boxes = w.kind in ("checkbox", "radio")
+        if boxes and w.detected is None:   # only for the boxes the scan rules drew
+            return None
+        kinds = ("checkbox", "radio") if boxes else ("text", "combo")
         cell = self.place[w.index]
-        row = sorted((v for v in self.widgets if v.kind in ("text", "combo")
+        row = sorted((v for v in self.widgets if v.kind in kinds
                       and self.place[v.index] == cell
                       and abs(_centre(v.bbox)[1] - _centre(w.bbox)[1]) <= 3),
                      key=lambda v: v.bbox[0])
@@ -416,8 +455,9 @@ class _Planner:
         while last + 1 < len(row) and row[last + 1].bbox[0] - row[last].bbox[2] <= LEFT_GAP:
             last += 1
         head = row[first]
+        reach = CHECK_LEFT_REACH if boxes else LEFT_GAP * 2
         beside = [line for line in self.lines if not line.rotated and self._row(head, line)
-                  and line.x1 <= head.bbox[0] + 1 and head.bbox[0] - line.x1 <= LEFT_GAP * 2
+                  and line.x1 <= head.bbox[0] + 1 and head.bbox[0] - line.x1 <= reach
                   and any(c.isalpha() for c in line.text)
                   and _cell_at(self.tables, _centre(line.bbox)) == cell]
         if not beside:
