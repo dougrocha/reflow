@@ -487,7 +487,16 @@ def test_glyph_stems_and_bold_counters_make_no_fields():
         if i % 3 == 0:  # a "T": its bar on two stems is no box
             page.draw.rectangle([round((x - 2) * S), round(100 * S), round((x + 3.5) * S),
                                  round(101.5 * S)], fill=0)
-    for i in range(10):  # bold "o"s, set tight as in a word: counters smaller than any checkbox
+    for i in range(10):  # bold "o"s: counters smaller than any checkbox
+        x = 72 + 9 * i
+        page.draw.rectangle([round(x * S), round(130 * S), round((x + 5) * S), round(135 * S)],
+                            outline=0, width=3)
+    assert page.propose() == []
+
+
+def test_bold_counters_set_tight_as_in_a_word_make_no_fields():
+    page = Page()
+    for i in range(10):   # the same bold "o"s a point apart
         x = 72 + 6 * i
         page.draw.rectangle([round(x * S), round(130 * S), round((x + 5) * S), round(135 * S)],
                             outline=0, width=3)
