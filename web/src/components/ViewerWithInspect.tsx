@@ -8,8 +8,10 @@ import { WorkspaceHeader } from "@/components/app/workspace-header";
 import { inspectUrl, viewerUrl } from "@/lib/review";
 
 // The /view page: the workspace header (whose view switch follows the page being read) and the viewer.
-export function ViewerWithInspect({ slug, title, base, initialPage }: {
+export function ViewerWithInspect({ slug, title, base, initialPage, askReady }: {
   slug: string; title: string; base: string; initialPage?: number;
+  /** The document can answer questions (askReady on the server): the viewer then gets the Ask button. */
+  askReady?: boolean;
 }) {
   const [current, setCurrent] = useState(initialPage ?? 1);
   useEffect(() => {
@@ -30,7 +32,8 @@ export function ViewerWithInspect({ slug, title, base, initialPage }: {
       />
       <main id="main" tabIndex={-1} className="flex min-h-0 flex-1 flex-col focus:outline-none">
         <DocumentViewer base={base} documentTitle={title} initialPage={initialPage} onPageChange={setCurrent}
-                        pageSourceUrl={(page) => `/api/source/${slug}/${page}`} />
+                        pageSourceUrl={(page) => `/api/source/${slug}/${page}`}
+                        askUrl={askReady ? `/api/ask/${slug}` : undefined} />
       </main>
     </>
   );

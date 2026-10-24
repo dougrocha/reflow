@@ -2,17 +2,21 @@
 
 import { lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
-import { ArrowLeft, BookOpenText, Download, FileText, Keyboard, ListTree, Printer, RotateCw, X } from "lucide-react";
+import { ArrowLeft, BookOpenText, ChevronLeft, ChevronRight, Download, FileText, Keyboard, ListTree, Printer, RotateCw, X } from "lucide-react";
 import { chunkFor, pageImageSet, resolve, type ManifestPage, type TocEntry } from "../core";
 import { useReflowDocument, type ChunkState, type ViewMode } from "./useReflowDocument";
 import { Button, buttonVariants } from "@/components/ui/native-button";
 import { INPUT_CLASS } from "@/components/ui/input-class";
 import { pageText, parsePage } from "@/lib/pages";
+import type { AnswerResult, Evidence } from "@/lib/ask-contract";
 import { boxPercent, sectionRegion, type PageSource, type SourceRegion } from "@/lib/source-region";
 import { CARD_CLASS as CARD, TRANSCRIPT_CLASS as TRANSCRIPT } from "./transcript-style";
 import { ViewModeToggle } from "./ViewModeToggle";
 import { useFind } from "./useFind";
 import { clearMarks, markMatch } from "./find";
+import { clearAskMarks, markQuote } from "./ask-highlight";
+import { highlightedInTranscript, shownOnPage } from "./ask-copy";
+import type { AskFocusRequest } from "./AskBar";
 import { shortcutFor } from "./shortcuts";
 import { record, restore, type TypedValues } from "./form-values";
 
@@ -27,8 +31,12 @@ const ErrorState = lazy(() => import("@/components/app/error-state").then((m) =>
 const ContentsSheet = lazy(() => import("./ContentsSheet").then((m) => ({ default: m.ContentsSheet })));
 const ShortcutsDialog = lazy(() => import("./ShortcutsDialog").then((m) => ({ default: m.ShortcutsDialog })));
 const FindBar = lazy(() => import("./FindBar").then((m) => ({ default: m.FindBar })));
+// "Ask this document": the question state, the button, the band and the answer panel, in one
+// lazily loaded piece, so a viewer that never asks carries none of it.
+const AskController = lazy(() => import("./AskBar").then((m) => ({ default: m.AskController })));
 // Holds the field's place while its code arrives, so the toolbar does not shift.
 const FIND_PLACEHOLDER = <div aria-hidden="true" className="hidden h-8 sm:block sm:w-48" />;
+const ASK_PLACEHOLDER = <div aria-hidden="true" className="size-9 sm:h-9 sm:w-16" />;
 
 type Props = {
   /** URL of a reflow output directory, e.g. "/docs/resnet/". */
@@ -48,10 +56,19 @@ type Props = {
    * heading above it on its page gets a "Show on page" button. Without it the buttons are left out.
    */
   pageSourceUrl?: (page: number) => string;
+  /**
+   * POST endpoint of "Ask this document" (/api/ask/<slug>). Given only for a document that can
+   * answer (askReady); without it, or without a manifest version, the viewer has no Ask button.
+   */
+  askUrl?: string;
 };
 
-/** A section shown on its page image: the heading it came from and its region, if known. */
-type SourceView = { page: number; nodeId: string; text: string; region: SourceRegion | null };
+/** A place shown on its page image: the heading it came from, or an answer's passage, and its region if known. */
+type SourceItem = { page: number; nodeId: string; text: string; region: SourceRegion | null };
+/** What is outlined on the page images. A heading's "Show on page" is origin "heading" with one item. */
+type ShownSources = { origin: "heading" | "ask"; items: SourceItem[]; active: number };
+/** An answer's passage to mark in the transcript. `n` makes each request new. */
+type TranscriptMark = { n: number; page: number; node: string; quote: string; section: string };
 /** What the next view switch should do besides keeping the page. */
 type SwitchIntent = { say?: string; focusBack?: boolean; focusHeading?: boolean };
 
@@ -110,7 +127,7 @@ function estimateCardHeight(page: ManifestPage, mode: ViewMode, contentWidth: nu
   return Math.max(m.minPx, Math.round(px));
 }
 
-export function DocumentViewer({ base, onClose, titleId, documentTitle, initialPage, onPageChange, pageSourceUrl }: Props) {
+export function DocumentViewer({ base, onClose, titleId, documentTitle, initialPage, onPageChange, pageSourceUrl, askUrl }: Props) {
   const doc = useReflowDocument(base);
   const { manifest, error, pages, chunkStates, ensurePage, retryChunk, readChunk, loadAll, mode, setMode } = doc;
   const fallbackId = useId();
@@ -151,7 +168,13 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
   const [findOpen, setFindOpen] = useState(false);
   const [findFocus, setFindFocus] = useState(0);
   const findInputRef = useRef<HTMLInputElement>(null);
-  const [source, setSource] = useState<SourceView | null>(null);
+  const [shown, setShown] = useState<ShownSources | null>(null);
+  const [transcriptMark, setTranscriptMark] = useState<TranscriptMark | null>(null);
+  const [answer, setAnswer] = useState<AnswerResult | null>(null);
+  const [bandHost, setBandHost] = useState<HTMLDivElement | null>(null);
+  const [boxRequest, setBoxRequest] = useState(0);
+  const [answerRequest, setAnswerRequest] = useState<AskFocusRequest>({ n: 0, evidence: null });
+  const markDone = useRef(0);
   const intent = useRef<SwitchIntent | null>(null);
   const sourceCache = useRef(new Map<number, Promise<PageSource | null>>());
   const asideRef = useRef<HTMLElement>(null);
@@ -250,7 +273,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
     const intended = intent.current;
     intent.current = null;
     // Coming back from a section shown on its page: return to that page and its heading.
-    const back = mode === "transcript" ? source : null;
+    const back = mode === "transcript" && shown?.origin === "heading" ? shown.items[0] : null;
     const page = back ? back.page : currentRef.current;
     const label = root?.querySelector<HTMLElement>(`[data-page="${page}"] [data-page-label]`);
     if (!root || !label) return;
@@ -260,15 +283,17 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
     label.scrollIntoView({ block: "start" });
     ensurePage(page).catch(() => {});
     const view = mode === "original" ? "Original pages" : "Accessible transcript";
-    if (mode === "original" && source) {
-      root.querySelector<HTMLElement>("[data-source-overlay]")?.scrollIntoView({ block: "center" });
-      if (intended?.focusBack) root.querySelector<HTMLElement>("[data-source-back]")?.focus({ preventScroll: true });
+    if (mode === "original" && shown) {
+      root.querySelector<HTMLElement>("[data-source-overlay][data-active]")?.scrollIntoView({ block: "center" });
+      if (intended?.focusBack) root.querySelector<HTMLElement>(shown.origin === "ask" ? "[data-ask-back]" : "[data-source-back]")?.focus({ preventScroll: true });
       say(intended?.say ?? `${view}, page ${page}.`);
       return;
     }
+    // A switch to the transcript by hand leaves an answer's panel as it is; its outlines go.
+    if (mode === "transcript" && shown?.origin === "ask") setShown(null);
     if (back) {
       const heading = root.querySelector<HTMLElement>(`[data-page="${back.page}"] [data-node="${CSS.escape(back.nodeId)}"]`);
-      setSource(null);
+      setShown(null);
       if (heading) {
         heading.scrollIntoView({ block: "start" });
         markJump(heading);
@@ -281,7 +306,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
       }
     }
     say(`${view}, page ${page}.`);
-  }, [mode, source, ensurePage, say, markJump]);
+  }, [mode, shown, ensurePage, say, markJump]);
 
   const goTo = useCallback(async (page: number, anchor?: string, label?: string) => {
     // A TOC entry with a bad page number (NaN, 1.5) is not a jump, so it starts no status.
@@ -335,7 +360,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
       region = layout ? sectionRegion(layout, nodeId) : null;
     } catch { /* the page shows without an outline */ }
     // Committed before the view switches, so the switch finds the overlay in place.
-    flushSync(() => setSource({ page, nodeId, text, region }));
+    flushSync(() => setShown({ origin: "heading", items: [{ page, nodeId, text, region }], active: 0 }));
     currentRef.current = page;
     intent.current = {
       focusBack: true,
@@ -350,6 +375,120 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
     intent.current = { focusHeading: true };
     setMode("transcript");
   }, [setMode]);
+
+  // ---- Ask this document: the highlights. The controller (AskBar.tsx) owns the question and the panel.
+
+  const sectionOf = (e: Evidence) => e.section.split(" > ").pop()?.trim() ?? "";
+  const labelOf = useCallback((page: number) => pageText(page, manifest?.pages[page - 1]?.label), [manifest]);
+
+  // Scroll to the active outline and move focus to the bar's "Back to answer". When the original
+  // pages already show, no view switch runs the layout effect, so it is done here.
+  const revealShown = useCallback((page: number, spoken: string) => {
+    requestAnimationFrame(() => {
+      const root = scroller.current;
+      if (!root) return;
+      root.querySelector<HTMLElement>(`[data-page="${page}"] [data-page-label]`)?.scrollIntoView({ block: "start" });
+      root.querySelector<HTMLElement>("[data-source-overlay][data-active]")?.scrollIntoView({ block: "center" });
+      root.querySelector<HTMLElement>("[data-ask-back]")?.focus({ preventScroll: true });
+      say(spoken);
+    });
+  }, [say]);
+
+  const showEvidenceOnPage = useCallback((result: AnswerResult, i: number) => {
+    const ev = result.evidence[i];
+    const items: SourceItem[] = result.evidence.map((e) => ({ page: e.page, nodeId: e.node, text: e.quote, region: e.region }));
+    const spoken = shownOnPage(labelOf(ev.page), sectionOf(ev));
+    flushSync(() => { setShown({ origin: "ask", items, active: i }); setTranscriptMark(null); });
+    pinned.current = ev.page;
+    currentRef.current = ev.page;
+    if (mode === "original") {
+      setCurrent(ev.page);
+      revealShown(ev.page, spoken);
+    } else {
+      intent.current = { focusBack: true, say: spoken };
+      setMode("original");
+    }
+  }, [mode, setMode, revealShown, labelOf]);
+
+  // Previous and next passage in the bar. The bar moves to the page of the new active outline, so
+  // focus goes to the same button there (or the other one at either end).
+  const stepEvidence = useCallback((delta: number) => {
+    if (!shown || shown.origin !== "ask") return;
+    const next = shown.active + delta;
+    if (next < 0 || next >= shown.items.length) return;
+    const item = shown.items[next];
+    flushSync(() => setShown({ ...shown, active: next }));
+    pinned.current = item.page;
+    currentRef.current = item.page;
+    setCurrent(item.page);
+    requestAnimationFrame(() => {
+      const root = scroller.current;
+      if (!root) return;
+      root.querySelector<HTMLElement>(`[data-page="${item.page}"] [data-page-label]`)?.scrollIntoView({ block: "start" });
+      root.querySelector<HTMLElement>("[data-source-overlay][data-active]")?.scrollIntoView({ block: "center" });
+      const want = delta > 0 ? "next" : "prev";
+      const other = delta > 0 ? "prev" : "next";
+      const pick = root.querySelector<HTMLButtonElement>(`[data-ask-step="${want}"]:not(:disabled)`)
+        ?? root.querySelector<HTMLButtonElement>(`[data-ask-step="${other}"]:not(:disabled)`);
+      pick?.focus({ preventScroll: true });
+    });
+    const ev = answer?.evidence[next];
+    say(shownOnPage(labelOf(item.page), ev ? sectionOf(ev) : ""));
+  }, [shown, answer, say, labelOf]);
+
+  const showEvidenceInTranscript = useCallback((result: AnswerResult, i: number) => {
+    const ev = result.evidence[i];
+    setShown(null);
+    setTranscriptMark((m) => ({ n: (m?.n ?? 0) + 1, page: ev.page, node: ev.node, quote: ev.quote, section: ev.section }));
+    ensurePage(ev.page).catch(() => {});
+    if (mode !== "transcript") setMode("transcript");
+  }, [mode, setMode, ensurePage]);
+
+  // Alt+Shift+R and "Back to answer": the band opens and focus goes to the answer, or, from "Back
+  // to answer", to the "Show on page" button of the passage that was shown.
+  const returnToAnswer = useCallback((evidence: number | null = null) => {
+    setAnswerRequest((r) => ({ n: r.n + 1, evidence }));
+  }, []);
+
+  // The controller reports each answer, and none when it is cleared or a new question starts: the
+  // old outlines and marks go.
+  const onAnswer = useCallback((next: AnswerResult | null) => {
+    setAnswer(next);
+    setShown((s) => (s?.origin === "ask" ? null : s));
+    setTranscriptMark(null);
+    const root = scroller.current;
+    if (root) clearAskMarks(root);
+  }, []);
+
+  // The passage in the transcript: mark the quote (or outline its block when the DOM splits it),
+  // scroll to it and focus the block, so reading goes on from the cited place. Waits for the
+  // page's HTML; acts once per request.
+  const markPage = transcriptMark?.page;
+  const markHtml = markPage ? pages[markPage] : undefined;
+  useEffect(() => {
+    const root = scroller.current;
+    const m = transcriptMark;
+    if (!root || !m || mode !== "transcript" || markDone.current === m.n) return;
+    if (markHtml === undefined) { ensurePage(m.page).catch(() => {}); return; }
+    const card = root.querySelector<HTMLElement>(`[data-page="${m.page}"] [data-transcript]`);
+    const block = card?.querySelector<HTMLElement>(`[data-node="${CSS.escape(m.node)}"]`);
+    if (!card || !block) return;
+    markDone.current = m.n;
+    clearAskMarks(root);
+    const mark = markQuote(block, m.quote);
+    if (!mark) block.setAttribute("data-ask-block", "");
+    for (let d = block.closest("details"); d; d = d.parentElement?.closest("details") ?? null) d.open = true;
+    pinned.current = m.page;
+    currentRef.current = m.page;
+    setCurrent(m.page);
+    (mark ?? block).scrollIntoView({ block: "center" });
+    if (!block.hasAttribute("tabindex")) block.setAttribute("tabindex", "-1");
+    block.focus({ preventScroll: true });
+    say(highlightedInTranscript(labelOf(m.page), m.section.split(" > ").pop()?.trim() ?? ""));
+  }, [transcriptMark, markHtml, mode, ensurePage, say, labelOf]);
+
+  const askEnabled = !!askUrl && !!manifest?.version;
+  const canShowOnPage = useCallback((page: number) => !!manifest?.pages[page - 1]?.image, [manifest]);
 
   // Find in the whole transcript (useFind reads every chunk's text, not into the page).
   const getStartPage = useCallback(() => currentRef.current, []);
@@ -582,6 +721,12 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
           setFindOpen(true);
           setFindFocus((n) => n + 1);
           break;
+        case "ask":
+          if (askEnabled) setBoxRequest((n) => n + 1);
+          break;
+        case "answer":
+          if (askEnabled) returnToAnswer();
+          break;
         case "help":
           openHelp();
           break;
@@ -589,7 +734,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [manifest, helpOpen, contentsOpen, mode, current, outline, goTo, say, setMode, openContents, openHelp]);
+  }, [manifest, helpOpen, contentsOpen, mode, current, outline, goTo, say, setMode, openContents, openHelp, askEnabled, returnToAnswer]);
 
   if (error) {
     return (
@@ -686,12 +831,23 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
                      open={findOpen} onOpenChange={setFindOpen} inputRef={findInputRef} />
           </Suspense>
         ) : FIND_PLACEHOLDER}
+        {askEnabled && hydrated && askUrl && manifest?.version ? (
+          <Suspense fallback={ASK_PLACEHOLDER}>
+            <AskController url={askUrl} version={manifest.version} say={say} pageLabel={labelOf}
+                           lang={manifest.lang} dir={manifest.dir} canShowOnPage={canShowOnPage}
+                           bandHost={bandHost} boxRequest={boxRequest} answerRequest={answerRequest}
+                           active={shown?.origin === "ask" ? shown.active : null}
+                           onAnswer={onAnswer} onShowOnPage={showEvidenceOnPage} onShowInTranscript={showEvidenceInTranscript} />
+          </Suspense>
+        ) : null}
         <Button type="button" variant="outline" size="icon-lg" className="ml-auto"
                 aria-label="Keyboard shortcuts" aria-keyshortcuts="Alt+Shift+K" aria-haspopup="dialog"
                 onClick={openHelp}>
           <Keyboard aria-hidden="true" />
         </Button>
       </div>
+      {/* The Ask band opens here, right under the toolbar and before the pages. */}
+      <div ref={setBandHost} />
       {helpMounted ? <Suspense fallback={null}><ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} /></Suspense> : null}
 
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] lg:grid-cols-[18rem_minmax(0,1fr)]">
@@ -720,8 +876,9 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
                         canShowSource={!!pageSourceUrl}
                         onShowSource={showSource}
                         onGoToPage={goTo}
-                        source={source?.page === p.number ? source : null}
-                        typed={typed} onBack={backToTranscript} />
+                        shown={shown?.items.some((it) => it.page === p.number) ? shown : null}
+                        typed={typed} onBack={backToTranscript}
+                        onBackToAnswer={returnToAnswer} onStep={stepEvidence} />
             );
           })}
         </div>
@@ -896,7 +1053,7 @@ function PageError({ height, label, first, onRetry }: { height: number; label: s
   );
 }
 
-const PageCard = memo(function PageCard({ page, base, version, imageWidths, mode, lang, dir, html, count, contentWidth, chunkState, chunkHref, chunkFirst, onRetry, canShowSource, onShowSource, onGoToPage, source, typed, onBack }: {
+const PageCard = memo(function PageCard({ page, base, version, imageWidths, mode, lang, dir, html, count, contentWidth, chunkState, chunkHref, chunkFirst, onRetry, canShowSource, onShowSource, onGoToPage, shown, typed, onBack, onBackToAnswer, onStep }: {
   page: ManifestPage; base: string;
   /** The manifest's document digest: page image URLs carry it (see core.resolve). */
   version: string | undefined;
@@ -919,15 +1076,20 @@ const PageCard = memo(function PageCard({ page, base, version, imageWidths, mode
   onGoToPage: (page: number) => void;
   /** What the reader has typed (see form-values.ts), put back when the card is mounted again. */
   typed: TypedValues;
-  /** The section being shown on this page's image, if any. */
-  source: SourceView | null;
+  /** What is outlined on the page images, when this page holds some of it. */
+  shown: ShownSources | null;
   onBack: () => void;
+  /** "Back to answer", with the passage being shown. */
+  onBackToAnswer: (evidence: number) => void;
+  /** Previous (-1) and next (+1) passage of an answer. */
+  onStep: (delta: number) => void;
 }) {
   const ratio = `${page.width} / ${page.height}`;
   const estimate = estimateCardHeight(page, mode, contentWidth);
   const label = pageText(page.number, page.label);
   const body = useRef<HTMLDivElement>(null);
   const showButtons = canShowSource && !!page.image;
+  const activeItem = shown && shown.items[shown.active]?.page === page.number ? shown.items[shown.active] : null;
 
   // A "Show on page" button after each heading with no higher-level heading above it on the
   // page, added to the transcript HTML once it is mounted. A button under every subheading is
@@ -1000,16 +1162,36 @@ const PageCard = memo(function PageCard({ page, base, version, imageWidths, mode
       </p>
       {mode === "original" ? (
         <>
-          {source ? (
+          {shown && activeItem ? (
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2">
               <p className="min-w-0 type-small">
-                {source.region ? "Outlined on the page: " : "Outline not available for "}
-                <span className="font-medium">{source.text}</span>
+                {shown.items.length > 1 ? <span className="me-1 text-muted-foreground">Passage {shown.active + 1} of {shown.items.length}.</span> : null}
+                {activeItem.region ? "Outlined on the page: " : "Outline not available for "}
+                <span className="font-medium">{shown.origin === "ask" ? <q lang={lang} dir={dir}>{activeItem.text}</q> : activeItem.text}</span>
               </p>
-              <Button type="button" variant="outline" data-source-back onClick={onBack}>
-                <ArrowLeft aria-hidden="true" />
-                Back to transcript
-              </Button>
+              {shown.origin === "heading" ? (
+                <Button type="button" variant="outline" data-source-back onClick={onBack}>
+                  <ArrowLeft aria-hidden="true" />
+                  Back to transcript
+                </Button>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  {shown.items.length > 1 ? (
+                    <>
+                      <Button type="button" variant="outline" size="icon" data-ask-step="prev" disabled={shown.active === 0} onClick={() => onStep(-1)}>
+                        <ChevronLeft aria-hidden="true" /><span className="sr-only">Previous passage</span>
+                      </Button>
+                      <Button type="button" variant="outline" size="icon" data-ask-step="next" disabled={shown.active === shown.items.length - 1} onClick={() => onStep(1)}>
+                        <ChevronRight aria-hidden="true" /><span className="sr-only">Next passage</span>
+                      </Button>
+                    </>
+                  ) : null}
+                  <Button type="button" variant="outline" data-ask-back onClick={() => onBackToAnswer(shown.active)}>
+                    <ArrowLeft aria-hidden="true" />
+                    Back to answer
+                  </Button>
+                </div>
+              )}
             </div>
           ) : null}
           {page.image ? (
@@ -1020,13 +1202,13 @@ const PageCard = memo(function PageCard({ page, base, version, imageWidths, mode
                    style={{ aspectRatio: ratio }}
                    width={page.width} height={page.height} loading="lazy" decoding="async"
                    alt={`Image of original page ${label}. Switch to the accessible transcript view to read its text.`} />
-              {source?.region ? (
+              {shown?.items.map((it, i) => it.page === page.number && it.region ? (
                 // Decoration: the section's text is in the transcript, so nothing here is read out.
                 // A dark line with a white halo reads on any page, and the tint adds a second cue.
-                <div aria-hidden="true" data-source-overlay
-                     className="pointer-events-none absolute rounded-[3px] border-[3px] border-solid border-[#111827] bg-[#facc15]/20 outline-2 outline-white"
-                     style={boxPercent(source.region.bbox, source.region.width, source.region.height)} />
-              ) : null}
+                <div key={i} aria-hidden="true" data-source-overlay data-active={i === shown.active ? "" : undefined}
+                     className="pointer-events-none absolute rounded-[3px] border-[3px] border-solid border-[#111827] bg-[#facc15]/20 outline-2 outline-white forced-colors:border-[Highlight]"
+                     style={boxPercent(it.region.bbox, it.region.width, it.region.height)} />
+              ) : null)}
             </div>
           ) : <p className={`m-0 p-6 text-muted-foreground italic ${CARD}`}>No image of this page.</p>}
         </>
