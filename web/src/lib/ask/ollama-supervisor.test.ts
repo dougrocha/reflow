@@ -98,7 +98,7 @@ function rig(o: { external?: boolean; hasBinary?: boolean; bootMs?: number | nul
     await flush();
   }
   const state: SupervisorState = { active: 0, hooked: false };
-  const make = (idleMs = 10 * MIN) =>
+  const make = (idleMs?: number) =>
     new OllamaSupervisor({ io, log: (l) => log.push(l), defaultHost: DEFAULT_HOST, idleMs, state });
   return { io, up, children, probes, shutdown, log, advance, state, make };
 }
@@ -431,5 +431,119 @@ describe("with the ollama provider", () => {
     expect(err).toBeInstanceOf(ProviderUnavailable);
     expect(err.why).toBe("model-offline");
     expect(err.operatorMessage).toContain("ollama pull gemma4:e4b");
+  });
+});
+
+describe("started at boot (begin)", () => {
+  const forEnv = (r: ReturnType<typeof rig>, env: Record<string, string>) =>
+    ollamaSupervisorFor(OLLAMA, { NODE_ENV: "development", ...env }, (l) => r.log.push(l), r.io, r.state)!;
+
+  test("spawns before any question, without waiting for the server to answer", async () => {
+    const r = rig({ bootMs: 5_000 });
+    const s = forEnv(r, {});
+    expect(s.begin()).toBeUndefined();
+    await r.advance(10);
+    expect(r.children).toHaveLength(1);
+    expect(r.state.host).toBeUndefined();
+    expect(r.log).toEqual([]);
+    await r.advance(6_000);
+    expect(r.state.host).toBe("http://127.0.0.1:41000");
+    expect(r.log).toHaveLength(1);
+    expect(r.log[0]).toMatch(/^started Ollama pid 100 on 127\.0\.0\.1:41000/);
+  });
+
+  test("logs which server it is using when one answers on 11434, and spawns nothing", async () => {
+    const r = rig({ external: true });
+    forEnv(r, {}).begin();
+    await r.advance(10);
+    expect(r.log).toEqual([`using Ollama at ${DEFAULT_HOST}`]);
+    expect(r.children).toHaveLength(0);
+  });
+
+  test("a question that arrives during the boot start shares it", async () => {
+    const r = rig({ bootMs: 3_000 });
+    const boot = forEnv(r, {});
+    boot.begin();
+    await r.advance(500);
+    // The module reloads, or the route's own supervisor, meanwhile.
+    const asked = hostOf(forEnv(r, {}));
+    expect(await settle(r, asked)).toEqual({ status: "fulfilled", value: "http://127.0.0.1:41000" });
+    expect(r.children).toHaveLength(1);
+    expect(r.log).toHaveLength(1);
+  });
+
+  test("a question after the boot start reuses the child", async () => {
+    const r = rig({ bootMs: 500 });
+    forEnv(r, {}).begin();
+    await r.advance(2_000);
+    expect(await hostOf(forEnv(r, {}))).toBe("http://127.0.0.1:41000");
+    expect(r.children).toHaveLength(1);
+  });
+
+  test("a boot start that fails is logged, never thrown, and the next question tries again", async () => {
+    const r = rig({ hasBinary: false });
+    forEnv(r, {}).begin();
+    await r.advance(10);
+    expect(r.log.join("\n")).toContain("could not start Ollama");
+    expect(r.log.join("\n")).toContain("not on PATH");
+    r.io.onPath = () => true;
+    r.io.spawn = ((spawn) => (bind: string) => (r.up.add(`http://${bind}`), spawn(bind)))(r.io.spawn);
+    expect(await settle(r, hostOf(forEnv(r, {})))).toEqual({ status: "fulfilled", value: "http://127.0.0.1:41000" });
+  });
+
+  test("a child that died is restarted by the next question, not at once", async () => {
+    const r = rig({ bootMs: 500 });
+    const s = forEnv(r, {});
+    s.begin();
+    await r.advance(2_000);
+    r.children[0].die(1, null);
+    await r.advance(60_000);
+    expect(r.children).toHaveLength(1);
+    expect(await settle(r, hostOf(s))).toEqual({ status: "fulfilled", value: "http://127.0.0.1:41001" });
+  });
+
+  test("with no idle setting the child runs until the process exits", async () => {
+    const r = rig({ bootMs: 500 });
+    const s = forEnv(r, {});
+    s.begin();
+    await r.advance(2_000);
+    await hostOf(s);
+    await r.advance(24 * 60 * MIN);
+    expect(r.children[0].signals).toEqual([]);
+    expect(r.state.child).toBeDefined();
+  });
+
+  test("unset, empty, zero and non-numeric REFLOW_ASK_OLLAMA_IDLE_MINUTES never stop it", async () => {
+    for (const value of ["", "0", "-3", "soon"]) {
+      const r = rig({ bootMs: 500 });
+      const s = forEnv(r, { REFLOW_ASK_OLLAMA_IDLE_MINUTES: value });
+      s.begin();
+      await r.advance(2_000);
+      await r.advance(60 * MIN);
+      expect(r.children[0].signals).toEqual([]);
+    }
+  });
+
+  test("REFLOW_ASK_OLLAMA_IDLE_MINUTES opts in to the idle stop, from the boot start on", async () => {
+    const r = rig({ bootMs: 500 });
+    const s = forEnv(r, { REFLOW_ASK_OLLAMA_IDLE_MINUTES: "2" });
+    s.begin();
+    await r.advance(2_000);
+    await r.advance(MIN);
+    expect(r.children[0].signals).toEqual([]);
+    await r.advance(MIN);
+    expect(r.children[0].signals).toEqual(["SIGTERM"]);
+    // and the next question starts it again
+    expect(await settle(r, hostOf(s))).toEqual({ status: "fulfilled", value: "http://127.0.0.1:41001" });
+  });
+
+  test("nothing starts when it is off: production, REFLOW_ASK_OLLAMA=off, OLLAMA_HOST", () => {
+    const r = rig();
+    const env = (e: Record<string, string | undefined>) =>
+      ollamaSupervisorFor(OLLAMA, e, () => {}, r.io, r.state);
+    expect(env({ NODE_ENV: "production" })).toBeNull();
+    expect(env({ NODE_ENV: "development", REFLOW_ASK_OLLAMA: "off" })).toBeNull();
+    expect(env({ NODE_ENV: "development", OLLAMA_HOST: "127.0.0.1:11969" })).toBeNull();
+    expect(r.children).toHaveLength(0);
   });
 });

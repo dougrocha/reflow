@@ -40,12 +40,21 @@ export const QUEUE_WAIT_MS = 130_000;
 
 let shared: AskDeps | undefined;
 
+const log = (line: string) => console.error(`[ask] ${line}`);
+
+/** Called once when the server boots (src/instrumentation.ts). In development, or with
+ *  REFLOW_ASK_OLLAMA=auto, starts Ollama (or finds the one that is running) without waiting for it,
+ *  so it is up before the first question. Does nothing otherwise. */
+export function startAskOllama(): void {
+  const config = readAskConfig();
+  if (config.ok) ollamaSupervisorFor(config.config, process.env, log)?.begin();
+}
+
 /** The process-wide deps: loadCorpus, createProvider(readAskConfig()), Gate {concurrent 1,
  *  waiting 2, perMinute 20}, module-level cache and inflight maps, console.error. Built once.
- *  In development, an ollama provider is wrapped by the on-demand supervisor (ollama-supervisor.ts). */
+ *  In development, an ollama provider is wrapped by the supervisor (ollama-supervisor.ts), which starts it again if it has gone. */
 export function defaultDeps(): AskDeps {
   if (shared) return shared;
-  const log = (line: string) => console.error(`[ask] ${line}`);
   let provider: ReturnType<AskDeps["provider"]> | undefined;
   shared = {
     corpus: loadCorpus,

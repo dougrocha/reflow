@@ -1,5 +1,6 @@
-// Development convenience: start a local Ollama when the first question needs it, stop it when it
-// has been idle. Used by ask.ts alone, only for the ollama provider, only in development.
+// Development convenience: start a local Ollama when the dev server boots (instrumentation.ts), and
+// again when a question finds it gone; optionally stop it after a time unused. Used by ask.ts
+// alone, only for the ollama provider, only in development.
 
 import { spawn } from "node:child_process";
 import { accessSync, constants } from "node:fs";
@@ -52,7 +53,6 @@ const POLL_MS = 250;
 const PROBE_MS = 1_000;
 const KILL_GRACE_MS = 5_000;
 const OUTPUT_LINES = 20;
-const DEFAULT_IDLE_MINUTES = 10;
 
 /** On when NODE_ENV is development or REFLOW_ASK_OLLAMA=auto; REFLOW_ASK_OLLAMA=off turns it off. */
 export function ollamaOnDemand(env: Record<string, string | undefined>): boolean {
@@ -61,9 +61,11 @@ export function ollamaOnDemand(env: Record<string, string | undefined>): boolean
   return mode === "auto" || env.NODE_ENV === "development";
 }
 
-function idleMinutes(raw: string | undefined): number {
-  const n = Number((raw ?? "").trim());
-  return (raw ?? "").trim() !== "" && Number.isFinite(n) && n > 0 ? n : DEFAULT_IDLE_MINUTES;
+/** REFLOW_ASK_OLLAMA_IDLE_MINUTES as milliseconds; unset or not a positive number: never stop. */
+function idleMs(raw: string | undefined): number | undefined {
+  const text = (raw ?? "").trim();
+  const n = Number(text);
+  return text !== "" && Number.isFinite(n) && n > 0 ? n * 60_000 : undefined;
 }
 
 const newState = (): SupervisorState => ({ active: 0, hooked: false });
@@ -84,7 +86,8 @@ export class OllamaSupervisor {
       log: (line: string) => void;
       /** Where a server that is already running is looked for (localhost:11434). */
       defaultHost: string;
-      idleMs: number;
+      /** Stop the child after this long with no call; undefined: it runs until the process exits. */
+      idleMs: number | undefined;
       state: SupervisorState;
     },
   ) {}
@@ -103,6 +106,18 @@ export class OllamaSupervisor {
       s.active--;
       this.rearm();
     }
+  }
+
+  /** Starts, or finds, the server now, without waiting for it, and logs which one it is. Never
+   *  throws; a failure is logged and the next question tries again. */
+  begin(): void {
+    const s = this.o.state;
+    this.ready().then(
+      (host) => {
+        if (!s.child || s.host !== host) this.o.log(`using Ollama at ${host}`);
+      },
+      (err) => this.o.log(`could not start Ollama: ${err instanceof ProviderUnavailable ? err.operatorMessage : String(err)}`),
+    );
   }
 
   /** Stops the child now, if there is one. Only its own PID is signalled. */
@@ -165,7 +180,6 @@ export class OllamaSupervisor {
         this.forget(child);
       }
     });
-    log(`starting ollama serve on ${bind} (pid ${child.proc.pid})`);
 
     const began = io.now();
     let why: string | undefined;
@@ -187,7 +201,7 @@ export class OllamaSupervisor {
       throw new ProviderUnavailable("model-offline", `Could not start Ollama: ${why}. Run \`ollama serve\` yourself, or set OLLAMA_HOST.`);
     }
     s.host = host;
-    log(`ollama serve is answering on ${host} after ${io.now() - began} ms`);
+    log(`started Ollama pid ${child.proc.pid} on ${bind} (answering after ${io.now() - began} ms)`);
     this.rearm();
     return host;
   }
@@ -207,13 +221,14 @@ export class OllamaSupervisor {
     const s = this.o.state;
     s.idle?.cancel();
     s.idle = undefined;
-    if (!s.child || !s.host || s.active > 0) return;
+    if (this.o.idleMs === undefined || !s.child || !s.host || s.active > 0) return;
+    const after = this.o.idleMs;
     s.idle = this.o.io.setTimer(() => {
       s.idle = undefined;
       if (!s.child || s.active > 0) return;
-      this.o.log(`ollama serve (pid ${s.child.proc.pid}) was idle for ${this.o.idleMs / 60_000} min; stopping it`);
+      this.o.log(`ollama serve (pid ${s.child.proc.pid}) was idle for ${after / 60_000} min; stopping it`);
       this.stopChild(s.child);
-    }, this.o.idleMs);
+    }, after);
   }
 
   private forget(child: Spawned): void {
@@ -310,7 +325,7 @@ const realIo: SupervisorIo = {
 
 /** The supervisor for `config`, or null when it should not run: the provider is not ollama, it is
  *  off for this environment (see ollamaOnDemand), or OLLAMA_HOST names a server to use as it is.
- *  REFLOW_ASK_OLLAMA_IDLE_MINUTES (default 10) is how long the child may sit unused. */
+ *  REFLOW_ASK_OLLAMA_IDLE_MINUTES, when set, is how long the child may sit unused before it is stopped. */
 export function ollamaSupervisorFor(
   config: AskConfig,
   env: Record<string, string | undefined>,
@@ -320,6 +335,5 @@ export function ollamaSupervisorFor(
 ): OllamaSupervisor | null {
   if (config.provider !== "ollama" || !ollamaOnDemand(env)) return null;
   if ((env.OLLAMA_HOST ?? "").trim() !== "") return null;
-  const idleMs = idleMinutes(env.REFLOW_ASK_OLLAMA_IDLE_MINUTES) * 60_000;
-  return new OllamaSupervisor({ io, log, defaultHost: config.host, idleMs, state });
+  return new OllamaSupervisor({ io, log, defaultHost: config.host, idleMs: idleMs(env.REFLOW_ASK_OLLAMA_IDLE_MINUTES), state });
 }
