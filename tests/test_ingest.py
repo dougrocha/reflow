@@ -192,3 +192,18 @@ def test_ingest_records_the_files_page_labels(tmp_path):
 
 def test_ingest_leaves_the_label_empty_when_the_file_declares_none(mixed_pdf):
     assert [p.label for p in ingest(mixed_pdf).pages] == ["", "", "", ""]
+
+
+def test_a_text_free_page_with_a_logo_sized_image_is_scanned_so_its_words_get_read(tmp_path):
+    # A back cover: a centred logo (about a quarter of the page) with its name drawn in the
+    # picture and no text layer. It must go to OCR, not be classed as an empty page.
+    pdf = pikepdf.new()
+    image = pikepdf.Stream(pdf, bytes(100 * 100), Type=pikepdf.Name.XObject,
+                           Subtype=pikepdf.Name.Image, Width=100, Height=100,
+                           ColorSpace=pikepdf.Name.DeviceGray, BitsPerComponent=8)
+    page = pdf.add_blank_page(page_size=(612, 792))
+    page.Resources = pikepdf.Dictionary(XObject=pikepdf.Dictionary(Im0=image))
+    page.Contents = pdf.make_stream(b"q 359 0 0 372 126 210 cm /Im0 Do Q\n")
+    path = tmp_path / "back-cover.pdf"
+    pdf.save(path)
+    assert ingest(path).pages[0].kind is PageKind.SCANNED
