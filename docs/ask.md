@@ -1,6 +1,6 @@
 # Ask this document
 
-The viewer has an **Ask** button. A reader types a question, the server finds the passages of that
+The viewer's sidebar has an **Ask a question** item. A reader types a question, the server finds the passages of that
 document that mention its words, asks a model to read them, and checks the answer against the
 document before it shows anything. The reader gets the document's own words (the quote), the page
 and the section, and the place is highlighted on the page image or in the transcript. Under the
@@ -13,13 +13,20 @@ Everything happens in one server route, `POST /api/ask/<slug>`. The design is in
 
 ## What the reader sees
 
-- **Alt+Shift+A** (or the Ask button) opens a question box under the toolbar. Enter sends it.
+- The sidebar is an accordion of **Table of contents** and **Ask a question** (the download and
+  print buttons stay under it, outside both). Either item, or both, can be open; the table of
+  contents starts open and Ask closed, and the choice is kept for the tab (`sessionStorage`). On a
+  narrow screen the same accordion is in the Contents sheet. The Ask code loads when the item is
+  first opened.
+- **Alt+Shift+A**, or opening the Ask item, shows the question box (the shortcut opens the item if
+  it is collapsed, and focuses the box). Enter sends it.
 - On an answer, focus moves to the answer panel. It shows the quote, its page and section, then
   "Summary by <model>", and two buttons per quote: **Show on page** and **Show in transcript**.
   A "Back to answer" button brings the reader back. **Alt+Shift+R** returns to the answer from
   anywhere. While a question is in flight, Submit stays focusable (it is `aria-disabled`, not
   `disabled`), a different question replaces the one in flight, and Escape cancels it ("Question
-  cancelled."). Otherwise Escape clears the box and a second Escape closes the band.
+  cancelled."). Otherwise Escape clears the box and a second Escape collapses the Ask item and focuses its header.
+  An answer that arrives while the item is collapsed opens it.
 - If "Show in transcript" cannot mark the passage (its page did not load, or the loaded page has no
   such block), the reader hears "Could not find the passage in the transcript." and, when the
   page has an image, the viewer shows the passage on the page instead.
@@ -98,7 +105,7 @@ What the route does and does not protect, so you can decide what to put in front
 
 When something is wrong the reader gets a short sentence and the server log gets the detail:
 `ollama serve`, `ollama pull <model>`, the missing variable, or "convert the document again".
-A document converted before this feature has no `passages.jsonl`, shows no Ask button, and its
+A document converted before this feature has no `passages.jsonl`, has no Ask item, and its
 route answers "not prepared for questions" until you convert it again. A document converted again
 while the server runs is picked up on the next question; a page loaded before that gets "reload
 the page to ask".
@@ -127,7 +134,7 @@ bun run docs:build scotus-mahmoud-v-taylor irs-w4-2026 uscis-i9 cdc-firstline-sl
   cdc-antibiotics-trifold census-p60-273 nasa-se-handbook epa-ghg-inventory-2024   # the rest of ask:eval
 bun run build                                  # the browser check runs `next start`
 
-bun run ask:e2e                       # browser check against a fake Ollama: 10 scenarios plus a table
+bun run ask:e2e                       # browser check against a fake Ollama: 10 scenarios, a table, and the sidebar accordion's
 bun run ask:eval                      # retrieval recall over 112 golden questions; fails under the floor
 bun run ask:eval -- --bench <slug>    # time, memory and size of loading one document's corpus
 bun run ask:eval -- --model           # the same questions through the real model (manual)
