@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 
 from reflow.render.html import render_html
 from reflow.render.pages import render_pages, widths_for
+from reflow.render.passages import PASSAGES_JSONL, write_passages
 from reflow.render.sidecars import SIDECAR_DIR as LAYOUT_DIR
 from reflow.render.sidecars import write_page_layouts
 
@@ -54,6 +55,7 @@ PUBLIC_NAMES = frozenset({
 # Working files a conversion keeps beside the public ones. They are not for the reader.
 INTERNAL_NAMES = frozenset({
     WORKING_PDF, DOCUMENT_JSON, ALT_CACHE, ASSIST_CACHE, TRACE_JSON, TRACE_DIR, LAYOUT_DIR,
+    PASSAGES_JSONL,
 })
 # Everything a conversion writes at the top of its output directory.
 OUTPUT_NAMES = PUBLIC_NAMES | INTERNAL_NAMES
@@ -178,6 +180,7 @@ def publish(run: Run, backbone: Backbone, figures: Figures, items: list[ReviewIt
         (stage / REVIEW_JSON).write_text(json.dumps(items, ensure_ascii=False, indent=1),
                                          encoding="utf-8")
         write_page_layouts(doc, stage)
+        write_passages(doc, stage, digest)
         if backbone.trace:
             (stage / TRACE_DIR).mkdir()
             for number, page_trace in backbone.trace.get("pages", {}).items():
