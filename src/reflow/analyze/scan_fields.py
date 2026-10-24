@@ -201,7 +201,7 @@ def judge(candidate: Candidate, answer: str) -> str:
         return "dropped"
     if answer == FIELD and candidate.kind == "text":
         return "accepted"
-    if answer == CHECKBOX and candidate.shape is Shape.SQUARE:
+    if answer == CHECKBOX and candidate.kind == "checkbox":
         return "accepted"
     return "rejected"
 

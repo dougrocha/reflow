@@ -452,6 +452,9 @@ def test_judge_checks_the_answer_against_the_shape_the_rules_measured():
     assert sf.judge(AGREE, "field") == "rejected"     # a text field on a square
     comb = sr.Candidate(1, Shape.COMB, (0, 0, 100, 18), cells=5)
     assert sf.judge(comb, "field") == "accepted" and sf.judge(comb, "checkbox") == "rejected"
+    ring = sr.Candidate(1, Shape.CIRCLE, (56, 220, 62, 226), doubts=frozenset({Doubt.INK_INSIDE}))
+    assert ring.kind == "checkbox"
+    assert sf.judge(ring, "checkbox") == "accepted" and sf.judge(ring, "field") == "rejected"
     for candidate in (LAST, AGREE):
         assert sf.judge(candidate, "label") == "dropped"
 

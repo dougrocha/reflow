@@ -19,6 +19,7 @@ rule that span both of its sides.
 from __future__ import annotations
 
 import bisect
+import math
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
@@ -56,6 +57,13 @@ MIN_DOTS = 8            # a row of fewer dots is an ellipsis, not a rule
 DOT_FILL = 0.1          # the share of a dotted rule's length that is ink
 DOT_AREA = 4.0          # pt: the radius of the paper a speck is compared with
 FAINT_DELTA = 14        # gray levels under the local mean at which a pixel is a speck of a dotted rule
+CIRCLE_D = (4.5, 8.5)   # pt: the outer diameter of an answer circle
+SMALL_CIRCLE = 5.4      # pt: a ring this small is drawn with a thin line, or it is a letter
+DISC = 0.85             # ink share of a circle's middle above which it is a solid dot, not a ring
+RING_FAINT = 0.15       # a ring's pixel is ink when this share of the way from the paper to the darkest ink
+RING_POINTS = 24        # points of a circle's circumference that are looked at
+RING = 0.95             # share of a ring's circumference that is ink
+CIRCLE_CLEAR = 0.1      # ink share of the 1.5 pt each side of a circle: a letter in a word has neighbours
 LEADER_REACH = 160.0    # pt: a label may be this far left of its box when leader dots run between
 LEADER_END = 10.0       # pt: a dotted rule this close to a box or to text ends in it: a leader
 DASH_CLEAR = 0.1        # ink share of the 3 pt beside a dashed rule's dashes: a letter's bar has a stem
@@ -92,6 +100,7 @@ class Shape(StrEnum):
     CELL = "cell"             # the blank strip of a ruled cell under (or beside) its caption
     COMB = "comb"             # a run of equal adjacent boxes for single characters
     SQUARE = "square"         # a small closed empty square: a checkbox
+    CIRCLE = "circle"         # a small empty ring: an answer circle to mark, a checkbox
 
 
 class Doubt(StrEnum):
@@ -129,7 +138,7 @@ class Candidate:
 
     @property
     def kind(self) -> Literal["text", "checkbox"]:
-        return "checkbox" if self.shape is Shape.SQUARE else "text"
+        return "checkbox" if self.shape in (Shape.SQUARE, Shape.CIRCLE) else "text"
 
     @property
     def certain(self) -> bool:
@@ -255,13 +264,13 @@ def _evenly(marks: list[_Rule]) -> bool:
     return sum(abs(n - round(n)) <= 0.25 for n, _ in steps) >= 0.7 * len(steps)
 
 
-def _dashed(bw: Image, solid: list[_Rule]) -> tuple[list[_Rule], list[_Rule]]:
+def _dashed(bw: Image, solid: list[_Rule], short: list[_Rule]) -> tuple[list[_Rule], list[_Rule]]:
     """The rules, with each run of collinear dashes (MIN_DASHES or more, at most DASH_GAP apart,
     at least DASH_FILL ink) joined into one rule. A scan of a dashed rule drops dashes and
     renders the rest a hair under MIN_RULE, so the dashes are read on their own shorter minimum;
     dashes that join are replaced by the joined rule, and no rule of the solid pass is lost.
     Returns the rules and the joined ones among them."""
-    joined = _chains(_rules(bw, MIN_DASH), DASHES, bw)
+    joined = _chains(short, DASHES, bw)
     if not joined:
         return solid, []
     # A solid rule the chain already covers (its dashes long enough for the first pass) goes.
@@ -329,7 +338,7 @@ class _Page:
         self.gray = image
         self.bw = image.point(lambda v: 0 if v < DARK else 255)
         self.width = image.width / SCALE
-        solid, self.dashed = _dashed(self.bw, _rules(self.bw))
+        solid, self.dashed = _dashed(self.bw, _rules(self.bw), _rules(self.bw, MIN_DASH))
         self.dotted = [d for d in _dotted(image, self.bw) if not any(
             abs(d.at - r.at) <= 1.5 and min(d.hi, r.hi) - max(d.lo, r.lo) >= 0.5 * (d.hi - d.lo)
             for r in solid)]
@@ -338,8 +347,10 @@ class _Page:
         self.h = sorted(solid, key=lambda r: r.at)
         self.h_at = [r.at for r in self.h]
         flipped = self.bw.transpose(Transpose.TRANSPOSE)
-        self.v = sorted(_dashed(flipped, _rules(flipped))[0], key=lambda r: r.at)
+        self.v = sorted(_dashed(flipped, _rules(flipped), _rules(flipped, MIN_DASH))[0],
+                        key=lambda r: r.at)
         self.v_at = [r.at for r in self.v]
+        self.blobs = _blobs(self.bw, round(CIRCLE_D[1] * SCALE))
         self.lines = [l for l in lines if not l.rotated and any(c.isalnum() for c in l.text)]
         self.leaders = [l for l in lines if not l.rotated and LEADER.fullmatch(l.text)]
 
@@ -565,6 +576,118 @@ def _squares_and_combs(page: _Page, boxes: list[_Box], number: int
             doubts.add(Doubt.NO_CAPTION)
         out.append(Candidate(number, Shape.COMB, bbox, cells=len(run), doubts=frozenset(doubts)))
     return out, used
+
+
+def _on_ring(page: _Page, cx: float, cy: float, r: float) -> bool:
+    """RING of the circle's circumference is ink: RING_POINTS points on it, each with a pixel
+    along the radius (within a pixel of it) a quarter of the way or more from the paper to the ring's
+    darkest ink. Read on the gray image, since a thin ring's pixels fall under the ink threshold in
+    places; a letter "C" has an opening of plain paper."""
+    x0, y0, x1, y1 = (round(v * SCALE) for v in (cx - r - 2, cy - r - 2, cx + r + 2, cy + r + 2))
+    x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, page.gray.width), min(y1, page.gray.height)
+    if x1 <= x0 or y1 <= y0:
+        return False
+    levels = sorted(page.gray.crop((x0, y0, x1, y1)).tobytes())
+    paper, ink = levels[len(levels) * 4 // 5], levels[0]
+    if paper - ink < 60:
+        return False
+    cut = paper - RING_FAINT * (paper - ink)
+    hits = 0
+    for k in range(RING_POINTS):
+        a = math.tau * k / RING_POINTS
+        for dr in (-1, 0, 1):
+            x = round((cx + r * math.cos(a)) * SCALE + dr * math.cos(a))
+            y = round((cy + r * math.sin(a)) * SCALE + dr * math.sin(a))
+            if x0 <= x < x1 and y0 <= y < y1 and page.gray.getpixel((x, y)) <= cut:
+                hits += 1
+                break
+    return hits >= RING * RING_POINTS
+
+
+class _Blob(NamedTuple):
+    """A connected piece of ink, in pixels: its bounding box and how many pixels it holds."""
+    x0: int
+    y0: int
+    x1: int
+    y1: int
+    ink: int
+
+
+def _blobs(bw: Image, widest: int) -> list[_Blob]:
+    """The connected pieces of ink (8-connected, found run by run) whose box is at most `widest`
+    pixels each way. Bigger pieces (a page's text frame, a table) are left out whole."""
+    width, height = bw.size
+    data = bw.tobytes()
+    run = re.compile(rb"\x00+")
+    parent: list[int] = []
+    boxes: list[list[int]] = []   # x0, y0, x1, y1, ink of each run's piece, by run id
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    def union(i: int, j: int) -> None:
+        i, j = find(i), find(j)
+        if i != j:
+            parent[j] = i
+            a, b = boxes[i], boxes[j]
+            a[0], a[1], a[2], a[3], a[4] = min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), \
+                max(a[3], b[3]), a[4] + b[4]
+
+    before: list[tuple[int, int, int]] = []   # the previous row's runs: x0, x1, id
+    for y in range(height):
+        base = y * width
+        row = []
+        j = 0
+        for m in run.finditer(data, base, base + width):
+            x0, x1 = m.start() - base, m.end() - base
+            me = len(parent)
+            parent.append(me)
+            boxes.append([x0, y, x1, y + 1, x1 - x0])
+            while j < len(before) and before[j][1] < x0:
+                j += 1
+            k = j
+            while k < len(before) and before[k][0] <= x1:
+                union(me, before[k][2])
+                k += 1
+            row.append((x0, x1, me))
+        before = row
+    return [_Blob(*b) for i, b in enumerate(boxes) if parent[i] == i and b[2] - b[0] <= widest
+            and b[3] - b[1] <= widest and b[4] > 0]
+
+
+def _circles(page: _Page, number: int) -> list[Candidate]:
+    """Answer circles: a small piece of ink about as wide as tall and one diameter across, a
+    ring with its middle clear of ink (a tick may be in it), and room either side (a letter in
+    a word has neighbours). A solid disc is a bullet; a ring that is open is a "C"."""
+    out: list[Candidate] = []
+    lo, hi = (round(v * SCALE) for v in CIRCLE_D)
+    for b in page.blobs:
+        w, h = b.x1 - b.x0, b.y1 - b.y0
+        # A small piece must be a thin ring: a bold "o" of the same size is mostly ink.
+        thin = 0.45 if min(w, h) < SMALL_CIRCLE * SCALE else 0.75
+        if not (lo <= w <= hi and lo <= h <= hi) or abs(w - h) > 0.2 * max(w, h) \
+                or not 0.12 <= b.ink / (w * h) <= thin:
+            continue
+        cx, cy = (b.x0 + b.x1) / 2 / SCALE, (b.y0 + b.y1) / 2 / SCALE
+        r = (w + h) / 4 / SCALE
+        bbox = (cx - r, cy - r, cx + r, cy + r)
+        if not _on_ring(page, cx, cy, r - 0.5):
+            continue
+        inner = page.ink((cx - 0.5 * r, cy - 0.5 * r, cx + 0.5 * r, cy + 0.5 * r))
+        sides = (page.ink((bbox[0] - 1.5, bbox[1] + 1, bbox[0] - 0.3, bbox[3] - 1)),
+                 page.ink((bbox[2] + 0.3, bbox[1] + 1, bbox[2] + 1.5, bbox[3] - 1)))
+        if inner > DISC or max(sides) > CIRCLE_CLEAR:
+            continue
+        doubts = set()
+        if inner > BLANK:
+            doubts.add(Doubt.INK_INSIDE)
+        if not (_captions(page, bbox) or any(_caption_above(l, bbox) for l in page.lines)):
+            doubts.add(Doubt.NO_CAPTION)
+        out.append(Candidate(number, Shape.CIRCLE, bbox, doubts=frozenset(doubts)))
+    return out
 
 
 def _blank_boxes(page: _Page, boxes: list[_Box], used: set[_Box], number: int
@@ -804,7 +927,7 @@ def _after_caption(area: BBox, lines: Sequence[Line], reach: float
     return (caption.x1 + 1, max(area[1], caption.top - 1), area[2], area[3]), caption
 
 
-_RANK = {Shape.SQUARE: 0, Shape.COMB: 1, Shape.CELL: 2, Shape.UNDERLINE: 3}
+_RANK = {Shape.SQUARE: 0, Shape.CIRCLE: 0, Shape.COMB: 1, Shape.CELL: 2, Shape.UNDERLINE: 3}
 
 
 def _overlap(a: BBox, b: BBox) -> float:
@@ -829,6 +952,7 @@ def propose(image: Image, lines: Sequence[Line], page: int) -> list[Candidate]:
     scan = _Page(image, lines)
     boxes = scan.boxes()
     found, used = _squares_and_combs(scan, boxes, page)
+    found += _circles(scan, page)
     found += _blank_boxes(scan, boxes, used, page)
     claims: _Claims = {}
     for box in boxes:
@@ -861,7 +985,7 @@ def scrub(lines: Sequence[Line], candidates: Sequence[Candidate]) -> list[Line]:
     labels at, when there are as many of them as squares on the row; a line made only of
     leader dots (or the dash between a comb's runs) just left of a candidate is dropped, as is
     a scrap of dots and box glyphs ("- o") right before a square."""
-    squares = [c.bbox for c in candidates if c.shape is Shape.SQUARE]
+    squares = [c.bbox for c in candidates if c.shape in (Shape.SQUARE, Shape.CIRCLE)]
     out: list[Line] = []
     for line in lines:
         words = line.text.split()
