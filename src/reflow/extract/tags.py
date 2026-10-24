@@ -440,6 +440,7 @@ class TagWitness:
 
     def __init__(self, tags: dict[int, TagPage]):
         self._tags = tags
+        self._claims: dict[int, PageClaims | None] = {}   # the heading, body-line and fuse passes ask for the same pages
 
     @classmethod
     def open(cls, pdf: Path, *, jobs: int | None = None,
@@ -453,6 +454,12 @@ class TagWitness:
         return set(self._tags)
 
     def claims(self, page: int) -> PageClaims | None:
+        """The page's claims, built on the first ask and shared after it: callers read them."""
+        if page not in self._claims:
+            self._claims[page] = self._page_claims(page)
+        return self._claims[page]
+
+    def _page_claims(self, page: int) -> PageClaims | None:
         tagged = self._tags.get(page)
         if tagged is None:
             return None
