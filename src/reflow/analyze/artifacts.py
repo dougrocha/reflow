@@ -198,9 +198,9 @@ def _is_text_block(page: PageContent, line: Line) -> bool:
         x0, top, x1, bottom = current.bbox
         reach = TIGHT_GAP * current.size
         for other in page.lines:
-            ox0, otop, ox1, obottom = other.bbox   # not tight: another column, or farther than
+            ox0, otop, ox1, obottom = other.bbox   # not tight: another column, or not within
             # TIGHT_GAP of the font size above or below
-            if (ox0 >= x1 or ox1 <= x0 or max(otop - bottom, top - obottom) > reach
+            if (ox0 >= x1 or ox1 <= x0 or not max(otop - bottom, top - obottom) <= reach
                     or id(other) in stack):
                 continue
             if _margin_key(other, page.height) is None:
