@@ -1,0 +1,94 @@
+$ bun scripts/ask-eval.ts --model
+provider ollama, model gemma4:12b, 45 questions (5 unanswerable)
+
+mis-cited    6.6s resnet     How many layers is the deepest network evaluated on ImageNet?
+                             p2 "Our 152layer residual net is the deepest network ever presen"
+mis-cited    1.9s resnet     What top-5 error did the ensemble achieve on the ImageNet test set?
+                             p2 "Our ensemble has 3.57% top-5 error on the" ; p6 "ResNet (ILSVRC’15) | 3.57" ; p7 "We combine six models of different depth to form an ensemble"
+right        2.3s resnet     Which competition did the residual nets win first place in?
+                             p1 "This result won the 1st place on the ILSVRC 2015 classificat" ; p1 "where we also won the 1st places on the tasks of ImageNet de" ; p2 "and won the 1st place in the ILSVRC 2015 classification comp"
+right        1.9s resnet     What is the degradation problem?
+                             p1 "When deeper networks are able to start converging, a degrada" ; p1 "Unexpectedly, such degradation is not caused by overfitting," ; p3 "The degradation problem suggests that the solvers might have"
+declined     0.7s resnet     What is the formula of a residual building block?
+right        1.3s resnet     How many layers does the over 1000 layer network on CIFAR-10 have?
+                             p8 "We set n = 200 that leads to a 1202-layer network, which is "
+right        1.6s resnet     What weight decay and momentum are used for training on ImageNet?
+                             p4 "We use a weight decay of 0.0001 and a momentum of 0.9."
+right        1.4s resnet     What mini-batch size does SGD use?
+                             p4 "We use SGD with a mini-batch size of 256."
+right        1.7s resnet     What learning rate is used to warm up the 110-layer ResNet?
+                             p7 "So we use 0.01 to warm up the training until the training er"
+right        1.4s resnet     What is VLAD?
+                             p2 "In image recognition, VLAD [18] is a representation that enc"
+right        1.5s resnet     What is the validation error of the 34-layer plain network and the 34-layer ResNet in Table 2?
+                             p5 "| plain | ResNet
+18 layers | 27.94 | 27.88
+34 layers | 28.54"
+right        1.8s resnet     What are the top-5 localization errors of OverFeat on val and test?
+                             p12 "OverFeat [40] (ILSVRC’13) | 30.0 | 29.9"
+right        1.2s fw9        What percent is backup withholding?
+                             p2 "Persons making certain payments to you must under certain co"
+right        1.3s fw9        What is the penalty for failing to furnish your correct TIN to a requester?
+                             p3 "If you fail to furnish your correct TIN to a requester, you "
+right        1.3s fw9        How many days do I have to get a TIN for readily tradable instruments?
+                             p4 "For interest and dividend payments, and certain payments mad"
+right        1.3s fw9        Which kinds of numbers can be a taxpayer identification number?
+                             p2 "must obtain your correct taxpayer identification number (TIN"
+right        1.0s fw9        Who do I give the form to?
+                             p1 "Give form to the requester. Do not send to the IRS."
+right        1.8s fw9        What code do I enter for the tax classification of an LLC?
+                             p1 "Check the “LLC” box above and, in the entry space, enter the" ; p3 "LLC classified as a partnership for U.S. federal tax purpose"
+right        1.0s fw9        What number is an individual's TIN generally?
+                             p1 "For individuals, this is generally your social security numb"
+right        1.2s fw9        What do I enter on line 1 if I am a sole proprietor?
+                             p1 "For a sole proprietor or disregarded entity, enter the owner" ; p3 "Sole proprietor. Enter your individual name as shown on your"
+right       28.1s p17        What is the standard deduction for head of household in 2025?
+                             p3 "Head of household—$23,625."
+right        7.0s p17        What is the standard deduction for a single filer in 2025?
+                             p3 "Single or Married filing separately—$15,750;"
+right        1.3s p17        What is the standard deduction for married filing jointly in 2025?
+                             p3 "Married filing jointly or Qualifying surviving spouse—$31,50" ; p97 "Married filing jointly or Qualifying surviving spouse | 31,5"
+right        1.8s p17        When is the due date to file Form 1040 for 2025?
+                             p8 "Due date of return. File Form 1040 or 1040-SR by April 15, 2" ; p109 "If you file by the due date of your return (not counting ext"
+right        1.4s p17        How much can I deduct for qualified tips?
+                             p3 "You can’t deduct more than $25,000 of those tips." ; p79 "You can’t deduct more than $25,000 of those tips."
+right        1.6s p17        How much qualified overtime compensation can I deduct?
+                             p3 "If you earned qualified overtime, you may be eligible to ded" ; p78 "If you earned qualified overtime, you may be eligible to ded"
+right        1.5s p17        How much car loan interest can I deduct?
+                             p3 "If you paid or accrued qualified passenger vehicle loan inte"
+right        2.0s p17        What is the 401(k) contribution limit for 2025?
+                             p3 "$23,500;" ; p3 "$31,000 if age 50 or older; or" ; p3 "$37,750 if age 60, 61, 62, or 63 at the end of 2025."
+declined     0.6s p17        What is the limit on the state and local tax deduction?
+right        1.5s p17        What is a Trump account?
+                             p3 "Recent legislation allows parents, guardians, and other auth" ; p8 "Recent legislation allows parents, guardians, and other auth"
+right        1.2s frcp-2025  How many days does a defendant have to serve an answer after being served with the summons and complaint?
+                             p38 "within 21 days after being served with the summons and compl"
+mis-cited    1.4s frcp-2025  How long does a defendant who waives service have to serve an answer?
+                             p27 "If you waive service, then you must, within the time specifi"
+mis-cited    3.0s frcp-2025  What must a summons contain?
+                             p20 "state the time within which the defendant must appear and de"
+right        1.3s frcp-2025  When is a motion to dismiss treated as one for summary judgment?
+                             p39 "on a motion under Rule 12(b)(6) or 12(c), matters outside th"
+right        1.5s frcp-2025  How long do I have to demand a jury trial on other issues after being served with a demand?
+                             p84 "If the party has demanded a jury trial on only some issues, "
+right        1.7s frcp-2025  How is the last day of a time period counted when it is a weekend or holiday?
+                             p32 "include the last day of the period, but if the last day is a" ; p32 "if the period would end on a Saturday, Sunday, or legal holi"
+right        0.9s frcp-2025  Can a party amend its pleading once as a matter of course?
+                             p43 "A party may amend its pleading once as a matter of course no"
+right        1.7s frcp-2025  When must initial disclosures be made after the Rule 26(f) conference?
+                             p59 "A party must make the initial disclosures at or within 14 da"
+right        1.0s frcp-2025  On what grounds may a court set aside an entry of default?
+                             p101 "court may set aside an entry of default for good cause"
+right        1.5s frcp-2025  Which discovery materials must not be filed until they are used in the proceeding?
+                             p29 "But disclosures under Rule 26(a)(1) or (2) and the following"
+refused     26.9s resnet     What batch size is used for training on CIFAR-100?
+refused      7.6s resnet     Who is the chief executive of Microsoft Research?
+refused      0.4s fw9        What is the fee for filing Form W-9 electronically?
+refused      0.6s p17        What was the standard deduction for a single filer in 2019?
+refused      2.7s frcp-2025  How many jurors must sit on a criminal jury in state court?
+
+model gemma4:12b: 45 questions in 135 s (3.0 s each)
+answerable (40):
+retrieval put the expected passage in the top 8 for 35 of 40
+found 38, validated 38, right 34, mis-cited 4, unverified 0, declined 2, no-match 0, error 0
+unanswerable (5): refused 5, invented 0 (a validated answer where the document has none)

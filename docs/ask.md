@@ -1,0 +1,205 @@
+# Ask this document
+
+The viewer has an **Ask** button. A reader types a question, the server finds the passages of that
+document that mention its words, asks a model to read them, and checks the answer against the
+document before it shows anything. The reader gets the document's own words (the quote), the page
+and the section, and the place is highlighted on the page image or in the transcript. Under the
+quote is a short summary written by the model, labelled with the model's name.
+
+The model never sees node ids, pages or boxes, and the reader's browser never talks to a model.
+Everything happens in one server route, `POST /api/ask/<slug>`. The design is in
+`docs/handoff/design/ask/` (the README there wins over the base design). Nothing here calls
+`claude -p` or Claude Code.
+
+## What the reader sees
+
+- **Alt+Shift+A** (or the Ask button) opens a question box under the toolbar. Enter sends it.
+- On an answer, focus moves to the answer panel. It shows the quote, its page and section, then
+  "Summary by <model>", and two buttons per quote: **Show on page** and **Show in transcript**.
+  A "Back to answer" button brings the reader back. **Alt+Shift+R** returns to the answer from
+  anywhere. Escape clears the box, a second Escape closes the band.
+- When the document does not say, the panel says "No answer found" with one sentence of why. When
+  the model is off, it says the assistant is not running and Find still works.
+- The button appears only on documents that have a `passages.jsonl` (see below).
+
+What the reader can trust is the quote and the place. The summary is the model's wording.
+
+## How a question is answered
+
+1. The server loads `.reflow/<slug>/passages.jsonl` once per document (a lazy, in-memory BM25
+   index; two documents stay in memory).
+2. It takes the best 8 passages for the question. If no word of the question is in the document,
+   the answer is "no answer" and the model is not called.
+3. It sends the question and those passages (at most 6,000 characters of them, long ones cut to a
+   900-character window) to the model, and asks for JSON: quotes copied from named passages, then
+   `found` and `answer`.
+4. It accepts a quote only if it is found in the passage it names (or another offered one). The
+   quote shown is the document's slice, never the model's string. A number in the summary that is
+   in none of the cited passages is refused. Anything that does not check out is "no answer", not
+   a shaky answer.
+
+Limits, per server process: one model call at a time, at most 2 waiting (a call waits at most
+130 s, then the reader is told the server is busy), 20 questions a minute, a model timeout of
+120 s, a cache of the last 200 answers. A question is at most 300 characters. The route refuses a
+request that is not same-origin when the browser says so.
+
+## Operator setup
+
+The provider is server configuration only. Readers never pick a model or bring a key.
+
+```sh
+# 1. Convert the documents again, so each one has .reflow/<slug>/passages.jsonl
+cd web && bun run docs:build resnet fw9
+
+# 2. Local model (the default). Nothing leaves the machine.
+ollama serve              # or the system service
+ollama pull gemma4:e4b
+bun run build && bun run start -p 3417       # never port 3000
+
+# Or, instead: the Anthropic API with your own key, in the server environment
+REFLOW_ASK_PROVIDER=anthropic ANTHROPIC_API_KEY=sk-... bun run start -p 3417
+```
+
+Variables, all read on the server by `web/src/lib/ask/config.ts`:
+
+| variable | default | meaning |
+| --- | --- | --- |
+| `REFLOW_ASK_PROVIDER` | `ollama` | `ollama` or `anthropic` |
+| `REFLOW_ASK_MODEL` | `gemma4:e4b` / `claude-haiku-5-5` | model id for the chosen provider |
+| `OLLAMA_HOST` | `localhost:11434` | the same variable the Python assist reads, normalised the same way |
+| `ANTHROPIC_API_KEY` | none | required for `anthropic`; without it readers see "questions are not set up" |
+| `REFLOW_DATA_ROOT` | `web/.reflow` | where the converted documents are |
+
+The Anthropic call is a plain HTTPS request with your key. No SDK is installed for it.
+
+When something is wrong the reader gets a short sentence and the server log gets the detail:
+`ollama serve`, `ollama pull <model>`, the missing variable, or "convert the document again".
+A document converted before this feature has no `passages.jsonl`, shows no Ask button, and its
+route answers "not prepared for questions" until you convert it again. A document converted again
+while the server runs is picked up on the next question; a page loaded before that gets "reload
+the page to ask".
+
+## Privacy
+
+Each question sends the question and at most 6,000 characters of the document's text (the best
+passages for that question, not the whole document) to the provider.
+
+| provider | where it goes |
+| --- | --- |
+| `ollama` (default) | to the Ollama server at `OLLAMA_HOST` (`localhost:11434` by default). Nothing leaves your machine. If you point `OLLAMA_HOST` at another machine, the passages go there. |
+| `anthropic` | to `api.anthropic.com`, under the API terms of the owner of `ANTHROPIC_API_KEY`. The passages leave the machine. Do not use it for documents with personal data. |
+
+The browser never sees a key or a model address. The server logs the model, the time and the first
+200 characters of an unusable reply, which are document text and model output; it does not log the
+question.
+
+## Running the checks
+
+All of these run from `web/`, on ports other than 3000, and stop only the processes they started.
+
+```sh
+bun run docs:build resnet fw9 p17 frcp-2025   # the documents the checks read
+bun run build                                  # the browser check runs `next start`
+
+bun run ask:e2e                       # browser check against a fake Ollama: 10 scenarios plus a table
+bun run ask:eval                      # retrieval recall over 45 golden questions; fails under the floor
+bun run ask:eval -- --bench <slug>    # time, memory and size of loading one document's corpus
+bun run ask:eval -- --model           # the same questions through the real model (manual)
+```
+
+- `ask:e2e` starts `scripts/fake-ollama.ts` (a deterministic `/api/chat`) and the app. It drives
+  Chromium through the ten scenarios of the design (answer, show on page, show in transcript, the
+  shortcuts, a declined question, a made-up quote, the model off, a two-page answer, axe in both
+  modes with forced colors and reduced motion, and the existing heading "Show on page"), plus a
+  table passage. Screenshots go to `/tmp/reflow-ask-e2e/<time>` (`--out` changes it).
+- `ask:eval -- --model` needs a model running. It calls the same `ask()` the route calls, so the
+  provider, model and prompt are the server's. With the `anthropic` provider it refuses to run
+  unless you also pass `--send-to-anthropic`, because it sends passages to the API. It never uses
+  `claude -p`. It is not part of any automated suite.
+
+## Measured numbers
+
+The raw output of each run is in `docs/ask-runs/`.
+
+### Browser check (`ask-runs/e2e.txt`)
+
+All 10 scenarios pass, and so does the table passage (a row of a resnet table is the quote and
+the outline is the whole table). axe, with the panel open, finds 0 violations in the transcript
+and in the original-pages view (WCAG 2.0 and 2.1, A and AA). The outline keeps its border and
+the transcript mark keeps its Highlight colors in forced-colors mode. Reduced motion gives no
+console errors, and 320 px wide has no horizontal overflow.
+
+Playwright's forced-colors emulation switches the media query but does not recolor the page, so
+this proves the rule is there and takes a system color, not how it looks in Windows High Contrast.
+
+First load of `/view/resnet`, measured with `bun run a11y` on a build of the branch point on main
+and on a build of this branch (`ask-runs/a11y-resnet-base.txt`, `a11y-resnet-feat.txt`):
+
+| | scripts | first load (gzip) |
+| --- | --- | --- |
+| main | 156.7 KB | 194.9 KB |
+| with Ask | 162.5 KB | 201.0 KB |
+
+That is 6.1 KB more, 3.3 KB of it the lazy Ask chunk, which loads after hydration like the find
+bar. The first load is now 1.0 KB over its soft 200 KB target; the check only warns for that. The
+HTML transfer (35.5 KB) did not change.
+
+### Retrieval (`ask-runs/eval-retrieval.txt`)
+
+45 golden questions on `resnet`, `fw9`, `p17` and `frcp-2025`; 40 have an answer and 5 do not.
+Retrieval is plain BM25 with no embeddings, so it fails when the question and the document use
+different words.
+
+| | questions | found in the top |
+| --- | --- | --- |
+| recall@1 | 22 of 40 | 55.0% |
+| recall@8 | 35 of 40 | 87.5% |
+
+The floors are 50% at 1 and 85% at 8; the run fails below them. The five misses are questions that
+word the fact differently from the document, like "formula of a residual building block" against
+an equation set as `y = F(x, {Wi}) + x`.
+
+### Loading a large document (`ask-runs/bench-maricopa.txt`)
+
+`maricopa-directory`, the largest sample: 61,626 passages, 10.9 MB (10.4 MiB) of `passages.jsonl`,
+which took 0.3 s to write.
+
+| | |
+| --- | --- |
+| index build | about 300 ms (295 to 319 ms in three runs) |
+| memory held | 16 to 35 MB of JS heap; the process grew 82 to 139 MB |
+| one question | about 1 ms (median 0.9 to 1.5 ms, slowest 1.8 ms) |
+
+### The model gate (`ask-runs/model-*.txt`)
+
+The same 45 questions through the real server path, on a local Ollama, one model per file. For the
+40 answerable questions: *found* means the model gave an answer; *validated* means its quote was
+found in the document; *right* means a cited passage holds the expected text; *mis-cited* means a
+validated answer that cites a different passage than the golden one. Mis-cited is strict: several
+of them are a fair answer from another passage (for "which competition did the nets win", a
+sentence of the abstract instead of the introduction). *Unverified* means the model said it found
+an answer but the quote or a number did not check out, so the reader saw "no answer". Retrieval
+put the expected passage in the top 8 for 35 of the 40, so 35 is the most a model can get *right*.
+
+| model | found | validated | right | mis-cited | unverified | declined | error | refused of 5 unanswerable | invented | median per question |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `gemma4:e4b` (default) | 40 | 38 | 32 | 6 | 2 | 0 | 0 | 5 | 0 | 0.8 s |
+| `gemma4:12b` | 38 | 38 | 34 | 4 | 0 | 2 | 0 | 5 | 0 | 1.5 s |
+| `ornith-1.5:9b` | 37 | 34 | 30 | 4 | 3 | 2 | 1 | 5 | 0 | 2.0 s |
+| `qwen3-vl:8b` (stopped after 18 of 45) | 11 of 18 | 10 of 18 | 8 | 2 | 1 | 0 | 7 | not reached | not reached | 35 s |
+
+No model invented an answer for the five questions the document does not answer (`qwen3-vl:8b` was stopped before them). The first
+question of each run is slow (up to 40 s for the model to load into memory); after that a question
+takes a second or two.
+
+**Recommended default: keep `gemma4:e4b`.** It validates as many answers as `gemma4:12b` (38 of 40),
+has half the median time (0.8 s against 1.5 s), and needs about 4 GB less video memory (5.7 GB against 9.9 GB, from the assist
+benchmark in `docs/assist.md`). `gemma4:12b` is right on 2 more of 40 and declines 2 that
+`gemma4:e4b` answers, which is within the run-to-run noise of a single pass over 40 questions. If
+wrong places matter more than speed, `gemma4:12b` is the one to try. The default was not changed.
+
+`qwen3-vl:8b` is not usable here. It reasons for a long time before it replies, so 7 of its first
+18 questions failed and the median was 35 s; `docs/assist.md` explains why. I stopped it by hand, so its
+row is partial.
+
+Model replies vary a little between runs, so one run is a sample, not a guarantee.

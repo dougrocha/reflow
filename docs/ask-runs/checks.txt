@@ -1,0 +1,31 @@
+$ cd web && bun test src && bun run typecheck && bun run lint
+
+src/lib/ask/corpus.test.ts:
+synthetic 60k: build 909 ms, slowest question 13.5 ms
+
+ 207 pass
+ 0 fail
+ 548 expect() calls
+Ran 207 tests across 15 files. [1393.00ms]
+$ next typegen && tsc --noEmit
+Generating route types...
+✓ Types generated successfully
+$ eslint
+
+$ .venv/bin/python -m pytest -o pythonpath=src -q
+........................................................................ [ 82%]
+........................................................................ [ 87%]
+........................................................................ [ 92%]
+........................................................................ [ 97%]
+.................................                                        [100%]
+1400 passed, 1 skipped, 680 deselected in 49.04s
+
+$ .venv/bin/python -m pytest -o pythonpath=src -q -m pages --quick
+    return self.__pydantic_serializer__.to_json(
+
+tests/pages/test_docling_order.py::test_docling_geometry_and_pages_line_up
+  /home/doug/dev/work/reflow/.venv/lib/python3.12/site-packages/docling/pipeline/standard_pdf_pipeline.py:607: DeprecationWarning: This field is deprecated. Use `generate_page_images=True` and call `TableItem.get_image()` to extract table images from page images.
+    or self.pipeline_options.generate_table_images
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+631 passed, 6 skipped, 1401 deselected, 43 xfailed, 3 warnings in 14.67s
