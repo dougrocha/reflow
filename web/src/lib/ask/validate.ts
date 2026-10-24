@@ -75,11 +75,12 @@ type Located = { passage: Passage; span: [number, number] };
  *  3. per evidence item: label must be in `offered`; quote located (locateQuote) in that passage's
  *     text, else in any other offered passage (rebind); else the item is dropped
  *  4. no surviving item -> none/unverified
- *  5. every number in the answer (numbersIn) must occur in a surviving passage's text, else none/unverified
+ *  5. every number in the answer (numbersIn) must occur in a surviving passage's text or in the
+ *     question, else none/unverified
  *  6. at most ASK_MAX_EVIDENCE picks, de-duplicated by (passage, overlapping span)
  * Pure.
  */
-export function validateReply(raw: string, offered: ReadonlyMap<Label, Passage>): Verdict {
+export function validateReply(raw: string, offered: ReadonlyMap<Label, Passage>, question = ""): Verdict {
   const obj = firstJsonObject(raw);
   const reply = obj && shapeOf(obj);
   if (!reply) return { kind: "malformed" };
@@ -111,8 +112,9 @@ export function validateReply(raw: string, offered: ReadonlyMap<Label, Passage>)
   const answer = reply.answer.trim();
   if (kept.length === 0 || answer === "") return { kind: "none", why: "unverified" };
 
-  const cited = new Set(kept.flatMap((k) => numbersIn(k.passage.text)));
-  if (!numbersIn(answer).every((n) => cited.has(n))) return { kind: "none", why: "unverified" };
+  // A number the reader typed ("in 2025") is not the model's to fabricate, so the answer may repeat it.
+  const known = new Set([...kept.flatMap((k) => numbersIn(k.passage.text)), ...numbersIn(question)]);
+  if (!numbersIn(answer).every((n) => known.has(n))) return { kind: "none", why: "unverified" };
 
   kept.sort((a, b) => a.passage.order - b.passage.order || a.span[0] - b.span[0]);
   const picks = kept.map((k) => ({ passage: k.passage, quote: clip(k.passage.text, k.span[0], k.span[1]) }));
