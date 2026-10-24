@@ -1,0 +1,27 @@
+cores 16, jobs 8, 7 runs per side, samples/p17.pdf
+run 1 l8       wall  11.45  extract  2.65  load 1.25
+run 1 b3       wall  11.36  extract  2.74  load 1.93
+run 1 b2       wall  12.04  extract  2.94  load 3.10
+run 2 l8       wall  12.14  extract  3.06  load 3.86
+run 2 b3       wall  12.37  extract  3.19  load 4.73
+run 2 b2       wall  13.54  extract  3.30  load 5.75
+run 3 l8       wall  13.53  extract  3.33  load 6.12
+run 3 b3       wall  13.02  extract  3.22  load 6.36
+run 3 b2       wall  14.25  extract  3.42  load 6.95
+run 4 l8       wall  13.63  extract  3.35  load 7.74
+run 4 b3       wall  13.28  extract  3.34  load 8.23
+run 4 b2       wall  13.63  extract  3.70  load 8.13
+run 5 l8       wall  13.13  extract  3.55  load 8.47
+run 5 b3       wall  13.05  extract  3.20  load 8.17
+run 5 b2       wall  13.42  extract  3.30  load 8.45
+run 6 l8       wall  12.90  extract  3.38  load 8.56
+run 6 b3       wall  28.18  extract  3.33  load 8.24
+run 6 b2       wall  42.68  extract 11.50  load 16.29
+run 7 l8       wall  28.16  extract  7.61  load 25.94
+run 7 b3       wall  21.97  extract  5.98  load 26.64
+run 7 b2       wall  20.58  extract  5.62  load 24.40
+
+median (range) over 7 runs, seconds
+l8       wall  13.13 (11.45-28.16) | extract   3.35 (2.65-7.61) | prefetch.finish   0.59 (0.20-2.01) | witness   1.71 (1.67-2.47) | read_tags   0.77 (0.72-1.02) | read_links   0.21 (0.08-0.30)
+b3       wall  13.05 (11.36-28.18) | extract   3.22 (2.74-5.98) | prefetch.finish   0.54 (0.17-1.18) | witness   1.68 (1.08-4.66) | read_tags   0.71 (0.47-2.20) | read_links   0.15 (0.04-0.21)
+b2       wall  13.63 (12.04-42.68) | extract   3.42 (2.94-11.50) | prefetch.finish   0.50 (0.20-2.91) | witness   1.83 (1.01-3.38) | read_tags   0.77 (0.44-1.46) | read_links   0.22 (0.08-0.47)
