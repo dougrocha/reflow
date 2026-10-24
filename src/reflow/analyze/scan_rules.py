@@ -68,6 +68,11 @@ CIRCLE_CLEAR = 0.1      # ink share of the 1.5 pt each side of a circle: a lette
 CIRCLE_ROOM = 2.0       # pt: both sides of a circle are paper this far (ring edge to the next ink)
 CIRCLE_NEAR = 12.0      # pt: in a line of words, a circle has ink this near it on one side: its label or its fellows
 WORD_GAP = 1.0          # ring diameters: ink this near it on both sides, in running text: a word, not a circle
+BULLET_SIZE = 0.8       # a ring under this share of its label's capital height is a glyph set in the label's type
+BULLET_GAP = 0.67       # capital heights: a ring this close to its label is a glyph and a word space from it
+TALL_LETTER = 1.7       # ring diameters: a piece of ink taller than this beside a ring is letters run together
+MAX_LETTER = 24.0       # pt: the largest piece of ink read as a letter of a label
+LABEL_REACH = 36.0      # pt: the letters this far right of a ring are read for the label's type
 LEADER_REACH = 160.0    # pt: a label may be this far left of its box when leader dots run between
 LEADER_NUMBER = 60.0    # pt: a dotted rule this close to a page number on its row ends in it: a leader
 LEADER_END = 10.0       # pt: a dotted rule this close to a box or to text ends in it: a leader
@@ -120,6 +125,7 @@ class Doubt(StrEnum):
     INK_INSIDE = "ink-inside"       # the area is not clean: a mark, a value, a stray glyph
     TEXT_INSIDE = "text-inside"     # an OCR line overlaps the area
     SHORT_COMB = "short-comb"       # a run of only two boxes
+    BULLET = "bullet"               # a ring set in the type of the line beside it: a list bullet
     FEW_FIELDS = "few-fields"       # the page has too few certain candidates to be a form
 
 
@@ -131,6 +137,7 @@ DOUBT_TEXT: dict[Doubt, str] = {
     Doubt.INK_INSIDE: "there is some ink inside it",
     Doubt.TEXT_INSIDE: "printed text overlaps it",
     Doubt.SHORT_COMB: "it is a run of only two boxes",
+    Doubt.BULLET: "it is as small and as close to the words beside it as a list bullet",
     Doubt.FEW_FIELDS: "the page has few other places to fill in",
 }
 assert set(DOUBT_TEXT) == set(Doubt), "every Doubt needs its DOUBT_TEXT"
@@ -369,7 +376,9 @@ class _Page:
         self.walls = sorted(_dashed(flipped, solid_v, _rules(flipped, MIN_DASH), DASH_PAD)[0],
                             key=lambda r: r.at)
         self.walls_at = [r.at for r in self.walls]
-        self.blobs = _blobs(self.bw, round(CIRCLE_D[1] * SCALE))
+        self.glyphs = _blobs(self.bw, round(MAX_LETTER * SCALE))
+        circle = round(CIRCLE_D[1] * SCALE)
+        self.blobs = [b for b in self.glyphs if b.x1 - b.x0 <= circle and b.y1 - b.y0 <= circle]
         self.lines = [l for l in lines if not l.rotated and any(c.isalnum() for c in l.text)]
         self.leaders = [l for l in lines if not l.rotated and LEADER.fullmatch(l.text)]
 
@@ -709,6 +718,27 @@ def _in_running_text(page: _Page, bbox: BBox) -> bool:
                for l in page.lines)
 
 
+def _bullet_like(page: _Page, b: _Blob, bbox: BBox, side: int) -> bool:
+    """The ring is a glyph of the line of words it opens (`side` 1: a list bullet, a lone "o" or
+    "O" at the start of a line) or closes (-1: the same at the end), not a circle drawn beside a
+    label. A glyph is set in the label's own type: smaller than the label's tallest letters (a
+    drawn circle is as tall as they are or taller) and only a word space from the nearest of
+    them (a drawn circle stands further off). The letters are the pieces of ink on that side of
+    the ring on its row; fewer than three are no label to compare with."""
+    cy = (bbox[1] + bbox[3]) / 2
+    d = bbox[2] - bbox[0]
+    reach = LABEL_REACH * SCALE
+    letters = [o for o in page.glyphs if o is not b
+               and 0 <= (o.x0 - b.x1 if side > 0 else b.x0 - o.x1) <= reach
+               and abs((o.y0 + o.y1) / 2 / SCALE - cy) <= d
+               and 2 <= (o.y1 - o.y0) / SCALE <= TALL_LETTER * d]
+    if len(letters) < 3:
+        return False
+    capital = max(o.y1 - o.y0 for o in letters) / SCALE
+    gap = (min(o.x0 for o in letters) - b.x1 if side > 0 else b.x0 - max(o.x1 for o in letters)) / SCALE
+    return d < BULLET_SIZE * capital or gap < BULLET_GAP * capital
+
+
 def _circles(page: _Page, number: int) -> list[Candidate]:
     """Answer circles: a small piece of ink about as wide as tall and one diameter across, a
     ring with its middle clear of ink (a tick may be in it), and room either side. A letter in
@@ -744,6 +774,10 @@ def _circles(page: _Page, number: int) -> list[Candidate]:
                 max(left, right) < WORD_GAP * d or min(left, right) >= CIRCLE_NEAR or d < TINY_CIRCLE):
             continue
         doubts = set()
+        if _in_running_text(page, bbox) and any(
+                _bullet_like(page, b, bbox, side) for side, open_side in ((1, left), (-1, right))
+                if open_side >= CIRCLE_NEAR):
+            doubts.add(Doubt.BULLET)
         if inner > BLANK:
             doubts.add(Doubt.INK_INSIDE)
         if not (_captions(page, bbox) or any(_caption_above(l, bbox) for l in page.lines)):
