@@ -87,9 +87,10 @@ function remember(cache: Map<string, AskResult>, key: string, result: AskResult)
  * The whole feature server side. Never throws: every failure is an AskResult.
  *  1. unknown slug (docSlug throws) -> error/unknown-document
  *  2. clean the question (trim, collapse whitespace, at most ASK_MAX_QUESTION_CHARS)
- *  3. charge the gate's per-minute budget (refused -> busy); a cache or in-flight hit refunds it.
+ *  3. cache lookup (key: slug, version, folded question, provider, model, PROMPT_VERSION): a hit is
+ *     served without spending the budget
+ *  4. charge the gate's per-minute budget (refused -> busy); an in-flight hit refunds it.
  *     corpus null -> unavailable/not-indexed; corpus.version !== request.version -> unavailable/stale
- *  4. cache / in-flight lookup (key: slug, version, folded question, provider, model, PROMPT_VERSION)
  *  5. corpus.retrieve; no hits -> none/no-match WITHOUT a model call
  *  6. provider unavailable -> unavailable; gate.run(buildPrompt -> provider.complete) -> busy if refused;
  *     ProviderFailure -> error/timeout or error/provider-failed
@@ -113,8 +114,19 @@ export async function ask(
     if (question === "" || question.length > ASK_MAX_QUESTION_CHARS) return fail("bad-request");
     if (typeof request.version !== "string") return fail("bad-request");
 
-    // Every well-formed request spends one of the minute's calls, before the corpus is read or
-    // searched; one served from the cache or another caller's work gives it back below.
+    const provider = deps.provider();
+    const who = "unavailable" in provider ? "-" : provider.model;
+    const key = JSON.stringify([slug, request.version, foldQuestion(question), who, PROMPT_VERSION]);
+    // A cached answer costs nothing, so it is served even when the minute's budget is spent. It is
+    // keyed by the version the reader has open, so it matches their page.
+    const cached = deps.cache.get(key);
+    if (cached) {
+      remember(deps.cache, key, cached);
+      return cached;
+    }
+
+    // Every other well-formed request spends one of the minute's calls, before the corpus is read
+    // or searched; one served from the cache or another caller's work gives it back below.
     const spent = deps.gate.charge();
     if ("busy" in spent) return { kind: "busy", retryAfterSeconds: spent.busy };
     const charged = spent.charged;
@@ -125,10 +137,6 @@ export async function ask(
       return { kind: "unavailable", why: "not-indexed" };
     }
     if (corpus.version !== request.version) return { kind: "unavailable", why: "stale" };
-
-    const provider = deps.provider();
-    const who = "unavailable" in provider ? "-" : provider.model;
-    const key = JSON.stringify([slug, request.version, foldQuestion(question), who, PROMPT_VERSION]);
 
     for (;;) {
       const hit = deps.cache.get(key);
