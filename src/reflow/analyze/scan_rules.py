@@ -71,6 +71,7 @@ WORD_GAP = 1.0          # ring diameters: ink this near it on both sides, in run
 LEADER_REACH = 160.0    # pt: a label may be this far left of its box when leader dots run between
 LEADER_NUMBER = 60.0    # pt: a dotted rule this close to a page number on its row ends in it: a leader
 LEADER_END = 10.0       # pt: a dotted rule this close to a box or to text ends in it: a leader
+DASH_PAD = 3.0          # pt: a dashed wall runs this far past its end dashes: a corner may fall in a gap
 DASH_CLEAR = 0.1        # ink share of the 3 pt beside a dashed rule's dashes: a letter's bar has a stem
 TOL = 1.5               # pt: rules meet at a corner within this
 SQUARE_SIDE = (6.0, 16.0)  # pt: a checkbox's side; glyph counters stay under it
@@ -274,15 +275,18 @@ def _evenly(marks: list[_Rule]) -> bool:
     return sum(abs(n - round(n)) <= 0.25 for n, _ in steps) >= 0.7 * len(steps)
 
 
-def _dashed(bw: Image, solid: list[_Rule], short: list[_Rule]) -> tuple[list[_Rule], list[_Rule]]:
+def _dashed(bw: Image, solid: list[_Rule], short: list[_Rule], pad: float = 0.0
+            ) -> tuple[list[_Rule], list[_Rule]]:
     """The horizontal rules, with each run of collinear dashes (MIN_DASHES or more, at most DASH_GAP apart,
     at least DASH_FILL ink) joined into one rule. A scan of a dashed rule drops dashes and
     renders the rest a hair under MIN_RULE, so the dashes are read on their own shorter minimum;
     dashes that join are replaced by the joined rule, and no rule of the solid pass is lost.
-    Returns the rules and the joined ones among them."""
+    The joined rules run `pad` past their end dashes. Returns the rules and the joined ones
+    among them."""
     joined = _chains(short, DASHES, bw)
     if not joined:
         return solid, []
+    joined = [r._replace(lo=r.lo - pad, hi=r.hi + pad) for r in joined]
     # A solid rule the chain already covers (its dashes long enough for the first pass) goes.
     covered = lambda r: any(abs(r.at - j.at) <= 1.0 and r.lo >= j.lo - TOL and r.hi <= j.hi + TOL  # noqa: E731
                             for j in joined)
@@ -357,8 +361,14 @@ class _Page:
         self.h = sorted(solid, key=lambda r: r.at)
         self.h_at = [r.at for r in self.h]
         flipped = self.bw.transpose(Transpose.TRANSPOSE)
-        self.v = sorted(_rules(flipped), key=lambda r: r.at)
+        solid_v = _rules(flipped)
+        self.v = sorted(solid_v, key=lambda r: r.at)
         self.v_at = [r.at for r in self.v]
+        # Dashed verticals join too. They are walls only for the underlines' test of a frame or
+        # a table (a box is made of solid rules), so a dashed table's borders are no underlines.
+        self.walls = sorted(_dashed(flipped, solid_v, _rules(flipped, MIN_DASH), DASH_PAD)[0],
+                            key=lambda r: r.at)
+        self.walls_at = [r.at for r in self.walls]
         self.blobs = _blobs(self.bw, round(CIRCLE_D[1] * SCALE))
         self.lines = [l for l in lines if not l.rotated and any(c.isalnum() for c in l.text)]
         self.leaders = [l for l in lines if not l.rotated and LEADER.fullmatch(l.text)]
@@ -370,18 +380,22 @@ class _Page:
             return 0.0
         return self.bw.crop((x0, y0, x1, y1)).histogram()[0] / ((x1 - x0) * (y1 - y0))
 
-    def sides(self, x0: float, x1: float, top: float, bottom: float) -> list[_Rule]:
-        """The vertical rules between x0 and x1 that run from top to bottom, left to right."""
-        i = bisect.bisect_left(self.v_at, x0 - TOL)
-        j = bisect.bisect_right(self.v_at, x1 + TOL)
+    def sides(self, x0: float, x1: float, top: float, bottom: float, dashed: bool = False
+              ) -> list[_Rule]:
+        """The vertical rules between x0 and x1 that run from top to bottom, left to right;
+        with `dashed`, the joined dashed ones as well."""
+        rules, at = (self.walls, self.walls_at) if dashed else (self.v, self.v_at)
+        i = bisect.bisect_left(at, x0 - TOL)
+        j = bisect.bisect_right(at, x1 + TOL)
         found: list[_Rule] = []
-        for r in self.v[i:j]:
+        for r in rules[i:j]:
             if r.spans(top, bottom) and (not found or r.at - found[-1].at > TOL):
                 found.append(r)
         return found
 
-    def verticals(self, x0: float, x1: float, top: float, bottom: float) -> list[float]:
-        return [r.at for r in self.sides(x0, x1, top, bottom)]
+    def verticals(self, x0: float, x1: float, top: float, bottom: float, dashed: bool = False
+                  ) -> list[float]:
+        return [r.at for r in self.sides(x0, x1, top, bottom, dashed)]
 
     def horizontals(self, top: float, bottom: float) -> list[_Rule]:
         return self.h[bisect.bisect_left(self.h_at, top):bisect.bisect_right(self.h_at, bottom)]
@@ -906,12 +920,12 @@ def _underlines(page: _Page, claims: _Claims, number: int, boxes: Sequence[_Box]
             if length < MIN_UNDERLINE or length > MAX_RULE * page.width \
                     or _leads_to(page, rule, hi, boxes):
                 continue
-            if page.verticals(lo - TOL, lo + TOL, rule.a - 2, rule.a) and \
-                    page.verticals(hi - TOL, hi + TOL, rule.a - 2, rule.a):
+            if page.verticals(lo - TOL, lo + TOL, rule.a - 2, rule.a, dashed=True) and \
+                    page.verticals(hi - TOL, hi + TOL, rule.a - 2, rule.a, dashed=True):
                 continue
             if page.ink((lo, rule.b, hi, rule.b + 2)) > 0.5 or any(
                     rule.a - TOL <= r.lo <= rule.b + TOL and r.hi - rule.b >= MIN_STRIP
-                    for r in page.sides(lo, hi, rule.b + 1, rule.b + 1)):
+                    for r in page.sides(lo, hi, rule.b + 1, rule.b + 1, dashed=True)):
                 continue
             bbox, caption = _after_caption((lo, rule.at - WRITE_ABOVE, hi, rule.at), page.lines,
                                            length / 2)
