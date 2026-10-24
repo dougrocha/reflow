@@ -78,11 +78,40 @@ Variables, all read on the server by `web/src/lib/ask/config.ts`:
 | --- | --- | --- |
 | `REFLOW_ASK_PROVIDER` | `ollama` | `ollama` or `anthropic` |
 | `REFLOW_ASK_MODEL` | `gemma4:e4b` / `claude-haiku-5-5` | model id for the chosen provider |
+| `REFLOW_ASK_OLLAMA` | unset | `auto` starts Ollama on demand outside development; `off` never does (see below) |
+| `REFLOW_ASK_OLLAMA_IDLE_MINUTES` | `10` | how long a server the app started may sit unused before it is stopped |
 | `OLLAMA_HOST` | `localhost:11434` | the same variable the Python assist reads, normalised the same way |
 | `ANTHROPIC_API_KEY` | none | required for `anthropic`; without it readers see "questions are not set up" |
 | `REFLOW_DATA_ROOT` | `web/.reflow` | where the converted documents are |
 
 The Anthropic call is a plain HTTPS request with your key. No SDK is installed for it.
+
+### Development: Ollama on demand
+
+Under `next dev` (`NODE_ENV=development`), or with `REFLOW_ASK_OLLAMA=auto`, the `ollama` provider
+starts Ollama itself the first time a question needs it, so there is nothing to run beforehand.
+(`web/src/lib/ask/ollama-supervisor.ts`.) In production nothing changes: the operator runs Ollama,
+and a missing server is "not running right now" as above. `REFLOW_ASK_OLLAMA=off` turns it off
+everywhere. It never applies to the `anthropic` provider.
+
+- **Reuse first.** If `OLLAMA_HOST` is set, that server is used and nothing is ever started (the
+  e2e check relies on this). Otherwise, if `localhost:11434` answers `GET /api/version`, it is
+  used, and it is looked at again on each question.
+- **Start.** Only when nothing answers, it runs `nice -n 10 ollama serve` with
+  `OLLAMA_HOST=127.0.0.1:<a free port>` and waits up to 20 s for `/api/version`, then answers the
+  question. Questions that arrive during the start share it. The reader sees today's states; the
+  "Still working. The model may be starting up." announcement comes after 8 s as usual.
+- **Failure.** If `ollama` is not on PATH, or the server exits or does not answer in 20 s, the
+  reader sees "not running right now"; the server log has the reason and the last lines of
+  Ollama's output, and the child is stopped. The next question tries again.
+- **The model.** It is not pulled for you. A missing model is still "not running right now", and the
+  log says ``run `ollama pull <model>` ``.
+- **Idle stop.** After `REFLOW_ASK_OLLAMA_IDLE_MINUTES` (default 10) with no question reaching the
+  model, the server it started is stopped. The next question starts it again.
+- **Lifetime.** The child is stopped when the dev server exits (`exit`, SIGINT, SIGTERM). The
+  supervisor's state is kept on `globalThis`, so a reload of the module after an edit reuses the
+  running child. Only that child's PID is ever signalled. Ollama is not stopped if the dev server
+  is killed with SIGKILL, which cannot be caught; stop it by its PID.
 
 What the route does and does not protect, so you can decide what to put in front of it:
 
