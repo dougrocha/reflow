@@ -100,5 +100,5 @@ export async function servePublicFile(
   }
   headers.set("Content-Length", String(info.size));
   if (req.method === "HEAD") return new Response(null, { headers });
-  return new Response(Readable.toWeb(createReadStream(found.file)) as ReadableStream, { headers });
+  return new Response(Readable.toWeb(createReadStream(found.file)) as unknown as ReadableStream, { headers });
 }
