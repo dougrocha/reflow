@@ -65,6 +65,10 @@ both are grafted in.
     `ask-copy.ts`, tests) and S5b (`AskBar.tsx`, `AskPanel.tsx`, `ask-highlight.ts`,
     `DocumentViewer.tsx`, `shortcuts.ts`, `transcript-style.ts`, `ViewerWithInspect.tsx`,
     `view/[slug]/page.tsx`). S5b builds against S5a's scaffolded signatures.
+12. **BM25 b is 0.3 (after the build).** `base-design.md` §7 says 0.75. Measured on 107 golden
+    questions, 0.75 let one-line fragments outrank the sentence that answers; 0.3 raised recall@1 from
+    61 to 68 and recall@8 from 94 to 102 of 107 at the same cost. See `docs/ask.md` and
+    `docs/ask-runs/levers.txt`.
 
 ## Build order
 

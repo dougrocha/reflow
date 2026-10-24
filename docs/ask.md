@@ -98,11 +98,13 @@ question.
 All of these run from `web/`, on ports other than 3000, and stop only the processes they started.
 
 ```sh
-bun run docs:build resnet fw9 p17 frcp-2025   # the documents the checks read
+bun run docs:build resnet fw9 p17 frcp-2025   # the documents ask:e2e reads
+bun run docs:build scotus-mahmoud-v-taylor irs-w4-2026 uscis-i9 cdc-firstline-slides-es \
+  cdc-antibiotics-trifold census-p60-273 nasa-se-handbook epa-ghg-inventory-2024   # the rest of ask:eval
 bun run build                                  # the browser check runs `next start`
 
 bun run ask:e2e                       # browser check against a fake Ollama: 10 scenarios plus a table
-bun run ask:eval                      # retrieval recall over 45 golden questions; fails under the floor
+bun run ask:eval                      # retrieval recall over 112 golden questions; fails under the floor
 bun run ask:eval -- --bench <slug>    # time, memory and size of loading one document's corpus
 bun run ask:eval -- --model           # the same questions through the real model (manual)
 ```
@@ -146,18 +148,58 @@ HTML transfer (35.5 KB) did not change.
 
 ### Retrieval (`ask-runs/eval-retrieval.txt`)
 
-45 golden questions on `resnet`, `fw9`, `p17` and `frcp-2025`; 40 have an answer and 5 do not.
-Retrieval is plain BM25 with no embeddings, so it fails when the question and the document use
-different words.
+Retrieval is plain BM25 with no embeddings (k1 1.2, b 0.3), so it fails when the question and the
+document use different words. 112 golden questions on 12 documents (`GOLDEN_SLUGS` in
+`web/scripts/ask-golden.ts`); 107 have an answer and 5 do not. The questions are in four sets, so a
+change is never judged only on the questions it was tuned on:
 
-| | questions | found in the top |
-| --- | --- | --- |
-| recall@1 | 22 of 40 | 55.0% |
-| recall@8 | 35 of 40 | 87.5% |
+- **tune** (28): the original questions, minus the held-out third.
+- **hold** (12): every third original question of each document, picked by position before any tuning.
+- **new** (47): questions written afterwards from the documents' own text (the passage the answer is
+  in is read from the document, not from what the ranker returns), on these documents and on
+  `scotus-mahmoud-v-taylor`, `irs-w4-2026`, `uscis-i9`, `cdc-firstline-slides-es`,
+  `cdc-antibiotics-trifold`, `census-p60-273`, `nasa-se-handbook` and `epa-ghg-inventory-2024`.
+- **confirm** (20): a last batch written after the list of levers to try was fixed.
 
-The floors are 50% at 1 and 85% at 8; the run fails below them. The five misses are questions that
-word the fact differently from the document, like "formula of a residual building block" against
-an equation set as `y = F(x, {Wi}) + x`.
+| | questions | recall@1 before | recall@1 now | recall@8 before | recall@8 now |
+| --- | --- | --- | --- | --- | --- |
+| tune | 28 | 13 (46.4%) | 17 (60.7%) | 24 (85.7%) | 27 (96.4%) |
+| hold | 12 | 9 (75.0%) | 9 (75.0%) | 11 (91.7%) | 12 (100%) |
+| new | 47 | 23 (48.9%) | 28 (59.6%) | 39 (83.0%) | 43 (91.5%) |
+| confirm | 20 | 16 (80.0%) | 14 (70.0%) | 20 (100%) | 20 (100%) |
+| **all** | **107** | **61 (57.0%)** | **68 (63.6%)** | **94 (87.9%)** | **102 (95.3%)** |
+
+On the 40 questions of the first version of this document (tune and hold together), recall@1 went
+from 22 to 26 of 40 (55% to 65%) and recall@8 from 35 to 39 of 40 (87.5% to 97.5%). The floors of
+`bun run ask:eval` are 58% at 1 and 90% at 8; the run fails below them.
+
+**What was changed.** One thing: BM25's length normalisation `b` went from 0.75 to 0.3. With 0.75,
+a one-line fragment that repeats the question's words (a list item like "Student loan interest
+deduction.", the callout "TIP", a numeric table cell with a heading over it) outscored the sentence
+that answers it; about half of the misses at rank 1 came from that. The cost of the change is nil: the
+index build and a question take the same time (below).
+
+**What was tried and dropped**, each against the state before it, on all four sets
+(`ask-runs/levers.txt` has every row): other k1 and b; the weight of trail and lead (0.3, 0.9, lead
+x0.5 and x1.5, matches in the context alone worth less); counting the trail and lead in the passage
+length; a length floor; stopwords for question filler (many, much, long, kind, get, put, yet); a
+Porter stemmer, a half-Porter and a strip of -ed/-ing; "%" read as "percent"; a rerank of the top 30
+by bigram match, by best 24-token window or by the share of the question's weight covered; an
+answer-type boost (numbers for "how many", time units for "how long"); expanding the question with
+the headings of the top hits; on the Python side, giving a nested list item its parent item as
+lead-in, merging fragments under 30 characters, and splitting long paragraphs. None passed. The ones
+that looked good (the answer-type boost with a heavier lead, +6 at rank 1 of 107) gained only on the
+original questions and nothing on `new` or `confirm`; the others moved one to three questions either
+way, which on 107 questions is noise. `passages.py` is unchanged, so nothing needs converting again.
+
+**What is left.** 5 of 107 are not in the top 8, and they are not a ranking problem. The question
+and the passage share no word that matters: "formula" against an equation (`y = F(x, {Wi}) + x`),
+"phone number" against "contact SSA at 800-772-1213", "how long can a deposition last" against "limited
+to one day of 7 hours", "become taxable" against "is more than $25,000", and "what is verification"
+(388 passages say the word; the definition is in one table cell). Fixing those takes a model that
+knows the words mean the same, which is the embedding retriever the design left a seam for
+(`Corpus.retrieve`). The misses at rank 1 are in `ask-runs/retrieval-misses.txt`; a third of what is
+left at rank 1 is a near-tie between two passages that both say the fact.
 
 ### Loading a large document (`ask-runs/bench-maricopa.txt`)
 
@@ -201,5 +243,19 @@ wrong places matter more than speed, `gemma4:12b` is the one to try. The default
 `qwen3-vl:8b` is not usable here. It reasons for a long time before it replies, so 7 of its first
 18 questions failed and the median was 35 s; `docs/assist.md` explains why. I stopped it by hand, so its
 row is partial.
+
+**After the retrieval change** (`ask-runs/model-gemma4-e4b-b0.75.txt` and `model-gemma4-e4b-b0.3.txt`):
+`gemma4:e4b` on all 107 answerable questions, once with the old ranking (b 0.75) and once with the new
+one (b 0.3), same model, same prompt, same documents. Retrieval puts the expected passage in the top 8
+for 94 and then 102 of 107.
+
+| | found | validated | right | mis-cited | unverified | declined | refused of 5 unanswerable | invented |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| b 0.75 | 103 | 99 | 88 | 11 | 4 | 4 | 5 | 0 |
+| b 0.3 | 104 | 99 | 93 | 6 | 5 | 3 | 5 | 0 |
+
+That is 5 more right answers of 107 (82% to 87%) and 5 fewer from the wrong place, with no answer
+invented for the unanswerable questions. The model's own run-to-run noise on a single pass is a few
+questions, so read it as the direction the retrieval numbers predict, not as a precise gain.
 
 Model replies vary a little between runs, so one run is a sample, not a guarantee.

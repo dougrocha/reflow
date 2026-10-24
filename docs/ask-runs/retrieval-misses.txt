@@ -1,0 +1,442 @@
+Retrieval misses at rank 1, baseline (f2355ff + the golden split), diagnosed before any change.
+Data: documents converted with the current code into a private data root (see docs/ask.md);
+87 answerable questions (tune 28, hold 12, new 47). Rank is the best rank of any passage that holds the
+expected text, over the full BM25 ranking (not only the top 8). "GOLD" is that passage; "TOP" are the
+passages that outranked it. Scores are the baseline BM25 scores (k1 1.2, b 0.75, trail/lead weight 0.6).
+The cause line is a judgement made after reading the passages, not computed.
+
+Summary of causes (a miss can have more than one; counted from the cause lines below, 42 misses at rank 1):
+   20  very short passages favoured by length normalisation
+  15  question filler words (many, much, long, kind, get, put, yet, use, last) that match something in the corpus
+  12  question and document word it differently (stemming, "percent" vs "%", abbreviations)
+  12  near-ties with a passage that also answers, or a sibling sentence
+   6  the answer sentence is inside a long paragraph
+   4  matches through trail or lead alone on one-token or junk passages
+   3  passage structure (nested list item without its parent as lead, equation apart from its lead-in)
+
+====================================================================================================
+#1 tune [resnet] rank 9 (1 gold passage) Q: How many layers is the deepest network evaluated on ImageNet?
+  qtokens: many layer deepest network evaluated imagenet
+  GOLD  score 3.96 len 86 kind p p1 trail="Abstract" lead=""
+        text: Deeper neural networks are more difficult to train. We present a residual learning framework to ease the training of networks that are substantially d…
+        missing q-terms: many,deepest,evaluated; df: many=3 layer=55 deepest=1 network=57 evaluated=3 imagenet=61
+  TOP   score 7.66 len 33 kind p p2 has deepest,network,imagenet :: On the ImageNet classification dataset [36], we obtain excellent results by extremely deep residual nets. Our …
+  TOP   score 5.74 len 76 kind p p1 has many,layer,network,imagenet :: Deep convolutional neural networks [22, 21] have led to a series of breakthroughs for image classification [21…
+  TOP   score 5.38 len 65 kind p p11 has network,evaluated,imagenet :: The ImageNet Detection (DET) task involves 200 object categories. The accuracy is evaluated by mAP@.5. Our obj…
+
+  CAUSE: granularity+vocabulary: the fact is one sentence in an 86-token abstract paragraph; 'deepest/evaluated' are not in it; 'many' is a filler word that matches elsewhere
+
+#2 tune [resnet] rank 10 (1 gold passage) Q: What top-5 error did the ensemble achieve on the ImageNet test set?
+  qtokens: top 5 error ensemble achieve imagenet test set
+  GOLD  score 9.01 len 86 kind p p1 trail="Abstract" lead=""
+        text: Deeper neural networks are more difficult to train. We present a residual learning framework to ease the training of networks that are substantially d…
+        missing q-terms: top,5; df: top=12 5=34 error=28 ensemble=10 achieve=5 imagenet=61 test=21 set=26
+  TOP   score 18.66 len 52 kind p p12 has top,5,error,ensemble,achieve,imagenet,test,set :: This method reduces the top-5 localization error to 10.6% (Table 13). This is our single-model result on the v…
+  TOP   score 15.24 len 37 kind tbl p6 has top,5,error,ensemble,imagenet,test,set :: method | top-5 err. (test) ⏎ VGG [41] (ILSVRC’14) | 7.32 ⏎ GoogLeNet [44] (ILSVRC’14) | 6.66 ⏎ VGG [41] (v5) | 6.8 ⏎ P…
+  TOP   score 13.83 len 71 kind p p7 has top,5,error,ensemble,imagenet,test,set :: Comparisons with State-of-the-art Methods. In Table 4 we compare with the previous best single-model results. …
+
+  CAUSE: granularity: the answer is one sentence of an 86-token abstract; a localization sentence repeats top/5/error and is shorter
+
+#4 tune [resnet] rank 3 (1 gold passage) Q: What is the degradation problem?
+  qtokens: degradation problem
+  GOLD  score 5.72 len 43 kind p p1 trail="1. Introduction" lead=""
+        text: When deeper networks are able to start converging, a degradation problem has been exposed: with the network depth increasing, accuracy gets saturated …
+        missing q-terms: (none); df: degradation=12 problem=16
+  TOP   score 7.12 len 18 kind p p5 has degradation,problem :: We have experimented with more training iterations (3×) and still observed the degradation problem, suggesting…
+  TOP   score 6.21 len 52 kind p p3 has degradation,problem :: This reformulation is motivated by the counterintuitive phenomena about the degradation problem (Fig. 1, left)…
+
+  CAUSE: length normalisation: two shorter passages repeat 'degradation problem'; near-tie, gold is the definition
+
+#5 tune [resnet] rank 23 (1 gold passage) Q: What is the formula of a residual building block?
+  qtokens: formula residual building block
+  GOLD  score 1.86 len 5 kind p p3 trail="3. Deep Residual Learning > 3.2. Identity Mapping by Shortcu…" lead=""
+        text: y = F(x, {Wi}) + x. (1)
+        missing q-terms: formula,building,block; df: formula=0 residual=40 building=4 block=7
+  TOP   score 13.11 len 18 kind p p3 has residual,building,block :: We adopt residual learning to every few stacked layers. A building block is shown in Fig. 2. Formally, in this…
+  TOP   score 6.42 len 65 kind p p6 has residual,building,block :: Deeper Bottleneck Architectures. Next we describe our deeper nets for ImageNet. Because of concerns on the tra…
+  TOP   score 6.15 len 38 kind tbl p5 has building,block :: layer name | output size | 18-layer | 34-layer | 50-layer | 101-layer | 152-layer ⏎  | 1×1 | average pool, 1000-…
+
+  CAUSE: vocabulary+granularity: question says 'formula', document has an equation (5 tokens) separated from its lead-in sentence 'a building block defined as:'
+
+#7 tune [resnet] rank 2 (1 gold passage) Q: What weight decay and momentum are used for training on ImageNet?
+  qtokens: weight decay momentum used training imagenet
+  GOLD  score 11.66 len 91 kind p p4 trail="3. Deep Residual Learning > 3.4. Implementation" lead=""
+        text: Our implementation for ImageNet follows the practice in [21, 41]. The image is resized with its shorter side randomly sampled in [256, 480] for scale …
+        missing q-terms: training; df: weight=3 decay=2 momentum=2 used=12 training=37 imagenet=61
+  TOP   score 12.32 len 71 kind p p7 has weight,decay,momentum,training :: We use a weight decay of 0.0001 and momentum of 0.9, and adopt the weight initialization in [13] and BN [16] b…
+
+  CAUSE: length normalisation: the CIFAR-10 passage states the same values, is shorter and has 'training'; ImageNet (df 61) weighs little
+
+#13 tune [fw9] rank 7 (1 gold passage) Q: What percent is backup withholding?
+  qtokens: percent backup withholding
+  GOLD  score 4.84 len 57 kind p p2 trail="General Instructions > Backup Withholding" lead=""
+        text: What is backup withholding? Persons making certain payments to you must under certain conditions withhold and pay to the IRS 24% of such payments. Thi…
+        missing q-terms: percent; df: percent=0 backup=28 withholding=35
+  TOP   score 5.90 len 5 kind p p2 has backup,withholding :: Payments you receive will be subject to backup withholding if:
+  TOP   score 5.74 len 3 kind li p2 has backup,withholding :: You do not furnish your TIN to the requester;
+  TOP   score 5.60 len 29 kind li p1 has backup,withholding :: I am not subject to backup withholding because (a) I am exempt from backup withholding, or (b) I have not been…
+
+  CAUSE: tokenization: 'percent' vs '24%'; 'percent' is in no passage. Shorter passages with both other terms win
+
+#16 tune [fw9] rank 5 (1 gold passage) Q: Which kinds of numbers can be a taxpayer identification number?
+  qtokens: kind number taxpayer identification
+  GOLD  score 6.53 len 41 kind p p2 trail="General Instructions > Purpose of Form" lead=""
+        text: must obtain your correct taxpayer identification number (TIN), which may be your social security number (SSN), individual taxpayer identification numb…
+        missing q-terms: kind; df: kind=0 number=46 taxpayer=39 identification=36
+  TOP   score 8.10 len 3 kind p p1 has number,taxpayer,identification :: Employer identification number
+  TOP   score 8.09 len 0 kind p p1 has number,taxpayer,identification :: or
+  TOP   score 7.35 len 10 kind li p1 has number,taxpayer,identification :: The number shown on this form is my correct taxpayer identification number (or I am waiting for a number to be…
+
+  CAUSE: filler word 'kind' + tiny passages: 'Employer identification number', 'or' match through trail/lead alone
+
+#20 tune [fw9] rank 2 (2 gold passages) Q: What do I enter on line 1 if I am a sole proprietor?
+  qtokens: enter line 1 sole proprietor
+  GOLD  score 13.05 len 19 kind p p1 trail="Request for Taxpayer Identification Number and Certification" lead=""
+        text: 1 Name of entity/individual. An entry is required. (For a sole proprietor or disregarded entity, enter the owner’s name on line 1, and enter the busin…
+        missing q-terms: (none); df: enter=26 line=62 1=33 sole=7 proprietor=6
+  TOP   score 14.76 len 7 kind li p3 has enter,line,1,sole,proprietor :: Sole proprietor. Enter your individual name as shown on your Form
+
+  CAUSE: length normalisation: a 7-token list item 'Sole proprietor. Enter your individual name...' is a fair near-tie
+
+#24 tune [p17] rank 2 (2 gold passages) Q: When is the due date to file Form 1040 for 2025?
+  qtokens: due date file form 1040 2025
+  GOLD  score 17.47 len 11 kind p p8 trail="1. Filing Information > What’s New" lead=""
+        text: Due date of return. File Form 1040 or 1040-SR by April 15, 2026.
+        missing q-terms: 2025; df: due=237 date=192 file=572 form=1075 1040=419 2025=360
+  TOP   score 21.30 len 3 kind li p13 has due,date,file,form,2025 :: On the due date of your return:
+
+  CAUSE: length normalisation: a 3-token list item 'On the due date of your return:' wins on due/date/form; '2025' is in the trail only
+
+#25 tune [p17] rank 6 (2 gold passages) Q: How much can I deduct for qualified tips?
+  qtokens: much deduct qualified tip
+  GOLD  score 10.10 len 40 kind p p79 trail="8. Other Income > Other Income" lead=""
+        text: Tips. You may be eligible to take a deduction for qualified tips paid to you in 2025. You can’t deduct more than $25,000 of those tips. Your deduction…
+        missing q-terms: much; df: much=204 deduct=381 qualified=195 tip=82
+  TOP   score 16.22 len 1 kind p p81 has much,deduct,tip :: TIP
+  TOP   score 12.17 len 1 kind p p66 has much,tip :: TIP
+  TOP   score 12.17 len 1 kind p p66 has much,tip :: TIP
+
+  CAUSE: filler word 'much' + junk: the one-word callout 'TIP' (len 1) matches through its trail
+
+#26 hold [p17] rank 2 (2 gold passages) Q: How much qualified overtime compensation can I deduct?
+  qtokens: much qualified overtime compensation deduct
+  GOLD  score 15.86 len 42 kind p p78 trail="8. Other Income > Other Income" lead=""
+        text: Overtime. If you earned qualified overtime, you may be eligible to deduct up to $12,500 ($25,000 if married filing jointly) of your qualified overtime…
+        missing q-terms: much; df: much=204 qualified=195 overtime=9 compensation=319 deduct=381
+  TOP   score 19.75 len 14 kind p p68 has qualified,overtime,compensation :: No tax on overtime. If you received overtime compensation, you may be able to claim a deduction for qualified …
+
+  CAUSE: ambiguous sibling: p68 'No tax on overtime...' says the same in other words; filler 'much'
+
+#27 tune [p17] rank 2 (1 gold passage) Q: How much car loan interest can I deduct?
+  qtokens: much car loan interest deduct
+  GOLD  score 13.96 len 35 kind li p3 trail="Your Federal Income Tax > What’s New" lead=""
+        text: No tax on car loan interest. If you paid or accrued qualified passenger vehicle loan interest on a vehicle you purchased in 2025 for personal use, you…
+        missing q-terms: much; df: much=204 car=29 loan=90 interest=372 deduct=381
+  TOP   score 18.24 len 4 kind li p83 has much,loan,interest,deduct :: Student loan interest deduction.
+
+  CAUSE: length normalisation + filler 'much': 4-token 'Student loan interest deduction.' matches much/loan/interest/deduct
+
+#29 hold [p17] rank 10 (2 gold passages) Q: What is the limit on the state and local tax deduction?
+  qtokens: limit state local tax deduction
+  GOLD  score 13.90 len 30 kind p p98 trail="11. Taxes > What’s New" lead=""
+        text: State and local tax deduction limit increased. The overall limit on the deduction for state and local income, sales, and property taxes has increased …
+        missing q-terms: (none); df: limit=2788 state=333 local=213 tax=1982 deduction=670
+  TOP   score 16.24 len 1 kind p p100 has state,local,tax,deduction :: 243
+  TOP   score 16.24 len 1 kind p p100 has state,local,tax,deduction :: property ................
+  TOP   score 16.24 len 1 kind p p100 has state,local,tax,deduction :: $487
+
+  CAUSE: trail-only matches on junk: numeric cells '243', '$487' (len 1) in the 'State and local tax deduction' section outscore the gold on its trail
+
+#30 tune [p17] rank 2 (2 gold passages) Q: What is a Trump account?
+  qtokens: trump account
+  GOLD  score 12.02 len 79 kind p p8 trail="1. Filing Information > What’s New" lead=""
+        text: Trump accounts and new Form 4547. Recent legislation allows parents, guardians, and other authorized individuals to elect to establish a new type of i…
+        missing q-terms: (none); df: trump=3 account=161
+  TOP   score 16.50 len 4 kind p p3 has trump,account :: Trump account and new Form
+
+  CAUSE: length normalisation: a 4-token fragment 'Trump account and new Form' (a table-of-contents-like bullet) beats the paragraph
+
+#31 tune [frcp-2025] rank 4 (1 gold passage) Q: How many days does a defendant have to serve an answer after being served with the summons and complaint?
+  qtokens: many day defendant serve answer after served summon complaint
+  GOLD  score 19.19 len 7 kind li p38 trail="CIVIL PROCEDURE > UNITED STATES DISTRICT COURTS 1 > Rule 12" lead="is specified by a federal statute, the t…"
+        text: within 21 days after being served with the summons and complaint; or
+        missing q-terms: many,defendant,serve,answer; df: many=2 day=158 defendant=117 serve=65 answer=89 after=197 served=137 summon=65 complaint=91
+  TOP   score 19.90 len 12 kind li p112 has day,defendant,serve,answer,after,served :: that the defendant may serve an answer on the plaintiff’s attorney within 21 days after being served with the …
+  TOP   score 19.75 len 16 kind li p113 has day,defendant,serve,answer,after,served :: Answer. A defendant that has an objection or defense to the taking must serve an answer within 21 days after b…
+  TOP   score 19.52 len 33 kind li p22 has day,defendant,serve,answer,after,served,complaint :: Time to Answer After a Waiver. A defendant who, before being served with process, timely returns a waiver need…
+
+  CAUSE: passage structure: the gold is a list item 'within 21 days after being served...' whose parent item 'A defendant must serve an answer:' is not its lead (lead is the outer list's); filler 'many'
+
+#32 tune [frcp-2025] rank 11 (1 gold passage) Q: How long does a defendant who waives service have to serve an answer?
+  qtokens: long defendant waive service serve answer
+  GOLD  score 9.20 len 33 kind li p22 trail="CIVIL PROCEDURE > UNITED STATES DISTRICT COURTS 1 > Rule 4" lead=""
+        text: Time to Answer After a Waiver. A defendant who, before being served with process, timely returns a waiver need not serve an answer to the complaint un…
+        missing q-terms: long,waive,service; df: long=1 defendant=117 waive=17 service=109 serve=65 answer=89
+  TOP   score 14.11 len 4 kind li p38 has defendant,serve,answer :: A defendant must serve an answer:
+  TOP   score 14.07 len 16 kind li p126 has defendant,service,serve,answer :: By Defendant. The defendant shall serve an answer within 30 days after process has been executed, whether by a…
+  TOP   score 13.17 len 6 kind li p112 has defendant,serve,answer :: that a defendant who does not serve an answer may file a notice of appearance.
+
+  CAUSE: stemming+filler: 'waives' vs 'waiver', 'service' vs 'served'; 'long' matches once; 4-token 'A defendant must serve an answer:' wins
+
+#33 hold [frcp-2025] rank 3 (2 gold passages) Q: What must a summons contain?
+  qtokens: must summon contain
+  GOLD  score 8.47 len 3 kind li p20 trail="CIVIL PROCEDURE > UNITED STATES DISTRICT COURTS 1 > Rule 4. …" lead=""
+        text: Contents. A summons must:
+        missing q-terms: contain; df: must=448 summon=65 contain=10
+  TOP   score 8.88 len 8 kind li p34 has must,contain :: CLAIM FOR RELIEF. A pleading that states a claim for relief must contain:
+  TOP   score 8.88 len 8 kind li p111 has must,contain :: Contents. The complaint must contain a short and plain statement of the following:
+
+  CAUSE: stemming+length: 'contain' vs 'Contents'; 8-token 'must contain:' passages win
+
+#34 tune [frcp-2025] rank 2 (1 gold passage) Q: When is a motion to dismiss treated as one for summary judgment?
+  qtokens: motion dismiss treated one summary judgment
+  GOLD  score 14.41 len 32 kind p p39 trail="CIVIL PROCEDURE > UNITED STATES DISTRICT COURTS 1 > Rule 12" lead=""
+        text: on a motion under Rule 12(b)(6) or 12(c), matters outside the pleadings are presented to and not excluded by the court, the motion must be treated as …
+        missing q-terms: dismiss; df: motion=247 dismiss=18 treated=7 one=84 summary=25 judgment=216
+  TOP   score 14.66 len 6 kind li p101 has motion,summary,judgment :: MOTION FOR SUMMARY JUDGMENT OR PARTIAL SUMMARY JUDG
+
+  CAUSE: length normalisation: an upper-case heading set as a 6-token paragraph beats it; 'dismiss' is not in the gold text
+
+#43 new [resnet] rank 9 (1 gold passage) Q: What mini-batch size is used for training on CIFAR-10?
+  qtokens: mini batch size used training cifar 10
+  GOLD  score 6.16 len 71 kind p p7 trail="4. Experiments > 4.2. CIFAR-10 and Analysis" lead=""
+        text: We use a weight decay of 0.0001 and momentum of 0.9, and adopt the weight initialization in [13] and BN [16] but with no dropout. These models are tra…
+        missing q-terms: mini,batch,used; df: mini=5 batch=6 size=14 used=12 training=37 cifar=23 10=33
+  TOP   score 10.02 len 45 kind p p12 has mini,batch,size,training :: As in our ImageNet classification training (Sec. 3.4), we randomly sample 224×224 crops for data augmentation.…
+  TOP   score 9.79 len 91 kind p p4 has mini,batch,size,used,10 :: Our implementation for ImageNet follows the practice in [21, 41]. The image is resized with its shorter side r…
+  TOP   score 9.76 len 33 kind p p10 has mini,batch,size :: 8 images (i.e., 1 per GPU) and the Fast R-CNN step has a mini-batch size of 16 images. The RPN step and Fast R…
+
+  CAUSE: filler words+dilution: the batch-size sentence is in a 71-token paragraph; other passages match 'mini batch size' in less text
+
+#47 new [resnet] rank 7 (1 gold passage) Q: How many parameters does the 1202-layer network have?
+  qtokens: many parameter 1202 layer network
+  GOLD  score 4.94 len 56 kind p p8 trail="4. Experiments > 4.2. CIFAR-10 and Analysis" lead=""
+        text: have similar training error. We argue that this is because of overfitting. The 1202-layer network may be unnecessarily large (19.4M) for this small da…
+        missing q-terms: many,parameter; df: many=3 parameter=12 1202=4 layer=55 network=57
+  TOP   score 8.22 len 18 kind p p8 has 1202,layer,network :: But there are still open problems on such aggressively deep models. The testing result of this 1202-layer netw…
+  TOP   score 6.73 len 44 kind p p8 has 1202,layer,network :: Exploring Over 1000 layers. We explore an aggressively deep model of over 1000 layers. We set n = 200 that lea…
+  TOP   score 5.54 len 54 kind p p2 has parameter,layer,network :: Concurrent with our work, “highway networks” [42, 43] present shortcut connections with gating functions [15].…
+
+  CAUSE: filler 'many' + vocabulary: question says 'parameters', document gives '(19.4M)' after 'unnecessarily large'
+
+#51 new [fw9] rank 2 (1 gold passage) Q: What do I put in the TIN space if I do not have a TIN yet?
+  qtokens: put tin space yet
+  GOLD  score 4.59 len 56 kind p p4 trail="Specific Instructions > Part I. Taxpayer Identification Numb…" lead=""
+        text: If you are asked to complete Form W-9 but do not have a TIN, apply for a TIN and enter “Applied For” in the space for the TIN, sign and date the form,…
+        missing q-terms: put,yet; df: put=0 tin=33 space=5 yet=0
+  TOP   score 6.13 len 23 kind p p4 has tin,space :: Enter your TIN in the appropriate box. If you are a resident alien and you do not have, and are not eligible t…
+
+  CAUSE: filler words 'put', 'yet' (df 0) and short passage with tin+space wins; near-tie
+
+#54 new [fw9] rank 6 (1 gold passage) Q: Which exempt payee code is for the United States or its agencies?
+  qtokens: exempt payee code united state agency
+  GOLD  score 8.52 len 98 kind p p4 trail="Specific Instructions > Line 4 Exemptions > Exempt payee cod…" lead=""
+        text: 2—The United States or any of its agencies or instrumentalities. 3—A state, the District of Columbia, a U.S. commonwealth or territory, or any of thei…
+        missing q-terms: (none); df: exempt=45 payee=43 code=48 united=7 state=11 agency=4
+  TOP   score 14.55 len 18 kind p p4 has exempt,payee,code,united,state,agency :: B—The United States or any of its agencies or instrumentalities. C—A state, the District of Columbia, a U.S. c…
+  TOP   score 10.03 len 21 kind p p4 has exempt,payee,code,united,state :: F—A dealer in securities, commodities, or derivative financial instruments (including notional principal contr…
+  TOP   score 9.49 len 11 kind li p2 has united,state :: A partnership, corporation, company, or association created or organized in the United States or under the law…
+
+  CAUSE: near-tie: the sibling code list passage 'B—The United States...' (FATCA codes) matches every term in less text
+
+#58 new [p17] rank 2 (1 gold passage) Q: What is the maximum child tax credit for each qualifying child?
+  qtokens: maximum child tax credit each qualifying
+  GOLD  score 21.98 len 12 kind p p110 trail="14. Child Tax Credit and Credit for Other Dependents > What’…" lead=""
+        text: CTC amount increased. The maximum amount of CTC for each qualifying child increased to $2,200.
+        missing q-terms: (none); df: maximum=17 child=575 tax=1982 credit=577 each=191 qualifying=290
+  TOP   score 23.25 len 10 kind p p110 has maximum,child,tax,credit,each,qualifying :: ACTC amount. The maximum amount of ACTC for each qualifying child is $1,700.
+
+  CAUSE: ambiguous sibling: 'ACTC amount' passage is a parallel sentence for a different credit; near-tie
+
+#59 new [p17] rank 6 (1 gold passage) Q: Who is eligible to use Free File?
+  qtokens: eligible use free file
+  GOLD  score 13.74 len 44 kind p p10 trail="1. Filing Information > File Electronically > Electronic Fil…" lead=""
+        text: If your adjusted gross income (AGI) is less than a certain amount, you are eligible for Free File, a free tax software service offered by IRS partners…
+        missing q-terms: use; df: eligible=106 use=307 free=81 file=572
+  TOP   score 16.72 len 6 kind li p12 has eligible,free,file :: Many taxpayers are eligible for Free File software.
+  TOP   score 16.17 len 9 kind p p12 has use,free,file :: Use Free File for free tax software and free e-file.
+  TOP   score 15.73 len 20 kind p p10 has eligible,free,file :: Free File and Free Fillable Forms provide eligible taxpayers the ability to e-file their taxes for free. See I…
+
+  CAUSE: filler 'use' + length normalisation: three short Free File passages outrank the eligibility sentence
+
+#60 new [p17] rank 202 (2 gold passages) Q: At what income do social security benefits become taxable for a single person?
+  qtokens: income social security benefit become taxable single person
+  GOLD  score 10.78 len 20 kind li p9 trail="1. Filing Information > Do I Have To File a Return? > Indivi…" lead="…tax. It also includes income from sourc…"
+        text: Half of your social security benefits plus your other gross income and any tax-exempt interest is more than $25,000 ($32,000 if married filing jointly…
+        missing q-terms: become,taxable,single,person; df: income=1745 social=466 security=487 benefit=658 become=11 taxable=666 single=102 person=255
+  TOP   score 18.22 len 5 kind p p65 has social,security,benefit,taxable,single :: base amount ($25,000) for single.
+  TOP   score 17.79 len 11 kind p p65 has income,social,security,benefit,taxable,person :: Who is taxed. Benefits are included in the taxable income (to the extent they are taxable) of the person who h…
+  TOP   score 16.26 len 8 kind li p65 has social,security,benefit,taxable,single :: $25,000 if you are single, head of household, or qualifying surviving spouse;
+
+  CAUSE: vocabulary: 'become taxable' vs 'is more than $25,000'; 'base amount ($25,000) for single.' wins; mostly a golden-vs-wording gap
+
+#61 new [frcp-2025] rank 8 (1 gold passage) Q: How long does a party have to answer interrogatories?
+  qtokens: long party answer interrogatory
+  GOLD  score 9.15 len 23 kind li p76 trail="CIVIL PROCEDURE > UNITED STATES DISTRICT COURTS 1 > Rule 33.…" lead=""
+        text: Time to Respond. The responding party must serve its answers and any objections within 30 days after being served with the interrogatories. A shorter …
+        missing q-terms: long; df: long=1 party=579 answer=89 interrogatory=30
+  TOP   score 12.46 len 2 kind li p76 has party,answer,interrogatory :: ANSWERS AND OBJECTIONS.
+  TOP   score 11.66 len 7 kind li p81 has party,answer,interrogatory :: a party fails to answer an interrogatory submitted under Rule 33; or
+  TOP   score 11.62 len 9 kind li p76 has party,answer,interrogatory :: USE. An answer to an interrogatory may be used to the extent allowed by the Federal Rules of Evidence.
+
+  CAUSE: filler 'long' + trail-only: list items 'ANSWERS AND OBJECTIONS.' (len 2) win on party/answer/interrogatory
+
+#66 new [frcp-2025] rank 99 (1 gold passage) Q: How long can a deposition last?
+  qtokens: long deposition last
+  GOLD  score 3.05 len 22 kind li p71 trail="CIVIL PROCEDURE > UNITED STATES DISTRICT COURTS 1 > Rule 30.…" lead=""
+        text: Duration. Unless otherwise stipulated or ordered by the court, a deposition is limited to one day of 7 hours. The court must allow additional time con…
+        missing q-terms: long,last; df: long=1 deposition=155 last=14
+  TOP   score 7.14 len 15 kind li p32 has last :: ‘‘Last Day’’ Defined. Unless a different time is set by a statute, local rule, or court order, the last day en…
+  TOP   score 6.84 len 6 kind li p30 has last :: the last four digits of the financial-account number.
+  TOP   score 6.47 len 21 kind li p32 has last :: include the last day of the period, but if the last day is a Saturday, Sunday, or legal holiday, the period co…
+
+  CAUSE: filler words 'long', 'last' (a 'Last Day' definition matches 'last'); gold has no 'long' or 'last'
+
+#67 new [frcp-2025] rank 2 (1 gold passage) Q: How long does a party have to answer a counterclaim?
+  qtokens: long party answer counterclaim
+  GOLD  score 10.55 len 15 kind li p38 trail="CIVIL PROCEDURE > UNITED STATES DISTRICT COURTS 1 > Rule 12" lead="is specified by a federal statute, the t…"
+        text: A party must serve an answer to a counterclaim or crossclaim within 21 days after being served with the pleading that states the counterclaim or cross…
+        missing q-terms: long; df: long=1 party=579 answer=89 counterclaim=38
+  TOP   score 11.80 len 4 kind li p33 has answer,counterclaim :: an answer to a counterclaim designated as a counterclaim;
+
+  CAUSE: length normalisation: 4-token 'an answer to a counterclaim designated as a counterclaim;'; filler 'long'
+
+#69 new [scotus-mahmoud-v-taylor] rank 2 (1 gold passage) Q: What must the parents show to get a preliminary injunction?
+  qtokens: must parent show get preliminary injunction
+  GOLD  score 14.70 len 76 kind li p3 trail="THE SUPREME COURT > certiorari to the united states court of…" lead=""
+        text: The parents assert that the Board's introduction of the “LGBTQ+- inclusive” storybooks—combined with its decision to withhold notice and opt outs—unco…
+        missing q-terms: get; df: must=20 parent=150 show=13 get=9 preliminary=16 injunction=17
+  TOP   score 15.27 len 48 kind p p26 has must,parent,show,preliminary,injunction :: children excused from instruction related to the storybooks while this lawsuit proceeds. To obtain that form o…
+
+  CAUSE: filler 'get' + near-tie: p26 passage restates the same test
+
+#70 new [scotus-mahmoud-v-taylor] rank 4 (1 gold passage) Q: Does a plaintiff have to wait for damage to occur before filing suit when First Amendment rights are at stake?
+  qtokens: plaintiff wait damage occur before filing suit first amendment right stake
+  GOLD  score 28.16 len 66 kind p p6 trail="THE SUPREME COURT > certiorari to the united states court of…" lead=""
+        text: convincing. 102 F. 4th 191, 209. That court faulted the parents for failing to make specifc allegations describing how the books “are actually being u…
+        missing q-terms: filing; df: plaintiff=15 wait=7 damage=8 occur=8 before=18 filing=0 suit=9 first=38 amendment=33 right=66 stake=7
+  TOP   score 43.26 len 1 kind p p40 has plaintiff,wait,damage,occur,before,suit,stake :: e
+  TOP   score 41.82 len 2 kind p p41 has plaintiff,wait,damage,occur,before,suit,stake :: Opinion of the Court
+  TOP   score 35.82 len 7 kind p p41 has plaintiff,wait,damage,occur,before,suit,stake :: Cite as: 606 U. S. 522 (2025) 561
+
+  CAUSE: junk: running headers and stray letters ('e', 'Opinion of the Court', 'Cite as: 606 U. S. 522 (2025) 561') carry a long trail that matches the whole question
+
+#71 new [scotus-mahmoud-v-taylor] rank 2 (1 gold passage) Q: What should the Board be ordered to do until appellate review is finished?
+  qtokens: board ordered until appellate review finished
+  GOLD  score 12.54 len 77 kind p p7 trail="THE SUPREME COURT > certiorari to the united states court of…" lead=""
+        text: (e) Without an injunction, the parents will continue to suffer an unconstitutional burden on their religious exercise, and such a burden unquestionabl…
+        missing q-terms: finished; df: board=130 ordered=3 until=11 appellate=2 review=10 finished=0
+  TOP   score 14.48 len 66 kind p p49 has board,ordered,until,appellate,review :: U. S. 347, 373 (1976) (plurality opinion)). Furthermore, in light of the strong showing made by the parents he…
+
+  CAUSE: vocabulary + near-tie: p49 passage on the injunction; 'finished' is in no passage
+
+#72 new [irs-w4-2026] rank 16 (1 gold passage) Q: What phone number reaches the Social Security Administration?
+  qtokens: phone number reache social security administration
+  GOLD  score 0.00 len 14 kind p p1 trail="Employee’s Withholding Certificate" lead=""
+        text: card? If not, to ensure you get credit for your earnings, contact SSA at 800-772-1213 or go to www.ssa.gov.
+        missing q-terms: phone,number,reache,social,security,administration; df: phone=0 number=8 reache=0 social=5 security=5 administration=1
+  TOP   score 9.40 len 22 kind p p1 has number,social,security :: Caution: To claim certain credits or deductions on your tax return, you (and/or your spouse if married filing …
+  TOP   score 9.21 len 5 kind p p1 has social,security :: Does your name match the name on your social security
+  TOP   score 7.18 len 17 kind li p2 has social,security :: Receive dividends, capital gains, social security, bonuses, or business income, or are subject to the Addition…
+
+  CAUSE: vocabulary: the gold text shares no question term (SSA vs Social Security Administration; digits vs 'phone number'), score 0.00: not reachable by lexical retrieval
+
+#74 new [irs-w4-2026] rank 2 (1 gold passage) Q: Who can claim exemption from withholding for 2026?
+  qtokens: claim exemption withholding 2026
+  GOLD  score 10.97 len 100 kind p p2 trail="General Instructions > Purpose of Form" lead=""
+        text: Exemption from withholding. You may claim exemption from withholding for 2026 if you meet both of the following conditions: you had no federal income …
+        missing q-terms: (none); df: claim=7 exemption=3 withholding=34 2026=6
+  TOP   score 14.52 len 23 kind p p1 has claim,exemption,withholding,2026 :: I claim exemption from withholding for 2026, and I certify that I meet both of the conditions for exemption fo…
+
+  CAUSE: near-tie: the attestation line 'I claim exemption from withholding for 2026...' is nearly the same words
+
+#75 new [irs-w4-2026] rank 2 (1 gold passage) Q: What total income allows the child credit amounts in Step 4 for a married couple filing jointly?
+  qtokens: total income allow child credit amount step 4 married couple filing jointly
+  GOLD  score 13.31 len 11 kind p p1 trail="Employee’s Withholding Certificate > Step 4: Other Adjustmen…" lead=""
+        text: If your total income will be $200,000 or less ($400,000 or less if married filing jointly):
+        missing q-terms: allow,child,credit,amount,couple; df: total=10 income=20 allow=0 child=1 credit=5 amount=8 step=90 4=86 married=20 couple=0 filing=22 jointly=15
+  TOP   score 14.48 len 189 kind p p2 has total,child,credit,amount,step,4,married,filing,jointly :: Instead, if you (and your spouse) have a total of only two jobs, you may check the box in option (c). The box …
+
+  CAUSE: vocabulary: 'child credit' vs 'qualifying children'; the long (189) page-2 passage matches many terms
+
+#76 new [uscis-i9] rank 2 (3 gold passages) Q: By when must an employee complete Section 1?
+  qtokens: must employee complete section 1
+  GOLD  score 6.59 len 93 kind tbl p1 trail="Employment Eligibility Verification Department of Homeland S…" lead=""
+        text: Section 1. Employee Information and Attestation: Employees must complete and sign Section 1 of Form I-9 no later than the first day of employment, but…
+        missing q-terms: (none); df: must=7 employee=10 complete=5 section=18 1=13
+  TOP   score 7.33 len 45 kind p p3 has must,employee,complete,section,1 :: Instructions: This supplement must be completed by any preparer and/or translator who assists an employee in c…
+
+  CAUSE: near-tie: the supplement's instructions sentence matches 'must complete section 1'
+
+#77 new [cdc-firstline-slides-es] rank 2 (1 gold passage) Q: ¿Qué es el SARS-CoV-2?
+  qtokens: sar cov 2
+  GOLD  score 5.47 len 11 kind li p10 trail="Reflexiones > Mensajes clave" lead=""
+        text: SARS-CoV-2 es el nombre científico oficial del virus, el microbio que causa el COVID-19.
+        missing q-terms: (none); df: sar=4 cov=4 2=5
+  TOP   score 5.71 len 10 kind li p3 has sar,cov,2 :: Encontrar una (1) diferencia central entre el SARS-CoV-2 y el COVID-19.
+
+  CAUSE: near-tie: the learning objective names SARS-CoV-2 too; the definition is the key message
+
+#82 new [census-p60-273] rank 2 (2 gold passages) Q: When was the last significant decline in median household income before 2020?
+  qtokens: last significant decline median household income before 2020
+  GOLD  score 15.98 len 49 kind p p12 trail="INCOME IN THE UNITED STATES > The change for the Northeast w…" lead=""
+        text: Real median household income decreased 2.9 percent from $69,560 in 2019 to $67,521 in 2020 (Figure 1 and Table A-1). The decline follows the prerecess…
+        missing q-terms: last,before; df: last=0 significant=89 decline=17 median=172 household=218 income=1257 before=23 2020=1209
+  TOP   score 17.06 len 15 kind p p14 has significant,decline,median,household,income,2020 :: In 2020, households in each region, except for the Northeast, experienced statistically significant declines i…
+
+  CAUSE: vocabulary: 'last' (df 0) and 'before' do not occur; gold says 'first statistically significant decline ... since 2011'
+
+#83 new [nasa-se-handbook] rank 121 (1 gold passage) Q: What is verification?
+  qtokens: verification
+  GOLD  score 3.06 len 70 kind tbl p117 trail="5.3 Product Verification > Validation Testing" lead=""
+        text:  | Differences between Verification, Qualification, Acceptance and Certification |  ⏎  | Verification ⏎  | Verification is a formal process, using the met…
+        missing q-terms: (none); df: verification=388
+  TOP   score 4.12 len 3 kind li p126 has verification :: The verification report is completed.
+  TOP   score 4.05 len 4 kind li p127 has verification :: The verification report is developed, including:
+  TOP   score 4.01 len 15 kind li p123 has verification :: Articles/models to be verified and verification-enabling products are on hand, assembled, and integrated with …
+
+  CAUSE: definition question: 'What is verification?' is one term in a 70-token table cell group; 388 passages contain it and shorter ones win
+
+#84 new [nasa-se-handbook] rank 38 (2 gold passages) Q: What is product validation?
+  qtokens: product validation
+  GOLD  score 5.37 len 60 kind tbl p30 trail="2.7 Competency Model for Systems Engineers" lead=""
+        text:  | Competency |  | Competency | Description ⏎  | Area ⏎  | SE 2.4 Product Validation | Confirming that a verified end product satisfies the stakeholder ex…
+        missing q-terms: (none); df: product=962 validation=383
+  TOP   score 6.51 len 3 kind li p135 has product,validation :: Validation report including:
+  TOP   score 6.40 len 4 kind li p135 has product,validation :: Recorded validation results/data;
+  TOP   score 6.03 len 1 kind li p256 has product,validation :: Simulations
+
+  CAUSE: definition question: same, two terms, 38 shorter passages win
+
+#85 new [nasa-se-handbook] rank 4 (2 gold passages) Q: What does the critical design review demonstrate?
+  qtokens: critical design review demonstrate
+  GOLD  score 9.39 len 74 kind tbl p224 trail="Appendix B: Glossary" lead=""
+        text: Term | Definition/Context ⏎ Cost-Effectiveness Analysis | A systematic quantitative method for comparing the costs of alternative means of achieving the…
+        missing q-terms: (none); df: critical=78 design=514 review=227 demonstrate=32
+  TOP   score 10.89 len 16 kind p p27 has critical,design,review :: CDR Critical Design Review System Integration Review ORR Operational Readiness Review DR/DRR Decommissioning/D…
+  TOP   score 10.15 len 5 kind li p49 has critical,review :: Critical Event Readiness Review (CERR)
+  TOP   score 9.48 len 80 kind tbl p235 has critical,design,review,demonstrate :: Term | Definition/Context ⏎ Post-Launch Assessment Review | A review that evaluates the readiness of the spacecr…
+
+  CAUSE: near-tie: acronym list and glossary entries for other reviews match critical/design/review/demonstrate
+
+#86 new [epa-ghg-inventory-2024] rank 12 (1 gold passage) Q: Which economic sector produced the largest share of US greenhouse gas emissions in 2022?
+  qtokens: economic sector produced largest share us greenhouse gas emission 2022
+  GOLD  score 15.54 len 70 kind p p57 trail="Executive Summary > ES.4 Other Information > Emissions and S…" lead=""
+        text: Using this categorization, emissions from transportation activities accounted for the largest portion (28.4 percent) of total gross U.S. greenhouse ga…
+        missing q-terms: produced,share,us; df: economic=322 sector=803 produced=252 largest=135 share=61 us=54 greenhouse=1394 gas=2162 emission=5236 2022=1942
+  TOP   score 23.40 len 78 kind p p58 has economic,sector,largest,share,greenhouse,gas,emission,2022 :: When emissions from electricity use are distributed among these end-use sectors, industrial activities and tra…
+  TOP   score 21.56 len 90 kind p p133 has economic,sector,largest,share,greenhouse,gas,emission,2022 :: When emissions from electricity use are distributed among these economic end-use sectors, 2022 emissions from …
+  TOP   score 18.24 len 72 kind p p132 has economic,sector,share,greenhouse,gas,emission :: It is also useful to view greenhouse gas emissions from economic sectors with emissions related to electric po…
+
+  CAUSE: vocabulary+dilution: 'produced', 'share', 'us' do not occur in the gold; 'economic sector' matches three longer passages on end-use sectors that also carry 2022
+
+#87 new [epa-ghg-inventory-2024] rank 27 (2 gold passages) Q: How much of total emissions did carbon sequestration from land use and forestry offset in 2022?
+  qtokens: much total emission carbon sequestration land use forestry offset 2022
+  GOLD  score 13.32 len 185 kind p p99 trail="2. Trends in Greenhouse Gas Emissions and Removals > 2.1 Ove…" lead=""
+        text: In 2022, total gross U.S. greenhouse gas emissions were 6,343.2 million metric tons of carbon dioxide equivalent (MMT CO2 Eq.).69F 1 Total gross U.S. …
+        missing q-terms: much; df: much=46 total=1387 emission=5236 carbon=1711 sequestration=183 land=2114 use=3960 forestry=1328 offset=15 2022=1942
+  TOP   score 17.59 len 86 kind p p122 has total,emission,carbon,sequestration,land,use,forestry,offset,2022 :: The LULUCF sector in 2022 resulted in a net increase in carbon stocks (i.e., net CO2 removals) of 921.8 MMT CO…
+  TOP   score 15.99 len 62 kind p p55 has total,emission,carbon,land,use,forestry,offset,2022 :: The LULUCF sector in 2022 resulted in a net increase in carbon stocks (i.e., net CO2 removals) of 921.8 CO2 Eq…
+  TOP   score 15.48 len 38 kind p p55 has total,emission,carbon,sequestration,land,use,forestry,2022 :: Between 1990 and 2022, total carbon sequestration in the LULUCF sector decreased by 10.9 percent, primarily du…
+  CAUSE: dilution: the offset sentence is inside a 185-token paragraph; 26 passages match more terms in less text
+

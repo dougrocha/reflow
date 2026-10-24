@@ -3,9 +3,10 @@
 //   bun run ask:eval                     retrieval only: no model, no network, seconds
 //   bun run ask:eval -- --model          the same questions through the real server path and model
 //   bun run ask:eval -- --bench <slug>   time and size of loading one document's corpus
+//   --slug <slug>, --set tune|hold|new|confirm   keep only one document's or one set's questions
 //
 // Both modes read the converted documents in .reflow/<slug>/passages.jsonl (REFLOW_DATA_ROOT
-// overrides), so run `bun run docs:build resnet fw9 p17 frcp-2025` first. Run from web/.
+// overrides), so run `bun run docs:build` with the slugs in ask-golden.ts (GOLDEN_SLUGS) first. Run from web/.
 //
 // Retrieval mode asks the corpus for its top 8 passages and checks that one of them holds the
 // expected text (a substring, compared with case, spacing and quote style folded). It prints
@@ -37,68 +38,11 @@ import { ask } from "@/lib/ask";
 // eslint-disable-next-line no-restricted-imports -- the eval needs corpus.retrieve and parseCorpus, which the public surface lacks
 import { loadCorpus, parseCorpus } from "@/lib/ask/corpus";
 import type { AskResult } from "@/lib/ask-contract";
+import { GOLDEN, type GoldenSet, type TaggedGolden } from "./ask-golden";
 
-/** The floors for retrieval mode: a little under the first measured run, 55.0% at 1 and 87.5% at 8 (docs/ask.md). */
-const FLOOR_AT_1 = 0.5;
-const FLOOR_AT_8 = 0.85;
-
-/** `expect` is a passage substring that answers the question, or null when the document does not
- *  answer it (the words are in the document, the fact is not). */
-type Golden = { slug: "resnet" | "fw9" | "p17" | "frcp-2025"; question: string; expect: string | null };
-
-const GOLDEN: Golden[] = [
-  // resnet: prose, an equation and tables
-  { slug: "resnet", question: "How many layers is the deepest network evaluated on ImageNet?", expect: "152 layers" },
-  { slug: "resnet", question: "What top-5 error did the ensemble achieve on the ImageNet test set?", expect: "3.57% error" },
-  { slug: "resnet", question: "Which competition did the residual nets win first place in?", expect: "1st place in the ILSVRC 2015 classification" },
-  { slug: "resnet", question: "What is the degradation problem?", expect: "a degradation problem has been exposed" },
-  { slug: "resnet", question: "What is the formula of a residual building block?", expect: "y = F(x, {Wi}) + x" },
-  { slug: "resnet", question: "How many layers does the over 1000 layer network on CIFAR-10 have?", expect: "1202-layer network" },
-  { slug: "resnet", question: "What weight decay and momentum are used for training on ImageNet?", expect: "weight decay of 0.0001 and a momentum of 0.9" },
-  { slug: "resnet", question: "What mini-batch size does SGD use?", expect: "mini-batch size of 256" },
-  { slug: "resnet", question: "What learning rate is used to warm up the 110-layer ResNet?", expect: "we use 0.01 to warm up the training" },
-  { slug: "resnet", question: "What is VLAD?", expect: "VLAD [18] is a representation that encodes by the residual vectors" },
-  { slug: "resnet", question: "What is the validation error of the 34-layer plain network and the 34-layer ResNet in Table 2?", expect: "34 layers | 28.54 | 25.03" },
-  { slug: "resnet", question: "What are the top-5 localization errors of OverFeat on val and test?", expect: "OverFeat [40] (ILSVRC’13) | 30.0 | 29.9" },
-  // fw9: a short form with instructions
-  { slug: "fw9", question: "What percent is backup withholding?", expect: "24% of such payments" },
-  { slug: "fw9", question: "What is the penalty for failing to furnish your correct TIN to a requester?", expect: "a penalty of $50 for each such failure" },
-  { slug: "fw9", question: "How many days do I have to get a TIN for readily tradable instruments?", expect: "60 days to get a TIN" },
-  { slug: "fw9", question: "Which kinds of numbers can be a taxpayer identification number?", expect: "individual taxpayer identification number (ITIN)" },
-  { slug: "fw9", question: "Who do I give the form to?", expect: "Give form to the requester. Do not send to the IRS." },
-  { slug: "fw9", question: "What code do I enter for the tax classification of an LLC?", expect: "enter the appropriate code (C, S, or P)" },
-  { slug: "fw9", question: "What number is an individual's TIN generally?", expect: "generally your social security number (SSN)" },
-  { slug: "fw9", question: "What do I enter on line 1 if I am a sole proprietor?", expect: "enter the owner’s name on line 1" },
-  // p17: IRS Publication 17, a large document of mostly short list items
-  { slug: "p17", question: "What is the standard deduction for head of household in 2025?", expect: "Head of household—$23,625" },
-  { slug: "p17", question: "What is the standard deduction for a single filer in 2025?", expect: "Single or Married filing separately—$15,750" },
-  { slug: "p17", question: "What is the standard deduction for married filing jointly in 2025?", expect: "Married filing jointly or Qualifying surviving spouse—$31,500" },
-  { slug: "p17", question: "When is the due date to file Form 1040 for 2025?", expect: "File Form 1040 or 1040-SR by April 15, 2026" },
-  { slug: "p17", question: "How much can I deduct for qualified tips?", expect: "can’t deduct more than $25,000 of those tips" },
-  { slug: "p17", question: "How much qualified overtime compensation can I deduct?", expect: "deduct up to $12,500" },
-  { slug: "p17", question: "How much car loan interest can I deduct?", expect: "deduct up to $10,000" },
-  { slug: "p17", question: "What is the 401(k) contribution limit for 2025?", expect: "$23,500;" },
-  { slug: "p17", question: "What is the limit on the state and local tax deduction?", expect: "increased to $40,000" },
-  { slug: "p17", question: "What is a Trump account?", expect: "called a Trump account" },
-  // frcp-2025: the Federal Rules of Civil Procedure, long numbered rules
-  { slug: "frcp-2025", question: "How many days does a defendant have to serve an answer after being served with the summons and complaint?", expect: "within 21 days after being served with the summons and complaint" },
-  { slug: "frcp-2025", question: "How long does a defendant who waives service have to serve an answer?", expect: "60 days after the request was sent" },
-  { slug: "frcp-2025", question: "What must a summons contain?", expect: "A summons must" },
-  { slug: "frcp-2025", question: "When is a motion to dismiss treated as one for summary judgment?", expect: "must be treated as one for summary judgment under Rule 56" },
-  { slug: "frcp-2025", question: "How long do I have to demand a jury trial on other issues after being served with a demand?", expect: "within 14 days after being served with the demand" },
-  { slug: "frcp-2025", question: "How is the last day of a time period counted when it is a weekend or holiday?", expect: "the period continues to run until the end of the next day" },
-  { slug: "frcp-2025", question: "Can a party amend its pleading once as a matter of course?", expect: "A party may amend its pleading once as a matter of course" },
-  { slug: "frcp-2025", question: "When must initial disclosures be made after the Rule 26(f) conference?", expect: "within 14 days after the parties’ Rule 26(f) conference" },
-  { slug: "frcp-2025", question: "On what grounds may a court set aside an entry of default?", expect: "set aside an entry of default for good cause" },
-  { slug: "frcp-2025", question: "Which discovery materials must not be filed until they are used in the proceeding?", expect: "depositions, interrogatories, requests for documents" },
-  // Unanswerable: the question's words occur in the document, the fact does not. Retrieval mode skips
-  // these; --model mode counts a validated answer to one as "invented".
-  { slug: "resnet", question: "What batch size is used for training on CIFAR-100?", expect: null },
-  { slug: "resnet", question: "Who is the chief executive of Microsoft Research?", expect: null },
-  { slug: "fw9", question: "What is the fee for filing Form W-9 electronically?", expect: null },
-  { slug: "p17", question: "What was the standard deduction for a single filer in 2019?", expect: null },
-  { slug: "frcp-2025", question: "How many jurors must sit on a criminal jury in state court?", expect: null },
-];
+/** The floors for retrieval mode: a few points under the measured run (recall@1 68/107 = 63.6%, recall@8 102/107 = 95.3%, docs/ask.md). */
+const FLOOR_AT_1 = 0.58;
+const FLOOR_AT_8 = 0.9;
 
 const norm = (s: string): string =>
   s.normalize("NFKC").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim().toLowerCase();
@@ -109,8 +53,9 @@ const argv = process.argv.slice(2);
 const wantModel = argv.includes("--model");
 const only = argv.includes("--slug") ? argv[argv.indexOf("--slug") + 1] : null;
 const jsonOut = argv.includes("--json") ? argv[argv.indexOf("--json") + 1] : null;
-const questions = GOLDEN.filter((g) => !only || g.slug === only);
-const answerable = questions.filter((g) => g.expect !== null) as (Golden & { expect: string })[];
+const onlySet = argv.includes("--set") ? (argv[argv.indexOf("--set") + 1] as GoldenSet) : null;
+const questions = GOLDEN.filter((g) => (!only || g.slug === only) && (!onlySet || g.set === onlySet));
+const answerable = questions.filter((g) => g.expect !== null) as (TaggedGolden & { expect: string })[];
 
 const dataRoot = resolve(process.env.REFLOW_DATA_ROOT ?? join(process.cwd(), ".reflow"));
 
@@ -133,7 +78,7 @@ function nodeTexts(slug: string): Map<string, string[]> {
 async function retrievalMode(): Promise<number> {
   let at1 = 0;
   let at8 = 0;
-  const misses: string[] = [];
+  const bySet = new Map<GoldenSet, { n: number; at1: number; at8: number }>();
   for (const g of answerable) {
     const corpus = await loadCorpus(g.slug);
     if (!corpus) {
@@ -145,16 +90,25 @@ async function retrievalMode(): Promise<number> {
     const rank = hits.findIndex((h) => norm(h.passage.text).includes(want)) + 1;
     if (rank === 1) at1++;
     if (rank >= 1) at8++;
+    const tally = bySet.get(g.set) ?? { n: 0, at1: 0, at8: 0 };
+    tally.n++;
+    if (rank === 1) tally.at1++;
+    if (rank >= 1) tally.at8++;
+    bySet.set(g.set, tally);
     const label = rank ? `rank ${rank}` : "MISS";
-    console.log(`${label.padEnd(7)} ${g.slug.padEnd(10)} ${g.question}`);
-    if (!rank) misses.push(`${g.slug}: ${g.question}`);
+    console.log(`${label.padEnd(7)} ${g.set.padEnd(4)} ${g.slug.padEnd(10)} ${g.question}`);
   }
   const n = answerable.length;
   const r1 = at1 / n;
   const r8 = at8 / n;
-  console.log(`\nrecall@1 ${at1}/${n} = ${(r1 * 100).toFixed(1)}%   (floor ${FLOOR_AT_1 * 100}%)`);
-  console.log(`recall@8 ${at8}/${n} = ${(r8 * 100).toFixed(1)}%   (floor ${FLOOR_AT_8 * 100}%)`);
-  if (only) return 0; // a floor over one document's questions means little
+  console.log("");
+  for (const set of ["tune", "hold", "new", "confirm"] as const) {
+    const t = bySet.get(set);
+    if (t) console.log(`${set.padEnd(5)} ${String(t.n).padStart(2)} questions: recall@1 ${t.at1}/${t.n} = ${((t.at1 / t.n) * 100).toFixed(1)}%   recall@8 ${t.at8}/${t.n} = ${((t.at8 / t.n) * 100).toFixed(1)}%`);
+  }
+  console.log(`\nrecall@1 ${at1}/${n} = ${(r1 * 100).toFixed(1)}%   (floor ${(FLOOR_AT_1 * 100).toFixed(0)}%)`);
+  console.log(`recall@8 ${at8}/${n} = ${(r8 * 100).toFixed(1)}%   (floor ${(FLOOR_AT_8 * 100).toFixed(0)}%)`);
+  if (only || onlySet) return 0; // a floor over one document or one set means little
   if (r1 < FLOOR_AT_1 || r8 < FLOOR_AT_8) {
     console.log("FAIL: recall under its floor");
     return 1;
