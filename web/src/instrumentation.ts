@@ -2,7 +2,10 @@
 // document" talks to, so it is up before the first question (see docs/ask.md).
 
 export async function register(): Promise<void> {
-  if (process.env.NEXT_RUNTIME !== "nodejs") return;
-  const { startAskOllama } = await import("@/lib/ask");
-  startAskOllama();
+  // The check must wrap the import: Next compiles this file for the edge runtime too, and only
+  // removes the import there when it sits inside this exact condition.
+  if (process.env.NEXT_RUNTIME === "nodejs") {
+    const { startAskOllama } = await import("@/lib/ask");
+    startAskOllama();
+  }
 }

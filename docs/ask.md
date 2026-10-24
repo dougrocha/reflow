@@ -78,59 +78,45 @@ Variables, all read on the server by `web/src/lib/ask/config.ts`:
 | --- | --- | --- |
 | `REFLOW_ASK_PROVIDER` | `ollama` | `ollama` or `anthropic` |
 | `REFLOW_ASK_MODEL` | `gemma4:e4b` / `claude-haiku-5-5` | model id for the chosen provider |
-| `REFLOW_ASK_OLLAMA` | unset | `auto` starts Ollama on demand outside development; `off` never does (see below) |
-| `REFLOW_ASK_OLLAMA_IDLE_MINUTES` | `10` | how long a server the app started may sit unused before it is stopped |
+| `REFLOW_ASK_OLLAMA` | unset | `auto` starts Ollama at server boot outside development; `off` never does (see below) |
+| `REFLOW_ASK_OLLAMA_IDLE_MINUTES` | unset | opt-in: stop the Ollama the app started after this many minutes with no question; unset means it runs until the server exits |
 | `OLLAMA_HOST` | `localhost:11434` | the same variable the Python assist reads, normalised the same way |
 | `ANTHROPIC_API_KEY` | none | required for `anthropic`; without it readers see "questions are not set up" |
 | `REFLOW_DATA_ROOT` | `web/.reflow` | where the converted documents are |
 
 The Anthropic call is a plain HTTPS request with your key. No SDK is installed for it.
 
-### Development: Ollama on demand
+### Development: Ollama starts with the server
 
 Under `next dev` (`NODE_ENV=development`), or with `REFLOW_ASK_OLLAMA=auto`, the `ollama` provider
-starts Ollama itself the first time a question needs it, so there is nothing to run beforehand.
-(`web/src/lib/ask/ollama-supervisor.ts`.) In production nothing changes: the operator runs Ollama,
-and a missing server is "not running right now" as above. `REFLOW_ASK_OLLAMA=off` turns it off
-everywhere. It never applies to the `anthropic` provider.
+starts Ollama when the Next server boots, so it is already up when the first question comes and
+there is nothing to run beforehand (`web/src/instrumentation.ts` calls it from `register()`, and
+`web/src/lib/ask/ollama-supervisor.ts` does the work). Boot does not wait for Ollama. In production
+nothing changes: the operator runs Ollama, and a missing server is "not running right now" as
+above. `REFLOW_ASK_OLLAMA=off` turns it off everywhere. It never applies to the `anthropic`
+provider.
 
 - **Reuse first.** If `OLLAMA_HOST` is set, that server is used and nothing is ever started (the
-  e2e check relies on this). Otherwise, if `localhost:11434` answers `GET /api/version`, it is
-  used, and it is looked at again on each question.
+  e2e check relies on this). Otherwise, if `localhost:11434` answers `GET /api/version`, it is used,
+  and it is looked at again on each question. The boot log says which: `[ask] using Ollama at
+  <host>`.
 - **Start.** Only when nothing answers, it runs `nice -n 10 ollama serve` with
-  `OLLAMA_HOST=127.0.0.1:<a free port>` and waits up to 20 s for `/api/version`, then answers the
-  question. Questions that arrive during the start share it. The reader sees today's states; the
-  "Still working. The model may be starting up." announcement comes after 8 s as usual.
-- **Failure.** If `ollama` is not on PATH, or the server exits or does not answer in 20 s, the
-  reader sees "not running right now"; the server log has the reason and the last lines of
-  Ollama's output, and the child is stopped. The next question tries again.
+  `OLLAMA_HOST=127.0.0.1:<a free port>` and waits up to 20 s for `/api/version`. The boot log says
+  `[ask] started Ollama pid N on 127.0.0.1:PORT`. A question that arrives before it answers waits for
+  the same start, so the reader sees today's states; "Still working. The model may be starting up."
+  comes after 8 s as usual.
+- **Failure.** If `ollama` is not on PATH, or the server exits or does not answer in 20 s, the log
+  has the reason and the last lines of Ollama's output, the child is stopped, and a question gets
+  "not running right now". A child that dies later is not restarted at once; the next question
+  starts a new one.
 - **The model.** It is not pulled for you. A missing model is still "not running right now", and the
   log says ``run `ollama pull <model>` ``.
-- **Idle stop.** After `REFLOW_ASK_OLLAMA_IDLE_MINUTES` (default 10) with no question reaching the
-  model, the server it started is stopped. The next question starts it again.
-- **Lifetime.** The child is stopped when the dev server exits (`exit`, SIGINT, SIGTERM). The
-  supervisor's state is kept on `globalThis`, so a reload of the module after an edit reuses the
-  running child. Only that child's PID is ever signalled. Ollama is not stopped if the dev server
-  is killed with SIGKILL, which cannot be caught; stop it by its PID.
-
-What the route does and does not protect, so you can decide what to put in front of it:
-
-- The 20-a-minute budget (and the queue and the one-call-at-a-time limit) is **per server
-  process**, not per client. One client can use all of it and other readers then see "busy". Several
-  processes each have their own. Every new question counts, even one with no matching passage; a
-  question already answered is served from the cache and does not.
-- A request without a `Sec-Fetch-Site` header is accepted, because non-browser clients (curl,
-  scripts) send none. The same-origin check only stops browsers.
-- With the `anthropic` provider, **anyone who can reach the route spends your API key**, up to the
-  budget. When the route is public, put it behind your own authentication or rate limit.
-- A request body over 8,000 bytes is refused as it streams in; the rest of it is not read.
-
-When something is wrong the reader gets a short sentence and the server log gets the detail:
-`ollama serve`, `ollama pull <model>`, the missing variable, or "convert the document again".
-A document converted before this feature has no `passages.jsonl`, shows no Ask button, and its
-route answers "not prepared for questions" until you convert it again. A document converted again
-while the server runs is picked up on the next question; a page loaded before that gets "reload
-the page to ask".
+- **Lifetime.** The child runs as long as the dev server does, and is stopped when the server exits
+  (`exit`, SIGINT, SIGTERM). Set `REFLOW_ASK_OLLAMA_IDLE_MINUTES` to stop it after that many
+  minutes with no question reaching the model; the next question starts it again. The state is kept
+  on `globalThis`, so a reload of the module after an edit reuses the running child. Only that
+  child's PID is ever signalled. Ollama is not stopped if the dev server is killed with SIGKILL,
+  which cannot be caught; stop it by its PID.
 
 ## Privacy
 
