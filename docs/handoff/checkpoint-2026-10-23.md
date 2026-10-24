@@ -1,5 +1,19 @@
 # Checkpoint 2026-10-23
 
+## Sol verification after token exhaustion
+
+The earlier status below is historical. Live inspection after the provider switch confirmed:
+
+- Main is clean at `3085e42` before this handoff update. All five branch HEADs still match the table below. No branches were merged.
+- The builds and azblue Claude workers failed when usage ran out. They are not still running. The earlier Sol re-reviews were interrupted, so neither branch has a completed re-review approval.
+- The builds worktree `/home/doug/.t3/worktrees/reflow/t3-274a9db0` contains unfinished changes in `web/src/lib/builds/proc.ts` and `record.ts`.
+- The azblue worktree `/home/doug/.t3/worktrees/reflow/t3-ccc1ed32` contains unfinished changes in `src/reflow/analyze/forms.py`, `tests/pages/corpus.py`, and `tests/test_forms_layout.py`.
+- Those changes are preserved in their worktrees and backed up as `reviews-2026-10-23/builds-interrupted.patch` and `azblue-interrupted.patch`. These patches are recovery copies, not approved changes. Do not apply them over the existing dirty worktrees.
+- No process is listening on port 3000 or 11435. No `next dev` or `ollama serve` process was found. The server is stopped; leave it stopped as requested by the owner.
+- GitHub still has two open issues, #79 and #72, and no open PRs. Do not close either issue based on this handoff audit.
+
+Three fresh `gpt-6.1-sol` reviews at xhigh are running: builds partial-work audit, scan/azblue audit, and Ollama/accordion re-review. Their durable reports will be added to this directory. Approval remains pending until those reports finish. This verification pass does not merge branches or restart the server.
+
 ## Resume here (end of day)
 
 The Claude coordinator was cancelled when Claude usage ran low; nothing was merged after `77afe30`. Tomorrow, with each Sol review at `gpt-6.1-sol` xhigh:
