@@ -3,7 +3,7 @@
 //   bun run ask:eval                     retrieval only: no model, no network, seconds
 //   bun run ask:eval -- --model          the same questions through the real server path and model
 //   bun run ask:eval -- --bench <slug>   time and size of loading one document's corpus
-//   --slug <slug>, --set tune|hold|new   keep only one document's or one set's questions
+//   --slug <slug>, --set tune|hold|new|confirm   keep only one document's or one set's questions
 //
 // Both modes read the converted documents in .reflow/<slug>/passages.jsonl (REFLOW_DATA_ROOT
 // overrides), so run `bun run docs:build` with the slugs in ask-golden.ts (GOLDEN_SLUGS) first. Run from web/.
@@ -40,9 +40,9 @@ import { loadCorpus, parseCorpus } from "@/lib/ask/corpus";
 import type { AskResult } from "@/lib/ask-contract";
 import { GOLDEN, type GoldenSet, type TaggedGolden } from "./ask-golden";
 
-/** The floors for retrieval mode: a little under the first measured run, 55.0% at 1 and 87.5% at 8 (docs/ask.md). */
-const FLOOR_AT_1 = 0.5;
-const FLOOR_AT_8 = 0.85;
+/** The floors for retrieval mode: a few points under the measured run (recall@1 68/107 = 63.6%, recall@8 102/107 = 95.3%, docs/ask.md). */
+const FLOOR_AT_1 = 0.58;
+const FLOOR_AT_8 = 0.9;
 
 const norm = (s: string): string =>
   s.normalize("NFKC").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim().toLowerCase();
@@ -102,12 +102,12 @@ async function retrievalMode(): Promise<number> {
   const r1 = at1 / n;
   const r8 = at8 / n;
   console.log("");
-  for (const set of ["tune", "hold", "new"] as const) {
+  for (const set of ["tune", "hold", "new", "confirm"] as const) {
     const t = bySet.get(set);
     if (t) console.log(`${set.padEnd(5)} ${String(t.n).padStart(2)} questions: recall@1 ${t.at1}/${t.n} = ${((t.at1 / t.n) * 100).toFixed(1)}%   recall@8 ${t.at8}/${t.n} = ${((t.at8 / t.n) * 100).toFixed(1)}%`);
   }
-  console.log(`\nrecall@1 ${at1}/${n} = ${(r1 * 100).toFixed(1)}%   (floor ${FLOOR_AT_1 * 100}%)`);
-  console.log(`recall@8 ${at8}/${n} = ${(r8 * 100).toFixed(1)}%   (floor ${FLOOR_AT_8 * 100}%)`);
+  console.log(`\nrecall@1 ${at1}/${n} = ${(r1 * 100).toFixed(1)}%   (floor ${(FLOOR_AT_1 * 100).toFixed(0)}%)`);
+  console.log(`recall@8 ${at8}/${n} = ${(r8 * 100).toFixed(1)}%   (floor ${(FLOOR_AT_8 * 100).toFixed(0)}%)`);
   if (only || onlySet) return 0; // a floor over one document or one set means little
   if (r1 < FLOOR_AT_1 || r8 < FLOOR_AT_8) {
     console.log("FAIL: recall under its floor");

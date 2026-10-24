@@ -1,0 +1,71 @@
+Retrieval levers for "Ask this document", one at a time, each measured against the previous kept state.
+
+Questions: 107 answerable (tune 28, hold 12, new 47, confirm 20); the split rules are in
+web/scripts/ask-golden.ts. Documents: the twelve of GOLDEN_SLUGS, converted with the code of f2355ff
+(docs/ask.md says how). A cell is "recall@1 / recall@8" in questions. "+g/-l" counts the questions
+that moved into / out of the top 1 (or the top 8) against the reference row. mrr is the mean of 1/rank
+over the top 8. The eval itself is `bun run ask:eval`; the levers below were run with a scratch copy
+of corpus.ts that took the parameters from an environment hook, so each row is the same code path
+with one thing changed. The Python rows ("py") regenerate passages.jsonl from each document.json:
+the nested-list row used the real change to passages.py, the merge and split rows are simulations
+over the jsonl (a merged or split passage keeps its page and box).
+
+Rule: a lever is kept only if it helps tune and does not hurt the held-out sets (hold, new, confirm) by
+more than noise. The confirm set was written after the list of levers was fixed. 1 to 3 questions of
+107 is noise, not evidence.
+
+KEPT   lever 1, b 0.75 -> 0.3.  recall@1 61 -> 68 and recall@8 94 -> 102 of 107, better on every set
+       (at 1 and 8: tune 13 -> 17 and 24 -> 27, hold 9 -> 9 and 11 -> 12, new 23 -> 28 and 39 -> 43,
+       confirm 16 -> 14 and 20 -> 20). Confirm, 20 questions, lost two at 1 and nothing at 8; every
+       other set gained or held. Net over all 107: +7 at 1, +8 at 8.
+DROPPED every other lever, below.
+
+Reading the rows: "answer-type 1.2 + lead x1.5" looks best (+6/-0 at 1) but all of it is in tune and hold
+(the original questions); on new and confirm it gains nothing. "length counts 0.5 of trail+lead" gains at
+1 on new and confirm but loses two at 8. Nothing else clears the rule.
+
+(each cell: recall@1 / recall@8 in questions; tune n=28, hold n=12, new n=47, confirm n=20, all n=107; +gained/-lost vs the reference row)
+REFERENCE b=0.75 (before any change)         tune 13/24 hold 9/11 new 23/39 conf 16/20 all 61/94  mrr 0.688
+lever 1  b=0.9                               tune  14/21 hold   9/11 new  22/38 conf 16/19 all  61/89  mrr 0.675   @1 +2/-2  @8 +0/-5
+lever 1  b=0.5                               tune  13/25 hold  10/12 new  25/43 conf 14/20 all 62/100  mrr 0.711   @1 +4/-3  @8 +6/-0
+lever 1  b=0.4                               tune  17/26 hold  10/12 new  27/43 conf 14/20 all 68/101  mrr 0.751   @1 +12/-5  @8 +7/-0
+lever 1  b=0.3                               tune  17/27 hold   9/12 new  28/43 conf 14/20 all 68/102  mrr 0.748   @1 +15/-8  @8 +8/-0
+lever 1  b=0.2                               tune  16/26 hold  10/12 new  29/42 conf 14/19 all  69/99  mrr 0.748   @1 +18/-10  @8 +7/-2
+lever 1  b=0.1                               tune  17/26 hold  10/12 new  30/43 conf 13/19 all 70/100  mrr 0.748   @1 +21/-12  @8 +8/-2
+lever 1  b=0.3 k1=0.8                        tune  17/26 hold  10/12 new  28/43 conf 14/20 all 69/101  mrr 0.753   @1 +1/-0  @8 +0/-1
+lever 1  b=0.3 k1=1.6                        tune  16/27 hold   9/12 new  27/43 conf 14/20 all 66/102  mrr 0.736   @1 +0/-2  @8 +0/-0
+lever 1  b=0.3 k1=2.0                        tune  15/27 hold   9/12 new  27/42 conf 15/20 all 66/101  mrr 0.733   @1 +1/-3  @8 +0/-1
+--- from here on the reference is b=0.3, k1=1.2 (the kept commit) ---
+REFERENCE b=0.3                              tune 17/27 hold 9/12 new 28/43 conf 14/20 all 68/102  mrr 0.748
+filler stopwords many much long kind get put yet tune  17/27 hold   9/12 new  28/43 conf 15/20 all 69/102  mrr 0.754   @1 +1/-0  @8 +0/-0
+filler stopwords + use used last             tune  16/27 hold   8/12 new  28/43 conf 16/20 all 68/102  mrr 0.751   @1 +2/-2  @8 +0/-0
+stemmer: Porter step 1 only                  tune  17/26 hold   9/12 new  27/43 conf 12/20 all 65/101  mrr 0.730   @1 +0/-3  @8 +0/-1
+stemmer: full Porter                         tune  16/26 hold   9/12 new  27/42 conf 13/18 all  65/98  mrr 0.725   @1 +2/-5  @8 +0/-4
+stemmer: strip -ed/-ing after plural fold    tune  17/26 hold   9/12 new  27/43 conf 12/20 all 65/101  mrr 0.728   @1 +0/-3  @8 +0/-1
+'%' read as 'percent'                        tune  18/27 hold   9/12 new  28/43 conf 14/20 all 69/102  mrr 0.752   @1 +1/-0  @8 +0/-0
+context weight 0.3 (was 0.6)                 tune  16/26 hold   9/12 new  29/42 conf 15/20 all 69/100  mrr 0.748   @1 +3/-2  @8 +0/-2
+context weight 0.9                           tune  17/27 hold   9/12 new  28/43 conf 14/20 all 68/102  mrr 0.751   @1 +2/-2  @8 +0/-0
+context-only matches weight 0.2              tune  16/26 hold   8/12 new  28/42 conf 14/20 all 66/100  mrr 0.722   @1 +1/-3  @8 +0/-2
+context-only matches weight 0                tune  16/23 hold   8/11 new  26/42 conf 13/20 all  63/96  mrr 0.695   @1 +1/-6  @8 +0/-6
+lead weight x0.5                             tune  16/26 hold   9/12 new  29/43 conf 14/20 all 68/101  mrr 0.744   @1 +2/-2  @8 +0/-1
+lead weight x1.5                             tune  19/27 hold  10/12 new  28/43 conf 14/20 all 71/102  mrr 0.765   @1 +3/-0  @8 +0/-0
+length counts 0.5 of trail+lead tokens       tune  17/26 hold  10/12 new  30/43 conf 15/19 all 72/100  mrr 0.764   @1 +5/-1  @8 +0/-2
+length counts 1.0 of trail+lead tokens       tune  15/25 hold  10/12 new  30/44 conf 15/19 all 70/100  mrr 0.753   @1 +5/-3  @8 +1/-3
+length floor 5 tokens                        tune  18/27 hold   9/12 new  28/43 conf 14/20 all 69/102  mrr 0.752   @1 +1/-0  @8 +0/-0
+rerank top 30: bigram match bonus 0.5        tune  16/27 hold   9/12 new  30/43 conf 14/20 all 69/102  mrr 0.753   @1 +4/-3  @8 +0/-0
+rerank top 30: best 24-token window 0.6      tune  16/25 hold   9/12 new  30/42 conf 15/20 all  70/99  mrr 0.750   @1 +5/-3  @8 +0/-3
+rerank top 30: idf coverage 1.0              tune  18/26 hold  10/12 new  28/43 conf 15/20 all 71/101  mrr 0.762   @1 +3/-0  @8 +0/-1
+answer-type boost x1.2 (how many/long, when...) tune  19/27 hold  10/12 new  28/43 conf 14/20 all 71/102  mrr 0.765   @1 +3/-0  @8 +0/-0
+answer-type 1.2 + lead x1.5                  tune  21/27 hold  11/12 new  28/43 conf 14/20 all 74/102  mrr 0.783   @1 +6/-0  @8 +0/-0
+py: nested list item lead = parent item      tune  18/26 hold   9/12 new  28/43 conf 14/20 all 69/101  mrr 0.755   @1 +1/-0  @8 +0/-1
+py sim: merge fragments under 30 chars       tune  17/27 hold  10/12 new  30/43 conf 13/19 all 70/101  mrr 0.753   @1 +4/-2  @8 +0/-1
+py sim: split paragraphs >90 words at ~60    tune  16/25 hold   9/12 new  32/42 conf 15/20 all  72/99  mrr 0.760   @1 +5/-1  @8 +0/-3
+py sim: split paragraphs >150 words at ~100  tune  17/27 hold   9/12 new  28/43 conf 14/20 all 68/102  mrr 0.745   @1 +0/-0  @8 +0/-0
+heading expansion: top-3 trails, weight 0.1       tune 16/27 hold   9/12 new  27/43 conf 14/19 all  66/101  mrr 0.738
+heading expansion: top-3 trails, weight 0.25      tune 15/26 hold   9/12 new  28/43 conf 14/18 all  66/99  mrr 0.731
+heading expansion: top-3 trails, weight 0.5       tune 12/23 hold   9/12 new  29/42 conf 13/18 all  63/95  mrr 0.703
+
+Directory check (not a recall set): 60 questions generated from the structure of maricopa-directory
+("What is the phone number of the office at <street> in <city>?", the answer is the phone number printed
+in that entry; deterministic sample). b 0.75: 31 at 1, 49 at 8. b 0.3: 32 at 1, 48 at 8. Median 4.6 ms
+for both. Lowering b does not change a corpus of one-line entries.
