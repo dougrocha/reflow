@@ -249,3 +249,33 @@ def test_text_inside_a_tagged_figure_is_not_a_disagreement():
     label = block(Role.P, "axis label", 150)
     fuse(doc(label), [Fake(page(Claim((50, 100, 550, 500), Role.FIGURE)))])
     assert "role-disagreement" not in codes(label)
+
+
+def test_match_claims_scores_as_share_and_iou_do():
+    """The one-overlap form must pair, score and order exactly as geometry.share and iou say."""
+    import random
+
+    from reflow.analyze import geometry
+    from reflow.analyze.evidence import MATCH_SHARE
+
+    def box(rng):
+        x0, x1 = sorted((rng.uniform(0, 100), rng.uniform(0, 100)))
+        top, bottom = sorted((rng.uniform(0, 100), rng.uniform(0, 100)))
+        return (x0, top, x1, bottom) if rng.random() < 0.9 else (x1, bottom, x0, top)
+
+    rng = random.Random(5)
+    for _ in range(300):
+        nodes = [Node(Role.P, page=1, bbox=box(rng), text="t") for _ in range(rng.randint(1, 5))]
+        claims = [Claim(box(rng), Role.P, None, {}) for _ in range(rng.randint(1, 7))]
+        expected = []
+        for node in nodes:
+            scored = [(geometry.iou(node.bbox, c.bbox), c) for c in claims
+                      if max(geometry.share(node.bbox, c.bbox),
+                             geometry.share(c.bbox, node.bbox)) >= MATCH_SHARE
+                      and c.bbox[2] > node.bbox[0] and c.bbox[0] < node.bbox[2]
+                      and c.bbox[3] > node.bbox[1] and c.bbox[1] < node.bbox[3]]
+            scored.sort(key=lambda pair: -pair[0])
+            if scored:
+                expected.append((node, [c for _, c in scored], scored[0][0]))
+        got = [(m.node, m.claims, m.share) for m in match_claims(nodes, claims)]
+        assert got == expected
