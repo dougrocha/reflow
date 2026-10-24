@@ -48,7 +48,7 @@ def scan_pdf(path: Path, lines=None) -> Path:
     for x, top, text in lines:
         ops += f"BT 3 Tr /F1 12 Tf {x} {792 - top - 10} Td ({text}) Tj ET\n"
     page.Contents = pdf.make_stream(ops.encode())
-    pdf.save(path)
+    pdf.save(path, static_id=True)  # same bytes each call, so the assist cache key holds
     return path
 
 
