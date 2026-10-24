@@ -233,3 +233,35 @@ def test_apply_docling_failure_and_page_cap(monkeypatch):
     big, paras = _docling_run(n_pages=301)
     oe.apply(big, docling=paras)
     assert not called
+
+
+def test_match_is_the_overlap_rule_written_out():
+    """`_match` passes over the witness blocks that do not overlap; the rest is the rule of its
+    docstring: mostly inside (shared words, then the smaller block) or the first one mostly inside it."""
+    import random
+
+    from reflow.analyze import geometry
+
+    def reference(b, witness):
+        own, best, found, first = set(b.words), None, None, None
+        for i, other in enumerate(witness):
+            shared = geometry.overlap(b.bbox, other.bbox)
+            if shared / geometry.area(b.bbox) >= oe.MATCH_SHARE:
+                key = (len(own & set(other.words)) / len(own), -geometry.area(other.bbox))
+                if best is None or key > best:
+                    best, found = key, i
+            elif first is None and shared / geometry.area(other.bbox) >= oe.MATCH_SHARE:
+                first = i
+        return found if found is not None else first
+
+    rng = random.Random(3)
+
+    def make():
+        x0, top = rng.uniform(0, 80), rng.uniform(0, 80)
+        box = (x0, top, x0 + rng.uniform(1, 60), top + rng.uniform(1, 40))
+        return oe.Block(box, tuple(rng.choice("abcde") for _ in range(rng.randint(1, 4))))
+
+    for _ in range(500):
+        witness = [make() for _ in range(rng.randint(0, 9))]
+        target = make()
+        assert oe._match(target, witness) == reference(target, witness)
