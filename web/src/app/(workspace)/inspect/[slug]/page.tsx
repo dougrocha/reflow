@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { cacheTag } from "next/cache";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import type { ReviewBar } from "@/lib/inspect";
@@ -8,7 +9,7 @@ import { WorkspaceSkeleton } from "@/components/app/workspace-skeleton";
 import { NotConvertedNotice } from "@/components/app/not-converted";
 import { SAMPLE_DOCS, docBase, pdfHref } from "@/docs";
 import { pageImageSet } from "@/reflow/core";
-import { pageCount, pageImages, pageSidecar, pageTrace, printedLabels, reviewItems } from "@/lib/docs-data";
+import { docTag, pageCount, pageImages, pageSidecar, pageTrace, printedLabels, reviewItems } from "@/lib/docs-data";
 import { inspectUrl, issueType, orderedItems, reviewNodeIds, viewerUrl } from "@/lib/review";
 import { pageText, parsePage } from "@/lib/pages";
 
@@ -23,6 +24,7 @@ export function generateStaticParams() {
 // each was dropped, and the reading-order split; it is null for output without one.
 async function pageLayout(slug: string, page: number) {
   "use cache";
+  cacheTag(docTag(slug));
   const [sidecar, trace, pages] = await Promise.all([
     pageSidecar(slug, page),
     pageTrace(slug, page),
@@ -76,7 +78,7 @@ async function Inspector({
         <main id="main" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto p-4 focus:outline-none sm:p-8">
           <div className="mx-auto max-w-2xl">
             <h2 className="sr-only">Not converted yet</h2>
-            <NotConvertedNotice slug={slug} pdfHref={pdfHref(doc)} />
+            <NotConvertedNotice slug={slug} pdfHref={pdfHref(doc)} title={doc.title} />
           </div>
         </main>
       </>
