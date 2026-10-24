@@ -1,0 +1,45 @@
+# Checkpoint 2026-10-23
+
+State of main at the time of writing: `0b7d1fa`, pushed. Open issues: #72 (tracker) and #79 (scan-field follow-ups). No open PRs.
+
+## Done today
+
+- **#47 (extraction speed):** closed at 4.91x, against the 4.8x target.
+- **#76 (scan fields):** merged in `2ffb84a` and closed. Its follow-ups are #79.
+- **Printing the transcript:** fixed. The CSP was missing `frame-src 'self' blob:`, and printing now falls back to a new tab.
+- **Ask on every converted document:** `passages.jsonl` was backfilled for all 47 documents in `web/.reflow` from their `document.json`. The output is byte-identical to a fresh conversion.
+- **AGENTS.md:** the ban on port 3000 is removed. The owner runs `bun run dev -p 3000`.
+- **Old work dropped:** `feat/table-compare` (`f6b1e2e`), `perf/issue-47-pdfium-links` (`4d1d182`) and the issues-21-23 stash (`3b10937`). The reasons are in `/tmp/triage-leftovers.md`.
+- **azblue samples:** 27 new PDFs in `samples/azblue/site/` (gitignored), with `SOURCES.tsv`. The report is `/tmp/azblue-collect.md`.
+
+## In flight (T3 delegated tasks; branches in `~/.t3/worktrees/reflow/`)
+
+| Branch | State | Next |
+|---|---|---|
+| `feat/ask-ollama-on-demand` | Ollama starts with the dev server (`instrumentation.ts`). Fixing Sol's three P2s (`/tmp/sol-review-ollama-boot.md`). | Sol re-review, then merge. `instrumentation.ts` conflicts with `feat/builds-ui`; merge both into one `register()`. |
+| `feat/viewer-accordion` | The sidebar has "Table of contents" and "Ask a question" items, with downloads outside. Fixing Sol's two P2s (`/tmp/sol-review-viewer-accordion.md`). | Sol re-review, then merge. |
+| `feat/builds-ui` | `/builds` page with a queue, progress, cancel, retry and a rebuild button. Fixes so far: first-time documents served without a restart, real 404s for `/builds` and unknown slugs (`proxy.ts`). HEAD `6946380`. | Sol review of `e3db615` is running (`/tmp/sol-review-builds-ui.md`). Fix its findings, re-review, then merge. |
+| `fix/issue-79-scan-followups` | Hollow bullets read as checkboxes, the per-page guard logging, TOC leaders. | Review, merge, close #79. |
+| `test/azblue-pages` | New azblue page checks, plus fixes for an empty transcript, lost "fi" ligature words, a wrong `lang` for zh and es, and `■` checkbox glyphs in table cells. | Review, merge. |
+
+After all of these merge:
+1. Stop the hand-started Ollama: pid 221965, port 11435.
+2. Restart the owner's dev server on 3000 without `OLLAMA_HOST`, so it starts its own Ollama.
+3. Close #72 with a final status.
+
+## Process notes
+
+- **Reviews:** Sol (Codex `gpt-6.1-sol`) reviews features, not Fable.
+- **Implementation:** Claude Sonnet workers.
+- **Merges:** merge with `--no-ff`. Run the full check (fast suite plus `-m pages`) on main before pushing.
+- **Workers:** they run `bun test` under `ulimit -v 6000000` and `timeout`, with `nice`. The `app-t3code-agents.slice` caps CPU at 12 of 16 threads and memory at 26G.
+
+## Later (not started)
+
+- **Find arrows:** the previous/next arrows sit beside the find box with no visible label. Hide them until there are matches, or show "1 of 12" between them.
+- **Ask on new conversions:** it works, but documents converted before Ask need `passages.jsonl`. A one-off backfill command would help, for example `reflow passages <dir>`, which writes it from `document.json`.
+- **`tsmc-ppo-mandarin`:** its permissions forbid text extraction. Decide whether it belongs in the page checks.
+- **More azblue documents:** the sitemap lists about 1,865 PDFs. Fetch politely: 5–15 s apart, respecting robots.txt.
+- **SIGKILL of the dev server:** it leaves its Ollama child running. This is documented, and the child must be stopped by PID.
+- **TanStack Query:** not now. Reconsider only if the app grows several screens with their own data (accounts, saved questions, review workflows).
+- **A native extension for the pdfminer parse:** only if a measured hotspot justifies it. Keep Python for conversion and TypeScript for the web.
