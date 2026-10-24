@@ -262,6 +262,39 @@ def test_the_leader_dots_before_a_checkbox_are_no_underline():
     assert only(page.propose(), Shape.UNDERLINE) == []
 
 
+@pytest.mark.parametrize("gap", [4, 12, 20, 35, 50])
+def test_the_leader_dots_of_a_table_of_contents_are_no_underline_whatever_the_page_number_gap(gap):
+    page = Page(paper=205)
+    for i, (title, number) in enumerate((("Introduction", "3"), ("Methods", "17"),
+                                         ("Results", "42"), ("Discussion", "58"))):
+        y = 200 + 20 * i
+        end = 72 + 5.5 * len(title)
+        page.text(title, 72, y, x1=end)
+        page.dotted(end + 6, 480 - gap, y + 6)
+        page.text(number, 480, y, x1=480 + 5 * len(number))
+    assert [c for c in page.propose() if c.certain] == []
+
+
+def test_leader_dots_inside_one_ocr_line_that_ends_in_a_page_number_are_no_underline():
+    page = Page(paper=205)
+    for i, title in enumerate(("Introduction", "Methods", "Results", "Discussion")):
+        y = 200 + 20 * i
+        page.text(f"{title} . . . . . . . . {3 + 14 * i}", 72, y, x1=490)
+        page.dotted(72 + 5.5 * len(title) + 6, 440, y + 6)
+    assert [c for c in page.propose() if c.certain] == []
+
+
+def test_a_dotted_rule_followed_by_a_word_far_off_is_still_a_place_to_write():
+    page = Page(paper=205)
+    page.text("Name", 72, 200, x1=100)
+    page.dotted(106, 300, 206)
+    page.text("(print clearly)", 340, 200, x1=410)
+    page.text("City", 72, 240, x1=95)
+    page.dotted(101, 300, 246)
+    page.text("(print clearly)", 340, 240, x1=410)
+    assert len([c for c in only(page.propose(), Shape.UNDERLINE) if c.certain]) == 2
+
+
 def _row_of_boxes(page, label, x0, xs, y, dots_from=None):
     """A form row that prints its label first: the label, leader dots, then the boxes."""
     page.text(label, x0, y + 1)

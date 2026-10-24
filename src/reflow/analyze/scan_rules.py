@@ -69,6 +69,7 @@ CIRCLE_ROOM = 2.0       # pt: both sides of a circle are paper this far (ring ed
 CIRCLE_NEAR = 12.0      # pt: in a line of words, a circle has ink this near it on one side: its label or its fellows
 WORD_GAP = 1.0          # ring diameters: ink this near it on both sides, in running text: a word, not a circle
 LEADER_REACH = 160.0    # pt: a label may be this far left of its box when leader dots run between
+LEADER_NUMBER = 60.0    # pt: a dotted rule this close to a page number on its row ends in it: a leader
 LEADER_END = 10.0       # pt: a dotted rule this close to a box or to text ends in it: a leader
 DASH_CLEAR = 0.1        # ink share of the 3 pt beside a dashed rule's dashes: a letter's bar has a stem
 TOL = 1.5               # pt: rules meet at a corner within this
@@ -90,6 +91,8 @@ LONG_RULE = 0.6         # share of the page width: a rule this long may be a sep
 MAX_RULE = 0.85         # share of the page width: a rule this long is one
 MIN_CERTAIN = 2         # a page with fewer certain candidates is not taken for a form
 LEADER = re.compile(r"[.…·_\-–\s]+")
+# A page number: digits, or a roman numeral.
+PAGE_NUMBER = re.compile(r"\d{1,4}|[ivxlcdm]{1,6}", re.I)
 # What OCR reads the leader dots before a square as: dots, dashes, underscores and bullets.
 LEADER_TOKEN = re.compile(r"[.…·•_\-–]+")
 # What OCR reads an empty checkbox square as: a token made only of these.
@@ -877,14 +880,17 @@ def _slack(page: _Page, strip: BBox, cell: BBox, top: _Rule) -> bool:
 
 
 def _leads_to(page: _Page, rule: _Rule, hi: float, boxes: Sequence[_Box]) -> bool:
-    """A dotted rule that runs up to a small box (a checkbox or a digit box) or to the start of a
-    line of text on its row is a leader ("Kindergarten ........ [ ]"), not a place to write."""
+    """A dotted rule that runs up to a small box (a checkbox or a digit box), to the start of a
+    line of text on its row, or to a page number a little further off (a table of contents'
+    right-aligned numbers) is a leader ("Kindergarten ........ [ ]"), not a place to write."""
     if rule not in page.dotted:
         return False
     return any(b.bbox[0] - 2 <= hi + LEADER_END and b.bbox[0] >= hi - 2
                and b.bbox[1] - 2 <= rule.at <= b.bbox[3] + 2 and _width(b) <= COMB_WIDTH[1]
                and b.bbox[3] - b.bbox[1] <= MAX_BOX for b in boxes) or any(
-        l.x0 >= hi - 2 and l.x0 - hi <= LEADER_END and l.top - 1 <= rule.at <= l.bottom + 1
+        l.x0 >= hi - 2 and l.x0 - hi <= (LEADER_NUMBER if PAGE_NUMBER.fullmatch(l.text.strip())
+                                          else LEADER_END)
+        and l.top - 1 <= rule.at <= l.bottom + 1
         for l in page.lines)
 
 
