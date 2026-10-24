@@ -1,3 +1,6 @@
 cores 16, jobs 8, 9 runs per side, samples/p17.pdf
 run 1 prev     wall  12.69  extract  2.94  load 5.36
 run 1 cur      wall  13.13  extract  3.03  load 5.54
+run 2 prev     wall  12.98  extract  2.98  load 6.23
+run 2 cur      wall  13.11  extract  3.15  load 6.89
+run 3 prev     wall  13.13  extract  3.11  load 6.35
