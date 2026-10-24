@@ -12,6 +12,7 @@
     "ask:e2e": "bun scripts/ask-e2e.ts",
     "ask:eval": "bun scripts/ask-eval.ts",
     "ask:fake": "bun scripts/fake-ollama.ts",
+    "ask:ollama": "bun scripts/ask-ollama-real.ts",
     "test": "bun test src",
     "typecheck": "next typegen && tsc --noEmit"
   },

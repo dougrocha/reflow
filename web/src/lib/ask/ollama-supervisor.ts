@@ -471,7 +471,8 @@ function realChild(bind: string): OllamaChild {
   };
 }
 
-const realIo: SupervisorIo = {
+/** The real thing; scripts/ask-ollama-real.ts drives it with real processes. */
+export const realSupervisorIo: SupervisorIo = {
   fetch: (url, init) => fetch(url, init),
   spawn: realChild,
   freePort: () =>
@@ -516,7 +517,7 @@ export function ollamaSupervisorFor(
   config: AskConfig,
   env: Record<string, string | undefined>,
   log: (line: string) => void,
-  io: SupervisorIo = realIo,
+  io: SupervisorIo = realSupervisorIo,
   state: SupervisorState = globalSupervisorState(),
 ): OllamaSupervisor | null {
   if (config.provider !== "ollama" || !ollamaOnDemand(env)) return null;
