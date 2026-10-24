@@ -242,6 +242,13 @@ class TestTagWitness:
         assert claim.text == "a" * 40 + "…" + "c" * 20
         assert isinstance(claim, Claim)
 
+    def test_a_page_is_built_once_and_a_missing_page_stays_missing(self):
+        el = TagElement("/P", 1, (0, 0, 10, 10), "x", 0)
+        witness = TagWitness({1: TagPage(1, [el], 1.0)})
+        assert witness.claims(1) is witness.claims(1)
+        assert witness.claims(1) == TagWitness({1: TagPage(1, [el], 1.0)}).claims(1)
+        assert witness.claims(2) is None and witness.claims(2) is None
+
     def test_actual_text_is_carried(self):
         el = TagElement("/Span", 1, (0, 0, 10, 10), "f f", 0, actual_text="ff")
         claim = TagWitness({1: TagPage(1, [el], 1.0)}).claims(1).order[0]

@@ -1,0 +1,461 @@
+{
+ "pdf": "samples/p17.pdf",
+ "jobs": 8,
+ "cores": 16,
+ "results": {
+  "prev": [
+   {
+    "wall": 12.69,
+    "steps": {
+     "ingest": 0.94,
+     "ocr": 0.0,
+     "extract": 2.94,
+     "layout": 2.89,
+     "figures": 0.26,
+     "alt_text": 0.0,
+     "publish": 0.85
+    },
+    "passes": {
+     "engine.build": 5.88,
+     "prefetch.finish": 0.4,
+     "tags.read_bookmarks": 0.04,
+     "links.read_links": 0.07,
+     "tags.read_tags": 1.1,
+     "evidence.witness": 2.51,
+     "order_evidence.apply": 1.03,
+     "structure.finish": 0.31,
+     "enrich.describe": 0.26,
+     "output.publish": 0.85
+    },
+    "load": "5.36"
+   },
+   {
+    "wall": 12.98,
+    "steps": {
+     "ingest": 1.02,
+     "ocr": 0.0,
+     "extract": 2.98,
+     "layout": 2.84,
+     "figures": 0.28,
+     "alt_text": 0.0,
+     "publish": 0.81
+    },
+    "passes": {
+     "engine.build": 5.87,
+     "prefetch.finish": 0.5,
+     "tags.read_bookmarks": 0.04,
+     "links.read_links": 0.07,
+     "tags.read_tags": 1.09,
+     "evidence.witness": 2.5,
+     "order_evidence.apply": 1.2,
+     "structure.finish": 0.31,
+     "enrich.describe": 0.28,
+     "output.publish": 0.81
+    },
+    "load": "6.23"
+   },
+   {
+    "wall": 13.13,
+    "steps": {
+     "ingest": 0.91,
+     "ocr": 0.0,
+     "extract": 3.11,
+     "layout": 3.06,
+     "figures": 0.26,
+     "alt_text": 0.0,
+     "publish": 0.8
+    },
+    "passes": {
+     "engine.build": 6.23,
+     "prefetch.finish": 0.35,
+     "tags.read_bookmarks": 0.04,
+     "links.read_links": 0.23,
+     "tags.read_tags": 1.05,
+     "evidence.witness": 2.72,
+     "order_evidence.apply": 1.08,
+     "structure.finish": 0.29,
+     "enrich.describe": 0.27,
+     "output.publish": 0.8
+    },
+    "load": "6.35"
+   },
+   {
+    "wall": 11.94,
+    "steps": {
+     "ingest": 0.9,
+     "ocr": 0.0,
+     "extract": 2.8,
+     "layout": 2.88,
+     "figures": 0.96,
+     "alt_text": 0.0,
+     "publish": 0.79
+    },
+    "passes": {
+     "engine.build": 5.74,
+     "prefetch.finish": 0.2,
+     "tags.read_bookmarks": 0.03,
+     "links.read_links": 0.04,
+     "tags.read_tags": 0.62,
+     "evidence.witness": 1.59,
+     "order_evidence.apply": 0.91,
+     "structure.finish": 0.35,
+     "enrich.describe": 0.97,
+     "output.publish": 0.79
+    },
+    "load": "6.71"
+   },
+   {
+    "wall": 13.52,
+    "steps": {
+     "ingest": 0.93,
+     "ocr": 0.0,
+     "extract": 3.2,
+     "layout": 3.2,
+     "figures": 0.26,
+     "alt_text": 0.0,
+     "publish": 0.94
+    },
+    "passes": {
+     "engine.build": 6.48,
+     "prefetch.finish": 0.3,
+     "tags.read_bookmarks": 0.05,
+     "links.read_links": 0.08,
+     "tags.read_tags": 1.06,
+     "evidence.witness": 2.64,
+     "order_evidence.apply": 1.17,
+     "structure.finish": 0.3,
+     "enrich.describe": 0.27,
+     "output.publish": 0.94
+    },
+    "load": "8.56"
+   },
+   {
+    "wall": 13.75,
+    "steps": {
+     "ingest": 1.0,
+     "ocr": 0.0,
+     "extract": 3.66,
+     "layout": 3.01,
+     "figures": 0.41,
+     "alt_text": 0.0,
+     "publish": 0.83
+    },
+    "passes": {
+     "engine.build": 6.73,
+     "prefetch.finish": 0.51,
+     "tags.read_bookmarks": 0.04,
+     "links.read_links": 0.19,
+     "tags.read_tags": 0.61,
+     "evidence.witness": 1.66,
+     "order_evidence.apply": 1.7,
+     "structure.finish": 0.42,
+     "enrich.describe": 0.42,
+     "output.publish": 0.83
+    },
+    "load": "7.64"
+   },
+   {
+    "wall": 11.92,
+    "steps": {
+     "ingest": 0.9,
+     "ocr": 0.0,
+     "extract": 2.76,
+     "layout": 2.87,
+     "figures": 0.99,
+     "alt_text": 0.0,
+     "publish": 0.8
+    },
+    "passes": {
+     "engine.build": 5.68,
+     "prefetch.finish": 0.2,
+     "tags.read_bookmarks": 0.03,
+     "links.read_links": 0.04,
+     "tags.read_tags": 0.61,
+     "evidence.witness": 1.58,
+     "order_evidence.apply": 0.92,
+     "structure.finish": 0.35,
+     "enrich.describe": 0.99,
+     "output.publish": 0.8
+    },
+    "load": "7.98"
+   },
+   {
+    "wall": 15.11,
+    "steps": {
+     "ingest": 0.94,
+     "ocr": 0.0,
+     "extract": 4.35,
+     "layout": 3.48,
+     "figures": 0.28,
+     "alt_text": 0.0,
+     "publish": 0.8
+    },
+    "passes": {
+     "engine.build": 7.88,
+     "prefetch.finish": 0.58,
+     "tags.read_bookmarks": 0.04,
+     "links.read_links": 0.09,
+     "tags.read_tags": 1.03,
+     "evidence.witness": 2.67,
+     "order_evidence.apply": 1.16,
+     "structure.finish": 0.3,
+     "enrich.describe": 0.28,
+     "output.publish": 0.8
+    },
+    "load": "6.95"
+   },
+   {
+    "wall": 13.32,
+    "steps": {
+     "ingest": 0.94,
+     "ocr": 0.0,
+     "extract": 3.18,
+     "layout": 3.04,
+     "figures": 0.87,
+     "alt_text": 0.0,
+     "publish": 0.89
+    },
+    "passes": {
+     "engine.build": 6.27,
+     "prefetch.finish": 0.48,
+     "tags.read_bookmarks": 0.04,
+     "links.read_links": 0.23,
+     "tags.read_tags": 0.93,
+     "evidence.witness": 2.11,
+     "order_evidence.apply": 0.92,
+     "structure.finish": 0.34,
+     "enrich.describe": 0.87,
+     "output.publish": 0.89
+    },
+    "load": "8.94"
+   }
+  ],
+  "cur": [
+   {
+    "wall": 13.13,
+    "steps": {
+     "ingest": 0.94,
+     "ocr": 0.0,
+     "extract": 3.03,
+     "layout": 3.26,
+     "figures": 0.27,
+     "alt_text": 0.0,
+     "publish": 0.95
+    },
+    "passes": {
+     "engine.build": 6.35,
+     "prefetch.finish": 0.74,
+     "tags.read_bookmarks": 0.04,
+     "links.read_links": 0.08,
+     "tags.read_tags": 0.96,
+     "evidence.witness": 2.38,
+     "order_evidence.apply": 0.69,
+     "structure.finish": 0.31,
+     "enrich.describe": 0.27,
+     "output.publish": 0.95
+    },
+    "load": "5.54"
+   },
+   {
+    "wall": 13.11,
+    "steps": {
+     "ingest": 0.94,
+     "ocr": 0.0,
+     "extract": 3.15,
+     "layout": 3.24,
+     "figures": 0.34,
+     "alt_text": 0.0,
+     "publish": 0.8
+    },
+    "passes": {
+     "engine.build": 6.44,
+     "prefetch.finish": 0.22,
+     "tags.read_bookmarks": 0.04,
+     "links.read_links": 0.23,
+     "tags.read_tags": 1.05,
+     "evidence.witness": 2.75,
+     "order_evidence.apply": 0.78,
+     "structure.finish": 0.35,
+     "enrich.describe": 0.34,
+     "output.publish": 0.8
+    },
+    "load": "6.89"
+   },
+   {
+    "wall": 12.02,
+    "steps": {
+     "ingest": 0.91,
+     "ocr": 0.0,
+     "extract": 2.79,
+     "layout": 2.46,
+     "figures": 0.26,
+     "alt_text": 0.0,
+     "publish": 0.78
+    },
+    "passes": {
+     "engine.build": 5.32,
+     "prefetch.finish": 0.65,
+     "tags.read_bookmarks": 0.04,
+     "links.read_links": 0.22,
+     "tags.read_tags": 1.04,
+     "evidence.witness": 2.7,
+     "order_evidence.apply": 0.6,
+     "structure.finish": 0.31,
+     "enrich.describe": 0.27,
+     "output.publish": 0.78
+    },
+    "load": "6.24"
+   },
+   {
+    "wall": 14.43,
+    "steps": {
+     "ingest": 0.9,
+     "ocr": 0.0,
+     "extract": 3.09,
+     "layout": 3.69,
+     "figures": 0.51,
+     "alt_text": 0.0,
+     "publish": 0.9
+    },
+    "passes": {
+     "engine.build": 6.88,
+     "prefetch.finish": 0.93,
+     "tags.read_bookmarks": 0.05,
+     "links.read_links": 0.08,
+     "tags.read_tags": 0.98,
+     "evidence.witness": 2.33,
+     "order_evidence.apply": 0.93,
+     "structure.finish": 0.57,
+     "enrich.describe": 0.51,
+     "output.publish": 0.9
+    },
+    "load": "6.99"
+   },
+   {
+    "wall": 13.83,
+    "steps": {
+     "ingest": 0.95,
+     "ocr": 0.0,
+     "extract": 3.35,
+     "layout": 3.7,
+     "figures": 0.3,
+     "alt_text": 0.0,
+     "publish": 0.8
+    },
+    "passes": {
+     "engine.build": 7.12,
+     "prefetch.finish": 0.37,
+     "tags.read_bookmarks": 0.04,
+     "links.read_links": 0.08,
+     "tags.read_tags": 1.03,
+     "evidence.witness": 2.7,
+     "order_evidence.apply": 0.77,
+     "structure.finish": 0.33,
+     "enrich.describe": 0.3,
+     "output.publish": 0.8
+    },
+    "load": "8.17"
+   },
+   {
+    "wall": 13.31,
+    "steps": {
+     "ingest": 0.93,
+     "ocr": 0.0,
+     "extract": 3.21,
+     "layout": 3.26,
+     "figures": 0.3,
+     "alt_text": 0.0,
+     "publish": 0.89
+    },
+    "passes": {
+     "engine.build": 6.53,
+     "prefetch.finish": 0.19,
+     "tags.read_bookmarks": 0.04,
+     "links.read_links": 0.23,
+     "tags.read_tags": 1.02,
+     "evidence.witness": 2.69,
+     "order_evidence.apply": 0.92,
+     "structure.finish": 0.37,
+     "enrich.describe": 0.31,
+     "output.publish": 0.89
+    },
+    "load": "7.93"
+   },
+   {
+    "wall": 11.78,
+    "steps": {
+     "ingest": 0.9,
+     "ocr": 0.0,
+     "extract": 2.77,
+     "layout": 2.59,
+     "figures": 1.03,
+     "alt_text": 0.0,
+     "publish": 0.83
+    },
+    "passes": {
+     "engine.build": 5.42,
+     "prefetch.finish": 0.68,
+     "tags.read_bookmarks": 0.03,
+     "links.read_links": 0.04,
+     "tags.read_tags": 0.61,
+     "evidence.witness": 1.59,
+     "order_evidence.apply": 0.47,
+     "structure.finish": 0.34,
+     "enrich.describe": 1.03,
+     "output.publish": 0.83
+    },
+    "load": "7.27"
+   },
+   {
+    "wall": 14.1,
+    "steps": {
+     "ingest": 0.93,
+     "ocr": 0.0,
+     "extract": 3.24,
+     "layout": 3.46,
+     "figures": 0.4,
+     "alt_text": 0.0,
+     "publish": 1.07
+    },
+    "passes": {
+     "engine.build": 6.78,
+     "prefetch.finish": 0.64,
+     "tags.read_bookmarks": 0.04,
+     "links.read_links": 0.09,
+     "tags.read_tags": 1.03,
+     "evidence.witness": 2.55,
+     "order_evidence.apply": 0.78,
+     "structure.finish": 0.33,
+     "enrich.describe": 0.4,
+     "output.publish": 1.07
+    },
+    "load": "7.96"
+   },
+   {
+    "wall": 13.24,
+    "steps": {
+     "ingest": 0.93,
+     "ocr": 0.0,
+     "extract": 3.25,
+     "layout": 3.2,
+     "figures": 0.41,
+     "alt_text": 0.0,
+     "publish": 0.81
+    },
+    "passes": {
+     "engine.build": 6.53,
+     "prefetch.finish": 0.74,
+     "tags.read_bookmarks": 0.04,
+     "links.read_links": 0.08,
+     "tags.read_tags": 1.03,
+     "evidence.witness": 2.47,
+     "order_evidence.apply": 0.48,
+     "structure.finish": 0.35,
+     "enrich.describe": 0.41,
+     "output.publish": 0.81
+    },
+    "load": "8.68"
+   }
+  ]
+ }
+}
