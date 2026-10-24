@@ -3,7 +3,7 @@
 // alone, only for the ollama provider, only in development.
 
 import { spawn } from "node:child_process";
-import { accessSync, constants } from "node:fs";
+import { accessSync, constants, existsSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { createServer } from "node:net";
 import { delimiter, join } from "node:path";
 import type { AskConfig } from "./config";
@@ -13,9 +13,19 @@ import { excerpt, ProviderUnavailable } from "./providers";
 export interface OllamaChild {
   readonly pid: number | undefined;
   kill(signal: "SIGTERM" | "SIGKILL"): void;
+  /** Whether the process still exists (not exited, not a zombie), asked of the OS, not of events:
+   *  it is the only way to know at `process.on("exit")`, when no event can be delivered. */
+  alive(): boolean;
   onOutput(cb: (chunk: string) => void): void;
   onError(cb: (err: Error) => void): void;
   onExit(cb: (code: number | null, signal: string | null) => void): void;
+}
+
+/** What the shutdown hooks do. `stop` may take a moment (it waits for the children, bounded);
+ *  `exit` is synchronous, for `process.on("exit")`, where nothing can be awaited. */
+export interface ShutdownHooks {
+  stop(): Promise<void>;
+  exit(): void;
 }
 
 /** Everything that touches the machine, so tests can fake it. */
@@ -23,36 +33,68 @@ export interface SupervisorIo {
   fetch: (url: string, init: { signal: AbortSignal }) => Promise<Response>;
   /** Starts `nice -n 10 ollama serve` with OLLAMA_HOST set to `bind` (host:port). */
   spawn(bind: string): OllamaChild;
-  /** A port nothing is listening on right now. */
+  /** A port nothing is listening on right now (it may be taken before the child binds it). */
   freePort(): Promise<number>;
+  /** Whether process `pid` itself holds a listening TCP socket on `port`. */
+  listening(pid: number | undefined, port: number): boolean;
   /** Whether `command` is an executable on PATH. */
   onPath(command: string): boolean;
   now(): number;
   sleep(ms: number): Promise<void>;
+  /** Blocks the thread until `done()` or `ms` have passed. Only for the `exit` hook. */
+  waitSync(ms: number, done: () => boolean): void;
   /** A timer that does not keep the process alive. */
   setTimer(fn: () => void, ms: number): { cancel(): void };
-  /** Runs `cb` once when the process exits or is told to stop (exit, SIGINT, SIGTERM). */
-  onShutdown(cb: () => void): void;
+  /** Installs `hooks` for exit, SIGINT and SIGTERM. */
+  onShutdown(hooks: ShutdownHooks): void;
 }
 
-type Spawned = { proc: OllamaChild; exited: boolean; failure?: string; output: string[] };
+type Spawned = {
+  proc: OllamaChild;
+  /** Its exit (or failure to start) has been seen. */
+  exited: boolean;
+  /** SIGTERM has been sent. */
+  termed: boolean;
+  failure?: string;
+  output: string[];
+};
+
+/** What is told to every caller, here and in every bundle of the server: plain data, never an
+ *  Error, because the instrumentation bundle and the route bundle each have their own copy of this
+ *  module and of ProviderUnavailable, and `instanceof` fails across them. */
+export type StartResult = { ok: true; host: string } | StartFailure;
+type StartFailure = { ok: false; reason: string; operatorMessage: string };
 
 /** What outlives a module reload: one per process, on globalThis. */
 export type SupervisorState = {
+  /** The child questions use. */
   child?: Spawned;
+  /** Every child this process spawned that has not exited yet, including ones being stopped:
+   *  shutdown must reach all of them. */
+  owned: Spawned[];
   /** Set once the child answers; unset while it starts. */
   host?: string;
-  starting?: Promise<string>;
+  starting?: Promise<StartResult>;
   idle?: { cancel(): void };
   active: number;
   hooked: boolean;
 };
 
 export const STARTUP_MS = 20_000;
+/** How many times a start may be tried when the port it chose was taken before the child bound it. */
+export const MAX_SPAWNS = 3;
 const POLL_MS = 250;
 const PROBE_MS = 1_000;
 const KILL_GRACE_MS = 5_000;
+/** At SIGINT or SIGTERM: how long the children have to leave after SIGTERM before SIGKILL. */
+export const SHUTDOWN_WAIT_MS = 3_000;
+/** At `exit`, where the thread blocks: the same, much shorter. `next dev`'s launcher SIGKILLs the
+ *  server 100 ms after the signal (NEXT_EXIT_TIMEOUT_MS), and a SIGKILL'd ollama leaves its model
+ *  runner running, so this is long enough for the runner to leave on SIGTERM (about 5 ms measured;
+ *  ollama itself needs about 90 ms) and short enough to act before the launcher does. */
+export const EXIT_WAIT_MS = 60;
 const OUTPUT_LINES = 20;
+const BIND_FAILED = /address already in use|EADDRINUSE|only one usage of each socket/i;
 
 /** On when NODE_ENV is development or REFLOW_ASK_OLLAMA=auto; REFLOW_ASK_OLLAMA=off turns it off. */
 export function ollamaOnDemand(env: Record<string, string | undefined>): boolean {
@@ -68,7 +110,7 @@ function idleMs(raw: string | undefined): number | undefined {
   return text !== "" && Number.isFinite(n) && n > 0 ? n * 60_000 : undefined;
 }
 
-const newState = (): SupervisorState => ({ active: 0, hooked: false });
+const newState = (): SupervisorState => ({ owned: [], active: 0, hooked: false });
 
 const STATE_KEY = Symbol.for("reflow.ask.ollama-supervisor");
 
@@ -77,6 +119,78 @@ const STATE_KEY = Symbol.for("reflow.ask.ollama-supervisor");
 export function globalSupervisorState(): SupervisorState {
   const g = globalThis as unknown as Record<symbol, SupervisorState | undefined>;
   return (g[STATE_KEY] ??= newState());
+}
+
+const failed = (reason: string, operatorMessage?: string): StartFailure => ({
+  ok: false,
+  reason,
+  operatorMessage: operatorMessage ?? `Could not start Ollama: ${reason}. Run \`ollama serve\` yourself, or set OLLAMA_HOST.`,
+});
+
+function signalChild(child: Spawned, signal: "SIGTERM" | "SIGKILL"): void {
+  if (signal === "SIGTERM") child.termed = true;
+  try {
+    child.proc.kill(signal);
+  } catch {
+    /* already gone */
+  }
+}
+
+/** SIGTERM to every child this process owns, then up to SHUTDOWN_WAIT_MS for them to leave, then
+ *  SIGKILL to the ones that did not. Only pids this process spawned. */
+async function stopAll(state: SupervisorState, io: SupervisorIo): Promise<void> {
+  const mine = state.owned.filter((c) => !c.exited);
+  for (const c of mine) signalChild(c, "SIGTERM");
+  const deadline = io.now() + SHUTDOWN_WAIT_MS;
+  while (mine.some((c) => !c.exited) && io.now() < deadline) await io.sleep(50);
+  for (const c of mine) if (!c.exited) signalChild(c, "SIGKILL");
+}
+
+/** The same at `exit`: synchronous. A child that has not been told yet is sent SIGTERM; whichever
+ *  is still alive after EXIT_WAIT_MS (ollama stops its model runners on SIGTERM) gets SIGKILL. */
+function killAll(state: SupervisorState, io: SupervisorIo): void {
+  const live = state.owned.filter((c) => c.proc.alive());
+  for (const c of live) if (!c.termed) signalChild(c, "SIGTERM");
+  io.waitSync(EXIT_WAIT_MS, () => live.every((c) => !c.proc.alive()));
+  for (const c of live) if (c.proc.alive()) signalChild(c, "SIGKILL");
+}
+
+/** The slice of `process` the hooks use, so a test can pass a fake. */
+export interface ProcessLike {
+  readonly pid: number;
+  on(event: string, listener: () => void): unknown;
+  off(event: string, listener: () => void): unknown;
+  listenerCount(event: string): number;
+  kill(pid: number, signal: string): unknown;
+}
+
+/** `exit` runs hooks.exit. SIGINT and SIGTERM run hooks.stop; adding a listener takes away Node's
+ *  default exit on the signal, so once the children are gone the signal is raised again if ours was
+ *  the only listener (Next has its own, which exits the process; `exit` then runs as above). */
+export function installShutdownHooks(proc: ProcessLike, hooks: ShutdownHooks): void {
+  proc.on("exit", hooks.exit);
+  for (const sig of ["SIGINT", "SIGTERM"] as const) {
+    const handler = () => {
+      proc.off(sig, handler);
+      void hooks
+        .stop()
+        .catch(() => {})
+        .then(() => {
+          if (proc.listenerCount(sig) === 0) proc.kill(proc.pid, sig);
+        });
+    };
+    proc.on(sig, handler);
+  }
+}
+
+/** Whether a line of /proc/net/tcp{,6} is a socket in LISTEN state on `port` whose inode is in `inodes`. */
+export function listensOn(table: string, port: number, inodes: ReadonlySet<string>): boolean {
+  for (const line of table.split("\n").slice(1)) {
+    const f = line.trim().split(/\s+/);
+    if (f.length < 10 || f[3] !== "0A") continue;
+    if (parseInt(f[1].split(":")[1] ?? "", 16) === port && inodes.has(f[9])) return true;
+  }
+  return false;
 }
 
 export class OllamaSupervisor {
@@ -93,15 +207,17 @@ export class OllamaSupervisor {
   ) {}
 
   /** Runs `run` with the host of a working Ollama, starting one if none answers. Rejects with the
-   *  abort reason when `signal` aborts, with ProviderUnavailable("model-offline") when none can be
-   *  had. The idle timer is reset when the call begins and again when it ends. */
+   *  abort reason when `signal` aborts, with this module's ProviderUnavailable("model-offline") when
+   *  none can be had (made here from the shared plain result, not taken from whoever started it).
+   *  The idle timer is reset when the call begins and again when it ends. */
   async use<T>(signal: AbortSignal, run: (host: string) => Promise<T>): Promise<T> {
     const s = this.o.state;
-    const host = await until(this.ready(), signal);
+    const started = await until(this.ready(), signal);
+    if (!started.ok) throw new ProviderUnavailable("model-offline", started.operatorMessage);
     s.active++;
     this.rearm();
     try {
-      return await run(host);
+      return await run(started.host);
     } finally {
       s.active--;
       this.rearm();
@@ -112,54 +228,74 @@ export class OllamaSupervisor {
    *  throws; a failure is logged and the next question tries again. */
   begin(): void {
     const s = this.o.state;
-    this.ready().then(
-      (host) => {
-        if (!s.child || s.host !== host) this.o.log(`using Ollama at ${host}`);
-      },
-      (err) => this.o.log(`could not start Ollama: ${err instanceof ProviderUnavailable ? err.operatorMessage : String(err)}`),
-    );
+    void this.ready().then((started) => {
+      if (!started.ok) this.o.log(`could not start Ollama: ${started.operatorMessage}`);
+      else if (!s.child || s.host !== started.host) this.o.log(`using Ollama at ${started.host}`);
+    });
   }
 
-  /** Stops the child now, if there is one. Only its own PID is signalled. */
+  /** Stops the child questions use, if there is one. Only its own PID is signalled. */
   stop(): void {
     const s = this.o.state;
     if (s.child) this.stopChild(s.child);
   }
 
-  private ready(): Promise<string> {
+  private ready(): Promise<StartResult> {
     const s = this.o.state;
-    if (s.child && s.host && !s.child.exited) return Promise.resolve(s.host);
+    if (s.child && s.host && !s.child.exited) return Promise.resolve({ ok: true, host: s.host });
     return (s.starting ??= this.start().finally(() => {
       s.starting = undefined;
     }));
   }
 
-  private async start(): Promise<string> {
+  private async start(): Promise<StartResult> {
     const { io, defaultHost } = this.o;
-    if (await this.answers(defaultHost)) return defaultHost;
-    if (!io.onPath("ollama")) {
-      throw new ProviderUnavailable(
-        "model-offline",
-        "No Ollama is running at " + defaultHost + " and `ollama` is not on PATH: install it, or run `ollama serve`, or set OLLAMA_HOST.",
-      );
+    try {
+      if (await this.answers(defaultHost)) return { ok: true, host: defaultHost };
+      if (!io.onPath("ollama")) {
+        return failed(
+          "`ollama` is not on PATH",
+          `No Ollama is running at ${defaultHost} and \`ollama\` is not on PATH: install it, or run \`ollama serve\`, or set OLLAMA_HOST.`,
+        );
+      }
+      return await this.spawnAndWait();
+    } catch (e) {
+      return failed(e instanceof Error ? e.message : String(e));
     }
-    return this.spawnAndWait();
   }
 
-  private async spawnAndWait(): Promise<string> {
+  /** Spawns until one child owns its port and answers, within STARTUP_MS in all. A child that dies
+   *  because its port was taken in the meantime is replaced on a new port, up to MAX_SPAWNS times. */
+  private async spawnAndWait(): Promise<StartResult> {
+    const began = this.o.io.now();
+    let last = failed("no attempt was made");
+    for (let attempt = 1; attempt <= MAX_SPAWNS; attempt++) {
+      const tried = await this.spawnOnce(began);
+      if (tried.ok) return tried;
+      last = tried.result;
+      if (!tried.retry) break;
+      this.o.log(`${last.reason}; trying another port (${attempt}/${MAX_SPAWNS})`);
+    }
+    return last;
+  }
+
+  private async spawnOnce(
+    began: number,
+  ): Promise<{ ok: true; host: string } | { ok: false; retry: boolean; result: StartFailure }> {
     const { io, log, state: s } = this.o;
     const port = await io.freePort();
     const bind = `127.0.0.1:${port}`;
     const host = `http://${bind}`;
-    const child: Spawned = { proc: io.spawn(bind), exited: false, output: [] };
+    const child: Spawned = { proc: io.spawn(bind), exited: false, termed: false, output: [] };
     s.child = child;
     s.host = undefined;
-    if (!s.hooked) {
-      s.hooked = true;
-      io.onShutdown(() => {
-        if (s.child && !s.child.exited) s.child.proc.kill("SIGTERM");
-      });
-    }
+    s.owned.push(child);
+    this.hook();
+    const leave = () => {
+      child.exited = true;
+      const at = s.owned.indexOf(child);
+      if (at >= 0) s.owned.splice(at, 1);
+    };
     child.proc.onOutput((chunk) => {
       for (const line of chunk.split("\n")) {
         const text = line.trim();
@@ -169,41 +305,52 @@ export class OllamaSupervisor {
     });
     child.proc.onError((err) => {
       child.failure = err.message;
-      child.exited = true;
-      if (s.child === child) this.forget(child);
+      leave();
+      this.forget(child);
     });
     child.proc.onExit((code, signal) => {
-      child.exited = true;
       child.failure ??= `exited (${signal ?? `code ${code}`})`;
+      leave();
       if (s.child === child) {
         log(`ollama serve (pid ${child.proc.pid}) ${child.failure}`);
         this.forget(child);
       }
     });
 
-    const began = io.now();
-    let why: string | undefined;
+    // Ready is the child itself holding the port and answering on it: an answer alone could come
+    // from another service that took the port after freePort() let go of it.
+    let why: string;
+    let retry = false;
     for (;;) {
       if (child.exited) {
         why = `ollama serve ${child.failure ?? "exited"} before it answered`;
+        retry = BIND_FAILED.test(child.output.join("\n"));
         break;
       }
-      if (await this.answers(host)) break;
+      if (io.listening(child.proc.pid, port) && (await this.answers(host)) && !child.exited) {
+        s.host = host;
+        log(`started Ollama pid ${child.proc.pid} on ${bind} (answering after ${io.now() - began} ms)`);
+        this.rearm();
+        return { ok: true, host };
+      }
       if (io.now() - began >= STARTUP_MS) {
         why = `ollama serve did not answer ${host}/api/version within ${STARTUP_MS / 1000} s`;
         break;
       }
       await io.sleep(POLL_MS);
     }
-    if (why !== undefined) {
-      log(`${why}; its last output: ${excerpt(child.output.slice(-10).join("\n"), 1000)}`);
-      this.stopChild(child);
-      throw new ProviderUnavailable("model-offline", `Could not start Ollama: ${why}. Run \`ollama serve\` yourself, or set OLLAMA_HOST.`);
-    }
-    s.host = host;
-    log(`started Ollama pid ${child.proc.pid} on ${bind} (answering after ${io.now() - began} ms)`);
-    this.rearm();
-    return host;
+    log(`${why}; its last output: ${excerpt(child.output.slice(-10).join("\n"), 1000)}`);
+    this.stopChild(child);
+    return { ok: false, retry, result: failed(why) };
+  }
+
+  /** Installs the shutdown hooks, once per process. They work on the state, not on this object, so
+   *  they still serve after the module is reloaded. */
+  private hook(): void {
+    const { io, state: s } = this.o;
+    if (s.hooked) return;
+    s.hooked = true;
+    io.onShutdown({ stop: () => stopAll(s, io), exit: () => killAll(s, io) });
   }
 
   private async answers(host: string): Promise<boolean> {
@@ -231,6 +378,7 @@ export class OllamaSupervisor {
     }, after);
   }
 
+  /** Questions stop using `child`. It stays in `owned` until it has exited. */
   private forget(child: Spawned): void {
     const s = this.o.state;
     if (s.child !== child) return;
@@ -243,9 +391,9 @@ export class OllamaSupervisor {
   private stopChild(child: Spawned): void {
     this.forget(child);
     if (child.exited) return;
-    child.proc.kill("SIGTERM");
+    signalChild(child, "SIGTERM");
     const grace = this.o.io.setTimer(() => {
-      if (!child.exited) child.proc.kill("SIGKILL");
+      if (!child.exited) signalChild(child, "SIGKILL");
     }, KILL_GRACE_MS);
     child.proc.onExit(() => grace.cancel());
   }
@@ -264,6 +412,48 @@ function until<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
   });
 }
 
+/** The process exists and is not a zombie (a child that exited but has not been reaped yet). */
+function processAlive(pid: number | undefined): boolean {
+  if (pid === undefined) return false;
+  try {
+    process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+  try {
+    return readFileSync(`/proc/${pid}/stat`, "utf8").replace(/^.*\) /, "").charAt(0) !== "Z";
+  } catch {
+    return true;
+  }
+}
+
+/** Linux: the socket inodes among pid's fds, looked up in the TCP tables, as LISTEN on `port`.
+ *  Without /proc nothing can be checked, and the answer is taken on trust. */
+function ownsListener(pid: number | undefined, port: number): boolean {
+  if (!existsSync("/proc/self/fd")) return true;
+  if (pid === undefined) return false;
+  try {
+    const inodes = new Set<string>();
+    for (const fd of readdirSync(`/proc/${pid}/fd`)) {
+      try {
+        const m = /^socket:\[(\d+)\]$/.exec(readlinkSync(`/proc/${pid}/fd/${fd}`));
+        if (m) inodes.add(m[1]);
+      } catch {
+        /* closed meanwhile */
+      }
+    }
+    return ["/proc/net/tcp", "/proc/net/tcp6"].some((file) => {
+      try {
+        return listensOn(readFileSync(file, "utf8"), port, inodes);
+      } catch {
+        return false;
+      }
+    });
+  } catch {
+    return false;
+  }
+}
+
 function realChild(bind: string): OllamaChild {
   const proc = spawn("nice", ["-n", "10", "ollama", "serve"], {
     env: { ...process.env, OLLAMA_HOST: bind },
@@ -272,6 +462,7 @@ function realChild(bind: string): OllamaChild {
   return {
     pid: proc.pid,
     kill: (signal) => void proc.kill(signal),
+    alive: () => processAlive(proc.pid),
     onOutput: (cb) => {
       for (const stream of [proc.stdout, proc.stderr]) stream?.on("data", (b: Buffer) => cb(b.toString("utf8")));
     },
@@ -293,6 +484,7 @@ const realIo: SupervisorIo = {
         server.close(() => (port ? resolve(port) : reject(new Error("no free port"))));
       });
     }),
+  listening: ownsListener,
   onPath: (command) =>
     (process.env.PATH ?? "").split(delimiter).some((dir) => {
       try {
@@ -304,23 +496,17 @@ const realIo: SupervisorIo = {
     }),
   now: () => Date.now(),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  waitSync: (ms, done) => {
+    const nap = new Int32Array(new SharedArrayBuffer(4));
+    const end = Date.now() + ms;
+    while (!done() && Date.now() < end) Atomics.wait(nap, 0, 0, 5);
+  },
   setTimer: (fn, ms) => {
     const timer = setTimeout(fn, ms);
     timer.unref();
     return { cancel: () => clearTimeout(timer) };
   },
-  onShutdown: (cb) => {
-    process.on("exit", cb);
-    for (const sig of ["SIGINT", "SIGTERM"] as const) {
-      // Adding a listener removes Node's default exit on the signal; give it back when ours is the only one.
-      const handler = () => {
-        cb();
-        process.off(sig, handler);
-        if (process.listenerCount(sig) === 0) process.kill(process.pid, sig);
-      };
-      process.on(sig, handler);
-    }
-  },
+  onShutdown: (hooks) => installShutdownHooks(process, hooks),
 };
 
 /** The supervisor for `config`, or null when it should not run: the provider is not ollama, it is
