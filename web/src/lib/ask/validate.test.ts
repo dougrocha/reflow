@@ -145,6 +145,19 @@ describe("validateReply", () => {
     expect(validateReply(good({ answer: "Late fees are $٣٠." }), offered)).toEqual({ kind: "none", why: "unverified" });
     expect(validateReply(good({ answer: "Late fees are $۳۰." }), offered)).toEqual({ kind: "none", why: "unverified" });
     expect(validateReply(good({ answer: "Late fees are $２５." }), offered).kind).toBe("answer");
+    expect(validateReply(good({ answer: "Late fees are $३०." }), offered)).toEqual({ kind: "none", why: "unverified" });
+    expect(validateReply(good({ answer: "Late fees are $๓๐." }), offered)).toEqual({ kind: "none", why: "unverified" });
+    expect(validateReply(good({ answer: "Late fees are $২৫." }), offered).kind).toBe("answer");
+  });
+
+  test("a cited page or section number is not a number the answer may use as a fact", () => {
+    const cited = { ...passage(0, "You have 30 days to reply."), page: 3, trail: "2. Replies", lead: "" };
+    const offer = new Map<Label, Passage>([["P1", cited]]);
+    const ask = (answer: string) =>
+      validateReply(reply({ evidence: [{ passage: "P1", quote: "You have 30 days to reply." }], found: true, answer }), offer);
+    expect(ask("You have 3 days to reply.")).toEqual({ kind: "none", why: "unverified" });
+    expect(ask("You have 2 days to reply.")).toEqual({ kind: "none", why: "unverified" });
+    expect(ask("Page 3 says you have 30 days to reply.").kind).toBe("answer");
   });
 
   test("the page and the section trail of a cited passage are known numbers; uncited ones are not", () => {

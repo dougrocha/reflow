@@ -80,6 +80,7 @@ describe("numbersIn", () => {
     expect(numbersIn("total ２０２５")).toEqual(["2025"]);
     expect(numbersIn("x² and 10³")).toEqual(["2", "103"]);
     expect(numbersIn("٣٤ and ١٢٣")).toEqual(["34", "123"]);
+    expect(numbersIn("३० ๓๐ ২৫ ௫ 𝟕")).toEqual(["30", "30", "25", "5", "7"]);
     expect(numbersIn("۴۵ and ۰۹")).toEqual(["45", "09"]);
     expect(numbersIn("１,２００ and ３.５")).toEqual(["1200", "3.5"]);
   });
