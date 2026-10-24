@@ -199,7 +199,7 @@ Limits worth knowing:
 
 ## Verified
 
-Checks: `cd web && bun test src` (323 tests, 0 failing, of which about 100 are new: record, claim,
+Checks: `cd web && bun test src` (323 tests, 0 failing, of which 83 are new: record, claim,
 queue, runner, restart recovery, cancel, the gate, the routes, the wording; the process helper tests
 start real `sleep` processes and stop them by pid), `bun run typecheck`, `bun run lint`; Python
 `pytest -o pythonpath=src` (1413 passed) and `-m pages --quick` (631 passed).
