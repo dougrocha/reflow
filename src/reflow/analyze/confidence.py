@@ -105,6 +105,8 @@ CODES: dict[str, CodeSpec] = {
                                0.0, "warning"),
     "scan-fields": CodeSpec("Form fields on this scanned page were found by reading its image; "
                             "check them against the page", 0.0, "warning", "page"),
+    "scan-fields-skipped": CodeSpec("Finding form fields on this scanned page failed, so it may "
+                                    "have fields that are missing", 0.0, "warning", "page"),
     "structure-assisted": CodeSpec("Form line judged by AI to be a label or value, not a "
                                    "heading; to check", 0.0, "warning"),
     "ai-assist-failed": CodeSpec("AI transcription failed", 0.0, "warning", "page"),

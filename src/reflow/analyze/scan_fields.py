@@ -298,7 +298,11 @@ def _detect(run: Run, pages: Sequence[PageContent], stats: dict[str, int]
                 candidates = scan_rules.detect(run.working, page.number, page.lines)
         except Exception as error:  # optional pass: one odd page never aborts the conversion
             _log.warning("scan fields skipped on page %d: %s: %s", page.number,
-                         type(error).__name__, error)
+                         type(error).__name__, error, exc_info=True)
+            info[page.number].facts.append(Fact(
+                "scan-fields-skipped", Source.HEURISTIC,
+                f"Finding form fields on this scanned page failed ({type(error).__name__}: "
+                f"{error}); fields on it, if any, are missing"))
             stats["errors"] += 1
             continue
         found.append((page, sorted(candidates, key=_rank)))
