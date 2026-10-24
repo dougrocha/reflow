@@ -32,25 +32,45 @@ export class Gate {
     return (this.options.now ?? Date.now)();
   }
 
-  /** Runs `fn` when a slot is free. Resolves { busy: seconds-until-a-retry-may-succeed } without
-   *  running when the queue is full, the minute's budget is spent, or the wait outlasts maxWaitMs.
-   *  A waiting call whose `signal` aborts leaves the queue and rejects with the abort reason. The
-   *  slot is released only after `fn` settles (finally). */
-  async run<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<{ ran: T } | { busy: number }> {
-    signal?.throwIfAborted();
+  /** Spends one call of the minute's budget ahead of `run`: { charged } is the stamp to hand to
+   *  `run` (which then spends no second call) or to `refund`; { busy: seconds } when none is left. */
+  charge(): { charged: number } | { busy: number } {
     const now = this.now();
     while (this.admitted.length > 0 && now - this.admitted[0] >= MINUTE_MS) this.admitted.shift();
     if (this.admitted.length >= this.options.perMinute) {
       const oldest = this.admitted[0] ?? now;
       return { busy: Math.max(1, Math.ceil((oldest + MINUTE_MS - now) / 1000)) };
     }
+    this.admitted.push(now);
+    return { charged: now };
+  }
+
+  /** Gives back a call `charge` spent and `run` has not taken over. */
+  refund(stamp: number): void {
+    const at = this.admitted.indexOf(stamp);
+    if (at >= 0) this.admitted.splice(at, 1);
+  }
+
+  /** Runs `fn` when a slot is free. Resolves { busy: seconds-until-a-retry-may-succeed } without
+   *  running when the queue is full, the minute's budget is spent, or the wait outlasts maxWaitMs.
+   *  A waiting call whose `signal` aborts leaves the queue and rejects with the abort reason. The
+   *  slot is released only after `fn` settles (finally). A `charged` stamp from `charge` is the
+   *  call's budget; run refunds it on every exit that does not run `fn`. */
+  async run<T>(fn: () => Promise<T>, signal?: AbortSignal, charged?: number): Promise<{ ran: T } | { busy: number }> {
+    signal?.throwIfAborted();
+    let stamp = charged;
+    if (stamp === undefined) {
+      const spent = this.charge();
+      if ("busy" in spent) return spent;
+      stamp = spent.charged;
+    }
     if (this.running >= this.options.concurrent && this.queue.length >= this.options.waiting) {
+      this.refund(stamp);
       return { busy: QUEUE_FULL_RETRY_SECONDS };
     }
-    this.admitted.push(now);
 
     if (this.running >= this.options.concurrent) {
-      const outcome = await this.wait(now, signal);
+      const outcome = await this.wait(stamp, signal);
       if (outcome === "timeout") {
         return { busy: Math.max(1, Math.ceil((this.options.maxWaitMs ?? 0) / 1000)) };
       }
@@ -73,8 +93,7 @@ export class Gate {
         waiter.cleanup();
         const at = this.queue.indexOf(waiter);
         if (at >= 0) this.queue.splice(at, 1);
-        const stampAt = this.admitted.indexOf(stamp);
-        if (stampAt >= 0) this.admitted.splice(stampAt, 1);
+        this.refund(stamp);
       };
       const onAbort = () => {
         leave();
