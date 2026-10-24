@@ -53,7 +53,10 @@ const DEFAULT_K = 8;
 const MIN_HITS = 3;
 const SCORE_FLOOR = 0.3;
 const BM25_K1 = 1.2;
-const BM25_B = 0.75;
+// b is low on purpose: with the textbook 0.75, one-line fragments (a list item, a callout, a table
+// cell) that repeat the question's words outrank the sentence that answers it. Measured in
+// docs/ask-runs/levers.txt: recall@1 61/107 with 0.75, 68/107 with 0.3.
+const BM25_B = 0.3;
 /** Weight of the trail and lead tokens against the passage's own text. */
 const CONTEXT_WEIGHT = 0.6;
 

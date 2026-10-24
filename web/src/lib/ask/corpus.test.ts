@@ -193,6 +193,30 @@ describe("retrieve", () => {
     });
   });
 
+  describe("length normalisation", () => {
+    // A three-word fragment that repeats three of the question's four words must not outrank the
+    // sentence that answers it (BM25 b is 0.3, not 0.75: the measured retrieval check is in
+    // docs/ask-runs/levers.txt).
+    const filler = (i: number) => `item ${i} ${"general words about taxes and forms ".repeat(5)}`;
+    const c = parseCorpus(
+      "resnet",
+      [
+        '{"schema":1,"v":"x","pages":[[10,10]]}',
+        ...[
+          { id: "frag", t: "Student loan interest deduction." },
+          {
+            id: "answer",
+            t: "No tax on car loan interest. If you paid qualified passenger vehicle loan interest on a vehicle you purchased for personal use, you may be eligible to deduct up to $10,000 of that interest, with a phase-out at higher incomes.",
+          },
+          ...Array.from({ length: 30 }, (_, i) => ({ id: `f${i}`, t: filler(i) })),
+        ].map((r) => JSON.stringify({ id: r.id, n: 1, b: [0, 0, 1, 1], k: "p", t: r.t, h: "", c: "" })),
+      ].join("\n"),
+    );
+    test("the answering sentence outranks a short fragment with the same words", () => {
+      expect(c.retrieve("car loan interest deduction", 3)[0].passage.id).toBe("answer");
+    });
+  });
+
   describe("trail and lead weight", () => {
     const mk = (a: object, b: object) =>
       parseCorpus(
