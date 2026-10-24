@@ -224,7 +224,8 @@ class _Planner:
             if len(parts) <= 1:
                 continue
             # "□ Yes □ No" prints each label after its marker; a scan's "Yes □ No □" before it.
-            if all(part.strip() for part in parts[:-1]) and not parts[-1].strip():
+            labels_first = all(part.strip() for part in parts[:-1]) and not parts[-1].strip()
+            if labels_first:
                 texts = parts[:-1]
             elif any(not part.strip() for part in parts[1:]):
                 continue
@@ -233,7 +234,7 @@ class _Planner:
             row = [w for w in self.widgets if w.kind in ("checkbox", "radio")
                    and self._row(w, line)
                    and line.bbox[0] <= _centre(w.bbox)[0] <= line.bbox[2]]
-            if len(row) != len(texts):
+            if len(row) != len(texts) or labels_first and not any(w.detected for w in row):
                 continue
             for widget, label in zip(sorted(row, key=lambda w: w.bbox[0]), texts):
                 labels[widget.index] = Claim([line], "right", norm(label))
@@ -436,6 +437,8 @@ class _Planner:
         if w.kind not in ("text", "combo", "checkbox", "radio"):
             return None
         boxes = w.kind in ("checkbox", "radio")
+        if boxes and w.detected is None:   # only for the boxes the scan rules drew
+            return None
         kinds = ("checkbox", "radio") if boxes else ("text", "combo")
         cell = self.place[w.index]
         row = sorted((v for v in self.widgets if v.kind in kinds
