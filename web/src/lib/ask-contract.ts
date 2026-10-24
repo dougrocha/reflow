@@ -8,6 +8,8 @@ export const ASK_MAX_QUESTION_CHARS = 300;
 export const ASK_MAX_EVIDENCE = 3;
 /** Longest quote an Evidence carries; longer slices are clipped at a word boundary. */
 export const ASK_QUOTE_CHARS = 240;
+/** Longest summary the model may give (the prompt asks for three sentences); a longer one is refused. */
+export const ASK_ANSWER_CHARS = 600;
 
 /** What the client posts. `version` is the manifest's "v" of the document the reader is looking at. */
 export type AskRequest = { question: string; version: string };

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ASK_MAX_EVIDENCE, ASK_QUOTE_CHARS } from "@/lib/ask-contract";
+import { ASK_ANSWER_CHARS, ASK_MAX_EVIDENCE, ASK_QUOTE_CHARS } from "@/lib/ask-contract";
 import type { Passage } from "./corpus";
 import type { Label } from "./prompt";
 import { validateReply } from "./validate";
@@ -95,6 +95,26 @@ describe("validateReply", () => {
 
   test("an empty answer with surviving evidence is unverified", () => {
     expect(validateReply(good({ answer: "  " }), offered)).toEqual({ kind: "none", why: "unverified" });
+  });
+
+  test("an answer over ASK_ANSWER_CHARS is unverified; one at the limit passes", () => {
+    const pad = (n: number) => "Late fees apply. ".repeat(Math.ceil(n / 17)).slice(0, n).trim();
+    expect(validateReply(good({ answer: pad(ASK_ANSWER_CHARS) }), offered).kind).toBe("answer");
+    expect(validateReply(good({ answer: pad(ASK_ANSWER_CHARS + 50) }), offered)).toEqual({ kind: "none", why: "unverified" });
+  });
+
+  test("bidi and other control characters are stripped from the answer", () => {
+    const dirty = "Late\u202E fees\u2066 are\u2069 $25\u0007.\u0085\u009f\u202A";
+    const v = validateReply(good({ answer: dirty }), offered);
+    expect(v.kind).toBe("answer");
+    if (v.kind === "answer") expect(v.answer).toBe("Late fees are $25.");
+  });
+
+  test("line breaks in the answer become spaces; an answer of only controls is unverified", () => {
+    const v = validateReply(good({ answer: "Late fees\nare\t$25." }), offered);
+    if (v.kind === "answer") expect(v.answer).toBe("Late fees are $25.");
+    else throw new Error("expected an answer");
+    expect(validateReply(good({ answer: "\u202E\u0000\u2066" }), offered)).toEqual({ kind: "none", why: "unverified" });
   });
 
   test("number guard passes for numbers in the cited text, with separators normalised", () => {

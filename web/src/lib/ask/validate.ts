@@ -1,6 +1,6 @@
 // The citation check: accept a reply only if what it cites is really in the offered passages.
 
-import { ASK_MAX_EVIDENCE, ASK_QUOTE_CHARS } from "@/lib/ask-contract";
+import { ASK_ANSWER_CHARS, ASK_MAX_EVIDENCE, ASK_QUOTE_CHARS } from "@/lib/ask-contract";
 import type { Passage } from "./corpus";
 import type { Label } from "./prompt";
 import { locateQuote, numbersIn } from "./quote";
@@ -66,6 +66,15 @@ function clip(text: string, start: number, end: number): string {
   return (sp > 0 ? cut.slice(0, sp) : cut).trimEnd();
 }
 
+/** The model's answer as shown: line breaks and tabs become spaces; bidi overrides and isolates and
+ *  the other C0 and C1 controls are dropped. (React escapes markup, so nothing else is touched.) */
+function plainAnswer(text: string): string {
+  return text
+    .replace(/[\t\n\r]+/g, " ")
+    .replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "")
+    .trim();
+}
+
 type Located = { passage: Passage; span: [number, number] };
 
 /**
@@ -75,7 +84,8 @@ type Located = { passage: Passage; span: [number, number] };
  *  3. per evidence item: label must be in `offered`; quote located (locateQuote) in that passage's
  *     text, else in any other offered passage (rebind); else the item is dropped
  *  4. no surviving item -> none/unverified
- *  5. every number in the answer (numbersIn) must occur in a surviving passage's text or in the
+ *  5. the answer, stripped of control characters, is non-empty and at most ASK_ANSWER_CHARS, else
+ *     none/unverified; every number in it (numbersIn) must occur in a surviving passage's text or in the
  *     question, else none/unverified
  *  6. at most ASK_MAX_EVIDENCE picks, de-duplicated by (passage, overlapping span)
  * Pure.
@@ -109,8 +119,8 @@ export function validateReply(raw: string, offered: ReadonlyMap<Label, Passage>,
     kept.push(hit);
     if (kept.length === ASK_MAX_EVIDENCE) break;
   }
-  const answer = reply.answer.trim();
-  if (kept.length === 0 || answer === "") return { kind: "none", why: "unverified" };
+  const answer = plainAnswer(reply.answer);
+  if (kept.length === 0 || answer === "" || answer.length > ASK_ANSWER_CHARS) return { kind: "none", why: "unverified" };
 
   // A number the reader typed ("in 2025") is not the model's to fabricate, so the answer may repeat it.
   const known = new Set([...kept.flatMap((k) => numbersIn(k.passage.text)), ...numbersIn(question)]);
