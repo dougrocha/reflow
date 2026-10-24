@@ -275,6 +275,25 @@ def test_shell_contains_reads_the_document_shell():
         SHELL_CHECKS["shell_contains"](["Body text is not the title"], shell)
 
 
+def test_doc_lang_reads_the_html_language():
+    shell = parse_html('<html lang="zh-Hant"><body><header>x</header></body></html>')
+    SHELL_CHECKS["doc_lang"]("zh-Hant", shell)
+    with pytest.raises(CheckFailed, match="en-US"):
+        SHELL_CHECKS["doc_lang"]("zh-Hant", parse_html('<html lang="en-US"></html>'))
+    with pytest.raises(CheckFailed, match="None"):
+        SHELL_CHECKS["doc_lang"]("zh-Hant", parse_html("<html><body></body></html>"))
+
+
+def test_block_lang_wants_the_language_on_the_block_or_around_it():
+    pg = parse_html('<div class="pg"><p lang="es">Hola a todos los miembros</p>'
+                    '<section lang="fr"><p>Bonjour tout le monde</p></section>'
+                    '<p>Plain English</p></div>')
+    CHECKS["block_lang"]([{"text": "Hola a todos", "lang": "es"},
+                          {"text": "Bonjour", "lang": "fr"}], pg, lambda: "")
+    with pytest.raises(CheckFailed, match="Plain English"):
+        CHECKS["block_lang"]([{"text": "Plain English", "lang": "es"}], pg, lambda: "")
+
+
 def test_report_scorecard_summarises_a_document(monkeypatch, capsys, tmp_path):
     import report
 

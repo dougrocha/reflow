@@ -42,7 +42,7 @@ from reflow.analyze.figures import (
     rotated_labels,
     size_text,
 )
-from reflow.analyze.forms import apply_cuts, place_flow, plan_forms, split_captions
+from reflow.analyze.forms import apply_cuts, place_flow, plan_forms, split_captions, split_option_rows
 from reflow.analyze.headings import (
     body_size,
     fix_heading_levels,
@@ -318,6 +318,7 @@ def _plan_page(page: PageContent, doc: _Document, page_tables: list[TableData],
     plan = None
     if page.widgets:
         cuts = split_captions(page, kept)  # captions joined across neighbouring cells
+        cuts |= split_option_rows(page, kept)  # a question run into its Yes / No boxes
         kept, lines = apply_cuts(kept, cuts), apply_cuts(lines, cuts)
         plan = plan_forms(page, kept, lines, page_tables)
         page_tables = plan.tables
