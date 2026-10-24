@@ -27,6 +27,16 @@ export interface ModelProvider {
   complete(prompt: Pick<Prompt, "system" | "user" | "schema">, signal: AbortSignal): Promise<string>;
 }
 
+/** The first `max` characters of `text` as a JSON string literal, for a log line: newlines, escapes
+ *  and the C1, line-separator and bidi controls are written as \uXXXX, so text from a model or a
+ *  document cannot forge or hide a line. */
+export function excerpt(text: string, max = 200): string {
+  return JSON.stringify(text.slice(0, max)).replace(
+    /[\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g,
+    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+}
+
 export const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
 /** The `anthropic-version` header value. 2026-10-21 is the current version (it removes the sampling
  *  parameters, which this module never sends). */
@@ -137,10 +147,10 @@ function ollama(config: Extract<AskConfig, { provider: "ollama" }>, io: Io): Mod
       if (!res.ok && /not found/i.test(String(field(json, "error") ?? text))) {
         throw new ProviderUnavailable("model-offline", `Ollama has no model ${config.model}: run \`ollama pull ${config.model}\``);
       }
-      if (!res.ok) throw new ProviderFailure("failed", `Ollama answered HTTP ${res.status}: ${text.slice(0, 200)}`);
+      if (!res.ok) throw new ProviderFailure("failed", `Ollama answered HTTP ${res.status}: ${excerpt(text)}`);
       const content = field(field(json, "message"), "content");
       if (typeof content !== "string" || content === "") {
-        throw new ProviderFailure("failed", `Ollama's reply had no message content: ${text.slice(0, 200)}`);
+        throw new ProviderFailure("failed", `Ollama's reply had no message content: ${excerpt(text)}`);
       }
       return content;
     },
@@ -165,12 +175,12 @@ function anthropic(config: Extract<AskConfig, { provider: "anthropic" }>, io: Io
       if (res.status === 401 || res.status === 403) {
         throw new ProviderUnavailable("no-credentials", `Anthropic rejected ANTHROPIC_API_KEY (HTTP ${res.status})`);
       }
-      if (!res.ok) throw new ProviderFailure("failed", `Anthropic answered HTTP ${res.status}: ${text.slice(0, 200)}`);
+      if (!res.ok) throw new ProviderFailure("failed", `Anthropic answered HTTP ${res.status}: ${excerpt(text)}`);
       const content = field(parseJson(text), "content");
       const block = Array.isArray(content) ? content.find((b) => field(b, "type") === "text") : undefined;
       const reply = field(block, "text");
       if (typeof reply !== "string" || reply === "") {
-        throw new ProviderFailure("failed", `Anthropic's reply had no text block: ${text.slice(0, 200)}`);
+        throw new ProviderFailure("failed", `Anthropic's reply had no text block: ${excerpt(text)}`);
       }
       return reply;
     },

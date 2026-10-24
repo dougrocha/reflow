@@ -13,7 +13,7 @@ import { readAskConfig } from "./config";
 import { loadCorpus, type Corpus } from "./corpus";
 import { Gate } from "./gate";
 import { buildPrompt, PROMPT_VERSION } from "./prompt";
-import { createProvider, ProviderFailure, ProviderUnavailable, type ModelProvider } from "./providers";
+import { createProvider, excerpt, ProviderFailure, ProviderUnavailable, type ModelProvider } from "./providers";
 import { validateReply } from "./validate";
 
 export type AskDeps = {
@@ -215,11 +215,11 @@ async function answer(
     const verdict = (deps.validateReply ?? validateReply)(raw, prompt.offered, question);
     switch (verdict.kind) {
       case "malformed":
-        deps.log(`${slug}: ${provider.model} gave an unusable reply: ${raw.slice(0, 200)}`);
+        deps.log(`${slug}: ${provider.model} gave an unusable reply: ${excerpt(raw)}`);
         return fail("unusable-reply");
       case "none":
         if (verdict.why === "unverified") {
-          deps.log(`${slug}: ${provider.model} reply failed the citation check (debug): ${raw.slice(0, 200)}`);
+          deps.log(`${slug}: ${provider.model} reply failed the citation check (debug): ${excerpt(raw)}`);
         }
         return { kind: "none", why: verdict.why, model: provider.model };
       case "answer": {

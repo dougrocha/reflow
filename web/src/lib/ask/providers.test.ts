@@ -92,6 +92,21 @@ describe("ollama", () => {
     expect(err.operatorMessage).toContain("ollama pull gemma4:e4b");
   });
 
+  test("the body excerpt in a failure's operator message is escaped and capped", async () => {
+    const body = "boom\n[ask] forged\u001b[31m\u009b\u202e" + "z".repeat(500);
+    for (const respond of [() => new Response(body, { status: 500 }), () => new Response(body, { status: 200 })]) {
+      const err = await createProvider(ollama, { fetch: fake(respond).f }).complete(prompt, live()).catch((e) => e);
+      expect(err).toBeInstanceOf(ProviderFailure);
+      expect(err.operatorMessage).not.toMatch(/[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/);
+      expect(err.operatorMessage.length).toBeLessThan(400);
+    }
+    const anthropic = await createProvider(
+      claude,
+      { fetch: fake(() => new Response(body, { status: 500 })).f },
+    ).complete(prompt, live()).catch((e) => e);
+    expect(anthropic.operatorMessage).not.toMatch(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e]/);
+  });
+
   test("other HTTP errors and bodies without content are failures", async () => {
     for (const r of [() => json({ error: "boom" }, 500), () => json({ message: {} }), () => new Response("not json", { status: 200 })]) {
       const err = await createProvider(ollama, { fetch: fake(r).f }).complete(prompt, live()).catch((e) => e);
