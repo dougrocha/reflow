@@ -571,6 +571,31 @@ async function main(): Promise<void> {
     await fresh.close();
   });
 
+  // 11 ----------------------------------------------------------------------------------------
+  await scenario(11, "Submit keeps focus while asking; Escape cancels the question in flight", async () => {
+    await openViewer(page);
+    await openAsk(page);
+    const input = page.locator("form[aria-label^='Ask a question'] input");
+    const submit = page.locator("form[aria-label^='Ask a question'] button[type=submit]");
+    await input.fill("What problem do deeper networks run into when they are trained?");
+    await submit.focus();
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => (window as unknown as { __said: string[] }).__said.some((t) => t.startsWith("Searching")), null, { timeout: 5_000 });
+    check(await activeIs(page, "form[aria-label^='Ask a question'] button[type=submit]"), "focus stays on Submit while the question is in flight");
+    check((await submit.getAttribute("aria-disabled")) === "true" && !(await submit.isDisabled()), "Submit is aria-disabled, not disabled");
+    await page.keyboard.press("Enter");
+    check(await activeIs(page, "form[aria-label^='Ask a question'] button[type=submit]"), "pressing it again keeps focus and sends nothing new");
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => (window as unknown as { __said: string[] }).__said.at(-1) === "Question cancelled.", null, { timeout: 5_000 });
+    check((await input.inputValue()).startsWith("What problem"), "the question stays in the box");
+    check((await submit.getAttribute("aria-disabled")) === null, "Submit is active again");
+    await page.waitForTimeout(900);
+    check((await page.locator("article[aria-labelledby]").count()) === 0, "the cancelled question's answer never lands");
+    check((await lastSaid(page)) === "Question cancelled.", `nothing was said after the cancel (${await lastSaid(page)})`);
+    await page.keyboard.press("Escape");
+    check((await input.inputValue()) === "", "the next Escape clears the box");
+  });
+
   // 7 (last: it stops the fake) ---------------------------------------------------------------
   await scenario(7, "Fake model stopped: 'not running right now'; Find and Show on page still work", async () => {
     await openViewer(page);

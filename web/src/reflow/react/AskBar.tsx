@@ -16,8 +16,8 @@ import { escapeAction, submitAction, useAsk } from "./useAsk";
  * shown under the input and is its aria-describedby. While a question is in flight the Submit button
  * is aria-disabled, not disabled, so focus stays where it is: it does nothing when the box holds
  * the question already in flight (`repeat`), and a different question replaces the one in flight.
- * Escape while `busy` cancels the question; otherwise in a non-empty box it clears the box; in an
- * empty box it closes the band and focuses the Ask button. Loaded with React.lazy, like FindBar.
+ * Escape in the box or on Submit cancels a question in flight; otherwise it clears a non-empty box;
+ * in an empty box it closes the band and focuses the Ask button. Loaded with React.lazy, like FindBar.
  *
  * The button belongs in the toolbar and the band after it, so `bandHost` (an element placed right
  * after the toolbar) receives the band through a portal; without one the band renders in place.
@@ -50,21 +50,21 @@ export function AskBar({ open, onOpenChange, value, onChange, onSubmit, onCancel
   const band = (
     <div id={bandId} className="flex flex-col gap-2 border-b bg-background px-2 py-2 sm:px-3">
       <form role="search" aria-label="Ask a question about this document" className="flex flex-wrap items-center gap-2"
-            onSubmit={(e) => { e.preventDefault(); if (!repeat) onSubmit(); }}>
+            onSubmit={(e) => { e.preventDefault(); if (!repeat) onSubmit(); }}
+            onKeyDown={(e) => {
+              if (e.key !== "Escape") return;
+              e.preventDefault();
+              e.stopPropagation();
+              const action = escapeAction(busy, value);
+              if (action === "cancel") onCancel();
+              else if (action === "clear-box") onChange("");
+              else { onOpenChange(false); button.current?.focus(); }
+            }}>
         <label htmlFor={`${id}-q`} className="type-small font-medium">Question</label>
         <input id={`${id}-q`} ref={inputRef} type="text" enterKeyHint="send" autoComplete="off"
                maxLength={ASK_MAX_QUESTION_CHARS} aria-keyshortcuts="Alt+Shift+A"
                aria-describedby={message ? messageId : undefined}
                value={value} onChange={(e) => onChange(e.target.value)}
-               onKeyDown={(e) => {
-                 if (e.key !== "Escape") return;
-                 e.preventDefault();
-                 e.stopPropagation();
-                 const action = escapeAction(busy, value);
-                 if (action === "cancel") onCancel();
-                 else if (action === "clear-box") onChange("");
-                 else { onOpenChange(false); button.current?.focus(); }
-               }}
                className={`${INPUT_CLASS} min-w-48 flex-1`} />
         <Button type="submit" aria-disabled={repeat || undefined} className="aria-disabled:opacity-50">Submit</Button>
       </form>
