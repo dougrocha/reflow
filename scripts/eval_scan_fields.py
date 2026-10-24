@@ -46,7 +46,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(REPO / "tests"))
 
 from eval_label_assist import norm, source_pdf  # noqa: E402
-from prosepage import PROSE_ASCII, prose_page  # noqa: E402
+from prosepage import PROSE_ASCII, PROSE_EDGES, list_page, prose_page  # noqa: E402
 
 from reflow.analyze import label_assist, scan_rules  # noqa: E402
 from reflow.analyze.enrich import ProviderError  # noqa: E402
@@ -442,6 +442,21 @@ def prose_circles(work: Path) -> list[str]:
             rendered.append(f"{font} {size}pt {count}")
     out.append("  rendered pages (lines of lone o, O, 0, degree signs and bullets; bold has no degree sign or bullet): "
                + (", ".join(rendered) or "no font found"))
+    # Lone round letters at a line's edge, and lists opened by a hollow bullet or Word's "o".
+    shaped = []
+    for font, size in (("sans", 12), ("serif", 12), ("dejavu", 8), ("dejavu", 12)):
+        page = prose_page(font, size, texts=PROSE_EDGES)
+        if page is not None:
+            count = certain_circles(scan_rules.propose(*page, 1))
+            total += count
+            shaped.append(f"edges {font} {size}pt {count}")
+    for font, size, marker in (("sans", 12, "○"), ("serif", 12, "○"), ("dejavu", 8, "○"), ("mono", 12, "o")):
+        page = list_page(font, size, ["Option one", "Option two", "Option three", "Option four"], marker)
+        if page is not None:
+            count = certain_circles(scan_rules.propose(*page, 1))
+            total += count
+            shaped.append(f"list {marker} {font} {size}pt {count}")
+    out.append("  edges and lists: " + (", ".join(shaped) or "no font found"))
     out.append(f"  total {total}" + ("" if total == 0 else "  <-- FAIL"))
     return out
 
