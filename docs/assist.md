@@ -610,9 +610,8 @@ What the numbers say:
   checkboxes, which the rules never propose, and three I-9 List A cells the model answered `none`
   for. Without the assist the rules also leave out the stacked List A to C cells that have no
   caption of their own and the W-4 exemption checkbox.
-- The synthetic numbers are an upper bound, and the real scans show how far (these four bullets and
-  the one after are the findings before the four gaps were closed; the section above has the numbers
-  now). On the 1960 form the rules alone were right when they fired (52 of 53) but found 39% of the labelled fields. Of the
+- The synthetic numbers are an upper bound, and the real scans show how far (this bullet and the next
+  two are the findings before the four gaps were closed; the section above has the numbers now). On the 1960 form the rules alone were right when they fired (52 of 53) but found 39% of the labelled fields. Of the
   83 they miss, 66 are checkbox squares the rules did find but held back for the doubt "no caption
   beside it" (their text sits left of the box, past a dotted leader), 15 are dotted write-in lines
   with no candidate at all, and 2 are other cases. The dots are too faint to pass the ink threshold on
