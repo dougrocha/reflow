@@ -1,9 +1,20 @@
 // The one orchestration function: question in, AskResult out. The only file that calls the others.
 
-import type { AskRequest, AskResult, UnavailableReason } from "@/lib/ask-contract";
-import type { Corpus } from "./corpus";
-import type { Gate } from "./gate";
-import type { ModelProvider } from "./providers";
+import {
+  ASK_MAX_QUESTION_CHARS,
+  type AskRequest,
+  type AskResult,
+  type ErrorReason,
+  type Evidence,
+  type UnavailableReason,
+} from "@/lib/ask-contract";
+import { docSlug } from "@/lib/docs-data";
+import { readAskConfig } from "./config";
+import { loadCorpus, type Corpus } from "./corpus";
+import { Gate } from "./gate";
+import { buildPrompt, PROMPT_VERSION } from "./prompt";
+import { createProvider, ProviderFailure, ProviderUnavailable, type ModelProvider } from "./providers";
+import { validateReply } from "./validate";
 
 export type AskDeps = {
   corpus: (slug: string) => Promise<Corpus | null>;
@@ -15,12 +26,61 @@ export type AskDeps = {
   inflight: Map<string, Promise<AskResult>>;
   /** Operator-facing detail (ollama serve, ollama pull, the variable to set). */
   log: (line: string) => void;
+  /** Test seams for the pure S3 functions; the real ones when absent. */
+  buildPrompt?: typeof buildPrompt;
+  validateReply?: typeof validateReply;
 };
+
+const CACHE_SIZE = 200;
+const RETRIEVE_K = 8;
+/** A queued call gives up after this long. With the model's own 120 s limit that bounds a
+ *  request at about 250 s, which the route's maxDuration (270) covers. */
+export const QUEUE_WAIT_MS = 130_000;
+
+let shared: AskDeps | undefined;
 
 /** The process-wide deps: loadCorpus, createProvider(readAskConfig()), Gate {concurrent 1,
  *  waiting 2, perMinute 20}, module-level cache and inflight maps, console.error. Built once. */
 export function defaultDeps(): AskDeps {
-  throw new Error("not implemented");
+  if (shared) return shared;
+  let provider: ReturnType<AskDeps["provider"]> | undefined;
+  shared = {
+    corpus: loadCorpus,
+    provider: () => {
+      if (!provider) {
+        const config = readAskConfig();
+        provider = config.ok
+          ? createProvider(config.config)
+          : { unavailable: config.why, operatorMessage: config.operatorMessage };
+      }
+      return provider;
+    },
+    gate: new Gate({ concurrent: 1, waiting: 2, perMinute: 20, maxWaitMs: QUEUE_WAIT_MS }),
+    cache: new Map(),
+    inflight: new Map(),
+    log: (line) => console.error(`[ask] ${line}`),
+  };
+  return shared;
+}
+
+/** Results produced because the caller went away: never cached, never handed to another caller. */
+const abandoned = new WeakSet<AskResult>();
+
+const fail = (why: ErrorReason): AskResult => ({ kind: "error", why });
+
+const cleanQuestion = (q: unknown): string =>
+  typeof q === "string" ? q.replace(/\s+/g, " ").trim() : "";
+
+const foldQuestion = (q: string): string => q.normalize("NFKC").toLowerCase();
+
+function remember(cache: Map<string, AskResult>, key: string, result: AskResult): void {
+  cache.delete(key);
+  cache.set(key, result);
+  while (cache.size > CACHE_SIZE) {
+    const oldest = cache.keys().next();
+    if (oldest.done) break;
+    cache.delete(oldest.value);
+  }
 }
 
 /**
@@ -42,11 +102,138 @@ export async function ask(
   signal: AbortSignal,
   deps: AskDeps = defaultDeps(),
 ): Promise<AskResult> {
-  throw new Error("not implemented");
+  try {
+    try {
+      docSlug(slug);
+    } catch {
+      return fail("unknown-document");
+    }
+    const question = cleanQuestion(request?.question);
+    if (question === "" || question.length > ASK_MAX_QUESTION_CHARS) return fail("bad-request");
+    if (typeof request.version !== "string") return fail("bad-request");
+
+    const corpus = await deps.corpus(slug);
+    if (!corpus) {
+      deps.log(`${slug}: no passages file; convert the document again (bun run docs:build ${slug})`);
+      return { kind: "unavailable", why: "not-indexed" };
+    }
+    if (corpus.version !== request.version) return { kind: "unavailable", why: "stale" };
+
+    const provider = deps.provider();
+    const who = "unavailable" in provider ? "-" : provider.model;
+    const key = JSON.stringify([slug, request.version, foldQuestion(question), who, PROMPT_VERSION]);
+
+    for (;;) {
+      const hit = deps.cache.get(key);
+      if (hit) {
+        remember(deps.cache, key, hit);
+        return hit;
+      }
+      const running = deps.inflight.get(key);
+      if (!running) break;
+      const result = await running;
+      // The leader's caller went away; take over unless ours has too.
+      if (!abandoned.has(result)) return result;
+      if (signal.aborted) return result;
+    }
+
+    const work = answer(slug, corpus, question, provider, signal, deps);
+    deps.inflight.set(key, work);
+    try {
+      const result = await work;
+      if (!signal.aborted && (result.kind === "answer" || result.kind === "none")) {
+        remember(deps.cache, key, result);
+      }
+      return result;
+    } finally {
+      if (deps.inflight.get(key) === work) deps.inflight.delete(key);
+    }
+  } catch (err) {
+    deps.log(`${slug}: unexpected failure: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
+    return fail("provider-failed");
+  }
+}
+
+async function answer(
+  slug: string,
+  corpus: Corpus,
+  question: string,
+  provider: ReturnType<AskDeps["provider"]>,
+  signal: AbortSignal,
+  deps: AskDeps,
+): Promise<AskResult> {
+  const gone = (): AskResult => {
+    const result = fail("provider-failed");
+    abandoned.add(result);
+    return result;
+  };
+  try {
+    if (signal.aborted) return gone();
+    const hits = corpus.retrieve(question, RETRIEVE_K);
+    if (hits.length === 0) return { kind: "none", why: "no-match", model: null };
+
+    if ("unavailable" in provider) {
+      deps.log(`${slug}: ${provider.operatorMessage}`);
+      return { kind: "unavailable", why: provider.unavailable };
+    }
+
+    const prompt = (deps.buildPrompt ?? buildPrompt)(question, hits);
+    const started = Date.now();
+    let raw: string;
+    try {
+      const outcome = await deps.gate.run(() => provider.complete(prompt, signal), signal);
+      if ("busy" in outcome) return { kind: "busy", retryAfterSeconds: outcome.busy };
+      raw = outcome.ran;
+    } catch (err) {
+      if (signal.aborted) return gone();
+      if (err instanceof ProviderUnavailable) {
+        deps.log(`${slug}: ${err.operatorMessage}`);
+        return { kind: "unavailable", why: err.why };
+      }
+      if (err instanceof ProviderFailure) {
+        deps.log(`${slug}: ${provider.model} ${err.why} after ${Date.now() - started} ms: ${err.operatorMessage}`);
+        return fail(err.why === "timeout" ? "timeout" : "provider-failed");
+      }
+      throw err;
+    }
+    if (signal.aborted) return gone();
+
+    const verdict = (deps.validateReply ?? validateReply)(raw, prompt.offered);
+    switch (verdict.kind) {
+      case "malformed":
+        deps.log(`${slug}: ${provider.model} gave an unusable reply: ${raw.slice(0, 200)}`);
+        return fail("unusable-reply");
+      case "none":
+        if (verdict.why === "unverified") {
+          deps.log(`${slug}: ${provider.model} reply failed the citation check (debug): ${raw.slice(0, 200)}`);
+        }
+        return { kind: "none", why: verdict.why, model: provider.model };
+      case "answer": {
+        const picks = [...verdict.picks].sort(
+          (a, b) => a.passage.page - b.passage.page || a.passage.order - b.passage.order,
+        );
+        const evidence = picks.map((p) => corpus.evidence(p.passage, p.quote)) as [Evidence, ...Evidence[]];
+        return { kind: "answer", answer: verdict.answer, evidence, model: provider.model };
+      }
+    }
+  } catch (err) {
+    if (signal.aborted) return gone();
+    throw err;
+  }
 }
 
 /** HTTP status for a result: answer/none 200; unavailable 503; busy 429; error: bad-request 400,
  *  unknown-document 404, anything else 502. */
 export function statusOf(result: AskResult): number {
-  throw new Error("not implemented");
+  switch (result.kind) {
+    case "answer":
+    case "none":
+      return 200;
+    case "unavailable":
+      return 503;
+    case "busy":
+      return 429;
+    case "error":
+      return result.why === "bad-request" ? 400 : result.why === "unknown-document" ? 404 : 502;
+  }
 }
