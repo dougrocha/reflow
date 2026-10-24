@@ -148,6 +148,13 @@ off, it rewrites to a path that does not exist, so the response is the not-found
 (the `(site)` layout's `loading.tsx` is one), so by the time its code could call `notFound()` the
 status is already 200. The page still calls `notFound()` as a second guard.
 
+The same proxy answers an unknown document with a real 404: `/docs/<slug>`, `/view/<slug>` and
+`/inspect/<slug>` for a slug that is not in `SAMPLE_DOCS` used to return 200 with the not-found
+content, for the same reason. It is a lookup in a set built once, with no file read per request, and
+the matcher is only those three one-segment paths plus `/builds`, so the published files
+(`/docs/<slug>/<file>`) never pass through it. A malformed percent-encoding (`/docs/%E0%A4%A`),
+which used to be a 500, is a 404 too.
+
 On the other pages the gate is a small async server component (`BuildsGate`) in a `Suspense`: it calls
 `connection()`, so the check happens per request, outside the prerendered shell.
 
@@ -227,6 +234,12 @@ Follow-up (the two limits of the first version), production build, `next start`:
 
 - `curl -i localhost:3448/builds` with `REFLOW_BUILDS` unset: `HTTP/1.1 404 Not Found`, body "Page
   not found"; `/builds/x` 404; `/api/builds` 404; `/` 200. With `REFLOW_BUILDS=1`: `/builds` 200.
+- Unknown documents, production build, curl (status line, `<title>` of the body): `/docs/nope`,
+  `/view/nope`, `/inspect/nope`, and `nope.json`, `NOPE`, `fw9%20`, `%E0%A4%A` on each: all `404`
+  with the not-found page (title `reflow`). Before: `200` (and `500` for the malformed one). Known
+  slugs `fw9`, `resnet`, `p17` on all three routes: `200`, titled with the document. The same on a
+  server with builds off. `/`, `/review`, `/about`, `/docs/fw9/manifest.json`, `/pdfs/fw9.pdf`: `200`.
+  `/api/source/nope/1` and `POST /api/ask/nope` were already `404`.
 - With no `public/docs` at all, a server started, fw9 built from `POST /api/builds` while it ran: no
   restart, and `/docs/fw9/manifest.json`, `toc.json`, `review.json`, `index.html`, `pages/0001.webp`,
   `pdfs/fw9.pdf` answered 200 (404 before the build). `?v=740da4dbb44d` URLs got `public,
