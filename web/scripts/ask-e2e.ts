@@ -647,6 +647,25 @@ async function main(): Promise<void> {
     await shot(page, "marks-overlap");
   });
 
+  // 13 ----------------------------------------------------------------------------------------
+  await scenario(13, "Show in transcript when the passage's block is not on the page: says so and shows it on the page", async () => {
+    await openViewer(page);
+    await openAsk(page);
+    const result = await askQuestion(page, QUESTION);
+    if (result.kind !== "answer") throw new Error(`no answer (${result.kind})`);
+    const ev = result.evidence[0];
+    // As if the converted page and the loaded HTML disagreed.
+    await page.evaluate((n) => document.querySelector(`[data-node="${CSS.escape(n)}"]`)?.removeAttribute("data-node"), ev.node);
+    await page.locator("button[data-ask-show-transcript='0']").click();
+    await page.waitForSelector("[data-source-overlay]", { timeout: 15_000 });
+    await page.waitForTimeout(400);
+    const heard = await lastSaid(page);
+    check(heard.startsWith("Could not find the passage in the transcript."), `status says it could not find the passage (${heard})`);
+    check(heard.includes(`on page ${ev.page}`), "and where it is shown instead");
+    check((await overlays(page)).length >= 1, "the passage is outlined on the page image");
+    await shot(page, "not-in-transcript");
+  });
+
   // 7 (last: it stops the fake) ---------------------------------------------------------------
   await scenario(7, "Fake model stopped: 'not running right now'; Find and Show on page still work", async () => {
     await openViewer(page);
