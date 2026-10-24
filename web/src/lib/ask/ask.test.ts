@@ -219,6 +219,15 @@ describe("ask: the minute's budget covers retrieval", () => {
     expect(calls.complete).toBe(2);
   });
 
+  test("a cached question is answered after the minute's budget is spent", async () => {
+    const gate = new Gate({ concurrent: 1, waiting: 1, perMinute: 1 });
+    const { deps, calls } = setup({ gate });
+    expect((await ask(SLUG, REQ, live(), deps)).kind).toBe("answer");
+    expect((await ask(SLUG, { ...REQ, question: "another question" }, live(), deps)).kind).toBe("busy");
+    expect((await ask(SLUG, REQ, live(), deps)).kind).toBe("answer");
+    expect(calls.complete).toBe(1);
+  });
+
   test("malformed requests are not charged", async () => {
     const gate = new Gate({ concurrent: 1, waiting: 1, perMinute: 1 });
     const { deps } = setup({ gate });
