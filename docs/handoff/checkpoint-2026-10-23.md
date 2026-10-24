@@ -12,7 +12,12 @@ The Claude coordinator was cancelled when Claude usage ran low; nothing was merg
 6. **Closing:** close #79, then #72. The goal is 0 open issues and 0 open PRs.
 7. **Ollama on 11435:** the hand-started Ollama (pid 221965) still serves the owner's dev server on 3000. Stop it and restart the dev server without `OLLAMA_HOST` only after the ollama branch merges.
 
-`/tmp` files may not survive a reboot. The review findings are also in each worker's T3 thread.
+**Agents still running at hand-off (05:58 UTC)**, as T3 subagents of thread "Tackle Open Project Issues". Read each one's thread with `t3_thread_read`:
+- **`builds-ui-1`** (Sonnet): fixing Sol's builds-ui findings on top of `6946380`. It may have committed more.
+- **`azblue-pages-fix-1`** (Sonnet): in progress at `0ba5000`. Its report will be at `/tmp/azblue-pages.md`.
+- **`fix-79-1`:** finished at `e36d22e`. Its report is in `reviews-2026-10-23/fix-79.md`, and it needs a Sol review.
+
+Copies of the review reports are in `docs/handoff/reviews-2026-10-23/`, because `/tmp` files may not survive a reboot. The review findings are also in each worker's T3 thread.
 
 State of main at the time of writing: `0b7d1fa`, pushed. Open issues: #72 (tracker) and #79 (scan-field follow-ups). No open PRs.
 
