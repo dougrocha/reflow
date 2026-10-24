@@ -5,6 +5,7 @@ from dataclasses import replace
 
 import pytest
 from PIL import Image, ImageDraw
+from prosepage import prose_page
 
 from reflow.analyze import scan_rules as sr
 from reflow.analyze.forms import plan_forms
@@ -326,6 +327,55 @@ def test_a_filled_dot_a_letter_o_and_a_big_ring_are_no_circles():
     page.circle(76, 243.5, d=26.0)               # a ring far bigger than a checkbox
     page.text("Big ring", 100, 240)
     assert only(page.propose(), Shape.CIRCLE) == []
+
+def _prose(*args, **kwargs):
+    page = prose_page(*args, **kwargs)
+    if page is None:
+        pytest.skip(f"no {args[0]} font on this machine")
+    return page
+
+
+def _circles_and_scrub(image, lines):
+    """The circles the rules propose on a page of prose, and what scrub makes of the lines when
+    it is told about all of them (the certain ones and the doubtful, as the assist may accept)."""
+    circles = [c for c in sr.propose(image, lines, 1) if c.shape is Shape.CIRCLE]
+    return circles, [ln.text for ln in sr.scrub(lines, circles)]
+
+
+@pytest.mark.parametrize("name", ["bundled", "sans", "bold", "serif", "dejavu"])
+@pytest.mark.parametrize("size", [9, 11, 12, 14, 18])
+def test_round_glyphs_in_scanned_prose_are_no_certain_circles(name, size):
+    image, lines = _prose(name, size, marks=False)
+    circles, scrubbed = _circles_and_scrub(image, lines)
+    assert [c for c in circles if c.certain] == []
+    assert scrubbed == [ln.text for ln in lines]
+
+
+@pytest.mark.parametrize("name", ["sans", "serif", "dejavu"])
+@pytest.mark.parametrize("size", [9, 11, 12, 14])
+def test_hollow_bullets_and_degree_signs_in_a_line_of_words_are_no_certain_circles(name, size):
+    image, lines = _prose(name, size)
+    circles, scrubbed = _circles_and_scrub(image, lines)
+    assert [c for c in circles if c.certain] == []
+    assert scrubbed == [ln.text for ln in lines]
+
+
+@pytest.mark.parametrize("name", ["sans", "serif"])
+@pytest.mark.parametrize("size", [11, 12, 14])
+def test_round_glyphs_on_grey_blurred_paper_are_no_certain_circles(name, size):
+    image, lines = _prose(name, size, paper=215, blur=0.6)
+    circles, scrubbed = _circles_and_scrub(image, lines)
+    assert [c for c in circles if c.certain] == []
+    assert scrubbed == [ln.text for ln in lines]
+
+
+def test_scrub_leaves_the_words_around_a_lone_o_that_sits_in_a_sentence():
+    page = Page()
+    page.text("uno o dos o tres personas", 72, 190, x1=190)
+    page.text("Type O negative blood", 72, 205, x1=170)
+    circles = [sr.Candidate(1, Shape.CIRCLE, (cx - 3, 190.5, cx + 3, 196.5)) for cx in (92, 119)]
+    circles.append(sr.Candidate(1, Shape.CIRCLE, (106, 205.5, 112, 211.5)))
+    assert [ln.text for ln in sr.scrub(page.lines, circles)] == [ln.text for ln in page.lines]
 
 
 def test_a_ticked_circle_has_ink_inside_and_a_circle_with_no_text_has_no_caption():

@@ -16,6 +16,10 @@ reaches a model), reads the FIELD nodes from document.json and scores them again
   kind. Caption accuracy is over the hits: the normalized label caption, or an "accept"
   alternate, is contained in the field's accessible name (aria, else label text).
 
+A negative check follows the scores (see `prose_circles`): scanned prose has round letters, bullets and
+degree signs, and none of them may become a certain answer circle. Its counts are printed per page, for
+the NACA report in `samples/naca-ocr.pdf` and for rendered prose pages in real fonts.
+
 `--record` makes REAL calls through --provider (a local Ollama server by default) for every
 labelled form, writes each call's wall time, question kind ("scan-field" or "label"), answer and
 page as a row of --calls-csv, and merges the run's ai-assist-cache.json entries into --cache.
@@ -39,10 +43,12 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(REPO / "tests"))
 
 from eval_label_assist import norm, source_pdf  # noqa: E402
+from prosepage import PROSE_ASCII, prose_page  # noqa: E402
 
-from reflow.analyze import label_assist  # noqa: E402
+from reflow.analyze import label_assist, scan_rules  # noqa: E402
 from reflow.analyze.enrich import ProviderError  # noqa: E402
 from reflow.convert import convert  # noqa: E402
 from reflow.model import BBox, Document, Role  # noqa: E402
@@ -57,6 +63,9 @@ RECORD_MAX_CALLS = 200
 # Pages of the real scans kept out of tuning (issue #76). The rules were tuned on the other pages,
 # so these are the check on whether a rule generalizes. Their misses and false fields are not
 # listed unless --show-holdout is given; only the counts are.
+PROSE_PDFS = ("samples/naca-ocr.pdf",)          # a real scanned report: text, tables, charts, no form
+PROSE_FONTS = ("sans", "bold", "serif", "dejavu")   # rendered prose pages: these fonts at these sizes
+PROSE_SIZES = (9, 11, 12, 14)
 HOLDOUT: dict[str, frozenset[int]] = {"census1960-scan": frozenset({1}), "census1970-scan": frozenset({2})}
 
 
@@ -389,6 +398,54 @@ def latency_report(calls_csv: Path) -> str:
         f"  {model} {kind}: {n} calls, median {med:.1f}s, p90 {p90:.1f}s" for (model, kind), (n, med, p90) in rows.items()])
 
 
+def certain_circles(found: list[scan_rules.Candidate]) -> int:
+    return sum(c.shape is scan_rules.Shape.CIRCLE and c.certain for c in found)
+
+
+def prose_circles(work: Path) -> list[str]:
+    """The negative check: the certain answer circles the rules propose on scanned prose, per page.
+    Every count must be 0. Pages of `PROSE_PDFS` are read by a real `--scan-fields` conversion (a
+    page is listed only when the converter takes it for a scan with OCR text); the rendered pages
+    are the glyph lines of tests/prosepage.py in each of `PROSE_FONTS` at each of `PROSE_SIZES`."""
+    out = ["scanned prose pages, certain circles (every count must be 0):"]
+    total = 0
+    for name in PROSE_PDFS:
+        pdf = REPO / name
+        if not pdf.exists():
+            out.append(f"  {name}: missing, not measured")
+            continue
+        counts: dict[int, int] = {}
+        real = scan_rules.detect
+
+        def spy(pdf_path, number, lines, real=real, counts=counts):
+            found = real(pdf_path, number, lines)
+            counts[number] = certain_circles(found)
+            return found
+
+        scan_rules.detect = spy
+        try:
+            convert(pdf, work / "prose-" / pdf.stem, page_images=False, jobs=1, scan_fields=True)
+        finally:
+            scan_rules.detect = real
+        total += sum(counts.values())
+        out.append(f"  {name}: " + (", ".join(f"p{n} {c}" for n, c in sorted(counts.items()))
+                                    or "no page read as a scan"))
+    rendered = []
+    for font in PROSE_FONTS:
+        for size in PROSE_SIZES:
+            page = prose_page(font, size, marks=font != "bold")
+            if page is None:
+                continue
+            image, lines = page
+            count = certain_circles(scan_rules.propose(image, lines, 1))
+            total += count
+            rendered.append(f"{font} {size}pt {count}")
+    out.append("  rendered pages (lines of lone o, O, 0, degree signs and bullets; bold has no degree sign or bullet): "
+               + (", ".join(rendered) or "no font found"))
+    out.append(f"  total {total}" + ("" if total == 0 else "  <-- FAIL"))
+    return out
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--labels", type=Path, default=LABELS)
@@ -417,6 +474,9 @@ def main() -> None:
         print(f"recorded in {time.time() - started:.0f}s: " + json.dumps(stats))
     print(report(evaluate(args.labels, args.cache, model, forms=forms, rules_only=args.rules_only), model,
                  args.rules_only, args.show_holdout))
+    if not forms:
+        with tempfile.TemporaryDirectory() as tmp:
+            print("\n".join(prose_circles(Path(tmp))))
     text = latency_report(args.calls_csv)
     if text:
         print(text)
