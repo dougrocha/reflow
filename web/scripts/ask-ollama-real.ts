@@ -32,7 +32,7 @@ const FAKE = `#!/usr/bin/env node
 const http = require("node:http");
 const fs = require("node:fs");
 const log = (e) => fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ pid: process.pid, ...e }) + "\\n");
-log({ event: "spawn", bind: process.env.OLLAMA_HOST });
+log({ event: "spawn", bind: process.env.OLLAMA_HOST, nice: require("node:os").getPriority(0) });
 process.on("SIGTERM", () => { log({ event: "SIGTERM" }); if (process.env.FAKE_IGNORE_TERM !== "1") process.exit(0); });
 process.on("SIGINT", () => { log({ event: "SIGINT" }); if (process.env.FAKE_IGNORE_TERM !== "1") process.exit(0); });
 if (process.env.FAKE_FAIL_AFTER_MS) setTimeout(() => { log({ event: "fail" }); process.exit(1); }, Number(process.env.FAKE_FAIL_AFTER_MS));
@@ -78,7 +78,7 @@ async function until(what: string, ms: number, ok: () => boolean | Promise<boole
   return false;
 }
 
-function events(log: string): { pid: number; event: string; bind?: string }[] {
+function events(log: string): { pid: number; event: string; bind?: string; nice?: number }[] {
   if (!existsSync(log)) return [];
   return readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
 }
@@ -246,11 +246,13 @@ async function scenarios() {
     w.proc.kill("SIGINT");
     const gone = await until("child gone", 5_000, () => !alive(pid));
     const exit = await Promise.race([w.exit, sleep(5_000).then(() => null)]);
-    const seen = events(log).filter((e) => e.pid === pid).map((e) => e.event);
+    const mine = events(log).filter((e) => e.pid === pid);
+    const seen = mine.map((e) => e.event);
+    const nice = mine.find((e) => e.event === "spawn")?.nice;
     record(
-      "SIGINT to the server: a cooperative child leaves on SIGTERM and the server exits",
-      gone && exit !== null && seen.includes("SIGTERM"),
-      `child ${pid} gone after ${Date.now() - t} ms; events ${seen.join(", ")}; worker ${JSON.stringify(exit)}`,
+      "SIGINT to the server: a cooperative child (run at nice 10) leaves on SIGTERM and the server exits",
+      gone && exit !== null && seen.includes("SIGTERM") && nice === 10,
+      `child ${pid} nice ${nice} gone after ${Date.now() - t} ms; events ${seen.join(", ")}; worker ${JSON.stringify(exit)}`,
     );
   }
 
