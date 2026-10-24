@@ -88,7 +88,8 @@ What the route does and does not protect, so you can decide what to put in front
 
 - The 20-a-minute budget (and the queue and the one-call-at-a-time limit) is **per server
   process**, not per client. One client can use all of it and other readers then see "busy". Several
-  processes each have their own.
+  processes each have their own. Every new question counts, even one with no matching passage; a
+  question already answered is served from the cache and does not.
 - A request without a `Sec-Fetch-Site` header is accepted, because non-browser clients (curl,
   scripts) send none. The same-origin check only stops browsers.
 - With the `anthropic` provider, **anyone who can reach the route spends your API key**, up to the
