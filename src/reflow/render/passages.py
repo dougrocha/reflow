@@ -8,12 +8,13 @@ look at document.json or at the HTML.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from reflow.model import BBox, Document, Node
+from reflow.model import BBox, Document, Node, Role
 
 PASSAGES_JSONL = "passages.jsonl"
 PASSAGES_SCHEMA = 1
@@ -40,7 +41,15 @@ class Passage:
 
     def to_line(self) -> str:
         """One JSON line, keys id n b k t h c in that order, ensure_ascii=False, no spaces."""
-        raise NotImplementedError
+        return json.dumps(
+            {"id": self.id, "n": self.page, "b": list(self.bbox), "k": self.kind,
+             "t": self.text, "h": self.trail, "c": self.lead},
+            ensure_ascii=False, separators=(",", ":"))
+
+
+_TEXT_KINDS: dict[Role, PassageKind] = {
+    Role.P: "p", Role.NOTE: "p", Role.CAPTION: "cap", Role.LI: "li",
+}
 
 
 def passages(doc: Document) -> Iterator[Passage]:
@@ -48,17 +57,158 @@ def passages(doc: Document) -> Iterator[Passage]:
     TABLE row groups (the TABLE's bbox and id), and FIGURE alt text that is not AI-drafted, with
     the heading trail from enclosing SECTION nodes. Skips artifacts, headings, form controls, nodes
     without a page or bbox, and text with no letter or digit. Pure and deterministic."""
-    raise NotImplementedError
+    yield from _walk(doc.root.children, [], "")
+
+
+def _walk(nodes: list[Node], headings: list[str], lead: str) -> Iterator[Passage]:
+    """`nodes` are siblings; `lead` is the lead-in of the list they belong to, if any."""
+    trail = _trail(headings)
+    for i, node in enumerate(nodes):
+        role = node.role
+        if role == Role.SECTION:
+            # The first child is the section's heading: it joins the trail, it is not a passage.
+            heading, rest = (node.children[0], node.children[1:]) if node.children else (None, [])
+            title = " ".join((heading.text or "").split()) if heading is not None else ""
+            yield from _walk(rest, [*headings, title] if title else headings, "")
+        elif role in _TEXT_KINDS:
+            yield from _text_passage(node, _TEXT_KINDS[role], trail, lead)
+            if role == Role.LI:
+                yield from _walk([c for c in node.children if c.role == Role.LIST],
+                                 headings, lead)
+        elif role == Role.LIST:
+            yield from _walk(node.children, headings, _lead_in(nodes, i) or lead)
+        elif role == Role.TABLE:
+            yield from _table_passages(node, trail, _table_lead(node, nodes, i))
+        elif role == Role.FIGURE:
+            yield from _figure_passage(node, trail)
+
+
+def _text_passage(node: Node, kind: PassageKind, trail: str, lead: str) -> Iterator[Passage]:
+    text = (node.text or "").strip()
+    if node.page is not None and node.bbox is not None and _has_content(text):
+        yield Passage(node.id, node.page, node.bbox, kind, text, trail,
+                      lead if kind == "li" else "")
+
+
+def _figure_passage(node: Node, trail: str) -> Iterator[Passage]:
+    """The figure's alt text when a person wrote it (the same rule the transcript's <img> uses
+    to drop an alt that only repeats the caption)."""
+    if node.attrs.get("decorative") or node.attrs.get("provenance") == "ai-drafted":
+        return
+    alt = str(node.attrs.get("alt") or "").strip()
+    if node.page is None or node.bbox is None or not _has_content(alt):
+        return
+    caption = next((c for c in node.children if c.role == Role.CAPTION), None)
+    caption_text = " ".join((caption.text or "").split()) if caption is not None else ""
+    if alt == caption_text:
+        return
+    yield Passage(node.id, node.page, node.bbox, "fig", alt, trail,
+                  _clip_end(caption_text, LEAD_CHARS))
+
+
+def _table_passages(table: Node, trail: str, lead: str) -> Iterator[Passage]:
+    """Row groups carry the TABLE's own box and id: rows and cells have no boxes."""
+    if table.page is None or table.bbox is None:
+        return
+    for k, text in table_groups(table):
+        if _has_content(text):
+            yield Passage(f"{table.id}#r{k}", table.page, table.bbox, "tbl", text, trail, lead)
 
 
 def table_groups(table: Node) -> Iterator[tuple[int, str]]:
     """(k, text) per row group of a TABLE node. Leading TH-only rows (render.html._table's rule)
     repeat at the top of every group. Cells joined by " | ", rows by "\\n", up to
     TABLE_GROUP_CHARS per group; a single longer row is its own group, never cut."""
-    raise NotImplementedError
+    rows = [c for c in table.children if c.role == Role.TR]
+    n_header = 0
+    for tr in rows:
+        if not tr.children or not all(c.role == Role.TH and "scope" not in c.attrs
+                                      for c in tr.children):
+            break
+        n_header += 1
+    lines = [_row_text(tr) for tr in rows]
+    header = [line for line in lines[:n_header] if line]
+    body = [line for line in lines[n_header:] if line]
+    if not body:
+        if header:
+            yield 0, "\n".join(header)
+        return
+    base = sum(len(line) + 1 for line in header)
+    k, group, size = 0, [], 0
+    for line in body:
+        if group and base + size + len(line) + 1 > TABLE_GROUP_CHARS:
+            yield k, "\n".join([*header, *group])
+            k, group, size = k + 1, [], 0
+        group.append(line)
+        size += len(line) + 1
+    yield k, "\n".join([*header, *group])
+
+
+def _row_text(tr: Node) -> str:
+    cells = [" ".join((c.text or "").split()) for c in tr.children]
+    return " | ".join(cells) if any(cells) else ""
+
+
+def _lead_in(siblings: list[Node], i: int) -> str:
+    """The paragraph just before a list or table, when it ends in a colon."""
+    before = siblings[i - 1] if i else None
+    if before is not None and before.role == Role.P:
+        text = " ".join((before.text or "").split())
+        if text.endswith(":"):
+            return _clip_start(text, LEAD_CHARS)
+    return ""
+
+
+def _table_lead(table: Node, siblings: list[Node], i: int) -> str:
+    """The table's caption (its own, else a caption just before it), else a lead-in paragraph."""
+    caption = next((c for c in table.children if c.role == Role.CAPTION), None)
+    before = siblings[i - 1] if i else None
+    if caption is None and before is not None and before.role == Role.CAPTION:
+        caption = before
+    text = " ".join((caption.text or "").split()) if caption is not None else ""
+    return _clip_end(text, LEAD_CHARS) if text else _lead_in(siblings, i)
+
+
+def _clip_end(text: str, limit: int) -> str:
+    """The first `limit` characters: a caption starts with its label."""
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "\u2026"
+
+
+def _trail(headings: list[str]) -> str:
+    """The headings joined by " > ", the outermost dropped until it fits TRAIL_CHARS."""
+    shown = list(headings)
+    while len(shown) > 1 and len(" > ".join(shown)) > TRAIL_CHARS:
+        shown.pop(0)
+    text = " > ".join(shown)
+    return text if len(text) <= TRAIL_CHARS else text[:TRAIL_CHARS - 1].rstrip() + "…"
+
+
+def _clip_start(text: str, limit: int) -> str:
+    """The last `limit` characters, from a word start: a lead-in ends in its colon."""
+    if len(text) <= limit:
+        return text
+    tail = text[-(limit - 1):]
+    return "…" + (tail.split(" ", 1)[1] if " " in tail else tail)
+
+
+def _has_content(text: str) -> bool:
+    return any(c.isalnum() for c in text)
+
+
+def _number(v: float) -> float | int:
+    return int(v) if float(v).is_integer() else v
 
 
 def write_passages(doc: Document, out_dir: Path, version: str) -> int:
     """Write out_dir/PASSAGES_JSONL: the header {"schema", "v": version, "pages": [[w, h], ...]},
     then one line per passage. `version` is the manifest's "v". Returns the passage count."""
-    raise NotImplementedError
+    header = {"schema": PASSAGES_SCHEMA, "v": version,
+              "pages": [[_number(p.width), _number(p.height)] for p in doc.pages]}
+    count = 0
+    with (out_dir / PASSAGES_JSONL).open("w", encoding="utf-8", errors="replace",
+                                         newline="\n") as out:
+        out.write(json.dumps(header, ensure_ascii=False, separators=(",", ":")) + "\n")
+        for passage in passages(doc):
+            out.write(passage.to_line() + "\n")
+            count += 1
+    return count
