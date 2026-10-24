@@ -120,6 +120,26 @@ describe("validateReply", () => {
     expect(v.kind).toBe("answer");
   });
 
+  test("a number the reader wrote in the question is not a fabrication", () => {
+    const hoh = passage(0, "Head of household—$23,625.");
+    const offer = new Map<Label, Passage>([["P1", hoh]]);
+    const raw = reply({
+      evidence: [{ passage: "P1", quote: "Head of household—$23,625." }],
+      found: true,
+      answer: "For 2025, the standard deduction for head of household is $23,625.",
+    });
+    expect(validateReply(raw, offer)).toEqual({ kind: "none", why: "unverified" });
+    const v = validateReply(raw, offer, "What is the standard deduction for head of household in 2025?");
+    expect(v.kind).toBe("answer");
+    // The question's numbers excuse only themselves: a figure in neither is still refused.
+    const wrong = reply({
+      evidence: [{ passage: "P1", quote: "Head of household—$23,625." }],
+      found: true,
+      answer: "For 2025, it is $24,000.",
+    });
+    expect(validateReply(wrong, offer, "What is it in 2025?")).toEqual({ kind: "none", why: "unverified" });
+  });
+
   test("a long quote is clipped to ASK_QUOTE_CHARS at a word boundary", () => {
     const long = Array.from({ length: 80 }, (_, i) => `word${i}`).join(" ");
     const doc = passage(0, long);
