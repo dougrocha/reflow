@@ -1,0 +1,19 @@
+cores 16, jobs 8, 7 runs per side, samples/p17.pdf
+run 1 prev     wall  11.38  extract  2.70  load 4.28
+run 1 cur      wall  11.42  extract  2.65  load 4.14
+run 2 prev     wall  11.51  extract  2.75  load 4.30
+run 2 cur      wall  11.39  extract  2.72  load 5.26
+run 3 prev     wall  12.09  extract  2.72  load 5.38
+run 3 cur      wall  11.77  extract  2.73  load 5.35
+run 4 prev     wall  11.78  extract  2.72  load 5.44
+run 4 cur      wall  13.68  extract  2.79  load 5.83
+run 5 prev     wall  13.77  extract  3.03  load 6.79
+run 5 cur      wall  13.21  extract  3.44  load 6.84
+run 6 prev     wall  13.38  extract  3.55  load 6.93
+run 6 cur      wall  12.09  extract  2.83  load 7.66
+run 7 prev     wall  11.79  extract  2.73  load 7.88
+run 7 cur      wall  11.91  extract  2.73  load 7.42
+
+median (range) over 7 runs, seconds
+prev     wall  11.79 (11.38-13.77) | extract   2.73 (2.70-3.55) | prefetch.finish   0.20 (0.18-0.58) | witness   1.54 (1.01-1.83) | read_tags   0.71 (0.43-0.78) | read_links   0.15 (0.05-0.23)
+cur      wall  11.91 (11.39-13.68) | extract   2.73 (2.65-3.44) | prefetch.finish   0.21 (0.19-1.27) | witness   1.68 (1.07-1.97) | read_tags   0.72 (0.46-0.79) | read_links   0.16 (0.07-0.23)

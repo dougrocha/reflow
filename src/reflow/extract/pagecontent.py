@@ -147,7 +147,7 @@ class PageContent:
                 self._pieces = {m: _piece(chars) for m, chars in self.chars.items()}
             pieces = [p for m in mcids if (p := self._pieces.get(m)) is not None]
             if pieces:
-                box = geometry.union(p.box for p in pieces)
+                box = pieces[0].box if len(pieces) == 1 else geometry.union(p.box for p in pieces)
                 parts: list[str] = []
                 for before, p in zip([None, *pieces], pieces):
                     if before is not None and _spaced(before.last, p.first):
@@ -178,13 +178,27 @@ def _spaced(prev: tuple, char: tuple) -> bool:
 
 
 def _piece(chars: list[tuple]) -> _Piece:
-    out = [chars[0][0]]
-    for prev, char in zip(chars, chars[1:]):
-        if _spaced(prev, char):
+    """The pieces of a page are made for every element of the tag tree, in the parent: `_spaced`
+    and the union of the boxes are written out here, in the one pass over the chars."""
+    prev = first = chars[0]
+    out = [first[0]]
+    x0, top, x1, bottom = first[1], first[2], first[3], first[4]
+    for char in chars[1:]:
+        text, cx0, ctop, cx1, cbottom, size = char
+        if text.strip() and not prev[0].isspace() and (
+                abs(cbottom - prev[4]) > size / 2 or cx0 - prev[3] > size / 3):   # _spaced
             out.append(" ")
-        out.append(char[0])
-    return _Piece("".join(out), chars[0], chars[-1],
-                  geometry.union((c[1], c[2], c[3], c[4]) for c in chars))
+        out.append(text)
+        if cx0 < x0:
+            x0 = cx0
+        if ctop < top:
+            top = ctop
+        if cx1 > x1:
+            x1 = cx1
+        if cbottom > bottom:
+            bottom = cbottom
+        prev = char
+    return _Piece("".join(out), first, prev, (x0, top, x1, bottom))
 
 
 def _join(chars: list[tuple]) -> str:

@@ -1,0 +1,6 @@
+run 1 main load 4.50 read_tags_s 13.66 142
+run 1 branch load 3.72 read_tags_s 13.43 142
+run 2 main load 3.38 read_tags_s 13.63 142
+run 2 branch load 2.92 read_tags_s 13.41 142
+run 3 main load 2.56 read_tags_s 13.6 142
+run 3 branch load 2.30 read_tags_s 13.36 142

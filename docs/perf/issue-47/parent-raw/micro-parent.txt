@@ -1,0 +1,4 @@
+best of 12 runs, seconds      main    lever1    lever4    lever5    lever7
+  _prepare, artifacts        0.366     0.366     0.365     0.367     0.218
+  read_tags                  0.653     0.546     0.416     0.417     0.412
+  claims x3                  0.123     0.122     0.123     0.042     0.042
