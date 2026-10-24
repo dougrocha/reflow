@@ -1,0 +1,100 @@
+import { stat } from "node:fs/promises";
+import { join } from "node:path";
+import { connection } from "next/server";
+import { buildsEnabled } from "./gate";
+import { crossSite, fail, json, notFound, readJsonObject } from "./http";
+import { isFinished, isJobId, type JobRecord } from "./record";
+import { getBuilds, type Builds } from "./system";
+
+// The /api/builds routes, as functions of a Request. The route files are one line each. Every
+// handler first checks the gate (404 when off), then that the request is from this site.
+
+type Handler = (req: Request, b: Builds) => Promise<Response>;
+
+/** Make this a per-request handler, so the gate is read at request time and `next build` cannot
+ *  bake a 404 into the route. Outside a Next request (the unit tests) there is nothing to wait for. */
+async function perRequest(): Promise<void> {
+  try {
+    await connection();
+  } catch (e) {
+    if (!(e instanceof Error && e.message.includes("outside a request scope"))) throw e;
+  }
+}
+
+async function guarded(req: Request, handler: Handler): Promise<Response> {
+  await perRequest();
+  if (!buildsEnabled()) return notFound();
+  const refused = crossSite(req);
+  if (refused) return fail(403, refused);
+  return handler(req, getBuilds());
+}
+
+/** When each document was last published: the modification time of public/docs/<slug>/manifest.json. */
+async function builtTimes(b: Builds): Promise<Record<string, number | null>> {
+  const entries = await Promise.all(b.slugs().map(async (slug) => {
+    try {
+      return [slug, Math.round((await stat(join(b.docsRoot, slug, "manifest.json"))).mtimeMs)] as const;
+    } catch {
+      return [slug, null] as const;
+    }
+  }));
+  return Object.fromEntries(entries);
+}
+
+export function listBuilds(req: Request): Promise<Response> {
+  return guarded(req, async (_req, b) => {
+    await b.store.recover();
+    await b.runner.pump();
+    const { active, recent } = await b.store.snapshot();
+    // A job that finished while nobody was looking (a command-line build, or one the server missed)
+    // has not had its document's cached reads expired yet. Done here because it needs a request.
+    for (const job of recent) {
+      if (job.state === "done" && job.revalidatedAt === null) {
+        await b.revalidate(job.slug);
+        await b.store.markRevalidated(job.id);
+        job.revalidatedAt = Date.now();
+      }
+    }
+    return json({ concurrency: b.runner.concurrency, active, recent, built: await builtTimes(b) });
+  });
+}
+
+async function enqueueSlug(b: Builds, slug: string): Promise<Response> {
+  if (!b.slugs().includes(slug)) return fail(400, "That is not a document.");
+  const { job, created } = await b.runner.enqueue(slug);
+  return json({ job, created }, created ? 202 : 200);
+}
+
+export function enqueueBuild(req: Request): Promise<Response> {
+  return guarded(req, async (r, b) => {
+    const read = await readJsonObject(r);
+    if ("error" in read) return fail(400, read.error);
+    if (typeof read.body.slug !== "string") return fail(400, "Give the document as {\"slug\": \"...\"}.");
+    return enqueueSlug(b, read.body.slug);
+  });
+}
+
+async function jobOr404(b: Builds, id: string): Promise<JobRecord | Response> {
+  const job = isJobId(id) ? await b.store.get(id) : null;
+  return job ?? fail(404, "No such build.");
+}
+
+export function cancelBuild(req: Request, id: string): Promise<Response> {
+  return guarded(req, async (_r, b) => {
+    const job = await jobOr404(b, id);
+    if (job instanceof Response) return job;
+    if (isFinished(job)) return fail(409, "That build has already finished.");
+    const { job: after } = await b.runner.cancel(id);
+    await b.runner.pump();
+    return json({ job: after ?? job });
+  });
+}
+
+export function retryBuild(req: Request, id: string): Promise<Response> {
+  return guarded(req, async (_r, b) => {
+    const job = await jobOr404(b, id);
+    if (job instanceof Response) return job;
+    if (job.state === "done" || !isFinished(job)) return fail(409, "Only a build that failed, was cancelled or was interrupted can be retried.");
+    return enqueueSlug(b, job.slug);
+  });
+}
