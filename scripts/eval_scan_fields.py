@@ -54,6 +54,10 @@ CSV_COLUMNS = ("form", "model", "kind", "page", "seconds", "answer")
 PAD = 3.0            # points a detected box is grown by before it must contain a label's centre
 KINDS = ("text", "checkbox")
 RECORD_MAX_CALLS = 200
+# Pages of the real scans kept out of tuning (issue #76). The rules were tuned on the other pages,
+# so these are the check on whether a rule generalizes. Their misses and false fields are not
+# listed unless --show-holdout is given; only the counts are.
+HOLDOUT: dict[str, frozenset[int]] = {"census1960-scan": frozenset({1}), "census1970-scan": frozenset({2})}
 
 
 @dataclass(frozen=True)
@@ -110,6 +114,13 @@ class Score:
                      [m for m in self.misses if m.kind == kind],
                      [f for f in self.false_positives if f.kind == kind],
                      [h for h in self.absorbed if h.label.kind == kind])
+
+
+def restrict(s: Score, pages: frozenset[int], keep: bool) -> Score:
+    """The part of a score on `pages` (keep) or off them (not keep)."""
+    on = lambda page: (page in pages) == keep  # noqa: E731
+    return Score([h for h in s.hits if on(h.label.page)], [m for m in s.misses if on(m.page)],
+                 [f for f in s.false_positives if on(f.page)], [h for h in s.absorbed if on(h.label.page)])
 
 
 def merge(scores: list[Score]) -> Score:
@@ -221,9 +232,9 @@ def cached_for(cache_path: Path, model: str) -> int:
 
 
 def evaluate(labels_path: Path = LABELS, cache_path: Path = CACHE, model: str = label_assist.DEFAULT_MODEL,
-             forms: set[str] | None = None, work: Path | None = None) -> list[FormResult]:
+             forms: set[str] | None = None, work: Path | None = None, rules_only: bool = False) -> list[FormResult]:
     results: list[FormResult] = []
-    replay = cached_for(cache_path, model) > 0
+    replay = not rules_only and cached_for(cache_path, model) > 0
     with tempfile.TemporaryDirectory() as tmp:
         for form, (entry, labels) in load_labels(labels_path).items():
             if forms and form not in forms:
@@ -330,7 +341,9 @@ def box_text(box: BBox) -> str:
     return "[" + ", ".join(f"{v:.0f}" for v in box) + "]"
 
 
-def problems(r: FormResult, mode: str, s: Score) -> list[str]:
+def problems(r: FormResult, mode: str, s: Score, show_holdout: bool = False) -> list[str]:
+    if r.form in HOLDOUT and not show_holdout:
+        s = restrict(s, HOLDOUT[r.form], keep=False)
     out = [f"{r.form} {mode} misses ({len(s.misses)}):"]
     out += [f"  p{m.page} {m.kind} {box_text(m.box)} {m.caption!r}" for m in s.misses]
     out.append(f"{r.form} {mode} false positives ({len(s.false_positives)}):")
@@ -343,9 +356,9 @@ def problems(r: FormResult, mode: str, s: Score) -> list[str]:
     return out
 
 
-def report(results: list[FormResult], model: str) -> str:
-    out = [f"scan field evaluation (model key: {model})"]
-    modes = [("rules", lambda r: r.rules), ("assist", lambda r: r.assist)]
+def report(results: list[FormResult], model: str, rules_only: bool = False, show_holdout: bool = False) -> str:
+    out = [f"scan field evaluation (model key: {model})" if not rules_only else "scan field evaluation (rules only)"]
+    modes = [("rules", lambda r: r.rules)] + ([] if rules_only else [("assist", lambda r: r.assist)])
     for name, pick in modes:
         sel = [(r, pick(r)) for r in results]
         for r, s in sel:
@@ -355,10 +368,14 @@ def report(results: list[FormResult], model: str) -> str:
             have = [s for r, s in sel if s and r.real == real]
             if have and (real or sum(not r.real for r in results) > 1):
                 out.append(summary_line(label, name, merge(have)))
+        held = [(r, s) for r, s in sel if s and r.form in HOLDOUT]
+        if held:
+            for label, keep in (("TUNE", False), ("HOLD", True)):
+                out.append(summary_line(label, name, merge([restrict(s, HOLDOUT[r.form], keep) for r, s in held])))
     for r in results:
         for name, pick in modes:
             if pick(r):
-                out.extend(problems(r, name, pick(r)))
+                out.extend(problems(r, name, pick(r), show_holdout))
         if r.stats:
             out.append(f"{r.form} assist stats: " + json.dumps(r.stats))
     return "\n".join(out)
@@ -383,6 +400,11 @@ def main() -> None:
     parser.add_argument("--form", action="append", help="only this form (repeatable)")
     parser.add_argument("--max-calls", type=int, default=RECORD_MAX_CALLS,
                         help="--record: uncached questions asked per form (assist_scan_fields_max_calls)")
+    parser.add_argument("--show-holdout", action="store_true",
+                        help="also list the misses and false fields on the hold-out pages (don't, while tuning)")
+    parser.add_argument("--rules-only", action="store_true",
+                        help="score the rules alone: skip the assist replay (its cached answers are keyed to the "
+                             "candidates the rules drew, so they go stale when the rules change)")
     parser.add_argument("--record", action="store_true",
                         help="make REAL calls through --provider for every labelled form, append them to --calls-csv "
                              "and merge the answers into --cache before scoring")
@@ -393,7 +415,8 @@ def main() -> None:
         started = time.time()
         stats = record(args.labels, args.cache, args.calls_csv, forms, args.provider, model, args.max_calls)
         print(f"recorded in {time.time() - started:.0f}s: " + json.dumps(stats))
-    print(report(evaluate(args.labels, args.cache, model, forms=forms), model))
+    print(report(evaluate(args.labels, args.cache, model, forms=forms, rules_only=args.rules_only), model,
+                 args.rules_only, args.show_holdout))
     text = latency_report(args.calls_csv)
     if text:
         print(text)
