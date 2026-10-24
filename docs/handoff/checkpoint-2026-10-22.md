@@ -21,40 +21,25 @@ Fast suite: 1378 passed.
 - **Ask-this-document design** committed (6008635): `docs/handoff/design/ask/README.md`. Read
   the README first. It names the base design, the grafts and the build order.
 
-## Paused mid-flight
+## Resumed 2026-10-23
 
-### #47 extract speed
+### #47 extract speed: merged (c26a01c)
 
-- Branch `perf/issue-47-extract` in worktree `.claude/worktrees/agent-a67104dc67640de71` (locked).
-  It is not merged.
-- Its own resume note is `docs/perf/issue-47/RESUME.md` on that branch: kept levers, numbers,
-  what is verified, and next steps.
-- Paused at 49eea0a, with a clean tree. One quiet comparison of main and 6d1bf93 on p17, 5
-  alternating runs:
-  - extract at -j 1: 18.52 s to 14.15 s, meeting the 15 s target at load about 1. It was 21.6 s
-    at load 4 to 6.
-  - -j 8: 15.48 s to 12.65 s.
-  - Speed-up ratio: 4.02x to 4.58x, against the 4.8x target.
-- Not run on the final tree yet:
-  - `diff -rq` on the 12 documents;
-  - the fast suite and `--quick`;
-  - the final timings;
-  - the README rewrite.
-- verify-parallel passed on 6d1bf93.
-- Use the `interim-*` files as the baseline; `baseline-*` was taken under heavy load.
-- To resume:
-  1. Read RESUME.md.
-  2. Finish the measurement:
-     - 5 alternating runs with `scripts/bench_conversion.py` and `scripts/bench_extract.py`;
-     - record the load average.
-  3. Check that the output is unchanged:
-     - `diff -rq -x working.pdf` on the documents in `docs/perf/issue-47/README.md` "Output";
-     - `mise run verify-parallel` and `mise run verify-parallel selftest`.
-  4. Update README.md.
-  5. Merge to main, run the full `-m pages`, push, and comment on #47.
-- Open owner call (Fable's recommendation): restate the scaling target as an absolute -j 8 wall
-  time, since cutting serial extract lowers the -j1/-j8 ratio. The issue's targets are unchanged
-  for now.
+- Branch `perf/issue-47-extract` is merged. Its write-up is the "Round 2" section of
+  `docs/perf/issue-47/README.md`.
+- Final runs, 5 to 7 per side, against b3bd327:
+  - extract at -j 1: 19.59 s to 14.95 s. That meets the 15 s target, narrowly.
+  - -j 8: 16.74 s to 13.90 s.
+  - Speed-up: 3.91x to 4.37x against the 4.8x target, so not met. It was 4.58x on an idle
+    machine.
+- Checks:
+  - `diff -rq` on the 12 documents: all identical.
+  - verify-parallel and its selftest: pass.
+  - fast suite and `--quick`: pass.
+- #47 stays open. The owner decides whether the scaling target becomes an absolute -j 8 wall time.
+  The other way to reach 4.8x is to cut 0.5 s of the parent's serial work at -j 8.
+
+## Still open
 
 ### Ask this document (viewer question box)
 
