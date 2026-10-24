@@ -61,11 +61,27 @@ export function locateQuote(text: string, quote: string): [number, number] | nul
   return [start, end];
 }
 
+const DECIMAL_DIGIT = /\p{Nd}/u;
+
+/** The value of a decimal digit of any script. Unicode puts each script's digits in a run of ten
+ *  from 0 to 9 (some runs sit back to back), so the value is the offset from the run's start. */
+function digitValue(cp: number): number {
+  let start = cp;
+  while (start > 0 && DECIMAL_DIGIT.test(String.fromCodePoint(start - 1))) start--;
+  return (cp - start) % 10;
+}
+
+/** NFKC (fullwidth, superscript and other compatibility digits become ASCII), then every other
+ *  decimal digit (Arabic-Indic, Devanagari, Thai and the rest) as its ASCII twin. */
+export function asciiDigits(s: string): string {
+  return s.normalize("NFKC").replace(/(?![0-9])\p{Nd}/gu, (d) => String(digitValue(d.codePointAt(0)!)));
+}
+
 /** The numbers in `s`, normalised for the number guard ("1,200" -> "1200", "3.57" -> "3.57").
  *  A thousands grouping (1-3 digits, then groups of exactly 3 after "," or ".") loses its
  *  separators unless the integer part is 0; otherwise a decimal comma becomes a point. */
 export function numbersIn(s: string): string[] {
-  const found = s.match(/\d+(?:[.,]\d+)*/g) ?? [];
+  const found = asciiDigits(s).match(/\d+(?:[.,]\d+)*/g) ?? [];
   return found.map((raw) => {
     if (/^\d{1,3}(?:[.,]\d{3})+$/.test(raw) && !/^0[.,]/.test(raw)) return raw.replace(/[.,]/g, "");
     if (/^\d+,\d+$/.test(raw)) return raw.replace(",", ".");

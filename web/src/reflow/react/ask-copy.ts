@@ -2,11 +2,12 @@
 
 import type { AskResult } from "@/lib/ask-contract";
 
-/** Fixed announcements: on submit, once after 8 s of waiting, and on Clear. */
-export const ASK_SAYS: { asking: string; stillWorking: string; cleared: string } = {
+/** Fixed announcements: on submit, once after 8 s of waiting, on Clear and on cancelling a question. */
+export const ASK_SAYS: { asking: string; stillWorking: string; cleared: string; cancelled: string } = {
   asking: "Searching the document for an answer…",
   stillWorking: "Still working. The model may be starting up.",
   cleared: "Answer cleared.",
+  cancelled: "Question cancelled.",
 };
 
 /** The innermost part of a heading trail ("3. A > 3.1. B" gives "3.1. B"). */
@@ -98,4 +99,11 @@ export function shownOnPage(pageLabel: string, section: string): string {
 export function highlightedInTranscript(pageLabel: string, section: string): string {
   const where = innermost(section);
   return `Highlighted on page ${pageLabel}${where ? `, ${where}` : ""}. Press Alt+Shift+R to return to the answer.`;
+}
+
+/** Said when "Show in transcript" cannot mark the passage (its page did not load, or the loaded page
+ *  has no such block). `onPage` is what "Show on page" announced when the viewer fell back to it. */
+export function notInTranscript(onPage: string | null): string {
+  const sorry = "Could not find the passage in the transcript.";
+  return onPage ? `${sorry} ${onPage}` : sorry;
 }

@@ -1,9 +1,9 @@
 // The citation check: accept a reply only if what it cites is really in the offered passages.
 
-import { ASK_MAX_EVIDENCE, ASK_QUOTE_CHARS } from "@/lib/ask-contract";
+import { ASK_ANSWER_CHARS, ASK_MAX_EVIDENCE, ASK_QUOTE_CHARS } from "@/lib/ask-contract";
 import type { Passage } from "./corpus";
 import type { Label } from "./prompt";
-import { locateQuote, numbersIn } from "./quote";
+import { asciiDigits, locateQuote, numbersIn } from "./quote";
 
 /** A verified citation. `quote` is the document's slice of `passage.text` at the located offsets,
  *  clipped to ASK_QUOTE_CHARS at a word boundary; the model's own string is never forwarded. */
@@ -66,7 +66,36 @@ function clip(text: string, start: number, end: number): string {
   return (sp > 0 ? cut.slice(0, sp) : cut).trimEnd();
 }
 
+/** The model's answer as shown: line breaks and tabs become spaces; bidi overrides and isolates and
+ *  the other C0 and C1 controls are dropped. (React escapes markup, so nothing else is touched.) */
+function plainAnswer(text: string): string {
+  return text
+    .replace(/[\t\n\r]+/g, " ")
+    // Controls, line and paragraph separators, and invisible format characters (bidi, zero width,
+    // BOM, tags), but not the joiners Persian and Indic words and emoji sequences need.
+    .replace(/[\p{Cc}\p{Zl}\p{Zp}]|(?![\u200c\u200d])\p{Cf}/gu, "")
+    .trim();
+}
+
 type Located = { passage: Passage; span: [number, number] };
+
+const REFERENCE = /\b(?:pages?|pp?\.|sections?|sec\.|§|tables?|figures?|fig\.)\s*(\d+(?:\.\d+)*)\.?/giu;
+
+/** The answer without the references to where the cited passages are: "page N" for a cited page,
+ *  "section N", "table N" or "figure N" for a number in a cited heading trail or lead-in, and a
+ *  cited heading or lead-in quoted whole. Any other reference stays, and its number is checked. */
+function withoutReferences(answer: string, kept: Located[]): string {
+  const pages = new Set(kept.map((k) => String(k.passage.page)));
+  const labels = new Set(kept.flatMap((k) => numbersIn(`${k.passage.trail} ${k.passage.lead}`)));
+  const phrases = kept
+    .flatMap((k) => [...k.passage.trail.split(" > "), k.passage.lead])
+    .map((p) => asciiDigits(p).trim().replace(/\.$/, ""))
+    .filter((p) => /\d/.test(p));
+  let text = asciiDigits(answer);
+  for (const phrase of phrases) text = text.split(phrase).join(" ");
+  return text.replace(REFERENCE, (ref, n: string) =>
+    (/^(?:pages?|pp?\.)/i.test(ref) ? pages.has(n) : labels.has(n)) ? " " : ref);
+}
 
 /**
  * Parse and check a raw reply against what was offered (design section 8), in order:
@@ -75,8 +104,10 @@ type Located = { passage: Passage; span: [number, number] };
  *  3. per evidence item: label must be in `offered`; quote located (locateQuote) in that passage's
  *     text, else in any other offered passage (rebind); else the item is dropped
  *  4. no surviving item -> none/unverified
- *  5. every number in the answer (numbersIn) must occur in a surviving passage's text or in the
- *     question, else none/unverified
+ *  5. the answer, stripped of control characters, is non-empty and at most ASK_ANSWER_CHARS, else
+ *     none/unverified; every number in it (numbersIn), apart from references to where a cited passage
+ *     is (its page, section, table or figure), must occur in a cited passage's text or the question,
+ *     else none/unverified
  *  6. at most ASK_MAX_EVIDENCE picks, de-duplicated by (passage, overlapping span)
  * Pure.
  */
@@ -109,12 +140,14 @@ export function validateReply(raw: string, offered: ReadonlyMap<Label, Passage>,
     kept.push(hit);
     if (kept.length === ASK_MAX_EVIDENCE) break;
   }
-  const answer = reply.answer.trim();
-  if (kept.length === 0 || answer === "") return { kind: "none", why: "unverified" };
+  const answer = plainAnswer(reply.answer);
+  if (kept.length === 0 || answer === "" || answer.length > ASK_ANSWER_CHARS) return { kind: "none", why: "unverified" };
 
   // A number the reader typed ("in 2025") is not the model's to fabricate, so the answer may repeat it.
+  // A reference to where a cited passage is ("page 7", "section 3.1", its heading or lead-in word for
+  // word) is not a fact of the answer and is set aside; a bare number must still be in the text.
   const known = new Set([...kept.flatMap((k) => numbersIn(k.passage.text)), ...numbersIn(question)]);
-  if (!numbersIn(answer).every((n) => known.has(n))) return { kind: "none", why: "unverified" };
+  if (!numbersIn(withoutReferences(answer, kept)).every((n) => known.has(n))) return { kind: "none", why: "unverified" };
 
   kept.sort((a, b) => a.passage.order - b.passage.order || a.span[0] - b.span[0]);
   const picks = kept.map((k) => ({ passage: k.passage, quote: clip(k.passage.text, k.span[0], k.span[1]) }));

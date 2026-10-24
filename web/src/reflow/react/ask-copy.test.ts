@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { AskResult } from "@/lib/ask-contract";
-import { announcementFor, highlightedInTranscript, messageFor, shownOnPage, summaryBy } from "./ask-copy";
+import { announcementFor, highlightedInTranscript, messageFor, notInTranscript, shownOnPage, summaryBy } from "./ask-copy";
 
 const label = (p: number) => String(p);
 const ev = (page: number) => ({
@@ -69,5 +69,15 @@ describe("ask-copy", () => {
     expect(highlightedInTranscript("iv", "")).toBe(
       "Highlighted on page iv. Press Alt+Shift+R to return to the answer.",
     );
+  });
+});
+
+describe("notInTranscript", () => {
+  test("says the passage could not be found, alone when there is no page image to fall back on", () => {
+    expect(notInTranscript(null)).toBe("Could not find the passage in the transcript.");
+  });
+  test("with a fallback, it is followed by what the fallback says", () => {
+    const shown = shownOnPage("5", "3.1. Residual Learning");
+    expect(notInTranscript(shown)).toBe(`Could not find the passage in the transcript. ${shown}`);
   });
 });

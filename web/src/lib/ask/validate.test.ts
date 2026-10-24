@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ASK_MAX_EVIDENCE, ASK_QUOTE_CHARS } from "@/lib/ask-contract";
+import { ASK_ANSWER_CHARS, ASK_MAX_EVIDENCE, ASK_QUOTE_CHARS } from "@/lib/ask-contract";
 import type { Passage } from "./corpus";
 import type { Label } from "./prompt";
 import { validateReply } from "./validate";
@@ -97,6 +97,34 @@ describe("validateReply", () => {
     expect(validateReply(good({ answer: "  " }), offered)).toEqual({ kind: "none", why: "unverified" });
   });
 
+  test("an answer over ASK_ANSWER_CHARS is unverified; one at the limit passes", () => {
+    const pad = (n: number) => "Late fees apply. ".repeat(Math.ceil(n / 17)).slice(0, n).trim();
+    expect(validateReply(good({ answer: pad(ASK_ANSWER_CHARS) }), offered).kind).toBe("answer");
+    expect(validateReply(good({ answer: pad(ASK_ANSWER_CHARS + 50) }), offered)).toEqual({ kind: "none", why: "unverified" });
+  });
+
+  test("bidi and other control characters are stripped from the answer", () => {
+    const dirty = "Late\u202E fees\u2066 are\u2069 $25\u0007.\u0085\u009f\u202A";
+    const v = validateReply(good({ answer: dirty }), offered);
+    expect(v.kind).toBe("answer");
+    if (v.kind === "answer") expect(v.answer).toBe("Late fees are $25.");
+  });
+
+  test("invisible format characters go; the joiners words need stay", () => {
+    const dirty = "Late\u200E fees\u200B are\uFEFF $25\u2028.\u{E0041}";
+    const v = validateReply(good({ answer: dirty }), offered);
+    expect(v.kind === "answer" && v.answer).toBe("Late fees are $25.");
+    const persian = validateReply(good({ answer: "می\u200Cخواهم $25." }), offered);
+    expect(persian.kind === "answer" && persian.answer).toBe("می\u200Cخواهم $25.");
+  });
+
+  test("line breaks in the answer become spaces; an answer of only controls is unverified", () => {
+    const v = validateReply(good({ answer: "Late fees\nare\t$25." }), offered);
+    if (v.kind === "answer") expect(v.answer).toBe("Late fees are $25.");
+    else throw new Error("expected an answer");
+    expect(validateReply(good({ answer: "\u202E\u0000\u2066" }), offered)).toEqual({ kind: "none", why: "unverified" });
+  });
+
   test("number guard passes for numbers in the cited text, with separators normalised", () => {
     const v = validateReply(
       reply({ evidence: [{ passage: "P3", quote: "Parking permits cost 1,200 dollars per year" }], found: true, answer: "A permit costs 1200 dollars a year for 2 vehicles." }),
@@ -118,6 +146,39 @@ describe("validateReply", () => {
   test("a number only in the cited passage beyond the quoted span still counts", () => {
     const v = validateReply(good({ answer: "Fees are $25 after the 5th, per the 5th rule." }), offered);
     expect(v.kind).toBe("answer");
+  });
+
+  test("a digit in another script is held to the same guard as its ASCII twin", () => {
+    expect(validateReply(good({ answer: "Late fees are $３０." }), offered)).toEqual({ kind: "none", why: "unverified" });
+    expect(validateReply(good({ answer: "Late fees are $٣٠." }), offered)).toEqual({ kind: "none", why: "unverified" });
+    expect(validateReply(good({ answer: "Late fees are $۳۰." }), offered)).toEqual({ kind: "none", why: "unverified" });
+    expect(validateReply(good({ answer: "Late fees are $２５." }), offered).kind).toBe("answer");
+    expect(validateReply(good({ answer: "Late fees are $३०." }), offered)).toEqual({ kind: "none", why: "unverified" });
+    expect(validateReply(good({ answer: "Late fees are $๓๐." }), offered)).toEqual({ kind: "none", why: "unverified" });
+    expect(validateReply(good({ answer: "Late fees are $২৫." }), offered).kind).toBe("answer");
+  });
+
+  test("a cited page or section number is not a number the answer may use as a fact", () => {
+    const cited = { ...passage(0, "You have 30 days to reply."), page: 3, trail: "2. Replies", lead: "" };
+    const offer = new Map<Label, Passage>([["P1", cited]]);
+    const ask = (answer: string) =>
+      validateReply(reply({ evidence: [{ passage: "P1", quote: "You have 30 days to reply." }], found: true, answer }), offer);
+    expect(ask("You have 3 days to reply.")).toEqual({ kind: "none", why: "unverified" });
+    expect(ask("You have 2 days to reply.")).toEqual({ kind: "none", why: "unverified" });
+    expect(ask("Page 3 says you have 30 days to reply.").kind).toBe("answer");
+  });
+
+  test("the page and the section trail of a cited passage are known numbers; uncited ones are not", () => {
+    const cited = { ...passage(0, "Late fees of $25 apply after the 5th of the month."), page: 7, trail: "3. Fees > 3.1. Late payment", lead: "Table 2. Fees." };
+    const uncited = { ...passage(1, "The office is open Monday to Friday."), page: 9, trail: "4. Hours" };
+    const offer = new Map<Label, Passage>([["P1", cited], ["P2", uncited]]);
+    const ask = (answer: string) =>
+      validateReply(reply({ evidence: [{ passage: "P1", quote: "Late fees of $25 apply after the 5th" }], found: true, answer }), offer);
+    expect(ask("On page 7, section 3.1 says late fees are $25.").kind).toBe("answer");
+    expect(ask("Under 3. Fees, in Table 2, late fees are $25.").kind).toBe("answer");
+    expect(ask("On page 9, late fees are $25.")).toEqual({ kind: "none", why: "unverified" });
+    expect(ask("Section 4 says late fees are $25.")).toEqual({ kind: "none", why: "unverified" });
+    expect(ask("Late fees are $26.")).toEqual({ kind: "none", why: "unverified" });
   });
 
   test("a number the reader wrote in the question is not a fabrication", () => {

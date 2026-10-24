@@ -29,12 +29,28 @@ export function askReducer(state: AskState, action: AskAction): AskState {
   }
 }
 
+/** What Enter or Submit does with the box's text: nothing for an empty box or for the question
+ *  already in flight, else ask (a different question replaces the one in flight). */
+export function submitAction(state: AskState, value: string): "ask" | "ignore" {
+  const question = value.trim();
+  if (!question) return "ignore";
+  return state.status === "asking" && state.question === question ? "ignore" : "ask";
+}
+
+/** What Escape in the box does: cancel the question in flight, else clear a non-empty box, else
+ *  close the band. */
+export function escapeAction(busy: boolean, value: string): "cancel" | "clear-box" | "close" {
+  if (busy) return "cancel";
+  return value ? "clear-box" : "close";
+}
+
 const STILL_WORKING_MS = 8000;
 
 /** The question's state machine around postAsk. `enabled` is false without both `url` and
  *  `version` (the viewer then renders no Ask button). `submit` aborts any request in flight,
  *  announces ASK_SAYS.asking, then ASK_SAYS.stillWorking once after 8 s, then announcementFor(result).
- *  `clear` aborts, returns to idle and announces ASK_SAYS.cleared. Unmount aborts. */
+ *  `clear` aborts, returns to idle and announces ASK_SAYS.cleared; `cancel` does the same and
+ *  announces ASK_SAYS.cancelled. Unmount aborts. */
 export function useAsk(o: {
   url?: string;
   version?: string;
@@ -45,6 +61,7 @@ export function useAsk(o: {
   enabled: boolean;
   submit: (question: string) => void;
   clear: () => void;
+  cancel: () => void;
 } {
   const [state, dispatch] = useReducer(askReducer, { status: "idle" } as AskState);
   const { url, version } = o;
@@ -101,5 +118,11 @@ export function useAsk(o: {
     live.current.onAnnounce(ASK_SAYS.cleared);
   }, [stop]);
 
-  return { state, enabled, submit, clear };
+  const cancel = useCallback(() => {
+    stop();
+    dispatch({ type: "clear" });
+    live.current.onAnnounce(ASK_SAYS.cancelled);
+  }, [stop]);
+
+  return { state, enabled, submit, clear, cancel };
 }
