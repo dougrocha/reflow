@@ -284,11 +284,16 @@ page that got fields stays with the heuristic layout instead of going to Docling
 **Which to use.** Use `--scan-fields` for a scanned form. Add `--assist-scan-fields` only when
 missing fields cost more than wrong ones and you will check the review queue. On the born-digital
 renders the model finds more fields (97% against 91%) but adds false ones (8 against 1), and on
-the 1970 census scan it accepted 97 of 104 doubtful candidates, nearly all of them false. A wrong
-field tells a screen reader user the form asks for something it does not; a missed field leaves
-the page as it was before this feature. Neither flag is on by default: the field names are right
-for only 82% of the fields found, the rules find 0 of 75 and 52 of 135 fields on the two real
-paper scans, and rendering every page of a long scanned report to find no form costs time for nothing.
+the 1970 census scan, with the rules as they were, it accepted 97 of 104 doubtful candidates,
+nearly all of them false. A wrong field tells a screen reader user the form asks for something it
+does not; a missed field leaves the page as it was before this feature. Neither flag is on by
+default: the field names are right for only 82% of the fields found on the synthetic forms and 32%
+on the real scans, the rules alone find 608 of 703 labelled fields on the two real paper scans
+(86%, with 34 false fields; they found 52 before the four detection gaps of issue #76 were closed),
+and reading a page for fields costs about a second a page, which a long scanned report pays on every
+page to find no form on most of them. The assist numbers below were measured before those gaps
+were closed and are kept as they were: its cached answers are keyed to the candidates the old
+rules drew, so they cannot be replayed against the new rules.
 
 ## When it runs
 
@@ -297,8 +302,9 @@ paper scans, and rendering every page of a long scanned report to find no form c
   least 90% of the page, or at least 30% when OCR recognized the page in this run) and most of
   its text is the invisible layer. Born-digital pages are never read, and a scan OCR could not
   read (`--ocr none`, or no OCR engine) has no lines to bind captions to.
-- On an eligible page the rules find underlines, blank ruled cells, rows of single-character
-  boxes (comb fields) and small empty squares (checkboxes). A candidate with no doubt about it is
+- On an eligible page the rules find underlines (solid, dashed or dotted), blank ruled cells,
+  rows of single-character boxes (comb fields), small empty squares and small empty circles
+  (checkboxes). A candidate with no doubt about it is
   certain and becomes a field with no question. A candidate with doubts (no caption beside it, a
   cell of a table, a line long enough to be a separator, ink inside it, text overlapping it, a
   run of only two boxes, a page with too few other candidates) is left out by `--scan-fields`
@@ -306,6 +312,29 @@ paper scans, and rendering every page of a long scanned report to find no form c
   certain candidates is not taken for a form, and nothing on it is asked (on the instruction
   pages of the W-9 the model called nearly every blank a field). The list of doubts lives in
   `analyze/scan_rules.py` (`Doubt`, `DOUBT_TEXT`).
+- What a paper scan draws that a render does not, and how the rules read it (`analyze/scan_rules.py`):
+  - A rule drawn as a run of short dashes. Each dash is under the 4 pt minimum a rule is read at
+    or a hair over it, and a scan drops some. Four or more collinear dashes, at most 13 pt apart,
+    with clear space just above and under them (the bars of "T" and "E", or a line of text's
+    baseline, have a stem or a body on one side), are joined into one rule.
+  - A dotted rule too pale for the ink threshold on grey paper. Specks 14 gray levels or more
+    under the local mean are chained the same way (eight or more, evenly pitched, with clear space
+    beside them). A dotted rule is a line to write on, never a wall of a box or a cell, and one
+    that runs up to a small box or to text is a leader ("Kindergarten ........ [ ]"), not a
+    blank.
+  - A label left of its box. A square counts as captioned by words that end before it with leader
+    dots between (up to 160 pt), by an OCR line that runs on over it (OCR reads the square as a
+    glyph at the end of its own label), or by the label of the row of squares it is in. The
+    planner gives a scan-detected checkbox with no label on its right the words on its left, reads
+    a row that prints its labels first ("Yes [ ] No [ ]"), and names the later boxes of a row by
+    the first one's label and their place in it ("school (Grade) 3/8").
+  - A circle to mark. A small connected piece of ink, about as wide as tall and 4.5 to 8.5 pt
+    across, a ring with its middle clear of ink (a tick may be in it) and nearly all its
+    circumference ink on the gray image, with room beside it (a letter in a word has neighbours),
+    thin if it is under 5.4 pt (a bold "o" is mostly ink). A circle is a checkbox: the form
+    planner and the judge treat it as a square, and the scan has no radio group to tie it to.
+  Reading a page costs 0.8 s for a 2478 by 1696 pixel page (0.19 s before) and 0.4 s for a letter
+  page (0.08 s before).
 - The fields are added to the page after the text is extracted and before the layout, so the
   forms rules bind captions, group checkboxes and build the controls exactly as they do for a
   PDF's own form. OCR noise the fields explain (the `O` or `]` OCR reads a checkbox square as,
@@ -403,31 +432,46 @@ so what they add over the synthetic forms is paper tone, speckle and halftone, a
 layouts the rules were not tuned on, not tilt. There is no widget to seed from, so the labels were
 made by eye: every box was measured on page images with a 20-point grid, repeated rows were placed
 with the measured row pitch, each label was drawn back over the page and checked, and the pages
-were swept for blanks without one. The rules' output was not used to seed them. Only write-in blanks
-and squares are labelled (78 fields on the 1970 form, 3 of them optional, and 135 on the 1960 form). The 1970 form's fill-in circles are not, because the
-rules propose no round shape.
+were swept for blanks without one. The rules' output was not used to seed these write-in blanks and
+squares (78 fields on the 1970 form, 3 of them optional, and 135 on the 1960 form).
+
+The 1970 form's 517 fill-in circles are different, and the file says so: they were seeded from the
+rules' own circle detections, folded over the eight person rows of page 1 (pitch 70.45 pt) into one
+template of 52 circles a row, then drawn back over the page and swept by eye for circles the rules
+missed and marks that are no circle. The boxes are the template's positions, not the detections'
+boxes, and the 24 circles of the "DO NOT MARK THIS COLUMN" strip are optional (office use). Page 2's
+93 circles were labelled the same way after the circle rules were frozen. So a circle the rules miss
+is a real miss, but precision on circles is not an independent measure.
 
 `scripts/eval_scan_fields.py` converts each form with `--scan-fields`, then with
 `--assist-scan-fields` replaying `tests/scan_fields/answers-cache.json`, and matches each detected
-field to a label of the same kind whose centre lies inside it (grown by 3 points). `--record`
-makes real calls and appends one row per call to `docs/assist-scan-fields-calls.csv`.
+field to a label of the same kind whose centre lies inside it (grown by 3 points). `--rules-only`
+scores the rules alone and skips the replay (whose cached answers go stale when the rules change).
+`--record` makes real calls and appends one row per call to `docs/assist-scan-fields-calls.csv`.
+It also reports the real scans split into the pages the rules were tuned on and the pages held out
+(see below); the misses and false fields of the held-out pages are listed only with
+`--show-holdout`.
 
 Measured on one RTX 3090 shared with the desktop, Ollama 0.40.7, one pass, model loaded before
 the pass (prompt version 2). The answers were recorded again for this table, with the caption
 change described below, on a separate `ollama serve` (295 calls: 210 kind questions and 85 caption
 questions, kind question median 0.3 s and p90 0.3 s, caption question median 0.4 s and p90 0.5 s).
 
-Synthetic forms (201 labelled fields):
+Synthetic forms (201 labelled fields). The rules-only row is after the four gaps were closed (it
+was 183/184, 183/201, 167/168 and 167/180, 16/16 and 16/21, 150/183 before: W-4 gained a checkbox and
+one caption, W-9 one caption). The assist row was measured before they were closed:
 
 | | precision | recall | text P / R | checkbox P / R | captions right |
 | --- | --- | --- | --- | --- | --- |
-| rules only (`--scan-fields`) | 183/184 (99%) | 183/201 (91%) | 167/168, 167/180 | 16/16, 16/21 | 150/183 (82%) |
+| rules only (`--scan-fields`) | 184/185 (99%) | 184/201 (92%) | 167/168, 167/180 | 17/17, 17/21 | 151/184 (82%) |
 | rules + `gemma4:e4b` | 194/202 (96%) | 194/201 (97%) | 177/185, 177/180 | 17/17, 17/21 | 154/194 (79%) |
 
 The `gemma4:12b` row (192/198 precision, 192/201 recall) was measured before the caption change and
 was not recorded again.
 
-Real scans (210 labelled fields):
+Real scans (210 labelled fields: text and squares only). These rows, and the model rows in this
+section, are from before the four detection gaps of issue #76 were closed; the rules-only rows are
+re-measured in the next section on the full labels:
 
 | | form | found | false | captions right |
 | --- | --- | --- | --- | --- |
@@ -466,6 +510,93 @@ the employer block), 4 on the multiple-jobs worksheet where OCR fused the leader
 into one line ("0L L. 2a $", "DS", "2 §", "4 3"), and 4 on the deductions worksheet where OCR lost the
 line number, read noise or merged the bracketed options.
 
+## The four detection gaps of issue #76
+
+Issue #76 closed with four known gaps in what the rules find on real paper scans. Each was closed
+on its own commit, with a test drawn on a synthetic page first, and the eval run after it
+(`docs/scan-fields/runs/`: `baseline.txt` and one file per gap on the labels as they were at the
+time; `final-labels/` the same five code states on today's labels, which is what the tables below
+use, so every row is comparable). A fix was kept only if it raised recall on the real scans
+without a real rise in false fields on any set; the W-9, I-9 and W-4 numbers did not drop.
+
+Tuning and hold-out. The two census forms are also the tuning data, so before any tuning two
+pages were set aside, and the eval reports them apart (`HOLD`) from the pages the rules were tuned
+on (`TUNE`): page 1 of `scan-census-1960.pdf` (the 1960 questionnaire's page 2, 70 fields) and page 2
+of `scan-census-1970.pdf` (the 1970 questionnaire's page 6, 14 text blanks and 93 circles). Their
+misses and false fields were not looked at while tuning. Two things limit what the hold-out proves:
+the held-out pages are other pages of the same two forms, not other forms (there is no other real
+scanned form in `samples/`), and the 1970 page 2 circles were labelled from the frozen rules'
+detections (see above), so only its misses are independent.
+
+Rules only, per code state, on the same labels (found / labelled; false fields in brackets):
+
+| code state | 1970 (568) | 1960 (135) | W-9 (23) | I-9 (130) | W-4 (48) | TUNE (529) | HOLD (174) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| baseline | 0 (31) | 52 (1) | 23 (0) | 115 (0) | 45 (1) | 29 (24) | 23 (8) |
+| 1. dashes joined | 34 (33) | 52 (6) | 23 (0) | 115 (0) | 45 (1) | 56 (28) | 30 (11) |
+| 2. dotted rules | 34 (32) | 65 (2) | 23 (0) | 115 (0) | 45 (1) | 67 (25) | 32 (9) |
+| 3. left labels | 34 (32) | 111 (2) | 23 (0) | 115 (0) | 46 (1) | 83 (25) | 62 (9) |
+| 4. circles | 497 (31) | 111 (2) | 23 (0) | 115 (0) | 46 (1) | 457 (24) | 151 (9) |
+
+All four real-scan rows together: 52 of 703 found with 32 false before, 608 of 703 with 33 false
+after. The two real forms by kind, after: text 49/94 (1970: 34/75, 1960: 15/19), checkboxes
+559/609 (circles 463/493 on the 1970 form, squares 96/116 on the 1960 form), 0 false checkboxes.
+Captions right: 1970 171/497 (none were found before), 1960 22/111 (1/52), W-9 19/23 (18/23), I-9 101/115
+(same), W-4 31/46 (31/45). The caption gain on the real forms is small because their OCR layers are bad
+("Stoles", "K1nder9orten") and a caption is only right when it contains the labelled text.
+
+1. **Dashed write-in rules.** Collinear dashes are joined into one rule: four or more, at most 13 pt
+   apart (a scan loses a dash or two), with clear space just above and under them. The clear-space
+   check is what keeps a line of text's baseline, or the bars of "T" and "E", from being a rule:
+   without it the W-4 gained five false fields. The rule finder reads dashes on a lower minimum
+   (2.5 pt, not 4) for this pass only. An OCR line over an underline on a joined rule now counts as
+   printed text only with ink under it above the rule, since this OCR reads whole rows of blank
+   paper as text (it first applied to every underline and put 5 false fields on the 1960 form; it
+   now applies to joined rules only). 0 to 34 of 568 on the 1970 form.
+2. **Faint dotted lines.** Specks 14 gray levels or more under the local mean (a 4 pt radius) are
+   chained like dashes (eight or more, evenly pitched, clear beside them), which finds dots too
+   pale for the fixed ink threshold on grey paper. Two cases keep it honest: a dotted rule that runs
+   up to a small box or to text is a leader, not a blank (without that every
+   "Kindergarten ........ [ ]" row is a text field), and a dotted rule is never a wall of a box or a
+   cell. A ruled cell that holds an underline is dropped, since they are one blank. 52 to 65 of 135
+   on the 1960 form (text 2 to 15 of 19).
+3. **Checkboxes named from the left.** In the rules, a square counts as captioned by words ending
+   before it with leader dots between (up to 160 pt), by an OCR line that runs on over it, or by
+   the label of its row of squares. In the planner (`analyze/forms.py`, `_right`, `_left_label`,
+   `_belongs_to_next`, `_option_labels`), a scan-detected checkbox with no label on its right takes
+   the words on its left, a row that prints its labels first is read as such, and the later boxes
+   of a row are named by the first one's label and their place in it. Born-digital forms are
+   untouched (all of this is for widgets the scan rules drew). 52 to 111 of 135 on the 1960 form
+   (squares 50 to 96 of 116, no false square); the W-4 gained a checkbox.
+4. **Circles.** A new shape, `circle`, described above. A circle is a checkbox for the planner and
+   the assist judge, and a bold "o", the "C" of "LLC" and a plot marker are what it must not be:
+   the thresholds are the loosest at which the W-9, I-9 and W-4 stay at no false field. 34 to 497
+   of 568 on the 1970 form. No circle is proposed that is not labelled, which says little, since the
+   labels were seeded from the circles the rules found (see above).
+
+Still open:
+
+- One rule, two captions. The 1970 name line is one dashed rule under "First name" and "Middle
+  initial", and the 1960 name line one dotted rule over three captions. The rules propose one
+  underline, so one label matches and the others are misses (8 "Middle initial" on 1970 page 1, 1 on
+  1960).
+- Dashed boxes. The 1970 "Print exact relationship" and "Print tribe" blanks are dashed boxes (a dashed
+  rule on each side), 16 misses on page 1: dashed rules join, but they are not walls of a box.
+- The 1970 "Age" blank (8) and some "Month"/"Year" blanks (5) carry ink or overlapping OCR text from the
+  circles beside them, so they stay doubtful.
+- 30 of the 1970 form's 493 circles and 20 of the 1960 form's 116 squares are still missed: too faint
+  for the ring test, or merged with a neighbour. Looser ring thresholds put false fields back on the
+  W-9.
+- Captions are still wrong where the OCR is: 32% on the real scans.
+- Cost. Reading a page takes 0.8 s where it took 0.19 s on the 1970 page, and 0.4 s where it took
+  0.08 s on a letter page. A real scan with no form on it gains false candidates too: on the first 12
+  pages of `samples/naca-ocr.pdf`, a NACA report, the rules propose 154 certain candidates against
+  129 before (11 more underlines, 15 circles, the markers and bold letters of its charts), none a real
+  field. `--scan-fields` stays opt-in for that reason.
+- The model assist was not measured again: its cached answers are keyed to the candidates the old
+  rules drew, so they no longer replay, and the real model calls it would need are not part of
+  this change.
+
 What the numbers say:
 
 - On the synthetic forms the rules carry the feature. The model turns 18 misses into 7 at the price
@@ -479,8 +610,9 @@ What the numbers say:
   checkboxes, which the rules never propose, and three I-9 List A cells the model answered `none`
   for. Without the assist the rules also leave out the stacked List A to C cells that have no
   caption of their own and the W-4 exemption checkbox.
-- The synthetic numbers are an upper bound, and the real scans show how far. On the 1960 form
-  the rules alone are right when they fire (52 of 53) but find 39% of the labelled fields. Of the
+- The synthetic numbers are an upper bound, and the real scans show how far (these four bullets and
+  the one after are the findings before the four gaps were closed; the section above has the numbers
+  now). On the 1960 form the rules alone were right when they fired (52 of 53) but found 39% of the labelled fields. Of the
   83 they miss, 66 are checkbox squares the rules did find but held back for the doubt "no caption
   beside it" (their text sits left of the box, past a dotted leader), 15 are dotted write-in lines
   with no candidate at all, and 2 are other cases. The dots are too faint to pass the ink threshold on
@@ -497,8 +629,9 @@ What the numbers say:
   checkbox only from text on its right (`_right` in `analyze/forms.py`), so a box gets no name or an
   unrelated nearby line. The OCR layer is also bad. The assist's caption questions stop at 25 calls
   a document, so they covered 25 of 53 questions on the 1970 form and 25 of 41 on the 1960 form.
-- The real-scan labels are one person's measurement of two forms, 210 fields, one pass. They show
-  the failure modes but not a rate to expect on other forms.
+- The real-scan labels are one person's measurement of two forms (210 text and square fields at that
+  time, 703 scored now with the circles), one pass. They show the failure modes but not a rate to
+  expect on other forms.
 
 # Benchmark of the local models
 
