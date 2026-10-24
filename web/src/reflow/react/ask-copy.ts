@@ -100,3 +100,10 @@ export function highlightedInTranscript(pageLabel: string, section: string): str
   const where = innermost(section);
   return `Highlighted on page ${pageLabel}${where ? `, ${where}` : ""}. Press Alt+Shift+R to return to the answer.`;
 }
+
+/** Said when "Show in transcript" cannot mark the passage (its page did not load, or the loaded page
+ *  has no such block). `onPage` is what "Show on page" announced when the viewer fell back to it. */
+export function notInTranscript(onPage: string | null): string {
+  const sorry = "Could not find the passage in the transcript.";
+  return onPage ? `${sorry} ${onPage}` : sorry;
+}
