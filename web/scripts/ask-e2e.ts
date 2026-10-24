@@ -236,6 +236,28 @@ const overlays = (page: Page): Promise<Overlay[]> =>
 
 const near = (a: string, b: string): boolean => Math.abs(parseFloat(a) - parseFloat(b)) < 0.01;
 
+// ---- console errors --------------------------------------------------------------------------
+
+// Everything the browser logs as an error, or throws and nobody catches, on any page the run
+// opens. The one thing expected: Chromium logs "Failed to load resource" for an HTTP error status,
+// and a few scenarios make /api/ask/ answer with one on purpose (the model off: 503; an unusable
+// reply: 502). The route's JSON for those is asserted by the scenarios themselves.
+const unexpected: string[] = [];
+let expectedErrors = 0;
+
+function watch(ctx: BrowserContext): BrowserContext {
+  ctx.on("page", (p) => {
+    p.on("console", (m) => {
+      if (m.type() !== "error") return;
+      if (m.text().startsWith("Failed to load resource") && m.location().url.includes("/api/ask/")) { expectedErrors++; return; }
+      unexpected.push(`${p.url()}: ${m.text()} (${m.location().url})`);
+    });
+    p.on("pageerror", (e) => unexpected.push(`${p.url()}: pageerror: ${e.message}`));
+  });
+  return ctx;
+}
+const tracked = watch;
+
 // ---- the run --------------------------------------------------------------------------------
 
 const QUESTION = "Why are deeper neural networks more difficult to train?";
@@ -258,9 +280,6 @@ async function main(): Promise<void> {
   const browser: Browser = await chromium.launch({ executablePath: chromePath });
   const context: BrowserContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
-  const consoleErrors: string[] = [];
-  page.on("console", (m) => { if (m.type() === "error") consoleErrors.push(m.text()); });
-  page.on("pageerror", (e) => consoleErrors.push(`pageerror: ${e.message}`));
 
   let answer: Extract<AskResult, { kind: "answer" }> | undefined;
 
@@ -962,6 +981,163 @@ async function main(): Promise<void> {
     await shot(page, "no-ask");
   });
 
+  // 22 ----------------------------------------------------------------------------------------
+  await scenario(22, "Resizing from narrow to wide with the sheet open: it closes, focus moves to the same control in the column", async () => {
+    const ctx = tracked(await browser.newContext({ viewport: { width: 800, height: 700 } }));
+    const rp = await ctx.newPage();
+    // Where the Ask form is: in the sheet, in the column, and whether a modal hides it.
+    const where = () => rp.evaluate(() => ({
+      dialog: !!document.querySelector("[role=dialog]"),
+      forms: [...document.querySelectorAll("form[aria-label^='Ask a question']")].map((f) => ({
+        sheet: !!f.closest("[role=dialog]"), column: !!f.closest("aside[aria-label]"), hidden: !!f.closest("[aria-hidden=true], [inert]"),
+      })),
+    }));
+    const widen = async () => { await rp.setViewportSize({ width: 1280, height: 700 }); await rp.locator("[role=dialog]").waitFor({ state: "hidden", timeout: 3_000 }).catch(() => {}); await rp.waitForTimeout(500); };
+    const narrowAgain = async () => { await rp.setViewportSize({ width: 800, height: 700 }); await rp.waitForTimeout(300); };
+    try {
+      await openViewer(rp);
+      await openAsk(rp);
+      check((await where()).forms.every((f) => f.sheet), "at 800 px the form is in the sheet");
+      const result = await askQuestion(rp, QUESTION);
+      check(result.kind === "answer", "an answer");
+      check(await activeIs(rp, "[role=dialog] article[aria-labelledby]"), "the answer has focus in the sheet");
+      const text = await rp.locator("article[aria-labelledby]").innerText();
+      // the answer has focus
+      await widen();
+      const w = await where();
+      check(!w.dialog, "the sheet closed when the window became wide");
+      check(w.forms.length === 1 && w.forms[0].column && !w.forms[0].hidden, `the one form is in the column and not hidden (${JSON.stringify(w.forms)})`);
+      await rp.waitForFunction(() => document.activeElement?.matches("aside[aria-label] article[aria-labelledby]"), null, { timeout: 3_000 }).catch(() => {});
+      check(await activeIs(rp, "aside[aria-label] article[aria-labelledby]"), "focus is on the answer in the column");
+      check((await rp.locator("article[aria-labelledby]").innerText()) === text, "the answer is the same");
+      check((await rp.locator("[role=status][aria-live]").count()) === 1, "one status region");
+      await shot(rp, "widen-answer");
+      await rp.keyboard.press("Alt+Shift+A");
+      check(await activeIs(rp, "aside[aria-label] form[aria-label^='Ask a question'] input"), "Alt+Shift+A then focuses the box in the column");
+      check((await rp.evaluate(() => !!document.activeElement?.closest("[aria-hidden=true], [inert]"))) === false, "and it is not under a modal");
+
+      // A draft in the box keeps its focus and its text.
+      await narrowAgain();
+      await openAsk(rp);
+      await rp.locator("form[aria-label^='Ask a question'] input").fill("a draft that was not sent");
+      await widen();
+      await rp.waitForFunction(() => document.activeElement?.matches("aside[aria-label] form[aria-label^='Ask a question'] input"), null, { timeout: 3_000 }).catch(() => {});
+      check(await activeIs(rp, "aside[aria-label] form[aria-label^='Ask a question'] input"), "the box has focus in the column");
+      check((await rp.locator("form[aria-label^='Ask a question'] input").inputValue()) === "a draft that was not sent", "with its draft");
+      await rp.keyboard.type("!");
+      check((await rp.locator("form[aria-label^='Ask a question'] input").inputValue()) === "a draft that was not sent!", "and typing goes on from the end, not over it");
+
+      // A passage button, and a contents entry.
+      await narrowAgain();
+      await rp.keyboard.press("Alt+Shift+R");
+      await rp.locator("[role=dialog] button[data-ask-show-transcript='0']").focus();
+      await widen();
+      await rp.waitForFunction(() => document.activeElement?.matches("aside[aria-label] button[data-ask-show-transcript='0']"), null, { timeout: 3_000 }).catch(() => {});
+      check(await activeIs(rp, "aside[aria-label] button[data-ask-show-transcript='0']"), "Show in transcript keeps focus in the column");
+      await narrowAgain();
+      await rp.keyboard.press("Alt+Shift+O");
+      const entry = await rp.evaluate(() => { const a = document.activeElement; return a?.closest("[role=dialog]") && a.matches("nav a") ? a.getAttribute("href") : null; });
+      check(!!entry, `Alt+Shift+O in the narrow layout opens the sheet on an outline entry (${entry})`);
+      await widen();
+      await rp.waitForFunction((h) => document.activeElement?.matches(`aside[aria-label] nav a[href="${h}"]`), entry, { timeout: 3_000 }).catch(() => {});
+      check(await activeIs(rp, `aside[aria-label] nav a[href="${entry}"]`), "the same outline entry has focus in the column");
+      await shot(rp, "widen-outline");
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  // 23 ----------------------------------------------------------------------------------------
+  await scenario(23, "Resizing from wide to narrow with focus in the column: focus goes to the sheet's button, the draft is kept", async () => {
+    const ctx = tracked(await browser.newContext({ viewport: { width: 1280, height: 800 } }));
+    const rp = await ctx.newPage();
+    const trigger = "button[aria-label='Table of contents and ask a question']";
+    try {
+      await openViewer(rp);
+      await recordStatus(rp);
+      await openAsk(rp);
+      await rp.locator("form[aria-label^='Ask a question'] input").fill("a draft in the wide layout");
+      await rp.setViewportSize({ width: 800, height: 700 });
+      await rp.waitForTimeout(400);
+      check(await activeIs(rp, trigger), `focus is on the sidebar's button, not <body> (${await rp.evaluate(() => document.activeElement?.tagName)})`);
+      check((await rp.locator("[role=dialog]").count()) === 0, "no sheet was opened for the reader");
+      check((await lastSaid(rp)).startsWith("The sidebar is now in a panel"), `the status says where it went (${await lastSaid(rp)})`);
+      await shot(rp, "narrow-focus");
+      await rp.keyboard.press("Enter");
+      await rp.locator("[role=dialog]").waitFor({ state: "visible", timeout: 10_000 });
+      check((await rp.locator("form[aria-label^='Ask a question'] input").inputValue()) === "a draft in the wide layout", "the draft is in the sheet's box");
+      await rp.keyboard.press("Alt+Shift+A");
+      await rp.waitForFunction(() => document.activeElement?.matches("[role=dialog] form[aria-label^='Ask a question'] input"), null, { timeout: 3_000 }).catch(() => {});
+      check(await activeIs(rp, "[role=dialog] form[aria-label^='Ask a question'] input"), "Alt+Shift+A focuses it");
+      await rp.keyboard.press("Escape");
+      await rp.keyboard.press("Escape");
+      await rp.keyboard.press("Escape");
+      await rp.locator("[role=dialog]").waitFor({ state: "hidden", timeout: 3_000 }).catch(() => {});
+      // An outline entry in the column.
+      await rp.setViewportSize({ width: 1280, height: 800 });
+      await rp.waitForTimeout(300);
+      await rp.locator("aside[aria-label] nav a").first().focus();
+      await rp.setViewportSize({ width: 800, height: 700 });
+      await rp.waitForTimeout(400);
+      check(await activeIs(rp, trigger), "an outline entry that had focus: focus goes to the button too");
+      // Focus on the page is left alone.
+      await rp.setViewportSize({ width: 1280, height: 800 });
+      await rp.waitForTimeout(300);
+      await rp.locator("[data-page] [data-page-label]").first().evaluate((el) => { el.setAttribute("tabindex", "-1"); (el as HTMLElement).focus(); });
+      await rp.setViewportSize({ width: 800, height: 700 });
+      await rp.waitForTimeout(400);
+      check(!(await activeIs(rp, trigger)) && (await rp.evaluate(() => !!document.activeElement?.closest("[data-page]"))), "focus on the page stays on the page");
+    } finally {
+      await ctx.close();
+    }
+  });
+
+  // 24 ----------------------------------------------------------------------------------------
+  await scenario(24, "Alt+Shift+O inside the sheet opens a collapsed table of contents and focuses its outline", async () => {
+    const ctx = tracked(await browser.newContext({ viewport: { width: 800, height: 700 } }));
+    const rp = await ctx.newPage();
+    const inSheetEntry = () => rp.evaluate(() => { const a = document.activeElement; return !!a && !!a.closest("[role=dialog]") && a.matches("nav a"); });
+    try {
+      await openViewer(rp);
+      await rp.locator("button[aria-label='Table of contents and ask a question']").click();
+      await rp.locator("[role=dialog]").waitFor({ state: "visible", timeout: 10_000 });
+      const toc = rp.locator("[role=dialog] button[aria-controls$='-toc-panel']");
+      await toc.click();
+      check((await toc.getAttribute("aria-expanded")) === "false", "the table of contents is collapsed in the sheet");
+      await toc.focus();
+      await rp.keyboard.press("Alt+Shift+O");
+      await rp.waitForTimeout(200);
+      check((await toc.getAttribute("aria-expanded")) === "true", "Alt+Shift+O from its header expanded it");
+      check(await inSheetEntry(), "and focused an outline entry in the sheet");
+      check(await rp.locator("[role=dialog]").isVisible(), "the sheet stays open");
+      await shot(rp, "O-from-header");
+      // From the question box, with the table of contents collapsed again.
+      await toc.click();
+      await rp.keyboard.press("Alt+Shift+A");
+      await rp.waitForFunction(() => document.activeElement?.matches("[role=dialog] form[aria-label^='Ask a question'] input"), null, { timeout: 30_000 });
+      check((await toc.getAttribute("aria-expanded")) === "false", "collapsed again, with the focus in the question box");
+      await rp.keyboard.press("Alt+Shift+O");
+      await rp.waitForTimeout(200);
+      check((await toc.getAttribute("aria-expanded")) === "true" && (await inSheetEntry()), "Alt+Shift+O from the question box expands it and focuses an entry");
+      check((await askHeader(rp).getAttribute("aria-expanded")) === "true", "Ask is as it was");
+      // The sheet is closed, the item collapsed: the shortcut opens the sheet on the outline.
+      await rp.keyboard.press("Escape");
+      await rp.locator("[role=dialog]").waitFor({ state: "hidden", timeout: 3_000 }).catch(() => {});
+      await rp.locator("button[aria-label='Table of contents and ask a question']").click();
+      await rp.locator("[role=dialog]").waitFor({ state: "visible", timeout: 10_000 });
+      await toc.click();
+      await rp.keyboard.press("Escape");
+      await rp.locator("[role=dialog]").waitFor({ state: "hidden", timeout: 3_000 }).catch(() => {});
+      await rp.keyboard.press("Alt+Shift+O");
+      await rp.locator("[role=dialog]").waitFor({ state: "visible", timeout: 10_000 });
+      await rp.waitForTimeout(400);
+      check(await inSheetEntry(), "with the sheet closed, the shortcut opens it on an outline entry");
+      check((await toc.getAttribute("aria-expanded")) === "true", "with the table of contents expanded");
+    } finally {
+      await ctx.close();
+    }
+  });
+
   // 7 (last: it stops the fake) ---------------------------------------------------------------
   await scenario(7, "Fake model stopped: 'not running right now'; Find and Show on page still work", async () => {
     await openViewer(page);
@@ -994,8 +1170,13 @@ async function main(): Promise<void> {
     check(again.kind === "answer", `after the model returns, the answer is back (got ${again.kind})`);
   });
 
-  note(`console errors over the main page: ${consoleErrors.length}`);
-  if (consoleErrors.length) for (const e of consoleErrors.slice(0, 5)) note(`  ${e.slice(0, 200)}`);
+  // Every page of every context was watched: a console error or an uncaught exception that is not
+  // one of the expected ones fails the run.
+  await scenario("console", "No unexpected console error or uncaught exception on any page", async () => {
+    for (const e of unexpected.slice(0, 10)) note(`  ${e.slice(0, 240)}`);
+    check(unexpected.length === 0, `${unexpected.length} unexpected console error(s) or exception(s)`);
+    note(`${expectedErrors} expected error(s): the browser's own log of an HTTP error status from /api/ask/ (the model off, an unusable reply)`);
+  });
   await browser.close();
 }
 
