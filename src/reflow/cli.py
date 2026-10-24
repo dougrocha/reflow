@@ -204,8 +204,9 @@ def report(summary: Summary, out_dir: Path, console: Console, err: Console) -> N
         else:
             left = f"; {a['doubtful']} doubtful places left out (--assist-scan-fields asks the model)" \
                 if a["doubtful"] else ""
+            broke = f"; {a['errors']} pages skipped after an error (see the log)" if a.get("errors") else ""
             console.print(f"Scan fields: {a['injected']} fields on {a['pages']} scanned pages "
-                          f"(see review.json){left}")
+                          f"(see review.json){left}{broke}")
     if s.label_assist:
         a = s.label_assist
         console.print(f"AI label assist ({a['model']}): {a['accepted']} captions chosen, "

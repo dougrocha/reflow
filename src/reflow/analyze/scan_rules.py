@@ -265,6 +265,8 @@ def _evenly(marks: list[_Rule]) -> bool:
     """Most of the marks are one pitch apart, or a whole number of pitches (a scan loses some)."""
     pitches = sorted(b.lo - a.lo for a, b in pairwise(marks))
     pitch = pitches[len(pitches) // 2]
+    if pitch <= 0:   # marks that start at one x (a speck over a longer one) have no pitch
+        return False
     steps = [(p / pitch, p) for p in pitches]
     return sum(abs(n - round(n)) <= 0.25 for n, _ in steps) >= 0.7 * len(steps)
 
