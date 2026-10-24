@@ -251,11 +251,13 @@ async function benchMode(slug: string): Promise<number> {
   for (let run = 1; run <= 3; run++) {
     Bun.gc(true);
     const before = process.memoryUsage().heapUsed;
+    const rssBefore = process.memoryUsage().rss;
     const t0 = performance.now();
     const corpus = parseCorpus(slug, text);
     const ms = performance.now() - t0;
     Bun.gc(true);
     const held = process.memoryUsage().heapUsed - before;
+    const rssGrew = process.memoryUsage().rss - rssBefore;
     const times: number[] = [];
     for (const q of ["What is the phone number of Village Medical in Mesa?", "Which doctors speak Spanish in Peoria?", "Where is Desert Spine and Sports located?", "Chandler Blvd medical office address", "Moher Christian MD"]) {
       const q0 = performance.now();
@@ -263,7 +265,7 @@ async function benchMode(slug: string): Promise<number> {
       times.push(performance.now() - q0);
     }
     times.sort((a, b) => a - b);
-    console.log(`build ${run}: ${ms.toFixed(0)} ms, heap held ${mb(held)}, question median ${times[2].toFixed(1)} ms, slowest ${times[4].toFixed(1)} ms (${corpus.passageCount} passages)`);
+    console.log(`build ${run}: ${ms.toFixed(0)} ms, heap held ${mb(held)}, process memory +${mb(rssGrew)}, question median ${times[2].toFixed(1)} ms, slowest ${times[4].toFixed(1)} ms (${corpus.passageCount} passages)`);
   }
   return 0;
 }
