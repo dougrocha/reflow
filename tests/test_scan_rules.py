@@ -5,7 +5,7 @@ from dataclasses import replace
 
 import pytest
 from PIL import Image, ImageDraw
-from prosepage import prose_page
+from prosepage import PROSE_EDGES, list_page, prose_page
 
 from reflow.analyze import scan_rules as sr
 from reflow.analyze.forms import plan_forms
@@ -416,6 +416,60 @@ def test_hollow_bullets_and_degree_signs_in_a_line_of_words_are_no_certain_circl
     circles, scrubbed = _circles_and_scrub(image, lines)
     assert [c for c in circles if c.certain] == []
     assert scrubbed == [ln.text for ln in lines]
+
+
+BULLET_ITEMS = [
+    ["Option one", "Option two", "Option three", "Option four"],
+    ["The committee shall meet every second Tuesday", "Members may attend by video link",
+     "Minutes are kept by the secretary"],
+]
+
+
+def _list(*args, **kwargs):
+    page = list_page(*args, **kwargs)
+    if page is None:
+        pytest.skip(f"no {args[0]} font on this machine")
+    return page
+
+
+@pytest.mark.parametrize("items", BULLET_ITEMS)
+@pytest.mark.parametrize("name, marker, size", [
+    ("sans", "○", 10), ("sans", "○", 12), ("sans", "○", 14),
+    ("serif", "○", 12), ("serif", "○", 14),
+    ("dejavu", "○", 8), ("dejavu", "○", 9), ("dejavu", "○", 11),
+    ("mono", "o", 10), ("mono", "o", 12)])
+@pytest.mark.parametrize("ocr_marker", ["o", "O", "0", "○"])
+def test_a_hollow_bulleted_list_is_no_certain_circles_and_scrub_leaves_its_words(
+        name, marker, size, ocr_marker, items):
+    image, lines = _list(name, size, items, marker, ocr_marker)
+    circles = [c for c in sr.propose(image, lines, 1) if c.shape is Shape.CIRCLE]
+    certain = [c for c in circles if c.certain]
+    assert certain == []
+    assert [ln.text for ln in sr.scrub(lines, certain)] == [ln.text for ln in lines]
+
+
+@pytest.mark.parametrize("name, size", [("sans", 10), ("sans", 12), ("sans", 14), ("serif", 10), ("serif", 12),
+                                        ("serif", 14), ("dejavu", 10), ("dejavu", 12)])
+def test_a_lone_round_letter_that_opens_or_closes_a_line_of_words_is_no_certain_circle(name, size):
+    image, lines = _prose(name, size, texts=PROSE_EDGES)
+    circles = [c for c in sr.propose(image, lines, 1) if c.shape is Shape.CIRCLE]
+    assert circles and all(Doubt.BULLET in c.doubts for c in circles)
+    assert [c for c in circles if c.certain] == []
+
+
+def test_a_hollow_bullet_is_doubtful_not_dropped_so_the_assist_may_still_be_asked():
+    image, lines = _list("sans", 12, BULLET_ITEMS[0])
+    circles = [c for c in sr.propose(image, lines, 1) if c.shape is Shape.CIRCLE]
+    assert len(circles) == 4 and all(Doubt.BULLET in c.doubts for c in circles)
+
+
+def test_a_column_of_drawn_circles_with_labels_in_type_of_their_own_stays_certain():
+    page = Page()
+    for y, option in ((190, "Head of household"), (205, "Wife of head"), (220, "Roomer, boarder")):
+        page.circle(76, y + 3.5, d=5.8)
+        page.text(option, 84, y, size=6.0)
+    circles = only(page.propose(), Shape.CIRCLE)
+    assert len(circles) == 3 and all(c.certain for c in circles)
 
 
 @pytest.mark.parametrize("name", ["sans", "serif"])
