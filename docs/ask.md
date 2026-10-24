@@ -101,22 +101,33 @@ provider.
   and it is looked at again on each question. The boot log says which: `[ask] using Ollama at
   <host>`.
 - **Start.** Only when nothing answers, it runs `nice -n 10 ollama serve` with
-  `OLLAMA_HOST=127.0.0.1:<a free port>` and waits up to 20 s for `/api/version`. The boot log says
+  `OLLAMA_HOST=127.0.0.1:<a free port>`. The port is chosen by binding port 0 and letting go, so
+  something else could take it before Ollama binds it; the server is therefore not used until the
+  child itself holds a listening socket on that port (read from `/proc/<pid>/fd` and
+  `/proc/net/tcp`) *and* answers `GET /api/version`. A child that dies because its port was taken is
+  replaced on a new port, up to 3 spawns, all within 20 s. The boot log says
   `[ask] started Ollama pid N on 127.0.0.1:PORT`. A question that arrives before it answers waits for
   the same start, so the reader sees today's states; "Still working. The model may be starting up."
   comes after 8 s as usual.
 - **Failure.** If `ollama` is not on PATH, or the server exits or does not answer in 20 s, the log
   has the reason and the last lines of Ollama's output, the child is stopped, and a question gets
-  "not running right now". A child that dies later is not restarted at once; the next question
-  starts a new one.
+  "not running right now" (HTTP 503, `model-offline`). The failure is passed between the boot start
+  and the question as plain data, because Next builds `instrumentation.ts` and the route as separate
+  bundles, each with its own copy of the error classes. A child that dies later is not restarted at
+  once; the next question starts a new one.
 - **The model.** It is not pulled for you. A missing model is still "not running right now", and the
   log says ``run `ollama pull <model>` ``.
-- **Lifetime.** The child runs as long as the dev server does, and is stopped when the server exits
-  (`exit`, SIGINT, SIGTERM). Set `REFLOW_ASK_OLLAMA_IDLE_MINUTES` to stop it after that many
-  minutes with no question reaching the model; the next question starts it again. The state is kept
-  on `globalThis`, so a reload of the module after an edit reuses the running child. Only that
-  child's PID is ever signalled. Ollama is not stopped if the dev server is killed with SIGKILL,
-  which cannot be caught; stop it by its PID.
+- **Lifetime.** The child runs as long as the dev server does. Set
+  `REFLOW_ASK_OLLAMA_IDLE_MINUTES` to stop it after that many minutes with no question reaching the
+  model; the next question starts it again. The state is kept on `globalThis`, so a reload of the
+  module after an edit reuses the running child. Only PIDs this process spawned are ever signalled.
+- **Shutdown.** Every child spawned and not yet exited is owned, including one that is still dying
+  after a failed start or an idle stop. On SIGINT or SIGTERM each gets SIGTERM, and any still alive
+  after 3 s gets SIGKILL. On `exit`, which cannot wait for anything, each still alive gets SIGKILL
+  after at most 60 ms: `next dev`'s launcher kills the server 100 ms after the signal, ollama stops
+  its model runner within a few ms of SIGTERM, and a SIGKILL sent first would leave that runner
+  running. Ollama is not stopped if the dev server itself is killed with SIGKILL, which cannot be
+  caught; stop it by its PID.
 
 ## Privacy
 
@@ -143,6 +154,7 @@ bun run docs:build scotus-mahmoud-v-taylor irs-w4-2026 uscis-i9 cdc-firstline-sl
 bun run build                                  # the browser check runs `next start`
 
 bun run ask:e2e                       # browser check against a fake Ollama: 10 scenarios plus a table
+bun run ask:ollama                    # the Ollama supervisor with real processes and a real `next dev` (about 15 s)
 bun run ask:eval                      # retrieval recall over 112 golden questions; fails under the floor
 bun run ask:eval -- --bench <slug>    # time, memory and size of loading one document's corpus
 bun run ask:eval -- --model           # the same questions through the real model (manual)
@@ -153,6 +165,12 @@ bun run ask:eval -- --model           # the same questions through the real mode
   shortcuts, a declined question, a made-up quote, the model off, a two-page answer, axe in both
   modes with forced colors and reduced motion, and the existing heading "Show on page"), plus a
   table passage. Screenshots go to `/tmp/reflow-ask-e2e/<time>` (`--out` changes it).
+- `ask:ollama` runs the supervisor against a fake `ollama` executable on PATH, with real signals and
+  sockets: a child that ignores SIGTERM is SIGKILLed at shutdown (on SIGTERM to the server, on
+  `process.exit()`, and when it was already being stopped), a cooperative child runs at nice 10 and
+  leaves on SIGTERM, a service that takes the chosen port is never used, and through `next dev` a
+  boot start that fails gives a question 503 `model-offline`. It needs `bun run docs:build resnet`,
+  uses port 3457 (`--port` changes it, never 3000) and stops only what it started.
 - `ask:eval -- --model` needs a model running. It calls the same `ask()` the route calls, so the
   provider, model and prompt are the server's. With the `anthropic` provider it refuses to run
   unless you also pass `--send-to-anthropic`, because it sends passages to the API. It never uses
