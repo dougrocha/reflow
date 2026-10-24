@@ -41,11 +41,12 @@ Whole-document results differ in an excerpt, so quick mode:
   mode converts whole, and lists the excerpted ones it skipped.
 
 Conversions are cached in the main checkout (`.pytest_cache/reflow-page-checks/`, and
-`reflow-page-checks-quick/` for excerpts), shared by every worktree and keyed by the code and the
-versions of the packages the conversion runs (`CONVERSION_PACKAGES`), so a branch reuses whatever
-another branch with the same code and packages already converted, and a dependency upgrade
-converts again. Run the full suite (`-m pages`, about ten minutes) before merging.
-`bluejourney-directory` (2,640 pages) is whole-document in the full suite and adds about as much time as `maricopa-directory`.
+`reflow-page-checks-quick/` for excerpts), shared by every worktree. They are keyed by the code
+and by the versions of the packages and OCR programs the conversion runs
+(`reflow.stagecache.tool_versions`), so a branch reuses whatever another branch with the same code
+and packages already converted, and a dependency upgrade converts again. Run the full suite
+(`-m pages`, about ten minutes) before merging. `bluejourney-directory` (2,640 pages) is
+whole-document in the full suite and adds about as much time as `maricopa-directory`.
 
 A conversion is published to the cache by renaming, so a concurrent run never reads a partial
 entry, and an existing entry is kept if another worktree published it first. A conversion

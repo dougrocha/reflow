@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import atexit
 import hashlib
-import importlib.metadata
 import json
 import os
 import shutil
@@ -31,6 +30,7 @@ import pikepdf
 import pypdfium2 as pdfium
 
 from reflow.ingest.ocr import make_runner
+from reflow.stagecache import tool_versions
 
 from checks import Assertion, Node, parse_html
 
@@ -173,22 +173,6 @@ def source_text(slug: str, page: int) -> str:
 _code_hash: str | None = None
 
 
-# The installed packages the conversion runs, so a dependency upgrade converts again.
-CONVERSION_PACKAGES = ("pypdfium2", "pikepdf", "pillow", "pdfplumber", "pdfminer.six", "jinja2",
-                       "ocrmypdf", "docling", "docling-core", "docling-parse", "docling-ibm-models",
-                       "torch", "transformers")
-
-
-def package_versions() -> str:
-    out = []
-    for name in CONVERSION_PACKAGES:
-        try:
-            out.append(f"{name}={importlib.metadata.version(name)}")
-        except importlib.metadata.PackageNotFoundError:
-            out.append(f"{name}=absent")
-    return ";".join(out)
-
-
 def code_hash() -> str:
     """Hash of every file under src/reflow (code, rendering templates and viewer assets),
     computed once per process. Bytecode caches are skipped: they change on every run."""
@@ -323,7 +307,7 @@ class Corpus:
 
     def _key(self, slug: str) -> str:
         h = hashlib.sha256(code_hash().encode())
-        h.update(package_versions().encode())
+        h.update(tool_versions().encode())
         h.update(source(slug).read_bytes())
         h.update(b"ocr" if make_runner("auto") is not None else b"no-ocr")
         if pages := self._pages.get(slug):
