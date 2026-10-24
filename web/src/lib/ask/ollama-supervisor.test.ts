@@ -1,11 +1,17 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createProvider, ProviderUnavailable } from "./providers";
 import {
+  globalSupervisorState,
+  installShutdownHooks,
+  listensOn,
+  MAX_SPAWNS,
   ollamaOnDemand,
   ollamaSupervisorFor,
   OllamaSupervisor,
+  SHUTDOWN_WAIT_MS,
   STARTUP_MS,
   type OllamaChild,
+  type ProcessLike,
   type SupervisorIo,
   type SupervisorState,
 } from "./ollama-supervisor";
@@ -30,6 +36,7 @@ class FakeChild implements OllamaChild {
   }
   ignoreTerm = false;
   dead = false;
+  alive() { return !this.dead; }
   die(code: number | null, signal: string | null) {
     if (this.dead) return;
     this.dead = true;
@@ -44,7 +51,19 @@ class FakeChild implements OllamaChild {
   onExit(cb: (code: number | null, signal: string | null) => void) { this.exits.push(cb); }
 }
 
-function rig(o: { external?: boolean; hasBinary?: boolean; bootMs?: number | null } = {}) {
+/** A stand-in for `process`: records kills, holds listeners. */
+class FakeProcess implements ProcessLike {
+  readonly pid = 4242;
+  kills: [number, string][] = [];
+  private listeners = new Map<string, (() => void)[]>();
+  on(event: string, cb: () => void) { this.listeners.set(event, [...(this.listeners.get(event) ?? []), cb]); }
+  off(event: string, cb: () => void) { this.listeners.set(event, (this.listeners.get(event) ?? []).filter((l) => l !== cb)); }
+  listenerCount(event: string) { return (this.listeners.get(event) ?? []).length; }
+  kill(pid: number, signal: string) { this.kills.push([pid, signal]); }
+  emit(event: string) { for (const cb of [...(this.listeners.get(event) ?? [])]) cb(); }
+}
+
+function rig(o: { external?: boolean; hasBinary?: boolean; bootMs?: number | null; squat?: number[] } = {}) {
   let now = 0;
   let nextPort = 41000;
   let nextPid = 100;
@@ -53,7 +72,9 @@ function rig(o: { external?: boolean; hasBinary?: boolean; bootMs?: number | nul
   const up = new Set<string>(o.external ? [DEFAULT_HOST] : []);
   const children: FakeChild[] = [];
   const probes: string[] = [];
-  const shutdown: (() => void)[] = [];
+  const proc = new FakeProcess();
+  /** "127.0.0.1:port" of every child that holds its socket. */
+  const listening = new Set<string>();
   const log: string[] = [];
   const io: SupervisorIo = {
     fetch: (async (url: string) => {
@@ -63,14 +84,40 @@ function rig(o: { external?: boolean; hasBinary?: boolean; bootMs?: number | nul
       return new Response("{}", { status: 200 });
     }) as unknown as typeof fetch,
     spawn: (bind) => {
-      const child = new FakeChild(bind, nextPid++, (c) => up.delete(`http://${c.bind}`));
+      const port = Number(bind.split(":")[1]);
+      // Someone else took the port between freePort() and the child's bind: it answers, the child cannot bind.
+      const squatted = (o.squat ?? []).includes(port);
+      const child = new FakeChild(bind, nextPid++, (c) => {
+        listening.delete(c.bind);
+        if (!squatted) up.delete(`http://${c.bind}`);
+      });
       children.push(child);
-      if (o.bootMs !== null && o.bootMs !== undefined) {
-        timers.push({ at: now + o.bootMs, live: true, fn: () => { if (!child.dead) up.add(`http://${bind}`); } });
+      if (squatted) {
+        up.add(`http://${bind}`);
+        timers.push({
+          at: now + 50,
+          live: true,
+          fn: () => {
+            child.say(`listen tcp ${bind}: bind: address already in use\n`);
+            child.die(1, null);
+          },
+        });
+      } else if (o.bootMs !== null && o.bootMs !== undefined) {
+        timers.push({
+          at: now + o.bootMs,
+          live: true,
+          fn: () => {
+            if (child.dead) return;
+            up.add(`http://${bind}`);
+            listening.add(bind);
+          },
+        });
       }
       return child;
     },
     freePort: async () => nextPort++,
+    listening: (_pid, port) => listening.has(`127.0.0.1:${port}`),
+    waitSync: () => {},
     onPath: () => o.hasBinary ?? true,
     now: () => now,
     sleep: (ms) => new Promise((resolve) => timers.push({ at: now + ms, live: true, fn: resolve })),
@@ -79,7 +126,7 @@ function rig(o: { external?: boolean; hasBinary?: boolean; bootMs?: number | nul
       timers.push(t);
       return { cancel: () => void (t.live = false) };
     },
-    onShutdown: (cb) => void shutdown.push(cb),
+    onShutdown: (hooks) => installShutdownHooks(proc, hooks),
   };
   const flush = () => new Promise<void>((r) => setImmediate(r));
   /** Moves the fake clock forward, running every timer that falls due, in order. */
@@ -97,10 +144,10 @@ function rig(o: { external?: boolean; hasBinary?: boolean; bootMs?: number | nul
     now = target;
     await flush();
   }
-  const state: SupervisorState = { active: 0, hooked: false };
+  const state: SupervisorState = { owned: [], active: 0, hooked: false };
   const make = (idleMs?: number) =>
     new OllamaSupervisor({ io, log: (l) => log.push(l), defaultHost: DEFAULT_HOST, idleMs, state });
-  return { io, up, children, probes, shutdown, log, advance, state, make };
+  return { io, up, children, probes, proc, log, advance, state, make, opts: o };
 }
 
 /** Runs the call, advancing the clock until it settles (a cold start waits on the fake clock). */
@@ -260,12 +307,7 @@ describe("OllamaSupervisor", () => {
     await settle(r, s.use(live(), async () => 0), STARTUP_MS + 5_000);
     expect(r.children).toHaveLength(1);
     // Now the server comes up in time.
-    const spawn = r.io.spawn;
-    r.io.spawn = (bind) => {
-      const c = spawn(bind);
-      r.up.add(`http://${bind}`);
-      return c;
-    };
+    r.opts.bootMs = 300;
     expect(await settle(r, hostOf(s))).toEqual({ status: "fulfilled", value: "http://127.0.0.1:41001" });
     expect(r.children).toHaveLength(2);
   });
@@ -362,17 +404,6 @@ describe("OllamaSupervisor", () => {
     expect(r.children[0].signals).toEqual(["SIGTERM"]);
     await r.advance(5_000);
     expect(r.children[0].signals).toEqual(["SIGTERM", "SIGKILL"]);
-  });
-
-  test("the shutdown hook is installed once and stops the child", async () => {
-    const r = rig({ bootMs: 500 });
-    const s = r.make();
-    await settle(r, hostOf(s));
-    r.children[0].die(null, "SIGTERM");
-    await settle(r, hostOf(s));
-    expect(r.shutdown).toHaveLength(1);
-    r.shutdown[0]();
-    expect(r.children[1].signals).toEqual(["SIGTERM"]);
   });
 
   test("a caller that goes away gets the abort reason; the start carries on for the others", async () => {
@@ -487,7 +518,7 @@ describe("started at boot (begin)", () => {
     expect(r.log.join("\n")).toContain("could not start Ollama");
     expect(r.log.join("\n")).toContain("not on PATH");
     r.io.onPath = () => true;
-    r.io.spawn = ((spawn) => (bind: string) => (r.up.add(`http://${bind}`), spawn(bind)))(r.io.spawn);
+    r.opts.bootMs = 300;
     expect(await settle(r, hostOf(forEnv(r, {})))).toEqual({ status: "fulfilled", value: "http://127.0.0.1:41000" });
   });
 
@@ -545,5 +576,268 @@ describe("started at boot (begin)", () => {
     expect(env({ NODE_ENV: "development", REFLOW_ASK_OLLAMA: "off" })).toBeNull();
     expect(env({ NODE_ENV: "development", OLLAMA_HOST: "127.0.0.1:11969" })).toBeNull();
     expect(r.children).toHaveLength(0);
+  });
+});
+
+describe("the start result is plain data", () => {
+  test("a failed start is told to every caller as a plain object, not as an Error of this module's class", async () => {
+    const r = rig({ bootMs: null });
+    const s = r.make();
+    const joined = s.use(live(), async () => "never").catch((e) => e);
+    await r.advance(10);
+    const shared = r.state.starting!;
+    await r.advance(STARTUP_MS + 1_000);
+    const told = await shared;
+    expect(told).not.toBeInstanceOf(Error);
+    expect(Object.getPrototypeOf(told)).toBe(Object.prototype);
+    expect(told.ok).toBe(false);
+    expect(told).toEqual({ ok: false, reason: expect.stringContaining("did not answer"), operatorMessage: expect.stringContaining("Could not start Ollama") });
+    // A caller turns it into its own ProviderUnavailable.
+    const err = await joined;
+    expect(err).toBeInstanceOf(ProviderUnavailable);
+    expect(err.why).toBe("model-offline");
+  });
+
+  test("a question that joins a boot start which fails is model-offline", async () => {
+    const r = rig({ bootMs: null });
+    const boot = r.make();
+    boot.begin();
+    await r.advance(100);
+    const asked = await settle(r, r.make().use(live(), async () => "never"), STARTUP_MS + 1_000);
+    expect(asked.status).toBe("rejected");
+    expect(((asked as PromiseRejectedResult).reason as ProviderUnavailable).why).toBe("model-offline");
+  });
+
+  test("an unexpected failure while starting (no free port) is model-offline too, and never throws out of begin()", async () => {
+    const r = rig();
+    r.io.freePort = async () => {
+      throw new Error("no free port");
+    };
+    const s = r.make();
+    s.begin();
+    await r.advance(10);
+    expect(r.log.join("\n")).toContain("no free port");
+    const err = await s.use(live(), async () => 0).catch((e) => e);
+    expect(err).toBeInstanceOf(ProviderUnavailable);
+  });
+});
+
+describe("a port taken before the child binds it", () => {
+  test("the answer of another service on that port is not taken for the child; a new port is tried", async () => {
+    const r = rig({ bootMs: 500, squat: [41000] });
+    const s = r.make();
+    const out = await settle(r, hostOf(s));
+    expect(out).toEqual({ status: "fulfilled", value: "http://127.0.0.1:41001" });
+    expect(r.children.map((c) => c.bind)).toEqual(["127.0.0.1:41000", "127.0.0.1:41001"]);
+    // Nothing was ever asked of the squatter after it answered the first probe's turn.
+    expect(r.log.join("\n")).toContain("trying another port (1/");
+    expect(r.state.child).toBe(r.state.owned[0]);
+    expect(r.state.owned).toHaveLength(1);
+  });
+
+  test("the call never runs against the other service, even while it answers", async () => {
+    const r = rig({ bootMs: 500, squat: [41000] });
+    const hosts: string[] = [];
+    await settle(r, r.make().use(live(), async (h) => hosts.push(h)));
+    expect(hosts).toEqual(["http://127.0.0.1:41001"]);
+  });
+
+  test("when every port is taken it gives up after MAX_SPAWNS and is model-offline", async () => {
+    const r = rig({ squat: [41000, 41001, 41002, 41003] });
+    const out = await settle(r, hostOf(r.make()));
+    expect(out.status).toBe("rejected");
+    expect(((out as PromiseRejectedResult).reason as ProviderUnavailable).why).toBe("model-offline");
+    expect(r.children).toHaveLength(MAX_SPAWNS);
+    expect(r.state.owned).toHaveLength(0);
+  });
+
+  test("a child that exits for another reason is not retried", async () => {
+    const r = rig({ bootMs: null });
+    const p = r.make().use(live(), async () => 0);
+    await r.advance(200);
+    r.children[0].say("panic: something else\n");
+    r.children[0].die(2, null);
+    const out = await settle(r, p, 2_000);
+    expect(out.status).toBe("rejected");
+    expect(r.children).toHaveLength(1);
+  });
+
+  test("the retries share the one startup budget", async () => {
+    const r = rig({ bootMs: null });
+    const p = r.make().use(live(), async () => 0);
+    await r.advance(15_000);
+    r.children[0].say("bind: address already in use\n");
+    r.children[0].die(1, null);
+    const out = await settle(r, p, STARTUP_MS);
+    expect(out.status).toBe("rejected");
+    // The second child had only what was left of the 20 s.
+    expect(r.children).toHaveLength(2);
+    expect(r.children[1].signals).toEqual(["SIGTERM"]);
+  });
+
+  test("a child that does not hold the port is not ready however well the port answers", async () => {
+    const r = rig({ bootMs: null });
+    r.up.add("http://127.0.0.1:41000"); // an unrelated service on the port the child was given
+    const out = await settle(r, hostOf(r.make()), STARTUP_MS + 1_000);
+    expect(out.status).toBe("rejected");
+    expect(((out as PromiseRejectedResult).reason as ProviderUnavailable).why).toBe("model-offline");
+    expect(r.children[0].signals).toEqual(["SIGTERM"]);
+  });
+});
+
+describe("listensOn", () => {
+  const table = [
+    "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode",
+    "   0: 0100007F:B2D5 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 12345 1 0000000000000000 100 0 0 10 0",
+    "   1: 0100007F:B2D5 0100007F:9999 01 00000000:00000000 00:00000000 00000000  1000        0 777 1 0000000000000000 100 0 0 10 0",
+    "   2: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 555 1 0000000000000000 100 0 0 10 0",
+  ].join("\n");
+  test("is true for a LISTEN socket on the port whose inode the process holds", () => {
+    expect(listensOn(table, 0xb2d5, new Set(["12345"]))).toBe(true);
+    expect(listensOn(table, 8080, new Set(["555"]))).toBe(true);
+  });
+  test("is false for another process's socket on that port, a connected socket, or another port", () => {
+    expect(listensOn(table, 0xb2d5, new Set(["999"]))).toBe(false);
+    expect(listensOn(table, 0xb2d5, new Set(["777"]))).toBe(false);
+    expect(listensOn(table, 8080, new Set(["12345"]))).toBe(false);
+    expect(listensOn("", 80, new Set(["1"]))).toBe(false);
+  });
+});
+
+describe("shutdown, through the real hook installation", () => {
+  test("the hooks are installed once, on exit, SIGINT and SIGTERM", async () => {
+    const r = rig({ bootMs: 300 });
+    const s = r.make();
+    await settle(r, hostOf(s));
+    r.children[0].die(null, "SIGTERM");
+    await settle(r, hostOf(s));
+    expect(r.proc.listenerCount("exit")).toBe(1);
+    expect(r.proc.listenerCount("SIGINT")).toBe(1);
+    expect(r.proc.listenerCount("SIGTERM")).toBe(1);
+  });
+
+  test("SIGTERM stops every owned child at once; one that ignores it is SIGKILLed after SHUTDOWN_WAIT_MS", async () => {
+    const r = rig({ bootMs: 300 });
+    await settle(r, hostOf(r.make()));
+    r.children[0].ignoreTerm = true;
+    r.proc.emit("SIGTERM");
+    expect(r.children[0].signals).toEqual(["SIGTERM"]);
+    await r.advance(SHUTDOWN_WAIT_MS - 100);
+    expect(r.children[0].signals).toEqual(["SIGTERM"]);
+    expect(r.proc.kills).toEqual([]);
+    await r.advance(200);
+    expect(r.children[0].signals).toEqual(["SIGTERM", "SIGKILL"]);
+    expect(r.children[0].dead).toBe(true);
+  });
+
+  test("a cooperative child is not SIGKILLed, and the signal is raised again once it has gone if ours was the only listener", async () => {
+    const r = rig({ bootMs: 300 });
+    await settle(r, hostOf(r.make()));
+    r.proc.emit("SIGINT");
+    await r.advance(100);
+    expect(r.children[0].signals).toEqual(["SIGTERM"]);
+    expect(r.proc.kills).toEqual([[4242, "SIGINT"]]);
+  });
+
+  test("with another listener on the signal (Next's), it is not raised again", async () => {
+    const r = rig({ bootMs: 300 });
+    await settle(r, hostOf(r.make()));
+    r.proc.on("SIGTERM", () => {});
+    r.proc.emit("SIGTERM");
+    await r.advance(100);
+    expect(r.proc.kills).toEqual([]);
+  });
+
+  test("a child still being stopped after a failed start is still owned, and `exit` SIGKILLs it", async () => {
+    const r = rig({ bootMs: null });
+    const p = r.make().use(live(), async () => "never");
+    await r.advance(100);
+    r.children[0].ignoreTerm = true;
+    const out = await settle(r, p, STARTUP_MS + 1_000);
+    expect(out.status).toBe("rejected");
+    expect(r.children[0].signals).toEqual(["SIGTERM"]);
+    expect(r.state.child).toBeUndefined();
+    expect(r.state.owned).toHaveLength(1);
+    // Next exits during the 5 s grace.
+    r.proc.emit("exit");
+    expect(r.children[0].signals).toEqual(["SIGTERM", "SIGKILL"]);
+    expect(r.children[0].dead).toBe(true);
+  });
+
+  test("a bare `exit` SIGKILLs a child that ignores SIGTERM, synchronously, and leaves a cooperative one with its SIGTERM", async () => {
+    const r = rig({ bootMs: 300 });
+    const s = r.make();
+    await settle(r, hostOf(s));
+    r.children[0].ignoreTerm = true;
+    r.proc.emit("exit");
+    expect(r.children[0].signals).toEqual(["SIGTERM", "SIGKILL"]);
+
+    const polite = rig({ bootMs: 300 });
+    await settle(polite, hostOf(polite.make()));
+    polite.proc.emit("exit");
+    expect(polite.children[0].signals).toEqual(["SIGTERM"]);
+  });
+
+  test("a child that exited on its own is not signalled again at exit", async () => {
+    const r = rig({ bootMs: 300 });
+    await settle(r, hostOf(r.make()));
+    r.children[0].die(1, null);
+    r.proc.emit("exit");
+    expect(r.children[0].signals).toEqual([]);
+    expect(r.state.owned).toHaveLength(0);
+  });
+
+  test("an idle-stopped child that ignores SIGTERM is still reached by exit", async () => {
+    const r = rig({ bootMs: 300 });
+    const s = r.make(MIN);
+    await settle(r, hostOf(s));
+    r.children[0].ignoreTerm = true;
+    await r.advance(MIN + 1_000);
+    expect(r.children[0].signals).toEqual(["SIGTERM"]);
+    r.proc.emit("exit");
+    expect(r.children[0].signals).toEqual(["SIGTERM", "SIGKILL"]);
+  });
+});
+
+describe("a reload, through globalSupervisorState()", () => {
+  const KEY = Symbol.for("reflow.ask.ollama-supervisor");
+  const wipe = () => delete (globalThis as unknown as Record<symbol, unknown>)[KEY];
+  beforeEach(wipe);
+  afterEach(wipe);
+  const fresh = (r: ReturnType<typeof rig>, env: Record<string, string> = {}) =>
+    ollamaSupervisorFor(OLLAMA, { NODE_ENV: "development", ...env }, (l) => r.log.push(l), r.io)!;
+
+  test("the state is one object per process, however many times the module asks", () => {
+    expect(globalSupervisorState()).toBe(globalSupervisorState());
+  });
+
+  test("a supervisor made after a reload finds the child the first one started", async () => {
+    const r = rig({ bootMs: 300 });
+    await settle(r, hostOf(fresh(r)));
+    expect(globalSupervisorState().child).toBeDefined();
+    const reloaded = fresh(r);
+    expect(await hostOf(reloaded)).toBe("http://127.0.0.1:41000");
+    expect(r.children).toHaveLength(1);
+  });
+
+  test("a supervisor made during a cold start joins it", async () => {
+    const r = rig({ bootMs: 2_000 });
+    const a = hostOf(fresh(r));
+    await r.advance(100);
+    const b = hostOf(fresh(r));
+    expect(await settle(r, Promise.all([a, b]))).toEqual({
+      status: "fulfilled",
+      value: ["http://127.0.0.1:41000", "http://127.0.0.1:41000"],
+    });
+    expect(r.children).toHaveLength(1);
+  });
+
+  test("the shutdown hook installed by the first generation stops a child the second one uses", async () => {
+    const r = rig({ bootMs: 300 });
+    await settle(r, hostOf(fresh(r)));
+    await hostOf(fresh(r));
+    expect(r.proc.listenerCount("exit")).toBe(1);
+    r.proc.emit("exit");
+    expect(r.children[0].signals).toEqual(["SIGTERM"]);
   });
 });
