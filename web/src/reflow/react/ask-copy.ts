@@ -2,11 +2,12 @@
 
 import type { AskResult } from "@/lib/ask-contract";
 
-/** Fixed announcements: on submit, once after 8 s of waiting, and on Clear. */
-export const ASK_SAYS: { asking: string; stillWorking: string; cleared: string } = {
+/** Fixed announcements: on submit, once after 8 s of waiting, on Clear and on cancelling a question. */
+export const ASK_SAYS: { asking: string; stillWorking: string; cleared: string; cancelled: string } = {
   asking: "Searching the document for an answer…",
   stillWorking: "Still working. The model may be starting up.",
   cleared: "Answer cleared.",
+  cancelled: "Question cancelled.",
 };
 
 /** The innermost part of a heading trail ("3. A > 3.1. B" gives "3.1. B"). */
