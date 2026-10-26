@@ -1,7 +1,7 @@
 {
   "doc": "az-remittance-advice-scan",
   "page": 1,
-  "description": "Scanned redacted remittance advice. Recover legible text; the source line items require a table, not invented numeric prose.",
+  "description": "Scanned redacted remittance advice. Recover legible text; the source line items require a table (five rows of twelve columns: three line items, a header and the claim totals), not invented numeric prose.",
   "assertions": [
     {
       "xfail_without_ocr": "This page has no text layer; it requires OCR.",
@@ -19,14 +19,21 @@
     {
       "xfail": "OCR does not reconstruct the ruled line-item table and corrupts its numeric values.",
       "table": {
-        "rows": 4,
-        "cols": 14,
+        "rows": 5,
+        "cols": 12,
         "cells": [
-          "268.00",
-          "136.14",
-          "131.86",
-          "105.49",
-          "26.37"
+          "J0702",
+          "20553",
+          "76942",
+          "168.00",
+          "R1"
+        ],
+        "cell_contains": [
+          {"row": {"col": 0, "text": "Claim Totals:"}, "cols": [3], "text": "268.00"},
+          {"row": {"col": 0, "text": "Claim Totals:"}, "cols": [5], "text": "136.14"},
+          {"row": {"col": 0, "text": "Claim Totals:"}, "cols": [6], "text": "131.86"},
+          {"row": {"col": 0, "text": "Claim Totals:"}, "cols": [7], "text": "105.49"},
+          {"row": {"col": 0, "text": "Claim Totals:"}, "cols": [10], "text": "26.37"}
         ]
       }
     },
