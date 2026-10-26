@@ -141,7 +141,7 @@ def script_language(script: str | None, texts: Iterable[str]) -> str | None:
         for ch in text:
             if variant := _HAN_VARIANT.get(ch):
                 variants[variant] += 1
-            elif kind := script_of(ch):
+            if kind := script_of(ch):
                 letters[kind] += 1
     if letters["kana"] >= 0.1 * (letters["han"] + letters["kana"]) and letters["kana"] >= 3:
         return "ja"

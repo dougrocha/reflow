@@ -361,3 +361,9 @@ def test_a_few_foreign_words_do_not_override_the_lang():
     # Mostly English with one Chinese heading: the English /Lang stands.
     doc = doc_with([Node(Role.P, page=1, text=ENGLISH), Node(Role.H2, page=1, text="醫療費用")])
     assert (resolve_language(doc).tag, resolve_language(doc).issue) == ("en-US", None)
+
+
+def test_variant_han_letters_count_toward_the_kana_share():
+    # Three kana in a long Chinese block do not make the block Japanese.
+    text = TRADITIONAL + "あいう"
+    assert document_language(doc_with([Node(Role.P, page=1, text=text)])) == ("zh-Hant", False)
