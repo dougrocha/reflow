@@ -53,6 +53,7 @@ function JobRow({ job, title, position }: { job: JobRecord; title: string; posit
             : job.state === "running" ? `Building${job.stage ? `: ${job.stage}` : ""}`
             : `${END[job.state]} ${formatAgo(when, builds.now)}${took ? `, took ${took}` : ""}`}
         </p>
+        {active && job.who === "cli" ? <p className="type-small text-muted-foreground">Cancel stops all documents in this command.</p> : null}
         {progress ? <BuildProgress label={`${title}: build progress`} {...progress} /> : null}
         {job.error ? <p className="type-small break-words text-destructive">{job.error}</p> : null}
       </div>
@@ -93,7 +94,7 @@ export function BuildsView({ titles }: { titles: Record<string, string> }) {
   const builds = useBuilds();
   if (!builds) return null;
   const { data, error } = builds;
-  if (!data) return <p className="type-small text-muted-foreground">Checking builds…</p>;
+  if (!data) return <p className="type-small text-muted-foreground">{error ? `${error} Retrying automatically…` : "Checking builds…"}</p>;
   const title = (slug: string) => titles[slug] ?? slug;
   return (
     <div className="flex flex-col gap-10">

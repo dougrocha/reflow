@@ -18,7 +18,8 @@ not in `SAMPLE_DOCS`.
 .builds/
   jobs/<id>.json        one file per job
   jobs/<id>.cancel      exists when a cancel was asked for (see Cancel)
-  claims/<slug>.json    the per-slug lock: {"job": "<id>"}
+  claims/<slug>.json    the document owner: {"job": "<id>"}
+  coordination.lock    a kernel flock shared by every server and CLI writer
 ```
 
 A job (`JobRecord`, `web/src/lib/builds/record.ts`):
@@ -33,6 +34,8 @@ A job (`JobRecord`, `web/src/lib/builds/record.ts`):
 | `enqueuedAt`, `startedAt`, `finishedAt` | epoch ms; null until they happen |
 | `error` | one line, for `failed` and `interrupted` |
 | `pid`, `pidStart` | the build process (`build-docs.ts`) and its start time from `/proc/<pid>/stat`, so a reused pid is not mistaken for it |
+| `runnerPid`, `runnerStart` | the dispatcher during the reservation before PID publication; cleared at handoff |
+| `childPid`, `childStart` | the current converter or audit worker, saved before that worker can execute |
 | `revalidatedAt` | when the web app expired the document's cached data after the job finished |
 
 **The queue order is not a separate file.** It is the queued jobs sorted by `enqueuedAt`, then `id`.
@@ -43,26 +46,31 @@ of its own; a sort of immutable fields cannot be corrupted or lost.
 target, so a reader sees the old file or the new one, never half of one. A file that fails to parse
 (an editor, a crashed older writer) is skipped, not fatal.
 
-Writers: the server writes `queued`, the `running` + pid hand-off and a fallback end state;
-`build-docs.ts` writes everything about its own run (stage, progress, `done`, `failed`). They never
-write the same job at the same time: the server's fallback runs only after the child has exited,
-and a cancel request is its own marker file, so it is never overwritten by a progress write.
+The server and CLI both write through `BuildStore`. Each decision that reads and changes shared
+state holds `coordination.lock`, using Linux `flock` through `scripts/build-process.py`.
+The helper holds the lock until its pipe closes. Server death closes the pipe and releases the
+lock without deleting a lock pathname or guessing whether a lease expired. The same lock covers
+claim replacement, recovery, progress updates, cancellation markers, and dispatch.
+Readers still see complete JSON files through atomic rename.
 
-History is kept to the newest 50 finished jobs; older files are deleted when a job is added.
+History keeps the newest 50 finished jobs after cache invalidation. A successful job awaiting
+invalidation is retained regardless of that limit. The 20 records displayed in Recent do not
+limit the pending invalidation work.
 
 ## One build of a slug at a time
 
-`claims/<slug>.json` is created with `open(path, "wx")` (`O_EXCL`), which is atomic on one
-machine, between processes. A job holds its slug's claim from the moment it is queued until it is
-finished. This is what makes every rule below true without another lock:
+`claims/<slug>.json` identifies the job that owns a document. Enqueue checks the existing owner
+and publishes the new claim before its job record, within one transaction. A crash in between
+leaves a stale claim without a runnable record. A losing enqueue publishes no job.
 
-- A second request for a slug that is queued or running (from the page, from the CLI, from an agent)
-  does not start anything: the UI returns the existing job (`created: false`); `docs:build` prints
-  "already queued/running as job <id>" and skips that slug.
-- A UI build and a CLI build of one document cannot overlap, because one of them did not get the claim.
-- A claim is **stale** when its job is gone, is finished, or is `running`/CLI-`queued` with a
-  process that is dead or no longer a build. The next claimant removes it and takes it. A UI job
-  that is `queued` has no process (it belongs to the queue), so its claim is never stale.
+A queued UI job retains its claim. A dispatched job also retains it while the build script or
+its recorded worker lives. A surviving converter therefore keeps exclusion after the script
+is killed. Recovery, takeover, and release use the same transaction, so recovery cannot unlink
+a replacement claim between its ownership check and removal.
+
+A second enqueue returns the existing owner with `created: false`. The runner checks the claim
+before dispatch. The script checks the claim, running state, PID, and start time before adoption.
+A duplicate or unclaimed child exits before it can launch a converter.
 
 ## The runner (in the Next server process)
 
@@ -72,11 +80,16 @@ otherwise each get their own). `src/instrumentation.ts` starts it when the serve
 run after a restart even if nobody opens the page.
 
 - **Concurrency**: `REFLOW_BUILDS_CONCURRENCY`, default 1. Whenever a job is added, one finishes, or the
-  runner starts, it fills the free slots from the front of the queue.
+  runner starts, it fills the free slots from the front of the queue. An unreferenced one-second
+  timer also recovers and pumps, so a surviving build can finish after a server restart without
+  needing a browser poll. Every server uses the same transaction to count running jobs and reserve
+  slots before spawn. Servers sharing a data root must use the same concurrency setting.
 - **Spawn**: `nice -n 19 bun scripts/build-docs.ts <slug>` in `web/`, with `REFLOW_BUILD_JOB=<id>` in
   the environment. `bun` is looked up on `PATH` (`REFLOW_BUILDS_BUN` overrides). The slug is
   validated against `SAMPLE_DOCS` before a job exists, and it is the only variable argument. The
-  runner stores the child's pid and start time in the record.
+  runner reserves the running state before spawn and stores the child's PID before releasing
+  the transaction. Adoption waits for that transaction. If the server dies before the PID is
+  saved, that child fails adoption and cannot execute a converter.
 - **`build-docs.ts` is the one place that does the build and writes progress**, for the page and
   for the CLI alike. Given `REFLOW_BUILD_JOB` it adopts that job; without it, it creates one `cli`
   job per slug it was asked for (state `queued` until `convert-many` starts that document) and
@@ -87,18 +100,27 @@ run after a restart even if nobody opens the page.
   at most about four a second per document, plus the first line of each stage and the one that reaches its total. The human lines
   (`start`/`ok`/`FAILED`, and the stage lines on stderr) are unchanged and still printed. `build-docs.ts` reads the lines,
   writes the job (throttled to about four writes a second), and does not print them.
-- **Restart recovery** (`recover()`, run when the runner starts and on every `GET /api/builds`): a job
-  that is `running` (or a CLI job still `queued`) whose process is dead, or whose pid is alive but is
-  not a build (checked in `/proc`: the start time must match, `build-docs.ts` must be in
-  its command line, and for a `ui` job `REFLOW_BUILD_JOB=<id>` in its environment) becomes
-  `interrupted` with its claim released. If its cancel marker exists it becomes `cancelled` instead.
-  A `ui` job still `queued` stays queued and is picked up.
-- **Cancel** (`POST /api/builds/<id>/cancel`): a `queued` job is cancelled at once. For a `running`
-  one the cancel marker is written, then the job's own pid and **its descendants** (found by
-  walking `/proc/*/stat` parent ids from that pid) get `SIGTERM`; whatever of those same
-  processes (same pid, same start time) is still alive 5 s later gets `SIGKILL`. Never a pattern,
-  never a process group, never a name match. A CLI job can be cancelled the same way (the script
-  forwards `SIGTERM` to its converter and marks its jobs `cancelled`).
+- **Worker handoff**: every converter and audit starts through a waiting Python wrapper.
+  The script persists the wrapper's PID and start time before sending its execution byte.
+  An unrecorded wrapper receives EOF when the script dies and exits without executing.
+  The wrapper uses `exec`, preserving its PID and start time for recovery.
+- **Restart recovery**: a running job whose script and recorded worker are gone becomes
+  `interrupted`, or `cancelled` when its cancel marker exists. A queued UI job stays queued.
+  A live recorded converter keeps the job active even after its script dies. Cancel can stop
+  that converter directly. A dead dispatcher with no published child becomes interrupted.
+- **Cancel**: the marker and queued cancellation decision run in the same transaction as
+  dispatch, closing the queued-to-running race. Termination waits outside the transaction,
+  allowing the script to finish its records. Claims remain while recorded workers are alive.
+  A CLI invocation shares one converter across its documents. Cancel marks and stops every
+  active document in that invocation, and the UI states that scope beside its Cancel buttons.
+- **Process termination**: the Linux helper opens pidfds and validates each saved PID and
+  `/proc` start time before signalling those handles. It freezes the discovered tree during
+  discovery, sends TERM and CONT, waits five seconds, then sends KILL to surviving handles.
+  It validates the root after the process-table scan and checks parent identities during the
+  walk. Signals through a pinned pidfd do not retarget a replacement PID. Persisted identity
+  still has the clock-tick resolution of `/proc` start times. This is not a guarantee against
+  arbitrary hostile process creation or daemonized descendants. Workers must stop work on
+  TERM rather than fork new background work. The helper waits for exit before returning.
 - **Retry** (`POST /api/builds/<id>/retry`): only for `failed`, `interrupted` or `cancelled`. It is
   an ordinary enqueue of the same slug, so it makes a new job (or returns the one already queued or
   running).
@@ -136,8 +158,8 @@ when the server starts).
 - On: the Rebuild button, the status cell and the Builds page exist.
 - Every request: `Sec-Fetch-Site`, when present, must be `same-origin` (a `GET` typed into the address
   bar sends `none`, which is allowed for `GET` only); `Origin`, when present, must have the host of
-  the request; a `POST` must be `application/json` with a body of at most 1,000 bytes read as it
-  streams in. A request with no `Sec-Fetch-Site` (curl, scripts) is accepted, as for the ask
+  the request; enqueue requires `application/json` with a body of at most 1,000 bytes read as it
+  streams in. Cancel and retry accept bodyless POSTs. A request with no `Sec-Fetch-Site` (curl, scripts) is accepted, as for the ask
   route: this is not authentication, so **do not set `REFLOW_BUILDS=1` on a server the public can
   reach.** It lets anyone who can reach the port spend the machine's CPU.
 - `slug` must be a string equal to a `SAMPLE_DOCS` slug. Nothing else from a request reaches the child.
@@ -166,7 +188,13 @@ The cached readers in `src/lib/docs-data.ts` (`"use cache"`) are tagged `doc:<sl
 `revalidatedAt`. This happens in a request, not in the runner, because `revalidateTag` needs one; it
 also covers a CLI build that finished while the server was running. The page then calls
 `router.refresh()` when it sees a job finish, so the open document or list shows the new output
-without a reload. (A server restart also clears the cache, as before.)
+without a reload. All enabled site and workspace pages share one provider, including already
+converted documents. Refresh detection compares publication timestamps rather than the limited
+recent history or announcement age. Viewer and inspector keys include the document version,
+so their existing manifest and chunk state resets after a rebuild. The initial poll refreshes
+once after pending invalidations have been processed. Poll requests and focus timers are
+cancelled on unmount. A failed initial poll shows its error and automatic retry status.
+A server restart also clears the cache.
 
 ## Files of a document built after the server started
 
@@ -215,6 +243,13 @@ REFLOW_BUILDS_CONCURRENCY=2 ...      # two builds at once (default 1)
 bun run docs:build fw9               # shows up in the page as a "cli" job
 ```
 
+Build coordination requires Linux with pidfd support and `python3` version 3.9 or newer.
+Python performs only standard-library process and file-lock operations. The Python converter
+uses the main checkout's venv in a worktree, with the current checkout on `PYTHONPATH`.
+Samples absent from a worktree are read from the main checkout. The build directory is trusted
+local storage on one host. It must not be writable by untrusted users or shared across machines.
+Do not delete or replace `coordination.lock` while writers are active.
+
 Limits worth knowing:
 
 
@@ -223,7 +258,13 @@ Limits worth knowing:
 - A page that was open when a build finished is refreshed by the poll (`router.refresh()`), but only
   while that page's poll runs: a hidden tab updates when it is shown again.
 
-## Verified
+## Verification before the October 26 fixes
+
+The results below describe earlier commits. The October 26 race and process checks are
+`web/src/lib/builds/races.test.ts`, `web/src/lib/builds/process.integration.test.ts`, and
+`tests/test_build_process.py`. Run them with `cd web && bun test src/lib/builds` and
+`/home/doug/dev/work/reflow/.venv/bin/python -m pytest -o pythonpath=src -q tests/test_build_process.py`
+from the repository root for the Python check.
 
 Checks: `cd web && bun test src` (336 tests, 0 failing, of which 96 are new: record, claim,
 queue, runner, restart recovery, cancel, the gate, the routes, the wording; the process helper tests

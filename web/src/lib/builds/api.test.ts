@@ -208,3 +208,18 @@ describe("the routes", () => {
     expect((await idCall(RETRY, "retry", "0000000aa-deadbeef")).status).toBe(404);
   });
 });
+
+test("invalidates every completion beyond history and display limits before pruning", async () => {
+  const ids: string[] = [];
+  for (let i = 0; i < 55; i++) {
+    const { job } = await store.enqueue(`document-${i}`, "cli");
+    await store.finish(job.id, "done");
+    ids.push(job.id);
+  }
+  const body = await (await get()).json();
+  expect(body.recent).toHaveLength(20);
+  expect(revalidated).toEqual(Array.from({ length: 55 }, (_, i) => `document-${i}`));
+  for (const id of ids) expect((await store.get(id))?.revalidatedAt).not.toBeNull();
+  await get();
+  expect(revalidated).toHaveLength(55);
+}, 30_000);

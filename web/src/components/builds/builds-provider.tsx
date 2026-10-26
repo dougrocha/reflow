@@ -47,6 +47,11 @@ async function post(path: string, body?: unknown): Promise<{ job?: { id: string 
 }
 
 export function BuildsProvider({ children }: { children: ReactNode }) {
+  const parent = useBuilds();
+  return parent ? children : <BuildsState>{children}</BuildsState>;
+}
+
+function BuildsState({ children }: { children: ReactNode }) {
   const router = useRouter();
   const [data, setData] = useState<BuildsData | null>(null);
   const [now, setNow] = useState(0);
@@ -57,33 +62,41 @@ export function BuildsProvider({ children }: { children: ReactNode }) {
   const seen = useRef(new Map<string, string>());
   const first = useRef(true);
   const active = useRef(0);
+  const built = useRef<BuildsData["built"] | null>(null);
+  const mounted = useRef(true);
+  const focusTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const wake = useRef<() => void>(() => {});
 
-  const poll = useCallback(async () => {
+  const poll = useCallback(async (signal: AbortSignal) => {
     try {
-      const res = await fetch("/api/builds", { cache: "no-store" });
+      const res = await fetch("/api/builds", { cache: "no-store", signal });
       if (!res.ok) throw new Error(String(res.status));
       const next: BuildsData = await res.json();
+      if (signal.aborted || !mounted.current) return;
       const said = announcements(seen.current, next, first.current);
       // A build that just finished: its document's data was expired by this very response, so
       // refresh the page's own data (the list, the document) to show the new output.
-      const finished = !first.current && said.some((s) => s.endsWith(": built."));
+      const finished = built.current !== null && Object.entries(next.built).some(([slug, time]) => time !== built.current?.[slug]);
+      const initialInvalidation = first.current;
+      built.current = next.built;
       first.current = false;
       active.current = next.active.length;
       setData(next);
       setNow(Date.now());
       setError(null);
       if (said.length) setMessage(said.slice(0, 3).join(" "));
-      if (finished) {
+      if (finished || initialInvalidation) {
         router.refresh();
         // If the notice the reader was on is gone, keep focus on the page, not on nothing.
-        setTimeout(() => {
+        clearTimeout(focusTimer.current);
+        focusTimer.current = setTimeout(() => {
           if (document.activeElement === document.body || document.activeElement === null) {
             document.getElementById("main")?.focus({ preventScroll: true });
           }
         }, 800);
       }
     } catch {
+      if (signal.aborted || !mounted.current) return;
       setError("Could not reach the server to check the builds.");
     }
   }, [router]);
@@ -91,9 +104,13 @@ export function BuildsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
+    mounted.current = true;
+    let controller: AbortController | undefined;
     const tick = async () => {
       clearTimeout(timer);
-      if (!document.hidden) await poll();
+      controller?.abort();
+      controller = new AbortController();
+      if (!document.hidden) await poll(controller.signal);
       if (!stopped) timer = setTimeout(tick, active.current > 0 ? FAST_MS : IDLE_MS);
     };
     wake.current = () => void tick();
@@ -104,6 +121,9 @@ export function BuildsProvider({ children }: { children: ReactNode }) {
     void tick();
     return () => {
       stopped = true;
+      mounted.current = false;
+      controller?.abort();
+      clearTimeout(focusTimer.current);
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };

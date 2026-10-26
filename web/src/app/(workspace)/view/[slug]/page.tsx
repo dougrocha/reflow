@@ -6,7 +6,7 @@ import { WorkspaceSkeleton } from "@/components/app/workspace-skeleton";
 import { NotConvertedNotice } from "@/components/app/not-converted";
 import { SAMPLE_DOCS, docBase, pdfHref } from "@/docs";
 import { askReady } from "@/lib/ask";
-import { pageCount } from "@/lib/docs-data";
+import { pageCount, pageImages } from "@/lib/docs-data";
 import { parsePage } from "@/lib/pages";
 import { inspectUrl, viewerUrl } from "@/lib/review";
 
@@ -52,7 +52,7 @@ async function Viewer({ params, searchParams }: {
   }
 
   return (
-    <ViewerWithInspect slug={slug} title={doc.title} base={docBase(doc)} initialPage={parsePage(page) ?? undefined}
+    <ViewerWithInspect key={(await pageImages(slug)).version ?? "unversioned"} slug={slug} title={doc.title} base={docBase(doc)} initialPage={parsePage(page) ?? undefined}
                       askReady={await askReady(slug)} />
   );
 }

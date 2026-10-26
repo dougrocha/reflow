@@ -129,6 +129,7 @@ async function Inspector({
 
   return (
     <InspectorWorkspace
+      key={images.version ?? "unversioned"}
       slug={slug}
       title={doc.title}
       base={docBase(doc)}

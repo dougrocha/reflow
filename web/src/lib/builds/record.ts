@@ -28,6 +28,14 @@ export type JobRecord = {
   /** The build process (scripts/build-docs.ts) and its start time from /proc, or null. */
   pid: number | null;
   pidStart: number | null;
+  /** The server process that dispatched a page job (set when the job is taken off the queue, before
+   *  the build process exists), so a job whose dispatcher died is not mistaken for a live one. */
+  runnerPid: number | null;
+  runnerStart: number | null;
+  /** The converter the build script started (`reflow convert-many`): when the script is killed alone
+   *  it can outlive it, and the slug stays taken while it runs. */
+  childPid: number | null;
+  childStart: number | null;
   /** When the web app expired the document's cached data after this job finished. */
   revalidatedAt: number | null;
 };
@@ -51,7 +59,7 @@ export function newJob(slug: string, who: Who, now: number, fields: Partial<JobR
   return {
     id: newJobId(now), slug, who, state: "queued", stage: null, done: null, total: null,
     enqueuedAt: now, startedAt: null, finishedAt: null, error: null, pid: null, pidStart: null,
-    revalidatedAt: null, ...fields,
+    runnerPid: null, runnerStart: null, childPid: null, childStart: null, revalidatedAt: null, ...fields,
   };
 }
 
@@ -76,7 +84,8 @@ export function parseJob(raw: unknown): JobRecord | null {
     id: r.id, slug: r.slug, who: r.who, state: r.state as JobState,
     stage: str(r.stage), done: num(r.done), total: num(r.total), enqueuedAt,
     startedAt: num(r.startedAt), finishedAt: num(r.finishedAt), error: str(r.error),
-    pid: num(r.pid), pidStart: num(r.pidStart), revalidatedAt: num(r.revalidatedAt),
+    pid: num(r.pid), pidStart: num(r.pidStart), runnerPid: num(r.runnerPid), runnerStart: num(r.runnerStart),
+    childPid: num(r.childPid), childStart: num(r.childStart), revalidatedAt: num(r.revalidatedAt),
   };
 }
 
@@ -128,10 +137,15 @@ export async function removeJob(dir: string, id: string): Promise<void> {
   for (const file of [jobFile(dir, id), cancelFile(dir, id), logFile(dir, id)]) await rm(file, { force: true });
 }
 
-/** Ask for a job to be cancelled. A marker file of its own, so no progress write can overwrite it. */
+/** Ask for a job to be cancelled. A marker file of its own, so no progress write can overwrite it.
+ *  Created exclusively (`wx`): it never writes through a symlink that someone put in its place. */
 export async function markCancel(dir: string, id: string): Promise<void> {
   await mkdir(jobsDir(dir), { recursive: true });
-  await writeFile(cancelFile(dir, id), "");
+  try {
+    await writeFile(cancelFile(dir, id), "", { flag: "wx" });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+  }
 }
 
 export async function cancelRequested(dir: string, id: string): Promise<boolean> {
@@ -143,9 +157,12 @@ export async function cancelRequested(dir: string, id: string): Promise<boolean>
   }
 }
 
+/** A job that finished and whose document's cached data has not been expired yet: never pruned. */
+export const awaitsRevalidation = (job: JobRecord): boolean => job.state === "done" && job.revalidatedAt === null;
+
 /** Delete the files of jobs past the newest `keep` finished ones, and temp files a crash left. */
 export async function prune(dir: string, keep: number, now: number): Promise<void> {
-  const finished = (await listJobs(dir)).filter(isFinished);
+  const finished = (await listJobs(dir)).filter((j) => isFinished(j) && !awaitsRevalidation(j));
   for (const job of finished.slice(0, Math.max(0, finished.length - keep))) await removeJob(dir, job.id);
   let names: string[] = [];
   try {

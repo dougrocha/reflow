@@ -43,18 +43,18 @@ async function builtTimes(b: Builds): Promise<Record<string, number | null>> {
 
 export function listBuilds(req: Request): Promise<Response> {
   return guarded(req, async (_req, b) => {
-    await b.store.recover();
     await b.runner.pump();
-    const { active, recent } = await b.store.snapshot();
+
     // A job that finished while nobody was looking (a command-line build, or one the server missed)
     // has not had its document's cached reads expired yet. Done here because it needs a request.
-    for (const job of recent) {
+    for (const job of await b.store.pendingRevalidation()) {
       if (job.state === "done" && job.revalidatedAt === null) {
         await b.revalidate(job.slug);
         await b.store.markRevalidated(job.id);
         job.revalidatedAt = Date.now();
       }
     }
+    const { active, recent } = await b.store.snapshot();
     return json({ concurrency: b.runner.concurrency, active, recent, built: await builtTimes(b) });
   });
 }
