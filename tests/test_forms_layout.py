@@ -596,6 +596,14 @@ def test_a_box_glyph_read_out_of_order_does_not_give_its_label_to_the_next_box()
     assert _output_words(nodes) == sorted(_printed_words(" ".join(line.text for line in lines)))
 
 
+def test_a_scan_row_that_prints_each_label_before_its_box_is_not_cut_as_a_question():
+    # "Yes □ No □" on a scan: "Yes" is the first box's option, not a question before the boxes.
+    boxes, run = _run_with_boxes("Yes □ No □", [4, 9], detected=True, first=False)
+    nodes = _analysed(boxes, [run])
+    assert [n.text for n in nodes if n.role == Role.FIELD] == ["Yes", "No"]
+    assert _output_words(nodes) == ["No", "Yes"]
+
+
 def test_a_box_that_ends_the_run_belongs_to_the_next_option_whose_label_is_printed_apart():
     # "... last 63 days? . . . ■ Yes ■" then "No" on its own: the run's last box is No's.
     question = "(d) Have you lost coverage from another policy within the last 63 days?"

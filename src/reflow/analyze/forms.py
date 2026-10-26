@@ -144,6 +144,12 @@ def _trim_markers(after: list[str]) -> list[str]:
     return after
 
 
+def _labels_first(parts: list[str]) -> bool:
+    """A run that prints each label before its box ("Yes □ No □"): every text but the last has
+    words, and nothing follows the last box."""
+    return all(part.strip() for part in parts[:-1]) and not parts[-1].strip()
+
+
 def _row_order(widgets: list[Widget]) -> list[Widget]:
     """Read each row left to right despite small differences in control height."""
     pending = sorted(widgets, key=lambda w: (w.bbox[1], w.bbox[0], w.index))
@@ -172,7 +178,8 @@ def split_option_rows(page: PageContent, lines: Sequence[Line]) -> dict[int, lis
             continue
         row = [w for w in boxes if line.top - 3 <= (w.bbox[1] + w.bbox[3]) / 2 <= line.bottom + 3
                and line.x0 <= _centre(w.bbox)[0] <= line.x1]
-        if len(row) != len(parts) - 1:
+        # A scan's labels-first run ("Yes □ No □") starts with an option, not a question.
+        if len(row) != len(parts) - 1 or _labels_first(parts) and any(w.detected for w in row):
             continue
         edge = min(w.bbox[0] for w in row) - 2
         if not line.x0 < edge < line.x1:
@@ -283,7 +290,7 @@ class _Planner:
             if len(parts) <= 1:
                 continue
             # "□ Yes □ No" prints each label after its marker; a scan's "Yes □ No □" before it.
-            labels_first = all(part.strip() for part in parts[:-1]) and not parts[-1].strip()
+            labels_first = _labels_first(parts)
             trailing = 0
             if labels_first:
                 texts = parts[:-1]
