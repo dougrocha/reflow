@@ -627,8 +627,11 @@ Captions right: 1970 171/497 (none were found before; 169/494 after the review f
      `scan-fields-skipped` fact, so it is a warning in `review.json`, and the CLI points there instead
      of at a log that does not exist.
    - **Table-of-contents leaders.** A page number of "A-1", "3-4", "pp. 3-4" or "page 10" is a page
-     number (60 pt rule), and a dotted rule that follows a line of words and runs up to ink OCR did not
-     read (no OCR line starts between), as a number it missed, is a leader too.
+     number (60 pt rule). Under a heading of "Contents" or "Table of contents", a dotted rule that
+     follows a line of words and runs up to unread ink (no OCR line starts between) is a leader too.
+     Without that heading, unread ink could be a printed unit such as "kg", so the entry field stays.
+     A contents page with no recognized heading and no readable page numbers can still produce
+     false fields. The rules do not discard those fields on unread ink alone.
 
 Still open:
 

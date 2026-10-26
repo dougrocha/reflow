@@ -104,6 +104,7 @@ LEADER = re.compile(r"[.…·_\-–\s]+")
 # ("3-4") or a "p." / "page" before it.
 PAGE_NUMBER = re.compile(r"(?:pp?\.?\s*|page\s+)?(?:[a-z]{1,2}\s?[-–.]\s?)?\d{1,4}(?:\s?[-–]\s?\d{1,4})?"
                          r"|[ivxlcdm]{1,6}", re.I)
+CONTENTS_TITLE = re.compile(r"(?:table\s+of\s+)?contents", re.I)
 # What OCR reads the leader dots before a square as: dots, dashes, underscores and bullets.
 LEADER_TOKEN = re.compile(r"[.…·•_\-–]+")
 # What OCR reads an empty checkbox square as: a token made only of these.
@@ -953,10 +954,11 @@ def _leads_to(page: _Page, rule: _Rule, hi: float, boxes: Sequence[_Box]) -> boo
 
 
 def _unread_number(page: _Page, rule: _Rule, hi: float) -> bool:
-    """A dotted rule that follows a line of words and ends short of letters OCR did not read, with
-    no line of text starting in between, leads to a page number the OCR missed."""
+    """Under a recognized contents heading, unread ink after a leader may be a page number.
+    Without that context it may be a printed unit after a dotted entry field."""
     row = (rule.at - 10, rule.at + 3)
-    return (any(_worded(l) and rule.lo - 12 <= l.x1 <= rule.lo + 6 and l.top - 1 <= rule.at <= l.bottom + 1
+    return (any(l.bottom < rule.at and CONTENTS_TITLE.fullmatch(l.text.strip()) for l in page.lines)
+            and any(_worded(l) and rule.lo - 12 <= l.x1 <= rule.lo + 6 and l.top - 1 <= rule.at <= l.bottom + 1
                 for l in page.lines)
             and not any(hi - 2 <= l.x0 <= hi + LEADER_NUMBER and l.top - 1 <= rule.at <= l.bottom + 1
                         for l in page.lines)
