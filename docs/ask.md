@@ -85,6 +85,8 @@ Variables, all read on the server by `web/src/lib/ask/config.ts`:
 | --- | --- | --- |
 | `REFLOW_ASK_PROVIDER` | `ollama` | `ollama` or `anthropic` |
 | `REFLOW_ASK_MODEL` | `gemma4:e4b` / `claude-haiku-5-5` | model id for the chosen provider |
+| `REFLOW_ASK_OLLAMA` | unset | `auto` starts Ollama at server boot outside development; `off` never does (see below) |
+| `REFLOW_ASK_OLLAMA_IDLE_MINUTES` | unset | opt-in: stop the Ollama the app started after this many minutes with no question; unset means it runs until the server exits |
 | `OLLAMA_HOST` | `localhost:11434` | the same variable the Python assist reads, normalised the same way |
 | `ANTHROPIC_API_KEY` | none | required for `anthropic`; without it readers see "questions are not set up" |
 | `REFLOW_DATA_ROOT` | `web/.reflow` | where the converted documents are |
@@ -109,6 +111,65 @@ A document converted before this feature has no `passages.jsonl`, has no Ask ite
 route answers "not prepared for questions" until you convert it again. A document converted again
 while the server runs is picked up on the next question; a page loaded before that gets "reload
 the page to ask".
+
+### Development: Ollama starts with the server
+
+Under `next dev` (`NODE_ENV=development`), or with `REFLOW_ASK_OLLAMA=auto`, the `ollama` provider
+starts Ollama when the Next server boots, so it is already up when the first question comes and
+there is nothing to run beforehand (`web/src/instrumentation.ts` calls it from `register()`, and
+`web/src/lib/ask/ollama-supervisor.ts` does the work). Boot does not wait for Ollama. In production
+nothing changes: the operator runs Ollama, and a missing server is "not running right now" as
+above. `REFLOW_ASK_OLLAMA=off` turns it off everywhere. It never applies to the `anthropic`
+provider.
+
+- **Reuse first.** If `OLLAMA_HOST` is set, that server is used and nothing is ever started (the
+  e2e check relies on this). Otherwise, if `localhost:11434` answers `GET /api/version`, it is used,
+  and it is looked at again on each question. The boot log says which: `[ask] using Ollama at
+  <host>`.
+- **Start.** Only when nothing answers, it runs `nice -n 10 ollama serve` with
+  `OLLAMA_HOST=127.0.0.1:<a free port>`. The port is chosen by binding port 0 and letting go, so
+  something else could take it before Ollama binds it; the server is therefore not used until the
+  child itself holds a listening socket on that port (read from `/proc/<pid>/fd` and
+  `/proc/net/tcp`) *and* answers `GET /api/version`. The child binds IPv4, so `/proc/net/tcp6` is
+  never read, and a kernel with IPv6 disabled (no such file) starts it the same way. Automatic
+  startup requires Linux. Missing or unreadable ownership information is a setup failure; no probe
+  or question is sent to the candidate port. On other hosts, run `ollama serve` yourself or set
+  `OLLAMA_HOST`.
+  A child that dies because its port was taken is
+  replaced on a new port, up to 3 spawns, all within 20 s. The boot log says
+  `[ask] started Ollama pid N on 127.0.0.1:PORT`. A question that arrives before it answers waits for
+  the same start, so the reader sees today's states; "Still working. The model may be starting up."
+  comes after 8 s as usual.
+- **Failure.** If `ollama` is not on PATH, or the server exits or does not answer in 20 s, the log
+  has the reason and the last lines of Ollama's output, the child is stopped, and a question gets
+  "not running right now" (HTTP 503, `model-offline`). The failure is passed between the boot start
+  and the question as plain data, because Next builds `instrumentation.ts` and the route as separate
+  bundles, each with its own copy of the error classes. A child that dies later is not restarted at
+  once; the next question starts a new one.
+- **The model.** It is not pulled for you. A missing model is still "not running right now", and the
+  log says ``run `ollama pull <model>` ``.
+- **Lifetime.** The child runs as long as the dev server does. Set
+  `REFLOW_ASK_OLLAMA_IDLE_MINUTES` to stop it after that many minutes with no question reaching the
+  model; the next question starts it again. The state is kept on `globalThis`, so a reload of the
+  module after an edit reuses the running child.
+- **Ownership.** Each spawned server leads a session and process group of its own, which its model
+  runners inherit, so nothing the terminal sends reaches it. A small watchdog process owns that
+  group (`web/src/lib/ask/ollama-watchdog.ts`, `reflow-ollama-w` in `ps`): it starts the server,
+  tells the dev server its PID (the ownership check above uses that PID), and is the only thing
+  that signals the group. Only these owned groups are ever signalled. A preexisting server and its
+  models are never stopped.
+- **Shutdown.** The watchdog stays in the dev server's process group, which is the terminal's job.
+  It stops its group when the dev server asks (an idle stop, a failed start); when the dev server
+  ends, however it ends (its stdin is a pipe from the server, and it ends with it: `process.exit`,
+  a signal, the SIGKILL `next dev` sends 100 ms after Ctrl+C to a server too busy to stop, an OOM
+  kill); and when the terminal sends the job SIGINT (Ctrl+C), SIGQUIT (`Ctrl+\`) or SIGHUP (the
+  window closes). Stopping is SIGTERM to the group, then SIGKILL after 3 s if the server is still
+  running; when the server exits, whatever is left of its group gets SIGKILL. The group's number
+  is the server's PID, which cannot be reused before the watchdog reaps the server, and the
+  watchdog signals the group only until then (and once in the callback that reaps it, when only
+  members still in the group can receive it). The prompt can come back before the 3 s are over;
+  the watchdog finishes on its own. If the watchdog itself is SIGKILLed (`kill -9` to the whole
+  job), nothing stops the group: `kill -- -N`, with N from `started Ollama pid N`, does.
 
 ## Privacy
 
@@ -138,6 +199,7 @@ bun run ask:e2e                       # browser check against a fake Ollama: 10 
 bun run ask:eval                      # retrieval recall over 112 golden questions; fails under the floor
 bun run ask:eval -- --bench <slug>    # time, memory and size of loading one document's corpus
 bun run ask:eval -- --model           # the same questions through the real model (manual)
+bun run ask:ollama                    # the Ollama supervisor and watchdog with real processes, a real `next dev` and a real terminal (about 35 s)
 ```
 
 - `ask:e2e` starts `scripts/fake-ollama.ts` (a deterministic `/api/chat`) and the app. It drives
@@ -145,6 +207,20 @@ bun run ask:eval -- --model           # the same questions through the real mode
   shortcuts, a declined question, a made-up quote, the model off, a two-page answer, axe in both
   modes with forced colors and reduced motion, and the existing heading "Show on page"), plus a
   table passage. Screenshots go to `/tmp/reflow-ask-e2e/<time>` (`--out` changes it).
+- `ask:ollama` runs the supervisor and its watchdog against a fake `ollama` executable on PATH, with
+  real signals and sockets: a child that ignores SIGTERM gets SIGTERM and then SIGKILL after the
+  grace (on SIGTERM, `process.exit()` and SIGKILL of the server, and when it was already being
+  stopped), a cooperative child runs at nice 10 in a session of its own and leaves on SIGTERM, and
+  runner descendants that ignore SIGTERM cannot outlive their server. SIGHUP to the job stops the
+  group through the watchdog alone, while the server stays up. It checks port collisions with and
+  without `/proc`, and without `/proc/net/tcp6`, plus a pending boot failure through `next dev` that
+  returns 503 `model-offline`. On a real terminal (a pty running bash, where `next dev` is typed) it
+  closes the terminal, and presses Ctrl+C while the Next server's event loop is blocked past
+  `next dev`'s 100 ms deadline; Next, the server, its runner and the watchdog must all be gone.
+  A preload blocks Next's default Ollama probe before it opens a socket, so the checks can run
+  alongside an existing server on 11434. It needs `bun run docs:build resnet`, chooses an unused web
+  port (`--port` overrides it, never 3000), and stops only what it started, by PID. Run it at
+  normal niceness: it checks the child's nice value is exactly 10.
 - `ask:eval -- --model` needs a model running. It calls the same `ask()` the route calls, so the
   provider, model and prompt are the server's. With the `anthropic` provider it refuses to run
   unless you also pass `--send-to-anthropic`, because it sends passages to the API. It never uses
