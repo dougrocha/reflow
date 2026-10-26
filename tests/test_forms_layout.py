@@ -503,6 +503,31 @@ def test_the_box_of_the_next_option_is_not_part_of_a_checkbox_label():
     assert "M" in labels and "F" in labels
 
 
+@pytest.mark.parametrize("text", [
+    "I agree • I understand that consent is optional",
+    "Authorise □ account access",
+])
+def test_a_marker_inside_the_label_of_a_single_checkbox_keeps_the_whole_label(text):
+    # No other box stands on the line, so the marker is printed text and not a box's place.
+    box = Widget(1, 0, "checkbox", (72, 100, 82, 110), name="consent")
+    nodes = _analysed([box], [_line(text, (86, 99, 340, 112))])
+    [field] = [n for n in nodes if n.role == Role.FIELD]
+    assert field.text == text
+    assert field.attrs["label"] == "printed"
+    # Every printed word is still somewhere in the output.
+    printed = " ".join(n.text for n in nodes if n.text)
+    assert all(word in printed for word in text.split())
+
+
+def test_only_the_markers_of_boxes_that_follow_end_a_checkbox_label():
+    # "Agree • more" keeps its bullet; the trailing marker is the next box's.
+    run = _line("I agree • more ■", (86, 99, 200, 112))
+    boxes = [Widget(1, 0, "checkbox", (72, 100, 82, 110), name="consent"),
+             Widget(1, 1, "checkbox", (190, 101, 200, 111), name="consent")]
+    fields = [n for n in _analysed(boxes, [run]) if n.role == Role.FIELD]
+    assert fields[0].text == "I agree • more"
+
+
 def test_a_box_that_ends_the_run_belongs_to_the_next_option_whose_label_is_printed_apart():
     # "... last 63 days? . . . ■ Yes ■" then "No" on its own: the run's last box is No's.
     question = "(d) Have you lost coverage from another policy within the last 63 days?"
