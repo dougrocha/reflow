@@ -166,6 +166,15 @@ function alive(pid: number): boolean {
   return s !== undefined && s.state !== "Z";
 }
 
+/** SIGKILL to a test process that is still running; it may exit between the check and the kill. */
+function killLeft(pid: number) {
+  try {
+    if (alive(pid)) process.kill(pid, "SIGKILL");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ESRCH") throw e;
+  }
+}
+
 /** `root` and every process below it, from /proc. */
 function descendants(root: number): number[] {
   const kids = new Map<number, number[]>();
@@ -367,7 +376,7 @@ async function main() {
     for (const log of fakeLogs) track(log);
     for (const p of started) if (p.pid && p.exitCode === null && p.signalCode === null) p.kill("SIGKILL");
     const mine = [...fakePids, ...watchdogPids, ...otherPids];
-    for (const pid of mine) if (alive(pid)) process.kill(pid, "SIGKILL");
+    for (const pid of mine) killLeft(pid);
     await until("test processes gone", 3_000, () => mine.every((pid) => !alive(pid)));
     console.log(`Cleanup: ${fakePids.size} recorded server/runner PIDs, ${watchdogPids.size} watchdogs, ${otherPids.size} terminal-scenario PIDs; survivors ${JSON.stringify(mine.filter(alive))}`);
   }
@@ -466,7 +475,7 @@ async function scenarios() {
       binds.length === 2 && binds[0] !== binds[1] && ready1.includes(String(binds[1]).split(":")[1]) && unrelated.length === 0 && exit.code === 0,
       `spawns ${JSON.stringify(binds)}; ${ready1 || "never ready"}; requests the unrelated service got: ${unrelated.length}`,
     );
-    for (const p of pids) if (alive(p)) process.kill(p, "SIGKILL");
+    for (const p of pids) killLeft(p);
   }
 
   // Actual runners ignore SIGTERM so a direct-PID kill cannot accidentally pass these checks.
