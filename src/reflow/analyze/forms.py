@@ -162,11 +162,24 @@ def _row_order(widgets: list[Widget]) -> list[Widget]:
     return ordered
 
 
+def _label_apart(box: Widget, run: Line, lines: Sequence[Line]) -> bool:
+    """Whether `box`, the last box of `run`, has a label of its own printed just right of it
+    ("■ Yes ■", then "No"): words on its row, starting within RIGHT_GAP, that are not a run of
+    labels printed before boxes of their own ("No ■")."""
+    return any(l is not run and not l.rotated and -1 <= l.x0 - box.bbox[2] <= RIGHT_GAP
+               and box.bbox[1] - 3 <= (l.top + l.bottom) / 2 <= box.bbox[3] + 3
+               and any(c.isalnum() for c in l.text) and not _labels_first(OPTION_MARKER.split(l.text))
+               for l in lines)
+
+
 def split_option_rows(page: PageContent, lines: Sequence[Line]) -> dict[int, list[Line]]:
     """A question and its boxes printed as one run ("1. Have you been ...? . . . . ■ Yes ■ No"):
     cut at the first box into the question, which stays in the text, and the options, which
     label the boxes (see _option_labels). A line is cut only when the boxes under its markers
-    are all on its row. Returns {id(line): [question, options]}."""
+    are all on its row. A run that ends at a box is cut only when that box's label is printed
+    apart, just right of it: otherwise the run prints each label before its box ("Yes ■ No ■",
+    "Smoker? Yes ■ No ■"), and a cut would give each box the next one's label. A scan's
+    labels-first run is never cut. Returns {id(line): [question, options]}."""
     boxes = [w for w in page.widgets if w.kind in ("checkbox", "radio")]
     cuts: dict[int, list[Line]] = {}
     for line in lines:
@@ -178,8 +191,9 @@ def split_option_rows(page: PageContent, lines: Sequence[Line]) -> dict[int, lis
             continue
         row = [w for w in boxes if line.top - 3 <= (w.bbox[1] + w.bbox[3]) / 2 <= line.bottom + 3
                and line.x0 <= _centre(w.bbox)[0] <= line.x1]
-        # A scan's labels-first run ("Yes □ No □") starts with an option, not a question.
-        if len(row) != len(parts) - 1 or _labels_first(parts) and any(w.detected for w in row):
+        if len(row) != len(parts) - 1 or _labels_first(parts) and (
+                any(w.detected for w in row)
+                or not _label_apart(max(row, key=lambda w: w.bbox[2]), line, lines)):
             continue
         edge = min(w.bbox[0] for w in row) - 2
         if not line.x0 < edge < line.x1:

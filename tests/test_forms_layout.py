@@ -520,7 +520,7 @@ def test_a_marker_inside_the_label_of_a_single_checkbox_keeps_the_whole_label(te
 
 
 def _printed_words(text):
-    return re.findall(r"[^\s•◦▪▫●○■□]+", text)
+    return re.findall(r"[^\s•◦▪▫●○■□\uf000-\uf8ff]+", text)
 
 
 def _output_words(nodes):
@@ -604,16 +604,51 @@ def test_a_scan_row_that_prints_each_label_before_its_box_is_not_cut_as_a_questi
     assert _output_words(nodes) == ["No", "Yes"]
 
 
-def test_a_box_that_ends_the_run_belongs_to_the_next_option_whose_label_is_printed_apart():
+@pytest.mark.parametrize("text, at, options", [
+    ("Yes ■ No ■", [4, 9], ["Yes", "No"]),
+    ("Male ■ Female ■", [5, 14], ["Male", "Female"]),
+    ("Yes \uf06e No \uf06e", [4, 9], ["Yes", "No"]),  # a symbol font's box character
+    ("Smoker? Yes ■ No ■", [12, 17], ["Yes", "No"]),
+])
+def test_a_native_row_that_prints_each_label_before_its_box_gives_no_box_the_next_ones_label(
+        text, at, options):
+    # An AcroForm row with nothing after its last box prints each label before its box: "Yes"
+    # is the first box's, not a question, so cutting the run there would name the first box "No".
+    boxes, run = _run_with_boxes(text, at, first=False)
+    nodes = _analysed(boxes, [run])
+    fields = {n.attrs["fid"]: n for n in nodes if n.role == Role.FIELD}
+    assert len(fields) == len(options)
+    for box, option in zip(boxes, options):
+        field = fields[f"f1-{box.index}"]
+        # Its own option, or no name and a review flag, but never another box's option.
+        assert field.text in (None, option)
+        assert {field.text, field.attrs.get("aria")} & (set(options) - {option}) == set()
+        assert field.text or "label-missing" in {f.code for f in field.facts}
+    assert _output_words(nodes) == sorted(_printed_words(text))
+
+
+def test_a_run_is_not_cut_when_the_words_after_its_last_box_print_their_own_box_after_them():
+    # "Smoker? Yes ■" then "No ■": "No" is printed before a box of its own, so it is not the
+    # label of the first run's box, and "Yes" is not the option of a question "Smoker?".
+    run = _line("Smoker? Yes ■", (86, 99, 151, 112))
+    no = _line("No ■", (154, 99, 174, 112))
+    boxes = [Widget(1, i, "checkbox", (x, 100, x + 9, 110), name="q") for i, x in enumerate((142, 165))]
+    nodes = _analysed(boxes, [run, no])
+    assert not any(n.role == Role.GROUP and n.text for n in nodes)
+    assert _output_words(nodes) == sorted(_printed_words(f"{run.text} {no.text}"))
+
+
+@pytest.mark.parametrize("box", ["■", "\uf06e"])
+def test_a_box_that_ends_the_run_belongs_to_the_next_option_whose_label_is_printed_apart(box):
     # "... last 63 days? . . . ■ Yes ■" then "No" on its own: the run's last box is No's.
     question = "(d) Have you lost coverage from another policy within the last 63 days?"
-    run = _line(f"{question} . . . . . . ■ Yes ■", (29, 150, 530, 165))
+    run = _line(f"{question} . . . . . . {box} Yes {box}", (29, 150, 530, 165))
     no = _line("No", (545, 150, 560, 165))
     nodes = _analysed(_yes_no_boxes(151), [run, no])
     [group] = [n for n in nodes if n.role == Role.GROUP]
     assert group.text == question
     assert [c.text for c in group.children] == ["Yes", "No"]
-    assert not any("■" in (n.text or "") for n in nodes)
+    assert not any(re.search(r"[■\uf000-\uf8ff]", n.text or "") for n in nodes)
 
 
 @pytest.mark.parametrize("name", ["same", ""])
