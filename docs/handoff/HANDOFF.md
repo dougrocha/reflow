@@ -9,9 +9,9 @@ stand, how to run the checks, and where things live. The daily notes are in
 
 ## Current status
 
-Start with [checkpoint-2026-10-23.md](checkpoint-2026-10-23.md). It records the five unmerged branches, two dirty worktrees and recovery patches, cancelled reviews, and tomorrow's resume steps. The owner stopped work. The dev server and Ollama are stopped. Reviews are incomplete; do not treat the saved reports as approval of later changes.
+Start with [checkpoint-2026-10-26.md](checkpoint-2026-10-26.md). Work has resumed. The approved viewer branch is merged locally; the builds, Ollama, scan, and azblue branches await independent reviews. Combined verification and the final push are pending. The owner's dev server remains stopped.
 
-Issues #79 and #72 remain open. No PRs were open at the handoff check. #47 and #76 are closed. Older checkpoints and saved review reports describe their stated commits; their test counts are historical.
+Issues #79 and #72 remain open. #47 and #76 are closed. Older checkpoints and saved review reports describe their stated commits; their test counts are historical.
 
 ## Rules for working here
 
