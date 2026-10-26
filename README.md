@@ -159,7 +159,7 @@ Other scripts:
 
 ### Ask this document
 
-The viewer has an Ask button that answers a question from the document and shows where the
+The viewer's sidebar has an "Ask a question" item that answers a question from the document and shows where the
 answer is: the quote, its page, and the place highlighted on the page image or in the transcript.
 The server finds the passages, asks a local Ollama model by default (or the Anthropic API with
 your key), and checks that the quote is really in the document before it shows anything. Setup,
