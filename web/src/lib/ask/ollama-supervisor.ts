@@ -22,8 +22,9 @@ export interface OllamaChild {
   stop(): void;
   onOutput(cb: (chunk: string) => void): void;
   onError(cb: (err: Error) => void): void;
-  /** Once the server has exited and nothing is left of its group (or it never started). */
-  onExit(cb: (code: number | null, signal: string | null) => void): void;
+  /** Once the server has exited and nothing is left of its group (or it never started), or once its
+   *  watchdog has gone without stopping it. `how` says which, for the log: "exited (code 1)". */
+  onExit(cb: (how: string) => void): void;
 }
 
 /** Everything that touches the machine, so tests can fake it. */
@@ -228,8 +229,8 @@ export class OllamaSupervisor {
       child.exited = true;
       this.forget(child);
     });
-    child.proc.onExit((code, signal) => {
-      child.failure ??= `exited (${signal ?? `code ${code}`})`;
+    child.proc.onExit((how) => {
+      child.failure ??= how;
       child.exited = true;
       if (s.child === child) {
         log(`ollama serve (pid ${child.proc.pid}) ${child.failure}`);
@@ -353,6 +354,8 @@ function ownsListener(pid: number | undefined, port: number): boolean | undefine
   }
 }
 
+const exited = (code: number | null, signal: string | null) => `exited (${signal ?? `code ${code}`})`;
+
 /** `nice -n 10 ollama serve` under its watchdog (ollama-watchdog.ts), which this process talks to
  *  over the watchdog's stdin and stdout. */
 function realChild(bind: string): OllamaChild {
@@ -397,8 +400,13 @@ function realChild(bind: string): OllamaChild {
     onOutput: (cb) => void output.push(cb),
     onError: (cb) => void errors.push(cb),
     // After close, not exit: by then all of the server's output has been read. Without a status the
-    // watchdog itself died, and that is what is told.
-    onExit: (cb) => void watchdog.on("close", (code, signal) => (status ? cb(status.code, status.signal) : cb(code, signal))),
+    // watchdog itself died (SIGKILL), and the server may still be running.
+    onExit: (cb) =>
+      void watchdog.on("close", (code, signal) => {
+        if (status) cb(exited(status.code, status.signal));
+        else if (pid === undefined) cb(`was not started: its watchdog ${exited(code, signal)}`);
+        else cb(`lost its watchdog, which ${exited(code, signal)}; if it still runs, stop it with \`kill -- -${pid}\``);
+      }),
   };
 }
 

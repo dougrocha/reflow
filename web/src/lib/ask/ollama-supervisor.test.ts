@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { createServer, type AddressInfo } from "node:net";
 import { Script } from "node:vm";
 import { createProvider, ProviderUnavailable } from "./providers";
 import {
@@ -8,6 +10,7 @@ import {
   ollamaOnDemand,
   ollamaSupervisorFor,
   OllamaSupervisor,
+  realSupervisorIo,
   STARTUP_MS,
   type OllamaChild,
   type SupervisorIo,
@@ -25,7 +28,7 @@ class FakeChild implements OllamaChild {
   /** How many times its watchdog was asked to stop it. */
   stops = 0;
   private out: ((c: string) => void)[] = [];
-  private exits: ((code: number | null, signal: string | null) => void)[] = [];
+  private exits: ((how: string) => void)[] = [];
   constructor(readonly bind: string, pid: number, private readonly onDeath: (c: FakeChild) => void) {
     this.pid = pid;
   }
@@ -40,14 +43,14 @@ class FakeChild implements OllamaChild {
     if (this.dead) return;
     this.dead = true;
     this.onDeath(this);
-    for (const cb of this.exits) cb(code, signal);
+    for (const cb of this.exits) cb(`exited (${signal ?? `code ${code}`})`);
   }
   say(text: string) {
     for (const cb of this.out) cb(text);
   }
   onOutput(cb: (c: string) => void) { this.out.push(cb); }
   onError() {}
-  onExit(cb: (code: number | null, signal: string | null) => void) { this.exits.push(cb); }
+  onExit(cb: (how: string) => void) { this.exits.push(cb); }
 }
 
 function rig(o: { external?: boolean; hasBinary?: boolean; bootMs?: number | null; squat?: number[] } = {}) {
@@ -707,6 +710,25 @@ describe("listensOn", () => {
     expect(listensOn(table, 0xb2d5, new Set(["777"]))).toBe(false);
     expect(listensOn(table, 8080, new Set(["12345"]))).toBe(false);
     expect(listensOn("", 80, new Set(["1"]))).toBe(false);
+  });
+});
+
+describe.if(process.platform === "linux")("listener ownership, read from this machine's /proc", () => {
+  test("a socket this process listens on is its own; another port is not", async () => {
+    const server = createServer();
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    try {
+      expect(realSupervisorIo.listening(process.pid, port)).toBe(true);
+      expect(realSupervisorIo.listening(process.pid, port === 65535 ? 1024 : port + 1)).toBe(false);
+    } finally {
+      server.close();
+    }
+  });
+
+  test("a process that is gone (its watchdog reaped it before its exit is seen here) holds nothing; that is not unknown", () => {
+    const beyond = Number(readFileSync("/proc/sys/kernel/pid_max", "utf8")) + 1;
+    expect(realSupervisorIo.listening(beyond, 80)).toBe(false);
   });
 });
 
