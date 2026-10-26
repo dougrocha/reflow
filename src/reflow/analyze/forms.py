@@ -176,10 +176,11 @@ def split_option_rows(page: PageContent, lines: Sequence[Line]) -> dict[int, lis
     """A question and its boxes printed as one run ("1. Have you been ...? . . . . ■ Yes ■ No"):
     cut at the first box into the question, which stays in the text, and the options, which
     label the boxes (see _option_labels). A line is cut only when the boxes under its markers
-    are all on its row. A run that ends at a box is cut only when that box's label is printed
-    apart, just right of it: otherwise the run prints each label before its box ("Yes ■ No ■",
-    "Smoker? Yes ■ No ■"), and a cut would give each box the next one's label. A scan's
-    labels-first run is never cut. Returns {id(line): [question, options]}."""
+    are all on its row. A run that ends at a box is cut only when its head reads as a question
+    (ends in "?" or ":") and that box's label is printed apart, just right of it: otherwise
+    the run prints each label before its box ("Yes ■ No ■", "Smoker? Yes ■ No ■"), and a cut
+    would give each box the next one's label. A scan's labels-first run is never cut.
+    Returns {id(line): [question, options]}."""
     boxes = [w for w in page.widgets if w.kind in ("checkbox", "radio")]
     cuts: dict[int, list[Line]] = {}
     for line in lines:
@@ -192,7 +193,7 @@ def split_option_rows(page: PageContent, lines: Sequence[Line]) -> dict[int, lis
         row = [w for w in boxes if line.top - 3 <= (w.bbox[1] + w.bbox[3]) / 2 <= line.bottom + 3
                and line.x0 <= _centre(w.bbox)[0] <= line.x1]
         if len(row) != len(parts) - 1 or _labels_first(parts) and (
-                any(w.detected for w in row)
+                any(w.detected for w in row) or not question.endswith(("?", ":"))
                 or not _label_apart(max(row, key=lambda w: w.bbox[2]), line, lines)):
             continue
         edge = min(w.bbox[0] for w in row) - 2

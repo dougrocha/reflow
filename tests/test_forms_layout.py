@@ -638,6 +638,26 @@ def test_a_run_is_not_cut_when_the_words_after_its_last_box_print_their_own_box_
     assert _output_words(nodes) == sorted(_printed_words(f"{run.text} {no.text}"))
 
 
+@pytest.mark.parametrize("text, at, after", [
+    ("Yes ■ No ■", [4, 9], "Date"),
+    ("Male ■ Female ■", [5, 14], "Date of birth"),
+    ("Sex: Male ■ Female ■", [10, 19], "Date of Birth:"),
+    ("Smoker? Yes ■ No ■", [12, 17], "If yes, packs per day:"),
+    ("Married . . . ■ Single . . . ■", [14, 29], "Date"),
+])
+def test_unrelated_words_right_of_a_labels_first_row_do_not_cut_it(text, at, after):
+    # Words printed just right of the last box are not its label when they belong to another
+    # field, and a head that does not read as a question ("Yes", "Sex: Male") is an option.
+    boxes, run = _run_with_boxes(text, at, first=False)
+    x0 = boxes[-1].bbox[2] + 8
+    other = _line(after, (x0, 99, x0 + PER_CHAR * len(after), 112))
+    nodes = _analysed(boxes, [run, other])
+    first = next(n for n in nodes if n.role == Role.FIELD and n.attrs["fid"] == "f1-0")
+    assert first.text is None and "label-missing" in {f.code for f in first.facts}
+    assert not any(n.role == Role.GROUP and n.text for n in nodes)
+    assert _output_words(nodes) == sorted(_printed_words(f"{text} {after}"))
+
+
 @pytest.mark.parametrize("box", ["■", "\uf06e"])
 def test_a_box_that_ends_the_run_belongs_to_the_next_option_whose_label_is_printed_apart(box):
     # "... last 63 days? . . . ■ Yes ■" then "No" on its own: the run's last box is No's.
