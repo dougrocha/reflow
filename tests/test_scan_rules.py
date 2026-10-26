@@ -321,7 +321,8 @@ def _contents(entries, gap=20, read_numbers=True, title=True):
                                      ("p. 3", "p. 5", "p. 10", "p. 13"), ("A-1", "A-12", "B-3", "B-14"),
                                      ("pp. 3-4", "pp. 5-9", "page 10", "page 13")])
 def test_the_leader_dots_before_a_page_number_with_a_prefix_or_a_range_are_no_underline(numbers):
-    page = _contents(zip(("Appendix A", "Chapter 1", "Chapter 2", "Chapter 3"), numbers, strict=True))
+    page = _contents(zip(("Appendix A", "Chapter 1", "Chapter 2", "Chapter 3"), numbers, strict=True),
+                     title=False)
     assert [c for c in page.propose() if c.certain] == []
 
 
