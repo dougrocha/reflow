@@ -19,7 +19,8 @@ not in `SAMPLE_DOCS`.
   jobs/<id>.json        one file per job
   jobs/<id>.cancel      exists when a cancel was asked for (see Cancel)
   claims/<slug>.json    the document owner: {"job": "<id>"}
-  coordination.lock    a kernel flock shared by every server and CLI writer
+  publications.json     per document: how many times it has published, and a write in progress
+  coordination.lock     a kernel flock shared by every server and CLI writer
 ```
 
 A job (`JobRecord`, `web/src/lib/builds/record.ts`):
@@ -36,7 +37,6 @@ A job (`JobRecord`, `web/src/lib/builds/record.ts`):
 | `pid`, `pidStart` | the build process (`build-docs.ts`) and its start time from `/proc/<pid>/stat`, so a reused pid is not mistaken for it |
 | `runnerPid`, `runnerStart` | the dispatcher during the reservation before PID publication; cleared at handoff |
 | `childPid`, `childStart` | the current converter or audit worker, saved before that worker can execute |
-| `revalidatedAt` | when the web app expired the document's cached data after the job finished |
 
 **The queue order is not a separate file.** It is the queued jobs sorted by `enqueuedAt`, then `id`.
 Two processes (the server and a CLI build) both add jobs, and a shared list file would need a lock
@@ -53,9 +53,10 @@ lock without deleting a lock pathname or guessing whether a lease expired. The s
 claim replacement, recovery, progress updates, cancellation markers, and dispatch.
 Readers still see complete JSON files through atomic rename.
 
-History keeps the newest 50 finished jobs after cache invalidation. A successful job awaiting
-invalidation is retained regardless of that limit. The 20 records displayed in Recent do not
-limit the pending invalidation work.
+History keeps the newest 50 finished jobs; enqueue prunes the rest. Nothing waits on an old job:
+what the web app must expire is in `publications.json`, one entry per document, so the history
+limit, the 20 jobs shown in Recent and the number of builds of one document do not change it
+(see [After a build](#after-a-build)).
 
 ## One build of a slug at a time
 
@@ -79,11 +80,20 @@ A duplicate or unclaimed child exits before it can launch a converter.
 otherwise each get their own). `src/instrumentation.ts` starts it when the server starts, so queued jobs
 run after a restart even if nobody opens the page.
 
-- **Concurrency**: `REFLOW_BUILDS_CONCURRENCY`, default 1. Whenever a job is added, one finishes, or the
-  runner starts, it fills the free slots from the front of the queue. An unreferenced one-second
-  timer also recovers and pumps, so a surviving build can finish after a server restart without
-  needing a browser poll. Every server uses the same transaction to count running jobs and reserve
-  slots before spawn. Servers sharing a data root must use the same concurrency setting.
+- **Concurrency**: `REFLOW_BUILDS_CONCURRENCY`, default 1. Whenever a job is added, one finishes, the
+  runner starts, or a page polls, it fills the free slots from the front of the queue. An
+  unreferenced one-second timer does the same, so a surviving build can finish after a server
+  restart without needing a browser poll. Every server uses the same transaction to settle dead
+  jobs, count running jobs and reserve slots before spawn. Servers sharing a data root must use the
+  same concurrency setting.
+- **No lock without work**: each pass first reads the record without the lock
+  (`BuildStore.needsTransaction`) and takes it only when the transaction would change something:
+  an active job, a claim or a publication in progress whose process is gone, or a queued page job
+  while fewer than the concurrency of page jobs run. An idle server, or one whose every slot is
+  held by a live build, starts no helper process on its timer or on a poll. The read can race a
+  writer; it is repeated every second, and a server's own enqueue and child exit pump again at once.
+  Passes that ask while one waits share it. A pass that keeps failing (a broken helper) is logged
+  once, not every second.
 - **Spawn**: `nice -n 19 bun scripts/build-docs.ts <slug>` in `web/`, with `REFLOW_BUILD_JOB=<id>` in
   the environment. `bun` is looked up on `PATH` (`REFLOW_BUILDS_BUN` overrides). The slug is
   validated against `SAMPLE_DOCS` before a job exists, and it is the only variable argument. The
@@ -121,6 +131,13 @@ run after a restart even if nobody opens the page.
   still has the clock-tick resolution of `/proc` start times. This is not a guarantee against
   arbitrary hostile process creation or daemonized descendants. Workers must stop work on
   TERM rather than fork new background work. The helper waits for exit before returning.
+- **A stop that is interrupted** must not leave the tree frozen, which would also keep
+  `coordination.lock` held if the frozen script was inside a transaction. The helper runs in a
+  session of its own, so a Ctrl-C to the terminal's group does not reach it; it ignores INT, TERM
+  and HUP once started; and whatever ends it early (an error included) sends CONT to every handle
+  it froze before it exits. SIGKILL cannot be caught: the caller then runs the helper once more,
+  which resumes the same tree and stops it. Only a SIGKILL of both runs leaves the tree stopped,
+  until something sends it CONT.
 - **Retry** (`POST /api/builds/<id>/retry`): only for `failed`, `interrupted` or `cancelled`. It is
   an ordinary enqueue of the same slug, so it makes a new job (or returns the one already queued or
   running).
@@ -131,7 +148,7 @@ All under `/api/builds`, JSON, `Cache-Control: no-store`.
 
 | route | |
 | --- | --- |
-| `GET /api/builds` | `{ concurrency, active: Job[], recent: Job[], built: { [slug]: epoch ms \| null } }`. `active` is running jobs, then queued jobs in order; `recent` is the 20 newest finished. `built` is the modification time of `public/docs/<slug>/manifest.json`. |
+| `GET /api/builds` | `{ concurrency, active: Job[], recent: Job[], built: { [slug]: epoch ms \| null }, published: { [slug]: generation } }`. `active` is running jobs, then queued jobs in order; `recent` is the 20 newest finished. `built` is the modification time of `public/docs/<slug>/manifest.json`, for display. `published` is what this server has expired (see [After a build](#after-a-build)). |
 | `POST /api/builds` `{slug}` | 202 `{job, created: true}`; 200 `{job, created: false}` when the slug is already queued or running |
 | `POST /api/builds/<id>/cancel` | 200 `{job}`; 404 unknown job; 409 already finished |
 | `POST /api/builds/<id>/retry` | 202/200 as above; 404; 409 when the job is not failed, interrupted or cancelled |
@@ -177,24 +194,55 @@ the matcher is only those three one-segment paths plus `/builds`, so the publish
 (`/docs/<slug>/<file>`) never pass through it. A malformed percent-encoding (`/docs/%E0%A4%A`),
 which used to be a 500, is a 404 too.
 
-On the other pages the gate is a small async server component (`BuildsGate`) in a `Suspense`: it calls
-`connection()`, so the check happens per request, outside the prerendered shell.
+On the pages the gate is one small island in the root layout (`BuildsSwitch`, in a `Suspense`): it
+calls `connection()`, so the check happens per request, outside the prerendered shell. The page's
+content is one tree, rendered once, the same whether builds are on or off: the root layout wraps it
+in a client `BuildsProvider` that does nothing (no context, no requests, no live region) until the
+island, when builds are on, renders an `EnableBuilds` element that turns it on. Off, the island is
+empty and the HTML is the static page with nothing of the builds in it. The build controls read the
+provider and render nothing without it.
 
 ## After a build
 
-The cached readers in `src/lib/docs-data.ts` (`"use cache"`) are tagged `doc:<slug>`. When
-`GET /api/builds` sees a finished `done` job that has no `revalidatedAt` it calls
-`revalidateTag("doc:<slug>", { expire: 0 })`, so the next render reads the new files, and writes
-`revalidatedAt`. This happens in a request, not in the runner, because `revalidateTag` needs one; it
-also covers a CLI build that finished while the server was running. The page then calls
-`router.refresh()` when it sees a job finish, so the open document or list shows the new output
-without a reload. All enabled site and workspace pages share one provider, including already
-converted documents. Refresh detection compares publication timestamps rather than the limited
-recent history or announcement age. Viewer and inspector keys include the document version,
-so their existing manifest and chunk state resets after a rebuild. The initial poll refreshes
-once after pending invalidations have been processed. Poll requests and focus timers are
-cancelled on unmount. A failed initial poll shows its error and automatic retry status.
-A server restart also clears the cache.
+The cached readers in `src/lib/docs-data.ts` (`"use cache"`) are tagged `doc:<slug>`. What a page
+shows changes when a build **publishes**, not when it finishes: the public swap of
+`public/docs/<slug>` is one publication, the source audit (`audit.json`, shown on the document page)
+another, and removing the old audit before a conversion a third. `build-docs.ts` runs each of them
+through `BuildStore.publish`, which marks the document as publishing in `publications.json`, does the
+write, then adds one to the document's generation, in that order and whatever the job then becomes:
+done, failed, cancelled or interrupted. A write that throws still counts (it may have changed files).
+If the script dies halfway, recovery adds the generation once the job's processes are gone. The
+audit is written atomically, like the swap.
+
+`GET /api/builds` expires: for each document whose generation differs from what this server has
+expired, it calls `revalidateTag("doc:<slug>", { expire: 0 })`, then records that generation as
+acknowledged, once per document however many builds published in between, and answers with the
+acknowledged map as `published`. A first publication still being written (generation 0) is not
+expired yet. It needs a request (`revalidateTag` does), so it happens in the poll. One expiry pass
+runs at a time; polls that arrive while one waits share it. The acknowledged map lives in the server
+process's memory (`src/lib/builds/acknowledged.ts`): each server has a cache of its own, and two
+servers on one data root each expire every publication once.
+
+A page refreshes (`router.refresh()`) only when `published` changes, so its refresh always renders
+after the expiry it is about, including the publication that a build makes before its audit, and
+one made by a build cancelled or interrupted later. The starting point is what this server had
+expired **before the page's content was looked up**: `src/proxy.ts` reads it when the request
+arrives and hands it to the island in a request header (a page cannot choose it); comparing to a
+value read later could take an expiry the content predates as one it had seen. So a page that is
+already current does not refresh on its first poll, and nothing moves focus. After a refresh, focus
+stays where it was, unless the focused element was removed (the notice's Build button), and then it
+goes to `main`.
+
+The provider sits in the root layout and lasts across client navigations. A navigation can show a
+page from the router's client cache (a prefetch, or back and forward) fetched before a publication
+seen since; after arriving, the page refreshes once when its path was last shown at other
+publications. Viewer and inspector keys include the document version, so their manifest and chunk
+state resets after a rebuild. Poll requests are aborted on unmount. A failed initial poll shows its
+error and that it retries.
+
+**A restart does not clear the cache.** Next keeps prerendered and regenerated pages on disk; only
+its tag state is in memory. A restarted server has acknowledged nothing, so its first poll expires
+every published document, and a page it served before that refreshes once on its first poll.
 
 ## Files of a document built after the server started
 
@@ -244,7 +292,9 @@ bun run docs:build fw9               # shows up in the page as a "cli" job
 ```
 
 Build coordination requires Linux with pidfd support and `python3` version 3.9 or newer.
-Python performs only standard-library process and file-lock operations. The Python converter
+Python performs only standard-library process and file-lock operations. `build-docs.ts` finds its
+helper, the web folder and the default DATA_ROOT from its own file, so
+`bun /abs/path/web/scripts/build-docs.ts fw9` works from any folder. The Python converter
 uses the main checkout's venv in a worktree, with the current checkout on `PYTHONPATH`.
 Samples absent from a worktree are read from the main checkout. The build directory is trusted
 local storage on one host. It must not be writable by untrusted users or shared across machines.
@@ -252,18 +302,76 @@ Do not delete or replace `coordination.lock` while writers are active.
 
 Limits worth knowing:
 
-
 - **A command-line build does not count against `REFLOW_BUILDS_CONCURRENCY`.** Only the page's own
   jobs are limited; the per-slug claim is the only thing that links the two.
-- A page that was open when a build finished is refreshed by the poll (`router.refresh()`), but only
+- A page that was open when a build published is refreshed by the poll (`router.refresh()`), but only
   while that page's poll runs: a hidden tab updates when it is shown again.
+- With builds off, nothing expires the cached reads: they follow the default cache life (regenerated
+  in the background by a request more than 15 minutes after the read), across restarts.
+- A page shown from the client cache (Back, Forward, a prefetched link) shows what was cached until
+  its refresh arrives: a document page left while a build published showed its old 9 items on Back,
+  then 8 within the next three seconds, once the refresh came back.
+- The baseline needs the proxy to run in the process that renders the page, as it does under
+  `next start`. Where it runs elsewhere, the header carries an empty map, and every page refreshes
+  once on its first poll instead of not at all.
+
+## Verification of the October 26 fixes
+
+Checks: `cd web && bun test src` (379 pass, 0 fail), `bun run typecheck`, `bun run lint`, `bun run
+build` (every page `◐`, partial prerender; the API routes `ƒ`); Python `pytest -o pythonpath=src`
+(1421 passed, 1 skipped), `tests/test_build_process.py` (8 passed) and `-m pages --quick` (631
+passed, 6 skipped, 43 xfailed), with the main checkout's venv importing this checkout's `src`.
+
+Guard sensitivity: each guard below was broken in a disposable copy of the checkout, and the named
+test failed for every one (16 of 16).
+
+| broken guard | failing test |
+| --- | --- |
+| dispatch checks the claim holder | dispatch never starts a queued job whose claim another job holds |
+| adoption checks the PID; the start time (two mutations) | adoption needs exactly the PID and the start time the dispatcher recorded |
+| the go byte follows the save | a worker runs only after its identity is in the record |
+| the wrapper waits for the go byte | `test_worker_runs_its_command_only_after_the_go_byte` |
+| the lock-free check counts free slots | with every slot busy … neither the timer nor a pump takes the lock (and two more) |
+| a poll expires before it acknowledges | a poll never reports a generation before this server has expired it |
+| a stop helper killed by a signal is run again | a stop helper killed while it has the tree frozen is run again |
+| the helper is found from the script's own file | the command line works by absolute path from any folder |
+| generation 0 is not acknowledged | a publisher that died mid-write is recorded by recovery, then expired |
+| the stop helper ignores INT, TERM and HUP | `test_an_interrupted_stop_never_leaves_the_tree_frozen` |
+| the lock-free check sees a dead job | the lock-free check sees a dead job whose claim a live build has already taken over |
+| the proxy overwrites a baseline the request brought | on: every page is told what this server had expired when the request arrived |
+| a publication that throws still counts | a publication that fails halfway still counts |
+| a stopping script never finalizes | a stop during an audit keeps the document's claim until the audit's whole tree has exited |
+| recovery counts a dead publisher's write | a publisher that died mid-write is recorded by recovery, then expired |
+
+Runtime run: a copy of this checkout built with `next build`, two `next start` servers on one data
+root (`REFLOW_BUILDS=1` on one, off on the other), headless Chromium with real clicks. The converter
+and audit were a fixture that copies a prepared output (one fewer review item each time) and sleeps
+as told; `python3` was a shim that logs each helper start with its parent PID.
+
+| what | what was seen |
+| --- | --- |
+| Raw HTML, off and on, of `/`, `/docs/fw9`, `/view/fw9` | one `<main>` and one content tree in each; on adds 84 bytes (the `EnableBuilds` reference and its `published` map); off contains nothing of the builds |
+| A document page loaded, focus put on "Read transcript" by Tab, 7 s | 0 refreshes; the same element still focused |
+| Rebuild from the list, with a 4 s audit, the document page open in another tab | refresh 1 after the old audit's removal was expired (audit gone, 12 items), refresh 2 after the swap (11 items, while "Auditing the source PDF"), refresh 3 after the audit (the new audit shown, job done); each refresh followed a poll with a higher `published`; focus unmoved |
+| Rebuild whose converter hangs after publishing, cancelled from `/builds` | the page showed the new output (10 items) while the build ran, and kept it after the cancel; `/docs/fw9` from the server: 10 |
+| Two pages polling, idle, 12 s | 0 helper processes started by the server |
+| One build hanging, one queued (concurrency 1), two pages polling, 5 s | 0 helper processes started by the server |
+| A command-line build while the server was down (9 items), then a restart | the restarted server rendered the old 10 items (the cache survives a restart); the page's first poll expired it and the page showed 9 about 0.3 s later; a reload then made 0 refreshes |
+| Leave the document page for `/view/fw9`, build, Back | 9 items from the client cache, then 8 after the navigation refresh |
+| A page build running; `bun run docs:build fw9` | "-- fw9: skipped, already running as job … (ui)" |
+| The server SIGKILLed (not its build), restarted, the build cancelled | the build still running after the restart, its claim held; Cancel stopped its whole tree and released the claim |
+
+After the first refresh of a page loaded just after a restart, Chromium kept two of the prefetch
+requests the refresh started open, so the page never reached `networkidle`. Replayed, those
+requests answered in milliseconds, and identical prefetches raced against the first poll from
+outside a browser all answered. The page itself showed the new content.
 
 ## Verification before the October 26 fixes
 
 The results below describe earlier commits. The October 26 race and process checks are
 `web/src/lib/builds/races.test.ts`, `web/src/lib/builds/process.integration.test.ts`, and
 `tests/test_build_process.py`. Run them with `cd web && bun test src/lib/builds` and
-`/home/doug/dev/work/reflow/.venv/bin/python -m pytest -o pythonpath=src -q tests/test_build_process.py`
+`/home/doug/dev/reflow/.venv/bin/python -m pytest -o pythonpath=src -q tests/test_build_process.py`
 from the repository root for the Python check.
 
 Checks: `cd web && bun test src` (336 tests, 0 failing, of which 96 are new: record, claim,

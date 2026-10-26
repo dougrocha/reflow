@@ -1,9 +1,11 @@
-// Runs once when the server starts. When builds are on, start the runner so jobs that were queued
-// before a restart run without anyone opening the page. See docs/builds.md.
-export async function register() {
-  if (process.env.NEXT_RUNTIME !== "nodejs") return;
-  const { buildsEnabled } = await import("./lib/builds/gate");
-  if (!buildsEnabled()) return;
-  const { getBuilds } = await import("./lib/builds/system");
-  await getBuilds().runner.start();
+// Runs once when the server starts. When builds are on, it starts the runner, so jobs that were
+// queued before a restart run without anyone opening a page (see docs/builds.md).
+
+export async function register(): Promise<void> {
+  // The check must wrap the import: Next compiles this file for the edge runtime too, and only
+  // removes the import there when it sits inside this exact condition.
+  if (process.env.NEXT_RUNTIME === "nodejs") {
+    const { startBuildsRunner } = await import("@/lib/builds/system");
+    startBuildsRunner();
+  }
 }

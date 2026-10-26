@@ -44,18 +44,14 @@ async function builtTimes(b: Builds): Promise<Record<string, number | null>> {
 export function listBuilds(req: Request): Promise<Response> {
   return guarded(req, async (_req, b) => {
     await b.runner.pump();
-
-    // A job that finished while nobody was looking (a command-line build, or one the server missed)
-    // has not had its document's cached reads expired yet. Done here because it needs a request.
-    for (const job of await b.store.pendingRevalidation()) {
-      if (job.state === "done" && job.revalidatedAt === null) {
-        await b.revalidate(job.slug);
-        await b.store.markRevalidated(job.id);
-        job.revalidatedAt = Date.now();
-      }
-    }
+    // Every publication since this server last looked (a page build, a command-line build, one
+    // cancelled or interrupted after it published, or all of them after a restart) has its
+    // document's cached reads expired here, because that needs a request. `published` is what this
+    // server has expired, all of it before this answer: a page refreshes when it changes, so the
+    // refresh always renders after the expiry.
+    const published = await b.invalidatePublished();
     const { active, recent } = await b.store.snapshot();
-    return json({ concurrency: b.runner.concurrency, active, recent, built: await builtTimes(b) });
+    return json({ concurrency: b.runner.concurrency, active, recent, built: await builtTimes(b), published });
   });
 }
 

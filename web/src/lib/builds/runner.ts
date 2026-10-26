@@ -20,8 +20,10 @@ export type RunnerOptions = { concurrency: number; spawn: Spawn; pollMs?: number
 
 export class Runner {
   private pumping: Promise<void> = Promise.resolve();
-  private started = false;
+  private waiting: Promise<void> | undefined;
   private stopped = false;
+  /** Set while timer passes keep failing, so a lasting failure is logged once, not every tick. */
+  private failing = false;
   private timer: ReturnType<typeof setInterval> | undefined;
 
   constructor(readonly store: BuildStore, private readonly opts: RunnerOptions) {}
@@ -30,20 +32,27 @@ export class Runner {
     return this.opts.concurrency;
   }
 
-  /** Settle jobs a dead process left running, then run whatever is queued. Idempotent. */
-  async start(): Promise<void> {
-    if (this.started) return;
-    this.started = true;
+  /** Settle jobs a dead process left running, then run whatever is queued; then again every
+   *  `pollMs`, so a build that outlived a restart still frees its slot. The timer is installed
+   *  first: if this first pass fails (a slow or failing lock), the next tick tries again. The
+   *  returned promise is that first pass; the server does not wait for it. Idempotent. */
+  start(): Promise<void> {
+    if (this.timer !== undefined) return this.pumping;
     this.stopped = false;
-    await this.pump();
-    this.timer = setInterval(() => { void this.pump().catch((error) => console.error("Build recovery failed", error)); }, this.opts.pollMs ?? 1000);
+    this.timer = setInterval(() => {
+      void this.pump().then(() => { this.failing = false; }, (error) => {
+        if (!this.failing) console.error("The build runner's pass failed; it keeps retrying every tick.", error);
+        this.failing = true;
+      });
+    }, this.opts.pollMs ?? 1000);
     this.timer.unref();
+    return this.pump();
   }
 
   async stop(): Promise<void> {
     this.stopped = true;
     clearInterval(this.timer);
-    this.started = false;
+    this.timer = undefined;
     await this.pumping;
   }
 
@@ -54,17 +63,25 @@ export class Runner {
     return result;
   }
 
-  /** Fill the free slots from the front of the queue. Calls are run one after another. */
+  /** Fill the free slots from the front of the queue. Calls are run one after another; callers that
+   *  arrive while a pass waits for the current one share that waiting pass, which starts after all
+   *  of them asked and so sees whatever each of them wrote. */
   pump(): Promise<void> {
     if (this.stopped) return Promise.resolve();
-    const next = this.pumping.then(() => this.fill());
+    if (this.waiting) return this.waiting;
+    const next = this.pumping.then(() => {
+      this.waiting = undefined;
+      return this.fill();
+    });
+    this.waiting = next;
     this.pumping = next.catch(() => {});
     return next;
   }
 
   private async fill(): Promise<void> {
-    if (this.stopped) return;
-    await this.store.recover();
+    // Nothing a transaction would change (idle, or every slot busy with live builds): no lock, so
+    // no helper process is started on this tick or this poll.
+    if (this.stopped || !(await this.store.needsTransaction(this.opts.concurrency))) return;
     for (const { job, child } of await this.store.dispatch(this.opts.concurrency, this.opts.spawn)) {
       void child.exited.then(async (exit) => {
         const after = await this.store.get(job.id);

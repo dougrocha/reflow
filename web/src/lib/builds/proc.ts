@@ -79,14 +79,30 @@ export function descendants(root: ProcRef, procs: Map<number, { ppid: number; st
   return found;
 }
 
-/** Signals go through Linux pidfds, pinned before validation by the helper. */
+/** Signals go through Linux pidfds, pinned before validation by the helper. The helper runs in a
+ *  session of its own (`detached`), so a Ctrl-C to the terminal's group cannot stop it between
+ *  freezing the tree and resuming it; it also ignores INT, TERM and HUP once it has started, and
+ *  resumes whatever it froze before it exits. Only SIGKILL can stop it in between: then it runs once
+ *  more, which resumes the same tree and stops it. */
 async function killTree(root: ProcRef, graceMs = 5000): Promise<void> {
-  await new Promise<void>((resolve, reject) => {
-    const child = spawn("python3", [processHelper(), "stop", JSON.stringify(root), String(graceMs / 1000)], { stdio: ["ignore", "ignore", "pipe"] });
+  const killedBy = await stopOnce(root, graceMs);
+  if (killedBy === null) return;
+  const again = await stopOnce(root, graceMs);
+  if (again !== null) throw new Error(`The build stop helper was killed by ${again}, twice.`);
+}
+
+/** One run of the stop helper: null when it finished, the signal when something killed it. */
+function stopOnce(root: ProcRef, graceMs: number): Promise<NodeJS.Signals | null> {
+  return new Promise((resolve, reject) => {
+    const child = spawn("python3", [processHelper(), "stop", JSON.stringify(root), String(graceMs / 1000)], { stdio: ["ignore", "ignore", "pipe"], detached: true });
     let error = "";
     child.stderr.on("data", (chunk) => { error += String(chunk); });
     child.once("error", reject);
-    child.once("close", (code) => code === 0 ? resolve() : reject(new Error(error || `Build stop helper exited ${code}.`)));
+    child.once("close", (code, signal) => {
+      if (signal !== null) resolve(signal);
+      else if (code === 0) resolve(null);
+      else reject(new Error(error || `Build stop helper exited ${code}.`));
+    });
   });
 }
 

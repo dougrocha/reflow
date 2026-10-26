@@ -107,7 +107,13 @@ def stop_tree(root, grace):
         if pending:
             raise RuntimeError("build processes did not exit after SIGKILL")
     finally:
+        # Whatever stopped this early (an error, a pidfd that could not be polled), nothing it
+        # froze stays frozen: every pinned process gets SIGCONT, through its own handle only.
         for fd in handles.values():
+            try:
+                send(fd, signal.SIGCONT)
+            except OSError:
+                pass
             os.close(fd)
 
 
@@ -126,6 +132,12 @@ def main():
         if sys.stdin.buffer.read(1) == b"g":
             os.execvp(command[0], command)
     elif sys.argv[1] == "stop":
+        # Between SIGSTOP and SIGCONT an interruption would leave the tree frozen (and holding
+        # coordination.lock if it was in a transaction). Ctrl-C reaches every process of the
+        # terminal's group, a second one included: finish the stop instead. Its length is bounded
+        # by the grace period. The caller also starts this helper in a session of its own.
+        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(sig, signal.SIG_IGN)
         stop_tree(json.loads(sys.argv[2]), float(sys.argv[3]))
     else:
         raise ValueError("unknown build process operation")

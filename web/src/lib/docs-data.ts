@@ -8,9 +8,10 @@ import { dataRoot } from "@/lib/builds/paths";
 import type { InspectFact, InspectNode, InspectTrace, PageSidecar } from "@/lib/inspect";
 
 // Reads of the converted documents. The output only changes when a build runs, so each read is
-// cached and tagged `doc:<slug>` (docTag): when a build finishes, the web app expires that tag
-// (docs/builds.md), so the next render reads the new files. Without the build tracking, restart the
-// server after `bun run docs:build`.
+// cached and tagged `doc:<slug>` (docTag): when a build publishes, the web app expires that tag
+// (docs/builds.md), so the next render reads the new files. Without the build tracking, a read is
+// regenerated only by the default cache life (a request more than 15 minutes after it was read, in
+// the background). A restart does not clear it: Next keeps prerendered and regenerated pages on disk.
 //
 // Two roots:
 //  - DOCS_ROOT (public/docs/<slug>/): what a reader of the site may fetch (reflow's PUBLIC_NAMES).

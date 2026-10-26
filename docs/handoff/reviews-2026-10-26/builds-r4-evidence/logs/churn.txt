@@ -1,0 +1,4 @@
+# browser.ts churn <next-server pid>: lines of the python3 shim log whose parent is the server
+{"step":"idle 12 s, two pages polling","serverHelpers":0}
+{"step":"enqueued","fw9":202,"resnet":202}
+{"step":"busy 5 s: one hanging build, one queued, two pages polling","states":["fw9:running/Publishing","resnet:queued"],"serverHelpers":0}

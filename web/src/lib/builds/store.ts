@@ -1,8 +1,8 @@
 import { mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  awaitsRevalidation, cancelRequested, compareQueue, isActive, isFinished, listJobs, markCancel, newJob, prune, readJob,
-  SLUG_RE, writeAtomic, writeJob, type JobRecord, type JobState, type Who,
+  cancelRequested, compareQueue, isActive, isFinished, listJobs, markCancel, newJob, parsePublications, prune, readJob,
+  SLUG_RE, writeAtomic, writeJob, type JobRecord, type JobState, type Publications, type Who,
 } from "./record";
 import { transaction } from "./lock";
 import { realProcs, type Procs, type ProcRef } from "./proc";
@@ -33,6 +33,7 @@ export class BuildStore {
   }
 
   private claimPath = (slug: string) => join(this.dir, "claims", `${slug}.json`);
+  private publicationsPath = () => join(this.dir, "publications.json");
   get(id: string) { return readJob(this.dir, id); }
 
   async snapshot(recentLimit = 20): Promise<Snapshot> {
@@ -43,7 +44,70 @@ export class BuildStore {
     };
   }
 
-  pendingRevalidation() { return listJobs(this.dir).then((jobs) => jobs.filter(awaitsRevalidation)); }
+  /** What each document last published. No lock: the file is only ever replaced whole. */
+  async publications(): Promise<Publications> {
+    try {
+      return parsePublications(JSON.parse(await readFile(this.publicationsPath(), "utf8")));
+    } catch {
+      return {};
+    }
+  }
+
+  private async changePublication(slug: string, change: (p: Publications[string]) => Publications[string]): Promise<number> {
+    const all = await this.publications();
+    all[slug] = change(all[slug] ?? { generation: 0, publishedAt: null, publishing: null });
+    await mkdir(this.dir, { recursive: true });
+    await writeAtomic(this.publicationsPath(), `${JSON.stringify(all)}\n`);
+    return all[slug].generation;
+  }
+
+  /** Run `write`, which changes what the job's document serves (its public files, its audit), and
+   *  record it as a new publication, whatever the job's state ends up being. The job is marked as
+   *  publishing first, so if its process dies halfway recovery still records the publication.
+   *  The generation goes up even when `write` throws: it may have changed some files. */
+  async publish(id: string, write: () => Promise<void>): Promise<number> {
+    const job = await transaction(this.dir, async () => {
+      const job = await this.get(id);
+      if (!job || isFinished(job)) throw new Error(`Job ${id} is not building, so it cannot publish.`);
+      await this.changePublication(job.slug, (p) => ({ ...p, publishing: job.id }));
+      return job;
+    });
+    let failure: unknown = null;
+    try {
+      await write();
+    } catch (e) {
+      failure = e;
+    }
+    const generation = await transaction(this.dir, () => this.changePublication(job.slug, (p) => ({
+      generation: p.generation + 1, publishedAt: this.now(), publishing: p.publishing === job.id ? null : p.publishing,
+    })));
+    if (failure !== null) throw failure;
+    return generation;
+  }
+
+  /** Whether dispatch (settle, then fill free page slots) would change anything, read without the
+   *  lock, so a runner with nothing to do starts no helper process. The same conditions as settle()
+   *  and dispatch(): an active job, a claim or a publication in progress whose process is gone, or a
+   *  queued page job while fewer than `concurrency` page jobs run. Every queued or running job holds
+   *  its slug's claim, published before the job, so no claim and no publication in progress means
+   *  nothing to read further. A writer racing this read is seen by the next pump. */
+  async needsTransaction(concurrency: number): Promise<boolean> {
+    const claims = (await readdir(join(this.dir, "claims")).catch(() => [] as string[]))
+      .filter((n) => n.endsWith(".json") && SLUG_RE.test(n.slice(0, -5)));
+    const publishing = Object.values(await this.publications()).flatMap((p) => p.publishing === null ? [] : [p.publishing]);
+    if (claims.length === 0 && publishing.length === 0) return false;
+    const jobs = await listJobs(this.dir);
+    const byId = new Map(jobs.map((j) => [j.id, j]));
+    const active = jobs.filter(isActive);
+    for (const job of active) if (!await this.holds(job)) return true;
+    for (const name of claims) {
+      const id = await this.claimHolder(name.slice(0, -5));
+      if (!await this.holds(id ? byId.get(id) ?? null : null)) return true;
+    }
+    for (const id of publishing) if (!await this.holds(byId.get(id) ?? null)) return true;
+    const running = active.filter((j) => j.who === "ui" && j.state === "running").length;
+    return running < concurrency && active.some((j) => j.who === "ui" && j.state === "queued");
+  }
 
   private async childAlive(job: JobRecord): Promise<boolean> {
     const ref = childRef(job);
@@ -104,13 +168,6 @@ export class BuildStore {
     return this.update(id, { state, error, stage: null, done: null, total: null });
   }
 
-  async markRevalidated(id: string): Promise<void> {
-    await transaction(this.dir, async () => {
-      const job = await this.get(id);
-      if (job?.state === "done") await writeJob(this.dir, { ...job, revalidatedAt: this.now() });
-    });
-  }
-
   cancelRequested(id: string) { return cancelRequested(this.dir, id); }
 
   /** Atomically reserve a global UI slot, spawn, and hand the PID to exactly one child.
@@ -118,6 +175,7 @@ export class BuildStore {
    * adoption fail, so that child cannot start a converter after recovery frees the slot. */
   dispatch(concurrency: number, spawn: Spawn): Promise<{ job: JobRecord; child: Child }[]> {
     return transaction(this.dir, async () => {
+      await this.settle();
       const { active } = await this.snapshot();
       let free = concurrency - active.filter((j) => j.who === "ui" && j.state === "running").length;
       const started: { job: JobRecord; child: Child }[] = [];
@@ -186,25 +244,33 @@ export class BuildStore {
   }
 
   recover(): Promise<JobRecord[]> {
-    return transaction(this.dir, async () => {
-      const changed: JobRecord[] = [];
-      for (const job of (await listJobs(this.dir)).filter(isActive)) {
-        if (await this.holds(job)) continue;
-        const cancelled = await this.cancelRequested(job.id);
-        const done = await this.change(job.id, {
-          state: cancelled ? "cancelled" : "interrupted",
-          error: cancelled ? null : "The build process ended before it finished (the server restarted or the process was stopped).",
-        });
-        if (done) changed.push(done);
-      }
-      const claims = await readdir(join(this.dir, "claims")).catch(() => []);
-      for (const name of claims.filter((n) => n.endsWith(".json"))) {
-        const slug = name.slice(0, -5);
-        if (!SLUG_RE.test(slug)) continue;
-        const id = await this.claimHolder(slug);
-        if (!await this.holds(id ? await this.get(id) : null)) await rm(this.claimPath(slug), { force: true });
-      }
-      return changed;
-    });
+    return transaction(this.dir, () => this.settle());
+  }
+
+  /** End the jobs whose processes are gone, free their claims, and record the publication of a
+   *  publisher that died mid-write. Runs inside a transaction. */
+  private async settle(): Promise<JobRecord[]> {
+    const changed: JobRecord[] = [];
+    for (const job of (await listJobs(this.dir)).filter(isActive)) {
+      if (await this.holds(job)) continue;
+      const cancelled = await this.cancelRequested(job.id);
+      const done = await this.change(job.id, {
+        state: cancelled ? "cancelled" : "interrupted",
+        error: cancelled ? null : "The build process ended before it finished (the server restarted or the process was stopped).",
+      });
+      if (done) changed.push(done);
+    }
+    const claims = await readdir(join(this.dir, "claims")).catch(() => []);
+    for (const name of claims.filter((n) => n.endsWith(".json"))) {
+      const slug = name.slice(0, -5);
+      if (!SLUG_RE.test(slug)) continue;
+      const id = await this.claimHolder(slug);
+      if (!await this.holds(id ? await this.get(id) : null)) await rm(this.claimPath(slug), { force: true });
+    }
+    for (const [slug, p] of Object.entries(await this.publications())) {
+      if (p.publishing === null || await this.holds(await this.get(p.publishing))) continue;
+      await this.changePublication(slug, (q) => ({ generation: q.generation + 1, publishedAt: this.now(), publishing: null }));
+    }
+    return changed;
   }
 }

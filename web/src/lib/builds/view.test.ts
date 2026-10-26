@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { newJob, type JobRecord } from "./record";
-import { announcements, formatAgo, progressOf, queuePosition, statusView, type BuildsData } from "./view";
+import { announcements, formatAgo, progressOf, publicationsChanged, queuePosition, statusView, type BuildsData } from "./view";
 
 const NOW = 10_000_000;
 const job = (slug: string, fields: Partial<JobRecord> = {}, at = 1) => newJob(slug, "ui", at, fields);
-const data = (over: Partial<BuildsData> = {}): BuildsData => ({ concurrency: 1, active: [], recent: [], built: {}, ...over });
+const data = (over: Partial<BuildsData> = {}): BuildsData => ({ concurrency: 1, active: [], recent: [], built: {}, published: {}, ...over });
 
 describe("status of a document", () => {
   test("never built, and built some time ago", () => {
@@ -83,4 +83,12 @@ describe("announcements", () => {
     const old = job("fw9", { state: "done", finishedAt: Date.now() - 3_600_000 });
     expect(announcements(seen, data({ recent: [old] }), false)).toEqual([]);
   });
+});
+
+test("a page refreshes for a new, changed or vanished publication, not for the same ones", () => {
+  expect(publicationsChanged({ fw9: 2 }, { fw9: 2 })).toBe(false);
+  expect(publicationsChanged({}, {})).toBe(false);
+  expect(publicationsChanged({ fw9: 2 }, { fw9: 3 })).toBe(true);
+  expect(publicationsChanged({ fw9: 2 }, { fw9: 2, resnet: 1 })).toBe(true);
+  expect(publicationsChanged({ fw9: 2 }, {})).toBe(true);
 });
