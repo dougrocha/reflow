@@ -12,9 +12,9 @@ import { excerpt, ProviderUnavailable } from "./providers";
 /** The part of a child process the supervisor uses. */
 export interface OllamaChild {
   readonly pid: number | undefined;
+  /** Signals the isolated process group, including model runners. */
   kill(signal: "SIGTERM" | "SIGKILL"): void;
-  /** Whether the process still exists (not exited, not a zombie), asked of the OS, not of events:
-   *  it is the only way to know at `process.on("exit")`, when no event can be delivered. */
+  /** Whether the owned process group still exists, asked of the OS rather than exit events. */
   alive(): boolean;
   onOutput(cb: (chunk: string) => void): void;
   onError(cb: (err: Error) => void): void;
@@ -35,8 +35,8 @@ export interface SupervisorIo {
   spawn(bind: string): OllamaChild;
   /** A port nothing is listening on right now (it may be taken before the child binds it). */
   freePort(): Promise<number>;
-  /** Whether process `pid` itself holds a listening TCP socket on `port`. */
-  listening(pid: number | undefined, port: number): boolean;
+  /** Whether process `pid` itself holds a listening TCP socket on `port`; undefined if unknown. */
+  listening(pid: number | undefined, port: number): boolean | undefined;
   /** Whether `command` is an executable on PATH. */
   onPath(command: string): boolean;
   now(): number;
@@ -88,10 +88,8 @@ const PROBE_MS = 1_000;
 const KILL_GRACE_MS = 5_000;
 /** At SIGINT or SIGTERM: how long the children have to leave after SIGTERM before SIGKILL. */
 export const SHUTDOWN_WAIT_MS = 3_000;
-/** At `exit`, where the thread blocks: the same, much shorter. `next dev`'s launcher SIGKILLs the
- *  server 100 ms after the signal (NEXT_EXIT_TIMEOUT_MS), and a SIGKILL'd ollama leaves its model
- *  runner running, so this is long enough for the runner to leave on SIGTERM (about 5 ms measured;
- *  ollama itself needs about 90 ms) and short enough to act before the launcher does. */
+/** Keep the synchronous exit hook within next dev's 100 ms launcher deadline. Cleanup does not
+ *  depend on Ollama finishing within this grace: SIGKILL reaches its entire isolated group. */
 export const EXIT_WAIT_MS = 60;
 const OUTPUT_LINES = 20;
 const BIND_FAILED = /address already in use|EADDRINUSE|only one usage of each socket/i;
@@ -136,8 +134,7 @@ function signalChild(child: Spawned, signal: "SIGTERM" | "SIGKILL"): void {
   }
 }
 
-/** SIGTERM to every child this process owns, then up to SHUTDOWN_WAIT_MS for them to leave, then
- *  SIGKILL to the ones that did not. Only pids this process spawned. */
+/** SIGTERM to every owned process group, then up to SHUTDOWN_WAIT_MS before SIGKILL. */
 async function stopAll(state: SupervisorState, io: SupervisorIo): Promise<void> {
   const mine = state.owned.filter((c) => !c.exited);
   for (const c of mine) signalChild(c, "SIGTERM");
@@ -146,8 +143,7 @@ async function stopAll(state: SupervisorState, io: SupervisorIo): Promise<void> 
   for (const c of mine) if (!c.exited) signalChild(c, "SIGKILL");
 }
 
-/** The same at `exit`: synchronous. A child that has not been told yet is sent SIGTERM; whichever
- *  is still alive after EXIT_WAIT_MS (ollama stops its model runners on SIGTERM) gets SIGKILL. */
+/** The same at `exit`: synchronous. SIGKILL includes runners even if the server cannot clean up. */
 function killAll(state: SupervisorState, io: SupervisorIo): void {
   const live = state.owned.filter((c) => c.proc.alive());
   for (const c of live) if (!c.termed) signalChild(c, "SIGTERM");
@@ -234,7 +230,7 @@ export class OllamaSupervisor {
     });
   }
 
-  /** Stops the child questions use, if there is one. Only its own PID is signalled. */
+  /** Stops the child questions use, if there is one, including its owned process group. */
   stop(): void {
     const s = this.o.state;
     if (s.child) this.stopChild(s.child);
@@ -327,7 +323,12 @@ export class OllamaSupervisor {
         retry = BIND_FAILED.test(child.output.join("\n"));
         break;
       }
-      if (io.listening(child.proc.pid, port) && (await this.answers(host)) && !child.exited) {
+      const listening = io.listening(child.proc.pid, port);
+      if (listening === undefined) {
+        why = "cannot establish Ollama listener ownership on this host; automatic startup requires readable Linux /proc";
+        break;
+      }
+      if (listening && (await this.answers(host)) && !child.exited) {
         s.host = host;
         log(`started Ollama pid ${child.proc.pid} on ${bind} (answering after ${io.now() - began} ms)`);
         this.rearm();
@@ -412,25 +413,20 @@ function until<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
   });
 }
 
-/** The process exists and is not a zombie (a child that exited but has not been reaped yet). */
-function processAlive(pid: number | undefined): boolean {
+function groupAlive(pid: number | undefined): boolean {
   if (pid === undefined) return false;
   try {
-    process.kill(pid, 0);
+    process.kill(-pid, 0);
+    return true;
   } catch {
     return false;
-  }
-  try {
-    return readFileSync(`/proc/${pid}/stat`, "utf8").replace(/^.*\) /, "").charAt(0) !== "Z";
-  } catch {
-    return true;
   }
 }
 
 /** Linux: the socket inodes among pid's fds, looked up in the TCP tables, as LISTEN on `port`.
- *  Without /proc nothing can be checked, and the answer is taken on trust. */
-function ownsListener(pid: number | undefined, port: number): boolean {
-  if (!existsSync("/proc/self/fd")) return true;
+ *  Missing or unreadable /proc is unknown; an HTTP answer must never substitute for ownership. */
+function ownsListener(pid: number | undefined, port: number): boolean | undefined {
+  if (!existsSync("/proc/self/fd")) return undefined;
   if (pid === undefined) return false;
   try {
     const inodes = new Set<string>();
@@ -442,27 +438,45 @@ function ownsListener(pid: number | undefined, port: number): boolean {
         /* closed meanwhile */
       }
     }
-    return ["/proc/net/tcp", "/proc/net/tcp6"].some((file) => {
+    let unknown = false;
+    for (const file of ["/proc/net/tcp", "/proc/net/tcp6"]) {
       try {
-        return listensOn(readFileSync(file, "utf8"), port, inodes);
+        if (listensOn(readFileSync(file, "utf8"), port, inodes)) return true;
       } catch {
-        return false;
+        unknown = true;
       }
-    });
+    }
+    return unknown ? undefined : false;
   } catch {
-    return false;
+    return undefined;
   }
 }
 
 function realChild(bind: string): OllamaChild {
+  if (process.platform !== "linux") {
+    throw new Error("automatic Ollama startup requires Linux process groups and readable /proc; run `ollama serve` yourself, or set OLLAMA_HOST");
+  }
   const proc = spawn("nice", ["-n", "10", "ollama", "serve"], {
     env: { ...process.env, OLLAMA_HOST: bind },
     stdio: ["ignore", "pipe", "pipe"],
+    detached: true,
+  });
+  const kill = (signal: "SIGTERM" | "SIGKILL") => {
+    if (proc.pid !== undefined) process.kill(-proc.pid, signal);
+  };
+  // A server can exit before its runners. Finish the owned group before notifying the state
+  // machine, which removes the child and cancels its kill timer on exit.
+  proc.once("exit", () => {
+    try {
+      kill("SIGKILL");
+    } catch {
+      /* group already gone */
+    }
   });
   return {
     pid: proc.pid,
-    kill: (signal) => void proc.kill(signal),
-    alive: () => processAlive(proc.pid),
+    kill,
+    alive: () => groupAlive(proc.pid),
     onOutput: (cb) => {
       for (const stream of [proc.stdout, proc.stderr]) stream?.on("data", (b: Buffer) => cb(b.toString("utf8")));
     },

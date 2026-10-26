@@ -6,9 +6,9 @@
 //   bun run ask:ollama [--port 3457]
 //
 // Needs `bun run docs:build resnet` (the Next scenarios ask about it). Never port 3000. About a
-// minute. It starts, and stops by PID, only the processes it makes: the workers, the fake
-// ollamas and one `next dev`. It never touches a real Ollama: the supervisor is pointed at an
-// unused port for its "is one already running" look, and OLLAMA_HOST is unset.
+// minute. It stops only processes it makes, including runner descendants. Standalone workers
+// probe an unused port; a Node preload rejects Next's localhost:11434 probe without opening a
+// socket, so the owner's existing Ollama is never contacted or stopped. OLLAMA_HOST is unset.
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -18,6 +18,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 // eslint-disable-next-line no-restricted-imports -- drives the supervisor with real io; the public surface only starts it
 import { ollamaSupervisorFor, realSupervisorIo, globalSupervisorState } from "../src/lib/ask/ollama-supervisor";
+// eslint-disable-next-line no-restricted-imports -- exercises the real provider against a colliding service
+import { createProvider, ProviderUnavailable } from "../src/lib/ask/providers";
 
 const web = resolve(import.meta.dir, "..");
 const argv = process.argv.slice(2);
@@ -33,10 +35,23 @@ const http = require("node:http");
 const fs = require("node:fs");
 const log = (e) => fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ pid: process.pid, ...e }) + "\\n");
 log({ event: "spawn", bind: process.env.OLLAMA_HOST, nice: require("node:os").getPriority(0) });
-process.on("SIGTERM", () => { log({ event: "SIGTERM" }); if (process.env.FAKE_IGNORE_TERM !== "1") process.exit(0); });
-process.on("SIGINT", () => { log({ event: "SIGINT" }); if (process.env.FAKE_IGNORE_TERM !== "1") process.exit(0); });
-if (process.env.FAKE_FAIL_AFTER_MS) setTimeout(() => { log({ event: "fail" }); process.exit(1); }, Number(process.env.FAKE_FAIL_AFTER_MS));
-else {
+let runner;
+const stop = (signal) => {
+  log({ event: signal });
+  if (process.env.FAKE_IGNORE_TERM === "1") return;
+  setTimeout(() => {
+    log({ event: "cleanup-runner" });
+    if (runner) runner.kill("SIGTERM");
+    process.exit(0);
+  }, Number(process.env.FAKE_TERM_DELAY_MS || 0));
+};
+process.on("SIGTERM", () => stop("SIGTERM"));
+process.on("SIGINT", () => stop("SIGINT"));
+function serve() {
+  if (process.env.FAKE_FAIL_AFTER_MS) {
+    setTimeout(() => { log({ event: "fail" }); process.exit(1); }, Number(process.env.FAKE_FAIL_AFTER_MS));
+    return;
+  }
   const [host, port] = process.env.OLLAMA_HOST.split(":");
   const server = http.createServer((req, res) => {
     log({ event: req.method + " " + req.url });
@@ -46,18 +61,53 @@ else {
   server.on("error", (e) => { console.error("listen tcp " + process.env.OLLAMA_HOST + ": bind: " + (e.code === "EADDRINUSE" ? "address already in use" : e.message)); process.exit(1); });
   server.listen(Number(port), host, () => console.error("Listening on " + process.env.OLLAMA_HOST));
 }
+if (process.env.FAKE_RUNNER === "1") {
+  runner = require("node:child_process").spawn(process.execPath, ["-e", \`
+    const fs = require("node:fs");
+    fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({pid: process.pid, event: "runner", owner: process.ppid}) + "\\\\n");
+    process.on("SIGTERM", () => {
+      if (process.env.FAKE_RUNNER_IGNORE_TERM !== "1") process.exit(0);
+    });
+    process.send("ready");
+    process.disconnect();
+    setInterval(() => {}, 1 << 30);
+  \`], {stdio: ["ignore", "ignore", "ignore", "ipc"]});
+  runner.once("message", serve);
+} else serve();
+if (process.env.FAKE_EXIT_AFTER_MS) setTimeout(() => process.exit(1), Number(process.env.FAKE_EXIT_AFTER_MS));
 setInterval(() => {}, 1 << 30);
 `;
 
 const dir = mkdtempSync(join(tmpdir(), "ask-ollama-real-"));
 writeFileSync(join(dir, "ollama"), FAKE);
 chmodSync(join(dir, "ollama"), 0o755);
+const isolate = join(dir, "isolate.cjs");
+writeFileSync(isolate, `
+const nativeFetch = globalThis.fetch;
+globalThis.fetch = (input, init) => {
+  const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+  if (url.hostname === "localhost" && url.port === "11434") {
+    console.log("ISOLATED default Ollama probe");
+    return Promise.reject(new TypeError("ask:ollama isolated default probe"));
+  }
+  return nativeFetch(input, init);
+};
+`);
+const noProc = join(dir, "no-proc.cjs");
+writeFileSync(noProc, `
+const fs = require("node:fs");
+const exists = fs.existsSync;
+fs.existsSync = (path) => path === "/proc/self/fd" ? false : exists(path);
+require("node:module").syncBuiltinESMExports();
+`);
 
 // ---- helpers --------------------------------------------------------------------------------
 
 const results: { name: string; ok: boolean; detail: string }[] = [];
 const started: ChildProcess[] = [];
 const fakePids = new Set<number>();
+const fakeLogs = new Set<string>();
+let workerBundle: string;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -78,23 +128,24 @@ async function until(what: string, ms: number, ok: () => boolean | Promise<boole
   return false;
 }
 
-function events(log: string): { pid: number; event: string; bind?: string; nice?: number }[] {
+function events(log: string): { pid: number; event: string; bind?: string; nice?: number; owner?: number }[] {
   if (!existsSync(log)) return [];
   return readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
 }
 
 function track(log: string): number[] {
-  const pids = events(log).filter((e) => e.event === "spawn").map((e) => e.pid);
-  for (const p of pids) fakePids.add(p);
-  return pids;
+  const all = events(log);
+  for (const e of all) if (e.event === "spawn" || e.event === "runner") fakePids.add(e.pid);
+  return all.filter((e) => e.event === "spawn").map((e) => e.pid);
 }
 
 async function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const s = netServer();
     s.listen(0, "127.0.0.1", () => {
-      const p = (s.address() as { port: number }).port;
-      s.close(() => resolve(p));
+      const address = s.address();
+      if (!address || typeof address === "string") throw new Error("no TCP port");
+      s.close(() => resolve(address.port));
     });
     s.on("error", reject);
   });
@@ -109,22 +160,27 @@ type Worker = { proc: ChildProcess; lines: string[]; exit: Promise<{ code: numbe
 
 /** Runs this file as a worker for `scenario`, with the fake ollama first on PATH. */
 async function worker(scenario: string, log: string, extra: Record<string, string> = {}): Promise<Worker> {
-  const env = {
+  const env: NodeJS.ProcessEnv = {
     ...process.env,
     PATH: `${dir}:${process.env.PATH}`,
     FAKE_LOG: log,
     NODE_ENV: "development",
     ...extra,
-  } as NodeJS.ProcessEnv;
+  };
   delete env.OLLAMA_HOST;
   delete env.REFLOW_ASK_OLLAMA;
-  const proc = spawn(process.execPath, [import.meta.path, "--worker", scenario, "--unused", String(await freePort())], {
+  fakeLogs.add(log);
+  const proc = spawn("node", [
+    ...(scenario === "no-proc-race" || scenario === "no-proc" ? ["--require", noProc] : []),
+    workerBundle, "--worker", scenario, "--unused", String(await freePort()),
+  ], {
     env,
     stdio: ["ignore", "pipe", "pipe"],
   });
   started.push(proc);
   const lines: string[] = [];
   for (const s of [proc.stdout, proc.stderr]) s?.on("data", (b: Buffer) => lines.push(...b.toString().split("\n").filter(Boolean)));
+  proc.once("close", () => writeFileSync(`${log}.process.log`, lines.join("\n")));
   const exit = new Promise<{ code: number | null; signal: string | null }>((r) => proc.on("exit", (code, signal) => r({ code, signal })));
   return { proc, lines, exit };
 }
@@ -138,7 +194,7 @@ async function runWorker(scenario: string, unused: number) {
   const log = (line: string) => console.log(`LOG ${line}`);
   let io = realSupervisorIo;
   const squatters: Server[] = [];
-  if (scenario === "port-race") {
+  if (scenario === "port-race" || scenario === "no-proc-race") {
     // Another service takes the first port the supervisor picks, right after it is let go.
     let first = true;
     io = {
@@ -149,22 +205,47 @@ async function runWorker(scenario: string, unused: number) {
           first = false;
           const other = createServer((req, res) => {
             console.log(`UNRELATED ${req.method} ${req.url}`);
-            res.writeHead(200, { "content-type": "application/json" });
-            res.end(JSON.stringify({ version: "other" }));
+            let body = "";
+            req.on("data", (chunk: Buffer) => { body += chunk.toString(); });
+            req.on("end", () => {
+              if (body) console.log(`UNRELATED BODY ${body}`);
+              res.writeHead(200, { "content-type": "application/json" });
+              res.end(JSON.stringify({ version: "other", message: { content: "wrong-service" } }));
+            });
           });
           squatters.push(other);
           await new Promise<void>((r) => other.listen(port, "127.0.0.1", r));
+          console.log(`SQUATTER listening on ${port}`);
         }
         return port;
       },
     };
   }
   const supervisor = ollamaSupervisorFor(config, { NODE_ENV: "development" }, log, io)!;
+  if (scenario === "no-proc-race" || scenario === "no-proc") {
+    try {
+      const provider = createProvider(config, { withHost: (signal, run) => supervisor.use(signal, run) });
+      const answer = await provider.complete({ system: "test", user: "review-private-passage", schema: {} }, new AbortController().signal);
+      console.log(`UNSAFE question result ${answer}`);
+      process.exitCode = 1;
+    } catch (e) {
+      if (!(e instanceof ProviderUnavailable)) throw e;
+      console.log(`CLOSED ${e.why} ${e.operatorMessage}`);
+    } finally {
+      for (const s of squatters) s.close();
+      supervisor.stop();
+    }
+    return;
+  }
   const host = await supervisor.use(new AbortController().signal, async (h) => h);
   console.log(`READY ${host} child=${globalSupervisorState().child?.proc.pid}`);
   if (scenario === "exit") process.exit(0);
   if (scenario === "stop-then-exit") {
     supervisor.stop(); // forgotten at once, still dying
+    process.exit(0);
+  }
+  if (scenario === "unexpected-child-exit") {
+    if (!await until("child exited", 5_000, () => globalSupervisorState().owned.length === 0)) throw new Error("child did not exit");
     process.exit(0);
   }
   if (scenario === "port-race") {
@@ -186,11 +267,23 @@ if (argv.includes("--worker")) {
 
 async function main() {
   const t0 = Date.now();
+  console.log(`Evidence directory: ${dir}`);
+  const build = await Bun.build({
+    entrypoints: [import.meta.path],
+    outdir: dir,
+    target: "node",
+    define: { "import.meta.dir": JSON.stringify(import.meta.dir), "import.meta.path": JSON.stringify(import.meta.path) },
+  });
+  if (!build.success) throw new Error(build.logs.join("\n"));
+  workerBundle = join(dir, "ask-ollama-real.js");
   try {
     await scenarios();
   } finally {
+    for (const log of fakeLogs) track(log);
     for (const p of started) if (p.pid && p.exitCode === null && p.signalCode === null) p.kill("SIGKILL");
     for (const pid of fakePids) if (alive(pid)) process.kill(pid, "SIGKILL");
+    await until("test processes gone", 3_000, () => [...fakePids].every((pid) => !alive(pid)));
+    console.log(`Cleanup: ${fakePids.size} recorded server/runner PIDs; survivors ${JSON.stringify([...fakePids].filter(alive))}`);
   }
   const bad = results.filter((r) => !r.ok);
   console.log(`\n${results.length - bad.length} of ${results.length} scenarios passed in ${Math.round((Date.now() - t0) / 1000)} s`);
@@ -275,29 +368,68 @@ async function scenarios() {
     for (const p of pids) if (alive(p)) process.kill(p, "SIGKILL");
   }
 
-  // 6, 7. Through a real `next dev`: the boot start's failure reaches a question as 503 model-offline,
+  // Actual runners ignore SIGTERM so a direct-PID kill cannot accidentally pass these checks.
+  for (const scenario of ["exit", "stop-then-exit", "unexpected-child-exit", "serve"]) {
+    const log = join(dir, `runner-${scenario}.jsonl`);
+    const w = await worker(scenario, log, {
+      FAKE_RUNNER: "1", FAKE_RUNNER_IGNORE_TERM: "1", FAKE_TERM_DELAY_MS: "150",
+      ...(scenario === "unexpected-child-exit" ? { FAKE_EXIT_AFTER_MS: "1500" } : {}),
+    });
+    const up = await ready(w);
+    if (scenario === "serve") w.proc.kill("SIGTERM");
+    const exit = await Promise.race([w.exit, sleep(10_000).then(() => null)]);
+    const [pid] = track(log);
+    const runner = events(log).find((e) => e.event === "runner");
+    const gone = pid !== undefined && runner !== undefined && await until("group gone", 2_000, () => !alive(pid) && !alive(runner.pid));
+    record(
+      `${scenario}: both the owned server and its SIGTERM-ignoring runner are gone`,
+      up && exit !== null && gone && runner?.owner === pid,
+      `server ${pid}, runner ${runner?.pid}, gone ${gone}; worker ${JSON.stringify(exit)}`,
+    );
+  }
+
+  for (const scenario of ["no-proc", "no-proc-race"]) {
+    const log = join(dir, `${scenario}.jsonl`);
+    const w = await worker(scenario, log);
+    const exit = await Promise.race([w.exit, sleep(10_000).then(() => null)]);
+    track(log);
+    const unrelated = w.lines.filter((l) => l.startsWith("UNRELATED"));
+    record(
+      `${scenario}: missing /proc fails closed before any request or passage reaches the candidate port`,
+      exit?.code === 0 && w.lines.some((l) => l.startsWith("CLOSED model-offline") && l.includes("listener ownership")) && unrelated.length === 0 && !w.lines.some((l) => l.startsWith("UNSAFE")) && (scenario !== "no-proc-race" || w.lines.some((l) => l.startsWith("SQUATTER listening"))),
+      w.lines.join("\n"),
+    );
+  }
+
+  // Through a real `next dev`: the boot start's failure reaches a question as 503 model-offline,
   //       and a child that ignores SIGTERM does not outlive the server.
   const manifest = join(web, ".reflow", "resnet", "manifest.json");
   if (!existsSync(manifest)) {
     record("next dev scenarios", false, "run `bun run docs:build resnet` first");
     return;
   }
-  const version = JSON.parse(readFileSync(manifest, "utf8")).v as string;
-  const port = Number(flag("--port") ?? 3457);
+  const version: unknown = JSON.parse(readFileSync(manifest, "utf8")).v;
+  if (typeof version !== "string") throw new Error("manifest has no version");
+  const port = Number(flag("--port") ?? await freePort());
   if (port === 3000) throw new Error("never port 3000");
 
   async function next(name: string, extra: Record<string, string>) {
     const log = join(dir, `${name}.jsonl`);
-    const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${dir}:${process.env.PATH}`, FAKE_LOG: log, NEXT_TELEMETRY_DISABLED: "1", ...extra };
+    const env: NodeJS.ProcessEnv = {
+      ...process.env, PATH: `${dir}:${process.env.PATH}`, FAKE_LOG: log, NEXT_TELEMETRY_DISABLED: "1",
+      REFLOW_ASK_PROVIDER: "ollama", NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --require=${isolate}`, ...extra,
+    };
     for (const k of ["OLLAMA_HOST", "REFLOW_ASK_OLLAMA", "NODE_ENV", "REFLOW_ASK_OLLAMA_IDLE_MINUTES"]) delete env[k];
     const proc = spawn("node", ["node_modules/next/dist/bin/next", "dev", "--webpack", "--port", String(port), "--hostname", "127.0.0.1"], {
       cwd: web,
       env,
       stdio: ["ignore", "pipe", "pipe"],
     });
+    fakeLogs.add(log);
     started.push(proc);
     const lines: string[] = [];
     for (const s of [proc.stdout, proc.stderr]) s?.on("data", (b: Buffer) => lines.push(...b.toString().split("\n")));
+    proc.once("close", () => writeFileSync(`${log}.process.log`, lines.join("\n")));
     const exit = new Promise<{ code: number | null; signal: string | null }>((r) => proc.on("exit", (code, signal) => r({ code, signal })));
     const up = await until("next ready", 60_000, () => lines.some((l) => l.includes("Ready in")));
     return { proc, lines, exit, log, up };
@@ -305,6 +437,7 @@ async function scenarios() {
 
   {
     const n = await next("s6", { FAKE_FAIL_AFTER_MS: "3000" });
+    const pendingAtReady = n.up && !events(n.log).some((e) => e.event === "fail");
     let status = 0;
     let body = "";
     if (n.up) {
@@ -319,26 +452,42 @@ async function scenarios() {
     }
     n.proc.kill("SIGTERM");
     await Promise.race([n.exit, sleep(15_000)]);
-    track(n.log);
+    const pids = track(n.log);
     record(
       "next dev, boot start fails while a question waits: 503 model-offline, not 502 provider-failed",
-      status === 503 && body.includes('"model-offline"'),
-      `status ${status} ${body}`,
+      pendingAtReady && pids.length === 1 && status === 503 && body === '{"kind":"unavailable","why":"model-offline"}' && n.lines.some((l) => l.includes("ISOLATED default Ollama probe")),
+      `Next ready during startup: ${pendingAtReady}; attempts ${pids.length}; status ${status} ${body}`,
     );
     await sleep(500);
   }
 
   {
-    const n = await next("s7", { FAKE_IGNORE_TERM: "1" });
+    const n = await next("s7", { FAKE_IGNORE_TERM: "1", FAKE_RUNNER: "1", FAKE_RUNNER_IGNORE_TERM: "1" });
     const up = n.up && (await until("child started", 15_000, () => n.lines.some((l) => l.includes("started Ollama pid"))));
     const [pid] = track(n.log);
+    const runner = events(n.log).find((e) => e.event === "runner");
     n.proc.kill("SIGTERM");
     const exit = await Promise.race([n.exit, sleep(20_000).then(() => null)]);
-    const gone = pid !== undefined && (await until("child gone", 6_000, () => !alive(pid)));
+    const gone = pid !== undefined && runner !== undefined && (await until("group gone", 6_000, () => !alive(pid) && !alive(runner.pid)));
     record(
-      "next dev stopped with SIGTERM: a child that ignores SIGTERM does not outlive the server",
-      up && exit !== null && gone,
-      `child ${pid} gone: ${gone}; next exit ${JSON.stringify(exit)}`,
+      "next dev stopped with SIGTERM: neither an uncooperative server nor its runner outlives Next",
+      up && exit !== null && gone && n.lines.some((l) => l.includes("ISOLATED default Ollama probe")),
+      `child ${pid}, runner ${runner?.pid}, gone ${gone}; next exit ${JSON.stringify(exit)}`,
+    );
+  }
+
+  {
+    const n = await next("next-delayed-runner", { FAKE_TERM_DELAY_MS: "150", FAKE_RUNNER: "1", FAKE_RUNNER_IGNORE_TERM: "1" });
+    const up = n.up && await until("child started", 15_000, () => n.lines.some((l) => l.includes("started Ollama pid")));
+    const [pid] = track(n.log);
+    const runner = events(n.log).find((e) => e.event === "runner");
+    n.proc.kill("SIGTERM");
+    const exit = await Promise.race([n.exit, sleep(20_000).then(() => null)]);
+    const gone = pid !== undefined && runner !== undefined && await until("group gone", 2_000, () => !alive(pid) && !alive(runner.pid));
+    record(
+      "next dev: forced exit before the server's delayed runner cleanup still kills its whole group",
+      up && exit !== null && gone && runner?.owner === pid && n.lines.some((l) => l.includes("ISOLATED default Ollama probe")),
+      `child ${pid}, runner ${runner?.pid}, gone ${gone}; next exit ${JSON.stringify(exit)}`,
     );
   }
 }
