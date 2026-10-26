@@ -9,16 +9,16 @@ stand, how to run the checks, and where things live. The daily notes are in
 
 ## Current status
 
-Start with [checkpoint-2026-10-26.md](checkpoint-2026-10-26.md). Work has resumed. The approved viewer branch is merged locally; the builds, Ollama, scan, and azblue branches await independent reviews. Combined verification and the final push are pending. The owner's dev server remains stopped.
+Start with [checkpoint-2026-10-26.md](checkpoint-2026-10-26.md). The checkout is now `/home/doug/dev/reflow`. Viewer and scan follow-ups are merged locally. Builds is unfinished, Ollama awaits fresh review, and azblue has a remaining native-checkbox label regression. Claude subagents are continuing all three. Combined main checks and the final push are pending; the owner's dev server stays stopped.
 
-Issues #79 and #72 remain open. #47 and #76 are closed. Older checkpoints and saved review reports describe their stated commits; their test counts are historical.
+Issues #79 and #72 remain open. #47 and #76 are closed. Older checkpoints describe their stated commits and paths. Temporary reports from before the move are gone; [the recovery record](recovery-2026-10-26/README.md) records what survived.
 
 ## Rules for working here
 
 [AGENTS.md](../../AGENTS.md) is the full list. The ones that bite:
 
 - Commit with conventional commit messages, with no co-author line.
-- In a worktree, use the main checkout's venv: `/home/doug/dev/work/reflow/.venv/bin/python`.
+- In a worktree, use the main checkout's venv: `/home/doug/dev/reflow/.venv/bin/python`.
 - Several agents run tests on this machine at once. Stop only the PIDs you started, never a
   pattern (`pkill -f pytest`).
 - Port 3000 is the owner's reflow dev server. It is currently stopped. Start it only when requested.
