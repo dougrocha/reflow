@@ -1,4 +1,6 @@
-import { readdir, readFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { processHelper } from "./lock";
+import { readFile } from "node:fs/promises";
 
 // What the build code needs to know about processes, from /proc (Linux). A build is found by its
 // pid AND its start time: a pid alone can be reused by an unrelated program after the build died.
@@ -10,6 +12,8 @@ export type ProcRef = { pid: number; start: number };
 export interface Procs {
   /** Start time of a live process (ticks since boot, from /proc), or null when it is gone or a zombie. */
   start(pid: number): Promise<number | null>;
+  /** Whether `ref` (pid and start time) is a live process. */
+  isAlive(ref: ProcRef): Promise<boolean>;
   /** Whether `ref` is still the build process `jobId` started (alive, same start time, and
    *  scripts/build-docs.ts in its command line; for a job the page started, its job id in the environment). */
   isBuild(ref: ProcRef, jobId: string, who: "ui" | "cli"): Promise<boolean>;
@@ -59,26 +63,9 @@ async function isBuild(ref: ProcRef, jobId: string, who: "ui" | "cli"): Promise<
   return true;
 }
 
-/** Every live process's (pid -> parent, start) from /proc. */
-async function table(): Promise<Map<number, { ppid: number; start: number }>> {
-  const out = new Map<number, { ppid: number; start: number }>();
-  let names: string[] = [];
-  try {
-    names = await readdir("/proc");
-  } catch {
-    return out;
-  }
-  await Promise.all(
-    names.filter((n) => /^\d+$/.test(n)).map(async (n) => {
-      const s = await readStat(Number(n));
-      if (s && s.state !== "Z" && s.state !== "X") out.set(Number(n), { ppid: s.ppid, start: s.start });
-    }),
-  );
-  return out;
-}
-
 /** `root` and everything below it, found by walking parent ids. */
 export function descendants(root: ProcRef, procs: Map<number, { ppid: number; start: number }>): ProcRef[] {
+  if (procs.get(root.pid)?.start !== root.start) return [];
   const found: ProcRef[] = [root];
   const seen = new Set([root.pid]);
   for (let i = 0; i < found.length; i++) {
@@ -92,37 +79,19 @@ export function descendants(root: ProcRef, procs: Map<number, { ppid: number; st
   return found;
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-function signal(ref: ProcRef, sig: NodeJS.Signals): void {
-  try {
-    process.kill(ref.pid, sig);
-  } catch { /* already gone */ }
-}
-
-async function alive(refs: ProcRef[]): Promise<ProcRef[]> {
-  const out: ProcRef[] = [];
-  for (const r of refs) if ((await start(r.pid)) === r.start) out.push(r);
-  return out;
-}
-
+/** Signals go through Linux pidfds, pinned before validation by the helper. */
 async function killTree(root: ProcRef, graceMs = 5000): Promise<void> {
-  // The tree is read before anything is signalled: once the parent dies its children are
-  // re-parented and can no longer be found from it.
-  if ((await start(root.pid)) !== root.start) return;
-  const tree = descendants(root, await table());
-  for (const ref of tree) signal(ref, "SIGTERM");
-  let left = await alive(tree);
-  for (let waited = 0; left.length && waited < graceMs; waited += 100) {
-    await sleep(100);
-    left = await alive(left);
-  }
-  // Same pid AND same start time: never a process that took over a pid.
-  for (const ref of left) signal(ref, "SIGKILL");
-  for (let waited = 0; left.length && waited < 1000; waited += 100) {
-    await sleep(100);
-    left = await alive(left);
-  }
+  await new Promise<void>((resolve, reject) => {
+    const child = spawn("python3", [processHelper(), "stop", JSON.stringify(root), String(graceMs / 1000)], { stdio: ["ignore", "ignore", "pipe"] });
+    let error = "";
+    child.stderr.on("data", (chunk) => { error += String(chunk); });
+    child.once("error", reject);
+    child.once("close", (code) => code === 0 ? resolve() : reject(new Error(error || `Build stop helper exited ${code}.`)));
+  });
 }
 
-export const realProcs: Procs = { start, isBuild, killTree };
+async function isAlive(ref: ProcRef): Promise<boolean> {
+  return (await start(ref.pid)) === ref.start;
+}
+
+export const realProcs: Procs = { start, isBuild, killTree, isAlive };

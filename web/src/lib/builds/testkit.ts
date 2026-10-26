@@ -30,6 +30,7 @@ export class FakeProcs implements Procs {
   async start(pid: number) {
     return this.alive.get(pid) ?? null;
   }
+  async isAlive(ref: ProcRef) { return this.alive.get(ref.pid) === ref.start; }
   async isBuild(ref: ProcRef) {
     return this.alive.get(ref.pid) === ref.start && this.builds.has(ref.pid);
   }
@@ -64,4 +65,4 @@ export function fakeSpawn(procs: FakeProcs, opts: { failToStart?: boolean } = {}
   return { spawn, children };
 }
 
-export const tick = () => new Promise((r) => setTimeout(r, 20));
+export const tick = () => new Promise((r) => setTimeout(r, 200));

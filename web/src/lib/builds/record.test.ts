@@ -80,7 +80,7 @@ describe("the job record", () => {
 
   test("prune keeps the newest finished jobs and every active one", async () => {
     const jobs = Array.from({ length: 8 }, (_, i) =>
-      newJob(`d${i}`, "ui", 1_000 + i, { state: i < 6 ? "done" : "running", finishedAt: i < 6 ? 2_000 + i : null }));
+      newJob(`d${i}`, "ui", 1_000 + i, { state: i < 6 ? "done" : "running", finishedAt: i < 6 ? 2_000 + i : null, revalidatedAt: i < 6 ? 3_000 : null }));
     for (const j of jobs) await writeJob(dir, j);
     await prune(dir, 3, 10_000);
     const left = (await listJobs(dir)).map((j) => j.slug);

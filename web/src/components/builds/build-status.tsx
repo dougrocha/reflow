@@ -32,7 +32,7 @@ export function BuildProgress({ label, value, max, text, className }: {
 export function BuildStatus({ slug, className }: { slug: string; className?: string }) {
   const builds = useBuilds();
   if (!builds) return null;
-  if (!builds.data) return <span className={cn("type-small text-muted-foreground", className)}>Checking builds…</span>;
+  if (!builds.data) return <span className={cn("type-small text-muted-foreground", className)}>{builds.error ? `${builds.error} Retrying automatically…` : "Checking builds…"}</span>;
   const view = statusView(builds.data, slug, builds.now);
   const Icon = ICON[view.tone];
   return (

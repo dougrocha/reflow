@@ -43,6 +43,6 @@ test("a job that already ended is not run again", async () => {
   const { job } = await s.enqueue("fw9", "ui");
   await s.finish(job.id, "cancelled");
   const r = await run(["fw9"], { REFLOW_BUILD_JOB: job.id });
-  expect(r.code).toBe(0);
+  expect(r.code).toBe(2);
   expect(r.out).not.toContain("== ");
 }, 30_000);

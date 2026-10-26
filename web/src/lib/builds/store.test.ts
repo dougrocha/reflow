@@ -149,7 +149,11 @@ describe("snapshot", () => {
 
   test("history is cut to the limit when a job is added", async () => {
     const small = new BuildStore({ dir, procs, now: () => ++clock, historyLimit: 2 });
-    for (let i = 0; i < 5; i++) await small.finish((await small.enqueue(`d${i}`, "ui")).job.id, "done");
+    for (let i = 0; i < 5; i++) {
+      const { job } = await small.enqueue(`d${i}`, "ui");
+      await small.finish(job.id, "done");
+      await small.markRevalidated(job.id);
+    }
     await small.enqueue("last", "ui");
     expect((await small.snapshot()).recent.map((j) => j.slug)).toEqual(["d4", "d3"]);
   });

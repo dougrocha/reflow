@@ -16,13 +16,13 @@ export type Child = { pid: number | undefined; exited: Promise<{ code: number | 
 /** How a job's process is started. Faked in tests. */
 export type Spawn = (job: JobRecord) => Child;
 
-export type RunnerOptions = { concurrency: number; spawn: Spawn };
+export type RunnerOptions = { concurrency: number; spawn: Spawn; pollMs?: number };
 
 export class Runner {
   private pumping: Promise<void> = Promise.resolve();
   private started = false;
-  /** Jobs this runner has spawned and not yet seen exit. */
-  private readonly children = new Set<string>();
+  private stopped = false;
+  private timer: ReturnType<typeof setInterval> | undefined;
 
   constructor(readonly store: BuildStore, private readonly opts: RunnerOptions) {}
 
@@ -34,8 +34,17 @@ export class Runner {
   async start(): Promise<void> {
     if (this.started) return;
     this.started = true;
-    await this.store.recover();
+    this.stopped = false;
     await this.pump();
+    this.timer = setInterval(() => { void this.pump().catch((error) => console.error("Build recovery failed", error)); }, this.opts.pollMs ?? 1000);
+    this.timer.unref();
+  }
+
+  async stop(): Promise<void> {
+    this.stopped = true;
+    clearInterval(this.timer);
+    this.started = false;
+    await this.pumping;
   }
 
   /** Add a job for the page. A slug already queued or running gets its existing job back. */
@@ -47,56 +56,25 @@ export class Runner {
 
   /** Fill the free slots from the front of the queue. Calls are run one after another. */
   pump(): Promise<void> {
-    this.pumping = this.pumping.then(() => this.fill()).catch(() => {});
-    return this.pumping;
+    if (this.stopped) return Promise.resolve();
+    const next = this.pumping.then(() => this.fill());
+    this.pumping = next.catch(() => {});
+    return next;
   }
 
   private async fill(): Promise<void> {
-    const { active } = await this.store.snapshot();
-    // Jobs the page started count even when another server process spawned them (a restart).
-    const running = active.filter((j) => j.who === "ui" && j.state === "running").length;
-    let free = this.opts.concurrency - running;
-    for (const job of active) {
-      if (free <= 0) break;
-      if (job.who !== "ui" || job.state !== "queued" || this.children.has(job.id)) continue;
-      if (await this.store.cancelRequested(job.id)) {
-        await this.store.finish(job.id, "cancelled");
-        continue;
-      }
-      if (await this.run(job)) free--;
+    if (this.stopped) return;
+    await this.store.recover();
+    for (const { job, child } of await this.store.dispatch(this.opts.concurrency, this.opts.spawn)) {
+      void child.exited.then(async (exit) => {
+        const after = await this.store.get(job.id);
+        if (after && !isFinished(after) && !(await this.store.holds(after))) {
+          if (await this.store.cancelRequested(job.id)) await this.store.finish(job.id, "cancelled");
+          else await this.store.finish(job.id, "failed", `The build process exited with ${exit.signal ?? `code ${exit.code}`}.`);
+        }
+        await this.pump();
+      }).catch((error) => console.error("Build exit handling failed", error));
     }
-  }
-
-  /** Start one job's process. False when it could not be started (the job is then failed). */
-  private async run(job: JobRecord): Promise<boolean> {
-    let child: Child;
-    try {
-      child = this.opts.spawn(job);
-    } catch (e) {
-      await this.store.finish(job.id, "failed", `Could not start the build: ${(e as Error).message}`);
-      return false;
-    }
-    if (child.pid === undefined) {
-      // spawn reports a missing program (bun, nice) asynchronously, on `exited`.
-      const { code } = await child.exited;
-      await this.store.finish(job.id, "failed", `Could not start the build (exit ${code ?? "none"}).`);
-      return false;
-    }
-    this.children.add(job.id);
-    await this.store.update(job.id, {
-      state: "running", startedAt: Date.now(), pid: child.pid, pidStart: await this.store.procs.start(child.pid),
-    });
-    void child.exited.then(async (exit) => {
-      this.children.delete(job.id);
-      const after = await this.store.get(job.id);
-      if (after && !isFinished(after)) {
-        // The script ends its own job; one still going when it exits was killed or crashed.
-        if (await this.store.cancelRequested(job.id)) await this.store.finish(job.id, "cancelled");
-        else await this.store.finish(job.id, "failed", `The build process exited with ${exit.signal ?? `code ${exit.code}`}.`);
-      }
-      await this.pump();
-    });
-    return true;
   }
 
   cancel(id: string) {
