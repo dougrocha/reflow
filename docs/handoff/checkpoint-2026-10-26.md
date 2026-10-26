@@ -1,30 +1,24 @@
 # Checkpoint 2026-10-26
 
-## Active work
+## Active work after relocation
 
-The owner resumed work and then switched new subagents to Claude. This checkpoint supersedes the paused state in [checkpoint-2026-10-23.md](checkpoint-2026-10-23.md).
+The owner resumed work at `/home/doug/dev/reflow`. The old `/home/doug/dev/work/reflow` folder is gone. Use the new main venv path from [AGENTS.md](../../AGENTS.md). Worktree git links already resolve correctly, the main editable Python package imports from the new source path, and the CLI shebang points to the new venv.
 
-Main includes the approved viewer merge `53dffac`. It has not been pushed. The remaining feature branches are not merged. Combined verification and the once-on-main full page suite are pending until all approved branches are integrated. The owner's dev server on port 3000 remains stopped. The preexisting Ollama on 11434 is left alone.
+Main includes the approved viewer merge `53dffac` and scan merge `cc49e76`, with the documentation/test follow-up `af2e9a9`. Nothing has been pushed since the earlier handoff. Combined verification and the once-on-main full page suite remain pending. The owner's dev server on 3000 is stopped; the existing Ollama listener on 11434 is left alone.
+
+The previous tasks stopped during the move and their `/tmp/reflow-resume-2026-10-26/` evidence is unavailable. [The recovery record](recovery-2026-10-26/README.md) preserves the recovered task results and unfinished builds patch. Do not infer approval from missing temporary reports. Main also has preexisting path-only edits to AGENTS.md and performance tools; preserve those edits.
+
+Three fresh Claude Opus tasks are running: `relocated-builds-finish-r4`, `relocated-ollama-review-r5`, and `relocated-azblue-native-fix-r7`. Their T3 request namespace is `command:mcp:b2a6085f-bb40-42f0-abe2-b3ee5974c389`. Final reports now belong in each branch's `docs/handoff/reviews-2026-10-26/`, rather than only /tmp.
 
 ## Branch status
 
-- `feat/viewer-accordion` at `569cf98`: approved by independent Sol review and merged with `--no-ff`. Parent verified 243 Bun tests on main. The new short-viewport regression failed on the previous build and passes with the fix; the branch passed 27 browser scenarios, build, typecheck, and lint.
-- `feat/ask-ollama-on-demand` at `c179ac9`: clean, under Claude Opus review. Process groups replace direct-child shutdown signals; unknown listener ownership fails closed. Automatic spawning requires Linux. Worker reports 301 Bun tests and 14 real-process scenarios passing.
-- `feat/builds-ui` at `53766b6`: clean, under Claude Opus review. Shared metadata transactions, pidfd-based termination, worker handoff, restart pumping, invalidation, refresh, and publication fixes are committed. Worker reports 352 Bun tests, 1,418 Python tests, typecheck, lint, production build, race and browser checks passing. Requires Linux pidfds and Python 3.9+. Full review remains required.
-- `fix/issue-79-scan-followups` at `d81ab88`: clean, under Claude Opus re-review. The earlier review found new field loss when trailing units were absent from OCR. The fix requires a recognized contents heading before unread ink can suppress a dotted entry line. Parent verified 253 targeted tests, 631 quick page checks, and unchanged rules-only evaluation summaries.
-- `test/azblue-pages` at `3458f2d`: clean, under the same Claude Python re-review. The prior review requested preserving single-checkbox labels containing internal markers and correcting the remittance target from 14 to 12 columns. Both fixes are committed. Worker reports 1,511 fast checks and 738 quick page checks passing, with 51 strict expected failures and six skips. The parallel-conversion model and five real-code checks passed at the earlier `80b42d8` revision; the subsequent fixes affect forms and page assertions, not orchestration.
+- `feat/viewer-accordion` at `569cf98`: approved and merged. Its 27 browser scenarios and 243 unit checks passed before the move. The raw temporary artifacts are no longer available.
+- `fix/issue-79-scan-followups` at `d81ab88`: approved and merged. The main follow-up restores heading-free page-number test coverage and documents remaining ambiguities. The 253 targeted main checks passed before the move. #79 remains partially unresolved.
+- `feat/ask-ollama-on-demand` at `0220af5`: clean, under fresh Claude review. Watchdog commits `7f2f47f` and `9e94379` replace dependence on Next's shutdown hooks, followed by harness cleanup commit `0220af5`. The cancelled worker reported cleanup complete but stopped before its final report. Approval and fresh checks remain pending.
+- `feat/builds-ui` at `53766b6`: unfinished edits preserved in the worktree and in the recovery snapshot. Claude is completing publication acknowledgements, layout gating, retention, idle recovery, interruption, and verification changes. The original P1 safety fixes had passed independent review; the later P2/P3 fixes are not yet approved.
+- `test/azblue-pages` at `46525f2`: marker-text conservation and the remittance oracle passed the previous review. One new blocker remains: native label-before-box rows such as `Yes ■ No ■` can swap option names. Claude is fixing that regression before a new review. The other known defects remain documented expected failures.
 
-All worktrees remain under `/home/doug/.t3/worktrees/reflow/` at the paths recorded in the October 23 checkpoint. The interrupted patches from October 23 are historical recovery copies; that partial work has now been completed and committed. Do not reapply those patches.
-
-## Review records and active tasks
-
-Reports and logs are currently under `/tmp/reflow-resume-2026-10-26/`. Preserve final reports in this handoff directory before the final push. Temporary evidence is not guaranteed to survive reboot.
-
-- `ready-branches-review-r2.md`: viewer approval; scan and azblue change requests at their old assigned commits. Does not approve subsequent fixes.
-- `web-rereview.md`: earlier Ollama and viewer change requests.
-- `ollama-implementation-r2.md`, `builds-implementation.md`, `scan-implementation-r3.md`, and `claude-azblue-fixes-r3.md`: current implementation evidence, not review approvals.
-- Active review request IDs: `claude-ollama-rereview-20261026-r3`, `claude-builds-review-20261026-r2`, and `claude-python-rereview-20261026-r4`. These are T3 delegated tasks of this thread, using request namespace `command:mcp:8e49d851-9422-4bfa-8431-79236667923c`. Use `task_status` with their returned task IDs or inspect this thread's delegated tasks; do not launch duplicate reviews while these run.
-- Decision trail: `/tmp/reflow-resume-2026-10-26-decisions.tsv`.
+All worktrees remain under `/home/doug/.t3/worktrees/reflow/` at the paths in the October 23 checkpoint. Do not reapply recovery patches over existing edits. Fresh tests will use `/home/doug/dev/reflow/.venv/bin/python`.
 
 ## Next steps
 
