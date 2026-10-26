@@ -9,10 +9,12 @@ import { summaryBy } from "./ask-copy";
  * An answer: an <article tabIndex={-1}> (`answerRef`) labelled by its "Answer" heading and described
  * by the answer. Quote first: each evidence's quote (in `lang`/`dir`) with its page and section,
  * and "Show on page" (only when canShowOnPage) and "Show in transcript" buttons; then the model's
- * answer under summaryBy(model); then "Clear answer". Moves focus to the article when `result`
- * changes. Text only, never HTML.
+ * answer under summaryBy(model); then "Clear answer". Moves focus to the article once per result
+ * (`takeFocus`, which remembers it): a panel drawn again (the sidebar changed) does not take it
+ * twice, and a result whose panel was hidden at first (its section collapsed) takes it as soon as
+ * it shows. Text only, never HTML.
  */
-export function AskPanel({ result, lang, dir, pageLabel, canShowOnPage, active, onShowOnPage, onShowInTranscript, onClear, answerRef }: {
+export function AskPanel({ result, lang, dir, pageLabel, canShowOnPage, active, onShowOnPage, onShowInTranscript, onClear, answerRef, takeFocus }: {
   result: AnswerResult;
   lang: string;
   dir: "ltr" | "rtl";
@@ -27,6 +29,8 @@ export function AskPanel({ result, lang, dir, pageLabel, canShowOnPage, active, 
   onClear: () => void;
   /** The article, focused by Alt+Shift+R. */
   answerRef: React.Ref<HTMLElement>;
+  /** Called after every render with the result and the article: focuses it if this result has not had focus yet. */
+  takeFocus: (result: AnswerResult, article: HTMLElement) => void;
 }): React.ReactElement | null {
   const id = useId();
   const own = useRef<HTMLElement>(null);
@@ -34,14 +38,14 @@ export function AskPanel({ result, lang, dir, pageLabel, canShowOnPage, active, 
 
   // A new answer takes focus: its heading and description are the answer, and the status region
   // says only where it was found.
-  useEffect(() => { own.current?.focus(); }, [result]);
+  useEffect(() => { if (own.current) takeFocus(result, own.current); });
 
   const many = result.evidence.length > 1;
   const quoteIds = result.evidence.map((_, i) => `${id}-q${i}`).join(" ");
   return (
     <article ref={own} tabIndex={-1} aria-labelledby={`${id}-h`} aria-describedby={`${quoteIds} ${id}-a`}
-             className="max-h-[32vh] overflow-y-auto rounded-lg border bg-card p-3 text-card-foreground focus:outline-none focus-visible:ring-3 focus-visible:ring-ring">
-      <h2 id={`${id}-h`} className="type-label font-semibold">Answer</h2>
+             className="max-h-[50vh] overflow-y-auto rounded-lg border bg-card p-3 text-card-foreground focus:outline-none focus-visible:ring-3 focus-visible:ring-ring">
+      <h3 id={`${id}-h`} className="type-label font-semibold">Answer</h3>
       <ol role="list" className="mt-2 flex flex-col gap-3">
         {result.evidence.map((ev, i) => {
           const page = pageLabel(ev.page);
@@ -72,7 +76,7 @@ export function AskPanel({ result, lang, dir, pageLabel, canShowOnPage, active, 
         <p className="m-0">{result.answer}</p>
       </div>
       <div className="mt-3">
-        <Button type="button" variant="ghost" size="sm" onClick={onClear}>Clear answer</Button>
+        <Button type="button" variant="ghost" size="sm" data-ask-clear="" onClick={onClear}>Clear answer</Button>
       </div>
     </article>
   );
