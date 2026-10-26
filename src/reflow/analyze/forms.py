@@ -38,8 +38,11 @@ GROUP_STEP = 14.0  # stacked checkboxes: the next one starts at most this far be
 LEGEND_GAP = 18.0
 LEGEND_OVERLAP = 2.0  # a box this little inside the legend line's height (a trailing box glyph, a field above) is not beside it
 GROUP_ROW_GAP = 24.0  # × box width: same-row checkboxes group when no further apart than this
+OPTION_ROOM = 3.0  # an inline option label needs at least this much room (pt) beside its box
 MAX_CELL_LABEL = 100  # a cell's text is a label up to this long; more is a paragraph
 MAX_LEFT_LABEL = 80  # a longer line to the left is a sentence about the row, not a label
+ROW_TOLERANCE = 3.0  # boxes whose tops differ by less than this (pt) are on one row
+MAX_LEFT_QUESTION = 240  # but a question (or a "label:") on the group's own row may run this long
 BELOW_GAP = 14  # a caption printed under its field sits this close (pt)
 BELOW_OVERLAP = 3  # the caption may start this far inside the field box (a rule drawn as the box edge)
 MAX_ARIA = 160  # a tooltip longer than this is a paragraph, not a name
@@ -52,6 +55,9 @@ LINE_NUMBER = re.compile(r"\d{1,3}[a-z]?(?:\s*\$)?")
 LIST_MARKER = re.compile(r"[a-z]\s+[A-Z0-9$(\u201c\"]")
 SENTENCE_END = (".", ":", "?", "!")
 OPTION_MARKER = re.compile(r"[\uf000-\uf8ff•◦▪▫●○■□‣⁃➢✓◆❖➔⇨]")
+# The printed boxes of a form: a symbol font draws each one as a character, under the widget.
+BOX_GLYPHS = re.compile(r"[■□▪▫☐☑☒]")
+LEADER_TAIL = re.compile(r"(?:\s*\.){3,}\s*$|(?:\s+\.){2,}\s*$")  # dots that lead the eye from a question to its boxes
 
 
 def norm(text: str) -> str:
@@ -64,6 +70,7 @@ class Claim:
     lines: list[Line]
     how: str  # "above", "left", "right", "legend", or "cell" (a table cell's whole text)
     whole: str | None = None  # exact text for a cell or one inline option label
+    part: int | None = None  # an inline option label: its index among the line's marker-split parts
 
     @property
     def text(self) -> str:
@@ -129,6 +136,75 @@ def apply_cuts(lines: Sequence[Line], cuts: dict[int, list[Line]]) -> list[Line]
     return [part for l in lines for part in cuts.get(id(l), [l])]
 
 
+def _trim_markers(after: list[str]) -> list[str]:
+    """The texts after a line's first box glyph without the empty ones at the end: a box at the
+    end of the run belongs to the next option, whose label is printed on its own."""
+    while after and not after[-1].strip():
+        after = after[:-1]
+    return after
+
+
+def _labels_first(parts: list[str]) -> bool:
+    """A run that prints each label before its box ("Yes □ No □"): every text but the last has
+    words, and nothing follows the last box."""
+    return all(part.strip() for part in parts[:-1]) and not parts[-1].strip()
+
+
+def _row_order(widgets: list[Widget]) -> list[Widget]:
+    """Read each row left to right despite small differences in control height."""
+    pending = sorted(widgets, key=lambda w: (w.bbox[1], w.bbox[0], w.index))
+    ordered = []
+    while pending:
+        top = pending[0].bbox[1]
+        row = [w for w in pending if w.bbox[1] <= top + ROW_TOLERANCE]
+        ordered.extend(sorted(row, key=lambda w: (w.bbox[0], w.index)))
+        pending = pending[len(row):]
+    return ordered
+
+
+def _label_apart(box: Widget, run: Line, lines: Sequence[Line]) -> bool:
+    """Whether `box`, the last box of `run`, has a label of its own printed just right of it
+    ("■ Yes ■", then "No"): words on its row, starting within RIGHT_GAP, that are not a run of
+    labels printed before boxes of their own ("No ■")."""
+    return any(l is not run and not l.rotated and -1 <= l.x0 - box.bbox[2] <= RIGHT_GAP
+               and box.bbox[1] - 3 <= (l.top + l.bottom) / 2 <= box.bbox[3] + 3
+               and any(c.isalnum() for c in l.text) and not _labels_first(OPTION_MARKER.split(l.text))
+               for l in lines)
+
+
+def split_option_rows(page: PageContent, lines: Sequence[Line]) -> dict[int, list[Line]]:
+    """A question and its boxes printed as one run ("1. Have you been ...? . . . . ■ Yes ■ No"):
+    cut at the first box into the question, which stays in the text, and the options, which
+    label the boxes (see _option_labels). A line is cut only when the boxes under its markers
+    are all on its row. A run that ends at a box is cut only when its head reads as a question
+    (ends in "?" or ":") and that box's label is printed apart, just right of it: otherwise
+    the run prints each label before its box ("Yes ■ No ■", "Smoker? Yes ■ No ■"), and a cut
+    would give each box the next one's label. A scan's labels-first run is never cut.
+    Returns {id(line): [question, options]}."""
+    boxes = [w for w in page.widgets if w.kind in ("checkbox", "radio")]
+    cuts: dict[int, list[Line]] = {}
+    for line in lines:
+        parts = OPTION_MARKER.split(line.text)
+        question = LEADER_TAIL.sub("", parts[0]).strip()
+        texts = _trim_markers(parts[1:])
+        if (line.rotated or len(parts) < 2 or sum(c.isalnum() for c in question) < 2
+                or any(not part.strip() for part in texts)):
+            continue
+        row = [w for w in boxes if line.top - 3 <= (w.bbox[1] + w.bbox[3]) / 2 <= line.bottom + 3
+               and line.x0 <= _centre(w.bbox)[0] <= line.x1]
+        if len(row) != len(parts) - 1 or _labels_first(parts) and (
+                any(w.detected for w in row) or not question.endswith(("?", ":"))
+                or not _label_apart(max(row, key=lambda w: w.bbox[2]), line, lines)):
+            continue
+        edge = min(w.bbox[0] for w in row) - 2
+        if not line.x0 < edge < line.x1:
+            continue
+        cuts[id(line)] = [replace(line, text=question, bbox=(line.x0, line.top, edge, line.bottom)),
+                          replace(line, text=line.text[len(parts[0]):].strip(),
+                                  bbox=(edge, line.top, line.x1, line.bottom))]
+    return cuts
+
+
 def _centre(b: BBox) -> tuple[float, float]:
     return (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
 
@@ -159,9 +235,14 @@ def _cut(tables: list[TableData], cell: tuple[int, int, int], text: str) -> bool
     if held is None:
         return False
     flat = norm(held)
-    at = flat.find(text)
-    if not text or at < 0:
+    if not text:
         return False
+    start = r"(?<!\w)" if text[0].isalnum() else ""
+    end = r"(?!\w)" if text[-1].isalnum() else ""
+    match = re.search(start + re.escape(text) + end, flat)
+    if match is None:
+        return False
+    at = match.start()
     tables[ti].rows[i][j] = norm(flat[:at] + " " + flat[at + len(text):])
     return True
 
@@ -224,20 +305,33 @@ class _Planner:
             if len(parts) <= 1:
                 continue
             # "□ Yes □ No" prints each label after its marker; a scan's "Yes □ No □" before it.
-            labels_first = all(part.strip() for part in parts[:-1]) and not parts[-1].strip()
+            labels_first = _labels_first(parts)
+            trailing = 0
             if labels_first:
                 texts = parts[:-1]
-            elif any(not part.strip() for part in parts[1:]):
+            elif any(not part.strip() for part in _trim_markers(parts[1:])):
                 continue
             else:
-                texts = parts[1:]
+                texts = _trim_markers(parts[1:])
+                trailing = len(parts) - 1 - len(texts)
             row = [w for w in self.widgets if w.kind in ("checkbox", "radio")
                    and self._row(w, line)
                    and line.bbox[0] <= _centre(w.bbox)[0] <= line.bbox[2]]
-            if len(row) != len(texts) or labels_first and not any(w.detected for w in row):
+            if (not texts or len(row) != len(texts) + trailing
+                    or labels_first and not any(w.detected for w in row)):
                 continue
-            for widget, label in zip(sorted(row, key=lambda w: w.bbox[0]), texts):
-                labels[widget.index] = Claim([line], "right", norm(label))
+            boxes = sorted(row, key=lambda w: w.bbox[0])
+            # Each label is printed beside its box, on the side the run reads it: a box with no
+            # room there ("Yes ■" at the end of the line, which the text layer read as "■ Yes")
+            # is not the box of that text.
+            ends = [line.x0] + [x for w in boxes for x in (w.bbox[0], w.bbox[2])] + [line.x1]
+            sides = [ends[2 * k + 1] - ends[2 * k] if labels_first
+                     else ends[2 * k + 3] - ends[2 * k + 2] for k in range(len(texts))]
+            if min(sides) < OPTION_ROOM:
+                continue
+            first = 0 if labels_first else 1
+            for k, (widget, label) in enumerate(zip(boxes, texts)):
+                labels[widget.index] = Claim([line], "right", norm(label), first + k)
         return labels
 
     def _place(self, w: Widget) -> tuple[int, int, int] | None:
@@ -301,7 +395,7 @@ class _Planner:
         cy = (line.top + line.bottom) / 2
         return w.bbox[1] - 3 <= cy <= w.bbox[3] + 3
 
-    def _left(self, w: Widget) -> Claim | None:
+    def _left(self, w: Widget, longest: int = MAX_LEFT_LABEL) -> Claim | None:
         cands = [l for l in self.lines if self._free(l) and self._row(w, l)
                  and l.x1 <= w.bbox[0] + 1
                  and not any(v is not w and v.bbox[2] <= w.bbox[0] and v.bbox[2] > l.x1 and
@@ -315,7 +409,7 @@ class _Planner:
             # may run any length, so the text need not be near the box.
             return Claim(self._entry(cands[numbers]), "left")
         cands = [l for l in cands if w.bbox[0] - l.x1 <= LEFT_GAP
-                 and len(norm(l.text)) <= MAX_LEFT_LABEL]
+                 and len(norm(l.text)) <= longest]
         if not cands:
             return None
         return Claim([cands[0]], "left")
@@ -344,9 +438,39 @@ class _Planner:
                  and -1 <= l.x0 - w.bbox[2] <= RIGHT_GAP]
         if cands:
             line = min(cands, key=lambda l: l.x0)
-            if w.detected is None or not self._belongs_to_next(w, line):
-                return Claim([line], "right")
+            if (w.detected is None or not self._belongs_to_next(w, line)) \
+                    and (claim := self._right_claim(w, line)):
+                return claim
         return self._left_label(w) if w.detected is not None else None
+
+    def _right_claim(self, w: Widget, line: Line) -> Claim | None:
+        """The line right of a box. Taking it takes the whole line out of the flow, so the label
+        is every word of the line that no other box takes as its option label (see
+        _option_labels): the run from the first such word to the last. The markers around that
+        run are dropped only where another box stands on the line, as its box or the box of an
+        option printed apart ("M ■ F", "A ■"); with none they are printed text ("I agree • I
+        understand ..."). A count of markers or boxes does not say whose words are whose, so a
+        word no other box takes stays here ("Yes • see note ■ No" when the box on the ■ got no
+        label). A line whose every word labels another box gives this one nothing."""
+        parts = OPTION_MARKER.split(line.text)
+        held = {c.part for c in self.option_labels.values() if c.lines[0] is line}
+        followed = held or any(
+            v is not w and v.kind in ("checkbox", "radio") and self._row(v, line)
+            and v.bbox[0] >= w.bbox[2] and line.x0 <= _centre(v.bbox)[0] <= line.x1
+            for v in self.widgets)
+        if len(parts) < 2 or not followed:
+            return Claim([line], "right")
+        free = [i for i, part in enumerate(parts)
+                if i not in held and any(c.isalnum() for c in part)]
+        if not free:
+            return None if held else Claim([line], "right")
+        first, last = free[0], free[-1]
+        if any(i in held for i in range(first, last)):
+            return Claim([line], "right")
+        marks = list(OPTION_MARKER.finditer(line.text))
+        start = marks[first - 1].end() if first else 0
+        end = marks[last].start() if last < len(marks) else len(line.text)
+        return Claim([line], "right", norm(line.text[start:end]))
 
     def _belongs_to_next(self, w: Widget, line: Line) -> bool:
         """The row prints its label first ("Finished this grade ... [ ] Did not finish ... [ ]"):
@@ -498,14 +622,15 @@ class _Planner:
                         boxes.remove(w)
             if len(members) > 1:
                 out.append(sorted(members, key=lambda w: (w.bbox[1], w.bbox[0], w.index)))
-        return out
+        return [_row_order(members) for members in out]
 
     def legend(self, members: list[Widget]) -> Claim | None:
         top = min(m.bbox[1] for m in members)
         left = min(m.bbox[0] for m in members)
-        first = min(members, key=lambda w: (w.bbox[1], w.bbox[0]))
+        # The leftmost box of the top row: boxes a point or two apart in height are one row.
+        first = min((w for w in members if w.bbox[1] <= top + ROW_TOLERANCE), key=lambda w: w.bbox[0])
         # A same-row question beats prose above; a sentence fragment to the left does not.
-        if (claim := self._left(first)) and claim.text.rstrip().endswith(("?", ":")):
+        if (claim := self._left(first, MAX_LEFT_QUESTION)) and claim.text.rstrip().endswith(("?", ":")):
             return claim
         cands = [l for l in self.lines if self._free(l) and l.bottom <= top + 2
                  and top - l.bottom <= LEGEND_GAP and l.x0 <= left + 24 and l.x1 > left
@@ -694,6 +819,13 @@ class _Planner:
                 result.flow.append(node)
             else:
                 result.cells.setdefault(cell, []).append(node)
+        # The printed box of every checkbox in a cell is its widget: no glyph stays in the text.
+        for ti, i, j in {cell for cell, nodes in result.cells.items()
+                         if any(n.attrs.get("kind") in ("checkbox", "radio") or n.role == Role.GROUP
+                                for n in nodes)}:
+            held = self.tables[ti].rows[i][j]
+            if held and BOX_GLYPHS.search(held):
+                self.tables[ti].rows[i][j] = norm(BOX_GLYPHS.sub(" ", held))
         result.consumed = self.consumed_now
         return result
 

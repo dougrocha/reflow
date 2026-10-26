@@ -87,6 +87,21 @@ def test_wide_f_marks_only_an_f_wider_than_the_fonts_usual_f():
     assert _dropped_ligature_words(line, wide) == ("specifcally",)
 
 
+def test_an_intact_fl_ligature_is_not_a_dropped_one():
+    # pdfium reads an intact ligature as two characters in the glyph's one box: the "l" of
+    # "flexibility" is in the wide "f"'s box. A dropped "i" leaves the next letter in its own box.
+    usual = _chars("of if off often after of fee ", {"f": 3.6})
+    intact = _chars("flexibility", {"f": 6.0})
+    intact[1].x0, intact[1].x1 = intact[0].x0, intact[0].x1
+    dropped = _chars("flled", {"f": 6.0})
+    chars = usual + intact + dropped
+    chars[len(usual)].space_before = chars[len(usual) + len(intact)].space_before = True
+    wide = _wide_f(chars)
+    assert len(wide) == 2
+    assert _dropped_ligature_words(chars[len(usual):len(usual) + len(intact)], wide) == ()
+    assert _dropped_ligature_words(chars[len(usual) + len(intact):], wide) == ("flled",)
+
+
 def test_ordinary_words_with_an_f_pair_are_never_suspects():
     for word in ("halfback", "Afghanistan", "dwarfs", "https://golf.com/fn", "office"):
         chars = _chars(word, {"f": 3.6})
