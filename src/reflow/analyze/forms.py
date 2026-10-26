@@ -405,16 +405,26 @@ class _Planner:
         if cands:
             line = min(cands, key=lambda l: l.x0)
             if w.detected is None or not self._belongs_to_next(w, line):
-                return self._right_claim(line)
+                return self._right_claim(w, line)
         return self._left_label(w) if w.detected is not None else None
 
-    @staticmethod
-    def _right_claim(line: Line) -> Claim:
-        """The line right of a box. A box glyph inside the run is the next option's box: the
-        words before it (or after a leading one) are this box's label ("A ■", "M ■ F")."""
-        parts = [norm(p) for p in OPTION_MARKER.split(line.text)]
-        label = next((p for p in parts if p), "")
-        return Claim([line], "right", label) if len(parts) > 1 and label else Claim([line], "right")
+    def _right_claim(self, w: Widget, line: Line) -> Claim:
+        """The line right of a box. A marker inside the run is the next option's box only where
+        another box stands on the line to the right of this one ("A ■", "M ■ F"): the words
+        before the markers of those boxes (or after a leading one) are this box's label. With no
+        such box the markers are printed text ("I agree • I understand ..."), so the whole line
+        stays this box's label."""
+        marks = list(OPTION_MARKER.finditer(line.text))
+        following = sum(
+            1 for v in self.widgets
+            if v is not w and v.kind in ("checkbox", "radio") and self._row(v, line)
+            and v.bbox[0] >= w.bbox[2] and line.x0 <= _centre(v.bbox)[0] <= line.x1)
+        if not (marks and following):
+            return Claim([line], "right")
+        cut = marks[max(len(marks) - following, 0)].start()
+        label = norm(line.text[:cut]) or next(
+            (p for p in map(norm, OPTION_MARKER.split(line.text[cut:])) if p), "")
+        return Claim([line], "right", label) if label else Claim([line], "right")
 
     def _belongs_to_next(self, w: Widget, line: Line) -> bool:
         """The row prints its label first ("Finished this grade ... [ ] Did not finish ... [ ]"):
