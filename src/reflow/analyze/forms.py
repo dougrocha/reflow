@@ -55,7 +55,7 @@ LIST_MARKER = re.compile(r"[a-z]\s+[A-Z0-9$(\u201c\"]")
 SENTENCE_END = (".", ":", "?", "!")
 OPTION_MARKER = re.compile(r"[\uf000-\uf8ff•◦▪▫●○■□‣⁃➢✓◆❖➔⇨]")
 # The printed boxes of a form: a symbol font draws each one as a character, under the widget.
-BOX_GLYPHS = re.compile(r"[\uf000-\uf8ff■□▪▫☐☑☒]")
+BOX_GLYPHS = re.compile(r"[■□▪▫☐☑☒]")
 LEADER_TAIL = re.compile(r"(?:\s*\.){3,}\s*$|(?:\s+\.){2,}\s*$")  # dots that lead the eye from a question to its boxes
 
 
@@ -134,6 +134,26 @@ def apply_cuts(lines: Sequence[Line], cuts: dict[int, list[Line]]) -> list[Line]
     return [part for l in lines for part in cuts.get(id(l), [l])]
 
 
+def _trim_markers(after: list[str]) -> list[str]:
+    """The texts after a line's first box glyph without the empty ones at the end: a box at the
+    end of the run belongs to the next option, whose label is printed on its own."""
+    while after and not after[-1].strip():
+        after = after[:-1]
+    return after
+
+
+def _row_order(widgets: list[Widget]) -> list[Widget]:
+    """Read each row left to right despite small differences in control height."""
+    pending = sorted(widgets, key=lambda w: (w.bbox[1], w.bbox[0], w.index))
+    ordered = []
+    while pending:
+        top = pending[0].bbox[1]
+        row = [w for w in pending if w.bbox[1] <= top + ROW_TOLERANCE]
+        ordered.extend(sorted(row, key=lambda w: (w.bbox[0], w.index)))
+        pending = pending[len(row):]
+    return ordered
+
+
 def split_option_rows(page: PageContent, lines: Sequence[Line]) -> dict[int, list[Line]]:
     """A question and its boxes printed as one run ("1. Have you been ...? . . . . ■ Yes ■ No"):
     cut at the first box into the question, which stays in the text, and the options, which
@@ -144,8 +164,9 @@ def split_option_rows(page: PageContent, lines: Sequence[Line]) -> dict[int, lis
     for line in lines:
         parts = OPTION_MARKER.split(line.text)
         question = LEADER_TAIL.sub("", parts[0]).strip()
+        texts = _trim_markers(parts[1:])
         if (line.rotated or len(parts) < 2 or sum(c.isalnum() for c in question) < 2
-                or any(not part.strip() for part in parts[1:])):
+                or any(not part.strip() for part in texts)):
             continue
         row = [w for w in boxes if line.top - 3 <= (w.bbox[1] + w.bbox[3]) / 2 <= line.bottom + 3
                and line.x0 <= _centre(w.bbox)[0] <= line.x1]
@@ -190,9 +211,14 @@ def _cut(tables: list[TableData], cell: tuple[int, int, int], text: str) -> bool
     if held is None:
         return False
     flat = norm(held)
-    at = flat.find(text)
-    if not text or at < 0:
+    if not text:
         return False
+    start = r"(?<!\w)" if text[0].isalnum() else ""
+    end = r"(?!\w)" if text[-1].isalnum() else ""
+    match = re.search(start + re.escape(text) + end, flat)
+    if match is None:
+        return False
+    at = match.start()
     tables[ti].rows[i][j] = norm(flat[:at] + " " + flat[at + len(text):])
     return True
 
@@ -256,16 +282,19 @@ class _Planner:
                 continue
             # "□ Yes □ No" prints each label after its marker; a scan's "Yes □ No □" before it.
             labels_first = all(part.strip() for part in parts[:-1]) and not parts[-1].strip()
+            trailing = 0
             if labels_first:
                 texts = parts[:-1]
-            elif any(not part.strip() for part in parts[1:]):
+            elif any(not part.strip() for part in _trim_markers(parts[1:])):
                 continue
             else:
-                texts = parts[1:]
+                texts = _trim_markers(parts[1:])
+                trailing = len(parts) - 1 - len(texts)
             row = [w for w in self.widgets if w.kind in ("checkbox", "radio")
                    and self._row(w, line)
                    and line.bbox[0] <= _centre(w.bbox)[0] <= line.bbox[2]]
-            if len(row) != len(texts) or labels_first and not any(w.detected for w in row):
+            if (not texts or len(row) != len(texts) + trailing
+                    or labels_first and not any(w.detected for w in row)):
                 continue
             for widget, label in zip(sorted(row, key=lambda w: w.bbox[0]), texts):
                 labels[widget.index] = Claim([line], "right", norm(label))
@@ -537,7 +566,7 @@ class _Planner:
                         boxes.remove(w)
             if len(members) > 1:
                 out.append(sorted(members, key=lambda w: (w.bbox[1], w.bbox[0], w.index)))
-        return out
+        return [_row_order(members) for members in out]
 
     def legend(self, members: list[Widget]) -> Claim | None:
         top = min(m.bbox[1] for m in members)

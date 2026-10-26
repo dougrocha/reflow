@@ -501,3 +501,36 @@ def test_the_box_of_the_next_option_is_not_part_of_a_checkbox_label():
               for n in (n.children or [n])]
     assert all("■" not in t for t in labels if t)
     assert "M" in labels and "F" in labels
+
+
+def test_a_box_that_ends_the_run_belongs_to_the_next_option_whose_label_is_printed_apart():
+    # "... last 63 days? . . . ■ Yes ■" then "No" on its own: the run's last box is No's.
+    question = "(d) Have you lost coverage from another policy within the last 63 days?"
+    run = _line(f"{question} . . . . . . ■ Yes ■", (29, 150, 530, 165))
+    no = _line("No", (545, 150, 560, 165))
+    nodes = _analysed(_yes_no_boxes(151), [run, no])
+    [group] = [n for n in nodes if n.role == Role.GROUP]
+    assert group.text == question
+    assert [c.text for c in group.children] == ["Yes", "No"]
+    assert not any("■" in (n.text or "") for n in nodes)
+
+
+@pytest.mark.parametrize("name", ["same", ""])
+def test_options_on_one_row_read_left_to_right_despite_slightly_different_tops(name):
+    boxes = [Widget(1, 0, "checkbox", (495, 152, 504, 162), name=name),
+             Widget(1, 1, "checkbox", (524, 150, 533, 160), name=name)]
+    nodes = _analysed(boxes, [_line("Are you a resident? ■ Yes ■ No", (29, 150, 560, 165))])
+    [group] = [n for n in nodes if n.role == Role.GROUP]
+    assert group.text == "Are you a resident?"
+    assert [c.text for c in group.children] == ["Yes", "No"]
+
+
+def test_an_option_letter_is_not_cut_out_of_a_word_in_its_cell():
+    table = TableData(1, (30, 130, 570, 170), [["Available throughout Arizona Plan: ■ A ■ D \uf0a8"]],
+                      grid=[[(30, 130, 570, 170)]])
+    lines = [_line("A ■", (77, 140, 102, 155)), _line("D", (106, 140, 114, 155))]
+    boxes = [Widget(1, i, "checkbox", (x, 141, x + 9, 151), name="plan")
+             for i, x in enumerate((65, 93))]
+    plan = plan_forms(PageContent(1, 612, 792, lines, images=[], widgets=boxes),
+                      lines, [], [table])
+    assert plan.tables[0].rows[0][0] == "Available throughout Arizona Plan: \uf0a8"
