@@ -135,16 +135,42 @@ export function AskController(p: {
     pending.current = "answer";
   }, [p.answerRequest]);
   useEffect(() => {
+    let frame = 0;
+    const reveal = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const input = inputRef.current;
+        if (input && document.activeElement === input) {
+          input.scrollIntoView({ block: "nearest", inline: "nearest" });
+        }
+      });
+    };
+    const viewport = window.visualViewport;
+    window.addEventListener("resize", reveal);
+    viewport?.addEventListener("resize", reveal);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("resize", reveal);
+      viewport?.removeEventListener("resize", reveal);
+    };
+  }, [p.host]);
+  useEffect(() => {
     const want = pending.current;
     if (!want) return;
     if (want === "answer") {
       const i = p.answerRequest.evidence;
       const target = (i !== null ? panelRef.current?.querySelector<HTMLElement>(`[data-ask-show-page="${i}"]`) : null) ?? answerRef.current;
-      if (target) { pending.current = null; target.focus(); return; }
+      if (target) {
+        pending.current = null;
+        target.focus();
+        target.scrollIntoView({ block: "nearest", inline: "nearest" });
+        return;
+      }
     }
     if (inputRef.current) {
       pending.current = null;
       inputRef.current.focus();
+      inputRef.current.scrollIntoView({ block: "nearest", inline: "nearest" });
       if (want === "box") inputRef.current.select();
     }
   });

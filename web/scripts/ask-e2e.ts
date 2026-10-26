@@ -1138,6 +1138,39 @@ async function main(): Promise<void> {
     }
   });
 
+  await scenario(25, "A focused question stays visible when the narrow viewport shrinks; the shortcut reveals it again", async () => {
+    const ctx = tracked(await browser.newContext({ viewport: { width: 800, height: 700 } }));
+    const rp = await ctx.newPage();
+    const inputIsVisible = () => rp.evaluate(() => {
+      const input = document.querySelector<HTMLInputElement>("[role=dialog] form[aria-label^='Ask a question'] input");
+      const sheet = input?.closest("[role=dialog]");
+      if (!input || !sheet || document.activeElement !== input) return false;
+      const box = input.getBoundingClientRect();
+      const bounds = sheet.getBoundingClientRect();
+      return box.top >= Math.max(0, bounds.top) && box.bottom <= Math.min(innerHeight, bounds.bottom);
+    });
+    try {
+      await openViewer(rp);
+      await rp.keyboard.press("Alt+Shift+A");
+      await rp.waitForFunction(() => document.activeElement?.matches("[role=dialog] form[aria-label^='Ask a question'] input"));
+      await rp.setViewportSize({ width: 320, height: 240 });
+      await rp.waitForTimeout(400);
+      check(await inputIsVisible(), "the focused input is inside the sheet after a height change within the narrow layout");
+      await shot(rp, "question-after-shrink");
+      const sheet = rp.locator("[data-slot=sheet-content]");
+      await sheet.hover({ position: { x: 20, y: 100 } });
+      await rp.mouse.wheel(0, -1000);
+      await rp.waitForTimeout(300);
+      check(!(await inputIsVisible()), "scrolling the sheet away leaves its input focused but out of view");
+      await rp.keyboard.press("Alt+Shift+A");
+      await rp.waitForTimeout(200);
+      check(await inputIsVisible(), "the shortcut reveals the input even when it already has focus");
+      await shot(rp, "question-after-repeated-shortcut");
+    } finally {
+      await ctx.close();
+    }
+  });
+
   // 7 (last: it stops the fake) ---------------------------------------------------------------
   await scenario(7, "Fake model stopped: 'not running right now'; Find and Show on page still work", async () => {
     await openViewer(page);
