@@ -635,6 +635,10 @@ Captions right: 1970 171/497 (none were found before; 169/494 after the review f
 
 Still open:
 
+- Ambiguous dotted entry lines. A form headed exactly "Contents" or "Table of contents" can still
+  lose dotted fields when OCR misses their printed units. Readable units such as "cm", "mm", "ml",
+  and "mi" match the existing Roman-page-number pattern, and "No. 1" matches the section-prefix
+  pattern. Without reliable page context, those strings do not distinguish a TOC from a form.
 - One rule, two captions. The 1970 name line is one dashed rule under "First name" and "Middle
   initial", and the 1960 name line one dotted rule over three captions. The rules propose one
   underline, so one label matches and the others are misses (8 "Middle initial" on 1970 page 1, 1 on
