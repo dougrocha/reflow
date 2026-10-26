@@ -5,7 +5,7 @@ from dataclasses import replace
 
 import pytest
 from PIL import Image, ImageDraw
-from prosepage import prose_page
+from prosepage import PROSE_EDGES, font, list_page, prose_page
 
 from reflow.analyze import scan_rules as sr
 from reflow.analyze.forms import plan_forms
@@ -300,6 +300,67 @@ def test_the_leader_dots_of_a_table_of_contents_are_no_underline_whatever_the_pa
     assert [c for c in page.propose() if c.certain] == []
 
 
+def _contents(entries, gap=20, read_numbers=True, title=True):
+    """A scanned table of contents: a title, a dotted leader and a right-aligned page number
+    per entry. `read_numbers` False leaves the numbers on the page but out of the OCR text."""
+    page = Page(paper=205)
+    if title:
+        page.text("Table of contents", 72, 140, size=14)
+    for i, (title, number) in enumerate(entries):
+        y = 200 + 20 * i
+        end = 72 + 5.5 * len(title)
+        page.text(title, 72, y, x1=end)
+        page.dotted(end + 6, 480 - gap, y + 6)
+        page.text(number, 480, y, x1=480 + 5 * len(number))
+        if not read_numbers:
+            page.lines.pop()
+    return page
+
+
+@pytest.mark.parametrize("numbers", [("A-1", "B-1", "C-1", "D-1"), ("3-4", "5-9", "10-12", "13-20"),
+                                     ("p. 3", "p. 5", "p. 10", "p. 13"), ("A-1", "A-12", "B-3", "B-14"),
+                                     ("pp. 3-4", "pp. 5-9", "page 10", "page 13")])
+def test_the_leader_dots_before_a_page_number_with_a_prefix_or_a_range_are_no_underline(numbers):
+    page = _contents(zip(("Appendix A", "Chapter 1", "Chapter 2", "Chapter 3"), numbers, strict=True))
+    assert [c for c in page.propose() if c.certain] == []
+
+
+@pytest.mark.parametrize("gap", [4, 20, 50])
+def test_the_leader_dots_before_a_page_number_ocr_missed_are_no_underline(gap):
+    page = _contents((("Introduction", "3"), ("Methods", "17"), ("Results", "42"),
+                      ("Discussion", "58")), gap=gap, read_numbers=False)
+    assert [c for c in page.propose() if c.certain] == []
+
+
+def test_unread_trailing_ink_without_a_contents_heading_does_not_remove_entry_lines():
+    page = _contents((("Introduction", "3"), ("Methods", "17"), ("Results", "42"),
+                      ("Discussion", "58")), read_numbers=False, title=False)
+    assert len(only(page.propose(), Shape.UNDERLINE)) == 4
+
+
+@pytest.mark.parametrize("read_units", [True, False])
+def test_dotted_entry_lines_keep_their_fields_when_ocr_misses_printed_units(read_units):
+    face = font("sans", 10)
+    if face is None:
+        pytest.skip("no sans font on this machine")
+    page = Page(paper=205)
+    page.text("Medical history", 72, 140, size=14)
+    for y, label, unit in ((200, "Weight", "kg"), (230, "Height", "inches"),
+                           (260, "Temperature", "degrees")):
+        raw = page.draw.textbbox((72 * S, y * S), label, font=face)
+        bbox = tuple(v / S for v in raw)
+        page.draw.text((72 * S, y * S), label, font=face, fill=0)
+        page.lines.append(Line(1, bbox, label, 10, False, False, "OCR", ocr=True))
+        page.dotted(bbox[2] + 6, 430, bbox[3] - 1)
+        unit_y = (bbox[3] - 8) * S
+        page.draw.text((455 * S, unit_y), unit, font=face, fill=0)
+        if read_units:
+            unit_box = tuple(v / S for v in page.draw.textbbox((455 * S, unit_y), unit, font=face))
+            page.lines.append(Line(1, unit_box, unit, 10, False, False, "OCR", ocr=True))
+    fields = only(page.propose(), Shape.UNDERLINE)
+    assert len(fields) == 3 and all(c.certain for c in fields)
+
+
 def test_leader_dots_inside_one_ocr_line_that_ends_in_a_page_number_are_no_underline():
     page = Page(paper=205)
     for i, title in enumerate(("Introduction", "Methods", "Results", "Discussion")):
@@ -416,6 +477,68 @@ def test_hollow_bullets_and_degree_signs_in_a_line_of_words_are_no_certain_circl
     circles, scrubbed = _circles_and_scrub(image, lines)
     assert [c for c in circles if c.certain] == []
     assert scrubbed == [ln.text for ln in lines]
+
+
+@pytest.mark.parametrize("name", ["sans", "bold", "serif", "dejavu"])
+@pytest.mark.parametrize("size", [18, 20, 24, 28, 36])
+def test_a_small_hollow_bullet_between_words_in_large_type_is_no_certain_circle(name, size):
+    image, lines = _prose(name, size, texts=["Items ◦ first ◦ second ◦ third", "Options: ◦ one ◦ two"])
+    circles = [c for c in sr.propose(image, lines, 1) if c.shape is Shape.CIRCLE]
+    assert [c for c in circles if c.certain] == []
+
+
+BULLET_ITEMS = [
+    ["Option one", "Option two", "Option three", "Option four"],
+    ["The committee shall meet every second Tuesday", "Members may attend by video link",
+     "Minutes are kept by the secretary"],
+]
+
+
+def _list(*args, **kwargs):
+    page = list_page(*args, **kwargs)
+    if page is None:
+        pytest.skip(f"no {args[0]} font on this machine")
+    return page
+
+
+@pytest.mark.parametrize("items", BULLET_ITEMS)
+@pytest.mark.parametrize("name, marker, size", [
+    ("sans", "○", 10), ("sans", "○", 12), ("sans", "○", 14),
+    ("serif", "○", 12), ("serif", "○", 14),
+    ("dejavu", "○", 8), ("dejavu", "○", 9), ("dejavu", "○", 11),
+    ("mono", "o", 10), ("mono", "o", 12)])
+@pytest.mark.parametrize("ocr_marker", ["o", "O", "0", "○"])
+def test_a_hollow_bulleted_list_is_no_certain_circles_and_scrub_leaves_its_words(
+        name, marker, size, ocr_marker, items):
+    image, lines = _list(name, size, items, marker, ocr_marker)
+    circles = [c for c in sr.propose(image, lines, 1) if c.shape is Shape.CIRCLE]
+    certain = [c for c in circles if c.certain]
+    assert certain == []
+    assert [ln.text for ln in sr.scrub(lines, certain)] == [ln.text for ln in lines]
+
+
+@pytest.mark.parametrize("name, size", [("sans", 10), ("sans", 12), ("sans", 14), ("serif", 10), ("serif", 12),
+                                        ("serif", 14), ("dejavu", 10), ("dejavu", 12)])
+def test_a_lone_round_letter_that_opens_or_closes_a_line_of_words_is_no_certain_circle(name, size):
+    image, lines = _prose(name, size, texts=PROSE_EDGES)
+    circles = [c for c in sr.propose(image, lines, 1) if c.shape is Shape.CIRCLE]
+    assert circles and all(Doubt.BULLET in c.doubts for c in circles)
+    assert [c for c in circles if c.certain] == []
+
+
+def test_a_hollow_bullet_is_doubtful_not_dropped_so_the_assist_may_still_be_asked():
+    image, lines = _list("sans", 12, BULLET_ITEMS[0])
+    circles = [c for c in sr.propose(image, lines, 1) if c.shape is Shape.CIRCLE]
+    assert len(circles) == 4 and all(Doubt.BULLET in c.doubts for c in circles)
+
+
+def test_a_column_of_drawn_circles_with_labels_in_type_of_their_own_stays_certain():
+    page = Page()
+    for y, option in ((190, "Head of household"), (205, "Wife of head"), (220, "Roomer, boarder")):
+        page.circle(76, y + 3.5, d=5.8)
+        page.text(option, 84, y, size=6.0)
+    circles = only(page.propose(), Shape.CIRCLE)
+    assert len(circles) == 3 and all(c.certain for c in circles)
 
 
 @pytest.mark.parametrize("name", ["sans", "serif"])

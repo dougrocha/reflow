@@ -68,6 +68,14 @@ CIRCLE_CLEAR = 0.1      # ink share of the 1.5 pt each side of a circle: a lette
 CIRCLE_ROOM = 2.0       # pt: both sides of a circle are paper this far (ring edge to the next ink)
 CIRCLE_NEAR = 12.0      # pt: in a line of words, a circle has ink this near it on one side: its label or its fellows
 WORD_GAP = 1.0          # ring diameters: ink this near it on both sides, in running text: a word, not a circle
+BULLET_SIZE = 0.8       # a ring under this share of its label's capital height is a glyph set in the label's type
+BULLET_GAP = 0.67       # capital heights: a ring this close to its label is a glyph and a word space from it
+TALL_LETTER = 1.7       # times the median letter: a taller piece of ink in a label is letters run together
+BULLET_REACH = 1.5      # capital heights: a label further from a ring than this is not the words it is set in
+MAX_LETTER = 24.0       # pt: the largest piece of ink read as a letter of a label
+LABEL_REACH = 60.0      # pt: the label's letters are looked for this far from a ring
+LETTER_MIN = 0.5        # ring diameters: a smaller piece of ink beside a ring is a leader dot or a speck, not a letter
+LABEL_LETTERS = 5       # the nearest this many pieces of ink on a side of a ring are read as the label's letters
 LEADER_REACH = 160.0    # pt: a label may be this far left of its box when leader dots run between
 LEADER_NUMBER = 60.0    # pt: a dotted rule this close to a page number on its row ends in it: a leader
 LEADER_END = 10.0       # pt: a dotted rule this close to a box or to text ends in it: a leader
@@ -92,8 +100,11 @@ LONG_RULE = 0.6         # share of the page width: a rule this long may be a sep
 MAX_RULE = 0.85         # share of the page width: a rule this long is one
 MIN_CERTAIN = 2         # a page with fewer certain candidates is not taken for a form
 LEADER = re.compile(r"[.…·_\-–\s]+")
-# A page number: digits, or a roman numeral.
-PAGE_NUMBER = re.compile(r"\d{1,4}|[ivxlcdm]{1,6}", re.I)
+# A page number: digits, a roman numeral, or either with a section prefix ("A-1"), a range
+# ("3-4") or a "p." / "page" before it.
+PAGE_NUMBER = re.compile(r"(?:pp?\.?\s*|page\s+)?(?:[a-z]{1,2}\s?[-–.]\s?)?\d{1,4}(?:\s?[-–]\s?\d{1,4})?"
+                         r"|[ivxlcdm]{1,6}", re.I)
+CONTENTS_TITLE = re.compile(r"(?:table\s+of\s+)?contents", re.I)
 # What OCR reads the leader dots before a square as: dots, dashes, underscores and bullets.
 LEADER_TOKEN = re.compile(r"[.…·•_\-–]+")
 # What OCR reads an empty checkbox square as: a token made only of these.
@@ -120,6 +131,7 @@ class Doubt(StrEnum):
     INK_INSIDE = "ink-inside"       # the area is not clean: a mark, a value, a stray glyph
     TEXT_INSIDE = "text-inside"     # an OCR line overlaps the area
     SHORT_COMB = "short-comb"       # a run of only two boxes
+    BULLET = "bullet"               # a ring set in the type of the line beside it: a list bullet
     FEW_FIELDS = "few-fields"       # the page has too few certain candidates to be a form
 
 
@@ -131,6 +143,7 @@ DOUBT_TEXT: dict[Doubt, str] = {
     Doubt.INK_INSIDE: "there is some ink inside it",
     Doubt.TEXT_INSIDE: "printed text overlaps it",
     Doubt.SHORT_COMB: "it is a run of only two boxes",
+    Doubt.BULLET: "it is as small and as close to the words beside it as a list bullet",
     Doubt.FEW_FIELDS: "the page has few other places to fill in",
 }
 assert set(DOUBT_TEXT) == set(Doubt), "every Doubt needs its DOUBT_TEXT"
@@ -369,7 +382,9 @@ class _Page:
         self.walls = sorted(_dashed(flipped, solid_v, _rules(flipped, MIN_DASH), DASH_PAD)[0],
                             key=lambda r: r.at)
         self.walls_at = [r.at for r in self.walls]
-        self.blobs = _blobs(self.bw, round(CIRCLE_D[1] * SCALE))
+        self.glyphs = _blobs(self.bw, round(MAX_LETTER * SCALE))
+        circle = round(CIRCLE_D[1] * SCALE)
+        self.blobs = [b for b in self.glyphs if b.x1 - b.x0 <= circle and b.y1 - b.y0 <= circle]
         self.lines = [l for l in lines if not l.rotated and any(c.isalnum() for c in l.text)]
         self.leaders = [l for l in lines if not l.rotated and LEADER.fullmatch(l.text)]
 
@@ -709,6 +724,34 @@ def _in_running_text(page: _Page, bbox: BBox) -> bool:
                for l in page.lines)
 
 
+def _bullet_like(page: _Page, b: _Blob, bbox: BBox, left: float, right: float) -> bool:
+    """The ring is a glyph set in the type of the words around it (a list bullet, a lone "o" or
+    "O", a small hollow bullet between words), not a circle drawn beside a label. A glyph is
+    smaller than the tallest letters beside it (a drawn circle is as tall as they are or taller);
+    at the start or the end of a line (`left` or `right` is open paper) it is also only a word
+    space from the nearest of them, where a drawn circle stands further off. The letters are the
+    pieces of ink on a side of the ring on its row; fewer than three there are no label to
+    compare with."""
+    cy = (bbox[1] + bbox[3]) / 2
+    d = bbox[2] - bbox[0]
+    reach = LABEL_REACH * SCALE
+    for side, open_side in ((1, left), (-1, right)):
+        near = sorted((o for o in page.glyphs if o is not b
+                       and 0 <= (o.x0 - b.x1 if side > 0 else b.x0 - o.x1) <= reach
+                       and abs((o.y0 + o.y1) / 2 / SCALE - cy) <= d and (o.y1 - o.y0) >= LETTER_MIN * d * SCALE),
+                      key=lambda o: o.x0 - b.x1 if side > 0 else b.x0 - o.x1)
+        letters = near[:LABEL_LETTERS]
+        if len(letters) < 3:
+            continue
+        heights = sorted((o.y1 - o.y0) / SCALE for o in letters)
+        capital = max(h for h in heights if h <= TALL_LETTER * heights[len(heights) // 2])
+        gap = (min(o.x0 for o in letters) - b.x1 if side > 0 else b.x0 - max(o.x1 for o in letters)) / SCALE
+        if gap <= BULLET_REACH * capital and (
+                d < BULLET_SIZE * capital or open_side >= CIRCLE_NEAR and gap < BULLET_GAP * capital):
+            return True
+    return False
+
+
 def _circles(page: _Page, number: int) -> list[Candidate]:
     """Answer circles: a small piece of ink about as wide as tall and one diameter across, a
     ring with its middle clear of ink (a tick may be in it), and room either side. A letter in
@@ -744,6 +787,8 @@ def _circles(page: _Page, number: int) -> list[Candidate]:
                 max(left, right) < WORD_GAP * d or min(left, right) >= CIRCLE_NEAR or d < TINY_CIRCLE):
             continue
         doubts = set()
+        if _in_running_text(page, bbox) and _bullet_like(page, b, bbox, left, right):
+            doubts.add(Doubt.BULLET)
         if inner > BLANK:
             doubts.add(Doubt.INK_INSIDE)
         if not (_captions(page, bbox) or any(_caption_above(l, bbox) for l in page.lines)):
@@ -905,7 +950,20 @@ def _leads_to(page: _Page, rule: _Rule, hi: float, boxes: Sequence[_Box]) -> boo
         l.x0 >= hi - 2 and l.x0 - hi <= (LEADER_NUMBER if PAGE_NUMBER.fullmatch(l.text.strip())
                                           else LEADER_END)
         and l.top - 1 <= rule.at <= l.bottom + 1
-        for l in page.lines)
+        for l in page.lines) or _unread_number(page, rule, hi)
+
+
+def _unread_number(page: _Page, rule: _Rule, hi: float) -> bool:
+    """Under a recognized contents heading, unread ink after a leader may be a page number.
+    Without that context it may be a printed unit after a dotted entry field."""
+    row = (rule.at - 10, rule.at + 3)
+    return (any(l.bottom < rule.at and CONTENTS_TITLE.fullmatch(l.text.strip()) for l in page.lines)
+            and any(_worded(l) and rule.lo - 12 <= l.x1 <= rule.lo + 6 and l.top - 1 <= rule.at <= l.bottom + 1
+                for l in page.lines)
+            and not any(hi - 2 <= l.x0 <= hi + LEADER_NUMBER and l.top - 1 <= rule.at <= l.bottom + 1
+                        for l in page.lines)
+            and any(hi <= g.x0 / SCALE <= hi + LEADER_NUMBER and row[0] <= (g.y0 + g.y1) / 2 / SCALE <= row[1]
+                    and 3 <= (g.y1 - g.y0) / SCALE <= 14 for g in page.glyphs))
 
 
 def _underlines(page: _Page, claims: _Claims, number: int, boxes: Sequence[_Box] = ()
