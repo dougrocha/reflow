@@ -15,8 +15,7 @@
      "field_group": {"legend": "Post the following items (as applicable) to CAQH-Please check box(es) to indicate items posted:", "options": ["IRS 941 coupon or accurate W-9", "Documentation of board certification or scheduled exam date", "Medicaid required insurance certificates as applicable (see page 3 for requirements)", "General Anesthesia Permit, Conscious Sedation Permit and/or Oral Conscious Sedation Permit"]}},
     {"xfail": "The Patient Gender group has no legend and is missing the 'Male' checkbox: it holds only 'Female' and 'All'.",
      "field_group": {"legend": "Patient Gender:", "options": ["Male", "Female", "All"]}},
-    {"xfail": "The Accepting New Patients group is in reverse order: 'NO', 'YES', where the form prints YES then NO.",
-     "field_group": {"legend": "Accepting New Patients:", "options": ["YES", "NO"]}},
+    {"field_group": {"legend": "Accepting New Patients:", "options": ["YES", "NO"]}},
     {"xfail": "The diagnoses checkboxes and the PCP/OBGYN services checkboxes run together in one unlabeled group of ten (Anxiety ... None, EPSDT, OB, None); the question 'Do you treat any of the following diagnoses?' is not its legend.",
      "field_group": {"legend": "Do you treat any of the following diagnoses? (check all that apply):", "options": ["Anxiety", "AHDS", "EPSDT", "Depression", "HIV", "Substance Abuse", "None"]}}
   ]

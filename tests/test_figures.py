@@ -387,3 +387,14 @@ def test_a_black_and_white_ruled_table_is_kept_with_its_text(tmp_path):
     (kept,) = [n for n in nodes if n.role == Role.TABLE]
     assert "Item 1" in _all_text([kept]) and "7.0" in _all_text([kept])
     assert not [n for n in nodes if n.role == Role.FIGURE]
+
+
+def test_live_text_over_a_photo_is_kept_in_the_transcript():
+    # A section divider: a photo covering most of the page with its title laid over it as real
+    # text. The title is content, so the figure must not swallow it.
+    title = [Line(1, (104, 355, 508, 422), "2 | CHOOSING", 56, False, False, "Lato"),
+             Line(1, (81, 433, 531, 500), "THE RIGHT PLAN", 56, False, False, "Lato")]
+    page = PageContent(1, 612, 792, title, [(20.0, 61.0, 592.0, 787.0)])
+    nodes = analyze([page])
+    assert "CHOOSING" in _all_text(nodes) and "THE RIGHT PLAN" in _all_text(nodes)
+    assert any(n.role == Role.FIGURE for n in nodes)  # the photo is still a figure

@@ -42,7 +42,7 @@ from reflow.analyze.figures import (
     rotated_labels,
     size_text,
 )
-from reflow.analyze.forms import apply_cuts, place_flow, plan_forms, split_captions
+from reflow.analyze.forms import apply_cuts, place_flow, plan_forms, split_captions, split_option_rows
 from reflow.analyze.headings import (
     body_size,
     fix_heading_levels,
@@ -318,11 +318,12 @@ def _plan_page(page: PageContent, doc: _Document, page_tables: list[TableData],
     plan = None
     if page.widgets:
         cuts = split_captions(page, kept)  # captions joined across neighbouring cells
+        cuts |= split_option_rows(page, kept)  # a question run into its Yes / No boxes
         kept, lines = apply_cuts(kept, cuts), apply_cuts(lines, cuts)
         plan = plan_forms(page, kept, lines, page_tables)
         page_tables = plan.tables
         lines = [l for l in lines if id(l) not in plan.consumed]
-    content = [l for l in lines if not _leaves_flow(l, figures, fig_labels)]
+    content = [l for l in lines if not _leaves_flow(l, figures, fig_labels, fig_why)]
     ruled_boxes = [d.bbox for d in page.drawings if d.rules >= MIN_RULED_RULES]
     ordered, columns = xy_cut(merge_list_markers(content), doc.body * 1.2, ruled_boxes)
     blocks = attach_continued(make_blocks(ordered, doc.offsets, is_index_lines(ordered)),
@@ -592,11 +593,14 @@ def merge_context(nodes: list[Node]) -> list[Node]:
     return [crumb, *rest]
 
 
-def _leaves_flow(line: Line, figures: Sequence[BBox], labels: dict[BBox, list[Line]]) -> bool:
+def _leaves_flow(line: Line, figures: Sequence[BBox], labels: dict[BBox, list[Line]],
+                 why: dict[BBox, str]) -> bool:
     """Whether a line's text moves into a figure. A line inside a chart stays in the flow unless
-    it is one of the chart's labels, which the figure keeps (see figure_boxes and _attach_figures)."""
+    it is one of the chart's labels, which the figure keeps (see figure_boxes and _attach_figures).
+    A photo does not hold text: words laid over it are real text (a section title), so they stay."""
     return any(geometry.inside(line.bbox, f, slack=6)
                and (f not in labels or any(line is l for l in labels[f]))
+               and not why.get(f, "").startswith("raster image")
                for f in figures)
 
 

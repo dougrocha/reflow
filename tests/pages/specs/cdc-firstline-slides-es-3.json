@@ -5,7 +5,7 @@
   "assertions": [
     {"min_recall": 100.0},
     {"no_text": ["�"]},
-    {"heading": {"text": "Objetivos de aprendizaje:", "levels": [2, 2]}},
+    {"heading": {"text": "Objetivos de aprendizaje:", "levels": [3, 3]}},
     {"list_items": {"ordered": false, "items": [
       "Encontrar una (1) diferencia central entre el SARS-CoV-2 y el COVID-19.",
       "Identificar y explicar a los demás las tres (3) partes principales de un virus.",

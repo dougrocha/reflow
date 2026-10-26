@@ -12,8 +12,9 @@ import pypdfium2.raw as pdfium_c
 from reflow.extract.objects import to_top_left, walk_objects
 from reflow.model import PageInfo, PageKind
 
-# A page with images over at least this fraction of its area and no text is a scan.
-SCANNED_MIN_COVERAGE = 0.3
+# A page with images over at least this fraction of its area and no text is a scan: a logo
+# or a photo with words drawn in it (a back cover) is read, not skipped as an empty page.
+SCANNED_MIN_COVERAGE = 0.2
 # A page that is almost entirely image but also has text is probably a scan with an
 # OCR text layer of unknown quality.
 OCR_LAYER_MIN_COVERAGE = 0.9

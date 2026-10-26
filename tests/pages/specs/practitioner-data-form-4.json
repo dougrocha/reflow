@@ -7,11 +7,8 @@
     {"no_text": ["�"]},
     {"contains_in_order": ["Languages other than English spoken by PRACTITIONER:", "Languages other than English spoken by OFFICE STAFF:", "Asian", "Native American/American Indian", "Native Hawaiian", "Pacific Islander", "Prefer not to disclose", "Other", "Describe your Medical Record Keeping System(s)", "Describe your Cost Record Keeping System(s)", "Electronic Claims Submission?", "Internet Access?", "Is this a minority or female owned business?", "Electronic Funds Transfer?"]},
     {"labelled_once": ["Languages other than English spoken by PRACTITIONER:", "Languages other than English spoken by OFFICE STAFF:"]},
-    {"xfail": "The printed 'Race/Ethnicity:' label is dropped from the page: the nine checkboxes sit in a fieldset with an empty legend and the words appear nowhere.",
-     "contains": ["Race/Ethnicity:"]},
-    {"xfail": "The nine ethnicity checkboxes sit in a fieldset with an empty legend; the printed 'Race/Ethnicity:' label is not its legend.",
-     "field_group": {"legend": "Race/Ethnicity:", "options": ["Black/African", "Hispanic/Latino/Spanish", "White/Caucasian", "Asian", "Native American/American Indian", "Native Hawaiian", "Pacific Islander", "Prefer not to disclose", "Other (please add) _______________________________"]}},
-    {"xfail": "The ethnicity options are out of the printed row order: Hispanic/Latino/Spanish, White/Caucasian and Asian come before Black/African, where the form prints Black/African, Hispanic/Latino/Spanish, White/Caucasian, Asian.",
-     "contains_in_order": ["Black/African", "Hispanic/Latino/Spanish", "White/Caucasian", "Asian", "Native American/American Indian", "Native Hawaiian"]}
+    {"contains": ["Race/Ethnicity:"]},
+    {"field_group": {"legend": "Race/Ethnicity:", "options": ["Black/African", "Hispanic/Latino/Spanish", "White/Caucasian", "Asian", "Native American/American Indian", "Native Hawaiian", "Pacific Islander", "Prefer not to disclose", "Other (please add) _______________________________"]}},
+    {"contains_in_order": ["Black/African", "Hispanic/Latino/Spanish", "White/Caucasian", "Asian", "Native American/American Indian", "Native Hawaiian"]}
   ]
 }

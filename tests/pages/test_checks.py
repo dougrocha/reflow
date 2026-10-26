@@ -9,7 +9,11 @@ from types import SimpleNamespace
 import pytest
 
 from checks import CHECKS, SHELL_CHECKS, Assertion, CheckFailed, parse_html, recall, run_check
-from corpus import PageSpec, load_specs, source_text
+from corpus import DOCUMENTS, PageSpec, load_specs, source_text
+
+
+def test_every_corpus_document_has_a_page_spec():
+    assert set(DOCUMENTS) == {spec.doc for spec in load_specs()}
 
 
 @pytest.mark.parametrize("source", ["", " \r\n\t", "--- …"])
@@ -275,6 +279,35 @@ def test_shell_contains_reads_the_document_shell():
         SHELL_CHECKS["shell_contains"](["Body text is not the title"], shell)
 
 
+def test_doc_lang_reads_the_html_language():
+    shell = parse_html('<html lang="zh-Hant"><body><header>x</header></body></html>')
+    SHELL_CHECKS["doc_lang"]("zh-Hant", shell)
+    with pytest.raises(CheckFailed, match="en-US"):
+        SHELL_CHECKS["doc_lang"]("zh-Hant", parse_html('<html lang="en-US"></html>'))
+    with pytest.raises(CheckFailed, match="None"):
+        SHELL_CHECKS["doc_lang"]("zh-Hant", parse_html("<html><body></body></html>"))
+
+
+def test_block_lang_wants_the_language_on_the_block_or_around_it():
+    pg = parse_html('<div class="pg"><p lang="es">Hola a todos los miembros</p>'
+                    '<section lang="fr"><p>Bonjour tout le monde</p></section>'
+                    '<p>Plain English</p></div>')
+    CHECKS["block_lang"]([{"text": "Hola a todos", "lang": "es"},
+                          {"text": "Bonjour", "lang": "fr"}], pg, lambda: "")
+    with pytest.raises(CheckFailed, match="Plain English"):
+        CHECKS["block_lang"]([{"text": "Plain English", "lang": "es"}], pg, lambda: "")
+
+
+def test_block_lang_respects_overrides_and_the_page_language():
+    pg = parse_html('<div lang="es"><p>Hola <em>amigos</em></p>'
+                    '<section lang="fr"><p lang="en">Plain English</p></section></div>')
+    CHECKS["block_lang"]([{"text": "Hola amigos", "lang": "es"},
+                          {"text": "Plain English", "lang": "en"}], pg, lambda: "")
+    for lang in ("es", "fr"):
+        with pytest.raises(CheckFailed, match="Plain English"):
+            CHECKS["block_lang"]([{"text": "Plain English", "lang": lang}], pg, lambda: "")
+
+
 def test_report_scorecard_summarises_a_document(monkeypatch, capsys, tmp_path):
     import report
 
@@ -400,3 +433,70 @@ def test_links_check_matches_text_with_a_url_or_a_page():
 def test_links_check_rejects_a_wrong_or_missing_link(want, message):
     with pytest.raises(CheckFailed, match=message):
         run_check(Assertion("links", [want]), parse_html(LINKS_HTML), lambda: "")
+
+
+# The unruled "Claim Totals:" label of the remittance scan spans grid columns 0 to 2: a recovery
+# may place it by its left edge, by its centre or across all three.
+LABEL_LEFT = "<td>Claim Totals:</td><td></td><td></td>"
+LABEL_CENTRE = "<td></td><td>Claim Totals:</td><td></td>"
+LABEL_ACROSS = '<td colspan="3">Claim Totals:</td>'
+
+
+def _remittance_table(claim_totals: list[str], label: str = LABEL_LEFT, band: bool = False) -> str:
+    """The scan's ruled line-item grid as printed: a header, the member and provider band (with
+    `band`), three items and the claim totals, whose columns 0 to 2 are the HTML `label`."""
+    headers = ["Service Dates From/To", "Service Code", "# Units", "Amount Billed",
+               "Excluded/Deductible", "Not Allowed", "Allowed Amount", "C.O.B. Insurance",
+               "Co-Pay Amount", "Withhold Amount", "Paid Amount", "Adjustment-Reason/code"]
+    items = [["08/11/22-08/11/22", "J0702", "2", "20.00", "0.00", "6.89", "13.11", "10.49",
+              "0.00", "0.00", "2.62", "R1"],
+             ["08/11/22-08/11/22", "20553", "1", "168.00", "0.00", "106.83", "61.17", "48.94",
+              "0.00", "0.00", "12.23", "R1"],
+             ["08/11/22-08/11/22", "76942", "1", "80.00", "0.00", "22.42", "57.58", "46.06",
+              "0.00", "0.00", "11.52", "R1"]]
+
+    def cells(row):
+        return "".join(f"<td>{escape(c)}</td>" for c in row)
+
+    rows = [cells(headers)]
+    if band:
+        rows.append('<td colspan="12">Member: Provider: Attending NPI #: Member #: Account No: '
+                    "Claim #: Plan: Paid DRG:</td>")
+    rows += [cells(item) for item in items]
+    rows.append(label + cells([*claim_totals, ""]))
+    return "<table>" + "".join(f"<tr>{row}</tr>" for row in rows) + "</table>"
+
+
+def test_the_remittance_table_target_is_the_twelve_column_source_grid():
+    from decimal import Decimal as D
+    spec = next(a for s in load_specs() if s.id == "az-remittance-advice-scan-1"
+                for a in s.assertions if a.check == "table")
+    assert spec.xfail and (spec.value["rows"], spec.value["cols"]) == (5, 12)
+    totals = ["268.00", "0.00", "136.14", "131.86", "105.49", "0.00", "0.00", "26.37"]
+    # The source's own arithmetic: each total is its column's sum, and allowed less
+    # other-insurance payment is the amount paid.
+    items = {"billed": ["20.00", "168.00", "80.00"], "not_allowed": ["6.89", "106.83", "22.42"],
+             "allowed": ["13.11", "61.17", "57.58"], "cob": ["10.49", "48.94", "46.06"],
+             "paid": ["2.62", "12.23", "11.52"]}
+    assert {k: sum(map(D, v)) for k, v in items.items()} == {
+        "billed": D(totals[0]), "not_allowed": D(totals[2]), "allowed": D(totals[3]),
+        "cob": D(totals[4]), "paid": D(totals[7])}
+    assert D(totals[0]) - D(totals[2]) == D(totals[3])
+    assert D(totals[3]) - D(totals[4]) == D(totals[7])
+    # Wherever the label lands under its three columns, and with or without the member band
+    # as a row of its own (six rows), the source's table meets the target.
+    for label in (LABEL_LEFT, LABEL_CENTRE, LABEL_ACROSS):
+        for band in (False, True):
+            CHECKS["table"](spec.value, parse_html(_remittance_table(totals, label, band)),
+                            lambda: "")
+    # A claim total in the wrong column or with a wrong value, the totals one column off, or a
+    # totals row without its label (or with the statement's) is not the source's table.
+    wrong = [([totals[2], totals[1], totals[0], *totals[3:]], LABEL_LEFT),
+             ([*totals[:3], totals[4], totals[3], *totals[5:]], LABEL_LEFT),
+             ([*totals[:7], "26.73"], LABEL_LEFT),
+             (totals, LABEL_LEFT + "<td></td>"),
+             (totals, "<td></td><td></td><td></td>"),
+             (totals, "<td>Statement Totals:</td><td></td><td></td>")]
+    for values, label in wrong:
+        with pytest.raises(CheckFailed, match="cell_contains"):
+            CHECKS["table"](spec.value, parse_html(_remittance_table(values, label)), lambda: "")

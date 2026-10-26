@@ -603,9 +603,53 @@ def _shell_contains(values, shell: Node) -> None:
             _fail(f"text not in the document shell: {s!r}")
 
 
+def _doc_lang(value, shell: Node) -> None:
+    """The document's `<html lang>` is this tag, exactly."""
+    html = next((n for n in [shell, *shell.walk()] if n.tag == "html"), None)
+    got = html.attrs.get("lang") if html else None
+    if got != value:
+        _fail(f"<html lang> is {got!r}, expected {value!r}")
+
+
+def _block_lang(values, pg, pdf_text):
+    """Each snippet is read in the requested language, respecting nested overrides."""
+    runs: list[tuple[str, str | None]] = []
+
+    def visit(node: Node, inherited: str | None):
+        lang = node.attrs.get("lang", inherited)
+        for c in node.children:
+            if isinstance(c, str):
+                if runs and runs[-1][1] == lang:
+                    runs[-1] = (runs[-1][0] + c, lang)
+                else:
+                    runs.append((c, lang))
+            else:
+                if c.tag not in INLINE:
+                    runs.append((" ", lang))
+                visit(c, lang)
+                if c.tag not in INLINE:
+                    runs.append((" ", lang))
+
+    visit(pg, None)
+    found: list[tuple[str, str | None]] = []
+    for text, lang in runs:
+        if found and found[-1][1] == lang:
+            found[-1] = (found[-1][0] + text, lang)
+        else:
+            found.append((text, lang))
+    found = [(norm(text), lang) for text, lang in found]
+    for want in values:
+        text = norm(want["text"])
+        langs = {lang for t, lang in found if text in t}
+        if want["lang"] not in langs:
+            _fail(f"no element holding {want['text']!r} is in language {want['lang']!r}; "
+                  f"it is in {sorted(map(str, langs))}")
+
+
 # Checks that read the document shell (index.html) instead of one page.
 SHELL_CHECKS: dict[str, Callable] = {
     "shell_contains": _shell_contains,
+    "doc_lang": _doc_lang,
 }
 
 CHECKS: dict[str, Callable] = {
@@ -636,4 +680,5 @@ CHECKS: dict[str, Callable] = {
     "footnotes": _footnotes,
     "noterefs": _noterefs,
     "links": _links,
+    "block_lang": _block_lang,
 }
