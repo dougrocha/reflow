@@ -60,6 +60,9 @@ first box or not at all, so every printed word still appears exactly once.
 
 Negative controls:
 - With HEAD's `forms.py`, exactly the 4 new native cases fail, and the other 72 pass.
+  (Correction, r9: against the `46525f2` source the count is 5 failed and 72 passed, not 4 and
+  72. The fifth is the neighbour test,
+  `test_a_run_is_not_cut_when_the_words_after_its_last_box_print_their_own_box_after_them`.)
 - With only the `not _labels_first(...)` term removed from `_label_apart` (on a copy of the
   source in /tmp), exactly the new neighbour test fails.
 
