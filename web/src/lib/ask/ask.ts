@@ -14,6 +14,7 @@ import { loadCorpus, type Corpus } from "./corpus";
 import { Gate } from "./gate";
 import { buildPrompt, PROMPT_VERSION } from "./prompt";
 import { createProvider, excerpt, ProviderFailure, ProviderUnavailable, type ModelProvider } from "./providers";
+import { ollamaSupervisorFor } from "./ollama-supervisor";
 import { validateReply } from "./validate";
 
 export type AskDeps = {
@@ -39,8 +40,19 @@ export const QUEUE_WAIT_MS = 130_000;
 
 let shared: AskDeps | undefined;
 
+const log = (line: string) => console.error(`[ask] ${line}`);
+
+/** Called once when the server boots (src/instrumentation.ts). In development, or with
+ *  REFLOW_ASK_OLLAMA=auto, starts Ollama (or finds the one that is running) without waiting for it,
+ *  so it is up before the first question. Does nothing otherwise. */
+export function startAskOllama(): void {
+  const config = readAskConfig();
+  if (config.ok) ollamaSupervisorFor(config.config, process.env, log)?.begin();
+}
+
 /** The process-wide deps: loadCorpus, createProvider(readAskConfig()), Gate {concurrent 1,
- *  waiting 2, perMinute 20}, module-level cache and inflight maps, console.error. Built once. */
+ *  waiting 2, perMinute 20}, module-level cache and inflight maps, console.error. Built once.
+ *  In development, an ollama provider is wrapped by the supervisor (ollama-supervisor.ts), which starts it again if it has gone. */
 export function defaultDeps(): AskDeps {
   if (shared) return shared;
   let provider: ReturnType<AskDeps["provider"]> | undefined;
@@ -49,16 +61,19 @@ export function defaultDeps(): AskDeps {
     provider: () => {
       if (!provider) {
         const config = readAskConfig();
-        provider = config.ok
-          ? createProvider(config.config)
-          : { unavailable: config.why, operatorMessage: config.operatorMessage };
+        if (config.ok) {
+          const supervisor = ollamaSupervisorFor(config.config, process.env, log);
+          provider = createProvider(config.config, supervisor ? { withHost: (s, run) => supervisor.use(s, run) } : {});
+        } else {
+          provider = { unavailable: config.why, operatorMessage: config.operatorMessage };
+        }
       }
       return provider;
     },
     gate: new Gate({ concurrent: 1, waiting: 2, perMinute: 20, maxWaitMs: QUEUE_WAIT_MS }),
     cache: new Map(),
     inflight: new Map(),
-    log: (line) => console.error(`[ask] ${line}`),
+    log,
   };
   return shared;
 }
