@@ -1,7 +1,7 @@
 {
   "doc": "az-remittance-advice-scan",
   "page": 1,
-  "description": "Scanned redacted remittance advice. Recover legible text; the source line items require a table (five rows of twelve columns: three line items, a header and the claim totals), not invented numeric prose.",
+  "description": "Scanned redacted remittance advice. Recover legible text; the source line items require a table, not invented numeric prose: at least five rows of twelve columns (a header, three line items and the claim totals, not counting the member and provider band ruled under the header, which a faithful table may keep as a sixth row). The totals row is found by its billed total, 268.00 in column 3, because the unruled Claim Totals label spans columns 0 to 2.",
   "assertions": [
     {
       "xfail_without_ocr": "This page has no text layer; it requires OCR.",
@@ -29,11 +29,14 @@
           "R1"
         ],
         "cell_contains": [
-          {"row": {"col": 0, "text": "Claim Totals:"}, "cols": [3], "text": "268.00"},
-          {"row": {"col": 0, "text": "Claim Totals:"}, "cols": [5], "text": "136.14"},
-          {"row": {"col": 0, "text": "Claim Totals:"}, "cols": [6], "text": "131.86"},
-          {"row": {"col": 0, "text": "Claim Totals:"}, "cols": [7], "text": "105.49"},
-          {"row": {"col": 0, "text": "Claim Totals:"}, "cols": [10], "text": "26.37"}
+          {"row": {"col": 3, "text": "268.00"}, "cols": [0, 1, 2], "text": "Claim Totals:"},
+          {"row": {"col": 3, "text": "268.00"}, "cols": [4], "text": "0.00"},
+          {"row": {"col": 3, "text": "268.00"}, "cols": [5], "text": "136.14"},
+          {"row": {"col": 3, "text": "268.00"}, "cols": [6], "text": "131.86"},
+          {"row": {"col": 3, "text": "268.00"}, "cols": [7], "text": "105.49"},
+          {"row": {"col": 3, "text": "268.00"}, "cols": [8], "text": "0.00"},
+          {"row": {"col": 3, "text": "268.00"}, "cols": [9], "text": "0.00"},
+          {"row": {"col": 3, "text": "268.00"}, "cols": [10], "text": "26.37"}
         ]
       }
     },

@@ -435,8 +435,16 @@ def test_links_check_rejects_a_wrong_or_missing_link(want, message):
         run_check(Assertion("links", [want]), parse_html(LINKS_HTML), lambda: "")
 
 
-def _remittance_table(claim_totals: list[str]) -> str:
-    """The scan's ruled line-item grid as printed: a header, three items and the claim totals."""
+# The unruled "Claim Totals:" label of the remittance scan spans grid columns 0 to 2: a recovery
+# may place it by its left edge, by its centre or across all three.
+LABEL_LEFT = "<td>Claim Totals:</td><td></td><td></td>"
+LABEL_CENTRE = "<td></td><td>Claim Totals:</td><td></td>"
+LABEL_ACROSS = '<td colspan="3">Claim Totals:</td>'
+
+
+def _remittance_table(claim_totals: list[str], label: str = LABEL_LEFT, band: bool = False) -> str:
+    """The scan's ruled line-item grid as printed: a header, the member and provider band (with
+    `band`), three items and the claim totals, whose columns 0 to 2 are the HTML `label`."""
     headers = ["Service Dates From/To", "Service Code", "# Units", "Amount Billed",
                "Excluded/Deductible", "Not Allowed", "Allowed Amount", "C.O.B. Insurance",
                "Co-Pay Amount", "Withhold Amount", "Paid Amount", "Adjustment-Reason/code"]
@@ -446,10 +454,17 @@ def _remittance_table(claim_totals: list[str]) -> str:
               "0.00", "0.00", "12.23", "R1"],
              ["08/11/22-08/11/22", "76942", "1", "80.00", "0.00", "22.42", "57.58", "46.06",
               "0.00", "0.00", "11.52", "R1"]]
-    rows = [headers, *items, ["Claim Totals:", "", "", *claim_totals, ""]]
-    return "<table>" + "".join(
-        "<tr>" + "".join(f"<td>{escape(c)}</td>" for c in row) + "</tr>" for row in rows
-    ) + "</table>"
+
+    def cells(row):
+        return "".join(f"<td>{escape(c)}</td>" for c in row)
+
+    rows = [cells(headers)]
+    if band:
+        rows.append('<td colspan="12">Member: Provider: Attending NPI #: Member #: Account No: '
+                    "Claim #: Plan: Paid DRG:</td>")
+    rows += [cells(item) for item in items]
+    rows.append(label + cells([*claim_totals, ""]))
+    return "<table>" + "".join(f"<tr>{row}</tr>" for row in rows) + "</table>"
 
 
 def test_the_remittance_table_target_is_the_twelve_column_source_grid():
@@ -468,9 +483,20 @@ def test_the_remittance_table_target_is_the_twelve_column_source_grid():
         "cob": D(totals[4]), "paid": D(totals[7])}
     assert D(totals[0]) - D(totals[2]) == D(totals[3])
     assert D(totals[3]) - D(totals[4]) == D(totals[7])
-    CHECKS["table"](spec.value, parse_html(_remittance_table(totals)), lambda: "")
-    # A claim total in the wrong column, or a wrong value, is not the source's table.
-    swapped = [totals[2], totals[1], totals[0], *totals[3:]]
-    for wrong in (swapped, [*totals[:7], "26.73"]):
+    # Wherever the label lands under its three columns, and with or without the member band
+    # as a row of its own (six rows), the source's table meets the target.
+    for label in (LABEL_LEFT, LABEL_CENTRE, LABEL_ACROSS):
+        for band in (False, True):
+            CHECKS["table"](spec.value, parse_html(_remittance_table(totals, label, band)),
+                            lambda: "")
+    # A claim total in the wrong column or with a wrong value, the totals one column off, or a
+    # totals row without its label (or with the statement's) is not the source's table.
+    wrong = [([totals[2], totals[1], totals[0], *totals[3:]], LABEL_LEFT),
+             ([*totals[:3], totals[4], totals[3], *totals[5:]], LABEL_LEFT),
+             ([*totals[:7], "26.73"], LABEL_LEFT),
+             (totals, LABEL_LEFT + "<td></td>"),
+             (totals, "<td></td><td></td><td></td>"),
+             (totals, "<td>Statement Totals:</td><td></td><td></td>")]
+    for values, label in wrong:
         with pytest.raises(CheckFailed, match="cell_contains"):
-            CHECKS["table"](spec.value, parse_html(_remittance_table(wrong)), lambda: "")
+            CHECKS["table"](spec.value, parse_html(_remittance_table(values, label)), lambda: "")
