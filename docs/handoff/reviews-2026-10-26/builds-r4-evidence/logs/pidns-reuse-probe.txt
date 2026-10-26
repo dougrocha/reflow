@@ -1,0 +1,11 @@
+# unshare --user --map-root-user --pid --fork --mount-proc python3 -I pidns-reuse-probe.py web/scripts/build-process.py
+{
+ "pid reused": true,
+ "start differs": true,
+ "stale identity: helper exit": 0,
+ "stale identity: reused process state": "S",
+ "real identity: helper exit": 0,
+ "real identity: process": "gone",
+ "tree stop: root": "gone",
+ "tree stop: children left": []
+}

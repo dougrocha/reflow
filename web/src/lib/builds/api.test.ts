@@ -7,7 +7,7 @@ import { buildsEnabled } from "./gate";
 import { crossSite } from "./http";
 import { Runner } from "./runner";
 import { BuildStore } from "./store";
-import { setBuildsForTests } from "./system";
+import { makeBuilds, setBuildsForTests } from "./system";
 import { FakeProcs, fakeSpawn, removeDir, tempDir } from "./testkit";
 
 let dir: string;
@@ -23,17 +23,20 @@ beforeEach(async () => {
   fake = fakeSpawn(procs);
   store = new BuildStore({ dir, procs });
   revalidated = [];
-  setBuildsForTests({
-    store, runner: new Runner(store, { concurrency: 1, spawn: fake.spawn }),
-    docsRoot: join(dir, "docs"), slugs: () => ["fw9", "resnet", "p17"],
-    revalidate: async (slug) => void revalidated.push(slug),
-  });
+  setBuildsForTests(server());
   process.env.REFLOW_BUILDS = "1";
 });
 afterEach(async () => {
   setBuildsForTests(undefined);
   process.env = { ...SAVED };
   await removeDir(dir);
+});
+
+/** One server process's objects over the shared store: its own runner and its own cache. */
+const server = (record: string[] = revalidated) => makeBuilds({
+  store, runner: new Runner(store, { concurrency: 1, spawn: fake.spawn }),
+  docsRoot: join(dir, "docs"), slugs: () => ["fw9", "resnet", "p17"],
+  revalidate: async (slug) => void record.push(slug),
 });
 
 const URL_ = "http://localhost:3447/api/builds";
@@ -158,19 +161,59 @@ describe("the routes", () => {
     expect(body.recent[0]).toMatchObject({ id: job.id, state: "interrupted" });
   });
 
-  test("a finished build has its document's cached data expired once", async () => {
-    const { job } = await store.enqueue("fw9", "cli");
-    await store.finish(job.id, "done");
-    await get();
+  test("a publication has its document's cached data expired once, whatever the job's state", async () => {
+    const ref = procs.add(77);
+    const { job } = await store.enqueue("fw9", "cli", { state: "running", pid: ref.pid, pidStart: ref.start });
+    expect((await (await get()).json()).published).toEqual({});
+    // Published, still running (the audit is next): expired at the next look, before `done`.
+    await store.publish(job.id, async () => {});
+    const body = await (await get()).json();
+    expect(body.published).toEqual({ fw9: 1 });
+    expect(body.active.map((j: { state: string }) => j.state)).toEqual(["running"]);
+    expect(revalidated).toEqual(["fw9"]);
     await get();
     expect(revalidated).toEqual(["fw9"]);
-    expect((await store.get(job.id))?.revalidatedAt).not.toBeNull();
+    // A cancelled build that had published (P2-C): its output is still expired.
+    await store.publish(job.id, async () => {});
+    await store.finish(job.id, "cancelled");
+    expect((await (await get()).json()).published).toEqual({ fw9: 2 });
+    expect(revalidated).toEqual(["fw9", "fw9"]);
+    // A failed job that never published expires nothing.
     const failed = await store.enqueue("p17", "cli");
     await store.finish(failed.job.id, "failed", "x");
     await get();
-    expect(revalidated).toEqual(["fw9"]);
+    expect(revalidated).toEqual(["fw9", "fw9"]);
   });
 
+  test("a publication that fails halfway still counts, and the error is not swallowed", async () => {
+    const { job } = await store.enqueue("fw9", "cli", { state: "running" });
+    await expect(store.publish(job.id, async () => { throw new Error("disk full"); })).rejects.toThrow("disk full");
+    expect((await store.publications()).fw9).toMatchObject({ generation: 1, publishing: null });
+  });
+
+  test("a publisher that died mid-write is recorded by recovery, then expired", async () => {
+    const ref = procs.add(77);
+    const { job } = await store.enqueue("fw9", "cli", { state: "running", pid: ref.pid, pidStart: ref.start });
+    let entered!: () => void;
+    const inside = new Promise<void>((r) => (entered = r));
+    void store.publish(job.id, () => { entered(); return new Promise(() => {}); }); // never returns: the process "dies"
+    await inside;
+    expect((await store.publications()).fw9).toMatchObject({ generation: 0, publishing: job.id });
+    // A first publication still being written is nothing to expire, and nothing to settle.
+    expect((await (await get()).json()).published).toEqual({});
+    expect(revalidated).toEqual([]);
+    expect(await store.needsTransaction(1)).toBe(false);
+    await store.recover();
+    expect((await store.publications()).fw9?.generation).toBe(0); // its process is alive: not yet
+    procs.alive.delete(77);
+    expect(await store.needsTransaction(1)).toBe(true);
+    await store.recover();
+    expect((await store.publications()).fw9).toMatchObject({ generation: 1, publishing: null });
+    expect((await store.get(job.id))?.state).toBe("interrupted");
+    expect((await (await get()).json()).published).toEqual({ fw9: 1 });
+    expect(revalidated).toEqual(["fw9"]);
+    expect(await store.needsTransaction(1)).toBe(false);
+  });
   test("cancel: a queued job ends, a running one has its process stopped, a finished one is 409", async () => {
     await post({ slug: "fw9" });
     const { job: queued } = await (await post({ slug: "resnet" })).json();
@@ -209,17 +252,83 @@ describe("the routes", () => {
   });
 });
 
-test("invalidates every completion beyond history and display limits before pruning", async () => {
-  const ids: string[] = [];
-  for (let i = 0; i < 55; i++) {
-    const { job } = await store.enqueue(`document-${i}`, "cli");
-    await store.finish(job.id, "done");
-    ids.push(job.id);
+test("many publications cost one expiry per document, and history stays bounded", async () => {
+  const small = new BuildStore({ dir, procs, historyLimit: 5 });
+  for (let i = 0; i < 40; i++) {
+    const { job } = await small.enqueue(i % 2 ? "fw9" : "resnet", "cli", { state: "running" });
+    await small.publish(job.id, async () => {});
+    await small.finish(job.id, i % 3 ? "done" : "cancelled");
   }
+  await small.enqueue("p17", "cli"); // enqueue prunes
+  expect((await small.snapshot(100)).recent.length).toBeLessThanOrEqual(5);
   const body = await (await get()).json();
-  expect(body.recent).toHaveLength(20);
-  expect(revalidated).toEqual(Array.from({ length: 55 }, (_, i) => `document-${i}`));
-  for (const id of ids) expect((await store.get(id))?.revalidatedAt).not.toBeNull();
+  expect(body.published).toEqual({ resnet: 20, fw9: 20 });
+  expect(revalidated.sort()).toEqual(["fw9", "resnet"]);
   await get();
-  expect(revalidated).toHaveLength(55);
+  expect(revalidated).toHaveLength(2);
 }, 30_000);
+
+test("each server expires its own cache: a second server or a restarted one expires every publication once", async () => {
+  const { job } = await store.enqueue("fw9", "cli", { state: "running" });
+  await store.publish(job.id, async () => {});
+  await get();
+  expect(revalidated).toEqual(["fw9"]);
+  const other: string[] = [];
+  setBuildsForTests(server(other)); // another process over the same data root (or this one, restarted)
+  expect((await (await get()).json()).published).toEqual({ fw9: 1 });
+  expect(other).toEqual(["fw9"]);
+  await get();
+  expect(other).toEqual(["fw9"]);
+});
+
+test("the page's baseline is what this server has expired, not what was published since", async () => {
+  const builds = server();
+  setBuildsForTests(builds);
+  const { job } = await store.enqueue("fw9", "cli", { state: "running" });
+  await store.publish(job.id, async () => {});
+  expect(builds.acknowledged()).toEqual({});
+  await get();
+  expect(builds.acknowledged()).toEqual({ fw9: 1 });
+});
+
+test("a poll never reports a generation before this server has expired it, and concurrent polls share one expiry", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const calls: string[] = [];
+  const builds = makeBuilds({
+    store, runner: new Runner(store, { concurrency: 1, spawn: fake.spawn }),
+    docsRoot: join(dir, "docs"), slugs: () => ["fw9", "resnet", "p17"],
+    revalidate: async (slug) => { calls.push(slug); await gate; },
+  });
+  setBuildsForTests(builds);
+  const { job } = await store.enqueue("fw9", "cli", { state: "running" });
+  await store.publish(job.id, async () => {});
+  let answered = 0;
+  const polls = [get(), get(), get()].map((p) => p.then(async (r) => { answered++; return (await r.json()).published; }));
+  await new Promise((r) => setTimeout(r, 100));
+  // Expiring: no answer and no acknowledgement yet, and one expiry for all three requests.
+  expect(answered).toBe(0);
+  expect(builds.acknowledged()).toEqual({});
+  expect(calls).toEqual(["fw9"]);
+  release();
+  expect(await Promise.all(polls)).toEqual([{ fw9: 1 }, { fw9: 1 }, { fw9: 1 }]);
+  expect(calls).toEqual(["fw9"]);
+});
+
+test("a poll takes no lock when nothing is to be done, even with a live build in every slot", async () => {
+  const { job } = await (await post({ slug: "fw9" })).json(); // dispatched: one transaction
+  await post({ slug: "resnet" }); // queued behind it
+  const dispatch = store.dispatch.bind(store);
+  const recover = store.recover.bind(store);
+  let transactions = 0;
+  store.dispatch = (...args) => { transactions++; return dispatch(...args); };
+  store.recover = () => { transactions++; return recover(); };
+  for (let i = 0; i < 5; i++) expect((await get()).status).toBe(200);
+  expect(transactions).toBe(0);
+  // The running build's process ends: the next poll settles it and starts resnet, in one transaction.
+  procs.alive.delete(1000);
+  const body = await (await get()).json();
+  expect(transactions).toBe(1);
+  expect(body.recent[0]).toMatchObject({ id: job.id, state: "interrupted" });
+  expect(body.active.map((j: { slug: string; state: string }) => [j.slug, j.state])).toEqual([["resnet", "running"]]);
+});

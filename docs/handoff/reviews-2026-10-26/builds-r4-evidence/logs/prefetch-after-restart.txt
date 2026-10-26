@@ -1,0 +1,10 @@
+# First load after a restart (harness/pending.ts): two re-prefetches left open in Chromium.
+still open: [ "GET /?_rsc=B6gdpnTYhANFUN8B rsc=1 pf=1", "GET /review?_rsc=vWBpfRezEwc-1zyZ rsc=1 pf=1" ]
+# Replayed with the same headers (next-router-segment-prefetch /!KHNpdGUp/__PAGE__ and .../review/__PAGE__):
+replay 200 16556 bytes in 13 ms
+replay 200 73011 bytes in 4 ms
+# Warm loads on A and on B (builds off): still open: []
+# harness/race.ts after three fresh restarts, identical prefetches racing the first poll (delay ms):
+== delay 0   a0 45ms a1 41ms poll {"fw9":6} 45ms b0 44ms c0 44ms b1 42ms c1 41ms (all 200)
+== delay 30  a0 13ms a1 13ms poll {"fw9":6} 66ms b0 17ms c0 21ms b1 33ms c1 33ms (all 200)
+== delay 80  a0 12ms a1 12ms poll {"fw9":6} 137ms b0 34ms c0 42ms b1 41ms c1 55ms (all 200)

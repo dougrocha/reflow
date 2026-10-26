@@ -11,7 +11,17 @@ export type BuildsData = {
   recent: JobRecord[];
   /** When each document was last published (epoch ms), or null. */
   built: Record<string, number | null>;
+  /** slug -> the publication generation whose cached reads the server has expired. A page whose
+   *  data predates a generation refreshes when it appears here. */
+  published: Record<string, number>;
 };
+
+/** Whether `next` acknowledges a publication `known` has not seen (or one went away). */
+export function publicationsChanged(known: Record<string, number>, next: Record<string, number>): boolean {
+  const slugs = new Set([...Object.keys(known), ...Object.keys(next)]);
+  for (const slug of slugs) if (known[slug] !== next[slug]) return true;
+  return false;
+}
 
 export type ProgressView = { value: number | null; max: number | null; text: string };
 

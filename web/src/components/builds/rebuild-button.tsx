@@ -2,6 +2,7 @@
 
 import { Hammer } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { BuildStatus } from "./build-status";
 import { useBuilds } from "./builds-provider";
 import { latestJob } from "@/lib/builds/view";
 
@@ -36,5 +37,16 @@ export function RebuildButton({ slug, title, size, built = true }: {
       {label}
       <span className="sr-only">, {title}</span>
     </Button>
+  );
+}
+
+/** The not-converted notice's Build button and status. Nothing when builds are off. */
+export function ConvertNow({ slug, title }: { slug: string; title: string }) {
+  if (!useBuilds()) return null;
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <RebuildButton slug={slug} title={title} built={false} />
+      <BuildStatus slug={slug} />
+    </div>
   );
 }

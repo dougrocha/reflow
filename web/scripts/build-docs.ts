@@ -26,13 +26,13 @@
 
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { copyFile, cp, mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, rename, rm } from "node:fs/promises";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { SAMPLE_DOCS } from "../src/docs";
 import { processHelper } from "../src/lib/builds/lock";
 import { buildsDir } from "../src/lib/builds/paths";
 import { realProcs } from "../src/lib/builds/proc";
-import type { JobRecord } from "../src/lib/builds/record";
+import { writeAtomic, type JobRecord } from "../src/lib/builds/record";
 import { BuildStore } from "../src/lib/builds/store";
 
 const web = resolve(import.meta.dir, "..");
@@ -86,16 +86,27 @@ async function publicNames(): Promise<string[]> {
 }
 
 // Replace public/docs/<slug> with only the public names of the conversion, swapping the folder
-// in at the end so the site never sees a half-copied document.
-async function publish(from: string, to: string, names: string[]) {
-  const staging = `${to}.new`;
-  await rm(staging, { recursive: true, force: true });
-  await mkdir(staging, { recursive: true });
-  for (const name of names) {
-    if (existsSync(join(from, name))) await cp(join(from, name), join(staging, name), { recursive: true });
-  }
-  await rm(to, { recursive: true, force: true });
-  await rename(staging, to);
+// in at the end so the site never sees a half-copied document. Recorded as a publication of the
+// document (store.publish), so the web app expires its cached reads as soon as the swap is done,
+// whatever happens to the rest of the build.
+async function publish(slug: string, from: string, to: string, names: string[]) {
+  await published(slug, async () => {
+    const staging = `${to}.new`;
+    await rm(staging, { recursive: true, force: true });
+    await mkdir(staging, { recursive: true });
+    for (const name of names) {
+      if (existsSync(join(from, name))) await cp(join(from, name), join(staging, name), { recursive: true });
+    }
+    await rm(to, { recursive: true, force: true });
+    await rename(staging, to);
+  });
+}
+
+/** Run `write` as a publication of the slug's document, when this run has a record for it. */
+async function published(slug: string, write: () => Promise<void>) {
+  const job = records.get(slug);
+  if (job) await store.publish(job.id, write);
+  else await write();
 }
 
 // The source-PDF audit, for every sample, converted or not. A failed check exits 1 with the
@@ -106,7 +117,7 @@ async function audit(pdf: string, dest: string, slug: string) {
   await proc.exited;
   if (!out.trim().startsWith("{")) throw new Error("No audit report was returned.");
   await mkdir(dirname(dest), { recursive: true });
-  await writeFile(dest, out);
+  await writeAtomic(dest, out); // a page that reads it meanwhile gets the old report or the new one
 }
 
 const only = new Set(slugs);
@@ -156,12 +167,13 @@ function record(slug: string, patch: Partial<JobRecord>): Promise<unknown> {
   return next;
 }
 const settledRecords = new Set<string>();
-const endings = new Map<string, { state: "done" | "failed" | "cancelled" | "interrupted"; error: string | null }>();
-function endRecord(slug: string, state: "done" | "failed" | "cancelled" | "interrupted", error: string | null = null) {
-  if (settledRecords.has(slug)) return Promise.resolve();
+const endings = new Map<string, { state: "done" | "failed"; error: string | null }>();
+/** How a document ended, kept for finalize(). Once the build is stopping, the signal handler decides
+ *  for every document that has not ended yet, so a worker it killed does not read as a failure. */
+function endRecord(slug: string, state: "done" | "failed", error: string | null = null) {
+  if (stopping || settledRecords.has(slug)) return;
   settledRecords.add(slug);
   endings.set(slug, { state, error });
-  return Promise.resolve();
 }
 
 // `reflow convert` builds each output beside its folder and swaps it in only on success, so
@@ -181,9 +193,10 @@ const settled = new Set<string>();
 const publishing: Promise<void>[] = [];
 
 function fail(j: (typeof jobs)[number], why = "The conversion failed; the previous output is kept.") {
+  if (stopping) return;
   failed++;
   console.error(`!! ${j.doc.slug} failed; the previous output is kept`);
-  void endRecord(j.doc.slug, "failed", why);
+  endRecord(j.doc.slug, "failed", why);
 }
 
 // A worker waits for a byte before exec. Its PID is saved first; if this script dies
@@ -218,17 +231,25 @@ async function launchWorker(args: string[], slugs: string[]) {
   return proc;
 }
 
+// Every record ends exactly once, through finalize(): the end of the main flow and the signal
+// handler both await the same promise, and once stopping only the handler exits the process.
+// A document keeps the ending it reached (done, or failed with its reason); the rest become
+// cancelled when a cancel was asked for, interrupted on a signal, failed otherwise.
 async function finishRecords(signal?: "SIGTERM" | "SIGINT") {
   await Promise.all(publishing);
   await Promise.all(chains.values());
   for (const [slug, job] of records) {
-    const asked = await store.cancelRequested(job.id);
     const ending = endings.get(slug);
+    const asked = !ending && await store.cancelRequested(job.id);
     await store.update(job.id, { childPid: null, childStart: null });
-    await store.finish(job.id, asked ? "cancelled" : signal ? "interrupted" : ending?.state ?? "failed",
-      asked ? null : signal ? `Stopped by ${signal}.` : ending ? ending.error : "The build ended without reporting this document.");
+    await store.finish(job.id, ending?.state ?? (asked ? "cancelled" : signal ? "interrupted" : "failed"),
+      ending ? ending.error : asked ? null : signal ? `Stopped by ${signal}.` : "The build ended without reporting this document.");
   }
 }
+let finalizing: Promise<void> | undefined;
+const finalize = (signal?: "SIGTERM" | "SIGINT") => (finalizing ??= finishRecords(signal));
+const forever = () => new Promise<never>(() => {});
+
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
   process.on(signal, async () => {
     if (stopping) return;
@@ -238,7 +259,7 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
       await Promise.all(chains.values());
       for (const [pid, ref] of workers) await realProcs.killTree({ pid, start: ref.start });
       await Promise.all([...workers.values()].map((w) => w.exited));
-      await finishRecords(signal);
+      await finalize(signal);
       process.exit(signal === "SIGINT" ? 130 : 143);
     } catch (error) {
       console.error(error);
@@ -251,8 +272,12 @@ if (jobs.length) {
   for (const j of jobs) await copyFile(j.src, join(pdfsRoot, `${j.doc.slug}.pdf`));
   const names = await publicNames();
   // A conversion refuses an output folder that holds files it did not write; audit.json is
-  // written after it, so clear the old one first.
-  for (const j of jobs) await rm(join(j.out, "audit.json"), { force: true });
+  // written after it, so clear the old one first. The document page shows it, so its removal is a
+  // publication too: the page stops showing an audit that is gone, even if this build then fails.
+  for (const j of jobs) {
+    const audit = join(j.out, "audit.json");
+    if (existsSync(audit)) await published(j.doc.slug, () => rm(audit, { force: true }));
+  }
   const args = [...reflowCmd, "convert-many"];
   for (const j of jobs) args.push(j.src, j.out);
   args.push("--max-docs", String(parallel));
@@ -301,7 +326,7 @@ if (jobs.length) {
     else {
       void record(j.doc.slug, { stage: "Publishing", done: null, total: null });
       publishing.push(
-        publish(j.out, j.site, names).catch((e) => {
+        publish(j.doc.slug, j.out, j.site, names).catch((e) => {
           fail(j, `Publishing failed: ${String(e)}`);
           console.error(String(e));
         }),
@@ -325,28 +350,33 @@ if (jobs.length) {
   // A document that never reported (the process died) counts as failed.
   for (const j of jobs) if (!settled.has(j.out)) fail(j, "The converter ended without reporting this document.");
 
-  if (stopping) await new Promise(() => {});
+  if (stopping) await forever();
 
   // The source audit of every requested sample, converted or not (a few at a time).
   const queue = [...jobs];
   await Promise.all(
     Array.from({ length: Math.min(parallel, queue.length) }, async () => {
-      for (let j = queue.shift(); j; j = queue.shift()) {
+      for (let j = queue.shift(); j && !stopping; j = queue.shift()) {
         if (settledRecords.has(j.doc.slug)) continue; // a failed conversion
         void record(j.doc.slug, { stage: "Auditing the source PDF", done: null, total: null });
+        const audited = published(j.doc.slug, () => audit(j.src, join(j.out, "audit.json"), j.doc.slug));
+        publishing.push(audited.catch(() => {})); // a stop waits for its publication to be recorded
         try {
-          await audit(j.src, join(j.out, "audit.json"), j.doc.slug);
+          await audited;
         } catch (e) {
-          console.error(`!! ${j.doc.slug}: audit failed: ${String(e)}`);
+          if (!stopping) console.error(`!! ${j.doc.slug}: audit failed: ${String(e)}`);
         }
         // The document is published; a failed audit does not undo that. It is the same as before: logged.
-        await endRecord(j.doc.slug, "done");
+        // A stop that killed the audit is the signal handler's to record.
+        endRecord(j.doc.slug, "done");
       }
     }),
   );
 }
 
-if (!stopping) await finishRecords();
+if (stopping) await forever();
+await finalize();
+if (stopping) await forever(); // a signal during finalize(): the handler exits once it is done
 if (failed) {
   console.error(`\n${failed} of ${docs.length} documents failed`);
   process.exit(1);

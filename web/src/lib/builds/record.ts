@@ -36,8 +36,6 @@ export type JobRecord = {
    *  it can outlive it, and the slug stays taken while it runs. */
   childPid: number | null;
   childStart: number | null;
-  /** When the web app expired the document's cached data after this job finished. */
-  revalidatedAt: number | null;
 };
 
 const TERMINAL: readonly JobState[] = ["done", "failed", "cancelled", "interrupted"];
@@ -59,7 +57,7 @@ export function newJob(slug: string, who: Who, now: number, fields: Partial<JobR
   return {
     id: newJobId(now), slug, who, state: "queued", stage: null, done: null, total: null,
     enqueuedAt: now, startedAt: null, finishedAt: null, error: null, pid: null, pidStart: null,
-    runnerPid: null, runnerStart: null, childPid: null, childStart: null, revalidatedAt: null, ...fields,
+    runnerPid: null, runnerStart: null, childPid: null, childStart: null, ...fields,
   };
 }
 
@@ -85,7 +83,7 @@ export function parseJob(raw: unknown): JobRecord | null {
     stage: str(r.stage), done: num(r.done), total: num(r.total), enqueuedAt,
     startedAt: num(r.startedAt), finishedAt: num(r.finishedAt), error: str(r.error),
     pid: num(r.pid), pidStart: num(r.pidStart), runnerPid: num(r.runnerPid), runnerStart: num(r.runnerStart),
-    childPid: num(r.childPid), childStart: num(r.childStart), revalidatedAt: num(r.revalidatedAt),
+    childPid: num(r.childPid), childStart: num(r.childStart),
   };
 }
 
@@ -157,12 +155,10 @@ export async function cancelRequested(dir: string, id: string): Promise<boolean>
   }
 }
 
-/** A job that finished and whose document's cached data has not been expired yet: never pruned. */
-export const awaitsRevalidation = (job: JobRecord): boolean => job.state === "done" && job.revalidatedAt === null;
-
-/** Delete the files of jobs past the newest `keep` finished ones, and temp files a crash left. */
+/** Delete the files of jobs past the newest `keep` finished ones, and temp files a crash left.
+ *  Nothing else depends on old jobs: what a document last published is in publications.json. */
 export async function prune(dir: string, keep: number, now: number): Promise<void> {
-  const finished = (await listJobs(dir)).filter((j) => isFinished(j) && !awaitsRevalidation(j));
+  const finished = (await listJobs(dir)).filter(isFinished);
   for (const job of finished.slice(0, Math.max(0, finished.length - keep))) await removeJob(dir, job.id);
   let names: string[] = [];
   try {
@@ -176,4 +172,28 @@ export async function prune(dir: string, keep: number, now: number): Promise<voi
       if (now - (await stat(path)).mtimeMs > 60_000) await rm(path, { force: true });
     } catch { /* gone already */ }
   }
+}
+
+/** What a document last published, one entry per slug in <builds dir>/publications.json. Written
+ *  under the coordination lock by BuildStore.publish and recovery; read without it. */
+export type Publication = {
+  /** Goes up by one with every publication of the document (public files or audit). */
+  generation: number;
+  publishedAt: number | null;
+  /** The job whose write is in progress (it may be half done), else null. */
+  publishing: string | null;
+};
+export type Publications = Record<string, Publication>;
+
+export function parsePublications(raw: unknown): Publications {
+  const out: Publications = {};
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return out;
+  for (const [slug, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!SLUG_RE.test(slug) || typeof value !== "object" || value === null) continue;
+    const v = value as Record<string, unknown>;
+    const generation = num(v.generation);
+    if (generation === null || !Number.isInteger(generation) || generation < 0) continue;
+    out[slug] = { generation, publishedAt: num(v.publishedAt), publishing: isJobId(v.publishing) ? v.publishing : null };
+  }
+  return out;
 }

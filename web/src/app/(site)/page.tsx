@@ -1,4 +1,3 @@
-import { BuildsGate } from "@/components/builds/builds-gate";
 import { PageHeader } from "@/components/app/page-header";
 import { DocumentsTable } from "@/components/DocumentsTable";
 import { sortDocuments, type DocumentRow } from "@/components/documents-sort";
@@ -36,9 +35,7 @@ export default async function Home() {
         lead="Public documents, listed the way a city or agency site lists them. Select a title to read its accessible transcript."
       />
       {/* With builds on (a dev server, or REFLOW_BUILDS=1) the table also shows each build and has Rebuild. */}
-      <BuildsGate fallback={<DocumentsTable rows={rows} />} otherwise={<DocumentsTable rows={rows} />}>
-        <DocumentsTable rows={rows} />
-      </BuildsGate>
+      <DocumentsTable rows={rows} />
     </>
   );
 }

@@ -59,3 +59,88 @@ def test_scan_rechecks_root_after_reading_the_entire_table():
         helper, "identity", side_effect=[old, replacement_child, replacement]
     ):
         assert helper.scan_tree({"pid": 77, "start": 100}) == []
+
+
+HELPER = str(Path(__file__).parents[1] / "web/scripts/build-process.py")
+
+
+def test_worker_runs_its_command_only_after_the_go_byte(tmp_path):
+    import json
+    import subprocess
+    import sys
+
+    marker = tmp_path / "ran"
+    command = json.dumps([sys.executable, "-c", f"open({str(marker)!r}, 'w').close()"])
+    # EOF (the script died before saving the worker's identity) and any other byte: nothing runs.
+    for stdin in (b"", b"x"):
+        done = subprocess.run([sys.executable, HELPER, "worker", command], input=stdin, timeout=30)
+        assert done.returncode == 0
+        assert not marker.exists()
+    subprocess.run([sys.executable, HELPER, "worker", command], input=b"g", timeout=30, check=True)
+    assert marker.exists()
+
+
+def test_stop_resumes_every_pinned_process_when_it_fails_midway():
+    sent = []
+    tree = [{"pid": 77, "ppid": 1, "start": 100}, {"pid": 78, "ppid": 77, "start": 101}]
+    with patch.object(helper, "pin", side_effect=[40, 41]), patch.object(
+        helper, "scan_tree", side_effect=[tree, RuntimeError("scan failed")]
+    ), patch.object(helper, "send", side_effect=lambda fd, sig: sent.append((fd, sig))), patch.object(
+        helper.os, "close"
+    ):
+        try:
+            helper.stop_tree({"pid": 77, "start": 100}, 1)
+        except RuntimeError:
+            pass
+        else:
+            raise AssertionError("the scan error was swallowed")
+    assert (40, helper.signal.SIGSTOP) in sent and (41, helper.signal.SIGSTOP) in sent
+    assert sent[-2:] == [(40, helper.signal.SIGCONT), (41, helper.signal.SIGCONT)]
+    assert {fd for fd, _ in sent} == {40, 41}
+
+
+def _state(pid):
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().rsplit(")", 1)[1].split()[0]
+    except OSError:
+        return None
+
+
+def test_an_interrupted_stop_never_leaves_the_tree_frozen():
+    """Ctrl-C (and TERM, HUP) reaching the stop helper while it has the tree frozen: the real
+    helper and a real process tree in a session of its own; only those processes are signalled."""
+    import json
+    import os
+    import signal
+    import subprocess
+    import sys
+    import time
+
+    for interruption in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        tree = subprocess.Popen(["sh", "-c", "sleep 100 & sleep 100 & wait"], start_new_session=True)
+        try:
+            for _ in range(200):
+                kids = [int(n) for n in os.listdir("/proc") if n.isdecimal() and helper.identity(int(n))
+                        and helper.identity(int(n))["ppid"] == tree.pid]
+                if len(kids) == 2:
+                    break
+                time.sleep(0.01)
+            ref = {"pid": tree.pid, "start": helper.identity(tree.pid)["start"]}
+            stopper = subprocess.Popen([sys.executable, HELPER, "stop", json.dumps(ref), "5"])
+            deadline = time.monotonic() + 10
+            while _state(tree.pid) != "T" and stopper.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.0005)
+            assert _state(tree.pid) == "T", "the helper never froze the tree, so nothing was tested"
+            stopper.send_signal(interruption)
+            stopper.send_signal(interruption)
+            assert stopper.wait(timeout=30) == 0
+            time.sleep(0.2)
+            left = [p for p in [tree.pid, *kids] if _state(p) not in (None, "Z")]
+            assert left == [], {p: _state(p) for p in left}
+        finally:
+            try:
+                os.killpg(tree.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            tree.wait()

@@ -123,12 +123,10 @@ describe("update", () => {
     expect(await store.get(job.id)).toMatchObject({ slug: "fw9", who: "ui", id: job.id });
   });
 
-  test("finishing stamps the time, and revalidation is recorded on the finished job", async () => {
+  test("finishing stamps the time", async () => {
     const { job } = await store.enqueue("fw9", "ui");
     const done = await store.finish(job.id, "done");
     expect(done?.finishedAt).not.toBeNull();
-    await store.markRevalidated(job.id);
-    expect((await store.get(job.id))?.revalidatedAt).not.toBeNull();
   });
 });
 
@@ -152,7 +150,6 @@ describe("snapshot", () => {
     for (let i = 0; i < 5; i++) {
       const { job } = await small.enqueue(`d${i}`, "ui");
       await small.finish(job.id, "done");
-      await small.markRevalidated(job.id);
     }
     await small.enqueue("last", "ui");
     expect((await small.snapshot()).recent.map((j) => j.slug)).toEqual(["d4", "d3"]);

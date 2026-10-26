@@ -92,7 +92,7 @@ function JobRow({ job, title, position }: { job: JobRecord; title: string; posit
 /** The queue and the recent builds, live. `titles` maps a slug to its document's title. */
 export function BuildsView({ titles }: { titles: Record<string, string> }) {
   const builds = useBuilds();
-  if (!builds) return null;
+  if (!builds) return <p className="type-small text-muted-foreground">Checking builds…</p>;
   const { data, error } = builds;
   if (!data) return <p className="type-small text-muted-foreground">{error ? `${error} Retrying automatically…` : "Checking builds…"}</p>;
   const title = (slug: string) => titles[slug] ?? slug;

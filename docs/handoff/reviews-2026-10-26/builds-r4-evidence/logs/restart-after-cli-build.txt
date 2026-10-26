@@ -1,0 +1,22 @@
+# Server A stopped; template v4 (9 review items); command-line build while it was down:
+#   PATH=$P/shim:$PATH bun scripts/build-docs.ts fw9
+== fw9 (4 at a time)
+start	/tmp/builds-r4/prod/web/.reflow/fw9
+ok	/tmp/builds-r4/prod/web/.reflow/fw9	6 pages
+{"fw9":{"generation":8,"publishedAt":1793056903388,"publishing":null}}
+public/docs/fw9/review.json: 9 items
+# Server A restarted (REFLOW_BUILDS=1 bun run start -p 3497); first request by curl, which does not poll:
+curl render: 10 items to check
+# Then harness/stale.ts (headless Chromium):
+124 loaded, issues 10
+205 rsc start /docs/fw9?_rsc=kpKZn7f-oJgE_JZT
+201 poll {"fw9":8}
+362 rsc FAILED  /docs/fw9?_rsc=kpKZn7f-oJgE_JZT net::ERR_ABORTED
+446 issues 9
+5209 poll {"fw9":8}
+8381 end, issues 9
+# The refresh's request is reported aborted by Playwright, yet its content arrived (10 -> 9).
+# browser.ts mount, afterwards (warm):
+{"step":"mounted and polled","refreshes":[]}
+{"step":"reloaded and polled","refreshesSinceReload":0}
+{"step":"client navigation to /view/fw9","rscSinceClick":["/view/fw9"]}
