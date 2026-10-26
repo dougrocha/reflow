@@ -623,6 +623,23 @@ describe("the start result is plain data", () => {
 });
 
 describe("a port taken before the child binds it", () => {
+  test("unknown listener ownership fails closed without probing the candidate or running the question", async () => {
+    const r = rig({ bootMs: 0 });
+    r.io.listening = () => undefined;
+    const hosts: string[] = [];
+    const out = await settle(r, r.make().use(live(), async (host) => hosts.push(host)));
+    expect(out.status).toBe("rejected");
+    if (out.status !== "rejected") throw new Error("expected a setup failure");
+    expect(out.reason).toBeInstanceOf(ProviderUnavailable);
+    expect(out.reason.why).toBe("model-offline");
+    expect(r.probes).toEqual([`${DEFAULT_HOST}/api/version`]);
+    expect(hosts).toEqual([]);
+    expect(r.log.join("\n")).toContain("cannot establish Ollama listener ownership");
+    expect(r.children).toHaveLength(1);
+    expect(r.children[0].signals).toEqual(["SIGTERM"]);
+    expect(r.state.owned).toHaveLength(0);
+  });
+
   test("the answer of another service on that port is not taken for the child; a new port is tried", async () => {
     const r = rig({ bootMs: 500, squat: [41000] });
     const s = r.make();

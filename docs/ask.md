@@ -104,7 +104,10 @@ provider.
   `OLLAMA_HOST=127.0.0.1:<a free port>`. The port is chosen by binding port 0 and letting go, so
   something else could take it before Ollama binds it; the server is therefore not used until the
   child itself holds a listening socket on that port (read from `/proc/<pid>/fd` and
-  `/proc/net/tcp`) *and* answers `GET /api/version`. A child that dies because its port was taken is
+  `/proc/net/tcp`) *and* answers `GET /api/version`. Automatic startup requires Linux. Missing or
+  unreadable ownership information is a setup failure; no probe or question is sent to the
+  candidate port. On other hosts, run `ollama serve` yourself or set `OLLAMA_HOST`.
+  A child that dies because its port was taken is
   replaced on a new port, up to 3 spawns, all within 20 s. The boot log says
   `[ask] started Ollama pid N on 127.0.0.1:PORT`. A question that arrives before it answers waits for
   the same start, so the reader sees today's states; "Still working. The model may be starting up."
@@ -120,14 +123,16 @@ provider.
 - **Lifetime.** The child runs as long as the dev server does. Set
   `REFLOW_ASK_OLLAMA_IDLE_MINUTES` to stop it after that many minutes with no question reaching the
   model; the next question starts it again. The state is kept on `globalThis`, so a reload of the
-  module after an edit reuses the running child. Only PIDs this process spawned are ever signalled.
-- **Shutdown.** Every child spawned and not yet exited is owned, including one that is still dying
-  after a failed start or an idle stop. On SIGINT or SIGTERM each gets SIGTERM, and any still alive
-  after 3 s gets SIGKILL. On `exit`, which cannot wait for anything, each still alive gets SIGKILL
-  after at most 60 ms: `next dev`'s launcher kills the server 100 ms after the signal, ollama stops
-  its model runner within a few ms of SIGTERM, and a SIGKILL sent first would leave that runner
-  running. Ollama is not stopped if the dev server itself is killed with SIGKILL, which cannot be
-  caught; stop it by its PID.
+  module after an edit reuses the running child. Each spawned server has a separate process group,
+  which includes its model runners. Only these owned groups are signalled. A preexisting server
+  and its models are never stopped.
+- **Shutdown.** Every spawned group remains owned while its server runs, including during cleanup
+  after a failed start or an idle stop. SIGINT or SIGTERM sends SIGTERM to every owned group, then
+  SIGKILL after 3 s if the server has not exited. When a server exits, any remaining runners in its
+  group receive SIGKILL before ownership is released. The synchronous `exit` hook allows 60 ms
+  before SIGKILL to the entire group, within `next dev`'s 100 ms launcher deadline. Runner cleanup
+  does not depend on the server finishing its shutdown within that grace. If the dev server
+  itself receives SIGKILL, no hook can run; stop its Ollama process group manually.
 
 ## Privacy
 
@@ -168,9 +173,11 @@ bun run ask:eval -- --model           # the same questions through the real mode
 - `ask:ollama` runs the supervisor against a fake `ollama` executable on PATH, with real signals and
   sockets: a child that ignores SIGTERM is SIGKILLed at shutdown (on SIGTERM to the server, on
   `process.exit()`, and when it was already being stopped), a cooperative child runs at nice 10 and
-  leaves on SIGTERM, a service that takes the chosen port is never used, and through `next dev` a
-  boot start that fails gives a question 503 `model-offline`. It needs `bun run docs:build resnet`,
-  uses port 3457 (`--port` changes it, never 3000) and stops only what it started.
+  leaves on SIGTERM, and actual runner descendants cannot outlive their server. It checks port
+  collisions with and without `/proc`, plus a pending boot failure through `next dev` that returns
+  503 `model-offline`. A preload blocks Next's default Ollama probe before it opens a socket, so
+  the checks can run alongside an existing server on 11434. It needs `bun run docs:build resnet`,
+  chooses an unused web port (`--port` overrides it, never 3000), and stops only what it started.
 - `ask:eval -- --model` needs a model running. It calls the same `ask()` the route calls, so the
   provider, model and prompt are the server's. With the `anthropic` provider it refuses to run
   unless you also pass `--send-to-anthropic`, because it sends passages to the API. It never uses
