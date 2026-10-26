@@ -1,0 +1,38 @@
+{
+  "doc": "az-remittance-advice-scan",
+  "page": 1,
+  "description": "Scanned redacted remittance advice. Recover legible text; the source line items require a table, not invented numeric prose.",
+  "assertions": [
+    {
+      "xfail_without_ocr": "This page has no text layer; it requires OCR.",
+      "contains": [
+        "Health Choice Arizona, Inc.",
+        "Statement Totals:",
+        "PAYMENT REDUCED BY MEDICARE OR OTHER INSURANCE PAYMENT"
+      ]
+    },
+    {
+      "no_text": [
+        "�"
+      ]
+    },
+    {
+      "xfail": "OCR does not reconstruct the ruled line-item table and corrupts its numeric values.",
+      "table": {
+        "rows": 4,
+        "cols": 14,
+        "cells": [
+          "268.00",
+          "136.14",
+          "131.86",
+          "105.49",
+          "26.37"
+        ]
+      }
+    },
+    {
+      "xfail": "The scan layout promotes many fragments of addresses and column labels to headings.",
+      "max_headings": 6
+    }
+  ]
+}
