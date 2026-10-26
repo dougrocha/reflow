@@ -31,7 +31,8 @@ const flag = (name: string): string | undefined => argv[argv.indexOf(name) + 1] 
 // ---- the fake ollama ------------------------------------------------------------------------
 
 /** A node script named `ollama`. Env: FAKE_LOG (jsonl of what happened), FAKE_IGNORE_TERM=1 (ignore
- *  SIGTERM), FAKE_FAIL_AFTER_MS (exit 1 after that long without serving). It binds OLLAMA_HOST
+ *  SIGTERM), FAKE_FAIL_AFTER_MS (exit 1 after that long without serving), FAKE_LISTEN_DELAY_MS (bind
+ *  only after that long, as the real one takes a moment to). It binds OLLAMA_HOST
  *  like the real one; a bind error is printed and exits 1, like the real one's. Its spawn event
  *  names its parent, which is the watchdog. */
 const FAKE = `#!/usr/bin/env node
@@ -63,7 +64,7 @@ function serve() {
     res.end(JSON.stringify({ version: "fake" }));
   });
   server.on("error", (e) => { console.error("listen tcp " + process.env.OLLAMA_HOST + ": bind: " + (e.code === "EADDRINUSE" ? "address already in use" : e.message)); process.exit(1); });
-  server.listen(Number(port), host, () => console.error("Listening on " + process.env.OLLAMA_HOST));
+  setTimeout(() => server.listen(Number(port), host, () => console.error("Listening on " + process.env.OLLAMA_HOST)), Number(process.env.FAKE_LISTEN_DELAY_MS || 0));
 }
 if (process.env.FAKE_RUNNER === "1") {
   runner = require("node:child_process").spawn(process.execPath, ["-e", \`
@@ -445,11 +446,13 @@ async function scenarios() {
   }
 
   // 5. Another service takes the chosen port: it must never be used; a new port is tried. Again
-  //    without /proc/net/tcp6, as on a kernel with IPv6 disabled: the IPv4 bind needs only /proc/net/tcp.
+  //    without /proc/net/tcp6, as on a kernel with IPv6 disabled: the IPv4 bind needs only
+  //    /proc/net/tcp. There each child binds a second late, so the ownership check reads the tables
+  //    while the child's PID is known and nothing is bound yet.
   for (const preload of [undefined, noTcp6]) {
     const name = preload ? "no-tcp6" : "s5";
     const log = join(dir, `${name}.jsonl`);
-    const w = await worker("port-race", log, {}, { preload });
+    const w = await worker("port-race", log, preload ? { FAKE_LISTEN_DELAY_MS: "1000" } : {}, { preload });
     await ready(w);
     const exit = await w.exit;
     const pids = track(log);
