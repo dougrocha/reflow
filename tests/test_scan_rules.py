@@ -5,7 +5,7 @@ from dataclasses import replace
 
 import pytest
 from PIL import Image, ImageDraw
-from prosepage import PROSE_EDGES, list_page, prose_page
+from prosepage import PROSE_EDGES, font, list_page, prose_page
 
 from reflow.analyze import scan_rules as sr
 from reflow.analyze.forms import plan_forms
@@ -300,10 +300,12 @@ def test_the_leader_dots_of_a_table_of_contents_are_no_underline_whatever_the_pa
     assert [c for c in page.propose() if c.certain] == []
 
 
-def _contents(entries, gap=20, read_numbers=True):
+def _contents(entries, gap=20, read_numbers=True, title=True):
     """A scanned table of contents: a title, a dotted leader and a right-aligned page number
     per entry. `read_numbers` False leaves the numbers on the page but out of the OCR text."""
     page = Page(paper=205)
+    if title:
+        page.text("Table of contents", 72, 140, size=14)
     for i, (title, number) in enumerate(entries):
         y = 200 + 20 * i
         end = 72 + 5.5 * len(title)
@@ -328,6 +330,35 @@ def test_the_leader_dots_before_a_page_number_ocr_missed_are_no_underline(gap):
     page = _contents((("Introduction", "3"), ("Methods", "17"), ("Results", "42"),
                       ("Discussion", "58")), gap=gap, read_numbers=False)
     assert [c for c in page.propose() if c.certain] == []
+
+
+def test_unread_trailing_ink_without_a_contents_heading_does_not_remove_entry_lines():
+    page = _contents((("Introduction", "3"), ("Methods", "17"), ("Results", "42"),
+                      ("Discussion", "58")), read_numbers=False, title=False)
+    assert len(only(page.propose(), Shape.UNDERLINE)) == 4
+
+
+@pytest.mark.parametrize("read_units", [True, False])
+def test_dotted_entry_lines_keep_their_fields_when_ocr_misses_printed_units(read_units):
+    face = font("sans", 10)
+    if face is None:
+        pytest.skip("no sans font on this machine")
+    page = Page(paper=205)
+    page.text("Medical history", 72, 140, size=14)
+    for y, label, unit in ((200, "Weight", "kg"), (230, "Height", "inches"),
+                           (260, "Temperature", "degrees")):
+        raw = page.draw.textbbox((72 * S, y * S), label, font=face)
+        bbox = tuple(v / S for v in raw)
+        page.draw.text((72 * S, y * S), label, font=face, fill=0)
+        page.lines.append(Line(1, bbox, label, 10, False, False, "OCR", ocr=True))
+        page.dotted(bbox[2] + 6, 430, bbox[3] - 1)
+        unit_y = (bbox[3] - 8) * S
+        page.draw.text((455 * S, unit_y), unit, font=face, fill=0)
+        if read_units:
+            unit_box = tuple(v / S for v in page.draw.textbbox((455 * S, unit_y), unit, font=face))
+            page.lines.append(Line(1, unit_box, unit, 10, False, False, "OCR", ocr=True))
+    fields = only(page.propose(), Shape.UNDERLINE)
+    assert len(fields) == 3 and all(c.certain for c in fields)
 
 
 def test_leader_dots_inside_one_ocr_line_that_ends_in_a_page_number_are_no_underline():
