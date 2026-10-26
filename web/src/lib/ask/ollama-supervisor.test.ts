@@ -1,20 +1,19 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { Script } from "node:vm";
 import { createProvider, ProviderUnavailable } from "./providers";
 import {
   globalSupervisorState,
-  installShutdownHooks,
   listensOn,
   MAX_SPAWNS,
   ollamaOnDemand,
   ollamaSupervisorFor,
   OllamaSupervisor,
-  SHUTDOWN_WAIT_MS,
   STARTUP_MS,
   type OllamaChild,
-  type ProcessLike,
   type SupervisorIo,
   type SupervisorState,
 } from "./ollama-supervisor";
+import { WATCHDOG } from "./ollama-watchdog";
 
 const DEFAULT_HOST = "http://localhost:11434";
 const OLLAMA = { provider: "ollama", model: "gemma4:e4b", host: DEFAULT_HOST } as const;
@@ -23,20 +22,20 @@ const live = () => new AbortController().signal;
 
 class FakeChild implements OllamaChild {
   readonly pid: number;
-  signals: string[] = [];
+  /** How many times its watchdog was asked to stop it. */
+  stops = 0;
   private out: ((c: string) => void)[] = [];
   private exits: ((code: number | null, signal: string | null) => void)[] = [];
   constructor(readonly bind: string, pid: number, private readonly onDeath: (c: FakeChild) => void) {
     this.pid = pid;
   }
-  kill(signal: "SIGTERM" | "SIGKILL") {
-    this.signals.push(signal);
-    if (signal === "SIGTERM" && !this.ignoreTerm) this.die(null, signal);
-    if (signal === "SIGKILL") this.die(null, signal);
+  stop() {
+    this.stops++;
+    if (!this.lingers) this.die(null, "SIGTERM");
   }
-  ignoreTerm = false;
+  /** Still shutting down after stop(), until die(). */
+  lingers = false;
   dead = false;
-  alive() { return !this.dead; }
   die(code: number | null, signal: string | null) {
     if (this.dead) return;
     this.dead = true;
@@ -51,18 +50,6 @@ class FakeChild implements OllamaChild {
   onExit(cb: (code: number | null, signal: string | null) => void) { this.exits.push(cb); }
 }
 
-/** A stand-in for `process`: records kills, holds listeners. */
-class FakeProcess implements ProcessLike {
-  readonly pid = 4242;
-  kills: [number, string][] = [];
-  private listeners = new Map<string, (() => void)[]>();
-  on(event: string, cb: () => void) { this.listeners.set(event, [...(this.listeners.get(event) ?? []), cb]); }
-  off(event: string, cb: () => void) { this.listeners.set(event, (this.listeners.get(event) ?? []).filter((l) => l !== cb)); }
-  listenerCount(event: string) { return (this.listeners.get(event) ?? []).length; }
-  kill(pid: number, signal: string) { this.kills.push([pid, signal]); }
-  emit(event: string) { for (const cb of [...(this.listeners.get(event) ?? [])]) cb(); }
-}
-
 function rig(o: { external?: boolean; hasBinary?: boolean; bootMs?: number | null; squat?: number[] } = {}) {
   let now = 0;
   let nextPort = 41000;
@@ -72,7 +59,6 @@ function rig(o: { external?: boolean; hasBinary?: boolean; bootMs?: number | nul
   const up = new Set<string>(o.external ? [DEFAULT_HOST] : []);
   const children: FakeChild[] = [];
   const probes: string[] = [];
-  const proc = new FakeProcess();
   /** "127.0.0.1:port" of every child that holds its socket. */
   const listening = new Set<string>();
   const log: string[] = [];
@@ -117,7 +103,6 @@ function rig(o: { external?: boolean; hasBinary?: boolean; bootMs?: number | nul
     },
     freePort: async () => nextPort++,
     listening: (_pid, port) => listening.has(`127.0.0.1:${port}`),
-    waitSync: () => {},
     onPath: () => o.hasBinary ?? true,
     now: () => now,
     sleep: (ms) => new Promise((resolve) => timers.push({ at: now + ms, live: true, fn: resolve })),
@@ -126,7 +111,6 @@ function rig(o: { external?: boolean; hasBinary?: boolean; bootMs?: number | nul
       timers.push(t);
       return { cancel: () => void (t.live = false) };
     },
-    onShutdown: (hooks) => installShutdownHooks(proc, hooks),
   };
   const flush = () => new Promise<void>((r) => setImmediate(r));
   /** Moves the fake clock forward, running every timer that falls due, in order. */
@@ -144,10 +128,10 @@ function rig(o: { external?: boolean; hasBinary?: boolean; bootMs?: number | nul
     now = target;
     await flush();
   }
-  const state: SupervisorState = { owned: [], active: 0, hooked: false };
+  const state: SupervisorState = { active: 0 };
   const make = (idleMs?: number) =>
     new OllamaSupervisor({ io, log: (l) => log.push(l), defaultHost: DEFAULT_HOST, idleMs, state });
-  return { io, up, children, probes, proc, log, advance, state, make, opts: o };
+  return { io, up, children, probes, log, advance, state, make, opts: o };
 }
 
 /** Runs the call, advancing the clock until it settles (a cold start waits on the fake clock). */
@@ -273,7 +257,7 @@ describe("OllamaSupervisor", () => {
     expect(err).toBeInstanceOf(ProviderUnavailable);
     expect(err.why).toBe("model-offline");
     expect(r.children).toHaveLength(1);
-    expect(r.children[0].signals).toEqual(["SIGTERM"]);
+    expect(r.children[0].stops).toBe(1);
     expect(r.log.join("\n")).toContain("did not answer");
     expect(r.state.child).toBeUndefined();
   });
@@ -328,14 +312,14 @@ describe("OllamaSupervisor", () => {
     await settle(r, hostOf(s));
     const first = r.children[0];
     await r.advance(10 * MIN - 1_000);
-    expect(first.signals).toEqual([]);
+    expect(first.stops).toBe(0);
     await r.advance(2_000);
-    expect(first.signals).toEqual(["SIGTERM"]);
+    expect(first.stops).toBe(1);
     expect(r.state.child).toBeUndefined();
 
     expect(await settle(r, hostOf(s))).toEqual({ status: "fulfilled", value: "http://127.0.0.1:41001" });
     expect(r.children).toHaveLength(2);
-    expect(r.children[1].signals).toEqual([]);
+    expect(r.children[1].stops).toBe(0);
   });
 
   test("every question that reaches the provider resets the idle timer", async () => {
@@ -345,9 +329,9 @@ describe("OllamaSupervisor", () => {
     await r.advance(9 * MIN);
     await hostOf(s);
     await r.advance(9 * MIN);
-    expect(r.children[0].signals).toEqual([]);
+    expect(r.children[0].stops).toBe(0);
     await r.advance(2 * MIN);
-    expect(r.children[0].signals).toEqual(["SIGTERM"]);
+    expect(r.children[0].stops).toBe(1);
   });
 
   test("a call that outlasts the idle time is not cut off", async () => {
@@ -358,11 +342,11 @@ describe("OllamaSupervisor", () => {
     const p = s.use(live(), () => hold);
     await settle(r, Promise.resolve());
     await r.advance(5 * MIN);
-    expect(r.children[0].signals).toEqual([]);
+    expect(r.children[0].stops).toBe(0);
     release();
     await p;
     await r.advance(MIN + 1_000);
-    expect(r.children[0].signals).toEqual(["SIGTERM"]);
+    expect(r.children[0].stops).toBe(1);
   });
 
   test("a reloaded module (a new supervisor over the same global state) reuses the running child", async () => {
@@ -395,15 +379,21 @@ describe("OllamaSupervisor", () => {
     expect(r.children).toHaveLength(2);
   });
 
-  test("asks the OS to stop only the child's own process, and SIGKILLs one that ignores SIGTERM", async () => {
+  test("an idle stop asks the child's watchdog once; a child still shutting down holds up neither the next start nor the new child", async () => {
     const r = rig({ bootMs: 500 });
     const s = r.make(MIN);
     await settle(r, hostOf(s));
-    r.children[0].ignoreTerm = true;
+    r.children[0].lingers = true;
     await r.advance(MIN + 1_000);
-    expect(r.children[0].signals).toEqual(["SIGTERM"]);
-    await r.advance(5_000);
-    expect(r.children[0].signals).toEqual(["SIGTERM", "SIGKILL"]);
+    expect(r.children[0].stops).toBe(1);
+    expect(r.state.child).toBeUndefined();
+    expect(await settle(r, hostOf(s))).toEqual({ status: "fulfilled", value: "http://127.0.0.1:41001" });
+    r.children[0].die(null, "SIGKILL");
+    expect(r.state.child?.proc).toBe(r.children[1]);
+    expect(r.state.host).toBe("http://127.0.0.1:41001");
+    expect(r.log.join("\n")).not.toContain(`pid ${r.children[0].pid}) exited`);
+    s.stop();
+    expect(r.children.map((c) => c.stops)).toEqual([1, 1]);
   });
 
   test("a caller that goes away gets the abort reason; the start carries on for the others", async () => {
@@ -430,7 +420,7 @@ describe("OllamaSupervisor", () => {
     await r.advance(3_000);
     expect(r.state.host).toBe("http://127.0.0.1:41000");
     await r.advance(MIN + 100);
-    expect(r.children[0].signals).toEqual(["SIGTERM"]);
+    expect(r.children[0].stops).toBe(1);
   });
 });
 
@@ -540,7 +530,7 @@ describe("started at boot (begin)", () => {
     await r.advance(2_000);
     await hostOf(s);
     await r.advance(24 * 60 * MIN);
-    expect(r.children[0].signals).toEqual([]);
+    expect(r.children[0].stops).toBe(0);
     expect(r.state.child).toBeDefined();
   });
 
@@ -551,7 +541,7 @@ describe("started at boot (begin)", () => {
       s.begin();
       await r.advance(2_000);
       await r.advance(60 * MIN);
-      expect(r.children[0].signals).toEqual([]);
+      expect(r.children[0].stops).toBe(0);
     }
   });
 
@@ -561,9 +551,9 @@ describe("started at boot (begin)", () => {
     s.begin();
     await r.advance(2_000);
     await r.advance(MIN);
-    expect(r.children[0].signals).toEqual([]);
+    expect(r.children[0].stops).toBe(0);
     await r.advance(MIN);
-    expect(r.children[0].signals).toEqual(["SIGTERM"]);
+    expect(r.children[0].stops).toBe(1);
     // and the next question starts it again
     expect(await settle(r, hostOf(s))).toEqual({ status: "fulfilled", value: "http://127.0.0.1:41001" });
   });
@@ -636,8 +626,8 @@ describe("a port taken before the child binds it", () => {
     expect(hosts).toEqual([]);
     expect(r.log.join("\n")).toContain("cannot establish Ollama listener ownership");
     expect(r.children).toHaveLength(1);
-    expect(r.children[0].signals).toEqual(["SIGTERM"]);
-    expect(r.state.owned).toHaveLength(0);
+    expect(r.children[0].stops).toBe(1);
+    expect(r.state.child).toBeUndefined();
   });
 
   test("the answer of another service on that port is not taken for the child; a new port is tried", async () => {
@@ -648,8 +638,7 @@ describe("a port taken before the child binds it", () => {
     expect(r.children.map((c) => c.bind)).toEqual(["127.0.0.1:41000", "127.0.0.1:41001"]);
     // Nothing was ever asked of the squatter after it answered the first probe's turn.
     expect(r.log.join("\n")).toContain("trying another port (1/");
-    expect(r.state.child).toBe(r.state.owned[0]);
-    expect(r.state.owned).toHaveLength(1);
+    expect(r.state.child?.proc).toBe(r.children[1]);
   });
 
   test("the call never runs against the other service, even while it answers", async () => {
@@ -665,7 +654,7 @@ describe("a port taken before the child binds it", () => {
     expect(out.status).toBe("rejected");
     expect(((out as PromiseRejectedResult).reason as ProviderUnavailable).why).toBe("model-offline");
     expect(r.children).toHaveLength(MAX_SPAWNS);
-    expect(r.state.owned).toHaveLength(0);
+    expect(r.state.child).toBeUndefined();
   });
 
   test("a child that exits for another reason is not retried", async () => {
@@ -689,7 +678,7 @@ describe("a port taken before the child binds it", () => {
     expect(out.status).toBe("rejected");
     // The second child had only what was left of the 20 s.
     expect(r.children).toHaveLength(2);
-    expect(r.children[1].signals).toEqual(["SIGTERM"]);
+    expect(r.children[1].stops).toBe(1);
   });
 
   test("a child that does not hold the port is not ready however well the port answers", async () => {
@@ -698,7 +687,7 @@ describe("a port taken before the child binds it", () => {
     const out = await settle(r, hostOf(r.make()), STARTUP_MS + 1_000);
     expect(out.status).toBe("rejected");
     expect(((out as PromiseRejectedResult).reason as ProviderUnavailable).why).toBe("model-offline");
-    expect(r.children[0].signals).toEqual(["SIGTERM"]);
+    expect(r.children[0].stops).toBe(1);
   });
 });
 
@@ -721,98 +710,42 @@ describe("listensOn", () => {
   });
 });
 
-describe("shutdown, through the real hook installation", () => {
-  test("the hooks are installed once, on exit, SIGINT and SIGTERM", async () => {
-    const r = rig({ bootMs: 300 });
-    const s = r.make();
-    await settle(r, hostOf(s));
-    r.children[0].die(null, "SIGTERM");
-    await settle(r, hostOf(s));
-    expect(r.proc.listenerCount("exit")).toBe(1);
-    expect(r.proc.listenerCount("SIGINT")).toBe(1);
-    expect(r.proc.listenerCount("SIGTERM")).toBe(1);
-  });
-
-  test("SIGTERM stops every owned child at once; one that ignores it is SIGKILLed after SHUTDOWN_WAIT_MS", async () => {
-    const r = rig({ bootMs: 300 });
-    await settle(r, hostOf(r.make()));
-    r.children[0].ignoreTerm = true;
-    r.proc.emit("SIGTERM");
-    expect(r.children[0].signals).toEqual(["SIGTERM"]);
-    await r.advance(SHUTDOWN_WAIT_MS - 100);
-    expect(r.children[0].signals).toEqual(["SIGTERM"]);
-    expect(r.proc.kills).toEqual([]);
-    await r.advance(200);
-    expect(r.children[0].signals).toEqual(["SIGTERM", "SIGKILL"]);
-    expect(r.children[0].dead).toBe(true);
-  });
-
-  test("a cooperative child is not SIGKILLed, and the signal is raised again once it has gone if ours was the only listener", async () => {
-    const r = rig({ bootMs: 300 });
-    await settle(r, hostOf(r.make()));
-    r.proc.emit("SIGINT");
-    await r.advance(100);
-    expect(r.children[0].signals).toEqual(["SIGTERM"]);
-    expect(r.proc.kills).toEqual([[4242, "SIGINT"]]);
-  });
-
-  test("with another listener on the signal (Next's), it is not raised again", async () => {
-    const r = rig({ bootMs: 300 });
-    await settle(r, hostOf(r.make()));
-    r.proc.on("SIGTERM", () => {});
-    r.proc.emit("SIGTERM");
-    await r.advance(100);
-    expect(r.proc.kills).toEqual([]);
-  });
-
-  test("a child still being stopped after a failed start is still owned, and `exit` SIGKILLs it", async () => {
-    const r = rig({ bootMs: null });
-    const p = r.make().use(live(), async () => "never");
-    await r.advance(100);
-    r.children[0].ignoreTerm = true;
-    const out = await settle(r, p, STARTUP_MS + 1_000);
-    expect(out.status).toBe("rejected");
-    expect(r.children[0].signals).toEqual(["SIGTERM"]);
-    expect(r.state.child).toBeUndefined();
-    expect(r.state.owned).toHaveLength(1);
-    // Next exits during the 5 s grace.
-    r.proc.emit("exit");
-    expect(r.children[0].signals).toEqual(["SIGTERM", "SIGKILL"]);
-    expect(r.children[0].dead).toBe(true);
-  });
-
-  test("a bare `exit` SIGKILLs a child that ignores SIGTERM, synchronously, and leaves a cooperative one with its SIGTERM", async () => {
-    const r = rig({ bootMs: 300 });
-    const s = r.make();
-    await settle(r, hostOf(s));
-    r.children[0].ignoreTerm = true;
-    r.proc.emit("exit");
-    expect(r.children[0].signals).toEqual(["SIGTERM", "SIGKILL"]);
-
-    const polite = rig({ bootMs: 300 });
-    await settle(polite, hostOf(polite.make()));
-    polite.proc.emit("exit");
-    expect(polite.children[0].signals).toEqual(["SIGTERM"]);
-  });
-
-  test("a child that exited on its own is not signalled again at exit", async () => {
-    const r = rig({ bootMs: 300 });
-    await settle(r, hostOf(r.make()));
-    r.children[0].die(1, null);
-    r.proc.emit("exit");
-    expect(r.children[0].signals).toEqual([]);
-    expect(r.state.owned).toHaveLength(0);
-  });
-
-  test("an idle-stopped child that ignores SIGTERM is still reached by exit", async () => {
+describe("stopping: the watchdog owns the rest", () => {
+  test("nothing is installed on the process: no exit or signal listener", async () => {
+    const events = ["exit", "SIGINT", "SIGTERM", "SIGHUP"] as const;
+    const before = events.map((e) => process.listenerCount(e));
     const r = rig({ bootMs: 300 });
     const s = r.make(MIN);
     await settle(r, hostOf(s));
-    r.children[0].ignoreTerm = true;
     await r.advance(MIN + 1_000);
-    expect(r.children[0].signals).toEqual(["SIGTERM"]);
-    r.proc.emit("exit");
-    expect(r.children[0].signals).toEqual(["SIGTERM", "SIGKILL"]);
+    expect(events.map((e) => process.listenerCount(e))).toEqual(before);
+  });
+
+  test("a child still shutting down after a failed start is forgotten at once and asked to stop once", async () => {
+    const r = rig({ bootMs: null });
+    const p = r.make().use(live(), async () => "never");
+    await r.advance(100);
+    r.children[0].lingers = true;
+    const out = await settle(r, p, STARTUP_MS + 1_000);
+    expect(out.status).toBe("rejected");
+    expect(r.children[0].stops).toBe(1);
+    expect(r.state.child).toBeUndefined();
+    expect(r.state.starting).toBeUndefined();
+  });
+
+  test("a child that exited on its own is not asked to stop", async () => {
+    const r = rig({ bootMs: 300 });
+    const s = r.make();
+    await settle(r, hostOf(s));
+    r.children[0].die(1, null);
+    s.stop();
+    expect(r.children[0].stops).toBe(0);
+  });
+});
+
+describe("the watchdog", () => {
+  test("its source is a script node can compile as it is", () => {
+    expect(() => new Script(WATCHDOG)).not.toThrow();
   });
 });
 
@@ -849,12 +782,11 @@ describe("a reload, through globalSupervisorState()", () => {
     expect(r.children).toHaveLength(1);
   });
 
-  test("the shutdown hook installed by the first generation stops a child the second one uses", async () => {
+  test("a supervisor made after a reload stops the child the first one started", async () => {
     const r = rig({ bootMs: 300 });
     await settle(r, hostOf(fresh(r)));
-    await hostOf(fresh(r));
-    expect(r.proc.listenerCount("exit")).toBe(1);
-    r.proc.emit("exit");
-    expect(r.children[0].signals).toEqual(["SIGTERM"]);
+    fresh(r).stop();
+    expect(r.children[0].stops).toBe(1);
+    expect(globalSupervisorState().child).toBeUndefined();
   });
 });
