@@ -307,7 +307,7 @@ rules drew, so they cannot be replayed against the new rules.
   (checkboxes). A candidate with no doubt about it is
   certain and becomes a field with no question. A candidate with doubts (no caption beside it, a
   cell of a table, a line long enough to be a separator, ink inside it, text overlapping it, a
-  run of only two boxes, a page with too few other candidates) is left out by `--scan-fields`
+  run of only two boxes, a ring set like a list bullet, a page with too few other candidates) is left out by `--scan-fields`
   and asked about by `--assist-scan-fields`, with one exception: a page with fewer than two
   certain candidates is not taken for a form, and nothing on it is asked (on the instruction
   pages of the W-9 the model called nearly every blank a field). The list of doubts lives in
@@ -333,6 +333,8 @@ rules drew, so they cannot be replayed against the new rules.
     circumference ink on the gray image, with room beside it (a letter in a word has neighbours),
     thin if it is under 5.4 pt (a bold "o" is mostly ink). A circle is a checkbox: the form
     planner and the judge treat it as a square, and the scan has no radio group to tie it to.
+    A ring in a line of words that is set like the line's own type is doubtful (`Doubt.BULLET`), not
+    certain: see "Follow-ups" below.
   Reading a page costs 0.8 s for a 2478 by 1696 pixel page (0.19 s before) and 0.4 s for a letter
   page (0.08 s before).
 - The fields are added to the page after the text is extracted and before the layout, so the
@@ -600,6 +602,37 @@ Captions right: 1970 171/497 (none were found before; 169/494 after the review f
    - The assist prompt called a checkbox "a small empty square" while the question said "circle": it
      now says "square or circle" and `SCAN_PROMPT_VERSION` is 3.
 
+6. **Follow-ups of the second review** (issue #79; `runs/followups-before.txt` is the eval on `2ffb84a`,
+   `runs/followups-after.txt` the eval after these changes). Every row of the eval is identical, miss
+   for miss (fw9 23/23, I-9 115/130, W-4 46/48, 1970 census 494/568, 1960 census 111/135, all real
+   scans 605/703), and each fix has a test that failed first.
+   - **Hollow-bulleted lists.** A column of "○" (Liberation Sans or Serif at 12 pt, DejaVu Sans from 8
+     pt) or of Word's monospace "o" sub-bullet gave one certain circle per line, and `scrub` turned
+     the list into boxes. A ring that opens or closes a line of words is now doubtful (`Doubt.BULLET`)
+     when it is *set like the line's type*: it is under 0.8 of the tallest letters beside it (a
+     glyph is smaller than the capitals; a drawn circle is as tall as they are or taller), or, with
+     open paper on its far side, it is closer than 0.67 capital heights to the first letter (one
+     word space; a drawn circle stands further off). The letters are the nearest five pieces of ink
+     on a side, at least half a ring across and within 1.5 capital heights, and pieces over 1.7 times
+     the median piece (letters that ran together) do not count. The numbers it was set from: on the
+     1970 census, 104 rings in running text have a ring-to-capital ratio of 0.88 or more and a
+     gap-to-capital ratio of 0.75 or more; the bullets are at 0.72 or less and 0.60 or less. A ring
+     the rule demotes is still a candidate, so `--assist-scan-fields` can ask about it (on a page of
+     prose, with fewer than two certain candidates, nothing is asked). The same rule makes a lone
+     "o", "O" or "0" at the start or the end of a line ("o apples and pears", "Marque si o") doubtful,
+     and a small hollow bullet "◦" between words in type of 18 to 36 pt. It was tuned on one real
+     printer's circles (the 1970 census), and the margin on each side is 0.07 or so: a form that prints
+     small circles beside much larger labels would lose them to the assist's question.
+   - **The per-page guard.** The warning now carries the traceback (`exc_info`), the page gets a
+     `scan-fields-skipped` fact, so it is a warning in `review.json`, and the CLI points there instead
+     of at a log that does not exist.
+   - **Table-of-contents leaders.** A page number of "A-1", "3-4", "pp. 3-4" or "page 10" is a page
+     number (60 pt rule). Under a heading of "Contents" or "Table of contents", a dotted rule that
+     follows a line of words and runs up to unread ink (no OCR line starts between) is a leader too.
+     Without that heading, unread ink could be a printed unit such as "kg", so the entry field stays.
+     A contents page with no recognized heading and no readable page numbers can still produce
+     false fields. The rules do not discard those fields on unread ink alone.
+
 Still open:
 
 - One rule, two captions. The 1970 name line is one dashed rule under "First name" and "Middle
@@ -615,11 +648,28 @@ Still open:
 - 33 of the 1970 form's 493 circles and 20 of the 1960 form's 116 squares are still missed: too faint
   for the ring test, merged with a neighbour, or (3 circles) read as a lone glyph between words. Looser
   ring thresholds put false fields back on the W-9.
-- A hollow bullet or ring as big as a printed answer circle (5 pt across or more) at the start of its
-  text, such as a "○" list marker in a 12 pt bold font, is the same ink as an answer circle and stays
-  a certain circle; so does a lone "o", "O" or "0" that ends its line of text after a word. Round
-  letters set at 14 pt or more also make certain squares on main already (63 on one rendered 18 pt
-  page): not a circle problem, and not changed here.
+- Rings the bullet rule does not reach. A lone "o", "O" or "0" alone on a line of its own (no words),
+  or one at a line's end after a word with no letter taller than the x-height ("Marque si o" in DejaVu at
+  14 pt: the nearest letters are "si", all x-height, so the ring is not smaller than them), stays a
+  certain circle. A bullet in the middle of a row of options ("○ one   ○ two") is read only for its
+  size, not its gap. Markers in a font whose ring is as tall as the capitals and a word space off
+  are the same ink as a drawn circle, and are caught only by the gap; a font that sets them further
+  from the text is not.
+- Round letters in large type make certain squares: the counters of "o", "e" and "a" in large type
+  (DejaVu from 14 pt, Liberation Sans from 16 pt, Liberation Sans Bold from 12 pt) read as small closed boxes, 66 of them on one rendered 18 pt page. They are
+  not circle problems and are not fixed. What tells a counter from a printed checkbox, the ink
+  beside it, does not separate them: the 1960 census's squares have letters as close as 1.4 pt, like
+  the counters, and the ink at the box's corners (a counter is round, a printed box is square) is
+  0.33 or more of a 1.8 pt patch on the W-9, I-9 and W-4 squares but anywhere from 0 to 1.0 on
+  counters. Only a page with two or more certain candidates is taken for a form, and a prose page
+  with these counters has dozens.
+- Dense rows. The rules reject a circle with ink within 2 pt of it (its label touching it) and one
+  with ink within one ring diameter on both sides in a line of words (options one word space apart),
+  as a letter between words. On synthetic rows a label 3 to 5 pt off and the next option 3 to 5 pt
+  after the label finds 1 of 3 circles, none certain, and a label within 2 pt finds none; on the real
+  forms it costs 3 of the 1970 form's 493 circles ("Now married", "189", "192") and 19 more under 0.8
+  px of blur. The real forms in hand are safe; a form that sets its options one word space apart will
+  lose those circles. Not changed: loosening either rule puts the prose rounds back.
 - Captions are still wrong where the OCR is: 32% on the real scans.
 - Cost. Reading a page takes 0.8 s where it took 0.19 s on the 1970 page, and 0.4 s where it took
   0.08 s on a letter page. A real scan with no form on it gains false candidates too: on the first 12

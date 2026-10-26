@@ -307,6 +307,23 @@ def test_a_page_the_rules_fail_on_is_skipped_with_a_warning_and_the_conversion_g
     assert fields(document_json(tmp_path)) == []
 
 
+def test_a_skipped_page_logs_its_traceback_and_gets_a_review_item(tmp_path, monkeypatch, caplog):
+    def broken(pdf, number, lines):
+        raise ZeroDivisionError("integer modulo by zero")
+
+    monkeypatch.setattr(sr, "detect", broken)
+    with caplog.at_level("WARNING", logger="reflow.analyze.scan_fields"):
+        convert_scan(tmp_path, scan_fields=True)
+    record = next(r for r in caplog.records if "page 1" in r.getMessage())
+    assert record.exc_info and record.exc_info[0] is ZeroDivisionError
+    page = document_json(tmp_path)["pages"][0]
+    fact = next(f for f in page["facts"] if f["code"] == "scan-fields-skipped")
+    assert "ZeroDivisionError" in fact["detail"]
+    review = json.loads((tmp_path / "out/review.json").read_text())
+    item = next(i for i in review if i["id"] == "page:1")
+    assert item["severity"] == "warning" and item["label"] == CODES["scan-fields-skipped"].label
+
+
 def test_a_page_with_nothing_detected_gets_no_fact_and_no_note(tmp_path, monkeypatch):
     found(monkeypatch)
     summary = convert_scan(tmp_path, scan_fields=True)
