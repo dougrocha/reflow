@@ -9,7 +9,11 @@ from types import SimpleNamespace
 import pytest
 
 from checks import CHECKS, SHELL_CHECKS, Assertion, CheckFailed, parse_html, recall, run_check
-from corpus import PageSpec, load_specs, source_text
+from corpus import DOCUMENTS, PageSpec, load_specs, source_text
+
+
+def test_every_corpus_document_has_a_page_spec():
+    assert set(DOCUMENTS) == {spec.doc for spec in load_specs()}
 
 
 @pytest.mark.parametrize("source", ["", " \r\n\t", "--- …"])
@@ -292,6 +296,16 @@ def test_block_lang_wants_the_language_on_the_block_or_around_it():
                           {"text": "Bonjour", "lang": "fr"}], pg, lambda: "")
     with pytest.raises(CheckFailed, match="Plain English"):
         CHECKS["block_lang"]([{"text": "Plain English", "lang": "es"}], pg, lambda: "")
+
+
+def test_block_lang_respects_overrides_and_the_page_language():
+    pg = parse_html('<div lang="es"><p>Hola <em>amigos</em></p>'
+                    '<section lang="fr"><p lang="en">Plain English</p></section></div>')
+    CHECKS["block_lang"]([{"text": "Hola amigos", "lang": "es"},
+                          {"text": "Plain English", "lang": "en"}], pg, lambda: "")
+    for lang in ("es", "fr"):
+        with pytest.raises(CheckFailed, match="Plain English"):
+            CHECKS["block_lang"]([{"text": "Plain English", "lang": lang}], pg, lambda: "")
 
 
 def test_report_scorecard_summarises_a_document(monkeypatch, capsys, tmp_path):

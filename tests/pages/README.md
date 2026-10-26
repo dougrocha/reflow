@@ -45,7 +45,7 @@ Conversions are cached in the main checkout (`.pytest_cache/reflow-page-checks/`
 and by the versions of the packages and OCR programs the conversion runs
 (`reflow.stagecache.tool_versions`), so a branch reuses whatever another branch with the same code
 and packages already converted, and a dependency upgrade converts again. Run the full suite
-(`-m pages`, about ten minutes) before merging. `bluejourney-directory` (2,640 pages) is
+(`-m pages`, about ten minutes) once on main after merging. `bluejourney-directory` (2,640 pages) is
 whole-document in the full suite and adds about as much time as `maricopa-directory`.
 
 A conversion is published to the cache by renaming, so a concurrent run never reads a partial
@@ -53,23 +53,23 @@ entry, and an existing entry is kept if another worktree published it first. A c
 where an OCR runner was available but failed on some pages is used for the run but not cached
 (with a warning), since a timeout under load would otherwise satisfy later runs.
 
-## Quick mode
+## AZBlue samples
 
-`--quick` (or `REFLOW_PAGE_CHECKS_QUICK=1`) is for iterating on a branch. Documents up to 20 pages
-are converted whole, as usual. Longer ones are converted from an excerpt: a copy of the PDF that
-keeps only the tested pages with two pages either side (so running headers still repeat), the
-first six pages and 40 pages spread through the document (so the font statistics see every
-heading size). The excerpt keeps the tag tree, form fields and outline for the pages kept.
+The `az-*` specs use the gitignored PDFs in `samples/azblue/site/`. A worktree reads missing
+samples from the main checkout. The collection manifest there, `SOURCES.tsv`, records the
+new downloads. Missing samples are a prerequisite error, not a reason to skip their checks.
 
-Whole-document results differ in an excerpt, so quick mode:
-- checks that a heading exists on an excerpt but not its level (levels rank font sizes over
-  the whole document);
-- skips `test_calibration.py`, which counts review items over whole documents.
+The additional pages cover the Medicare supplement application and outline, Mandarin SBC,
+bilingual ACA guide, Tucson employee booklet and member guide, scanned medical remittance,
+Spanish formulary, BlueDental manual, and bilingual advance-directives notice.
 
-Conversions are cached in the main checkout (`.pytest_cache/reflow-page-checks/`, and
-`reflow-page-checks-quick/` for excerpts), shared by every worktree and keyed by the code, so a
-branch reuses whatever another branch with the same code already converted. Run the
-full suite (`-m pages`, about ten minutes) before merging.
+Specs use 1-based PDF page numbers. Check the source page before using a printed page number
+or a collection note. The outline matrix is on PDF page 3, the employee booklet's page 44 is
+a logo cover, and the Mandarin SBC's page 10 is Chinese. The ACA guide contains Spanish and
+English sections; its English document tag and Spanish block tags are checked separately.
+
+The restricted `tsmc-ppo-mandarin.pdf` stays outside the corpus. The harness uses the normal
+conversion permission checks and does not enable restricted extraction.
 
 ## What a page check is
 
@@ -96,6 +96,8 @@ legitimate improvement does not break them. The check kinds are:
 |---|---|
 | `min_recall` | word recall of the page transcript against the PDF text layer (pypdfium2) meets the numeric floor, or the `floor` in a reference object |
 | `contains` | each snippet is on the page |
+| `doc_lang` | the document shell has the exact `<html lang>` tag |
+| `block_lang` | each `{"text": "snippet", "lang": "es"}` snippet has that language on its text or an ancestor within the page; nested overrides apply |
 | `shell_contains` | each snippet is in the document shell (the header with the title, and the first chunk's pages), which the page checks cannot see |
 | `contains_in_order` | the snippets are on the page, each after the previous one, in reading order |
 | `links` | each entry is a link on the page: an `<a>` with that `text` whose `href` is the given `href`, goes to `page` N, or (`"internal": true`) goes to any page of the document. Use `internal` for p17 and other long documents: a `--quick` excerpt renumbers the pages it keeps, so a page number holds only in the full run |

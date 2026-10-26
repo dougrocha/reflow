@@ -612,16 +612,32 @@ def _doc_lang(value, shell: Node) -> None:
 
 
 def _block_lang(values, pg, pdf_text):
-    """Each entry (a `text` and its `lang`) is a block whose text holds the snippet, with that
-    language set on it or on an element around it, and no other language on the way."""
-    def blocks(node: Node, lang: str | None):
-        for c in node.children:
-            if isinstance(c, Node):
-                here = c.attrs.get("lang", lang)
-                yield c, here
-                yield from blocks(c, here)
+    """Each snippet is read in the requested language, respecting nested overrides."""
+    runs: list[tuple[str, str | None]] = []
 
-    found = [(text_of(n), lang) for n, lang in blocks(pg, None)]
+    def visit(node: Node, inherited: str | None):
+        lang = node.attrs.get("lang", inherited)
+        for c in node.children:
+            if isinstance(c, str):
+                if runs and runs[-1][1] == lang:
+                    runs[-1] = (runs[-1][0] + c, lang)
+                else:
+                    runs.append((c, lang))
+            else:
+                if c.tag not in INLINE:
+                    runs.append((" ", lang))
+                visit(c, lang)
+                if c.tag not in INLINE:
+                    runs.append((" ", lang))
+
+    visit(pg, None)
+    found: list[tuple[str, str | None]] = []
+    for text, lang in runs:
+        if found and found[-1][1] == lang:
+            found[-1] = (found[-1][0] + text, lang)
+        else:
+            found.append((text, lang))
+    found = [(norm(text), lang) for text, lang in found]
     for want in values:
         text = norm(want["text"])
         langs = {lang for t, lang in found if text in t}
