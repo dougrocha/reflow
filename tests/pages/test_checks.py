@@ -433,3 +433,44 @@ def test_links_check_matches_text_with_a_url_or_a_page():
 def test_links_check_rejects_a_wrong_or_missing_link(want, message):
     with pytest.raises(CheckFailed, match=message):
         run_check(Assertion("links", [want]), parse_html(LINKS_HTML), lambda: "")
+
+
+def _remittance_table(claim_totals: list[str]) -> str:
+    """The scan's ruled line-item grid as printed: a header, three items and the claim totals."""
+    headers = ["Service Dates From/To", "Service Code", "# Units", "Amount Billed",
+               "Excluded/Deductible", "Not Allowed", "Allowed Amount", "C.O.B. Insurance",
+               "Co-Pay Amount", "Withhold Amount", "Paid Amount", "Adjustment-Reason/code"]
+    items = [["08/11/22-08/11/22", "J0702", "2", "20.00", "0.00", "6.89", "13.11", "10.49",
+              "0.00", "0.00", "2.62", "R1"],
+             ["08/11/22-08/11/22", "20553", "1", "168.00", "0.00", "106.83", "61.17", "48.94",
+              "0.00", "0.00", "12.23", "R1"],
+             ["08/11/22-08/11/22", "76942", "1", "80.00", "0.00", "22.42", "57.58", "46.06",
+              "0.00", "0.00", "11.52", "R1"]]
+    rows = [headers, *items, ["Claim Totals:", "", "", *claim_totals, ""]]
+    return "<table>" + "".join(
+        "<tr>" + "".join(f"<td>{escape(c)}</td>" for c in row) + "</tr>" for row in rows
+    ) + "</table>"
+
+
+def test_the_remittance_table_target_is_the_twelve_column_source_grid():
+    from decimal import Decimal as D
+    spec = next(a for s in load_specs() if s.id == "az-remittance-advice-scan-1"
+                for a in s.assertions if a.check == "table")
+    assert spec.xfail and (spec.value["rows"], spec.value["cols"]) == (5, 12)
+    totals = ["268.00", "0.00", "136.14", "131.86", "105.49", "0.00", "0.00", "26.37"]
+    # The source's own arithmetic: each total is its column's sum, and allowed less
+    # other-insurance payment is the amount paid.
+    items = {"billed": ["20.00", "168.00", "80.00"], "not_allowed": ["6.89", "106.83", "22.42"],
+             "allowed": ["13.11", "61.17", "57.58"], "cob": ["10.49", "48.94", "46.06"],
+             "paid": ["2.62", "12.23", "11.52"]}
+    assert {k: sum(map(D, v)) for k, v in items.items()} == {
+        "billed": D(totals[0]), "not_allowed": D(totals[2]), "allowed": D(totals[3]),
+        "cob": D(totals[4]), "paid": D(totals[7])}
+    assert D(totals[0]) - D(totals[2]) == D(totals[3])
+    assert D(totals[3]) - D(totals[4]) == D(totals[7])
+    CHECKS["table"](spec.value, parse_html(_remittance_table(totals)), lambda: "")
+    # A claim total in the wrong column, or a wrong value, is not the source's table.
+    swapped = [totals[2], totals[1], totals[0], *totals[3:]]
+    for wrong in (swapped, [*totals[:7], "26.73"]):
+        with pytest.raises(CheckFailed, match="cell_contains"):
+            CHECKS["table"](spec.value, parse_html(_remittance_table(wrong)), lambda: "")
