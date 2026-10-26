@@ -11,7 +11,7 @@ from formpdf import make_form_pdf
 from reflow.analyze.forms import plan_forms
 from reflow.convert import convert
 from reflow.extract import Line, PageContent
-from reflow.extract.forms import FF_COMB, Widget
+from reflow.extract.forms import FF_COMB, Detection, Widget
 from reflow.extract.tables import TableData
 from reflow.model import Role, Source
 
@@ -519,13 +519,81 @@ def test_a_marker_inside_the_label_of_a_single_checkbox_keeps_the_whole_label(te
     assert all(word in printed for word in text.split())
 
 
+def _printed_words(text):
+    return re.findall(r"[^\s•◦▪▫●○■□]+", text)
+
+
+def _output_words(nodes):
+    """Every word the output holds, as many times as it holds it: texts and accessible names."""
+    return sorted(w for n in nodes for t in (n.text, n.attrs.get("aria")) if t
+                  for w in _printed_words(t))
+
+
 def test_only_the_markers_of_boxes_that_follow_end_a_checkbox_label():
     # "Agree • more" keeps its bullet; the trailing marker is the next box's.
     run = _line("I agree • more ■", (86, 99, 200, 112))
     boxes = [Widget(1, 0, "checkbox", (72, 100, 82, 110), name="consent"),
              Widget(1, 1, "checkbox", (190, 101, 200, 111), name="consent")]
-    fields = [n for n in _analysed(boxes, [run]) if n.role == Role.FIELD]
+    nodes = _analysed(boxes, [run])
+    fields = [n for n in nodes if n.role == Role.FIELD]
     assert fields[0].text == "I agree • more"
+    assert _output_words(nodes) == sorted(_printed_words(run.text))
+
+
+PER_CHAR = 5.0  # the runs below are 5 pt a character from x=86, so a box can stand on a glyph
+
+
+def _run_with_boxes(text, at, detected=False, first=True):
+    """A run printed right of a box at x=72 (unless not `first`), with a box on each of the
+    characters `at`."""
+    def box(i, x):
+        return Widget(1, i, "checkbox", (x, 100, x + 9, 110), name="" if detected else "q",
+                      detected=Detection("rules", "square") if detected else None)
+    xs = ([72.0] if first else []) + [86 + PER_CHAR * i - 2 for i in at]
+    run = Line(1, (86, 99, 86 + PER_CHAR * len(text), 112), text, 10, False, False,
+               "OCR" if detected else "Helvetica", ocr=detected)
+    return [box(i, x) for i, x in enumerate(xs)], run
+
+
+@pytest.mark.parametrize("text, at, detected, labels", [
+    # The first box's label stops where the next boxes' own labels start.
+    ("Male ■ Female", [5], False, ["Male", "Female"]),
+    ("Yes ■ No ■ N/A", [4, 9], False, ["Yes", "No", "N/A"]),
+    # A marker or box count that does not match the run's parts gives the later boxes no
+    # label of their own, so the first keeps the whole run.
+    ("Yes • see note ■ No", [15], False, None),
+    ("A ■ B • C", [2], False, None),
+    ("□ Yes □ No", [6], False, None),
+    ("A ■ B ■", [2, 6], False, None),
+    ("Yes ■ No       Unsure", [4, 13], False, None),
+    ("Yes □ No       Unsure", [4, 13], True, None),
+    # A scan's labels-first run with a box left of it: each word labels the box after it, and
+    # the box on the left takes none of them a second time.
+    ("A □ B □", [2, 6], True, [None, "A", "B"]),
+])
+def test_every_word_of_a_checkbox_run_is_in_the_output_once(text, at, detected, labels):
+    boxes, run = _run_with_boxes(text, at, detected)
+    nodes = _analysed(boxes, [run])
+    assert _output_words(nodes) == sorted(_printed_words(text))
+    if labels is not None:
+        assert [n.text for n in nodes if n.role == Role.FIELD] == labels
+
+
+def test_a_box_glyph_read_out_of_order_does_not_give_its_label_to_the_next_box():
+    # "Q? [box] Yes [box] No", whose text layer holds both box glyphs before "Yes": "Q? ■",
+    # "■ Yes", "No" (the Medicare supplement application, page 3). The second box ends where
+    # "■ Yes" ends, with no room for "Yes" after it, so "Yes" is still the first box's.
+    question = "Have you used tobacco products in the past 12 months?"
+    lines = [_line(f"{question} ■", (39.5, 628.8, 327.2, 643.2)),
+             _line("■ Yes", (329.9, 628.8, 364.2, 643.2)),
+             _line("No", (367.6, 628.8, 381.6, 643.2))]
+    boxes = [Widget(1, i, "checkbox", (x, 631.5, x + 9.5, 641.2), name="Check Box9", tooltip=question)
+             for i, x in enumerate((317.8, 354.7))]
+    nodes = _analysed(boxes, lines)
+    [group] = [n for n in nodes if n.role == Role.GROUP]
+    assert group.text == question
+    assert [c.text for c in group.children] == ["Yes", "No"]
+    assert _output_words(nodes) == sorted(_printed_words(" ".join(line.text for line in lines)))
 
 
 def test_a_box_that_ends_the_run_belongs_to_the_next_option_whose_label_is_printed_apart():
