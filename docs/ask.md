@@ -86,6 +86,25 @@ Variables, all read on the server by `web/src/lib/ask/config.ts`:
 
 The Anthropic call is a plain HTTPS request with your key. No SDK is installed for it.
 
+What the route does and does not protect, so you can decide what to put in front of it:
+
+- The 20-a-minute budget (and the queue and the one-call-at-a-time limit) is **per server
+  process**, not per client. One client can use all of it and other readers then see "busy". Several
+  processes each have their own. Every new question counts, even one with no matching passage; a
+  question already answered is served from the cache and does not.
+- A request without a `Sec-Fetch-Site` header is accepted, because non-browser clients (curl,
+  scripts) send none. The same-origin check only stops browsers.
+- With the `anthropic` provider, **anyone who can reach the route spends your API key**, up to the
+  budget. When the route is public, put it behind your own authentication or rate limit.
+- A request body over 8,000 bytes is refused as it streams in; the rest of it is not read.
+
+When something is wrong the reader gets a short sentence and the server log gets the detail:
+`ollama serve`, `ollama pull <model>`, the missing variable, or "convert the document again".
+A document converted before this feature has no `passages.jsonl`, has no Ask item, and its
+route answers "not prepared for questions" until you convert it again. A document converted again
+while the server runs is picked up on the next question; a page loaded before that gets "reload
+the page to ask".
+
 ### Development: Ollama starts with the server
 
 Under `next dev` (`NODE_ENV=development`), or with `REFLOW_ASK_OLLAMA=auto`, the `ollama` provider
