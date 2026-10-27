@@ -1,7 +1,11 @@
 import type { JobRecord } from "./record";
 
-// What the pages show for the build record: plain functions of the API's data, so the wording is
-// tested and the components only lay it out. No Node or React imports: the browser uses this file.
+// What the pages show for the build record, and when they refresh: plain code over the API's data,
+// so the wording and the rules are tested and the components only lay them out. No Node or React
+// imports: the browser uses this file.
+
+/** slug -> a publication generation (publications.json). 0, or no entry, is "none yet". */
+export type Generations = Record<string, number>;
 
 export type BuildsData = {
   concurrency: number;
@@ -11,16 +15,79 @@ export type BuildsData = {
   recent: JobRecord[];
   /** When each document was last published (epoch ms), or null. */
   built: Record<string, number | null>;
-  /** slug -> the publication generation whose cached reads the server has expired. A page whose
-   *  data predates a generation refreshes when it appears here. */
-  published: Record<string, number>;
+  /** What each document has published: its generation now, whatever this server's cache holds.
+   *  A page whose data was read at another generation is behind (Freshness). */
+  published: Generations;
 };
 
-/** Whether `next` acknowledges a publication `known` has not seen (or one went away). */
-export function publicationsChanged(known: Record<string, number>, next: Record<string, number>): boolean {
-  const slugs = new Set([...Object.keys(known), ...Object.keys(next)]);
-  for (const slug of slugs) if (known[slug] !== next[slug]) return true;
-  return false;
+/** The lowest generation of each document over several reads: what a page that rendered all of them
+ *  is sure to show. */
+export function lowest(reads: Generations[]): Generations {
+  const out: Generations = {};
+  for (const read of reads) for (const [slug, g] of Object.entries(read)) out[slug] = Math.min(out[slug] ?? g, g);
+  return out;
+}
+
+/** The documents a page shows at another generation than the published one. Only the documents it
+ *  rendered count; 0 and no entry are the same. */
+export function behind(rendered: Generations, published: Generations): string[] {
+  return Object.keys(rendered).filter((slug) => (rendered[slug] || 0) !== (published[slug] ?? 0));
+}
+
+/**
+ * When a page refreshes to show what has been published (docs/builds.md, After a build). The page
+ * renders the generation each document's data was read at (RenderedFrom); a poll says what is
+ * published. While they differ the page is behind, and it refreshes, but only:
+ *  - once per poll answer, and once after arriving at another path (a client navigation, which can
+ *    show a page from the router's cache);
+ *  - never while a refresh is in flight.
+ * A refresh that comes back still behind (this server had not applied the expiry yet) waits for the
+ * next poll answer, which tries again; so a stale page heals once the expiry is applied, and never
+ * loops. A page that is current, or shows no document, never refreshes.
+ *
+ * Each method returns whether to refresh now. After a true, a refresh is in flight until landed().
+ */
+export class Freshness {
+  private published: Generations | null = null;
+  private rendered: Generations = {};
+  private chance = false;
+  private inFlight = false;
+
+  /** A poll answered with what is published. */
+  polled(published: Generations): boolean {
+    this.published = published;
+    this.chance = true;
+    return this.decide();
+  }
+
+  /** The page arrived at another path. */
+  arrived(): boolean {
+    this.chance = true;
+    return this.decide();
+  }
+
+  /** What the page shows now (its rendered generations changed: a render, a refresh, a navigation). */
+  shows(rendered: Generations): boolean {
+    this.rendered = rendered;
+    return this.decide();
+  }
+
+  /** The refresh has landed, or failed. */
+  landed(): boolean {
+    this.inFlight = false;
+    return this.decide();
+  }
+
+  get behind(): boolean {
+    return this.published !== null && behind(this.rendered, this.published).length > 0;
+  }
+
+  private decide(): boolean {
+    if (!this.chance || this.inFlight || !this.behind) return false;
+    this.chance = false;
+    this.inFlight = true;
+    return true;
+  }
 }
 
 export type ProgressView = { value: number | null; max: number | null; text: string };

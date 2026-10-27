@@ -185,6 +185,16 @@ export type Publication = {
 };
 export type Publications = Record<string, Publication>;
 
+/** What each document last published (<builds dir>/publications.json), or {} when nothing has.
+ *  No lock: the file is only ever replaced whole. */
+export async function readPublications(dir: string): Promise<Publications> {
+  try {
+    return parsePublications(JSON.parse(await readFile(join(dir, "publications.json"), "utf8")));
+  } catch {
+    return {};
+  }
+}
+
 export function parsePublications(raw: unknown): Publications {
   const out: Publications = {};
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return out;

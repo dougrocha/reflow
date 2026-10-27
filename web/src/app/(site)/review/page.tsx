@@ -5,6 +5,7 @@ import { Section } from "@/components/app/section";
 import { Stat, StatGrid } from "@/components/app/stat";
 import { EmptyState } from "@/components/app/empty-state";
 import { ReviewQueue } from "@/components/review/review-queue";
+import { RenderedFrom } from "@/components/builds/rendered-from";
 import { documentSummaries } from "@/lib/documents";
 import { count } from "@/lib/review";
 
@@ -23,6 +24,7 @@ export default async function ReviewPage() {
 
   return (
     <>
+      <RenderedFrom reads={docs} />
       <PageHeader
         title="Review"
         lead="Items reflow could not finish on its own, across every converted document. Errors need fixing before a transcript is fully accessible; warnings are suggestions to check."

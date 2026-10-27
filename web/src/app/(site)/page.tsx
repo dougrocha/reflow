@@ -1,4 +1,5 @@
 import { PageHeader } from "@/components/app/page-header";
+import { RenderedFrom } from "@/components/builds/rendered-from";
 import { DocumentsTable } from "@/components/DocumentsTable";
 import { sortDocuments, type DocumentRow } from "@/components/documents-sort";
 import { HashRedirect } from "@/components/home/hash-redirect";
@@ -28,6 +29,7 @@ export default async function Home() {
 
   return (
     <>
+      <RenderedFrom reads={docs} />
       <HashRedirect slugs={docs.map((d) => d.slug)} />
       <PageHeader
         display

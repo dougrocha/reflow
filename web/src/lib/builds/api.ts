@@ -7,7 +7,7 @@ import { isFinished, isJobId, type JobRecord } from "./record";
 import { getBuilds, type Builds } from "./system";
 
 // The /api/builds routes, as functions of a Request. The route files are one line each. Every
-// handler first checks the gate (404 when off), then that the request is from this site.
+// handler but the probe first checks the gate (404 when off), then that the request is from this site.
 
 type Handler = (req: Request, b: Builds) => Promise<Response>;
 
@@ -41,17 +41,27 @@ async function builtTimes(b: Builds): Promise<Record<string, number | null>> {
   return Object.fromEntries(entries);
 }
 
+/** GET /api/builds/enabled: whether builds are on, for the pages' client code to ask once. 200 either
+ *  way (a 404 would be logged in the browser's console on every page load); it reads nothing else,
+ *  starts nothing and says nothing about the jobs. */
+export async function buildsProbe(): Promise<Response> {
+  await perRequest();
+  return json({ enabled: buildsEnabled() });
+}
+
 export function listBuilds(req: Request): Promise<Response> {
   return guarded(req, async (_req, b) => {
     await b.runner.pump();
+    const { active, recent } = await b.store.snapshot();
+    const built = await builtTimes(b);
     // Every publication since this server last looked (a page build, a command-line build, one
     // cancelled or interrupted after it published, or all of them after a restart) has its
-    // document's cached reads expired here, because that needs a request. `published` is what this
-    // server has expired, all of it before this answer: a page refreshes when it changes, so the
-    // refresh always renders after the expiry.
+    // document's cached reads expired, because that needs a request. Last, with nothing after it
+    // that can throw: Next applies the expiry only after this handler returns, and drops it if the
+    // handler throws. The answer may reach the page before the expiry is applied; a page compares
+    // `published` with the generation it rendered, so a refresh that comes too early is retried.
     const published = await b.invalidatePublished();
-    const { active, recent } = await b.store.snapshot();
-    return json({ concurrency: b.runner.concurrency, active, recent, built: await builtTimes(b), published });
+    return json({ concurrency: b.runner.concurrency, active, recent, built, published });
   });
 }
 

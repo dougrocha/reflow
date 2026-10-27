@@ -1,6 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { SAMPLE_DOCS } from "@/docs";
-import { BASELINE_HEADER, serverAcknowledged } from "@/lib/builds/acknowledged";
 import { buildsEnabled } from "@/lib/builds/gate";
 
 // What must happen before anything renders. Two checks a page cannot make: under Cache Components a
@@ -12,11 +11,6 @@ import { buildsEnabled } from "@/lib/builds/gate";
 //  - /docs/<slug>, /view/<slug> and /inspect/<slug> exist only for the sample documents. A lookup in
 //    SAMPLE_DOCS (a set built once): no file is read per request, and nothing else is matched, so
 //    /docs/<slug>/<file> (the published files) never comes through here.
-//
-// With builds on, every page also gets the publications this server had expired when the request
-// arrived (BASELINE_HEADER, a read of this process's memory), before its content is looked up in
-// the cache. The builds switch hands that to the page's poll as the point it refreshes from
-// (docs/builds.md, After a build).
 //
 // The API routes check their own input (/api/builds the gate, /api/source and /api/ask the slug).
 
@@ -39,11 +33,7 @@ export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const slug = slugOf(pathname);
   const exists = slug !== null ? SLUGS.has(slug) : !GATED.test(pathname) || buildsEnabled();
-  if (!exists) return NextResponse.rewrite(new URL("/not-found-by-proxy", request.url));
-  if (!buildsEnabled()) return NextResponse.next();
-  const headers = new Headers(request.headers);
-  headers.set(BASELINE_HEADER, JSON.stringify(Object.fromEntries(serverAcknowledged())));
-  return NextResponse.next({ request: { headers } });
+  return exists ? NextResponse.next() : NextResponse.rewrite(new URL("/not-found-by-proxy", request.url));
 }
 
-export const config = { matcher: ["/", "/about", "/review", "/builds", "/builds/:path*", "/docs/:slug", "/view/:slug", "/inspect/:slug"] };
+export const config = { matcher: ["/builds", "/builds/:path*", "/docs/:slug", "/view/:slug", "/inspect/:slug"] };
