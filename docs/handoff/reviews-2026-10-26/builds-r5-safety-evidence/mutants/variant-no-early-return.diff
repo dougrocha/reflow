@@ -1,0 +1,10 @@
+--- head/web/src/lib/builds/store.ts	2026-10-26 16:30:11.000000000 -0700
++++ head-variant/web/src/lib/builds/store.ts	2026-10-26 16:55:29.953596603 -0700
+@@ -95,7 +95,6 @@
+     const claims = (await readdir(join(this.dir, "claims")).catch(() => [] as string[]))
+       .filter((n) => n.endsWith(".json") && SLUG_RE.test(n.slice(0, -5)));
+     const publishing = Object.values(await this.publications()).flatMap((p) => p.publishing === null ? [] : [p.publishing]);
+-    if (claims.length === 0 && publishing.length === 0) return false;
+     const jobs = await listJobs(this.dir);
+     const byId = new Map(jobs.map((j) => [j.id, j]));
+     const active = jobs.filter(isActive);
