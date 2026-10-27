@@ -17,13 +17,14 @@ import type { InspectFact, InspectNode, InspectTrace, PageSidecar } from "@/lib/
 // Each read is stamped with the document's publication generation (publications.json, see
 // docs/builds.md, After a build). The stamp is read first, then the files, all inside the one entry.
 // A build marks the document as publishing, writes, and only then adds one to the generation, so a
-// stamp is never newer than the files read with it. Stamp and files are cached, expired and served
-// together; a page renders the stamp (RenderedFrom), and the browser compares it with what has been
-// published since. Neither read calls another cached read, so no older entry is reused under a
-// newer stamp.
+// stamp is never newer than the files read with it. Stamp and files are cached, marked stale and
+// served together; a page renders the stamp (RenderedFrom), and the browser compares it with what
+// has been published since. Neither read calls another cached read, so no older entry is reused
+// under a newer stamp.
 //
-// The output only changes when a build publishes; with builds on, the web app then expires the tag.
-// Without the build tracking, a read is regenerated only by the default cache life (a request more
+// The output only changes when a build publishes; with builds on, the web app then marks the tag
+// stale, and the next request is served the old entry while the read runs again. Without the build
+// tracking, a read is regenerated only by the default cache life (a request more
 // than 15 minutes after it was read, in the background). A restart does not clear it: Next keeps
 // prerendered and regenerated pages on disk.
 //

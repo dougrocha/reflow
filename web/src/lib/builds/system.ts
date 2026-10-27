@@ -16,10 +16,11 @@ export type Builds = {
   docsRoot: string;
   /** The documents a build can be started for. */
   slugs: () => string[];
-  /** Ask for this server's cached reads (`doc:<slug>`) of every document published since it last
-   *  asked to be expired, once per document however many publications there were. Needs a request,
-   *  and Next applies the expiry only after that request's handler has returned (and not at all if
-   *  it throws), so call it last. Returns what each document has published (its generation, when
+  /** Mark stale this server's cached reads (`doc:<slug>`) of every document published since it
+   *  last asked, once per document however many publications there were. Needs a request, and Next
+   *  applies the mark only after that request's handler has returned (and not at all if it throws),
+   *  so call it last. Then the next request for the data is served the stale entry while Next reads
+   *  it again. Returns what each document has published (its generation, when
    *  above 0): not a claim about this server's cache. A page knows what it shows from the
    *  generation rendered with its data (docs/builds.md, After a build). */
   invalidatePublished: () => Promise<Record<string, number>>;
@@ -33,18 +34,23 @@ export function concurrencyFrom(env: Record<string, string | undefined>): number
   return Number.isInteger(n) && n >= 1 && n <= 8 ? n : 1;
 }
 
+// Stale-while-revalidate ("max", the profile Next recommends), not { expire: 0 }. With an expired
+// entry, the first RSC request for a prerendered page (a page's router.refresh()) is answered 404
+// with an empty body under Cache Components, and the browser then reloads the whole page: focus,
+// scroll and what the reader had open are lost (builds-r8-implementation.md). A stale answer is
+// safe: it carries its old generation, and the page asks again at its next poll.
 async function revalidateDoc(slug: string): Promise<void> {
   const { revalidateTag } = await import("next/cache");
-  revalidateTag(`doc:${slug}`, { expire: 0 });
+  revalidateTag(`doc:${slug}`, "max");
 }
 
-/** The objects around a store. `revalidate` asks for one document's cached reads to be expired
+/** The objects around a store. `revalidate` asks for one document's cached reads to be marked stale
  *  (in Next, queued until the request's handler returns). Each Builds keeps what it has asked for in
  *  its own memory, as each server process has a cache of its own. */
 export function makeBuilds(opts: Pick<Builds, "store" | "runner" | "docsRoot" | "slugs"> & {
   revalidate: (slug: string) => Promise<void>;
 }): Builds {
-  /** slug -> the generation whose expiry this server has asked for. */
+  /** slug -> the generation this server has last asked to mark stale for. */
   const asked = new Map<string, number>();
   let passes: Promise<unknown> = Promise.resolve();
   let waiting: Promise<Record<string, number>> | undefined;
@@ -52,11 +58,11 @@ export function makeBuilds(opts: Pick<Builds, "store" | "runner" | "docsRoot" | 
   // after all of them asked, so each answer covers every publication completed before its request.
   const invalidate = async () => {
     const current = new Map(Object.entries(await opts.store.publications())
-      // Generation 0 is a first publication still being written: nothing to expire yet.
+      // Generation 0 is a first publication still being written: nothing to mark yet.
       .flatMap(([slug, p]) => p.generation > 0 ? [[slug, p.generation] as const] : []));
     const changed = [...new Set([...asked.keys(), ...current.keys()])].filter((slug) => asked.get(slug) !== current.get(slug));
     for (const slug of changed) await opts.revalidate(slug);
-    // Remembered only once every expiry was asked for: a pass that throws remembers none, so the
+    // Remembered only once every mark was asked for: a pass that throws remembers none, so the
     // next poll asks again.
     for (const slug of changed) {
       const generation = current.get(slug);

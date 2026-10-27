@@ -56,10 +56,11 @@ export function listBuilds(req: Request): Promise<Response> {
     const built = await builtTimes(b);
     // Every publication since this server last looked (a page build, a command-line build, one
     // cancelled or interrupted after it published, or all of them after a restart) has its
-    // document's cached reads expired, because that needs a request. Last, with nothing after it
-    // that can throw: Next applies the expiry only after this handler returns, and drops it if the
-    // handler throws. The answer may reach the page before the expiry is applied; a page compares
-    // `published` with the generation it rendered, so a refresh that comes too early is retried.
+    // document's cached reads marked stale, because that needs a request. Last, with nothing after
+    // it that can throw: Next applies the mark only after this handler returns, and drops it if the
+    // handler throws. The answer may reach the page before the mark is applied, and the first
+    // request after it is served the stale entry; a page compares `published` with the generation
+    // it rendered, so a refresh that comes back with old data is retried.
     const published = await b.invalidatePublished();
     return json({ concurrency: b.runner.concurrency, active, recent, built, published });
   });
