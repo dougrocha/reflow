@@ -41,9 +41,9 @@ export function behind(rendered: Generations, published: Generations): string[] 
  *  - once per poll answer, and once after arriving at another path (a client navigation, which can
  *    show a page from the router's cache);
  *  - never while a refresh is in flight.
- * A refresh that comes back still behind (this server had not applied the expiry yet) waits for the
- * next poll answer, which tries again; so a stale page heals once the expiry is applied, and never
- * loops. A page that is current, or shows no document, never refreshes.
+ * A refresh that comes back still behind (this server had not marked the data stale yet, or served
+ * the stale entry while reading it again) waits for the next poll answer, which tries again; so a
+ * stale page heals once the new data is read, and never loops. A page that is current, or shows no document, never refreshes.
  *
  * Each method returns whether to refresh now. After a true, a refresh is in flight until landed().
  */
@@ -86,8 +86,8 @@ export class Freshness {
     return this.published !== null && behind(this.rendered, this.published).length > 0;
   }
 
-  /** Whether to poll at the quick pace: behind, for the first QUICK_TRIES polls of it. An expiry
-   *  normally lands within one; a page still behind after that keeps retrying at the idle pace. */
+  /** Whether to poll at the quick pace: behind, for the first QUICK_TRIES polls of it. The new data
+   *  normally arrives within two; a page still behind after that keeps retrying at the idle pace. */
   get hurry(): boolean {
     return this.behind && this.behindPolls <= QUICK_TRIES;
   }

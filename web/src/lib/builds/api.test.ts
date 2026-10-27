@@ -347,34 +347,46 @@ test("an expiry is asked for last, and remembered only when every one was asked 
 });
 
 // Next applies a route handler's revalidateTag only after the handler has returned
-// (finalizeResponse, then pendingWaitUntil): the answer can reach a page before the expiry. This
-// stands in for Next's tag cache: an entry per document, made as readDocument makes it (the
-// generation read first, then the files), and expiries queued until the request is over. A page is
-// what it rendered: the generation and the content of the entry it was served.
-test("with the expiry applied after the answer, a page rendered in between shows the old content with its old generation, and heals", async () => {
+// (finalizeResponse, then pendingWaitUntil): the answer can reach a page before the tag is marked
+// stale. Then, with the "max" profile, the first request for the data is served the stale entry while
+// it is read again in the background. This stands in for Next's tag cache: an entry per document,
+// made as readDocument makes it (the generation read first, then the files), marks queued until the
+// request is over, and stale-while-revalidate. A page is what it rendered: the generation and the
+// content of the entry it was served.
+test("a page rendered before the mark is applied, or from the stale entry, shows the old content with its old generation, and heals", async () => {
   const disk = { content: "A" };
-  const entries = new Map<string, { generation: number; content: string }>();
+  const entries = new Map<string, { generation: number; content: string; stale: boolean }>();
   const queued: string[] = [];
+  let regenerating: Promise<void> = Promise.resolve();
   setBuildsForTests(makeBuilds({
     store, runner: new Runner(store, { concurrency: 1, spawn: fake.spawn }),
     docsRoot: join(dir, "docs"), slugs: () => ["fw9", "resnet", "p17"],
     revalidate: async (slug) => void queued.push(slug),
   }));
-  const render = async () => {
-    let entry = entries.get("fw9");
-    if (!entry) {
-      const generation = (await store.publications()).fw9?.generation ?? 0;
-      entry = { generation, content: disk.content };
-      entries.set("fw9", entry);
-    }
+  const read = async () => {
+    const generation = (await store.publications()).fw9?.generation ?? 0;
+    const entry = { generation, content: disk.content, stale: false };
+    entries.set("fw9", entry);
     return entry;
   };
-  const applyQueued = () => { for (const slug of queued.splice(0)) entries.delete(slug); };
+  const render = async () => {
+    await regenerating; // a regeneration started by an earlier request has finished by now
+    const entry = entries.get("fw9");
+    if (!entry) return read();
+    if (entry.stale) regenerating = read().then(() => {});
+    return entry;
+  };
+  const applyQueued = () => {
+    for (const slug of queued.splice(0)) {
+      const entry = entries.get(slug);
+      if (entry) entry.stale = true;
+    }
+  };
   const seen: { generation: number; content: string }[] = [];
   const page = async () => {
-    const shown = await render();
-    seen.push(shown);
-    return shown;
+    const { generation, content } = await render();
+    seen.push({ generation, content });
+    return { generation, content };
   };
   const publishAs = async (content: string) => {
     const { job } = await store.enqueue("fw9", "cli", { state: "running" });
@@ -390,7 +402,7 @@ test("with the expiry applied after the answer, a page rendered in between shows
   expect(f.polled((await (await get()).json()).published)).toBe(false); // current: no refresh
 
   await publishAs("B");
-  const answer = await (await get()).json(); // the handler has returned; its expiry is still queued
+  const answer = await (await get()).json(); // the handler has returned; its mark is still queued
   expect(answer.published).toEqual({ fw9: 2 });
   expect(queued).toEqual(["fw9"]);
   // A new tab loads now: the old entry, and it says so.
@@ -402,21 +414,26 @@ test("with the expiry applied after the answer, a page rendered in between shows
   tab.shows({ fw9: (await page()).generation }); // the refresh is still too early
   expect(tab.landed()).toBe(false); // no loop: it waits for its next poll
   expect(tab.behind).toBe(true);
-  // The open page refreshes too, early as well.
-  expect(f.polled(answer.published)).toBe(true);
+
+  applyQueued(); // the request is over: Next marks the tag stale
+  let next = (await (await get()).json()).published;
+  expect(queued).toEqual([]); // nothing new to ask for
+  expect(tab.polled(next)).toBe(true); // retried: served the stale entry, which starts the read again
+  tab.shows({ fw9: (await page()).generation });
+  expect(tab.landed()).toBe(false);
+  expect(tab.behind).toBe(true);
+  // The open page, refreshing now, gets the new entry.
+  expect(f.polled(next)).toBe(true);
   f.shows({ fw9: (await page()).generation });
   f.landed();
+  expect(f.behind).toBe(false);
 
-  applyQueued(); // the request is over: Next applies the expiry
-  const next = (await (await get()).json()).published;
-  expect(queued).toEqual([]); // nothing new to expire
-  expect(tab.polled(next)).toBe(true); // retried, and this time it renders publication 2
+  next = (await (await get()).json()).published;
+  expect(tab.polled(next)).toBe(true); // retried again: this time it renders publication 2
   tab.shows({ fw9: (await page()).generation });
   expect(tab.landed()).toBe(false);
   expect(tab.behind).toBe(false);
-  expect(f.polled(next)).toBe(true);
-  f.shows({ fw9: (await page()).generation });
-  expect(f.behind).toBe(false);
+  expect(tab.polled(next)).toBe(false); // and stays quiet
 
   // What every render showed: an entry's generation and its content always agree.
   for (const shown of seen) expect(shown.content).toBe(shown.generation === 2 ? "B" : "A");

@@ -125,7 +125,7 @@ describe("when a page refreshes (Freshness)", () => {
     f.shows({ fw9: 1 });
     expect(f.polled({ fw9: 2 })).toBe(true); // refresh 1
     expect(f.polled({ fw9: 2 })).toBe(false); // in flight: never a second at once
-    expect(f.shows({ fw9: 1 })).toBe(false); // its render: still the old data (the expiry was not applied yet)
+    expect(f.shows({ fw9: 1 })).toBe(false); // its render: still the old data (not marked stale yet, or served stale)
     expect(f.landed()).toBe(true); // a poll answered while it was in flight: one more try
     expect(f.shows({ fw9: 1 })).toBe(false);
     expect(f.landed()).toBe(false); // no poll since: wait, no loop
@@ -149,7 +149,7 @@ describe("when a page refreshes (Freshness)", () => {
     expect(f.landed()).toBe(false);
   });
 
-  test("polls quickly while behind, then at the idle pace if the expiry never comes; never stops retrying", () => {
+  test("polls quickly while behind, then at the idle pace if the new data never comes; never stops retrying", () => {
     const f = new Freshness();
     f.shows({ fw9: 1 });
     expect(f.hurry).toBe(false);
