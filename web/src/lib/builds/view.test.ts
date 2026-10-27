@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { newJob, type JobRecord } from "./record";
-import { announcements, behind, formatAgo, Freshness, lowest, progressOf, queuePosition, statusView, type BuildsData } from "./view";
+import {
+  announcements, behind, behindParam, formatAgo, Freshness, lowest, parseBehind, pollPath, progressOf, queuePosition, statusView, STUCK_POLLS, type BuildsData,
+} from "./view";
 
 const NOW = 10_000_000;
 const job = (slug: string, fields: Partial<JobRecord> = {}, at = 1) => newJob(slug, "ui", at, fields);
@@ -185,5 +187,83 @@ describe("when a page refreshes (Freshness)", () => {
     expect(f.polled({ fw9: 6, p17: 2, resnet: 1 })).toBe(true);
     expect(f.shows({ fw9: 6, p17: 2 })).toBe(false);
     expect(f.landed()).toBe(false);
+  });
+});
+
+describe("telling the server a page is stuck (Freshness.report)", () => {
+  /** One poll answer, and the refresh it asks for coming back with the same old data. */
+  const staleRound = (f: Freshness, published: Record<string, number>, rendered: Record<string, number>) => {
+    f.polled(published);
+    f.shows(rendered);
+    f.landed();
+  };
+
+  test("nothing until the page has been behind for STUCK_POLLS poll answers, then what it rendered of the documents it is behind on", () => {
+    const f = new Freshness();
+    f.shows({ fw9: 1, p17: 4 });
+    expect(f.report()).toEqual({}); // before the first poll
+    f.polled({ fw9: 1, p17: 4 });
+    expect(f.report()).toEqual({}); // current
+    for (let i = 1; i < STUCK_POLLS; i++) {
+      staleRound(f, { fw9: 2, p17: 4 }, { fw9: 1, p17: 4 });
+      expect(f.report()).toEqual({}); // the stale answers the server and the browser give on the way
+    }
+    staleRound(f, { fw9: 2, p17: 4 }, { fw9: 1, p17: 4 });
+    expect(f.behind).toBe(true);
+    expect(f.report()).toEqual({ fw9: 1 }); // only the document it is behind on, at the generation it rendered
+  });
+
+  test("the usual way to catch up never reports: two stale answers, then the new data", () => {
+    const f = new Freshness();
+    f.shows({ fw9: 1 });
+    f.polled({ fw9: 1 });
+    staleRound(f, { fw9: 2 }, { fw9: 1 });
+    staleRound(f, { fw9: 2 }, { fw9: 1 });
+    f.polled({ fw9: 2 }); // the third answer; its refresh brings generation 2
+    f.shows({ fw9: 2 });
+    f.landed();
+    expect(f.behind).toBe(false);
+    expect(f.report()).toEqual({});
+    f.polled({ fw9: 2 });
+    expect(f.report()).toEqual({});
+  });
+
+  test("a page that is current again stops reporting, and counts from zero for the next publication", () => {
+    const f = new Freshness();
+    f.shows({ fw9: 1 });
+    for (let i = 0; i <= STUCK_POLLS; i++) staleRound(f, { fw9: 2 }, { fw9: 1 });
+    expect(f.report()).toEqual({ fw9: 1 });
+    f.shows({ fw9: 2 });
+    expect(f.report()).toEqual({});
+    f.polled({ fw9: 2 });
+    f.polled({ fw9: 3 });
+    expect(f.report()).toEqual({}); // one answer behind: not stuck
+  });
+
+  test("generation 0, the build-time page of a document not converted then, is reported as 0", () => {
+    const f = new Freshness();
+    f.shows({ resnet: 0 });
+    for (let i = 0; i <= STUCK_POLLS; i++) staleRound(f, { resnet: 2 }, { resnet: 0 });
+    expect(f.report()).toEqual({ resnet: 0 });
+  });
+});
+
+describe("the poll's behind query", () => {
+  const known = (slug: string) => ["fw9", "resnet", "cdc-firstline-slides-es"].includes(slug);
+
+  test("a report survives the trip, slug names with hyphens included", () => {
+    const report = { fw9: 154, "cdc-firstline-slides-es": 0 };
+    expect(parseBehind(new URLSearchParams(pollPath(report).split("?")[1]).get("behind"), known)).toEqual(report);
+    expect(pollPath({})).toBe("/api/builds");
+  });
+
+  test("junk is dropped: unknown slugs, signs, fractions, exponents, empty parts, and more than max pairs", () => {
+    expect(parseBehind(null, known)).toEqual({});
+    expect(parseBehind("", known)).toEqual({});
+    expect(parseBehind("nope:1,fw9:-3,fw9:1.5,fw9:1e3,fw9:,:4,fw9,resnet:abc,fw9:99999999999999999999", known)).toEqual({});
+    expect(parseBehind("fw9:7,nope:1,resnet:0,,", known)).toEqual({ fw9: 7, resnet: 0 });
+    expect(parseBehind("fw9:9,fw9:3", known)).toEqual({ fw9: 3 }); // the lowest: what the page is sure to show
+    expect(parseBehind("fw9:1,resnet:2", known, 1)).toEqual({ fw9: 1 });
+    expect(behindParam({ fw9: 1, resnet: 2 })).toBe("fw9:1,resnet:2");
   });
 });

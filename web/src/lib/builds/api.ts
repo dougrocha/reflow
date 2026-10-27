@@ -5,6 +5,7 @@ import { buildsEnabled } from "./gate";
 import { crossSite, fail, json, notFound, readJsonObject } from "./http";
 import { isFinished, isJobId, type JobRecord } from "./record";
 import { getBuilds, type Builds } from "./system";
+import { parseBehind } from "./view";
 
 // The /api/builds routes, as functions of a Request. The route files are one line each. Every
 // handler but the probe first checks the gate (404 when off), then that the request is from this site.
@@ -51,6 +52,10 @@ export async function buildsProbe(): Promise<Response> {
 
 export function listBuilds(req: Request): Promise<Response> {
   return guarded(req, async (_req, b) => {
+    // A page that has stayed behind a publication says which documents it rendered, and at which
+    // generation (`?behind=fw9:154`, Freshness.report); unknown slugs and junk are dropped.
+    const slugs = new Set(b.slugs());
+    const behind = parseBehind(new URL(req.url).searchParams.get("behind"), (slug) => slugs.has(slug));
     await b.runner.pump();
     const { active, recent } = await b.store.snapshot();
     const built = await builtTimes(b);
@@ -60,8 +65,9 @@ export function listBuilds(req: Request): Promise<Response> {
     // it that can throw: Next applies the mark only after this handler returns, and drops it if the
     // handler throws. The answer may reach the page before the mark is applied, and the first
     // request after it is served the stale entry; a page compares `published` with the generation
-    // it rendered, so a refresh that comes back with old data is retried.
-    const published = await b.invalidatePublished();
+    // it rendered, so a refresh that comes back with old data is retried, and one that stays behind
+    // is reported with the next poll, which marks the document again.
+    const published = await b.invalidatePublished(behind);
     return json({ concurrency: b.runner.concurrency, active, recent, built, published });
   });
 }
