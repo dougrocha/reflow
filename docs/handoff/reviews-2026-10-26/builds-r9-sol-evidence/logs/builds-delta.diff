@@ -1,0 +1,586 @@
+diff --git a/web/src/lib/builds/api.test.ts b/web/src/lib/builds/api.test.ts
+index 55337c6..8fde69b 100644
+--- a/web/src/lib/builds/api.test.ts
++++ b/web/src/lib/builds/api.test.ts
+@@ -8,9 +8,9 @@ import { buildsEnabled } from "./gate";
+ import { crossSite } from "./http";
+ import { Runner } from "./runner";
+ import { BuildStore } from "./store";
+-import { makeBuilds, setBuildsForTests, type Builds } from "./system";
++import { makeBuilds, RENEW_AFTER_MS, setBuildsForTests, type Builds } from "./system";
+ import { FakeProcs, fakeSpawn, removeDir, tempDir } from "./testkit";
+-import { Freshness } from "./view";
++import { Freshness, pollPath } from "./view";
+ 
+ let dir: string;
+ let procs: FakeProcs;
+@@ -440,6 +440,203 @@ test("a page rendered before the mark is applied, or from the stale entry, shows
+   expect(seen.at(-1)).toEqual({ generation: 2, content: "B" });
+ });
+ 
++const getBehind = (report: Record<string, number>) =>
++  GET(new Request(`http://localhost:3447${pollPath(report)}`, { headers: { host: "localhost:3447" } }));
++
++describe("a page that stays behind a publication says so, and the document is marked again", () => {
++  let clock: number;
++  let marked: string[];
++  const publish = async (slug = "fw9") => {
++    const { job } = await store.enqueue(slug, "cli", { state: "running" });
++    await store.publish(job.id, async () => {});
++    await store.finish(job.id, "done");
++  };
++  const serverWith = (revalidate: (slug: string) => Promise<void>) => makeBuilds({
++    store, runner: new Runner(store, { concurrency: 1, spawn: fake.spawn }),
++    docsRoot: join(dir, "docs"), slugs: () => ["fw9", "resnet", "p17"], revalidate, now: () => clock,
++  });
++  beforeEach(() => {
++    clock = 1_000_000;
++    marked = [];
++    setBuildsForTests(serverWith(async (slug) => void marked.push(slug)));
++  });
++
++  test("marked again for a report below the published generation, no sooner than RENEW_AFTER_MS after the last mark; a renewal is a mark", async () => {
++    await publish();
++    await get();
++    expect(marked).toEqual(["fw9"]); // the mark for generation 1
++    clock += RENEW_AFTER_MS - 1;
++    await getBehind({ fw9: 0 });
++    expect(marked).toEqual(["fw9"]); // too soon
++    clock += 1;
++    expect((await (await getBehind({ fw9: 0 })).json()).published).toEqual({ fw9: 1 });
++    expect(marked).toEqual(["fw9", "fw9"]);
++    await getBehind({ fw9: 0 });
++    expect(marked).toHaveLength(2); // the renewal counts: not every second
++    clock += RENEW_AFTER_MS;
++    await getBehind({ fw9: 0 });
++    expect(marked).toHaveLength(3);
++  });
++
++  test("a report that is not behind marks nothing: equal, newer, a document with no publication, junk", async () => {
++    await publish();
++    await get();
++    clock += RENEW_AFTER_MS * 10;
++    for (const report of [{ fw9: 1 }, { fw9: 7 }, { resnet: 0 }] as Record<string, number>[]) await getBehind(report);
++    await GET(new Request("http://localhost:3447/api/builds?behind=nope:0,fw9:x,fw9:-3,:4,fw9", { headers: { host: "localhost:3447" } }));
++    await GET(new Request("http://localhost:3447/api/builds?behind", { headers: { host: "localhost:3447" } }));
++    expect(marked).toEqual(["fw9"]);
++  });
++
++  test("a document marked in the poll for a new publication is not marked twice in it", async () => {
++    await publish();
++    await get();
++    clock += RENEW_AFTER_MS;
++    await publish();
++    await getBehind({ fw9: 1 });
++    expect(marked).toEqual(["fw9", "fw9"]); // generation 2, once
++  });
++
++  test("the reports of polls that share a pass, and of the next one, are all heard", async () => {
++    let gated = false;
++    let release!: () => void;
++    const gate = new Promise<void>((r) => (release = r));
++    setBuildsForTests(serverWith(async (slug) => { marked.push(slug); if (gated) await gate; }));
++    for (const slug of ["fw9", "resnet", "p17"]) await publish(slug);
++    await get();
++    expect(marked.sort()).toEqual(["fw9", "p17", "resnet"]);
++    marked.length = 0;
++    clock += RENEW_AFTER_MS;
++    gated = true;
++    const polls = [getBehind({ fw9: 0 }), getBehind({ resnet: 0 }), getBehind({ p17: 0, fw9: 0 })];
++    await new Promise((r) => setTimeout(r, 100));
++    release();
++    await Promise.all(polls);
++    expect(marked.sort()).toEqual(["fw9", "p17", "resnet"]); // each once, whichever pass heard it
++  });
++
++  test("a pass that fails marks nothing and remembers nothing: the page says it again with its next poll", async () => {
++    await publish();
++    await get();
++    clock += RENEW_AFTER_MS;
++    let fail = true;
++    setBuildsForTests(serverWith(async (slug) => { if (fail) throw new Error("the cache would not take it"); marked.push(slug); }));
++    fail = false;
++    await get(); // first pass of this server: the mark for generation 1
++    marked.length = 0;
++    clock += RENEW_AFTER_MS;
++    fail = true;
++    await expect(getBehind({ fw9: 0 })).rejects.toThrow("would not take it");
++    fail = false;
++    await getBehind({ fw9: 0 }); // the same report, the next poll
++    expect(marked).toEqual(["fw9"]);
++  });
++});
++
++// Next compares a mark with the time a cache entry was SAVED, not with when the data in it was read.
++// A render that read publication A, still running when publication B finished and its mark was
++// asked for, saves A's page after the mark, and Next takes that entry as fresh. The server has
++// remembered B and asks for nothing more. The stamp tells a page it is behind; only a mark made after
++// the save can replace the entry. This stands in for Next's tag cache and full-route entry with
++// exactly that rule (production proof: builds-r8-evidence/harness/crossing-mark.ts).
++test("a publication that overtakes a render leaves a fresh entry with old data, and the report of a page that stays behind gets it replaced", async () => {
++  type Entry = { generation: number; content: string; savedAt: number };
++  const disk = { content: "A" };
++  let time = 1_000_000;
++  const tick = () => ++time;
++  let entry: Entry | undefined;
++  let markedAt = 0;
++  const queued: string[] = [];
++  let hold: Promise<void> = Promise.resolve();
++  let pending: Promise<void> | undefined;
++  setBuildsForTests(makeBuilds({
++    store, runner: new Runner(store, { concurrency: 1, spawn: fake.spawn }),
++    docsRoot: join(dir, "docs"), slugs: () => ["fw9", "resnet", "p17"],
++    revalidate: async (slug) => void queued.push(slug), now: () => time,
++  }));
++  const render = async () => { // what readDocument and its route do: read, take some time, save
++    const generation = (await store.publications()).fw9?.generation ?? 0;
++    const content = disk.content;
++    await hold;
++    entry = { generation, content, savedAt: tick() };
++    pending = undefined;
++  };
++  const stale = () => !!entry && entry.savedAt <= markedAt;
++  const request = async () => { // no entry: render and wait. A stale entry is served while a render starts.
++    if (!entry) await render();
++    else if (stale() && !pending) pending = render();
++    const served = { generation: entry!.generation, content: entry!.content, fresh: !stale() };
++    return served;
++  };
++  const poll = async (report: Record<string, number> = {}) => {
++    const answer = await (await getBehind(report)).json();
++    if (queued.splice(0).length) markedAt = tick(); // the handler has returned: Next applies the marks
++    return answer.published as Record<string, number>;
++  };
++  const publishAs = async (content: string) => {
++    const { job } = await store.enqueue("fw9", "cli", { state: "running" });
++    await store.publish(job.id, async () => void (disk.content = content));
++    await store.finish(job.id, "done");
++  };
++  const shown: { generation: number; content: string }[] = [];
++  const page = async () => {
++    const served = await request();
++    shown.push({ generation: served.generation, content: served.content });
++    return served;
++  };
++
++  await publishAs("A");
++  await poll();
++  expect(await page()).toEqual({ generation: 1, content: "A", fresh: true });
++
++  await publishAs("B");
++  await poll(); // marks generation 2: the entry is stale
++  let release!: () => void;
++  hold = new Promise<void>((r) => (release = r));
++  expect(await page()).toEqual({ generation: 1, content: "A", fresh: false }); // served stale; the render reads B and waits
++
++  await publishAs("C");
++  expect(await poll()).toEqual({ fw9: 3 }); // marks generation 3 (applied once this request is over)
++  expect(entry!.generation).toBe(1);
++  release();
++  await pending;
++  expect(entry!.generation).toBe(2); // the render saves B's page after C's mark
++
++  // The entry is fresh, and old. Plain polls ask for nothing: the server has remembered generation 3.
++  for (let i = 0; i < 5; i++) {
++    time += 1000;
++    expect(await poll()).toEqual({ fw9: 3 });
++    expect(await page()).toEqual({ generation: 2, content: "B", fresh: true });
++  }
++  expect(queued).toEqual([]);
++
++  // A tab shows it. It refreshes at each poll answer and gets the same page, then reports.
++  const tab = new Freshness();
++  tab.shows({ fw9: 2 });
++  expect(tab.polled(await poll())).toBe(true); // its first poll: behind
++  tab.shows({ fw9: (await page()).generation });
++  tab.landed();
++  let reported: Record<string, number> = {};
++  for (let i = 0; i < 12 && tab.behind; i++) {
++    time += 1000;
++    const report = tab.report();
++    if (Object.keys(report).length && !Object.keys(reported).length) reported = report;
++    if (tab.polled(await poll(report))) {
++      tab.shows({ fw9: (await page()).generation });
++      tab.landed();
++    }
++  }
++  expect(reported).toEqual({ fw9: 2 }); // after STUCK_POLLS answers behind, what it rendered
++  expect(tab.behind).toBe(false); // the mark that followed replaced the entry
++  expect(await page()).toEqual({ generation: 3, content: "C", fresh: true });
++  time += 1000;
++  expect(tab.polled(await poll(tab.report()))).toBe(false); // current: quiet
++  expect(tab.report()).toEqual({});
++
++  // What every render showed: an entry's generation and its content always agree.
++  for (const s of shown) expect(s.content).toBe({ 1: "A", 2: "B", 3: "C" }[s.generation as 1 | 2 | 3]);
++});
++
+ test("a poll takes no lock when nothing is to be done, even with a live build in every slot", async () => {
+   const { job } = await (await post({ slug: "fw9" })).json(); // dispatched: one transaction
+   await post({ slug: "resnet" }); // queued behind it
+diff --git a/web/src/lib/builds/api.ts b/web/src/lib/builds/api.ts
+index 0c97d48..9c8df2a 100644
+--- a/web/src/lib/builds/api.ts
++++ b/web/src/lib/builds/api.ts
+@@ -5,6 +5,7 @@ import { buildsEnabled } from "./gate";
+ import { crossSite, fail, json, notFound, readJsonObject } from "./http";
+ import { isFinished, isJobId, type JobRecord } from "./record";
+ import { getBuilds, type Builds } from "./system";
++import { parseBehind } from "./view";
+ 
+ // The /api/builds routes, as functions of a Request. The route files are one line each. Every
+ // handler but the probe first checks the gate (404 when off), then that the request is from this site.
+@@ -51,6 +52,10 @@ export async function buildsProbe(): Promise<Response> {
+ 
+ export function listBuilds(req: Request): Promise<Response> {
+   return guarded(req, async (_req, b) => {
++    // A page that has stayed behind a publication says which documents it rendered, and at which
++    // generation (`?behind=fw9:154`, Freshness.report); unknown slugs and junk are dropped.
++    const slugs = new Set(b.slugs());
++    const behind = parseBehind(new URL(req.url).searchParams.get("behind"), (slug) => slugs.has(slug));
+     await b.runner.pump();
+     const { active, recent } = await b.store.snapshot();
+     const built = await builtTimes(b);
+@@ -60,8 +65,9 @@ export function listBuilds(req: Request): Promise<Response> {
+     // it that can throw: Next applies the mark only after this handler returns, and drops it if the
+     // handler throws. The answer may reach the page before the mark is applied, and the first
+     // request after it is served the stale entry; a page compares `published` with the generation
+-    // it rendered, so a refresh that comes back with old data is retried.
+-    const published = await b.invalidatePublished();
++    // it rendered, so a refresh that comes back with old data is retried, and one that stays behind
++    // is reported with the next poll, which marks the document again.
++    const published = await b.invalidatePublished(behind);
+     return json({ concurrency: b.runner.concurrency, active, recent, built, published });
+   });
+ }
+diff --git a/web/src/lib/builds/system.test.ts b/web/src/lib/builds/system.test.ts
+new file mode 100644
+index 0000000..a4fb805
+--- /dev/null
++++ b/web/src/lib/builds/system.test.ts
+@@ -0,0 +1,43 @@
++import { afterEach, beforeEach, expect, test } from "bun:test";
++import { mkdir, writeFile } from "node:fs/promises";
++import { join } from "node:path";
++import { getBuilds, setBuildsForTests, setRevalidateTagForTests } from "./system";
++import { removeDir, tempDir } from "./testkit";
++
++// The production callback, not a stand-in for it: getBuilds() builds the objects the server uses,
++// from the environment, and its invalidatePublished() ends in the function that calls Next's
++// revalidateTag. Only revalidateTag itself is replaced (setRevalidateTagForTests), by a recorder of
++// its arguments, so neither Next's cache nor a mock of its module is involved.
++
++let dir: string;
++let calls: Parameters<NonNullable<Parameters<typeof setRevalidateTagForTests>[0]>>[];
++const SAVED = { ...process.env };
++
++beforeEach(async () => {
++  dir = await tempDir();
++  calls = [];
++  process.env.REFLOW_DATA_ROOT = dir;
++  setRevalidateTagForTests((...args) => void calls.push(args));
++  setBuildsForTests(undefined);
++});
++afterEach(async () => {
++  setRevalidateTagForTests(undefined);
++  setBuildsForTests(undefined);
++  process.env = { ...SAVED };
++  await removeDir(dir);
++});
++
++const publish = async (slug: string, generation: number) => {
++  await mkdir(join(dir, ".builds"), { recursive: true });
++  await writeFile(join(dir, ".builds", "publications.json"), JSON.stringify({ [slug]: { generation, publishedAt: 1, publishing: null } }));
++};
++
++// With { expire: 0 } the first refresh of an open page after a publication is a blocking cache miss,
++// which Next answers 404 with an empty body, and the router then loads the whole page again: focus,
++// scroll and what the reader had open are lost (docs/builds.md, After a build; production runs in
++// builds-r8-evidence/logs/reload-control.txt). Nothing but the argument here keeps it from coming back.
++test("the production callback marks a document's reads stale with the max profile, never { expire: 0 }", async () => {
++  await publish("fw9", 1);
++  expect(await getBuilds().invalidatePublished()).toEqual({ fw9: 1 });
++  expect(calls).toEqual([["doc:fw9", "max"]]);
++});
+diff --git a/web/src/lib/builds/system.ts b/web/src/lib/builds/system.ts
+index e2ad6f6..9364c2c 100644
+--- a/web/src/lib/builds/system.ts
++++ b/web/src/lib/builds/system.ts
+@@ -4,6 +4,7 @@ import { buildsEnabled } from "./gate";
+ import { buildsDir, dataRoot } from "./paths";
+ import { BuildStore } from "./store";
+ import { nodeSpawnBuild, Runner } from "./runner";
++import type { Generations } from "./view";
+ 
+ // The server's one set of build objects, made from the environment on first use and kept on
+ // globalThis: the route handlers and instrumentation.ts are bundled separately (and dev reloads
+@@ -22,10 +23,22 @@ export type Builds = {
+    *  so call it last. Then the next request for the data is served the stale entry while Next reads
+    *  it again. Returns what each document has published (its generation, when
+    *  above 0): not a claim about this server's cache. A page knows what it shows from the
+-   *  generation rendered with its data (docs/builds.md, After a build). */
+-  invalidatePublished: () => Promise<Record<string, number>>;
++   *  generation rendered with its data (docs/builds.md, After a build).
++   *
++   *  `behind` is what pages that are still behind say they rendered (a page that has been behind for
++   *  several poll answers says so with its poll): slug -> generation. Next compares a mark with the
++   *  time a cache entry was SAVED, so an entry rendered from an older publication but saved after the
++   *  mark for the newer one is fresh, and nothing but another mark replaces it. A document a page
++   *  reports behind its published generation, whose mark this server asked for at least
++   *  RENEW_AFTER_MS ago, is marked again. */
++  invalidatePublished: (behind?: Generations) => Promise<Record<string, number>>;
+ };
+ 
++/** How long after this server last marked a document before a report that a page is still behind it
++ *  marks it again. Reports come with every poll of a stuck page (every second at first), and a mark
++ *  makes the document's entries stale: this keeps a page that stays behind from marking continuously. */
++export const RENEW_AFTER_MS = 3000;
++
+ const KEY = Symbol.for("reflow.builds");
+ type Holder = { [KEY]?: Builds };
+ 
+@@ -40,18 +53,35 @@ export function concurrencyFrom(env: Record<string, string | undefined>): number
+ // scroll and what the reader had open are lost (builds-r8-implementation.md). A stale answer is
+ // safe: it carries its old generation, and the page asks again at its next poll.
+ async function revalidateDoc(slug: string): Promise<void> {
+-  const { revalidateTag } = await import("next/cache");
++  const revalidateTag = await tagger();
+   revalidateTag(`doc:${slug}`, "max");
+ }
+ 
++type RevalidateTag = (tag: string, profile: string | { expire?: number }) => void;
++let tagger = async (): Promise<RevalidateTag> => (await import("next/cache")).revalidateTag;
++
++/** Tests: the function revalidateDoc calls in place of Next's (undefined puts Next's back). It lets a
++ *  test see the arguments the production callback gives revalidateTag, which no stand-in for the
++ *  callback can (profile-guard in system.test.ts). */
++export function setRevalidateTagForTests(fn: RevalidateTag | undefined): void {
++  tagger = fn ? async () => fn : async () => (await import("next/cache")).revalidateTag;
++}
++
+ /** The objects around a store. `revalidate` asks for one document's cached reads to be marked stale
+  *  (in Next, queued until the request's handler returns). Each Builds keeps what it has asked for in
+  *  its own memory, as each server process has a cache of its own. */
+ export function makeBuilds(opts: Pick<Builds, "store" | "runner" | "docsRoot" | "slugs"> & {
+   revalidate: (slug: string) => Promise<void>;
++  /** The clock for RENEW_AFTER_MS. */
++  now?: () => number;
+ }): Builds {
++  const clock = opts.now ?? Date.now;
+   /** slug -> the generation this server has last asked to mark stale for. */
+   const asked = new Map<string, number>();
++  /** slug -> when this server last asked for a mark of it, for any reason. */
++  const markedAt = new Map<string, number>();
++  /** What pages have said they are behind since the last pass: slug -> the lowest generation. */
++  const reported = new Map<string, number>();
+   let passes: Promise<unknown> = Promise.resolve();
+   let waiting: Promise<Record<string, number>> | undefined;
+   // One pass at a time. Callers that arrive while a pass waits share it: it reads publications.json
+@@ -61,19 +91,30 @@ export function makeBuilds(opts: Pick<Builds, "store" | "runner" | "docsRoot" |
+       // Generation 0 is a first publication still being written: nothing to mark yet.
+       .flatMap(([slug, p]) => p.generation > 0 ? [[slug, p.generation] as const] : []));
+     const changed = [...new Set([...asked.keys(), ...current.keys()])].filter((slug) => asked.get(slug) !== current.get(slug));
+-    for (const slug of changed) await opts.revalidate(slug);
++    // A page behind a generation whose mark was asked for long enough ago: that mark did not reach
++    // what it rendered from (see invalidatePublished). A document marked in this pass is not marked twice.
++    const reports = new Map(reported);
++    reported.clear();
++    const at = clock();
++    const renewed = [...reports].filter(([slug, rendered]) =>
++      !changed.includes(slug) && rendered < (current.get(slug) ?? 0) && at - (markedAt.get(slug) ?? -Infinity) >= RENEW_AFTER_MS,
++    ).map(([slug]) => slug);
++    for (const slug of [...changed, ...renewed]) await opts.revalidate(slug);
+     // Remembered only once every mark was asked for: a pass that throws remembers none, so the
+-    // next poll asks again.
++    // next poll asks again (and a page that is still behind says so again).
+     for (const slug of changed) {
+       const generation = current.get(slug);
+       if (generation === undefined) asked.delete(slug);
+       else asked.set(slug, generation);
+     }
++    for (const slug of [...changed, ...renewed]) markedAt.set(slug, at);
+     return Object.fromEntries(current);
+   };
+   return {
+     store: opts.store, runner: opts.runner, docsRoot: opts.docsRoot, slugs: opts.slugs,
+-    invalidatePublished: () => {
++    invalidatePublished: (behind = {}) => {
++      // Before joining or making a pass: one that has not started reads them when it does.
++      for (const [slug, generation] of Object.entries(behind)) reported.set(slug, Math.min(reported.get(slug) ?? generation, generation));
+       if (waiting) return waiting;
+       const next = passes.then(() => {
+         waiting = undefined;
+diff --git a/web/src/lib/builds/view.test.ts b/web/src/lib/builds/view.test.ts
+index 1ba4be0..b4a59e0 100644
+--- a/web/src/lib/builds/view.test.ts
++++ b/web/src/lib/builds/view.test.ts
+@@ -1,6 +1,8 @@
+ import { describe, expect, test } from "bun:test";
+ import { newJob, type JobRecord } from "./record";
+-import { announcements, behind, formatAgo, Freshness, lowest, progressOf, queuePosition, statusView, type BuildsData } from "./view";
++import {
++  announcements, behind, behindParam, formatAgo, Freshness, lowest, parseBehind, pollPath, progressOf, queuePosition, statusView, STUCK_POLLS, type BuildsData,
++} from "./view";
+ 
+ const NOW = 10_000_000;
+ const job = (slug: string, fields: Partial<JobRecord> = {}, at = 1) => newJob(slug, "ui", at, fields);
+@@ -187,3 +189,92 @@ describe("when a page refreshes (Freshness)", () => {
+     expect(f.landed()).toBe(false);
+   });
+ });
++
++describe("telling the server a page is stuck (Freshness.report)", () => {
++  /** One poll answer, and the refresh it asks for coming back with the same old data. */
++  const staleRound = (f: Freshness, published: Record<string, number>, rendered: Record<string, number>) => {
++    f.polled(published);
++    f.shows(rendered);
++    f.landed();
++  };
++
++  test("nothing until the page has been behind for STUCK_POLLS poll answers, then what it rendered of the documents it is behind on", () => {
++    const f = new Freshness();
++    f.shows({ fw9: 1, p17: 4 });
++    expect(f.report()).toEqual({}); // before the first poll
++    f.polled({ fw9: 1, p17: 4 });
++    expect(f.report()).toEqual({}); // current
++    for (let i = 1; i < STUCK_POLLS; i++) {
++      staleRound(f, { fw9: 2, p17: 4 }, { fw9: 1, p17: 4 });
++      expect(f.report()).toEqual({}); // the stale answers the server and the browser give on the way
++    }
++    staleRound(f, { fw9: 2, p17: 4 }, { fw9: 1, p17: 4 });
++    expect(f.behind).toBe(true);
++    expect(f.report()).toEqual({ fw9: 1 }); // only the document it is behind on, at the generation it rendered
++  });
++
++  test("reports from the third poll answer behind, not the second (STUCK_POLLS is 3)", () => {
++    expect(STUCK_POLLS).toBe(3);
++    const f = new Freshness();
++    f.shows({ fw9: 1 });
++    staleRound(f, { fw9: 2 }, { fw9: 1 });
++    staleRound(f, { fw9: 2 }, { fw9: 1 });
++    expect(f.report()).toEqual({});
++    staleRound(f, { fw9: 2 }, { fw9: 1 });
++    expect(f.report()).toEqual({ fw9: 1 });
++  });
++
++  test("the usual way to catch up never reports: two stale answers, then the new data", () => {
++    const f = new Freshness();
++    f.shows({ fw9: 1 });
++    f.polled({ fw9: 1 });
++    staleRound(f, { fw9: 2 }, { fw9: 1 });
++    staleRound(f, { fw9: 2 }, { fw9: 1 });
++    f.polled({ fw9: 2 }); // the third answer; its refresh brings generation 2
++    f.shows({ fw9: 2 });
++    f.landed();
++    expect(f.behind).toBe(false);
++    expect(f.report()).toEqual({});
++    f.polled({ fw9: 2 });
++    expect(f.report()).toEqual({});
++  });
++
++  test("a page that is current again stops reporting, and counts from zero for the next publication", () => {
++    const f = new Freshness();
++    f.shows({ fw9: 1 });
++    for (let i = 0; i <= STUCK_POLLS; i++) staleRound(f, { fw9: 2 }, { fw9: 1 });
++    expect(f.report()).toEqual({ fw9: 1 });
++    f.shows({ fw9: 2 });
++    expect(f.report()).toEqual({});
++    f.polled({ fw9: 2 });
++    f.polled({ fw9: 3 });
++    expect(f.report()).toEqual({}); // one answer behind: not stuck
++  });
++
++  test("generation 0, the build-time page of a document not converted then, is reported as 0", () => {
++    const f = new Freshness();
++    f.shows({ resnet: 0 });
++    for (let i = 0; i <= STUCK_POLLS; i++) staleRound(f, { resnet: 2 }, { resnet: 0 });
++    expect(f.report()).toEqual({ resnet: 0 });
++  });
++});
++
++describe("the poll's behind query", () => {
++  const known = (slug: string) => ["fw9", "resnet", "cdc-firstline-slides-es"].includes(slug);
++
++  test("a report survives the trip, slug names with hyphens included", () => {
++    const report = { fw9: 154, "cdc-firstline-slides-es": 0 };
++    expect(parseBehind(new URLSearchParams(pollPath(report).split("?")[1]).get("behind"), known)).toEqual(report);
++    expect(pollPath({})).toBe("/api/builds");
++  });
++
++  test("junk is dropped: unknown slugs, signs, fractions, exponents, empty parts, and more than max pairs", () => {
++    expect(parseBehind(null, known)).toEqual({});
++    expect(parseBehind("", known)).toEqual({});
++    expect(parseBehind("nope:1,fw9:-3,fw9:1.5,fw9:1e3,fw9:,:4,fw9,resnet:abc,fw9:99999999999999999999", known)).toEqual({});
++    expect(parseBehind("fw9:7,nope:1,resnet:0,,", known)).toEqual({ fw9: 7, resnet: 0 });
++    expect(parseBehind("fw9:9,fw9:3", known)).toEqual({ fw9: 3 }); // the lowest: what the page is sure to show
++    expect(parseBehind("fw9:1,resnet:2", known, 1)).toEqual({ fw9: 1 });
++    expect(behindParam({ fw9: 1, resnet: 2 })).toBe("fw9:1,resnet:2");
++  });
++});
+diff --git a/web/src/lib/builds/view.ts b/web/src/lib/builds/view.ts
+index 9b63970..e2e8c51 100644
+--- a/web/src/lib/builds/view.ts
++++ b/web/src/lib/builds/view.ts
+@@ -34,6 +34,29 @@ export function behind(rendered: Generations, published: Generations): string[]
+   return Object.keys(rendered).filter((slug) => (rendered[slug] || 0) !== (published[slug] ?? 0));
+ }
+ 
++/** The query value of a poll that reports stuck documents: `fw9:154,resnet:0`. */
++export function behindParam(reported: Generations): string {
++  return Object.entries(reported).map(([slug, generation]) => `${slug}:${generation}`).join(",");
++}
++
++/** The path of a poll: `/api/builds`, with the report of a page that is stuck when it has one. */
++export function pollPath(reported: Generations): string {
++  return Object.keys(reported).length ? `/api/builds?behind=${encodeURIComponent(behindParam(reported))}` : "/api/builds";
++}
++
++/** What a poll's `behind` query value says, for the slugs `known` accepts. Anything that is not a
++ *  `slug:generation` pair of a known slug, and anything past `max` pairs, is ignored. */
++export function parseBehind(value: string | null, known: (slug: string) => boolean, max = 100): Generations {
++  const out: Generations = {};
++  for (const pair of (value ?? "").split(",").slice(0, max)) {
++    const colon = pair.lastIndexOf(":");
++    const slug = pair.slice(0, colon), text = pair.slice(colon + 1);
++    const generation = Number(text);
++    if (colon > 0 && /^\d+$/.test(text) && Number.isSafeInteger(generation) && known(slug)) out[slug] = Math.min(out[slug] ?? generation, generation);
++  }
++  return out;
++}
++
+ /**
+  * When a page refreshes to show what has been published (docs/builds.md, After a build). The page
+  * renders the generation each document's data was read at (RenderedFrom); a poll says what is
+@@ -45,9 +68,18 @@ export function behind(rendered: Generations, published: Generations): string[]
+  * the stale entry while reading it again) waits for the next poll answer, which tries again; so a
+  * stale page heals once the new data is read, and never loops. A page that is current, or shows no document, never refreshes.
+  *
++ * Some data never comes by waiting: a render that began before a publication and was saved after
++ * the mark for it is a fresh cache entry with old data, and the server will not mark again unless it
++ * is told. A page that has been behind for STUCK_POLLS poll answers in a row says which documents,
++ * and at which generation it rendered them (report()), with its next poll.
++ *
+  * Each method returns whether to refresh now. After a true, a refresh is in flight until landed().
+  */
+ const QUICK_TRIES = 10;
++/** Poll answers in a row that find the page behind before it tells the server. The two refreshes
++ *  that are normally answered from an older copy (the server's stale entry, then the browser's own
++ *  HTTP cache) are over by then. */
++export const STUCK_POLLS = 3;
+ 
+ export class Freshness {
+   private published: Generations | null = null;
+@@ -86,6 +118,13 @@ export class Freshness {
+     return this.published !== null && behind(this.rendered, this.published).length > 0;
+   }
+ 
++  /** What to tell the server with the next poll: the documents the page is still behind on after
++   *  STUCK_POLLS poll answers, each with the generation the page rendered. Empty otherwise. */
++  report(): Generations {
++    if (this.published === null || this.behindPolls < STUCK_POLLS) return {};
++    return Object.fromEntries(behind(this.rendered, this.published).map((slug) => [slug, this.rendered[slug] || 0]));
++  }
++
+   /** Whether to poll at the quick pace: behind, for the first QUICK_TRIES polls of it. The new data
+    *  normally arrives within two; a page still behind after that keeps retrying at the idle pace. */
+   get hurry(): boolean {

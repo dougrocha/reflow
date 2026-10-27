@@ -1,0 +1,54 @@
+▲ Next.js 16.4.3 (webpack)
+✓ Running next.config.ts took 18ms
+- Cache Components enabled
+- Partial Prefetching enabled
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 7.0s
+  Running TypeScript ...
+  Finished TypeScript in 3.3s ...
+  Collecting page data using 15 workers ...
+  Generating static pages using 15 workers (0/162) ...
+  Generating static pages using 15 workers (40/162) 
+  Generating static pages using 15 workers (80/162) 
+  Generating static pages using 15 workers (121/162) 
+✓ Generating static pages using 15 workers (162/162) in 1016ms
+  Finalizing page optimization ...
+  Collecting build traces ...
+
+Route (app)                      Revalidate  Expire
+┌ ○ /                                   15m      1y
+├ ○ /_not-found
+├ ○ /about
+├ ƒ /api/ask/[slug]
+├ ƒ /api/builds
+├ ƒ /api/builds/[id]/cancel
+├ ƒ /api/builds/[id]/retry
+├ ƒ /api/builds/enabled
+├ ƒ /api/files/[kind]/[...path]
+├ ƒ /api/source/[slug]/[page]
+├ ○ /builds
+├   /docs/[slug]
+│ ├ ◐ /docs/[slug]
+│ ├ ○ /docs/resnet                      15m      1y
+│ ├ ○ /docs/fw9                         15m      1y
+│ └ ◐ [+48 more paths]
+├   /inspect/[slug]
+│ ├ ◐ /inspect/[slug]
+│ ├ ◐ /inspect/resnet
+│ ├ ◐ /inspect/fw9
+│ └ ◐ [+48 more paths]
+├ ○ /review                             15m      1y
+└   /view/[slug]
+  ├ ◐ /view/[slug]
+  ├ ◐ /view/resnet
+  ├ ◐ /view/fw9
+  └ ◐ [+48 more paths]
+
+
+ƒ Proxy (Middleware)
+
+○  (Static)             prerendered as static content
+◐  (Partial Prerender)  prerendered as static HTML with dynamic server-streamed content
+ƒ  (Dynamic)            server-rendered on demand
+

@@ -1,0 +1,10 @@
+bun test v1.4.3 (c6da4a4d3)
+
+src/lib/builds/store.test.ts:
+(pass) snapshot > history is cut to the limit when a job is added [5319.48ms]
+
+ 1 pass
+ 29 filtered out
+ 0 fail
+ 1 expect() calls
+Ran 1 test across 1 file. [5.34s]

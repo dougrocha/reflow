@@ -1,0 +1,42 @@
+PASS  / (1 publication): current before trial 0
+PASS  / (1): trial 0 reached generation 93 within 20 s
+PASS  / (1): no regression, no unpublished stamp, no stamp that does not match its content
+PASS  /review (1 publication): current before trial 0
+PASS  /review (1): trial 0 reached generation 96 within 20 s
+PASS  /review (1): no regression, no unpublished stamp, no stamp that does not match its content
+PASS  /docs/fw9 (1 publication): current before trial 0
+PASS  /docs/fw9 (1): trial 0 reached generation 99 within 20 s
+PASS  /docs/fw9 (1): no regression, no unpublished stamp, no stamp that does not match its content
+PASS  /view/fw9 (1 publication): current before trial 0
+PASS  /view/fw9 (1): trial 0 reached generation 102 within 20 s
+PASS  /view/fw9 (1): no regression, no unpublished stamp, no stamp that does not match its content
+PASS  /inspect/fw9 (1 publication): current before trial 0
+PASS  /inspect/fw9 (1): trial 0 reached generation 105 within 20 s
+PASS  /inspect/fw9 (1): no regression, no unpublished stamp, no stamp that does not match its content
+PASS  / (3 publications): current before trial 0
+PASS  / (3): trial 0 reached generation 114 within 20 s
+PASS  / (3): no regression, no unpublished stamp, no stamp that does not match its content
+PASS  /review (3 publications): current before trial 0
+PASS  /review (3): trial 0 reached generation 123 within 20 s
+PASS  /review (3): no regression, no unpublished stamp, no stamp that does not match its content
+PASS  /docs/fw9 (3 publications): current before trial 0
+PASS  /docs/fw9 (3): trial 0 reached generation 132 within 20 s
+PASS  /docs/fw9 (3): no regression, no unpublished stamp, no stamp that does not match its content
+PASS  /view/fw9 (3 publications): current before trial 0
+PASS  /view/fw9 (3): trial 0 reached generation 141 within 20 s
+PASS  /view/fw9 (3): no regression, no unpublished stamp, no stamp that does not match its content
+PASS  /inspect/fw9 (3 publications): current before trial 0
+PASS  /inspect/fw9 (3): trial 0 reached generation 150 within 20 s
+PASS  /inspect/fw9 (3): no regression, no unpublished stamp, no stamp that does not match its content
+{"t":19360,"trials":1}
+/            1 publication : loads to the new generation: median 2, max 2; ms: median 135, max 135; regressions 0; unpublished stamps 0; stamp/content mismatches 0
+/review      1 publication : loads to the new generation: median 2, max 2; ms: median 124, max 124; regressions 0; unpublished stamps 0; stamp/content mismatches 0
+/docs/fw9    1 publication : loads to the new generation: median 2, max 2; ms: median 129, max 129; regressions 0; unpublished stamps 0; stamp/content mismatches 0
+/view/fw9    1 publication : loads to the new generation: median 2, max 2; ms: median 138, max 138; regressions 0; unpublished stamps 0; stamp/content mismatches 0
+/inspect/fw9 1 publication : loads to the new generation: median 2, max 2; ms: median 161, max 161; regressions 0; unpublished stamps 0; stamp/content mismatches 0
+/            3 publications: loads to the new generation: median 2, max 2; ms: median 125, max 125; regressions 0; unpublished stamps 0; stamp/content mismatches 0
+/review      3 publications: loads to the new generation: median 2, max 2; ms: median 124, max 124; regressions 0; unpublished stamps 0; stamp/content mismatches 0
+/docs/fw9    3 publications: loads to the new generation: median 2, max 2; ms: median 130, max 130; regressions 0; unpublished stamps 0; stamp/content mismatches 0
+/view/fw9    3 publications: loads to the new generation: median 2, max 2; ms: median 137, max 137; regressions 0; unpublished stamps 0; stamp/content mismatches 0
+/inspect/fw9 3 publications: loads to the new generation: median 2, max 2; ms: median 152, max 152; regressions 0; unpublished stamps 0; stamp/content mismatches 0
+all passed

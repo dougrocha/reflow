@@ -1,0 +1,57 @@
+bun test v1.4.3 (c6da4a4d3)
+
+src/lib/docs-data.test.ts:
+(pass) a stamped read > carries the generation of the publication it read, and 0 before any [0.94ms]
+(pass) a stamped read > readDocument: a publication landing during the read never pairs old files with the new generation [4.04ms]
+(pass) a stamped read > readPage: the same for a page's sidecar and trace [1.49ms]
+
+src/lib/builds/view.test.ts:
+(pass) status of a document > never built, and built some time ago [0.13ms]
+(pass) status of a document > queued shows its place; running shows stage and progress [1.31ms]
+(pass) status of a document > a running job with no total is indeterminate [0.04ms]
+(pass) status of a document > a failed build shows its error until the document is built again [0.05ms]
+(pass) status of a document > cancelled and interrupted are named [0.04ms]
+(pass) status of a document > ages [0.02ms]
+(pass) announcements > nothing on the first look, a sentence per state change, none for progress [0.09ms]
+(pass) announcements > a new queued job, a failure with its reason, a cancel [0.05ms]
+(pass) announcements > old history on a later look is not announced [0.04ms]
+(pass) what a page shows against what is published > behind: only the documents the page rendered, at another generation; 0 and none are the same [0.05ms]
+(pass) what a page shows against what is published > lowest: a page that read a document twice shows the older of the two reads [0.05ms]
+(pass) when a page refreshes (Freshness) > a page that is current never refreshes: on mount, on polls, on arrival [0.06ms]
+(pass) when a page refreshes (Freshness) > nothing is known before the first poll answer [0.02ms]
+(pass) when a page refreshes (Freshness) > a refresh that comes back still behind waits for the next poll, which retries, until it is current [0.04ms]
+(pass) when a page refreshes (Freshness) > arriving at another path gives one chance: Back to a page read before a publication refreshes once [0.02ms]
+(pass) when a page refreshes (Freshness) > polls quickly while behind, then at the idle pace if the new data never comes; never stops retrying [0.16ms]
+(pass) when a page refreshes (Freshness) > a navigation whose data streams in after the arrival still gets its chance [0.02ms]
+(pass) when a page refreshes (Freshness) > a publication of a document the page does not show refreshes nothing; one it shows does, once [0.02ms]
+
+src/lib/builds/api.test.ts:
+(pass) the gate > on for development and for REFLOW_BUILDS=1 only [0.41ms]
+(pass) the gate > off: every route is an empty 404 and nothing is queued or spawned [56.01ms]
+(pass) the gate > the probe answers 200 either way, says only whether builds are on, and starts nothing [0.26ms]
+(pass) the gate > on in development without the variable [1.06ms]
+(pass) request checks > cross-site and same-site POSTs are refused before anything happens [0.19ms]
+(pass) request checks > same-origin and no header are allowed; a GET from the address bar (none) too [59.11ms]
+(pass) request checks > an Origin for another host is refused, the same host is allowed [56.86ms]
+(pass) request checks > the body must be JSON, an object, small, and hold a slug string [0.38ms]
+(pass) request checks > a slug that is not a known document is refused: no path or argument reaches the child [0.38ms]
+(pass) request checks > responses are not cached [57.95ms]
+(pass) the routes > POST enqueues and starts: 202 with the job; the same slug again is 200 and the same job [85.89ms]
+(pass) the routes > GET lists the queue in order, the history, the concurrency and the built times [143.67ms]
+(pass) the routes > GET settles a job whose process died [87.45ms]
+(pass) the routes > a publication has its document's cached data expired once, whatever the job's state [226.52ms]
+(pass) the routes > a publication that fails halfway still counts, and the error is not swallowed [84.29ms]
+(pass) the routes > a publisher that died mid-write is recorded by recovery, then expired [113.40ms]
+(pass) the routes > cancel: a queued job ends, a running one has its process stopped, a finished one is 409 [172.58ms]
+(pass) the routes > retry: only failed, interrupted or cancelled jobs; it makes a new job for the same slug [258.86ms]
+(pass) many publications cost one expiry per document, and history stays bounded [4652.09ms]
+(pass) each server expires its own cache: a second server or a restarted one expires every publication once [113.37ms]
+(pass) concurrent polls share one expiry pass [186.69ms]
+(pass) an expiry is asked for last, and remembered only when every one was asked for: a pass that fails is redone [233.52ms]
+(pass) a page rendered before the mark is applied, or from the stale entry, shows the old content with its old generation, and heals [229.91ms]
+(pass) a poll takes no lock when nothing is to be done, even with a live build in every slot [115.99ms]
+
+ 45 pass
+ 0 fail
+ 258 expect() calls
+Ran 45 tests across 3 files. [7.00s]

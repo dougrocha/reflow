@@ -1,0 +1,68 @@
+{"t":74,"scenario":"F1: a tab opened while a poll is held after asking for the expiry"}
+{"t":1941,"step":"loaded inside the window","dom":"12/-","old":"12/-","new":"2/1","generation":3}
+PASS  F1: a tab loaded inside the window shows the old page (the window is reproduced)
+{"t":2948,"step":"released","outside":{"fw9":3}}
+{"t":5027,"step":"after the release","healedMs":2079,"refreshes":[{"t":3004,"path":"/docs/fw9","status":200,"cache":"STALE","stamps":"{\"fw9\":0}"},{"t":3990,"path":"/docs/fw9","status":200,"cache":"STALE","stamps":"{\"fw9\":0}"},{"t":5004,"path":"/docs/fw9","status":200,"cache":"HIT","stamps":"{\"fw9\":3}"}],"polls":[3,3,3]}
+PASS  F1: the tab heals to the new page by itself
+PASS  F1: the refresh that healed it came back with the new generation
+PASS  F1: then no more refreshes (0 in 8 s)
+PASS  F1: no full page load after the first (0)
+PASS  F1: every refresh was answered 200 (all of 3)
+{"t":13050,"scenario":"F4: a new tab on a document first converted after the server was built"}
+PASS  resnet has not been converted
+{"t":13737,"step":"a new tab after a CLI build, before any poll","dom":"unconverted/-","new":"3/2","generation":2}
+PASS  F4: the new tab was served the build-time 'Not converted' page
+{"t":15815,"step":"healed","healedMs":2078,"refreshes":[{"t":13776,"path":"/docs/resnet","status":200,"cache":"STALE","stamps":"{\"resnet\":0}"},{"t":14774,"path":"/docs/resnet","status":200,"cache":"STALE","stamps":"{\"resnet\":0}"},{"t":15801,"path":"/docs/resnet","status":200,"cache":"HIT","stamps":"{\"resnet\":2}"}],"polls":[2,2,2]}
+PASS  F4: it heals to the converted page by itself
+PASS  F4: then no more refreshes (0 in 6 s)
+PASS  F4: no full page load after the first (0)
+PASS  F4: every refresh was answered 200 (all of 3)
+{"t":21819,"scenario":"An audit-only publication (a failed conversion removes the old audit)"}
+PASS  the tab is current first
+{"t":22434,"step":"failed build","status":1,"before":"2/1","files":"2/-","generation":4}
+PASS  the failed build published only the audit's removal
+{"t":29067,"step":"healed","healedMs":6633,"refreshes":[{"t":27023,"path":"/docs/fw9","status":200,"cache":"STALE","stamps":"{\"fw9\":3}"},{"t":28028,"path":"/docs/fw9","status":200,"cache":"STALE","stamps":"{\"fw9\":3}"},{"t":29039,"path":"/docs/fw9","status":200,"cache":"HIT","stamps":"{\"fw9\":4}"}]}
+PASS  audit-only: the tab drops the removed audit by itself
+PASS  audit-only: then no more refreshes (0 in 6 s)
+PASS  An audit-only publication (a failed conversion removes the old audit): no full page load after the first (0)
+PASS  An audit-only publication (a failed conversion removes the old audit): every refresh was answered 200 (all of 3)
+{"t":35080,"scenario":"A publication by a build that is then cancelled"}
+PASS  the tab is current first
+{"t":36914,"step":"published; the converter now hangs","job":"0mvq2rl9b-1d181abb","generation":5,"files":"5/-"}
+{"t":37134,"step":"cancelled","status":200,"state":"cancelled","files":"5/-"}
+PASS  the build published, then was cancelled
+{"t":42393,"step":"healed","healedMs":5259,"refreshes":[{"t":40289,"path":"/docs/fw9","status":200,"cache":"STALE","stamps":"{\"fw9\":4}"},{"t":41284,"path":"/docs/fw9","status":200,"cache":"STALE","stamps":"{\"fw9\":4}"},{"t":42302,"path":"/docs/fw9","status":200,"cache":"HIT","stamps":"{\"fw9\":5}"}]}
+PASS  cancelled: the tab shows what the cancelled build published
+PASS  cancelled: then no more refreshes (0 in 6 s)
+PASS  A publication by a build that is then cancelled: no full page load after the first (0)
+PASS  A publication by a build that is then cancelled: every refresh was answered 200 (all of 3)
+{"t":48408,"scenario":"Back to a page from the router's cache, after a publication seen on /about (F6)"}
+PASS  the tab is current first
+{"t":56167,"step":"on /about, the publication polled","polls":[5,8],"refreshes":0}
+PASS  F6: on /about, which shows no document, a publication makes no refresh
+{"t":59700,"step":"back","shownAtArrival":"5/-","new":"6/3","healedMs":3506,"refreshes":[{"t":56209,"path":"/docs/fw9","status":200,"cache":"STALE","stamps":"{\"fw9\":5}"},{"t":56216,"path":"/docs/fw9","status":200,"cache":"STALE","stamps":"{\"fw9\":5}"},{"t":58625,"path":"/docs/fw9","status":200,"cache":"STALE","stamps":"{\"fw9\":5}"},{"t":59639,"path":"/docs/fw9","status":200,"cache":"HIT","stamps":"{\"fw9\":8}"}]}
+PASS  Back: the page heals by itself
+PASS  Back: then no more refreshes (0 in 6 s)
+PASS  Back to a page from the router's cache, after a publication seen on /about (F6): no full page load after the first (0)
+PASS  Back to a page from the router's cache, after a publication seen on /about (F6): every refresh was answered 200 (all of 4)
+{"t":65711,"scenario":"F6: a current page refreshes on nothing, and keeps focus"}
+{"t":65843,"step":"the list is current","loads":2}
+PASS  the list and /about are current before the tab opens
+PASS  the tab loaded current
+{"t":73310,"step":"mounted, polled","polls":2,"refreshes":0,"focused":"<a href=\"/pdfs/fw9.pdf\" download=\"\" class=\"group/button inline-flex shrink-0 items-center ","still":"<a href=\"/pdfs/fw9.pdf\" download=\"\" class=\"group/button inline-flex shrink-0 items-center "}
+PASS  F6: no refresh on mount or on 2 polls
+PASS  F6: focus stays where it was
+{"t":80478,"step":"navigated","home":0,"about":0,"homeRequests":[],"aboutRequests":[],"polls":[{"fw9":8,"resnet":2},{"fw9":8,"resnet":2}]}
+PASS  F6: navigating to current pages (the list, /about) makes no refresh
+PASS  F6: no full page load after the first (0)
+PASS  F6: every refresh was answered 200 (all of 0)
+{"t":80489,"scenario":"Two servers on one data root"}
+PASS  both tabs current first
+{"t":87923,"step":"healed","b1":{"ms":6410,"refreshes":3},"b2":{"ms":6511,"refreshes":3}}
+PASS  two servers: a tab on each heals
+PASS  two servers: then no more refreshes (0, 0 in 6 s)
+PASS  two servers (b1): no full page load after the first (0)
+PASS  two servers (b1): every refresh was answered 200 (all of 3)
+PASS  two servers (b2): no full page load after the first (0)
+PASS  two servers (b2): every refresh was answered 200 (all of 3)
+all passed

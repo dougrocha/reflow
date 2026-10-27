@@ -1,0 +1,86 @@
+6fbaebe docs(builds): add the r9 implementation report
+816efb6 test(builds): add the crossing-render probe and rerun the production checks on the merged branch
+d692b35 docs(builds): say what a page that stays behind reports and what the server does
+3ca28d7 fix(builds): poll quickly as soon as a page turns out to be behind
+3bbda37 test(builds): pin the number of poll answers before a page reports
+00092c8 test(builds): guard the revalidation profile with the production callback
+a54a2d0 fix(builds): mark a document again when a page stays behind it
+c98a302 chore: merge main into feat/builds-ui
+8b3bf70 chore: point paths at the relocated checkout /home/doug/dev/reflow
+ede26ed docs(handoff): preserve interrupted builds cache fixes
+d3ad15b docs(builds): preserve recovery approval and signal probes
+d80f33d docs(handoff): record four approved merges and builds review
+2bdf7dd fix(pdf): preserve form labels and expand azblue page coverage
+1959f67 docs(handoff): preserve final azblue guard review
+c3b2db3 docs(handoff): record the r9 labels-first guard and correct the r7 control count
+0b3e9c9 fix(forms): cut a labels-first run only when its head reads as a question
+eb10928 docs(handoff): record the independent r8 review of the native labels-first fix
+26ca83b feat(ask): manage local Ollama with an owned watchdog
+3b076bf docs(ask): preserve independent watchdog review and probes
+4d2ac11 docs(handoff): record the native labels-first option row fix and its checks
+9855f7a fix(forms): cut a run that ends at a box only when that box's label is printed apart
+494bd98 docs(handoff): resume work from relocated checkout
+7935677 docs(handoff): preserve partial work after checkout relocation
+0220af5 test(ask): tolerate test processes that exit during harness cleanup
+9e94379 fix(ask): say when an Ollama server lost its watchdog, and test ownership reads against /proc
+46525f2 test(pages): find the remittance claim totals row by its billed total
+12be8b4 fix(forms): leave a scan's labels-first option row whole
+7f2f47f fix(ask): own each Ollama group from a watchdog in the terminal's job
+368f788 fix(forms): give a checkbox only the words no other box labels
+b488d8c docs(ask): restore what the route protects and what the reader sees when something is wrong
+af2e9a9 test(scan-fields): retain heading-free leader coverage
+cc49e76 fix(scan-fields): merge reviewed detection follow-ups
+fdd5546 docs(handoff): record resumed fixes and active reviews
+3458f2d test(pages): target the remittance scan's twelve-column grid and claim totals
+8557739 fix(forms): keep a checkbox label's markers unless another box follows
+d81ab88 fix(scan-fields): preserve dotted entries with unread units
+53dffac feat(web): add viewer sidebar accordions
+c179ac9 fix(ask): own Ollama process groups and reject unknown listeners
+569cf98 fix(web): reveal focused questions after viewport changes
+80b42d8 test(pages): cover ten more AZBlue documents
+518d435 fix(language): count variant Han letters in the kana share
+2c7143f fix(forms): preserve printed labels and checkbox option order
+6ef495c docs(handoff): reconcile stopped reviews and tomorrow's resume steps
+fb1640c docs(handoff): preserve interrupted work and verify shutdown
+3085e42 docs(handoff): running agents and copies of the review reports
+da76f2a docs(handoff): where to resume tomorrow
+e36d22e docs(scan-fields): record the #79 follow-ups, their eval run and what stays open
+d4c9af5 docs(ask): describe the port check, the plain failure result and the shutdown order; ask:ollama
+1df259f fix(scan-fields): a small hollow bullet between words in large type is doubtful, not a certain circle
+5cf5926 fix(web): keep focus and the sheet right when the window crosses the breakpoint
+04af8b8 test(ask): drive the Ollama supervisor with real processes and a real next dev
+0ba5000 fix(forms): keep a question that shares a text run with its Yes/No boxes, and drop the printed box glyphs
+17ba099 fix(ask): tell startup failures as plain data, reap every owned child at shutdown, and confirm the child holds its port before using it
+77afe30 docs(handoff): checkpoint for 2026-10-23 with in-flight branches and later work
+b849820 fix(language): a document that is mostly Chinese, Korean, Arabic or Hebrew beats a /Lang for another language
+25dfa88 fix(scan-fields): a dotted leader before a prefixed or ranged page number, or one OCR missed, is no text field
+f7d5003 fix(scan-fields): a ring set like a list bullet or a lone letter is doubtful, not a certain circle
+0b7d1fa merge: fix/print-transcript-frame
+90e7027 fix(web): allow the blob: print frame in the CSP, and print in a tab if the frame is unreachable
+33ba403 fix(extract): an fl ligature in one box is intact, not a dropped fi
+accc7c0 fix(layout): keep live text laid over a photo and OCR text-free pages with a logo-sized image
+1d032ea docs(ask): describe the sidebar accordion; test: shoot the open sheet
+292b115 feat(web): put Ask in the viewer sidebar accordion with the table of contents
+03e39cc feat(ask): register the Ollama start in instrumentation for the node runtime only; docs
+44a8a28 fix(scan-fields): log the traceback of a skipped page and give it a review item
+11cb004 feat(ask): start Ollama when the dev server boots, and keep it until the server exits
+2ffb84a merge: feat/issue-76-scan-gaps
+329e92b docs(ask): describe Ollama on demand in development
+4abee16 docs(agents): drop the port 3000 ban
+cd10da1 feat(ask): start a local Ollama on demand in development and stop it when idle
+d08fa73 docs(scan-fields): record the review fixes, their eval run and the prose-page circle count
+ab57e79 test(scan-fields): restore the bold-counters test to main's spacing and keep the tight one as its own case
+9b6e0df fix(scan-fields): define the assist prompt's checkbox as a square or circle and bump its version
+fd4eedc fix(scan-fields): join dashed verticals, so a dashed table's borders are no underlines
+61cef8a fix(scan-fields): read dots that end at a page number up to 60 pt off as a leader
+1697eb2 fix(forms): gate the labels-first row and the checkbox run label on a scan-detected widget
+a684849 fix(scan-fields): give a run of marks that start at one x no pitch, and skip a page the rules fail on
+d933aef fix(scan-fields): keep round letters in scanned prose from becoming answer circles
+325675a docs: say the scan rules also find circles, and which findings predate the fixes
+9074e7a docs(assist): record the four scan-field detection gaps closed, their numbers and the hold-out
+4688a1a perf(scan-fields): join dashes in horizontal rules only
+dd12c31 feat(scan-fields): find answer circles as checkboxes
+c36ad04 feat(scan-fields): name a checkbox from the label on its left, past its leader
+0ccfd15 feat(scan-fields): read a faint dotted rule as an underline
+f7c247e feat(scan-fields): join a rule drawn as a run of dashes into one underline
+275891c test(scan-fields): add a rules-only eval, a hold-out split of the real scans and the baseline run
