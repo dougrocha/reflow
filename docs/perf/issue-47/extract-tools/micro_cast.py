@@ -1,5 +1,5 @@
 import timeit, ctypes, pypdfium2 as pdfium, pypdfium2.raw as c
-doc = pdfium.PdfDocument("/home/doug/dev/work/reflow/.claude/worktrees/agent-a67104dc67640de71/samples/p17.pdf")
+doc = pdfium.PdfDocument("/home/doug/dev/reflow/.claude/worktrees/agent-a67104dc67640de71/samples/p17.pdf")
 p = doc[20]; tp = p.get_textpage(); h = tp.raw
 obj = c.FPDFText_GetTextObject(h, 5)
 void_p, cast = ctypes.c_void_p, ctypes.cast

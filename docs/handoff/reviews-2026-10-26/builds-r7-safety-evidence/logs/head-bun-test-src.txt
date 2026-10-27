@@ -1,0 +1,10 @@
+bun test v1.4.3 (c6da4a4d3)
+
+src/lib/ask/corpus.test.ts:
+synthetic 60k: build 801 ms, slowest question 13.1 ms
+
+ 383 pass
+ 0 fail
+ 1401 expect() calls
+Ran 383 tests across 26 files. [51.30s]
+exit=0

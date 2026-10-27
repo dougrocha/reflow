@@ -1,0 +1,11 @@
+--- a/web/src/lib/builds/lock.ts
++++ b/web/src/lib/builds/lock.ts
+@@ -36,7 +36,7 @@
+  * The helper holds it until this pipe closes, including when the calling process dies. */
+ export async function transaction<T>(dir: string, work: () => Promise<T>): Promise<T> {
+   await mkdir(dir, { recursive: true });
+-  const child = spawn("python3", [processHelper(), "lock", join(dir, "coordination.lock")], { stdio: ["pipe", "pipe", "pipe"] });
++  const child = spawn("python3", [processHelper(), "lock", join(dir, "coordination.lock")], { stdio: ["pipe", "pipe", "pipe"], detached: true });
+   let error = "";
+   child.stderr.on("data", (chunk) => { error += String(chunk); });
+   const exited = new Promise<void>((resolve, reject) => {

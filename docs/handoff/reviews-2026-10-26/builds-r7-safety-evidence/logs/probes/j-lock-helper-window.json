@@ -1,0 +1,11 @@
+{
+ "0 ms": "20/20 died from SIGINT, 0/20 had locked",
+ "5 ms": "20/20 died from SIGINT, 0/20 had locked",
+ "10 ms": "20/20 died from SIGINT, 0/20 had locked",
+ "15 ms": "19/20 died from SIGINT, 1/20 had locked",
+ "20 ms": "20/20 died from SIGINT, 0/20 had locked",
+ "30 ms": "0/20 died from SIGINT, 20/20 had locked",
+ "40 ms": "0/20 died from SIGINT, 20/20 had locked",
+ "60 ms": "0/20 died from SIGINT, 20/20 had locked",
+ "100 ms": "0/20 died from SIGINT, 20/20 had locked"
+}

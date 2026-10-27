@@ -1,0 +1,332 @@
+{
+ "head": "/tmp/r7-safety/fix-lock-detached/web",
+ "runs": 53,
+ "byPhase": {
+  "audit removal": {
+   "runs": 13,
+   "violations": 0,
+   "exits": {
+    "130": 13
+   }
+  },
+  "public swap": {
+   "runs": 18,
+   "violations": 0,
+   "exits": {
+    "130": 18
+   }
+  },
+  "audit": {
+   "runs": 19,
+   "violations": 0,
+   "exits": {
+    "130": 19
+   }
+  },
+  "finalize": {
+   "runs": 3,
+   "violations": 0,
+   "exits": {
+    "130": 3
+   }
+  }
+ },
+ "violating": [],
+ "sample": [
+  {
+   "offset": 600,
+   "sig": "int",
+   "exit": {
+    "code": 130,
+    "signal": null,
+    "ms": 195,
+    "sent": true
+   },
+   "stackTrace": false,
+   "stderrTail": [],
+   "phase": "audit removal",
+   "records": [
+    "fw9 interrupted: Stopped by SIGINT.",
+    "resnet interrupted: Stopped by SIGINT."
+   ],
+   "finishCalls": {
+    "fw9": 1,
+    "resnet": 1
+   },
+   "exitCalls": [
+    130
+   ],
+   "claims": [],
+   "publications": {
+    "resnet": {
+     "generation": 1,
+     "publishing": null,
+     "marked": 1
+    }
+   },
+   "audits": {
+    "fw9": "present",
+    "resnet": "absent"
+   },
+   "leftoversAtExit": [],
+   "leftovers": [],
+   "server": {
+    "transactions": 0,
+    "activeAfter": 0,
+    "publishingAfter": 0
+   },
+   "violations": []
+  },
+  {
+   "offset": 825,
+   "sig": "int",
+   "exit": {
+    "code": 130,
+    "signal": null,
+    "ms": 224,
+    "sent": true
+   },
+   "stackTrace": false,
+   "stderrTail": [],
+   "phase": "audit removal",
+   "records": [
+    "fw9 interrupted: Stopped by SIGINT.",
+    "resnet interrupted: Stopped by SIGINT."
+   ],
+   "finishCalls": {
+    "fw9": 1,
+    "resnet": 1
+   },
+   "exitCalls": [
+    130
+   ],
+   "claims": [],
+   "publications": {
+    "resnet": {
+     "generation": 1,
+     "publishing": null,
+     "marked": 1
+    },
+    "fw9": {
+     "generation": 1,
+     "publishing": null,
+     "marked": 1
+    }
+   },
+   "audits": {
+    "fw9": "absent",
+    "resnet": "absent"
+   },
+   "leftoversAtExit": [],
+   "leftovers": [],
+   "server": {
+    "transactions": 0,
+    "activeAfter": 0,
+    "publishingAfter": 0
+   },
+   "violations": []
+  },
+  {
+   "offset": 1050,
+   "sig": "int",
+   "exit": {
+    "code": 130,
+    "signal": null,
+    "ms": 306,
+    "sent": true
+   },
+   "stackTrace": false,
+   "stderrTail": [],
+   "phase": "public swap",
+   "records": [
+    "fw9 interrupted: Stopped by SIGINT.",
+    "resnet interrupted: Stopped by SIGINT."
+   ],
+   "finishCalls": {
+    "fw9": 1,
+    "resnet": 1
+   },
+   "exitCalls": [
+    130
+   ],
+   "claims": [],
+   "publications": {
+    "resnet": {
+     "generation": 2,
+     "publishing": null,
+     "marked": 2
+    },
+    "fw9": {
+     "generation": 2,
+     "publishing": null,
+     "marked": 2
+    }
+   },
+   "audits": {
+    "fw9": "absent",
+    "resnet": "absent"
+   },
+   "leftoversAtExit": [],
+   "leftovers": [],
+   "server": {
+    "transactions": 0,
+    "activeAfter": 0,
+    "publishingAfter": 0
+   },
+   "violations": []
+  },
+  {
+   "offset": 1275,
+   "sig": "int",
+   "exit": {
+    "code": 130,
+    "signal": null,
+    "ms": 300,
+    "sent": true
+   },
+   "stackTrace": false,
+   "stderrTail": [],
+   "phase": "public swap",
+   "records": [
+    "fw9 interrupted: Stopped by SIGINT.",
+    "resnet interrupted: Stopped by SIGINT."
+   ],
+   "finishCalls": {
+    "fw9": 1,
+    "resnet": 1
+   },
+   "exitCalls": [
+    130
+   ],
+   "claims": [],
+   "publications": {
+    "resnet": {
+     "generation": 3,
+     "publishing": null,
+     "marked": 3
+    },
+    "fw9": {
+     "generation": 3,
+     "publishing": null,
+     "marked": 3
+    }
+   },
+   "audits": {
+    "fw9": "absent",
+    "resnet": "absent"
+   },
+   "leftoversAtExit": [],
+   "leftovers": [],
+   "server": {
+    "transactions": 0,
+    "activeAfter": 0,
+    "publishingAfter": 0
+   },
+   "violations": []
+  },
+  {
+   "offset": 1500,
+   "sig": "int",
+   "exit": {
+    "code": 130,
+    "signal": null,
+    "ms": 174,
+    "sent": true
+   },
+   "stackTrace": false,
+   "stderrTail": [
+    "    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^",
+    "KeyboardInterrupt"
+   ],
+   "phase": "audit",
+   "records": [
+    "fw9 interrupted: Stopped by SIGINT.",
+    "resnet interrupted: Stopped by SIGINT."
+   ],
+   "finishCalls": {
+    "fw9": 1,
+    "resnet": 1
+   },
+   "exitCalls": [
+    130
+   ],
+   "claims": [],
+   "publications": {
+    "resnet": {
+     "generation": 3,
+     "publishing": null,
+     "marked": 3
+    },
+    "fw9": {
+     "generation": 3,
+     "publishing": null,
+     "marked": 3
+    }
+   },
+   "audits": {
+    "fw9": "absent",
+    "resnet": "absent"
+   },
+   "leftoversAtExit": [],
+   "leftovers": [],
+   "server": {
+    "transactions": 0,
+    "activeAfter": 0,
+    "publishingAfter": 0
+   },
+   "violations": []
+  },
+  {
+   "offset": 1725,
+   "sig": "int",
+   "exit": {
+    "code": 130,
+    "signal": null,
+    "ms": 160,
+    "sent": true
+   },
+   "stackTrace": false,
+   "stderrTail": [
+    "    ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^",
+    "KeyboardInterrupt"
+   ],
+   "phase": "audit",
+   "records": [
+    "fw9 interrupted: Stopped by SIGINT.",
+    "resnet interrupted: Stopped by SIGINT."
+   ],
+   "finishCalls": {
+    "fw9": 1,
+    "resnet": 1
+   },
+   "exitCalls": [
+    130
+   ],
+   "claims": [],
+   "publications": {
+    "resnet": {
+     "generation": 3,
+     "publishing": null,
+     "marked": 3
+    },
+    "fw9": {
+     "generation": 3,
+     "publishing": null,
+     "marked": 3
+    }
+   },
+   "audits": {
+    "fw9": "absent",
+    "resnet": "absent"
+   },
+   "leftoversAtExit": [],
+   "leftovers": [],
+   "server": {
+    "transactions": 0,
+    "activeAfter": 0,
+    "publishingAfter": 0
+   },
+   "violations": []
+  }
+ ]
+}

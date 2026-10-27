@@ -327,3 +327,43 @@ def test_block_language_compares_primary_subtags_and_preserves_rtl_pool():
     assert block_language("HEPATITIS B", "ar", "en") == "en"
     assert block_language(ENGLISH, "ar", None) is None
     assert block_language(ARABIC, "ar", "en") is None
+
+
+TRADITIONAL = ("每位會員的醫療費用與藥局福利說明。這項計劃的保險給付，應從您的免賠額開始計算，"
+               "網路內的醫師和醫院可以降低費用。請聯絡我們的客服中心了解詳細資料。")
+SIMPLIFIED = ("每位会员的医疗费用与药局福利说明。这项计划的保险给付，应从您的免赔额开始计算，"
+              "网络内的医师和医院可以降低费用。请联络我们的客服中心了解详细资料。")
+
+
+def test_chinese_text_beats_an_english_lang():
+    # The Chinese summary of benefits declares /Lang en-US: the text, not the tag, decides.
+    doc = doc_with([Node(Role.P, page=1, text=TRADITIONAL),
+                    Node(Role.P, page=1, text="Your plan year: January 1 - December 31")])
+    choice = resolve_language(doc)
+    assert (choice.tag, choice.declared, choice.issue) == ("zh-Hant", "en-US", "language-mismatch")
+    assert document_language(doc) == ("zh-Hant", False)
+
+
+def test_simplified_chinese_is_zh_hans_and_undeclared_chinese_is_read_too():
+    assert document_language(doc_with([Node(Role.P, page=1, text=SIMPLIFIED)])) == ("zh-Hans", False)
+    choice = resolve_language(doc_with([Node(Role.P, page=1, text=TRADITIONAL)], lang=None))
+    assert (choice.tag, choice.issue) == ("zh-Hant", None)  # like Hangul: no review item
+
+
+def test_a_chinese_lang_is_kept_and_japanese_text_is_not_called_chinese():
+    assert resolve_language(doc_with([Node(Role.P, page=1, text=TRADITIONAL)], lang="zh-TW")).issue is None
+    japanese = ("医療費の自己負担額は、年間の免責額を超えた分からお支払いいただく必要はありません。"
+                "ご不明な点は、会員サービスまでお問い合わせください。")
+    assert document_language(doc_with([Node(Role.P, page=1, text=japanese)])) == ("ja", False)
+
+
+def test_a_few_foreign_words_do_not_override_the_lang():
+    # Mostly English with one Chinese heading: the English /Lang stands.
+    doc = doc_with([Node(Role.P, page=1, text=ENGLISH), Node(Role.H2, page=1, text="醫療費用")])
+    assert (resolve_language(doc).tag, resolve_language(doc).issue) == ("en-US", None)
+
+
+def test_variant_han_letters_count_toward_the_kana_share():
+    # Three kana in a long Chinese block do not make the block Japanese.
+    text = TRADITIONAL + "あいう"
+    assert document_language(doc_with([Node(Role.P, page=1, text=text)])) == ("zh-Hant", False)

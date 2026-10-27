@@ -11,7 +11,7 @@ from formpdf import make_form_pdf
 from reflow.analyze.forms import plan_forms
 from reflow.convert import convert
 from reflow.extract import Line, PageContent
-from reflow.extract.forms import FF_COMB, Widget
+from reflow.extract.forms import FF_COMB, Detection, Widget
 from reflow.extract.tables import TableData
 from reflow.model import Role, Source
 
@@ -450,3 +450,243 @@ def test_a_number_that_is_part_of_the_text_is_not_a_line_number():
     widget = Widget(1, 0, "text", (484, 100, 576, 112))
     [node] = _plan([widget], [label]).flow
     assert node.text == "Line 4"
+
+
+# -- printed check boxes: the text layer holds a "■" for each box, the widget is the box ----------
+
+
+def _analysed(widgets, lines, tables=()):
+    from reflow.analyze.layout import analyze
+    nodes = analyze([PageContent(1, 612, 792, list(lines), images=[], widgets=widgets)])
+    return [n for top in nodes for n in top.walk()]
+
+
+def _yes_no_boxes(top, first=0):
+    return [Widget(1, first + i, "checkbox", (x, top + 1, x + 9, top + 11), name=f"q{first}")
+            for i, x in enumerate((495, 524))]
+
+
+def test_a_question_printed_before_its_boxes_stays_in_the_text_and_names_them():
+    # "Have you ...? . . . . ■ Yes ■ No": one text run holds the question, its leader dots and
+    # both options. The options label the boxes; the question must not leave with them.
+    question = "1. Have you been diagnosed with ESRD, or any other kidney disease that may require dialysis?"
+    line = _line(f"{question} . . . . . . . . . . . ■ Yes ■ No", (29, 150, 560, 165))
+    nodes = _analysed(_yes_no_boxes(151), [line])
+    [group] = [n for n in nodes if n.role == Role.GROUP]
+    assert group.text == question  # the group's legend, so the question is still on the page
+    assert [c.text for c in group.children] == ["Yes", "No"]
+    assert "label-missing" not in {f.code for n in nodes for f in n.facts}
+
+
+def test_an_option_row_in_a_table_cell_leaves_no_box_glyph_in_the_cell():
+    table = TableData(1, (30, 130, 570, 170), [["Are you an Arizona resident? ■ Yes ■ No"]],
+                      grid=[[(30, 130, 570, 170)]])
+    line = _line("Are you an Arizona resident? ■ Yes ■ No", (40, 140, 254, 155))
+    boxes = [Widget(1, i, "checkbox", (x, 141, x + 9, 151), name="resident")
+             for i, x in enumerate((196, 225))]
+    plan = _plan(boxes, [line], [table])
+    assert "■" not in plan.tables[0].rows[0][0]
+    assert plan.tables[0].rows[0][0].startswith("Are you an Arizona resident?")
+
+
+def test_the_box_of_the_next_option_is_not_part_of_a_checkbox_label():
+    # The text layer reads "A ■" (A, then the box of D) and "M ■ F": each box takes its own word.
+    a = _line("A ■", (77, 164, 102, 179))
+    gender = _line("M ■ F", (209, 539, 241, 554))
+    boxes = [Widget(1, 0, "checkbox", (65, 166, 74, 178), name="plan"),
+             Widget(1, 1, "checkbox", (93, 166, 102, 178), name="plan"),
+             Widget(1, 2, "checkbox", (196, 541, 206, 553), name="gender"),
+             Widget(1, 3, "checkbox", (222, 541, 232, 553), name="gender")]
+    labels = [n.text for n in _plan(boxes, [a, gender]).flow
+              for n in (n.children or [n])]
+    assert all("■" not in t for t in labels if t)
+    assert "M" in labels and "F" in labels
+
+
+@pytest.mark.parametrize("text", [
+    "I agree • I understand that consent is optional",
+    "Authorise □ account access",
+])
+def test_a_marker_inside_the_label_of_a_single_checkbox_keeps_the_whole_label(text):
+    # No other box stands on the line, so the marker is printed text and not a box's place.
+    box = Widget(1, 0, "checkbox", (72, 100, 82, 110), name="consent")
+    nodes = _analysed([box], [_line(text, (86, 99, 340, 112))])
+    [field] = [n for n in nodes if n.role == Role.FIELD]
+    assert field.text == text
+    assert field.attrs["label"] == "printed"
+    # Every printed word is still somewhere in the output.
+    printed = " ".join(n.text for n in nodes if n.text)
+    assert all(word in printed for word in text.split())
+
+
+def _printed_words(text):
+    return re.findall(r"[^\s•◦▪▫●○■□\uf000-\uf8ff]+", text)
+
+
+def _output_words(nodes):
+    """Every word the output holds, as many times as it holds it: texts and accessible names."""
+    return sorted(w for n in nodes for t in (n.text, n.attrs.get("aria")) if t
+                  for w in _printed_words(t))
+
+
+def test_only_the_markers_of_boxes_that_follow_end_a_checkbox_label():
+    # "Agree • more" keeps its bullet; the trailing marker is the next box's.
+    run = _line("I agree • more ■", (86, 99, 200, 112))
+    boxes = [Widget(1, 0, "checkbox", (72, 100, 82, 110), name="consent"),
+             Widget(1, 1, "checkbox", (190, 101, 200, 111), name="consent")]
+    nodes = _analysed(boxes, [run])
+    fields = [n for n in nodes if n.role == Role.FIELD]
+    assert fields[0].text == "I agree • more"
+    assert _output_words(nodes) == sorted(_printed_words(run.text))
+
+
+PER_CHAR = 5.0  # the runs below are 5 pt a character from x=86, so a box can stand on a glyph
+
+
+def _run_with_boxes(text, at, detected=False, first=True):
+    """A run printed right of a box at x=72 (unless not `first`), with a box on each of the
+    characters `at`."""
+    def box(i, x):
+        return Widget(1, i, "checkbox", (x, 100, x + 9, 110), name="" if detected else "q",
+                      detected=Detection("rules", "square") if detected else None)
+    xs = ([72.0] if first else []) + [86 + PER_CHAR * i - 2 for i in at]
+    run = Line(1, (86, 99, 86 + PER_CHAR * len(text), 112), text, 10, False, False,
+               "OCR" if detected else "Helvetica", ocr=detected)
+    return [box(i, x) for i, x in enumerate(xs)], run
+
+
+@pytest.mark.parametrize("text, at, detected, labels", [
+    # The first box's label stops where the next boxes' own labels start.
+    ("Male ■ Female", [5], False, ["Male", "Female"]),
+    ("Yes ■ No ■ N/A", [4, 9], False, ["Yes", "No", "N/A"]),
+    # A marker or box count that does not match the run's parts gives the later boxes no
+    # label of their own, so the first keeps the whole run.
+    ("Yes • see note ■ No", [15], False, None),
+    ("A ■ B • C", [2], False, None),
+    ("□ Yes □ No", [6], False, None),
+    ("A ■ B ■", [2, 6], False, None),
+    ("Yes ■ No       Unsure", [4, 13], False, None),
+    ("Yes □ No       Unsure", [4, 13], True, None),
+    # A scan's labels-first run with a box left of it: each word labels the box after it, and
+    # the box on the left takes none of them a second time.
+    ("A □ B □", [2, 6], True, [None, "A", "B"]),
+])
+def test_every_word_of_a_checkbox_run_is_in_the_output_once(text, at, detected, labels):
+    boxes, run = _run_with_boxes(text, at, detected)
+    nodes = _analysed(boxes, [run])
+    assert _output_words(nodes) == sorted(_printed_words(text))
+    if labels is not None:
+        assert [n.text for n in nodes if n.role == Role.FIELD] == labels
+
+
+def test_a_box_glyph_read_out_of_order_does_not_give_its_label_to_the_next_box():
+    # "Q? [box] Yes [box] No", whose text layer holds both box glyphs before "Yes": "Q? ■",
+    # "■ Yes", "No" (the Medicare supplement application, page 3). The second box ends where
+    # "■ Yes" ends, with no room for "Yes" after it, so "Yes" is still the first box's.
+    question = "Have you used tobacco products in the past 12 months?"
+    lines = [_line(f"{question} ■", (39.5, 628.8, 327.2, 643.2)),
+             _line("■ Yes", (329.9, 628.8, 364.2, 643.2)),
+             _line("No", (367.6, 628.8, 381.6, 643.2))]
+    boxes = [Widget(1, i, "checkbox", (x, 631.5, x + 9.5, 641.2), name="Check Box9", tooltip=question)
+             for i, x in enumerate((317.8, 354.7))]
+    nodes = _analysed(boxes, lines)
+    [group] = [n for n in nodes if n.role == Role.GROUP]
+    assert group.text == question
+    assert [c.text for c in group.children] == ["Yes", "No"]
+    assert _output_words(nodes) == sorted(_printed_words(" ".join(line.text for line in lines)))
+
+
+def test_a_scan_row_that_prints_each_label_before_its_box_is_not_cut_as_a_question():
+    # "Yes □ No □" on a scan: "Yes" is the first box's option, not a question before the boxes.
+    boxes, run = _run_with_boxes("Yes □ No □", [4, 9], detected=True, first=False)
+    nodes = _analysed(boxes, [run])
+    assert [n.text for n in nodes if n.role == Role.FIELD] == ["Yes", "No"]
+    assert _output_words(nodes) == ["No", "Yes"]
+
+
+@pytest.mark.parametrize("text, at, options", [
+    ("Yes ■ No ■", [4, 9], ["Yes", "No"]),
+    ("Male ■ Female ■", [5, 14], ["Male", "Female"]),
+    ("Yes \uf06e No \uf06e", [4, 9], ["Yes", "No"]),  # a symbol font's box character
+    ("Smoker? Yes ■ No ■", [12, 17], ["Yes", "No"]),
+])
+def test_a_native_row_that_prints_each_label_before_its_box_gives_no_box_the_next_ones_label(
+        text, at, options):
+    # An AcroForm row with nothing after its last box prints each label before its box: "Yes"
+    # is the first box's, not a question, so cutting the run there would name the first box "No".
+    boxes, run = _run_with_boxes(text, at, first=False)
+    nodes = _analysed(boxes, [run])
+    fields = {n.attrs["fid"]: n for n in nodes if n.role == Role.FIELD}
+    assert len(fields) == len(options)
+    for box, option in zip(boxes, options):
+        field = fields[f"f1-{box.index}"]
+        # Its own option, or no name and a review flag, but never another box's option.
+        assert field.text in (None, option)
+        assert {field.text, field.attrs.get("aria")} & (set(options) - {option}) == set()
+        assert field.text or "label-missing" in {f.code for f in field.facts}
+    assert _output_words(nodes) == sorted(_printed_words(text))
+
+
+def test_a_run_is_not_cut_when_the_words_after_its_last_box_print_their_own_box_after_them():
+    # "Smoker? Yes ■" then "No ■": "No" is printed before a box of its own, so it is not the
+    # label of the first run's box, and "Yes" is not the option of a question "Smoker?".
+    run = _line("Smoker? Yes ■", (86, 99, 151, 112))
+    no = _line("No ■", (154, 99, 174, 112))
+    boxes = [Widget(1, i, "checkbox", (x, 100, x + 9, 110), name="q") for i, x in enumerate((142, 165))]
+    nodes = _analysed(boxes, [run, no])
+    assert not any(n.role == Role.GROUP and n.text for n in nodes)
+    assert _output_words(nodes) == sorted(_printed_words(f"{run.text} {no.text}"))
+
+
+@pytest.mark.parametrize("text, at, after", [
+    ("Yes ■ No ■", [4, 9], "Date"),
+    ("Male ■ Female ■", [5, 14], "Date of birth"),
+    ("Sex: Male ■ Female ■", [10, 19], "Date of Birth:"),
+    ("Smoker? Yes ■ No ■", [12, 17], "If yes, packs per day:"),
+    ("Married . . . ■ Single . . . ■", [14, 29], "Date"),
+])
+def test_unrelated_words_right_of_a_labels_first_row_do_not_cut_it(text, at, after):
+    # Words printed just right of the last box are not its label when they belong to another
+    # field, and a head that does not read as a question ("Yes", "Sex: Male") is an option.
+    boxes, run = _run_with_boxes(text, at, first=False)
+    x0 = boxes[-1].bbox[2] + 8
+    other = _line(after, (x0, 99, x0 + PER_CHAR * len(after), 112))
+    nodes = _analysed(boxes, [run, other])
+    first = next(n for n in nodes if n.role == Role.FIELD and n.attrs["fid"] == "f1-0")
+    assert first.text is None and "label-missing" in {f.code for f in first.facts}
+    assert not any(n.role == Role.GROUP and n.text for n in nodes)
+    assert _output_words(nodes) == sorted(_printed_words(f"{text} {after}"))
+
+
+@pytest.mark.parametrize("box", ["■", "\uf06e"])
+def test_a_box_that_ends_the_run_belongs_to_the_next_option_whose_label_is_printed_apart(box):
+    # "... last 63 days? . . . ■ Yes ■" then "No" on its own: the run's last box is No's.
+    question = "(d) Have you lost coverage from another policy within the last 63 days?"
+    run = _line(f"{question} . . . . . . {box} Yes {box}", (29, 150, 530, 165))
+    no = _line("No", (545, 150, 560, 165))
+    nodes = _analysed(_yes_no_boxes(151), [run, no])
+    [group] = [n for n in nodes if n.role == Role.GROUP]
+    assert group.text == question
+    assert [c.text for c in group.children] == ["Yes", "No"]
+    assert not any(re.search(r"[■\uf000-\uf8ff]", n.text or "") for n in nodes)
+
+
+@pytest.mark.parametrize("name", ["same", ""])
+def test_options_on_one_row_read_left_to_right_despite_slightly_different_tops(name):
+    boxes = [Widget(1, 0, "checkbox", (495, 152, 504, 162), name=name),
+             Widget(1, 1, "checkbox", (524, 150, 533, 160), name=name)]
+    nodes = _analysed(boxes, [_line("Are you a resident? ■ Yes ■ No", (29, 150, 560, 165))])
+    [group] = [n for n in nodes if n.role == Role.GROUP]
+    assert group.text == "Are you a resident?"
+    assert [c.text for c in group.children] == ["Yes", "No"]
+
+
+def test_an_option_letter_is_not_cut_out_of_a_word_in_its_cell():
+    table = TableData(1, (30, 130, 570, 170), [["Available throughout Arizona Plan: ■ A ■ D \uf0a8"]],
+                      grid=[[(30, 130, 570, 170)]])
+    lines = [_line("A ■", (77, 140, 102, 155)), _line("D", (106, 140, 114, 155))]
+    boxes = [Widget(1, i, "checkbox", (x, 141, x + 9, 151), name="plan")
+             for i, x in enumerate((65, 93))]
+    plan = plan_forms(PageContent(1, 612, 792, lines, images=[], widgets=boxes),
+                      lines, [], [table])
+    assert plan.tables[0].rows[0][0] == "Available throughout Arizona Plan: \uf0a8"

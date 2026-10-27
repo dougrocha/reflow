@@ -1,0 +1,62 @@
+{
+ "root": "/tmp/r5-safety-XdGlEl",
+ "A_before_kill": {
+  "id": "0mvpxw9aq-37c98a38",
+  "state": "running",
+  "stage": "Starting",
+  "pid": 396866,
+  "childPid": 396918
+ },
+ "A_processes_alive_after_group_kill": 0,
+ "B": {
+  "code": 0,
+  "stdout": [
+   "== fw9 (4 at a time)",
+   "ok\t/tmp/r5-safety-XdGlEl/data/fw9\t1 page"
+  ],
+  "stderr": ""
+ },
+ "claims_after_B": [],
+ "publications_after_B": {
+  "fw9": {
+   "generation": 2,
+   "publishedAt": 1793060449675,
+   "publishing": null
+  }
+ },
+ "after_server_start": {
+  "transactionsTaken": 1,
+  "needsTransaction": false,
+  "A": {
+   "id": "0mvpxw9aq-37c98a38",
+   "slug": "fw9",
+   "who": "cli",
+   "state": "interrupted",
+   "stage": "Starting",
+   "done": null,
+   "total": null,
+   "enqueuedAt": 1793060449298,
+   "startedAt": 1793060449374,
+   "finishedAt": 1793060449781,
+   "error": "The build process ended before it finished (the server restarted or the process was stopped).",
+   "pid": 396866,
+   "pidStart": 649513,
+   "runnerPid": null,
+   "runnerStart": null,
+   "childPid": 396918,
+   "childStart": 649520
+  },
+  "active": [],
+  "recent": [
+   "fw9 interrupted cli",
+   "fw9 done cli"
+  ],
+  "fw9Status": "Built just now"
+ },
+ "control_recover": {
+  "state": "interrupted",
+  "error": "The build process ended before it finished (the server restarted or the process was stopped).",
+  "fw9Status": "Built just now"
+ },
+ "cleanup_killed": []
+}
