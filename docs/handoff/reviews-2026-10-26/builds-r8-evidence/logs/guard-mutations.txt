@@ -1,0 +1,13 @@
+baseline:  45 pass  0 fail 
+M1 the stamp is read after the files:  1 fail
+    (fail) a stamped read > readDocument: a publication landing during the read never pairs old files with the new generation
+M2 a refresh while one is in flight:  1 fail
+    (fail) when a page refreshes (Freshness) > a refresh that comes back still behind waits for the next poll, which retries, until it is current
+M3 remembered before every mark was asked for:  1 fail
+    (fail) an expiry is asked for last, and remembered only when every one was asked for: a pass that fails is redone
+M4 the marks are asked for first:  1 fail
+    (fail) an expiry is asked for last, and remembered only when every one was asked for: a pass that fails is redone
+M5 lowest takes the highest:  1 fail
+    (fail) what a page shows against what is published > lowest: a page that read a document twice shows the older of the two reads
+M6 behind is less-than:  1 fail
+    (fail) what a page shows against what is published > behind: only the documents the page rendered, at another generation; 0 and none are the same

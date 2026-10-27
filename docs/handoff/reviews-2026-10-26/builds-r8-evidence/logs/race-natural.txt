@@ -1,0 +1,22 @@
+trial 0: gen 14->17 {"oldOld":15,"newNew":1,"oldGenNewContent":0,"newGenOldContent":0,"other":0}
+trial 1: gen 17->20 {"oldOld":15,"newNew":1,"oldGenNewContent":0,"newGenOldContent":0,"other":0}
+trial 2: gen 20->23 {"oldOld":15,"newNew":1,"oldGenNewContent":0,"newGenOldContent":0,"other":0}
+trial 3: gen 23->26 {"oldOld":15,"newNew":1,"oldGenNewContent":0,"newGenOldContent":0,"other":0}
+trial 4: gen 26->29 {"oldOld":14,"newNew":2,"oldGenNewContent":0,"newGenOldContent":0,"other":0}
+trial 5: gen 29->32 {"oldOld":15,"newNew":1,"oldGenNewContent":0,"newGenOldContent":0,"other":0}
+trial 6: gen 32->35 {"oldOld":15,"newNew":1,"oldGenNewContent":0,"newGenOldContent":0,"other":0}
+trial 7: gen 35->38 {"oldOld":15,"newNew":1,"oldGenNewContent":0,"newGenOldContent":0,"other":0}
+trial 8: gen 38->41 {"oldOld":15,"newNew":1,"oldGenNewContent":0,"newGenOldContent":0,"other":0}
+trial 9: gen 41->44 {"oldOld":15,"newNew":1,"oldGenNewContent":0,"newGenOldContent":0,"other":0}
+trial 10: gen 44->47 {"oldOld":15,"newNew":1,"oldGenNewContent":0,"newGenOldContent":0,"other":0}
+trial 11: gen 47->50 {"oldOld":15,"newNew":1,"oldGenNewContent":0,"newGenOldContent":0,"other":0}
+trial 12: gen 50->53 {"oldOld":16,"newNew":0,"oldGenNewContent":0,"newGenOldContent":0,"other":0}
+trial 13: gen 53->56 {"oldOld":15,"newNew":1,"oldGenNewContent":0,"newGenOldContent":0,"other":0}
+trial 14: gen 56->59 {"oldOld":15,"newNew":1,"oldGenNewContent":0,"newGenOldContent":0,"other":0}
+trial 15: gen 59->62 {"oldOld":15,"newNew":1,"oldGenNewContent":0,"newGenOldContent":0,"other":0}
+trial 16: gen 62->65 {"oldOld":15,"newNew":1,"oldGenNewContent":0,"newGenOldContent":0,"other":0}
+trial 17: gen 65->68 {"oldOld":14,"newNew":2,"oldGenNewContent":0,"newGenOldContent":0,"other":0}
+trial 18: gen 68->71 {"oldOld":15,"newNew":1,"oldGenNewContent":0,"newGenOldContent":0,"other":0}
+trial 19: gen 71->74 {"oldOld":15,"newNew":1,"oldGenNewContent":0,"newGenOldContent":0,"other":0}
+{"trials":20,"loads":320,"oldOld":299,"newNew":21,"oldGenNewContent":0,"newGenOldContent":0,"other":0,"pollMsMedian":18,"pollMsMax":37}
+exit 0
