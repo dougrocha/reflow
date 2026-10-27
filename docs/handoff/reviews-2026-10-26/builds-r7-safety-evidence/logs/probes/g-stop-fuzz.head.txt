@@ -1,0 +1,162 @@
+    0 term SIGTERM before handlers              
+    0 int  SIGINT  before handlers              
+   25 term SIGTERM before handlers              leftover processes
+   25 int  SIGINT  before handlers              
+   50 term SIGTERM before handlers              leftover processes
+   50 int  SIGINT  before handlers              leftover processes
+   75 term SIGTERM before handlers              leftover processes
+   75 int  SIGINT  before handlers              leftover processes
+  100 term 143     PUBLIC_NAMES                 
+  100 int  130     PUBLIC_NAMES                 
+  125 term 143     PUBLIC_NAMES                 
+  125 int  130     PUBLIC_NAMES                 
+  150 term 143     PUBLIC_NAMES                 
+  150 int  130     PUBLIC_NAMES                 
+  175 term 143     PUBLIC_NAMES                 
+  175 int  130     PUBLIC_NAMES                 
+  200 term 143     PUBLIC_NAMES                 
+  200 int  130     PUBLIC_NAMES                 
+  225 term 143     PUBLIC_NAMES                 
+  225 int  130     PUBLIC_NAMES                 
+  250 term 143     PUBLIC_NAMES                 
+  250 int  130     PUBLIC_NAMES                 
+  275 term 143     PUBLIC_NAMES                 
+  275 int  130     PUBLIC_NAMES                 
+  300 term 143     PUBLIC_NAMES                 
+  300 int  130     PUBLIC_NAMES                 
+  325 term 143     PUBLIC_NAMES                 
+  325 int  130     PUBLIC_NAMES                 
+  350 term 143     PUBLIC_NAMES                 
+  350 int  130     PUBLIC_NAMES                 
+  375 term 143     PUBLIC_NAMES                 
+  375 int  130     PUBLIC_NAMES                 
+  400 term 143     PUBLIC_NAMES                 
+  400 int  130     PUBLIC_NAMES                 
+  425 term 143     PUBLIC_NAMES                 
+  425 int  130     PUBLIC_NAMES                 
+  450 term 143     audit removal                
+  450 int  130     audit removal                
+  475 term 143     audit removal                
+  475 int  130     audit removal                
+  500 term 143     audit removal                
+  500 int  130     audit removal                
+  525 term 143     audit removal                
+  525 int  130     audit removal                
+  550 term 143     audit removal                
+  550 int  130     audit removal                
+  575 term 143     audit removal                
+  575 int  130     audit removal                
+  600 term 143     audit removal                
+  600 int  130     audit removal                
+  625 term 143     audit removal                
+  625 int  130     audit removal                
+  650 term 143     audit removal                
+  650 int  130     audit removal                resnet: publication left in progress at exit; resnet: generation 0 != 1 marked
+  675 term 143     audit removal                
+  675 int  130     audit removal                
+  700 term 143     audit removal                
+  700 int  130     audit removal                
+  725 term 143     audit removal                
+  725 int  130     audit removal                
+  750 term 143     audit removal                
+  750 int  130     audit removal                
+  775 term 143     audit removal                
+  775 int  130     audit removal                
+  800 term 143     audit removal                
+  800 int  130     audit removal                
+  825 term 143     audit removal                
+  825 int  130     audit removal                fw9: publication left in progress at exit; fw9: generation 0 != 1 marked
+  850 term 143     audit removal                
+  850 int  130     audit removal                fw9: publication left in progress at exit; fw9: generation 0 != 1 marked
+  875 term 143     audit removal                
+  875 int  130     audit removal                
+  900 term 143     audit removal                
+  900 int  130     audit removal                fw9: publication left in progress at exit; fw9: generation 0 != 1 marked
+  925 term 143     public swap                  
+  925 int  130     public swap                  
+  950 term 143     public swap                  
+  950 int  130     public swap                  
+  975 term 143     public swap                  
+  975 int  130     public swap                  
+ 1000 term 143     public swap                  
+ 1000 int  130     public swap                  
+ 1025 term 143     public swap                  
+ 1025 int  130     public swap                  
+ 1050 term 143     public swap                  
+ 1050 int  130     public swap                  
+ 1075 term 143     public swap                  
+ 1075 int  130     public swap                  
+ 1100 term 143     public swap                  
+ 1100 int  130     public swap                  resnet: publication left in progress at exit; resnet: generation 1 != 2 marked; fw9: publication left in progress at exit; fw9: generation 1 != 2 marked
+ 1125 term 143     public swap                  
+ 1125 int  130     public swap                  
+ 1150 term 143     public swap                  
+ 1150 int  130     public swap                  
+ 1175 term 143     public swap                  
+ 1175 int  130     public swap                  resnet: publication left in progress at exit; resnet: generation 1 != 2 marked; fw9: publication left in progress at exit; fw9: generation 1 != 2 marked
+ 1200 term 143     public swap                  
+ 1200 int  130     public swap                  
+ 1225 term 143     public swap                  
+ 1225 int  130     public swap                  
+ 1250 term 143     public swap                  
+ 1250 int  130     public swap                  
+ 1275 term 143     public swap                  
+ 1275 int  130     public swap                  
+ 1300 term 143     public swap                  
+ 1300 int  130     public swap                  
+ 1325 term 143     public swap                  
+ 1325 int  130     public swap                  
+ 1350 term 143     public swap                  
+ 1350 int  130     public swap                  
+ 1375 term 143     audit                        
+ 1375 int  130     public swap                  
+ 1400 term 143     audit                        
+ 1400 int  130     public swap                  
+ 1425 term 143     audit                        
+ 1425 int  130     audit                        
+ 1450 term 143     audit                        
+ 1450 int  130     audit                        
+ 1475 term 143     audit                        
+ 1475 int  130     audit                        
+ 1500 term 143     audit                        
+ 1500 int  130     audit                        
+ 1525 term 143     audit                        
+ 1525 int  130     audit                        
+ 1550 term 143     audit                        
+ 1550 int  130     audit                        
+ 1575 term 143     audit                        
+ 1575 int  130     audit                        
+ 1600 term 143     audit                        
+ 1600 int  130     audit                        
+ 1625 term 143     audit                        
+ 1625 int  130     audit                        
+ 1650 term 143     audit                        
+ 1650 int  130     audit                        
+ 1675 term 143     audit                        
+ 1675 int  130     audit                        
+ 1700 term 143     audit                        
+ 1700 int  130     audit                        
+ 1725 term 143     audit                        
+ 1725 int  1       audit                        crash or stack trace
+ 1750 term 143     audit                        
+ 1750 int  1       audit                        crash or stack trace
+ 1775 term 143     finalize                     
+ 1775 int  1       finalize                     crash or stack trace
+ 1800 term 143     finalize                     
+ 1800 int  1       finalize                     crash or stack trace
+ 1825 term 0       after exit                   
+ 1825 int  0       after exit                   
+ 1850 term 0       after exit                   
+ 1850 int  0       after exit                   
+ 1875 term 0       after exit                   
+ 1875 int  0       after exit                   
+ 1900 term 0       after exit                   
+ 1900 int  0       after exit                   
+ 1925 term 0       after exit                   
+ 1925 int  0       after exit                   
+ 1950 term 0       after exit                   
+ 1950 int  0       after exit                   
+ 1975 term 0       after exit                   
+ 1975 int  0       after exit                   
+ 2000 term 0       after exit                   
+ 2000 int  0       after exit                   

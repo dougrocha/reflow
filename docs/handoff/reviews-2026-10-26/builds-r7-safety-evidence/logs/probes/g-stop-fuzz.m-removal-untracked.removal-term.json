@@ -1,0 +1,612 @@
+{
+ "head": "/tmp/r7-safety/m-removal-untracked/web",
+ "runs": 31,
+ "byPhase": {
+  "PUBLIC_NAMES": {
+   "runs": 2,
+   "violations": 0,
+   "exits": {
+    "143": 2
+   }
+  },
+  "audit removal": {
+   "runs": 23,
+   "violations": 8,
+   "exits": {
+    "143": 23
+   }
+  },
+  "public swap": {
+   "runs": 6,
+   "violations": 0,
+   "exits": {
+    "143": 6
+   }
+  }
+ },
+ "violating": [
+  {
+   "offset": 440,
+   "sig": "term",
+   "exit": {
+    "code": 143,
+    "signal": null,
+    "ms": 121,
+    "sent": true
+   },
+   "stackTrace": false,
+   "stderrTail": [],
+   "phase": "audit removal",
+   "records": [
+    "fw9 interrupted: Stopped by SIGTERM.",
+    "resnet interrupted: Stopped by SIGTERM."
+   ],
+   "finishCalls": {
+    "fw9": 1,
+    "resnet": 1
+   },
+   "exitCalls": [
+    143
+   ],
+   "claims": [],
+   "publications": {
+    "resnet": {
+     "generation": 0,
+     "publishing": "0mvpyclmz-88c401d7",
+     "marked": 1
+    }
+   },
+   "audits": {
+    "fw9": "present",
+    "resnet": "present"
+   },
+   "leftoversAtExit": [],
+   "leftovers": [],
+   "server": {
+    "transactions": 1,
+    "activeAfter": 0,
+    "publishingAfter": 0
+   },
+   "violations": [
+    "resnet: publication left in progress at exit",
+    "resnet: generation 0 != 1 marked"
+   ],
+   "root": "/tmp/r5-safety-KiERpL"
+  },
+  {
+   "offset": 460,
+   "sig": "term",
+   "exit": {
+    "code": 143,
+    "signal": null,
+    "ms": 115,
+    "sent": true
+   },
+   "stackTrace": false,
+   "stderrTail": [],
+   "phase": "audit removal",
+   "records": [
+    "fw9 interrupted: Stopped by SIGTERM.",
+    "resnet interrupted: Stopped by SIGTERM."
+   ],
+   "finishCalls": {
+    "fw9": 1,
+    "resnet": 1
+   },
+   "exitCalls": [
+    143
+   ],
+   "claims": [],
+   "publications": {
+    "resnet": {
+     "generation": 0,
+     "publishing": "0mvpycmb4-b9c1cb67",
+     "marked": 1
+    }
+   },
+   "audits": {
+    "fw9": "present",
+    "resnet": "present"
+   },
+   "leftoversAtExit": [],
+   "leftovers": [],
+   "server": {
+    "transactions": 1,
+    "activeAfter": 0,
+    "publishingAfter": 0
+   },
+   "violations": [
+    "resnet: publication left in progress at exit",
+    "resnet: generation 0 != 1 marked"
+   ],
+   "root": "/tmp/r5-safety-ZuJXrq"
+  },
+  {
+   "offset": 480,
+   "sig": "term",
+   "exit": {
+    "code": 143,
+    "signal": null,
+    "ms": 114,
+    "sent": true
+   },
+   "stackTrace": false,
+   "stderrTail": [],
+   "phase": "audit removal",
+   "records": [
+    "fw9 interrupted: Stopped by SIGTERM.",
+    "resnet interrupted: Stopped by SIGTERM."
+   ],
+   "finishCalls": {
+    "fw9": 1,
+    "resnet": 1
+   },
+   "exitCalls": [
+    143
+   ],
+   "claims": [],
+   "publications": {
+    "resnet": {
+     "generation": 0,
+     "publishing": "0mvpycmzf-83831d74",
+     "marked": 1
+    }
+   },
+   "audits": {
+    "fw9": "present",
+    "resnet": "present"
+   },
+   "leftoversAtExit": [],
+   "leftovers": [],
+   "server": {
+    "transactions": 1,
+    "activeAfter": 0,
+    "publishingAfter": 0
+   },
+   "violations": [
+    "resnet: publication left in progress at exit",
+    "resnet: generation 0 != 1 marked"
+   ],
+   "root": "/tmp/r5-safety-ctnzbm"
+  },
+  {
+   "offset": 500,
+   "sig": "term",
+   "exit": {
+    "code": 143,
+    "signal": null,
+    "ms": 119,
+    "sent": true
+   },
+   "stackTrace": false,
+   "stderrTail": [],
+   "phase": "audit removal",
+   "records": [
+    "fw9 interrupted: Stopped by SIGTERM.",
+    "resnet interrupted: Stopped by SIGTERM."
+   ],
+   "finishCalls": {
+    "fw9": 1,
+    "resnet": 1
+   },
+   "exitCalls": [
+    143
+   ],
+   "claims": [],
+   "publications": {
+    "resnet": {
+     "generation": 0,
+     "publishing": "0mvpycnob-33888db8",
+     "marked": 1
+    }
+   },
+   "audits": {
+    "fw9": "present",
+    "resnet": "present"
+   },
+   "leftoversAtExit": [],
+   "leftovers": [],
+   "server": {
+    "transactions": 1,
+    "activeAfter": 0,
+    "publishingAfter": 0
+   },
+   "violations": [
+    "resnet: publication left in progress at exit",
+    "resnet: generation 0 != 1 marked"
+   ],
+   "root": "/tmp/r5-safety-Ow1zrr"
+  },
+  {
+   "offset": 520,
+   "sig": "term",
+   "exit": {
+    "code": 143,
+    "signal": null,
+    "ms": 137,
+    "sent": true
+   },
+   "stackTrace": false,
+   "stderrTail": [],
+   "phase": "audit removal",
+   "records": [
+    "fw9 interrupted: Stopped by SIGTERM.",
+    "resnet interrupted: Stopped by SIGTERM."
+   ],
+   "finishCalls": {
+    "fw9": 1,
+    "resnet": 1
+   },
+   "exitCalls": [
+    143
+   ],
+   "claims": [],
+   "publications": {
+    "resnet": {
+     "generation": 0,
+     "publishing": "0mvpycody-05c04f24",
+     "marked": 1
+    }
+   },
+   "audits": {
+    "fw9": "present",
+    "resnet": "absent"
+   },
+   "leftoversAtExit": [
+    "501689 /usr/bin/python3 /tmp/r5-safety-gsrgpz/web/scripts/build-process.py lock"
+   ],
+   "leftovers": [],
+   "server": {
+    "transactions": 1,
+    "activeAfter": 0,
+    "publishingAfter": 0
+   },
+   "violations": [
+    "resnet: publication left in progress at exit",
+    "resnet: generation 0 != 1 marked"
+   ],
+   "root": "/tmp/r5-safety-gsrgpz"
+  },
+  {
+   "offset": 680,
+   "sig": "term",
+   "exit": {
+    "code": 143,
+    "signal": null,
+    "ms": 114,
+    "sent": true
+   },
+   "stackTrace": false,
+   "stderrTail": [],
+   "phase": "audit removal",
+   "records": [
+    "fw9 interrupted: Stopped by SIGTERM.",
+    "resnet interrupted: Stopped by SIGTERM."
+   ],
+   "finishCalls": {
+    "fw9": 1,
+    "resnet": 1
+   },
+   "exitCalls": [
+    143
+   ],
+   "claims": [],
+   "publications": {
+    "resnet": {
+     "generation": 1,
+     "publishing": null,
+     "marked": 1
+    },
+    "fw9": {
+     "generation": 0,
+     "publishing": "0mvpycuo2-c810c85c",
+     "marked": 1
+    }
+   },
+   "audits": {
+    "fw9": "present",
+    "resnet": "absent"
+   },
+   "leftoversAtExit": [],
+   "leftovers": [],
+   "server": {
+    "transactions": 1,
+    "activeAfter": 0,
+    "publishingAfter": 0
+   },
+   "violations": [
+    "fw9: publication left in progress at exit",
+    "fw9: generation 0 != 1 marked"
+   ],
+   "root": "/tmp/r5-safety-Nbdv0v"
+  },
+  {
+   "offset": 700,
+   "sig": "term",
+   "exit": {
+    "code": 143,
+    "signal": null,
+    "ms": 115,
+    "sent": true
+   },
+   "stackTrace": false,
+   "stderrTail": [],
+   "phase": "audit removal",
+   "records": [
+    "fw9 interrupted: Stopped by SIGTERM.",
+    "resnet interrupted: Stopped by SIGTERM."
+   ],
+   "finishCalls": {
+    "fw9": 1,
+    "resnet": 1
+   },
+   "exitCalls": [
+    143
+   ],
+   "claims": [],
+   "publications": {
+    "resnet": {
+     "generation": 1,
+     "publishing": null,
+     "marked": 1
+    },
+    "fw9": {
+     "generation": 0,
+     "publishing": "0mvpycvig-b401cf92",
+     "marked": 1
+    }
+   },
+   "audits": {
+    "fw9": "present",
+    "resnet": "absent"
+   },
+   "leftoversAtExit": [],
+   "leftovers": [],
+   "server": {
+    "transactions": 1,
+    "activeAfter": 0,
+    "publishingAfter": 0
+   },
+   "violations": [
+    "fw9: publication left in progress at exit",
+    "fw9: generation 0 != 1 marked"
+   ],
+   "root": "/tmp/r5-safety-zP0OHq"
+  },
+  {
+   "offset": 720,
+   "sig": "term",
+   "exit": {
+    "code": 143,
+    "signal": null,
+    "ms": 115,
+    "sent": true
+   },
+   "stackTrace": false,
+   "stderrTail": [],
+   "phase": "audit removal",
+   "records": [
+    "fw9 interrupted: Stopped by SIGTERM.",
+    "resnet interrupted: Stopped by SIGTERM."
+   ],
+   "finishCalls": {
+    "fw9": 1,
+    "resnet": 1
+   },
+   "exitCalls": [
+    143
+   ],
+   "claims": [],
+   "publications": {
+    "resnet": {
+     "generation": 1,
+     "publishing": null,
+     "marked": 1
+    },
+    "fw9": {
+     "generation": 0,
+     "publishing": "0mvpycwdj-19fa9fc3",
+     "marked": 1
+    }
+   },
+   "audits": {
+    "fw9": "present",
+    "resnet": "absent"
+   },
+   "leftoversAtExit": [],
+   "leftovers": [],
+   "server": {
+    "transactions": 1,
+    "activeAfter": 0,
+    "publishingAfter": 0
+   },
+   "violations": [
+    "fw9: publication left in progress at exit",
+    "fw9: generation 0 != 1 marked"
+   ],
+   "root": "/tmp/r5-safety-J8ha2t"
+  }
+ ],
+ "sample": [
+  {
+   "offset": 400,
+   "sig": "term",
+   "exit": {
+    "code": 143,
+    "signal": null,
+    "ms": 150,
+    "sent": true
+   },
+   "stackTrace": false,
+   "stderrTail": [],
+   "phase": "PUBLIC_NAMES",
+   "records": [
+    "fw9 interrupted: Stopped by SIGTERM.",
+    "resnet interrupted: Stopped by SIGTERM."
+   ],
+   "finishCalls": {
+    "fw9": 1,
+    "resnet": 1
+   },
+   "exitCalls": [
+    143
+   ],
+   "claims": [],
+   "publications": {},
+   "audits": {
+    "fw9": "present",
+    "resnet": "present"
+   },
+   "leftoversAtExit": [],
+   "leftovers": [],
+   "server": {
+    "transactions": 0,
+    "activeAfter": 0,
+    "publishingAfter": 0
+   },
+   "violations": []
+  },
+  {
+   "offset": 580,
+   "sig": "term",
+   "exit": {
+    "code": 143,
+    "signal": null,
+    "ms": 162,
+    "sent": true
+   },
+   "stackTrace": false,
+   "stderrTail": [],
+   "phase": "audit removal",
+   "records": [
+    "fw9 interrupted: Stopped by SIGTERM.",
+    "resnet interrupted: Stopped by SIGTERM."
+   ],
+   "finishCalls": {
+    "fw9": 1,
+    "resnet": 1
+   },
+   "exitCalls": [
+    143
+   ],
+   "claims": [],
+   "publications": {
+    "resnet": {
+     "generation": 1,
+     "publishing": null,
+     "marked": 1
+    }
+   },
+   "audits": {
+    "fw9": "present",
+    "resnet": "absent"
+   },
+   "leftoversAtExit": [],
+   "leftovers": [],
+   "server": {
+    "transactions": 0,
+    "activeAfter": 0,
+    "publishingAfter": 0
+   },
+   "violations": []
+  },
+  {
+   "offset": 760,
+   "sig": "term",
+   "exit": {
+    "code": 143,
+    "signal": null,
+    "ms": 125,
+    "sent": true
+   },
+   "stackTrace": false,
+   "stderrTail": [],
+   "phase": "audit removal",
+   "records": [
+    "fw9 interrupted: Stopped by SIGTERM.",
+    "resnet interrupted: Stopped by SIGTERM."
+   ],
+   "finishCalls": {
+    "fw9": 1,
+    "resnet": 1
+   },
+   "exitCalls": [
+    143
+   ],
+   "claims": [],
+   "publications": {
+    "resnet": {
+     "generation": 1,
+     "publishing": null,
+     "marked": 1
+    },
+    "fw9": {
+     "generation": 1,
+     "publishing": null,
+     "marked": 1
+    }
+   },
+   "audits": {
+    "fw9": "absent",
+    "resnet": "absent"
+   },
+   "leftoversAtExit": [],
+   "leftovers": [],
+   "server": {
+    "transactions": 0,
+    "activeAfter": 0,
+    "publishingAfter": 0
+   },
+   "violations": []
+  },
+  {
+   "offset": 940,
+   "sig": "term",
+   "exit": {
+    "code": 143,
+    "signal": null,
+    "ms": 144,
+    "sent": true
+   },
+   "stackTrace": false,
+   "stderrTail": [],
+   "phase": "public swap",
+   "records": [
+    "fw9 interrupted: Stopped by SIGTERM.",
+    "resnet interrupted: Stopped by SIGTERM."
+   ],
+   "finishCalls": {
+    "fw9": 1,
+    "resnet": 1
+   },
+   "exitCalls": [
+    143
+   ],
+   "claims": [],
+   "publications": {
+    "resnet": {
+     "generation": 1,
+     "publishing": null,
+     "marked": 1
+    },
+    "fw9": {
+     "generation": 1,
+     "publishing": null,
+     "marked": 1
+    }
+   },
+   "audits": {
+    "fw9": "absent",
+    "resnet": "absent"
+   },
+   "leftoversAtExit": [],
+   "leftovers": [],
+   "server": {
+    "transactions": 0,
+    "activeAfter": 0,
+    "publishingAfter": 0
+   },
+   "violations": []
+  }
+ ]
+}

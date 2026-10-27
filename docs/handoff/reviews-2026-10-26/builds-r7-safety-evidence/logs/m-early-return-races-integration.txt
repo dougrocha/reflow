@@ -1,0 +1,38 @@
+bun test v1.4.3 (c6da4a4d3)
+
+src/lib/builds/races.test.ts:
+302 |   expect(next.created).toBe(true);
+303 |   await s.finish(next.job.id, "done");
+304 |   expect(await readdir(join(dir, "claims"))).toEqual([]);
+305 |   expect((await s.publications()).fw9?.publishing ?? null).toBeNull();
+306 |   expect(await s.get(job.id)).toMatchObject({ state: "running" });
+307 |   expect(await s.needsTransaction(1)).toBe(true);
+                                            ^
+error: expect(received).toBe(expected)
+
+Expected: true
+Received: false
+
+      at <anonymous> (/tmp/r7-safety/m-early-return/web/src/lib/builds/races.test.ts:307:39)
+(fail) a dead job whose claim a finished takeover removed is still settled when a server starts [83.11ms]
+
+src/lib/builds/process.integration.test.ts:
+501 |   const dispatch = store.dispatch.bind(store);
+502 |   store.dispatch = (...args) => { transactions++; return dispatch(...args); };
+503 |   const runner = new Runner(store, { concurrency: 1, spawn: () => { throw new Error("no page jobs here"); } });
+504 |   await runner.start();
+505 |   await runner.stop();
+506 |   expect(transactions).toBe(1);
+                             ^
+error: expect(received).toBe(expected)
+
+Expected: 1
+Received: 0
+
+      at <anonymous> (/tmp/r7-safety/m-early-return/web/src/lib/builds/process.integration.test.ts:506:24)
+(fail) a server that starts after a dead command-line build and a later successful one settles the dead one [452.62ms]
+
+ 31 pass
+ 2 fail
+ 149 expect() calls
+Ran 33 tests across 2 files. [36.75s]

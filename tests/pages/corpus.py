@@ -7,9 +7,9 @@ in the main checkout, shared by every worktree.
 
 Quick mode (`pytest -m pages --quick`, or REFLOW_PAGE_CHECKS_QUICK=1) converts only the pages the
 selected tests need, with QUICK_CONTEXT pages either side plus a spread of pages for the font
-statistics, cut from a copy of each document longer than QUICK_FULL_PAGES. Whole-document heuristics (running headers, the title, chunking) see that
-excerpt instead of the whole document, so quick results are for iterating: run the full suite
-before merging.
+statistics, cut from a copy of each document longer than QUICK_FULL_PAGES. Whole-document
+heuristics (running headers, the title, chunking) see that excerpt instead of the whole document.
+Use quick mode on branches; run the full suite once on main after merging.
 """
 
 from __future__ import annotations
@@ -119,6 +119,17 @@ DOCUMENTS = {
     "docaccess-assessment-appeal": "samples/docaccess/03-assessment-appeal-application.pdf",
     "practitioner-data-form": "samples/azblue/practitioner-data-form.pdf",
     "provider-guide-05-admin": "samples/azblue/provider-guide-05-admin.pdf",
+    # More of samples/azblue/site (gitignored, like the three az-* forms above).
+    "az-medsup-application": "samples/azblue/site/medsup-application.pdf",
+    "az-tsmc-hsa-mandarin": "samples/azblue/site/tsmc-hsa-mandarin-2024.pdf",
+    "az-medsup-outline": "samples/azblue/site/medsup-outline-coverage.pdf",
+    "az-aca-guide-es": "samples/azblue/site/aca-shoppers-guide-es.pdf",
+    "az-tucson-employee-booklet": "samples/azblue/site/tucson-employee-booklet.pdf",
+    "az-remittance-advice-scan": "samples/azblue/site/remittance-advice-medical.pdf",
+    "az-tucson-member-guide": "samples/azblue/site/tucson-member-guide.pdf",
+    "az-ma-formulary-es": "samples/azblue/site/ma-formulary-es.pdf",
+    "az-bluedental-manual": "samples/azblue/site/bluedental-provider-manual.pdf",
+    "az-advance-directive-bilingual": "samples/azblue/site/advance-directive-notice-bilingual.pdf",
 }
 
 

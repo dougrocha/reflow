@@ -1,0 +1,206 @@
+{
+ "head": "/tmp/r7-safety/head/web",
+ "results": [
+  {
+   "case": "H1 PUBLIC_NAMES python fails, no stop",
+   "exit": {
+    "code": 1,
+    "signal": null,
+    "msAfterStop": 132
+   },
+   "stderr": [
+    "                                                ^",
+    "error: could not read PUBLIC_NAMES from reflow.output",
+    "Bun v1.4.3 (Linux x64)"
+   ],
+   "records": [
+    "fw9 queued",
+    "resnet queued"
+   ],
+   "finishCalls": {
+    "resnet": 0,
+    "fw9": 0
+   },
+   "exitCalls": [],
+   "claims": [
+    "fw9.json",
+    "resnet.json"
+   ],
+   "converterStarted": false,
+   "leftovers": [],
+   "serverAfter": {
+    "transactions": 1,
+    "active": 0,
+    "records": [
+     "fw9 interrupted",
+     "resnet interrupted"
+    ]
+   }
+  },
+  {
+   "case": "H2 a sample is missing, no stop",
+   "exit": {
+    "code": 1,
+    "signal": null,
+    "msAfterStop": 72
+   },
+   "stderr": [
+    "   errno: -2,",
+    "    code: \"ENOENT\"",
+    "Bun v1.4.3 (Linux x64)"
+   ],
+   "records": [
+    "fw9 queued",
+    "resnet queued"
+   ],
+   "finishCalls": {
+    "resnet": 0,
+    "fw9": 0
+   },
+   "exitCalls": [],
+   "claims": [
+    "fw9.json",
+    "resnet.json"
+   ],
+   "converterStarted": false,
+   "leftovers": [],
+   "serverAfter": {
+    "transactions": 1,
+    "active": 0,
+    "records": [
+     "fw9 interrupted",
+     "resnet interrupted"
+    ]
+   }
+  },
+  {
+   "case": "H3 the audit-removal publication fails, no stop",
+   "exit": {
+    "code": 1,
+    "signal": null,
+    "msAfterStop": 159
+   },
+   "stderr": [
+    "   errno: -21,",
+    "    code: \"EISDIR\"",
+    "Bun v1.4.3 (Linux x64)"
+   ],
+   "records": [
+    "fw9 queued",
+    "resnet queued"
+   ],
+   "finishCalls": {
+    "resnet": 0,
+    "fw9": 0
+   },
+   "exitCalls": [],
+   "claims": [
+    "fw9.json",
+    "resnet.json"
+   ],
+   "converterStarted": false,
+   "leftovers": [],
+   "serverAfter": {
+    "transactions": 1,
+    "active": 0,
+    "records": [
+     "fw9 interrupted",
+     "resnet interrupted"
+    ]
+   }
+  },
+  {
+   "case": "I1 SIGTERM while a TERM-resistant PUBLIC_NAMES worker runs",
+   "exit": {
+    "code": 143,
+    "signal": null,
+    "msAfterStop": 5190
+   },
+   "stderr": [],
+   "records": [
+    "fw9 interrupted: Stopped by SIGTERM.",
+    "resnet interrupted: Stopped by SIGTERM."
+   ],
+   "finishCalls": {
+    "fw9": 1,
+    "resnet": 1
+   },
+   "exitCalls": [
+    143
+   ],
+   "claims": [],
+   "converterStarted": false,
+   "leftovers": [],
+   "serverAfter": {
+    "transactions": 0,
+    "active": 0,
+    "records": [
+     "fw9 interrupted",
+     "resnet interrupted"
+    ]
+   }
+  },
+  {
+   "case": "I2 Ctrl-C then SIGTERM 30 ms later, during PUBLIC_NAMES",
+   "exit": {
+    "code": 130,
+    "signal": null,
+    "msAfterStop": 144
+   },
+   "stderr": [],
+   "records": [
+    "fw9 interrupted: Stopped by SIGINT.",
+    "resnet interrupted: Stopped by SIGINT."
+   ],
+   "finishCalls": {
+    "fw9": 1,
+    "resnet": 1
+   },
+   "exitCalls": [
+    130
+   ],
+   "claims": [],
+   "converterStarted": false,
+   "leftovers": [],
+   "serverAfter": {
+    "transactions": 0,
+    "active": 0,
+    "records": [
+     "fw9 interrupted",
+     "resnet interrupted"
+    ]
+   }
+  },
+  {
+   "case": "I3 SIGTERM then Ctrl-C 1 s later, while the stop waits for a TERM-resistant worker",
+   "exit": {
+    "code": 143,
+    "signal": null,
+    "msAfterStop": 5156
+   },
+   "stderr": [],
+   "records": [
+    "fw9 interrupted: Stopped by SIGTERM.",
+    "resnet interrupted: Stopped by SIGTERM."
+   ],
+   "finishCalls": {
+    "fw9": 1,
+    "resnet": 1
+   },
+   "exitCalls": [
+    143
+   ],
+   "claims": [],
+   "converterStarted": false,
+   "leftovers": [],
+   "serverAfter": {
+    "transactions": 0,
+    "active": 0,
+    "records": [
+     "fw9 interrupted",
+     "resnet interrupted"
+    ]
+   }
+  }
+ ]
+}

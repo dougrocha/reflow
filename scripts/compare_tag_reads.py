@@ -29,7 +29,7 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-SAMPLE_DIRS = [REPO / "samples", Path("/home/doug/dev/work/reflow/samples")]
+SAMPLE_DIRS = [REPO / "samples", Path("/home/doug/dev/reflow/samples")]
 
 
 def sample_pdfs() -> list[Path]:

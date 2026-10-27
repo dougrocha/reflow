@@ -1,0 +1,49 @@
+{
+  "doc": "az-medsup-application",
+  "page": 13,
+  "description": "Confidential information release form: record choices and recipient fields in ruled cells.",
+  "assertions": [
+    {
+      "min_recall": 97.5
+    },
+    {
+      "no_text": [
+        "■",
+        "�"
+      ]
+    },
+    {
+      "contains_in_order": [
+        "Tell Us What Records We Can Share:",
+        "Tell Us Whose Records We Can Share:",
+        "Tell Us Who Can Get the Records:",
+        "Tell Us When to Stop Sharing Your Information:"
+      ]
+    },
+    {
+      "field_labels": {
+        "Company Name": 1,
+        "City": 1
+      }
+    },
+    {
+      "table": {
+        "rows": 3,
+        "cols": 4,
+        "cells": [
+          "Name",
+          "Company Name",
+          "Address",
+          "City"
+        ]
+      }
+    },
+    {
+      "xfail": "The State / ZIP Code caption is cut by estimated character positions into State ZI and P Code, so neither field has its printed name.",
+      "field_labels": {
+        "State": 1,
+        "ZIP Code": 1
+      }
+    }
+  ]
+}

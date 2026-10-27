@@ -1,4 +1,4 @@
-# Handoff: the state of main (2026-10-22)
+# Handoff: resume work
 
 reflow converts PDFs into accessible HTML. The Python CLI is in `src/reflow`, and the Next.js
 app that shows the converted documents is in `web/`. [SPEC.md](../../SPEC.md) is the product
@@ -7,42 +7,21 @@ commands and options. This file is for the next person working on the code: wher
 stand, how to run the checks, and where things live. The daily notes are in
 `checkpoint-YYYY-MM-DD.md` beside this file.
 
-## Status
+## Current status
 
-Main is `b3bd327`.
+Start with [checkpoint-2026-10-26.md](checkpoint-2026-10-26.md). The checkout is now `/home/doug/dev/reflow`. Viewer, scan follow-ups, Ollama, and azblue are approved and merged locally. Builds backend recovery is approved at `5c2505b`; its later UI/cache fixes were interrupted by a Claude rate limit and include uncommitted changes. Resume from [the r8 interruption record](recovery-2026-10-26/builds-r8-interrupted.md). It is the only unmerged branch. Combined main checks and the final push are pending; the owner's dev server stays stopped.
 
-- Fast suite: 1370 passed, 1 skipped.
-- Full page checks: 628 passed, 43 xfailed, 0 failed, over 84 pages of 28 documents. The
-  per-document figures are in [docs/corpus-scorecard.md](../corpus-scorecard.md), generated
-  from the full run's cached conversions of the current code.
-- `mise run verify-parallel` passes (about 30 s).
-
-Tracking issue #72 (phase next). Waves 1 and 2 are done except U11, which is #47. In wave 3,
-U40 (layout split) and U41 (parallel per-page analysis) are done, and U42 (these docs) is on
-`docs/issue-72-u42`. U14 (device `auto`, remote alt text) is on hold and not scheduled.
-
-Open issues:
-
-- **#47, speed.** The tag read is under its 20 s budget (13.7 s). p17 at `-j 8` takes 17.3 s.
-  Still open: serial extraction (20 s against a 15 s target) and `-j 8` scaling (3.86x against
-  a 4.8x target). The measurements are in `docs/perf/issue-47/`.
-- **#76, opt-in AI assist.** Steps 1 (labels), 2 (heading, label, or value) and 3 (fields on
-  scanned forms) are merged. All three run on local Ollama by default (`gemma4:e4b`). Still
-  open: the W-4 worksheet captions, and an evaluation on a real paper scan.
-
-The smaller open items are in [TODO.md](../../TODO.md). The known defects that page checks
-track are the 43 xfails: `.venv/bin/python tests/pages/report.py -v` lists them with their
-reasons.
+Issues #79 and #72 remain open. #47 and #76 are closed. Older checkpoints describe their stated commits and paths. Temporary reports from before the move are gone; [the recovery record](recovery-2026-10-26/README.md) records what survived.
 
 ## Rules for working here
 
 [AGENTS.md](../../AGENTS.md) is the full list. The ones that bite:
 
 - Commit with conventional commit messages, with no co-author line.
-- In a worktree, use the main checkout's venv: `/home/doug/dev/work/reflow/.venv/bin/python`.
+- In a worktree, use the main checkout's venv: `/home/doug/dev/reflow/.venv/bin/python`.
 - Several agents run tests on this machine at once. Stop only the PIDs you started, never a
   pattern (`pkill -f pytest`).
-- Never use port 3000. It is the owner's unrelated app.
+- Port 3000 is the owner's reflow dev server. It is currently stopped. Start it only when requested.
 - The product never calls `claude -p` or Claude Code. The assist runs on Ollama, or on the
   Anthropic API with the user's own key.
 
