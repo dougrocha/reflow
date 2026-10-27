@@ -1,5 +1,5 @@
 import { CircleDashed, Download } from "lucide-react";
-import { ConvertNow } from "@/components/builds/rebuild-button";
+import { ConvertNow } from "@/components/builds/controls";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button-variants";
 
