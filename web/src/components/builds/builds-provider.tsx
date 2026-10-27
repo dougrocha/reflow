@@ -8,11 +8,11 @@ import { announcements, Freshness, lowest, type BuildsData, type Generations } f
 // content tree, and the page is the same static page whether builds are on or off. After hydration
 // it asks the server once whether builds are on (GET /api/builds/enabled). Off, that is all it does:
 // no context, no polling, no live region. On, it polls GET /api/builds (every second while
-// something is queued or running or the page is behind, every 5 s otherwise, not at all while the
-// tab is hidden), offers rebuild, cancel and retry, and refreshes the page while a document it shows
-// was read at another publication than the published one (Freshness, in @/lib/builds/view). Its
-// live region, named "Build status", says when a build changes state, not on every tick; the viewer
-// has a status region of its own.
+// something is queued or running or the page has just fallen behind, every 5 s otherwise, not at
+// all while the tab is hidden), offers rebuild, cancel and retry, and refreshes the page while a
+// document it shows was read at another publication than the published one (Freshness, in
+// @/lib/builds/view). Its live region, named "Build status", says when a build changes state, not
+// on every tick; the viewer has a status region of its own.
 
 const FAST_MS = 1000;
 const IDLE_MS = 5000;
@@ -174,7 +174,7 @@ export function BuildsProvider({ children }: { children: ReactNode }) {
       controller?.abort();
       controller = new AbortController();
       if (!document.hidden) await poll(controller.signal);
-      if (!stopped) timer = setTimeout(tick, active.current > 0 || fresh.behind ? FAST_MS : IDLE_MS);
+      if (!stopped) timer = setTimeout(tick, active.current > 0 || fresh.hurry ? FAST_MS : IDLE_MS);
     };
     wake.current = () => void tick();
     const onVisible = () => {
