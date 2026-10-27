@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import type { ComponentType } from "react";
-import { useBuilds } from "./builds-provider";
+import { useBuilds } from "./context";
 
 // The build controls the document pages show. Pages import them from here: their code (buttons,
 // icons, status) is fetched only once the page has learnt that builds are on, so with builds off a

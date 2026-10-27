@@ -8,7 +8,7 @@ import { Section } from "@/components/app/section";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { BuildProgress } from "./build-status";
-import { useBuilds } from "./builds-provider";
+import { useBuilds } from "./context";
 import type { JobRecord } from "@/lib/builds/record";
 import { formatAgo, formatDuration, progressOf, queuePosition } from "@/lib/builds/view";
 

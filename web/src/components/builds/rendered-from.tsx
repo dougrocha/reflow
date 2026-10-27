@@ -1,6 +1,6 @@
 import type { Stamp } from "@/lib/docs-data";
 import { lowest } from "@/lib/builds/view";
-import { RenderedGenerations } from "./builds-provider";
+import { RenderedGenerations } from "./context";
 
 /**
  * Tells the page's build tracking which publication of each document the page was rendered from:

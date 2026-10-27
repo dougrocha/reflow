@@ -1,7 +1,7 @@
 "use client";
 
 import { CircleAlert, CircleCheck, CircleDashed, CircleSlash, Hourglass, LoaderCircle } from "lucide-react";
-import { useBuilds } from "./builds-provider";
+import { useBuilds } from "./context";
 import { statusView } from "@/lib/builds/view";
 import { cn } from "@/lib/utils";
 
