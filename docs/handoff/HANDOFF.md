@@ -9,7 +9,7 @@ stand, how to run the checks, and where things live. The daily notes are in
 
 ## Current status
 
-Start with [checkpoint-2026-10-26.md](checkpoint-2026-10-26.md). The checkout is now `/home/doug/dev/reflow`. Viewer, scan follow-ups, Ollama, and azblue are approved and merged locally. Builds is committed and under independent Claude process-safety and UI/cache reviews. It is the only unmerged branch. Combined main checks and the final push are pending; the owner's dev server stays stopped.
+Start with [checkpoint-2026-10-26.md](checkpoint-2026-10-26.md). The checkout is now `/home/doug/dev/reflow`. Viewer, scan follow-ups, Ollama, and azblue are approved and merged locally. Builds backend recovery is approved at `5c2505b`; its later UI/cache fixes were interrupted by a Claude rate limit and include uncommitted changes. Resume from [the r8 interruption record](recovery-2026-10-26/builds-r8-interrupted.md). It is the only unmerged branch. Combined main checks and the final push are pending; the owner's dev server stays stopped.
 
 Issues #79 and #72 remain open. #47 and #76 are closed. Older checkpoints describe their stated commits and paths. Temporary reports from before the move are gone; [the recovery record](recovery-2026-10-26/README.md) records what survived.
 
