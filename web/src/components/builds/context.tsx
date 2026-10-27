@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useId } from "react";
+import { createContext, useContext, useEffect, useId, useSyncExternalStore } from "react";
 import type { BuildsData, Generations } from "@/lib/builds/view";
 
 // What the pages read of the build tracking (BuildsProvider, in builds-provider.tsx, provides it).
@@ -8,6 +8,11 @@ import type { BuildsData, Generations } from "@/lib/builds/view";
 // provider's only importer. Next merges the client manifests of the root layout and of the pages in
 // root route groups, such as (site)/page, so a module the layout shares with the home page would be
 // loaded on every page with the home page's chunks.
+//
+// The builds reach components through a store, not as a context value. The provider's context
+// value never changes: a changed one makes React render again every Suspense boundary below the root
+// that has not hydrated yet, and one still streaming (the viewer's) is then rendered on the client
+// beside the server's copy, which stays in the document until React reveals it.
 
 export type Builds = {
   data: BuildsData | null;
@@ -25,13 +30,35 @@ export type Builds = {
   clearFocusJob: () => void;
 };
 
-export const BuildsContext = createContext<Builds | null>(null);
+/** The builds of a page, null while they are off; BuildsProvider sets them. */
+export class BuildsStore {
+  private value: Builds | null = null;
+  private readonly listeners = new Set<() => void>();
+  get = (): Builds | null => this.value;
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+  set(value: Builds | null): void {
+    if (value === this.value) return;
+    this.value = value;
+    for (const listener of this.listeners) listener();
+  }
+}
+
+const off = () => null;
+
+export const BuildsContext = createContext(new BuildsStore());
 /** Records (or, with null, forgets) the generations one RenderedGenerations element shows. */
 export const RenderedContext = createContext<(id: string, generations: Generations | null) => void>(() => {});
 
-/** The builds of this page, or null when builds are off. */
+/** The builds of this page, or null when builds are off (and while hydrating: the server rendered
+ *  the page with them off). */
 export function useBuilds(): Builds | null {
-  return useContext(BuildsContext);
+  const store = useContext(BuildsContext);
+  return useSyncExternalStore(store.subscribe, store.get, off);
 }
 
 /** Rendered by RenderedFrom with the publication generation each document's data on the page was

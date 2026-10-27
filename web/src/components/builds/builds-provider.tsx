@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { announcements, Freshness, lowest, type BuildsData, type Generations } from "@/lib/builds/view";
-import { BuildsContext, RenderedContext, type Builds } from "./context";
+import { BuildsContext, BuildsStore, RenderedContext, type Builds } from "./context";
 
 // Build tracking for every page (docs/builds.md). The root layout renders this around its one
 // content tree, and the page is the same static page whether builds are on or off. After hydration
@@ -41,6 +41,7 @@ export function BuildsProvider({ children }: { children: ReactNode }) {
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const [focusJob, setFocusJob] = useState<string | null>(null);
+  const [store] = useState(() => new BuildsStore());
   const seen = useRef(new Map<string, string>());
   const first = useRef(true);
   const active = useRef(0);
@@ -191,10 +192,11 @@ export function BuildsProvider({ children }: { children: ReactNode }) {
     cancel: (id) => run(id, () => post(`/api/builds/${id}/cancel`), "same"),
     retry: (id) => run(id, () => post(`/api/builds/${id}/retry`), "result"),
   } : null, [on, data, now, error, pending, focusJob, run]);
+  useEffect(() => store.set(value), [store, value]);
 
   return (
     <RenderedContext.Provider value={record}>
-      <BuildsContext.Provider value={value}>
+      <BuildsContext.Provider value={store}>
         {children}
         {on ? (
           <div role="status" aria-live="polite" aria-atomic="true" aria-label="Build status" className="sr-only">
