@@ -268,7 +268,7 @@ async function main(): Promise<void> {
   // 1 -----------------------------------------------------------------------------------------
   await scenario(1, "Alt+Shift+A focuses the box; a question gives an answer with a verified quote", async () => {
     await openViewer(page);
-    check((await page.locator(STATUS).count()) === 1, "exactly one polite status region");
+    check((await page.locator(STATUS).count()) === 1, "the viewer has exactly one polite status region of its own");
     check((await page.locator("button[aria-keyshortcuts='Alt+Shift+A']").count()) >= 1, "the Ask button is present (askReady)");
     await openAsk(page);
     check(await activeIs(page, "form[aria-label^='Ask a question'] input"), "the box has focus after Alt+Shift+A");
