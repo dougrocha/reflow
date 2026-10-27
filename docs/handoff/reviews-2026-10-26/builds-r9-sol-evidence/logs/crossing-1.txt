@@ -1,0 +1,14 @@
+PASS  the page is current before the first build
+PASS  the regeneration's read of the manifest reached the gate
+{"t":1020,"step":"read held","trigger":"0","publishedA":3,"filesA":"2/1"}
+PASS  the poll reports the second publication
+{"t":2073,"step":"read released after the second publication","publishedB":6,"filesB":"3/2"}
+{"t":3378,"step":"plain loads, plain polls","loads":["3:2/1","3:2/1","3:2/1","3:2/1"]}
+{"t":3592,"step":"a new tab","shown":"2/1","wanted":"3/2"}
+{"t":8779,"step":"the tab after the wait","healedMs":5184,"shown":"3/2","refreshes":6,"answers":["HIT {\"fw9\":3} x 4","STALE {\"fw9\":3} x 1","HIT {\"fw9\":6} x 1"],"polls":["published 6 x 6"],"reloads":0}
+{"t":8779,"step":"timeline of the tab (ms from its load)","polls":["34","1040","2055","3070 ?behind=fw9:3","4084 ?behind=fw9:3","5108 ?behind=fw9:3"],"refreshes":["53 HIT {\"fw9\":3}","1048 HIT {\"fw9\":3}","2064 HIT {\"fw9\":3}","3077 HIT {\"fw9\":3}","4092 STALE {\"fw9\":3}","5115 HIT {\"fw9\":6}"]}
+PASS  the tab shows the second publication by itself
+PASS  without a full page load, every refresh answered 200
+PASS  then no more refreshes (0 in 6 s)
+PASS  a plain load now carries the second generation (6, 3/2)
+all passed

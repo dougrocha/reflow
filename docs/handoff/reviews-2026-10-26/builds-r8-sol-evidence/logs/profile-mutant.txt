@@ -1,0 +1,32 @@
+bun test v1.4.3 (c6da4a4d3)
+
+r8/profile-guard.test.ts:
+15 |     process.env.REFLOW_DATA_ROOT = dir;
+16 |     await mkdir(join(dir, '.builds'));
+17 |     await writeFile(join(dir, '.builds/publications.json'), JSON.stringify({ fw9: { generation: 1, publishedAt: 1, publishing: null } }));
+18 |     setBuildsForTests(undefined);
+19 |     expect(await getBuilds().invalidatePublished()).toEqual({ fw9: 1 });
+20 |     expect(calls).toEqual([['doc:fw9', 'max']]);
+                       ^
+error: expect(received).toEqual(expected)
+
+  [
+    [
+      "doc:fw9",
+-     "max",
++     {
++       "expire": 0,
++     },
+    ],
+  ]
+
+- Expected  - 1
++ Received  + 3
+
+      at <anonymous> (/tmp/reflow-r8-sol/builds/web/r8/profile-guard.test.ts:20:19)
+(fail) the real production callback marks the document stale using max [1.28ms]
+
+ 0 pass
+ 1 fail
+ 2 expect() calls
+Ran 1 test across 1 file. [33.00ms]

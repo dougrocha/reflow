@@ -1,0 +1,21 @@
+{"t":4256,"trial":0,"job":"done","publishedAtDone":78,"finalGeneration":78,"loadsBeforeNew":1,"msToFirstNew":34,"old":"6/25","now":"7/26"}
+PASS  trial 0: the poll that reported done also reported the final generation
+PASS  trial 0: the final generation arrived (34 ms after done, 1 old loads before it) and stayed
+PASS  trial 0: every load's content is the content published at its generation
+{"t":8675,"trial":1,"job":"done","publishedAtDone":81,"finalGeneration":81,"loadsBeforeNew":1,"msToFirstNew":32,"old":"7/26","now":"8/27"}
+PASS  trial 1: the poll that reported done also reported the final generation
+PASS  trial 1: the final generation arrived (32 ms after done, 1 old loads before it) and stayed
+PASS  trial 1: every load's content is the content published at its generation
+{"t":13076,"trial":2,"job":"done","publishedAtDone":84,"finalGeneration":84,"loadsBeforeNew":1,"msToFirstNew":32,"old":"8/27","now":"9/28"}
+PASS  trial 2: the poll that reported done also reported the final generation
+PASS  trial 2: the final generation arrived (32 ms after done, 1 old loads before it) and stayed
+PASS  trial 2: every load's content is the content published at its generation
+{"t":17456,"trial":3,"job":"done","publishedAtDone":87,"finalGeneration":87,"loadsBeforeNew":1,"msToFirstNew":33,"old":"9/28","now":"10/29"}
+PASS  trial 3: the poll that reported done also reported the final generation
+PASS  trial 3: the final generation arrived (33 ms after done, 1 old loads before it) and stayed
+PASS  trial 3: every load's content is the content published at its generation
+{"t":21832,"trial":4,"job":"done","publishedAtDone":90,"finalGeneration":90,"loadsBeforeNew":1,"msToFirstNew":33,"old":"10/29","now":"11/30"}
+PASS  trial 4: the poll that reported done also reported the final generation
+PASS  trial 4: the final generation arrived (33 ms after done, 1 old loads before it) and stayed
+PASS  trial 4: every load's content is the content published at its generation
+all passed

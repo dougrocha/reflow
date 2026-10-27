@@ -1,0 +1,15 @@
+== builds
+▲ Next.js 16.4.3 (webpack)
+✓ Running next.config.ts took 18ms
+- Cache Components enabled
+- Partial Prefetching enabled
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 6.9s
+  Running TypeScript ...
+scripts/ask-e2e.ts(305,1): error TS1185: Merge conflict marker encountered.
+scripts/ask-e2e.ts(309,1): error TS1185: Merge conflict marker encountered.
+scripts/ask-e2e.ts(312,1): error TS1185: Merge conflict marker encountered.
+scripts/ask-e2e.ts(315,1): error TS1185: Merge conflict marker encountered.
+Failed to type check.
+

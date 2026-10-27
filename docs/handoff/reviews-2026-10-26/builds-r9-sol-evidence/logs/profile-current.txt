@@ -1,0 +1,9 @@
+bun test v1.4.3 (c6da4a4d3)
+
+src/lib/builds/system.test.ts:
+(pass) the production callback marks a document's reads stale with the max profile, never { expire: 0 } [1.36ms]
+
+ 1 pass
+ 0 fail
+ 2 expect() calls
+Ran 1 test across 1 file. [11.00ms]

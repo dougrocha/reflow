@@ -1,0 +1,11 @@
+bun test v1.4.3 (c6da4a4d3)
+
+reviewer/startup-isolation.test.ts:
+(pass) Ollama startup failure does not prevent build runner startup [65.36ms]
+(pass) build runner startup failure is contained after Ollama has begun [20.50ms]
+(pass) builds off still starts Ollama independently [20.82ms]
+
+ 3 pass
+ 0 fail
+ 9 expect() calls
+Ran 3 tests across 1 file. [121.00ms]
