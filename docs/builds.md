@@ -151,11 +151,12 @@ run after a restart even if nobody opens the page.
 
 ## API
 
-All under `/api/builds`, JSON, `Cache-Control: no-store`.
+All under `/api/builds`, JSON, `Cache-Control: no-store`. Every route but `enabled` is behind the gate.
 
 | route | |
 | --- | --- |
-| `GET /api/builds` | `{ concurrency, active: Job[], recent: Job[], built: { [slug]: epoch ms \| null }, published: { [slug]: generation } }`. `active` is running jobs, then queued jobs in order; `recent` is the 20 newest finished. `built` is the modification time of `public/docs/<slug>/manifest.json`, for display. `published` is what this server has expired (see [After a build](#after-a-build)). |
+| `GET /api/builds/enabled` | `{ enabled: boolean }`, **200 whether builds are on or off**: the one request a page makes with builds off (see [The gate](#the-gate)). It reads only the gate: no store, job, runner or process. |
+| `GET /api/builds` | `{ concurrency, active: Job[], recent: Job[], built: { [slug]: epoch ms \| null }, published: { [slug]: generation } }`. `active` is running jobs, then queued jobs in order; `recent` is the 20 newest finished. `built` is the modification time of `public/docs/<slug>/manifest.json`, for display. `published` is each document's publication generation now, from `publications.json` (see [After a build](#after-a-build)). |
 | `POST /api/builds` `{slug}` | 202 `{job, created: true}`; 200 `{job, created: false}` when the slug is already queued or running |
 | `POST /api/builds/<id>/cancel` | 200 `{job}`; 404 unknown job; 409 already finished |
 | `POST /api/builds/<id>/retry` | 202/200 as above; 404; 409 when the job is not failed, interrupted or cancelled |
@@ -164,7 +165,8 @@ Errors are `{error: "<sentence>"}`.
 
 ### Polling, not SSE
 
-The page polls `GET /api/builds`: every second while a job is queued or running, every 5 s
+With builds on, the page polls `GET /api/builds`: every second while a job is queued or running
+(or for the first ten polls the page is behind, see [After a build](#after-a-build)), every 5 s
 otherwise, and not at all while the tab is hidden. Reasons: a build started by the CLI is a
 file the server only learns about by reading the directory, so a stream would be a poll
 inside the server anyway; a poll needs no connection cleanup, no `maxDuration`, nothing a proxy can
@@ -178,7 +180,7 @@ progress anyway.
 (never at build time: `next build` runs with `NODE_ENV=production`, and `REFLOW_BUILDS` is set
 when the server starts).
 
-- Off: every `/api/builds` route answers an empty **404**, `/builds` is a real **404** (see below), `instrumentation.ts` does not start the runner, and no button, status or link is rendered.
+- Off: every `/api/builds` route except `/api/builds/enabled` answers an empty **404**, `/builds` is a real **404** (see below), `instrumentation.ts` does not start the runner, and no button, status or link is rendered. `/api/builds/enabled` answers 200 `{"enabled": false}`.
 - On: the Rebuild button, the status cell and the Builds page exist.
 - Every request: `Sec-Fetch-Site`, when present, must be `same-origin` (a `GET` typed into the address
   bar sends `none`, which is allowed for `GET` only); `Origin`, when present, must have the host of
@@ -201,18 +203,29 @@ the matcher is only those three one-segment paths plus `/builds`, so the publish
 (`/docs/<slug>/<file>`) never pass through it. A malformed percent-encoding (`/docs/%E0%A4%A`),
 which used to be a 500, is a 404 too.
 
-On the pages the gate is one small island in the root layout (`BuildsSwitch`, in a `Suspense`): it
-calls `connection()`, so the check happens per request, outside the prerendered shell. The page's
-content is one tree, rendered once, the same whether builds are on or off: the root layout wraps it
-in a client `BuildsProvider` that does nothing (no context, no requests, no live region) until the
-island, when builds are on, renders an `EnableBuilds` element that turns it on. Off, the island is
-empty and the HTML is the static page with nothing of the builds in it. The build controls read the
-provider and render nothing without it.
+On the pages the gate is read by the browser, not by the page. The pages read nothing per request
+for the builds, so the route table of `next build` is main's (`/`, `/about`, `/review` and the
+`/docs/<slug>` pages it lists are `○`; `/view/<slug>` and `/inspect/<slug>` are `◐`, as on main), plus
+the builds routes and the proxy, and each page has the `Cache-Control` it has on main (for example
+`s-maxage=31536000` for `/about`, `s-maxage=900, stale-while-revalidate=31535100` for the list and the
+document pages, and `private, no-store` for the viewer and inspector). One production build serves
+builds on or off: the flag is read when the server runs. The root layout wraps the one content tree in a client `BuildsProvider`. After
+hydration it asks `GET /api/builds/enabled` once. Off, that is all it ever does: no context, no
+polling, no live region, and the build controls render nothing. On, it turns on: the controls
+appear and the page starts polling. Before hydration, and until that answer, there are no build
+controls.
+
+What builds off costs, in the static page: the provider's client code (about 8 KB raw, 3.4 KB gzip,
+in the root layout's chunk on every page), each document page's `RenderedFrom` element (a client
+reference and a `{slug: generation}` map in the flight data, a few dozen bytes; see
+[After a build](#after-a-build)), and the one probe request per page load. Measured against main
+(`builds-r8-evidence/logs/static-check.txt` and `js-bytes.txt`): +0.7% to +1.8% gzip on the HTML of
+`/`, `/about` and `/docs/<slug>`, and 9 to 14 KB raw (3.4 to 5.5 KB gzip) more client JavaScript per
+page. Not zero bytes, and nothing per request on the server.
 
 ## After a build
 
-The cached readers in `src/lib/docs-data.ts` (`"use cache"`) are tagged `doc:<slug>`. What a page
-shows changes when a build **publishes**, not when it finishes: the public swap of
+What a page shows changes when a build **publishes**, not when it finishes: the public swap of
 `public/docs/<slug>` is one publication, the source audit (`audit.json`, shown on the document page)
 another, and removing the old audit before a conversion a third. `build-docs.ts` runs each of them
 through `BuildStore.publish`, which marks the document as publishing in `publications.json`, does the
@@ -221,35 +234,84 @@ done, failed, cancelled or interrupted. A write that throws still counts (it may
 If the script dies halfway, recovery adds the generation once the job's processes are gone. The
 audit is written atomically, like the swap.
 
-`GET /api/builds` expires: for each document whose generation differs from what this server has
-expired, it calls `revalidateTag("doc:<slug>", { expire: 0 })`, then records that generation as
-acknowledged, once per document however many builds published in between, and answers with the
-acknowledged map as `published`. A first publication still being written (generation 0) is not
-expired yet. It needs a request (`revalidateTag` does), so it happens in the poll. One expiry pass
-runs at a time; polls that arrive while one waits share it. The acknowledged map lives in the server
-process's memory (`src/lib/builds/acknowledged.ts`): each server has a cache of its own, and two
-servers on one data root each expire every publication once.
+**Stamped reads.** `src/lib/docs-data.ts` has two reads, `readDocument(slug)` (page count, labels,
+image widths and digest, review items, source audit) and `readPage(slug, page)` (one page's layout
+sidecar and trace). Each is one `"use cache"` entry tagged `doc:<slug>`, and each reads the
+document's generation from `publications.json` **before** its files, inside that entry, and returns
+it with them. Because a publication writes first and bumps after, a read's generation is never newer
+than its files: content from publication N or later carries N or less. The generation and the content
+are stored, marked stale and served together, and neither read calls another cached read, so no old entry
+is reused under a newer stamp. Every page that shows a document renders `RenderedFrom` with the reads
+it used. That sends `{slug: generation}`, the lowest when a page read a document twice (the
+inspector reads the document and one page), into the page's own content, so the static HTML, a
+regenerated page and an RSC refresh each carry the generation of the data they were rendered from.
+A page that shows no document (`/about`, `/builds`) has none.
 
-A page refreshes (`router.refresh()`) only when `published` changes, so its refresh always renders
-after the expiry it is about, including the publication that a build makes before its audit, and
-one made by a build cancelled or interrupted later. The starting point is what this server had
-expired **before the page's content was looked up**: `src/proxy.ts` reads it when the request
-arrives and hands it to the island in a request header (a page cannot choose it); comparing to a
-value read later could take an expiry the content predates as one it had seen. So a page that is
-already current does not refresh on its first poll, and nothing moves focus. After a refresh, focus
-stays where it was, unless the focused element was removed (the notice's Build button), and then it
-goes to `main`.
+**The poll.** `GET /api/builds` answers `published`: each document's generation now (generation 0, a
+first publication still being written, is left out). It also marks the cached reads of every
+document whose generation changed since this server last asked as stale
+(`revalidateTag("doc:<slug>", "max")`, once per document however many builds published in between).
+In a route handler Next applies the mark only after the handler has returned, and drops it if the
+handler throws, so the poll asks last, after reading the jobs, and remembers what it asked for only
+once every mark was asked for. What it remembers lives in the server process's memory: each server
+has a cache of its own, and two servers on one data root each mark every publication. `published` is
+not a claim about this server's cache; the answer may reach a page before the mark is applied.
 
-The provider sits in the root layout and lasts across client navigations. A navigation can show a
-page from the router's client cache (a prefetch, or back and forward) fetched before a publication
-seen since; after arriving, the page refreshes once when its path was last shown at other
-publications. Viewer and inspector keys include the document version, so their manifest and chunk
+**Why stale, not expired.** (`logs/` below is `docs/handoff/reviews-2026-10-26/builds-r8-evidence/logs/`.)
+`{ expire: 0 }` makes the next request for the data a blocking cache
+miss, and an RSC request for a prerendered page (what `router.refresh()` sends) that meets a miss is
+answered **404 with an empty body**. The router then loads the whole page again, and the reader loses
+focus, scroll and whatever they had open. With the `"max"` profile, the one Next recommends, the next
+request is answered from the stale entry while Next reads it again. The stale entry carries its old
+generation, so the page knows it is behind and asks again at its next poll. The profile is the only
+difference between the two runs in `logs/expire-control.txt` and `logs/reload-control.txt` (one tree,
+built twice): with `{ expire: 0 }` the open tab's first refresh was a 404 and the page loaded again
+(3 of 3 runs; focus on `body`, the page's state gone). With `"max"` it made three refreshes, all
+200 (the first two stale, the third the new generation), no reload, and focus stayed on the same link
+(3 of 3 runs). No unit test can see the profile (the test doubles replace `revalidateTag`); only a
+production build does.
+
+**The page.** The provider compares the generations the page rendered with `published`
+(`Freshness`, `src/lib/builds/view.ts`). While one differs the page is behind, and it refreshes
+(`router.refresh()`), but only once per poll answer, and once after arriving at another path by a
+client navigation, and never while a refresh is in flight. A refresh that comes back still behind
+(the mark had not been applied yet, or the stale entry was served while the new one is read) waits
+for the next poll answer, which tries again. So a page heals once the new data has been read,
+whenever that is, and it cannot loop. While behind it polls every second for its first ten polls,
+then every 5 s. An open tab made three refreshes in each scenario of `logs/browser-checks.txt` (four
+on Back, which makes two requests as it arrives). From the publication it was current after 2.1 s when it was
+already polling at the quick pace, and after 5.2 to 6.7 s when a build nobody was watching had to be
+noticed by the idle poll first (up to 5 s) and then took about 2 s of refreshes. Plain loads of a page after the poll got the new generation on
+the second load, 120 to 170 ms later, for the list, the review page, the document page, the viewer and
+the inspector (`logs/convergence.txt`). A page that is current makes no refresh on
+mount, on polls, or on a navigation to it, and nothing moves focus. After a refresh, focus stays
+where it was, unless the focused element was removed (the notice's Build button), and then it goes
+to `main`.
+
+This covers, with one rule: a page loaded while the mark was pending (it shows its old generation),
+a new tab served the build-time page of a document that was not converted then (generation 0), a
+publication by a build that was later cancelled or interrupted, the audit's own publication, and a
+page shown from the router's client cache (Back, Forward, a prefetch), which refreshes once after
+arriving when it is behind. A navigation to a page that is current, or that shows no document, makes
+no refresh. Viewer and inspector keys include the document version, so their manifest and chunk
 state resets after a rebuild. Poll requests are aborted on unmount. A failed initial poll shows its
 error and that it retries.
 
+**What this guarantees, and what it does not.** A page never carries a generation newer than its
+content, because the stamp and the files are one cache entry: content older than a page's generation
+cannot be served. Old content is served, with its old generation, until the server has been told (the
+next poll: up to 5 s for a build nobody was watching) and until the stale entry has been read again.
+That second window was short on the fixture (`logs/race-natural.txt`: 299 of 320 loads made within
+60 ms of the poll were still the old page, every one with its old generation, and none paired a
+generation with older content). After a build queued from the page reported done (and the same poll
+already reported the final generation), the first one or two loads, at most 111 ms, were still the old
+page with its old generation, then every load was the final one (`logs/after-done.txt`, 5 builds).
+The window grows with the cost of reading a document. An open tab replaces the old page at its next
+refresh; a page loaded in the window is behind, and refreshes the same way.
+
 **A restart does not clear the cache.** Next keeps prerendered and regenerated pages on disk; only
-its tag state is in memory. A restarted server has acknowledged nothing, so its first poll expires
-every published document, and a page it served before that refreshes once on its first poll.
+its tag state is in memory. A restarted server has asked for nothing, so its first poll marks every
+published document stale, and a page it served from before that is behind and refreshes.
 
 ## Files of a document built after the server started
 
@@ -282,11 +344,14 @@ reads the file from `public/` on every request:
 - **Not converted** notice: a "Convert now" button in place of the command.
 - **/builds**: the queue (running, then queued, with Cancel) and recent jobs (with Retry), live.
 - **Accessibility**: every button has a name that includes the document; progress is a native
-  `<progress>` with `aria-label`, `aria-valuetext` and visible text ("12 of 52 pages"); one
-  `role="status"` `aria-live="polite"` region per page says "resnet: queued", "resnet: building",
-  "resnet: built", "resnet: failed", "resnet: cancelled", only when a job's state changes, never per
-  tick; a button that is busy stays focusable (`aria-disabled`), and after Cancel or Retry
-  focus moves to the affected row.
+  `<progress>` with `aria-label`, `aria-valuetext` and visible text ("12 of 52 pages"); a
+  `role="status"` `aria-live="polite"` region named "Build status" says "resnet: queued", "resnet:
+  building", "resnet: built", "resnet: failed", "resnet: cancelled", only when a job's state changes,
+  never per tick. It is not the page's only polite region: the viewer has its own, unnamed, for its
+  announcements, so `/view/<slug>` has two with builds on. `scripts/ask-e2e.ts` reads and counts the
+  viewer's own (the region beside its Document view toolbar), and fails if the page has any other
+  polite region without a name. A button that is busy
+  stays focusable (`aria-disabled`), and after Cancel or Retry focus moves to the affected row.
 
 ## Operator notes
 
@@ -313,16 +378,57 @@ Limits worth knowing:
   jobs are limited; the per-slug claim is the only thing that links the two.
 - A page that was open when a build published is refreshed by the poll (`router.refresh()`), but only
   while that page's poll runs: a hidden tab updates when it is shown again.
-- With builds off, nothing expires the cached reads: they follow the default cache life (regenerated
-  in the background by a request more than 15 minutes after the read), across restarts.
+- With builds off, nothing marks the cached reads stale: they follow the default cache life
+  (regenerated in the background by a request more than 15 minutes after the read), across restarts.
 - A page shown from the client cache (Back, Forward, a prefetched link) shows what was cached until
   its refresh arrives: a document page left while a build published showed its old 9 items on Back,
   then 8 within the next three seconds, once the refresh came back.
-- The baseline needs the proxy to run in the process that renders the page, as it does under
-  `next start`. Where it runs elsewhere, the header carries an empty map, and every page refreshes
-  once on its first poll instead of not at all.
+- The pages are static with builds on too, with the same `Cache-Control` as on main (see
+  [The gate](#the-gate)). Behind a shared HTTP cache, that cache keeps serving the HTML it holds after
+  a publication: each page then refreshes from its client once its poll shows it behind, through the
+  RSC request, which a shared cache may hold as well. Builds are meant for a server that nothing
+  caches in front of.
+- A mark that Next never applies (its cache handler failed) leaves the pages that read the
+  document behind until its next publication; they keep retrying every 5 s.
+- A page behind its document refreshes about three times before it is current (the first two come
+  back from the stale entry). Each refresh is one cached RSC request of the page (30 KB for a
+  document page on the fixture).
+- The converter swaps its own DATA_ROOT folder (the sidecars and traces `readPage` reads) just
+  before the public swap's publication. A stop between the two leaves those reads unmarked until the
+  next publication of that document (noted in the r5 safety review; unchanged).
+
+## Verification of the r8 changes
+
+Run on production builds (`next build --webpack`, `next start`) of exports of the branch, with the
+fixture converter (`builds-r8-evidence/harness/fixture-reflow.py`) standing in for `reflow`, so a
+publication changes what the page shows and says which one it was. The scripts are in
+`builds-r8-evidence/harness/` and their logs in `builds-r8-evidence/logs/`;
+`docs/handoff/reviews-2026-10-26/builds-r8-implementation.md` lists each with its result and what was
+not done.
+
+- Unit tests (`bun test src`), typecheck, lint.
+- Guard mutations in a scratch copy (`harness/mutate.sh`, `logs/guard-mutations.txt`): the stamp read
+  after the files, a refresh while one is in flight, a mark remembered before every one was asked for,
+  the marks asked for first, `lowest` taking the highest, `behind` as less-than. The named test failed
+  for each (6 of 6). The profile of `revalidateTag` has no unit guard; `logs/expire-control.txt` and
+  `logs/reload-control.txt` are its check.
+- Static pages and gate (`static-check.sh`, `js-bytes.sh`, `gate-browser.ts`, `hydration-check.ts`):
+  main, builds off and builds on, one build, three servers.
+- The Ask browser harness (`scripts/ask-e2e.ts`) with builds off and on.
+- A page loaded while a poll is held after marking (`race-fifo.ts`), natural timing (`race-natural.ts`),
+  every page that shows a document after a publication (`convergence.ts`), the pages right after a
+  page-queued build reports done (`after-done.ts`), and browser runs
+  (`browser-checks.ts`) of the same window, a new tab on a document that was not converted at build
+  time, an audit-only and a cancelled publication, Back, a current page, and two servers on one data
+  root. Each browser run also asserts that the tab never loaded the page again and that every refresh
+  answered 200.
 
 ## Verification of the October 26 fixes
+
+These describe `5c2505b` and earlier. The r8 changes replaced the acknowledgement, the proxy's
+baseline header and the per-request island: the route classification (`◐`), the 84 bytes of the
+island, and the two guard rows that name them (a poll acknowledging after it expires, and the
+proxy's baseline) no longer apply.
 
 Checks: `cd web && bun test src` (379 pass, 0 fail), `bun run typecheck`, `bun run lint`, `bun run
 build` (every page `◐`, partial prerender; the API routes `ƒ`); Python `pytest -o pythonpath=src`
