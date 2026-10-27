@@ -1,14 +1,13 @@
 import { join } from "node:path";
 import { SAMPLE_DOCS } from "../../docs";
-import { serverAcknowledged } from "./acknowledged";
 import { buildsEnabled } from "./gate";
 import { buildsDir, dataRoot } from "./paths";
 import { BuildStore } from "./store";
 import { nodeSpawnBuild, Runner } from "./runner";
 
 // The server's one set of build objects, made from the environment on first use and kept on
-// globalThis: the route handlers, the layouts and instrumentation.ts are bundled separately (and
-// dev reloads modules), and each would otherwise start a runner of its own.
+// globalThis: the route handlers and instrumentation.ts are bundled separately (and dev reloads
+// modules), and each would otherwise start a runner of its own.
 
 export type Builds = {
   store: BuildStore;
@@ -17,13 +16,13 @@ export type Builds = {
   docsRoot: string;
   /** The documents a build can be started for. */
   slugs: () => string[];
-  /** Expire this server's cached reads (`doc:<slug>`) of every document published since it last
-   *  looked, once per document however many publications there were. Needs a request (see
-   *  docs/builds.md). Returns slug -> the publication generation this server has expired, every
-   *  one of them before the answer. */
+  /** Ask for this server's cached reads (`doc:<slug>`) of every document published since it last
+   *  asked to be expired, once per document however many publications there were. Needs a request,
+   *  and Next applies the expiry only after that request's handler has returned (and not at all if
+   *  it throws), so call it last. Returns what each document has published (its generation, when
+   *  above 0): not a claim about this server's cache. A page knows what it shows from the
+   *  generation rendered with its data (docs/builds.md, After a build). */
   invalidatePublished: () => Promise<Record<string, number>>;
-  /** The generations this server has expired so far: what a page it renders now is built from. */
-  acknowledged: () => Record<string, number>;
 };
 
 const KEY = Symbol.for("reflow.builds");
@@ -39,12 +38,14 @@ async function revalidateDoc(slug: string): Promise<void> {
   revalidateTag(`doc:${slug}`, { expire: 0 });
 }
 
-/** The objects around a store. `acked` is what this process has expired (acknowledged.ts); the
- *  server's own map unless a test gives another, as for a second server over the same data root. */
+/** The objects around a store. `revalidate` asks for one document's cached reads to be expired
+ *  (in Next, queued until the request's handler returns). Each Builds keeps what it has asked for in
+ *  its own memory, as each server process has a cache of its own. */
 export function makeBuilds(opts: Pick<Builds, "store" | "runner" | "docsRoot" | "slugs"> & {
-  revalidate: (slug: string) => Promise<void>; acked?: Map<string, number>;
+  revalidate: (slug: string) => Promise<void>;
 }): Builds {
-  const acked = opts.acked ?? new Map<string, number>();
+  /** slug -> the generation whose expiry this server has asked for. */
+  const asked = new Map<string, number>();
   let passes: Promise<unknown> = Promise.resolve();
   let waiting: Promise<Record<string, number>> | undefined;
   // One pass at a time. Callers that arrive while a pass waits share it: it reads publications.json
@@ -53,19 +54,19 @@ export function makeBuilds(opts: Pick<Builds, "store" | "runner" | "docsRoot" | 
     const current = new Map(Object.entries(await opts.store.publications())
       // Generation 0 is a first publication still being written: nothing to expire yet.
       .flatMap(([slug, p]) => p.generation > 0 ? [[slug, p.generation] as const] : []));
-    for (const slug of new Set([...acked.keys(), ...current.keys()])) {
+    const changed = [...new Set([...asked.keys(), ...current.keys()])].filter((slug) => asked.get(slug) !== current.get(slug));
+    for (const slug of changed) await opts.revalidate(slug);
+    // Remembered only once every expiry was asked for: a pass that throws remembers none, so the
+    // next poll asks again.
+    for (const slug of changed) {
       const generation = current.get(slug);
-      if (acked.get(slug) === generation) continue;
-      // Expire first, then acknowledge: a page that is told of this generation renders after it.
-      await opts.revalidate(slug);
-      if (generation === undefined) acked.delete(slug);
-      else acked.set(slug, generation);
+      if (generation === undefined) asked.delete(slug);
+      else asked.set(slug, generation);
     }
-    return Object.fromEntries(acked);
+    return Object.fromEntries(current);
   };
   return {
     store: opts.store, runner: opts.runner, docsRoot: opts.docsRoot, slugs: opts.slugs,
-    acknowledged: () => Object.fromEntries(acked),
     invalidatePublished: () => {
       if (waiting) return waiting;
       const next = passes.then(() => {
@@ -90,7 +91,7 @@ export function getBuilds(): Builds {
     });
     holder[KEY] = makeBuilds({
       store, runner, docsRoot: join(process.cwd(), "public", "docs"),
-      slugs: () => SAMPLE_DOCS.map((d) => d.slug), revalidate: revalidateDoc, acked: serverAcknowledged(),
+      slugs: () => SAMPLE_DOCS.map((d) => d.slug), revalidate: revalidateDoc,
     });
   }
   return holder[KEY];

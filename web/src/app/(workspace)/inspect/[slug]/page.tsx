@@ -1,5 +1,4 @@
 import { Suspense } from "react";
-import { cacheTag } from "next/cache";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import type { ReviewBar } from "@/lib/inspect";
@@ -7,37 +6,15 @@ import { InspectorWorkspace } from "@/components/inspector/Workspace";
 import { WorkspaceHeader } from "@/components/app/workspace-header";
 import { WorkspaceSkeleton } from "@/components/app/workspace-skeleton";
 import { NotConvertedNotice } from "@/components/app/not-converted";
+import { RenderedFrom } from "@/components/builds/rendered-from";
 import { SAMPLE_DOCS, docBase, pdfHref } from "@/docs";
 import { pageImageSet } from "@/reflow/core";
-import { docTag, pageCount, pageImages, pageSidecar, pageTrace, printedLabels, reviewItems } from "@/lib/docs-data";
+import { readDocument, readPage } from "@/lib/docs-data";
 import { inspectUrl, issueType, orderedItems, reviewNodeIds, viewerUrl } from "@/lib/review";
 import { pageText, parsePage } from "@/lib/pages";
 
 export function generateStaticParams() {
   return SAMPLE_DOCS.map((d) => ({ slug: d.slug }));
-}
-
-// Every node on one page that has a box, from the page's layout sidecar
-// (.reflow/<slug>/layout/NNNN.json, a few KB). The nodes are what reflow decided: the role, which
-// engine made it, its confidence, its attributes and its facts. The trace
-// (.reflow/<slug>/trace/NNNN.json, written by the heuristic engine) holds the page's lines, why
-// each was dropped, and the reading-order split; it is null for output without one.
-async function pageLayout(slug: string, page: number) {
-  "use cache";
-  cacheTag(docTag(slug));
-  const [sidecar, trace, pages] = await Promise.all([
-    pageSidecar(slug, page),
-    pageTrace(slug, page),
-    pageCount(slug),
-  ]);
-  if (!sidecar || !pages) return null;
-  return {
-    pageCount: pages,
-    width: sidecar.width,
-    height: sidecar.height,
-    nodes: sidecar.nodes,
-    trace,
-  };
 }
 
 function firstParam(value: string | string[] | undefined): string | undefined {
@@ -71,9 +48,11 @@ async function Inspector({
   const doc = SAMPLE_DOCS.find((d) => d.slug === slug);
   if (!doc) notFound();
 
-  if (!(await pageCount(slug))) {
+  const data = await readDocument(slug);
+  if (!data.pages) {
     return (
       <>
+        <RenderedFrom reads={[data]} />
         <WorkspaceHeader slug={slug} title={doc.title} current="inspect" viewHref={viewerUrl({ slug })} inspectHref={inspectUrl({ slug })} />
         <main id="main" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto p-4 focus:outline-none sm:p-8">
           <div className="mx-auto max-w-2xl">
@@ -88,15 +67,20 @@ async function Inspector({
   // The review walk: the same order as the dashboard. ?item= selects one item; without ?page=,
   // the item's page is shown.
   const itemId = firstParam(query.item);
-  const ordered = orderedItems((await reviewItems(slug)) ?? []);
+  const ordered = orderedItems(data.review ?? []);
   const selectedItem = ordered.find((i) => reviewNodeIds(i).includes(itemId ?? "")) ?? null;
-  const requested = Math.min((await pageCount(slug)) ?? 1, Math.max(1, parsePage(firstParam(query.page)) ?? selectedItem?.page ?? 1));
+  const pageCount = data.pages;
+  const requested = Math.min(pageCount, Math.max(1, parsePage(firstParam(query.page)) ?? selectedItem?.page ?? 1));
 
-  const layout = await pageLayout(slug, requested).catch(() => null);
+  // Every node on the page that has a box, from its layout sidecar (.reflow/<slug>/layout/NNNN.json,
+  // a few KB): what reflow decided, the role, which engine made it, its confidence, its attributes
+  // and its facts. The trace (.reflow/<slug>/trace/NNNN.json, written by the heuristic engine) holds
+  // the page's lines, why each was dropped, and the reading-order split; null for output without one.
+  const pageData = await readPage(slug, requested);
+  const layout = pageData.sidecar;
   if (!layout) notFound();
-  const images = await pageImages(slug);
-  const labels = await printedLabels(slug);
-  const labelOf = (page: number) => labels[page - 1] ?? null;
+  const images = data.images;
+  const labelOf = (n: number) => data.labels[n - 1] ?? null;
 
   const hrefOf = (i: (typeof ordered)[number]) => inspectUrl({ slug, page: i.page, item: i.id });
   const pageItems = ordered.filter((i) => i.page === requested);
@@ -128,25 +112,28 @@ async function Inspector({
     .sort((a, b) => a.page - b.page);
 
   return (
-    <InspectorWorkspace
-      key={images.version ?? "unversioned"}
-      slug={slug}
-      title={doc.title}
-      base={docBase(doc)}
-      page={requested}
-      pageCount={layout.pageCount}
-      pageText={pageText(requested, labelOf(requested))}
-      width={layout.width}
-      height={layout.height}
-      image={pageImageSet(docBase(doc), `pages/${String(requested).padStart(4, "0")}.webp`, images.widths, images.version)}
-      nodes={layout.nodes}
-      trace={layout.trace}
-      selectedId={itemId && layout.nodes.some((n) => n.id === itemId) ? itemId : null}
-      review={review}
-      prevPageHref={requested > 1 ? inspectUrl({ slug, page: requested - 1 }) : null}
-      nextPageHref={requested < layout.pageCount ? inspectUrl({ slug, page: requested + 1 }) : null}
-      pagesWithIssues={pagesWithIssues}
-      viewerHref={viewerUrl({ slug, page: requested })}
-    />
+    <>
+      <RenderedFrom reads={[data, pageData]} />
+      <InspectorWorkspace
+        key={images.version ?? "unversioned"}
+        slug={slug}
+        title={doc.title}
+        base={docBase(doc)}
+        page={requested}
+        pageCount={pageCount}
+        pageText={pageText(requested, labelOf(requested))}
+        width={layout.width}
+        height={layout.height}
+        image={pageImageSet(docBase(doc), `pages/${String(requested).padStart(4, "0")}.webp`, images.widths, images.version)}
+        nodes={layout.nodes}
+        trace={pageData.trace}
+        selectedId={itemId && layout.nodes.some((n) => n.id === itemId) ? itemId : null}
+        review={review}
+        prevPageHref={requested > 1 ? inspectUrl({ slug, page: requested - 1 }) : null}
+        nextPageHref={requested < pageCount ? inspectUrl({ slug, page: requested + 1 }) : null}
+        pagesWithIssues={pagesWithIssues}
+        viewerHref={viewerUrl({ slug, page: requested })}
+      />
+    </>
   );
 }

@@ -4,9 +4,10 @@ import { ViewerWithInspect } from "@/components/ViewerWithInspect";
 import { WorkspaceHeader } from "@/components/app/workspace-header";
 import { WorkspaceSkeleton } from "@/components/app/workspace-skeleton";
 import { NotConvertedNotice } from "@/components/app/not-converted";
+import { RenderedFrom } from "@/components/builds/rendered-from";
 import { SAMPLE_DOCS, docBase, pdfHref } from "@/docs";
 import { askReady } from "@/lib/ask";
-import { pageCount, pageImages } from "@/lib/docs-data";
+import { readDocument } from "@/lib/docs-data";
 import { parsePage } from "@/lib/pages";
 import { inspectUrl, viewerUrl } from "@/lib/review";
 
@@ -37,9 +38,11 @@ async function Viewer({ params, searchParams }: {
   const doc = SAMPLE_DOCS.find((d) => d.slug === slug);
   if (!doc) notFound();
 
-  if (!(await pageCount(slug))) {
+  const data = await readDocument(slug);
+  if (!data.pages) {
     return (
       <>
+        <RenderedFrom reads={[data]} />
         <WorkspaceHeader slug={slug} title={doc.title} current="view" viewHref={viewerUrl({ slug })} inspectHref={inspectUrl({ slug })} />
         <main id="main" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto p-4 focus:outline-none sm:p-8">
           <div className="mx-auto max-w-2xl">
@@ -52,7 +55,10 @@ async function Viewer({ params, searchParams }: {
   }
 
   return (
-    <ViewerWithInspect key={(await pageImages(slug)).version ?? "unversioned"} slug={slug} title={doc.title} base={docBase(doc)} initialPage={parsePage(page) ?? undefined}
-                      askReady={await askReady(slug)} />
+    <>
+      <RenderedFrom reads={[data]} />
+      <ViewerWithInspect key={data.images.version ?? "unversioned"} slug={slug} title={doc.title} base={docBase(doc)} initialPage={parsePage(page) ?? undefined}
+                        askReady={await askReady(slug)} />
+    </>
   );
 }

@@ -1,14 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { GET, POST } from "@/app/api/builds/route";
+import { GET as ENABLED } from "@/app/api/builds/enabled/route";
 import { POST as CANCEL } from "@/app/api/builds/[id]/cancel/route";
 import { POST as RETRY } from "@/app/api/builds/[id]/retry/route";
 import { buildsEnabled } from "./gate";
 import { crossSite } from "./http";
 import { Runner } from "./runner";
 import { BuildStore } from "./store";
-import { makeBuilds, setBuildsForTests } from "./system";
+import { makeBuilds, setBuildsForTests, type Builds } from "./system";
 import { FakeProcs, fakeSpawn, removeDir, tempDir } from "./testkit";
+import { Freshness } from "./view";
 
 let dir: string;
 let procs: FakeProcs;
@@ -73,6 +75,20 @@ describe("the gate", () => {
     }
     expect(fake.children).toHaveLength(0);
     expect((await store.get(job.id))?.state).toBe("queued");
+  });
+
+  test("the probe answers 200 either way, says only whether builds are on, and starts nothing", async () => {
+    let made = 0;
+    setBuildsForTests(new Proxy({} as Builds, { get: () => { made++; return undefined; } }));
+    delete process.env.REFLOW_BUILDS;
+    const off = await ENABLED();
+    expect(off.status).toBe(200);
+    expect(off.headers.get("cache-control")).toBe("no-store");
+    expect(await off.json()).toEqual({ enabled: false });
+    process.env.REFLOW_BUILDS = "1";
+    expect(await (await ENABLED()).json()).toEqual({ enabled: true });
+    expect(made).toBe(0); // never touched the store, the runner or the record
+    expect(fake.children).toHaveLength(0);
   });
 
   test("on in development without the variable", async () => {
@@ -281,38 +297,130 @@ test("each server expires its own cache: a second server or a restarted one expi
   expect(other).toEqual(["fw9"]);
 });
 
-test("the page's baseline is what this server has expired, not what was published since", async () => {
-  const builds = server();
-  setBuildsForTests(builds);
-  const { job } = await store.enqueue("fw9", "cli", { state: "running" });
-  await store.publish(job.id, async () => {});
-  expect(builds.acknowledged()).toEqual({});
-  await get();
-  expect(builds.acknowledged()).toEqual({ fw9: 1 });
-});
-
-test("a poll never reports a generation before this server has expired it, and concurrent polls share one expiry", async () => {
+test("concurrent polls share one expiry pass", async () => {
   let release!: () => void;
   const gate = new Promise<void>((r) => (release = r));
   const calls: string[] = [];
-  const builds = makeBuilds({
+  setBuildsForTests(makeBuilds({
     store, runner: new Runner(store, { concurrency: 1, spawn: fake.spawn }),
     docsRoot: join(dir, "docs"), slugs: () => ["fw9", "resnet", "p17"],
     revalidate: async (slug) => { calls.push(slug); await gate; },
-  });
-  setBuildsForTests(builds);
+  }));
   const { job } = await store.enqueue("fw9", "cli", { state: "running" });
   await store.publish(job.id, async () => {});
-  let answered = 0;
-  const polls = [get(), get(), get()].map((p) => p.then(async (r) => { answered++; return (await r.json()).published; }));
+  const polls = [get(), get(), get()].map((p) => p.then(async (r) => (await r.json()).published));
   await new Promise((r) => setTimeout(r, 100));
-  // Expiring: no answer and no acknowledgement yet, and one expiry for all three requests.
-  expect(answered).toBe(0);
-  expect(builds.acknowledged()).toEqual({});
   expect(calls).toEqual(["fw9"]);
   release();
   expect(await Promise.all(polls)).toEqual([{ fw9: 1 }, { fw9: 1 }, { fw9: 1 }]);
   expect(calls).toEqual(["fw9"]);
+});
+
+test("an expiry is asked for last, and remembered only when every one was asked for: a pass that fails is redone", async () => {
+  const order: string[] = [];
+  let failOn: string | null = "resnet";
+  setBuildsForTests(makeBuilds({
+    store, runner: new Runner(store, { concurrency: 1, spawn: fake.spawn }),
+    docsRoot: join(dir, "docs"), slugs: () => ["fw9", "resnet", "p17"],
+    revalidate: async (slug) => {
+      order.push(`expire ${slug}`);
+      if (slug === failOn) throw new Error("the cache would not take it");
+    },
+  }));
+  const snapshot = store.snapshot.bind(store);
+  store.snapshot = (...args) => { order.push("snapshot"); return snapshot(...args); };
+  for (const slug of ["fw9", "resnet"]) {
+    const { job } = await store.enqueue(slug, "cli", { state: "running" });
+    await store.publish(job.id, async () => {});
+    await store.finish(job.id, "done");
+  }
+  // In Next the handler throws, and every expiry it asked for is dropped: none may be remembered.
+  await expect(get()).rejects.toThrow("would not take it");
+  expect(order).toEqual(["snapshot", "expire fw9", "expire resnet"]);
+  failOn = null;
+  order.length = 0;
+  expect((await (await get()).json()).published).toEqual({ fw9: 1, resnet: 1 });
+  expect(order).toEqual(["snapshot", "expire fw9", "expire resnet"]); // both asked again
+  order.length = 0;
+  await get();
+  expect(order).toEqual(["snapshot"]);
+});
+
+// Next applies a route handler's revalidateTag only after the handler has returned
+// (finalizeResponse, then pendingWaitUntil): the answer can reach a page before the expiry. This
+// stands in for Next's tag cache: an entry per document, made as readDocument makes it (the
+// generation read first, then the files), and expiries queued until the request is over. A page is
+// what it rendered: the generation and the content of the entry it was served.
+test("with the expiry applied after the answer, a page rendered in between shows the old content with its old generation, and heals", async () => {
+  const disk = { content: "A" };
+  const entries = new Map<string, { generation: number; content: string }>();
+  const queued: string[] = [];
+  setBuildsForTests(makeBuilds({
+    store, runner: new Runner(store, { concurrency: 1, spawn: fake.spawn }),
+    docsRoot: join(dir, "docs"), slugs: () => ["fw9", "resnet", "p17"],
+    revalidate: async (slug) => void queued.push(slug),
+  }));
+  const render = async () => {
+    let entry = entries.get("fw9");
+    if (!entry) {
+      const generation = (await store.publications()).fw9?.generation ?? 0;
+      entry = { generation, content: disk.content };
+      entries.set("fw9", entry);
+    }
+    return entry;
+  };
+  const applyQueued = () => { for (const slug of queued.splice(0)) entries.delete(slug); };
+  const seen: { generation: number; content: string }[] = [];
+  const page = async () => {
+    const shown = await render();
+    seen.push(shown);
+    return shown;
+  };
+  const publishAs = async (content: string) => {
+    const { job } = await store.enqueue("fw9", "cli", { state: "running" });
+    await store.publish(job.id, async () => void (disk.content = content));
+    await store.finish(job.id, "done");
+  };
+
+  await publishAs("A");
+  await (await get()).json();
+  applyQueued();
+  const f = new Freshness();
+  f.shows({ fw9: (await page()).generation });
+  expect(f.polled((await (await get()).json()).published)).toBe(false); // current: no refresh
+
+  await publishAs("B");
+  const answer = await (await get()).json(); // the handler has returned; its expiry is still queued
+  expect(answer.published).toEqual({ fw9: 2 });
+  expect(queued).toEqual(["fw9"]);
+  // A new tab loads now: the old entry, and it says so.
+  const loaded = await page();
+  expect(loaded).toEqual({ generation: 1, content: "A" });
+  const tab = new Freshness();
+  tab.shows({ fw9: loaded.generation });
+  expect(tab.polled(answer.published)).toBe(true); // its own first poll: behind, refresh
+  tab.shows({ fw9: (await page()).generation }); // the refresh is still too early
+  expect(tab.landed()).toBe(false); // no loop: it waits for its next poll
+  expect(tab.behind).toBe(true);
+  // The open page refreshes too, early as well.
+  expect(f.polled(answer.published)).toBe(true);
+  f.shows({ fw9: (await page()).generation });
+  f.landed();
+
+  applyQueued(); // the request is over: Next applies the expiry
+  const next = (await (await get()).json()).published;
+  expect(queued).toEqual([]); // nothing new to expire
+  expect(tab.polled(next)).toBe(true); // retried, and this time it renders publication 2
+  tab.shows({ fw9: (await page()).generation });
+  expect(tab.landed()).toBe(false);
+  expect(tab.behind).toBe(false);
+  expect(f.polled(next)).toBe(true);
+  f.shows({ fw9: (await page()).generation });
+  expect(f.behind).toBe(false);
+
+  // What every render showed: an entry's generation and its content always agree.
+  for (const shown of seen) expect(shown.content).toBe(shown.generation === 2 ? "B" : "A");
+  expect(seen.at(-1)).toEqual({ generation: 2, content: "B" });
 });
 
 test("a poll takes no lock when nothing is to be done, even with a live build in every slot", async () => {

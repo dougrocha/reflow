@@ -1,7 +1,7 @@
 import { mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  cancelRequested, compareQueue, isActive, isFinished, listJobs, markCancel, newJob, parsePublications, prune, readJob,
+  cancelRequested, compareQueue, isActive, isFinished, listJobs, markCancel, newJob, prune, readJob, readPublications,
   SLUG_RE, writeAtomic, writeJob, type JobRecord, type JobState, type Publications, type Who,
 } from "./record";
 import { transaction } from "./lock";
@@ -45,12 +45,8 @@ export class BuildStore {
   }
 
   /** What each document last published. No lock: the file is only ever replaced whole. */
-  async publications(): Promise<Publications> {
-    try {
-      return parsePublications(JSON.parse(await readFile(this.publicationsPath(), "utf8")));
-    } catch {
-      return {};
-    }
+  publications(): Promise<Publications> {
+    return readPublications(this.dir);
   }
 
   private async changePublication(slug: string, change: (p: Publications[string]) => Publications[string]): Promise<number> {

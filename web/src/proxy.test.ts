@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { NextRequest } from "next/server";
 import { SAMPLE_DOCS } from "@/docs";
-import { BASELINE_HEADER, parseBaseline, serverAcknowledged } from "@/lib/builds/acknowledged";
 import { config, proxy } from "./proxy";
 
 const SAVED = { ...process.env };
@@ -52,42 +51,18 @@ describe("document pages", () => {
     expect(passes("/docs/%66w9")).toBe(true);
   });
 
-  test("the matcher is narrow: the pages, one segment under three routes and /builds, never the published files", () => {
-    expect(config.matcher).toEqual(["/", "/about", "/review", "/builds", "/builds/:path*", "/docs/:slug", "/view/:slug", "/inspect/:slug"]);
+  test("the matcher is narrow: one segment under three routes and /builds, never the published files or the static pages", () => {
+    expect(config.matcher).toEqual(["/builds", "/builds/:path*", "/docs/:slug", "/view/:slug", "/inspect/:slug"]);
   });
-});
 
-describe("the builds baseline", () => {
-  const baseline = (path: string, headers: Record<string, string> = {}) =>
-    proxy(new NextRequest(`http://localhost:3447${path}`, { headers })).headers.get(`x-middleware-request-${BASELINE_HEADER}`);
-  afterEach(() => serverAcknowledged().clear());
-
-  test("on: every page is told what this server had expired when the request arrived", () => {
-    process.env.REFLOW_BUILDS = "1";
-    expect(baseline("/")).toBe("{}");
-    serverAcknowledged().set("fw9", 3);
-    for (const path of ["/", "/about", "/review", "/builds", "/docs/fw9", "/view/fw9", "/inspect/resnet"]) {
-      expect(baseline(path)).toBe(JSON.stringify({ fw9: 3 }));
+  test("a known page passes as it came, whatever the gate: nothing is added to the request", () => {
+    for (const env of ["1", undefined]) {
+      if (env) process.env.REFLOW_BUILDS = env;
+      else delete process.env.REFLOW_BUILDS;
+      const r = call("/docs/fw9");
+      expect(r.headers.get("x-middleware-next")).toBe("1");
+      expect(r.headers.get("x-middleware-override-headers")).toBeNull();
+      expect([...r.headers.keys()].filter((k) => k.startsWith("x-middleware-request-"))).toEqual([]);
     }
-    // A request cannot choose its own baseline.
-    expect(baseline("/", { [BASELINE_HEADER]: JSON.stringify({ fw9: 99 }) })).toBe(JSON.stringify({ fw9: 3 }));
-  });
-
-  test("off: no baseline, and the page is not rewritten", () => {
-    delete process.env.REFLOW_BUILDS;
-    serverAcknowledged().set("fw9", 3);
-    expect(baseline("/")).toBeNull();
-    expect(passes("/")).toBe(true);
-    expect(passes("/review")).toBe(true);
-  });
-
-  test("a header that is not a baseline is ignored", () => {
-    expect(parseBaseline(null)).toBeNull();
-    expect(parseBaseline("{nope")).toBeNull();
-    expect(parseBaseline("[]")).toBeNull();
-    expect(parseBaseline(JSON.stringify({ "../x": 1 }))).toBeNull();
-    expect(parseBaseline(JSON.stringify({ fw9: 0 }))).toBeNull();
-    expect(parseBaseline(JSON.stringify({ fw9: 1.5 }))).toBeNull();
-    expect(parseBaseline(JSON.stringify({ fw9: 2, resnet: 1 }))).toEqual({ fw9: 2, resnet: 1 });
   });
 });

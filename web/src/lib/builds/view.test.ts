@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { newJob, type JobRecord } from "./record";
-import { announcements, formatAgo, progressOf, publicationsChanged, queuePosition, statusView, type BuildsData } from "./view";
+import { announcements, behind, formatAgo, Freshness, lowest, progressOf, queuePosition, statusView, type BuildsData } from "./view";
 
 const NOW = 10_000_000;
 const job = (slug: string, fields: Partial<JobRecord> = {}, at = 1) => newJob(slug, "ui", at, fields);
@@ -85,10 +85,84 @@ describe("announcements", () => {
   });
 });
 
-test("a page refreshes for a new, changed or vanished publication, not for the same ones", () => {
-  expect(publicationsChanged({ fw9: 2 }, { fw9: 2 })).toBe(false);
-  expect(publicationsChanged({}, {})).toBe(false);
-  expect(publicationsChanged({ fw9: 2 }, { fw9: 3 })).toBe(true);
-  expect(publicationsChanged({ fw9: 2 }, { fw9: 2, resnet: 1 })).toBe(true);
-  expect(publicationsChanged({ fw9: 2 }, {})).toBe(true);
+describe("what a page shows against what is published", () => {
+  test("behind: only the documents the page rendered, at another generation; 0 and none are the same", () => {
+    expect(behind({ fw9: 2 }, { fw9: 2, resnet: 5 })).toEqual([]);
+    expect(behind({}, { fw9: 3 })).toEqual([]); // a page with no document (/about) is never behind
+    expect(behind({ fw9: 2 }, { fw9: 3 })).toEqual(["fw9"]);
+    expect(behind({ resnet: 0 }, {})).toEqual([]); // rendered before any publication; none since
+    expect(behind({ resnet: 0 }, { resnet: 1 })).toEqual(["resnet"]); // the build-time "Not converted" shell
+    expect(behind({ fw9: 4 }, {})).toEqual(["fw9"]); // the record was reset: refresh rather than trust the old
+    expect(behind({ fw9: 2, p17: 1 }, { fw9: 2, p17: 2 })).toEqual(["p17"]);
+  });
+
+  test("lowest: a page that read a document twice shows the older of the two reads", () => {
+    expect(lowest([{ fw9: 3 }, { fw9: 2, p17: 1 }, { p17: 4 }])).toEqual({ fw9: 2, p17: 1 });
+    expect(lowest([])).toEqual({});
+  });
+});
+
+describe("when a page refreshes (Freshness)", () => {
+  test("a page that is current never refreshes: on mount, on polls, on arrival", () => {
+    const f = new Freshness();
+    expect(f.shows({ fw9: 2 })).toBe(false);
+    expect(f.polled({ fw9: 2, resnet: 7 })).toBe(false);
+    expect(f.polled({ fw9: 2, resnet: 8 })).toBe(false); // another document published: not shown here
+    expect(f.arrived()).toBe(false);
+    expect(f.behind).toBe(false);
+  });
+
+  test("nothing is known before the first poll answer", () => {
+    const f = new Freshness();
+    expect(f.shows({ fw9: 1 })).toBe(false);
+    expect(f.arrived()).toBe(false);
+    expect(f.behind).toBe(false);
+    expect(f.polled({ fw9: 2 })).toBe(true);
+  });
+
+  test("a refresh that comes back still behind waits for the next poll, which retries, until it is current", () => {
+    const f = new Freshness();
+    f.shows({ fw9: 1 });
+    expect(f.polled({ fw9: 2 })).toBe(true); // refresh 1
+    expect(f.polled({ fw9: 2 })).toBe(false); // in flight: never a second at once
+    expect(f.shows({ fw9: 1 })).toBe(false); // its render: still the old data (the expiry was not applied yet)
+    expect(f.landed()).toBe(true); // a poll answered while it was in flight: one more try
+    expect(f.shows({ fw9: 1 })).toBe(false);
+    expect(f.landed()).toBe(false); // no poll since: wait, no loop
+    expect(f.behind).toBe(true);
+    expect(f.polled({ fw9: 2 })).toBe(true); // retried on the next poll, however many times it takes
+    expect(f.shows({ fw9: 2 })).toBe(false);
+    expect(f.landed()).toBe(false);
+    expect(f.polled({ fw9: 2 })).toBe(false); // current now
+    expect(f.behind).toBe(false);
+  });
+
+  test("arriving at another path gives one chance: Back to a page read before a publication refreshes once", () => {
+    const f = new Freshness();
+    f.shows({ fw9: 3 });
+    expect(f.polled({ fw9: 3 })).toBe(false);
+    expect(f.shows({})).toBe(false); // left for /about
+    expect(f.polled({ fw9: 4 })).toBe(false); // published while away: /about shows no document
+    expect(f.arrived()).toBe(false);
+    expect(f.shows({ fw9: 3 })).toBe(true); // Back: the router's cached copy, read at 3
+    f.shows({ fw9: 4 });
+    expect(f.landed()).toBe(false);
+  });
+
+  test("a navigation whose data streams in after the arrival still gets its chance", () => {
+    const f = new Freshness();
+    f.polled({ resnet: 2 });
+    expect(f.arrived()).toBe(false); // the shell is in; its document data is not
+    expect(f.shows({ resnet: 1 })).toBe(true);
+  });
+
+  test("a publication of a document the page does not show refreshes nothing; one it shows does, once", () => {
+    const f = new Freshness();
+    f.shows({ fw9: 5, p17: 2 });
+    f.polled({ fw9: 5, p17: 2 });
+    expect(f.polled({ fw9: 5, p17: 2, resnet: 1 })).toBe(false);
+    expect(f.polled({ fw9: 6, p17: 2, resnet: 1 })).toBe(true);
+    expect(f.shows({ fw9: 6, p17: 2 })).toBe(false);
+    expect(f.landed()).toBe(false);
+  });
 });
