@@ -34,6 +34,29 @@ export function behind(rendered: Generations, published: Generations): string[] 
   return Object.keys(rendered).filter((slug) => (rendered[slug] || 0) !== (published[slug] ?? 0));
 }
 
+/** The query value of a poll that reports stuck documents: `fw9:154,resnet:0`. */
+export function behindParam(reported: Generations): string {
+  return Object.entries(reported).map(([slug, generation]) => `${slug}:${generation}`).join(",");
+}
+
+/** The path of a poll: `/api/builds`, with the report of a page that is stuck when it has one. */
+export function pollPath(reported: Generations): string {
+  return Object.keys(reported).length ? `/api/builds?behind=${encodeURIComponent(behindParam(reported))}` : "/api/builds";
+}
+
+/** What a poll's `behind` query value says, for the slugs `known` accepts. Anything that is not a
+ *  `slug:generation` pair of a known slug, and anything past `max` pairs, is ignored. */
+export function parseBehind(value: string | null, known: (slug: string) => boolean, max = 100): Generations {
+  const out: Generations = {};
+  for (const pair of (value ?? "").split(",").slice(0, max)) {
+    const colon = pair.lastIndexOf(":");
+    const slug = pair.slice(0, colon), text = pair.slice(colon + 1);
+    const generation = Number(text);
+    if (colon > 0 && /^\d+$/.test(text) && Number.isSafeInteger(generation) && known(slug)) out[slug] = Math.min(out[slug] ?? generation, generation);
+  }
+  return out;
+}
+
 /**
  * When a page refreshes to show what has been published (docs/builds.md, After a build). The page
  * renders the generation each document's data was read at (RenderedFrom); a poll says what is
@@ -45,9 +68,18 @@ export function behind(rendered: Generations, published: Generations): string[] 
  * the stale entry while reading it again) waits for the next poll answer, which tries again; so a
  * stale page heals once the new data is read, and never loops. A page that is current, or shows no document, never refreshes.
  *
+ * Some data never comes by waiting: a render that began before a publication and was saved after
+ * the mark for it is a fresh cache entry with old data, and the server will not mark again unless it
+ * is told. A page that has been behind for STUCK_POLLS poll answers in a row says which documents,
+ * and at which generation it rendered them (report()), with its next poll.
+ *
  * Each method returns whether to refresh now. After a true, a refresh is in flight until landed().
  */
 const QUICK_TRIES = 10;
+/** Poll answers in a row that find the page behind before it tells the server. The two refreshes
+ *  that are normally answered from an older copy (the server's stale entry, then the browser's own
+ *  HTTP cache) are over by then. */
+export const STUCK_POLLS = 3;
 
 export class Freshness {
   private published: Generations | null = null;
@@ -84,6 +116,13 @@ export class Freshness {
 
   get behind(): boolean {
     return this.published !== null && behind(this.rendered, this.published).length > 0;
+  }
+
+  /** What to tell the server with the next poll: the documents the page is still behind on after
+   *  STUCK_POLLS poll answers, each with the generation the page rendered. Empty otherwise. */
+  report(): Generations {
+    if (this.published === null || this.behindPolls < STUCK_POLLS) return {};
+    return Object.fromEntries(behind(this.rendered, this.published).map((slug) => [slug, this.rendered[slug] || 0]));
   }
 
   /** Whether to poll at the quick pace: behind, for the first QUICK_TRIES polls of it. The new data

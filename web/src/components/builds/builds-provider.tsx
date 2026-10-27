@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { announcements, Freshness, lowest, type BuildsData, type Generations } from "@/lib/builds/view";
+import { announcements, Freshness, lowest, pollPath, type BuildsData, type Generations } from "@/lib/builds/view";
 import { BuildsContext, BuildsStore, RenderedContext, type Builds } from "./context";
 
 // Build tracking for every page (docs/builds.md). The root layout renders this around its one
@@ -95,7 +95,8 @@ export function BuildsProvider({ children }: { children: ReactNode }) {
 
   const poll = useCallback(async (signal: AbortSignal) => {
     try {
-      const res = await fetch("/api/builds", { cache: "no-store", signal });
+      // A page that has stayed behind says which documents it rendered, so the server marks them again.
+      const res = await fetch(pollPath(freshness.current?.report() ?? {}), { cache: "no-store", signal });
       if (res.status === 404) {
         // The server has builds off now (it restarted without them): stop asking.
         if (!signal.aborted && mounted.current) setOn(false);

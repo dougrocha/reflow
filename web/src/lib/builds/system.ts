@@ -4,6 +4,7 @@ import { buildsEnabled } from "./gate";
 import { buildsDir, dataRoot } from "./paths";
 import { BuildStore } from "./store";
 import { nodeSpawnBuild, Runner } from "./runner";
+import type { Generations } from "./view";
 
 // The server's one set of build objects, made from the environment on first use and kept on
 // globalThis: the route handlers and instrumentation.ts are bundled separately (and dev reloads
@@ -22,9 +23,21 @@ export type Builds = {
    *  so call it last. Then the next request for the data is served the stale entry while Next reads
    *  it again. Returns what each document has published (its generation, when
    *  above 0): not a claim about this server's cache. A page knows what it shows from the
-   *  generation rendered with its data (docs/builds.md, After a build). */
-  invalidatePublished: () => Promise<Record<string, number>>;
+   *  generation rendered with its data (docs/builds.md, After a build).
+   *
+   *  `behind` is what pages that are still behind say they rendered (a page that has been behind for
+   *  several poll answers says so with its poll): slug -> generation. Next compares a mark with the
+   *  time a cache entry was SAVED, so an entry rendered from an older publication but saved after the
+   *  mark for the newer one is fresh, and nothing but another mark replaces it. A document a page
+   *  reports behind its published generation, whose mark this server asked for at least
+   *  RENEW_AFTER_MS ago, is marked again. */
+  invalidatePublished: (behind?: Generations) => Promise<Record<string, number>>;
 };
+
+/** How long after this server last marked a document before a report that a page is still behind it
+ *  marks it again. Reports come with every poll of a stuck page (every second at first), and a mark
+ *  makes the document's entries stale: this keeps a page that stays behind from marking continuously. */
+export const RENEW_AFTER_MS = 3000;
 
 const KEY = Symbol.for("reflow.builds");
 type Holder = { [KEY]?: Builds };
@@ -40,8 +53,18 @@ export function concurrencyFrom(env: Record<string, string | undefined>): number
 // scroll and what the reader had open are lost (builds-r8-implementation.md). A stale answer is
 // safe: it carries its old generation, and the page asks again at its next poll.
 async function revalidateDoc(slug: string): Promise<void> {
-  const { revalidateTag } = await import("next/cache");
+  const revalidateTag = await tagger();
   revalidateTag(`doc:${slug}`, "max");
+}
+
+type RevalidateTag = (tag: string, profile: string | { expire?: number }) => void;
+let tagger = async (): Promise<RevalidateTag> => (await import("next/cache")).revalidateTag;
+
+/** Tests: the function revalidateDoc calls in place of Next's (undefined puts Next's back). It lets a
+ *  test see the arguments the production callback gives revalidateTag, which no stand-in for the
+ *  callback can (profile-guard in system.test.ts). */
+export function setRevalidateTagForTests(fn: RevalidateTag | undefined): void {
+  tagger = fn ? async () => fn : async () => (await import("next/cache")).revalidateTag;
 }
 
 /** The objects around a store. `revalidate` asks for one document's cached reads to be marked stale
@@ -49,9 +72,16 @@ async function revalidateDoc(slug: string): Promise<void> {
  *  its own memory, as each server process has a cache of its own. */
 export function makeBuilds(opts: Pick<Builds, "store" | "runner" | "docsRoot" | "slugs"> & {
   revalidate: (slug: string) => Promise<void>;
+  /** The clock for RENEW_AFTER_MS. */
+  now?: () => number;
 }): Builds {
+  const clock = opts.now ?? Date.now;
   /** slug -> the generation this server has last asked to mark stale for. */
   const asked = new Map<string, number>();
+  /** slug -> when this server last asked for a mark of it, for any reason. */
+  const markedAt = new Map<string, number>();
+  /** What pages have said they are behind since the last pass: slug -> the lowest generation. */
+  const reported = new Map<string, number>();
   let passes: Promise<unknown> = Promise.resolve();
   let waiting: Promise<Record<string, number>> | undefined;
   // One pass at a time. Callers that arrive while a pass waits share it: it reads publications.json
@@ -61,19 +91,30 @@ export function makeBuilds(opts: Pick<Builds, "store" | "runner" | "docsRoot" | 
       // Generation 0 is a first publication still being written: nothing to mark yet.
       .flatMap(([slug, p]) => p.generation > 0 ? [[slug, p.generation] as const] : []));
     const changed = [...new Set([...asked.keys(), ...current.keys()])].filter((slug) => asked.get(slug) !== current.get(slug));
-    for (const slug of changed) await opts.revalidate(slug);
+    // A page behind a generation whose mark was asked for long enough ago: that mark did not reach
+    // what it rendered from (see invalidatePublished). A document marked in this pass is not marked twice.
+    const reports = new Map(reported);
+    reported.clear();
+    const at = clock();
+    const renewed = [...reports].filter(([slug, rendered]) =>
+      !changed.includes(slug) && rendered < (current.get(slug) ?? 0) && at - (markedAt.get(slug) ?? -Infinity) >= RENEW_AFTER_MS,
+    ).map(([slug]) => slug);
+    for (const slug of [...changed, ...renewed]) await opts.revalidate(slug);
     // Remembered only once every mark was asked for: a pass that throws remembers none, so the
-    // next poll asks again.
+    // next poll asks again (and a page that is still behind says so again).
     for (const slug of changed) {
       const generation = current.get(slug);
       if (generation === undefined) asked.delete(slug);
       else asked.set(slug, generation);
     }
+    for (const slug of [...changed, ...renewed]) markedAt.set(slug, at);
     return Object.fromEntries(current);
   };
   return {
     store: opts.store, runner: opts.runner, docsRoot: opts.docsRoot, slugs: opts.slugs,
-    invalidatePublished: () => {
+    invalidatePublished: (behind = {}) => {
+      // Before joining or making a pass: one that has not started reads them when it does.
+      for (const [slug, generation] of Object.entries(behind)) reported.set(slug, Math.min(reported.get(slug) ?? generation, generation));
       if (waiting) return waiting;
       const next = passes.then(() => {
         waiting = undefined;
