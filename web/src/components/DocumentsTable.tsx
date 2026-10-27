@@ -6,7 +6,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import { DocumentCard } from "@/components/app/document-card";
 import { IssueCounts } from "@/components/app/issue-counts";
 import { StatusBadge } from "@/components/app/status-badge";
-import { useBuilds } from "@/components/builds/builds-provider";
+import { useBuilds } from "@/components/builds/context";
 import { BuildStatus, BuildsLink, RebuildButton } from "@/components/builds/controls";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

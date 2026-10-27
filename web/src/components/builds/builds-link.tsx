@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button-variants";
-import { useBuilds } from "./builds-provider";
+import { useBuilds } from "./context";
 
 /** A link to the builds page, with how many are queued or running. Nothing when builds are off. */
 export function BuildsLink() {

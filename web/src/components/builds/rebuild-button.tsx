@@ -3,7 +3,7 @@
 import { Hammer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { BuildStatus } from "./build-status";
-import { useBuilds } from "./builds-provider";
+import { useBuilds } from "./context";
 import { latestJob } from "@/lib/builds/view";
 
 /**

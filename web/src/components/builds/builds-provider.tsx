@@ -1,8 +1,9 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { announcements, Freshness, lowest, type BuildsData, type Generations } from "@/lib/builds/view";
+import { BuildsContext, RenderedContext, type Builds } from "./context";
 
 // Build tracking for every page (docs/builds.md). The root layout renders this around its one
 // content tree, and the page is the same static page whether builds are on or off. After hydration
@@ -12,48 +13,11 @@ import { announcements, Freshness, lowest, type BuildsData, type Generations } f
 // all while the tab is hidden), offers rebuild, cancel and retry, and refreshes the page while a
 // document it shows was read at another publication than the published one (Freshness, in
 // @/lib/builds/view). Its live region, named "Build status", says when a build changes state, not
-// on every tick; the viewer has a status region of its own.
+// on every tick; the viewer has a status region of its own. Only the root layout imports this
+// module; pages read it through ./context.
 
 const FAST_MS = 1000;
 const IDLE_MS = 5000;
-
-type Builds = {
-  data: BuildsData | null;
-  /** Epoch ms of the last poll, for "5 min ago". */
-  now: number;
-  /** A sentence when the last request failed, else null. */
-  error: string | null;
-  /** Slugs and job ids with a request in flight. */
-  pending: ReadonlySet<string>;
-  rebuild: (slug: string) => Promise<void>;
-  cancel: (id: string) => Promise<void>;
-  retry: (id: string) => Promise<void>;
-  /** A job row that should take focus when it appears (after Cancel or Retry): a job id, or `end:<id>` for the row of that job once it has ended. */
-  focusJob: string | null;
-  clearFocusJob: () => void;
-};
-
-const BuildsContext = createContext<Builds | null>(null);
-/** Records (or, with null, forgets) the generations one RenderedGenerations element shows. */
-const RenderedContext = createContext<(id: string, generations: Generations | null) => void>(() => {});
-
-/** The builds of this page, or null when builds are off. */
-export function useBuilds(): Builds | null {
-  return useContext(BuildsContext);
-}
-
-/** Rendered by RenderedFrom with the publication generation each document's data on the page was
- *  read at. Renders nothing. */
-export function RenderedGenerations({ generations }: { generations: Generations }) {
-  const record = useContext(RenderedContext);
-  const id = useId();
-  const key = JSON.stringify(generations);
-  useEffect(() => {
-    record(id, JSON.parse(key));
-    return () => record(id, null);
-  }, [record, id, key]);
-  return null;
-}
 
 async function post(path: string, body?: unknown): Promise<{ job?: { id: string } }> {
   const res = await fetch(path, {
