@@ -54,6 +54,8 @@ export function BuildsProvider({ children }: { children: ReactNode }) {
   const focusedBefore = useRef<Element | null>(null);
   const mounted = useRef(true);
   const wake = useRef<() => void>(() => {});
+  /** Brings the next poll forward to the quick pace when the page turns out to be behind. */
+  const quicken = useRef<() => void>(() => {});
 
   // Asked once, after hydration. A probe that fails leaves builds off for this page load.
   useEffect(() => {
@@ -76,7 +78,10 @@ export function BuildsProvider({ children }: { children: ReactNode }) {
   const record = useCallback((id: string, generations: Generations | null) => {
     if (generations) rendered.current.set(id, generations);
     else rendered.current.delete(id);
-    if (freshness.current) refreshIf(freshness.current.shows(lowest([...rendered.current.values()])));
+    if (freshness.current) {
+      refreshIf(freshness.current.shows(lowest([...rendered.current.values()])));
+      quicken.current();
+    }
   }, [refreshIf]);
 
   // After the refreshed page is in: if the element that had focus was removed (the Build button of
@@ -127,6 +132,12 @@ export function BuildsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!on) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let due = 0;
+    const schedule = (ms: number) => {
+      clearTimeout(timer);
+      due = Date.now() + ms;
+      timer = setTimeout(tick, ms);
+    };
     let stopped = false;
     mounted.current = true;
     seen.current = new Map();
@@ -140,7 +151,13 @@ export function BuildsProvider({ children }: { children: ReactNode }) {
       controller?.abort();
       controller = new AbortController();
       if (!document.hidden) await poll(controller.signal);
-      if (!stopped) timer = setTimeout(tick, active.current > 0 || fresh.hurry ? FAST_MS : IDLE_MS);
+      if (!stopped) schedule(active.current > 0 || fresh.hurry ? FAST_MS : IDLE_MS);
+    };
+    // The page's generations arrive after the first poll's answer when it streams in (the first poll
+    // is made at once, the document's data hydrates a few hundred ms later): the pace chosen then was
+    // the idle one. Once the page is known to be behind, the next poll is no more than a quick one away.
+    quicken.current = () => {
+      if (!stopped && fresh.hurry && due - Date.now() > FAST_MS) schedule(FAST_MS);
     };
     wake.current = () => void tick();
     const onVisible = () => {
@@ -155,6 +172,7 @@ export function BuildsProvider({ children }: { children: ReactNode }) {
       controller?.abort();
       clearTimeout(timer);
       wake.current = () => {};
+      quicken.current = () => {};
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [on, poll]);
