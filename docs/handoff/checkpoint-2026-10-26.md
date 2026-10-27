@@ -37,3 +37,12 @@ Issue #79 is still partially unresolved even if its corrected branch is approved
 ## Latest: builds r8 rate-limit interruption
 
 Claude stopped at branch `8829d52`, with seven tracked files modified and untracked browser evidence. Backend recovery is approved only at `5c2505b`; later changes still need review. See [the restart record](recovery-2026-10-26/builds-r8-interrupted.md) and its exact patch backup. Six verified r8 test servers were stopped. Builds remains unmerged; final main checks, full pages and push remain pending.
+
+
+## Final: builds merged, main verified and pushed
+
+`feat/builds-ui` merged as `478c241` after independent approval at `6fbaebe` ([r9 review](reviews-2026-10-26/builds-r9-sol-review.md): UI/cache, merge and backend approved). Its r8 findings (render overtaking a publication, an incomplete merge resolution, no unit guard on the revalidation profile) were fixed in r9.
+
+Checks on main after the merge: fast suite 1,664 passed (1 skipped); web 470 pass, typecheck, lint and production build clean; full page suite 744 passed, 51 xfailed. Every feature branch is merged; no worktrees remain besides main.
+
+Known limits accepted by review: a stale document recovers only while a page showing it polls, and the 3 s re-mark limit is per process. Rerun `builds-r8-evidence/harness/crossing-mark.ts` after any Next upgrade.
