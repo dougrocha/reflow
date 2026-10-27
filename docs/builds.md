@@ -156,7 +156,7 @@ All under `/api/builds`, JSON, `Cache-Control: no-store`. Every route but `enabl
 | route | |
 | --- | --- |
 | `GET /api/builds/enabled` | `{ enabled: boolean }`, **200 whether builds are on or off**: the one request a page makes with builds off (see [The gate](#the-gate)). It reads only the gate: no store, job, runner or process. |
-| `GET /api/builds` | `{ concurrency, active: Job[], recent: Job[], built: { [slug]: epoch ms \| null }, published: { [slug]: generation } }`. `active` is running jobs, then queued jobs in order; `recent` is the 20 newest finished. `built` is the modification time of `public/docs/<slug>/manifest.json`, for display. `published` is each document's publication generation now, from `publications.json` (see [After a build](#after-a-build)). |
+| `GET /api/builds` | `{ concurrency, active: Job[], recent: Job[], built: { [slug]: epoch ms \| null }, published: { [slug]: generation } }`. `active` is running jobs, then queued jobs in order; `recent` is the 20 newest finished. `built` is the modification time of `public/docs/<slug>/manifest.json`, for display. `published` is each document's publication generation now, from `publications.json` (see [After a build](#after-a-build)). A page that has stayed behind a publication adds `?behind=<slug>:<generation>,...`, the generations it rendered (see [After a build](#after-a-build)); unknown slugs and anything that is not a whole number are ignored. |
 | `POST /api/builds` `{slug}` | 202 `{job, created: true}`; 200 `{job, created: false}` when the slug is already queued or running |
 | `POST /api/builds/<id>/cancel` | 200 `{job}`; 404 unknown job; 409 already finished |
 | `POST /api/builds/<id>/retry` | 202/200 as above; 404; 409 when the job is not failed, interrupted or cancelled |
@@ -215,12 +215,12 @@ polling, no live region, and the build controls render nothing. On, it turns on:
 appear and the page starts polling. Before hydration, and until that answer, there are no build
 controls.
 
-What builds off costs, in the static page: the provider's client code (about 8 KB raw, 3.4 KB gzip,
+What builds off costs, in the static page: the provider's client code (about 8.6 KB raw, 3.6 KB gzip,
 in the root layout's chunk on every page), each document page's `RenderedFrom` element (a client
 reference and a `{slug: generation}` map in the flight data, a few dozen bytes; see
 [After a build](#after-a-build)), and the one probe request per page load. Measured against main
 (`builds-r8-evidence/logs/static-check.txt` and `js-bytes.txt`): +0.7% to +1.8% gzip on the HTML of
-`/`, `/about` and `/docs/<slug>`, and 9 to 14 KB raw (3.4 to 5.5 KB gzip) more client JavaScript per
+`/`, `/about` and `/docs/<slug>`, and 9 to 15 KB raw (3.6 to 5.7 KB gzip) more client JavaScript per
 page. Not zero bytes, and nothing per request on the server.
 
 ## After a build
@@ -257,6 +257,28 @@ once every mark was asked for. What it remembers lives in the server process's m
 has a cache of its own, and two servers on one data root each mark every publication. `published` is
 not a claim about this server's cache; the answer may reach a page before the mark is applied.
 
+**Why one mark per publication is not enough.** Next compares a mark with the time a cache entry was
+*saved*, not with when the data in it was read. A render that read publication A, still running when
+publication B finishes and its mark is asked for, saves A's page after the mark, and Next takes that
+entry as fresh. The server has remembered B and nothing else marks it: the stamp tells the page it is
+behind, but its refreshes only get the same entry (`HIT`). The r8 review made the overlap wide by
+holding one read of the manifest (`harness/crossing-trace.cjs`, `harness/crossing-mark.ts`): before
+the fix a new tab stayed on the first build for 30 s, 27 refreshes, all `HIT` (14 whose stamp was
+the old generation, 13 whose stamp the probe could not read), and a plain load carried the old
+generation too (`logs/crossing-mark-before.txt`). It is not only a test setup: a render that a stale
+answer started can still be running when the next publication of a build arrives.
+
+So a page that stays behind says so. After three poll answers in a row that find it behind
+(`STUCK_POLLS`), its polls carry `?behind=fw9:154`, the generation it rendered of each document it is
+behind on. The server reads this as untrusted input (known slugs, whole numbers, at most 100 pairs, the
+lowest per slug) and marks a document again when a page reports a generation below the published one,
+no sooner than 3 s (`RENEW_AFTER_MS`) after this server last marked it, and not in the pass that marks
+it for a new publication. The mark is made after the save, so the entry is stale, the next refresh is
+answered stale and starts the read, and the one after that is current. A page that is behind but only
+waiting (the usual two stale answers, then the new data) is current before its third answer and never
+reports. A document that no page has open stays as it is until one does; a program that loads the HTML
+without polling with reports is not repaired.
+
 **Why stale, not expired.** (`logs/` below is `docs/handoff/reviews-2026-10-26/builds-r8-evidence/logs/`.)
 `{ expire: 0 }` makes the next request for the data a blocking cache
 miss, and an RSC request for a prerendered page (what `router.refresh()` sends) that meets a miss is
@@ -268,46 +290,61 @@ difference between the two runs in `logs/expire-control.txt` and `logs/reload-co
 built twice): with `{ expire: 0 }` the open tab's first refresh was a 404 and the page loaded again
 (3 of 3 runs; focus on `body`, the page's state gone). With `"max"` it made three refreshes, all
 200 (the first two stale, the third the new generation), no reload, and focus stayed on the same link
-(3 of 3 runs). No unit test can see the profile (the test doubles replace `revalidateTag`); only a
-production build does.
+(3 of 3 runs). `src/lib/builds/system.test.ts` runs the production callback (`getBuilds()`), replaces
+only `revalidateTag` with a recorder, and fails if the arguments are anything but `doc:<slug>` and
+`"max"`; that the page then keeps its state is these production runs, which no unit test can show.
 
 **The page.** The provider compares the generations the page rendered with `published`
 (`Freshness`, `src/lib/builds/view.ts`). While one differs the page is behind, and it refreshes
 (`router.refresh()`), but only once per poll answer, and once after arriving at another path by a
 client navigation, and never while a refresh is in flight. A refresh that comes back still behind
 (the mark had not been applied yet, or the stale entry was served while the new one is read) waits
-for the next poll answer, which tries again. So a page heals once the new data has been read,
-whenever that is, and it cannot loop. While behind it polls every second for its first ten polls,
-then every 5 s. An open tab made three refreshes in each scenario of `logs/browser-checks.txt` (four
-on Back, which makes two requests as it arrives). From the publication it was current after 2.1 s when it was
-already polling at the quick pace, and after 5.2 to 6.7 s when a build nobody was watching had to be
-noticed by the idle poll first (up to 5 s) and then took about 2 s of refreshes. Plain loads of a page after the poll got the new generation on
-the second load, 120 to 170 ms later, for the list, the review page, the document page, the viewer and
-the inspector (`logs/convergence.txt`). A page that is current makes no refresh on
-mount, on polls, or on a navigation to it, and nothing moves focus. After a refresh, focus stays
-where it was, unless the focused element was removed (the notice's Build button), and then it goes
-to `main`.
+for the next poll answer, which tries again, and after three such answers the page reports what it
+rendered (above). So a page heals once the new data has been read, whenever that is, and it cannot
+loop. While behind it polls every second for its first ten polls, then every 5 s. The first poll is
+made at once and the document's generations hydrate a few hundred ms later, so the page learns it is
+behind after it chose its pace: its next poll is then at most 1 s away (it used to wait 5 s, which
+doubled the time a tab opened on a stale page took to heal).
+
+Measured on the fixture (`logs/browser-checks.txt`, `logs/crossing-mark*.txt`): an open tab made three
+refreshes (four on Back, which makes two requests as it arrives). From the publication it was current
+after 2.0 to 2.1 s when it was already polling at the quick pace (a new tab on a document first
+converted, Back), after 5.2 to 6.6 s when a build nobody was watching had to be noticed by the idle
+poll first (up to 5 s), and after 5.1 to 6.5 s on a page stuck by a crossing render (six runs): four
+or five refreshes at the old generation, one stale after the report's mark, one current. The two
+stale answers of the usual path are the server's stale entry and then the browser's own HTTP cache
+(the pages carry `stale-while-revalidate`); with Chromium's cache disabled the same tab needed two
+refreshes (r8 review, `builds-r8-sol-evidence/logs/http-cache-refresh.txt`). Plain loads of a page
+after the poll got the new generation on the second load, 110 to 170 ms later, for the list, the
+review page, the document page, the viewer and the inspector (`logs/convergence.txt`). A page that is
+current makes no refresh on mount, on polls, or on a navigation to it, and nothing moves focus. After
+a refresh, focus stays where it was, unless the focused element was removed (the notice's Build
+button), and then it goes to `main`.
 
 This covers, with one rule: a page loaded while the mark was pending (it shows its old generation),
-a new tab served the build-time page of a document that was not converted then (generation 0), a
-publication by a build that was later cancelled or interrupted, the audit's own publication, and a
-page shown from the router's client cache (Back, Forward, a prefetch), which refreshes once after
-arriving when it is behind. A navigation to a page that is current, or that shows no document, makes
-no refresh. Viewer and inspector keys include the document version, so their manifest and chunk
-state resets after a rebuild. Poll requests are aborted on unmount. A failed initial poll shows its
-error and that it retries.
+a page stuck behind a render that a publication overtook, a new tab served the build-time page of a
+document that was not converted then (generation 0), a publication by a build that was later
+cancelled or interrupted, the audit's own publication, and a page shown from the router's client
+cache (Back, Forward, a prefetch), which refreshes once after arriving when it is behind. A
+navigation to a page that is current, or that shows no document, makes no refresh. Viewer and
+inspector keys include the document version, so their manifest and chunk state resets after a
+rebuild. Poll requests are aborted on unmount. A failed initial poll shows its error and that it
+retries.
 
 **What this guarantees, and what it does not.** A page never carries a generation newer than its
 content, because the stamp and the files are one cache entry: content older than a page's generation
-cannot be served. Old content is served, with its old generation, until the server has been told (the
-next poll: up to 5 s for a build nobody was watching) and until the stale entry has been read again.
-That second window was short on the fixture (`logs/race-natural.txt`: 299 of 320 loads made within
-60 ms of the poll were still the old page, every one with its old generation, and none paired a
-generation with older content). After a build queued from the page reported done (and the same poll
-already reported the final generation), the first one or two loads, at most 111 ms, were still the old
-page with its old generation, then every load was the final one (`logs/after-done.txt`, 5 builds).
-The window grows with the cost of reading a document. An open tab replaces the old page at its next
-refresh; a page loaded in the window is behind, and refreshes the same way.
+cannot be served. A page that is behind, whatever the reason, heals while it is open, as long as
+renders finish: each report ends in a mark made after the saves that were under way, and a render
+that still overtakes it is reported again 3 s later. Old content is served, with its old generation,
+until the server has been told (the next poll: up to 5 s for a build nobody was watching), until the
+stale entry has been read again, and, for the crossing above, until the page's third poll answer and
+the reply to its report. The second window was short on the fixture (`logs/race-natural.txt`: 301 of
+320 loads made within 60 ms of the poll were still the old page, every one with its old generation,
+and none paired a generation with older content). After a build queued from the page reported done
+(and the same poll already reported the final generation), the first load, 32 to 33 ms in, was still
+the old page with its old generation, then every load was the final one (`logs/after-done.txt`, 5
+builds). The window grows with the cost of reading a document. An open tab replaces the old page
+at its next refresh; a page loaded in the window is behind, and refreshes the same way.
 
 **A restart does not clear the cache.** Next keeps prerendered and regenerated pages on disk; only
 its tag state is in memory. A restarted server has asked for nothing, so its first poll marks every
@@ -389,7 +426,8 @@ Limits worth knowing:
   RSC request, which a shared cache may hold as well. Builds are meant for a server that nothing
   caches in front of.
 - A mark that Next never applies (its cache handler failed) leaves the pages that read the
-  document behind until its next publication; they keep retrying every 5 s.
+  document behind until its next publication; they keep retrying every 5 s, and reporting, which
+  marks again (at most every 3 s per document).
 - A page behind its document refreshes about three times before it is current (the first two come
   back from the stale entry). Each refresh is one cached RSC request of the page (30 KB for a
   document page on the fixture).
@@ -397,31 +435,35 @@ Limits worth knowing:
   before the public swap's publication. A stop between the two leaves those reads unmarked until the
   next publication of that document (noted in the r5 safety review; unchanged).
 
-## Verification of the r8 changes
+## Verification of the r8 and r9 changes
 
-Run on production builds (`next build --webpack`, `next start`) of exports of the branch, with the
-fixture converter (`builds-r8-evidence/harness/fixture-reflow.py`) standing in for `reflow`, so a
-publication changes what the page shows and says which one it was. The scripts are in
-`builds-r8-evidence/harness/` and their logs in `builds-r8-evidence/logs/`;
-`docs/handoff/reviews-2026-10-26/builds-r8-implementation.md` lists each with its result and what was
-not done.
+Run on production builds (`next build --webpack`, `next start`) of exports of the branch (which
+contains main since r9), with the fixture converter (`builds-r8-evidence/harness/fixture-reflow.py`)
+standing in for `reflow`, so a publication changes what the page shows and says which one it was. The
+scripts are in `builds-r8-evidence/harness/` and their logs in `builds-r8-evidence/logs/`;
+`docs/handoff/reviews-2026-10-26/builds-r8-implementation.md` and `builds-r9-implementation.md` list
+each with its result and what was not done.
 
 - Unit tests (`bun test src`), typecheck, lint.
-- Guard mutations in a scratch copy (`harness/mutate.sh`, `logs/guard-mutations.txt`): the stamp read
-  after the files, a refresh while one is in flight, a mark remembered before every one was asked for,
-  the marks asked for first, `lowest` taking the highest, `behind` as less-than. The named test failed
-  for each (6 of 6). The profile of `revalidateTag` has no unit guard; `logs/expire-control.txt` and
-  `logs/reload-control.txt` are its check.
+- Guard mutations in a scratch copy (`harness/guard-mutations.sh`, `logs/guard-mutations.txt`): the
+  stamp read after the files, a refresh while one is in flight, a mark remembered before every one was
+  asked for, the marks asked for first, `lowest` taking the highest, `behind` as less-than, a report
+  that never marks again, that ignores `RENEW_AFTER_MS`, that is not behind, a page that reports at
+  once, the profile `{ expire: 0 }`, a report read as the highest. The named test failed for each
+  (12 of 12). The kinds of failure that only a production server shows are the control runs
+  (`logs/expire-control.txt`, `logs/reload-control.txt`) and the crossing runs below.
 - Static pages and gate (`static-check.sh`, `js-bytes.sh`, `gate-browser.ts`, `hydration-check.ts`):
   main, builds off and builds on, one build, three servers.
 - The Ask browser harness (`scripts/ask-e2e.ts`) with builds off and on.
 - A page loaded while a poll is held after marking (`race-fifo.ts`), natural timing (`race-natural.ts`),
   every page that shows a document after a publication (`convergence.ts`), the pages right after a
-  page-queued build reports done (`after-done.ts`), and browser runs
-  (`browser-checks.ts`) of the same window, a new tab on a document that was not converted at build
-  time, an audit-only and a cancelled publication, Back, a current page, and two servers on one data
-  root. Each browser run also asserts that the tab never loaded the page again and that every refresh
-  answered 200.
+  page-queued build reports done (`after-done.ts`), and browser runs (`browser-checks.ts`) of the same
+  window, a new tab on a document that was not converted at build time, an audit-only and a cancelled
+  publication, Back, a current page, and two servers on one data root. Each browser run also asserts
+  that the tab never loaded the page again, that every refresh answered 200, and that no poll carried
+  a `?behind=` report.
+- A publication that overtakes a render (`crossing-mark.ts`, with `crossing-trace.cjs` loaded into the
+  server): before the fix a tab stayed behind for 30 s; after it, six runs healed in 5.1 to 6.5 s.
 
 ## Verification of the October 26 fixes
 
