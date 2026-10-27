@@ -1,7 +1,7 @@
 import sys, glob
 import pypdfium2 as pdfium
 import pypdfium2.raw as c
-files = sorted(glob.glob("/home/doug/dev/work/reflow/samples/**/*.pdf", recursive=True))
+files = sorted(glob.glob("/home/doug/dev/reflow/samples/**/*.pdf", recursive=True))
 tot = h = h_not2 = two_not_h = 0
 for f in files:
     try:
