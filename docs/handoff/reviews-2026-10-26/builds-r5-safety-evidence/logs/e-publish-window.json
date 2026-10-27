@@ -1,0 +1,115 @@
+[
+ {
+  "mode": "die-on-TERM",
+  "whileWriting": {
+   "fw9": {
+    "generation": 0,
+    "publishedAt": null,
+    "publishing": "0mvpwymnn-ca54c6ef"
+   }
+  },
+  "cancel": "cancelled",
+  "exit": 143,
+  "wrote": false,
+  "after": {
+   "publications": {
+    "fw9": {
+     "generation": 1,
+     "publishedAt": 1793058880443,
+     "publishing": null
+    }
+   },
+   "job": "cancelled",
+   "claims": [],
+   "nextEnqueueCreated": true
+  }
+ },
+ {
+  "mode": "graceful",
+  "whileWriting": {
+   "fw9": {
+    "generation": 0,
+    "publishedAt": null,
+    "publishing": "0mvpwymtc-d2aa0daf"
+   }
+  },
+  "cancel": "cancelled",
+  "exit": 143,
+  "wrote": true,
+  "after": {
+   "publications": {
+    "fw9": {
+     "generation": 1,
+     "publishedAt": 1793058880914,
+     "publishing": null
+    }
+   },
+   "job": "cancelled",
+   "claims": [],
+   "nextEnqueueCreated": true
+  }
+ },
+ {
+  "mode": "sigkill",
+  "whileWriting": {
+   "fw9": {
+    "generation": 0,
+    "publishedAt": null,
+    "publishing": "0mvpwyn84-df03fa05"
+   }
+  },
+  "beforeSettle": {
+   "publications": {
+    "fw9": {
+     "generation": 0,
+     "publishedAt": null,
+     "publishing": "0mvpwyn84-df03fa05"
+    }
+   },
+   "job": "running",
+   "needsTransaction": true
+  },
+  "exit": 137,
+  "wrote": false,
+  "after": {
+   "publications": {
+    "fw9": {
+     "generation": 1,
+     "publishedAt": 1793058881114,
+     "publishing": null
+    }
+   },
+   "job": "interrupted",
+   "claims": [],
+   "nextEnqueueCreated": true
+  }
+ },
+ {
+  "mode": "kill-after",
+  "beforeSettle": {
+   "publications": {
+    "fw9": {
+     "generation": 1,
+     "publishedAt": 1793058881241,
+     "publishing": null
+    }
+   },
+   "job": "running",
+   "needsTransaction": true
+  },
+  "exit": 137,
+  "wrote": true,
+  "after": {
+   "publications": {
+    "fw9": {
+     "generation": 1,
+     "publishedAt": 1793058881241,
+     "publishing": null
+    }
+   },
+   "job": "interrupted",
+   "claims": [],
+   "nextEnqueueCreated": true
+  }
+ }
+]

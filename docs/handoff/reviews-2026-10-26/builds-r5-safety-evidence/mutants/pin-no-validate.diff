@@ -1,0 +1,13 @@
+--- head/web/scripts/build-process.py	2026-10-26 16:30:11.000000000 -0700
++++ mutants/pin-no-validate.py	2026-10-26 16:51:42.133124175 -0700
+@@ -24,10 +24,6 @@
+         fd = os.pidfd_open(ref["pid"])
+     except ProcessLookupError:
+         return None
+-    current = identity(ref["pid"])
+-    if current is None or current["start"] != ref["start"]:
+-        os.close(fd)
+-        return None
+     return fd
+ 
+ 
