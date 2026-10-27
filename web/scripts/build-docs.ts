@@ -62,7 +62,7 @@ if (!Number.isInteger(parallel) || parallel < 1) {
 outRoot = resolve(outRoot);
 // With a custom output root the PDF copies go next to it, never into the real public/pdfs.
 const customOut = outRoot !== resolve(join(web, "public/docs"));
-pdfsRoot = resolve(pdfsRoot ?? (customOut ? join(dirname(outRoot), "pdfs") : join(web, "public/pdfs")));
+const pdfsDir = resolve(pdfsRoot ?? (customOut ? join(dirname(outRoot), "pdfs") : join(web, "public/pdfs")));
 // DATA_ROOT holds what is not served; a custom --out gets its own, never the real web/.reflow.
 const data = resolve(dataRoot ?? (customOut ? join(dirname(outRoot), ".reflow") : join(web, ".reflow")));
 
@@ -129,7 +129,7 @@ if (unknown.length) {
 const wanted = SAMPLE_DOCS.filter((d) => only.size === 0 || only.has(d.slug));
 
 await mkdir(outRoot, { recursive: true });
-await mkdir(pdfsRoot, { recursive: true });
+await mkdir(pdfsDir, { recursive: true });
 await mkdir(data, { recursive: true });
 
 // The build record. A build the web app queued is adopted; otherwise one job per slug is made,
@@ -268,15 +268,22 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
   });
 }
 
-if (jobs.length) {
-  for (const j of jobs) await copyFile(j.src, join(pdfsRoot, `${j.doc.slug}.pdf`));
+// The startup awaits (the PUBLIC_NAMES read, the audit removal, the converter's launch) fail once a
+// stop begins: worker() refuses to start, or the stop killed the worker. That failure is the stop,
+// not a crash, so it waits for the signal handler, which finishes the records and exits.
+async function convert() {
+  for (const j of jobs) await copyFile(j.src, join(pdfsDir, `${j.doc.slug}.pdf`));
   const names = await publicNames();
   // A conversion refuses an output folder that holds files it did not write; audit.json is
   // written after it, so clear the old one first. The document page shows it, so its removal is a
   // publication too: the page stops showing an audit that is gone, even if this build then fails.
   for (const j of jobs) {
     const audit = join(j.out, "audit.json");
-    if (existsSync(audit)) await published(j.doc.slug, () => rm(audit, { force: true }));
+    if (!existsSync(audit)) continue;
+    if (stopping) throw new Error("The build is stopping."); // the handler may already have counted the publications
+    const removed = published(j.doc.slug, () => rm(audit, { force: true }));
+    publishing.push(removed.catch(() => {})); // a stop waits for its publication to be recorded
+    await removed;
   }
   const args = [...reflowCmd, "convert-many"];
   for (const j of jobs) args.push(j.src, j.out);
@@ -372,6 +379,12 @@ if (jobs.length) {
       }
     }),
   );
+}
+try {
+  if (jobs.length) await convert();
+} catch (error) {
+  if (stopping) await forever();
+  throw error;
 }
 
 if (stopping) await forever();

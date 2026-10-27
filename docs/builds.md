@@ -89,7 +89,9 @@ run after a restart even if nobody opens the page.
 - **No lock without work**: each pass first reads the record without the lock
   (`BuildStore.needsTransaction`) and takes it only when the transaction would change something:
   an active job, a claim or a publication in progress whose process is gone, or a queued page job
-  while fewer than the concurrency of page jobs run. An idle server, or one whose every slot is
+  while fewer than the concurrency of page jobs run. It always reads the job records, because an
+  active job need not hold its slug's claim: a takeover replaces a dead holder's claim and the claim
+  goes when the new job ends, leaving the old record with nothing that points at it. An idle server, or one whose every slot is
   held by a live build, starts no helper process on its timer or on a poll. The read can race a
   writer; it is repeated every second, and a server's own enqueue and child exit pump again at once.
   Passes that ask while one waits share it. A pass that keeps failing (a broken helper) is logged
@@ -138,6 +140,11 @@ run after a restart even if nobody opens the page.
   it froze before it exits. SIGKILL cannot be caught: the caller then runs the helper once more,
   which resumes the same tree and stops it. Only a SIGKILL of both runs leaves the tree stopped,
   until something sends it CONT.
+- **A stop during startup** (the PUBLIC_NAMES read, the audit removal, the converter's launch)
+  makes those steps fail, because `build-docs.ts` starts no worker once it is stopping and the stop
+  kills a running one. The script then waits for the signal handler instead of crashing: the handler
+  ends every record as "Stopped by <signal>", frees the claims and exits 130 or 143, with no stack
+  trace. A failure while not stopping still ends the script with exit 1.
 - **Retry** (`POST /api/builds/<id>/retry`): only for `failed`, `interrupted` or `cancelled`. It is
   an ordinary enqueue of the same slug, so it makes a new job (or returns the one already queued or
   running).
@@ -323,7 +330,7 @@ build` (every page `◐`, partial prerender; the API routes `ƒ`); Python `pytes
 passed, 6 skipped, 43 xfailed), with the main checkout's venv importing this checkout's `src`.
 
 Guard sensitivity: each guard below was broken in a disposable copy of the checkout, and the named
-test failed for every one (16 of 16).
+test failed for every one (18 of 18).
 
 | broken guard | failing test |
 | --- | --- |
@@ -340,6 +347,8 @@ test failed for every one (16 of 16).
 | the lock-free check sees a dead job | the lock-free check sees a dead job whose claim a live build has already taken over |
 | the proxy overwrites a baseline the request brought | on: every page is told what this server had expired when the request arrived |
 | a publication that throws still counts | a publication that fails halfway still counts |
+| the lock-free check returns early when no claim or publication exists | a dead job whose claim a finished takeover removed is still settled when a server starts (and the integration variant with real processes) |
+| a failed startup step crashes a stopping script | SIGINT / SIGTERM while PUBLIC_NAMES is read ends the records as stopped, exits 130 / 143 and leaves nothing behind |
 | a stopping script never finalizes | a stop during an audit keeps the document's claim until the audit's whole tree has exited |
 | recovery counts a dead publisher's write | a publisher that died mid-write is recorded by recovery, then expired |
 
