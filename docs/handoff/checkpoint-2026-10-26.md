@@ -32,3 +32,8 @@ At `2bdf7dd`, the fast Python suite passed with 1,655 tests and one skip. The pa
 4. Reconcile issue status from actual acceptance criteria, update this checkpoint with final results, preserve reports, and push the verified main branch.
 
 Issue #79 is still partially unresolved even if its corrected branch is approved: large-letter square counters, dense-circle losses, and some lone-glyph cases remain documented. The twelve new azblue expected failures also record actual table, form, OCR, and reading-order defects; coverage is not a claim that they are fixed. Do not close issues merely to reach an empty issue list.
+
+
+## Latest: builds r8 rate-limit interruption
+
+Claude stopped at branch `8829d52`, with seven tracked files modified and untracked browser evidence. Backend recovery is approved only at `5c2505b`; later changes still need review. See [the restart record](recovery-2026-10-26/builds-r8-interrupted.md) and its exact patch backup. Six verified r8 test servers were stopped. Builds remains unmerged; final main checks, full pages and push remain pending.
