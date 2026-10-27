@@ -6,6 +6,16 @@ round that a rate limit interrupted at `8829d52` (see
 (`builds-r5-ui-review.md`: F1 to F6) together with the r8 commits `3a1489b`, `86f1f0a`, `8dad5aa`,
 `af7521c`, `8829d52`.
 
+> **Update, round 9** (`builds-r9-implementation.md`). Three statements below were wrong or are
+> superseded after the independent review of `5a5d9d7`: (1) "no unit test can see the profile" and the
+> open item that said so: `system.test.ts` now guards it; (2) the merge resolution, which missed a
+> conflict in `ask-e2e.ts` scenario 1: main has been merged into the branch and
+> `builds-r8-evidence/merge-resolution.md` is the record; (3) "healing" was unconditional, but a render
+> that a later publication overtakes leaves a fresh entry with old data that no retry replaced: a page
+> that stays behind now reports it and the server marks again. The unexplained second stale refresh is
+> the browser's own HTTP cache (the review's measurement). Everything else here stands as measured at
+> `5a5d9d7`; the logs in `builds-r8-evidence/logs/` are those of the final r9 code.
+
 **Not independently reviewed.** Nothing here has an approval. The backend is approved only at
 `5c2505b`; r8 also changed `web/src/lib/builds/{record,store}.ts` (`readPublications`, a
 `publications()` that uses it). That needs its own focused backend review, and the UI and cache work
