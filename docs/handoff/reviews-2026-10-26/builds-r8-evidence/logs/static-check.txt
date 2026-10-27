@@ -1,0 +1,39 @@
+server page           code cache-control                                 x-cache      raw     gzip  builds names in HTML
+main   /              200  s-maxage=900, stale-while-revalidate=31535100 STALE    389595    20698  -
+main   /about         200  s-maxage=31536000                             HIT      105070    14277  -
+main   /review        200  s-maxage=900, stale-while-revalidate=31535100 STALE    160606    16451  -
+main   /docs/fw9      200  s-maxage=900, stale-while-revalidate=31535100 STALE    108614    12732  -
+main   /docs/resnet   200  s-maxage=900, stale-while-revalidate=31535100 STALE    125572    13312  -
+main   /docs/p17      200  s-maxage=900, stale-while-revalidate=31535100 STALE     41302     7203  -
+main   /view/fw9      200  private, no-cache, no-store, max-age=0, must-revalidate -         45885    11173  -
+main   /inspect/fw9   200  private, no-cache, no-store, max-age=0, must-revalidate -        227219    35997  -
+off    /              200  s-maxage=900, stale-while-revalidate=31535100 HIT      392253    21064  BuildsProvider×1 RenderedGenerations×1 
+off    /about         200  s-maxage=31536000                             HIT      105366    14371  BuildsProvider×1 
+off    /review        200  s-maxage=900, stale-while-revalidate=31535100 HIT      162705    17742  BuildsProvider×1 RenderedGenerations×1 
+off    /docs/fw9      200  s-maxage=900, stale-while-revalidate=31535100 HIT      109303    12890  BuildsProvider×1 RenderedGenerations×1 
+off    /docs/resnet   200  s-maxage=900, stale-while-revalidate=31535100 HIT      126296    13515  BuildsProvider×1 RenderedGenerations×1 
+off    /docs/p17      200  s-maxage=900, stale-while-revalidate=31535100 HIT       42233     7425  BuildsProvider×1 RenderedGenerations×1 
+off    /view/fw9      200  private, no-cache, no-store, max-age=0, must-revalidate -         46718    11451  BuildsProvider×2 RenderedGenerations×1 
+off    /inspect/fw9   200  private, no-cache, no-store, max-age=0, must-revalidate -        228458    36321  BuildsProvider×2 RenderedGenerations×2 
+on     /              200  s-maxage=900, stale-while-revalidate=31535100 HIT      392253    21064  BuildsProvider×1 RenderedGenerations×1 
+on     /about         200  s-maxage=31536000                             HIT      105366    14371  BuildsProvider×1 
+on     /review        200  s-maxage=900, stale-while-revalidate=31535100 HIT      162705    17742  BuildsProvider×1 RenderedGenerations×1 
+on     /docs/fw9      200  s-maxage=900, stale-while-revalidate=31535100 HIT      109303    12890  BuildsProvider×1 RenderedGenerations×1 
+on     /docs/resnet   200  s-maxage=900, stale-while-revalidate=31535100 HIT      126296    13515  BuildsProvider×1 RenderedGenerations×1 
+on     /docs/p17      200  s-maxage=900, stale-while-revalidate=31535100 HIT       42233     7425  BuildsProvider×1 RenderedGenerations×1 
+on     /view/fw9      200  private, no-cache, no-store, max-age=0, must-revalidate -         46718    11449  BuildsProvider×2 RenderedGenerations×1 
+on     /inspect/fw9   200  private, no-cache, no-store, max-age=0, must-revalidate -        228458    36316  BuildsProvider×2 RenderedGenerations×2 
+
+gated routes and the probe (status, then body):
+off  GET /builds                                      404  <title>reflow</title>
+off  GET /builds/x                                    404  <title>reflow</title>
+off  GET /api/builds                                  404  
+off  POST /api/builds                                 404  
+off  POST /api/builds/0000000aa-deadbeef/cancel       404  
+off  GET /api/builds/enabled                          200  {"enabled":false}
+on   GET /builds                                      200  <title>Builds · reflow</title>
+on   GET /builds/x                                    404  <title>reflow</title>
+on   GET /api/builds                                  200  {"concurrency":1,"active":[],"recent":[],"built":{"resnet":1792818652724,"fw9":1
+on   POST /api/builds                                 400  {"error":"That is not a document."}
+on   POST /api/builds/0000000aa-deadbeef/cancel       404  {"error":"No such build."}
+on   GET /api/builds/enabled                          200  {"enabled":true}

@@ -1,0 +1,43 @@
+##### RSC requests around the mark (expire-control.ts)
+### revalidateTag(tag, { expire: 0 })  [export ctl0]
+start    : rsc 404 - cache=- gen=- 0B | html 200 cache=MISS gen=1 | published {"fw9":1}
+== refresh first; published fw9 2
+  poll {"fw9":2}
+  +0     rsc 404 - cache=- gen=- 0B
+  +20    rsc 200 text/x-component cache=HIT gen=2 32010B
+  +50    rsc 200 text/x-component cache=HIT gen=2 32010B
+  +100   rsc 200 text/x-component cache=HIT gen=2 32010B
+  +200   rsc 200 text/x-component cache=HIT gen=2 32010B
+  +500   rsc 200 text/x-component cache=HIT gen=2 32010B
+  +1000  rsc 200 text/x-component cache=HIT gen=2 32010B
+== html first; published fw9 3
+  poll {"fw9":3}
+  html 200 cache=- gen=3
+  +0     rsc 200 text/x-component cache=HIT gen=3 32002B
+  +20    rsc 200 text/x-component cache=HIT gen=3 32002B
+  +50    rsc 200 text/x-component cache=HIT gen=3 32002B
+  +100   rsc 200 text/x-component cache=HIT gen=3 32002B
+  +200   rsc 200 text/x-component cache=HIT gen=3 32002B
+  +500   rsc 200 text/x-component cache=HIT gen=3 32002B
+  +1000  rsc 200 text/x-component cache=HIT gen=3 32002B
+### revalidateTag(tag, "max")  [export combined]
+start    : rsc 200 text/x-component cache=STALE gen=0 35972B | html 200 cache=STALE gen=0 | published {"fw9":1}
+== refresh first; published fw9 2
+  poll {"fw9":2}
+  +0     rsc 200 text/x-component cache=STALE gen=1 32024B
+  +20    rsc 200 text/x-component cache=HIT gen=2 32024B
+  +50    rsc 200 text/x-component cache=HIT gen=2 32024B
+  +100   rsc 200 text/x-component cache=HIT gen=2 32024B
+  +200   rsc 200 text/x-component cache=HIT gen=2 32024B
+  +500   rsc 200 text/x-component cache=HIT gen=2 32024B
+  +1000  rsc 200 text/x-component cache=HIT gen=2 32024B
+== html first; published fw9 3
+  poll {"fw9":3}
+  html 200 cache=STALE gen=2
+  +0     rsc 200 text/x-component cache=STALE gen=2 32024B
+  +20    rsc 200 text/x-component cache=HIT gen=3 32002B
+  +50    rsc 200 text/x-component cache=HIT gen=3 32002B
+  +100   rsc 200 text/x-component cache=HIT gen=3 32002B
+  +200   rsc 200 text/x-component cache=HIT gen=3 32002B
+  +500   rsc 200 text/x-component cache=HIT gen=3 32002B
+  +1000  rsc 200 text/x-component cache=HIT gen=3 32002B
