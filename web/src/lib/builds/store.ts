@@ -88,14 +88,15 @@ export class BuildStore {
   /** Whether dispatch (settle, then fill free page slots) would change anything, read without the
    *  lock, so a runner with nothing to do starts no helper process. The same conditions as settle()
    *  and dispatch(): an active job, a claim or a publication in progress whose process is gone, or a
-   *  queued page job while fewer than `concurrency` page jobs run. Every queued or running job holds
-   *  its slug's claim, published before the job, so no claim and no publication in progress means
-   *  nothing to read further. A writer racing this read is seen by the next pump. */
+   *  queued page job while fewer than `concurrency` page jobs run. The job records are always read:
+   *  an active job does not always hold its slug's claim (a takeover replaces the claim of a dead
+   *  holder, and the claim goes when the new job ends), so a job that never settled would be missed
+   *  if the hint looked only at claims and publications. A writer racing this read is seen by the
+   *  next pump. */
   async needsTransaction(concurrency: number): Promise<boolean> {
     const claims = (await readdir(join(this.dir, "claims")).catch(() => [] as string[]))
       .filter((n) => n.endsWith(".json") && SLUG_RE.test(n.slice(0, -5)));
     const publishing = Object.values(await this.publications()).flatMap((p) => p.publishing === null ? [] : [p.publishing]);
-    if (claims.length === 0 && publishing.length === 0) return false;
     const jobs = await listJobs(this.dir);
     const byId = new Map(jobs.map((j) => [j.id, j]));
     const active = jobs.filter(isActive);

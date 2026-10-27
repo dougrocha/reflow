@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { BuildStore } from "./store";
 import { Runner } from "./runner";
@@ -288,5 +288,32 @@ test("the lock-free check sees a dead job whose claim a live build has already t
   expect(await s.needsTransaction(1)).toBe(true);
   await s.recover();
   expect(await s.get(job.id)).toMatchObject({ state: "interrupted" });
+  expect(await s.needsTransaction(1)).toBe(false);
+});
+
+test("a dead job whose claim a finished takeover removed is still settled when a server starts", async () => {
+  const s = store();
+  const old = procs.add(77);
+  const { job } = await s.enqueue("fw9", "cli", { state: "running", pid: old.pid, pidStart: old.start });
+  procs.alive.delete(77);
+  // A later build takes the dead holder's claim and finishes, which removes the claim. Nothing is left
+  // that points at the old record: no claim and no publication in progress, only the record itself.
+  const next = await s.enqueue("fw9", "cli", { state: "running", pid: procs.add(80).pid, pidStart: 800 });
+  expect(next.created).toBe(true);
+  await s.finish(next.job.id, "done");
+  expect(await readdir(join(dir, "claims"))).toEqual([]);
+  expect((await s.publications()).fw9?.publishing ?? null).toBeNull();
+  expect(await s.get(job.id)).toMatchObject({ state: "running" });
+  expect(await s.needsTransaction(1)).toBe(true);
+  const r = runner(fakeSpawn(procs).spawn, 20);
+  let transactions = 0;
+  const dispatch = r.store.dispatch.bind(r.store);
+  r.store.dispatch = (...args) => { transactions++; return dispatch(...args); };
+  await r.start();
+  expect(transactions).toBe(1);
+  expect(await s.get(job.id)).toMatchObject({ state: "interrupted" });
+  // Settled, so the server is idle again and takes no lock.
+  await wait(200);
+  expect(transactions).toBe(1);
   expect(await s.needsTransaction(1)).toBe(false);
 });

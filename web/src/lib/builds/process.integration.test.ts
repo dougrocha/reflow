@@ -25,7 +25,12 @@ beforeEach(async () => {
   await mkdir(join(root, "samples"));
   for (const slug of ["fw9", "resnet"]) await writeFile(join(root, "samples", `${slug}.pdf`), "fixture");
   await mkdir(join(root, ".venv/bin"), { recursive: true });
-  await writeFile(join(root, ".venv/bin/python"), "#!/bin/sh\necho manifest.json\n");
+  // The venv python only prints PUBLIC_NAMES. FIXTURE_PY_SLEEP makes it slow, FIXTURE_PY_PIDS records its PID.
+  await writeFile(join(root, ".venv/bin/python"), `#!/bin/sh
+if [ -n "$FIXTURE_PY_PIDS" ]; then echo $$ >> "$FIXTURE_PY_PIDS"; fi
+sleep "\${FIXTURE_PY_SLEEP:-0}"
+echo manifest.json
+`);
   await chmod(join(root, ".venv/bin/python"), 0o755);
   // The converter fixture. FIXTURE_PLAN, when set, is [[slug, "ok" | "FAILED", seconds], ...] played
   // in order (an ok adds a page to the document), then FIXTURE_THEN=hang waits. Otherwise it hangs
@@ -425,4 +430,80 @@ test("a stop during an audit keeps the document's claim until the audit's whole 
   expect(aliveAtEnd).toBe(false);
   expect(await proc.exited).toBe(143);
   expect(await store.get(job.id)).toMatchObject({ state: "interrupted", error: "Stopped by SIGTERM." });
+}, 30_000);
+
+/** Pids of the processes running `sleep <seconds>`: the fixture python's child, which a stop must not leave. */
+async function sleepers(seconds: string) {
+  const found: number[] = [];
+  for (const name of await readdir("/proc")) {
+    if (!/^\d+$/.test(name)) continue;
+    const argv = (await readFile(`/proc/${name}/cmdline`, "utf8").catch(() => "")).split("\0");
+    if (argv[0].endsWith("sleep") && argv[1] === seconds) found.push(Number(name));
+  }
+  return found;
+}
+
+for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]] as const) {
+  test(`${signal} while PUBLIC_NAMES is read ends the records as stopped, exits ${code} and leaves nothing behind`, async () => {
+    const pids = join(root, "py-pids");
+    const seconds = signal === "SIGINT" ? "29.1" : "29.2";
+    const env = { FIXTURE_PY_SLEEP: seconds, FIXTURE_PY_PIDS: pids };
+    const proc = await script(env, { session: true });
+    await until(async () => (await Bun.file(pids).text().catch(() => "")).trim().length > 0);
+    await until(async () => (await sleepers(seconds)).length > 0);
+    const python = Number((await readFile(pids, "utf8")).trim());
+    for (const pid of [python, ...await sleepers(seconds)]) await remember(pid);
+    expect((await store.snapshot()).active.map((j) => j.state)).toEqual(["queued", "queued"]);
+    if (signal === "SIGINT") process.kill(-proc.pid, "SIGINT"); // Ctrl-C reaches the whole group
+    else proc.kill("SIGTERM");
+    const [exit, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text(), new Response(proc.stdout).text()]);
+    expect(exit).toBe(code);
+    expect(stderr).not.toContain("PUBLIC_NAMES"); // no stack trace
+    expect(stderr).not.toContain("is stopping");
+    const { active, recent } = await store.snapshot();
+    expect(active).toEqual([]);
+    expect(recent.map((j) => [j.slug, j.state, j.error, j.childPid]).sort()).toEqual([
+      ["fw9", "interrupted", `Stopped by ${signal}.`, null], ["resnet", "interrupted", `Stopped by ${signal}.`, null],
+    ]);
+    expect(await readdir(join(store.dir, "claims"))).toEqual([]);
+    expect(await Bun.file(join(root, "workers")).exists()).toBe(false); // the converter never started
+    expect(await realProcs.start(python)).toBeNull();
+    expect(await sleepers(seconds)).toEqual([]);
+    // The same command again runs: nothing is stuck, so a server starting after it has nothing to settle.
+    const again = await script({ FIXTURE_SUCCESS: "1" });
+    expect(await again.exited).toBe(0);
+    let transactions = 0;
+    const runner = new Runner(store, { concurrency: 1, spawn: () => { throw new Error("no page jobs here"); } });
+    const dispatch = store.dispatch.bind(store);
+    store.dispatch = (...args) => { transactions++; return dispatch(...args); };
+    await runner.start();
+    await runner.stop();
+    expect(transactions).toBe(0);
+    expect((await store.snapshot()).active).toEqual([]);
+  }, 30_000);
+}
+
+test("a server that starts after a dead command-line build and a later successful one settles the dead one", async () => {
+  const dead = await script({}, { slugs: ["fw9"], session: true });
+  await until(async () => (await Bun.file(join(root, "workers")).text().catch(() => "")).trim().length > 0);
+  const converter = Number((await readFile(join(root, "workers"), "utf8")).trim());
+  await remember(converter);
+  const job = (await store.snapshot()).active.find((j) => j.slug === "fw9")!;
+  process.kill(-dead.pid, "SIGKILL"); // a tool timeout: the script, its helpers and the converter
+  await dead.exited;
+  await until(async () => (await realProcs.start(converter)) === null);
+  // Another build takes the dead build's claim, finishes, and the claim goes with it.
+  const later = await script({ FIXTURE_SUCCESS: "1" }, { slugs: ["fw9"] });
+  expect(await later.exited).toBe(0);
+  expect(await readdir(join(store.dir, "claims"))).toEqual([]);
+  expect((await store.snapshot()).active.map((j) => j.id)).toEqual([job.id]); // dead, yet still listed as building
+  let transactions = 0;
+  const dispatch = store.dispatch.bind(store);
+  store.dispatch = (...args) => { transactions++; return dispatch(...args); };
+  const runner = new Runner(store, { concurrency: 1, spawn: () => { throw new Error("no page jobs here"); } });
+  await runner.start();
+  await runner.stop();
+  expect(transactions).toBe(1);
+  expect(await store.get(job.id)).toMatchObject({ state: "interrupted" });
+  expect((await store.snapshot()).active).toEqual([]);
 }, 30_000);
