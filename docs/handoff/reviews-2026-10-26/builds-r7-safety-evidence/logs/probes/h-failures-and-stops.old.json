@@ -1,0 +1,223 @@
+{
+ "head": "/tmp/r7-safety/old/web",
+ "results": [
+  {
+   "case": "H1 PUBLIC_NAMES python fails, no stop",
+   "exit": {
+    "code": 1,
+    "signal": null,
+    "msAfterStop": 131
+   },
+   "stderr": [
+    "                                                ^",
+    "error: could not read PUBLIC_NAMES from reflow.output",
+    "Bun v1.4.3 (Linux x64)"
+   ],
+   "records": [
+    "fw9 queued",
+    "resnet queued"
+   ],
+   "finishCalls": {
+    "resnet": 0,
+    "fw9": 0
+   },
+   "exitCalls": [],
+   "claims": [
+    "fw9.json",
+    "resnet.json"
+   ],
+   "converterStarted": false,
+   "leftovers": [],
+   "serverAfter": {
+    "transactions": 1,
+    "active": 0,
+    "records": [
+     "fw9 interrupted",
+     "resnet interrupted"
+    ]
+   }
+  },
+  {
+   "case": "H2 a sample is missing, no stop",
+   "exit": {
+    "code": 1,
+    "signal": null,
+    "msAfterStop": 74
+   },
+   "stderr": [
+    "   errno: -2,",
+    "    code: \"ENOENT\"",
+    "Bun v1.4.3 (Linux x64)"
+   ],
+   "records": [
+    "fw9 queued",
+    "resnet queued"
+   ],
+   "finishCalls": {
+    "resnet": 0,
+    "fw9": 0
+   },
+   "exitCalls": [],
+   "claims": [
+    "fw9.json",
+    "resnet.json"
+   ],
+   "converterStarted": false,
+   "leftovers": [],
+   "serverAfter": {
+    "transactions": 1,
+    "active": 0,
+    "records": [
+     "fw9 interrupted",
+     "resnet interrupted"
+    ]
+   }
+  },
+  {
+   "case": "H3 the audit-removal publication fails, no stop",
+   "exit": {
+    "code": 1,
+    "signal": null,
+    "msAfterStop": 172
+   },
+   "stderr": [
+    "   errno: -21,",
+    "    code: \"EISDIR\"",
+    "Bun v1.4.3 (Linux x64)"
+   ],
+   "records": [
+    "fw9 queued",
+    "resnet queued"
+   ],
+   "finishCalls": {
+    "resnet": 0,
+    "fw9": 0
+   },
+   "exitCalls": [],
+   "claims": [
+    "fw9.json",
+    "resnet.json"
+   ],
+   "converterStarted": false,
+   "leftovers": [],
+   "serverAfter": {
+    "transactions": 1,
+    "active": 0,
+    "records": [
+     "fw9 interrupted",
+     "resnet interrupted"
+    ]
+   }
+  },
+  {
+   "case": "I1 SIGTERM while a TERM-resistant PUBLIC_NAMES worker runs",
+   "exit": {
+    "code": 1,
+    "signal": null,
+    "msAfterStop": 5046
+   },
+   "stderr": [
+    "                                                ^",
+    "error: could not read PUBLIC_NAMES from reflow.output",
+    "Bun v1.4.3 (Linux x64)"
+   ],
+   "records": [
+    "fw9 queued",
+    "resnet queued"
+   ],
+   "finishCalls": {
+    "resnet": 0,
+    "fw9": 0
+   },
+   "exitCalls": [],
+   "claims": [
+    "fw9.json",
+    "resnet.json"
+   ],
+   "converterStarted": false,
+   "leftovers": [],
+   "serverAfter": {
+    "transactions": 1,
+    "active": 0,
+    "records": [
+     "fw9 interrupted",
+     "resnet interrupted"
+    ]
+   }
+  },
+  {
+   "case": "I2 Ctrl-C then SIGTERM 30 ms later, during PUBLIC_NAMES",
+   "exit": {
+    "code": 1,
+    "signal": null,
+    "msAfterStop": 31
+   },
+   "stderr": [
+    "                                                ^",
+    "error: could not read PUBLIC_NAMES from reflow.output",
+    "Bun v1.4.3 (Linux x64)"
+   ],
+   "records": [
+    "fw9 queued",
+    "resnet queued"
+   ],
+   "finishCalls": {
+    "resnet": 0,
+    "fw9": 0
+   },
+   "exitCalls": [],
+   "claims": [
+    "fw9.json",
+    "resnet.json"
+   ],
+   "converterStarted": false,
+   "leftovers": [
+    435636
+   ],
+   "serverAfter": {
+    "transactions": 1,
+    "active": 0,
+    "records": [
+     "fw9 interrupted",
+     "resnet interrupted"
+    ]
+   }
+  },
+  {
+   "case": "I3 SIGTERM then Ctrl-C 1 s later, while the stop waits for a TERM-resistant worker",
+   "exit": {
+    "code": 1,
+    "signal": null,
+    "msAfterStop": 5047
+   },
+   "stderr": [
+    "                                                ^",
+    "error: could not read PUBLIC_NAMES from reflow.output",
+    "Bun v1.4.3 (Linux x64)"
+   ],
+   "records": [
+    "fw9 queued",
+    "resnet queued"
+   ],
+   "finishCalls": {
+    "resnet": 0,
+    "fw9": 0
+   },
+   "exitCalls": [],
+   "claims": [
+    "fw9.json",
+    "resnet.json"
+   ],
+   "converterStarted": false,
+   "leftovers": [],
+   "serverAfter": {
+    "transactions": 1,
+    "active": 0,
+    "records": [
+     "fw9 interrupted",
+     "resnet interrupted"
+    ]
+   }
+  }
+ ]
+}

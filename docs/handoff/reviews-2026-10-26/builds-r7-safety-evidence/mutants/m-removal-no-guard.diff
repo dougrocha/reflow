@@ -1,0 +1,10 @@
+--- a/web/scripts/build-docs.ts
++++ b/web/scripts/build-docs.ts
+@@ -280,7 +280,6 @@
+   for (const j of jobs) {
+     const audit = join(j.out, "audit.json");
+     if (!existsSync(audit)) continue;
+-    if (stopping) throw new Error("The build is stopping."); // the handler may already have counted the publications
+     const removed = published(j.doc.slug, () => rm(audit, { force: true }));
+     publishing.push(removed.catch(() => {})); // a stop waits for its publication to be recorded
+     await removed;
