@@ -149,6 +149,27 @@ describe("when a page refreshes (Freshness)", () => {
     expect(f.landed()).toBe(false);
   });
 
+  test("polls quickly while behind, then at the idle pace if the expiry never comes; never stops retrying", () => {
+    const f = new Freshness();
+    f.shows({ fw9: 1 });
+    expect(f.hurry).toBe(false);
+    const quick: boolean[] = [];
+    for (let i = 0; i < 14; i++) {
+      expect(f.polled({ fw9: 2 })).toBe(true);
+      quick.push(f.hurry);
+      f.shows({ fw9: 1 });
+      f.landed();
+    }
+    expect(quick).toEqual([...Array(10).fill(true), ...Array(4).fill(false)]);
+    f.polled({ fw9: 2 });
+    f.shows({ fw9: 2 });
+    f.landed();
+    expect(f.polled({ fw9: 2 })).toBe(false);
+    expect(f.hurry).toBe(false);
+    f.polled({ fw9: 3 }); // a later publication starts quick again
+    expect(f.hurry).toBe(true);
+  });
+
   test("a navigation whose data streams in after the arrival still gets its chance", () => {
     const f = new Freshness();
     f.polled({ resnet: 2 });

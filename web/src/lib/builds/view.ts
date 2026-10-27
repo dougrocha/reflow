@@ -47,16 +47,20 @@ export function behind(rendered: Generations, published: Generations): string[] 
  *
  * Each method returns whether to refresh now. After a true, a refresh is in flight until landed().
  */
+const QUICK_TRIES = 10;
+
 export class Freshness {
   private published: Generations | null = null;
   private rendered: Generations = {};
   private chance = false;
   private inFlight = false;
+  private behindPolls = 0;
 
   /** A poll answered with what is published. */
   polled(published: Generations): boolean {
     this.published = published;
     this.chance = true;
+    this.behindPolls = this.behind ? this.behindPolls + 1 : 0;
     return this.decide();
   }
 
@@ -80,6 +84,12 @@ export class Freshness {
 
   get behind(): boolean {
     return this.published !== null && behind(this.rendered, this.published).length > 0;
+  }
+
+  /** Whether to poll at the quick pace: behind, for the first QUICK_TRIES polls of it. An expiry
+   *  normally lands within one; a page still behind after that keeps retrying at the idle pace. */
+  get hurry(): boolean {
+    return this.behind && this.behindPolls <= QUICK_TRIES;
   }
 
   private decide(): boolean {
