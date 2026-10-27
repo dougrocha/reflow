@@ -1,21 +1,21 @@
 #!/bin/bash
 # The r8 scratch exports, under /tmp/r8-ui. Reads the repository; writes nothing into a checkout.
 #
-#   main/      main as committed: the static baseline for F2.
-#   combined/  main merged with the branch, with the two merge resolutions of
-#              builds-r8-implementation.md (instrumentation.ts as in the r5 report; ask-e2e.ts
-#              scenario 22 counts the viewer's own region). Documents fw9 and resnet converted, from
-#              the main checkout. For F2 and the Ask harness.
-#   ctl0/      the combined tree with one line changed: the poll marks the tag with { expire: 0 }
-#              (what 8829d52 did) instead of "max". The control of expire-control.ts and
-#              reload-control.ts.
-#   builds/    the same merged tree with fixture documents (fw9, p17; resnet not converted) and a
-#              fixture converter (fixture-reflow.py), DATA_ROOT /tmp/r8-ui/data. For F1, F4, F6 and
-#              the build checks. Its api.ts carries one scratch-only probe: with R8_STALL_FIFO set and
-#              that FIFO present, GET /api/builds waits on it after asking for the expiry, which
-#              holds the request open in the window the r5 review found (expiry asked, not applied).
+#   main/      main as committed: the static baseline.
+#   combined/  the branch itself, which already contains main (git merge main, resolved in the
+#              branch: instrumentation.ts and ask-e2e.ts). Documents fw9 and resnet converted, from
+#              the main checkout. For the static pages, the gate and the Ask harness.
+#   ctl0/      the branch with one line changed: the poll marks the tag with { expire: 0 } (what
+#              8829d52 did) instead of "max". The control of expire-control.ts and reload-control.ts.
+#   builds/    the branch with fixture documents (fw9, p17; resnet not converted) and a fixture
+#              converter (fixture-reflow.py), DATA_ROOT /tmp/r8-ui/data. For the build checks. Its
+#              api.ts carries one scratch-only probe: with R8_STALL_FIFO set and that FIFO present,
+#              GET /api/builds waits on it after asking for the mark, which holds the request open in
+#              the window the r5 review found (mark asked, not applied). The crossing-mark check also
+#              loads crossing-trace.cjs into this export's server (see that file).
 #
-#   bash setup.sh [main|combined|ctl0|builds]...   (default: all three; each is rebuilt from scratch)
+#   BRANCH=<commit> bash setup.sh [main|combined|ctl0|builds]...   (default: all; each is rebuilt from
+#   scratch). BRANCH defaults to feat/builds-ui; the export is of the commit, not the working tree.
 #
 # The checks (*.ts here) are copied to <export>/web/r8/ and run from there with bun.
 set -euo pipefail
@@ -37,42 +37,11 @@ copy_docs() { # dest slugs...
   done
 }
 
-merged_tree() {
-  # merge-tree exits 1 on a conflict; its first line is the tree, with the conflict markers.
-  git -C "$MAIN" merge-tree --write-tree main "$BRANCH" | head -1 || true
-}
-
-resolve_merge() { # dir
-  cat > "$1/web/src/instrumentation.ts" <<'TS'
-// Runs once when the Next server starts. It starts the Ollama that "Ask this document" talks to
-// (in development, or with REFLOW_ASK_OLLAMA=auto), so it is up before the first question (see
-// docs/ask.md). When builds are on, it also starts the build runner, so jobs that were queued before
-// a restart run without anyone opening a page (see docs/builds.md). Neither start is awaited, and
-// neither depends on the other's gate.
-
-export async function register(): Promise<void> {
-  // The check must wrap the imports: Next compiles this file for the edge runtime too, and only
-  // removes the imports there when they sit inside this exact condition.
-  if (process.env.NEXT_RUNTIME === "nodejs") {
-    const { startAskOllama } = await import("@/lib/ask");
-    startAskOllama();
-    const { startBuildsRunner } = await import("@/lib/builds/system");
-    startBuildsRunner();
-  }
-}
-TS
-  python3 - "$1/web/scripts/ask-e2e.ts" <<'PY'
-import sys
-p = sys.argv[1]
-s = open(p).read()
-old = '''      check((await rp.locator("[role=status][aria-live]").count()) === 1, "one status region");'''
-new = '''      const regions = await statusRegions(rp);
-      check(regions.filter((r) => r.own).length === 1 && regions.every((r) => (r.own ? !r.hidden : !!r.name)),
-        `one status region in the viewer, not hidden now the sheet has closed; any other is named (${JSON.stringify(regions)})`);'''
-assert s.count(old) == 1, "scenario 22's count is not as expected"
-open(p, "w").write(s.replace(old, new))
-PY
-  grep -q "statusRegions" "$1/web/scripts/ask-e2e.ts"
+export_branch() { # dest: the branch as committed; a conflict marker left in it is a failed merge
+  export_tree "$BRANCH" "$1"
+  if grep -rlE '^(<<<<<<<|>>>>>>>) ' "$1/web/src" "$1/web/scripts" >/dev/null 2>&1; then
+    echo "conflict markers in the branch export"; exit 1
+  fi
 }
 
 export_tree() { # tree dest
@@ -94,8 +63,7 @@ do_main() {
 
 do_combined() { # COMBINED=<name> exports to $R/<name> (another BRANCH, say)
   local d="$R/${COMBINED:-combined}"
-  export_tree "$(merged_tree)" "$d"
-  resolve_merge "$d"
+  export_branch "$d"
   link_modules "$d"; copy_docs "$d" fw9 resnet
   build "$d"
   harness "$d"
@@ -103,8 +71,7 @@ do_combined() { # COMBINED=<name> exports to $R/<name> (another BRANCH, say)
 
 do_ctl0() {
   local d="$R/ctl0"
-  export_tree "$(merged_tree)" "$d"
-  resolve_merge "$d"
+  export_branch "$d"
   sed -i 's|revalidateTag(`doc:${slug}`, "max");|revalidateTag(`doc:${slug}`, { expire: 0 });|' "$d/web/src/lib/builds/system.ts"
   grep -q 'expire: 0 });' "$d/web/src/lib/builds/system.ts"
   link_modules "$d"; copy_docs "$d" fw9 resnet
@@ -113,25 +80,24 @@ do_ctl0() {
 }
 
 harness() { # dir: the checks, where `playwright` resolves
-  mkdir -p "$1/web/r8"; cp "$HERE"/*.ts "$1/web/r8/"
+  mkdir -p "$1/web/r8"; cp "$HERE"/*.ts "$HERE"/*.cjs "$1/web/r8/"
 }
 
 do_builds() {
-  export_tree "$(merged_tree)" "$R/builds"
-  resolve_merge "$R/builds"
+  export_branch "$R/builds"
   link_modules "$R/builds"
   # The scratch-only stall (see the top of this file).
   python3 - "$R/builds/web/src/lib/builds/api.ts" <<'PY'
-import sys
+import re, sys
 p = sys.argv[1]
 s = open(p).read()
-old = '''    const published = await b.invalidatePublished();\n'''
-new = old + '''    // r8 scratch probe, not product code: hold the request open after asking for the expiry.
+m = re.search(r"    const published = await b\.invalidatePublished\([^)]*\);\n", s)
+assert m and len(re.findall(r"b\.invalidatePublished\(", s)) == 1
+probe = m.group(0) + """    // r8 scratch probe, not product code: hold the request open after asking for the mark.
     const fifo = process.env.R8_STALL_FIFO;
     if (fifo && (await import("node:fs")).existsSync(fifo)) await (await import("node:fs/promises")).readFile(fifo);
-'''
-assert s.count(old) == 1
-open(p, "w").write(s.replace(old, new))
+"""
+open(p, "w").write(s[:m.start()] + probe + s[m.end():])
 PY
   rm -rf "$R/fixture" "$R/data"
   mkdir -p "$R/fixture/template" "$R/data" "$R/builds/.venv/bin" "$R/builds/web/public/docs"
