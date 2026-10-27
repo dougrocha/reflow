@@ -1,0 +1,17 @@
+{
+ "ctrlC_exit": 1,
+ "after_ctrlC": [
+  "fw9 queued 0mvpxwj26-5a0478a8"
+ ],
+ "rerun_exit": 0,
+ "after_rerun": [
+  "fw9 queued 0mvpxwj26-5a0478a8",
+  "fw9 done 0mvpxwj93-35d3208e"
+ ],
+ "server_transactions_in_3s": 0,
+ "after_server_3s": [
+  "fw9 queued 0mvpxwj26-5a0478a8",
+  "fw9 done 0mvpxwj93-35d3208e"
+ ],
+ "cleanupKilled": []
+}
