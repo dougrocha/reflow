@@ -1,0 +1,2 @@
+M12-no-settle-check {"exit": 1, "killed_by_tests": true, "failing": ["(fail) the lock-free check sees a dead job whose claim a live build has already taken over [58.22ms]"]}
+M15-finalize-during-stop {"exit": 1, "killed_by_tests": true, "failing": ["(fail) a stop during an audit keeps the document's claim until the audit's whole tree has exited [764.16ms]"]}

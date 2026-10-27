@@ -1,0 +1,74 @@
+[
+ {
+  "t": 9222,
+  "job": null,
+  "issues": "12",
+  "audit": "original",
+  "focus": "A:Read transcript",
+  "refreshes": 0
+ },
+ {
+  "t": 9324,
+  "job": "running",
+  "issues": "12",
+  "audit": "original",
+  "focus": "A:Read transcript",
+  "refreshes": 0
+ },
+ {
+  "t": 9428,
+  "job": "running/Starting",
+  "issues": "12",
+  "audit": "original",
+  "focus": "A:Read transcript",
+  "refreshes": 0
+ },
+ {
+  "t": 10672,
+  "job": "running/Starting",
+  "issues": "12",
+  "audit": "none",
+  "focus": "A:Read transcript",
+  "refreshes": 1
+ },
+ {
+  "t": 10980,
+  "job": "running/Auditing the source PDF",
+  "issues": "12",
+  "audit": "none",
+  "focus": "A:Read transcript",
+  "refreshes": 1
+ },
+ {
+  "t": 11597,
+  "job": "running/Auditing the source PDF",
+  "issues": "12",
+  "audit": "none",
+  "focus": "A:Read transcript",
+  "refreshes": 2
+ },
+ {
+  "t": 11700,
+  "job": "running/Auditing the source PDF",
+  "issues": "11",
+  "audit": "none",
+  "focus": "A:Read transcript",
+  "refreshes": 2
+ },
+ {
+  "t": 15077,
+  "job": "done",
+  "issues": "11",
+  "audit": "none",
+  "focus": "A:Read transcript",
+  "refreshes": 2
+ },
+ {
+  "t": 15688,
+  "job": "done",
+  "issues": "11",
+  "audit": "fixture",
+  "focus": "A:Read transcript",
+  "refreshes": 3
+ }
+]

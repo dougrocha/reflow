@@ -1,0 +1,10 @@
+page                main raw/gzip       off raw/gzip
+/                   641296/202302      655804/207960
+/about              750504/240790      759694/244361
+/review             610894/191889      620364/195828
+/docs/fw9           701643/223997      715574/229582
+/view/fw9           645305/201998      659561/207426
+/inspect/fw9        899289/286891      913300/292394
+
+the provider's code with builds off (chunks naming /api/builds/enabled):
+  layout-3da91c2319109009.js: 8613 raw, 3567 gzip

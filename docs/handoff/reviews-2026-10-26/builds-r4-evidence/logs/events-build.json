@@ -1,0 +1,291 @@
+[
+ {
+  "t": 544,
+  "page": "doc",
+  "poll": {},
+  "job": null
+ },
+ {
+  "t": 1096,
+  "step": "mounted",
+  "state": {
+   "issues": "12",
+   "audit": "original",
+   "focus": "body"
+  }
+ },
+ {
+  "t": 1134,
+  "step": "focus Read transcript by Tab",
+  "ok": true
+ },
+ {
+  "t": 5555,
+  "page": "doc",
+  "poll": {},
+  "job": null
+ },
+ {
+  "t": 8144,
+  "step": "after 7 s idle",
+  "refreshes": 0,
+  "state": {
+   "issues": "12",
+   "audit": "original",
+   "focus": "A:Read transcript"
+  },
+  "sameFocusedElement": true
+ },
+ {
+  "t": 8588,
+  "page": "list",
+  "poll": {},
+  "job": null
+ },
+ {
+  "t": 9221,
+  "step": "clicked Rebuild on the list page"
+ },
+ {
+  "t": 9222,
+  "observed": {
+   "t": 9222,
+   "job": null,
+   "issues": "12",
+   "audit": "original",
+   "focus": "A:Read transcript",
+   "refreshes": 0
+  }
+ },
+ {
+  "t": 9293,
+  "page": "list",
+  "poll": {},
+  "job": "running"
+ },
+ {
+  "t": 9324,
+  "observed": {
+   "t": 9324,
+   "job": "running",
+   "issues": "12",
+   "audit": "original",
+   "focus": "A:Read transcript",
+   "refreshes": 0
+  }
+ },
+ {
+  "t": 9428,
+  "observed": {
+   "t": 9428,
+   "job": "running/Starting",
+   "issues": "12",
+   "audit": "original",
+   "focus": "A:Read transcript",
+   "refreshes": 0
+  }
+ },
+ {
+  "t": 10309,
+  "page": "list",
+  "rsc": "/?_rsc=W__1OyncOG8Af4cr"
+ },
+ {
+  "t": 10309,
+  "page": "list",
+  "poll": {
+   "fw9": 1
+  },
+  "job": "running/Starting"
+ },
+ {
+  "t": 10583,
+  "page": "doc",
+  "rsc": "/docs/fw9?_rsc=kpKZn7f-oJgE_JZT"
+ },
+ {
+  "t": 10584,
+  "page": "doc",
+  "poll": {
+   "fw9": 1
+  },
+  "job": "running/Starting"
+ },
+ {
+  "t": 10672,
+  "observed": {
+   "t": 10672,
+   "job": "running/Starting",
+   "issues": "12",
+   "audit": "none",
+   "focus": "A:Read transcript",
+   "refreshes": 1
+  }
+ },
+ {
+  "t": 10980,
+  "observed": {
+   "t": 10980,
+   "job": "running/Auditing the source PDF",
+   "issues": "12",
+   "audit": "none",
+   "focus": "A:Read transcript",
+   "refreshes": 1
+  }
+ },
+ {
+  "t": 11335,
+  "page": "list",
+  "rsc": "/?_rsc=W__1OyncOG8Af4cr"
+ },
+ {
+  "t": 11335,
+  "page": "list",
+  "poll": {
+   "fw9": 2
+  },
+  "job": "running/Auditing the source PDF"
+ },
+ {
+  "t": 11594,
+  "page": "doc",
+  "rsc": "/docs/fw9?_rsc=kpKZn7f-oJgE_JZT"
+ },
+ {
+  "t": 11594,
+  "page": "doc",
+  "poll": {
+   "fw9": 2
+  },
+  "job": "running/Auditing the source PDF"
+ },
+ {
+  "t": 11597,
+  "observed": {
+   "t": 11597,
+   "job": "running/Auditing the source PDF",
+   "issues": "12",
+   "audit": "none",
+   "focus": "A:Read transcript",
+   "refreshes": 2
+  }
+ },
+ {
+  "t": 11700,
+  "observed": {
+   "t": 11700,
+   "job": "running/Auditing the source PDF",
+   "issues": "11",
+   "audit": "none",
+   "focus": "A:Read transcript",
+   "refreshes": 2
+  }
+ },
+ {
+  "t": 12346,
+  "page": "list",
+  "poll": {
+   "fw9": 2
+  },
+  "job": "running/Auditing the source PDF"
+ },
+ {
+  "t": 12607,
+  "page": "doc",
+  "poll": {
+   "fw9": 2
+  },
+  "job": "running/Auditing the source PDF"
+ },
+ {
+  "t": 13361,
+  "page": "list",
+  "poll": {
+   "fw9": 2
+  },
+  "job": "running/Auditing the source PDF"
+ },
+ {
+  "t": 13620,
+  "page": "doc",
+  "poll": {
+   "fw9": 2
+  },
+  "job": "running/Auditing the source PDF"
+ },
+ {
+  "t": 14364,
+  "page": "list",
+  "poll": {
+   "fw9": 2
+  },
+  "job": "running/Auditing the source PDF"
+ },
+ {
+  "t": 14632,
+  "page": "doc",
+  "poll": {
+   "fw9": 2
+  },
+  "job": "running/Auditing the source PDF"
+ },
+ {
+  "t": 15077,
+  "observed": {
+   "t": 15077,
+   "job": "done",
+   "issues": "11",
+   "audit": "none",
+   "focus": "A:Read transcript",
+   "refreshes": 2
+  }
+ },
+ {
+  "t": 15377,
+  "page": "list",
+  "rsc": "/?_rsc=W__1OyncOG8Af4cr"
+ },
+ {
+  "t": 15377,
+  "page": "list",
+  "poll": {
+   "fw9": 3
+  },
+  "job": "done"
+ },
+ {
+  "t": 15650,
+  "page": "doc",
+  "rsc": "/docs/fw9?_rsc=kpKZn7f-oJgE_JZT"
+ },
+ {
+  "t": 15651,
+  "page": "doc",
+  "poll": {
+   "fw9": 3
+  },
+  "job": "done"
+ },
+ {
+  "t": 15688,
+  "observed": {
+   "t": 15688,
+   "job": "done",
+   "issues": "11",
+   "audit": "fixture",
+   "focus": "A:Read transcript",
+   "refreshes": 3
+  }
+ },
+ {
+  "t": 17195,
+  "step": "end",
+  "state": {
+   "issues": "11",
+   "audit": "fixture",
+   "focus": "A:Read transcript"
+  },
+  "refreshes": 3,
+  "sameFocusedElement": true
+ }
+]

@@ -1,10 +1,13 @@
-// Server only: reads the converted documents through the cached readers in docs-data.ts.
-import { SAMPLE_DOCS, docBase, pdfHref, type SampleDoc } from "@/docs";
-import { pageCount, reviewItems } from "@/lib/docs-data";
+// Server only: what the lists show of each document, from its one cached read (docs-data.ts).
+import { SAMPLE_DOCS, docBase, pdfHref } from "@/docs";
+import { readDocument, type DocumentData } from "@/lib/docs-data";
 import { groupByType, inspectUrl, orderedItems, type ReviewItem } from "@/lib/review";
 
 export type DocumentSummary = {
   slug: string;
+  /** The publication generation the summary was read at (see docs-data.ts); a page that shows the
+   *  summary renders it (RenderedFrom). */
+  generation: number;
   title: string;
   description: string;
   pdfHref: string;
@@ -22,21 +25,22 @@ export type DocumentSummary = {
   topIssue: { type: string; count: number } | null;
 };
 
-async function summarize(doc: SampleDoc): Promise<DocumentSummary> {
-  const pages = await pageCount(doc.slug);
-  const raw = pages ? await reviewItems(doc.slug) : null;
-  const items = raw ? orderedItems(raw) : null;
+/** The summary of one read document. */
+export function summarize(data: DocumentData): DocumentSummary {
+  const doc = SAMPLE_DOCS.find((d) => d.slug === data.slug)!;
+  const items = data.pages && data.review ? orderedItems(data.review) : null;
   const list = items ?? [];
   const errors = list.filter((i) => i.severity === "error").length;
   const first = list[0];
   const groups = groupByType(list).sort((a, b) => b[1].length - a[1].length);
   return {
     slug: doc.slug,
+    generation: data.generation,
     title: doc.title,
     description: doc.description,
     pdfHref: pdfHref(doc),
     base: docBase(doc),
-    pages,
+    pages: data.pages,
     items,
     errors,
     warnings: list.length - errors,
@@ -46,11 +50,5 @@ async function summarize(doc: SampleDoc): Promise<DocumentSummary> {
 }
 
 export function documentSummaries(): Promise<DocumentSummary[]> {
-  return Promise.all(SAMPLE_DOCS.map(summarize));
-}
-
-/** One document's summary, or null when the slug is not a sample document. */
-export async function documentSummary(slug: string): Promise<DocumentSummary | null> {
-  const doc = SAMPLE_DOCS.find((d) => d.slug === slug);
-  return doc ? summarize(doc) : null;
+  return Promise.all(SAMPLE_DOCS.map(async (d) => summarize(await readDocument(d.slug))));
 }

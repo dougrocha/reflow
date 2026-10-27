@@ -1,0 +1,56 @@
+[
+ {
+  "t": 327,
+  "page": "doc",
+  "poll": {
+   "fw9": 8
+  },
+  "job": "done"
+ },
+ {
+  "t": 5340,
+  "page": "doc",
+  "poll": {
+   "fw9": 8
+  },
+  "job": "done"
+ },
+ {
+  "t": 6786,
+  "step": "mounted and polled",
+  "refreshes": []
+ },
+ {
+  "t": 6886,
+  "page": "doc",
+  "poll": {
+   "fw9": 8
+  },
+  "job": "done"
+ },
+ {
+  "t": 11908,
+  "page": "doc",
+  "poll": {
+   "fw9": 8
+  },
+  "job": "done"
+ },
+ {
+  "t": 13348,
+  "step": "reloaded and polled",
+  "refreshesSinceReload": 0
+ },
+ {
+  "t": 13437,
+  "page": "doc",
+  "rsc": "/view/fw9?_rsc=Nav4YLoBeO-CGv3S"
+ },
+ {
+  "t": 15948,
+  "step": "client navigation to /view/fw9",
+  "rscSinceClick": [
+   "/view/fw9"
+  ]
+ }
+]

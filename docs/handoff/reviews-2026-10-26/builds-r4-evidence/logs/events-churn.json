@@ -1,0 +1,254 @@
+[
+ {
+  "t": 518,
+  "page": "doc",
+  "poll": {
+   "fw9": 5
+  },
+  "job": "cancelled"
+ },
+ {
+  "t": 1144,
+  "page": "list",
+  "poll": {
+   "fw9": 5
+  },
+  "job": "cancelled"
+ },
+ {
+  "t": 5519,
+  "page": "doc",
+  "poll": {
+   "fw9": 5
+  },
+  "job": "cancelled"
+ },
+ {
+  "t": 6144,
+  "page": "list",
+  "poll": {
+   "fw9": 5
+  },
+  "job": "cancelled"
+ },
+ {
+  "t": 10523,
+  "page": "doc",
+  "poll": {
+   "fw9": 5
+  },
+  "job": "cancelled"
+ },
+ {
+  "t": 11148,
+  "page": "list",
+  "poll": {
+   "fw9": 5
+  },
+  "job": "cancelled"
+ },
+ {
+  "t": 15176,
+  "step": "idle 12 s, two pages polling",
+  "serverHelpers": 0
+ },
+ {
+  "t": 15259,
+  "step": "enqueued",
+  "fw9": 202,
+  "resnet": 202
+ },
+ {
+  "t": 15528,
+  "page": "doc",
+  "poll": {
+   "fw9": 5
+  },
+  "job": "running/Starting"
+ },
+ {
+  "t": 16157,
+  "page": "list",
+  "rsc": "/builds?_rsc=vUTOBELAIw7lw-sG"
+ },
+ {
+  "t": 16159,
+  "page": "list",
+  "poll": {
+   "fw9": 6
+  },
+  "job": "running/Publishing"
+ },
+ {
+  "t": 16535,
+  "page": "doc",
+  "rsc": "/docs/fw9?_rsc=kpKZn7f-oJgE_JZT"
+ },
+ {
+  "t": 16535,
+  "page": "doc",
+  "poll": {
+   "fw9": 6
+  },
+  "job": "running/Publishing"
+ },
+ {
+  "t": 17161,
+  "page": "list",
+  "poll": {
+   "fw9": 6
+  },
+  "job": "running/Publishing"
+ },
+ {
+  "t": 17539,
+  "page": "doc",
+  "poll": {
+   "fw9": 6
+  },
+  "job": "running/Publishing"
+ },
+ {
+  "t": 18166,
+  "page": "list",
+  "poll": {
+   "fw9": 6
+  },
+  "job": "running/Publishing"
+ },
+ {
+  "t": 18544,
+  "page": "doc",
+  "poll": {
+   "fw9": 6
+  },
+  "job": "running/Publishing"
+ },
+ {
+  "t": 19169,
+  "page": "list",
+  "poll": {
+   "fw9": 6
+  },
+  "job": "running/Publishing"
+ },
+ {
+  "t": 19548,
+  "page": "doc",
+  "poll": {
+   "fw9": 6
+  },
+  "job": "running/Publishing"
+ },
+ {
+  "t": 20174,
+  "page": "list",
+  "poll": {
+   "fw9": 6
+  },
+  "job": "running/Publishing"
+ },
+ {
+  "t": 20552,
+  "page": "doc",
+  "poll": {
+   "fw9": 6
+  },
+  "job": "running/Publishing"
+ },
+ {
+  "t": 21178,
+  "page": "list",
+  "poll": {
+   "fw9": 6
+  },
+  "job": "running/Publishing"
+ },
+ {
+  "t": 21556,
+  "page": "doc",
+  "poll": {
+   "fw9": 6
+  },
+  "job": "running/Publishing"
+ },
+ {
+  "t": 22183,
+  "page": "list",
+  "poll": {
+   "fw9": 6
+  },
+  "job": "running/Publishing"
+ },
+ {
+  "t": 22360,
+  "step": "busy 5 s: one hanging build, one queued, two pages polling",
+  "states": [
+   "fw9:running/Publishing",
+   "resnet:queued"
+  ],
+  "serverHelpers": 0
+ },
+ {
+  "t": 22489,
+  "step": "cancel",
+  "slug": "fw9",
+  "status": 200,
+  "body": {
+   "job": {
+    "id": "0mvpvn452-07102359",
+    "slug": "fw9",
+    "who": "ui",
+    "state": "cancelled",
+    "stage": null,
+    "done": null,
+    "total": null,
+    "enqueuedAt": 1793056663478,
+    "startedAt": 1793056663597,
+    "finishedAt": 1793056670738,
+    "error": null,
+    "pid": 112053,
+    "pidStart": 270937,
+    "runnerPid": null,
+    "runnerStart": null,
+    "childPid": null,
+    "childStart": null
+   }
+  }
+ },
+ {
+  "t": 22551,
+  "step": "cancel",
+  "slug": "resnet",
+  "status": 200,
+  "body": {
+   "job": {
+    "id": "0mvpvn46j-fd3cdc3e",
+    "slug": "resnet",
+    "who": "ui",
+    "state": "cancelled",
+    "stage": null,
+    "done": null,
+    "total": null,
+    "enqueuedAt": 1793056663531,
+    "startedAt": 1793056670759,
+    "finishedAt": 1793056670811,
+    "error": null,
+    "pid": 112170,
+    "pidStart": 271663,
+    "runnerPid": null,
+    "runnerStart": null,
+    "childPid": null,
+    "childStart": null
+   }
+  }
+ },
+ {
+  "t": 22551,
+  "step": "after cancel",
+  "states": [
+   "fw9:cancelled",
+   "resnet:cancelled"
+  ]
+ }
+]

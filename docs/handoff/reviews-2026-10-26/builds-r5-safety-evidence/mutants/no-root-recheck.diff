@@ -1,0 +1,12 @@
+--- head/web/scripts/build-process.py	2026-10-26 16:30:11.000000000 -0700
++++ mutants/no-root-recheck.py	2026-10-26 16:51:42.133101255 -0700
+@@ -40,9 +40,6 @@
+                 table[ref["pid"]] = ref
+     if table.get(root["pid"], {}).get("start") != root["start"]:
+         return []
+-    current = identity(root["pid"])
+-    if current is None or current["start"] != root["start"]:
+-        return []
+     found = [root]
+     seen = {root["pid"]}
+     for parent in found:

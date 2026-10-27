@@ -1,4 +1,5 @@
 import { PageHeader } from "@/components/app/page-header";
+import { RenderedFrom } from "@/components/builds/rendered-from";
 import { DocumentsTable } from "@/components/DocumentsTable";
 import { sortDocuments, type DocumentRow } from "@/components/documents-sort";
 import { HashRedirect } from "@/components/home/hash-redirect";
@@ -28,12 +29,14 @@ export default async function Home() {
 
   return (
     <>
+      <RenderedFrom reads={docs} />
       <HashRedirect slugs={docs.map((d) => d.slug)} />
       <PageHeader
         display
         title="Public documents"
         lead="Public documents, listed the way a city or agency site lists them. Select a title to read its accessible transcript."
       />
+      {/* With builds on (a dev server, or REFLOW_BUILDS=1) the table also shows each build and has Rebuild. */}
       <DocumentsTable rows={rows} />
     </>
   );
