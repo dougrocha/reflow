@@ -1,4 +1,4 @@
-import { pageSidecar } from "@/lib/docs-data";
+import { readPage } from "@/lib/docs-data";
 import { parsePage } from "@/lib/pages";
 import type { PageSource } from "@/lib/source-region";
 
@@ -12,7 +12,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/source/[slug]/[
   if (n === null) return Response.json({ error: "bad page" }, { status: 400 });
   let layout;
   try {
-    layout = await pageSidecar(slug, n);
+    layout = (await readPage(slug, n)).sidecar;
   } catch {
     return Response.json({ error: "unknown document" }, { status: 404 });
   }

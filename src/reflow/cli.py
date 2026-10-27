@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 import threading
+import time
 from collections import Counter
 from pathlib import Path
 from typing import Annotated
@@ -302,6 +303,11 @@ def convert_many_cmd(
     alt_text: AltTextOpt = "none",
     assist: AssistOpt = "none",
     ocr: OcrOpt = "auto",
+    progress_json: Annotated[bool, typer.Option(
+        "--progress-json", help="Also print progress as JSON lines on stdout, for a program "
+        "to read: {\"event\": \"progress\", \"out\": <output directory>, \"stage\": ..., "
+        "\"done\": n, \"total\": n or null}. At most about four a second per document, plus "
+        "the first of every stage and the one that reaches its total. The other output is unchanged.")] = False,
 ) -> None:
     """Convert several PDFs at once on one shared process pool.
 
@@ -318,6 +324,7 @@ def convert_many_cmd(
             raise typer.Exit(2)
     lock = threading.Lock()
     stages: dict[int, str] = {}
+    last_json: dict[int, tuple[str, int, float]] = {}  # document -> (stage, done, time printed)
 
     def say(*parts: str) -> None:
         with lock:
@@ -328,6 +335,21 @@ def convert_many_cmd(
             stages[i] = stage
             with lock:
                 print(f"  {docs[i][1].name}: {stage}", file=sys.stderr, flush=True)
+        if progress_json:
+            emit_progress(i, stage, done, total)
+
+    def emit_progress(i: int, stage: str, done: int, total: int | None) -> None:
+        now = time.monotonic()
+        with lock:
+            prev = last_json.get(i)
+            last = total is not None and done >= total
+            if prev and prev[0] == stage and not last and now - prev[2] < 0.25:
+                return
+            if prev and prev[0] == stage and prev[1] == done:
+                return
+            last_json[i] = (stage, done, now)
+            print(json.dumps({"event": "progress", "out": str(docs[i][1]), "stage": stage,
+                              "done": done, "total": total}), flush=True)
 
     def on_done(i: int, r: DocResult) -> None:
         if r.ok:

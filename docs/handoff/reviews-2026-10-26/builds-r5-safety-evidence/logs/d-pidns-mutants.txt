@@ -1,0 +1,99 @@
+== mutant no-root-recheck
+{
+ "case1 stop_tree": "returned",
+ "case1 replacement": {
+  "root": 14,
+  "child": 15,
+  "child_parent": 14,
+  "root_start": 477456
+ },
+ "case1 replacement states (root, child)": [
+  "S",
+  "S"
+ ],
+ "case1 signals the replacements got": [],
+ "case2 stop_tree": "returned",
+ "case2 unrelated": {
+  "pid": 17,
+  "parent": 1
+ },
+ "case2 unrelated state": "S",
+ "case2 signals the unrelated process got": [],
+ "case2 tree left (root, other child)": [
+  null,
+  null
+ ],
+ "case3 control: tree left": [
+  null,
+  null,
+  null
+ ]
+}
+== mutant pin-no-validate
+{
+ "case1 stop_tree": "returned",
+ "case1 replacement": {
+  "root": 14,
+  "child": 15,
+  "child_parent": 14,
+  "root_start": 477594
+ },
+ "case1 replacement states (root, child)": [
+  "R",
+  "S"
+ ],
+ "case1 signals the replacements got": [],
+ "case2 stop_tree": "returned",
+ "case2 unrelated": {
+  "pid": 17,
+  "parent": 1
+ },
+ "case2 unrelated state": null,
+ "case2 signals the unrelated process got": [
+  "17 SIGTERM",
+  "17 SIGCONT"
+ ],
+ "case2 tree left (root, other child)": [
+  null,
+  null
+ ],
+ "case3 control: tree left": [
+  null,
+  null,
+  null
+ ]
+}
+== mutant no-identity-rechecks
+{
+ "case1 stop_tree": "returned",
+ "case1 replacement": {
+  "root": 14,
+  "child": 15,
+  "child_parent": 14,
+  "root_start": 477838
+ },
+ "case1 replacement states (root, child)": [
+  "S",
+  "Z"
+ ],
+ "case1 signals the replacements got": [
+  "15 SIGTERM",
+  "15 SIGCONT"
+ ],
+ "case2 stop_tree": "returned",
+ "case2 unrelated": {
+  "pid": 17,
+  "parent": 1
+ },
+ "case2 unrelated state": "S",
+ "case2 signals the unrelated process got": [],
+ "case2 tree left (root, other child)": [
+  null,
+  null
+ ],
+ "case3 control: tree left": [
+  null,
+  null,
+  null
+ ]
+}

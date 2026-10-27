@@ -123,10 +123,26 @@ async function shot(page: Page, label: string): Promise<void> {
 const norm = (s: string): string =>
   s.normalize("NFKC").replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/\s+/g, " ").trim().toLowerCase();
 
-const STATUS = "[role=status][aria-live]";
+// The viewer's own polite status region: the one directly in the viewer, beside its "Document view"
+// toolbar. A page may have other polite regions, each named for what it reports: with builds on, the
+// build tracking's "Build status" (docs/builds.md). The viewer's announcements go to its own, so
+// that is the one these scenarios count and read.
+const STATUS = "div:has(> [role=toolbar][aria-label='Document view']) > [role=status][aria-live]";
 
-/** Records every distinct text the polite status region takes, into window.__said. */
+/** Every polite status region on the page: the viewer's own or not, its name, and whether a modal
+ *  hides it from assistive technology. */
+const statusRegions = (page: Page) => page.evaluate((own) =>
+  [...document.querySelectorAll("[role=status][aria-live]")].map((el) => ({
+    own: el.matches(own), name: el.getAttribute("aria-label"), hidden: !!el.closest("[aria-hidden=true], [inert]"),
+  })), STATUS);
+
+/** Records every distinct text the viewer's status region takes, into window.__said. Checks first
+ *  that the viewer has exactly one, that no modal hides it, and that any other region is named. */
 async function recordStatus(page: Page): Promise<void> {
+  const regions = await statusRegions(page);
+  const own = regions.filter((r) => r.own);
+  check(own.length === 1 && !own[0].hidden, `the viewer has one status region, not hidden (${JSON.stringify(regions)})`);
+  check(regions.every((r) => r.own || !!r.name), `every other status region is named (${JSON.stringify(regions)})`);
   await page.evaluate((sel) => {
     const w = window as unknown as { __said: string[]; __saidOn?: boolean };
     w.__said = [];
@@ -286,7 +302,7 @@ async function main(): Promise<void> {
   // 1 -----------------------------------------------------------------------------------------
   await scenario(1, "Alt+Shift+A opens the Ask section and focuses the box; a question gives an answer with a verified quote", async () => {
     await openViewer(page);
-    check((await page.locator(STATUS).count()) === 1, "exactly one polite status region");
+    check((await page.locator(STATUS).count()) === 1, "the viewer has exactly one polite status region of its own");
     check((await askHeader(page).count()) === 1, "the Ask section's header is present (askReady)");
     check(!(await expanded(askHeader(page))), "the Ask section starts collapsed");
     await openAsk(page);
@@ -1010,7 +1026,9 @@ async function main(): Promise<void> {
       await rp.waitForFunction(() => document.activeElement?.matches("aside[aria-label] article[aria-labelledby]"), null, { timeout: 3_000 }).catch(() => {});
       check(await activeIs(rp, "aside[aria-label] article[aria-labelledby]"), "focus is on the answer in the column");
       check((await rp.locator("article[aria-labelledby]").innerText()) === text, "the answer is the same");
-      check((await rp.locator("[role=status][aria-live]").count()) === 1, "one status region");
+      const regions = await statusRegions(rp);
+      check(regions.filter((r) => r.own).length === 1 && regions.every((r) => (r.own ? !r.hidden : !!r.name)),
+        `one status region in the viewer, not hidden now the sheet has closed; any other is named (${JSON.stringify(regions)})`);
       await shot(rp, "widen-answer");
       await rp.keyboard.press("Alt+Shift+A");
       check(await activeIs(rp, "aside[aria-label] form[aria-label^='Ask a question'] input"), "Alt+Shift+A then focuses the box in the column");

@@ -27,6 +27,20 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: process.env.REFLOW_DEV_ORIGINS?.split(",").filter(Boolean) ?? [],
   cacheComponents: true,
   partialPrefetching: true,
+  // A document built after `next start` booted has files Next does not know (it indexes public/ at
+  // boot). Fallback rewrites run only after the static files were checked, so files that existed at
+  // boot are still served by Next, and the rest by a route that reads them from disk
+  // (src/lib/public-files.ts). The headers() rules below match the original URL, so they apply to both.
+  async rewrites() {
+    return {
+      beforeFiles: [],
+      afterFiles: [],
+      fallback: [
+        { source: "/docs/:slug/:path+", destination: "/api/files/docs/:slug/:path+" },
+        { source: "/pdfs/:file", destination: "/api/files/pdfs/:file" },
+      ],
+    };
+  },
   async headers() {
     return [
       // Pages, figures, chunks and assets are immutable only at a versioned URL: the viewer adds

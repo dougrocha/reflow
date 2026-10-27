@@ -11,8 +11,9 @@ import { NotConvertedNotice } from "@/components/app/not-converted";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { IssueList } from "@/components/document/issue-list";
 import { DocumentFacts } from "@/components/document/document-facts";
-import { auditReport, pageImages } from "@/lib/docs-data";
-import { documentSummary } from "@/lib/documents";
+import { RenderedFrom } from "@/components/builds/rendered-from";
+import { readDocument } from "@/lib/docs-data";
+import { summarize } from "@/lib/documents";
 import { count, inspectUrl, viewerUrl } from "@/lib/review";
 import { cn } from "@/lib/utils";
 
@@ -27,14 +28,17 @@ export async function generateMetadata(props: PageProps<"/docs/[slug]">) {
 
 export default async function DocumentPage(props: PageProps<"/docs/[slug]">) {
   const { slug } = await props.params;
-  const doc = await documentSummary(slug);
-  if (!doc) notFound();
+  if (!SAMPLE_DOCS.some((d) => d.slug === slug)) notFound();
+  // Everything below comes from this one read, so the page shows one publication of the document.
+  const data = await readDocument(slug);
+  const doc = summarize(data);
   const converted = doc.pages !== null;
   const items = doc.items ?? [];
-  const audit = await auditReport(slug);
+  const audit = data.audit;
 
   return (
     <>
+      <RenderedFrom reads={[data]} />
       <PageHeader
         crumbs={[{ label: "Documents", href: "/" }, { label: doc.title }]}
         title={doc.title}
@@ -87,7 +91,7 @@ export default async function DocumentPage(props: PageProps<"/docs/[slug]">) {
               }
             >
               {items.length ? (
-                <IssueList slug={slug} title={doc.title} items={items} images={await pageImages(slug)} />
+                <IssueList slug={slug} title={doc.title} items={items} images={data.images} />
               ) : (
                 <EmptyState
                   icon={CircleCheck}
@@ -100,7 +104,7 @@ export default async function DocumentPage(props: PageProps<"/docs/[slug]">) {
             </Section>
           ) : (
             <Section id="issues" title="Not converted yet">
-              <NotConvertedNotice slug={slug} pdfHref={doc.pdfHref} />
+              <NotConvertedNotice slug={slug} pdfHref={doc.pdfHref} title={doc.title} />
             </Section>
           )}
           {audit ? (

@@ -1,12 +1,32 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { cacheTag } from "next/cache";
 import { SAMPLE_DOCS } from "@/docs";
 import { normalizeManifest } from "@/reflow/core";
 import type { ReviewItem } from "@/lib/review";
+import { buildsDir, dataRoot } from "@/lib/builds/paths";
+import { readPublications } from "@/lib/builds/record";
 import type { InspectFact, InspectNode, InspectTrace, PageSidecar } from "@/lib/inspect";
 
-// Reads of the converted documents. The output only changes when `bun run docs:build` runs, so
-// each read is cached; restart `next dev` after rebuilding.
+// Reads of the converted documents. There are two, and each is one cache entry ("use cache")
+// tagged `doc:<slug>` (docTag):
+//  - readDocument: what the pages show of a document (page count, page labels, image widths and
+//    digest, review items, source audit);
+//  - readPage: one page's layout sidecar and trace (the inspector, and the viewer's Show on page).
+//
+// Each read is stamped with the document's publication generation (publications.json, see
+// docs/builds.md, After a build). The stamp is read first, then the files, all inside the one entry.
+// A build marks the document as publishing, writes, and only then adds one to the generation, so a
+// stamp is never newer than the files read with it. Stamp and files are cached, marked stale and
+// served together; a page renders the stamp (RenderedFrom), and the browser compares it with what
+// has been published since. Neither read calls another cached read, so no older entry is reused
+// under a newer stamp.
+//
+// The output only changes when a build publishes; with builds on, the web app then marks the tag
+// stale, and the next request is served the old entry while the read runs again. Without the build
+// tracking, a read is regenerated only by the default cache life (a request more
+// than 15 minutes after it was read, in the background). A restart does not clear it: Next keeps
+// prerendered and regenerated pages on disk.
 //
 // Two roots:
 //  - DOCS_ROOT (public/docs/<slug>/): what a reader of the site may fetch (reflow's PUBLIC_NAMES).
@@ -20,7 +40,10 @@ import type { InspectFact, InspectNode, InspectTrace, PageSidecar } from "@/lib/
 // files, not the whole of either root.
 
 export const DOCS_ROOT = join(process.cwd(), "public", "docs");
-export const DATA_ROOT = process.env.REFLOW_DATA_ROOT ?? join(process.cwd(), ".reflow");
+export const DATA_ROOT = dataRoot();
+
+/** The cache tag of everything read from one document. */
+export const docTag = (slug: string) => `doc:${slug}`;
 
 /** The slug, if it is one of the sample documents; throws otherwise. */
 export function docSlug(slug: string): string {
@@ -30,61 +53,74 @@ export function docSlug(slug: string): string {
 
 const pageFile = (page: number) => `${String(page).padStart(4, "0")}.json`;
 
-/** Page count of a converted document, or null when the sample has not been converted. */
-export async function pageCount(slug: string): Promise<number | null> {
-  "use cache";
-  try {
-    const m = JSON.parse(await readFile(join(DOCS_ROOT, docSlug(slug), "manifest.json"), "utf8"));
-    return Number(m.page_count ?? m.pageCount ?? m.pages?.length) || null;
-  } catch {
-    return null;
-  }
+/** The document's publication generation now; 0 before its first publication is complete. */
+async function generationOf(slug: string): Promise<number> {
+  return (await readPublications(buildsDir(DATA_ROOT)))[slug]?.generation ?? 0;
 }
 
 /** The widths of a document's page images and its digest, for srcset URLs (see pageImageSet). */
 export type PageImages = { widths?: number[]; version?: string };
 
-export async function pageImages(slug: string): Promise<PageImages> {
-  "use cache";
-  try {
-    const m = normalizeManifest(JSON.parse(await readFile(join(DOCS_ROOT, docSlug(slug), "manifest.json"), "utf8")));
-    return { widths: m.imageWidths, version: m.version };
-  } catch {
-    return {};
-  }
-}
+export type AuditFinding = {
+  id: string;
+  title: string;
+  wcag: string;
+  matterhorn?: string;
+  status: "pass" | "fail" | "warn" | "skip";
+  detail: string;
+  pages: number[];
+};
+export type AuditReport = { filename: string; passed: boolean; findings: AuditFinding[] };
 
-// The items reflow could not finish on its own (public/docs/<slug>/review.json), or null
-// when the document has not been converted. Each item carries its box, page size and label.
-export async function reviewItems(slug: string): Promise<ReviewItem[] | null> {
-  "use cache";
-  let review: ReviewItem[];
-  try {
-    review = JSON.parse(await readFile(join(DOCS_ROOT, docSlug(slug), "review.json"), "utf8"));
-  } catch {
-    return null;
-  }
-  const labels = await printedLabels(slug);
-  return review.map((item) => ({
-    ...item,
-    bbox: item.bbox ?? null,
-    pageSize: item.pageSize ?? null,
-    pageLabel: item.page ? (labels[item.page - 1] ?? null) : null,
-  }));
-}
+/** What a read was rendered from: a document, and the publication generation its files were read
+ *  at or after (0 before the first publication). */
+export type Stamp = { slug: string; generation: number };
 
-/**
- * The number each page prints, in page order (index 0 is page 1). The manifest gives the
- * label of every page; the empty list means the manifest is missing.
- */
-export async function printedLabels(slug: string): Promise<string[]> {
+export type DocumentData = Stamp & {
+  /** Page count, or null when the sample has not been converted. */
+  pages: number | null;
+  /** The number each page prints, in page order (index 0 is page 1); [] without a manifest. */
+  labels: string[];
+  images: PageImages;
+  /** The items reflow could not finish on its own (public/docs/<slug>/review.json), each with its
+   *  box, page size and label; null when the document has not been converted. */
+  review: ReviewItem[] | null;
+  /** The source-PDF audit (`reflow audit --json`, written by docs:build), or null when it was not run. */
+  audit: AuditReport | null;
+};
+
+/** The JSON in a file being read, or null when it is missing or not JSON. */
+const json = (text: Promise<string>): Promise<unknown> => text.then(JSON.parse).catch(() => null);
+
+/** One document as the pages show it, stamped (see the top of this file). Throws for a slug that is
+ *  not a sample document. */
+export async function readDocument(slug: string): Promise<DocumentData> {
   "use cache";
+  cacheTag(docTag(slug));
+  const generation = await generationOf(docSlug(slug));
+  const [manifest, rawReview, audit] = await Promise.all([
+    json(readFile(join(DOCS_ROOT, slug, "manifest.json"), "utf8")),
+    json(readFile(join(DOCS_ROOT, slug, "review.json"), "utf8")),
+    json(readFile(join(DATA_ROOT, slug, "audit.json"), "utf8")),
+  ]);
+  const m = manifest as { page_count?: unknown; pageCount?: unknown; pages?: unknown[] } | null;
+  const pages = m ? Number(m.page_count ?? m.pageCount ?? m.pages?.length) || null : null;
+  let labels: string[] = [];
+  let images: PageImages = {};
   try {
-    const raw = JSON.parse(await readFile(join(DOCS_ROOT, docSlug(slug), "manifest.json"), "utf8"));
-    return normalizeManifest(raw).pages.map((p) => p.label);
-  } catch {
-    return [];
-  }
+    const normal = normalizeManifest(manifest as Parameters<typeof normalizeManifest>[0]);
+    labels = normal.pages.map((p) => p.label);
+    images = { widths: normal.imageWidths, version: normal.version };
+  } catch { /* no manifest, or not one */ }
+  const review = Array.isArray(rawReview)
+    ? (rawReview as ReviewItem[]).map((item) => ({
+        ...item,
+        bbox: item.bbox ?? null,
+        pageSize: item.pageSize ?? null,
+        pageLabel: item.page ? (labels[item.page - 1] ?? null) : null,
+      }))
+    : null;
+  return { slug, generation, pages, labels, images, review, audit: audit as AuditReport | null };
 }
 
 type RawSidecar = {
@@ -98,56 +134,37 @@ type RawSidecar = {
   labels?: Record<string, string>;
 };
 
-/** One page's layout sidecar (a few KB), or null when the page or the document is missing. */
-export async function pageSidecar(slug: string, page: number): Promise<PageSidecar | null> {
-  "use cache";
-  let raw: RawSidecar;
-  try {
-    raw = JSON.parse(await readFile(join(DATA_ROOT, docSlug(slug), "layout", pageFile(page)), "utf8"));
-  } catch {
-    return null;
-  }
-  const labels = raw.labels ?? {};
-  return {
-    width: raw.w,
-    height: raw.h,
-    sections: raw.sections ?? [],
-    nodes: raw.nodes.map((node): InspectNode => ({
-      ...node,
-      text: node.text ?? "",
-      attrs: node.attrs ?? {},
-      facts: (node.facts ?? []).map((f): InspectFact => ({ ...f, label: labels[f.code] ?? f.code })),
-    })),
-  };
-}
-
-/** One page's trace (the heuristic engine's record), or null when there is none. */
-export async function pageTrace(slug: string, page: number): Promise<InspectTrace | null> {
-  "use cache";
-  try {
-    return JSON.parse(await readFile(join(DATA_ROOT, docSlug(slug), "trace", pageFile(page)), "utf8"));
-  } catch {
-    return null;
-  }
-}
-
-export type AuditFinding = {
-  id: string;
-  title: string;
-  wcag: string;
-  matterhorn?: string;
-  status: "pass" | "fail" | "warn" | "skip";
-  detail: string;
-  pages: number[];
+export type PageData = Stamp & {
+  /** The page's layout sidecar (a few KB), or null when the page or the document is missing. */
+  sidecar: PageSidecar | null;
+  /** The page's trace (the heuristic engine's record), or null when there is none. */
+  trace: InspectTrace | null;
 };
-export type AuditReport = { filename: string; passed: boolean; findings: AuditFinding[] };
 
-/** The source-PDF audit (`reflow audit --json`, written by docs:build), or null when it was not run. */
-export async function auditReport(slug: string): Promise<AuditReport | null> {
+/** One page of a document, stamped (see the top of this file). Throws for a slug that is not a
+ *  sample document. */
+export async function readPage(slug: string, page: number): Promise<PageData> {
   "use cache";
-  try {
-    return JSON.parse(await readFile(join(DATA_ROOT, docSlug(slug), "audit.json"), "utf8"));
-  } catch {
-    return null;
+  cacheTag(docTag(slug));
+  const generation = await generationOf(docSlug(slug));
+  const [raw, trace] = await Promise.all([
+    json(readFile(join(DATA_ROOT, slug, "layout", pageFile(page)), "utf8")) as Promise<RawSidecar | null>,
+    json(readFile(join(DATA_ROOT, slug, "trace", pageFile(page)), "utf8")) as Promise<InspectTrace | null>,
+  ]);
+  let sidecar: PageSidecar | null = null;
+  if (raw) {
+    const labels = raw.labels ?? {};
+    sidecar = {
+      width: raw.w,
+      height: raw.h,
+      sections: raw.sections ?? [],
+      nodes: raw.nodes.map((node): InspectNode => ({
+        ...node,
+        text: node.text ?? "",
+        attrs: node.attrs ?? {},
+        facts: (node.facts ?? []).map((f): InspectFact => ({ ...f, label: labels[f.code] ?? f.code })),
+      })),
+    };
   }
+  return { slug, generation, sidecar, trace };
 }

@@ -168,6 +168,32 @@ def test_convert_many_accepts_ocr(tmp_path):
     assert (out / "review.json").exists()
 
 
+def _stdout_lines(result):
+    return result.stdout.splitlines()
+
+
+def test_convert_many_progress_json_adds_json_lines_and_keeps_the_rest(tmp_path):
+    pdf = _two_page_pdf(tmp_path)
+    plain = runner.invoke(app, ["convert-many", str(pdf), str(tmp_path / "a"), "--jobs", "1"])
+    asked = runner.invoke(app, ["convert-many", str(pdf), str(tmp_path / "b"), "--jobs", "1",
+                                "--progress-json"])
+    assert plain.exit_code == 0 and asked.exit_code == 0, asked.output
+    assert not any(line.startswith("{") for line in _stdout_lines(plain))
+    events = [json.loads(line) for line in _stdout_lines(asked) if line.startswith("{")]
+    assert events, asked.stdout
+    out = str(tmp_path / "b")
+    for event in events:
+        assert event["event"] == "progress" and event["out"] == out
+        assert isinstance(event["stage"], str) and event["stage"]
+        assert isinstance(event["done"], int)
+        assert event["total"] is None or event["done"] <= event["total"]
+    assert any(e["stage"] == "Rendering page images" and e["done"] == e["total"] == 2 for e in events)
+    # The tab-separated lines are the same with and without the option, up to the output path.
+    tabbed = lambda r, d: [line.replace(str(d), "OUT").split("\t")[:2]
+                           for line in _stdout_lines(r) if "\t" in line]
+    assert tabbed(asked, tmp_path / "b") == tabbed(plain, tmp_path / "a")
+
+
 def _two_page_pdf(tmp_path):
     from conftest import make_text_pdf
     return make_text_pdf(tmp_path / "doc.pdf", [

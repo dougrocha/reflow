@@ -1,0 +1,94 @@
+{
+ "run": "/tmp/r5-chaos-ln7JWD",
+ "seconds": 60,
+ "actions": {
+  "SIGTERM cli script": 2,
+  "SIGKILL cli script": 4,
+  "page enqueue: already active": 15,
+  "SIGKILL worker": 25,
+  "cancel cli queued": 1,
+  "cancel outcome cancelled": 20,
+  "page enqueue: created": 66,
+  "cancel ui running": 15,
+  "SIGKILL server": 29,
+  "cancel cli running": 1,
+  "SIGKILL page script": 27,
+  "cancel ui queued": 4,
+  "cancel outcome finished": 1
+ },
+ "violations": [],
+ "violationCount": 0,
+ "reader": {
+  "reads": 870845,
+  "hints": 28070,
+  "highest": {
+   "p17": 9,
+   "azblue": 5,
+   "ward": 9,
+   "resnet": 9,
+   "fw9": 9
+  }
+ },
+ "history": {
+  "json": 52,
+  "cancel": 12,
+  "log": 49,
+  "tmp": 0
+ },
+ "afterDrain": {
+  "activeJobs": 0,
+  "claims": [],
+  "lockTransactionMs": 63,
+  "jobsByState": {
+   "ui failed": 6,
+   "ui done": 20,
+   "ui cancelled": 12,
+   "ui interrupted": 14
+  }
+ },
+ "publications": {
+  "fw9": {
+   "publishCalls": 10,
+   "publishReturned": 8,
+   "generation": 9,
+   "publishing": null,
+   "returnedGenerationsUnique": true,
+   "generationWithinCalls": true
+  },
+  "resnet": {
+   "publishCalls": 9,
+   "publishReturned": 9,
+   "generation": 9,
+   "publishing": null,
+   "returnedGenerationsUnique": true,
+   "generationWithinCalls": true
+  },
+  "p17": {
+   "publishCalls": 9,
+   "publishReturned": 6,
+   "generation": 9,
+   "publishing": null,
+   "returnedGenerationsUnique": true,
+   "generationWithinCalls": true
+  },
+  "azblue": {
+   "publishCalls": 5,
+   "publishReturned": 5,
+   "generation": 5,
+   "publishing": null,
+   "returnedGenerationsUnique": true,
+   "generationWithinCalls": true
+  },
+  "ward": {
+   "publishCalls": 9,
+   "publishReturned": 8,
+   "generation": 9,
+   "publishing": null,
+   "returnedGenerationsUnique": true,
+   "generationWithinCalls": true
+  }
+ },
+ "longestStoppedMs": 0,
+ "leftoverOwnedProcesses": [],
+ "stderrTails": {}
+}
