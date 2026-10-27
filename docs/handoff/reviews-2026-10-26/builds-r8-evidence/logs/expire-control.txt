@@ -25,7 +25,7 @@ start    : rsc 200 text/x-component cache=STALE gen=0 35972B | html 200 cache=ST
 == refresh first; published fw9 2
   poll {"fw9":2}
   +0     rsc 200 text/x-component cache=STALE gen=1 32024B
-  +20    rsc 200 text/x-component cache=HIT gen=2 32024B
+  +20    rsc 200 text/x-component cache=STALE gen=1 32024B
   +50    rsc 200 text/x-component cache=HIT gen=2 32024B
   +100   rsc 200 text/x-component cache=HIT gen=2 32024B
   +200   rsc 200 text/x-component cache=HIT gen=2 32024B

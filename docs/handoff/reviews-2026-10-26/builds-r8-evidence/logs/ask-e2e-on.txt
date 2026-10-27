@@ -36,7 +36,7 @@ PASS  10. Regression: heading Show on page and Back to transcript; first-load co
         screenshot /tmp/r8-ui/ask-on/10-heading-show-on-page.png
         focus after Back: H2:Abstract (heading was "Abstract")
         screenshot /tmp/r8-ui/ask-on/10-heading-back.png
-        scripts of /view/resnet with Ask closed: 209.1 KB gzip; after opening Ask: 212.4 KB; the Ask chunk is 3.3 KB gzip
+        scripts of /view/resnet with Ask closed: 209.3 KB gzip; after opening Ask: 212.5 KB; the Ask chunk is 3.3 KB gzip
 PASS  11. Submit keeps focus while asking; Escape cancels the question in flight
 PASS  12. A find match over the quote: neither kind of mark removes the other
         screenshot /tmp/r8-ui/ask-on/12-marks-overlap.png

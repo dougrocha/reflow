@@ -129,7 +129,7 @@ export async function settle(base: string, path: string, ms = 20_000): Promise<n
  *  the first (a reload: Next falls back to one when a refresh or a navigation fails). */
 export function watch(page: Page) {
   const w = {
-    probes: 0, loads: 0, polls: [] as Record<string, number>[],
+    probes: 0, loads: 0, polls: [] as Record<string, number>[], pollAt: [] as number[], pollUrls: [] as string[],
     refreshes: [] as { t: number; path: string; status: number; cache: string; stamps: string | null }[],
     navigations: [] as { t: number; path: string; status: number }[],
     get reloads() { return Math.max(0, this.loads - 1); },
@@ -142,7 +142,7 @@ export function watch(page: Page) {
     const url = new URL(r.url());
     const h = r.request().headers();
     try {
-      if (url.pathname === "/api/builds" && r.request().method() === "GET") w.polls.push((await r.json()).published);
+      if (url.pathname === "/api/builds" && r.request().method() === "GET") { w.polls.push((await r.json()).published); w.pollAt.push(at()); w.pollUrls.push(url.search); }
       else if (h.rsc === "1" && !h["next-router-prefetch"]) {
         if (decodeURIComponent(h["next-router-state-tree"] ?? "").includes('"refetch"')) {
           const body = r.status() === 200 ? await r.text() : "";
@@ -166,25 +166,30 @@ export async function until(page: Page, want: () => Content, ms = 20_000): Promi
   return null;
 }
 
-/** Holds every GET /api/builds after its expiry is asked for. */
-export function stall(): void {
-  rmSync(FIFO, { force: true });
-  execFileSync("mkfifo", [FIFO]);
+/** Holds every GET /api/builds after its mark is asked for (the scratch probe in the builds export). */
+export function stall(fifo = FIFO): void {
+  rmSync(fifo, { force: true });
+  execFileSync("mkfifo", [fifo]);
 }
 
-/** Lets the stalled polls answer: the FIFO is moved away first (later polls do not wait), then
+/** Lets the stalled readers go: the FIFO is moved away first (later readers do not wait), then
  *  opened read-write (never blocks), written and closed, which ends every read of it. */
-export function release(): void {
-  if (!existsSync(FIFO)) return;
-  const moved = `${FIFO}.out`;
-  renameSync(FIFO, moved);
+export function release(fifo = FIFO): void {
+  if (!existsSync(fifo)) return;
+  const moved = `${fifo}.out`;
+  renameSync(fifo, moved);
   const fd = openSync(moved, constants.O_RDWR | constants.O_NONBLOCK);
   writeSync(fd, "x");
   closeSync(fd);
   rmSync(moved, { force: true });
 }
 
-export const poll = async (base: string) => (await (await fetch(`${base}/api/builds`)).json()).published as Record<string, number>;
+/** One poll, as a tab makes it. `behind` is what a tab that is stuck adds (docs/builds.md, After a
+ *  build): the generations it rendered of the documents it is behind on. */
+export const poll = async (base: string, behind?: Record<string, number>) => {
+  const q = behind && Object.keys(behind).length ? `?behind=${encodeURIComponent(Object.entries(behind).map(([s, g]) => `${s}:${g}`).join(","))}` : "";
+  return (await (await fetch(`${base}/api/builds${q}`)).json()).published as Record<string, number>;
+};
 
 export function check(ok: boolean, what: string, failures: string[]): void {
   console.log(`${ok ? "PASS" : "FAIL"}  ${what}`);

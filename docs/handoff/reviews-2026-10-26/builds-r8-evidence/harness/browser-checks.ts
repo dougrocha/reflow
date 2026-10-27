@@ -47,6 +47,10 @@ const run = async (name: string, body: () => Promise<void>) => {
  *  refresh or a navigation fails), and every refresh it made was answered 200. */
 function clean(w: ReturnType<typeof watch>, who = current): void {
   check(w.reloads === 0, `${who}: no full page load after the first (${w.reloads})`, failures);
+  // The usual way to catch up (stale answers, then the new data) is over before the third poll answer
+  // that finds the page behind, so no poll of these scenarios carries a ?behind= report.
+  const reports = w.pollUrls.filter((u) => u !== "");
+  check(reports.length === 0, `${who}: no poll carried a ?behind= report (${reports.length} of ${w.pollUrls.length})`, failures);
   const bad = w.refreshes.filter((r) => r.status !== 200);
   check(bad.length === 0, `${who}: every refresh was answered 200 (${bad.map((r) => r.status).join(",") || "all"} of ${w.refreshes.length})`, failures);
 }
