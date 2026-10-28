@@ -6,10 +6,11 @@ pdfplumber. Pages are 1-based.
 
 from __future__ import annotations
 
+import difflib
 import hashlib
 import json
-from collections.abc import Iterator
-from dataclasses import dataclass, field
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any
 
@@ -137,6 +138,64 @@ class Span:
         return cls(int(start), int(end), str(kind), str(target))
 
 
+# The inline marks (design: the one layer for emphasis, OCR doubt and OCR insertions and
+# deletions). Span stays for links and note references; every other word-level annotation
+# is a Mark, so a bold word inside a link, or a doubtful word inside an insertion, nests.
+MARK_KINDS = ("strong", "em", "ins", "del", "del-unread", "doubt")
+# Marks that carry a reading of the page and are never dropped silently: losing one adds an
+# "ocr-mark-lost" fact. A lost strong or em is only cosmetic.
+SEMANTIC_MARKS = frozenset({"ins", "del", "del-unread", "doubt"})
+# Nesting order for marks that start at the same place: the outermost kind first.
+MARK_RANK = {"ins": 0, "del": 0, "del-unread": 0, "strong": 1, "em": 2, "doubt": 3}
+
+
+def mark_order(mark: Mark) -> tuple[int, int, int]:
+    """Sort key: by start, the longer first, then the outer kind first."""
+    return (mark.start, -mark.end, MARK_RANK[mark.kind])
+
+
+@dataclass(frozen=True)
+class Mark:
+    """An inline annotation over `node.text[start:end]`: emphasis or an OCR reading.
+
+    `text` is `node.text[start:end]` when the mark was made or last rebased; the renderer and
+    `marks.check` compare it with the node's text and drop a mark that no longer matches.
+    A "del-unread" mark is a point (start == end, no text): a struck word the OCR could not
+    read, shown at its offset. `alt` is a reading the document's own evidence suggests, for
+    "doubt" only.
+    """
+    start: int
+    end: int
+    kind: str
+    text: str
+    alt: str = ""
+
+    def __post_init__(self) -> None:
+        if self.kind not in MARK_KINDS:
+            raise ValueError(f"mark kind must be one of {MARK_KINDS}: {self.kind!r}")
+        if self.kind == "del-unread":
+            if self.start < 0 or self.end != self.start or self.text:
+                raise ValueError("a del-unread mark is a point with no text: "
+                                 f"{self.start}:{self.end} {self.text!r}")
+        elif self.start < 0 or self.end <= self.start:
+            raise ValueError(f"mark needs 0 <= start < end: {self.start}:{self.end}")
+        if len(self.text) != self.end - self.start:
+            raise ValueError(f"mark text {self.text!r} does not fill {self.start}:{self.end}")
+        if self.alt and self.kind != "doubt":
+            raise ValueError(f"only a doubt mark carries alt: {self.kind!r}")
+
+    def to_dict(self) -> list[Any]:
+        d: list[Any] = [self.start, self.end, self.kind, self.text]
+        if self.alt:
+            d.append(self.alt)
+        return d
+
+    @classmethod
+    def from_dict(cls, d: list[Any]) -> Mark:
+        start, end, kind, text, *rest = d
+        return cls(int(start), int(end), str(kind), str(text), str(rest[0]) if rest else "")
+
+
 def make_id(page: int | None, bbox: BBox | None, text: str | None) -> str:
     """Stable node ID, so review overrides survive re-runs.
 
@@ -165,6 +224,9 @@ class Node:
     facts: list[Fact] = field(default_factory=list)
     # Inline links and note references over `text` (see Span), in offset order.
     spans: list[Span] = field(default_factory=list)
+    # Inline emphasis and OCR marks over `text` (see Mark), sorted by (start, -end, rank).
+    # Change `text` through set_text or join_inline, which keep spans and marks in place.
+    marks: list[Mark] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         if not self.id:
@@ -175,6 +237,69 @@ class Node:
         fact = Fact(code, source, detail, dict(data))
         self.facts.append(fact)
         return fact
+
+    def set_text(self, new: str) -> None:
+        """Replace `text`, moving every span and mark with the words it covers.
+
+        The old and new text are diffed; a boundary in an unchanged stretch moves by that
+        stretch's shift, a start inside a changed stretch moves to its new start and an end to
+        its new end. A span or mark left empty is lost; a lost semantic mark adds an
+        "ocr-mark-lost" fact so a reviewer sees it. A mark over an edited word stays on it, with
+        its `text` updated. Every stage that edits text after spans or marks exist calls this
+        rather than assigning `text`.
+        """
+        old = self.text or ""
+        if new == old or not (self.spans or self.marks):
+            self.text = new
+            return
+        ops = difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes()
+
+        def start_of(p: int) -> int:
+            for tag, i1, i2, j1, _ in ops:
+                if i1 <= p < i2:
+                    return j1 + (p - i1) if tag == "equal" else j1
+            return len(new)
+
+        def end_of(p: int) -> int:
+            for tag, i1, i2, j1, j2 in ops:
+                if i1 < p <= i2:
+                    return j1 + (p - i1) if tag == "equal" else j2
+            return 0
+
+        def deleted(i: int) -> bool:
+            return any(tag != "equal" and i1 <= i < i2 for tag, i1, i2, _, _ in ops)
+
+        spans = []
+        for span in self.spans:
+            start, end = start_of(span.start), end_of(span.end)
+            if start < end:
+                spans.append(replace(span, start=start, end=end))
+        marks = []
+        for mark in self.marks:
+            if mark.kind == "del-unread":
+                p = mark.start
+                if 0 < p < len(old) and deleted(p - 1) and deleted(p):
+                    self._lose(mark)
+                else:
+                    at = start_of(p) if p < len(old) else len(new)
+                    marks.append(replace(mark, start=at, end=at))
+                continue
+            start, end = start_of(mark.start), end_of(mark.end)
+            if start >= end:
+                self._lose(mark)
+                continue
+            text = new[start:end]
+            alt = "" if text == mark.alt else mark.alt
+            marks.append(replace(mark, start=start, end=end, text=text, alt=alt))
+        self.text = new
+        self.spans = sorted(spans, key=lambda s: (s.start, -s.end))
+        self.marks = sorted(marks, key=mark_order)
+
+    def _lose(self, mark: Mark) -> None:
+        """Record that a semantic mark could not be placed (a lost strong or em is cosmetic)."""
+        if mark.kind in SEMANTIC_MARKS:
+            self.fact("ocr-mark-lost", Source.OCR, f"A {mark.kind} mark could not be placed",
+                      kind=mark.kind, text=mark.text)
 
     def walk(self) -> Iterator[Node]:
         """Depth-first, document order."""
@@ -198,6 +323,8 @@ class Node:
             d["facts"] = [f.to_dict() for f in self.facts]
         if self.spans:
             d["spans"] = [s.to_dict() for s in self.spans]
+        if self.marks:
+            d["marks"] = [m.to_dict() for m in self.marks]
         if self.children:
             d["children"] = [c.to_dict() for c in self.children]
         return d
@@ -216,7 +343,24 @@ class Node:
             source=Source(d.get("source", Source.HEURISTIC)),
             facts=[Fact.from_dict(f) for f in d.get("facts", [])],
             spans=[Span.from_dict(s) for s in d.get("spans", [])],
+            marks=[Mark.from_dict(m) for m in d.get("marks", [])],
         )
+
+
+def join_inline(parts: Sequence[Node], sep: str = " ") -> tuple[str, list[Span], list[Mark]]:
+    """The parts' texts joined by `sep`, with every span and mark shifted to its new offset.
+
+    A caller that then normalizes the joined text (a removed hyphen) assigns it with
+    `set_text`, which moves the offsets again.
+    """
+    texts, spans, marks, at = [], [], [], 0
+    for part in parts:
+        text = part.text or ""
+        texts.append(text)
+        spans += [replace(s, start=s.start + at, end=s.end + at) for s in part.spans]
+        marks += [replace(m, start=m.start + at, end=m.end + at) for m in part.marks]
+        at += len(text) + len(sep)
+    return sep.join(texts), spans, sorted(marks, key=mark_order)
 
 
 @dataclass
