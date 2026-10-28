@@ -1,26 +1,35 @@
-"""The document title, chosen from evidence rather than font size alone (phase-next U7; #49).
+"""The document title, chosen from evidence rather than font size alone (phase-next U7; #49, #97).
 
-`layout.choose_title` takes the largest-font heading on the first page with headings, so
-naca-ocr.pdf publishes "6'17 #i 5". This module scores the candidates and records why, and
-reflow.convert calls it instead; `layout.choose_title` stays until the layout split (U40).
+The one title chooser: it takes the largest-font heading on the first page with headings only as
+one candidate among several, so naca-ocr.pdf does not publish "6'17 #i 5". This module scores
+the candidates and records why, and reflow.analyze.evidence calls it.
 
-Candidates, each with its own prior: the XMP/Info title (meta), the first bookmark when it
-sits on page 1, the H1 Docling found, the largest heading on the first text page followed
-by the remaining headings, and the file name as the last resort. A display title set over
-two sizes ("Prior Authorization Request for" above "Medications, DME, and Medical Devices")
+Candidates, each with its own prior: the XMP/Info title cleaned of the tool prefix and file
+extension it carries (meta), the first bookmark when it sits on page 1, the H1 Docling found, the
+title the first two pages print in their largest top line or their centred capitals (cover, read
+from the page's lines, so it needs no heading), the largest heading on the first text page
+followed by the remaining headings, and the file name as the last resort. A display title set
+over two sizes ("Prior Authorization Request for" above "Medications, DME, and Medical Devices")
 is joined into one candidate, so the title is not just its larger half. Each is scored on letter
-share, OCR quality, unicode errors, word count,
-position and agreement with the others; the best wins, and a weak winner carries
-Fact("title-suspect") on the document (severity error, so it shows in review.json).
+share, OCR quality, unicode errors, word count, position and agreement with the others, and every
+line a joined title is made of must pass the OCR gate. The page's spelling beats a metadata
+title it corrects, and a section heading is penalised. The best wins; a weak or OCR-read winner
+carries Fact("title-suspect") on the document (severity error, so it shows in review.json), and
+the lines that formed the title and every rejected candidate are published as `title_evidence`.
 """
 
 from __future__ import annotations
 
 import re
+from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
-from reflow.analyze.text_quality import ocr_noise_reason
-from reflow.model import Fact, Node, Role, Source
+from reflow.analyze.headings import is_numbered_heading, is_section_heading
+from reflow.analyze.text_quality import node_gate, ocr_gate, ocr_noise_reason
+from reflow.extract import Line, PageContent
+from reflow.model import BBox, Fact, Node, Role, Source
 
 MIN_LETTER_SHARE = 0.6
 # Punctuation ordinary titles use ("Form W-9 (Rev. March 2024)"); left out of the letter share
@@ -32,8 +41,14 @@ SUSPECT_SCORE = 0.5
 
 # Titles that tools write when the author set none. The whole trimmed title must match, so
 # "Document Management Guide" and "PDF Accessibility Primer" stay usable.
-GENERIC_TITLE = re.compile(r"untitled( document)?|document\d*|pdf|microsoft word - .*",
-                           re.IGNORECASE)
+GENERIC_TITLE = re.compile(r"untitled( document)?|document\d*|pdf", re.IGNORECASE)
+# What an authoring tool puts around the title it was given: "Microsoft Word - Kitsap 911 -
+# Request for Proposal.docx". `clean_meta` strips both ends.
+TOOL_PREFIX = re.compile(r"microsoft\s+(?:word|powerpoint|excel)\s+-\s+", re.IGNORECASE)
+FILE_EXTENSION = re.compile(r"\.(?:docx?|pdf|indd|pptx?|xlsx?|rtf|odt)$", re.IGNORECASE)
+# A title cannot open with a dash or a closing bracket: the text before it was cut off.
+FRAGMENT_START = re.compile(r"^[-–—.,:;)\]}|/\\]")
+BRACKETS = {")": "(", "]": "[", "}": "{"}
 # A metadata title that is a working file name ("Final Employee Booklet 04102026",
 # "Exhibit 131 Medical Remittance Advice_92723"): an underscore, or a date or job stamp of six
 # or more digits. Form and publication numbers are shorter ("Form 1040", "CMS-10780").
@@ -43,22 +58,58 @@ FILE_NAME_META = re.compile(r"_|\d{6,}")
 RUN_ON_WORDS = frozenset("a an and at by for from in of on or our the to with your".split())
 LEAD_MAX_WORDS = 12
 LEAD_SKIP = (Role.ARTIFACT, Role.FIGURE)
-PRIOR = {"meta": 0.6, "bookmark": 0.6, "heading": 0.5, "docling": 0.5, "filename": 0.2}
+PRIOR = {"meta": 0.6, "bookmark": 0.6, "cover": 0.55, "heading": 0.5, "docling": 0.5,
+         "filename": 0.2}
+# A title that opens with its section number ("Section 1 – Project Description", "5 Requirements").
+SECTION_NUMBER = re.compile(r"(?:section\s+)?\d{1,2}(?:[.)]\s*|\s)(?=\S)", re.IGNORECASE)
+
+# The cover: pages whose lines can print the title, how big and how high a display title is,
+# and how close the lines of one title sit.
+COVER_PAGES = (1, 2)
+COVER_TOP = 0.4            # share of the page height the title starts in
+DISPLAY_RATIO = 1.3        # display size over body size
+TOUCH = 0.5                # lines of one title: gap at most this × the title's size
+OVERLAP = 0.3              # ...and at most this × the size of overlap
+WRAP_SIZE = 0.1            # a wrapped title line: size within this share of the title's
+SUBTITLE_GAP = 1.0         # a smaller line this near under the title is recorded as its subtitle
+CENTRE = 0.05              # a centred head: line centre within this share of the page width
+SAME_LINE = 0.5            # a line is the same printed line as a node when this much is inside
 AGREEMENT = 0.3
 DOCLING_FONT = 1000.0  # Docling's marker for a title (docling_layout.py)
 HEADING_ROLES = (Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6)
 
 
 @dataclass(frozen=True)
+class TitleLine:
+    """One printed line (or tree node) that formed a title candidate."""
+    page: int | None
+    bbox: BBox | None
+    text: str
+    ocr: bool
+    gate: str | None = None   # why this line may not be navigation (text_quality.ocr_gate)
+
+    def to_dict(self) -> dict[str, Any]:
+        d: dict[str, Any] = {"page": self.page, "bbox": list(self.bbox) if self.bbox else None,
+                             "text": self.text, "ocr": self.ocr}
+        if self.gate:
+            d["gate"] = self.gate
+        return d
+
+
+@dataclass(frozen=True)
 class Candidate:
     text: str
-    origin: str            # "meta" | "bookmark" | "heading" | "docling" | "filename"
+    origin: str            # "meta" | "bookmark" | "cover" | "heading" | "docling" | "filename"
     page: int | None = None
     font_size: float | None = None
     unicode_errors: int = 0
     ocr: bool = False
     confidence: float = 1.0
-    lead: str | None = None  # the line joined in front of the heading (see _lead)
+    lead: str | None = None  # the line joined in front of the heading (see lead_node)
+    lines: tuple[TitleLine, ...] = ()        # every printed line that formed the candidate
+    subtitle: TitleLine | None = None        # cover: the smaller line below, not joined
+    nodes: tuple[Node, ...] = field(default=(), repr=False, compare=False)  # (lead, heading)
+    doubtful: str | None = None              # the first gate reason over the contributors
 
 
 @dataclass
@@ -69,6 +120,22 @@ class TitleChoice:
     lead: str | None = None  # promote_title merges this line into the heading
     facts: list[Fact] = field(default_factory=list)   # to append to doc.root.facts
     rejected: list[tuple[Candidate, str]] = field(default_factory=list)
+    lines: tuple[TitleLine, ...] = ()
+    subtitle: TitleLine | None = None
+    nodes: tuple[Node, ...] = field(default=(), repr=False)  # the heading (and lead) to promote
+
+    @property
+    def pages(self) -> list[int]:
+        return sorted({line.page for line in self.lines if line.page is not None})
+
+    def evidence(self) -> dict[str, Any]:
+        """What formed the title and what lost, as plain JSON for `root.attrs["title_evidence"]`."""
+        return {"origin": self.origin, "text": self.text,
+                "lines": [line.to_dict() for line in self.lines],
+                "subtitle": self.subtitle.to_dict() if self.subtitle else None,
+                "rejected": [{"text": c.text, "origin": c.origin, "reason": reason,
+                              "lines": [line.to_dict() for line in c.lines]}
+                             for c, reason in self.rejected]}
 
 
 def _is_docling_title(node: Node) -> bool:
@@ -79,11 +146,23 @@ def _errors(node: Node) -> int:
     return int(node.attrs.get("unicode_errors", 0) or 0)
 
 
-def _heading_candidate(node: Node, origin: str, lead: str | None = None) -> Candidate:
-    text = (node.text or "").strip()
-    return Candidate(f"{lead} {text}" if lead else text, origin, node.page,
-                     node.attrs.get("font_size"), _errors(node),
-                     node.source == Source.OCR, node.confidence, lead)
+def _node_line(node: Node) -> TitleLine:
+    gate = node_gate(node) or ("low-confidence heading" if node.confidence < 0.5 else None)
+    return TitleLine(node.page, node.bbox, (node.text or "").strip(), node.source == Source.OCR,
+                     gate)
+
+
+def _heading_candidate(node: Node, origin: str, lead: Node | None = None) -> Candidate:
+    """A heading as a candidate. A joined title (lead above its heading) is made of both nodes:
+    its errors are summed, its confidence the lowest, it is OCR when either is, and it is
+    doubtful when either fails the OCR gate."""
+    parts = (lead, node) if lead is not None else (node,)
+    lines = tuple(_node_line(n) for n in parts)
+    text = " ".join(line.text for line in lines)
+    return Candidate(text, origin, node.page, node.attrs.get("font_size"),
+                     sum(_errors(n) for n in parts), any(n.source == Source.OCR for n in parts),
+                     min(n.confidence for n in parts), lines[0].text if lead is not None else None,
+                     lines, None, parts, next((l.gate for l in lines if l.gate), None))
 
 
 def lead_node(nodes: list[Node], top: Node) -> Node | None:
@@ -104,13 +183,131 @@ def lead_node(nodes: list[Node], top: Node) -> Node | None:
     return prev if runs_on or text[0].islower() else None
 
 
+def clean_meta(text: str) -> str | None:
+    """The metadata title without the tool prefix and the file extension an authoring tool wrote
+    around it ("Microsoft Word - Kitsap 911 - Request for Proposal.docx"); None when what is left
+    is a fragment (unbalanced brackets, a dash or closing bracket first); "" when it is one word
+    that had a file extension, the file name itself ("Microsoft Word - memo.docx")."""
+    text = TOOL_PREFIX.sub("", " ".join(text.split()), count=1)
+    bare = FILE_EXTENSION.sub("", text).strip()
+    if bare != text and " " not in bare:
+        return ""
+    text = bare
+    stack: list[str] = []
+    for ch in text:
+        if ch in "([{":
+            stack.append(ch)
+        elif ch in BRACKETS and (not stack or stack.pop() != BRACKETS[ch]):
+            return None
+    if stack or FRAGMENT_START.match(text):
+        return None
+    return text
+
+
+def _line_reason(line: Line) -> str | None:
+    """Why this printed line may not be a title (the lexical checks of `score`, then the OCR gate)."""
+    return (_text_reason(line.text.strip(), line.unicode_errors, line.ocr)
+            or ocr_gate([line]))
+
+
+def _title_line(line: Line) -> TitleLine:
+    return TitleLine(line.page, line.bbox, line.text.strip(), line.ocr, ocr_gate([line]))
+
+
+def _body_size(pages: Sequence[PageContent]) -> float:
+    """The character-weighted modal line size of these pages."""
+    weight: Counter[float] = Counter()
+    for page in pages:
+        for line in page.lines:
+            if not line.rotated:
+                weight[round(line.size, 1)] += len(line.text.strip())
+    return max(weight.items(), key=lambda kv: (kv[1], kv[0]))[0] if weight else 0.0
+
+
+def _gap(upper: Line, lower: Line) -> float:
+    return lower.bbox[1] - upper.bbox[3]
+
+
+def _display_title(page: PageContent, body: float) -> tuple[list[Line], Line | None] | None:
+    """The page's largest line of at least DISPLAY_RATIO × body in its top COVER_TOP that passes the
+    line checks, with the touching lines of its title (a kicker above it of display size, a wrapped
+    line below it of its size) and the smaller line below it, which is not joined."""
+    lines = [l for l in page.lines if not l.rotated and l.text.strip()]
+    big = [l for l in lines if l.size >= DISPLAY_RATIO * body
+           and l.bbox[1] <= COVER_TOP * page.height and _line_reason(l) is None]
+    if not big:
+        return None
+    main = max(big, key=lambda l: (l.size, -l.bbox[1]))
+    reach = TOUCH * main.size
+    joined = [main]
+    while above := [l for l in lines if l not in joined and l.size >= DISPLAY_RATIO * body
+                    and -OVERLAP * main.size <= _gap(l, joined[0]) <= reach]:
+        joined.insert(0, max(above, key=lambda l: l.bbox[3]))
+    while below := [l for l in lines if l not in joined and abs(l.size - main.size) <= WRAP_SIZE * main.size
+                    and -OVERLAP * main.size <= _gap(joined[-1], l) <= reach]:
+        joined.append(min(below, key=lambda l: l.bbox[1]))
+    after = [l for l in lines if l not in joined and l.size < main.size
+             and 0 <= _gap(joined[-1], l) <= SUBTITLE_GAP * main.size]
+    return joined, min(after, key=lambda l: l.bbox[1]) if after else None
+
+
+def _centred_head(page: PageContent) -> list[Line] | None:
+    """The topmost line of the page when it is centred, has two words or more and is all capitals
+    ("BUILDING PERMIT APPLICATIONS")."""
+    lines = [l for l in page.lines if not l.rotated and l.text.strip()]
+    if not lines:
+        return None
+    head = min(lines, key=lambda l: l.bbox[1])
+    text = head.text.strip()
+    centre = (head.bbox[0] + head.bbox[2]) / 2
+    if (abs(centre - page.width / 2) <= CENTRE * page.width and len(text.split()) >= 2
+            and text.upper() == text and any(ch.isalpha() for ch in text)):
+        return [head]
+    return None
+
+
+def cover_candidates(pages: Sequence[PageContent]) -> list[Candidate]:
+    """The title the first two pages print, read from their lines (not from headings, which a
+    cover often lacks): the largest display line of the top of either page with the lines that
+    belong to it, else the centred capitals that open page 1. At most one candidate."""
+    cover = [p for p in pages if p.number in COVER_PAGES and p.lines]
+    if not cover:
+        return []
+    body = _body_size(cover)
+    found = [(p, d) for p in cover if (d := _display_title(p, body)) is not None]
+    if found:
+        # The larger title wins; page 1 on a tie (max keeps the first).
+        page, (joined, subtitle) = max(found, key=lambda pd: max(l.size for l in pd[1][0]))
+        sub = _title_line(subtitle) if subtitle else None
+    else:
+        first = next((p for p in cover if p.number == 1), None)
+        joined = _centred_head(first) if first else None
+        if not joined:
+            return []
+        page, sub = first, None
+    lines = tuple(_title_line(l) for l in joined)
+    return [Candidate(" ".join(l.text for l in lines), "cover", page.number,
+                      max(l.size for l in joined), sum(l.unicode_errors for l in joined),
+                      any(l.ocr for l in joined), 1.0, None, lines, sub, (),
+                      next((l.gate for l in lines if l.gate), None))]
+
+
 def candidates(nodes: list[Node], meta_title: str | None, bookmark_title: str | None,
-               filename: str) -> list[Candidate]:
+               filename: str, pages: Sequence[PageContent] = ()) -> list[Candidate]:
     """Every candidate, in preference order on a tie. Docling's title comes before the
     heading candidate, so on equal scores the Docling H2 wins."""
     out: list[Candidate] = []
     if meta_title and meta_title.strip():
-        out.append(Candidate(meta_title.strip(), "meta"))
+        cleaned = clean_meta(meta_title)
+        raw = " ".join(meta_title.split())
+        if cleaned is None:
+            out.append(Candidate(raw, "meta", doubtful="the metadata title is a fragment "
+                                 "(unbalanced brackets, or a leading dash or bracket)"))
+        elif not cleaned:
+            out.append(Candidate(raw, "meta", doubtful="generic title from the tool that wrote "
+                                 "the file: its file name"))
+        else:
+            out.append(Candidate(cleaned, "meta"))
     if bookmark_title and bookmark_title.strip():
         out.append(Candidate(bookmark_title.strip(), "bookmark"))
 
@@ -119,6 +316,8 @@ def candidates(nodes: list[Node], meta_title: str | None, bookmark_title: str | 
     if docling is not None:
         out.append(_heading_candidate(docling, "docling"))
 
+    out.extend(cover_candidates(pages))
+
     headings = [n for n in nodes if n.role in HEADING_ROLES and not _is_docling_title(n)
                 and n.text and n.text.strip()]
     if headings:
@@ -126,7 +325,9 @@ def candidates(nodes: list[Node], meta_title: str | None, bookmark_title: str | 
         top = max((n for n in headings if n.page == first_page),
                   key=lambda n: n.attrs.get("font_size", 0) or 0)
         lead = lead_node(nodes, top)
-        out.append(_heading_candidate(top, "heading", lead.text.strip() if lead else None))
+        out.append(_heading_candidate(top, "heading", lead))
+        if lead is not None:   # the heading alone, for when the lead may not be part of a title
+            out.append(_heading_candidate(top, "heading"))
         out.extend(_heading_candidate(n, "heading") for n in headings if n is not top)
 
     out.append(Candidate((filename or "").strip(), "filename"))
@@ -137,67 +338,145 @@ def _words(text: str) -> frozenset[str]:
     return frozenset(word.casefold() for word in text.split())
 
 
+def _text_reason(text: str, unicode_errors: int, ocr: bool) -> str | None:
+    """The lexical checks every candidate and every cover line must pass."""
+    if unicode_errors > 0:
+        return f"{unicode_errors} unicode errors"
+    if ocr:
+        if sum(ch.isalpha() for ch in text) < 3:
+            return "OCR fragment has fewer than 3 letters"
+        if reason := ocr_noise_reason(text):
+            return reason
+    chars = [ch for ch in text if not ch.isspace() and ch not in TITLE_PUNCTUATION]
+    if not chars:
+        return "no letters"
+    share = sum(ch.isalpha() for ch in chars) / len(chars)
+    if share < MIN_LETTER_SHARE:
+        return f"letter share {share:.2f} below {MIN_LETTER_SHARE}"
+    return None
+
+
 def score(c: Candidate, others: list[Candidate]) -> tuple[float, str | None]:
-    """(score 0..1, rejection reason or None). Letters < MIN_LETTER_SHARE or any unicode
-    error rejects outright; agreement with another candidate (same words) adds."""
+    """(score 0..1, rejection reason or None). Letters < MIN_LETTER_SHARE, any unicode error or
+    a line that fails the OCR gate rejects outright; agreement with another candidate (same
+    words) adds, and a section heading is worth half."""
     text = c.text.strip()
     if not text:
         return 0.0, "no text"
+    if c.doubtful:
+        return 0.0, c.doubtful
     if c.unicode_errors > 0:
         return 0.0, f"{c.unicode_errors} unicode errors"
     if c.origin in ("heading", "docling") and c.confidence < 0.5:
         return 0.0, "low-confidence heading"
-    if c.ocr:
-        if sum(ch.isalpha() for ch in text) < 3:
-            return 0.0, "OCR fragment has fewer than 3 letters"
-        if reason := ocr_noise_reason(text):
-            return 0.0, reason
-    chars = [ch for ch in text if not ch.isspace() and ch not in TITLE_PUNCTUATION]
-    if not chars:
-        return 0.0, "no letters"
-    share = sum(ch.isalpha() for ch in chars) / len(chars)
-    if share < MIN_LETTER_SHARE:
-        return 0.0, f"letter share {share:.2f} below {MIN_LETTER_SHARE}"
+    if reason := _text_reason(text, 0, c.ocr):
+        return 0.0, reason
     if GENERIC_TITLE.fullmatch(text):
         return 0.0, "generic title from the metadata or the tool that wrote the file"
     if c.origin == "meta" and FILE_NAME_META.search(text):
         return 0.0, "metadata title is a working file name (an underscore or a long number)"
 
     value = PRIOR[c.origin]
+    if c.origin in ("heading", "cover") and (
+            is_section_heading(text) or is_numbered_heading(text) or SECTION_NUMBER.match(text)):
+        value /= 2
     if not MIN_WORDS <= len(text.split()) <= MAX_WORDS:
         value /= 2
     words = _words(text)
-    if any(o.origin != c.origin and _words(o.text) == words
+    # A cover and a heading read the same printed line: that is one witness, not two.
+    if any(o.origin != c.origin and {o.origin, c.origin} != {"cover", "heading"}
+           and {o.origin, c.origin} != {"cover", "docling"} and _words(o.text) == words
            for o in others if o.text and o.text.strip()):
         value += AGREEMENT
     return min(value, 1.0), None
 
 
+def _edits(a: str, b: str) -> int:
+    """0 for equal words, 1 for one inserted, dropped or changed letter, 2 for anything further."""
+    if a == b:
+        return 0
+    if abs(len(a) - len(b)) > 1:
+        return 2
+    i = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+    if len(a) == len(b):
+        return 1 if a[i + 1:] == b[i + 1:] else 2
+    short, long = (a, b) if len(a) < len(b) else (b, a)
+    return 1 if short[i:] == long[i + 1:] else 2
+
+
+def corrects(cover: str, meta: str) -> bool:
+    """The page prints the metadata title with a typo fixed: each cover word is, in order, a word of
+    the metadata title within one edit, and at least one differs ("CICP Provider Directory" for
+    "CICP Provider Director January 2024"). A cover that only shortens the metadata is no
+    contradiction ("Form W-9" over "Form W-9 Request for ...")."""
+    cw, mw = cover.casefold().split(), meta.casefold().split()
+    if not cw or len(cw) > len(mw):
+        return False
+    dist = [_edits(c, m) for c, m in zip(cw, mw)]
+    return max(dist) <= 1 and 1 in dist
+
+
+def _same_line(a: TitleLine, b: TitleLine) -> bool:
+    """One printed line seen twice (a cover line and a tree node): same page, and the smaller box
+    at least SAME_LINE inside the other."""
+    if a.page != b.page or a.bbox is None or b.bbox is None:
+        return False
+    w = min(a.bbox[2], b.bbox[2]) - max(a.bbox[0], b.bbox[0])
+    h = min(a.bbox[3], b.bbox[3]) - max(a.bbox[1], b.bbox[1])
+    smaller = min((a.bbox[2] - a.bbox[0]) * (a.bbox[3] - a.bbox[1]),
+                  (b.bbox[2] - b.bbox[0]) * (b.bbox[3] - b.bbox[1]))
+    return w > 0 and h > 0 and smaller > 0 and w * h >= SAME_LINE * smaller
+
+
+def _norm(text: str) -> str:
+    return " ".join(text.split())
+
+
 def choose_title(nodes: list[Node], meta_title: str | None, bookmark_title: str | None,
-                 filename: str) -> TitleChoice:
+                 filename: str, pages: Sequence[PageContent] = ()) -> TitleChoice:
     """The title to publish and the facts explaining it. The filename fallback always
-    carries Fact("title-suspect"), as does a winner scoring under SUSPECT_SCORE."""
-    cands = candidates(nodes, meta_title, bookmark_title, filename)
+    carries Fact("title-suspect"), as does a winner scoring under SUSPECT_SCORE or read by OCR."""
+    cands = candidates(nodes, meta_title, bookmark_title, filename, pages)
     scored: list[tuple[float, str | None]] = []
     for i, c in enumerate(cands):
         scored.append(score(c, cands[:i] + cands[i + 1:]))
+    bonus = [0.0] * len(cands)
 
-    accepted = [i for i, (_, reason) in enumerate(scored) if reason is None]
+    # One printed line, one verdict: a line that failed the gate rejects every candidate that
+    # contains it, whichever path (cover line or tree node) read it.
+    gated = [line for c in cands for line in c.lines if line.gate]
+    for i, c in enumerate(cands):
+        if scored[i][1] is None:
+            for line in gated:
+                if any(_same_line(line, own) for own in c.lines):
+                    scored[i] = (0.0, line.gate)
+                    break
+
+    # The page's spelling wins: a cover that corrects the metadata title replaces it.
+    for i, meta in enumerate(cands):
+        for j, cover in enumerate(cands):
+            if (meta.origin == "meta" and cover.origin == "cover" and scored[i][1] is None
+                    and scored[j][1] is None and corrects(cover.text, meta.text)):
+                scored[i] = (0.0, f"the page prints it as {cover.text!r}")
+                bonus[j] = AGREEMENT
+
+    totals = [(min(v + bonus[i], 1.0), reason) for i, (v, reason) in enumerate(scored)]
+    accepted = [i for i, (_, reason) in enumerate(totals) if reason is None]
     if accepted:
         # Strictly greater keeps the earlier candidate on a tie.
         best = accepted[0]
         for i in accepted[1:]:
-            if scored[i][0] > scored[best][0]:
+            if totals[i][0] > totals[best][0]:
                 best = i
     else:
         best = len(cands) - 1  # the filename, always the last candidate
-    winner, best_score = cands[best], scored[best][0]
+    winner, best_score = cands[best], totals[best][0]
 
     rejected: list[tuple[Candidate, str]] = []
     for i, c in enumerate(cands):
         if i == best:
             continue
-        reason = scored[i][1] or f"score {scored[i][0]:.2f} lost to the {winner.origin}"
+        reason = totals[i][1] or f"score {totals[i][0]:.2f} lost to the {winner.origin}"
         rejected.append((c, reason))
 
     facts: list[Fact] = []
@@ -214,6 +493,17 @@ def choose_title(nodes: list[Node], meta_title: str | None, bookmark_title: str 
         facts.append(Fact("title-suspect", Source.HEURISTIC,
                           f"the best title {winner.text!r} scores {best_score:.2f}, under "
                           f"{SUSPECT_SCORE}", data))
+    elif winner.ocr:
+        facts.append(Fact("title-suspect", Source.HEURISTIC,
+                          f"the title {winner.text!r} was read by OCR", data))
 
+    # What promote_title makes the H1: the winner's own heading, or the one heading that prints
+    # a cover title's words.
+    holder = winner
+    if winner.origin == "cover":
+        twins = [c for c in cands if c.origin in ("heading", "docling") and c.nodes
+                 and _norm(c.text) == _norm(winner.text)]
+        holder = twins[0] if len(twins) == 1 else Candidate("", "cover")
     return TitleChoice(text=winner.text, origin=winner.origin, score=best_score,
-                       lead=winner.lead, facts=facts, rejected=rejected)
+                       lead=holder.lead, facts=facts, rejected=rejected, lines=winner.lines,
+                       subtitle=winner.subtitle, nodes=holder.nodes)
