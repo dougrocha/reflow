@@ -23,6 +23,9 @@ PAGE_FLOOR = 0.80
 # Documents whose queue must leave the single digits.
 MIN_ITEMS = {"budget-appendix": 20, "p17": 20}
 MAX_ITEM_SHARE = 0.05
+# Documents with no xfail that the queue cap measures anyway: an all-pass spec would otherwise
+# never enter test_queue_stays_usable. The calendar's months are hundreds of nodes (#95).
+CAP_DOCS = {"docaccess-calendar"}
 
 
 @pytest.fixture(scope="module")
@@ -40,7 +43,7 @@ def corpus(request: pytest.FixtureRequest) -> Corpus:
 
 
 def _all_docs() -> set[str]:
-    return {doc for doc, _, _ in _xfail_pages()} | set(MIN_ITEMS)
+    return {doc for doc, _, _ in _xfail_pages()} | set(MIN_ITEMS) | CAP_DOCS
 
 
 def _calibrated_docs() -> list[str]:
