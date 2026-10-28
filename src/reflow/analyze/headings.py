@@ -247,6 +247,8 @@ def _is_form_label(block: Block, body: float, ruled: Sequence[BBox], blocks: lis
     box = next((box for box in ruled if geometry.inside(block.bbox, box, slack=slack)), None)
     if box is None:
         return False
+    if _is_banner_label(block, body, box, slack, blocks):
+        return False
     idx = next((k for k, b in enumerate(blocks) if b is block), None)
     if idx is None or idx + 1 >= len(blocks):
         return True
@@ -263,6 +265,18 @@ def _is_form_label(block: Block, body: float, ruled: Sequence[BBox], blocks: lis
     gap = under.first.top - block.lines[-1].bottom
     return not (-block.size < gap <= 2 * block.size and len(under.text.split()) > 3
                 and under.size >= body - 0.5)  # body text right under it stays body text
+
+
+def _is_banner_label(block: Block, body: float, box: BBox, slack: float,
+                     blocks: list[Block]) -> bool:
+    """A label that is alone in its column of the ruled box it sits in, in heading type: the
+    name on a section banner of a directory ("Adams" on a grey bar), not a field of a form,
+    whose labels share a column with their entries. Scans have no such boxes to trust."""
+    return (not any(l.ocr for l in block.lines)
+            and (block.bold or block.size >= body * HEADING_SCALE)
+            and not any(b is not block and geometry.inside(b.bbox, box, slack=slack)
+                        and b.bbox[0] < block.bbox[2] and block.bbox[0] < b.bbox[2]
+                        for b in blocks))
 
 
 def _is_column_label(block: Block, blocks: list[Block]) -> bool:

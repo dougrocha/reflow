@@ -19,7 +19,7 @@ from dataclasses import dataclass, field, replace
 from reflow.analyze import geometry, pageplan
 from reflow.analyze.artifacts import artifact_reasons
 from reflow.analyze.blocks import Block, address_lines, set_lines, wrap_offsets
-from reflow.analyze.breaks import attach_continued, link_pages, make_blocks
+from reflow.analyze.breaks import attach_continued, link_pages, make_blocks, split_banners
 from reflow.analyze.columns import empty_gaps, min_gutter, xy_cut
 from reflow.analyze.constants import (
     CALLOUT_LABEL,
@@ -346,6 +346,7 @@ def _plan_page(page: PageContent, doc: _Document, page_tables: list[TableData],
     ordered, columns = xy_cut(merge_list_markers(content), doc.body * 1.2, ruled_boxes)
     blocks = attach_continued(make_blocks(ordered, doc.offsets, is_index_lines(ordered)),
                               [l for l in page.lines if id(l) in doc.artifacts])
+    blocks = split_banners(blocks, ruled_boxes, ordered)
     # Ruled boxes that are not tables: the form areas that labels may sit in (see heading_decision).
     form = [d.bbox for d in page.drawings if d.rules >= MIN_RULED_RULES
             and not any(geometry.overlap(d.bbox, t.bbox) > 0 for t in page_tables)]
