@@ -365,9 +365,48 @@ def test_a_short_label_inside_a_ruled_form_area_is_not_a_heading():
     # fw9 p1: "Sign" and "Here" in the signature box, "or" between two boxes
     box = (35.0, 575.2, 577.0, 600.9)
     sign = Block([line(576.6, "Sign", size=10.0, bold=True, x0=36.0, width=21.0)])
+    here = Block([line(588.0, "Here", size=10.0, bold=True, x0=36.0, width=23.0)])
+    signature = Block([line(577.0, "Signature of", size=7.0, x0=70.0, width=50.0),
+                       line(584.0, "U.S. person  Date", size=7.0, x0=70.0, width=80.0)])
+    blocks = [sign, here, signature]
     assert heading([sign]) == (10.0, True)
-    assert heading_decision(sign, 8.0, [sign], [box])[0] is None
-    assert "ruled form area" in heading_decision(sign, 8.0, [sign], [box])[1]
+    for label in (sign, here):  # they share their column, so neither is a banner
+        assert heading_decision(label, 8.0, blocks, [box])[0] is None
+    assert "ruled form area" in heading_decision(sign, 8.0, blocks, [box])[1]
+
+
+def test_a_county_banner_alone_in_its_column_of_a_shared_box_is_a_heading():
+    # directory p1: "Adams" (14 pt bold, body 11 pt) in the page-top drawing that also holds
+    # the running title, the date and a provider of the right column
+    box = (21.6, 21.6, 590.34, 90.54)
+    title = Block([line(30, "CICP Provider Directory", size=11.0, bold=True, x0=380.0, width=208.0)])
+    date = Block([line(44, "Revised: January 11, 2024", size=9.0, x0=411.0, width=152.0)])
+    pavilion = Block([line(60, "Children's Colorado Health Pavilion", size=12.0, bold=True,
+                           x0=314.0, width=212.0)])
+    adams = Block([line(66, "Adams", size=14.0, bold=True, x0=140.0, width=48.0)])
+    blocks = [title, date, pavilion, adams]
+    assert heading_decision(adams, 11.0, blocks, [box])[0] == (14.0, True)
+
+
+def test_a_county_banner_at_a_column_foot_is_a_heading():
+    # directory p1: "Arapahoe" in a banner box that holds nothing else, with no block below it
+    box = (30.0, 700.0, 300.0, 750.0)
+    arapahoe = Block([line(715, "Arapahoe", size=14.0, bold=True, x0=100.0, width=70.0)])
+    assert heading_decision(arapahoe, 11.0, [arapahoe], [box])[0] == (14.0, True)
+
+
+def test_an_ocr_label_alone_in_its_column_stays_a_form_label():
+    box = (30.0, 700.0, 300.0, 750.0)
+    ocr = Line(page=1, bbox=(100.0, 715.0, 170.0, 725.0), text="Arapahoe", size=14.0, bold=True,
+               italic=False, font="Helvetica", ocr=True)
+    label = Block([ocr])
+    assert heading_decision(label, 11.0, [label], [box])[0] is None
+
+
+def test_a_plain_label_at_body_size_alone_in_its_column_stays_a_form_label():
+    box = (30.0, 700.0, 300.0, 750.0)
+    date = Block([line(715, "Date", size=10.0, x0=100.0, width=30.0)])
+    assert heading_decision(date, 10.0, [date], [box])[0] is None
 
 
 def test_a_lone_column_header_beside_a_larger_heading_is_not_a_heading():

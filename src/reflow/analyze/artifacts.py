@@ -37,8 +37,8 @@ POSITION_TOLERANCE = 2.0
 TIGHT_GAP = 0.5
 
 
-# A running head or foot is one or two lines; a longer stack of tight margin lines is a table
-# header or a list, which is text.
+# A running head or foot is one or two rows (lines side by side on one row count once); a
+# longer stack of tight margin lines is a table header or a list, which is text.
 MAX_HEADER_LINES = 2
 
 
@@ -207,7 +207,23 @@ def _is_text_block(page: PageContent, line: Line) -> bool:
                 return True  # body text right against the stack
             stack.add(id(other))
             frontier.append(other)
-    return len(stack) > MAX_HEADER_LINES
+    return _rows(page, stack) > MAX_HEADER_LINES
+
+
+def _rows(page: PageContent, stack: set[int]) -> int:
+    """How many rows the stacked lines make: lines whose vertical extents overlap by at least
+    half the smaller height are one row (a date split into a label and a value is one row)."""
+    members = sorted((l.bbox for l in page.lines if id(l) in stack), key=lambda b: b[1])
+    rows: list[tuple[float, float]] = []
+    for _, top, _, bottom in members:
+        if rows:
+            r_top, r_bottom = rows[-1]
+            overlap = min(bottom, r_bottom) - max(top, r_top)
+            if overlap >= 0.5 * min(bottom - top, r_bottom - r_top):
+                rows[-1] = (min(top, r_top), max(bottom, r_bottom))
+                continue
+        rows.append((top, bottom))
+    return len(rows)
 
 
 # A rotated stamp is a short line at the page edge (a side tab, a running head set sideways): no
@@ -376,8 +392,10 @@ def artifact_reasons(pages: list[PageContent], body: float | None = None) -> dic
     A margin line (digits ignored) is running text when it repeats at the same height (see
     _repeats_in_place) and is not text of its own column (see _is_text_block). Its first
     appearance stays content when it is heading-sized: that is where the section starts, so
-    it belongs in the outline once. A page number is dropped only when its value follows the
-    page index (see _page_number_ids).
+    it belongs in the outline once. The exception is a plain-weight line that runs on
+    REPEAT_SHARE of all pages: it titles the whole document (the shell header, not the outline),
+    while a bold one is a form's title block. A page number is dropped only when its value
+    follows the page index (see _page_number_ids).
     """
     margin: dict[str, list[tuple[PageContent, Line]]] = {}
     for page in pages:
@@ -391,8 +409,10 @@ def artifact_reasons(pages: list[PageContent], body: float | None = None) -> dic
             continue
         first = min(page.number for page, _ in occurrences)
         repeats = len({page.number for page, _ in occurrences})
+        document_wide = repeats >= REPEAT_SHARE * len(pages)
         for page, line in occurrences:
-            if page.number == first and body is not None and line.size >= body * HEADING_SCALE:
+            if (page.number == first and body is not None and line.size >= body * HEADING_SCALE
+                    and not (document_wide and not line.bold)):
                 continue  # the section's opening title: keep it once
             running[id(line)] = f"running header or footer, repeats on {repeats} pages"
 

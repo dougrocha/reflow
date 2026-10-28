@@ -158,6 +158,14 @@ def figure_boxes(page: PageContent, lines: list[Line], body: float | None = None
                           and sum(1 for l in inside if len(l.text.split()) >= 2) >= BACKDROP_WORD_LINES)
         if (prose_backdrop or solid_backdrop) and not d.marks:
             continue  # its text is content and stays text (prose), or a banner (solid fills)
+        # A banner with a short label on it (a county name on a grey bar) is text: no outlined
+        # shapes, no chart marks, and the label is a live line at least body size. Tiny logo
+        # lettering and OCR lines do not make a banner.
+        label_banner = (d.outlines == 0 and not d.marks and 1 <= len(inside) <= 2
+                        and all(len(l.text.split()) <= 4 and l.size >= (body or 0)
+                                and not l.ocr for l in inside))
+        if label_banner:
+            continue
         if sum(geometry.area(l.bbox) for l in inside) < MAX_DRAWING_TEXT * geometry.area(box):
             grown = _with_labels(box, lines, body)
             if d.marks:

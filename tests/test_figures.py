@@ -410,3 +410,46 @@ def test_drawn_panel_text_reads_column_by_column():
     assert [l.text for l in in_columns(lines)] == [
         "left 0", "left 1", "left 2", "middle 0", "middle 1", "middle 2",
         "right 0", "right 1", "right 2"]
+
+
+def _banner(tmp_path, text, pt=14.0):
+    # A grey bar made of stripes with no outlines, a short label on it.
+    ops = [_rect(100, 100 + 10 * i, 400, 110 + 10 * i, gray=0.85) for i in range(9)]
+    ops.append(_text(110, 115, text, pt=pt))
+    return _pdf_page(tmp_path, ops)
+
+
+def test_a_label_banner_is_text_not_a_figure(tmp_path):
+    nodes = analyze([_banner(tmp_path, "Baca")])
+
+    assert [n for n in nodes if n.role == Role.FIGURE] == []
+    assert "Baca" in _all_text(nodes)
+
+
+def test_a_banner_with_tiny_lettering_is_still_a_figure(tmp_path):
+    page = _banner(tmp_path, "Baca", pt=5.0)
+    (line,) = page.lines
+
+    assert figure_boxes(page, page.lines, body=line.size + 5.0) != []
+
+
+def test_a_banner_with_chart_marks_is_still_a_figure():
+    chart = Drawing((100.0, 100.0, 400.0, 150.0), paths=9, rules=0, fills=9, strokes=0,
+                    outlines=0, marks=(("bars", 6),))
+    label = Line(page=1, bbox=(110.0, 110.0, 150.0, 124.0), text="Baca", size=14.0,
+                 bold=False, italic=False, font="Helvetica")
+    page = PageContent(number=1, width=612, height=792, lines=[label], images=[],
+                       drawings=[chart])
+
+    assert figure_boxes(page, page.lines, body=10.0) != []
+
+
+def test_a_banner_holding_one_ocr_line_is_still_a_figure():
+    banner = Drawing((100.0, 100.0, 400.0, 150.0), paths=9, rules=0, fills=9, strokes=0,
+                     outlines=0)
+    label = Line(page=1, bbox=(110.0, 110.0, 150.0, 124.0), text="Baca", size=14.0,
+                 bold=False, italic=False, font="Helvetica", ocr=True)
+    page = PageContent(number=1, width=612, height=792, lines=[label], images=[],
+                       drawings=[banner])
+
+    assert figure_boxes(page, page.lines, body=10.0) != []
