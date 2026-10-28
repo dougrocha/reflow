@@ -13,6 +13,7 @@
     "ask:eval": "bun scripts/ask-eval.ts",
     "ask:fake": "bun scripts/fake-ollama.ts",
     "ask:ollama": "bun scripts/ask-ollama-real.ts",
+    "check:crossing": "bun scripts/crossing/crossing-mark.ts",
     "test": "bun test src",
     "typecheck": "next typegen && tsc --noEmit"
   },
