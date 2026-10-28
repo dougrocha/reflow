@@ -24,8 +24,9 @@ PAGE_FLOOR = 0.80
 MIN_ITEMS = {"budget-appendix": 20, "p17": 20}
 MAX_ITEM_SHARE = 0.05
 # Documents with no xfail that the queue cap measures anyway: an all-pass spec would otherwise
-# never enter test_queue_stays_usable. The calendar's months are hundreds of nodes (#95).
-CAP_DOCS = {"docaccess-calendar"}
+# never enter test_queue_stays_usable. The calendar's months are hundreds of nodes (#95), the
+# directory's counties and providers a thousand (#91).
+CAP_DOCS = {"docaccess-calendar", "docaccess-directory"}
 
 
 @pytest.fixture(scope="module")
