@@ -261,6 +261,7 @@ class DocOutput:
         self.manifest = json.loads((out_dir / "manifest.json").read_text(encoding="utf-8"))
         self._chunks: dict[str, dict[int, Node]] = {}
         self._shell: Node | None = None
+        self._document: dict | None = None
         self._pdf = None
 
     def _chunk_pages(self, href: str) -> dict[int, Node]:
@@ -280,11 +281,23 @@ class DocOutput:
             self._shell = parse_html((self.out_dir / "index.html").read_text(encoding="utf-8"))
         return self._shell
 
+    def excerpt_page(self, number: int) -> int:
+        """The page's number in the converted output: the same in a whole conversion, the
+        excerpt's own in quick mode. KeyError for a page outside the excerpt."""
+        if self.page_map is None:
+            return number
+        if number not in self.page_map:
+            raise KeyError(f"{self.slug}: page {number} is not in the quick excerpt")
+        return self.page_map[number]
+
+    def document(self) -> dict:
+        """The parsed document.json: the node tree with every node's facts (the ledger)."""
+        if self._document is None:
+            self._document = json.loads((self.out_dir / "document.json").read_text(encoding="utf-8"))
+        return self._document
+
     def page(self, number: int) -> Node:
-        if self.page_map is not None:
-            if number not in self.page_map:
-                raise KeyError(f"{self.slug}: page {number} is not in the quick excerpt")
-            number = self.page_map[number]
+        number = self.excerpt_page(number)
         for c in self.manifest["chunks"]:
             if c["first"] <= number <= c["last"]:
                 pages = self._chunk_pages(c["href"])
