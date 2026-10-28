@@ -102,6 +102,13 @@ class TableData:
     coloured: int = 0
     # Stroked saturated-colour curves inside it: a chart's data lines (see chart_grid).
     coloured_curves: int = 0
+    # The box of the printed text of each cell, laid out like `rows` (None for an empty cell).
+    # Only a table that knows its cells' text (a calendar's days) fills it; the table node's
+    # cells then carry these boxes.
+    boxes: list[list[BBox | None]] = field(default_factory=list)
+    caption: str | None = None  # the table's printed title, and its box
+    caption_bbox: BBox | None = None
+    mismatch: str | None = None  # why the printed cells are not what the table should hold
 
 
 @dataclass
@@ -1824,6 +1831,33 @@ def chart_grid(table: TableData, drawings: Sequence[Drawing]) -> str | None:
         return (f"gridlines of a chart: {table.coloured_curves} coloured data curves through "
                 f"its {round(100 * fill)}%-filled cells")
     return None
+
+
+PAGE_FRAME_AREA = 0.95  # a ruled box this share of the page (or more) is the page's border
+PAGE_FRAME_CELL = 0.6   # ... and one of its cells holds this share of its text lines
+
+
+def page_frame(table: TableData, page_w: float, page_h: float,
+               lines: Sequence[Line]) -> str | None:
+    """Why a ruled table is the page's decorative frame rather than a table, or None: its box
+    covers the page and one cell holds most of the text lines inside it (the rest of the page's
+    rules are the table's other, nearly empty cells). A full-page form spreads its text over
+    many cells, so no one cell holds PAGE_FRAME_CELL of it."""
+    if table.method != "ruled" or not table.grid:
+        return None
+    page = (0.0, 0.0, page_w, page_h)
+    if geometry.overlap(table.bbox, page) < PAGE_FRAME_AREA * geometry.area(page):
+        return None
+    inside = [l for l in lines if geometry.inside(l.bbox, table.bbox, slack=2)]
+    if not inside:
+        return None
+    biggest = max((sum(1 for l in inside
+                       if box[0] <= (l.x0 + l.x1) / 2 <= box[2] and box[1] <= (l.top + l.bottom) / 2 <= box[3])
+                   for row in table.grid for box in row if box is not None), default=0)
+    if biggest < PAGE_FRAME_CELL * len(inside):
+        return None
+    share = round(100 * biggest / len(inside))
+    return f"the page's frame: one cell holds {share}% of the {len(inside)} text lines around it"
 
 
 def candidate_pages(drawings_by_page: dict[int, list[Drawing]]) -> list[int]:

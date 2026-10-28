@@ -532,3 +532,112 @@ def test_the_remittance_table_target_is_the_twelve_column_source_grid():
     for values, label in wrong:
         with pytest.raises(CheckFailed, match="cell_contains"):
             CHECKS["table"](spec.value, parse_html(_remittance_table(values, label)), lambda: "")
+
+
+# --- calendar_month and the ledger checks ------------------------------------------------
+
+def _month_html(caption="JULY 2024", year=2024, month=7, edit=None):
+    import calendar as cal
+
+    first = (cal.monthrange(year, month)[0] + 1) % 7
+    days = [None] * first + list(range(1, cal.monthrange(year, month)[1] + 1))
+    days += [None] * (-len(days) % 7)
+    if edit:
+        days = edit(days)
+    head = "".join(f"<th scope='col'>{c}</th>" for c in "SMTWTFS")
+    rows = "".join(
+        "<tr>" + "".join(f"<td>{d:02d}</td>" if d else "<td></td>" for d in days[i:i + 7]) + "</tr>"
+        for i in range(0, len(days), 7))
+    return f"<table><caption>{caption}</caption><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table>"
+
+
+def _calendar(html, caption="JULY 2024", year=2024, month=7):
+    CHECKS["calendar_month"]({"caption": caption, "year": year, "month": month},
+                             parse_html(html), lambda: "")
+
+
+def test_calendar_month_passes_the_right_grid():
+    _calendar(_month_html())
+
+
+def test_calendar_month_fails_a_displaced_duplicated_or_missing_date():
+    def displaced(days):
+        i = days.index(15)
+        days[i], days[i + 1] = days[i + 1], days[i]  # 15 and 16 swap
+        return days
+
+    def duplicated(days):
+        days[days.index(16)] = 15
+        return days
+
+    def missing(days):
+        days[days.index(31)] = None
+        return days
+
+    for edit, message in [(displaced, "expected date 15"), (duplicated, "expected date 16"),
+                          (missing, "stop at 30")]:
+        with pytest.raises(CheckFailed, match=message):
+            _calendar(_month_html(edit=edit))
+
+
+def test_calendar_month_fails_a_grid_shifted_a_column():
+    with pytest.raises(CheckFailed, match="date 1 is in column 3, expected 2"):
+        _calendar(_month_html(edit=lambda days: [None] + days[:-1] if days[-1] is None else days))
+
+
+def test_calendar_month_fails_the_same_caption_twice_and_a_missing_caption():
+    with pytest.raises(CheckFailed, match="2 tables captioned"):
+        _calendar(_month_html() + _month_html())
+    with pytest.raises(CheckFailed, match="0 tables captioned"):
+        _calendar(_month_html(), caption="AUGUST 2024")
+
+
+def test_calendar_month_wants_a_header_row_of_seven_th():
+    html = _month_html().replace("<th scope='col'>S</th>", "<td>S</td>", 1)
+    with pytest.raises(CheckFailed, match="not 7 th"):
+        _calendar(html)
+
+
+def _ledger_doc(tmp_path, page_map=None):
+    import json
+
+    from corpus import DocOutput
+
+    def node(role, page, facts=(), children=()):
+        return {"role": role, "page": page, "facts": [{"code": c} for c in facts],
+                "children": list(children)}
+
+    table = node("table", 2, ["calendar-grid-mismatch", "prior"], [node("td", 2, ["ocr-image-text"])])
+    document = {"root": node("doc", None, children=[table, node("p", 1, ["order-disagreement"])]),
+                "pages": [{"number": 2, "facts": [{"code": "ocr-page"}]}]}
+    (tmp_path / "document.json").write_text(json.dumps(document))
+    (tmp_path / "manifest.json").write_text(json.dumps({"chunks": []}))
+    return DocOutput("x", tmp_path, page_map)
+
+
+def test_review_checks_read_the_ledger_of_the_page_and_its_nested_nodes(tmp_path):
+    doc = _ledger_doc(tmp_path)
+    pg = parse_html("")
+    run_check(Assertion("review_has", ["calendar-grid-mismatch", "ocr-image-text"]), pg,
+              lambda: "", doc=doc, page=2)
+    run_check(Assertion("review_lacks", ["table-giant-cell", "order-disagreement"]), pg,
+              lambda: "", doc=doc, page=2)
+    with pytest.raises(CheckFailed, match="calendar-grid-mismatch"):
+        run_check(Assertion("review_lacks", ["calendar-grid-mismatch"]), pg, lambda: "",
+                  doc=doc, page=2)
+    with pytest.raises(ValueError, match="needs the converted document"):
+        run_check(Assertion("review_lacks", []), pg, lambda: "")
+
+
+def test_review_checks_translate_a_quick_excerpts_page(tmp_path):
+    doc = _ledger_doc(tmp_path, page_map={30: 2})
+    run_check(Assertion("review_has", ["calendar-grid-mismatch"]), parse_html(""), lambda: "",
+              doc=doc, page=30)
+    with pytest.raises(KeyError):
+        run_check(Assertion("review_has", []), parse_html(""), lambda: "", doc=doc, page=31)
+
+
+def test_calendar_month_fails_a_date_past_the_end_of_the_month():
+    html = _month_html().replace("<td>31</td><td></td>", "<td>31</td><td>32</td>")
+    with pytest.raises(CheckFailed, match="date 32 is past the end"):
+        _calendar(html)
