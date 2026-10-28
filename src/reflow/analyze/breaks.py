@@ -65,7 +65,13 @@ def break_reason(prev: Line, line: Line, starts: bool | None = None,
     # A bold word split by its hyphen ("de-" then "duction.") is one word, and the rest of it
     # is set in the body's weight: the weight change does not end the paragraph.
     word_split = ends_hyphenated(prev.text) and line.text.strip()[:1].islower()
-    if prev.bold != line.bold and not word_split:
+    # A bold sentence that wraps ("... appeal. **Do not**" / "**attach** ...") has a plain line
+    # then a bold one, but the bold run goes on across the wrap: the weight did not change. The
+    # next line must carry the sentence on (lowercase): a bold heading in capitals under a
+    # paragraph that ends in a bold run ("SECTION 6.") still starts a block.
+    continues = (prev.edge_style("tail")[0] == line.edge_style("head")[0]
+                 and line.text.strip()[:1].islower())
+    if prev.bold != line.bold and not word_split and not continues:
         return "bold changes"
     gap = line.top - prev.bottom
     if (prev.bold and prev.font != line.font and gap < -0.5 * prev.height
