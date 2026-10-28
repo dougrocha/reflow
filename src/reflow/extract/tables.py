@@ -108,6 +108,7 @@ class TableData:
     boxes: list[list[BBox | None]] = field(default_factory=list)
     caption: str | None = None  # the table's printed title, and its box
     caption_bbox: BBox | None = None
+    mismatch: str | None = None  # why the printed cells are not what the table should hold
 
 
 @dataclass

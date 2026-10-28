@@ -890,3 +890,14 @@ def test_the_standalone_and_react_stylesheets_both_let_checkbox_captions_break_a
     lines = (REPO / sheet).read_text().splitlines()
     caption = next(line for line in lines if ".field-check label {" in line)
     assert "overflow-wrap:anywhere" in caption.replace(": ", ":")
+
+
+def test_a_cell_with_a_box_is_traceable_and_one_without_is_not(tmp_path):
+    t = Node(Role.TABLE, page=1, children=[
+        Node(Role.TR, page=1, text="r0", children=[Node(Role.TH, page=1, text="S")]),
+        Node(Role.TR, page=1, text="r1", children=[
+            Node(Role.TD, page=1, text="01", bbox=(10.0, 20.0, 20.0, 29.0), id="1:cell"),
+            Node(Role.TD, page=1, text="")])])
+    _, index = write(tmp_path, doc_with([t], pages=1))
+    assert '<td data-node="1:cell">01</td>' in index
+    assert '<td></td>' in index
