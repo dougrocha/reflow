@@ -1,0 +1,9 @@
+{
+  "doc": "docaccess-rfp",
+  "page": 1,
+  "description": "Kitsap 911 RFP page 1: the project description text and its section heading survive conversion.",
+  "assertions": [
+    {"contains": ["Kitsap 911 (Kitsap) is improving"]},
+    {"heading": {"text": "Section 1 – Project Description"}}
+  ]
+}

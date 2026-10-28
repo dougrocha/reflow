@@ -1,0 +1,8 @@
+{
+  "doc": "docaccess-calendar",
+  "page": 1,
+  "description": "School district calendar: holiday names in the month grids survive conversion.",
+  "assertions": [
+    {"contains": ["Labor Day", "Juneteenth"]}
+  ]
+}
