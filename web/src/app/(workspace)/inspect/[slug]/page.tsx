@@ -9,7 +9,7 @@ import { NotConvertedNotice } from "@/components/app/not-converted";
 import { RenderedFrom } from "@/components/builds/rendered-from";
 import { SAMPLE_DOCS, docBase, pdfHref } from "@/docs";
 import { pageImageSet } from "@/reflow/core";
-import { readDocument, readPage } from "@/lib/docs-data";
+import { readDocument, readPage, shownTitle } from "@/lib/docs-data";
 import { inspectUrl, issueType, orderedItems, reviewNodeIds, viewerUrl } from "@/lib/review";
 import { pageText, parsePage } from "@/lib/pages";
 
@@ -24,7 +24,7 @@ function firstParam(value: string | string[] | undefined): string | undefined {
 export async function generateMetadata(props: PageProps<"/inspect/[slug]">): Promise<Metadata> {
   const { slug } = await props.params;
   const doc = SAMPLE_DOCS.find((d) => d.slug === slug);
-  return doc ? { title: `${doc.title}: inspector` } : {};
+  return doc ? { title: `${shownTitle(await readDocument(slug), doc)}: inspector` } : {};
 }
 
 export default function InspectPage(props: PageProps<"/inspect/[slug]">) {
@@ -117,7 +117,7 @@ async function Inspector({
       <InspectorWorkspace
         key={images.version ?? "unversioned"}
         slug={slug}
-        title={doc.title}
+        title={shownTitle(data, doc)}
         base={docBase(doc)}
         page={requested}
         pageCount={pageCount}

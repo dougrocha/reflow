@@ -33,7 +33,7 @@ async function writeFiles(n: number): Promise<void> {
   await mkdir(join(own(), "layout"), { recursive: true });
   await mkdir(join(own(), "trace"), { recursive: true });
   await mkdir(docs(), { recursive: true });
-  await writeFile(join(docs(), "manifest.json"), JSON.stringify({ pageCount: n, v: `v${n}` }));
+  await writeFile(join(docs(), "manifest.json"), JSON.stringify({ pageCount: n, v: `v${n}`, title: `Title ${n}` }));
   await writeFile(join(docs(), "review.json"), JSON.stringify(Array.from({ length: n }, (_, i) => ({ id: `r${i}`, page: 1, severity: "warning" }))));
   await writeFile(join(own(), "audit.json"), JSON.stringify({ filename: "fw9.pdf", passed: false, findings: [{ id: `a${n}` }] }));
   await writeFile(join(own(), "layout", "0001.json"), JSON.stringify({ w: n, h: 1, nodes: [] }));
@@ -96,21 +96,34 @@ afterAll(async () => {
 describe("a stamped read", () => {
   test("carries the generation of the publication it read, and 0 before any", async () => {
     const doc = await data.readDocument("fw9");
-    expect(doc).toMatchObject({ slug: "fw9", generation: 1, pages: 1, images: { version: "v1" } });
+    expect(doc).toMatchObject({ slug: "fw9", generation: 1, pages: 1, title: "Title 1", images: { version: "v1" } });
     expect(doc.review).toHaveLength(1);
     expect(doc.audit?.findings[0].id).toBe("a1");
     expect(await data.readPage("fw9", 1)).toMatchObject({ slug: "fw9", generation: 1, sidecar: { width: 1 }, trace: { publication: 1 } });
     expect((await data.readDocument("resnet")).generation).toBe(0);
     expect((await data.readDocument("resnet")).pages).toBeNull();
+    expect((await data.readDocument("resnet")).title).toBeNull();
     await expect(data.readDocument("../fw9")).rejects.toThrow("unknown document");
+  });
+
+  test("the title is the manifest's: it disagrees with the registry, and is null when the manifest has none", async () => {
+    const doc = await data.readDocument("fw9");
+    expect(doc.title).toBe(`Title ${doc.pages}`);
+    expect(data.shownTitle(doc, { title: "Registry label" })).toBe(`Title ${doc.pages}`);
+    expect(data.shownTitle({ title: null }, { title: "Registry label" })).toBe("Registry label");
+    await writeFile(join(docs(), "manifest.json"), JSON.stringify({ pageCount: 9, v: "v9", title: "" }));
+    expect((await data.readDocument("fw9")).title).toBeNull();
+    await writeFile(join(docs(), "manifest.json"), JSON.stringify({ pageCount: 9, v: "v9" }));
+    expect((await data.readDocument("fw9")).title).toBeNull();
+    await writeFiles(1);
   });
 
   test("readDocument: a publication landing during the read never pairs old files with the new generation", async () => {
     for (let n = 2; n <= 4; n++) {
       const doc = await readAcrossPublication(() => data.readDocument("fw9"), n);
       // Every file is from publication n (the read of the files started after the generation's).
-      expect({ pages: doc.pages, version: doc.images.version, review: doc.review?.length, audit: doc.audit?.findings[0].id })
-        .toEqual({ pages: n, version: `v${n}`, review: n, audit: `a${n}` });
+      expect({ pages: doc.pages, title: doc.title, version: doc.images.version, review: doc.review?.length, audit: doc.audit?.findings[0].id })
+        .toEqual({ pages: n, title: `Title ${n}`, version: `v${n}`, review: n, audit: `a${n}` });
       expect(doc.generation).toBeLessThanOrEqual(n);
     }
   });

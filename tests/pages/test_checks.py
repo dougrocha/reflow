@@ -288,6 +288,17 @@ def test_doc_lang_reads_the_html_language():
         SHELL_CHECKS["doc_lang"]("zh-Hant", parse_html("<html><body></body></html>"))
 
 
+def test_doc_title_reads_the_shell_title_exactly():
+    shell = parse_html("<html><head><title>CICP Provider Directory</title></head>"
+                       "<body><header>x</header></body></html>")
+    SHELL_CHECKS["doc_title"]("CICP Provider Directory", shell)
+    with pytest.raises(CheckFailed, match="02-building-permit"):
+        SHELL_CHECKS["doc_title"]("BUILDING PERMIT APPLICATIONS", parse_html(
+            "<html><head><title>02-building-permit-applications</title></head></html>"))
+    with pytest.raises(CheckFailed, match="None"):
+        SHELL_CHECKS["doc_title"]("Anything", parse_html("<html><body></body></html>"))
+
+
 def test_block_lang_wants_the_language_on_the_block_or_around_it():
     pg = parse_html('<div class="pg"><p lang="es">Hola a todos los miembros</p>'
                     '<section lang="fr"><p>Bonjour tout le monde</p></section>'

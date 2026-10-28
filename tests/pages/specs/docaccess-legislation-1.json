@@ -3,6 +3,7 @@
   "page": 1,
   "description": "Legislation with tracked changes page 1: the report title survives conversion.",
   "assertions": [
+    {"doc_title": "CONFERENCE COMMITTEE REPORT"},
     {"contains": ["CONFERENCE COMMITTEE REPORT"]}
   ]
 }

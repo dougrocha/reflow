@@ -632,6 +632,14 @@ def _doc_lang(value, shell: Node) -> None:
         _fail(f"<html lang> is {got!r}, expected {value!r}")
 
 
+def _doc_title(value, shell: Node) -> None:
+    """The shell's `<title>` text is this title, exactly (the published title, not a file name)."""
+    node = next((n for n in [shell, *shell.walk()] if n.tag == "title"), None)
+    got = text_of(node).strip() if node else None
+    if got != value:
+        _fail(f"<title> is {got!r}, expected {value!r}")
+
+
 def _block_lang(values, pg, pdf_text):
     """Each snippet is read in the requested language, respecting nested overrides."""
     runs: list[tuple[str, str | None]] = []
@@ -756,6 +764,7 @@ DOC_CHECKS: dict[str, Callable] = {
 SHELL_CHECKS: dict[str, Callable] = {
     "shell_contains": _shell_contains,
     "doc_lang": _doc_lang,
+    "doc_title": _doc_title,
 }
 
 CHECKS: dict[str, Callable] = {

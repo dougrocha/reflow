@@ -3,6 +3,7 @@
   "page": 1,
   "description": "Assessment appeal application page 1: numbered form sections 1-4 are headings; the mailing address, fee and pay-to lines are not; the Wingdings check box is not a letter P. The bold-caps sub-labels in section 3 are h3 under their h2 section; PROPERTY TYPE is also the legend of its check-box group.",
   "assertions": [
+    {"doc_title": "ASSESSMENT APPEAL APPLICATION"},
     {
       "min_recall": 90
     },
