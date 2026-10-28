@@ -253,3 +253,282 @@ def test_joined_title_keeps_the_marks_spans_facts_and_box_of_both_lines():
     assert "ocr-mark-lost" not in [f.code for f in top.facts]
     assert top.bbox == (72.0, 40.0, 500.0, 96.0)
     assert lead not in nodes
+
+# --- The page's own title (#97) ----------------------------------------------------------------
+
+from reflow.analyze.title import clean_meta, cover_candidates  # noqa: E402
+from reflow.extract import Line, PageContent  # noqa: E402
+
+
+def line(text, top, size, *, page=1, x0=100.0, x1=500.0, ocr=False, errors=0):
+    return Line(page, (x0, top, x1, top + size), text, size, False, False, "F",
+                unicode_errors=errors, ocr=ocr)
+
+
+def body(page=1, n=12):
+    return [line("Body text of the page runs on in the ordinary size.", 300 + 14 * i, 8, page=page)
+            for i in range(n)]
+
+
+def page(number, lines, width=612.0, height=792.0):
+    return PageContent(number, width, height, lines, [])
+
+
+@pytest.mark.parametrize("raw, cleaned", [
+    ("Microsoft Word - Kitsap 911 - Computer Aided Dispatch - Request for Proposal.docx",
+     "Kitsap 911 - Computer Aided Dispatch - Request for Proposal"),
+    ("Form W-9: Request for Taxpayer Identification Number",
+     "Form W-9: Request for Taxpayer Identification Number"),
+    ("Microsoft PowerPoint - Quarterly Review.pptx", "Quarterly Review"),
+    ("Microsoft Word - Document1", "Document1"),
+    ("Microsoft Word - memo.docx", ""),
+    ("- ACFR Cover FY 22-23] (SMCMVCD 2023 Audit  [6/30/2023] (In Process))", None),
+    ("Budget (draft", None),
+])
+def test_clean_meta(raw, cleaned):
+    assert clean_meta(raw) == cleaned
+
+
+def test_kitsap_metadata_title_is_published_over_the_section_heading():
+    nodes = [heading("Section 1 – Project Description", 16.0)]
+    meta = "Microsoft Word - Kitsap 911 - Computer Aided Dispatch - Request for Proposal.docx"
+    choice = choose_title(nodes, meta, None, "rfp")
+    assert (choice.text, choice.origin) == (
+        "Kitsap 911 - Computer Aided Dispatch - Request for Proposal", "meta")
+
+
+def test_tool_prefixed_working_file_name_is_still_rejected_after_cleaning():
+    meta = "Microsoft Word - Exhibit 131 Medical Remittance Advice_92723.docx"
+    choice = choose_title([heading("Remittance Advice", 20.0)], meta, None, "exhibit")
+    assert choice.text == "Remittance Advice"
+    assert any(c.origin == "meta" and "file name" in r for c, r in choice.rejected)
+
+
+def test_metadata_fragment_loses_to_the_heading():
+    meta = "- ACFR Cover FY 22-23] (SMCMVCD 2023 Audit  [6/30/2023] (In Process))"
+    choice = choose_title([heading("Annual Report", 20.0)], meta, None, "audit")
+    assert choice.text == "Annual Report"
+    assert any(c.origin == "meta" and "fragment" in r for c, r in choice.rejected)
+
+
+def test_cover_joins_the_kicker_above_a_display_title():
+    p = page(1, [line("KILLEEN INDEPENDENT SCHOOL DISTRICT", 60, 37.4),
+                 line("2024-2025 DISTRICT CALENDAR", 104, 50.7), *body()])
+    cover, = cover_candidates([p])
+    assert cover.text == "KILLEEN INDEPENDENT SCHOOL DISTRICT 2024-2025 DISTRICT CALENDAR"
+    assert cover.origin == "cover" and cover.page == 1 and not cover.ocr
+    assert [l.text for l in cover.lines] == ["KILLEEN INDEPENDENT SCHOOL DISTRICT",
+                                             "2024-2025 DISTRICT CALENDAR"]
+    assert cover.lines[1].bbox == (100.0, 104, 500.0, 104 + 50.7)
+
+
+def test_cover_joining_ends_when_a_small_kicker_sits_over_a_much_larger_title():
+    p = page(1, [line("A SMALL KICKER", 40, 14), line("THE LARGE TITLE", 54, 60), *body()])
+    cover, = cover_candidates([p])
+    assert cover.text == "A SMALL KICKER THE LARGE TITLE"
+
+
+def test_cover_keeps_the_subtitle_out_of_the_title():
+    p = page(1, [line("Annual Comprehensive Financial Report", 100, 30),
+                 line("For the Fiscal Year Ended June 30, 2023", 138, 24), *body()])
+    cover, = cover_candidates([p])
+    assert cover.text == "Annual Comprehensive Financial Report"
+    assert cover.subtitle is not None and cover.subtitle.text.startswith("For the Fiscal Year")
+
+
+def test_cover_joins_a_wrapped_title_line_of_the_same_size():
+    p = page(1, [line("Annual Comprehensive", 100, 30), line("Financial Report", 132, 30), *body()])
+    cover, = cover_candidates([p])
+    assert cover.text == "Annual Comprehensive Financial Report"
+
+
+def test_cover_takes_the_larger_title_of_page_two_over_ocr_junk_on_page_one():
+    p1 = page(1, [line("m0uining, and m0re...", 80, 30, ocr=True), *body()])
+    p2 = page(2, [line("RATTLESNAKE", 500, 11.3, page=2),
+                  line("OLD AUBURN CEMETERY TOUR", 60, 21.6, page=2), *body(2)])
+    cover, = cover_candidates([p1, p2])
+    assert (cover.text, cover.page) == ("OLD AUBURN CEMETERY TOUR", 2)
+
+
+def test_cover_reads_centred_capitals_when_nothing_is_display_size():
+    p = page(1, [line("BUILDING PERMIT APPLICATIONS", 40, 12, x0=300, x1=712, ocr=True),
+                 *[line("Fill in every field of the form.", 100 + 14 * i, 12) for i in range(10)]],
+             width=1008.0)
+    cover, = cover_candidates([p])
+    assert cover.text == "BUILDING PERMIT APPLICATIONS" and cover.ocr
+
+
+def test_cover_needs_a_centred_all_capitals_head():
+    left = page(1, [line("BUILDING PERMIT APPLICATIONS", 40, 12, x0=20, x1=300),
+                    *[line("Fill in every field.", 100 + 14 * i, 12) for i in range(10)]])
+    mixed = page(1, [line("Building Permit Applications", 40, 12, x0=100, x1=512),
+                     *[line("Fill in every field.", 100 + 14 * i, 12) for i in range(10)]])
+    assert cover_candidates([left]) == [] and cover_candidates([mixed]) == []
+
+
+def test_cover_finds_nothing_when_the_big_lines_are_handwriting_noise():
+    p = page(1, [line("6'17 #i 5", 60, 30, ocr=True), line("Colligative Properties", 200, 8),
+                 *body()])
+    assert cover_candidates([p]) == []
+
+
+def test_an_ocr_kicker_that_fails_the_gate_rejects_the_whole_joined_title():
+    p = page(1, [line("KILLEEN INDEPENDENT SCH00L DISTRICT", 60, 37.4, ocr=True),
+                 line("2024-2025 DISTRICT CALENDAR", 104, 50.7, ocr=True), *body()])
+    cover, = cover_candidates([p])
+    assert cover.doubtful == "digits inside OCR words"
+    choice = choose_title([], None, None, "calendar", [p])
+    assert choice.origin == "filename"
+    assert any(c.origin == "cover" and r == "digits inside OCR words" for c, r in choice.rejected)
+
+
+def test_cover_title_wins_on_a_document_with_no_headings():
+    p = page(1, [line("Annual Comprehensive Financial Report", 100, 30), *body()])
+    choice = choose_title([], None, None, "audit", [p])
+    assert (choice.text, choice.origin) == ("Annual Comprehensive Financial Report", "cover")
+    assert choice.facts == []
+    assert [l.text for l in choice.lines] == ["Annual Comprehensive Financial Report"]
+    assert choice.nodes == ()   # nothing to promote
+
+
+def test_the_page_spelling_replaces_a_metadata_typo():
+    p = page(1, [line("CICP Provider Directory", 100, 20), *body()])
+    choice = choose_title([], "CICP Provider Director January 2024", None, "dir", [p])
+    assert (choice.text, choice.origin) == ("CICP Provider Directory", "cover")
+    assert any(c.origin == "meta" and r == "the page prints it as 'CICP Provider Directory'"
+               for c, r in choice.rejected)
+
+
+def test_a_shorter_printed_title_does_not_override_a_longer_metadata_title():
+    p = page(1, [line("Form W-9", 100, 20), *body()])
+    choice = choose_title([], "Form W-9 Request for Taxpayer Identification Number", None,
+                          "fw9", [p])
+    assert choice.origin == "meta"
+
+
+def test_section_headings_lose_to_cleaner_candidates():
+    nodes = [heading("Section 1 – Project Description", 16.0)]
+    assert score(Candidate(nodes[0].text, "heading"), []) == (0.25, None)
+    assert score(Candidate("5 Administrative Requirements", "heading"), []) == (0.25, None)
+    assert score(Candidate("2025 Publication 17", "heading"), []) == (0.5, None)
+
+
+def test_a_title_read_by_ocr_is_flagged():
+    noise_free = heading("Annual Report", 20.0)
+    noise_free.source = Source.OCR
+    choice = choose_title([noise_free], None, None, "scan")
+    assert choice.text == "Annual Report"
+    (fact,) = choice.facts
+    assert fact.code == "title-suspect" and "OCR" in fact.detail
+
+
+def test_a_joined_title_whose_only_ocr_part_is_the_lead_is_an_ocr_title():
+    lead = heading("Prior Authorization Request for", 21.0)
+    lead.source = Source.OCR
+    top = heading("Medications, DME, and Medical Devices", 27.0, role=Role.H1)
+    choice = choose_title([lead, top], None, None, "prior-auth")
+    assert choice.text == "Prior Authorization Request for Medications, DME, and Medical Devices"
+    assert [f.code for f in choice.facts] == ["title-suspect"]
+
+
+def test_a_gated_lead_is_not_joined_and_stays_a_paragraph():
+    from reflow.analyze.evidence import promote_title
+    lead = paragraph("Prior Authorizat1on Request for")
+    lead.source = Source.OCR
+    top = heading("Medications, DME, and Medical Devices", 27.0, role=Role.H1)
+    nodes = [lead, top, heading("Optional Information", 13.0)]
+    choice = choose_title(nodes, None, None, "prior-auth")
+    assert choice.text == "Medications, DME, and Medical Devices"
+    assert choice.lead is None
+    assert any(c.lead and r == "digits inside OCR words" for c, r in choice.rejected)
+    assert promote_title(nodes, choice) is top
+    assert lead in nodes and top.text == "Medications, DME, and Medical Devices"
+
+
+def test_a_joined_title_lists_both_contributors_boxes_lead_first():
+    lead = heading("Prior Authorization Request for", 21.0)
+    lead.bbox = (50.0, 40.0, 400.0, 60.0)
+    top = heading("Medications, DME, and Medical Devices", 27.0, role=Role.H1)
+    top.bbox = (50.0, 62.0, 500.0, 90.0)
+    choice = choose_title([lead, top], None, None, "prior-auth")
+    assert [(l.text, l.bbox) for l in choice.lines] == [
+        ("Prior Authorization Request for", lead.bbox),
+        ("Medications, DME, and Medical Devices", top.bbox)]
+
+
+def test_cover_and_a_joined_heading_with_the_same_words_promote_one_h1():
+    from reflow.analyze.evidence import promote_title
+    lead = heading("Prior Authorization Request for", 21.0)
+    lead.bbox = (50.0, 40.0, 400.0, 60.0)
+    top = heading("Medications, DME, and Medical Devices", 27.0, role=Role.H1)
+    top.bbox = (50.0, 62.0, 500.0, 90.0)
+    sub = heading("Optional Information", 13.0)
+    p = page(1, [line("Prior Authorization Request for", 40, 20, x0=50, x1=400),
+                 line("Medications, DME, and Medical Devices", 62, 28, x0=50, x1=500), *body()])
+    nodes = [lead, top, sub]
+    choice = choose_title(nodes, None, None, "prior-auth", [p])
+    assert choice.origin == "cover"
+    assert choice.nodes == (lead, top) and choice.lead == "Prior Authorization Request for"
+    assert promote_title(nodes, choice) is top
+    assert top.role == Role.H1 and top.text == choice.text and lead not in nodes
+
+
+def test_one_line_one_verdict_for_a_gated_cover_kicker_and_the_same_lead_paragraph():
+    kicker = "KILLEEN INDEPENDENT SCH00L DISTRICT for"
+    p = page(1, [line(kicker, 60, 37.4, ocr=True, x0=50, x1=560),
+                 line("2024-2025 DISTRICT CALENDAR", 104, 50.7, x0=50, x1=560), *body()])
+    lead = paragraph(kicker)
+    lead.bbox = (50.0, 60.0, 560.0, 97.4)   # born-digital node: its own gate passes
+    top = heading("2024-2025 DISTRICT CALENDAR", 50.7, role=Role.H1)
+    top.bbox = (50.0, 104.0, 560.0, 154.7)
+    choice = choose_title([lead, top], None, None, "calendar", [p])
+    assert "SCH00L" not in choice.text and "KILLEEN" not in choice.text
+    assert choice.text == "2024-2025 DISTRICT CALENDAR"
+    joined = [r for c, r in choice.rejected if c.text.startswith("KILLEEN")]
+    assert joined and set(joined) == {"digits inside OCR words"}
+
+
+def test_title_evidence_round_trips_through_the_document():
+    from reflow.model import Document
+    p = page(1, [line("Annual Comprehensive Financial Report", 100, 30),
+                 line("For the Fiscal Year", 138, 24), *body()])
+    choice = choose_title([heading("Introduction", 12.0)], "Audit [draft", None, "audit", [p])
+    evidence = choice.evidence()
+    assert evidence["origin"] == "cover" and evidence["subtitle"]["text"] == "For the Fiscal Year"
+    assert evidence["lines"][0]["bbox"] == [100, 100, 500.0, 130]
+    assert {r["origin"] for r in evidence["rejected"]} >= {"meta", "heading", "filename"}
+    doc = Document(root=Node(Role.DOC))
+    doc.root.attrs["title_evidence"] = evidence
+    again = Document.from_dict(doc.to_dict())
+    assert again.root.attrs["title_evidence"] == evidence
+    assert choice.pages == [1]
+
+
+def test_a_meta_winner_promotes_no_heading():
+    from reflow.analyze.evidence import promote_title
+    nodes = [heading("Annual Report", 18.0)]
+    choice = choose_title(nodes, "Annual Report 2024", None, "file")
+    assert choice.origin == "meta" and choice.nodes == ()
+    assert promote_title(nodes, choice) is None and nodes[0].role == Role.H2
+
+
+@pytest.mark.pages
+def test_controls_keep_their_titles():
+    """The assessment appeal prints its title as a heading and has no metadata title: the chooser
+    must keep it (the sample is gitignored, so this is a page-check test). The scanned controls,
+    legislation and Carmel, need OCR; their `doc_title` specs cover them."""
+    from pathlib import Path
+
+    from reflow.analyze.layout import analyze
+    from reflow.extract import extract_pages
+
+    pdf = Path(__file__).resolve().parents[1] / "samples/docaccess/03-assessment-appeal-application.pdf"
+    if not pdf.exists():   # a worktree: the main checkout holds the gitignored samples
+        import subprocess
+        common = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                                cwd=pdf.parent.parent, capture_output=True, text=True,
+                                check=True).stdout.strip()
+        pdf = Path(common).parent / "samples/docaccess" / pdf.name
+    pages = list(extract_pages(pdf, 1, 2))
+    choice = choose_title(analyze(pages), None, None, pdf.stem, pages)
+    assert choice.text == "ASSESSMENT APPEAL APPLICATION"

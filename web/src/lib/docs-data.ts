@@ -79,6 +79,9 @@ export type Stamp = { slug: string; generation: number };
 export type DocumentData = Stamp & {
   /** Page count, or null when the sample has not been converted. */
   pages: number | null;
+  /** The title reflow published (manifest.json), the one the viewer prints; null without a manifest
+   *  or when the manifest has none. */
+  title: string | null;
   /** The number each page prints, in page order (index 0 is page 1); [] without a manifest. */
   labels: string[];
   images: PageImages;
@@ -105,10 +108,12 @@ export async function readDocument(slug: string): Promise<DocumentData> {
   ]);
   const m = manifest as { page_count?: unknown; pageCount?: unknown; pages?: unknown[] } | null;
   const pages = m ? Number(m.page_count ?? m.pageCount ?? m.pages?.length) || null : null;
+  let title: string | null = null;
   let labels: string[] = [];
   let images: PageImages = {};
   try {
     const normal = normalizeManifest(manifest as Parameters<typeof normalizeManifest>[0]);
+    title = normal.title || null;
     labels = normal.pages.map((p) => p.label);
     images = { widths: normal.imageWidths, version: normal.version };
   } catch { /* no manifest, or not one */ }
@@ -120,7 +125,13 @@ export async function readDocument(slug: string): Promise<DocumentData> {
         pageLabel: item.page ? (labels[item.page - 1] ?? null) : null,
       }))
     : null;
-  return { slug, generation, pages, labels, images, review, audit: audit as AuditReport | null };
+  return { slug, generation, pages, title, labels, images, review, audit: audit as AuditReport | null };
+}
+
+/** The title the workspace shows for a document: the one reflow published, else the catalogue's
+ *  label (a document that is not converted has no other). */
+export function shownTitle(data: Pick<DocumentData, "title">, doc: { title: string }): string {
+  return data.title ?? doc.title;
 }
 
 type RawSidecar = {

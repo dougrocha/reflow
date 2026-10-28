@@ -2,7 +2,6 @@ from dataclasses import replace
 
 from conftest import make_text_pdf
 from reflow.analyze.blocks import Block, join_lines, join_wrapped, marker_of, visual_lines
-from reflow.analyze.headings import choose_title
 from reflow.analyze.layout import PUA_BULLETS, analyze
 from reflow.analyze.worksheets import worksheet_rows
 from reflow.extract import SOFT_HYPHEN, PageContent, extract_pages
@@ -11,6 +10,15 @@ from reflow.model import Node, Role
 
 def layout(tmp_path, pages):
     return analyze(list(extract_pages(make_text_pdf(tmp_path / "t.pdf", pages))))
+
+
+def publish_title(nodes, meta=None):
+    """The title as the pipeline publishes it: chosen by analyze.title, its heading made the H1."""
+    from reflow.analyze.evidence import promote_title
+    from reflow.analyze.title import choose_title
+    choice = choose_title(nodes, meta, None, "doc")
+    promote_title(nodes, choice)
+    return choice.text
 
 
 def content(nodes):
@@ -98,7 +106,7 @@ def test_headings_paragraphs_and_levels(tmp_path):
         body(210, "Staff will publish the plan in March."),
     ]]
     nodes = layout(tmp_path, pages)
-    assert choose_title(nodes, None) == "Annual Report"
+    assert publish_title(nodes) == "Annual Report"
     assert content(nodes) == [
         (Role.H1, "Annual Report"),
         (Role.H2, "Overview"),
@@ -115,7 +123,7 @@ def test_heading_levels_never_skip(tmp_path):
         (72, 100, 12, "Small heading straight after the title", "B"),
         body(125, "Text."),
     ]])
-    choose_title(nodes, None)
+    publish_title(nodes)
     assert [n.role for n in nodes if n.role.startswith("h")] == [Role.H1, Role.H2]
 
 
@@ -162,7 +170,7 @@ def test_stacked_distinct_centered_headings_set_solid_stay_separate(tmp_path):
 
 def test_metadata_title_leaves_content_headings_below_h1(tmp_path):
     nodes = layout(tmp_path, [[(72, 60, 24, "Cover text", "B"), body(100, "Text.")]])
-    assert choose_title(nodes, "Annual Report 2025") == "Annual Report 2025"
+    assert publish_title(nodes, "Annual Report 2025") == "Annual Report 2025"
     assert [n.role for n in nodes if n.role.startswith("h")] == [Role.H2]
 
 
