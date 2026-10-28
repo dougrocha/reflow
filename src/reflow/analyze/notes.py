@@ -55,7 +55,8 @@ def attach_footnotes(nodes: list[Node], pages: list[PageContent], body: float) -
         refs = find_references(page, {marker for _, marker in feet})
         foot_ids = {id(n) for n, _ in feet}
         hosts = [h for top in on_page if id(top) not in foot_ids
-                 for h in top.walk() if h.role in HOSTS and h.bbox and h.text]
+                 for h in top.walk() if h.role in HOSTS and h.bbox and h.text
+                 and not h.attrs.get("figure_label")]
         notes: list[Node] = []
         for note, marker in feet:
             placed = _place(note, marker, refs, page, hosts)

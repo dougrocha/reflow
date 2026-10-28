@@ -49,6 +49,11 @@ def _pdf_page(tmp_path, ops):
     return extracted
 
 
+def _labels(figure):
+    """The texts of a figure's label nodes, in their order."""
+    return [c.text for c in figure.children if c.attrs.get("figure_label")]
+
+
 def _all_text(nodes):
     texts = []
 
@@ -147,16 +152,32 @@ def test_a_chart_drawing_is_still_a_figure_and_says_why():
     ]
 
 
-def test_figure_boxes_records_reasons_by_box():
+def test_figure_boxes_gives_each_figure_its_reason_and_source():
     chart = Drawing((100.0, 100.0, 400.0, 300.0), paths=12, rules=0, fills=0, strokes=12,
                     outlines=12)
     page = PageContent(number=1, width=612, height=792, lines=[], images=[],
                        drawings=[chart])
-    why: dict = {}
 
-    boxes = figure_boxes(page, [], 10.0, why)
+    [found] = figure_boxes(page, [], 10.0)
 
-    assert boxes and why[boxes[0]].startswith("vector drawing of 12 paths")
+    assert found.why.startswith("vector drawing of 12 paths")
+    assert found.source == "drawing"
+
+
+def test_a_plain_drawing_with_no_text_takes_no_labels_and_loses_to_its_ruled_table(tmp_path):
+    # Outlined boxes with no text left in them: the candidate's labels are None (no entry), not
+    # (), so the ruled table that the drawing draws vetoes the figure and keeps its cells.
+    box = (100.0, 100.0, 400.0, 300.0)
+    drawn = Drawing(box, paths=12, rules=0, fills=0, strokes=12, outlines=12)
+    page = PageContent(number=1, width=612, height=792, lines=[], images=[], drawings=[drawn])
+    [found] = figure_boxes(page, [], 10.0)
+    assert found.labels is None
+
+    table = TableData(1, box, [["Name", "Total"], ["Alpha", "12"]], method="ruled")
+    nodes = analyze([page], {1: [table]})
+
+    assert [n for n in nodes if n.role == Role.TABLE]
+    assert not [n for n in nodes if n.role == Role.FIGURE]
 
 
 def _wedge(cx, cy_top, r, a0, a1):
@@ -184,9 +205,9 @@ def test_a_pie_chart_is_a_figure_and_keeps_its_labels_on_it(tmp_path):
 
     (figure,) = [n for n in nodes if n.role == Role.FIGURE]
     assert figure.attrs["why"][0].startswith("figure: chart: 8 wedges sharing a centre")
-    assert figure.attrs["labels"] == labels
+    assert _labels(figure) == labels
     assert "Figure 2. Causes of death" in _all_text(nodes)
-    assert "Figure 2. Causes of death" not in figure.attrs["labels"]
+    assert "Figure 2. Causes of death" not in _labels(figure)
 
 
 def test_a_bar_chart_keeps_its_caption_and_notes_and_folds_its_labels(tmp_path):
@@ -207,11 +228,11 @@ def test_a_bar_chart_keeps_its_caption_and_notes_and_folds_its_labels(tmp_path):
 
     (figure,) = [n for n in nodes if n.role == Role.FIGURE]
     assert figure.attrs["why"][0].startswith("figure: chart: 6 repeated bars")
-    assert figure.attrs["labels"] == names
+    assert _labels(figure) == names
     text = _all_text(nodes)
     assert "Figure 1. Deaths by cause, 2020" in text
     assert "Source: National Center for Health Statistics" in text
-    assert not any(t.startswith(("Figure 1", "Source")) for t in figure.attrs["labels"])
+    assert not any(t.startswith(("Figure 1", "Source")) for t in _labels(figure))
 
 
 def _sub(kind, x0, top, x1, bottom, fill=True, nline=4, ncurve=0, vertices=()):
@@ -298,7 +319,7 @@ def test_a_chart_with_gridlines_is_a_figure_and_its_sparse_grid_is_no_table(tmp_
     assert not [n for n in nodes if n.role == Role.TABLE]
     (figure,) = [n for n in nodes if n.role == Role.FIGURE]
     assert figure.attrs["why"][0].startswith("figure: chart: 6 repeated bars")
-    assert figure.attrs["labels"] == names
+    assert _labels(figure) == names
     assert "Figure 1. Deaths by cause, 2020" in _all_text(nodes)
 
 
@@ -334,7 +355,7 @@ def test_a_line_chart_with_gridlines_is_a_figure_not_a_table(tmp_path):
     (figure,) = [n for n in nodes if n.role == Role.FIGURE]
     assert figure.attrs["why"][0].startswith("figure: vector drawing of 24 paths")
     # The grid's own text (in its cells) moves into the figure: no text is left only in a picture.
-    assert {"Percent", "2020", "10"} <= set(figure.attrs["labels"])
+    assert {"Percent", "2020", "10"} <= set(_labels(figure))
 
 
 def test_a_full_grid_of_axis_values_with_coloured_curves_is_a_figure_not_a_table(tmp_path):
@@ -363,7 +384,7 @@ def test_a_full_grid_of_axis_values_with_coloured_curves_is_a_figure_not_a_table
 
     assert not [n for n in nodes if n.role == Role.TABLE]
     (figure,) = [n for n in nodes if n.role == Role.FIGURE]
-    assert "10" in figure.attrs["labels"]
+    assert "10" in _labels(figure)
     assert "Figure 1. Error on the test set, by epoch" in _all_text(nodes)
 
 

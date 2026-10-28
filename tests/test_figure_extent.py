@@ -16,20 +16,20 @@ def test_a_chart_box_takes_in_wrapped_axis_labels_and_the_rotated_axis_title():
              _label("NOTE: Subgroups are shown", 125, 447, 458, 457)]
     title = _label("Number of Stats", 142, 262, 151, 334, rotated=True)
     page = PageContent(2, 612, 792, lines=lines + [title], images=[], drawings=[bars])
-    labels: dict = {}
 
-    [box] = figure_boxes(page, lines, 9.0, {}, labels)
+    [found] = figure_boxes(page, lines, 9.0)
 
+    box, labels = found.bbox, [page.lines[i] for i in found.labels]
     assert 440 <= box[3] < 447  # the third label line, not the note under it
     assert box[0] <= 142  # the rotated title
-    assert {l.text for l in labels[box]} >= {"ethnicity", "education", "Race and"}
-    assert all(not l.text.startswith("NOTE") for l in labels[box])
+    assert {l.text for l in labels} >= {"ethnicity", "education", "Race and"}
+    assert all(not l.text.startswith("NOTE") for l in labels)
 
 
 def test_images_that_overlap_with_the_same_top_and_bottom_are_one_figure():
     page = PageContent(2, 792, 612, lines=[], drawings=[],
                        images=[(-1, -1, 505, 225), (335, -1, 793, 226)])
-    assert figure_boxes(page, []) == [(-1, -1, 793, 226)]
+    assert [f.bbox for f in figure_boxes(page, [])] == [(-1, -1, 793, 226)]
 
 
 def test_photos_in_a_grid_with_gutters_stay_separate():
