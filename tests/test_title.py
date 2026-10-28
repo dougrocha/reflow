@@ -168,3 +168,59 @@ def test_repeated_secondary_headings_are_not_independent_title_agreement():
              heading("Report summary", 14, page=3)]
     choice = choose_title(nodes, None, None, "file")
     assert (choice.text, choice.origin) == ("Annual Report", "heading")
+
+
+@pytest.mark.parametrize("stamp", ["Final Employee Booklet 04102026",
+                                   "Exhibit 131 Medical Remittance Advice_92723"])
+def test_file_name_meta_title_loses_to_the_heading(stamp):
+    choice = choose_title([heading("Open Enrollment 2026", 28.0)], stamp, None, "booklet")
+    assert choice.text == "Open Enrollment 2026"
+    assert choice.origin == "heading"
+    assert any(c.origin == "meta" and "file name" in r for c, r in choice.rejected)
+
+
+@pytest.mark.parametrize("real", ["Form 1040 Instructions", "CMS-10780 Notice and Consent",
+                                  "Form W-9 (Rev. March 2024)"])
+def test_meta_titles_with_short_form_numbers_are_kept(real):
+    assert score(Candidate(real, "meta"), []) == (0.6, None)
+
+
+def paragraph(text, page=1):
+    return Node(Role.P, page=page, text=text)
+
+
+def test_title_set_over_two_sizes_is_joined_when_the_first_line_runs_on():
+    nodes = [Node(Role.ARTIFACT, page=1, text="/"),
+             heading("Prior Authorization Request for", 21.0),
+             heading("Medications, DME, and Medical Devices", 27.0, role=Role.H1),
+             heading("Optional Information", 13.0)]
+    choice = choose_title(nodes, None, None, "prior-auth")
+    assert choice.text == "Prior Authorization Request for Medications, DME, and Medical Devices"
+    assert choice.lead == "Prior Authorization Request for"
+
+
+def test_title_continuing_in_lowercase_is_joined_to_the_paragraph_above():
+    nodes = [Node(Role.FIGURE, page=1), paragraph("Protect your quality of life by"),
+             heading("protecting your eyes.", 30.0, role=Role.H1)]
+    choice = choose_title(nodes, None, None, "vision")
+    assert choice.text == "Protect your quality of life by protecting your eyes."
+
+
+@pytest.mark.parametrize("above", ["Plan administered by Blue Cross.",   # a closed sentence
+                                   "Welcome to the plan year",           # no run-on word
+                                   "Something on page two"])
+def test_line_above_is_not_joined_without_a_run_on(above):
+    nodes = [paragraph(above, page=2 if "two" in above else 1),
+             heading("Medications and Devices", 27.0, role=Role.H1)]
+    assert choose_title(nodes, None, None, "file").text == "Medications and Devices"
+
+
+def test_promote_title_merges_the_joined_line_into_the_heading():
+    from reflow.analyze.evidence import promote_title
+    lead = heading("Prior Authorization Request for", 21.0)
+    top = heading("Medications, DME, and Medical Devices", 27.0, role=Role.H1)
+    nodes = [lead, top, heading("Optional Information", 13.0)]
+    choice = choose_title(nodes, None, None, "prior-auth")
+    assert promote_title(nodes, choice) is top
+    assert top.role == Role.H1 and top.text == choice.text
+    assert lead not in nodes
