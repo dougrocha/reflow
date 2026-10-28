@@ -37,6 +37,7 @@ from reflow.render.language import (
     second_block_language,
     STOPWORDS,
 )
+from reflow.render.pagenames import page_count_text, page_text
 from reflow.render.pages import PAGE_WIDTH, page_filename
 
 # Chunks are whole pages. The first chunk is small, because the viewer fetches it before
@@ -679,10 +680,11 @@ def _items_html(items: list[Node | Slice], r: NodeRenderer) -> str:
 
 def _page_html(number: int, label: str, items: list[Node | Slice], r: NodeRenderer,
                has_image: bool, note: str = "") -> str:
-    view = (f' <a href="pages/{page_filename(number)}{r.version_query}">View original page {escape(label)}</a>'
+    name = page_text(number, label)
+    view = (f' <a href="pages/{page_filename(number)}{r.version_query}">View original page {escape(name)}</a>'
             if has_image else "")
     return (f'<div class="pg" id="p{number}" data-page="{number}">'
-            f'<p class="pg-label"><span>Page {escape(label)}</span>{view}</p>{note}'
+            f'<p class="pg-label"><span>Page {escape(name)}</span>{view}</p>{note}'
             f'{_items_html(items, r)}</div>')
 
 
@@ -964,6 +966,7 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
     env = Environment(loader=PackageLoader("reflow.render", "templates"),
                       autoescape=select_autoescape(["html"]), trim_blocks=True,
                       lstrip_blocks=True)
+    env.filters["pages"] = page_count_text
     common = dict(title=title, lang=lang, rtl=rtl, page_count=len(doc.pages),
                   original_pdf=original_pdf, version=version)
 
