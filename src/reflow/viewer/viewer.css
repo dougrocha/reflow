@@ -105,8 +105,9 @@ figure img { max-width: 100%; height: auto; background: #fff; }
 fieldset.fields { border: 1px solid var(--rule); border-radius: 3px; margin-block: .5rem .9rem; margin-inline: 0; padding: .4rem .75rem .2rem; }
 fieldset.fields > legend { padding: 0 .35rem; font-weight: 600; }
 td:has(.field), td:has(fieldset.fields) { min-width: 7rem; }
-.field-row { display: flex; align-items: flex-end; gap: 0 .5rem; }
-.field-row > .field { min-width: 0; flex: 0 1 auto; }
+.field-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .25rem .5rem; }
+.field-row > .field { min-width: 0; max-width: 100%; flex: 0 1 auto; }
+.field-row .field label { overflow-wrap: break-word; }
 .field-row .field input[type="text"] { width: max(var(--w, 5rem), 2.5rem); min-width: 2.5rem; }
 td .field, td fieldset.fields { margin-block: .15rem; }
 
