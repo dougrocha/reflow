@@ -697,6 +697,8 @@ def _month(spec, pg, pdf_text):
                 _fail(f"{caption}: row {r}, column {c + 1} holds {text!r}, not a date")
             if int(text) != expected:
                 _fail(f"{caption}: expected date {expected}, found {text} (row {r}, column {c + 1})")
+            if expected > calendar.monthrange(year, month)[1]:
+                _fail(f"{caption}: date {text} is past the end of the month")
             column = (datetime.date(year, month, expected).weekday() + 1) % 7
             if c != column:
                 _fail(f"{caption}: date {expected} is in column {c + 1}, expected {column + 1}")
