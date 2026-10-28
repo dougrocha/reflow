@@ -241,7 +241,7 @@ def test_summary_says_when_the_cutoff_dropped_the_large_width(tmp_path):
     pdf = _two_page_pdf(tmp_path)
     capped = runner.invoke(app, ["convert", str(pdf), "-o", str(tmp_path / "a"),
                                  "--srcset-max-pages", "1"])
-    assert "Page images: 800 px only (document over 1 pages; --srcset-max-pages to change)" in \
+    assert "Page images: 800 px only (document over 1 page; --srcset-max-pages to change)" in \
         " ".join(capped.output.split())
     full = runner.invoke(app, ["convert", str(pdf), "-o", str(tmp_path / "b")])
     assert "Page images:" not in full.output

@@ -168,11 +168,11 @@ def report(summary: Summary, out_dir: Path, console: Console, err: Console) -> N
                       "(no OCR engine; see reflow doctor)")
     if s.docling_pages:
         reasons = Counter(r for rs in s.docling_pages.values() for r in rs)
-        console.print(f"Docling ran on {len(s.docling_pages)} of {s.pages} pages ("
+        console.print(f"Docling ran on {len(s.docling_pages)} of {page_count_text(s.pages)} ("
                       + ", ".join(f"{k} {v}" for k, v in reasons.most_common()) + ")")
     if s.srcset_cutoff:
-        console.print(f"Page images: {s.base_width} px only (document over {s.srcset_cutoff} "
-                      "pages; --srcset-max-pages to change)")
+        console.print(f"Page images: {s.base_width} px only (document over "
+                      f"{page_count_text(s.srcset_cutoff)}; --srcset-max-pages to change)")
     console.print(f"{s.chunks} chunks, {s.headings} headings, {s.figures} figures, "
                   f"{s.tables} tables; index.html {s.index_bytes // 1024} KB, "
                   f"largest chunk {s.largest_chunk_bytes // 1024} KB")
@@ -219,7 +219,7 @@ def report(summary: Summary, out_dir: Path, console: Console, err: Console) -> N
     if r["errors"] or r["warnings"]:
         errors = f"[red]{r['errors']} errors[/red]" if r["errors"] else "0 errors"
         warnings = f"[yellow]{r['warnings']} warnings[/yellow]" if r["warnings"] else "0 warnings"
-        console.print(f"{errors}, {warnings} on {r['pages']} pages (see {out_dir}/review.json)")
+        console.print(f"{errors}, {warnings} on {page_count_text(r['pages'])} (see {out_dir}/review.json)")
     if s.seconds:
         console.print("Time: " + ", ".join(f"{k} {v}s" for k, v in s.seconds.items()))
 
