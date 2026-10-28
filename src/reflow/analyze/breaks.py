@@ -30,10 +30,12 @@ from reflow.analyze.constants import (
     NUMBERED_TITLE,
     WORKSHEET_SUB_START,
 )
+from reflow.analyze import geometry
 from reflow.analyze.context import PageContext
 from reflow.analyze.lists import continuable, index_items, list_items
 from reflow.analyze.worksheets import worksheet_rows
 from reflow.extract import Line
+from reflow.model import BBox
 from reflow.leaders import is_contents_entry
 
 
@@ -267,6 +269,34 @@ def _join_banner_stacks(blocks: list[Block]) -> list[Block]:
             merged = True
             break
     return blocks
+
+
+def split_banners(blocks: list[Block], boxes: Sequence[BBox], lines: Sequence[Line]) -> list[Block]:
+    """Part a block whose neighbouring lines each fill a ruled box of their own (the banners of
+    two columns that sit on one row, read one after the other): a banner is its own block."""
+    def banner(line: Line) -> BBox | None:
+        for box in boxes:
+            if geometry.inside(line.bbox, box, slack=2):
+                held = [o for o in lines if geometry.inside(o.bbox, box, slack=2)]
+                return box if held == [line] else None
+        return None
+
+    out: list[Block] = []
+    for block in blocks:
+        if len(block.lines) < 2:
+            out.append(block)
+            continue
+        homes = [banner(l) for l in block.lines]
+        cuts = [i for i in range(1, len(homes))
+                if homes[i - 1] is not None and homes[i] is not None and homes[i - 1] != homes[i]]
+        if not cuts:
+            out.append(block)
+            continue
+        edges = [0, *cuts, len(block.lines)]
+        for k, (a, b) in enumerate(zip(edges, edges[1:])):
+            out.append(Block(block.lines[a:b], why=block.why if k == 0 else
+                             "a banner in a ruled box of its own", marker=block.marker if k == 0 else None))
+    return out
 
 
 def attach_continued(blocks: list[Block], artifacts: list[Line]) -> list[Block]:

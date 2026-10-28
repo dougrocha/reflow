@@ -33,3 +33,18 @@ def test_a_bold_heading_set_solid_under_a_paragraph_ending_in_bold_is_still_a_bl
     heading = line(112.8, "SECTION 6.", bold=True)
 
     assert break_reason(para, heading) == "bold changes"
+
+
+def test_banners_of_two_columns_on_one_row_are_two_blocks():
+    # directory p2: the "Broomfield" and "Delta" banners, each alone in its ruled box
+    from reflow.analyze.blocks import Block
+    from reflow.analyze.breaks import split_banners
+    left = Line(page=1, bbox=(125.6, 436.9, 202.7, 453.7), text="Broomfield", size=14.0,
+                bold=True, italic=False, font="Helvetica")
+    right = Line(page=1, bbox=(437.3, 438.1, 474.5, 454.9), text="Delta", size=14.0,
+                 bold=True, italic=False, font="Helvetica")
+    boxes = [(22.0, 430.0, 290.0, 460.0), (314.0, 430.0, 580.0, 460.0)]
+    blocks = split_banners([Block([left, right])], boxes, [left, right])
+    assert [b.text for b in blocks] == ["Broomfield", "Delta"]
+    # with no ruled boxes around them the two lines stay one block (a bold label row)
+    assert len(split_banners([Block([left, right])], [], [left, right])) == 1
