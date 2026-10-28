@@ -57,11 +57,7 @@ def merge_list_markers(lines: list[Line]) -> list[Line]:
                        key=lambda m: m.x0, default=None)
             if mate is not None:
                 used.add(id(mate))
-                line = Line(line.page, (line.x0, min(line.top, mate.top), mate.x1,
-                                        max(line.bottom, mate.bottom)),
-                            f"{line.text.strip()} {mate.text}", mate.size, mate.bold,
-                            mate.italic, mate.font, line.unicode_errors + mate.unicode_errors,
-                            ocr=line.ocr or mate.ocr)
+                line = line.cut(0, len(line.text), strip=True).joined(mate)
         out.append(line)
     return out
 

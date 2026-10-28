@@ -176,7 +176,9 @@ class Block:
         if self.label is not None and self.label.isdigit():
             lines = lines[1:]  # the number is not text
         elif self.label is not None:
-            first = replace(lines[0], text=lines[0].text.strip()[len(self.label) + 1:])
+            head = lines[0]
+            lead = len(head.text) - len(head.text.lstrip())
+            first = head.cut(lead + len(self.label) + 1, len(head.text.rstrip()))
             lines = [first, *lines[1:]]  # the sub-item's letter is not text
         return join_lines(_logical_rows(lines))
 

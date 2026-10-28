@@ -1132,7 +1132,7 @@ def scrub(lines: Sequence[Line], candidates: Sequence[Candidate]) -> list[Line]:
                 # The leader dots between a label and its square, read as "...", "_" or "•"
                 # (the planner takes "•" for an option marker too).
                 words = [w for w in words if not LEADER_TOKEN.fullmatch(w)]
-                line = replace(line, text=" ".join(words))
+                line = line.retext(" ".join(words))
         out.append(line)
     return out
 
