@@ -438,12 +438,18 @@ class _Run(NamedTuple):
     invisible: bool
 
 
-# Check boxes drawn from a symbol font's letters: the text layer says "P" or "o", the page shows a
+ZAPF = {"3": "\u2713", "4": "\u2714", "7": "\u2717", "8": "\u2718", "l": "\u25cf",
+        "n": "\u25a0", "o": "\u274f", "q": "\u2751", "u": "\u25c6"}
+# Check boxes and marks drawn from a symbol font's letters: the text layer says "P" or "o", the page shows a
 # box. Keyed by font family (the name after the subset prefix, spaces and hyphens removed).
 SYMBOL_BOXES = {
     "wingdings2": {"P": "\u2611", "R": "\u2612", "T": "\u2612", "Q": "\u2610", "S": "\u2610"},
     "wingdings": {"o": "\u2610", "q": "\u2610", "x": "\u2612", "\u00fe": "\u2611", "\u00fd": "\u2612",
                   "\u00a8": "\u2610", "\u00fb": "\u2612", "\u00fc": "\u2611"},
+    # Dingbats with the letter of their code in the text layer: the checkup checklist's age
+    # columns are rows of "l", which the page shows as "●".
+    "zapfdingbats": ZAPF,
+    "zapfdingbatsitc": ZAPF,
 }
 
 
