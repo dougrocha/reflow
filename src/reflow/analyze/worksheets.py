@@ -180,7 +180,7 @@ def _lettered_rows(lines: list[Line]) -> list[tuple[list[Line], list[Line]]]:
                     at = max(beside, key=lambda l: l.x1) if beside else rest[-1]
                     frame = (at.x0, min(at.top, stub.top), max(at.x1, *(d.x1 for d in drop)),
                              max(at.bottom, stub.bottom))
-                    joined = replace(at, text=f"{at.text.rstrip()} {text}", bbox=frame)
+                    joined = replace(at.retext(f"{at.text.rstrip()} {text}"), bbox=frame)
                     rest = [joined if l is at else l for l in rest]
                 band += [d for d in drop if all(d is not b for b in band)]
             out_rows.append((rest, [label, *band]))

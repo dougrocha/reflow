@@ -4,7 +4,8 @@ import pikepdf
 from pikepdf import Dictionary, Name
 
 from conftest import make_text_pdf
-from reflow.extract import SOFT_HYPHEN, _Char, _make_line, _starts_new_line, extract_pages
+from reflow.extract import (SOFT_HYPHEN, Line, StyleRun, _Char, _make_line, _starts_new_line,
+                            extract_pages)
 
 
 def lines_of(tmp_path, items):
@@ -531,3 +532,83 @@ def test_a_bold_tail_is_a_second_run():
     assert line.bold is False
     assert line.edge_style("tail") == (True, False)
     assert line.edge_style("head") == (False, False)
+
+
+def _row(text, x0, runs=(), sup=(), size=10.0, top=100.0):
+    return Line(1, (x0, top, x0 + 5.0 * len(text), top + size), text, size, False, False, "F",
+                runs=tuple(runs), sup=tuple(sup))
+
+
+def test_a_list_marker_joined_to_its_text_keeps_the_bold_run():
+    from reflow.analyze.lists import merge_list_markers
+    text = "Pay the fee now"
+    marker = _row("1.", 72.0)
+    body = _row(text, 90.0, runs=[StyleRun(0, 8, False, False), StyleRun(8, 15, True, False)])
+
+    [line] = merge_list_markers([marker, body])
+
+    assert line.text == "1. Pay the fee now"
+    assert [(r.start, r.end, r.bold) for r in line.runs] == [(0, 11, False), (11, 18, True)]
+    assert line.text[11:] == "fee now"
+
+
+def test_a_caption_cut_keeps_the_bold_word_and_its_run():
+    from reflow.analyze.forms import apply_cuts, split_captions
+    from reflow.extract import PageContent
+    from reflow.extract.forms import Widget
+    caption = _row("CITY STATE ZIP", 100.0, top=194.7, size=6.0,
+                   runs=[StyleRun(0, 11, False, False), StyleRun(11, 14, True, False)])
+    boxes = [Widget(page=1, index=i, kind="text", bbox=(x, 200.9, x + 22.0, 212.3), flags=0)
+             for i, x in enumerate((100.0, 125.0, 150.0))]
+    page = PageContent(number=1, width=612, height=792, lines=[], images=[], widgets=boxes)
+
+    parts = apply_cuts([caption], split_captions(page, [caption]))
+
+    assert [p.text for p in parts] == ["CITY", "STATE", "ZIP"]
+    assert [p.runs for p in parts[:2]] == [(StyleRun(0, 4, False, False),),
+                                           (StyleRun(0, 5, False, False),)]
+    assert parts[2].runs == (StyleRun(0, 3, True, False),)
+
+
+def test_a_worksheet_label_cut_from_a_block_keeps_the_bold_run(monkeypatch):
+    from reflow.analyze import blocks
+    seen = []
+    monkeypatch.setattr(blocks, "_logical_rows",
+                        lambda lines: seen.extend(lines) or [l.text for l in lines])
+    line = _row("a. Do not attach evidence", 72.0,
+                runs=[StyleRun(0, 6, False, False), StyleRun(6, 25, True, False)])
+
+    text = blocks.Block([line], label="a.").text
+
+    assert text == "Do not attach evidence"
+    [cut] = seen
+    assert cut.text == "Do not attach evidence"
+    assert [(r.start, r.end, r.bold) for r in cut.runs] == [(0, 3, False), (3, 22, True)]
+    assert cut.text[3:] == "not attach evidence"
+
+
+def test_sup_offsets_survive_a_cut_a_join_and_a_retext():
+    line = _row("see note1 and more", 72.0, sup=[(8, 9)])
+    assert line.cut(4, 18).sup == ((4, 5),)
+    assert line.cut(9, 18).sup == ()
+    joined = _row("1.", 50.0).joined(line)
+    assert joined.sup == ((11, 12),) and joined.text[11] == "1"
+    assert line.retext("see note1 and more").sup == ((8, 9),)
+    assert line.retext("see it").sup == () and line.retext("see it").runs == ()
+
+
+def test_retext_keeps_runs_only_for_text_of_the_same_length():
+    line = _row("ab cd", 72.0, runs=[StyleRun(0, 3, False, False), StyleRun(3, 5, True, False)])
+    assert line.retext("AB CD").runs == line.runs
+    shorter = line.retext("ab c")
+    assert shorter.runs == () and (shorter.bold, shorter.italic) == (False, False)
+
+
+def test_a_symbol_font_run_is_flagged():
+    chars = []
+    for i, (ch, font) in enumerate([("\u2610", "ABCDEF+Wingdings-Regular"), ("Y", "Arial"),
+                                    ("e", "Arial"), ("s", "Arial")]):
+        chars.append(_Char(ch, i * 5.0, 100, i * 5.0 + 5, 110, 10, False, False, font,
+                           False, False, False, 1))
+    line = _make_line(1, chars)
+    assert [(r.start, r.end, r.symbol) for r in line.runs] == [(0, 1, True), (1, 4, False)]

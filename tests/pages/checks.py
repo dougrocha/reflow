@@ -493,6 +493,20 @@ def _links(values, pg, pdf_text):
             _fail(f"no link {text!r} to {target}" + (f" (it goes to {seen})" if seen else ""))
 
 
+def _emphasis(values, pg, pdf_text):
+    """Each entry `{"text": ..., "kind": "strong" | "em"}` names emphasis the page prints: some
+    <strong> (or <em>) element whose text, normalised, is exactly `text`. One entry may be
+    given without the list."""
+    for want in [values] if isinstance(values, dict) else values:
+        kind = want["kind"]
+        if kind not in ("strong", "em"):
+            raise ValueError(f"emphasis kind must be 'strong' or 'em': {kind!r}")
+        text = norm(want["text"])
+        seen = [norm(text_of(n, _is_label)) for n in pg.find_all(kind)]
+        if text not in seen:
+            _fail(f"no <{kind}> with the text {text!r}" + (f" (the page has {seen[:5]})" if seen else ""))
+
+
 def _controls(pg: Node) -> dict[str, int]:
     """Form controls on the page by kind: text (inputs and textareas), select, checkbox, radio."""
     counts = {"text": 0, "select": 0, "checkbox": 0, "radio": 0}
@@ -680,5 +694,6 @@ CHECKS: dict[str, Callable] = {
     "footnotes": _footnotes,
     "noterefs": _noterefs,
     "links": _links,
+    "emphasis": _emphasis,
     "block_lang": _block_lang,
 }

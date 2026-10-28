@@ -30,12 +30,13 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
 from reflow.analyze import geometry, title
+from reflow.analyze.marks import drop_emphasis
 from reflow.analyze.headings import fix_heading_levels, is_section_heading
-from reflow.model import BBox, Document, Fact, Node, Role, Source
+from reflow.model import BBox, Document, Fact, Node, Role, Source, join_inline
 
 if TYPE_CHECKING:
     from reflow.analyze.engine import Backbone
@@ -168,12 +169,15 @@ def promote_title(nodes: list[Node], choice: title.TitleChoice) -> Node | None:
                 lead = title.lead_node(nodes, node)
                 if lead is None or (lead.text or "").strip() != choice.lead:
                     return None
-                shift = len(choice.lead) + 1
-                node.spans = lead.spans + [replace(s, start=s.start + shift, end=s.end + shift)
-                                           for s in node.spans]
-                node.text = choice.text
+                # The heading takes the lead's text, spans and marks, then the joined title (a
+                # no-op unless whitespace was normalized). It traces to both printed lines.
+                node.text, node.spans, node.marks = join_inline([lead, node])
+                node.set_text(choice.text)
+                node.facts += lead.facts
+                node.bbox = geometry.union([b for b in (lead.bbox, node.bbox) if b])
                 nodes.remove(lead)
             node.role = Role.H1
+            drop_emphasis(node)
             fix_heading_levels(nodes)
             return node
     return None
@@ -348,6 +352,7 @@ def tag_headings(doc: Document, tags) -> TagHeadings:
                     gone.update(id(p) for p in parts[1:])
                     report.merged += len(parts) - 1
             node.role = TITLE_ROLES[level - 1]
+            drop_emphasis(node)
             if was == Role.P:
                 report.promoted += 1
             elif was != node.role:
@@ -434,7 +439,10 @@ def _adjacent(order: dict[int, int], parts: list[Node]) -> bool:
 def _join(parts: list[Node]) -> None:
     """Fold the blocks after the first into it: text joined, boxes united."""
     first = parts[0]
-    first.text = " ".join(" ".join(p.text.split()) for p in parts if p.text)
+    kept = [p for p in parts if p.text]
+    text = " ".join(" ".join(p.text.split()) for p in kept)
+    first.text, first.spans, first.marks = join_inline(kept)
+    first.set_text(text)
     first.bbox = geometry.union([p.bbox for p in parts])
 
 

@@ -62,6 +62,7 @@ from reflow.analyze.lists import (
     merge_list_markers,
     promote_legal_labels,
 )
+from reflow.analyze.marks import marks_for
 from reflow.extract import SOFT_HYPHEN, Line, PageContent
 from reflow.extract.tables import (
     TableData,
@@ -72,7 +73,7 @@ from reflow.extract.tables import (
     unheld_lines,
 )
 from reflow.leaders import parse_contents_entry
-from reflow.model import BBox, Node, Role, Source, make_id
+from reflow.model import BBox, Mark, Node, Role, Source, make_id
 
 
 # Symbol and Wingdings draw bullets from the Private Use Area: the page shows a bullet, but the
@@ -544,9 +545,19 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
     if role == Role.P and (lines := address_lines(block) or set_lines(block)):
         attrs["lines"] = lines
         text = " ".join(lines)
+    # Emphasis inside the text is marks (strong, em); a block set wholly in italics keeps the
+    # class, and marks_for decides both from the same style runs. A heading carries neither: its
+    # style is its level.
+    marks: list[Mark] = []
+    if role in (Role.P, Role.LI, Role.NOTE, Role.CAPTION):
+        marks, whole_italic = marks_for(text, block.lines)
+        if whole_italic:
+            attrs["italic"] = True
+        else:
+            attrs.pop("italic", None)
     attrs["why"] = why
     return Node(role, page=page, bbox=block.bbox, text=text, attrs=attrs, confidence=conf,
-                source=source)
+                source=source, marks=marks)
 
 
 def _apply_marks(blocks: list[Block], nodes: list[Node], marks: dict[int, str]) -> None:
@@ -576,7 +587,9 @@ def merge_context(nodes: list[Node]) -> list[Node]:
         lead += 1
     for node in nodes[lead:]:
         if node.attrs.get("context"):
-            node.text = f"Continued: {_context_label(node.text or '')}"
+            # A label, not page text in place: no span or mark means anything on it.
+            node.spans, node.marks = [], []
+            node.set_text(f"Continued: {_context_label(node.text or '')}")
     if not lead:
         return nodes
     head, rest = nodes[:lead], nodes[lead:]
