@@ -98,7 +98,7 @@ def main(argv: list[str] | None = None) -> int:
                 return pdf
 
             try:
-                run_check(a, pg, pdf_text, doc.shell)
+                run_check(a, pg, pdf_text, doc.shell, doc, spec.page)
                 ok, msg = True, ""
             except CheckFailed as e:
                 ok, msg = False, str(e)

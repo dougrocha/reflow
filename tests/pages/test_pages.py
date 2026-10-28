@@ -64,6 +64,6 @@ def test_page(corpus: Corpus, spec_id: str, index: int) -> None:
         return doc.pdf_text(spec.page)
 
     try:
-        run_check(a, pg, pdf_text, doc.shell)
+        run_check(a, pg, pdf_text, doc.shell, doc, spec.page)
     except CheckFailed as e:
         raise CheckFailed(f"{spec_id} {a.check}: {e}" + (f" [{a.why}]" if a.why else "")) from None

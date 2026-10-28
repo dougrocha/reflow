@@ -168,9 +168,16 @@ def _fail(msg: str) -> None:
 
 
 def run_check(a: Assertion, pg: Node, pdf_text: Callable[[], str],
-              shell: Callable[[], Node] | None = None) -> None:
+              shell: Callable[[], Node] | None = None, doc=None, page: int | None = None) -> None:
     """Raise CheckFailed (an AssertionError) unless the assertion holds on the page, or on the
-    document shell (index.html, which holds the title header) for a shell check."""
+    document shell (index.html, which holds the title header) for a shell check, or on the
+    document's ledger (document.json) for a doc check: `doc` is the DocOutput and `page` the
+    source page."""
+    if a.check in DOC_CHECKS:
+        if doc is None or page is None:
+            raise ValueError(f"{a.check} needs the converted document and the page")
+        DOC_CHECKS[a.check](a.value, doc, page)
+        return
     if a.check in SHELL_CHECKS:
         if shell is None:
             raise ValueError(f"{a.check} needs the document shell")
@@ -660,6 +667,89 @@ def _block_lang(values, pg, pdf_text):
                   f"it is in {sorted(map(str, langs))}")
 
 
+def _month(spec, pg, pdf_text):
+    """A month grid: exactly one table on the page has a caption equal to `caption`; its first
+    row is 7 th; its body cells, read row by row, give non-empty digit texts whose integer
+    values are 1 to N for `year` and `month`, each in its weekday's column (Sunday first). The
+    weekdays come from Python's calendar, never from reflow."""
+    import calendar
+    import datetime
+
+    caption = norm(spec["caption"])
+    year, month = int(spec["year"]), int(spec["month"])
+    found = [t for t in pg.find_all("table")
+             if (cap := next(iter(t.find_all("caption")), None)) and norm(text_of(cap)) == caption]
+    if len(found) != 1:
+        _fail(f"{len(found)} tables captioned {caption!r}, expected 1")
+    rows = found[0].find_all("tr")
+    if not rows or [c.tag for c in _cells_of(rows[0])] != ["th"] * 7:
+        _fail(f"{caption}: the first row is not 7 th")
+    expected = 1
+    for r, tr in enumerate(rows[1:], start=1):
+        cells = _cells_of(tr)
+        if len(cells) != 7:
+            _fail(f"{caption}: row {r} has {len(cells)} cells, expected 7")
+        for c, cell in enumerate(cells):
+            text = norm(text_of(cell))
+            if not text:
+                continue
+            if not text.isdigit():
+                _fail(f"{caption}: row {r}, column {c + 1} holds {text!r}, not a date")
+            if int(text) != expected:
+                _fail(f"{caption}: expected date {expected}, found {text} (row {r}, column {c + 1})")
+            column = (datetime.date(year, month, expected).weekday() + 1) % 7
+            if c != column:
+                _fail(f"{caption}: date {expected} is in column {c + 1}, expected {column + 1}")
+            expected += 1
+    last = calendar.monthrange(year, month)[1]
+    if expected != last + 1:
+        _fail(f"{caption}: the dates stop at {expected - 1}, expected {last}")
+
+
+def _ledger_codes(doc, page: int) -> set[str]:
+    """The codes of the facts with a severity (CODES) on the page itself or on any node of the
+    page, children included. Read from document.json, not from review.json, whose items name
+    only the first error and the first warning of a node."""
+    from reflow.analyze.confidence import CODES
+
+    document = doc.document()
+    number = doc.excerpt_page(page)
+    found: set[str] = set()
+
+    def facts(items) -> None:
+        found.update(f["code"] for f in items if CODES[f["code"]].severity)
+
+    for p in document.get("pages", []):
+        if p["number"] == number:
+            facts(p.get("facts", []))
+    stack = [document["root"]]
+    while stack:
+        node = stack.pop()
+        if node.get("page") == number:
+            facts(node.get("facts", []))
+        stack.extend(node.get("children", []))
+    return found
+
+
+def _review_has(values, doc, page):
+    have = _ledger_codes(doc, page)
+    missing = [c for c in values if c not in have]
+    if missing:
+        _fail(f"no review fact {missing} on page {page}; it has {sorted(have)}")
+
+
+def _review_lacks(values, doc, page):
+    present = sorted(set(values) & _ledger_codes(doc, page))
+    if present:
+        _fail(f"review fact {present} on page {page}")
+
+
+# Checks that read the document's ledger (document.json) for one page.
+DOC_CHECKS: dict[str, Callable] = {
+    "review_has": _review_has,
+    "review_lacks": _review_lacks,
+}
+
 # Checks that read the document shell (index.html) instead of one page.
 SHELL_CHECKS: dict[str, Callable] = {
     "shell_contains": _shell_contains,
@@ -691,6 +781,7 @@ CHECKS: dict[str, Callable] = {
     "no_control_names": _no_control_names,
     "field_rows": _field_rows,
     "tables": _count("table", "tables"),
+    "calendar_month": _month,
     "footnotes": _footnotes,
     "noterefs": _noterefs,
     "links": _links,
