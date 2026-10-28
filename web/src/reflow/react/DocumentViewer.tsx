@@ -21,6 +21,7 @@ import { AccordionSection } from "./SidebarAccordion";
 import { useSidebarSections, type SectionId, type Sections } from "./sidebar-sections";
 import { findSpot, focusWhenPossible, spotOf, type FocusSpot } from "./sidebar-focus";
 import { shortcutFor } from "./shortcuts";
+import { trackReadingPage } from "./page-at-line";
 import { record, restore, type TypedValues } from "./form-values";
 
 // React.lazy, not next/dynamic: Next's loadable wrapper would be part of the first load.
@@ -283,12 +284,14 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
         if (e.isIntersecting) ensurePage(Number((e.target as HTMLElement).dataset.page)).catch(() => {});
       }
     }, { root, rootMargin: readAhead ? "1500px 0px" : "0px" });
-    const reader = new IntersectionObserver((entries) => {
-      const hit = entries.find((e) => e.isIntersecting);
-      if (hit && pinned.current === null) setCurrent(Number((hit.target as HTMLElement).dataset.page));
-    }, { root, rootMargin: "-30% 0px -69% 0px" });
-    cards.forEach((c) => { loader.observe(c); reader.observe(c); });
-    return () => { loader.disconnect(); reader.disconnect(); };
+    const stopReading = trackReadingPage({
+      root,
+      cards: () => cards,
+      isPinned: () => pinned.current !== null,
+      setPage: setCurrent,
+    });
+    cards.forEach((c) => loader.observe(c));
+    return () => { loader.disconnect(); stopReading(); };
   }, [manifest, ensurePage, readAhead]);
 
   // Outline the heading just jumped to for ~1.8 s. The mark is an attribute on the heading
