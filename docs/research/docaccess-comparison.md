@@ -348,3 +348,77 @@ biggest in the DocAccess comparison. For azblue the alt text matters most. Alt t
 reading order of the four flyers, the form labels at a true 390 px, and a policy for heading levels. The flyers are
 the accident flyer (01), the OTC rewards flyer (12), the nurse-on-call flyer (16), and the Tucson maternity brochure
 (19). The forms are the appeals form (09) and the restrict-records form (15).
+
+## azblue.com documents side by side with DocAccess
+
+DocAccess is live on azblue.com. The site loads `docaccess.com/docbox.js` and `docbox-coveo.js`, which rewrite PDF
+links into `#docaccess-<hash>` anchors and open the DocAccess viewer in an overlay. On 2026-10-27 and 2026-10-28, 45
+azblue.com PDFs were proven live this way. For each one, a headless Chromium opened an azblue.com page that links
+the PDF, clicked the link, and recorded that the viewer opened and that DocAccess reported the document `complete`
+with transcript text. 21 of the 45 were already in `samples/azblue/`, and each re-download matched the local copy
+byte for byte. The other 24 are new and now sit in `samples/azblue/site/`, listed in its `SOURCES.tsv`.
+
+- 37 of the 45 were reached from a content page that links the PDF, and 8 from azblue.com's own search results. The
+  search page reads its query from the URL fragment (`/search#q=...`), not from `?q=`.
+- 11 candidates did not prove live. Either the link was not found, or the click did not open the viewer within 60 s.
+  Two older samples are gone from the site: `provider-guide-05-admin.pdf` and `practitioner-data-form.pdf`, whose
+  host is `bluecross-b59c6e25`.
+- `claim-form-instruction-booklet.pdf` has no fonts and no text layer. It is the first scanned azblue PDF found, so
+  the earlier claim that none was scanned no longer holds.
+
+reflow converted the 43 that were not yet published, at 3068c10, with `bun scripts/build-docs.ts --parallel 4` and
+default options. Each document's evidence is local only, in `research/azblue-docaccess-2026-10/<existing|new>/<name>/`:
+
+- `10-compare-top.png` and `11-compare-scrolled.png`: DocAccess's Accessible Transcript view on the left, reflow's
+  `/view` on the right, both at 1440x900.
+- `COMPARE.md`: a mechanical comparison against the PDF's own text (`pdftotext`). It gives the share of the PDF's
+  words that each transcript contains, overall and per page, plus each side's headings, tables, alt text and form
+  fields.
+- `DIFF.md`: a written note with the verdict and the differences, each checked against the page text.
+
+`DIFF-VERDICTS.tsv` and `COMPARE-SUMMARY.tsv` at the top of that folder list all 45.
+
+### Verdicts
+
+DocAccess is better on 22, the two are about even on 20, and reflow is better on 3 (the fall-risk tip sheet, the
+Spanish employee application, and the NICU referral form). Both keep about the same text. On most documents each side
+has 97% to 100% of the PDF's words. reflow's lower scores come mostly from the running headers and footers that it
+removes on purpose, as on the pharmacy guideline (73% against 90%) and the BlueCard guide (90% against 99%). The
+differences are in structure, titles, and text inside graphics.
+
+### Where reflow falls behind
+
+1. Titles. reflow takes a fragment, a scrambled line, or file metadata as the title. Examples are "protecting your
+   eyes." on the vision flyer, "2026 COVERAGE OUTLINE OF" on the Medicare Supplement outline, "Coverage Period:
+   EverydayHealth PPO Gold 2500" on the SBC, "Final Employee Booklet 04102026" on the Tucson booklet, and "Welcome"
+   on the Tucson member guide. DocAccess has the full title on all of them.
+2. Text inside graphics. On the BlueHPN flyer (`az-bluehpn-benefits`, p1), reflow turns the panel "On average, ~60%
+   of Hospitals in the BlueCard PPO are in the BlueHPN" (and the ~50% PCP and ~55% specialist figures) into an image
+   with alt "Figure on page 1", so the numbers are lost. The labor statistics on Benefits and Talent (p2) and the
+   person-first language table in the media kit (p2) are lost the same way. Screenshots get "Figure on page N"
+   where DocAccess describes them or turns them into tables, as on the provider portal guide.
+3. Checklist grids. On the checkup checklist, reflow runs every service into one paragraph and loses the age-column
+   marks. DocAccess builds a table with a row per service and a ● under each age it applies to.
+4. Merged tables. On the rate sheet, reflow merges the BlueValue and Standard grids into one 23-row table per page,
+   with the banner rows inside the grid. DocAccess makes two labeled tables per page.
+5. Headings. reflow makes form lines into headings, such as 11 h2 on the one-page newborn form, including
+   "Mother's Name:______". It also makes running titles into headings, such as "2026 Medicare Supplement Plan" on
+   pages 2 to 4 of the rate sheet. Lists can run together: the pharmacy guideline's drug list on p1 is one paragraph.
+
+### Where DocAccess goes wrong
+
+1. It changes source text. On p24 of the Tucson member guide, the Navajo notice "Díí kwe'é atah nílínigíí" becomes
+   "Dííkwíí'e átah nilįnigįí". reflow keeps the text exactly.
+2. It drops body text. On p21 of the Tucson booklet it cuts the HSA notice after "*HSA contribution limits and
+   allowable uses are determined by the IRS.", which loses the hold-harmless sentence. It also drops the CHS
+   paragraph of the provider portal guide (p12), and the SBC's trademark line (p10).
+3. It makes form fields that the PDF does not have. The newborn, dental-claim, and COBRA forms have no AcroForm, yet
+   DocAccess renders typed, required inputs on them. In all 45 it renders 1,944 controls, and reflow 492. The counts
+   match on the PDFs that are really fillable, such as the psych PA form (37 and 37) and the prior-auth form (181
+   and 181).
+
+### What to fix first
+
+Titles (1) and text inside graphics (2) affect the most documents and are the easiest to see. Checklist grids and
+merged tables (3 and 4) need table work. The heading rules (5) overlap with the open heading-level policy in
+"azblue readiness". Each item names a document and a page that can become a page check.

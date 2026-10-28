@@ -6,7 +6,9 @@ reflow.convert calls it instead; `layout.choose_title` stays until the layout sp
 
 Candidates, each with its own prior: the XMP/Info title (meta), the first bookmark when it
 sits on page 1, the H1 Docling found, the largest heading on the first text page followed
-by the remaining headings, and the file name as the last resort. Each is scored on letter
+by the remaining headings, and the file name as the last resort. A display title set over
+two sizes ("Prior Authorization Request for" above "Medications, DME, and Medical Devices")
+is joined into one candidate, so the title is not just its larger half. Each is scored on letter
 share, OCR quality, unicode errors, word count,
 position and agreement with the others; the best wins, and a weak winner carries
 Fact("title-suspect") on the document (severity error, so it shows in review.json).
@@ -32,6 +34,15 @@ SUSPECT_SCORE = 0.5
 # "Document Management Guide" and "PDF Accessibility Primer" stay usable.
 GENERIC_TITLE = re.compile(r"untitled( document)?|document\d*|pdf|microsoft word - .*",
                            re.IGNORECASE)
+# A metadata title that is a working file name ("Final Employee Booklet 04102026",
+# "Exhibit 131 Medical Remittance Advice_92723"): an underscore, or a date or job stamp of six
+# or more digits. Form and publication numbers are shorter ("Form 1040", "CMS-10780").
+FILE_NAME_META = re.compile(r"_|\d{6,}")
+# The last word of a line that runs on into the title below it ("… Request for" / "Medications,
+# DME…"; "Protect your quality of life by" / "protecting your eyes.").
+RUN_ON_WORDS = frozenset("a an and at by for from in of on or our the to with your".split())
+LEAD_MAX_WORDS = 12
+LEAD_SKIP = (Role.ARTIFACT, Role.FIGURE)
 PRIOR = {"meta": 0.6, "bookmark": 0.6, "heading": 0.5, "docling": 0.5, "filename": 0.2}
 AGREEMENT = 0.3
 DOCLING_FONT = 1000.0  # Docling's marker for a title (docling_layout.py)
@@ -47,6 +58,7 @@ class Candidate:
     unicode_errors: int = 0
     ocr: bool = False
     confidence: float = 1.0
+    lead: str | None = None  # the line joined in front of the heading (see _lead)
 
 
 @dataclass
@@ -54,6 +66,7 @@ class TitleChoice:
     text: str
     origin: str
     score: float
+    lead: str | None = None  # promote_title merges this line into the heading
     facts: list[Fact] = field(default_factory=list)   # to append to doc.root.facts
     rejected: list[tuple[Candidate, str]] = field(default_factory=list)
 
@@ -66,10 +79,29 @@ def _errors(node: Node) -> int:
     return int(node.attrs.get("unicode_errors", 0) or 0)
 
 
-def _heading_candidate(node: Node, origin: str) -> Candidate:
-    return Candidate((node.text or "").strip(), origin, node.page,
+def _heading_candidate(node: Node, origin: str, lead: str | None = None) -> Candidate:
+    text = (node.text or "").strip()
+    return Candidate(f"{lead} {text}" if lead else text, origin, node.page,
                      node.attrs.get("font_size"), _errors(node),
-                     node.source == Source.OCR, node.confidence)
+                     node.source == Source.OCR, node.confidence, lead)
+
+
+def lead_node(nodes: list[Node], top: Node) -> Node | None:
+    """The line just above the title heading that is the first half of the title: a short
+    paragraph or heading on the same page with no closing punctuation, that ends in a word
+    which runs on ("for", "by", "of") or that the heading continues in lowercase."""
+    idx = next((i for i, n in enumerate(nodes) if n is top), None)
+    if idx is None:
+        return None
+    prev = next((n for n in reversed(nodes[:idx]) if n.role not in LEAD_SKIP), None)
+    if prev is None or prev.page != top.page or prev.role not in (Role.P, *HEADING_ROLES):
+        return None
+    lead, text = (prev.text or "").strip(), (top.text or "").strip()
+    words = lead.split()
+    if not words or not text or len(words) > LEAD_MAX_WORDS or lead[-1] in ".!?:;":
+        return None
+    runs_on = words[-1].casefold() in RUN_ON_WORDS
+    return prev if runs_on or text[0].islower() else None
 
 
 def candidates(nodes: list[Node], meta_title: str | None, bookmark_title: str | None,
@@ -93,7 +125,8 @@ def candidates(nodes: list[Node], meta_title: str | None, bookmark_title: str | 
         first_page = headings[0].page
         top = max((n for n in headings if n.page == first_page),
                   key=lambda n: n.attrs.get("font_size", 0) or 0)
-        out.append(_heading_candidate(top, "heading"))
+        lead = lead_node(nodes, top)
+        out.append(_heading_candidate(top, "heading", lead.text.strip() if lead else None))
         out.extend(_heading_candidate(n, "heading") for n in headings if n is not top)
 
     out.append(Candidate((filename or "").strip(), "filename"))
@@ -127,6 +160,8 @@ def score(c: Candidate, others: list[Candidate]) -> tuple[float, str | None]:
         return 0.0, f"letter share {share:.2f} below {MIN_LETTER_SHARE}"
     if GENERIC_TITLE.fullmatch(text):
         return 0.0, "generic title from the metadata or the tool that wrote the file"
+    if c.origin == "meta" and FILE_NAME_META.search(text):
+        return 0.0, "metadata title is a working file name (an underscore or a long number)"
 
     value = PRIOR[c.origin]
     if not MIN_WORDS <= len(text.split()) <= MAX_WORDS:
@@ -181,4 +216,4 @@ def choose_title(nodes: list[Node], meta_title: str | None, bookmark_title: str 
                           f"{SUSPECT_SCORE}", data))
 
     return TitleChoice(text=winner.text, origin=winner.origin, score=best_score,
-                       facts=facts, rejected=rejected)
+                       lead=winner.lead, facts=facts, rejected=rejected)

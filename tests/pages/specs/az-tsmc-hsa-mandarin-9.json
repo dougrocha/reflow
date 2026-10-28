@@ -24,7 +24,6 @@
       ]
     },
     {
-      "xfail": "The lower cost-sharing tables are absent from the transcript, including all three out-of-pocket totals.",
       "contains": [
         "$1,660",
         "$2,000",

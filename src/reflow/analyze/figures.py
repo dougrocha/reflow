@@ -163,9 +163,17 @@ def figure_boxes(page: PageContent, lines: list[Line], body: float | None = None
             if d.marks:
                 grown = _with_axis_text(grown, lines, [l for l in page.lines if l.rotated], body)
             boxes.append(grown)
-            if d.marks and labels is not None and not (prose_backdrop or solid_backdrop):
-                # The axis text inside the box moves with it: no text is left only in the picture.
-                labels[grown] = chart_labels(grown, lines)
+            if labels is not None and not (prose_backdrop or solid_backdrop):
+                # The text inside the box moves with it, a chart's axis text as much as the
+                # words on a drawn panel ("On average, ~60% of Hospitals…"): no text is left
+                # only in the picture.
+                # A plain drawing with no text left gets no entry: an empty list would keep
+                # it as a figure over the ruled table it draws (see layout._find_figures).
+                kept = chart_labels(grown, lines)
+                if d.marks:
+                    labels[grown] = kept
+                elif kept:
+                    labels[grown] = in_columns(kept)
             if prose_backdrop or solid_backdrop:
                 if why is not None:
                     why[grown] = (f"chart: {_mark_text(d.marks)}, {size_text(grown)}, "
@@ -225,6 +233,21 @@ def chart_labels(box: BBox, lines: Sequence[Line]) -> list[Line]:
                 continue
             grew = True
     return [l for l in inside if not any(l is k for k in caption + notes)]
+
+
+def in_columns(lines: Sequence[Line]) -> list[Line]:
+    """The lines of a drawn panel in reading order: column by column, left to right, and top
+    to bottom in each. Lines whose spans overlap across the page share a column, so three
+    callouts set side by side read "HOSPITALS / On average, / ~60% of Hospitals / …" and then
+    the next one, not one row of each at a time."""
+    columns: list[list[Line]] = []
+    for line in sorted(lines, key=lambda l: l.bbox[0]):
+        hits = [c for c in columns
+                if any(min(line.bbox[2], k.bbox[2]) > max(line.bbox[0], k.bbox[0]) for k in c)]
+        merged = [line] + [k for c in hits for k in c]
+        columns = [c for c in columns if not any(c is h for h in hits)] + [merged]
+    columns.sort(key=lambda c: min(l.bbox[0] for l in c))
+    return [l for c in columns for l in sorted(c, key=lambda l: (l.bbox[1], l.bbox[0]))]
 
 
 def _with_labels(box: BBox, lines: list[Line], body: float | None = None) -> BBox:

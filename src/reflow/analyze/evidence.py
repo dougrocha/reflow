@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Protocol
 
 from reflow.analyze import geometry, title
@@ -155,11 +155,24 @@ def promote_title(nodes: list[Node], choice: title.TitleChoice) -> Node | None:
     """Make the heading the title came from the document's H1 (the renderer prints it once,
     in the shell) and re-level the headings beneath it. The first heading whose text is the
     winner's (title.candidates took the top heading of the first page with headings);
-    None when no heading carries that text."""
+    None when no heading carries that text. A title joined from two lines (choice.lead) is
+    merged into the heading, and the line above it is removed, so it is read once."""
+    text = choice.text
+    if choice.lead:
+        text = text.removeprefix(choice.lead).strip()
     for node in nodes:
-        if node.role in TITLE_ROLES and node.text and node.text.strip() == choice.text:
+        if node.role in TITLE_ROLES and node.text and node.text.strip() == text:
             if is_section_heading(node.text):
                 return None
+            if choice.lead:
+                lead = title.lead_node(nodes, node)
+                if lead is None or (lead.text or "").strip() != choice.lead:
+                    return None
+                shift = len(choice.lead) + 1
+                node.spans = lead.spans + [replace(s, start=s.start + shift, end=s.end + shift)
+                                           for s in node.spans]
+                node.text = choice.text
+                nodes.remove(lead)
             node.role = Role.H1
             fix_heading_levels(nodes)
             return node

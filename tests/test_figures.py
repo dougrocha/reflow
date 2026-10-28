@@ -9,7 +9,7 @@ import math
 import pikepdf
 from pikepdf import Dictionary, Name
 
-from reflow.analyze.figures import figure_boxes
+from reflow.analyze.figures import figure_boxes, in_columns
 from reflow.analyze.layout import analyze
 from reflow.extract import Drawing, Line, PageContent, SubPath, chart_marks, extract_pages
 from reflow.extract.tables import TableData, chart_grid, find_tables
@@ -398,3 +398,15 @@ def test_live_text_over_a_photo_is_kept_in_the_transcript():
     nodes = analyze([page])
     assert "CHOOSING" in _all_text(nodes) and "THE RIGHT PLAN" in _all_text(nodes)
     assert any(n.role == Role.FIGURE for n in nodes)  # the photo is still a figure
+
+
+def test_drawn_panel_text_reads_column_by_column():
+    """Three callouts set side by side read one whole callout at a time, not row by row."""
+    def at(x, top, text):
+        return Line(1, (x, top, x + 90, top + 12), text, 10, False, False, "Lato")
+    lines = [at(x, top, f"{name} {row}")
+             for row, top in enumerate((100, 114, 128))
+             for x, name in ((50, "left"), (200, "middle"), (350, "right"))]
+    assert [l.text for l in in_columns(lines)] == [
+        "left 0", "left 1", "left 2", "middle 0", "middle 1", "middle 2",
+        "right 0", "right 1", "right 2"]
