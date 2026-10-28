@@ -6,6 +6,7 @@
     {"min_recall": 100.0},
     {"no_text": ["�"]},
     {"fields": {"text": 14, "checkbox": 5}},
+    {"review_has": ["split-list"]},
     {"heading": {"text": "Step 2: Multiple Jobs or Spouse Works", "levels": [2, 2]}},
     {"contains_in_order": ["Step 1: Enter Personal Information", "(a) First name and middle initial", "Last name", "Step 2: Multiple Jobs or Spouse Works", "(a) Use the estimator at www.irs.gov/W4App", "(b) Use the Multiple Jobs Worksheet on page 3", "(c) If there are only two jobs total", "Step 4: Other Adjustments", "(a) Other income (not from jobs).", "(c) Extra withholding."]},
     {"list_items": {"ordered": true, "items": [

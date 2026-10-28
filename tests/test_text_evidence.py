@@ -168,3 +168,30 @@ def test_empty_header_row_needs_a_whole_row_of_empty_cells_above_content():
     doc = _doc(_table(["", ""], ["a", "b"]))
     assert flag_text(doc)["empty-header-row"] == 1
     assert [i["warn"] for i in queue(doc)] == ["empty-header-row"]
+
+
+def _list(*markers: str, page: int = 1) -> Node:
+    return Node(Role.LIST, page=page, attrs={"ordered": True}, children=[
+        Node(Role.LI, page=page, text=f"item {m}", attrs={"marker": m}) for m in markers])
+
+
+def test_a_list_whose_numbering_runs_on_from_the_list_above_is_flagged_once():
+    first = _list("(a)")
+    second = _list("(b)", "(c)")
+    field = Node(Role.FIELD, page=1)
+    doc = _doc(first, field, second)
+    assert flag_text(doc)["split-list"] == 1
+    assert flag_text(doc)["split-list"] == 0   # idempotent
+    assert [f.code for f in second.children[0].facts] == ["split-list"]
+    assert second.children[1].facts == [] and first.children[0].facts == []
+    assert [i["warn"] for i in queue(doc)] == ["split-list"]
+
+
+def test_lists_that_start_over_or_sit_apart_are_not_one_split_list():
+    assert flag_text(_doc(_list("(a)", "(b)"), _list("(a)")))["split-list"] == 0   # starts over
+    assert flag_text(_doc(_list("1."), _list("3.")))["split-list"] == 0            # a gap
+    assert flag_text(_doc(_list("1."), _p("Notes, then more steps."), _list("2.")))["split-list"] == 0
+    assert flag_text(_doc(_list("1."), _list("2.", page=2)))["split-list"] == 0    # next page
+    bullets = Node(Role.LIST, page=1, attrs={"ordered": False}, children=[
+        Node(Role.LI, page=1, text="x", attrs={"marker": "•"})])
+    assert flag_text(_doc(bullets, bullets))["split-list"] == 0

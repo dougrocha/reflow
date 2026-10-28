@@ -1,6 +1,6 @@
 """Text-level checks that a block's words were extracted whole (#42).
 
-Two signals the layout engine cannot see from geometry, each recorded as a Fact on the node
+Signals the layout engine cannot see from geometry, each recorded as a Fact on the node
 so confidence and the review queue treat it like any other doubt:
 
   * "unfinished-sentence": a prose paragraph or list item whose sentence stops where the next
@@ -8,6 +8,8 @@ so confidence and the review queue treat it like any other doubt:
     ending no sentence can have followed by a block that starts lowercase;
   * "literal-bullets": text that still carries bullet glyphs the list detection did not turn
     into list items (a box of examples read as one table cell);
+  * "split-list": a list whose numbering runs on from the list just above it, with nothing but
+    form fields between: "(a)" in one list, "(b)" and "(c)" in the next, so one list became two;
   * "empty-header-row": a table whose first row has no text in any cell, so the headers were
     lost or the table's real first row was taken for rules;
   * "dropped-ligature": a word in which the PDF draws an "f" as wide as a fi or fl ligature but
@@ -20,6 +22,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 
+from reflow.analyze.blocks import follows, marker_of
 from reflow.model import Document, Fact, Node, Role, Source
 
 BLOCKS = (Role.P, Role.LI)
@@ -55,6 +58,26 @@ def empty_header_row(table: Node) -> bool:
     if len(first) < 2 or any((c.text or "").strip() for c in first):
         return False
     return any((c.text or "").strip() for r in rows[1:] for c in r.children)
+
+
+def _marker(item: Node):
+    """The list marker printed on `item`, or None."""
+    printed = item.attrs.get("marker")
+    return marker_of(printed + " ") if printed else None
+
+
+def split_list_item(above: Node, below: Node) -> Node | None:
+    """The first item of `below` when its numbering runs on from the last item of `above`, two
+    ordered lists on one page that are one list, else None."""
+    if above.page != below.page or not (above.attrs.get("ordered") and below.attrs.get("ordered")):
+        return None
+    items = [[i for i in lst.children if i.role == Role.LI] for lst in (above, below)]
+    if not all(items):
+        return None
+    last, first = _marker(items[0][-1]), _marker(items[1][0])
+    if last and first and last.kind in ("num", "alpha", "roman") and follows(last, first):
+        return items[1][0]
+    return None
 
 
 def _squash(text: str) -> str:
@@ -126,7 +149,20 @@ def flag_text(doc: Document, pages: Sequence | None = None) -> dict[str, int]:
     """Append the facts above to the blocks of `doc`. `pages` are the extract layer's
     PageContents (None: no ligature check). Idempotent. Returns the count per code."""
     counts = {"unfinished-sentence": 0, "dropped-ligature": 0, "literal-bullets": 0,
-              "empty-header-row": 0}
+              "empty-header-row": 0, "split-list": 0}
+    for node in doc.root.walk():
+        above = None
+        for child in node.children:
+            if child.role == Role.FIELD:
+                continue    # a checkbox set between the lists does not make them two
+            if child.role == Role.LIST:
+                item = split_list_item(above, child) if above else None
+                if item and not any(f.code == "split-list" for f in item.facts):
+                    item.facts.append(Fact("split-list", Source.HEURISTIC,
+                                           "The numbering runs on from the list above, so this "
+                                           "may be one list split in two"))
+                    counts["split-list"] += 1
+            above = child if child.role == Role.LIST else None
     for node in doc.root.walk():
         have = {f.code for f in node.facts}
         if node.source == Source.OCR:

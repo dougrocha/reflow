@@ -91,6 +91,7 @@ CODES: dict[str, CodeSpec] = {
     "dropped-ligature": CodeSpec("Words missing the letters of a fi ligature", -0.3, "error"),
     "literal-bullets": CodeSpec("Bullet glyphs left in the text instead of a list", -0.2,
                                 "warning"),
+    "split-list": CodeSpec("List that continues the list above it", -0.2, "warning"),
     "empty-header-row": CodeSpec("Table header row is empty", -0.2, "warning"),
     # an OCR word mark (doubt, ins, del) that a text edit could not carry over (Node.set_text)
     "ocr-mark-lost": CodeSpec("A word mark could not be placed", -0.1, "warning"),
