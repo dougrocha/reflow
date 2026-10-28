@@ -1,9 +1,11 @@
 """Calibration of the review queue (#42, L15): does it flag the pages the page checks know are bad?
 
 Joins each page-check spec's xfail pages with that document's review.json and asserts that the
-queue is neither blind to the known-bad pages nor so noisy that it stops being usable.
-Run with `pytest -m pages tests/pages/test_calibration.py`; the numbers are in
-docs/handoff/design/calibration.md.
+queue is neither blind to the known-bad pages nor so noisy that it stops being usable:
+at least PAGE_FLOOR of the xfail pages carry a review item, the documents in MIN_ITEMS have at
+least that many items, and no document's non-error items on born-digital content exceed
+MAX_ITEM_SHARE of its born-digital nodes (error items and OCR content are not counted).
+Run with `pytest -o pythonpath=src -m pages tests/pages/test_calibration.py`.
 """
 
 from __future__ import annotations
