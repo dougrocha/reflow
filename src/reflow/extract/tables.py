@@ -45,6 +45,8 @@ NUMBER = re.compile(r"^[(\[]?[-–—−+]?\$?\d[\d,]*(?:\.\d+)?%?[)\]]?[*†‡
 NUMBER_WITH_NOTE = re.compile(r"^([-–—−+]?\d[\d,]*(?:\.\d+)?%?)\s*\([^()]*\)$")
 MIN_LOSS_SHARE = 0.1  # a ruled table that loses this share of its lines is read again
 MIN_MERGED_FIGURES = 3  # a line of this many figures only is a row read as one line
+# Marks that fill a cell of a checklist grid on their own ("●" under each age it applies to).
+CELL_MARKS = frozenset("●○◆✓✔✗✘")  # not boxes: "■ I moved out …" is a form (see analyze.forms)
 MIN_GLYPH_WIDTH = 1.5  # a single character narrower than this (points) is a kerning fragment
 RIGHT_TOL = 3.0       # numbers that share a right edge within this are one column (points)
 LEFT_TOL = 3.0        # labels that share a left edge within this are one column
@@ -165,12 +167,13 @@ def _figure_width(text: str) -> float:
 def _cell(line: Line) -> _Cell | None:
     text = " ".join(line.text.split())
     stripped = LEADER_TAIL.sub("", text).strip()
-    if not stripped or not any(ch.isalnum() or ch in "–—−-" for ch in stripped):
+    if not stripped or not any(ch.isalnum() or ch in "–—−-" or ch in CELL_MARKS
+                               for ch in stripped):
         return None
     x0, x1 = line.x0, line.x1
     if len(stripped) == 1 and x1 - x0 < MIN_GLYPH_WIDTH:
         return None  # one letter-spaced glyph of a code ("5 2 6"), not a cell of its own
-    numeric = bool(NUMBER.match(stripped))
+    numeric = bool(NUMBER.match(stripped)) or stripped in CELL_MARKS  # a mark is a value
     if stripped != text:
         # The leader is as wide as its dots: scale the box down to the text that is left.
         x1 = x0 + (x1 - x0) * _ink(stripped) / max(_ink(text), 1e-6)
@@ -314,12 +317,20 @@ def _layout_gutter(lines: Sequence[Line], width: float) -> tuple[float, float] |
             right_starts = [l.x0 for l in lines if l.x0 >= hi - 0.5]
             if len(left_ends) < 5 or len(right_starts) < 5:
                 continue
+            right = [l for l in lines if l.x0 >= hi - 0.5]
+            if sum(_marks_only(l.text) for l in right) > 0.5 * len(right):
+                continue  # marks beside labels ("● ● ●"): a checklist's columns, not the page's
             lo_f, hi_f = max(left_ends), min(right_starts)
             mid = (lo_f + hi_f) / 2
             if hi_f - lo_f >= MIN_LAYOUT_GUTTER - GUTTER_ROUNDING and abs(mid - width / 2) <= CENTRAL * width:
                 if best is None or abs(mid - width / 2) < abs((best[0] + best[1]) / 2 - width / 2):
                     best = (lo_f, hi_f)  # the gap nearest the middle of the page
     return best
+
+
+def _marks_only(text: str) -> bool:
+    words = text.split()
+    return bool(words) and all(w in CELL_MARKS for w in words)
 
 
 def _split_at(lines: list[Line], gutter: tuple[float, float]) -> list[list[Line]]:
@@ -774,15 +785,16 @@ FLAG = re.compile(r"^[A-Z]{1,2}$")
 
 def _split_merged(lines: list[Line], minimum: int = MIN_MERGED_FIGURES,
                   flags: bool = False) -> list[Line]:
-    """A line that holds a row's figures only ("5,131.6 6,126.9 5,362.2"): the extractor ran the
-    columns of the row together. It is cut into one line per figure. Each figure is as wide as
+    """A line that holds a row's figures only ("5,131.6 6,126.9 5,362.2"), or a checklist's marks
+    only ("● ● ●"): the extractor ran the columns of the row together. It is cut into one line per figure. Each figure is as wide as
     its characters; the gaps between them share what is left of the line's width."""
     out: list[Line] = []
     for line in lines:
         words = line.text.split()
-        if len(words) < minimum or line.rotated or not all(
-                NUMBER.match(w) or (flags and FLAG.match(w)) for w in words) \
-                or not any(NUMBER.match(w) for w in words):
+        marks = len(words) >= 2 and all(w in CELL_MARKS for w in words)  # "● ● ●"
+        if not marks and (len(words) < minimum or line.rotated or not all(
+                NUMBER.match(w) or (flags and FLAG.match(w)) for w in words)
+                or not any(NUMBER.match(w) for w in words)):
             out.append(line)
             continue
         widths = [_figure_width(w) * line.size for w in words]
@@ -1049,12 +1061,49 @@ def _stacks(a: _Row, b: _Row) -> bool:
                and cb.text[:1].islower() for ca, cb in zip(a.cells, b.cells))
 
 
+def _merge_centred_values(rows: list[_Row]) -> list[_Row]:
+    """A label set on two lines with its values centred between them: "Aspirin for the
+    Prevention of Cardiovascular Disease:" / "● ● ● ●" / "Preventive Medication". The three
+    rows are one, its label the two lines joined. The value row has no label, the lines touch
+    it above and below, and the second line starts on the first one's left edge."""
+    out: list[_Row] = []
+    i = 0
+    while i < len(rows):
+        if i + 2 < len(rows) and _centred_between(rows[i], rows[i + 1], rows[i + 2]):
+            a, values, b = rows[i], rows[i + 1], rows[i + 2]
+            first, second = a.cells[0], b.cells[0]
+            box = (min(first.x0, second.x0), first.top, max(first.x1, second.x1), second.bottom)
+            label = _cell(replace(first.line, bbox=box, text=f"{first.text} {second.text}"))
+            out.append(_Row([label or first, *values.cells]))
+            i += 3
+            continue
+        out.append(rows[i])
+        i += 1
+    return out
+
+
+def _centred_between(a: _Row, values: _Row, b: _Row) -> bool:
+    if len(a.cells) != 1 or len(b.cells) != 1 or a.cells[0].numeric or b.cells[0].numeric:
+        return False
+    if not values.cells or not all(c.numeric for c in values.cells):
+        return False
+    first, second = a.cells[0], b.cells[0]
+    if abs(first.x0 - second.x0) > LABEL_GROUP or first.text.rstrip().endswith("."):
+        return False
+    if any(c.x0 < max(first.x1, second.x1) for c in values.cells):
+        return False  # the values sit beside the label, not under it
+    height = max(first.height, second.height)
+    return (b.top - a.bottom <= 0.6 * height
+            and a.top + a.bottom < values.top + values.bottom < b.top + b.bottom
+            and values.top < a.bottom + 0.3 * height and values.bottom > b.top - 0.3 * height)
+
+
 def _region_tables(page: int, lines: list[Line], rules: Sequence[BBox], width: float = 0.0
                    ) -> list[TableData]:
     lines = [l for l in _split_codes(_split_merged(lines))
              if not is_contents_entry(l.text)]  # TOC lines: prose
     cells = [c for c in (_cell(l) for l in lines) if c is not None]
-    rows = _split_glued(_merge_stacked(_rows(cells)))
+    rows = _merge_centred_values(_split_glued(_merge_stacked(_rows(cells))))
     units: list[_Row] = []  # rows that can belong to a table, and the rows that end one
     for i, row in enumerate(rows):
         above = rows[i - 1] if i else None
@@ -1149,6 +1198,10 @@ def _is_continuation(row: _Row, prev: _Row) -> bool:
         return False  # a heading ("Outlays, gross:") is a row of its own
     if prev.kind not in ("table", "sub", "cont") or cell.text[:1].isdigit():
         return False  # a new numbered or coded row is never wrapped text
+    if all(c.numeric for c in prev.cells):
+        return False  # a row of figures or marks alone ("18 30 40") has no label to wrap
+    if cell.text[:1] in "*†‡§":
+        return False  # "*Recommended for some women …": the note under the table
     values = _values(prev)
     if values and cell.x1 > min(v.x0 for v in values):
         return False  # a wrapped label stays left of the figures: this line is a footnote
@@ -1357,9 +1410,14 @@ def _table(page: int, run: list[_Row], rules: Sequence[BBox], width: float = 0.0
     if cols[0].kind == "text" and labels and sum(map(len, labels)) / len(labels) > MAX_CELL_WORDS:
         return None
     header_rows = 0
+    # In a grid of marks the figures over the columns are headings too ("18 30 40" over "●").
+    marked = any(t in CELL_MARKS for line in grid for t in line if t)
     for line in grid:  # year labels over the numbers: rows with no number, above the body
         if any(line[i] and cols[i].kind == "num" for i in range(len(cols))) \
-                and not any(_looks_numeric(v) and not YEAR.match(v) for v in line):
+                and not any(_looks_numeric(v) and not YEAR.match(v) or v in CELL_MARKS
+                            for v in line):
+            header_rows += 1
+        elif marked and not line[0] and all(not v or _looks_numeric(v) for v in line[1:]):
             header_rows += 1
         else:
             break
@@ -1405,7 +1463,8 @@ def _looks_like_prose(run: list[_Row], grid: list[list[str | None]]) -> bool:
     if labels and wrapped > MAX_WRAPPED_SHARE * len(labels):
         return True
     cells = [t for line in grid for t in line if t]
-    junk = sum(1 for t in cells if not NUMBER.match(t) and sum(ch.isalnum() for ch in t) < 2)
+    junk = sum(1 for t in cells if not NUMBER.match(t) and t not in CELL_MARKS
+               and sum(ch.isalnum() for ch in t) < 2)
     return bool(cells) and junk > MAX_JUNK_SHARE * len(cells)
 
 

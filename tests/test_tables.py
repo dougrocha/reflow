@@ -980,3 +980,56 @@ def test_a_page_of_scattered_ocr_text_tries_only_a_few_stub_columns():
     lines = [_ocr(10 + 20 * c, 20 + 12 * r, f"w{c}{r}") for c in range(40) for r in range(4)]
     cells = [_cell(l) for l in lines]
     assert len(_stub_columns(cells)) <= MAX_GRID_STUBS
+
+
+def test_zapf_dingbats_letters_read_as_the_marks_they_draw():
+    from reflow.extract import _symbol_box
+    assert _symbol_box("ZTYYXD+ZapfDingbatsITC", "l") == "●"
+    assert _symbol_box("ZapfDingbats", "4") == "✔"
+    assert _symbol_box("Helvetica", "l") is None
+
+
+def _checklist(top=100.0, label_x1=None):
+    """A checkup checklist: ages over the columns, a dot under each age a service applies to,
+    and one label set on two lines with its dots centred between them."""
+    ages = [370.0 + 30 * i for i in range(5)]
+    lines = [_line_at(x, top, str(18 + 10 * i)) for i, x in enumerate(ages)]
+    rows = [("Influenza (annually)", 5), ("Human papillomavirus (HPV)", 1),
+            ("Colorectal Cancer: Screening", 3), ("Depression in Adults: Screening", 5),
+            ("Diabetes Mellitus: Screening", 5), ("Lung cancer screening", 2),
+            ("Skin Cancer: Counseling", 5), ("Syphilis: Screening", 5)]
+    y = top + 18
+    for label, first in rows[:2]:
+        lines.append(_line_at(40.0, y, label, x1=label_x1))
+        lines.append(_line_at(ages[5 - first], y, " ".join("●" * first), x1=ages[-1] + 6))
+        y += 18
+    # "Aspirin …" over "Preventive Medication", the dots on a line of their own between them.
+    # Label lines 13 pt apart (11 pt type), the 10 pt dots straddling the line between them.
+    lines.append(_line_at(40.0, y, "Aspirin for the Prevention of Cardiovascular Disease:",
+                          size=13.0, x1=label_x1 or 280.0))
+    lines.append(_line_at(ages[2], y + 8.5, "● ● ●", size=9.6, x1=ages[-1] + 6))
+    lines.append(_line_at(40.0, y + 13, "Preventive Medication", size=13.0))
+    y += 31
+    for label, first in rows[2:]:
+        lines.append(_line_at(40.0, y, label, x1=label_x1))
+        lines.append(_line_at(ages[5 - first], y, " ".join("●" * first), x1=ages[-1] + 6))
+        y += 18
+    return lines
+
+
+def test_a_grid_of_marks_is_a_table_with_one_mark_per_cell():
+    [table] = aligned_tables(1, _checklist(), PAGE_WIDTH)
+    assert table.header_rows == 1
+    assert table.rows[0] == ["", "18", "28", "38", "48", "58"]
+    assert table.rows[1] == ["Influenza (annually)", "●", "●", "●", "●", "●"]
+    assert table.rows[2] == ["Human papillomavirus (HPV)", "", "", "", "", "●"]
+    assert table.rows[3] == ["Aspirin for the Prevention of Cardiovascular Disease: Preventive Medication",
+                             "", "", "●", "●", "●"]
+    assert table.rows[7] == ["Lung cancer screening", "", "", "", "●", "●"]
+    assert len(table.rows) == 10
+
+
+def test_a_gap_beside_a_column_of_marks_is_no_layout_gutter():
+    # Short labels leave a clear strip down the middle of the page: the marks beside them are
+    # the table's columns, so the page is not split into two layout columns there.
+    assert _layout_gutter(_checklist(label_x1=200.0), PAGE_WIDTH) is None
