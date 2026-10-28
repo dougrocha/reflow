@@ -38,6 +38,18 @@ def test_collapsed_table_is_a_warning():
     assert item["reasons"] == ["Table columns probably collapsed"]
 
 
+def test_a_shifted_month_grid_is_one_warning_on_its_table():
+    from reflow.analyze.layout import analyze
+    from calendarpage import month_lines
+    from reflow.extract import PageContent
+    nodes = analyze([PageContent(1, 612, 792, images=[],
+                                 lines=month_lines(2024, 7, 40, 100, shift=1))])
+    items = [i for i in queue(build(*nodes, pages=1)) if i["warn"] == "calendar-grid-mismatch"]
+    [item] = items
+    assert item["role"] == "table" and item["severity"] == "warning"
+    assert item["label"] == "Printed month whose dates are not the month's"
+
+
 def test_a_low_confidence_node_with_no_severity_fact_is_derived():
     para = Node(Role.P, page=1, text="x" * 300, confidence=0.2)
     [item] = queue(build(para))

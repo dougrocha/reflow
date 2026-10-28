@@ -5,7 +5,7 @@ from reflow.analyze.blocks import Block, join_lines, join_wrapped, marker_of, vi
 from reflow.analyze.layout import PUA_BULLETS, analyze
 from reflow.analyze.worksheets import worksheet_rows
 from reflow.extract import SOFT_HYPHEN, PageContent, extract_pages
-from reflow.model import Role
+from reflow.model import Node, Role
 
 
 def layout(tmp_path, pages):
@@ -1617,3 +1617,70 @@ def test_a_citation_fragment_is_not_promoted_to_a_legal_item(tmp_path):
     items = [c for n in nodes if n.role == Role.LIST for c in n.children]
     assert all(c.attrs["marker"] != "(a)" for c in items)
     assert any(n.role == Role.P and n.text.startswith("(a) of this section") for n in nodes)
+
+
+# --- month grids ---------------------------------------------------------------------------
+
+def _calendar_page(**kw):
+    from calendarpage import _line as cal_line, month_lines
+    lines = (month_lines(2024, 7, 40, 100, **kw) + month_lines(2024, 8, 270, 100)
+             + [cal_line(40, 300, 220, 310, "COLOR KEY: green is a holiday", 9.0)])
+    return PageContent(1, 612, 792, images=[], lines=lines)
+
+
+def _months(nodes):
+    return [n for n in nodes if n.role == Role.TABLE]
+
+
+def test_each_printed_month_is_a_table_with_a_caption_and_every_line_has_one_owner():
+    page = _calendar_page()
+    nodes = analyze([page])
+    months = _months(nodes)
+    assert [m.children[0].text for m in months] == ["JULY 2024", "AUGUST 2024"]
+    assert all(m.children[0].role == Role.CAPTION for m in months)
+    owners = {}
+    for m in months:
+        for cell in (c for tr in m.children[1:] for c in tr.children if c.text):
+            owners.setdefault(cell.text, []).append(m.children[0].text)
+    assert owners["01"] == ["JULY 2024", "AUGUST 2024"] and owners["31"] == ["JULY 2024", "AUGUST 2024"]
+    flow = [n.text for n in nodes if n.role not in (Role.TABLE,)]
+    assert flow == ["COLOR KEY: green is a holiday"]
+    # 7 letters + 31 + 7 + 31 days leave the flow once, as cells; the key stays once, as text
+    texts = [c.text for m in months for tr in m.children[1:] for c in tr.children if c.text]
+    assert len(texts) == 2 * 7 + 31 + 31
+
+
+def test_month_cells_and_captions_have_boxes_and_distinct_ids():
+    page = _calendar_page()
+    months = _months(analyze([page]))
+    for m in months:
+        cap = m.children[0]
+        assert cap.bbox is not None and cap.text.replace(" ", "") in {
+            "".join(l.text.split()) for l in page.lines if l.bbox == cap.bbox}
+        for tr in m.children[1:]:
+            for cell in tr.children:
+                assert (cell.bbox is not None) == bool(cell.text)
+                assert len(cell.attrs["cell"]) == 4
+    cells = [c for m in months for tr in m.children[1:] for c in tr.children if c.bbox]
+    assert len({c.id for c in cells}) == len(cells)
+    first = months[0].children[2].children[1]
+    assert first.text == "01" and first.bbox in [l.bbox for l in page.lines if l.text == "01"]
+
+
+def test_month_cells_survive_the_document_round_trip():
+    from reflow.model import Document, PageInfo
+    root = Node(Role.DOC, children=_months(analyze([_calendar_page()])))
+    again = Document.from_dict(Document(root=root, pages=[PageInfo(1, 612, 792)]).to_dict())
+    cells = [c for t in again.root.children for tr in t.children[1:] for c in tr.children if c.text]
+    assert len(cells) == 2 * 7 + 31 + 31 and all(c.bbox and len(c.attrs["cell"]) == 4 for c in cells)
+    assert [t.children[0].bbox for t in again.root.children] == [t.children[0].bbox for t in root.children]
+    assert again.root.children[0].children[0].role == Role.CAPTION
+
+
+def test_a_month_that_fails_the_weekday_arithmetic_is_still_published_as_printed():
+    months = _months(analyze([_calendar_page(shift=1)]))
+    july = months[0]
+    assert [f.code for f in july.facts if f.code != "prior"] == ["calendar-grid-mismatch"]
+    assert "date 1 is in the Tuesday column" in july.facts[-1].detail
+    assert not [f for f in months[1].facts if f.code == "calendar-grid-mismatch"]
+    assert any(c.text == "31" for tr in july.children[1:] for c in tr.children)
