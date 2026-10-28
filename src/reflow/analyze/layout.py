@@ -18,7 +18,7 @@ from dataclasses import dataclass, field, replace
 
 from reflow.analyze import geometry, pageplan
 from reflow.analyze.artifacts import artifact_reasons
-from reflow.analyze.blocks import Block, address_lines, wrap_offsets
+from reflow.analyze.blocks import Block, address_lines, set_lines, wrap_offsets
 from reflow.analyze.breaks import attach_continued, link_pages, make_blocks
 from reflow.analyze.columns import empty_gaps, min_gutter, xy_cut
 from reflow.analyze.constants import (
@@ -541,7 +541,7 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
             attrs["marker"] = block.label
         if block.entry:
             attrs["index"] = True  # an index entry: its text carries no list marker
-    if role == Role.P and (lines := address_lines(block)):
+    if role == Role.P and (lines := address_lines(block) or set_lines(block)):
         attrs["lines"] = lines
         text = " ".join(lines)
     attrs["why"] = why
