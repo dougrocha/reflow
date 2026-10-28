@@ -538,7 +538,7 @@ describe("a page that stays behind a publication says so, and the document is ma
 // asked for, saves A's page after the mark, and Next takes that entry as fresh. The server has
 // remembered B and asks for nothing more. The stamp tells a page it is behind; only a mark made after
 // the save can replace the entry. This stands in for Next's tag cache and full-route entry with
-// exactly that rule (production proof: builds-r8-evidence/harness/crossing-mark.ts).
+// exactly that rule (production proof: web/scripts/crossing/crossing-mark.ts).
 test("a publication that overtakes a render leaves a fresh entry with old data, and the report of a page that stays behind gets it replaced", async () => {
   type Entry = { generation: number; content: string; savedAt: number };
   const disk = { content: "A" };

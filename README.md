@@ -200,6 +200,7 @@ bun run dev                     # development server
 | `bun run ask:eval` | Golden questions for "Ask a question". Measures the retrieval recall, or with `-- --model`, the real model |
 | `bun run ask:fake` | A fake Ollama, to try "Ask a question" with no model |
 | `bun run ask:ollama` | Checks with real processes that the dev server starts and stops its own Ollama |
+| `bun run check:crossing` | Production check of the overtaking-render case. Rerun it after a Next upgrade (`docs/builds.md`, Known limits) |
 
 ### Ask a question
 

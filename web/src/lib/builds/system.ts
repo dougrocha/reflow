@@ -50,7 +50,7 @@ export function concurrencyFrom(env: Record<string, string | undefined>): number
 // Stale-while-revalidate ("max", the profile Next recommends), not { expire: 0 }. With an expired
 // entry, the first RSC request for a prerendered page (a page's router.refresh()) is answered 404
 // with an empty body under Cache Components, and the browser then reloads the whole page: focus,
-// scroll and what the reader had open are lost (builds-r8-implementation.md). A stale answer is
+// scroll and what the reader had open are lost (docs/builds.md, Why the poll marks entries stale). A stale answer is
 // safe: it carries its old generation, and the page asks again at its next poll.
 async function revalidateDoc(slug: string): Promise<void> {
   const revalidateTag = await tagger();
