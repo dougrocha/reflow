@@ -104,7 +104,7 @@ class CalendarGrid:
         return TableData(page, self.bbox, rows, method="calendar", header_rows=1,
                          why=f"month grid: {self.title}, {len(self.weeks)} weeks of printed days",
                          cells=cells, grid=grid, boxes=boxes, caption=self.title,
-                         caption_bbox=self.title_line.bbox)
+                         caption_bbox=self.title_line.bbox, mismatch=self.check())
 
     def to_trace(self) -> dict:
         return {"title": self.title, "bbox": list(self.bbox), "weeks": len(self.weeks),

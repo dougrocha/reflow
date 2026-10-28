@@ -74,6 +74,7 @@ from reflow.extract.tables import (
     repair_ruled,
     unheld_lines,
 )
+from reflow.analyze.calendar import find_calendars
 from reflow.leaders import parse_contents_entry
 from reflow.model import BBox, Mark, Node, Role, Source, make_id
 
@@ -311,10 +312,19 @@ def _plan_page(page: PageContent, doc: _Document, page_tables: list[TableData],
         else:
             grids.append(t.bbox)
             chart_grids.append({"bbox": list(t.bbox), "why": why})
+    # A printed month is a table of its own, found from where its lines lie. Its lines have one
+    # owner: the flow, the figures and the aligned tables never see them.
+    calendars = find_calendars([l for l in page.lines if id(l) not in doc.artifacts
+                                and not l.rotated])
+    held = frozenset().union(*(g.lines for g in calendars))
+    cal_tables = [g.to_table(page.number) for g in calendars]
     lines = [l for l in page.lines if id(l) not in doc.artifacts and not l.rotated
+             and id(l) not in held
              and not any(geometry.inside(l.bbox, t.bbox, slack=2) for t in ruled)]
-    figures, fig_why, fig_labels, turned = _find_figures(page, lines, doc, ruled, grids)
-    page_tables, kept = _find_tables(page, doc, ruled, figures, fig_labels)
+    figures, fig_why, fig_labels, turned = _find_figures(page, lines, doc, ruled, grids,
+                                                         [t.bbox for t in cal_tables])
+    page_tables, kept = _find_tables(page, doc, ruled, figures, fig_labels, held)
+    page_tables += cal_tables
     # The text-loss guard: a line inside a table's box that no cell holds stays in the
     # text flow, so it can't vanish from the page.
     unheld = {id(l): t for t in page_tables for l in unheld_lines(t, kept)}
@@ -345,7 +355,7 @@ def _plan_page(page: PageContent, doc: _Document, page_tables: list[TableData],
     held = [l for l in kept if id(l) in unheld]
     ctx = PageContext(page, blocks, figures, page_tables, columns, fig_why, fig_labels, form,
                       plan, {id(l) for l in held}, turned, held)
-    _record(ctx, content, doc, chart_grids, unheld, info, trace)
+    _record(ctx, content, doc, chart_grids, [g.to_trace() for g in calendars], unheld, info, trace)
     doc.styles.update(s for b in blocks if (s := heading_style(b, doc.body, blocks, form)))
     return ctx
 
@@ -357,7 +367,7 @@ def _covered(figure: BBox, tables: Sequence[TableData]) -> bool:
 
 
 def _find_figures(page: PageContent, lines: list[Line], doc: _Document, ruled: list[TableData],
-                  grids: list[BBox]) -> tuple[list[BBox], dict[BBox, str], dict[BBox, list[Line]], set[int]]:
+                  grids: list[BBox], held_boxes: Sequence[BBox] = ()) -> tuple[list[BBox], dict[BBox, str], dict[BBox, list[Line]], set[int]]:
     """The page's figure boxes, why each is one, the lines each keeps as labels, and the ids
     of the rotated lines that became labels."""
     # A table's rules are drawings too; they mustn't become a picture of the table.
@@ -365,6 +375,8 @@ def _find_figures(page: PageContent, lines: list[Line], doc: _Document, ruled: l
     fig_labels: dict[BBox, list[Line]] = {}
     figures = [f for f in figure_boxes(page, lines, doc.body, fig_why, fig_labels)
                if fig_labels.get(f) == [] or not _covered(f, ruled)]
+    # The fills of a month grid's days are its cells' backgrounds, not a picture.
+    figures = [f for f in figures if not any(geometry.inside(f, box) for box in held_boxes)]
     # Pieces of one figure that share a caption beneath them are one figure (see figure_groups).
     captions = [l.bbox for l in lines if CAPTION_KEPT.match(l.text.strip())]
     pieced = []
@@ -401,7 +413,7 @@ def _find_figures(page: PageContent, lines: list[Line], doc: _Document, ruled: l
 
 
 def _find_tables(page: PageContent, doc: _Document, ruled: list[TableData], figures: list[BBox],
-                 fig_labels: dict[BBox, list[Line]]) -> tuple[list[TableData], list[Line]]:
+                 fig_labels: dict[BBox, list[Line]], held: frozenset[int] = frozenset()) -> tuple[list[TableData], list[Line]]:
     """The page's tables (ruled ones completed by aligned ones) and the lines still in play."""
     # Tables with no full grid: found from the text alignment outside figures. Lines inside
     # a ruled table stay in: a ruled table that is only partly ruled (its other columns
@@ -410,12 +422,14 @@ def _find_tables(page: PageContent, doc: _Document, ruled: list[TableData], figu
     # "–" placeholder is cell text: they stay visible to the alignment step.
     glyphs = [l for l in page.lines if id(l) in doc.artifacts
               and doc.reasons.get(id(l)) == "rule or icon, no letters or digits"]
-    text = [l for l in page.lines if id(l) not in doc.artifacts and not l.rotated] + glyphs
+    text = [l for l in page.lines if id(l) not in doc.artifacts and not l.rotated
+            and id(l) not in held] + glyphs
     text = [l for l in text if not any(
         geometry.inside(l.bbox, f, slack=6) and fig_labels.get(f) != [] for f in figures)]
     rules = [d.bbox for d in page.drawings if d.rules]
     page_tables = merge_tables(ruled, aligned_tables(page.number, text, page.width, rules), text)
-    kept = [l for l in page.lines if id(l) not in doc.artifacts and not l.rotated]
+    kept = [l for l in page.lines if id(l) not in doc.artifacts and not l.rotated
+            and id(l) not in held]
     # A ruled table whose cells lost lines gets them back where it can (see repair_ruled).
     page_tables = [repair_ruled(t, kept, glyphs) if t.method == "ruled" else t
                    for t in page_tables]
@@ -423,7 +437,7 @@ def _find_tables(page: PageContent, doc: _Document, ruled: list[TableData], figu
 
 
 def _record(ctx: PageContext, content: list[Line], doc: _Document, chart_grids: list[dict],
-            unheld: dict[int, TableData], info: dict | None, trace: dict | None) -> None:
+            calendars: list[dict], unheld: dict[int, TableData], info: dict | None, trace: dict | None) -> None:
     """Fill the caller's `info` and `trace` with what this page's steps saw."""
     page, blocks = ctx.page, ctx.blocks
     if info is not None:
@@ -441,6 +455,7 @@ def _record(ctx: PageContext, content: list[Line], doc: _Document, chart_grids: 
                       for l in page.lines],
             "split": SPLIT_NAMES[ctx.columns],
             "chart_grids": chart_grids,
+            "calendars": calendars,
             "gutters": [list(g) for g in empty_gaps([(l.x0, l.x1) for l in content],
                                                min_gutter(content))]
             if content else [],
@@ -653,9 +668,15 @@ def _attach_tables(nodes: list[Node], tables: list[TableData],
                    fields: dict[tuple[int, int, int], list[Node]] | None = None) -> list[Node]:
     """Place each table at its caption ("Table 3. ..."), else in reading order by position:
     after the last block above it in its column, else before the first block below it."""
+    previous: Node | None = None  # the month grid placed last, while the tables are months
     for ti, t in enumerate(tables):
         node = table_node(t, {(i, j): f for (k, i, j), f in (fields or {}).items() if k == ti})
-        cap = caption_for(t.bbox, nodes, table=True)
+        if t.method == "calendar" and previous is not None:
+            # The months come in reading order, row by row, whatever the columns around them.
+            nodes.insert(nodes.index(previous) + 1, node)
+            previous = node
+            continue
+        cap = None if t.method == "calendar" else caption_for(t.bbox, nodes, table=True)
         if cap is not None:
             at = nodes.index(cap)
             node.children.insert(0, nodes.pop(at))
@@ -676,6 +697,7 @@ def _attach_tables(nodes: list[Node], tables: list[TableData],
                 above = []
             at = above[-1] + 1 if above else below[0] if below else len(nodes)
         nodes.insert(at, node)
+        previous = node if t.method == "calendar" else None
     return nodes
 
 
@@ -687,10 +709,16 @@ def table_node(t: TableData, fields: dict[tuple[int, int], list[Node]] | None = 
     columns = max((len(r) for r in t.rows), default=0)
     why = t.why or f"{t.method} table"
     table = Node(Role.TABLE, page=t.page, bbox=t.bbox,
-                 confidence=CONF_TABLE if t.method == "ruled" else CONF_ALIGNED_TABLE,
+                 confidence=CONF_TABLE if t.method in ("ruled", "calendar") else CONF_ALIGNED_TABLE,
                  source=Source.HEURISTIC,
                  attrs={"method": t.method, "rows": len(t.rows), "columns": columns,
                         "header_rows": t.header_rows, "why": [why]})
+    if t.caption:
+        table.children.append(Node(Role.CAPTION, page=t.page, bbox=t.caption_bbox, text=t.caption,
+                                   confidence=CONF_TABLE,
+                                   attrs={"why": [f"{t.method} table, its printed title"]}))
+    if t.mismatch:
+        table.fact("calendar-grid-mismatch", Source.HEURISTIC, t.mismatch)
     for i, row in enumerate(t.rows):
         header = i < t.header_rows
         tr = Node(Role.TR, page=t.page, text=f"row {i}")
@@ -700,9 +728,14 @@ def table_node(t: TableData, fields: dict[tuple[int, int], list[Node]] | None = 
                 prev.attrs["colspan"] = prev.attrs.get("colspan", 1) + 1
                 continue
             where = f"{'header' if header else 'data'} cell, row {i + 1}, column {j + 1}"
+            # A table that knows its cells' text (t.boxes) makes traceable cells: each has the
+            # box of its printed text, and its id comes from that box.
             td = Node(Role.TH if header else Role.TD, page=t.page,
+                      bbox=t.boxes[i][j] if t.boxes else None,
                       text=(cell or "").translate(PUA_BULLETS), confidence=CONF_TABLE,
                       attrs={"why": [f"{t.method} table, {where}"]})
+            if t.boxes and t.grid[i][j]:
+                td.attrs["cell"] = list(t.grid[i][j])
             td.children = (fields or {}).pop((i, j), [])
             tr.children.append(td)
         table.children.append(tr)

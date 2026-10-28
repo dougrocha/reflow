@@ -504,7 +504,8 @@ class NodeRenderer:
                            if c.attrs.get("headers") else "")
                 fields = self._cell_fields([f for f in c.children
                                             if f.role in (Role.FIELD, Role.GROUP)])
-                out.append(f"<{tag}{scope}{span}{cell_id}{headers}>{inline(c)}{fields}</{tag}>")
+                trace = f' data-node="{escape(c.id)}"' if c.bbox else ""
+                out.append(f"<{tag}{scope}{span}{cell_id}{headers}{trace}>{inline(c)}{fields}</{tag}>")
             return f"<tr>{''.join(out)}</tr>"
 
         label = (caption.text if caption and caption.text
