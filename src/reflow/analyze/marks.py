@@ -13,22 +13,24 @@ from __future__ import annotations
 import unicodedata
 from collections.abc import Sequence
 
-from reflow.extract import Line
+from reflow.extract import SOFT_HYPHEN, Line
 from reflow.model import SEMANTIC_MARKS, Document, Mark, Node, Source, mark_order
 
 # (bold, italic, symbol) of one character
 type Style = tuple[bool, bool, bool]
 
 
-def _fold(text: str) -> tuple[str, list[int]]:
-    """The letters and digits of `text`, lower-cased, with each kept character's index in
-    `text`. Spaces, punctuation and soft hyphens are what a block's join and the later text
-    edits change, so the alignment ignores them."""
+def _fold(text: str, strict: bool) -> tuple[str, list[int]]:
+    """The characters of `text` that carry the alignment, lower-cased, with each one's index in
+    `text`: every character but spaces and soft hyphens when `strict`, else only letters and
+    digits (punctuation is what the later text edits change)."""
     chars: list[str] = []
     origin: list[int] = []
     for i, ch in enumerate(text):
+        if strict and (ch.isspace() or ch == SOFT_HYPHEN):
+            continue
         for low in ch.lower():
-            if low.isalnum():
+            if strict or low.isalnum():
                 chars.append(low)
                 origin.append(i)
     return "".join(chars), origin
@@ -46,12 +48,12 @@ def _styles(line: Line) -> list[Style]:
     return out + [(line.bold, line.italic, False)] * (n - len(out))
 
 
-def _source(lines: Sequence[Line]) -> tuple[str, list[Style]]:
-    """The lines' letters and digits, folded, each with its style."""
+def _source(lines: Sequence[Line], strict: bool) -> tuple[str, list[Style]]:
+    """The lines' folded characters, each with its style."""
     folded: list[str] = []
     styles: list[Style] = []
     for line in lines:
-        text, origin = _fold(line.text)
+        text, origin = _fold(line.text, strict)
         by_char = _styles(line)
         folded.append(text)
         styles += [by_char[i] for i in origin]
@@ -83,9 +85,10 @@ def marks_for(text: str, lines: Sequence[Line]) -> tuple[list[Mark], bool]:
     block is wholly italic.
 
     The node text is not the lines' text: lines are joined, soft hyphens removed, sometimes a
-    list label cut. So the letters and digits of the two are aligned instead of their offsets
-    (as extract.links.offsets_of does), and each character of `text` takes the style of the
-    one it came from. Punctuation takes the style of the letter it touches. If the text is not
+    list label cut. So the characters of the two are aligned instead of their offsets (as
+    extract.links.offsets_of does), without spaces and soft hyphens; if the punctuation differs
+    (a later edit), by letters and digits alone, and punctuation takes the style of the letter
+    it touches. Each character of `text` takes the style of the one it came from. If the text is not
     found in the lines, there are no marks (a missing mark is a cosmetic loss, never wrong
     text) and the block is wholly italic by the line booleans.
 
@@ -93,22 +96,26 @@ def marks_for(text: str, lines: Sequence[Line]) -> tuple[list[Mark], bool]:
     it gets no `em`, and the caller keeps `class="i"`. A wholly bold block gets one `strong`
     over all its text. A run in a symbol font (a check box) is never emphasis."""
     by_lines = all(line.italic for line in lines)
-    needle, origin = _fold(text)
-    if not needle:
-        return [], by_lines
-    for order in (list(lines), sorted(lines, key=lambda line: line.top)):
-        haystack, source = _source(order)
-        at = haystack.find(needle)
-        if at >= 0:
-            break
+    for strict in (True, False):
+        needle, origin = _fold(text, strict)
+        if not needle:
+            return [], by_lines
+        for order in (list(lines), sorted(lines, key=lambda line: line.top)):
+            haystack, source = _source(order, strict)
+            if (at := haystack.find(needle)) >= 0:
+                break
+        else:
+            continue
+        break
     else:
         return [], by_lines
     style: list[Style | None] = [None] * len(text)
     for k, i in enumerate(origin):
         style[i] = source[at + k]
-    for i, ch in enumerate(text):
-        if style[i] is None and _punctuation(ch):
-            style[i] = (style[i - 1] if i else None) or (style[i + 1] if i + 1 < len(text) else None)
+    if not strict:
+        for i, ch in enumerate(text):
+            if style[i] is None and _punctuation(ch):
+                style[i] = (style[i - 1] if i else None) or (style[i + 1] if i + 1 < len(text) else None)
     marks: list[Mark] = []
     for kind, which in (("strong", 0), ("em", 1)):
         # Spaces, and punctuation touching no letter, neither start nor break a run.
@@ -116,7 +123,7 @@ def marks_for(text: str, lines: Sequence[Line]) -> tuple[list[Mark], bool]:
                  else bool(st and not st[2] and st[which])
                  for ch, st in zip(text, style)]
         marks += _runs_of(flags, text, kind)
-    letters = [st for st in style if st is not None and not st[2]]
+    letters = [st for ch, st in zip(text, style) if st is not None and ch.isalnum() and not st[2]]
     whole_italic = bool(letters) and all(st[1] for st in letters)
     if whole_italic:
         marks = [m for m in marks if m.kind != "em"]

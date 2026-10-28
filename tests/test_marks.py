@@ -139,6 +139,27 @@ def test_the_block_text_of_a_real_block_aligns():
     assert words(block.text, marks) == [("strong", "Fee:")]
 
 
+def test_punctuation_takes_the_style_it_was_drawn_in():
+    text = "referred to as the “Furnished System”."
+    lines = [line(100, ("referred to as the “Furnished", REGULAR),)]
+    # the opening quote is regular, the italic run starts at F and runs to the full stop
+    first = Line(1, (72.0, 100.0, 300.0, 110.0), text, 10.0, False, False, "F",
+                 runs=(StyleRun(0, 20, False, False), StyleRun(20, len(text), False, True)))
+
+    marks, whole = marks_for(text, [first])
+
+    assert words(text, marks) == [("em", "Furnished System”.")] and not whole
+
+
+def test_a_text_whose_punctuation_was_edited_still_aligns_by_letters():
+    source = line(100, ("Fee due", REGULAR), ("now,", BOLD), ("pay", REGULAR))
+    text = "Fee due now; pay"           # the comma became a semicolon after the lines were read
+
+    marks, _ = marks_for(text, [source])
+
+    assert words(text, marks) == [("strong", "now;")]
+
+
 def _page(*lines):
     from reflow.extract import PageContent
     return PageContent(1, 612, 792, list(lines), [])
