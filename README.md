@@ -43,7 +43,9 @@ The output directory holds the site and the conversion's data:
 - `pages/` and `figures/`: page images for "view original", and figure crops (WebP).
 - `review.json`: the items a person still has to check.
 - `original.pdf`: the input, byte for byte.
-- `working.pdf`, `document.json`, `layout/`, `trace/`: working files, not for readers.
+- `working.pdf`, `document.json`, `layout/`, `trace/`, `passages.jsonl`, and the alt-text and
+  assist caches: working files, not for readers. `passages.jsonl` is what "Ask a question"
+  searches.
 
 reflow builds the output beside the output directory and swaps it in only when the
 conversion succeeds. A failed conversion leaves the previous output as it was.
@@ -128,11 +130,24 @@ Arguments are PDF and output directory pairs. Each document prints one `ok` or `
 line. One failing document does not stop the others, and the command exits 1 if any failed.
 `--max-docs` sets how many documents run at once (default 2). `convert-many` takes the same
 `-j`, `--no-page-images`, `--page-widths`, `--srcset-max-pages`, `--engine`, `--device`,
-`--alt-text`, `--assist`, and `--ocr` options as `convert`.
+`--alt-text`, `--assist`, and `--ocr` options as `convert`, and `--progress-json` prints
+progress as JSON lines for another program to read.
 
 Sample PDFs are in `samples/`, described in [samples/README.md](samples/README.md).
 
 ## Web app
+
+The Next.js app in `web/` lists the converted documents and opens each one in a viewer, with
+the transcript beside the page images. Its pages:
+
+- `/`: the documents, and `/docs/<slug>`: one document's overview.
+- `/view/<slug>`: the viewer. The sidebar is an accordion of the table of contents and "Ask a
+  question".
+- `/inspect/<slug>`: the page image with the boxes, roles and traces behind each decision.
+- `/review`: the review items of every document.
+- `/builds`: conversion jobs. Rebuild a document, see the queue and progress, cancel, and retry.
+  It is on under `bun run dev`, and in a production build only with `REFLOW_BUILDS=1`. See
+  [docs/builds.md](docs/builds.md).
 
 `bun run docs:build` converts the sample PDFs into `web/.reflow/` and copies the public files
 to `web/public/docs/` and each PDF to `web/public/pdfs/`. The web app reads them from there.
@@ -140,9 +155,11 @@ to `web/public/docs/` and each PDF to `web/public/pdfs/`. The web app reads them
 ```sh
 cd web
 bun install
-bun run docs:build   # convert the sample PDFs
-bun run dev          # development server
+bun run docs:build resnet fw9   # convert some samples; no slugs converts all of them
+bun run dev                     # development server
 ```
+
+`docs:build` passes `REFLOW_ENGINE` and `REFLOW_ALT_TEXT` through to `reflow convert-many`.
 
 Other scripts:
 
@@ -154,16 +171,20 @@ Other scripts:
 | `bun run lint` | ESLint |
 | `bun run test` | Unit tests (`bun test src`) |
 | `bun run a11y resnet fw9` | Accessibility check of the viewer pages (needs a running server) |
-| `bun run ask:e2e` | Browser check of "Ask this document" against a fake model (needs `build` first) |
-| `bun run ask:eval` | Golden questions for "Ask this document": retrieval recall, or with `-- --model` the real model |
+| `bun run ask:e2e` | Browser check of "Ask a question" against a fake model (needs `build` first) |
+| `bun run ask:eval` | Golden questions for "Ask a question": retrieval recall, or with `-- --model` the real model |
+| `bun run ask:fake` | A fake Ollama, to try "Ask a question" with no model |
+| `bun run ask:ollama` | Check that the dev server starts and stops its own Ollama, with real processes |
 
-### Ask this document
+### Ask a question
 
-The viewer's sidebar has an "Ask a question" item that answers a question from the document and shows where the
-answer is: the quote, its page, and the place highlighted on the page image or in the transcript.
-The server finds the passages, asks a local Ollama model by default (or the Anthropic API with
-your key), and checks that the quote is really in the document before it shows anything. Setup,
-privacy, how to run the checks, and the measured numbers are in [docs/ask.md](docs/ask.md).
+"Ask a question" answers a question from the document and shows where the answer is: the
+quote, its page, and the place highlighted on the page image or in the transcript. The server
+finds the passages, asks a local Ollama model (`gemma4:e4b`) by default, or the Anthropic API
+with your key, and checks that the quote is really in the document before it shows anything.
+`bun run dev` starts its own Ollama if none is running (pull the model first with
+`ollama pull gemma4:e4b`). Setup, privacy, environment variables and the measured numbers are
+in [docs/ask.md](docs/ask.md).
 
 ## Tests
 
@@ -223,15 +244,16 @@ uv run mypy src/reflow --ignore-missing-imports
 The lint tools come from the `lint` dependency group (`uv sync --group lint`). Ruff and mypy
 settings are in `pyproject.toml`. Mypy is advisory until the existing code is clean.
 
-## Design documents
+## Documentation
 
 - [SPEC.md](SPEC.md): product and accessibility specification, and the conversion passes
 - [TODO.md](TODO.md): open work
-- [AGENTS.md](AGENTS.md): conventions for contributors and coding agents
-- [docs/handoff/HANDOFF.md](docs/handoff/HANDOFF.md): the state of the project and where things live
+- [AGENTS.md](AGENTS.md): rules for contributors and coding agents
+- [docs/ask.md](docs/ask.md): "Ask a question" in the web app
 - [docs/assist.md](docs/assist.md): the opt-in AI assist and what it sends
+- [docs/builds.md](docs/builds.md): conversion jobs in the web app
 - [docs/corpus-scorecard.md](docs/corpus-scorecard.md): the corpus scorecard
-- [docs/handoff/design/phase-next.md](docs/handoff/design/phase-next.md): design for the current phase
-- [docs/handoff/design/phase-next-plan.md](docs/handoff/design/phase-next-plan.md): implementation plan, split into units
-- [tests/pages/README.md](tests/pages/README.md): page-check suite
-- [samples/README.md](samples/README.md): sample PDFs and what each one covers
+- [docs/project-guide.html](docs/project-guide.html): a visual guide to the project
+- [docs/research/](docs/research/): research notes
+- [tests/pages/README.md](tests/pages/README.md): the page-check suite
+- [samples/README.md](samples/README.md): the sample PDFs and what each one covers
