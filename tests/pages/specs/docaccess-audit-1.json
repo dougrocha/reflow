@@ -3,6 +3,7 @@
   "page": 1,
   "description": "Financial audit cover page: the report title survives conversion.",
   "assertions": [
+    {"doc_title": "Annual Comprehensive Financial Report"},
     {"contains": ["Annual Comprehensive Financial Report"]}
   ]
 }
