@@ -1,70 +1,96 @@
 # Ask this document
 
-The viewer's sidebar has an **Ask a question** item. A reader types a question; the server finds
-the passages of the document that share its words, asks a model to read them, and checks the
-answer against the document before showing anything. The reader gets the document's own words (the
-quote), its page and section, and the place highlighted on the page image or in the transcript.
-Under the quote is a short summary written by the model, labelled with the model's name.
+The viewer's sidebar has an **Ask a question** item. A reader types a question, and the server
+finds the passages of the document that share its words. The server asks a model to read those
+passages, then checks the model's answer against the document before it shows anything. The
+reader gets the document's own words (the quote), the quote's page and section, and the place
+highlighted on the page image or in the transcript. Under the quote is a short summary that the
+model wrote, labelled with the model's name.
 
-The model never sees node ids, pages or boxes, and the browser never talks to a model. Everything
-happens in one server route, `POST /api/ask/<slug>` (`web/src/app/api/ask/[slug]/route.ts`, with
-the logic in `web/src/lib/ask/`). Nothing here calls `claude -p` or Claude Code.
+The browser never talks to a model. One server route does all the work: `POST /api/ask/<slug>`, in
+`web/src/app/api/ask/[slug]/route.ts`, with the logic in `web/src/lib/ask/`. The model gets each
+passage's text, page number, and section under a label such as `P1`, and it names a passage only
+by that label. It never sees node ids or boxes. Nothing in Ask calls `claude -p` or Claude Code.
 
-## What the reader sees
+## The reader sees a quote, its place, and a summary
 
-- The sidebar is an accordion of **Table of contents** and **Ask a question**; the download and
-  print buttons stay outside both. Either item, or both, can be open. The table of contents starts
-  open and Ask closed, and the choice is kept for the tab (`sessionStorage`). On a narrow screen the
-  same accordion is in the Contents sheet. The Ask code loads when the item is first opened.
-- **Alt+Shift+A** opens the Ask item if it is collapsed and focuses the question box. Enter sends.
-- On an answer, focus moves to the answer panel: the quote, its page and section, "Summary by
-  <model>", and per quote **Show on page** and **Show in transcript**. "Back to answer" returns
-  from the highlight; **Alt+Shift+R** returns to the answer from anywhere.
-- While a question is in flight, Submit stays focusable (`aria-disabled`), a new question replaces
-  the one in flight, and Escape cancels it ("Question cancelled."). Otherwise Escape clears the box
-  and a second Escape collapses the item and focuses its header. An answer that arrives while the
-  item is collapsed opens it.
-- If "Show in transcript" cannot mark the passage (its page did not load, or has no such block), the
-  reader hears "Could not find the passage in the transcript." and, when the page has an image, the
-  viewer shows the passage on the page instead.
-- When the document does not say, the panel says "No answer found" with one sentence of why. When
-  the model is off, it says the assistant is not running and Find still works.
+The Ask item works as follows.
+
+- The sidebar is an accordion with two items, **Table of contents** and **Ask a question**. The
+  download and print buttons stay outside both. Either item can be open, or both. The table of
+  contents starts open and Ask starts closed, and the tab keeps the choice in `sessionStorage`. On a
+  narrow screen, the same accordion is in the Contents sheet. The Ask code loads when the reader
+  first opens the item.
+- **Alt+Shift+A** opens the Ask item if it is collapsed and focuses the question box. Enter sends
+  the question.
+- When an answer arrives, focus moves to the answer panel. The panel shows the quote, its page and
+  section, "Summary by <model>", and a **Show on page** and a **Show in transcript** button for each
+  quote. "Back to answer" returns from the highlight. **Alt+Shift+R** returns to the answer from
+  anywhere.
+- While a question is in flight, Submit stays focusable (`aria-disabled`). A new question replaces
+  the one in flight, and Escape cancels it ("Question cancelled."). When no question is in flight,
+  Escape clears the box, and a second Escape collapses the item and focuses its header. An answer
+  that arrives while the item is collapsed opens the item.
+- "Show in transcript" cannot mark the passage when the passage's page did not load or has no such
+  block. The reader then hears "Could not find the passage in the transcript." If the page has an
+  image, the viewer shows the passage on the page instead.
+- When the document does not answer the question, the panel says "No answer found" and gives one
+  sentence of why. When the model is off, the panel says that the assistant is not running and that
+  Find still works.
 - The item appears only on documents that have a `passages.jsonl`.
 
-What the reader can trust is the quote and the place. The summary is the model's wording.
+The reader can trust the quote and the place. The summary is the model's wording.
 
-## How a question is answered
+## The server checks every answer against the document
 
-1. The server loads `<data root>/<slug>/passages.jsonl` on first use into an in-memory BM25 index
-   (k1 1.2, b 0.3; at most two documents are kept, least recently used first out). A document
-   converted again while the server runs is reloaded on the next question.
-2. It takes the best 8 passages for the question. If no word of the question is in the document,
-   the answer is "no answer" and the model is not called.
-3. It sends the question and those passages (at most 6,000 characters in all, a long passage cut to
-   a 900-character window) to the model and asks for JSON: quotes copied from named passages, then
-   `found` and `answer`.
-4. A quote is accepted only if it is found in the passage it names (or another offered one); the
-   quote shown is the document's slice, at most 240 characters, never the model's string. A number
-   in the summary (digits of any script are read as ASCII) that is in none of the cited passages,
-   their page numbers, section trails or lead-ins, or the question, is refused. A summary over 600
-   characters is refused; bidi and other control characters are stripped from it. Anything that
-   does not check out is "no answer", not a shaky answer.
+The server answers a question in four steps.
 
-Text a model transcribed during conversion (`reflow convert --assist local`: AI-drafted and not
-reviewed) is not indexed, so a quote is always the document's own words
-(`src/reflow/render/passages.py`).
+1. On the first question about a document, the server loads `<data root>/<slug>/passages.jsonl`
+   into an in-memory BM25 index with k1 1.2 and b 0.3. It keeps at most two documents and drops
+   the least recently used one first. If a document is converted again while the server runs, the
+   server reloads it on the next question.
+2. The server takes the best passages for the question, at most 8. It drops a passage that scores
+   under 0.3 of the best score, unless fewer than 3 passages would remain. If no word of the
+   question is in the document, the answer is "no answer", and the server does not call the model.
+3. The server sends the question and those passages to the model and asks for JSON: quotes copied
+   from named passages, then `found` and `answer`. The passages total at most 6,000 characters. For
+   a passage over 900 characters, the model gets only the 900-character window with the most words
+   of the question.
+4. The server accepts a quote only if it finds the quote in the passage that the quote names, or in
+   another offered passage. The quote that the reader sees is the document's slice, at most 240
+   characters, never the model's string. The server refuses a summary that has a number in none of
+   these places: the cited passages, their page numbers, their section trails or lead-ins, and the
+   question. It reads digits of any script as ASCII digits. It also refuses a summary over 600
+   characters, and it strips bidi and other control characters from the summary. Anything that
+   does not check out becomes "no answer", not a shaky answer.
 
-Limits, per server process: one model call at a time and at most 2 waiting (a call waits at most
-130 s, then the reader is told the server is busy); 20 questions a minute; a model timeout of
-120 s; a cache of the last 200 answers, and identical questions in flight share one call. A
-question is at most 300 characters and a request body at most 8,000 bytes (refused as it streams
-in). Every well-formed request is charged to the minute's budget before the document is searched,
-so a question with no matching word counts too; one answered from the cache, or from another
-caller's identical question, gives its charge back.
+The index leaves out text that a model transcribed during conversion with
+`reflow convert --assist local`, because that text is AI-drafted and not reviewed. A quote is
+therefore always the document's own words. `src/reflow/render/passages.py` makes this choice.
 
-## Operator setup
+## Each server process has its own limits
+
+The server enforces these limits:
+
+- One model call at a time, and at most 2 calls waiting. A call waits at most 130 s. After that,
+  the server tells the reader that it is busy.
+- 20 questions a minute.
+- A model timeout of 120 s.
+- A cache of the last 200 answers. Identical questions in flight share one model call.
+- A question of at most 300 characters, and a request body of at most 8,000 bytes. The route
+  refuses a larger body while it streams in.
+
+Every well-formed request that the cache cannot answer counts against the minute's 20 questions.
+It counts before the server searches the document, so a question with no matching word counts too.
+A request answered from the cache costs nothing. A request that shares another caller's identical
+question gives its charge back.
+
+## Set up a model provider
 
 The provider is server configuration only. Readers never pick a model or bring a key.
+
+To set up Ask, convert the documents, then start the server with a local model or with your
+Anthropic API key:
 
 ```sh
 cd web
@@ -80,87 +106,99 @@ bun run build && bun run start -p 3417       # never port 3000
 REFLOW_ASK_PROVIDER=anthropic ANTHROPIC_API_KEY=sk-... bun run start -p 3417
 ```
 
-Server environment variables (`web/src/lib/ask/config.ts`, `ollama-supervisor.ts`):
+The server calls the Anthropic API with a plain HTTPS request and your key. Reflow installs no SDK
+for it.
 
-| variable | default | meaning |
+## Server environment variables
+
+The server reads these variables in `web/src/lib/ask/config.ts` and `ollama-supervisor.ts`.
+
+| Variable | Default | Meaning |
 | --- | --- | --- |
-| `REFLOW_ASK_PROVIDER` | `ollama` | `ollama` or `anthropic` |
-| `REFLOW_ASK_MODEL` | `gemma4:e4b` / `claude-haiku-5-5` | model id for the chosen provider |
-| `REFLOW_ASK_OLLAMA` | unset | `auto` starts Ollama at server boot outside development; `off` never does (see below) |
-| `REFLOW_ASK_OLLAMA_IDLE_MINUTES` | unset | stop the Ollama the app started after this many minutes with no question; unset means it runs until the server exits |
-| `OLLAMA_HOST` | `localhost:11434` | normalised the same way as the Python assist does |
-| `ANTHROPIC_API_KEY` | none | required for `anthropic`; without it readers see "questions are not set up" |
-| `REFLOW_DATA_ROOT` | `web/.reflow` | where the converted documents are |
+| `REFLOW_ASK_PROVIDER` | `ollama` | `ollama` or `anthropic`. |
+| `REFLOW_ASK_MODEL` | `gemma4:e4b` for `ollama`, `claude-haiku-5-5` for `anthropic` | The model id for the chosen provider. |
+| `REFLOW_ASK_OLLAMA` | unset | `auto` starts Ollama at server boot outside development. `off` never starts it. See [Ollama can start with the server](#ollama-can-start-with-the-server). |
+| `REFLOW_ASK_OLLAMA_IDLE_MINUTES` | unset | Stops the Ollama that the app started after this many minutes with no question. When unset, that Ollama runs until the server exits. |
+| `OLLAMA_HOST` | `localhost:11434` | Normalised the same way as the Python assist normalises it. |
+| `ANTHROPIC_API_KEY` | none | Required for `anthropic`. Without it, readers see "questions are not set up". |
+| `REFLOW_DATA_ROOT` | `web/.reflow` | The folder that holds the converted documents. |
 
-The Anthropic call is a plain HTTPS request with your key; no SDK is installed for it.
+## The route does not authenticate callers
 
-What the route does and does not protect:
+The route has no authentication. Its checks and limits leave these gaps:
 
-- The 20-a-minute budget, the queue and the one-call limit are **per server process**, not per
-  client. One client can use all of it, and others then see "busy".
-- A request without a `Sec-Fetch-Site` header (curl, scripts) is accepted; the same-origin check
-  only stops browsers.
+- The 20-a-minute budget, the queue, and the one-call limit apply per server process, not per
+  client. One client can use all of them, and other clients then see "busy".
+- The route accepts a request without a `Sec-Fetch-Site` header, such as a request from curl or a
+  script. The same-origin check stops only browsers.
 - With `anthropic`, **anyone who can reach the route spends your API key**, up to the budget. If
   the route is public, put your own authentication or rate limit in front of it.
 
-When something is wrong the reader gets a short sentence and the server log (`[ask] ...`) gets the
-detail: `ollama serve`, `ollama pull <model>`, the missing variable, or "convert the document
-again". A document without `passages.jsonl` has no Ask item, and its route answers "not prepared
-for questions". A page loaded before the document was converted again gets "reload the page to
-ask".
+## Errors give the reader a sentence and the log the detail
 
-### Ollama started with the server
+When something is wrong, the reader gets a short sentence, and the server log gets the detail on
+an `[ask] ...` line. The log line names the fix: `ollama serve`, `ollama pull <model>`, the missing
+variable, or "convert the document again". A document without `passages.jsonl` has no Ask item,
+and its route answers "not prepared for questions". A page loaded before the document was
+converted again gets "reload the page to ask".
+
+## Ollama can start with the server
 
 Under `next dev`, or with `REFLOW_ASK_OLLAMA=auto`, the `ollama` provider starts Ollama when the
-Next server boots, so it is up before the first question (`web/src/instrumentation.ts` calls it;
-`web/src/lib/ask/ollama-supervisor.ts` does the work). Boot does not wait for it. Otherwise the
-operator runs Ollama. `REFLOW_ASK_OLLAMA=off` turns it off everywhere, and it never applies to
-`anthropic`.
+Next server boots, so Ollama is up before the first question. `web/src/instrumentation.ts` makes
+the call, and `web/src/lib/ask/ollama-supervisor.ts` does the work. Boot does not wait for Ollama.
+In every other case, the operator runs Ollama. `REFLOW_ASK_OLLAMA=off` turns the supervisor off
+everywhere. The supervisor never applies to `anthropic`.
 
-- **Reuse first.** If `OLLAMA_HOST` is set, that server is used and nothing is started. Otherwise,
-  if `localhost:11434` answers `GET /api/version`, it is used. The boot log says
-  `[ask] using Ollama at <host>`.
-- **Start.** Only when nothing answers, it runs `nice -n 10 ollama serve` on
-  `OLLAMA_HOST=127.0.0.1:<free port>`. The server is used only once the child itself holds a
-  listening socket on that port (read from `/proc/<pid>/fd` and `/proc/net/tcp`) and answers
-  `GET /api/version`. This needs Linux; elsewhere run `ollama serve` yourself or set `OLLAMA_HOST`.
-  A child that loses its port to another process is replaced on a new port, up to 3 spawns within
-  20 s. The log says `[ask] started Ollama pid N on 127.0.0.1:PORT`. A question that arrives first
-  waits for the same start ("Still working. The model may be starting up." after 8 s).
-- **Failure.** If `ollama` is not on `PATH`, or the server exits or does not answer within 20 s, the
-  log has the reason and Ollama's last lines of output, and a question gets "not running right
-  now" (HTTP 503, `model-offline`). A child that dies later is restarted by the next question.
-- **The model** is not pulled for you; a missing model is "not running right now", and the log says
-  ``run `ollama pull <model>` ``.
+- **Reuse first.** If `OLLAMA_HOST` is set, the supervisor uses that server and starts nothing.
+  Otherwise, if `localhost:11434` answers `GET /api/version`, the supervisor uses it. The boot log
+  says `[ask] using Ollama at <host>`.
+- **Start.** Only when nothing answers, the supervisor runs `nice -n 10 ollama serve` with
+  `OLLAMA_HOST=127.0.0.1:<free port>`. It uses the new server only after two checks pass. First,
+  the child itself must hold a listening socket on that port, which the supervisor reads from
+  `/proc/<pid>/fd` and `/proc/net/tcp`. Second, the child must answer `GET /api/version`. These
+  checks need Linux. On another system, run `ollama serve` yourself or set `OLLAMA_HOST`. If
+  another process takes the child's port, the supervisor replaces the child on a new port, up to 3
+  spawns within 20 s. The log says `[ask] started Ollama pid N on 127.0.0.1:PORT`. A question that
+  arrives during the start waits for the same start. After 8 s, the reader sees "Still working.
+  The model may be starting up."
+- **Failure.** Ollama can fail to start because `ollama` is not on `PATH`, or because the server
+  exits or does not answer within 20 s. The log then gives the reason and Ollama's last lines of
+  output, and a question gets "not running right now" (HTTP 503, `model-offline`). If the child
+  dies later, the next question restarts it.
+- **No model pull.** The supervisor does not pull the model for you. A missing model gives "not
+  running right now", and the log says ``run `ollama pull <model>` ``.
 - **Lifetime.** The child runs as long as the server, or until `REFLOW_ASK_OLLAMA_IDLE_MINUTES`
-  pass with no question; the next question starts it again. The state is on `globalThis`, so a
-  module reload after an edit reuses the running child.
-- **Ownership and shutdown.** Each spawned server leads its own session and process group, which
-  its model runners inherit. A small watchdog (`web/src/lib/ask/ollama-watchdog.ts`,
-  `reflow-ollama-w` in `ps`) starts it and is the only thing that signals that group; a server
-  that was already running is never stopped. The watchdog stays in the dev server's process group
-  and stops its group when the dev server asks (idle stop, failed start), when the dev server ends
-  however it ends (its stdin is a pipe from the server), and on SIGINT, SIGQUIT or SIGHUP to the
-  terminal's job. Stopping is SIGTERM to the group, then SIGKILL after 3 s. If the watchdog itself
-  is SIGKILLed, stop the group with `kill -- -N`, N from `started Ollama pid N`.
+  pass with no question. The next question then starts it again. The supervisor keeps its state on
+  `globalThis`, so a module reload after an edit reuses the running child.
+- **Ownership and shutdown.** Each spawned server leads its own session and process group, and
+  its model runners inherit that group. A small watchdog (`web/src/lib/ask/ollama-watchdog.ts`,
+  `reflow-ollama-w` in `ps`) starts the server, and only the watchdog signals that group. The
+  supervisor never stops a server that was already running. The watchdog stays in the dev server's
+  process group. It stops its Ollama group when the dev server asks (an idle stop or a failed
+  start), and when the dev server ends in any way, because the watchdog's stdin is a pipe from the
+  server. It also stops the group on SIGINT, SIGQUIT, or SIGHUP to the terminal's job. To stop the
+  group, it sends SIGTERM, then SIGKILL after 3 s. If something SIGKILLs the watchdog itself, stop
+  the group with `kill -- -N`, where N is the pid in `started Ollama pid N`.
 
-## Privacy
+## Each question sends up to 6,000 characters to the provider
 
-Each question sends the question and at most 6,000 characters of the document's text (the best
-passages for that question, not the whole document) to the provider.
+Each question sends the question and at most 6,000 characters of the document's text to the
+provider. That text is the best passages for the question, not the whole document.
 
-| provider | where it goes |
+| Provider | Where the text goes |
 | --- | --- |
-| `ollama` (default) | the Ollama server at `OLLAMA_HOST` (`localhost:11434` by default). Nothing leaves the machine unless `OLLAMA_HOST` points at another one. |
+| `ollama` (default) | The Ollama server at `OLLAMA_HOST`, which is `localhost:11434` by default. Nothing leaves the machine unless `OLLAMA_HOST` points at another machine. |
 | `anthropic` | `api.anthropic.com`, under the API terms of the owner of `ANTHROPIC_API_KEY`. Do not use it for documents with personal data. |
 
-The browser never sees a key or a model address. The server logs the model, the time and the first
-200 characters of an unusable reply (as an escaped JSON string, so a crafted document cannot forge
-a log line); it does not log the question.
+The browser never sees a key or a model address. The server logs the model, the time, and the
+first 200 characters of an unusable reply. It writes that reply as an escaped JSON string, so a
+crafted document cannot forge a log line. The server does not log the question.
 
-## Running the checks
+## Run the checks
 
-From `web/`, on ports other than 3000. Each stops only the processes it started.
+Run the checks from `web/`, on ports other than 3000. Each check stops only the processes that it
+started.
 
 ```sh
 bun run docs:build resnet fw9 p17 frcp-2025   # the documents ask:e2e reads
@@ -170,48 +208,55 @@ bun run build                         # ask:e2e runs `next start`
 
 bun test src/lib/ask                  # unit tests
 bun run ask:e2e                       # browser check against a fake Ollama
-bun run ask:eval                      # retrieval recall over the golden questions; fails under the floors
+bun run ask:eval                      # retrieval recall over the golden questions, fails under the floors
 bun run ask:eval -- --bench <slug>    # time, memory and size of loading one document's corpus
 bun run ask:eval -- --model           # the golden questions through the real model (manual)
 bun run ask:ollama                    # the Ollama supervisor and watchdog with real processes (about 35 s)
 ```
 
-- `ask:e2e` (`scripts/ask-e2e.ts`) starts `scripts/fake-ollama.ts` (a deterministic `/api/chat`)
-  and `next start`, then drives Chromium through about 25 scenarios: an answer, show on page, show
-  in transcript, the shortcuts, a declined question, a made-up quote, the model off, a two-page
-  answer, a table passage, axe in both view modes with forced colors and reduced motion, the
-  heading "Show on page", cancelling a question in flight, and the sidebar accordion (keyboard and
-  mouse, the state kept over a reload, the 320 px sheet, resizing). Screenshots go to
-  `/tmp/reflow-ask-e2e/<time>` (`--out` changes it). Playwright's forced-colors emulation switches
-  the media query but does not recolor the page, so it proves the rules exist, not how they look in
+Before you run `ask:ollama`, run `bun run docs:build resnet`. Run `ask:ollama` at normal niceness,
+because it checks that the child's nice value is exactly 10. It picks an unused port, and `--port`
+overrides it. Never use port 3000. It can run next to an existing Ollama on 11434.
+
+## What each check covers
+
+- `ask:e2e` (`scripts/ask-e2e.ts`) starts `scripts/fake-ollama.ts`, a deterministic `/api/chat`,
+  and `next start`. It then drives Chromium through about 25 scenarios. They cover an answer, show
+  on page, show in transcript, the shortcuts, a declined question, a made-up quote, the model off,
+  a two-page answer, and a table passage. They also run axe in both view modes with forced colors
+  and reduced motion, and check the heading "Show on page" and cancelling a question in flight.
+  The last scenarios check the sidebar accordion: keyboard and mouse, the state kept over a reload,
+  the 320 px sheet, and resizing. Screenshots go to `/tmp/reflow-ask-e2e/<time>`, and `--out`
+  changes the folder. Playwright's forced-colors emulation switches the media query but does not
+  recolor the page. The check proves that the forced-colors rules exist, not how they look in
   Windows High Contrast.
-- `ask:ollama` (`scripts/ask-ollama-real.ts`) runs the supervisor and watchdog against a fake
-  `ollama` on `PATH`, with real signals and sockets: SIGTERM then SIGKILL for a child that ignores
-  SIGTERM, nice 10 and a session of its own, runners that cannot outlive their server, port
-  collisions with and without `/proc` and `/proc/net/tcp6`, a boot failure through `next dev` that
-  returns 503 `model-offline`, and, on a real terminal (a pty running bash), closing the terminal
-  and pressing Ctrl+C while the server's event loop is blocked. It needs
-  `bun run docs:build resnet`, picks an unused port (`--port` overrides it, never 3000), and can run
-  next to an existing Ollama on 11434. Run it at normal niceness: it checks the child's nice value
-  is exactly 10.
-- `ask:eval -- --model` calls the same `ask()` the route calls, so the provider, model and prompt
-  are the server's. With `anthropic` it refuses to run unless you also pass
+- `ask:ollama` (`scripts/ask-ollama-real.ts`) runs the supervisor and the watchdog against a fake
+  `ollama` on `PATH`, with real signals and sockets. It checks SIGTERM then SIGKILL for a child
+  that ignores SIGTERM, nice 10 and a session of its own, and runners that cannot outlive their
+  server. It checks port collisions with and without `/proc` and `/proc/net/tcp6`, and a boot
+  failure through `next dev` that returns 503 `model-offline`. On a real terminal (a pty running
+  bash), it closes the terminal and presses Ctrl+C while the server's event loop is blocked.
+- `ask:eval -- --model` calls the same `ask()` that the route calls, so the provider, the model,
+  and the prompt are the server's. With `anthropic`, it refuses to run unless you also pass
   `--send-to-anthropic`. It is not part of any automated suite.
 
 ## Measured numbers
 
-All measured on 2026-10-23. Model replies vary a little between runs, so one run is a sample.
+The measurements date from 2026-10-23. Model replies vary a little between runs, so one run is a
+sample.
 
-### Retrieval
+### Retrieval finds the passage in the top 8 for 95% of questions
 
-Retrieval is plain BM25 with no embeddings, so it fails when the question and the document use
-different words. The golden set (`web/scripts/ask-golden.ts`, documents in `GOLDEN_SLUGS`) has 112
-questions on 12 documents: 107 with an answer and 5 without. They are in four sets, so a change is
-never judged only on the questions it was tuned on: **tune** (28, the original questions minus a
-held-out third), **hold** (12, every third original question, set aside before any tuning),
-**new** (47, written later from the documents' text) and **confirm** (20, written last).
+The golden set (`web/scripts/ask-golden.ts`, documents in `GOLDEN_SLUGS`) has 112 questions on 12
+documents: 107 with an answer and 5 without. The questions are in four sets, so a change is never
+judged only on the questions it was tuned on:
 
-| | questions | recall@1 | recall@8 |
+- **tune** has 28 questions, the original questions minus a held-out third.
+- **hold** has 12 questions, every third original question, set aside before any tuning.
+- **new** has 47 questions, written later from the documents' text.
+- **confirm** has 20 questions, written last.
+
+| | Questions | recall@1 | recall@8 |
 | --- | --- | --- | --- |
 | tune | 28 | 17 (60.7%) | 27 (96.4%) |
 | hold | 12 | 9 (75.0%) | 12 (100%) |
@@ -221,54 +266,78 @@ held-out third), **hold** (12, every third original question, set aside before a
 
 `bun run ask:eval` fails under 58% at 1 or 90% at 8.
 
-`b` is 0.3, not the textbook 0.75: with 0.75 a one-line fragment that repeats the question's words
-(a list item, a callout, a table cell under a heading) outscored the sentence that answers it, and
-recall@1 was 61 of 107. Tried and not adopted, because none gained on the `new` and `confirm` sets:
-other k1 and b values, other weights for the section trail and lead-in, stopwords for question
-filler, stemming, reading "%" as "percent", reranking the top 30 (bigrams, best window, coverage),
-an answer-type boost, expanding the question with the top hits' headings, and changes to how
-`passages.py` cuts passages.
+### Why retrieval is plain BM25 with b at 0.3
 
-The 5 answerable questions not in the top 8 share no meaningful word with their passage
-("formula" against an equation, "phone number" against "contact SSA at 800-772-1213", "how long
-can a deposition last" against "limited to one day of 7 hours", "become taxable" against "is more
-than $25,000", and "what is verification" defined in one table cell of a document where 388
-passages use the word). Fixing those needs a retriever that knows synonyms; `Corpus.retrieve` is
-the seam for one.
+Retrieval is plain BM25 with no embeddings, so it fails when the question and the document use
+different words.
 
-### Loading a large document
+`b` is 0.3, not the textbook 0.75. With 0.75, a one-line fragment that repeats the question's
+words outscored the sentence that answers it, and recall@1 was 61 of 107. Such a fragment is a
+list item, a callout, or a table cell under a heading.
 
-`maricopa-directory`, the largest sample: 61,626 passages, 10.9 MB of `passages.jsonl`. The index
-builds in about 300 ms and holds 16 to 35 MB of JS heap (the process grew 82 to 139 MB). A question
-takes about 1 ms.
+These changes were tried and dropped, because none gained on the `new` and `confirm` sets:
 
-### The model
+- other k1 and b values
+- other weights for the section trail and the lead-in
+- stopwords for question filler
+- stemming
+- reading "%" as "percent"
+- reranking the top 30 by bigrams, best window, or coverage
+- an answer-type boost
+- expanding the question with the top hits' headings
+- changes to how `passages.py` cuts passages
 
-45 questions (40 answerable) through the real server path on a local Ollama. *Validated*: the
-quote was found in the document. *Right*: a cited passage holds the expected text. *Mis-cited*: a
-validated answer citing a different passage than the golden one, often still a fair answer.
-*Unverified*: the model claimed an answer but the quote or a number did not check out, so the
-reader saw "no answer". Retrieval put the expected passage in the top 8 for 35 of the 40.
+The 5 answerable questions not in the top 8 share no meaningful word with their passage:
 
-| model | found | validated | right | mis-cited | unverified | declined | refused of 5 unanswerable | median per question |
+- "formula" against an equation
+- "phone number" against "contact SSA at 800-772-1213"
+- "how long can a deposition last" against "limited to one day of 7 hours"
+- "become taxable" against "is more than $25,000"
+- "what is verification", defined in one table cell of a document where 388 passages use the word
+
+Fixing those needs a retriever that knows synonyms. Such a retriever would replace
+`Corpus.retrieve`.
+
+### The largest document loads in about 300 ms
+
+`maricopa-directory` is the largest sample, with 61,626 passages and 10.9 MB of `passages.jsonl`.
+The index builds in about 300 ms and holds 16 to 35 MB of JS heap. The process's memory grew by 82
+to 139 MB. A question takes about 1 ms.
+
+### The default model validated 38 of 40 answers
+
+45 questions went through the real server path on a local Ollama, and 40 of them had an answer.
+Retrieval put the expected passage in the top 8 for 35 of the 40. The table's columns mean the
+following:
+
+- **Validated** means that the server found the quote in the document.
+- **Right** means that a cited passage holds the expected text.
+- **Mis-cited** means a validated answer that cites a different passage than the golden one. Such
+  an answer is often still fair.
+- **Unverified** means that the model claimed an answer but the quote or a number did not check
+  out, so the reader saw "no answer".
+
+| Model | Found | Validated | Right | Mis-cited | Unverified | Declined | Refused of 5 unanswerable | Median per question |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `gemma4:e4b` (default) | 40 | 38 | 32 | 6 | 2 | 0 | 5 | 0.8 s |
 | `gemma4:12b` | 38 | 38 | 34 | 4 | 0 | 2 | 5 | 1.5 s |
 | `ornith-1.5:9b` | 37 | 34 | 30 | 4 | 3 | 2 | 5 | 2.0 s |
 
-No model invented an answer to an unanswerable question. The first question of a run is slow (up
-to 40 s while the model loads); after that a question takes a second or two.
+No model invented an answer to an unanswerable question. The first question of a run is slow, up
+to 40 s while the model loads. After that, a question takes a second or two.
 
-`gemma4:e4b` stays the default: it validates as many answers as `gemma4:12b`, at half the median
-time and about 4 GB less video memory (5.7 GB against 9.9 GB, see `docs/assist.md`). If wrong
-places matter more than speed, try `gemma4:12b`. `qwen3-vl:8b` is not usable here: it reasons at
-length before replying, so 7 of its first 18 questions failed and the median was 35 s.
-
-On all 107 answerable questions with the current retrieval, `gemma4:e4b` found 104, validated 99,
-was right on 93 (87%), mis-cited 6, was unverified on 5 and declined 3, and refused all 5
+On all 107 answerable questions with the current retrieval, `gemma4:e4b` found 104 and validated
+99. It was right on 93 (87%), mis-cited 6, was unverified on 5, and declined 3. It refused all 5
 unanswerable questions.
 
-### First-load cost
+### Why `gemma4:e4b` is the default
 
-Ask adds 6.1 KB gzip to the first load of `/view/resnet` (`bun run a11y`), 3.3 KB of it the lazy
-Ask chunk, which loads after hydration.
+`gemma4:e4b` validates as many answers as `gemma4:12b` at half the median time. It also uses about
+4 GB less video memory, 5.7 GB against 9.9 GB (see `docs/assist.md`). If wrong places matter more
+than speed, try `gemma4:12b`. `qwen3-vl:8b` does not work for Ask. It reasons at length before it
+replies, so 7 of its first 18 questions failed, and its median was 35 s.
+
+### Ask adds 6.1 KB to the first load
+
+Ask adds 6.1 KB gzip to the first load of `/view/resnet`, measured with `bun run a11y`. The lazy
+Ask chunk is 3.3 KB of that, and it loads after hydration.
