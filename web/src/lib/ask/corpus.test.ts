@@ -252,6 +252,24 @@ describe("retrieve", () => {
   });
 });
 
+describe("heading passages (Carmel shape)", () => {
+  const carmel = parseCorpus("carmel", readFileSync(join(FIXTURES, "heading-passages.jsonl"), "utf8"));
+  const question = "What is the total revenue and financing for FY 2024-25?";
+
+  test("parseCorpus accepts kind h and keeps its own box", () => {
+    const heading = carmel.retrieve(question, 8).find((h) => h.passage.kind === "h")?.passage;
+    expect(heading?.id).toBe("8:95f0f97b9c2b");
+    expect(heading?.text).toBe("FY 2024-25 revenue and financing $18.6 million");
+    expect(heading?.trail).toBe("Budget-in-Brief");
+    expect(heading?.bbox).toEqual([72, 440, 420, 458]);
+  });
+
+  test("the heading is among the top 3 hits for the question", () => {
+    const top = carmel.retrieve(question, 3).map((h) => h.passage.id);
+    expect(top).toContain("8:95f0f97b9c2b");
+  });
+});
+
 describe("evidence", () => {
   const passage = corpus.retrieve("Table architectures conv1", 1)[0].passage;
   test("builds the region from the header page size and the section from the trail", () => {
