@@ -1,7 +1,7 @@
-# reflow — Product Spec (draft v0.2)
+# reflow — Product Spec (draft)
 
-> v0.2 change: the primary output is now an **accessible HTML version** of each PDF
-> (DocAccess-style). Tagged PDF/UA export moves to a later phase.
+The primary output is an **accessible HTML version** of each PDF. Tagged PDF/UA export is a
+later phase.
 
 ## 1. Problem
 
@@ -123,7 +123,8 @@ output.publish                    every derived file
    facts: the engine's prior plus each fact's weight, against a threshold per role. Every fact
    with a severity, and every node below its role's threshold, becomes a review item.
 8. **Publish** (`output.publish`). Writes `document.json`, `review.json`, the per-page layout
-   sidecars, the heuristic engine's per-page trace, the page images, and the site
+   sidecars, the heuristic engine's per-page trace, `passages.jsonl` (the passages the web
+   app's "Ask a question" searches), the page images, and the site
    (`index.html`, `chunks/`, `toc.json`, `manifest.json`, `assets/`, see §6) into the staging
    folder. `output.staged` then swaps the staging folder in for the output directory.
 
@@ -156,6 +157,12 @@ or `hybrid`, or with `--alt-text local`, it converts one document at a time.
   decisions for figures.
 
 ## 4. Phases
+
+Status: Phase 0 is built. Phase 1 has `reflow audit` (text or JSON); the Markdown/HTML reports
+and veraPDF are not built. Phase 2 is built except axe-core inside the pipeline (it runs on the
+web viewer instead). Phase 3 has OCR, local alt text, the opt-in assist, and confidence scoring,
+but no saved overrides. The web app has a review list, an inspector, and conversion jobs, but
+no service, editing, or upload (Phase 4). Phase 5 is not started.
 
 ### Phase 0: Ingest & inspect
 - Loader, page classification, document model, `reflow inspect file.pdf` → JSON.
@@ -258,7 +265,8 @@ decisions, and output stay separate and testable. `document.json` is the seriali
   ```
   The output folder also keeps working files that are not for the reader: `working.pdf`
   (qpdf's linearized copy), `document.json`, `layout/` and `trace/` (per-page records), and
-  the alt-text and assist caches that the next run reuses.
+  the alt-text and assist caches that the next run reuses, and `passages.jsonl`, which the web
+  app's "Ask a question" searches.
 - **Loading:** first chunk inlined for fast first paint. Next chunks prefetched when
   the reader nears the end of the current one (IntersectionObserver sentinel). Jumping
   through the TOC or search loads the target chunk directly. Chunks stay in the DOM once loaded.
@@ -359,9 +367,12 @@ src/reflow/
     docling_layout.py hybrid.py   # the Docling and hybrid engines
     evidence.py order_evidence.py title.py prefetch.py   # the evidence pass
     structure.py      # the structure pass: row headers, notes, sections, labels, ids
+    row_headers.py notes.py sections.py page_numbers.py   # its steps
+    table_evidence.py text_evidence.py text_quality.py    # checks that become facts
     scan_rules.py scan_fields.py   # fields on scanned forms
     structure_assist.py label_assist.py assist.py   # the opt-in assist passes
     enrich.py         # figure crops and alt text (local vision model, or none)
+    page_integrity.py # pages whose ink has no text in the transcript
     confidence.py review.py   # scoring from facts, the review queue
   checks/
     source.py         # Phase 1 PDF checks (SRC-*)
@@ -370,10 +381,12 @@ src/reflow/
     html.py           # Node tree → chunked semantic HTML (Jinja2)
     pages.py          # page → WebP (pypdfium2) at each srcset width, figure crops
     language.py sidecars.py
+    passages.py       # passages.jsonl, for "Ask a question" in the web app
     templates/        # index.html (shell), chunk.html (standalone chunk page)
   viewer/             # small vanilla JS + CSS (no framework); chunk loader, contents
 tests/                # unit tests; pages/ holds the page checks on the sample PDFs
 web/                  # Next.js app (bun): document pages, viewer, inspector, review list,
+                      # "Ask a question" (docs/ask.md), conversion jobs (docs/builds.md),
                       # a11y check (scripts/a11y-check.ts)
 ```
 
@@ -394,6 +407,7 @@ export (`export/pdfua.py`, Phase 5).
 | AI enrichment | alt text: Qwen3-VL-8B on the machine (transformers); assist passes: **Ollama** (`gemma4:e4b`) by default, or the Anthropic API with the user's own key | optional and off by default; the default runs fully offline |
 | HTML templating | **Jinja2** | |
 | Search | **Pagefind** (not built yet) | static index, CDN-friendly |
+| Questions in the web app | BM25 over `passages.jsonl`; **Ollama** (`gemma4:e4b`) by default, or the Anthropic API with the user's own key | the quote is checked against the document before it is shown (`docs/ask.md`) |
 | Viewer | vanilla JS + CSS, no framework, in every output; the Next.js app in `web/` | small, fast, easy to audit for a11y |
 | "View original" | page WebP images; optional **PDF.js** | range requests, `disableAutoFetch` |
 | Validation | **axe-core** via **Playwright** (`bun run a11y`); veraPDF (Phase 1/5, not used yet) | |
@@ -426,7 +440,8 @@ export (`export/pdfua.py`, Phase 5).
 
 This is a **proof of concept**. Defaults until we decide otherwise:
 - Local CLI only (`reflow convert file.pdf -o out/`) plus a static viewer opened from disk/`python -m http.server`.
-- Born-digital PDFs first; OCR and AI enrichment are stretch goals.
+- Born-digital PDFs first. OCR (OCRmyPDF, used by default when installed), local alt text,
+  and the opt-in assist are built as well.
 - No review editing, service, auth, or storage. Review items are listed in `review.json` and on the web app's Review page.
 - WCAG 2.1 AA as the target; legal positioning is deferred.
 - Success = a 1,000-page PDF converts to HTML that passes axe-core and meets the §6 budgets.
@@ -442,12 +457,3 @@ This is a **proof of concept**. Defaults until we decide otherwise:
    (as DocAccess does)?
 5. **Legal:** confirm the positioning of HTML alternates vs. remediated PDFs for target customers.
 6. **Standard target:** WCAG 2.1 AA now; WCAG 2.2 AA too?
-
-## 13. First milestone
-
-1. `uv add pikepdf pdfplumber pypdfium2 typer rich jinja2`
-2. `model.py`, `ingest/`, `reflow inspect`.
-3. Heuristic layout for simple born-digital docs → `render/html.py` → chunked output + page images.
-4. Minimal viewer: shell, TOC, chunk loader, `content-visibility`, page markers.
-5. Playwright + axe-core check on the output; generate a 1,000-page synthetic fixture
-   and measure against §6 budgets.
