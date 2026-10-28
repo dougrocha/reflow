@@ -358,6 +358,49 @@ def address_lines(block: Block) -> list[str] | None:
     return lines if len(lines) >= 2 else None
 
 
+MIN_SET_LINES = 3  # lines that make a block set line by line (see set_lines)
+SET_LINE_ROOM = 2.0  # ems a line leaves free beyond the next line's first word
+LEADER_DOTS = re.compile(r"(?:\.\s?){4,}")
+SET_LINE_WORDS = 12  # an entry is a short line; a sentence-long line is wrapped prose
+# A line that ends on one of these runs on into the next ("… July 1, 2026 and" / "May 31 …").
+RUN_ON_END = frozenset("a an and are as at by for from has have in is of on or our that the "
+                       "to was were will with your".split())
+
+
+def set_lines(block: Block) -> list[str] | None:
+    """The lines of a block whose author broke every line: a list of names with no markers
+    ("ACTEMRA® (tocilizumab) IV & SQ" / "AMJEVITA™ (adalimumab-atto) SQ" …). Wrapped text
+    breaks a line because the next word does not fit; here the first word of each line would
+    have fit on the line above with room to spare, inside the block's own width. Each line
+    starts on the first one's left edge, right under the one before, and holds words: a
+    block of table fragments (figures, dot leaders, cells side by side) is not a list.
+    None for anything else."""
+    lines = block.lines
+    if len(lines) < MIN_SET_LINES:
+        return None
+    width = block.bbox[2] - block.bbox[0]
+    widest = max(lines, key=lambda l: l.x1 - l.x0)
+    for line in lines:
+        text = line.text.strip()
+        if (abs(line.x0 - lines[0].x0) > 0.5 * line.size or not any(ch.isalpha() for ch in text)
+                or LEADER_DOTS.search(text) or len(text.split()) > SET_LINE_WORDS):
+            return None
+    for prev, line in zip(lines, lines[1:]):
+        text, nxt = prev.text.strip(), line.text.split()
+        if (not text or not nxt or text.endswith(("-", SOFT_HYPHEN)) or nxt[0][:1].islower()
+                or text.split()[-1].casefold() in RUN_ON_END):
+            return None  # a word broken over the line, or a phrase that runs on
+        if not 0 < line.top - prev.top <= 2 * prev.height:
+            return None  # not the next line down
+        if prev is widest:
+            continue  # it sets the width, so nothing fits after it: its break tells nothing
+        per_char = (prev.x1 - prev.x0) / len(text)
+        need = per_char * (1 + len(nxt[0])) + SET_LINE_ROOM * prev.size
+        if (prev.x1 - prev.x0) + need > width:
+            return None  # the next word would (nearly) fit: the line wrapped
+    return [l.text.strip() for l in lines]
+
+
 def at_text_x(x: float, text_x: float, size: float) -> bool:
     """Whether x sits at a list item's text x (see ALIGN_TOL)."""
     return abs(x - text_x) <= ALIGN_TOL * size
