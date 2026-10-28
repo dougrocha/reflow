@@ -116,7 +116,18 @@ DOCUMENTS = {
     "arxiv": "samples/arxiv.pdf",
     # Not on the site (web/src/docs.ts): kept as page checks only.
     "bluejourney-directory": "samples/azblue/ma-provider-directory-bluejourney-sp.pdf",
+    # samples/docaccess (gitignored): the DocAccess comparison, docs/research/docaccess-comparison.md.
+    "docaccess-chem-math": "samples/docaccess/01-chem-math.pdf",
+    "docaccess-permit": "samples/docaccess/02-building-permit-applications.pdf",
     "docaccess-assessment-appeal": "samples/docaccess/03-assessment-appeal-application.pdf",
+    "docaccess-calendar": "samples/docaccess/04-school-district-calendar.pdf",
+    "docaccess-legislation": "samples/docaccess/05-legislation-tracked-changes.pdf",
+    "docaccess-rfp": "samples/docaccess/06-complex-rfp-diagrams.pdf",
+    "docaccess-audit": "samples/docaccess/07-financial-audit-comprehensive.pdf",
+    "docaccess-brochure": "samples/docaccess/08-multi-column-brochure.pdf",
+    "docaccess-budget": "samples/docaccess/09-scanned-budget-handwriting.pdf",
+    "docaccess-directory": "samples/docaccess/10-directory-providers.pdf",
+    "docaccess-carmel": "samples/docaccess/11-timelines-difficult-graphics.pdf",
     "practitioner-data-form": "samples/azblue/practitioner-data-form.pdf",
     "provider-guide-05-admin": "samples/azblue/provider-guide-05-admin.pdf",
     # More of samples/azblue/site (gitignored, like the three az-* forms above).

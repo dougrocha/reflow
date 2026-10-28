@@ -1,0 +1,8 @@
+{
+  "doc": "docaccess-legislation",
+  "page": 1,
+  "description": "Legislation with tracked changes page 1: the report title survives conversion.",
+  "assertions": [
+    {"contains": ["CONFERENCE COMMITTEE REPORT"]}
+  ]
+}
