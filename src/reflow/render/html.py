@@ -26,7 +26,7 @@ from jinja2 import Environment, PackageLoader, select_autoescape
 from markupsafe import Markup, escape
 
 from reflow.analyze.sections import heading_of
-from reflow.model import Document, Node, Role
+from reflow.model import Document, Mark, Node, Role, Span
 from reflow.render.language import (
     block_language,
     document_language,
@@ -121,66 +121,45 @@ def anchor(node: Node) -> str:
     return "n" + re.sub(r"[^0-9a-zA-Z_-]", "-", node.id)
 
 
-def linkify(text: str) -> str:
-    """Convert URLs, emails, and phone numbers in text to HTML links, escaping the rest."""
-    if not text:
-        return escape(text)
+# Patterns for what linkify turns into a link. URLs: http(s):// or www., up to whitespace or a
+# closing paren (trailing punctuation is cut off the link). Emails. US phone numbers, formatted
+# only, so plain 10-digit figures (budget amounts, IDs) stay text: (480) 827-5780,
+# 480-827-5780, 1-800-555-1212. Groups of the phone pattern are 4/5 = area (with or without
+# parentheses), 6 = exchange, 7 = subscriber.
+_URL = r'https?://[^\s)]+|www\.[^\s)]*[^\s).,;:?!]'
+_EMAIL = r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}'
+_PHONE = (r'(?<![\d-])(?:\+?1[-.\s])?(?:\(([0-9]{3})\)\s?|([0-9]{3})[-.])'
+          r'([0-9]{3})[-.]([0-9]{4})(?![\d-])')
+_AUTO_LINK = re.compile(f'({_URL})|({_EMAIL})|({_PHONE})')
 
-    # Process each match: URLs, emails, phone numbers
-    result = []
-    last_end = 0
 
-    # Pattern for URLs: http(s):// or www.
-    # Match: http(s)://anything that's not whitespace or closing paren
-    # Or: www.anything that's not whitespace
-    url_pattern = r'https?://[^\s)]+|www\.[^\s)]*[^\s).,;:?!]'
-
-    # Pattern for emails
-    email_pattern = r'[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}'
-
-    # Pattern for US phone numbers: (480) 827-5780, 480-827-5780, 1-800-555-1212
-    # Formatted numbers only, so plain 10-digit figures (budget amounts, IDs) stay text.
-    phone_pattern = r'(?<![\d-])(?:\+?1[-.\s])?(?:\(([0-9]{3})\)\s?|([0-9]{3})[-.])([0-9]{3})[-.]([0-9]{4})(?![\d-])'
-
-    # Combine patterns
-    combined_pattern = f'({url_pattern})|({email_pattern})|({phone_pattern})'
-
-    for match in re.finditer(combined_pattern, text):
-        # Add text before match
-        result.append(escape(text[last_end:match.start()]))
-
-        url_match = match.group(1)
-        email_match = match.group(2)
-        phone_match = match.group(3)
-
-        if url_match:
-            # Strip trailing punctuation (but be careful with URLs that might have it)
-            url = url_match
+def auto_links(text: str) -> list[tuple[int, int, str]]:
+    """The URLs, emails and phone numbers in `text` as (start, end, href): the range the link
+    covers, without the punctuation that ends a sentence after a URL."""
+    found = []
+    for match in _AUTO_LINK.finditer(text):
+        if match.group(1):
+            url = match.group(1)
             while url and url[-1] in '.,;:)?!':
                 url = url[:-1]
-            trailing = url_match[len(url):]
-            # Ensure http(s):// prefix for href
             href = url if url.startswith('http') else f'https://{url}'
-            result.append(f'<a href="{escape(href)}">{escape(url)}</a>{escape(trailing)}')
-            last_end = match.start() + len(url_match)
-        elif email_match:
-            result.append(f'<a href="mailto:{escape(email_match)}">{escape(email_match)}</a>')
-            last_end = match.end()
-        elif phone_match:
-            # Extract phone number without formatting for tel: link
-            # Groups are: 4/5=area (with or without parentheses), 6=exchange, 7=subscriber
-            area = match.group(4) or match.group(5)
-            exchange = match.group(6)
-            subscriber = match.group(7)
-            tel_number = f'+1{area}{exchange}{subscriber}'
-            result.append(f'<a href="tel:{escape(tel_number)}">{escape(phone_match)}</a>')
-            last_end = match.end()
+            found.append((match.start(), match.start() + len(url), href))
+        elif match.group(2):
+            found.append((match.start(), match.end(), f'mailto:{match.group(2)}'))
+        else:
+            tel = f'+1{match.group(4) or match.group(5)}{match.group(6)}{match.group(7)}'
+            found.append((match.start(), match.end(), f'tel:{tel}'))
+    return found
 
-    # Add remaining text
-    result.append(escape(text[last_end:]))
 
-    html_text = ''.join(result)
-    return Markup(html_text)
+def linkify(text: str) -> str:
+    """Convert URLs, emails, and phone numbers in text to HTML links, escaping the rest."""
+    out, at = [], 0
+    for start, end, href in auto_links(text):
+        out.append(f'{escape(text[at:start])}<a href="{escape(href)}">{escape(text[start:end])}</a>')
+        at = end
+    out.append(str(escape(text[at:])))
+    return Markup("".join(out))
 
 
 SAFE_LINK = re.compile(r"^(https?://|mailto:|tel:|ftp://|#)", re.I)
@@ -200,31 +179,64 @@ def ref_id(note: str, count: str | int = "") -> str:
     return f"r-{note}" + (f"-{count}" if count and str(count) != "1" else "")
 
 
-def _anchor(text: str, span: Span, page: int | None) -> str:
-    label = escape(text)
+def _anchor_tags(span: Span, page: int | None) -> tuple[str, str]:
+    """The opening and closing tags of a span's anchor; none for a link target a page may not
+    link to (its text stays plain)."""
     if span.kind == "noteref":
         # The note is on the same page; a bare "#n-<id>" would resolve against the chunk's
         # <base href="../">, so it goes through the page placeholder like a page link.
         note, _, count = span.target.partition("#")
         frag = f"n-{note}"
         href = f"\x00p{page}:{frag}\x00" if page is not None else f"#{frag}"
-        return (f'<a role="doc-noteref" href="{escape(href)}" id="{escape(ref_id(note, count))}">'
-                f'{label}</a>')
+        return (f'<a role="doc-noteref" href="{escape(href)}" id="{escape(ref_id(note, count))}">',
+                "</a>")
     href = _href(span.target)
     if href is None:
-        return str(label)
+        return "", ""
     rel = ' rel="noopener"' if re.match(r"https?://", href, re.I) else ""
-    return f'<a href="{escape(href)}"{rel}>{label}</a>'
+    return f'<a href="{escape(href)}"{rel}>', "</a>"
 
 
-def _inline_range(text: str, spans: list[Span], lo: int, hi: int, page: int | None,
-                  auto: bool) -> Markup:
-    """text[lo:hi] with each span (an offset range over the whole text) wrapped in place; the
-    stretches between spans are escaped and, when `auto`, scanned for URLs, emails and phones
-    (linkify). Spans that overlap an earlier one, or fall outside the text, are ignored."""
-    out: list[str] = []
-    at = lo
-    last = 0
+_DOUBT = "OCR is unsure of this word"
+# Nesting by rank, outermost first: an anchor (a link or note reference), then an insertion or
+# deletion, then strong, em and an OCR doubt.
+_MARK_RANK = {"ins": 1, "del": 1, "strong": 2, "em": 3, "doubt": 4}
+_UNREAD = ('<del class="unread-word" data-generated><span role="img" '
+           'aria-label="struck word, unreadable"></span></del>')
+
+
+def _mark_tags(mark: Mark) -> tuple[str, str]:
+    if mark.kind == "doubt":
+        if mark.alt:
+            alt = escape(mark.alt)
+            return (f'<span class="ocr-doubt" data-alt="{alt}" '
+                    f'title="{_DOUBT}. The document suggests: {alt}">'), "</span>"
+        return f'<span class="ocr-doubt" title="{_DOUBT}">', "</span>"
+    return f"<{mark.kind}>", f"</{mark.kind}>"
+
+
+@dataclass
+class _Element:
+    """One element over text[start:end]: what the emitter opens and closes."""
+    start: int
+    end: int
+    rank: int
+    open: str
+    close: str
+
+
+def _emit(text: str, spans: list[Span], marks: list[Mark], lo: int, hi: int, page: int | None,
+          auto: bool) -> Markup:
+    """text[lo:hi] as HTML: spans (an offset range over the whole text) as anchors, marks as
+    their elements, and, when `auto`, the URLs, emails and phones of the stretches no span
+    covers as links. The elements nest by rank, outermost first (anchor, ins/del, strong, em,
+    doubt); where a higher-ranked element starts or ends inside a lower-ranked one, the lower
+    is closed and re-opened, so the HTML is always well nested. An anchor is outermost, so it
+    is never split. Spans that overlap an earlier one or fall outside the text are ignored, and
+    so is a mark whose text is no longer what the node has at its range."""
+    elements: list[_Element] = []
+    free: list[tuple[int, int]] = []        # the stretches of [lo, hi) that no span covers
+    last, at = 0, lo
     for span in sorted(spans, key=lambda sp: (sp.start, sp.end)):
         if span.start < last or span.end > len(text):
             continue
@@ -232,20 +244,56 @@ def _inline_range(text: str, spans: list[Span], lo: int, hi: int, page: int | No
         start, end = max(span.start, lo), min(span.end, hi)
         if end <= start:
             continue
-        gap = text[at:start]
-        out.append(str(linkify(gap)) if auto else str(escape(gap)))
-        out.append(_anchor(text[start:end], span, page))
+        free.append((at, start))
+        elements.append(_Element(start, end, 0, *_anchor_tags(span, page)))
         at = end
-    gap = text[at:hi]
-    out.append(str(linkify(gap)) if auto else str(escape(gap)))
+    free.append((at, hi))
+    if auto:
+        for start, end in free:
+            for a, b, href in auto_links(text[start:end]):
+                elements.append(_Element(start + a, start + b, 0, f'<a href="{escape(href)}">', "</a>"))
+    points: dict[int, int] = {}
+    for mark in marks:
+        if mark.end > len(text) or text[mark.start:mark.end] != mark.text:
+            continue                         # stale: the text moved on without it
+        if mark.kind == "del-unread":
+            if lo <= mark.start <= hi:
+                points[mark.start] = points.get(mark.start, 0) + 1
+            continue
+        start, end = max(mark.start, lo), min(mark.end, hi)
+        if start < end:
+            elements.append(_Element(start, end, _MARK_RANK[mark.kind], *_mark_tags(mark)))
+    elements.sort(key=lambda e: (e.rank, e.start, -e.end))
+    cuts = sorted({lo, hi, *points, *(p for e in elements for p in (e.start, e.end))})
+    out: list[str] = []
+    stack: list[_Element] = []
+
+    def settle(want: list[_Element]) -> None:
+        """Close the open elements down to the ones `want` shares with them, then open the rest."""
+        keep = 0
+        while keep < min(len(stack), len(want)) and stack[keep] is want[keep]:
+            keep += 1
+        out.extend(e.close for e in reversed(stack[keep:]))
+        out.extend(e.open for e in want[keep:])
+        stack[:] = want
+
+    for here, there in zip(cuts, [*cuts[1:], None]):
+        if here in points:
+            settle([e for e in elements if e.start < here < e.end])
+            out.append(_UNREAD * points[here])
+        if there is not None:
+            settle([e for e in elements if e.start <= here and there <= e.end])
+            out.append(str(escape(text[here:there])))
+    settle([])
     return Markup("".join(out))
 
 
 def inline(node: Node, *, auto: bool = True) -> Markup:
-    """The node's text as HTML: its spans (links, note references) in place, and linkify over
-    the stretches they do not cover. `auto=False` leaves the rest as plain escaped text."""
+    """The node's text as HTML: its spans (links, note references) and marks (strong, em, OCR
+    marks) in place, and links for the URLs, emails and phones they do not cover. `auto=False`
+    leaves the rest as plain escaped text."""
     text = node.text or ""
-    return _inline_range(text, node.spans, 0, len(text), node.page, auto)
+    return _emit(text, node.spans, node.marks, 0, len(text), node.page, auto)
 
 
 def status(node: Node) -> str:
@@ -329,9 +377,9 @@ class NodeRenderer:
 
     def _render(self, node: Node) -> str:
         role = node.role
-        text = escape(node.text or "")
         if role in HEADINGS:
-            text = inline(node, auto=False) if node.spans else self._heading_text(node.text or "")
+            text = (inline(node, auto=False) if node.spans or node.marks
+                    else self._heading_text(node.text or ""))
             if role == Role.H1:
                 return (f'<p class="title"{self._lang_dir(node.text or "")} '
                         f'data-node="{escape(node.id)}">{text}</p>')
@@ -362,7 +410,7 @@ class NodeRenderer:
                     f'data-node="{escape(node.id)}">{text}</p>')
         if node.attrs.get("context"):
             return (f'<p class="continued"{self._lang_dir(node.text or "")} '
-                    f'data-node="{escape(node.id)}">{text}</p>')
+                    f'data-node="{escape(node.id)}">{inline(node, auto=False)}</p>')
         # Linkify paragraphs but not headings
         lines = node.attrs.get("lines")
         text = self._lines(node, lines) if lines else inline(node)
@@ -372,12 +420,16 @@ class NodeRenderer:
 
     def _lines(self, node: Node, lines: list[str]) -> Markup:
         """A paragraph set line by line (an address): `node.text` is the lines joined by one
-        space, so each line takes the spans that fall in its range."""
+        space, so each line takes the spans and marks that fall in its range. When the text
+        was edited since and no longer matches the lines, the paragraph is set as one line,
+        so a span or mark is not dropped (a missing line break is cosmetic)."""
         text, at, parts = node.text or "", 0, []
-        if not node.spans or text != " ".join(lines):
+        if not (node.spans or node.marks):
             return Markup("<br>").join(linkify(l) for l in lines)
+        if text != " ".join(lines):
+            return inline(node)
         for line in lines:
-            parts.append(_inline_range(text, node.spans, at, at + len(line), node.page, True))
+            parts.append(_emit(text, node.spans, node.marks, at, at + len(line), node.page, True))
             at += len(line) + 1
         return Markup("<br>").join(parts)
 
@@ -614,7 +666,7 @@ class NodeRenderer:
             described = f' aria-describedby="{anchor(node)}-cap"' if caption else ""
             img = (f'<img src="figures/{name}{self.version_query}" alt="{escape(alt)}" width="{w}" height="{h}"'
                    f'{described} loading="lazy" decoding="async">')
-        cap = (f'<figcaption id="{anchor(node)}-cap">{escape(caption.text or "")}</figcaption>'
+        cap = (f'<figcaption id="{anchor(node)}-cap">{inline(caption)}</figcaption>'
                if caption else "")
         desc = node.attrs.get("description")
         details = (f"<details><summary>Image description</summary><p>{escape(desc)}</p></details>"

@@ -57,11 +57,7 @@ def merge_list_markers(lines: list[Line]) -> list[Line]:
                        key=lambda m: m.x0, default=None)
             if mate is not None:
                 used.add(id(mate))
-                line = Line(line.page, (line.x0, min(line.top, mate.top), mate.x1,
-                                        max(line.bottom, mate.bottom)),
-                            f"{line.text.strip()} {mate.text}", mate.size, mate.bold,
-                            mate.italic, mate.font, line.unicode_errors + mate.unicode_errors,
-                            ocr=line.ocr or mate.ocr)
+                line = line.cut(0, len(line.text), strip=True).joined(mate)
         out.append(line)
     return out
 
@@ -401,7 +397,7 @@ def group_lists(nodes: list[Node]) -> list[Node]:
                             confidence=node.confidence, source=node.source,
                             attrs={**node.attrs, "marker": chain[1]})
                 node.attrs = {**node.attrs, "marker": m.inner.text, "x": x + (NEST_INDENT + 0.01) * size}
-                node.text = node.text[chain.end():]
+                node.set_text(node.text[chain.end():])
                 scope = (m.inner, x, size)
                 ordered = True
                 _add_item(out, head, ordered, contents)
@@ -410,7 +406,7 @@ def group_lists(nodes: list[Node]) -> list[Node]:
             else:
                 scope = _shift_into_chain(node, scope)
                 node.attrs["marker"] = marker[1]
-                node.text = node.text[marker.end():]
+                node.set_text(node.text[marker.end():])
                 ordered = marker[1] not in BULLETS
         _add_item(out, node, ordered, contents)
     for lst in out:

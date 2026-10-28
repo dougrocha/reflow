@@ -7,7 +7,6 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Iterable, Sequence
-from dataclasses import replace
 
 from reflow.analyze import geometry
 from reflow.analyze.blocks import Block, ends_hyphenated
@@ -597,7 +596,8 @@ def join_wrapped_headings(blocks: list[Block], body: float,
         if (kind := _wrap_kind(top, nxt, body, blocks, ruled, indexy)) is not None:
             lines = nxt.lines
             if kind == "title":  # the stray dash is in the text layer only, not on the page
-                lines = [replace(lines[0], text=TITLE_DASH.sub("", lines[0].text, count=1))] + lines[1:]
+                dash = TITLE_DASH.match(lines[0].text)
+                lines = [lines[0].cut(dash.end(), len(lines[0].text)) if dash else lines[0]] + lines[1:]
             blocks[i:i + 2] = [Block(top.lines + lines, why=top.why, entry=kind == "index")]
             continue  # the joined block may take another line
         i += 1

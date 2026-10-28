@@ -71,6 +71,12 @@
       ]
     },
     {
+      "emphasis": {
+        "text": "Do not attach hearing evidence to this application.",
+        "kind": "strong"
+      }
+    },
+    {
       "no_text": [
         "PROPERTY TYPE P SINGLE-FAMILY"
       ]

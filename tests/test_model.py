@@ -1,4 +1,9 @@
-from reflow.model import Document, Node, PageInfo, PageKind, Role, Source, make_id
+import json
+
+import pytest
+
+from reflow.model import (Document, Mark, Node, PageInfo, PageKind, Role, Source, Span,
+                          join_inline, make_id)
 
 
 def test_id_is_stable_across_float_noise():
@@ -49,3 +54,108 @@ def test_ensure_unique_ids():
     doc.ensure_unique_ids()
     ids = [n.id for n in doc.root.walk()]
     assert len(ids) == len(set(ids))
+
+
+# --- inline marks ---------------------------------------------------------------------------
+
+def _mark(text: str, word: str, kind: str, **kw) -> Mark:
+    at = text.index(word)
+    return Mark(at, at + len(word), kind, word, **kw)
+
+
+def test_marks_round_trip_with_and_without():
+    plain = Node(Role.P, page=1, text="abc")
+    assert "marks" not in plain.to_dict()
+    text = "Do not attach it"
+    node = Node(Role.P, page=1, text=text, marks=[
+        _mark(text, "not", "strong"), _mark(text, "attach", "doubt", alt="attack")])
+    d = node.to_dict()
+    assert d["marks"] == [[3, 6, "strong", "not"], [7, 13, "doubt", "attach", "attack"]]
+    assert Node.from_dict(json.loads(json.dumps(d))).marks == node.marks
+
+
+def test_old_json_without_marks_loads():
+    node = Node.from_dict({"id": "1:a", "role": "p", "text": "hi"})
+    assert node.marks == []
+
+
+@pytest.mark.parametrize("args", [
+    (0, 3, "bold", "abc"),            # unknown kind
+    (2, 2, "strong", ""),             # empty range
+    (3, 2, "em", ""),                 # reversed
+    (-1, 2, "em", "abc"),             # negative start
+    (0, 3, "del-unread", "abc"),      # a point has no range
+    (2, 2, "del-unread", "x"),        # a point has no text
+    (0, 3, "strong", "ab"),           # text of the wrong length
+])
+def test_invalid_mark_raises(args):
+    with pytest.raises(ValueError):
+        Mark(*args)
+
+
+def test_alt_belongs_to_doubt_only():
+    with pytest.raises(ValueError):
+        Mark(0, 3, "strong", "abc", alt="x")
+    assert Mark(0, 3, "doubt", "abc", alt="abd").alt == "abd"
+    assert Mark(1, 1, "del-unread", "").end == 1
+
+
+def test_set_text_shifts_a_mark_after_a_cut():
+    text = "....... See the Note here"
+    node = Node(Role.P, page=1, text=text, marks=[_mark(text, "Note", "strong")],
+                spans=[Span(text.index("here"), len(text), "link", "https://x.test")])
+    node.set_text("See the Note here")
+    assert node.marks == [Mark(8, 12, "strong", "Note")]
+    assert node.spans == [Span(13, 17, "link", "https://x.test")]
+    assert node.facts == []
+
+
+def test_set_text_keeps_a_doubt_over_an_edited_word():
+    text = "the cat sat"
+    node = Node(Role.P, page=1, text=text, marks=[_mark(text, "cat", "doubt", alt="cut")])
+    node.set_text("the cut sat")
+    assert node.marks == [Mark(4, 7, "doubt", "cut")]    # alt equals the new text: cleared
+    node.set_text("the cart sat")
+    assert node.marks == [Mark(4, 8, "doubt", "cart")]
+    assert node.facts == []
+
+
+def test_set_text_reports_a_lost_semantic_mark_only():
+    text = "keep struck words"
+    node = Node(Role.P, page=1, text=text,
+                marks=[_mark(text, "struck", "del"), _mark(text, "words", "strong")])
+    node.set_text("keep ")
+    assert node.marks == []
+    assert [(f.code, f.data) for f in node.facts] == [
+        ("ocr-mark-lost", {"kind": "del", "text": "struck"})]
+
+
+def test_a_lost_strong_adds_no_fact():
+    node = Node(Role.P, page=1, text="a bold b", marks=[Mark(2, 6, "strong", "bold")])
+    node.set_text("a  b")
+    assert node.marks == [] and node.facts == []
+
+
+def test_del_unread_between_brackets_follows_a_cut_before_it():
+    node = Node(Role.P, page=1, text="xx [] end", marks=[Mark(4, 4, "del-unread", "")])
+    node.set_text("[] end")
+    assert node.marks == [Mark(1, 1, "del-unread", "")]
+    assert node.facts == []
+
+
+def test_del_unread_is_lost_when_both_neighbours_go():
+    node = Node(Role.P, page=1, text="a [] b", marks=[Mark(3, 3, "del-unread", "")])
+    node.set_text("a  b")
+    assert node.marks == []
+    assert node.facts[0].code == "ocr-mark-lost" and node.facts[0].data["kind"] == "del-unread"
+
+
+def test_join_inline_shifts_the_second_part():
+    a = Node(Role.P, text="Prior Authorization", marks=[Mark(0, 5, "strong", "Prior")],
+             spans=[Span(6, 19, "link", "#p2")])
+    b = Node(Role.P, text="Request", marks=[Mark(0, 7, "em", "Request")])
+    text, spans, marks = join_inline([a, b])
+    assert text == "Prior Authorization Request"
+    assert spans == [Span(6, 19, "link", "#p2")]
+    assert marks == [Mark(0, 5, "strong", "Prior"), Mark(20, 27, "em", "Request")]
+    assert all(text[m.start:m.end] == m.text for m in marks)

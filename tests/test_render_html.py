@@ -7,7 +7,7 @@ import pytest
 
 from reflow.analyze.sections import nest_sections
 from reflow.analyze.review import queue
-from reflow.model import Document, Node, PageInfo, Role
+from reflow.model import Document, Mark, Node, PageInfo, Role, Span
 from reflow.render import html as render
 from reflow.render.html import render_html, linkify
 
@@ -131,6 +131,15 @@ def test_captioned_figures_name_their_kind_and_do_not_repeat_the_caption(tmp_pat
     assert f'<figcaption id="{anchor_id}-cap">Figure 1. Training error</figcaption>' in index
     assert 'alt="Figure 1. Training error"' not in index
     assert "description needed" not in index
+
+
+def test_figure_captions_keep_their_marks(tmp_path):
+    from reflow.model import Mark
+    cap = Node(Role.CAPTION, page=1, text="Figure 1. Training error",
+               marks=[Mark(0, 9, "strong", "Figure 1.")])
+    fig = Node(Role.FIGURE, page=1, bbox=(0, 0, 10, 10), confidence=0.9, children=[cap])
+    _, index = write(tmp_path, doc_with([fig], pages=1), figures={fig.id: ("f.webp", 20, 20)})
+    assert "<strong>Figure 1.</strong> Training error</figcaption>" in index
 
 
 def test_tables_render_with_caption_header_scope_and_colspan(tmp_path):
@@ -715,3 +724,115 @@ def test_the_standalone_and_react_stylesheets_both_wrap_field_rows(sheet):
     label = next(line for line in lines if ".field-row .field label {" in line)
     assert re.search(r"flex-wrap(:\s*wrap|\b)", row)
     assert "break-word" in label
+
+
+# --- inline marks: one emitter for spans and marks ------------------------------------------
+
+def _marked(text, *marks, spans=()):
+    return Node(Role.P, page=1, text=text, marks=list(marks), spans=list(spans))
+
+
+def _m(text, word, kind, **kw):
+    at = text.index(word)
+    return Mark(at, at + len(word), kind, word, **kw)
+
+
+def test_bold_inside_a_link_nests_in_the_anchor():
+    text = "see the Appeals Guide now"
+    node = _marked(text, _m(text, "Appeals", "strong"),
+                   spans=[Span(4, 21, "link", "https://x.test/guide")])
+    assert str(render.inline(node)) == (
+        'see <a href="https://x.test/guide" rel="noopener">the <strong>Appeals</strong> Guide</a> now')
+
+
+def test_a_link_inside_bold_reopens_the_strong_around_the_anchor():
+    text = "one two three"
+    node = _marked(text, Mark(0, 13, "strong", text), spans=[Span(4, 7, "link", "https://x.test")])
+    assert str(render.inline(node)) == (
+        '<strong>one </strong><a href="https://x.test" rel="noopener"><strong>two</strong></a>'
+        '<strong> three</strong>')
+
+
+def test_a_url_crossing_a_bold_boundary_is_one_anchor():
+    text = "visit https://example.com/forms today"
+    node = _marked(text, _m(text, "example.com/forms", "strong"))
+    html = str(render.inline(node))
+    assert html == ('visit <a href="https://example.com/forms">https://<strong>example.com/forms'
+                    '</strong></a> today')
+
+
+def test_a_doubt_inside_ins_and_inside_del_nests():
+    text = "the acct was paid"
+    ins = _marked(text, Mark(4, 12, "ins", "acct was"), _m(text, "acct", "doubt"))
+    assert str(render.inline(ins)) == (
+        'the <ins><span class="ocr-doubt" title="OCR is unsure of this word">acct</span> was</ins>'
+        ' paid')
+    gone = _marked(text, Mark(4, 12, "del", "acct was"), _m(text, "was", "doubt"))
+    assert str(render.inline(gone)) == (
+        'the <del>acct <span class="ocr-doubt" title="OCR is unsure of this word">was</span></del>'
+        ' paid')
+
+
+def test_a_doubt_with_an_alternative_reading_carries_it():
+    text = "pay the fee"
+    node = _marked(text, _m(text, "fee", "doubt", alt="fte"))
+    assert str(render.inline(node)) == (
+        'pay the <span class="ocr-doubt" data-alt="fte" title="OCR is unsure of this word. '
+        'The document suggests: fte">fee</span>')
+
+
+UNREAD = ('<del class="unread-word" data-generated><span role="img" '
+          'aria-label="struck word, unreadable"></span></del>')
+
+
+def test_a_del_unread_point_prints_between_the_brackets():
+    node = _marked("[]", Mark(1, 1, "del-unread", ""))
+    assert str(render.inline(node)) == f"[{UNREAD}]"
+
+
+def test_a_del_unread_point_inside_an_ins_nests_in_it():
+    text = "add [] here"
+    node = _marked(text, Mark(4, 6, "ins", "[]"), Mark(5, 5, "del-unread", ""))
+    assert str(render.inline(node)) == f"add <ins>[{UNREAD}]</ins> here"
+
+
+def test_an_address_keeps_a_doubt_on_its_zip_code_between_line_breaks():
+    r = render.NodeRenderer({}, {})
+    text = "1 Main St Gilbert, AZ 85295"
+    node = Node(Role.P, page=1, text=text, attrs={"lines": ["1 Main St", "Gilbert, AZ 85295"]},
+                marks=[_m(text, "85295", "doubt")])
+    assert strip_nodes(r.render(node)) == (
+        '<p>1 Main St<br>Gilbert, AZ <span class="ocr-doubt" title="OCR is unsure of this word">'
+        '85295</span></p>')
+
+
+def test_an_address_whose_text_no_longer_matches_its_lines_keeps_its_marks_on_one_line():
+    r = render.NodeRenderer({}, {})
+    text = "1 Main Street Gilbert, AZ 85295"           # edited: the lines say "St"
+    node = Node(Role.P, page=1, text=text, attrs={"lines": ["1 Main St", "Gilbert, AZ 85295"]},
+                marks=[_m(text, "85295", "doubt")])
+    html = strip_nodes(r.render(node))
+    assert "<br>" not in html and ">85295</span>" in html
+
+
+def test_a_footnote_cut_of_its_marker_keeps_a_strong_on_the_same_word():
+    from reflow.analyze.notes import _turn_into_note
+    r = render.NodeRenderer({}, {})
+    text = "1 See the Guide"
+    note = Node(Role.P, page=1, text=text, marks=[_m(text, "Guide", "strong")])
+    _turn_into_note(note, "1")
+    assert note.text == "See the Guide"
+    assert "See the <strong>Guide</strong>" in r.render(note)
+
+
+def test_a_stale_mark_is_dropped_and_escaping_is_unchanged():
+    node = _marked("a < b & c", Mark(0, 3, "strong", "xyz"), Mark(4, 9, "em", "b & c"))
+    assert str(render.inline(node)) == "a &lt; <em>b &amp; c</em>"
+    assert str(render.inline(_marked("a < b", Mark(0, 40, "strong", "x" * 40)))) == "a &lt; b"
+
+
+def test_a_heading_with_a_mark_is_set_through_the_emitter(tmp_path):
+    text = "Prior Authorization Request"
+    head = Node(Role.H2, page=1, text=text, marks=[_m(text, "Prior", "doubt")])
+    _, index = write(tmp_path, doc_with([head], pages=1))
+    assert '<span class="ocr-doubt" title="OCR is unsure of this word">Prior</span> Authorization' in index
