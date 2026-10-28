@@ -712,22 +712,3 @@ def fix_heading_levels(nodes: list[Node]) -> None:
             stack.pop()
         stack.append(natural)
         node.role = HEADING_ROLES[min(len(stack) + 1, 6) - 1]
-
-
-def choose_title(nodes: list[Node], meta_title: str | None) -> str | None:
-    """The document's h1. Use the metadata title if there is one (the renderer prints it);
-    otherwise promote the largest heading on the first page that has headings."""
-    if meta_title:
-        return meta_title
-    headings = [n for n in nodes if n.role in HEADING_ROLES]
-    if not headings:
-        return None
-    first_page = headings[0].page
-    candidates = [n for n in headings if n.page == first_page
-                  and not is_section_heading(n.text)]
-    if not candidates:
-        return None
-    title = max(candidates, key=lambda n: n.attrs.get("font_size", 0))
-    title.role = Role.H1
-    fix_heading_levels(nodes)  # the headings under the title move up a level
-    return title.text
