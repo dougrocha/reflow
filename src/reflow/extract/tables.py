@@ -1826,6 +1826,33 @@ def chart_grid(table: TableData, drawings: Sequence[Drawing]) -> str | None:
     return None
 
 
+PAGE_FRAME_AREA = 0.95  # a ruled box this share of the page (or more) is the page's border
+PAGE_FRAME_CELL = 0.6   # ... and one of its cells holds this share of its text lines
+
+
+def page_frame(table: TableData, page_w: float, page_h: float,
+               lines: Sequence[Line]) -> str | None:
+    """Why a ruled table is the page's decorative frame rather than a table, or None: its box
+    covers the page and one cell holds most of the text lines inside it (the rest of the page's
+    rules are the table's other, nearly empty cells). A full-page form spreads its text over
+    many cells, so no one cell holds PAGE_FRAME_CELL of it."""
+    if table.method != "ruled" or not table.grid:
+        return None
+    page = (0.0, 0.0, page_w, page_h)
+    if geometry.overlap(table.bbox, page) < PAGE_FRAME_AREA * geometry.area(page):
+        return None
+    inside = [l for l in lines if geometry.inside(l.bbox, table.bbox, slack=2)]
+    if not inside:
+        return None
+    biggest = max((sum(1 for l in inside
+                       if box[0] <= (l.x0 + l.x1) / 2 <= box[2] and box[1] <= (l.top + l.bottom) / 2 <= box[3])
+                   for row in table.grid for box in row if box is not None), default=0)
+    if biggest < PAGE_FRAME_CELL * len(inside):
+        return None
+    share = round(100 * biggest / len(inside))
+    return f"the page's frame: one cell holds {share}% of the {len(inside)} text lines around it"
+
+
 def candidate_pages(drawings_by_page: dict[int, list[Drawing]]) -> list[int]:
     return [n for n, drawings in drawings_by_page.items()
             if sum(d.rules for d in drawings) >= MIN_PATHS]
