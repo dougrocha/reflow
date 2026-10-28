@@ -61,6 +61,20 @@ def test_a_document_where_few_number_starts_parse_is_left_alone():
     assert [n.role for n in nodes] == [Role.H3, Role.H4, Role.H4, Role.H2, Role.H2, Role.H2]
 
 
+def test_section_n_headings_do_not_hide_a_digit_led_heading_that_is_no_number():
+    nodes = headings([("Section 1 – A", Role.H3), ("Section 2 – B", Role.H4),
+                      ("Section 3 – C", Role.H4), ("2024 Annual Report", Role.H2)])
+    relevel_numbered(nodes)
+    assert [n.role for n in nodes] == [Role.H3, Role.H4, Role.H4, Role.H2]
+
+
+def test_section_n_headings_alone_are_numbered():
+    nodes = headings([("Section 1 – A", Role.H3), ("Section 2 – B", Role.H4),
+                      ("Section 3 – C", Role.H4)])
+    relevel_numbered(nodes)
+    assert [n.role for n in nodes] == [Role.H2, Role.H2, Role.H2]
+
+
 def test_the_title_is_not_touched():
     title = Node(Role.H1, page=1, text="1.1 A")
     nodes = [title, *headings([("1.1 A", Role.H4), ("1.2 B", Role.H4), ("1.3 C", Role.H4)])]

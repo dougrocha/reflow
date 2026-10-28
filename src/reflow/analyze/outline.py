@@ -41,8 +41,8 @@ def relevel_numbered(nodes: list[Node]) -> None:
     headings = [n for n in nodes if n.role in HEADING_ROLES and n.role != Role.H1 and n.text]
     numbers = [(n, section_number(n.text)) for n in headings]
     numbered = [(n, num) for n, num in numbers if num]
-    starts_with_digit = sum(1 for n, num in numbers if num or n.text.strip()[:1].isdigit())
-    if len(numbered) < MIN_NUMBERED or len(numbered) < MIN_SHARE * starts_with_digit:
+    digit_led = [num for n, num in numbers if n.text.strip()[:1].isdigit()]
+    if len(numbered) < MIN_NUMBERED or sum(1 for num in digit_led if num) < MIN_SHARE * len(digit_led):
         return
     open_sections: list[tuple[tuple[int, ...], int]] = []  # (number, level), earlier headings
     for node, number in numbered:
