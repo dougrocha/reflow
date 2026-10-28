@@ -3,6 +3,7 @@
   "page": 1,
   "description": "Building permit applications page 1 (scanned): the title is recovered by OCR.",
   "assertions": [
+    {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "doc_title": "BUILDING PERMIT APPLICATIONS"},
     {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "contains": ["BUILDING PERMIT APPLICATIONS"]}
   ]
 }

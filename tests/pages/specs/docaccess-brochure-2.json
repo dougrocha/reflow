@@ -3,6 +3,7 @@
   "page": 2,
   "description": "Multi-column brochure page 2 (scanned): the tour title is recovered by OCR.",
   "assertions": [
+    {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "doc_title": "OLD AUBURN CEMETERY TOUR"},
     {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "contains": ["OLD AUBURN CEMETERY TOUR"]}
   ]
 }

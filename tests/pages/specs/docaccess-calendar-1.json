@@ -3,6 +3,7 @@
   "page": 1,
   "description": "School district calendar: holiday names in the month grids survive conversion.",
   "assertions": [
+    {"doc_title": "KILLEEN INDEPENDENT SCHOOL DISTRICT 2024-2025 DISTRICT CALENDAR"},
     {"contains": ["Labor Day", "Juneteenth"]}
   ]
 }
