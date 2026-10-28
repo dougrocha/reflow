@@ -70,6 +70,7 @@ from reflow.extract.tables import (
     aligned_tables,
     chart_grid,
     merge_tables,
+    page_frame,
     repair_ruled,
     unheld_lines,
 )
@@ -302,7 +303,11 @@ def _plan_page(page: PageContent, doc: _Document, page_tables: list[TableData],
     for t in page_tables:
         why = chart_grid(t, page.drawings)
         if why is None:
-            ruled.append(t)
+            frame = page_frame(t, page.width, page.height, page.lines)
+            if frame is None:
+                ruled.append(t)
+            else:  # the page's border: its text returns to the flow, and it is no chart
+                chart_grids.append({"bbox": list(t.bbox), "why": frame})
         else:
             grids.append(t.bbox)
             chart_grids.append({"bbox": list(t.bbox), "why": why})
