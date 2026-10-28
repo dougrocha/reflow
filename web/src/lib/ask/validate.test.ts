@@ -13,6 +13,11 @@ const P2 = passage(1, "The office is open Monday to Friday, 9 to 5. It closes fo
 const P3 = passage(2, "Parking permits cost 1,200 dollars per year for 2 vehicles in the garage.");
 const offered = new Map<Label, Passage>([["P1", P1], ["P2", P2], ["P3", P3]]);
 
+const HEADING = { ...passage(10, "FY 2024-25 revenue and financing $18.6 million"), kind: "h" as const, trail: "Budget-in-Brief" };
+const LABEL = { ...passage(11, "Projected Budget Revenues 2024-25"), trail: "Budget-in-Brief > FY 2024-25 revenue and financing $18.6 million" };
+const carmel = new Map<Label, Passage>([["P1", LABEL], ["P2", HEADING]]);
+const question = "What is the total revenue and financing for FY 2024-25?";
+
 const reply = (o: object) => JSON.stringify(o);
 const good = (over: object = {}) =>
   reply({ evidence: [{ passage: "P1", quote: "Late fees of $25 apply after the 5th" }], found: true, answer: "Late fees are $25.", ...over });
@@ -261,5 +266,17 @@ describe("validateReply", () => {
       offered,
     );
     expect(v.kind === "answer" && v.picks.length).toBe(ASK_MAX_EVIDENCE);
+  });
+
+  test("a heading is quotable: its number is the document's own", () => {
+    const raw = reply({ evidence: [{ passage: "P2", quote: "FY 2024-25 revenue and financing $18.6 million" }], found: true, answer: "The total revenue and financing for FY 2024-25 is $18.6 million." });
+    const v = validateReply(raw, carmel, question);
+    expect(v.kind).toBe("answer");
+    if (v.kind === "answer") expect(v.picks[0].passage).toBe(HEADING);
+  });
+
+  test("the same answer citing only the chart label is still unverified", () => {
+    const raw = reply({ evidence: [{ passage: "P1", quote: "Projected Budget Revenues 2024-25" }], found: true, answer: "The total revenue and financing for FY 2024-25 is $18.6 million." });
+    expect(validateReply(raw, carmel, question)).toEqual({ kind: "none", why: "unverified" });
   });
 });

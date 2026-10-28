@@ -100,6 +100,13 @@ describe("buildPrompt", () => {
     expect(buildPrompt("q", []).offered.size).toBe(0);
   });
 
+  test("a heading is offered as quotable text, under the headings above it", () => {
+    const heading = passage(0, "FY 2024-25 revenue and financing $18.6 million", { kind: "h", trail: "Budget-in-Brief" });
+    const p = buildPrompt("q", hits(heading));
+    expect(p.offered.get("P1")).toBe(heading);
+    expect(p.user).toContain("section: Budget-in-Brief\ntext:\nFY 2024-25 revenue and financing $18.6 million");
+  });
+
   test("a version exists", () => {
     expect(PROMPT_VERSION).toBeGreaterThanOrEqual(1);
   });

@@ -52,6 +52,7 @@ def test_a_hand_built_document_yields_passages_with_trails_leads_and_table_group
 
     assert got == [
         (doc.root.children[0].id, "p", "Front matter", "", ""),
+        (outer.children[0].id, "h", "How to apply", "", ""),
         (intro.id, "p", "Bring these items:", "How to apply", ""),
         (items.children[0].id, "li", "A photo ID", "How to apply", "Bring these items:"),
         (items.children[0].children[0].children[0].id, "li", "Not expired", "How to apply",
@@ -59,6 +60,7 @@ def test_a_hand_built_document_yields_passages_with_trails_leads_and_table_group
         (items.children[1].id, "li", "A signed form", "How to apply", "Bring these items:"),
         (outer.children[3].id, "p", "Fees may change.", "How to apply", ""),
         (outer.children[4].id, "cap", "Photo 2", "How to apply", ""),
+        (inner.children[0].id, "h", "Costs", "How to apply", ""),
         (f"{table.id}#r0", "tbl", "Item | Fee\nCopy | $5\nSeal | $10", "How to apply > Costs",
          "Table 1. Fees."),
         (figure.id, "fig", "A bar chart of fees by year", "How to apply > Costs", "Fees."),
@@ -77,7 +79,9 @@ def test_the_excluded_roles_and_empty_text_yield_nothing():
     same_as_caption = node(Role.FIGURE, alt="Fig. 1", children=[node(Role.CAPTION, "Fig. 1")])
     doc = document(
         node(Role.ARTIFACT, "Page 3 of 9"),
-        node(Role.H2, "A heading"),
+        node(Role.H2, "A heading", provenance="ai-drafted"),
+        node(Role.H2, "No box", bbox=None),
+        node(Role.H2, "--"),
         node(Role.FIELD, "Name", kind="text"),
         node(Role.GROUP, "Who are you?", children=[node(Role.FIELD, "x")]),
         node(Role.P, "No page", page=None),
@@ -97,9 +101,39 @@ def test_ai_drafted_or_unreviewed_text_is_not_indexed_as_the_documents_words():
     drafted = node(Role.P, "A handwritten note the model transcribed.", provenance="ai-drafted", reviewed=False)
     unreviewed = node(Role.P, "Another model transcription.", reviewed=False)
     drafted_item = node(Role.LI, "A drafted list item", provenance="ai-drafted")
+    drafted_heading = node(Role.H2, "A heading the model wrote", provenance="ai-drafted")
+    unreviewed_heading = node(Role.H3, "Another model heading", reviewed=False)
     own = node(Role.P, "Printed text from the document.")
-    doc = document(drafted, unreviewed, node(Role.LIST, children=[drafted_item]), own)
+    doc = document(drafted, unreviewed, node(Role.LIST, children=[drafted_item]),
+                   node(Role.SECTION, children=[drafted_heading, own]),
+                   node(Role.SECTION, children=[unreviewed_heading]))
     assert [p.text for p in passages(doc)] == ["Printed text from the document."]
+
+
+def test_a_heading_is_a_passage_with_its_own_box_and_the_headings_above_it_as_trail():
+    heading = node(Role.H2, "FY 2024-25 revenue and financing $18.6 million",
+                   bbox=(30.0, 50.0, 400.0, 70.0))
+    body = node(Role.P, "Barbara Buikema, General Manager")
+    doc = document(node(Role.SECTION, children=[
+        node(Role.H1, "Budget-in-Brief"),
+        node(Role.SECTION, children=[heading, body]),
+    ]))
+
+    got = [(p.id, p.kind, p.text, p.trail, p.lead, p.bbox) for p in passages(doc)]
+
+    assert got == [
+        (doc.root.children[0].children[0].id, "h", "Budget-in-Brief", "", "", BOX),
+        (heading.id, "h", "FY 2024-25 revenue and financing $18.6 million", "Budget-in-Brief", "",
+         (30.0, 50.0, 400.0, 70.0)),
+        (body.id, "p", "Barbara Buikema, General Manager",
+         "Budget-in-Brief > FY 2024-25 revenue and financing $18.6 million", "", BOX),
+    ]
+
+
+def test_a_heading_outside_a_section_is_a_passage_too():
+    heading = node(Role.H3, "Loose heading")
+    (found,) = passages(document(heading))
+    assert (found.id, found.kind, found.text, found.trail) == (heading.id, "h", "Loose heading", "")
 
 
 def test_a_heading_trail_keeps_the_innermost_headings_within_its_limit():
@@ -107,8 +141,9 @@ def test_a_heading_trail_keeps_the_innermost_headings_within_its_limit():
     inner = node(Role.SECTION, children=[node(Role.H3, long + "3"), node(Role.P, "Body text")])
     middle = node(Role.SECTION, children=[node(Role.H2, long + "2"), inner])
     outer = node(Role.SECTION, children=[node(Role.H1, long + "1"), middle])
-    (found,) = passages(document(outer))
+    *_, found = passages(document(outer))
     # Three headings do not fit; the outer two go until the innermost does.
+    assert found.text == "Body text"
     assert found.trail == long + "3" and len(found.trail) <= TRAIL_CHARS
 
 

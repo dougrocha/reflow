@@ -4,7 +4,7 @@ import { ASK_MAX_EVIDENCE, ASK_QUOTE_CHARS } from "@/lib/ask-contract";
 import { tokenize, type Hit, type Passage } from "./corpus";
 
 /** Part of the cache key: bump with any change to the prompt text or the schema. */
-export const PROMPT_VERSION = 2;
+export const PROMPT_VERSION = 3;
 
 export type Label = `P${number}`;
 
