@@ -435,6 +435,27 @@ def test_links_check_rejects_a_wrong_or_missing_link(want, message):
         run_check(Assertion("links", [want]), parse_html(LINKS_HTML), lambda: "")
 
 
+EMPHASIS_HTML = ('<p>Read this. <strong>Do not attach <a href="#x">hearing</a> evidence.</strong> '
+                 'See <em>Furnished  System</em> and <b>bold</b>.</p>')
+
+
+def test_emphasis_check_matches_the_text_of_a_strong_or_em_element():
+    pg = parse_html(EMPHASIS_HTML)
+    run_check(Assertion("emphasis", [{"text": "Do not attach hearing evidence.", "kind": "strong"},
+                                     {"text": "Furnished System", "kind": "em"}]),
+              pg, lambda: "")
+
+
+@pytest.mark.parametrize("want, message", [
+    ({"text": "Do not attach", "kind": "strong"}, "no <strong> with the text 'Do not attach'"),
+    ({"text": "Furnished System", "kind": "strong"}, "no <strong>"),
+    ({"text": "bold", "kind": "strong"}, "no <strong> with the text 'bold'"),   # <b> is not <strong>
+])
+def test_emphasis_check_rejects_text_that_is_not_the_whole_element(want, message):
+    with pytest.raises(CheckFailed, match=message):
+        run_check(Assertion("emphasis", [want]), parse_html(EMPHASIS_HTML), lambda: "")
+
+
 # The unruled "Claim Totals:" label of the remittance scan spans grid columns 0 to 2: a recovery
 # may place it by its left edge, by its centre or across all three.
 LABEL_LEFT = "<td>Claim Totals:</td><td></td><td></td>"
