@@ -71,9 +71,16 @@ def items(doc: Document) -> list[ReviewItem]:
     sizes = {p.number: [p.width, p.height] for p in doc.pages}
     out: list[ReviewItem] = []
 
+    title_lines = (doc.root.attrs.get("title_evidence") or {}).get("lines") or []
     for fact in doc.root.facts:
         if _severity(fact):
-            out.append(_fact_item(doc.root.id, "doc", None, None, fact))
+            item = _fact_item(doc.root.id, "doc", None, None, fact)
+            if fact.code == "title-suspect" and title_lines:   # point at the line that is the title
+                first = title_lines[0]
+                if first.get("page") in sizes and first.get("bbox"):
+                    item.update(page=first["page"], bbox=list(first["bbox"]),
+                                pageSize=sizes[first["page"]])
+            out.append(item)
     choice = resolve_language(doc)
     if choice.issue and not any(f.code == choice.issue for f in doc.root.facts):
         text = (f"The PDF's language is {choice.declared or 'not set'}; the text reads as "

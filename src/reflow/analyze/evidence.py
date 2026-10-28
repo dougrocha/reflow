@@ -128,17 +128,19 @@ def witness(run: Run, backbone: Backbone) -> FusionReport | None:
     doc = run.doc
     bookmarks = read_bookmarks(run.working)   # pikepdf: no pdfium lock
     first = bookmarks[0].title if bookmarks and bookmarks[0].page == 1 else None
-    choice = title.choose_title(doc.root.children, doc.meta.get("title"), first, run.pdf.stem)
-    if choice.origin in ("heading", "docling"):
-        promote_title(doc.root.children, choice)
+    choice = title.choose_title(doc.root.children, doc.meta.get("title"), first, run.pdf.stem,
+                                backbone.pages or ())
+    promote_title(doc.root.children, choice)
     doc.root.attrs["title"] = choice.text
+    doc.root.attrs["title_evidence"] = choice.evidence()
     links = LinkWitness.open(run.working, reader=reader_for(run),
                              scanned=run.cache.pop("links_scan", None))   # annotations → inline spans
     if links is not None:
         links.attach(doc.root.children)
     doc.root.facts += choice.facts
     doc.root.facts.append(Fact("title", Source.HEURISTIC, f"from the {choice.origin}",
-                               {"origin": choice.origin, "score": round(choice.score, 2)}))
+                               {"origin": choice.origin, "score": round(choice.score, 2),
+                                "pages": choice.pages}))
     witnesses: list[Witness] = []
     tagged = shared_tags(run)             # one bounded, failure-safe read, shared with #58
     if tagged:
@@ -154,33 +156,34 @@ def witness(run: Run, backbone: Backbone) -> FusionReport | None:
 
 def promote_title(nodes: list[Node], choice: title.TitleChoice) -> Node | None:
     """Make the heading the title came from the document's H1 (the renderer prints it once,
-    in the shell) and re-level the headings beneath it. The first heading whose text is the
-    winner's (title.candidates took the top heading of the first page with headings);
-    None when no heading carries that text. A title joined from two lines (choice.lead) is
-    merged into the heading, and the line above it is removed, so it is read once."""
-    text = choice.text
-    if choice.lead:
-        text = text.removeprefix(choice.lead).strip()
-    for node in nodes:
-        if node.role in TITLE_ROLES and node.text and node.text.strip() == text:
-            if is_section_heading(node.text):
-                return None
-            if choice.lead:
-                lead = title.lead_node(nodes, node)
-                if lead is None or (lead.text or "").strip() != choice.lead:
-                    return None
-                # The heading takes the lead's text, spans and marks, then the joined title (a
-                # no-op unless whitespace was normalized). It traces to both printed lines.
-                node.text, node.spans, node.marks = join_inline([lead, node])
-                node.set_text(choice.text)
-                node.facts += lead.facts
-                node.bbox = geometry.union([b for b in (lead.bbox, node.bbox) if b])
-                nodes.remove(lead)
-            node.role = Role.H1
-            drop_emphasis(node)
-            fix_heading_levels(nodes)
-            return node
-    return None
+    in the shell) and re-level the headings beneath it. The heading is `choice.nodes` (the
+    last node; the one before it is the line joined in front of it): the winning heading, or the
+    one heading that prints a cover title's words. None when the title came from no heading (a
+    metadata title, a cover joined from lines that are not one heading) or the heading is a
+    section heading. A title joined from two lines is merged into the heading, and the line above
+    it is removed, so it is read once."""
+    if not choice.nodes:
+        return None
+    node = choice.nodes[-1]
+    if (not any(n is node for n in nodes) or node.role not in TITLE_ROLES
+            or is_section_heading(node.text)):
+        return None
+    if len(choice.nodes) > 1:
+        lead = choice.nodes[0]
+        if not any(n is lead for n in nodes):
+            return None
+        # The heading takes the lead's text, spans and marks, then the joined title (a no-op
+        # unless whitespace was normalized). It traces to both printed lines.
+        joined = " ".join((n.text or "").strip() for n in choice.nodes)
+        node.text, node.spans, node.marks = join_inline([lead, node])
+        node.set_text(joined)
+        node.facts += lead.facts
+        node.bbox = geometry.union([b for b in (lead.bbox, node.bbox) if b])
+        nodes[:] = [n for n in nodes if n is not lead]
+    node.role = Role.H1
+    drop_emphasis(node)
+    fix_heading_levels(nodes)
+    return node
 
 
 # Tagged headings (#43). A tag tree is believed about headings when, over the blocks it covers
