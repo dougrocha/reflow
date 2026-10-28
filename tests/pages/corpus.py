@@ -131,6 +131,7 @@ DOCUMENTS = {
     "az-bluedental-manual": "samples/azblue/site/bluedental-provider-manual.pdf",
     "az-advance-directive-bilingual": "samples/azblue/site/advance-directive-notice-bilingual.pdf",
     "az-checkup-checklist": "samples/azblue/site/checkup-checklist.pdf",
+    "az-medsup-rate-sheet": "samples/azblue/site/medsup-rate-sheet.pdf",
 }
 
 

@@ -6,6 +6,7 @@ from reflow.extract.tables import (
     TableData,
     _is_entry_box,
     _layout_gutter,
+    _ruled_header_rows,
     adopt_unheld,
     aligned_tables,
     chart_grid,
@@ -208,6 +209,24 @@ def test_aligned_table_outside_ruled_tables_is_added():
     ruled = TableData(1, (100, 100, 300, 200), [["a", "b"], ["1", "2"]])
     other = TableData(1, (100, 400, 300, 500), [["c", "d"], ["3", "4"]], method="aligned")
     assert merge_tables([ruled], [other]) == [ruled, other]
+
+
+def test_an_aligned_table_over_two_ruled_tables_does_not_join_them():
+    # The rate sheet: BlueValue rates over Standard rates, each ruled. Alignment reads both
+    # (and the title above) as one table, which must not replace the two.
+    blue = TableData(1, (27, 121, 583, 351), [["BLUEVALUE RATES", None], ["AGE", "Plan A"], ["65", "$222.67"]])
+    standard = TableData(1, (27, 366, 583, 597), [["STANDARD RATES", None], ["AGE", "Plan A"], ["65", "$359.63"]])
+    both = TableData(1, (27, 43, 583, 597), [["AGE", "Plan A"], ["65", "$222.67"]], method="aligned")
+    assert merge_tables([blue, standard], [both]) == [blue, standard]
+
+
+def test_a_banner_over_column_names_is_two_header_rows():
+    banner = [["BLUEVALUE RATES", None, None], ["AGE", "Plan A", "Plan C*"],
+              ["65", "$222.67", "$178.66"], ["66", "$237.41", "$190.48"]]
+    assert _ruled_header_rows(banner) == 2
+    # Column names that hold figures, or a first row of several cells, are not a banner.
+    assert _ruled_header_rows([banner[0], banner[2], banner[3]]) == 1
+    assert _ruled_header_rows(banner[1:]) == 1
 
 
 def _listing(x, top, name, address, phone, n=4):
