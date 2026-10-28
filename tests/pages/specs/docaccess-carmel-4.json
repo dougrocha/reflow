@@ -1,0 +1,8 @@
+{
+  "doc": "docaccess-carmel",
+  "page": 4,
+  "description": "Carmel timelines page 4 (scanned): the Board of Directors label is recovered by OCR.",
+  "assertions": [
+    {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "contains": ["Board of Directors"]}
+  ]
+}
