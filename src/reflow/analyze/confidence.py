@@ -44,6 +44,8 @@ CODES: dict[str, CodeSpec] = {
     # OCR (#41)
     "handwriting-like-ink": CodeSpec("Scanned page with handwriting-like ink", 0.0, "warning", "page"),
     "table-giant-cell": CodeSpec("Table that is one giant cell", -0.3, "warning"),
+    "calendar-grid-mismatch": CodeSpec("Printed month whose dates are not the month's", -0.3,
+                                       "warning"),
     "empty-transcript": CodeSpec("Non-blank page has an empty transcript", 0.0, "error", "page"),
     "ocr-missing": CodeSpec("Image-only page without OCR", 0.0, "error", "page"),
     "ocr-page": CodeSpec("Text recognized by OCR", -0.25, None, "page"),

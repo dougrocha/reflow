@@ -12,6 +12,7 @@ from reflow.extract.tables import (
     chart_grid,
     find_tables,
     merge_tables,
+    page_frame,
     repair_ruled,
     unheld_lines,
 )
@@ -1052,3 +1053,29 @@ def test_a_gap_beside_a_column_of_marks_is_no_layout_gutter():
     # Short labels leave a clear strip down the middle of the page: the marks beside them are
     # the table's columns, so the page is not split into two layout columns there.
     assert _layout_gutter(_checklist(label_x1=200.0), PAGE_WIDTH) is None
+
+
+def _boxed(x0, top, x1, bottom, text="word"):
+    return Line(1, (x0, top, x1, bottom), text, 9.0, False, False, "Sans")
+
+
+def _framed(bboxes):
+    """A ruled table whose cells are `bboxes`, one per row."""
+    return TableData(1, (0.0, 0.0, 600.0, 800.0), [["x"] for _ in bboxes], grid=[[b] for b in bboxes])
+
+
+def test_a_ruled_frame_around_the_whole_page_with_one_cell_of_text_is_the_pages_border():
+    cells = [(0.0, 0.0, 600.0, 600.0), (0.0, 600.0, 600.0, 800.0)]
+    lines = [_boxed(50, 20 + 10 * i, 90, 28 + 10 * i) for i in range(40)] + [_boxed(50, 700, 90, 708)]
+    assert page_frame(_framed(cells), 600.0, 800.0, lines).startswith("the page's frame")
+
+
+def test_a_full_page_form_with_text_in_many_cells_is_a_table():
+    cells = [(0.0, 100.0 * i, 600.0, 100.0 * (i + 1)) for i in range(8)]
+    lines = [_boxed(50, 100 * i + 20, 90, 100 * i + 28) for i in range(8) for _ in range(3)]
+    assert page_frame(_framed(cells), 600.0, 800.0, lines) is None
+
+
+def test_a_table_smaller_than_the_page_is_not_its_frame():
+    table = TableData(1, (0.0, 0.0, 600.0, 400.0), [["x"]], grid=[[(0.0, 0.0, 600.0, 400.0)]])
+    assert page_frame(table, 600.0, 800.0, [_boxed(50, 20, 90, 28)]) is None
