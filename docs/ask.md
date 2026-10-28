@@ -59,10 +59,19 @@ The server answers a question in four steps.
 4. The server accepts a quote only if it finds the quote in the passage that the quote names, or in
    another offered passage. The quote that the reader sees is the document's slice, at most 240
    characters, never the model's string. The server refuses a summary that has a number in none of
-   these places: the cited passages, their page numbers, their section trails or lead-ins, and the
-   question. It reads digits of any script as ASCII digits. It also refuses a summary over 600
+   these places: the text of the cited passages and the question. The summary may also give where
+   a cited passage is: "page N" for its page, "section N", "table N" or "figure N" for a number in
+   its section trail or lead-in, or a trail or lead-in phrase whole. Any other number that is only
+   in a trail or lead-in is refused, so a heading that holds the answer must be quoted itself. It
+   reads digits of any script as ASCII digits. It also refuses a summary over 600
    characters, and it strips bidi and other control characters from the summary. Anything that
    does not check out becomes "no answer", not a shaky answer.
+
+A heading is a passage like a paragraph. It has its own node id and box, the headings above it
+as its section trail, and no lead-in. So the reader can see it quoted, and "Show on page" outlines
+it. A heading that holds the answer, such as "FY 2024-25 revenue and financing $18.6 million", is
+then quotable. Before, a heading was only in the section trail of the passages under it, and the
+server refused every answer that took a number from the trail.
 
 The index leaves out text that a model transcribed during conversion with
 `reflow convert --assist local`, because that text is AI-drafted and not reviewed. A quote is
@@ -242,8 +251,9 @@ overrides it. Never use port 3000. It can run next to an existing Ollama on 1143
 
 ## Measured numbers
 
-The measurements date from 2026-10-23. Model replies vary a little between runs, so one run is a
-sample.
+The retrieval measurements date from 2026-10-28, after headings became passages; the model
+measurements date from 2026-10-23 unless a paragraph says otherwise. Model replies vary a little
+between runs, so one run is a sample.
 
 ### Retrieval finds the passage in the top 8 for 95% of questions
 
@@ -263,6 +273,9 @@ judged only on the questions it was tuned on:
 | new | 47 | 28 (59.6%) | 43 (91.5%) |
 | confirm | 20 | 14 (70.0%) | 20 (100%) |
 | **all** | **107** | **68 (63.6%)** | **102 (95.3%)** |
+
+Making headings passages left these totals as they were: the same build with its headings left
+out also scores 68 and 102. Individual ranks moved both ways, and none left the top 8.
 
 `bun run ask:eval` fails under 58% at 1 or 90% at 8.
 
@@ -285,7 +298,8 @@ These changes were tried and dropped, because none gained on the `new` and `conf
 - reranking the top 30 by bigrams, best window, or coverage
 - an answer-type boost
 - expanding the question with the top hits' headings
-- changes to how `passages.py` cuts passages
+- changes to where `passages.py` cuts passages (making headings passages adds a passage kind and
+  moves no cut point)
 
 The 5 answerable questions not in the top 8 share no meaningful word with their passage:
 
@@ -300,9 +314,11 @@ Fixing those needs a retriever that knows synonyms. Such a retriever would repla
 
 ### The largest document loads in about 300 ms
 
-`maricopa-directory` is the largest sample, with 61,626 passages and 10.9 MB of `passages.jsonl`.
-The index builds in about 300 ms and holds 16 to 35 MB of JS heap. The process's memory grew by 82
-to 139 MB. A question takes about 1 ms.
+`maricopa-directory` is the largest sample, with 94,258 passages and 22.3 MB of `passages.jsonl`.
+32,631 of those passages are headings, because the directory sets each provider's name as a
+heading; without headings it has 61,627 passages and 16.0 MB. The index builds in about 700 ms and
+holds 18 to 61 MB of JS heap. The process's memory grew by 180 to 270 MB. A question takes about
+2 ms. Measured on a busy machine with `bun run ask:eval -- --bench maricopa-directory`.
 
 ### The default model validated 38 of 40 answers
 
@@ -326,9 +342,11 @@ following:
 No model invented an answer to an unanswerable question. The first question of a run is slow, up
 to 40 s while the model loads. After that, a question takes a second or two.
 
-On all 107 answerable questions with the current retrieval, `gemma4:e4b` found 104 and validated
-99. It was right on 93 (87%), mis-cited 6, was unverified on 5, and declined 3. It refused all 5
-unanswerable questions.
+On all 107 answerable questions with the current retrieval, `gemma4:e4b` found 105 and validated
+102. It was right on 95 (89%), mis-cited 7, was unverified on 3, and declined 2. It refused all 5
+unanswerable questions. This is one run from 2026-10-28, after headings became passages. The run
+before it, from 2026-10-23, found 104, validated 99, was right on 93, mis-cited 6, was unverified
+on 5 and declined 3.
 
 ### Why `gemma4:e4b` is the default
 
