@@ -13,7 +13,7 @@ from typing import Literal
 from reflow.analyze import geometry
 from reflow.analyze.constants import CAPTION_KEPT
 from reflow.extract import Icon, Line, PageContent
-from reflow.extract.scan import holds
+from reflow.extract.scan import TILE, holds
 from reflow.model import BBox
 
 
@@ -226,7 +226,10 @@ def _raster_figures(page: PageContent, lines: Sequence[Line], area: float) -> li
             found.append(FigureCandidate(box, "object", f"raster image, {size_text(box)}",
                                          None if plain else ()))
             continue
-        held = [l for l in lines if l.ocr and holds(box, l)]
+        # The scan knows a picture's edges to a tile: a line centred within a tile of the edge
+        # (the second line of a title over a map) is not read as inside it.
+        inner = (box[0] + TILE, box[1] + TILE, box[2] - TILE, box[3] - TILE)
+        held = [l for l in lines if l.ocr and holds(inner, l)]
         found.append(FigureCandidate(box, "picture", f"picture in the page image, {size_text(box)}"
                                      + (f", {len(held)} OCR lines in it" if held else ""),
                                      line_indexes(page, held)))

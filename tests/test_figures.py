@@ -566,3 +566,15 @@ def test_a_page_the_scan_skipped_keeps_the_object_rule():
     assert page.scan.status == "skipped"
     assert [(f.bbox, f.source, f.labels) for f in figure_boxes(page, [], 10.0)] == [
         (photo, "object", None)]
+
+
+def test_a_title_line_centred_on_the_edge_of_a_picture_stays_in_the_flow():
+    # Brochure p2: the second line of the title over a map has its centre 0.2 pt inside the
+    # picture's top edge, which the scan knows only to a tile; the map's labels are well inside.
+    title = _ocr(0, "CEMETERY TOUR", 376, 584)
+    title.bbox = (376.0, 75.3, 583.7, 101.0)
+    street = _ocr(330, "CROSBY", 236, 277)
+    page = _scanned_page([title, street], [_object(SCAN_PAGE, "text", 0.05)],
+                         [_picture((80.0, 88.0, 520.0, 696.0))])
+    [found] = figure_boxes(page, page.lines, 10.0)
+    assert found.labels == (1,)
