@@ -1,0 +1,148 @@
+"""marks_for: bold and italic words of a block, as marks on the block's text."""
+
+from reflow.analyze.blocks import Block, join_lines
+from reflow.analyze.marks import marks_for
+from reflow.extract import SOFT_HYPHEN, Line, StyleRun
+from reflow.model import Mark
+
+REGULAR, BOLD, ITALIC, BOTH = (False, False), (True, False), (False, True), (True, True)
+
+
+def line(top, *parts, symbol=()):
+    """A line from (text, (bold, italic)) parts, joined by single spaces. A space takes the
+    style before it, and the booleans follow the extractor: bold at 90% of the characters,
+    italic at 60%. A line of one style has no runs."""
+    text, runs = "", []
+    for k, (piece, (bold, italic)) in enumerate(parts):
+        if k:
+            text += " "
+            runs[-1] = runs[-1]._replace(end=len(text))
+        runs.append(StyleRun(len(text), len(text) + len(piece), bold, italic, piece in symbol))
+        text += piece
+    n = len(text)
+    n_bold = sum(r.end - r.start for r in runs if r.bold)
+    n_italic = sum(r.end - r.start for r in runs if r.italic)
+    one_style = len({r[2:] for r in runs}) == 1 and not runs[0].symbol
+    return Line(1, (72.0, top, 72.0 + 5 * n, top + 10), text, 10.0, n_bold / n >= 0.9,
+                n_italic / n >= 0.6, "F", runs=() if one_style else tuple(runs))
+
+
+def words(text, marks):
+    return [(m.kind, text[m.start:m.end]) for m in marks]
+
+
+def test_a_bold_tail_across_a_wrap_is_one_strong():
+    first = line(100, ("Please read the notice.", REGULAR), ("Do not", BOLD))
+    second = line(112, ("attach hearing evidence.", BOLD))
+    text = join_lines([first.text, second.text])
+
+    marks, whole = marks_for(text, [first, second])
+
+    assert words(text, marks) == [("strong", "Do not attach hearing evidence.")]
+    assert not whole
+
+
+def test_a_soft_hyphen_removed_between_lines_does_not_shift_the_mark():
+    first = line(100, ("Read the", REGULAR), (f"hear{SOFT_HYPHEN}", BOLD))
+    second = line(112, ("ing notice today", BOLD))
+    text = join_lines([first.text, second.text])
+    assert text == "Read the hearing notice today"
+
+    marks, _ = marks_for(text, [first, second])
+
+    assert words(text, marks) == [("strong", "hearing notice today")]
+
+
+def test_a_list_label_cut_from_the_front_keeps_the_marks_in_place():
+    lines = [line(100, ("a.", REGULAR), ("Pay the", REGULAR), ("FEE:", BOLD))]
+    text = "Pay the FEE:"
+
+    marks, _ = marks_for(text, lines)
+
+    assert words(text, marks) == [("strong", "FEE:")]
+
+
+def test_text_not_found_gives_no_marks_and_the_old_italic_rule():
+    lines = [line(100, ("Totally different words", BOLD))]
+    assert marks_for("Something else entirely", lines) == ([], False)
+    italic = [line(100, ("Totally different words", ITALIC))]
+    assert marks_for("Something else entirely", italic) == ([], True)
+
+
+def test_a_mostly_bold_paragraph_marks_the_bold_part_only():
+    text = "Do not attach the evidence to this form. Ask a clerk."
+    lines = [line(100, ("Do not attach the evidence to this form.", BOLD), ("Ask a clerk.", REGULAR))]
+
+    marks, whole = marks_for(text, lines)
+
+    assert words(text, marks) == [("strong", "Do not attach the evidence to this form.")]
+    assert not whole
+
+
+def test_an_italic_majority_block_with_a_regular_tail_gets_em_and_no_class():
+    text = "The Furnished System shall be kept clean by the Contractor"
+    lines = [line(100, ("The Furnished System shall be kept clean by", ITALIC),
+                  ("the Contractor", REGULAR))]
+
+    marks, whole = marks_for(text, lines)
+
+    assert words(text, marks) == [("em", "The Furnished System shall be kept clean by")]
+    assert whole is False
+
+
+def test_a_wholly_bold_block_is_one_strong_over_all_of_it():
+    lines = [line(100, ("WARNING: do not send cash.", BOLD)),
+             line(112, ("Use a money order.", BOLD))]
+    text = join_lines([l.text for l in lines])
+
+    marks, whole = marks_for(text, lines)
+
+    assert marks == [Mark(0, len(text), "strong", text)]
+    assert not whole
+
+
+def test_a_wholly_italic_block_has_no_marks_and_keeps_its_class():
+    lines = [line(100, ("Figure 1. The model, in outline.", ITALIC)),
+             line(112, ("Courtesy of the author.", ITALIC))]
+    text = join_lines([l.text for l in lines])
+
+    assert marks_for(text, lines) == ([], True)
+
+
+def test_bold_italic_words_get_both_marks_strong_outside_em():
+    text = "We call this the Furnished System here"
+    lines = [line(100, ("We call this the", REGULAR), ("Furnished", BOTH), ("System", BOLD),
+                  ("here", REGULAR))]
+
+    marks, whole = marks_for(text, lines)
+
+    assert words(text, marks) == [("strong", "Furnished System"), ("em", "Furnished")]
+    assert not whole
+
+
+def test_a_symbol_font_run_inside_a_text_line_gets_no_mark():
+    text = "x Yes I agree"          # the "x" is a check box drawn from a symbol font
+    boxed = [line(100, ("x", BOLD), ("Yes I agree", REGULAR), symbol=("x",))]
+    plain = [line(100, ("x", BOLD), ("Yes I agree", REGULAR))]
+
+    assert marks_for(text, boxed)[0] == []
+    assert words(text, marks_for(text, plain)[0]) == [("strong", "x")]
+
+
+def test_the_block_text_of_a_real_block_aligns():
+    first = line(100, ("Fee:", BOLD), ("pay", REGULAR))
+    second = line(112, ("by April.", REGULAR))
+    block = Block([first, second])
+
+    marks, _ = marks_for(block.text, block.lines)
+
+    assert words(block.text, marks) == [("strong", "Fee:")]
+
+
+def test_stale_runs_are_not_trusted():
+    stale = line(100, ("Fee: pay", BOLD), ("now", REGULAR))
+    edited = Line(**{**stale.__dict__, "text": "Fee: pay later"})   # runs end at 12, text is 14
+
+    marks, _ = marks_for("Fee: pay later", [edited])
+
+    assert marks == []                     # the line's own booleans stand: not bold, not italic
