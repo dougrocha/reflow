@@ -5,7 +5,7 @@ their line here (U22 footnotes, U21 sections) rather than in reflow.convert."""
 
 from __future__ import annotations
 
-from reflow.analyze import notes, row_headers, sections
+from reflow.analyze import marks, notes, row_headers, sections
 from reflow.analyze.headings import body_size
 from reflow.analyze.engine import Backbone
 from reflow.analyze.page_numbers import fill_labels
@@ -19,7 +19,8 @@ def finish(run: Run, backbone: Backbone) -> None:
     tables as the engine built them → row_headers.apply after fuse filled authoritative /TH
     scope (U20) so the heuristic only fills gaps → [U22 notes: needs backbone.pages; before
     sections so NOTE nodes nest] → [U21 nest_sections: last, every earlier pass reads the flat
-    list] → fill_labels → ensure_unique_ids after every node exists (SECTIONs included)."""
+    list] → fill_labels → ensure_unique_ids after every node exists (SECTIONs included) →
+    marks.check, the last guard that no inline mark went stale."""
     flag_structure(run.doc.root)
     flag_text(run.doc, backbone.pages)
     row_headers.apply(run.doc.root)
@@ -28,3 +29,4 @@ def finish(run: Run, backbone: Backbone) -> None:
     run.doc.root.children = sections.nest_sections(run.doc.root.children)
     fill_labels(run.doc, backbone.pages)
     run.doc.ensure_unique_ids()
+    marks.check(run.doc)

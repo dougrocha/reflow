@@ -173,9 +173,6 @@ def _turn_into_note(note: Node, marker: str) -> None:
     cut = len(marker) + 1                      # the marker and the one separator MARKER matched
     shift = cut + (len(text[cut:]) - len(text[cut:].lstrip()))
     note.role = Role.NOTE
-    note.text = text[shift:]
+    note.set_text(text[shift:])                # moves the note's own spans and marks too
     note.attrs["marker"] = marker
     note.attrs.setdefault("why", []).append(f"footnote: marker {marker} is referenced above")
-    kept = [Span(s.start - shift, s.end - shift, s.kind, s.target)
-            for s in note.spans if s.start >= shift]
-    note.spans = kept

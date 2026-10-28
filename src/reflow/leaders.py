@@ -72,7 +72,7 @@ def normalize_document(doc: Document) -> dict[str, int]:
 
     def walk(node: Node) -> None:
         if node.text:
-            node.text = fix(node.text)
+            node.set_text(fix(node.text))
         for key, value in node.attrs.items():
             if isinstance(value, str):
                 node.attrs[key] = fix(value)
