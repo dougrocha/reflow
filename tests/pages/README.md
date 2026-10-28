@@ -88,6 +88,19 @@ The table lists every check kind.
 | `control_names` | Each text is the accessible name of at least one control (`aria-label`, else its bound label). |
 | `no_control_names` | No control is named any of the texts. |
 | `field_rows` | Each entry lists the names of the controls that share one row, in order. |
+| `alt_has` | Each pattern matches the alt of at least one `<img>` on the page: a substring, or a regular expression when it starts with `^`. It fails on a page with no `<img>`. |
+| `alt_not` | No `<img alt>` on the page matches any pattern. A spec that uses it must also have a `figures` or `min_figures` check, so a page that lost every picture cannot pass. |
+
+The doc checks read the converted document, not the page's HTML. In quick mode they read the
+excerpt's page that holds the spec's source page.
+
+| check | holds when |
+|---|---|
+| `review_has`, `review_lacks` | Each code is (or is not) among the review facts of the page: the facts with a severity on the page itself or on any node of the page, nested ones included, read from `document.json`. Not from `review.json`, whose items hold only the first code of each severity. |
+| `toc_lacks` | None of the texts is an entry of the Contents (`manifest["toc"]`). Document-wide: in quick mode the Contents holds only the converted pages. |
+| `max_figure_share` | No figure of the page covers more than this share of the page. |
+| `min_figures` | The page has at least this many figures (`figures` asserts an exact count). |
+| `max_review_items` | The page has at most this many `review.json` items. |
 
 The checks collapse whitespace and fold curly quotes to straight ones before they compare text.
 Matching is case-sensitive. Take the expected text from the page image. The PDF text layer must
