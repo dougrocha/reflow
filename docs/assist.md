@@ -1,422 +1,653 @@
-# AI assist for forms (opt-in)
+# Opt-in AI assist for forms
 
-Three independent, opt-in questions can be put to a model during `reflow convert`, by default one
-running on your own machine through Ollama. All are off by default and chosen per conversion. They
-share the provider, the model, the cache file and the privacy terms below, and the rules stay the
-engine. Each answer is a constrained choice, checked against the page before it changes anything,
-recorded with `source=assist`, and shown in the review queue as a warning to check.
+`reflow convert` can ask a model three questions about a form. Each question has its own flag, all
+three are off by default, and you turn each one on per conversion. By default the model runs on
+your own machine through Ollama. The three questions share one provider, one model, one cache
+file, and the privacy terms below.
 
-| flag | question | choices | cap per document (default 25) |
+The model sees only the cases that the rules leave in doubt, and the rules decide everything else.
+Each answer is a choice from a fixed list. Reflow checks the answer against the page before it
+changes anything, records it with `source=assist`, and lists it in the review queue as a warning
+to check.
+
+| Flag | Question | Answers | Limit on uncached questions per document (default 25) |
 | --- | --- | --- | --- |
-| `--assist-labels` | which printed caption labels this form field | an offered candidate id, or `none` | `--assist-labels-max-calls` |
-| `--assist-structure` | is this doubtful heading of a form a heading, a label or a value | `heading`, `label`, `value`, `unsure` | `--assist-structure-max-calls` |
-| `--assist-scan-fields` | is this place on a scanned form a field, a checkbox, printed text or nothing | `field`, `checkbox`, `label`, `none` | `--assist-scan-fields-max-calls` |
+| `--assist-labels` | Which printed caption labels this form field? | an offered candidate id, or `none` | `--assist-labels-max-calls` |
+| `--assist-structure` | Is this doubtful heading of a form a heading, a label, or a value? | `heading`, `label`, `value`, `unsure` | `--assist-structure-max-calls` |
+| `--assist-scan-fields` | Is this place on a scanned form a field, a checkbox, printed text, or nothing? | `field`, `checkbox`, `label`, `none` | `--assist-scan-fields-max-calls` |
 
-`--scan-fields` runs the scanned-form rules alone and calls no model (see question 3).
+`--scan-fields` runs the scanned-form rules alone and calls no model.
+[Question 3](#question-3-finds-fields-on-scanned-forms) describes both scanned-form flags.
 
-A separate flag, `--assist local`, drafts missing figure alt text and transcribes hard scans with
-an on-device model (`src/reflow/analyze/assist.py`); it is not covered here.
+`--assist local` is a separate flag. It drafts missing figure alt text and transcribes hard scans
+with an on-device model (`src/reflow/analyze/assist.py`). This page does not cover it.
 
-## Providers
+## Set up a provider
 
-`--assist-provider` picks the provider and `--assist-model` the model, for all three questions.
+`--assist-provider` picks the provider and `--assist-model` picks the model. Both apply to all
+three questions.
 
-- **`ollama`** (default), model `gemma4:e4b`. Setup: `ollama serve` (or the system service), then
-  `ollama pull gemma4:e4b`. The provider (`OllamaLabelProvider`, `analyze/label_assist.py`) uses
-  only the standard library and calls `POST {OLLAMA_HOST or http://localhost:11434}/api/chat` with
-  the crop as base64 in `images`, the answer schema in `format`, `think` false, `temperature` 0,
-  `seed` 0 and `keep_alive` 10 minutes, with a 180 s timeout per question. The `qwen3-vl` tags
-  ignore `think: false`, so for them the request ends with an assistant turn that closes an empty
-  think block. Decision models (`clef-flash`, `d1`: `DECISION_MODELS`) are called through
-  `POST /v1/systemone` with the same JSON as the `state`, the crop, and one `choice` question; their
-  `confidence` (0 to 1, how concentrated the probabilities are) is stored in the cache entry and in
-  the fact's `data.confidence`. No threshold is applied to it.
-- **`anthropic`** (optional), model `claude-haiku-5-5`, through the Anthropic SDK. Install the
-  package (`paru -S python-anthropic`) and set `ANTHROPIC_API_KEY`; the package is imported only
-  when a question has to be asked.
+To run the model on your machine with Ollama, the default provider:
 
-If Ollama is not reachable or the model is not pulled, the pass stops with a message telling you
-to run `ollama serve` and `ollama pull <model>`; the same goes for a missing package or key with
-`anthropic`. A timeout, an HTTP error or an answer outside the enum is a failed question: it is
-counted in `failed` and the rules' result stands. A conversion that only replays cached answers
-needs neither provider.
+1. Start Ollama with `ollama serve`, or start its system service.
+2. Pull the default model with `ollama pull gemma4:e4b`.
 
-## Privacy
+To use the Anthropic API instead:
 
-Each question sends a PNG crop of the rendered page (2 pixels per point) around the place in
-question, plus 12 points of margin, and a small JSON description (detailed per question below).
-The crop is the rendered page, so any text, form values or handwriting drawn inside it are visible
-to the model. Never sent: the PDF, other pages, the file name, or anything that identifies you or
-the document. Forms often hold personal data.
+1. Install the package with `paru -S python-anthropic`.
+2. Set `ANTHROPIC_API_KEY`.
+3. Add `--assist-provider anthropic` to `reflow convert`. The default model is `claude-haiku-5-5`.
 
-With `ollama` the request goes to the Ollama server on your machine (`localhost:11434`, or
-`OLLAMA_HOST`) and nothing leaves it, unless `OLLAMA_HOST` points at another machine. With
-`anthropic` it goes to the Anthropic API under the API terms of the owner of `ANTHROPIC_API_KEY`;
-leave the flags off, or stay on `ollama`, for forms with personal data.
+If a form holds personal data, read
+[what each question sends](#each-question-sends-one-page-crop-and-a-small-json-description) before
+you use `anthropic`.
 
-## Cache and determinism
+## How each provider sends a question
 
-Answers are cached in `ai-assist-cache.json` in the output directory, which is carried over between
-conversions. The key includes the PDF's sha256, the page, the full question (texts and boxes), the
-model and the prompt version, so a changed layout, a different model or a changed prompt asks again
-and the answers of different models never mix. Replaying a cache makes no call and needs no
-credentials. Tests never reach a model or the network: they use a scripted provider, a faked HTTP
-layer or the cache.
+The Ollama provider is `OllamaLabelProvider` in `analyze/label_assist.py`, and it uses only the
+Python standard library. For each question it calls
+`POST {OLLAMA_HOST or http://localhost:11434}/api/chat` with these settings:
 
-# Question 1: which caption labels a field (`--assist-labels`)
+- the crop as base64 in `images`
+- the answer schema in `format`
+- `think` false, `temperature` 0, and `seed` 0
+- `keep_alive` 10 minutes
+- a timeout of 180 s per question
 
-## When it runs
+The `qwen3-vl` tags ignore `think: false`. For those tags, the request ends with an assistant turn
+that closes an empty think block.
 
-For a form control (field or group) that has a `label-missing` fact; or that the rules named from
-nearby text or a table header (`label` is `printed-nearby` or `cell-header`); or a text box bound
-to a printed label that is only the tail of a wrapped caption (it starts in lower case, like "code
-(if any)", or closes a bracket it never opened). In the last two cases there must be at least two
-candidate captions, and the rules' own name is offered as a candidate so the model can keep it.
-Controls with a tooltip or any other bound printed label are never asked about.
+Decision models (`clef-flash` and `d1`, listed in `DECISION_MODELS`) use `POST /v1/systemone`
+instead. The request puts the same JSON description in its `state`, with the crop and one `choice`
+question. The
+reply carries a `confidence` from 0 to 1 that says how concentrated the probabilities are. Reflow
+stores the confidence in the cache entry and in the fact's `data.confidence`, and applies no
+threshold to it.
 
-## What is sent
+The `anthropic` provider uses the Anthropic SDK. Reflow imports the package only when a question
+has to go to the API.
 
-- The crop covering the control and its candidate captions.
-- JSON with the control's kind, its PDF name (/T), tooltip (/TU) and box; the crop's page and box;
-  and up to 8 candidates, each an id (`c1`, `c2`, ...), its printed text and box. Candidates are
-  the document's text nodes within 100 points of the control, up to 400 characters long; the
-  model reads at most 200 characters of each (the first two thirds and the last words). Field
-  values are not in the JSON.
+## A failed question keeps the rules' result
+
+If Ollama is not reachable or the model is not pulled, the pass stops. Its message tells you to run
+`ollama serve` and `ollama pull <model>`. With `anthropic`, a missing package or a missing key also
+stops the pass.
+
+A timeout, an HTTP error, or an answer outside the enum is a failed question. Reflow counts it in
+`failed`, and the rules' result stands. A conversion that only replays cached answers needs neither
+provider.
+
+## Each question sends one page crop and a small JSON description
+
+Each question sends a PNG crop of the rendered page at 2 pixels per point. The crop covers the
+place in question plus 12 points of margin. With it goes a small JSON description, which each
+question's section below lists in detail.
+
+The crop is the rendered page, so the model sees any text, form values, or handwriting inside it.
+Reflow never sends the PDF, other pages, the file name, or anything that identifies you or the
+document. Forms often hold personal data.
+
+With `ollama`, the request goes to the Ollama server on your machine (`localhost:11434`, or
+`OLLAMA_HOST`). Nothing leaves the machine unless `OLLAMA_HOST` points at another machine. With
+`anthropic`, the request goes to the Anthropic API under the API terms of the owner of
+`ANTHROPIC_API_KEY`. For forms with personal data, leave the flags off or stay on `ollama`.
+
+## Cached answers replay without a model
+
+Reflow caches answers in `ai-assist-cache.json` in the output directory and carries the file over
+between conversions. The cache key includes these parts:
+
+- the PDF's sha256
+- the page
+- the full question, with its texts and boxes
+- the model
+- the prompt version
+
+So a changed layout, a different model, or a changed prompt asks again, and the answers of
+different models never mix. A conversion that replays the cache makes no call and needs no
+credentials. Tests never reach a model or the network. They use a scripted provider, a faked HTTP
+layer, or the cache.
+
+## Question 1 asks which caption labels a field
+
+`--assist-labels` turns on this question.
+
+### The pass asks only about unnamed or guessed controls
+
+The pass asks about a form control (a field or a group) in three cases:
+
+- The control has a `label-missing` fact.
+- The rules named the control from nearby text or a table header (`label` is `printed-nearby` or
+  `cell-header`).
+- The control is a text box bound to a printed label that is only the tail of a wrapped caption.
+  Such a label starts in lower case, like "code (if any)", or closes a bracket it never opened.
+
+In the second and third cases, the control needs at least two candidate captions. The rules' own
+name is one of the candidates, so the model can keep it. The pass never asks about a control that
+has a tooltip or any other bound printed label.
+
+### The model sees the control and up to 8 nearby captions
+
+Each question sends these items:
+
+- The crop that covers the control and its candidate captions.
+- JSON with the control's kind, its PDF name (/T), its tooltip (/TU), and its box, the crop's page
+  and box, and up to 8 candidates. Each candidate has an id (`c1`, `c2`, and so on), its printed
+  text, and its box.
 - A fixed system prompt (`SYSTEM_PROMPT` in `analyze/label_assist.py`) and a schema whose only
   property is `candidate`, an enum of the offered ids plus `none`.
 
-## What is accepted
+The candidates are the document's text nodes within 100 points of the control, each up to 400
+characters long. The model reads at most 200 characters of each candidate. A longer candidate keeps
+its first 133 characters and its last 62, so the closing words of a wrapped caption stay visible.
+The JSON holds no field values.
+
+### An answer counts only when its caption is within 60 points
 
 The reply must be `{"candidate": "<id>"}`, and the candidate's box must lie within 60 points of the
-control, else the answer is dropped and counted as rejected. `none` changes nothing. An accepted
-answer sets the control's accessible name (`attrs.aria`) to the candidate's full text and
-`attrs.label` to `assist`, replaces `label-missing` with a `label-assisted` fact (`source=assist`,
-data: model, chosen node id), and puts a warning in the review queue. The HTML control carries
-`data-label-source="assist"`, and `document.json` meta gets a `label_assist` object of counts.
+control. If not, the pass drops the answer and counts it as rejected. `none` changes nothing.
 
-## Evaluation
+An accepted answer makes these changes:
 
-`tests/label_assist/labels.json` holds 51 hand-labelled field-to-caption pairs from fw9, the I-9
-and the DocAccess assessment appeal form. `scripts/eval_label_assist.py` reports rules-only
-accuracy and, replaying `tests/label_assist/answers-cache.json`, rules plus assist;
-`--model <name>` picks whose cached answers to replay, and `--record` makes real calls through
-`--provider` and merges them into the cache.
+- It sets the control's accessible name (`attrs.aria`) to the candidate's full text, and it sets
+  `attrs.label` to `assist`.
+- It replaces the `label-missing` fact with a `label-assisted` fact (`source=assist`), whose data
+  holds the model and the chosen node id.
+- It puts a warning in the review queue.
 
-Only 12 of the 51 fields are ever asked about; the rules name the rest. Rules only: 46/51 (90%).
-Rules plus the reference answers recorded with `claude-haiku-5-5` (recorded once during
-development with the owner's permission; re-record only with permission): 48/51 (94%), about 4.5 s
-a question. The local models are in the [benchmark](#benchmark-of-the-local-models) below
-(`gemma4:e4b`: 47/51). Answers on borderline controls can vary between runs.
+The HTML control carries `data-label-source="assist"`, and the `document.json` meta gets a
+`label_assist` object of counts.
 
-Out of reach: the I-9 "Document Title 1" (a long, wrong-section tooltip that still names the field)
-and the DocAccess "No" checkbox (its printed label swallowed the next question), neither of which
-is ever asked about.
+### Results on 51 hand-labelled fields
 
-# Question 2: heading, label or value (`--assist-structure`)
+`tests/label_assist/labels.json` holds 51 hand-labelled pairs of a field and its caption. They come
+from fw9, the I-9, and the DocAccess assessment appeal form. The pass asks about only 12 of the 51
+fields, and the rules name the rest.
 
-Forms are full of lines set large or bold that are not titles: an address, a fee, "Mail:", a
-sentence of instructions. The rules catch many (`is_label_value`, `_is_form_label`); this pass
-asks about the ones left.
+| Answers | Fields named right |
+| --- | --- |
+| Rules only | 46/51 (90%) |
+| Rules plus `gemma4:e4b` | 47/51 |
+| Rules plus the `claude-haiku-5-5` reference answers | 48/51 (94%), at about 4.5 s a question |
 
-## When it runs
+The reference answers were recorded once during development, with the owner's permission. The
+[local model benchmark](#local-models-compared-on-the-same-48-questions) has the other local models.
+Answers on borderline controls can vary between runs.
 
-For a heading (h2 to h6, never the h1 title) in a document with at least one form control, that the
-PDF's tags do not confirm (no `role-agreement`, `tag-heading` or `bookmark-level` fact), and that
-reads like form content: a control within 36 points, or text that ends with a colon, ends with a
-full stop and has six or more words, holds a run of underscores, a dollar amount or a ZIP code, or
-is 100 characters or longer. Documents without a control are never asked.
+Two fields are out of reach, and the pass never asks about either of them:
 
-## What is sent
+- The I-9 "Document Title 1". Its long tooltip belongs to the wrong section but still names the
+  field.
+- The DocAccess "No" checkbox. Its printed label also holds the text of the next question.
 
-- The crop covering the line, the lines before and after it (within 150 points) and the controls
-  within 150 points, at most six objects around the line.
-- JSON with `line` (text up to 160 characters, font size, box), `image` (page, crop box, pixels per
-  point) and `around` (up to six entries: before, after or control; the role or control kind; the
-  text, up to 160 characters; the box). No PDF field name, tooltip or value.
+## Question 2 asks if a heading is a heading, a label, or a value
+
+`--assist-structure` turns on this question. Forms are full of lines set large or bold that are not
+titles, such as an address, a fee, "Mail:", or a sentence of instructions. The rules catch many of
+them (`is_label_value`, `_is_form_label`), and this pass asks about the rest.
+
+### The pass asks only about unconfirmed headings that read like form content
+
+The pass asks about a heading only when all of these conditions are true:
+
+- The heading is h2 to h6, never the h1 title.
+- The document has at least one form control.
+- The PDF's tags do not confirm the heading. It has no `role-agreement`, `tag-heading`, or
+  `bookmark-level` fact.
+- The heading reads like form content.
+
+A heading reads like form content when a control lies within 36 points of it. It also reads like
+form content when its text does one of these things:
+
+- ends with a colon
+- ends with a full stop and has six or more words
+- holds a run of underscores, a dollar amount, or a ZIP code
+- is 100 characters or longer
+
+### The model sees the line and up to six objects around it
+
+Each question sends these items:
+
+- The crop that covers the line, the lines before and after it within 150 points, and the controls
+  within 150 points. The crop holds at most six objects around the line.
+- JSON with `line`, `image`, and `around`. `line` has the text up to 160 characters, the font size,
+  and the box. `image` has the page, the crop box, and the pixels per point. `around` has up to six
+  entries. Each entry has its position (before, after, or control), the role or control kind, the
+  text up to 160 characters, and the box.
 - A fixed system prompt (`SYSTEM_PROMPT` in `analyze/structure_assist.py`) and a schema whose only
   property is `kind`.
 
-## What is accepted
+The JSON holds no PDF field name, tooltip, or value.
 
-`heading` and `unsure` change nothing. `label` and `value` apply only if a control or another line
-lies within 60 points of the line, and never to a heading with sub-headings, a heading the tags
-confirm, or the document's last heading. An accepted answer turns the heading into a paragraph
-(`attrs.form_text` is `label` or `value`), merges the section it opened into the one above,
-renumbers heading levels, and adds a `structure-assisted` fact (`source=assist`, data: model,
-kind), shown in review as a warning. `document.json` meta gets a `structure_assist` object of
-counts.
+### A demotion needs a control or a line within 60 points
 
-## Evaluation
+`heading` and `unsure` change nothing. `label` and `value` apply only when a control or another
+line lies within 60 points of the line. They never apply to a heading with sub-headings, a heading
+the tags confirm, or the document's last heading.
 
-`tests/label_assist/structure.json` holds 36 hand-labelled lines from the DocAccess appeal form,
-the I-9 and five AZ Blue forms (`samples/azblue/site`, in the main checkout only). Each is a heading
-the rules produced that the trigger asks about, so the set measures the hard lines, not all
-headings. A line is right when a `heading` stays a heading and a `label` or `value` does not.
-`scripts/eval_structure_assist.py` scores rules only, then rules plus
-`tests/label_assist/structure-cache.json`; it takes the same `--model`, `--provider` and `--record`.
+An accepted answer makes these changes:
 
-Rules only: 19/36 (53%). With the `claude-haiku-5-5` reference answers: 33/36 (92%). With
-`gemma4:e4b`: 34/36, no heading wrongly demoted. All models are in the benchmark below.
+- It turns the heading into a paragraph, with `attrs.form_text` set to `label` or `value`.
+- It merges the section that the heading opened into the section above.
+- It renumbers the heading levels.
+- It adds a `structure-assisted` fact (`source=assist`), whose data holds the model and the kind.
+  Review shows the fact as a warning.
 
-# Question 3: fields on scanned forms (`--scan-fields`, `--assist-scan-fields`)
+The `document.json` meta gets a `structure_assist` object of counts.
+
+### Results on 36 hand-labelled lines
+
+`tests/label_assist/structure.json` holds 36 hand-labelled lines from the DocAccess appeal form, the
+I-9, and five AZ Blue forms. The AZ Blue forms are in `samples/azblue/site`, in the main checkout
+only. Each line is a heading that the rules produced and that the trigger asks about. So the set
+measures the hard lines, not all headings. A line is right when a `heading` stays a heading and a
+`label` or `value` does not.
+
+| Answers | Lines right |
+| --- | --- |
+| Rules only | 19/36 (53%) |
+| Rules plus the `claude-haiku-5-5` reference answers | 33/36 (92%) |
+| Rules plus `gemma4:e4b` | 34/36, with no heading wrongly demoted |
+
+The [local model benchmark](#local-models-compared-on-the-same-48-questions) has all the models.
+
+## Question 3 finds fields on scanned forms
 
 A scanned form is an image with an invisible OCR text layer. The PDF names no fields, so a screen
-reader user cannot tell where to write. `--scan-fields` finds the fields from the page image with
-rules alone; `--assist-scan-fields` (which implies `--scan-fields`) also asks the model about the
-places the rules are unsure of, then asks question 1 about the fields it found. The model can only
-accept a place the rules drew, never draw one of its own. With both flags off the output is
-unchanged. `--engine docling` is refused with either flag (it produces no page lines); `hybrid`
-works, and a page that got fields keeps the heuristic layout.
+reader user cannot tell where to write. Two flags find the fields:
 
-**Which to use.** Use `--scan-fields` for a scanned form. Add `--assist-scan-fields` only when
-missing fields cost more than wrong ones and you will check the review queue: in the last
-measurement the model found more fields on the synthetic forms (97% against 92%) but added false
-ones (8 against 1), and on the 1970 census scan it accepted 97 of 104 doubtful candidates, nearly
-all false. A wrong field tells a screen reader user the form asks for something it does not; a
-missed field leaves the page as it was. Neither flag is on by default because field names are right
-for only 82% of the fields found on the synthetic forms and 32% on the real scans, and reading a
-page costs up to about a second, which a long scanned report would pay on every page.
+- `--scan-fields` finds the fields from the page image with rules alone.
+- `--assist-scan-fields` implies `--scan-fields`. It also asks the model about the places the rules
+  are unsure of, then asks question 1 about the fields it found.
 
-## When it runs
+The model can only accept a place that the rules drew. It never draws a place of its own. With both
+flags off, the output is unchanged. Reflow refuses `--engine docling` with either flag, because
+docling produces no page lines. `hybrid` works, and a page that got fields keeps the heuristic
+layout.
 
-- A document with any fillable (AcroForm) field is skipped whole: its form is the PDF's own.
-- A page is eligible when it is an image-only scan with OCR lines: the page image covers at least
-  90% of it (20% when OCR recognized the page in this run) and at least half its lines are the
-  invisible text layer. Born-digital pages are never read, and a scan without OCR (`--ocr none`, or
-  no engine) has no lines to bind captions to.
-- On an eligible page the rules (`analyze/scan_rules.py`) find underlines (solid, dashed or
-  dotted), blank ruled cells, rows of single-character boxes (comb fields), and small empty
-  squares and circles (checkboxes). A candidate with no doubt is certain and becomes a field. A
-  candidate with doubts (`Doubt`, `DOUBT_TEXT`: no caption beside it, a table cell, a line long
-  enough to be a separator, ink inside it, overlapping text, a run of only two boxes, a ring set
-  like a list bullet, too few other candidates on the page) is left out by `--scan-fields` and
-  asked about by `--assist-scan-fields`. A page with fewer than two certain candidates is not
-  taken for a form, and nothing on it is asked.
-- What the rules read on paper scans:
-  - **Dashed rules**: four or more collinear dashes (2.5 pt minimum), at most 13 pt apart, with
-    clear space just above and below (which keeps the bars of "T" and "E", or a text baseline, out)
-    are joined into one rule.
-  - **Faint dotted rules**: specks 14 gray levels or more under the local mean, eight or more,
-    evenly pitched, are chained the same way. A dotted rule is never a wall of a box, and one that
-    runs up to a small box, to text, or to a page number up to 60 pt off is a leader, not a blank.
-  - **Labels left of a box**: a square counts as captioned by words that end before it with leader
-    dots between (up to 160 pt), by an OCR line that runs on over it, or by its row's label. The
-    forms planner (`analyze/forms.py`) gives a scan-detected checkbox with no label on its right
-    the words on its left, reads rows that print labels first ("Yes [ ] No [ ]"), and names later
-    boxes of a row by the first one's label and position. These planner changes apply only to rows
-    with a scan-detected box.
-  - **Circles**: a small ring of ink 4.5 to 8.5 pt across with a clear middle (a tick may be in it),
-    nearly all its circumference ink, and room on both sides. A circle is a checkbox. A ring in a
-    line of words that is set like the line's own type (under 0.8 of the capitals' height beside it,
-    or closer than 0.67 capital heights to the first letter) is doubtful as a likely bullet
-    (`Doubt.BULLET`), and very small rings (under 4.9 pt) or rings with ink on both sides in running
-    text are not circles at all.
-  - **Worksheet line numbers**: a caption made only of one to three digits and an optional letter
-    ("1a", "8b") is a line number. The planner skips it and takes the entry text further left,
-    with the lines of that entry that wrap above it (`LINE_NUMBER`, `_left`, `_entry` in
-    `analyze/forms.py`). This applies to any form, not only scans.
-- Fields are added after text extraction and before layout, so the forms rules bind captions, group
-  checkboxes and build controls as they do for a PDF's own form. OCR noise the fields explain (the
-  `O` or `]` OCR reads a checkbox as, leader dots before an underline) is removed from the page's
-  lines first. If reading a page fails, the page is skipped with a `scan-fields-skipped` fact (a
-  warning in `review.json`) and the conversion goes on.
+### The rules alone are the safer choice
 
-## What is sent (`--assist-scan-fields` only)
+For a scanned form, use `--scan-fields`. A wrong field tells a screen reader user that the form asks
+for something it does not. A missed field only leaves the page as it was. The model cuts misses but
+adds wrong fields. In the last measurement it found more fields on the synthetic forms (97% against
+92%) but added more false ones (8 against 1). On the 1970 census scan it accepted 97 of 104 doubtful
+candidates, and nearly all of them were false. So add `--assist-scan-fields` only when missed fields
+cost more than wrong ones, and only if you will check the review queue.
 
-For each doubtful candidate not in the cache:
+Neither flag is on by default, for two reasons. Field names are right for only 82% of the fields
+found on the synthetic forms and 32% on the real scans. And reading a page costs up to about a
+second, which a long scanned report would pay on every page.
 
-- The crop covering the candidate and the OCR lines near it, with the candidate outlined in red.
-- JSON with `candidate` (its shape: underline, cell, comb, square or circle; its box; its doubts in
-  plain words, but not the kind the rules propose, which made the model agree with them), `image`
-  (page, crop box, pixels per point) and `nearby` (up to 6 OCR lines within 72 points, each up to
-  160 characters, with boxes).
+### Only image-only scans with OCR lines are read
+
+- Reflow skips a document with any fillable (AcroForm) field, because its form is the PDF's own.
+- A page is eligible when it is an image-only scan with OCR lines. The page image must cover at
+  least 90% of the page, or 20% when OCR recognized the page in this run. At least half of the
+  page's lines must come from the invisible text layer.
+- Reflow never reads a born-digital page.
+- A scan without OCR (`--ocr none`, or no OCR engine) has no lines to bind captions to.
+
+### The rules sort candidates into certain and doubtful
+
+On an eligible page, the rules in `analyze/scan_rules.py` look for these marks:
+
+- underlines, which can be solid, dashed, or dotted
+- blank ruled cells
+- rows of single-character boxes (comb fields)
+- small empty squares and circles (checkboxes)
+
+A candidate with no doubt is certain and becomes a field. `--scan-fields` leaves out a candidate
+with doubts, and `--assist-scan-fields` asks about it. The doubts are `Doubt` and `DOUBT_TEXT` in
+the code:
+
+- no caption beside it
+- a table cell
+- a line long enough to be a separator
+- ink inside it
+- overlapping text
+- a run of only two boxes
+- a ring set like a list bullet
+- too few other candidates on the page
+
+A page with fewer than two certain candidates does not count as a form, and the pass asks nothing
+about it.
+
+### How the rules read paper scans
+
+**Dashed rules.** The rules join four or more collinear dashes into one rule. Each dash is at least
+2.5 pt long, and the dashes are at most 13 pt apart. The space just above and below the dashes must
+be clear, which keeps out the bars of "T" and "E" and text baselines.
+
+**Faint dotted rules.** The rules chain specks into a rule the same way. A speck is 14 gray levels or
+more under the local mean, and a dotted rule has eight or more evenly pitched specks. A dotted rule
+is never a wall of a box. A dotted rule that runs up to a small box or to text, or to within 60 pt
+of a page number, is a leader and not a blank.
+
+**Labels left of a box.** A square counts as captioned by words that end before it with leader dots
+between them, up to 160 pt away. It also counts as captioned by an OCR line that runs on over it,
+or by its row's label. The forms planner (`analyze/forms.py`) gives a scan-detected checkbox with no
+label on its right the words on its left. The planner also reads rows that print labels first
+("Yes [ ] No [ ]"). It names the later boxes of a row by the first box's label and position. These
+planner changes apply only to rows with a scan-detected box.
+
+**Circles.** A circle is a small ring of ink 4.5 to 8.5 pt across. Its middle is clear, though a
+tick may be in it. Nearly all of its circumference is ink, and it has room on both sides. A circle
+is a checkbox. A ring in a line of words that is set like the line's own type is doubtful as a
+likely bullet (`Doubt.BULLET`). Such a ring is under 0.8 of the height of the capitals beside it,
+or closer than 0.67 capital heights to the first letter. Very small rings (under 4.9 pt) are not
+circles at all. Neither are rings with ink on both sides in running text.
+
+**Worksheet line numbers.** A caption made only of one to three digits and an optional letter ("1a",
+"8b") is a line number. The planner skips it and takes the entry text further left, with the lines
+of that entry that wrap above it (`LINE_NUMBER`, `_left`, and `_entry` in `analyze/forms.py`). This
+rule applies to any form, not only to scans.
+
+### Scan fields join the page before layout
+
+Reflow adds the fields after text extraction and before layout. So the forms rules bind captions,
+group checkboxes, and build controls as they do for a PDF's own form. Before those rules run,
+reflow removes from the page's lines the OCR noise that the fields explain. Examples are the `O` or
+`]` that OCR makes of a checkbox, and the leader dots before an underline.
+
+If reading a page fails, reflow skips the page and adds a `scan-fields-skipped` fact, which is a
+warning in `review.json`. The conversion goes on.
+
+### The model sees the outlined candidate and the OCR lines near it
+
+Only `--assist-scan-fields` sends anything. For each doubtful candidate that is not in the cache, it
+sends these items:
+
+- The crop that covers the candidate and the OCR lines near it, with the candidate outlined in red.
+- JSON with `candidate`, `image`, and `nearby`. `candidate` has the shape (underline, cell, comb,
+  square, or circle), the box, and the doubts in plain words. `image` has the page, the crop box,
+  and the pixels per point. `nearby` has up to 6 OCR lines within 72 points, each up to 160
+  characters, with boxes.
 - A fixed system prompt (`SYSTEM_PROMPT` in `analyze/scan_fields.py`, `SCAN_PROMPT_VERSION` 3) and
   a schema whose only property is `kind`.
 
-The caption question that follows sends what question 1 sends.
+`candidate` does not say the kind that the rules propose, because that made the model agree with the
+rules. The caption question that follows sends what question 1 sends.
 
-## What is accepted
+### Answers must match the candidate's shape
 
-- `field` is accepted only for a text shape (underline, cell, comb), `checkbox` only for a square
-  or circle; the opposite is rejected and counted. `label` (printed text, not a blank) drops the
-  candidate; `none` leaves it out.
+- The pass accepts `field` only for a text shape (underline, cell, or comb), and `checkbox` only for
+  a square or a circle. It rejects and counts the opposite answer.
+- `label` means printed text, not a blank, and drops the candidate. `none` leaves the candidate out.
 - An accepted candidate becomes a field with `attrs.detected = "assist"` and a `field-assisted` fact
-  (`source=assist`; data: model, shape, doubts, and confidence if given), shown in review as a
-  warning. A certain candidate has `attrs.detected = "rules"` and no fact of its own; instead each
-  page that got fields carries one `scan-fields` page fact ("Form fields on this scanned page were
-  found by reading its image; check them against the page").
-- `document.json` meta gets a `scan_fields` object of counts (`mode`, `model`, `pages`, `certain`,
-  `doubtful`, `unasked`, `asked`, `cached`, `accepted`, `dropped`, `rejected`, `none`, `failed`,
-  `skipped`, `calls`, `injected`, ...). The CLI prints one line of them.
+  (`source=assist`). The fact's data holds the model, the shape, the doubts, and the confidence if
+  the model gave one. Review shows the fact as a warning.
+- A certain candidate gets `attrs.detected = "rules"` and no fact of its own. Instead, each page that
+  got fields carries one `scan-fields` page fact: "Form fields on this scanned page were found by
+  reading its image; check them against the page".
+- The `document.json` meta gets a `scan_fields` object of counts. Its keys include `mode`, `model`,
+  `pages`, `certain`, `doubtful`, `unasked`, `asked`, `cached`, `accepted`, `dropped`, `rejected`,
+  `none`, `failed`, `skipped`, `calls`, and `injected`. The CLI prints one line of these counts.
 
-## Rendering and filling
+### Scan fields are HTML inputs that never write to the PDF
 
-The fields are real `<input type="text">` and `<input type="checkbox">` controls, with a
-`<label for>` when a printed caption was bound and an `aria-label` when only the model chose one.
-Each carries `data-field-source="scan"`, and the form note says the fields were found by reading the
-scanned page and may be missing or misplaced. A scan has no PDF field to write, so the controls
-carry no `data-pdf-field`, the manifest does not say `fillable`, and the viewer offers no "Download
-filled PDF". What you type is kept in the browser and goes into the HTML transcript you download or
-print. Each field keeps its page and box, so stamping onto the scan could be added later.
+The fields are real `<input type="text">` and `<input type="checkbox">` controls. A control gets a
+`<label for>` when a printed caption was bound, and an `aria-label` when only the model chose a
+caption. Each control carries `data-field-source="scan"`. The form note tells the reader that the
+fields were found by reading the scanned page, so some may be missing or in the wrong place.
 
-## Evaluation
+A scan has no PDF field to write. So the controls carry no `data-pdf-field`, the manifest does not
+say `fillable`, and the viewer offers no "Download filled PDF". The browser keeps what you type, and
+your text goes into the HTML transcript that you download or print. Each field keeps its page and
+box, so a later change can stamp the values onto the scan.
+
+### Five scanned forms make up the evaluation set
 
 `tests/scan_fields/fields.json` holds the hand-labelled fields of five scanned forms in two groups.
+Some pages of the real forms are held out.
 
-- **Synthetic**: `samples/scan.pdf` (the W-9, six pages, fields on page 1), `samples/scan-i9.pdf` and
-  `samples/scan-w4.pdf`, rendered from born-digital PDFs by `scripts/make_scan.py` (no skew, noise
-  or handwriting). Labels were seeded from the source widgets and checked by eye. 201 fields are
-  scored (180 text, 21 checkboxes).
-- **Real**: two paper scans of US Census Bureau questionnaires (sources and hashes in
-  `samples/README.md`). `samples/scan-census-1970.pdf` (pages 1 and 2: 400 dpi CCITT images, no
-  text layer, dashed write-in rules and fill-in circles) and `samples/scan-census-1960.pdf` (pages 2
-  and 4: 600 dpi JPEG on grey paper with a poor OCR layer, square checkboxes and dotted write-in
-  lines). Skew is under 0.1 degree. The write-in blanks and squares (78 on the 1970 form, 135 on the
-  1960 form) were measured by eye on the page images. The 1970 form's circles were seeded from the
-  rules' own detections (page 1 folded into one template per person row, page 2 after the circle
-  rules were frozen) and swept by eye, with the 24 circles of the office-use strip optional. So a
-  missed circle is a real miss, but circle precision is not an independent measure.
-- **Hold-out**: page 1 of `scan-census-1960.pdf` (70 fields) and page 2 of `scan-census-1970.pdf`
-  (14 blanks, 93 circles) were set aside before the rules were tuned on these forms, and the eval
-  reports them apart (`HOLD`) from the tuned pages (`TUNE`). They are other pages of the same two
-  forms, not other forms.
+**Synthetic forms.** `scripts/make_scan.py` rendered three scans from born-digital PDFs, with no
+skew, noise, or handwriting. The scans are `samples/scan.pdf` (the W-9, six pages, fields on page
+1), `samples/scan-i9.pdf`, and `samples/scan-w4.pdf`. The labels were seeded from the source widgets
+and checked by eye. The eval scores 201 fields, 180 text fields and 21 checkboxes.
 
-`scripts/eval_scan_fields.py` converts each form with `--scan-fields`, then with
-`--assist-scan-fields` replaying `tests/scan_fields/answers-cache.json`, and matches each detected
-field to a label of the same kind whose centre lies inside it (grown by 3 points). `--rules-only`
-skips the replay, `--show-holdout` lists the held-out pages' misses and false fields, and
-`--record` makes real calls and appends one row per call to `docs/assist-scan-fields-calls.csv`
-(the eval's latency report reads that file).
+**Real scans.** These are two paper scans of US Census Bureau questionnaires. `samples/README.md`
+lists their sources and hashes.
 
-Rules only, measured 2026-10-23 (found of labelled, false fields in brackets):
+- `samples/scan-census-1970.pdf`, pages 1 and 2. These are 400 dpi CCITT images with no text layer,
+  dashed write-in rules, and fill-in circles.
+- `samples/scan-census-1960.pdf`, pages 2 and 4. These are 600 dpi JPEG images on grey paper with a
+  poor OCR layer, square checkboxes, and dotted write-in lines.
+
+Skew is under 0.1 degree. One person measured the write-in blanks and squares by eye on the page
+images, 78 on the 1970 form and 135 on the 1960 form. The 1970 form's circles were seeded from the
+rules' own detections, then swept by eye. On page 1 the seeds were folded into one template per
+person row. Page 2 was seeded after the circle rules were frozen. The 24 circles of the office-use
+strip are optional. So a missed circle is a real miss, but circle precision is not an independent
+measure.
+
+**Hold-out pages.** Page 1 of `scan-census-1960.pdf` (70 fields) and page 2 of
+`scan-census-1970.pdf` (14 blanks and 93 circles) were set aside before the rules were tuned on
+these forms. The eval reports them apart (`HOLD`) from the tuned pages (`TUNE`). They are other
+pages of the same two forms, not other forms.
+
+The eval matches each detected field to a label of the same kind whose centre lies inside the
+field's box, grown by 3 points.
+
+### Rules-only results, measured 2026-10-23
+
+Each cell gives the fields found, then the false fields in brackets. The header gives the number of
+labelled fields.
 
 | W-9 (23) | I-9 (130) | W-4 (48) | 1970 census (568) | 1960 census (135) | TUNE (529) | HOLD (174) |
 | --- | --- | --- | --- | --- | --- | --- |
 | 23 (0) | 115 (0) | 46 (1) | 494 (30) | 111 (2) | 454 (23) | 151 (9) |
 
-- Synthetic forms: precision 184/185 (99%), recall 184/201 (92%); text 167/180, checkboxes 17/21;
-  captions right 151/184 (82%).
-- Real scans: 605 of 703 found, 32 false. Text 49/94 (1970: 34/75, 1960: 15/19); circles 460/493,
-  squares 96/116, no false checkbox. Captions right: 1970 169/494, 1960 22/111 (32% together); the
-  OCR layers are bad ("Stoles", "K1nder9orten") and a caption counts only if it contains the
-  labelled text.
-- Scanned prose: 0 certain circles on the 12 pages of `samples/naca-ocr.pdf` (a NACA report), but
-  137 other certain candidates there, none a real field. This is why `--scan-fields` stays opt-in.
-- Cost: reading a page takes about 0.8 s for a 2478 by 1696 pixel page and 0.4 s for a letter page.
+On the synthetic forms, precision is 184/185 (99%) and recall is 184/201 (92%). The rules find
+167/180 text fields and 17/21 checkboxes. Captions are right for 151/184 fields (82%).
 
-**With the model.** The assist was last measured on 2026-10-22 with `gemma4:e4b`, against the rules
-as they were before dashed rules, dotted rules, left labels and circles were added. Its cached
-answers are keyed to the candidates those rules drew, so they no longer replay. Then, on the
-synthetic forms, it raised recall from 91% to 97% (194/201) for 8 false fields instead of 1: of 25
-candidates asked about, it accepted 11 of the 14 real fields and 8 of the 11 others, so it
-discriminates only weakly (`gemma4:12b` did no better). On the 1970 form, where the rules then
-proposed none of the dashed blanks, it accepted 97 of 104 doubtful candidates and added 123 false
-fields. Kind questions took a median of 0.3 s and caption questions 0.4 s. An earlier prompt that
-told the model the kind the rules proposed got "field" for 37 of 38 answers; the prompt no longer
-says it.
+On the real scans, the rules find 605 of 703 fields, with 32 false. They find 49/94 text fields
+(1970: 34/75, 1960: 15/19), 460/493 circles, and 96/116 squares, with no false checkbox. Captions
+are right for 169/494 fields on the 1970 form and 22/111 on the 1960 form, 32% together. The OCR
+layers are bad ("Stoles", "K1nder9orten"), and a caption counts only if it contains the labelled
+text.
 
-## Known limits
+On scanned prose, the 12 pages of `samples/naca-ocr.pdf` (a NACA report) give 0 certain circles.
+They give 137 other certain candidates, and none of them is a real field. These false candidates are
+why `--scan-fields` stays opt-in.
 
-From issue #79, accepted and not fixed:
+Reading a page takes about 0.8 s for a 2478 by 1696 pixel page and 0.4 s for a letter page.
 
-- **Large-letter counters read as squares.** The counters of "o", "e" and "a" in large type
-  (DejaVu from 14 pt, Liberation Sans from 16 pt, Liberation Sans Bold from 12 pt) read as small
-  closed boxes: 66 of them on one rendered 18 pt page. Neither nearby ink nor corner ink separates a
-  counter from a printed checkbox (the 1960 census squares have letters 1.4 pt away, and corner ink
-  on real squares overlaps the counters' range). Only a page with two or more certain candidates is
-  taken for a form, and a prose page with these counters has dozens.
-- **Dense-row circles.** A circle with ink within 2 pt of it (its label touching it), or with ink
-  within one ring diameter on both sides in a line of words, is read as a letter. On synthetic rows
-  with labels and options 3 to 5 pt apart, 1 of 3 circles is found, none certain; with a label within
-  2 pt, none. On the real forms this costs 3 of the 1970 form's circles. Loosening either rule puts
-  round letters in prose back as circles.
-- **Lone-glyph cases.** A lone "o", "O" or "0" alone on a line, or at a line's end after words with no
-  letter taller than the x-height ("Marque si o" in DejaVu at 14 pt), stays a certain circle. A
-  bullet in the middle of a row of options ("○ one   ○ two") is judged by size only, not its gap.
-  A marker font whose ring is as tall as the capitals and set further than a word space from the
-  text is the same ink as a drawn circle. The bullet thresholds were set on one printer's circles
-  (the 1970 census) with a margin of about 0.07 each side, so a form that prints small circles
-  beside much larger labels loses them to the doubtful list.
+### Model results from 2026-10-22 predate the current rules
 
-Also open:
+The assist was last measured on 2026-10-22 with `gemma4:e4b`. The rules at that time had no dashed
+rules, dotted rules, left labels, or circles. The cached answers are keyed to the candidates that
+those rules drew, so they no longer replay.
 
-- **Contents pages.** Under a heading "Contents" or "Table of contents", a dotted rule that runs from
-  words to unread ink is a leader, so a form with that heading can lose dotted fields when OCR misses
-  their printed units ("cm", "mm", "No. 1"). A contents page with no recognized heading and no
-  readable page numbers can still produce false fields.
+At that time, on the synthetic forms, the model raised recall from 91% to 97% (194/201), for 8 false
+fields instead of 1. Of the 25 candidates it was asked about, it accepted 11 of the 14 real fields
+and 8 of the 11 others. So it tells real fields from false ones only weakly, and `gemma4:12b` did no
+better. On the 1970 form, the rules then proposed none of the dashed blanks. There the model
+accepted 97 of 104 doubtful candidates and added 123 false fields. Kind questions took a median of
+0.3 s, and caption questions took 0.4 s.
+
+An earlier prompt told the model the kind that the rules proposed, and the model answered "field"
+for 37 of 38 questions. The current prompt leaves the kind out.
+
+### Known limits from issue #79
+
+Issue #79 accepted these limits and left them unfixed.
+
+- **Large-letter counters read as squares.** In large type, the counters of "o", "e", and "a" read
+  as small closed boxes. This happens in DejaVu from 14 pt, Liberation Sans from 16 pt, and
+  Liberation Sans Bold from 12 pt. One rendered 18 pt page had 66 of them. Neither nearby ink nor
+  corner ink separates a counter from a printed checkbox. The 1960 census squares have letters 1.4
+  pt away, and corner ink on real squares overlaps the counters' range. A page counts as a form only
+  when it has two or more certain candidates. A prose page with these counters has dozens, so that
+  limit does not filter it out.
+- **Dense-row circles.** The rules read a circle as a letter when ink lies within 2 pt of it, which
+  means its label touches it. They also read it as a letter when ink lies within one ring diameter
+  on both sides in a line of words. On synthetic rows with labels and options 3 to 5 pt apart, the
+  rules find 1 of 3 circles, and none of them is certain. With a label within 2 pt, they find none.
+  On the real forms, this costs 3 of the 1970 form's circles. If either rule were looser, round
+  letters in prose would come back as circles.
+- **Lone-glyph cases.** A lone "o", "O", or "0" stays a certain circle when it is alone on a line.
+  It also stays a certain circle at a line's end after words with no letter taller than the
+  x-height ("Marque si o" in DejaVu at 14 pt). The rules judge a bullet in the middle of a row of
+  options ("○ one   ○ two") by its size only, not by its gap. A marker font whose ring is as tall as
+  the capitals, set further than a word space from the text, makes the same ink as a drawn circle.
+  The bullet thresholds were set on one printer's circles (the 1970 census), with a margin of about
+  0.07 on each side. So a form that prints small circles beside much larger labels loses them to the
+  doubtful list.
+
+### Other open limits
+
+- **Contents pages.** Under a heading "Contents" or "Table of contents", a dotted rule that runs
+  from words to unread ink is a leader. So a form with that heading can lose dotted fields when OCR
+  misses their printed units ("cm", "mm", "No. 1"). A contents page with no recognized heading and
+  no readable page numbers can still produce false fields.
 - **One rule, two captions.** The 1970 name line is one dashed rule under "First name" and "Middle
-  initial", and the 1960 name line one dotted rule under three captions; one label matches, the
-  others are misses (8 on 1970 page 1, 1 on 1960).
-- **Dashed boxes.** The 1970 "Print exact relationship" and "Print tribe" blanks are boxes of dashed
-  rules (16 misses on page 1); boxes are built from solid rules only. Letting dashed walls close
-  boxes found none of them and lost two correct underlines.
-- The 1970 "Age" (8) and some "Month"/"Year" blanks (5) carry ink or OCR text from the circles beside
-  them and stay doubtful.
-- 33 of the 1970 form's 493 circles and 20 of the 1960 form's 116 squares are missed: too faint,
-  merged with a neighbour, or (3 circles) read as a lone glyph. Looser thresholds put false fields
-  back on the W-9.
-- Synthetic-form misses: the four I-9 "alternative procedure" checkboxes (never proposed), stacked
-  List A to C cells with no caption of their own, the W-4 exemption checkbox, and 14 W-4 captions
-  (no line number to skip, or OCR fused the leader dots and number).
-- The real-scan labels are one person's measurement of two forms in one pass: they show the failure
-  modes, not a rate to expect on other forms.
+  initial". The 1960 name line is one dotted rule under three captions. One label matches, and the
+  others are misses, 8 on 1970 page 1 and 1 on 1960.
+- **Dashed boxes.** The 1970 "Print exact relationship" and "Print tribe" blanks are boxes of
+  dashed rules, with 16 misses on page 1. The rules build boxes from solid rules only. A trial that
+  let dashed walls close boxes found none of these boxes and lost two correct underlines.
+- **Blanks beside circles.** The 1970 "Age" blanks (8) and some "Month" and "Year" blanks (5) carry
+  ink or OCR text from the circles beside them, so they stay doubtful.
+- **Faint or merged marks.** The rules miss 33 of the 1970 form's 493 circles and 20 of the 1960
+  form's 116 squares. These marks are too faint or merged with a neighbour, and 3 of the circles
+  read as a lone glyph. Looser thresholds put false fields back on the W-9.
+- **Synthetic-form misses.** The rules never propose the four I-9 "alternative procedure"
+  checkboxes. They also miss the stacked List A to C cells with no caption of their own, and the
+  W-4 exemption checkbox. They miss 14 W-4 captions, either because there is no line number to skip
+  or because OCR fused the leader dots and the number.
+- **A small label set.** The real-scan labels are one person's measurement of two forms in one
+  pass. They show the failure modes, not a rate to expect on other forms.
 
-# Benchmark of the local models
+## Local models compared on the same 48 questions
 
-`scripts/bench_assist_models.py` (`extract`, `run`, `report`) asks every question of the label and
-structure evals straight through `OllamaLabelProvider.choose`, with the crops and candidates the
-converter produces: 12 label questions and 36 structure questions, 48 in all, so no conversion time
-or cache hit is in the timings. `report` writes the raw data to `docs/assist-bench-runs.csv` (one
-row per model, power and VRAM included) and `docs/assist-bench-questions.csv` (one row per request:
-answer, confidence, latency, tokens, Ollama's timing fields, error); `--csv-prefix` changes where.
+`scripts/bench_assist_models.py` asks every question of the label and structure evals directly
+through `OllamaLabelProvider.choose`. It uses the crops and candidates that the converter produces.
+That makes 12 label questions and 36 structure questions, 48 in all, so the timings hold no
+conversion time and no cache hit.
 
-Measured 2026-10-21 on one RTX 3090 (24 GB) shared with the desktop (about 2.3 GB of VRAM and 5 to
-35% utilisation from other applications), Ollama 0.40.7. Every model ran with temperature 0, seed
-0, `think` false, `keep_alive` 30 minutes, its default tag and Ollama's default context (32768
-tokens; 16384 for the decision models), the same prompt and crop. One interleaved pass per model:
-unload, one discarded warm-up question, then the 48. Accuracy is rules plus that model's answers,
-replayed through the evals.
+The raw data is in two files. `docs/assist-bench-runs.csv` has one row per model, with power and
+VRAM. `docs/assist-bench-questions.csv` has one row per request, with the answer, confidence,
+latency, tokens, Ollama's timing fields, and error.
 
-| model | download, quant | labels /51 | structure /36 | latency median, p95 | cold first request | peak VRAM above idle | failed | rejected |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `gemma4:e4b` (default) | 6.6 GB, Q4_K_M | 47 | 34 | 0.32, 0.44 s | 6.3 s | 5.7 GB | 0 | 2 |
-| `ornith-1.5:9b` | 6.6 GB, Q4_K_M | 47 | 33 | 0.52, 0.68 s | 5.1 s | 7.7 GB | 0 | 2 |
-| `qwen3-vl:8b` | 6.2 GB, Q4_K_M | 47 | 32 | 0.92, 0.98 s | 4.8 s | 11.5 GB | 0 | 3 |
-| `gemma4:12b` | 8.0 GB, Q4_K_M | 46 | 33 | 0.76, 0.93 s | 5.6 s | 9.9 GB | 0 | 1 |
-| `clef-flash:9b` | 10 GB, Q8_0 | 46 | 29 | 0.36, 0.52 s | 7.5 s | 13.9 GB | 0 | 3 |
-| `d1:3b` | 3.7 GB, Q8_0 | 46 | 25 | 0.15, 0.32 s | 3.4 s | 4.4 GB | 5 | 2 |
-| `bonsai-2:9b` | 3.2 GB, Q2_0 | 45 | 30 | 0.50, 0.62 s | 3.5 s | 4.9 GB | 0 | 1 |
-| rules only | | 46 | 19 | | | | | |
-| `claude-haiku-5-5` (reference) | API | 48 | 33 | about 4.5 s | | | 0 | 1 |
+### Test conditions
 
-- Wrongly demoted headings on the structure set: `gemma4:e4b` 0, `gemma4:12b`, `qwen3-vl:8b` and
-  the reference 1, `ornith-1.5:9b` and `bonsai-2:9b` 2, `clef-flash:9b` 4, `d1:3b` 8.
-- Cold first request is the first request after `ollama stop`, with the model files mostly in the
-  page cache; a first load from disk is slower (`gemma4:e4b` took 89 s right after it was pulled).
-- Failed: only `d1:3b`, 5 of 48 with HTTP 500 `failed to process mtmd chunk` on the wider structure
-  crops. Nothing timed out and no reply was malformed. Rejected: dropped by the geometry or tree
-  checks.
-- Prefill dominates: the answer is 8 to 13 tokens, and for `gemma4:e4b` a 0.33 s request is 0.21 s of
-  prompt evaluation (942 tokens) and 0.09 s of generation. `qwen3-vl`'s image takes about 1,800
-  tokens. The VRAM figures include the default context's key-value cache; a smaller `num_ctx` would
-  lower them (not measured).
-- Energy is not the cost: about 0.03 Wh per question on the GPU board for `gemma4:e4b`, well under a
-  cent per 1,000 questions at $0.15 per kWh. The reference model costs about $0.11 to $0.26 per 1,000
-  questions at Haiku's API prices.
-- Determinism: ten questions asked again right after each pass got the same answer from all seven
-  models.
-- Decision-model confidence carries some signal but is a weak filter: rejecting below 0.7 would raise
-  `clef-flash` from 74% to 88% right on what it keeps, at the cost of 13 correct answers. Neither
-  decision model beats `gemma4:e4b` even with a threshold.
+The benchmark ran on 2026-10-21 on one RTX 3090 (24 GB) with Ollama 0.40.7. The desktop shared the
+GPU, and other applications used about 2.3 GB of VRAM and 5 to 35% utilisation. Every model got the
+same prompt and crop, and ran with these settings:
 
-**Recommendation.** `gemma4:e4b` is the default: best combined total (47 + 34), no wrongly demoted
-heading, the fastest chat model at 0.32 s, 5.7 GB of VRAM. Its lead over `ornith-1.5:9b` and
-`gemma4:12b` is one answer, so treat them as equals and choose by speed and memory. With under about
-6 GB of VRAM free, `bonsai-2:9b` is usable for `--assist-structure` only (it lifts structure from 19
-to 30 but costs one label). Do not use `d1:3b`: it fails on 10% of the crops, gains nothing on labels
-and demotes eight real headings.
+- temperature 0 and seed 0
+- `think` false
+- `keep_alive` 30 minutes
+- its default tag
+- Ollama's default context, 32768 tokens, or 16384 tokens for the decision models
 
-**Caveats.** One pass of 48 questions on a shared GPU: differences under about 20% in latency or of
-one or two answers in accuracy are not established. The hand-labelled sets are small (51 and 36),
-and the structure set is the rules' own hard cases. Energy is GPU board power only. The `d1:3b`
-failures look like an image-handling limit of its runner in Ollama 0.40.7.
+Each model got one interleaved pass. The pass unloaded the model, asked one warm-up question and
+discarded it, then asked the 48 questions. Accuracy is the rules plus that model's answers, replayed
+through the evals.
+
+### Results
+
+| Model | Download size, quantization | Labels (of 51) | Structure (of 36) | Headings wrongly demoted | Latency, median and p95 | Cold first request | Peak VRAM above idle | Failed | Rejected |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `gemma4:e4b` (default) | 6.6 GB, Q4_K_M | 47 | 34 | 0 | 0.32, 0.44 s | 6.3 s | 5.7 GB | 0 | 2 |
+| `ornith-1.5:9b` | 6.6 GB, Q4_K_M | 47 | 33 | 2 | 0.52, 0.68 s | 5.1 s | 7.7 GB | 0 | 2 |
+| `qwen3-vl:8b` | 6.2 GB, Q4_K_M | 47 | 32 | 1 | 0.92, 0.98 s | 4.8 s | 11.5 GB | 0 | 3 |
+| `gemma4:12b` | 8.0 GB, Q4_K_M | 46 | 33 | 1 | 0.76, 0.93 s | 5.6 s | 9.9 GB | 0 | 1 |
+| `clef-flash:9b` | 10 GB, Q8_0 | 46 | 29 | 4 | 0.36, 0.52 s | 7.5 s | 13.9 GB | 0 | 3 |
+| `d1:3b` | 3.7 GB, Q8_0 | 46 | 25 | 8 | 0.15, 0.32 s | 3.4 s | 4.4 GB | 5 | 2 |
+| `bonsai-2:9b` | 3.2 GB, Q2_0 | 45 | 30 | 2 | 0.50, 0.62 s | 3.5 s | 4.9 GB | 0 | 1 |
+| rules only | | 46 | 19 | | | | | | |
+| `claude-haiku-5-5` (reference) | API | 48 | 33 | 1 | about 4.5 s | | | 0 | 1 |
+
+- The cold first request is the first request after `ollama stop`, with the model files mostly in
+  the page cache. A first load from disk is slower. `gemma4:e4b` took 89 s right after it was
+  pulled.
+- Only `d1:3b` failed. It returned HTTP 500 `failed to process mtmd chunk` for 5 of 48 requests, on
+  the wider structure crops. Nothing timed out, and no reply was malformed. A rejected answer is one
+  that the geometry checks or the tree checks dropped.
+- Prompt evaluation takes most of the time. The answer is 8 to 13 tokens. For `gemma4:e4b`, a
+  0.33 s request is 0.21 s of prompt evaluation (942 tokens) and 0.09 s of generation. The image for
+  `qwen3-vl` takes about 1,800 tokens.
+- The VRAM figures include the key-value cache of the default context. A smaller `num_ctx` would
+  lower them, but this was not measured.
+- Energy is not the cost. `gemma4:e4b` uses about 0.03 Wh per question on the GPU board, well under
+  a cent per 1,000 questions at $0.15 per kWh. The reference model costs about $0.11 to $0.26 per
+  1,000 questions at Haiku's API prices.
+- Ten questions, asked again right after each pass, got the same answer from all seven models.
+- Decision-model confidence carries some signal but is a weak filter. If `clef-flash` dropped its
+  answers below 0.7, the answers it keeps would be right 88% of the time instead of 74%, at the
+  cost of 13 correct answers.
+  Even with a threshold, neither decision model beats `gemma4:e4b`.
+
+### Why `gemma4:e4b` is the default
+
+`gemma4:e4b` has the best combined total (47 + 34) and no wrongly demoted heading. It is the fastest
+chat model at 0.32 s, and it needs 5.7 GB of VRAM. Its lead over `ornith-1.5:9b` and `gemma4:12b` is
+one answer, so treat the three as equals and choose by speed and memory.
+
+With under about 6 GB of VRAM free, `bonsai-2:9b` is usable for `--assist-structure` only. It lifts
+structure from 19 to 30, but it costs one label. Don't use `d1:3b`. It fails on 10% of the crops,
+gains nothing on labels, and demotes eight real headings.
+
+### One pass cannot separate close results
+
+The benchmark is one pass of 48 questions on a shared GPU. So it does not establish differences
+under about 20% in latency, or differences of one or two answers in accuracy. The hand-labelled sets
+are small (51 and 36), and the structure set holds only the rules' own hard cases. The energy figure
+is GPU board power only. The `d1:3b` failures look like an image-handling limit of its runner in
+Ollama 0.40.7.
+
+## Run the evaluations and the benchmark
+
+The three evals replay committed caches and call no model, unless you add `--record`. In a
+worktree, use the main checkout's `.venv`.
+
+Re-record the `claude-haiku-5-5` reference answers only with the owner's permission.
+
+### Score the label question
+
+```sh
+.venv/bin/python scripts/eval_label_assist.py
+```
+
+The script reports the rules-only accuracy. Then it replays `tests/label_assist/answers-cache.json`
+and reports the accuracy of the rules plus the model.
+
+- To replay a different model's cached answers, add `--model <name>`.
+- To make real calls through `--provider` and merge the answers into the cache, add `--record`.
+
+### Score the structure question
+
+```sh
+.venv/bin/python scripts/eval_structure_assist.py
+```
+
+The script scores the rules only, then the rules plus `tests/label_assist/structure-cache.json`. It
+takes the same `--model`, `--provider`, and `--record` options as the label eval.
+
+### Score the scanned-form fields
+
+```sh
+.venv/bin/python scripts/eval_scan_fields.py
+```
+
+The script converts each form with `--scan-fields`. Then it converts each form with
+`--assist-scan-fields` and replays `tests/scan_fields/answers-cache.json`.
+
+- To score the rules alone and skip the replay, add `--rules-only`.
+- To list the misses and false fields on the held-out pages, add `--show-holdout`. Don't add it
+  while you tune the rules.
+- To make real calls, add `--record`. The script appends one row per call to
+  `docs/assist-scan-fields-calls.csv`, and the eval's latency report reads that file.
+
+### Run the model benchmark
+
+The benchmark needs a running `ollama serve`.
+
+1. Convert the eval forms once and keep the questions:
+   `.venv/bin/python scripts/bench_assist_models.py extract`
+2. Ask every model all 48 questions: `.venv/bin/python scripts/bench_assist_models.py run`
+3. Write the report and the CSV files: `.venv/bin/python scripts/bench_assist_models.py report`
+
+`report` writes `docs/assist-bench-runs.csv` and `docs/assist-bench-questions.csv`. To write them
+to a different place, add `--csv-prefix <path>`.
