@@ -1,8 +1,0 @@
- 120 pass
- 0 fail
- 460 expect() calls
-Ran 120 tests across 9 files. [47.55s]
-
-real	0m47.547s
-user	0m17.416s
-sys	0m7.190s

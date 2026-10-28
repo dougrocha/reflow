@@ -1,9 +1,0 @@
-bun test v1.4.3 (c6da4a4d3)
-
-r8/profile-guard.test.ts:
-(pass) the real production callback marks the document stale using max [1.42ms]
-
- 1 pass
- 0 fail
- 2 expect() calls
-Ran 1 test across 1 file. [31.00ms]
