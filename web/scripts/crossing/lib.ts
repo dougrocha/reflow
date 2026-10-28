@@ -50,9 +50,17 @@ export function parsePage(html: string, slug = "fw9"): { stamp: number; audit: n
   return { stamp: Number(stamp), audit: Number(audit) };
 }
 
+/** The body of GET `url`, read within `ms`: a request that hangs (on a held read, say) is no experiment. */
+export async function get(url: string, ms = 10_000): Promise<string> {
+  try {
+    return await (await fetch(url, { signal: AbortSignal.timeout(ms) })).text();
+  } catch (e) {
+    throw new HarnessError(`GET ${url} did not answer within ${ms / 1000} s: ${String(e)}`);
+  }
+}
+
 export async function load(base: string, slug = "fw9") {
-  const html = await (await fetch(`${base}/docs/${slug}`)).text();
-  return parsePage(html, slug);
+  return parsePage(await get(`${base}/docs/${slug}`), slug);
 }
 
 /** The audit number the tab shows (#audit), or null while it has none to read (a reload, say). */
@@ -64,7 +72,7 @@ export function domContent(page: Page): Promise<number | null> {
 }
 
 /** One poll, as a tab makes it, without a report: what each document has published. */
-export const poll = async (base: string) => (await (await fetch(`${base}/api/builds`)).json()).published as Record<string, number>;
+export const poll = async (base: string) => JSON.parse(await get(`${base}/api/builds`)).published as Record<string, number>;
 
 /** Loads the page until its stamp is the published generation (the poll marks the stale data each
  *  time). Whether it got there within `ms`. */
