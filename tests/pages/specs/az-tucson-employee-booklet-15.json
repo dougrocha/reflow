@@ -56,7 +56,6 @@
       ]
     },
     {
-      "xfail": "The three small rate tables are joined into one table and their intervening titles become rows.",
       "tables": 4
     }
   ]

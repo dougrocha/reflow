@@ -1519,10 +1519,21 @@ def _describe(grid: list[list[str | None]], cols: list[_Column], header_rows: in
     return f"aligned columns: {len(grid)} rows × {len(cols)} columns, {headers}{right}"
 
 
+def _ruled_header_rows(rows: list[list[str | None]]) -> int:
+    """1, or 2 when the first row is a banner across the table ("BLUEVALUE RATES") over a row
+    of column names ("AGE", "Plan A" …) with figures under them."""
+    if len(rows) < 3 or sum(1 for c in rows[0] if c) != 1:
+        return 1
+    names, body = rows[1], [c for row in rows[2:] for c in row if c]
+    if not all(names) or any(_looks_numeric(c) for c in names):
+        return 1
+    return 2 if body and sum(map(_looks_numeric, body)) >= 0.5 * len(body) else 1
+
+
 def merge_tables(ruled: list[TableData], aligned: list[TableData],
                  lines: Sequence[Line] = ()) -> list[TableData]:
     """Ruled tables, with aligned tables where they add to them. An aligned table that
-    covers a ruled one and is clearly larger (a partly ruled table, its other columns
+    covers one ruled table and is clearly larger (a partly ruled table, its other columns
     unruled) replaces it. So does one that holds more of the text lines inside the ruled
     table than the ruled table's own cells do (`lines` are the page's text lines: a ruled
     grid whose cells came out empty or garbled). Otherwise the ruled table wins where the
@@ -1533,9 +1544,12 @@ def merge_tables(ruled: list[TableData], aligned: list[TableData],
         if not overlapping:
             kept.append(a)
             continue
-        if all(geometry.area(a.bbox) >= 1.2 * geometry.area(r.bbox)
-               and geometry.overlap(a.bbox, r.bbox) >= 0.8 * geometry.area(r.bbox) for r in overlapping) \
-                or (lines and all(_holds_more(a, r, lines) for r in overlapping)):
+        # Larger is a partly ruled table completed. Over two ruled tables it is the two run
+        # together (the BlueValue and Standard rates, one above the other): they stay two.
+        larger = len(overlapping) == 1 and all(
+            geometry.area(a.bbox) >= 1.2 * geometry.area(r.bbox)
+            and geometry.overlap(a.bbox, r.bbox) >= 0.8 * geometry.area(r.bbox) for r in overlapping)
+        if larger or (lines and all(_holds_more(a, r, lines) for r in overlapping)):
             kept = [r for r in kept if r not in overlapping] + [a]
     return sorted(kept, key=lambda t: (t.bbox[1], t.bbox[0]))
 
@@ -1856,12 +1870,14 @@ def find_tables(path: Path, pages: Iterable[int],
                     grid = [[None if c is None else tuple(round(v, 2) for v in c) for c in row.cells]
                             for row in table.rows]
                     rows, grid = _join_block_rows(rows, grid)
+                    heads = _ruled_header_rows(rows)
                     found.setdefault(n, []).append(TableData(
                         n, (round(x0, 2), round(top, 2), round(x1, 2), round(bottom, 2)), rows,
-                        method="ruled", header_rows=1, grid=grid,
+                        method="ruled", header_rows=heads, grid=grid,
                         coloured=_coloured(page, table.bbox),
                         coloured_curves=_coloured_curves(page, table.bbox),
-                        why=f"ruled lines: {len(rows)} rows × {cols} columns, 1 header row"))
+                        why=f"ruled lines: {len(rows)} rows × {cols} columns, "
+                            f"{heads} header row{'' if heads == 1 else 's'}"))
             finally:
                 page.close()
     return found
