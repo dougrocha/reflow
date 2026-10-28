@@ -68,6 +68,10 @@ DENSE_INK = 0.2            # a 24 pt tile with this share of dark pixels is dens
 # A cluster of thin ink holding this many OCR lines of plain words is printed linework with
 # its labels (a map, a plan): a picture, not pen.
 PRINTED_LINES = 3
+# A cluster with this share of dense 24 pt tiles is a solid mark (a flat logo, a stamp): a
+# picture, not pen. Handwriting reaches 0.24 on the calibration pages (the permit ledger), the
+# logos and stamps 0.28 to 0.44.
+DENSE_MARK = 0.4
 
 # A cluster of residual ink is a rule when RULE_ROW_SHARE of its ink lies in RULE_ROWS pixel rows,
 # or it is RULE_ASPECT times longer than it is high (or high than long).
@@ -192,8 +196,10 @@ def scan_image(image: Image.Image, lines: Sequence[Line], words: object | None,
         loose.paste(0, _pixels(region.bbox, loose.size))
     clusters = _ink_clusters(loose)
     rules = [box for box in clusters if _is_rule(loose, box)]
-    # Thin linework with printed labels (a map) is a picture, not pen.
-    printed = [box for box in clusters if box not in rules and _printed(box, lines)]
+    # Thin linework with printed labels (a map) is a picture, not pen, and so is a solid mark (a
+    # flat logo, whose texture is only at its edges), measured with any picture in it left in.
+    printed = [box for box in clusters if box not in rules
+               and (_printed(box, lines) or _dense_tiles(ink, box) >= DENSE_MARK)]
     pictures += [InkRegion(box, "picture", lines=tuple(i for i, line in enumerate(lines)
                                                          if holds(box, line)))
                  for box in printed]
