@@ -130,14 +130,17 @@ def figure_boxes(page: PageContent, lines: list[Line], body: float | None = None
     chart_marks) that a backdrop gate would reject is accepted; then `labels` gets the lines
     that move into it, keyed by box. Its caption, notes and source stay in the flow."""
     area = page.width * page.height
+    # The image objects that hold text, and whether the scan found a picture in each.
+    raster_text = {b: any(r.kind == "picture" and geometry.share(r.bbox, b) >= 0.5
+                          for r in page.scan.regions) for b in page.scan.text_images}
     boxes = _join_pieces([b for b in page.images
                           if MIN_FIGURE_AREA * area <= geometry.area(b)
-                          and (geometry.area(b) < 0.9 * area or page.raster_text.get(b, False))
-                          and (b not in page.raster_text or page.raster_text[b])])
+                          and (geometry.area(b) < 0.9 * area or raster_text.get(b, False))
+                          and (b not in raster_text or raster_text[b])])
     if labels is not None:
         for box in boxes:
             if any(geometry.overlap(box, region) > 0.5 * geometry.area(box)
-                   for region in page.raster_text):
+                   for region in raster_text):
                 labels[box] = []  # its words stay in the transcript beside its pictures
     for b in boxes:
         if why is not None:

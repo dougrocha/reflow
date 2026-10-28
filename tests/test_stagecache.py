@@ -245,23 +245,23 @@ def test_page_code_key_ignores_analysis_code():
 
 def test_a_package_imported_by_name_has_its_imports_followed(tmp_path):
     # `from reflow.extract import Line` runs extract/__init__.py, whose function-level import of
-    # raster is in the stage; the parent of the entry module is hashed before that import is met.
+    # scan is in the stage; the parent of the entry module is hashed before that import is met.
     pkg = tmp_path / "reflow"
     (pkg / "extract").mkdir(parents=True)
     (pkg / "__init__.py").write_text("")
     (pkg / "extract" / "__init__.py").write_text(
-        "def regions():\n    from reflow.extract.raster import text_regions\n    return text_regions\n")
-    (pkg / "extract" / "raster.py").write_text("def text_regions():\n    return 1\n")
+        "def regions():\n    from reflow.extract.scan import scan_page\n    return scan_page\n")
+    (pkg / "extract" / "scan.py").write_text("def scan_page():\n    return 1\n")
     (pkg / "extract" / "parallel.py").write_text("from reflow.extract import regions\n")
     before = code_hash(("reflow.extract.parallel",), tmp_path)
-    (pkg / "extract" / "raster.py").write_text("def text_regions():\n    return 2\n")
+    (pkg / "extract" / "scan.py").write_text("def scan_page():\n    return 2\n")
     assert code_hash(("reflow.extract.parallel",), tmp_path) != before
 
 
-def test_real_stage_closure_has_the_raster_module():
+def test_real_stage_closure_has_the_scan_module():
     names = {p.relative_to(stagecache.PACKAGE_ROOT).as_posix() for p in
              stagecache.closure(stagecache.EXTRACT_ENTRIES)}
-    assert "reflow/extract/raster.py" in names
+    assert "reflow/extract/scan.py" in names
 
 
 def test_tool_versions_cover_the_parsers_and_the_ocr_programs(monkeypatch):

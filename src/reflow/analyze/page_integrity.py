@@ -6,8 +6,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pypdfium2 as pdfium
+from PIL import ImageDraw
+from PIL.Image import Image
 
-from reflow.model import Document, Fact, Role, Source
+from reflow.model import BBox, Document, Fact, Role, Source
 
 if TYPE_CHECKING:
     from reflow.extract import PageContent
@@ -42,9 +44,51 @@ def flag_empty(doc: Document, working: Path) -> None:
         pdf.close()
 
 
+def _residual_ink(image: Image, boxes: list[BBox], padding: float = 2) -> Image:
+    """Dark pixels outside recognized text, at one pixel per page point."""
+    ink = image.convert("L").point(lambda value: 255 if value < 180 else 0)
+    draw = ImageDraw.Draw(ink)
+    for x0, top, x1, bottom in boxes:
+        draw.rectangle((max(0, x0 - padding), max(0, top - padding),
+                        x1 + padding, bottom + padding), fill=0)
+    return ink
+
+
+def _unexplained_ink(ink: Image) -> list[BBox]:
+    """Substantial clusters of thin ink outside text boxes, excluding rules and pictures."""
+    tiles = {}
+    for y in range(8, ink.height - 16, 8):
+        for x in range(8, ink.width - 16, 8):
+            count = ink.crop((x, y, x + 8, y + 8)).histogram()[255]
+            if count >= 5:
+                tiles[x // 8, y // 8] = count
+    regions = []
+    while tiles:
+        first, count = tiles.popitem()
+        pending, group, total = [first], [first], count
+        while pending:
+            x, y = pending.pop()
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    neighbour = (x + dx, y + dy)
+                    if neighbour in tiles:
+                        total += tiles.pop(neighbour)
+                        group.append(neighbour)
+                        pending.append(neighbour)
+        x0 = min(x for x, _ in group) * 8
+        top = min(y for _, y in group) * 8
+        x1 = (max(x for x, _ in group) + 1) * 8
+        bottom = (max(y for _, y in group) + 1) * 8
+        width, height = x1 - x0, bottom - top
+        density = total / (width * height)
+        if (total >= 160 and 24 <= width < ink.width * 0.85 and height >= 16
+                and 0.015 <= density <= 0.4):
+            regions.append((x0, top, x1, bottom))
+    return sorted(regions)
+
+
 def flag_scanned_ink(doc: Document, working: Path, contents: list[PageContent] | None) -> None:
     """Flag possible pen strokes in scanned pages that their text layer did not explain."""
-    from reflow.extract.raster import residual_ink, unexplained_ink
     from reflow.model import PageKind
 
     if contents is None:
@@ -66,7 +110,7 @@ def flag_scanned_ink(doc: Document, working: Path, contents: list[PageContent] |
                     boxes = [line.bbox for line in by_page[info.number].lines
                              if sum(c.isalnum() for c in line.text)
                              >= 0.5 * sum(not c.isspace() for c in line.text)]
-                    regions = unexplained_ink(residual_ink(bitmap.to_pil(), boxes))
+                    regions = _unexplained_ink(_residual_ink(bitmap.to_pil(), boxes))
                 finally:
                     bitmap.close()
             finally:
