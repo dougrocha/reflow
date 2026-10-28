@@ -34,6 +34,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
 from reflow.analyze import geometry, title
+from reflow.analyze.marks import drop_emphasis
 from reflow.analyze.headings import fix_heading_levels, is_section_heading
 from reflow.model import BBox, Document, Fact, Node, Role, Source, join_inline
 
@@ -350,6 +351,7 @@ def tag_headings(doc: Document, tags) -> TagHeadings:
                     gone.update(id(p) for p in parts[1:])
                     report.merged += len(parts) - 1
             node.role = TITLE_ROLES[level - 1]
+            drop_emphasis(node)
             if was == Role.P:
                 report.promoted += 1
             elif was != node.role:

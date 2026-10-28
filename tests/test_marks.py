@@ -3,7 +3,7 @@
 from reflow.analyze.blocks import Block, join_lines
 from reflow.analyze.marks import marks_for
 from reflow.extract import SOFT_HYPHEN, Line, StyleRun
-from reflow.model import Mark
+from reflow.model import Mark, Role
 
 REGULAR, BOLD, ITALIC, BOTH = (False, False), (True, False), (False, True), (True, True)
 
@@ -137,6 +137,46 @@ def test_the_block_text_of_a_real_block_aligns():
     marks, _ = marks_for(block.text, block.lines)
 
     assert words(block.text, marks) == [("strong", "Fee:")]
+
+
+def _page(*lines):
+    from reflow.extract import PageContent
+    return PageContent(1, 612, 792, list(lines), [])
+
+
+def test_a_paragraph_node_carries_the_marks_of_its_lines():
+    from reflow.analyze.layout import analyze
+    rows = [line(100, ("Please read the notice.", REGULAR), ("Do not attach evidence", BOLD)),
+            line(112, ("to this application.", REGULAR))]
+    [para] = [n for n in analyze([_page(*rows)]) if n.role == Role.P]
+    assert words(para.text, para.marks) == [("strong", "Do not attach evidence")]
+    assert "italic" not in para.attrs
+
+
+def test_an_italic_majority_paragraph_gets_em_and_no_italic_class():
+    from reflow.analyze.layout import analyze
+    rows = [line(100, ("The Furnished System stays clean", ITALIC), ("at all times.", REGULAR)),
+            line(112, ("The contractor shall comply.", REGULAR))]
+    [para] = [n for n in analyze([_page(*rows)]) if n.role == Role.P]
+    assert words(para.text, para.marks) == [("em", "The Furnished System stays clean")]
+    assert "italic" not in para.attrs
+
+
+def test_a_wholly_italic_paragraph_keeps_its_class_and_has_no_em():
+    from reflow.analyze.layout import analyze
+    rows = [line(100, ("A quotation set in italics that", ITALIC)),
+            line(112, ("runs over two lines.", ITALIC))]
+    [para] = [n for n in analyze([_page(*rows)]) if n.role == Role.P]
+    assert para.marks == [] and para.attrs["italic"] is True
+
+
+def test_drop_emphasis_keeps_the_ocr_marks():
+    from reflow.analyze.marks import drop_emphasis
+    from reflow.model import Node
+    node = Node(Role.H2, text="Fee schedule", marks=[Mark(0, 3, "strong", "Fee"),
+                                                    Mark(4, 12, "doubt", "schedule")])
+    drop_emphasis(node)
+    assert [m.kind for m in node.marks] == ["doubt"]
 
 
 def test_stale_runs_are_not_trusted():

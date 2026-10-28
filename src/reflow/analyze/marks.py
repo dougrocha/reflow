@@ -14,7 +14,7 @@ import unicodedata
 from collections.abc import Sequence
 
 from reflow.extract import Line
-from reflow.model import SEMANTIC_MARKS, Document, Mark, Source, mark_order
+from reflow.model import SEMANTIC_MARKS, Document, Mark, Node, Source, mark_order
 
 # (bold, italic, symbol) of one character
 type Style = tuple[bool, bool, bool]
@@ -125,6 +125,12 @@ def marks_for(text: str, lines: Sequence[Line]) -> tuple[list[Mark], bool]:
 
 def _punctuation(ch: str) -> bool:
     return unicodedata.category(ch)[0] == "P" or unicodedata.category(ch) == "Sc"
+
+
+def drop_emphasis(node: Node) -> None:
+    """Take the strong and em marks off a node that became a heading: a heading's style is its
+    level, so emphasis inside it would only repeat it. OCR marks stay."""
+    node.marks = [m for m in node.marks if m.kind not in ("strong", "em")]
 
 
 def check(doc: Document) -> int:
