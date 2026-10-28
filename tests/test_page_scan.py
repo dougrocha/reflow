@@ -206,3 +206,18 @@ def test_a_page_size_text_object_yields_only_its_pictures(status):
     scan = PageScan(status, (ScannedObject(PAGE, "text", (0, 1, 2), 0.3),),
                     (InkRegion((100.0, 300.0, 300.0, 450.0), "picture"),) if status == "scanned" else ())
     assert scan.pictures_for(AREA) == ([(100.0, 300.0, 300.0, 450.0)] if status == "scanned" else [])
+
+
+def test_a_title_bar_under_a_photo_is_not_part_of_the_picture():
+    # A photo, a 16 pt white gap, then a light title bar with a darker border and its title (the
+    # Carmel p10 timeline heading). Closing bridges the gap; the blank rows cut it again, so the
+    # title's centre is not inside the picture and its words stay in the flow.
+    image = page()
+    texture(image, (100, 200, 500, 400))
+    ImageDraw.Draw(image).rectangle((100, 416, 500, 436), fill=225, outline=120)
+    title = line((220, 420, 380, 432), "Carmel Area Wastewater District Timeline")
+    typeset(image, [title])
+    result = scan_image(image, [title], None, [PAGE], [])
+    [picture] = [r for r in result.regions if r.kind == "picture"]
+    assert all(abs(a - b) <= 4 for a, b in zip(picture.bbox, (100, 200, 500, 400)))
+    assert not holds(picture.bbox, title)

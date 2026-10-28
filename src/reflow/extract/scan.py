@@ -62,6 +62,11 @@ OPEN_STEPS = 2   # then: removes what stays thin (pen strokes, specks, a text li
 PICTURE_MIN_SIDE = 24.0
 PICTURE_MIN_AREA = 0.005   # of the page
 PICTURE_MIN_FILL = 0.5
+# Closing bridges gaps of up to 2 * CLOSE_STEPS tiles. A component is cut again where GAP_TILES
+# tile rows in a row hold almost no textured tile (GAP_SHARE): a photo and the band
+# under it (its caption bar) are two things, and the band's words stay out of the photo.
+GAP_TILES = 3
+GAP_SHARE = 0.05
 MIDTONE = (32, 192)        # grey levels of continuous tone, between ink and paper
 PHOTO_MIDTONE = 0.5
 DENSE_INK = 0.2            # a 24 pt tile with this share of dark pixels is dense
@@ -422,6 +427,26 @@ def _components(tiles: Image.Image) -> list[list[tuple[int, int]]]:
     return components
 
 
+def _split_at_gaps(comp: list[tuple[int, int]], grid: list[list[bool]]) -> list[list[tuple[int, int]]]:
+    """The component cut at its blank bands: runs of GAP_TILES tile rows across its box in which
+    at most GAP_SHARE of the tiles were textured before closing joined what lies above and below.
+    Only rows: a row of photos or of drawn circles stays one picture."""
+    top, bottom = min(y for _, y in comp), max(y for _, y in comp)
+    left, right = min(x for x, _ in comp), max(x for x, _ in comp)
+    width = right - left + 1
+    cuts, run = [], []
+    for y in range(top, bottom + 1):
+        if sum(grid[y][left:right + 1]) <= GAP_SHARE * width:
+            run.append(y)
+            continue
+        if len(run) >= GAP_TILES and run[0] > top:
+            cuts.append((run[0], run[-1]))
+        run = []
+    edges = [top - 1] + [y for band in cuts for y in band] + [bottom + 1]
+    parts = [[t for t in comp if start < t[1] < end] for start, end in zip(edges[0::2], edges[1::2])]
+    return [part for part in parts if part]
+
+
 def _pictures(grid: list[list[bool]], grey: Image.Image, mask: Image.Image, ink: Image.Image,
               lines: Sequence[Line]) -> list[InkRegion]:
     """Components of textured tiles that are pictures: big, solid, continuous tone or dense."""
@@ -431,7 +456,7 @@ def _pictures(grid: list[list[bool]], grey: Image.Image, mask: Image.Image, ink:
     page_area = grey.width * grey.height
     unmasked = ImageChops.invert(mask)
     found = []
-    for comp in _components(tiles):
+    for comp in (part for whole in _components(tiles) for part in _split_at_gaps(whole, grid)):
         xs, ys = [x for x, _ in comp], [y for _, y in comp]
         box: BBox = (min(xs) * TILE, min(ys) * TILE,
                      min(grey.width, (max(xs) + 1) * TILE), min(grey.height, (max(ys) + 1) * TILE))
