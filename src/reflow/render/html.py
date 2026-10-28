@@ -676,9 +676,9 @@ class NodeRenderer:
         details = (f"<details><summary>Image description</summary><p>{escape(desc)}</p></details>"
                    if desc and not node.attrs.get("decorative") else "")
         # A chart's labels and figures, folded into the picture: still text for every reader.
-        labels = node.attrs.get("labels")
+        labels = [c for c in node.children if c.attrs.get("figure_label")]
         if labels:
-            items = "".join(f"<li>{escape(t)}</li>" for t in labels)
+            items = "".join(f"<li>{inline(c)}</li>" for c in labels)
             details += f"<details><summary>Text in the figure</summary><ul>{items}</ul></details>"
         return f'<figure id="{anchor(node)}" data-node="{escape(node.id)}">{img}{cap}{details}</figure>'
 

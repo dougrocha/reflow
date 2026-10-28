@@ -84,7 +84,7 @@ def node_text(node: Node) -> list[str]:
     """Text content, excluding captions and TR row labels."""
     if node.role == Role.CAPTION:
         return []
-    parts = list(node.attrs.get("labels", []))
+    parts: list[str] = []
     if node.text and node.role != Role.TR:
         parts.append(node.text)
     for child in node.children:

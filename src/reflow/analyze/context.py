@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from reflow.analyze.blocks import Block
+from reflow.analyze.figures import FigureCandidate
 from reflow.analyze.forms import FormPlan
 from reflow.extract import Line, PageContent
 from reflow.extract.tables import TableData
@@ -20,11 +21,9 @@ from reflow.model import BBox
 class PageContext:
     page: PageContent
     blocks: list[Block]
-    figures: list[BBox]
+    figures: list[FigureCandidate]  # each with why it is one and its labels
     tables: list[TableData]
     columns: int  # reading-order split (index into SPLIT_NAMES)
-    fig_why: dict[BBox, str]
-    fig_labels: dict[BBox, list[Line]]
     form: list[BBox]  # ruled boxes that are not tables: where form labels may sit
     plan: FormPlan | None = None  # set on pages with form widgets
     guarded: set[int] = field(default_factory=set)  # id() of lines the table text-loss guard kept

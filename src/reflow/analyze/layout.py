@@ -34,10 +34,12 @@ from reflow.analyze.constants import (
 )
 from reflow.analyze.context import PageContext
 from reflow.analyze.figures import (
+    FigureCandidate,
     chart_labels,
     figure_boxes,
     figure_groups,
     find_legend,
+    line_indexes,
     mark_icons,
     rotated_labels,
     size_text,
@@ -321,16 +323,15 @@ def _plan_page(page: PageContent, doc: _Document, page_tables: list[TableData],
     lines = [l for l in page.lines if id(l) not in doc.artifacts and not l.rotated
              and id(l) not in held
              and not any(geometry.inside(l.bbox, t.bbox, slack=2) for t in ruled)]
-    figures, fig_why, fig_labels, turned = _find_figures(page, lines, doc, ruled, grids,
-                                                         [t.bbox for t in cal_tables])
-    page_tables, kept = _find_tables(page, doc, ruled, figures, fig_labels, held)
+    figures, turned = _find_figures(page, lines, doc, ruled, grids, [t.bbox for t in cal_tables])
+    page_tables, kept = _find_tables(page, doc, ruled, figures, held)
     page_tables += cal_tables
     # The text-loss guard: a line inside a table's box that no cell holds stays in the
     # text flow, so it can't vanish from the page.
     unheld = {id(l): t for t in page_tables for l in unheld_lines(t, kept)}
     lines = [l for l in kept if id(l) in unheld
              or not any(_in_table(l, t) for t in page_tables)]
-    figures = [f for f in figures if fig_labels.get(f) == [] or not _covered(f, page_tables)]
+    figures = [f for f in figures if f.labels == () or not _covered(f.bbox, page_tables)]
     # Form fields: each is bound to its printed label, placed in its table cell or in the
     # flow, and the labels they take leave the text (see analyze.forms).
     plan = None
@@ -341,7 +342,7 @@ def _plan_page(page: PageContent, doc: _Document, page_tables: list[TableData],
         plan = plan_forms(page, kept, lines, page_tables)
         page_tables = plan.tables
         lines = [l for l in lines if id(l) not in plan.consumed]
-    content = [l for l in lines if not _leaves_flow(l, figures, fig_labels, fig_why)]
+    content = [l for l in lines if not _leaves_flow(l, page, figures)]
     ruled_boxes = [d.bbox for d in page.drawings if d.rules >= MIN_RULED_RULES]
     ordered, columns = xy_cut(merge_list_markers(content), doc.body * 1.2, ruled_boxes)
     blocks = attach_continued(make_blocks(ordered, doc.offsets, is_index_lines(ordered)),
@@ -354,7 +355,7 @@ def _plan_page(page: PageContent, doc: _Document, page_tables: list[TableData],
     for b in blocks:  # a notice in the bottom margin is not the heading of what follows on the next page
         b.foot = len(b.lines) == 1 and b.bbox[3] > FOOT_MARGIN * page.height
     held = [l for l in kept if id(l) in unheld]
-    ctx = PageContext(page, blocks, figures, page_tables, columns, fig_why, fig_labels, form,
+    ctx = PageContext(page, blocks, figures, page_tables, columns, form,
                       plan, {id(l) for l in held}, turned, held)
     _record(ctx, content, doc, chart_grids, [g.to_trace() for g in calendars], unheld, info, trace)
     doc.styles.update(s for b in blocks if (s := heading_style(b, doc.body, blocks, form)))
@@ -368,53 +369,57 @@ def _covered(figure: BBox, tables: Sequence[TableData]) -> bool:
 
 
 def _find_figures(page: PageContent, lines: list[Line], doc: _Document, ruled: list[TableData],
-                  grids: list[BBox], held_boxes: Sequence[BBox] = ()) -> tuple[list[BBox], dict[BBox, str], dict[BBox, list[Line]], set[int]]:
-    """The page's figure boxes, why each is one, the lines each keeps as labels, and the ids
-    of the rotated lines that became labels."""
+                  grids: list[BBox], held_boxes: Sequence[BBox] = ()) -> tuple[list[FigureCandidate], set[int]]:
+    """The page's figures, each with why it is one and the lines it keeps as labels, and the
+    ids of the rotated lines that became labels."""
     # A table's rules are drawings too; they mustn't become a picture of the table.
-    fig_why: dict[BBox, str] = {}
-    fig_labels: dict[BBox, list[Line]] = {}
-    figures = [f for f in figure_boxes(page, lines, doc.body, fig_why, fig_labels)
-               if fig_labels.get(f) == [] or not _covered(f, ruled)]
+    found = [f for f in figure_boxes(page, lines, doc.body)
+             if f.labels == () or not _covered(f.bbox, ruled)]
     # The fills of a month grid's days are its cells' backgrounds, not a picture.
-    figures = [f for f in figures if not any(geometry.inside(f, box) for box in held_boxes)]
+    found = [f for f in found if not any(geometry.inside(f.bbox, box) for box in held_boxes)]
     # Pieces of one figure that share a caption beneath them are one figure (see figure_groups).
     captions = [l.bbox for l in lines if CAPTION_KEPT.match(l.text.strip())]
-    pieced = []
-    for group in figure_groups(figures, captions, doc.body):
-        if len(group) == 1:
-            pieced.append(group[0])
+    figures: list[FigureCandidate] = []
+    for group in figure_groups([f.bbox for f in found], captions, doc.body):
+        pieces = [next(f for f in found if f.bbox is g) for g in group]
+        found = [f for f in found if not any(f is p for p in pieces)]
+        if len(pieces) == 1:
+            figures.append(pieces[0])
             continue
         box = (min(g[0] for g in group), min(g[1] for g in group),
                max(g[2] for g in group), max(g[3] for g in group))
-        fig_why[box] = f"{len(group)} pieces under one caption, {size_text(box)}"
-        if any(g in fig_labels for g in group):
-            # Once one piece keeps its text as labels, the text of the whole figure does: no
-            # text is left in the flow beside a picture that holds it (a line across two pieces too).
-            fig_labels[box] = chart_labels(box, lines)
-        pieced.append(box)
-    figures = pieced
+        # Once one piece keeps its text as labels, the text of the whole figure does: no text
+        # is left in the flow beside a picture that holds it (a line across two pieces too).
+        labels = (line_indexes(page, chart_labels(box, lines))
+                  if any(p.labels is not None for p in pieces) else None)
+        sources = {p.source for p in pieces}
+        figures.append(FigureCandidate(
+            box, sources.pop() if len(sources) == 1 else "drawing",
+            f"{len(group)} pieces under one caption, {size_text(box)}", labels))
     # The text of a vetoed grid lies in its chart. Whichever route took the chart, its labels
     # move into the figure (as a rescued chart's do), so no text is left only in a picture.
-    for f in figures:
-        if f not in fig_labels and any(geometry.overlap(f, g) > 0.5 * min(geometry.area(f), geometry.area(g))
-                                       for g in grids):
-            fig_labels[f] = chart_labels(f, lines)
+    figures = [replace(f, labels=line_indexes(page, chart_labels(f.bbox, lines)))
+               if f.labels is None and any(
+                   geometry.overlap(f.bbox, g) > 0.5 * min(geometry.area(f.bbox), geometry.area(g))
+                   for g in grids)
+               else f for f in figures]
     # A chart's rotated axis titles are its labels as well. They join the figure's labels, in
     # reading order, and are kept out of the rotated text laid out beside the page.
     turned_lines = [l for l in page.lines if l.rotated and id(l) not in doc.artifacts]
     turned: set[int] = set()
-    for f in figures:
-        extra = rotated_labels(f, turned_lines, doc.body)
+    for k, f in enumerate(figures):
+        extra = rotated_labels(f.bbox, turned_lines, doc.body)
         if extra:
             turned.update(id(l) for l in extra)
-            fig_labels[f] = sorted(fig_labels.get(f, []) + extra,
-                                   key=lambda l: (l.bbox[1], l.bbox[0]))
-    return figures, fig_why, fig_labels, turned
+            merged = sorted([page.lines[i] for i in f.labels or ()] + extra,
+                            key=lambda l: (l.bbox[1], l.bbox[0]))
+            figures[k] = replace(f, labels=line_indexes(page, merged))
+    return figures, turned
 
 
-def _find_tables(page: PageContent, doc: _Document, ruled: list[TableData], figures: list[BBox],
-                 fig_labels: dict[BBox, list[Line]], held: frozenset[int] = frozenset()) -> tuple[list[TableData], list[Line]]:
+def _find_tables(page: PageContent, doc: _Document, ruled: list[TableData],
+                 figures: list[FigureCandidate],
+                 held: frozenset[int] = frozenset()) -> tuple[list[TableData], list[Line]]:
     """The page's tables (ruled ones completed by aligned ones) and the lines still in play."""
     # Tables with no full grid: found from the text alignment outside figures. Lines inside
     # a ruled table stay in: a ruled table that is only partly ruled (its other columns
@@ -426,7 +431,7 @@ def _find_tables(page: PageContent, doc: _Document, ruled: list[TableData], figu
     text = [l for l in page.lines if id(l) not in doc.artifacts and not l.rotated
             and id(l) not in held] + glyphs
     text = [l for l in text if not any(
-        geometry.inside(l.bbox, f, slack=6) and fig_labels.get(f) != [] for f in figures)]
+        geometry.inside(l.bbox, f.bbox, slack=6) and f.labels != () for f in figures)]
     rules = [d.bbox for d in page.drawings if d.rules]
     page_tables = merge_tables(ruled, aligned_tables(page.number, text, page.width, rules), text)
     kept = [l for l in page.lines if id(l) not in doc.artifacts and not l.rotated
@@ -444,7 +449,7 @@ def _record(ctx: PageContext, content: list[Line], doc: _Document, chart_grids: 
     if info is not None:
         info.setdefault("pages", {})[page.number] = {
             "split": ctx.columns, "figures": len(ctx.figures), "tables": len(ctx.tables),
-            "vector_figures": sum(1 for f in ctx.figures if not ctx.fig_why.get(f, "").startswith("raster")),
+            "vector_figures": sum(1 for f in ctx.figures if f.source in ("drawing", "chart")),
             "rules": sum(d.rules for d in page.drawings), "blocks": len(blocks),
             "short_blocks": sum(1 for b in blocks if len(b.text.split()) <= SHORT_BLOCK_WORDS),
         }
@@ -488,7 +493,7 @@ def _page_nodes(ctx: PageContext, doc: _Document, levels: dict) -> list[Node]:
             node.source = Source.OCR
             node.confidence = min(node.confidence, 0.35)
             node.fact("ocr-image-text", Source.OCR, "Text recovered from a text-heavy image")
-    page_nodes = _attach_figures(page_nodes, ctx.figures, page.number, ctx.fig_why, ctx.fig_labels)
+    page_nodes = _attach_figures(page_nodes, ctx.figures, page)
     if plan and plan.flow:
         page_nodes = place_flow(page_nodes, plan.flow)
     held = doc.artifacts | ctx.label_turned
@@ -631,40 +636,38 @@ def merge_context(nodes: list[Node]) -> list[Node]:
     return [crumb, *rest]
 
 
-def _leaves_flow(line: Line, figures: Sequence[BBox], labels: dict[BBox, list[Line]],
-                 why: dict[BBox, str]) -> bool:
-    """Whether a line's text moves into a figure. A line inside a chart stays in the flow unless
-    it is one of the chart's labels, which the figure keeps (see figure_boxes and _attach_figures).
-    A photo does not hold text: words laid over it are real text (a section title), so they stay."""
-    return any(geometry.inside(line.bbox, f, slack=6)
-               and (f not in labels or any(line is l for l in labels[f]))
-               and not why.get(f, "").startswith("raster image")
-               for f in figures)
+def _leaves_flow(line: Line, page: PageContent, figures: Sequence[FigureCandidate]) -> bool:
+    """Whether a line's text moves into a figure: exactly when it is one of a figure's labels,
+    which the figure keeps (see figure_boxes and _attach_figures). A line inside a chart that
+    is not a label stays in the flow, and so do the words laid over a photo (a section title)."""
+    return any(line is page.lines[i] for f in figures for i in f.labels or ())
 
 
-def _attach_figures(nodes: list[Node], figures: list[BBox], page: int,
-                    why: dict[BBox, str] | None = None,
-                    labels: dict[BBox, list[Line]] | None = None) -> list[Node]:
+def _attach_figures(nodes: list[Node], figures: list[FigureCandidate], page: PageContent) -> list[Node]:
     """Place each figure in reading order: at its caption if it has one, else before the
-    first block below it in the same column. The caption becomes the figure's child. A chart's
-    labels (see figure_boxes) are kept on the figure as attrs["labels"], in reading order."""
+    first block below it in the same column. The caption becomes the figure's child, and so
+    does each of its labels (see figure_boxes), a paragraph marked figure_label, in label order."""
     for fig in figures:
-        attrs: dict = {"needs": "alt"}
-        if why and fig in why:
-            attrs["why"] = [f"figure: {why[fig]}"]
-        if labels and labels.get(fig):
-            attrs["labels"] = [l.text.replace(SOFT_HYPHEN, "") for l in labels[fig]]
-        node = Node(Role.FIGURE, page=page, bbox=fig, confidence=CONF_FIGURE_NO_ALT,
-                    attrs=attrs)
-        cap = caption_for(fig, nodes, table=False)
+        box = fig.bbox
+        node = Node(Role.FIGURE, page=page.number, bbox=box, confidence=CONF_FIGURE_NO_ALT,
+                    attrs={"needs": "alt", "why": [f"figure: {fig.why}"]})
+        cap = caption_for(box, nodes, table=False)
         if cap is not None:
             at = nodes.index(cap)
             node.children.append(nodes.pop(at))
         else:
-            at = next((i for i, n in enumerate(nodes) if n.bbox and n.bbox[1] >= fig[1]
-                       and min(n.bbox[2], fig[2]) > max(n.bbox[0], fig[0])), len(nodes))
+            at = next((i for i, n in enumerate(nodes) if n.bbox and n.bbox[1] >= box[1]
+                       and min(n.bbox[2], box[2]) > max(n.bbox[0], box[0])), len(nodes))
+        node.children += [_label_node(page.lines[i], page.number) for i in fig.labels or ()]
         nodes.insert(at, node)
     return nodes
+
+
+def _label_node(line: Line, page: int) -> Node:
+    """A figure's label: the line's text and box, read from the page like any paragraph."""
+    return Node(Role.P, page=page, bbox=line.bbox, text=line.text.replace(SOFT_HYPHEN, ""),
+                attrs={"figure_label": True}, confidence=CONF_PARAGRAPH,
+                source=Source.OCR if line.ocr else Source.HEURISTIC)
 
 
 def _attach_tables(nodes: list[Node], tables: list[TableData],

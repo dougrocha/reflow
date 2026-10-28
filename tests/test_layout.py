@@ -560,7 +560,7 @@ def test_rule_only_drawings_are_never_figures():
     rules = Drawing((72, 100, 540, 300), paths=12, rules=12)    # booktabs-style table
     chart = Drawing((72, 400, 540, 600), paths=40, rules=10)    # curves and boxes
     page = PageContent(1, 612, 792, lines=[], images=[], drawings=[rules, chart])
-    assert figure_boxes(page, []) == [(72, 400, 540, 600)]
+    assert [f.bbox for f in figure_boxes(page, [])] == [(72, 400, 540, 600)]
 
 
 def test_tables_replace_their_text_and_take_their_caption(tmp_path):
@@ -696,8 +696,8 @@ def test_label_absorption_does_not_chain_through_short_lines():
     column = [_line(120, 268 + 13 * i, t) for i, t in enumerate(  # each 1pt below the last
         ["Phoenix, AZ 85029", "(602) 569-5437", "com", "Language: English"])]
     page = PageContent(1, 612, 792, lines=[label, *column], images=[], drawings=[chart])
-    [box] = figure_boxes(page, page.lines, body=10.0)
-    assert box[3] == label.bottom  # took the axis label, not the column below it
+    [found] = figure_boxes(page, page.lines, body=10.0)
+    assert found.bbox[3] == label.bottom  # took the axis label, not the column below it
 
 
 def test_section_title_repeated_on_some_of_its_pages_is_content(tmp_path):

@@ -183,7 +183,9 @@ def test_docling_figure_takes_over_the_chart_labels_it_covers():
     body = Node(Role.P, page=2, bbox=(72, 300, 300, 330), text="Body text")
     out, dec = _merge([*labels, body], [_figure((72, 100, 300, 260))])
     figures = [n for n in out if n.role == Role.FIGURE]
-    assert len(figures) == 1 and figures[0].attrs["labels"] == ["Accuracy", "Epochs"]
+    assert len(figures) == 1 and [c.text for c in figures[0].children
+                                    if c.attrs.get("figure_label")] == ["Accuracy", "Epochs"]
+    assert [c.bbox for c in figures[0].children] == [labels[0].bbox, labels[1].bbox]
     assert [n.text for n in out if n.role == Role.P] == ["Body text"]
     assert dec[0]["adopted"] is True
 

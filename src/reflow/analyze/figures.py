@@ -7,6 +7,8 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Literal
 
 from reflow.analyze import geometry
 from reflow.analyze.constants import CAPTION_KEPT
@@ -120,31 +122,44 @@ def figure_groups(figures: Sequence[BBox], captions: Sequence[BBox], body: float
     return groups
 
 
-def figure_boxes(page: PageContent, lines: list[Line], body: float | None = None,
-                 why: dict[BBox, str] | None = None,
-                 labels: dict[BBox, list[Line]] | None = None) -> list[BBox]:
+@dataclass(frozen=True)
+class FigureCandidate:
+    """One figure as detection found it, carried unchanged from detection to the FIGURE node."""
+    bbox: BBox
+    source: Literal["object", "picture", "drawing", "chart", "pen"]
+    why: str                                # inspector text only; never parsed
+    # Indexes into PageContent.lines of the lines that move into the figure, in reading order.
+    # None: the figure takes no text, and a ruled table it overlaps vetoes it. (): it keeps its
+    # words in the flow beside it, and it survives that veto.
+    labels: tuple[int, ...] | None = None
+
+
+def line_indexes(page: PageContent, lines: Sequence[Line]) -> tuple[int, ...]:
+    """The indexes of `lines` (objects of page.lines) in page.lines, in the order given."""
+    index = {id(l): i for i, l in enumerate(page.lines)}
+    return tuple(index[id(l)] for l in lines if id(l) in index)
+
+
+def figure_boxes(page: PageContent, lines: list[Line], body: float | None = None
+                 ) -> list[FigureCandidate]:
     """Raster images and vector drawings that look like figures, with the text labels
     next to them (axis labels, legends) folded into the figure's box. `body` is the body
-    text size; labels are no larger than it. If `why` is given, it's filled with the reason
-    each box counts as a figure, keyed by box. A chart (a drawing with chart marks, see
-    chart_marks) that a backdrop gate would reject is accepted; then `labels` gets the lines
-    that move into it, keyed by box. Its caption, notes and source stay in the flow."""
+    text size; labels are no larger than it. A chart (a drawing with chart marks, see
+    chart_marks) that a backdrop gate would reject is accepted; its labels are the lines that
+    move into it. Its caption, notes and source stay in the flow."""
     area = page.width * page.height
     # The image objects that hold text, and whether the scan found a picture in each.
     raster_text = {b: any(r.kind == "picture" and geometry.share(r.bbox, b) >= 0.5
                           for r in page.scan.regions) for b in page.scan.text_images}
-    boxes = _join_pieces([b for b in page.images
-                          if MIN_FIGURE_AREA * area <= geometry.area(b)
-                          and (geometry.area(b) < 0.9 * area or raster_text.get(b, False))
-                          and (b not in raster_text or raster_text[b])])
-    if labels is not None:
-        for box in boxes:
-            if any(geometry.overlap(box, region) > 0.5 * geometry.area(box)
-                   for region in raster_text):
-                labels[box] = []  # its words stay in the transcript beside its pictures
-    for b in boxes:
-        if why is not None:
-            why[b] = f"raster image, {round(b[2] - b[0])}×{round(b[3] - b[1])} pt"
+    found: list[FigureCandidate] = []
+    for b in _join_pieces([b for b in page.images
+                           if MIN_FIGURE_AREA * area <= geometry.area(b)
+                           and (geometry.area(b) < 0.9 * area or raster_text.get(b, False))
+                           and (b not in raster_text or raster_text[b])]):
+        # Over a text image, its words stay in the transcript beside its pictures.
+        over_text = any(geometry.overlap(b, region) > 0.5 * geometry.area(b) for region in raster_text)
+        found.append(FigureCandidate(b, "object", f"raster image, {size_text(b)}",
+                                     () if over_text else None))
     for d in page.drawings:
         box = d.bbox
         # Only rules (table lines, underlines): never a picture. Its text stays text,
@@ -169,32 +184,28 @@ def figure_boxes(page: PageContent, lines: list[Line], body: float | None = None
                                 and not l.ocr for l in inside))
         if label_banner:
             continue
-        if sum(geometry.area(l.bbox) for l in inside) < MAX_DRAWING_TEXT * geometry.area(box):
-            grown = _with_labels(box, lines, body)
-            if d.marks:
-                grown = _with_axis_text(grown, lines, [l for l in page.lines if l.rotated], body)
-            boxes.append(grown)
-            if labels is not None and not (prose_backdrop or solid_backdrop):
-                # The text inside the box moves with it, a chart's axis text as much as the
-                # words on a drawn panel ("On average, ~60% of Hospitals…"): no text is left
-                # only in the picture.
-                # A plain drawing with no text left gets no entry: an empty list would keep
-                # it as a figure over the ruled table it draws (see layout._find_figures).
-                kept = chart_labels(grown, lines)
-                if d.marks:
-                    labels[grown] = kept
-                elif kept:
-                    labels[grown] = in_columns(kept)
-            if prose_backdrop or solid_backdrop:
-                if why is not None:
-                    why[grown] = (f"chart: {_mark_text(d.marks)}, {size_text(grown)}, "
-                                  f"not a {'prose' if prose_backdrop else 'solid'} backdrop")
-                if labels is not None:
-                    labels[grown] = chart_labels(grown, lines)
-            elif why is not None:
-                why[grown] = (f"vector drawing of {d.paths} paths ({d.outlines} outlined), "
-                              f"{size_text(grown)}, with outlines, not a solid backdrop")
-    return boxes
+        if sum(geometry.area(l.bbox) for l in inside) >= MAX_DRAWING_TEXT * geometry.area(box):
+            continue
+        grown = _with_labels(box, lines, body)
+        if d.marks:
+            grown = _with_axis_text(grown, lines, [l for l in page.lines if l.rotated], body)
+        kept = chart_labels(grown, lines)
+        if prose_backdrop or solid_backdrop:
+            found.append(FigureCandidate(
+                grown, "chart", f"chart: {_mark_text(d.marks)}, {size_text(grown)}, "
+                f"not a {'prose' if prose_backdrop else 'solid'} backdrop", line_indexes(page, kept)))
+            continue
+        # The text inside the box moves with it, a chart's axis text as much as the words on a
+        # drawn panel ("On average, ~60% of Hospitals…"): no text is left only in the picture.
+        # A plain drawing with no text left takes none (labels None): an empty tuple would keep
+        # it as a figure over the ruled table it draws (see layout._find_figures).
+        labels = (line_indexes(page, kept) if d.marks
+                  else line_indexes(page, in_columns(kept)) if kept else None)
+        found.append(FigureCandidate(
+            grown, "chart" if d.marks else "drawing",
+            f"vector drawing of {d.paths} paths ({d.outlines} outlined), {size_text(grown)}, "
+            "with outlines, not a solid backdrop", labels))
+    return found
 
 
 MARK_WORDS = {"bars": "repeated bars", "dots": "dots of one size",

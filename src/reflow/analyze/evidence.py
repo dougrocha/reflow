@@ -575,7 +575,8 @@ def fuse(doc: Document, witnesses: Iterable[Witness], *,
     wanted = None if pages is None else set(pages)
     by_page: dict[int, list[Node]] = {}
     for node in doc.root.walk():
-        if node.page is not None and node.bbox is not None and node.role != Role.ARTIFACT:
+        if (node.page is not None and node.bbox is not None and node.role != Role.ARTIFACT
+                and not node.attrs.get("figure_label")):  # a label is part of its figure
             by_page.setdefault(node.page, []).append(node)
     for witness in witnesses:
         found: list[tuple[Node, Match, PageClaims]] = []
