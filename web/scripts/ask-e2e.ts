@@ -8,7 +8,9 @@
 //     OLLAMA_HOST pointing at the fake. Needs `bun run build` first and the documents from
 //     `bun run docs:build resnet`. With --no-server it uses a server you already started with
 //     that OLLAMA_HOST.
-// It runs the ten scenarios of docs/handoff/design/ask/base-design.md §11, then the sidebar
+// It runs the answer scenarios (an answer, show on page, show in transcript, the shortcuts, a
+// declined question, a made-up quote, the model off, a two-page answer and a table passage, axe in
+// both modes with forced colors and reduced motion, the heading "Show on page"), then the sidebar
 // accordion's (Contents and Ask this document: keyboard and mouse, shortcuts on a collapsed section,
 // the state kept over a reload, axe with both open, the 320 px sheet), each with a screenshot in
 // --out (default /tmp/reflow-ask-e2e/<time>) and DOM assertions, prints PASS or FAIL for each,

@@ -2,8 +2,8 @@
 
 `convert` builds a frozen `Run` and hands it to the passes (ingest.prepare, analyze.engine.build,
 analyze.evidence.witness, analyze.structure.finish, analyze.enrich.describe, analyze.review.queue,
-output.publish). A pass reads any field; the only thing it may change is `run.doc` (each pass's
-fields are listed in docs/handoff/design/next/design.md) and `run.seconds`, through `step`.
+output.publish). A pass reads any field; the only things it may change are `run.doc` and `run.seconds`, through
+`step`.
 """
 
 from __future__ import annotations

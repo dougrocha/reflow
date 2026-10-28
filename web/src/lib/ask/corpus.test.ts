@@ -195,8 +195,8 @@ describe("retrieve", () => {
 
   describe("length normalisation", () => {
     // A three-word fragment that repeats three of the question's four words must not outrank the
-    // sentence that answers it (BM25 b is 0.3, not 0.75: the measured retrieval check is in
-    // docs/ask-runs/levers.txt).
+    // sentence that answers it (BM25 b is 0.3, not 0.75; the retrieval numbers are in
+    // docs/ask.md).
     const filler = (i: number) => `item ${i} ${"general words about taxes and forms ".repeat(5)}`;
     const c = parseCorpus(
       "resnet",
