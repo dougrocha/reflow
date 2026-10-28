@@ -177,6 +177,7 @@ def promote_title(nodes: list[Node], choice: title.TitleChoice) -> Node | None:
                 node.bbox = geometry.union([b for b in (lead.bbox, node.bbox) if b])
                 nodes.remove(lead)
             node.role = Role.H1
+            drop_emphasis(node)
             fix_heading_levels(nodes)
             return node
     return None

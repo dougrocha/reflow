@@ -245,8 +245,8 @@ def test_joined_title_keeps_the_marks_spans_facts_and_box_of_both_lines():
 
     shift = len("Prior Authorization Request for ")
     assert top.text == "Prior Authorization Request for Medications, DME, and Medical Devices"
-    assert top.marks == [Mark(0, 19, "strong", "Prior Authorization"),
-                         Mark(shift + 13, shift + 16, "ins", "DME")]
+    # The lead's emphasis goes with its paragraph role: a heading carries no strong or em.
+    assert top.marks == [Mark(shift + 13, shift + 16, "ins", "DME")]
     assert [top.text[s.start:s.end] for s in top.spans] == ["Request", "Medications"]
     assert top.spans[1].start == shift
     assert [f.code for f in top.facts] == ["link"]
