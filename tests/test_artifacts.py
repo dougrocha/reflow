@@ -286,3 +286,28 @@ def test_a_margin_line_of_unknown_size_is_not_tight_against_body_text():
     page = PageContent(number=1, width=WIDTH, height=HEIGHT, images=[],
                        lines=[head, line(1, 300, "Body text in the same column.")])
     assert _is_text_block(page, head) is False
+
+
+def test_a_running_head_of_two_rows_is_dropped_though_one_row_is_two_lines():
+    # "CICP Provider Directory" over "Revised:" and "January 11, 2024" side by side: three lines
+    # but two rows, so a running head, not a text block.
+    def build(n):
+        return [line(n, 20, "Provider Directory", x0=380, width=208, size=9),
+                line(n, 33, "Revised:", x0=411, width=40, size=9),
+                line(n, 33, "January 11, 2024", x0=455, width=108, size=9),
+                line(n, 300, "Body text of the listing.")]
+    pages = document(40, build)
+    head = ["running header or footer, repeats on 40 pages"] * 40
+    assert reason_of(pages, "Provider Directory") == head
+    assert reason_of(pages, "Revised:") == head
+    assert reason_of(pages, "January 11, 2024") == head
+
+
+def test_a_stack_of_three_rows_in_the_top_margin_stays_text():
+    def build(n):
+        return [line(n, 20, "Provider Directory", x0=380, width=208, size=9),
+                line(n, 33, "Revised: January 11, 2024", x0=380, width=208, size=9),
+                line(n, 46, "Page header third row", x0=380, width=208, size=9),
+                line(n, 300, "Body text of the listing.")]
+    pages = document(40, build)
+    assert reason_of(pages, "Provider Directory") == [None] * 40

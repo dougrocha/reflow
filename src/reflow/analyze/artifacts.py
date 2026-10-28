@@ -37,8 +37,8 @@ POSITION_TOLERANCE = 2.0
 TIGHT_GAP = 0.5
 
 
-# A running head or foot is one or two lines; a longer stack of tight margin lines is a table
-# header or a list, which is text.
+# A running head or foot is one or two rows (lines side by side on one row count once); a
+# longer stack of tight margin lines is a table header or a list, which is text.
 MAX_HEADER_LINES = 2
 
 
@@ -207,7 +207,23 @@ def _is_text_block(page: PageContent, line: Line) -> bool:
                 return True  # body text right against the stack
             stack.add(id(other))
             frontier.append(other)
-    return len(stack) > MAX_HEADER_LINES
+    return _rows(page, stack) > MAX_HEADER_LINES
+
+
+def _rows(page: PageContent, stack: set[int]) -> int:
+    """How many rows the stacked lines make: lines whose vertical extents overlap by at least
+    half the smaller height are one row (a date split into a label and a value is one row)."""
+    members = sorted((l.bbox for l in page.lines if id(l) in stack), key=lambda b: b[1])
+    rows: list[tuple[float, float]] = []
+    for _, top, _, bottom in members:
+        if rows:
+            r_top, r_bottom = rows[-1]
+            overlap = min(bottom, r_bottom) - max(top, r_top)
+            if overlap >= 0.5 * min(bottom - top, r_bottom - r_top):
+                rows[-1] = (min(top, r_top), max(bottom, r_bottom))
+                continue
+        rows.append((top, bottom))
+    return len(rows)
 
 
 # A rotated stamp is a short line at the page edge (a side tab, a running head set sideways): no
