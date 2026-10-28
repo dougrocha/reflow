@@ -34,8 +34,8 @@ const publish = async (slug: string, generation: number) => {
 
 // With { expire: 0 } the first refresh of an open page after a publication is a blocking cache miss,
 // which Next answers 404 with an empty body, and the router then loads the whole page again: focus,
-// scroll and what the reader had open are lost (docs/builds.md, After a build; production runs in
-// builds-r8-evidence/logs/reload-control.txt). Nothing but the argument here keeps it from coming back.
+// scroll and what the reader had open are lost (docs/builds.md, Why the poll marks entries stale, not
+// expired). Nothing but the argument here keeps it from coming back.
 test("the production callback marks a document's reads stale with the max profile, never { expire: 0 }", async () => {
   await publish("fw9", 1);
   expect(await getBuilds().invalidatePublished()).toEqual({ fw9: 1 });

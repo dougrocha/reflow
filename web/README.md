@@ -38,5 +38,5 @@ The [top-level README](../README.md#web-app) lists the other scripts and checks.
 - `src/lib/ask/` holds the retrieval, the model providers, the quote checks, and the Ollama
   supervisor.
 - `src/lib/builds/` holds the shared build record, the runner, and the gate.
-- `scripts/` holds `build-docs.ts` (`docs:build`), `a11y-check.ts` (`a11y`), and the Ask
-  checks.
+- `scripts/` holds `build-docs.ts` (`docs:build`), `a11y-check.ts` (`a11y`), the Ask
+  checks, and `crossing/` (`check:crossing`, the check to rerun after a Next upgrade).

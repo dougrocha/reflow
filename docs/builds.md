@@ -298,12 +298,16 @@ The route (`web/src/app/api/files/[kind]/[...path]/route.ts`, logic in
 - **The 3 s re-mark limit is per process.** Each server keeps its own marks and its own
   `RENEW_AFTER_MS` clock. Two servers on one data root each mark every publication.
 - **Recheck the overtaking-render case after a Next upgrade.** The re-mark depends on how Next
-  compares a mark with an entry's save time. The production check for it, `crossing-mark.ts`, is
-  not in the tree: it is in git at commit `627c0b3`, under
-  `docs/handoff/reviews-2026-10-26/builds-r8-evidence/harness/` (`setup.sh` builds the scratch
-  export with the fixture converter `fixture-reflow.py`, `crossing-trace.cjs` is loaded into the
-  server to hold one read of fw9's manifest, and `lib.ts` has the helpers). Restore it with
-  `git show` and rerun it after any Next upgrade.
+  compares a mark with an entry's save time. Run `cd web && bun run check:crossing` (about 35 s). It
+  builds a scratch copy of `web/` in the temp folder, serves it on the first free port from 3481
+  (never 3000), and removes it. It passes when it prints `crossing-mark: all passed` and exits 0.
+  Exit 1 means that a page stayed behind a publication: the re-mark no longer works on this Next.
+  Exit 2 means that the check could not test the case. That includes the case where Next stopped
+  serving the overtaking render as fresh. After a pass on a new Next version, run it with
+  `--record` and commit `web/scripts/crossing/verified.json`. `bun test src` fails until you do.
+  The scenario is described in the comment at the top of `web/scripts/crossing/crossing-mark.ts`.
+  `--control` disables the re-mark in the scratch copy and passes only when the check then fails
+  for the right reason (about a minute). Run it when the check itself changes.
 - **Nothing marks reads stale with builds off.** The cached reads then follow the default cache
   life. A request more than 15 minutes after the read regenerates them in the background.
 - **The client cache shows old content first.** A page shown from the client cache (Back, Forward,
@@ -327,6 +331,7 @@ cd web
 bun test src/lib/builds          # record, claims, queue, runner, recovery, cancel, gate, routes,
                                  # races (races.test.ts) and real processes (process.integration.test.ts)
 bun run typecheck && bun run lint
+bun run check:crossing           # production cache race, real Next and Chromium, about 35 s; not part of bun test
 cd .. && .venv/bin/python -m pytest -o pythonpath=src -q tests/test_build_process.py   # the Python helper
 ```
 
