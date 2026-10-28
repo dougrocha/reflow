@@ -5,7 +5,8 @@ written by reflow) plus the page's text layer from the PDF. Checks are deliberat
 about structure and words, never about exact markup, so a legitimate improvement only
 breaks the page checks that describe what was wrong before.
 
-Stdlib only: the HTML is parsed with html.parser into a small tree of Node objects.
+Stdlib only: the HTML is parsed with html.parser into a small tree of Node objects. The doc
+checks (DOC_CHECKS) also read reflow's fact codes, to tell which facts are review items.
 """
 
 from __future__ import annotations
@@ -182,6 +183,11 @@ def run_check(a: Assertion, pg: Node, pdf_text: Callable[[], str],
         if shell is None:
             raise ValueError(f"{a.check} needs the document shell")
         SHELL_CHECKS[a.check](a.value, shell())
+        return
+    if a.check in DOC_CHECKS:
+        if doc is None or page is None:
+            raise ValueError(f"{a.check} needs the converted document and its page")
+        DOC_CHECKS[a.check](a.value, doc, page)
         return
     fn = CHECKS.get(a.check)
     if fn is None:
@@ -716,6 +722,17 @@ def _month(spec, pg, pdf_text):
         _fail(f"{caption}: the dates stop at {expected - 1}, expected {last}")
 
 
+def _walk_json(node: dict) -> Iterator[dict]:
+    yield node
+    for child in node.get("children", []):
+        yield from _walk_json(child)
+
+
+def _page_nodes(doc, page: int) -> list[dict]:
+    number = doc.excerpt_page(page)
+    return [n for n in _walk_json(doc.document()["root"]) if n.get("page") == number]
+
+
 def _ledger_codes(doc, page: int) -> set[str]:
     """The codes of the facts with a severity (CODES) on the page itself or on any node of the
     page, children included. Read from document.json, not from review.json, whose items name
@@ -754,10 +771,83 @@ def _review_lacks(values, doc, page):
         _fail(f"review fact {present} on page {page}")
 
 
-# Checks that read the document's ledger (document.json) for one page.
+def _toc_lacks(texts, doc, page):
+    """None of the texts is an entry of the Contents. Document-global: a quick excerpt's
+    Contents holds only the pages it converted."""
+    entries = {norm(e.get("text", "")) for e in doc.manifest.get("toc", [])}
+    for text in texts:
+        if norm(text) in entries:
+            _fail(f"{norm(text)!r} is an entry of the Contents")
+
+
+def _figure_nodes(doc, page: int) -> list[dict]:
+    return [n for n in _page_nodes(doc, page) if n.get("role") == "figure"]
+
+
+def _max_figure_share(value, doc, page):
+    number = doc.excerpt_page(page)
+    info = next(p for p in doc.document()["pages"] if p["number"] == number)
+    area = info["width"] * info["height"]
+    for n in _figure_nodes(doc, page):
+        if not n.get("bbox"):
+            continue
+        x0, top, x1, bottom = n["bbox"]
+        share = max(0.0, x1 - x0) * max(0.0, bottom - top) / area
+        if share > float(value):
+            _fail(f"a figure {n['bbox']} covers {share:.0%} of the page, at most {float(value):.0%}")
+
+
+def _min_figures(value, doc, page):
+    n = len(_figure_nodes(doc, page))
+    if n < int(value):
+        _fail(f"{n} figures on the page, at least {value} expected")
+
+
+def _max_review_items(value, doc, page):
+    number = doc.excerpt_page(page)
+    items = [i for i in doc.review() if i.get("page") == number]
+    if len(items) > int(value):
+        _fail(f"{len(items)} review items on the page, at most {value}")
+
+
+def _alt_matches(pattern: str, alt: str) -> bool:
+    """A substring of the alt, or a regular expression when the pattern starts with `^`."""
+    return bool(re.search(pattern, alt)) if pattern.startswith("^") else norm(pattern) in alt
+
+
+def _alts(pg: Node) -> list[str]:
+    return [norm(n.attrs.get("alt", "")) for n in pg.find_all("img")]
+
+
+def _alt_has(values, pg, pdf_text):
+    """Each pattern matches the alt of at least one `<img>` on the page."""
+    alts = _alts(pg)
+    if not alts:
+        _fail("no <img> on the page")
+    for pattern in values:
+        if not any(_alt_matches(pattern, alt) for alt in alts):
+            _fail(f"no <img alt> matches {pattern!r}; the alts are {alts}")
+
+
+def _alt_not(values, pg, pdf_text):
+    """No `<img alt>` on the page matches any pattern. A spec that uses it also counts the
+    page's figures (see corpus.load_specs), so a page that lost every picture cannot pass."""
+    for alt in _alts(pg):
+        for pattern in values:
+            if _alt_matches(pattern, alt):
+                _fail(f"<img alt> {alt!r} matches {pattern!r}")
+
+
+# Checks that read the converted document (corpus.DocOutput) at a source page: the ledger of
+# document.json, the Contents in the manifest and the review queue. `page` is the source page;
+# DocOutput.excerpt_page turns it into the page of a quick excerpt.
 DOC_CHECKS: dict[str, Callable] = {
     "review_has": _review_has,
     "review_lacks": _review_lacks,
+    "toc_lacks": _toc_lacks,
+    "max_figure_share": _max_figure_share,
+    "min_figures": _min_figures,
+    "max_review_items": _max_review_items,
 }
 
 # Checks that read the document shell (index.html) instead of one page.
@@ -798,4 +888,6 @@ CHECKS: dict[str, Callable] = {
     "links": _links,
     "emphasis": _emphasis,
     "block_lang": _block_lang,
+    "alt_has": _alt_has,
+    "alt_not": _alt_not,
 }

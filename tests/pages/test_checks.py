@@ -648,3 +648,114 @@ def test_calendar_month_fails_a_date_past_the_end_of_the_month():
     html = _month_html().replace("<td>31</td><td></td>", "<td>31</td><td>32</td>")
     with pytest.raises(CheckFailed, match="date 32 is past the end"):
         _calendar(html)
+
+
+def _converted(tmp_path, *, page_map=None, pages=None, nodes=(), review=(), toc=()):
+    """A DocOutput over a converted-looking folder: manifest, document.json, review.json."""
+    from corpus import DocOutput
+
+    out = tmp_path / "out"
+    out.mkdir(parents=True)
+    pages = pages or [{"number": 1, "width": 612.0, "height": 792.0, "facts": []}]
+    (out / "manifest.json").write_text(json.dumps({"toc": list(toc), "chunks": []}))
+    (out / "document.json").write_text(json.dumps({
+        "pages": pages, "root": {"role": "doc", "children": list(nodes)}}))
+    (out / "review.json").write_text(json.dumps(list(review)))
+    return DocOutput("scan", out, page_map)
+
+
+def _doc_check(check, value, doc, page=1):
+    run_check(Assertion(check, value), parse_html(""), lambda: "", doc=doc, page=page)
+
+
+def test_doc_checks_read_the_excerpt_page_of_a_source_page(tmp_path):
+    # Quick mode: source page 30 is page 2 of the excerpt.
+    pages = [{"number": 1, "width": 612.0, "height": 792.0, "facts": []},
+             {"number": 2, "width": 612.0, "height": 792.0,
+              "facts": [{"code": "handwriting-like-ink", "source": "heuristic"}]}]
+    doc = _converted(tmp_path, page_map={1: 1, 30: 2}, pages=pages)
+    _doc_check("review_has", ["handwriting-like-ink"], doc, page=30)
+    _doc_check("review_lacks", ["handwriting-like-ink"], doc, page=1)
+    with pytest.raises(KeyError, match="quick excerpt"):
+        _doc_check("review_has", ["handwriting-like-ink"], doc, page=2)
+
+
+def test_review_codes_come_from_every_fact_of_a_nested_node(tmp_path):
+    label = {"role": "p", "page": 1, "facts": [
+        {"code": "prior", "source": "ocr"},
+        {"code": "ocr-image-text", "source": "ocr"},
+        {"code": "alt-missing", "source": "heuristic"}]}
+    figure = {"role": "figure", "page": 1, "bbox": [0, 0, 100, 100], "facts": [],
+              "children": [label]}
+    doc = _converted(tmp_path, nodes=[{"role": "section", "children": [figure]}])
+    _doc_check("review_has", ["ocr-image-text", "alt-missing"], doc)
+    _doc_check("review_lacks", ["handwriting-like-ink"], doc)
+    with pytest.raises(CheckFailed, match="alt-missing"):
+        _doc_check("review_lacks", ["handwriting-like-ink", "alt-missing"], doc)
+    with pytest.raises(CheckFailed):
+        _doc_check("review_has", ["prior"], doc)   # no severity: never a review item
+
+
+def test_doc_check_without_the_document_is_an_error():
+    with pytest.raises(ValueError, match="needs the converted document"):
+        run_check(Assertion("review_has", ["x"]), parse_html(""), lambda: "")
+
+
+def test_figure_share_and_count_read_the_page_figures(tmp_path):
+    whole = {"role": "figure", "page": 1, "bbox": [0, 0, 612, 792]}
+    photo = {"role": "figure", "page": 1, "bbox": [72, 72, 300, 300]}
+    other = {"role": "figure", "page": 2, "bbox": [0, 0, 612, 792]}
+    pages = [{"number": n, "width": 612.0, "height": 792.0, "facts": []} for n in (1, 2, 3)]
+    doc = _converted(tmp_path, pages=pages, nodes=[photo, other])
+    _doc_check("max_figure_share", 0.3, doc)
+    _doc_check("min_figures", 1, doc)
+    with pytest.raises(CheckFailed, match="at least 2"):
+        _doc_check("min_figures", 2, doc)
+    _doc_check("min_figures", 0, doc, page=3)
+    doc = _converted(tmp_path / "b", pages=pages, nodes=[photo, whole])
+    with pytest.raises(CheckFailed, match="100%"):
+        _doc_check("max_figure_share", 0.6, doc)
+
+
+def test_toc_lacks_reads_the_whole_contents(tmp_path):
+    # The entry is on page 40; the check is asked about page 1. The Contents is the document's.
+    toc = [{"level": 2, "text": "Budget in Brief", "page": 1},
+           {"level": 2, "text": "CROSBY", "page": 40}]
+    doc = _converted(tmp_path, toc=toc)
+    _doc_check("toc_lacks", ["Gletzen"], doc)
+    with pytest.raises(CheckFailed, match="CROSBY"):
+        _doc_check("toc_lacks", ["CROSBY"], doc)
+
+
+def test_max_review_items_counts_the_page_items(tmp_path):
+    review = [{"page": 1}, {"page": 1}, {"page": 2}, {"page": None}]
+    doc = _converted(tmp_path, review=review)
+    _doc_check("max_review_items", 2, doc)
+    with pytest.raises(CheckFailed, match="2 review items"):
+        _doc_check("max_review_items", 1, doc)
+
+
+def test_alt_checks_read_the_page_images():
+    pg = parse_html('<div class="pg"><figure><img alt="Photo of a river under a bridge">'
+                    '</figure><figure><img alt="Figure on page 4"></figure></div>')
+    CHECKS["alt_has"](["river", "^Figure on page \\d+$"], pg, lambda: "")
+    with pytest.raises(CheckFailed, match="truck"):
+        CHECKS["alt_has"](["truck"], pg, lambda: "")
+    with pytest.raises(CheckFailed, match="Figure on page"):
+        CHECKS["alt_not"](["^Figure on page"], pg, lambda: "")
+    empty = parse_html('<div class="pg"><p>No pictures</p></div>')
+    with pytest.raises(CheckFailed, match="no <img>"):
+        CHECKS["alt_has"](["river"], empty, lambda: "")
+    CHECKS["alt_not"](["^Figure on page"], empty, lambda: "")
+
+
+def test_load_specs_rejects_alt_not_without_a_figure_count(tmp_path, monkeypatch):
+    monkeypatch.setattr("corpus.SPEC_DIR", tmp_path)
+    (tmp_path / "scan-1.json").write_text(json.dumps({
+        "doc": "scan", "page": 1, "assertions": [{"alt_not": ["^Figure on page"]}]}))
+    with pytest.raises(ValueError, match="alt_not needs a figures or min_figures check"):
+        load_specs()
+    (tmp_path / "scan-1.json").write_text(json.dumps({
+        "doc": "scan", "page": 1, "assertions": [{"alt_not": ["^Figure on page"]},
+                                                  {"min_figures": 1}]}))
+    assert [a.check for a in load_specs()[0].assertions] == ["alt_not", "min_figures"]
