@@ -5,6 +5,7 @@ import { IssueCounts } from "@/components/app/issue-counts";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { DocumentSummary } from "@/lib/documents";
+import { pageCountText } from "@/lib/pages";
 import { inspectUrl } from "@/lib/review";
 
 const HEAD = "h-11 px-3 first:pl-4 last:pr-4 type-label text-muted-foreground";
@@ -63,7 +64,7 @@ export function ReviewQueue({ docs }: { docs: DocumentSummary[] }) {
               <TableRow key={d.slug}>
                 <TableCell className={`${CELL} min-w-56`}>
                   <Link href={`/docs/${d.slug}`} className={LINK}>{d.title}</Link>
-                  <p className="mt-1 type-small text-muted-foreground tabular-nums">{d.pages?.toLocaleString("en-US")} pages</p>
+                  <p className="mt-1 type-small text-muted-foreground tabular-nums">{d.pages ? pageCountText(d.pages) : null}</p>
                 </TableCell>
                 <TableCell className={CELL}><IssueCounts errors={d.errors} warnings={d.warnings} /></TableCell>
                 <TableCell className={`${CELL} hidden type-small lg:table-cell`}>{mostCommon(d)}</TableCell>
