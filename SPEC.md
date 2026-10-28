@@ -401,7 +401,7 @@ src/reflow/
   run.py              # Options (validated once), Workers (the pool and the pdfium lock), Run
   model.py            # Node tree, facts and spans (§5), and their (de)serialization
   output.py           # output names, the staging folder and swap, publish
-  stagecache.py       # opt-in cache of ingest, OCR and extraction, for the page-check harness
+  stagecache.py       # opt-in cache of ingest, OCR and extraction, for the page-check suite
   ingest/             # load, repair and linearize (qpdf), classify pages, OCR (OCRmyPDF)
   extract/            # text lines and drawings (pypdfium2), tables, form fields, tags,
                       # links, the pool's page chunks (parallel.py)
