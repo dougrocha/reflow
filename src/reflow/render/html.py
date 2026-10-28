@@ -807,6 +807,27 @@ def inline_count(chunks: list[Chunk]) -> int:
     return count
 
 
+def drop_repeats(entries: list[dict]) -> list[dict]:
+    """`entries` without an entry that only repeats the one before it: the same text (case and
+    spacing aside) at the same or a deeper level (an entity name printed at the top of two
+    pages, a name and its title set as two headings). The heading stays in the transcript. The
+    children of a dropped entry nest under the one before it."""
+    kept: list[dict] = []
+    merged: dict[str, str] = {}  # a dropped entry's id -> the entry it repeats
+
+    def norm(entry: dict) -> str:
+        return " ".join(entry["text"].casefold().split())
+
+    for entry in entries:
+        last = kept[-1] if kept else None
+        if last and entry["level"] >= last["level"] and norm(entry) == norm(last):
+            merged[entry["id"]] = merged.get(last["id"], last["id"])
+            continue
+        kept.append(entry)
+    return [{**e, "parent": merged.get(e["parent"], e["parent"])} if e["parent"] in merged else e
+            for e in kept]
+
+
 def toc_entries(doc: Document, chunks: list[Chunk]) -> list[dict]:
     """The contents: the headings, or, when the PDF's bookmarks name them (root attrs
     "toc" == "bookmarks", set by analyze.evidence.outline_toc), the bookmarked headings
@@ -845,7 +866,7 @@ def toc_entries(doc: Document, chunks: list[Chunk]) -> list[dict]:
                 add(n, None, by_section=False)
 
     walk(doc.root.children, None)
-    return entries
+    return drop_repeats(entries)
 
 
 def nest_toc(entries: list[dict]) -> list[dict]:
@@ -1014,6 +1035,8 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
     inline = [e for e in toc if e["level"] <= TOC_DEPTH]
     if len(inline) > TOC_MAX_INLINE:
         inline = [e for e in toc if e["level"] == 2]
+    shown = len(inline) == len(toc)
+    inline = drop_repeats(inline)  # entries only the depth cut made adjacent
 
     env = Environment(loader=PackageLoader("reflow.render", "templates"),
                       autoescape=select_autoescape(["html"]), trim_blocks=True,
@@ -1034,14 +1057,14 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
         **common, chunks=chunks,
         inlined=[Markup(resolve_links(c.html, chunk_of_page)) for c in chunks[:inlined]],
         toc=nest_toc(inline),
-        toc_complete=len(inline) == len(toc))
+        toc_complete=shown)
     (out_dir / "index.html").write_text(index, encoding="utf-8")
     (out_dir / "toc.json").write_text(json.dumps(toc, ensure_ascii=False), encoding="utf-8")
     # The manifest carries the same top-level contents as the inline list; the full
     # contents (every provider in a directory) stays in toc.json.
     manifest = make_manifest(doc, title, lang, rtl, chunks, inline, labels or {}, has_page_images,
                              version, page_widths, inlined)
-    manifest["tocComplete"] = len(inline) == len(toc)
+    manifest["tocComplete"] = shown
     if any(n.role == Role.FIELD and n.attrs.get("name") for n in doc.root.walk()):
         manifest["fillable"] = True  # the original PDF has named AcroForm fields to fill
     if ltr_lang:
