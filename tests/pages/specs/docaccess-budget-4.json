@@ -1,0 +1,8 @@
+{
+  "doc": "docaccess-budget",
+  "page": 4,
+  "description": "Scanned budget page 4: the district name is recovered by OCR.",
+  "assertions": [
+    {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "contains": ["DEER CREEK VILLAS METROPOLITAN DISTRICT"]}
+  ]
+}

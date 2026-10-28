@@ -1,0 +1,8 @@
+{
+  "doc": "docaccess-directory",
+  "page": 1,
+  "description": "Provider directory page 1: a provider street address survives conversion.",
+  "assertions": [
+    {"contains": ["13123 East 16th Avenue"]}
+  ]
+}

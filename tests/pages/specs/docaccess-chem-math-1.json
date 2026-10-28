@@ -1,0 +1,8 @@
+{
+  "doc": "docaccess-chem-math",
+  "page": 1,
+  "description": "Chemistry worksheet page 1 (scanned): the worksheet title is recovered by OCR.",
+  "assertions": [
+    {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "contains": ["Colligative Properties with Ionic Compounds"]}
+  ]
+}
