@@ -63,6 +63,7 @@ from reflow.analyze.lists import (
     promote_legal_labels,
 )
 from reflow.analyze.marks import marks_for
+from reflow.analyze.outline import relevel_numbered
 from reflow.extract import SOFT_HYPHEN, Line, PageContent
 from reflow.extract.tables import (
     TableData,
@@ -248,6 +249,7 @@ def analyze(pages: list[PageContent],
     nodes: list[Node] = []
     for ctx in contexts:
         nodes += _page_nodes(ctx, doc, levels)
+    relevel_numbered(nodes)
     fix_heading_levels(nodes)
     return nodes
 
