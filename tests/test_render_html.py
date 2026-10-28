@@ -836,3 +836,12 @@ def test_a_heading_with_a_mark_is_set_through_the_emitter(tmp_path):
     head = Node(Role.H2, page=1, text=text, marks=[_m(text, "Prior", "doubt")])
     _, index = write(tmp_path, doc_with([head], pages=1))
     assert '<span class="ocr-doubt" title="OCR is unsure of this word">Prior</span> Authorization' in index
+
+
+@pytest.mark.parametrize("sheet", ["src/reflow/viewer/viewer.css", "web/src/reflow/react/transcript.css"])
+def test_the_standalone_and_react_stylesheets_both_let_checkbox_captions_break_anywhere(sheet):
+    # A fill-in caption ("OTHER: ____") is one unbreakable word; `break-word` would size the whole
+    # fieldset to it. Guards the two copies against drifting apart; the layout is checked in a browser.
+    lines = (REPO / sheet).read_text().splitlines()
+    caption = next(line for line in lines if ".field-check label {" in line)
+    assert "overflow-wrap:anywhere" in caption.replace(": ", ":")
