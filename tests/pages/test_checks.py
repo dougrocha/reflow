@@ -624,3 +624,9 @@ def test_review_checks_translate_a_quick_excerpts_page(tmp_path):
               doc=doc, page=30)
     with pytest.raises(KeyError):
         run_check(Assertion("review_has", []), parse_html(""), lambda: "", doc=doc, page=31)
+
+
+def test_calendar_month_fails_a_date_past_the_end_of_the_month():
+    html = _month_html().replace("<td>31</td><td></td>", "<td>31</td><td>32</td>")
+    with pytest.raises(CheckFailed, match="date 32 is past the end"):
+        _calendar(html)
