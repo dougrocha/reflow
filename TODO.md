@@ -16,8 +16,9 @@
       violations is not full WCAG conformance.
 - [ ] Find the scanned-form fields that the rules still miss: dashed boxes, one rule under
       several captions, faint or merged circles and squares, and dotted lines on pages that
-      look like contents pages. See [docs/assist.md](docs/assist.md), "Known limits".
+      look like contents pages. See [docs/assist.md](docs/assist.md), "Other open limits".
 - [ ] Stamp the text that a reader types into the fields of a scanned form onto the scan, so
       that the reader can download the scan as a filled PDF. See [docs/assist.md](docs/assist.md).
 - [ ] Count command-line builds against `REFLOW_BUILDS_CONCURRENCY`. Today the limit applies
-      only to the jobs of the web app. See [docs/builds.md](docs/builds.md), "The runner".
+      only to the jobs of the web app. See [docs/builds.md](docs/builds.md),
+      "The runner starts page builds inside the Next server".
