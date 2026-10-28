@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { ASK_QUOTE_CHARS, type Evidence } from "@/lib/ask-contract";
 import { DATA_ROOT, docSlug } from "@/lib/docs-data";
 
-export type PassageKind = "p" | "li" | "cap" | "tbl" | "fig";
+export type PassageKind = "p" | "li" | "cap" | "tbl" | "fig" | "h";
 
 export type Passage = {
   /** As in the file: the node id, plus "#r<k>" for a table row group. */
@@ -122,7 +122,7 @@ function fail(line: number, why: string): never {
   throw new Error(`passages.jsonl line ${line}: ${why}`);
 }
 
-const KINDS: ReadonlySet<string> = new Set(["p", "li", "cap", "tbl", "fig"]);
+const KINDS: ReadonlySet<string> = new Set(["p", "li", "cap", "tbl", "fig", "h"]);
 
 function isNum(x: unknown): x is number {
   return typeof x === "number" && Number.isFinite(x);
