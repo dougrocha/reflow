@@ -44,6 +44,19 @@ def flag_empty(doc: Document, working: Path) -> None:
         pdf.close()
 
 
+def flag_scan_noisy(doc: Document, contents: list[PageContent] | None) -> None:
+    """Flag the pages whose image is too grainy for the page scan to find pictures in (status
+    "noisy"): their pictures may be missing from the transcript, so a reviewer checks."""
+    if contents is None:
+        return
+    noisy = {p.number for p in contents if p.scan.status == "noisy"}
+    for info in doc.pages:
+        if info.number in noisy and not any(f.code == "scan-noisy" for f in info.facts):
+            info.facts.append(Fact("scan-noisy", Source.HEURISTIC,
+                                   "Grain covers most of the page image, so no picture was "
+                                   "looked for in it; check for missing figures"))
+
+
 def _residual_ink(image: Image, boxes: list[BBox], padding: float = 2) -> Image:
     """Dark pixels outside recognized text, at one pixel per page point."""
     ink = image.convert("L").point(lambda value: 255 if value < 180 else 0)

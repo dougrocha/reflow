@@ -658,7 +658,11 @@ def _attach_figures(nodes: list[Node], figures: list[FigureCandidate], page: Pag
         else:
             at = next((i for i, n in enumerate(nodes) if n.bbox and n.bbox[1] >= box[1]
                        and min(n.bbox[2], box[2]) > max(n.bbox[0], box[0])), len(nodes))
-        node.children += [_label_node(page.lines[i], page.number) for i in fig.labels or ()]
+        labels = [_label_node(page.lines[i], page.number) for i in fig.labels or ()]
+        node.children += labels
+        if any(label.source == Source.OCR for label in labels):
+            node.fact("ocr-in-picture", Source.OCR,
+                      f"{len(labels)} lines read inside the picture are listed under it")
         nodes.insert(at, node)
     return nodes
 

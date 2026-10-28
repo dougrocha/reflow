@@ -13,6 +13,7 @@ from typing import Literal
 from reflow.analyze import geometry
 from reflow.analyze.constants import CAPTION_KEPT
 from reflow.extract import Icon, Line, PageContent
+from reflow.extract.scan import holds
 from reflow.model import BBox
 
 
@@ -64,18 +65,24 @@ def _pieces(a: BBox, b: BBox) -> bool:
 
 def _join_pieces(boxes: list[BBox]) -> list[BBox]:
     """Merge the images that are pieces of one rectangular picture (see _pieces) into one box."""
-    boxes = list(boxes)
+    return [box for box, _ in _piece_groups(boxes)]
+
+
+def _piece_groups(boxes: list[BBox]) -> list[tuple[BBox, list[BBox]]]:
+    """The joined boxes of _join_pieces, each with the boxes it was joined from."""
+    groups = [(b, [b]) for b in boxes]
     merged = True
     while merged:
         merged = False
-        for i, a in enumerate(boxes):
-            j = next((j for j in range(i + 1, len(boxes)) if _pieces(a, boxes[j])), None)
+        for i, (a, members) in enumerate(groups):
+            j = next((j for j in range(i + 1, len(groups)) if _pieces(a, groups[j][0])), None)
             if j is not None:
-                b = boxes.pop(j)
-                boxes[i] = (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]))
+                b, more = groups.pop(j)
+                groups[i] = ((min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])),
+                             members + more)
                 merged = True
                 break
-    return boxes
+    return groups
 
 
 # Figures that are columns or rows of one picture (a diagram drawn as three side-by-side
@@ -148,18 +155,7 @@ def figure_boxes(page: PageContent, lines: list[Line], body: float | None = None
     chart_marks) that a backdrop gate would reject is accepted; its labels are the lines that
     move into it. Its caption, notes and source stay in the flow."""
     area = page.width * page.height
-    # The image objects that hold text, and whether the scan found a picture in each.
-    raster_text = {b: any(r.kind == "picture" and geometry.share(r.bbox, b) >= 0.5
-                          for r in page.scan.regions) for b in page.scan.text_images}
-    found: list[FigureCandidate] = []
-    for b in _join_pieces([b for b in page.images
-                           if MIN_FIGURE_AREA * area <= geometry.area(b)
-                           and (geometry.area(b) < 0.9 * area or raster_text.get(b, False))
-                           and (b not in raster_text or raster_text[b])]):
-        # Over a text image, its words stay in the transcript beside its pictures.
-        over_text = any(geometry.overlap(b, region) > 0.5 * geometry.area(b) for region in raster_text)
-        found.append(FigureCandidate(b, "object", f"raster image, {size_text(b)}",
-                                     () if over_text else None))
+    found = _raster_figures(page, lines, area)
     for d in page.drawings:
         box = d.bbox
         # Only rules (table lines, underlines): never a picture. Its text stays text,
@@ -205,6 +201,35 @@ def figure_boxes(page: PageContent, lines: list[Line], body: float | None = None
             grown, "chart" if d.marks else "drawing",
             f"vector drawing of {d.paths} paths ({d.outlines} outlined), {size_text(grown)}, "
             "with outlines, not a solid backdrop", labels))
+    return found
+
+
+def _raster_figures(page: PageContent, lines: Sequence[Line], area: float) -> list[FigureCandidate]:
+    """The raster figures. A page the scan skipped (images under SCANNED_MIN_COVERAGE of it) keeps
+    the object rule: each image object between MIN_FIGURE_AREA and 90% of the page. On a scanned
+    or noisy page the figures are the scan's (PageScan.pictures_for): the pictures found in the
+    page image, never the whole scan page. A picture found in the pixels takes the OCR lines
+    centred in it as labels, so Tesseract's reading of a photo leaves the flow; live text over it
+    stays. An image object that is a figure itself takes no labels: a plain one holds no line
+    (None: a ruled table it overlaps vetoes it, as before), and a text one with ink beyond its
+    text keeps its words in the flow beside it and survives that veto (())."""
+    scan = page.scan
+    if scan.status == "skipped":
+        return [FigureCandidate(b, "object", f"raster image, {size_text(b)}")
+                for b in _join_pieces([b for b in page.images
+                                       if MIN_FIGURE_AREA * area <= geometry.area(b) < 0.9 * area])]
+    objects = {o.bbox: o.kind for o in scan.objects}
+    found = []
+    for box, members in _piece_groups(scan.pictures_for(area)):
+        if all(m in objects for m in members):
+            plain = all(objects[m] == "plain" for m in members)
+            found.append(FigureCandidate(box, "object", f"raster image, {size_text(box)}",
+                                         None if plain else ()))
+            continue
+        held = [l for l in lines if l.ocr and holds(box, l)]
+        found.append(FigureCandidate(box, "picture", f"picture in the page image, {size_text(box)}"
+                                     + (f", {len(held)} OCR lines in it" if held else ""),
+                                     line_indexes(page, held)))
     return found
 
 

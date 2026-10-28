@@ -89,6 +89,7 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
             with run.workers.pdfium:
                 page_integrity.flag_empty(run.doc, run.working)
                 page_integrity.flag_scanned_ink(run.doc, run.working, backbone.pages)
+            page_integrity.flag_scan_noisy(run.doc, backbone.pages)
             items = review.queue(run.doc)               # confidence.apply, then the review items
             site = output.publish(run, backbone, figures.files, items)   # every derived file
         finally:                                        # a failed run leaves nothing writing into the stage
