@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { DocumentSummary } from "@/lib/documents";
 import { IssueCounts } from "./issue-counts";
 import { StatusBadge } from "./status-badge";
+import { pageCountText } from "@/lib/pages";
 import { overviewUrl } from "@/lib/review";
 
 /**
@@ -34,7 +35,7 @@ export function DocumentCard({
       </H>
       <p className="type-small text-muted-foreground">{doc.description}</p>
       <div className="flex flex-wrap items-center gap-2 type-small">
-        {doc.pages ? <span className="tabular-nums">{doc.pages.toLocaleString("en-US")} pages</span> : null}
+        {doc.pages ? <span className="tabular-nums">{pageCountText(doc.pages)}</span> : null}
         <StatusBadge converted={doc.pages !== null} />
         {doc.pages ? <IssueCounts errors={doc.errors} warnings={doc.warnings} href={`${overviewUrl(doc.slug)}#issues`} /> : null}
       </div>
