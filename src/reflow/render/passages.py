@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from reflow.analyze.constants import HEADING_ROLES
 from reflow.model import BBox, Document, Node, Role
 
 PASSAGES_JSONL = "passages.jsonl"
@@ -22,7 +23,7 @@ TABLE_GROUP_CHARS = 900
 TRAIL_CHARS = 160
 LEAD_CHARS = 200
 
-type PassageKind = Literal["p", "li", "cap", "tbl", "fig"]
+type PassageKind = Literal["p", "li", "cap", "tbl", "fig", "h"]
 
 
 @dataclass(frozen=True)
@@ -54,9 +55,10 @@ _TEXT_KINDS: dict[Role, PassageKind] = {
 
 def passages(doc: Document) -> Iterator[Passage]:
     """Every passage in reading order (doc.flow()): P/NOTE/CAPTION/LI (nested lists included),
-    TABLE row groups (the TABLE's bbox and id), and FIGURE alt text that is not AI-drafted, with
-    the heading trail from enclosing SECTION nodes. Skips artifacts, headings, form controls, nodes
-    without a page or bbox, and text with no letter or digit. Pure and deterministic."""
+    TABLE row groups (the TABLE's bbox and id), FIGURE alt text that is not AI-drafted, and
+    headings (kind "h", whose trail is the headings above it), with the heading trail from
+    enclosing SECTION nodes. Skips artifacts, form controls, nodes without a page or bbox, and
+    text with no letter or digit. Pure and deterministic."""
     yield from _walk(doc.root.children, [], "")
 
 
@@ -66,10 +68,15 @@ def _walk(nodes: list[Node], headings: list[str], lead: str) -> Iterator[Passage
     for i, node in enumerate(nodes):
         role = node.role
         if role == Role.SECTION:
-            # The first child is the section's heading: it joins the trail, it is not a passage.
+            # The first child is the section's heading: a passage under the headings above it,
+            # then it joins the trail of everything the section holds.
             heading, rest = (node.children[0], node.children[1:]) if node.children else (None, [])
             title = " ".join((heading.text or "").split()) if heading is not None else ""
+            if heading is not None and heading.role in HEADING_ROLES:
+                yield from _text_passage(heading, "h", trail, "")
             yield from _walk(rest, [*headings, title] if title else headings, "")
+        elif role in HEADING_ROLES:
+            yield from _text_passage(node, "h", trail, "")
         elif role in _TEXT_KINDS:
             yield from _text_passage(node, _TEXT_KINDS[role], trail, lead)
             if role == Role.LI:
