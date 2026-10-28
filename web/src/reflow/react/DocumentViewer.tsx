@@ -7,7 +7,7 @@ import { chunkFor, pageImageSet, resolve, type ManifestPage, type TocEntry } fro
 import { useReflowDocument, type ChunkState, type ViewMode } from "./useReflowDocument";
 import { Button, buttonVariants } from "@/components/ui/native-button";
 import { INPUT_CLASS } from "@/components/ui/input-class";
-import { pageText, parsePage } from "@/lib/pages";
+import { pageCountText, pageText, parsePage } from "@/lib/pages";
 import type { AnswerResult, Evidence } from "@/lib/ask-contract";
 import { boxPercent, sectionRegion, type PageSource, type SourceRegion } from "@/lib/source-region";
 import { CARD_CLASS as CARD, TRANSCRIPT_CLASS as TRANSCRIPT } from "./transcript-style";
@@ -1110,7 +1110,7 @@ function Outline({ pageCount, outline, tocComplete, lang, dir, ltrLang, onPick }
 }) {
   return (
     <div className="flex flex-col gap-4">
-      {pageCount ? <p className="type-small text-muted-foreground">{pageCount.toLocaleString("en-US")} pages</p> : null}
+      {pageCount ? <p className="type-small text-muted-foreground">{pageCountText(pageCount)}</p> : null}
       {outline.length > 0 ? (
         <nav aria-label="Document outline">
           <ol role="list" className="space-y-0.5 type-small">

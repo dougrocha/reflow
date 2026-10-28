@@ -11,3 +11,8 @@ export function parsePage(value: string | string[] | number | null | undefined):
   const n = typeof raw === "number" ? raw : typeof raw === "string" && /^\s*\d+\s*$/.test(raw) ? Number(raw) : NaN;
   return Number.isInteger(n) && n >= 1 ? n : null;
 }
+
+// "1 page", "12 pages", "1,234 pages". Mirrors page_count_text in src/reflow/render/pagenames.py.
+export function pageCountText(n: number): string {
+  return `${n.toLocaleString("en-US")} ${n === 1 ? "page" : "pages"}`;
+}
