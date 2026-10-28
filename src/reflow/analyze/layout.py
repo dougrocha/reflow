@@ -484,7 +484,7 @@ def _page_nodes(ctx: PageContext, doc: _Document, levels: dict) -> list[Node]:
     page_nodes = _attach_tables(page_nodes, ctx.tables, plan.cells if plan else None)
     for node in (n for top in page_nodes for n in top.walk()):
         if (node.text or node.role == Role.TABLE) and node.bbox and any(
-                geometry.inside(node.bbox, region, slack=6) for region in page.raster_text):
+                geometry.inside(node.bbox, region, slack=6) for region in page.scan.text_images):
             node.source = Source.OCR
             node.confidence = min(node.confidence, 0.35)
             node.fact("ocr-image-text", Source.OCR, "Text recovered from a text-heavy image")

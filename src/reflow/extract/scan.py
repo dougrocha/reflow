@@ -22,7 +22,6 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageMath
 
 from reflow.analyze import geometry
 from reflow.analyze.text_quality import ocr_noise_reason
-from reflow.ingest.classify import SCANNED_MIN_COVERAGE
 from reflow.model import BBox
 
 if TYPE_CHECKING:
@@ -39,7 +38,7 @@ DARK = 180
 # An image object with less residual ink than this share of its pixels shows nothing: a blank
 # strip of a sliced scan, or one holding only a rule.
 EMPTY_INK = 0.005
-# A text image (today's text_regions test): this many characters in this many lines of words.
+# A text image: this many characters in this many lines of words (any line centre also makes one).
 TEXT_CHARS = 150
 TEXT_LINES = 3
 TEXT_WORDS = 4
@@ -162,7 +161,7 @@ def scan_page(page: pdfium.PdfPage, lines: Sequence[Line], words: object | None,
     its image objects cover less than SCANNED_MIN_COVERAGE of it. `words` is unused until the
     graded OCR words exist; lines mask the text."""
     width, height = page.get_size()
-    if _coverage(images, width, height) < SCANNED_MIN_COVERAGE:
+    if not _scanned(images, width, height):
         return PageScan()
     bitmap = page.render(scale=1)
     try:
@@ -177,7 +176,7 @@ def scan_image(image: Image.Image, lines: Sequence[Line], words: object | None,
     """Scan a page rendered at 1 px/pt: classify its image objects, find picture regions by
     texture, and cluster the remaining ink into pen and rule regions."""
     width, height = image.size
-    if _coverage(images, width, height) < SCANNED_MIN_COVERAGE:
+    if not _scanned(images, width, height):
         return PageScan()
     rgb = image.convert("RGB")
     grey = rgb.convert("L")
@@ -226,6 +225,13 @@ def pen_share(image: Image.Image, box: BBox) -> float | None:
 
 
 # -- the parts --------------------------------------------------------------------------------
+
+def _scanned(images: Sequence[BBox], width: float, height: float) -> bool:
+    """Whether image objects cover enough of the page to scan it (classify's scanned-page bound)."""
+    from reflow.ingest.classify import SCANNED_MIN_COVERAGE   # ingest imports extract
+
+    return _coverage(images, width, height) >= SCANNED_MIN_COVERAGE
+
 
 def _coverage(images: Sequence[BBox], width: float, height: float) -> float:
     """Share of the page under image objects, as classify.image_coverage measures it."""
