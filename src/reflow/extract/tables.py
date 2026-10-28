@@ -102,6 +102,12 @@ class TableData:
     coloured: int = 0
     # Stroked saturated-colour curves inside it: a chart's data lines (see chart_grid).
     coloured_curves: int = 0
+    # The box of the printed text of each cell, laid out like `rows` (None for an empty cell).
+    # Only a table that knows its cells' text (a calendar's days) fills it; the table node's
+    # cells then carry these boxes.
+    boxes: list[list[BBox | None]] = field(default_factory=list)
+    caption: str | None = None  # the table's printed title, and its box
+    caption_bbox: BBox | None = None
 
 
 @dataclass
