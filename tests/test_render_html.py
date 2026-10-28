@@ -697,6 +697,51 @@ def test_the_contents_nest_by_section_not_by_heading_level():
         ("A", ["Deep", "B"]), ("C", [])]
 
 
+def contents_of(nodes, pages=1):
+    chunk = render.Chunk(1)
+    chunk.pages.extend(range(1, pages + 1))
+    return render.nest_toc(render.toc_entries(doc_with(nodes, pages=pages), [chunk]))
+
+
+def test_a_heading_that_repeats_the_one_before_it_adds_no_contents_entry():
+    # audit p12: a signature name set as an h2 and, at once, an h3 of the same text
+    tree = contents_of([Node(Role.H2, page=1, text="Brian Weber"),
+                        Node(Role.H3, page=1, text="Brian  weber"),
+                        Node(Role.H3, page=1, text="Chief Executive")])
+    assert [(e["text"], [c["text"] for c in e["children"]]) for e in tree] == [
+        ("Brian Weber", ["Chief Executive"])]
+
+
+def test_an_entity_name_printed_at_the_top_of_two_pages_has_one_contents_entry():
+    # audit p3 and p4
+    tree = contents_of([Node(Role.H2, page=1, text="Mosquito District"),
+                        Node(Role.H2, page=2, text="Mosquito District"),
+                        Node(Role.H3, page=2, text="Statement")], pages=2)
+    assert [(e["text"], [c["text"] for c in e["children"]]) for e in tree] == [
+        ("Mosquito District", ["Statement"])]
+
+
+def test_a_repeat_that_only_the_depth_cut_made_adjacent_is_dropped_from_the_shown_contents(tmp_path):
+    # audit p3 and p4: h4 entries sit between the two, below the depth the contents shows
+    doc = doc_with([Node(Role.H2, page=1, text="Mosquito District"),
+                    Node(Role.H5, page=1, text="Table of Contents"),
+                    Node(Role.H2, page=2, text="Mosquito District"),
+                    Node(Role.H3, page=2, text="Statement")], pages=2)
+    summary, index = write(tmp_path, doc)
+    manifest = json.loads((tmp_path / "manifest.json").read_text())
+    assert [e["text"] for e in manifest["toc"]] == ["Mosquito District", "Statement"]
+    assert [e["text"] for e in json.loads((tmp_path / "toc.json").read_text())] == [
+        "Mosquito District", "Table of Contents", "Mosquito District", "Statement"]
+    assert manifest["tocComplete"] is False
+
+
+def test_a_repeat_that_is_not_the_previous_entry_or_is_shallower_stays_in_the_contents():
+    tree = contents_of([Node(Role.H2, page=1, text="A"), Node(Role.H3, page=1, text="B"),
+                        Node(Role.H3, page=2, text="A"), Node(Role.H2, page=3, text="A")], pages=3)
+    assert [(e["text"], [c["text"] for c in e["children"]]) for e in tree] == [
+        ("A", ["B", "A"]), ("A", [])]
+
+
 def test_one_page_document_says_1_page(tmp_path):
     _, index = write(tmp_path, doc_with([Node(Role.P, page=1, text="Text")], pages=1))
     chunk = (tmp_path / "chunks/0001.html").read_text()
