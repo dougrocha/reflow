@@ -11,15 +11,15 @@ skips it.
     uv run python tests/pages/report.py        # pass / xfail / fail table per page
     uv run python tests/pages/report.py -v pima   # with the message for each failure and xfail
     uv run python tests/pages/report.py --quick --scorecard      # plus a per-document scorecard
-    uv run python tests/pages/report.py --quick --write          # write docs/corpus-scorecard.md
+    uv run python tests/pages/report.py --write                  # write docs/corpus-scorecard.md (full run)
 
 ## Scorecard
 
 `report.py --scorecard` prints one row per document: assertion pass / xfail / fail / xpass
 counts, mean measured recall and mean `min_recall` floor over its page checks, review items
 (errors and warnings from `review.json`), and conversion seconds and pages per second. The
-timing is recorded by the harness next to each conversion (`page-checks-timing.json`), so a cache
-entry made before that shows `-` until `--reconvert` converts the selected documents again.
+timing is recorded by the harness next to each conversion (`page-checks-timing.json`); a cached
+conversion with no timing shows `-` until `--reconvert` converts the selected documents again.
 `--write [PATH]` writes the same table as markdown (default `docs/corpus-scorecard.md`); the
 committed scorecard should come from a full run on an idle machine. In
 quick mode a long document's review counts and speed describe its excerpt (marked `*`), and
@@ -40,24 +40,15 @@ Whole-document results differ in an excerpt, so quick mode:
   `test_queue_stays_usable`: it still checks the 5% review-queue cap, over the documents quick
   mode converts whole, and lists the excerpted ones it skipped.
 
-Conversions are cached in the main checkout (`.pytest_cache/reflow-page-checks/`, and
-`reflow-page-checks-quick/` for excerpts), shared by every worktree. They are keyed by the code
-and by the versions of the packages and OCR programs the conversion runs
-(`reflow.stagecache.tool_versions`), so a branch reuses whatever another branch with the same code
-and packages already converted, and a dependency upgrade converts again. Run the full suite
-(`-m pages`, about ten minutes) once on main after merging. `bluejourney-directory` (2,640 pages) is
-whole-document in the full suite and adds about as much time as `maricopa-directory`.
-
-A conversion is published to the cache by renaming, so a concurrent run never reads a partial
-entry, and an existing entry is kept if another worktree published it first. A conversion
-where an OCR runner was available but failed on some pages is used for the run but not cached
-(with a warning), since a timeout under load would otherwise satisfy later runs.
+Run the full suite (`-m pages`, about ten minutes) once on main after merging.
+`bluejourney-directory` (2,640 pages) is whole-document in the full suite and adds about as much
+time as `maricopa-directory`.
 
 ## AZBlue samples
 
 The `az-*` specs use the gitignored PDFs in `samples/azblue/site/`. A worktree reads missing
-samples from the main checkout. The collection manifest there, `SOURCES.tsv`, records the
-new downloads. Missing samples are a prerequisite error, not a reason to skip their checks.
+samples from the main checkout. `SOURCES.tsv` there records where
+each file came from. Missing samples are a prerequisite error, not a reason to skip their checks.
 
 The additional pages cover the Medicare supplement application and outline, Mandarin SBC,
 bilingual ACA guide, Tucson employee booklet and member guide, scanned medical remittance,
@@ -73,7 +64,7 @@ conversion permission checks and does not enable restricted extraction.
 
 ## What a page check is
 
-`pages/<doc>-<page>.json` describes one page of one sample document:
+`specs/<doc>-<page>.json` describes one page of one sample document:
 
 ```json
 {
@@ -110,12 +101,20 @@ legitimate improvement does not break them. The check kinds are:
 | `field_labels` | each text (a key) is the text of exactly that many labels (the value), each bound with `for=` to a control: neighbouring captions are separate labels |
 | `heading` | a heading with that text (exact, or `"contains": true`) is at a level in `levels` (default 1-6) |
 | `not_heading` | none of the texts is a heading |
+| `no_block` | none of the texts is a whole body block (a chart's labels set as running text) |
+| `in_figure` | each text is a whole run of words inside some figure (its labels or its caption) |
 | `max_headings` | the page has at most that many headings |
-| `table` | some table has at least `rows` rows and `cols` columns, and holds every cell in `cells` (exact cell text). `"exact": true` makes `rows` and `cols` equalities: exactly `rows` rows, and every row covers exactly `cols` grid columns, counting `colspan` and `rowspan` |
+| `table` | some table has at least `rows` rows and `cols` columns, and holds every cell in `cells` (exact cell text). `"exact": true` makes `rows` and `cols` equalities: exactly `rows` rows, and every row covers exactly `cols` grid columns, counting `colspan` and `rowspan`. `"row_headers": true` also requires every body row to start with a `th scope="row"` |
 | `table.cell_contains` | each entry checks a substring within selected cells of an anchored row: `{"row": {"col": 1, "text": "56×56"}, "cols": [2, 3, 4, 5, 6], "text": "3×3 max pool, stride 2"}` requires an exact whole-cell match at the row's anchor column, then the substring in at least one selected column of that same row. Columns are zero-based logical grid positions, including spans. Text uses the same normalization as `cells`; `cells` still requires whole-cell matches |
 | `tables`, `figures` | the page has exactly that many tables / figures |
 | `list_items` | a `ul` (or `ol` when `"ordered"` is set) holds the items, in order (exact item text) |
 | `nested_list` | the list item starting with `parent` has a nested list holding `items` in order |
+| `fields` | the page has exactly these controls: `{"text": n, "select": n, "checkbox": n, "radio": n}`; kinds left out must be absent |
+| `field_group` | a fieldset whose legend is `legend` holds checkboxes or radios labelled `options`, in order, each label bound to a control inside it |
+| `labelled_once` | each text is the label of exactly one control and is on the page exactly once |
+| `control_names` | each text is the accessible name of at least one control (`aria-label`, else its bound label) |
+| `no_control_names` | no control is named any of the texts |
+| `field_rows` | each entry lists the names of the controls that share one row, in order |
 
 Text is compared after whitespace is collapsed and curly quotes are folded to straight ones.
 Matching is case-sensitive. Expected text is taken from the page image, and the PDF text layer
@@ -140,12 +139,19 @@ a bad snippet in a spec all fail as errors, because xfail only accepts assertion
 
 ## Conversions are cached
 
-Each document is converted once per code version, PDF version and OCR availability, into
-`.pytest_cache/reflow-page-checks/<doc>/<hash>/`. The hash covers every file under `src/reflow`
-(code, rendering templates and viewer assets), the PDF bytes and OCR runner availability.
-A run with unchanged inputs reuses that output. Changing OCR availability invalidates the
-cache so a textless conversion cannot satisfy an OCR-enabled run, or vice versa. Only the
+Each document is converted once into `.pytest_cache/reflow-page-checks/<doc>/<hash>/` (and
+`reflow-page-checks-quick/` for excerpts) in the main checkout, shared by every worktree.
+`REFLOW_PAGE_CHECKS_CACHE` overrides the directory. The hash covers every file under
+`src/reflow` (code, rendering templates and viewer assets), the PDF bytes, OCR runner
+availability, and the versions of the packages and OCR programs the conversion runs
+(`reflow.stagecache.tool_versions`). So a branch reuses whatever another branch with the same
+code and packages already converted, and a dependency upgrade converts again. Only the
 documents whose pages are selected are converted.
+
+A conversion is published to the cache by renaming, so a concurrent run never reads a partial
+entry, and an existing entry is kept if another worktree published it first. A conversion
+where an OCR runner was available but failed on some pages is used for the run but not cached
+(with a warning), since a timeout under load would otherwise satisfy later runs.
 
 Conversions run without page images (`--no-page-images`), which changes nothing in the
 transcript.
@@ -154,8 +160,7 @@ transcript.
 
 `min_recall` floors sit about 1.5 points below the value measured on main when the spec was
 written. Recall uses pypdfium2's text layer, which reads some ligatures and hyphenated words
-differently from pdftotext, so these numbers are lower than the pdftotext figures in the QA
-notes. Raise a floor when a fix raises the recall; never lower one to make a test pass.
+differently from pdftotext, so it can come out lower than a pdftotext comparison. Raise a floor when a fix raises the recall; never lower one to make a test pass.
 
 A number compares the transcript with that page's own text layer. For a scanned page,
 name a reference page with a text layer:

@@ -1,6 +1,6 @@
 # Sample PDFs
 
-Real-world PDFs for manually trying out `reflow`.
+Real-world PDFs for trying out `reflow`, and for the page checks in `tests/pages/`.
 
 | File | Source | Why it's here |
 |---|---|---|
@@ -20,6 +20,16 @@ Real-world PDFs for manually trying out `reflow`.
 | `azblue/ma-provider-directory-pima.pdf` | AZ Blue 2026 Medicare Advantage provider/pharmacy directory, Pima County, https://edge.sitecorecloud.io/bluecross-6f8ea2ea/media/project/bcbs-az/azblue/data/media/files/medicare/resources/medicare-advantage-plan-documents/2026/pima-county/provider-directory/ma-provider-directory-classic-pima-508-en.pdf | 684 pages of directory listings; tagged, title, language set |
 | `azblue/ma-provider-directory-maricopa-pinal.pdf` | AZ Blue 2025 Medicare Advantage HMO provider/pharmacy directory, Maricopa & Pinal counties, https://edge.sitecorecloud.io/bluecross-6f8ea2ea/media/project/bcbs-az/azblue/data/media/files/medicare/resources/medicare-advantage-plan-documents/2025/maricopa-pinal-counties/provider-directory/2025-ma-provider-directory-hmo-maricopa-pinal-508-en.pdf | 2,616 pages: the largest real-world scale test. Tagged, title, language set; 2 blank pages |
 | `azblue/ma-provider-directory-bluejourney-sp.pdf` | AZ Blue BlueJourney (PPO) provider/pharmacy directory, Maricopa & Pima, https://edge.sitecorecloud.io/bluecross-6f8ea2ea/media/project/bcbs-az/azblue/data/media/files/medicare/resources/medicare-advantage-plan-documents/2025/pima-county/provider-directory/2025-ma-provider-directory-bluejourney-maricopa-pima-508-sp.pdf | 2,640 pages. Despite `-sp` and `2025` in the URL, the title says 2024 and the listings and `/Lang` (`EN-US`) are English, so it isn't a Spanish sample. Has 5 "intentionally blank" pages carrying only a page number |
+
+## Gitignored samples
+
+Two folders are not committed. A worktree reads them from the main checkout, so it needs no copy.
+
+- `samples/azblue/site/`: further AZ Blue PDFs from azblue.com, used by the `az-*` page checks
+  and the web app's sample list.
+  `SOURCES.tsv` there records each file's URL, download date, page count and SHA-256.
+- `samples/docaccess/`: the DocAccess demo PDFs, used for the comparison in `docs/research/`
+  and by the `docaccess-*` page checks.
 
 ## Corpus: public-domain test PDFs (`samples/corpus/`)
 
@@ -146,8 +156,3 @@ Checked with pypdfium2 and pikepdf: magic bytes, page count, tag status (`Struct
 - SHA-256: `3a1f4711eeef97b1242b1535cf0b75fbd8f5003d8360d0c0de2947b87b074814`
 - Covers: Hangul text (about 1,370 characters in the text layer) with mixed Latin, digits and italics. Tagged. The catalog `/Lang` value is `Korean`, which is not a valid language tag. Page 2 has a table with check-mark glyphs and a footnote.
 - Pages to check: p1 (headings, body, photo-with-text panel); p2 (table with check marks and footnote).
-
-### Not included
-
-- Item 4, BLS Consumer Expenditures in 2024 (`bls.gov/news.release/archives/cesan_12192025.pdf`): every bls.gov URL returned HTTP 403 to curl, including with browser headers. Not downloaded. No license concern was identified. Retry later or by another route.
-- Item 6, NASA Spinoff 2008 (`spinoff.nasa.gov/Spinoff2008/pdf/spinoff2008.pdf`, 17 MB): skipped because rights are unclear. NASA's media guidelines say its content is generally not copyrighted, but the magazine credits third-party photographs by name ("Image courtesy of ..." at PDF pages 95, 100, 101 and 193, for Jessee Mayfield, Jook Leung and City of Hope), with no statement of their terms.
