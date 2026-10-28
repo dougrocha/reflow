@@ -666,7 +666,7 @@ class NodeRenderer:
             described = f' aria-describedby="{anchor(node)}-cap"' if caption else ""
             img = (f'<img src="figures/{name}{self.version_query}" alt="{escape(alt)}" width="{w}" height="{h}"'
                    f'{described} loading="lazy" decoding="async">')
-        cap = (f'<figcaption id="{anchor(node)}-cap">{escape(caption.text or "")}</figcaption>'
+        cap = (f'<figcaption id="{anchor(node)}-cap">{inline(caption)}</figcaption>'
                if caption else "")
         desc = node.attrs.get("description")
         details = (f"<details><summary>Image description</summary><p>{escape(desc)}</p></details>"

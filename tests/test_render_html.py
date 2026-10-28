@@ -133,6 +133,15 @@ def test_captioned_figures_name_their_kind_and_do_not_repeat_the_caption(tmp_pat
     assert "description needed" not in index
 
 
+def test_figure_captions_keep_their_marks(tmp_path):
+    from reflow.model import Mark
+    cap = Node(Role.CAPTION, page=1, text="Figure 1. Training error",
+               marks=[Mark(0, 9, "strong", "Figure 1.")])
+    fig = Node(Role.FIGURE, page=1, bbox=(0, 0, 10, 10), confidence=0.9, children=[cap])
+    _, index = write(tmp_path, doc_with([fig], pages=1), figures={fig.id: ("f.webp", 20, 20)})
+    assert "<strong>Figure 1.</strong> Training error</figcaption>" in index
+
+
 def test_tables_render_with_caption_header_scope_and_colspan(tmp_path):
     from reflow.analyze.layout import table_node
     from reflow.extract.tables import TableData
