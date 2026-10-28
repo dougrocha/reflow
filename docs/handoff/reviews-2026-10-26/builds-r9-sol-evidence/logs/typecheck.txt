@@ -1,4 +1,0 @@
-$ next typegen && tsc --noEmit
-Generating route types...
-✓ Types generated successfully
-r8/after-done.ts(12,22): error TS2353: Object literal may only specify known properties, and 'audit_s' does not exist in type '{ then?: "exit" | "fail" | "hang" | undefined; convert_s?: number | undefined; }'.

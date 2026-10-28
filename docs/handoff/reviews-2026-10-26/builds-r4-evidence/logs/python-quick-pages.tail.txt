@@ -1,2 +1,0 @@
-631 passed, 6 skipped, 1422 deselected, 43 xfailed, 3 warnings in 12.62s
-exit 0

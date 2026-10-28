@@ -1,6 +1,0 @@
-# passages.jsonl written from the converted maricopa-directory (document.json) with reflow.render.passages.write_passages: 61626 passages, 0.3 s to write, 10891943 bytes
-$ bun scripts/ask-eval.ts --bench maricopa-directory   (b 0.3, this branch; same file, same machine, b 0.75 gave the same: build 277-314 ms, question median 0.9-1.6 ms)
-maricopa-directory: 10.4 MB on disk, 61626 passages
-build 1: 298 ms, heap held 15.9 MB, process memory +139.2 MB, question median 1.6 ms, slowest 1.9 ms (61626 passages)
-build 2: 312 ms, heap held 35.1 MB, process memory +84.9 MB, question median 1.3 ms, slowest 2.1 ms (61626 passages)
-build 3: 285 ms, heap held 35.1 MB, process memory +86.1 MB, question median 0.9 ms, slowest 1.3 ms (61626 passages)
