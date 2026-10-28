@@ -9,9 +9,9 @@ WIDTH, HEIGHT = 612.0, 792.0
 BODY = 10.0
 
 
-def line(page, top, text, *, x0=72.0, width=200.0, size=BODY):
+def line(page, top, text, *, x0=72.0, width=200.0, size=BODY, bold=False):
     return Line(page=page, bbox=(x0, top, x0 + width, top + size * 1.2), text=text, size=size,
-                bold=False, italic=False, font="Helvetica")
+                bold=bold, italic=False, font="Helvetica")
 
 
 def document(n_pages, build):
@@ -311,3 +311,35 @@ def test_a_stack_of_three_rows_in_the_top_margin_stays_text():
                 line(n, 300, "Body text of the listing.")]
     pages = document(40, build)
     assert reason_of(pages, "Provider Directory") == [None] * 40
+
+
+def test_a_title_running_on_most_pages_is_dropped_on_the_first_too():
+    # "CICP Provider Directory" is heading-sized and repeats on 18 of 20 pages: the document's
+    # title, not a section start, so its first appearance is furniture as well.
+    def build(n):
+        head = [line(n, 20, "Provider Directory", size=13)] if n <= 18 else []
+        return head + [line(n, 300, "Body text of the listing.")]
+    pages = document(20, build)
+    assert reason_of(pages, "Provider Directory") == [
+        "running header or footer, repeats on 18 pages"] * 18
+
+
+def test_a_chapter_header_keeps_its_first_appearance_as_the_section_title():
+    # A heading-sized header repeating over one chapter (8 of 40 pages) is dropped after the
+    # first page, which stays content: that is where the chapter starts.
+    def build(n):
+        head = [line(n, 20, "Chapter Two", size=13)] if 5 <= n <= 12 else []
+        return head + [line(n, 300, "Body text of the report.")]
+    pages = document(40, build)
+    assert reason_of(pages, "Chapter Two") == [None] + [
+        "running header or footer, repeats on 8 pages"] * 7
+
+
+def test_a_bold_form_title_on_every_page_keeps_its_first_appearance():
+    # A form's title block is bold and heading-sized on every page; on page 1 it is the title.
+    def build(n):
+        return [line(n, 38, "Practitioner Data Form", size=14, bold=True),
+                line(n, 300, "Body text of the form.")]
+    pages = document(12, build)
+    assert reason_of(pages, "Practitioner Data Form") == [None] + [
+        "running header or footer, repeats on 12 pages"] * 11
