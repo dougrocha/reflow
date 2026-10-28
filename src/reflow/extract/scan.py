@@ -35,6 +35,9 @@ ScanStatus = Literal["skipped", "scanned", "noisy"]
 
 # Ink: a pixel darker than this (grey, 0-255) that no text box or vector rule explains.
 DARK = 180
+# Tinted paper (a buff or salmon report cover, grey ~180-200) is scaled to white first, so that
+# its tone is neither ink nor a photo's midtone. The paper is the page's most common grey.
+TINTED_PAPER = 240
 # An image object with less residual ink than this share of its pixels shows nothing: a blank
 # strip of a sliced scan, or one holding only a rule.
 EMPTY_INK = 0.005
@@ -188,7 +191,7 @@ def scan_image(image: Image.Image, lines: Sequence[Line], words: object | None,
     if not _scanned(images, width, height):
         return PageScan()
     rgb = image.convert("RGB")
-    grey = rgb.convert("L")
+    grey = _on_white(rgb.convert("L"))
     mask = _mask(grey.size, lines, rulings)
     ink = _residual_ink(grey, mask)
     objects = _classify_objects(ink, lines, images)
@@ -214,6 +217,16 @@ def scan_image(image: Image.Image, lines: Sequence[Line], words: object | None,
             and not any(geometry.share(box, p.bbox) >= REGION_INSIDE for p in pictures)]
     return PageScan("scanned", objects,
                     tuple(pictures + [InkRegion(box, "rule") for box in rules] + pens))
+
+
+def _on_white(grey: Image.Image) -> Image.Image:
+    """The page with its paper made white: on tinted paper (its most common grey under
+    TINTED_PAPER) every level is scaled by 255 / paper."""
+    histogram = grey.histogram()
+    paper = max(range(256), key=histogram.__getitem__)
+    if paper >= TINTED_PAPER or paper == 0:
+        return grey
+    return grey.point(lambda v: min(255, round(v * 255 / paper)))
 
 
 def pen_share(image: Image.Image, box: BBox) -> float | None:

@@ -221,3 +221,24 @@ def test_a_title_bar_under_a_photo_is_not_part_of_the_picture():
     [picture] = [r for r in result.regions if r.kind == "picture"]
     assert all(abs(a - b) <= 4 for a, b in zip(picture.bbox, (100, 200, 500, 400)))
     assert not holds(picture.bbox, title)
+
+
+@pytest.mark.parametrize("photo", [False, True])
+def test_tinted_paper_is_neither_ink_nor_a_photo(photo):
+    # A buff report cover scanned to grey 175 (naca p1 is 182): its tone is paper, not ink under the
+    # text, so a ruled table of text on it leaves no ink and no picture, while a photo on it is
+    # still a picture.
+    image = page(175)
+    typeset(image, TEXT)
+    draw = ImageDraw.Draw(image)
+    for top in (200, 230, 260, 290):
+        draw.line((100, top, 500, top), fill=60)
+    rows = [line((110, top + 8, 490, top + 20)) for top in (200, 230, 260)]
+    typeset(image, rows)
+    if photo:
+        texture(image, (100, 400, 300, 550))
+    result = scan_image(image, TEXT + rows, None, [PAGE], [])
+    assert result.status == "scanned"
+    assert [r.kind for r in result.regions if r.kind != "rule"] == ["picture"] * int(photo)
+    if not photo:
+        assert result.objects[0].residual_share < EMPTY_INK
