@@ -11,7 +11,7 @@
 <body>
 <a class="skip" href="chunks/{{ '%04d' % chunk.number }}.html#content">Skip to content</a>
 <header class="doc-header">
-  <p class="doc-meta"><a href="index.html">{{ title }}</a> · {{ page_count }} pages</p>
+  <p class="doc-meta"><a href="index.html">{{ title }}</a> · {{ page_count|pages }}</p>
   <h1>{{ title }}: pages {{ chunk.page_range }}</h1>
 </header>
 <nav class="pager" aria-label="Sections">

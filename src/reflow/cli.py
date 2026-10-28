@@ -23,6 +23,7 @@ from reflow.convert import convert as run_convert
 from reflow.ingest import RestrictedPdf, ingest
 from reflow.ingest.ocr import OCR_MODES, OcrUnavailable
 from reflow.model import Document
+from reflow.render.pagenames import page_count_text
 from reflow.render.pages import LARGE_WIDTH_MAX_PAGES, PAGE_WIDTHS
 from reflow.run import DEVICES, ENGINES
 import json
@@ -153,7 +154,7 @@ def report(summary: Summary, out_dir: Path, console: Console, err: Console) -> N
     attributes only, so a missing field is an AttributeError; a line whose value is zero or
     empty is left out."""
     s = summary
-    console.print(f"[bold]{s.title}[/bold]: {s.pages} pages → {out_dir}/index.html "
+    console.print(f"[bold]{s.title}[/bold]: {page_count_text(s.pages)} → {out_dir}/index.html "
                   f"(engine: {s.engine})")
     suspect = ", suspect" if s.title_suspect else ""
     colour = "red" if s.title_suspect else "default"
@@ -354,7 +355,7 @@ def convert_many_cmd(
     def on_done(i: int, r: DocResult) -> None:
         if r.ok:
             s = r.summary
-            say("ok", str(r.out_dir), f"{s.pages} pages, {s.figures} figures, "
+            say("ok", str(r.out_dir), f"{page_count_text(s.pages)}, {s.figures} figures, "
                 f"{s.tables} tables, {sum(s.seconds.values()):.0f}s")
         else:
             say("FAILED", str(r.out_dir), f"{type(r.error).__name__}: {r.error}")

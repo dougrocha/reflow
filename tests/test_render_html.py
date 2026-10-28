@@ -685,3 +685,19 @@ def test_the_contents_nest_by_section_not_by_heading_level():
     tree = render.nest_toc(render.toc_entries(doc, [chunk]))
     assert [(e["text"], [c["text"] for c in e["children"]]) for e in tree] == [
         ("A", ["Deep", "B"]), ("C", [])]
+
+
+def test_one_page_document_says_1_page(tmp_path):
+    _, index = write(tmp_path, doc_with([Node(Role.P, page=1, text="Text")], pages=1))
+    chunk = (tmp_path / "chunks/0001.html").read_text()
+    for markup in (index, chunk):
+        assert "1 page<" in markup or "1 page\n" in markup
+        assert "1 pages" not in markup
+
+
+def test_page_label_names_the_pdf_page_and_its_printed_number(tmp_path):
+    doc = doc_with([Node(Role.P, page=1, text="a"), Node(Role.P, page=2, text="b")])
+    _, index = write(tmp_path, doc, labels={1: "1", 2: "7"})
+    assert "<span>Page 1</span>" in index and "View original page 1</a>" in index
+    assert "<span>Page 2 (printed 7)</span>" in index
+    assert "View original page 2 (printed 7)</a>" in index
