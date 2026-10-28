@@ -392,8 +392,10 @@ def artifact_reasons(pages: list[PageContent], body: float | None = None) -> dic
     A margin line (digits ignored) is running text when it repeats at the same height (see
     _repeats_in_place) and is not text of its own column (see _is_text_block). Its first
     appearance stays content when it is heading-sized: that is where the section starts, so
-    it belongs in the outline once. A page number is dropped only when its value follows the
-    page index (see _page_number_ids).
+    it belongs in the outline once. The exception is a plain-weight line that runs on
+    REPEAT_SHARE of all pages: it titles the whole document (the shell header, not the outline),
+    while a bold one is a form's title block. A page number is dropped only when its value
+    follows the page index (see _page_number_ids).
     """
     margin: dict[str, list[tuple[PageContent, Line]]] = {}
     for page in pages:
@@ -407,8 +409,10 @@ def artifact_reasons(pages: list[PageContent], body: float | None = None) -> dic
             continue
         first = min(page.number for page, _ in occurrences)
         repeats = len({page.number for page, _ in occurrences})
+        document_wide = repeats >= REPEAT_SHARE * len(pages)
         for page, line in occurrences:
-            if page.number == first and body is not None and line.size >= body * HEADING_SCALE:
+            if (page.number == first and body is not None and line.size >= body * HEADING_SCALE
+                    and not (document_wide and not line.bold)):
                 continue  # the section's opening title: keep it once
             running[id(line)] = f"running header or footer, repeats on {repeats} pages"
 
