@@ -7,7 +7,7 @@ import { NotConvertedNotice } from "@/components/app/not-converted";
 import { RenderedFrom } from "@/components/builds/rendered-from";
 import { SAMPLE_DOCS, docBase, pdfHref } from "@/docs";
 import { askReady } from "@/lib/ask";
-import { readDocument } from "@/lib/docs-data";
+import { readDocument, shownTitle } from "@/lib/docs-data";
 import { parsePage } from "@/lib/pages";
 import { inspectUrl, viewerUrl } from "@/lib/review";
 
@@ -18,7 +18,8 @@ export function generateStaticParams() {
 export async function generateMetadata(props: PageProps<"/view/[slug]">) {
   const { slug } = await props.params;
   const doc = SAMPLE_DOCS.find((d) => d.slug === slug);
-  return { title: doc ? `${doc.title}: transcript` : "Document not found" };
+  if (!doc) return { title: "Document not found" };
+  return { title: `${shownTitle(await readDocument(slug), doc)}: transcript` };
 }
 
 export default function ViewPage(props: PageProps<"/view/[slug]">) {
@@ -57,7 +58,7 @@ async function Viewer({ params, searchParams }: {
   return (
     <>
       <RenderedFrom reads={[data]} />
-      <ViewerWithInspect key={data.images.version ?? "unversioned"} slug={slug} title={doc.title} base={docBase(doc)} initialPage={parsePage(page) ?? undefined}
+      <ViewerWithInspect key={data.images.version ?? "unversioned"} slug={slug} title={shownTitle(data, doc)} base={docBase(doc)} initialPage={parsePage(page) ?? undefined}
                         askReady={await askReady(slug)} />
     </>
   );
