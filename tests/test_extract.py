@@ -453,6 +453,7 @@ def test_page_lines_of_p17_match_the_recorded_baseline():
                     assert d.pop("ocr") is False  # the new provenance field is not in the fixture
                     d.pop("sup")                  # nor are the raised runs (tested on their own)
                     d.pop("ligature_words")  # measured after the baseline was recorded
+                    d.pop("runs")            # nor are the style runs (tested on their own)
                     d["bbox"] = list(d["bbox"])
                     got.append(d)
             finally:
@@ -499,3 +500,34 @@ def test_ocr_form_blank_followed_by_a_gap_under_a_font_size_stays_one_line():
     assert not _starts_new_line(cell, _ocr_chars("o", 457)[0])
     assert not _starts_new_line(cell, _ocr_chars("o", 459)[0])
     assert _starts_new_line(cell, _ocr_chars("o", 461)[0])  # a full font size: another cell
+
+
+def _styled_line(text, bold_from=None):
+    """A line of 10 pt `text`; the characters from index `bold_from` on are bold. Spaces are
+    set as the gap before the next character, as the extractor does."""
+    chars = []
+    for i, ch in enumerate(text):
+        if ch == " ":
+            continue
+        chars.append(_Char(ch, i * 5.0, 100, i * 5.0 + 5, 110, 10,
+                           bold_from is not None and i >= bold_from, False, "F",
+                           text[i - 1] == " " if i else False, False, False, 1))
+    return _make_line(1, chars)
+
+
+def test_a_line_of_one_style_has_no_runs():
+    line = _styled_line("hearing or denial of the appeal.")
+
+    assert line.runs == ()
+    assert line.edge_style("tail") == (False, False)
+    assert line.edge_style("head") == (False, False)
+
+
+def test_a_bold_tail_is_a_second_run():
+    text = "appeal. Do not"
+    line = _styled_line(text, bold_from=len(text) - 6)
+
+    assert [(r.start, r.end, r.bold) for r in line.runs] == [(0, 8, False), (8, 14, True)]
+    assert line.bold is False
+    assert line.edge_style("tail") == (True, False)
+    assert line.edge_style("head") == (False, False)

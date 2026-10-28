@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 from statistics import median
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 import pikepdf
 import pypdfium2 as pdfium
@@ -81,6 +81,14 @@ BOLD_NAME = re.compile(r"bold|black|heavy|semibold|demi|-medi|\.b$|,b$", re.I)
 ITALIC_NAME = re.compile(r"italic|oblique|-ital|-it$", re.I)
 
 
+class StyleRun(NamedTuple):
+    """A maximal run of one style: offsets into Line.text."""
+    start: int
+    end: int
+    bold: bool
+    italic: bool
+
+
 @dataclass
 class Line:
     page: int
@@ -102,6 +110,21 @@ class Line:
     # Words holding an "f" drawn as wide as a fi or fl ligature but extracted as a bare "f":
     # the glyph's other letter is missing from the text layer (see _dropped_ligature_words).
     ligature_words: tuple[str, ...] = ()
+    # The line's style runs, when its characters differ in style (bold/italic as `bold` and
+    # `italic` collapse them to one boolean each). Empty when every character has one style.
+    runs: tuple[StyleRun, ...] = ()
+
+    def edge_style(self, edge: Literal["head", "tail"]) -> tuple[bool, bool]:
+        """(bold, italic) of the first or last non-space character; (bold, italic) of the whole
+        line when it has one style, or when the text was edited after the runs were recorded."""
+        if not self.runs or self.runs[-1].end != len(self.text):
+            return self.bold, self.italic
+        text = self.text
+        at = len(text) - len(text.lstrip()) if edge == "head" else len(text.rstrip()) - 1
+        if not 0 <= at < len(text):
+            return self.bold, self.italic
+        run = next(r for r in self.runs if r.start <= at < r.end)
+        return run.bold, run.italic
 
     @property
     def x0(self) -> float: return self.bbox[0]
@@ -737,6 +760,20 @@ def _glued_letters(chars: list[_Char], starts: list[int], run: tuple[int, int]) 
     return prev.isdigit() or prev in MATH_BEFORE_SUP
 
 
+def _style_runs(chars: list[_Char], starts: list[int], end: int) -> tuple[StyleRun, ...]:
+    """The maximal runs of one (bold, italic) style in a line's text. A space takes the style of
+    the character before it. A line of one style has no runs."""
+    runs: list[StyleRun] = []
+    for c, start in zip(chars, starts):
+        style = (c.bold, c.italic)
+        if runs and style == runs[-1][2:]:
+            continue
+        if runs:
+            runs[-1] = runs[-1]._replace(end=start)
+        runs.append(StyleRun(start if runs else 0, end, *style))
+    return tuple(runs) if len(runs) > 1 else ()
+
+
 def _make_line(page: int, chars: list[_Char]) -> Line:
     parts, starts, at = [], [], 0
     for i, c in enumerate(chars):
@@ -752,6 +789,7 @@ def _make_line(page: int, chars: list[_Char]) -> Line:
     bold = sum(c.bold for c in chars) / len(chars) >= 0.9
     italic = sum(c.italic for c in chars) / len(chars) >= 0.6
     return Line(
+        runs=_style_runs(chars, starts, len(text)),
         page=page,
         bbox=(round(min(c.x0 for c in chars), 2), round(min(c.top for c in chars), 2),
               round(max(c.x1 for c in chars), 2), round(max(c.bottom for c in chars), 2)),
