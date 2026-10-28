@@ -121,7 +121,7 @@ def split_captions(page: PageContent, lines: Sequence[Line]) -> dict[int, list[L
         if not starts:
             continue
         ends = starts[1:] + [len(line.text)]
-        parts = [replace(line, text=line.text[a:b].strip(),
+        parts = [replace(line.cut(a, b, strip=True),
                          bbox=(line.x0 + a * per_char, line.top, line.x0 + b * per_char, line.bottom))
                  for a, b in zip(starts, ends)]
         # The author's own names for the fields must agree with the cut ("STATE", "ZIP CODE").
@@ -199,8 +199,10 @@ def split_option_rows(page: PageContent, lines: Sequence[Line]) -> dict[int, lis
         edge = min(w.bbox[0] for w in row) - 2
         if not line.x0 < edge < line.x1:
             continue
-        cuts[id(line)] = [replace(line, text=question, bbox=(line.x0, line.top, edge, line.bottom)),
-                          replace(line, text=line.text[len(parts[0]):].strip(),
+        at = line.text.find(question)
+        head = line.cut(at, at + len(question)) if at >= 0 else line.retext(question)
+        cuts[id(line)] = [replace(head, bbox=(line.x0, line.top, edge, line.bottom)),
+                          replace(line.cut(len(parts[0]), len(line.text), strip=True),
                                   bbox=(edge, line.top, line.x1, line.bottom))]
     return cuts
 
