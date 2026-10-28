@@ -1696,3 +1696,59 @@ def test_a_block_carries_its_lines_unicode_errors_to_the_review_queue():
              if n.role != Role.ARTIFACT]
     assert {n.text: n.attrs.get("unicode_errors") for n in nodes} == {
         "ध्यान द यद आप": 2, "Plain paragraph here.": None}
+
+
+# OCR words read inside a picture of a scanned page move into the figure as its label nodes.
+SCAN_BOX = (0.0, 0.0, 612.0, 792.0)
+PHOTO_BOX = (100.0, 300.0, 400.0, 500.0)
+
+
+def _scan_line(bbox, text, ocr=True):
+    from reflow.extract import Line
+    return Line(1, bbox, text, 10.0, False, False, "GlyphLessFont", ocr=ocr)
+
+
+def _photo_page(lines, image=SCAN_BOX):
+    from reflow.extract.scan import InkRegion, PageScan, ScannedObject
+    scan = PageScan("scanned", (ScannedObject(image, "text", (), 0.05),),
+                    (InkRegion(PHOTO_BOX, "picture"),))
+    return PageContent(1, 612, 792, lines, [image], scan=scan)
+
+
+def _flow_text(nodes):
+    return [n.text for top in nodes if top.role != Role.FIGURE for n in top.walk() if n.text]
+
+
+def test_ocr_lines_inside_a_picture_become_its_label_nodes():
+    letter = _scan_line((72, 100, 500, 112), "Honorable President and Members of the Board")
+    noise = [_scan_line((150, 350, 220, 362), "T2 — -"),
+             _scan_line((360, 420, 430, 432), "d L >"),   # crosses the right edge, centre inside
+             _scan_line((392, 460, 470, 472), "M E")]     # centre outside: stays in the flow
+    nodes = analyze([_photo_page([letter, *noise])])
+
+    [figure] = [n for n in nodes if n.role == Role.FIGURE]
+    labels = [c for c in figure.children if c.attrs.get("figure_label")]
+    assert [(c.text, c.bbox) for c in labels] == [("T2 — -", noise[0].bbox), ("d L >", noise[1].bbox)]
+    assert all(c.role == Role.P and c.source.value == "ocr" for c in labels)
+    assert "ocr-in-picture" in {f.code for f in figure.facts}
+    flow = " ".join(_flow_text(nodes))
+    assert "T2" not in flow and "d L >" not in flow
+    assert "Honorable President" in flow and "M E" in flow
+
+
+def test_live_lines_inside_a_scanned_picture_stay_in_the_flow():
+    # A born-digital page: a large image under live text. (A page-size raster would make every
+    # line on the page an OCR line, see layout._prepare.)
+    title = _scan_line((150, 380, 350, 400), "Annual Report 2024", ocr=False)
+    nodes = analyze([_photo_page([title], (0.0, 0.0, 612.0, 600.0))])
+    [figure] = [n for n in nodes if n.role == Role.FIGURE]
+    assert not [c for c in figure.children if c.attrs.get("figure_label")]
+    assert "ocr-in-picture" not in {f.code for f in figure.facts}
+    assert "Annual Report 2024" in _flow_text(nodes)
+
+
+def test_repeated_label_words_each_keep_their_own_box():
+    twins = [_scan_line((120, 320, 200, 332), "PUMP"), _scan_line((300, 470, 380, 482), "PUMP")]
+    nodes = analyze([_photo_page(twins)])
+    [figure] = [n for n in nodes if n.role == Role.FIGURE]
+    assert [(c.text, c.bbox) for c in figure.children] == [("PUMP", t.bbox) for t in twins]

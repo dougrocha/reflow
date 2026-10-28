@@ -683,12 +683,12 @@ def test_doc_checks_read_the_excerpt_page_of_a_source_page(tmp_path):
 def test_review_codes_come_from_every_fact_of_a_nested_node(tmp_path):
     label = {"role": "p", "page": 1, "facts": [
         {"code": "prior", "source": "ocr"},
-        {"code": "ocr-image-text", "source": "ocr"},
+        {"code": "ocr-in-picture", "source": "ocr"},
         {"code": "alt-missing", "source": "heuristic"}]}
     figure = {"role": "figure", "page": 1, "bbox": [0, 0, 100, 100], "facts": [],
               "children": [label]}
     doc = _converted(tmp_path, nodes=[{"role": "section", "children": [figure]}])
-    _doc_check("review_has", ["ocr-image-text", "alt-missing"], doc)
+    _doc_check("review_has", ["ocr-in-picture", "alt-missing"], doc)
     _doc_check("review_lacks", ["handwriting-like-ink"], doc)
     with pytest.raises(CheckFailed, match="alt-missing"):
         _doc_check("review_lacks", ["handwriting-like-ink", "alt-missing"], doc)

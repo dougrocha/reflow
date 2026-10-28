@@ -474,3 +474,95 @@ def test_a_banner_holding_one_ocr_line_is_still_a_figure():
                        drawings=[banner])
 
     assert figure_boxes(page, page.lines, body=10.0) != []
+
+
+# The raster branch on scanned pages: the figures are the page scan's (PageScan.pictures_for).
+SCAN_PAGE = (0.0, 0.0, 612.0, 792.0)
+PHOTO = (100.0, 300.0, 400.0, 500.0)
+
+
+def _ocr(top, text, x0=72.0, x1=400.0):
+    return Line(1, (x0, top, x1, top + 12), text, 10, False, False, "GlyphLessFont", ocr=True)
+
+
+def _scanned_page(lines, objects, regions=(), status="scanned"):
+    from reflow.extract.scan import PageScan
+    return PageContent(1, 612, 792, lines, [o.bbox for o in objects],
+                       scan=PageScan(status, tuple(objects), tuple(regions)))
+
+
+def _object(box, kind, residual=0.0):
+    from reflow.extract.scan import ScannedObject
+    return ScannedObject(box, kind, (), residual)
+
+
+def _picture(box):
+    from reflow.extract.scan import InkRegion
+    return InkRegion(box, "picture")
+
+
+def test_a_scan_page_with_a_picture_gives_the_picture_and_its_ocr_lines_as_labels():
+    lines = [_ocr(100, "A scanned letter to the board of directors."),
+             _ocr(350, "T2 — -", 150, 250), _ocr(600, "Yours sincerely, the district.")]
+    page = _scanned_page(lines, [_object(SCAN_PAGE, "text", 0.05)], [_picture(PHOTO)])
+
+    [found] = figure_boxes(page, page.lines, 10.0)
+
+    assert (found.bbox, found.source, found.labels) == (PHOTO, "picture", (1,))
+
+
+def test_a_scan_page_without_a_picture_gives_no_figure():
+    lines = [_ocr(100 + 20 * i, f"Line {i} of a typed letter to the board.") for i in range(3)]
+    page = _scanned_page(lines, [_object(SCAN_PAGE, "text", 0.05)])
+    assert figure_boxes(page, page.lines, 10.0) == []
+
+
+def test_an_empty_strip_on_a_scanned_page_is_no_figure():
+    # A footer band holding only a rule: the object rule (1% of the page) would publish it.
+    page = _scanned_page([], [_object((5.0, 597.0, 616.0, 792.0), "empty", 0.001)])
+    assert figure_boxes(page, [], 10.0) == []
+
+
+def test_a_noisy_page_finds_no_picture_in_its_scan_but_keeps_a_plain_photo_object():
+    grainy = _scanned_page([_ocr(100, "Grainy page text.")],
+                           [_object(SCAN_PAGE, "text", 0.3)], status="noisy")
+    assert figure_boxes(grainy, grainy.lines, 10.0) == []
+    small = (60.0, 60.0, 260.0, 210.0)
+    with_photo = _scanned_page([], [_object((0.0, 0.0, 612.0, 400.0), "text", 0.3),
+                                    _object(small, "plain", 0.2)], status="noisy")
+    assert [(f.bbox, f.source, f.labels) for f in figure_boxes(with_photo, [], 10.0)] == [
+        (small, "object", None)]
+
+
+def test_a_small_text_free_photo_object_is_still_its_own_figure():
+    page = _scanned_page([], [_object(SCAN_PAGE, "text", 0.01), _object(PHOTO, "plain", 0.4)])
+    assert [f.bbox for f in figure_boxes(page, [], 10.0)] == [PHOTO]
+
+
+def test_a_photo_over_a_page_background_is_one_figure_and_a_text_mask_none():
+    # Under redo OCR: the page background (100%), a photo object over it whose picture region
+    # the background also yields, and the alpha mask of a logo's lettering (text, no ink left).
+    lines = [_ocr(120, "DISTRICT", 360, 480)]
+    mask = (350.0, 100.0, 500.0, 180.0)
+    page = _scanned_page(lines, [_object(SCAN_PAGE, "text", 0.05), _object(PHOTO, "plain", 0.4),
+                                 _object(mask, "text", 0.001)],
+                         [_picture((98.0, 302.0, 402.0, 497.0))])
+
+    assert [f.bbox for f in figure_boxes(page, page.lines, 10.0)] == [PHOTO]
+
+
+def test_two_abutting_pieces_of_one_photo_on_a_scanned_page_are_one_figure():
+    left, right = (100.0, 100.0, 250.0, 300.0), (250.0, 100.0, 400.0, 300.0)
+    page = _scanned_page([], [_object(left, "plain", 0.4), _object(right, "plain", 0.4)])
+    assert [(f.bbox, f.labels) for f in figure_boxes(page, [], 10.0)] == [
+        ((100.0, 100.0, 400.0, 300.0), None)]
+
+
+def test_a_page_the_scan_skipped_keeps_the_object_rule():
+    # Images under a fifth of the page: nothing was rendered, and each image object between 1%
+    # and 90% of the page is a figure, as before the scan.
+    photo, icon = (72.0, 72.0, 272.0, 222.0), (300.0, 72.0, 320.0, 92.0)
+    page = PageContent(1, 612, 792, [], [photo, icon])
+    assert page.scan.status == "skipped"
+    assert [(f.bbox, f.source, f.labels) for f in figure_boxes(page, [], 10.0)] == [
+        (photo, "object", None)]
