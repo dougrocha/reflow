@@ -224,3 +224,32 @@ def test_promote_title_merges_the_joined_line_into_the_heading():
     assert promote_title(nodes, choice) is top
     assert top.role == Role.H1 and top.text == choice.text
     assert lead not in nodes
+
+
+def test_joined_title_keeps_the_marks_spans_facts_and_box_of_both_lines():
+    from reflow.analyze.evidence import promote_title
+    from reflow.model import Mark, Span
+    lead = heading("Prior Authorization Request for", 21.0)
+    lead.bbox = (72.0, 40.0, 300.0, 60.0)
+    lead.marks = [Mark(0, 19, "strong", "Prior Authorization")]
+    lead.spans = [Span(20, 27, "link", "https://example.org/request")]
+    lead.fact("link", Source.TAGS, "from the PDF")
+    top = heading("Medications, DME, and Medical Devices", 27.0, role=Role.H1)
+    top.bbox = (72.0, 62.0, 500.0, 96.0)
+    top.marks = [Mark(13, 16, "ins", "DME")]
+    top.spans = [Span(0, 11, "link", "https://example.org/meds")]
+    nodes = [lead, top, heading("Optional Information", 13.0)]
+    choice = choose_title(nodes, None, None, "prior-auth")
+
+    assert promote_title(nodes, choice) is top
+
+    shift = len("Prior Authorization Request for ")
+    assert top.text == "Prior Authorization Request for Medications, DME, and Medical Devices"
+    assert top.marks == [Mark(0, 19, "strong", "Prior Authorization"),
+                         Mark(shift + 13, shift + 16, "ins", "DME")]
+    assert [top.text[s.start:s.end] for s in top.spans] == ["Request", "Medications"]
+    assert top.spans[1].start == shift
+    assert [f.code for f in top.facts] == ["link"]
+    assert "ocr-mark-lost" not in [f.code for f in top.facts]
+    assert top.bbox == (72.0, 40.0, 500.0, 96.0)
+    assert lead not in nodes

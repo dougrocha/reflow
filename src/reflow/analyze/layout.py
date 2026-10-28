@@ -576,7 +576,9 @@ def merge_context(nodes: list[Node]) -> list[Node]:
         lead += 1
     for node in nodes[lead:]:
         if node.attrs.get("context"):
-            node.text = f"Continued: {_context_label(node.text or '')}"
+            # A label, not page text in place: no span or mark means anything on it.
+            node.spans, node.marks = [], []
+            node.set_text(f"Continued: {_context_label(node.text or '')}")
     if not lead:
         return nodes
     head, rest = nodes[:lead], nodes[lead:]
