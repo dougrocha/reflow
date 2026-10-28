@@ -1,6 +1,7 @@
 import hashlib
 import json
 import re
+from pathlib import Path
 
 import pytest
 
@@ -701,3 +702,16 @@ def test_page_label_names_the_pdf_page_and_its_printed_number(tmp_path):
     assert "<span>Page 1</span>" in index and "View original page 1</a>" in index
     assert "<span>Page 2 (printed 7)</span>" in index
     assert "View original page 2 (printed 7)</a>" in index
+
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+@pytest.mark.parametrize("sheet", ["src/reflow/viewer/viewer.css", "web/src/reflow/react/transcript.css"])
+def test_the_standalone_and_react_stylesheets_both_wrap_field_rows(sheet):
+    # Guards the two copies against drifting apart; the layout itself is checked in a browser.
+    lines = (REPO / sheet).read_text().splitlines()
+    row = next(line for line in lines if ".field-row {" in line)
+    label = next(line for line in lines if ".field-row .field label {" in line)
+    assert re.search(r"flex-wrap(:\s*wrap|\b)", row)
+    assert "break-word" in label
