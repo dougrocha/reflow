@@ -1,14 +1,18 @@
 # Document builds in the web app
 
-The owner can see every document build, start one from the documents list, watch its progress,
-queue several, and cancel or retry them. A build started from the command line
-(`bun run docs:build resnet`) shows up in the same list as one started from the page.
+The owner can see every document build and start one from the documents list. The owner can also
+watch a build's progress, queue several builds, and cancel or retry them. A build started from the
+command line (`bun run docs:build resnet`) shows up in the same list as a build started from the
+page.
 
-This is an operator tool: it spawns processes on the machine that runs the server, so it is **off
-unless the server is a development server or `REFLOW_BUILDS=1`** (see [The gate](#the-gate)).
-Nothing here calls `claude -p` or Claude Code.
+Builds are an operator tool. They start processes on the machine that runs the server, so they are
+**off unless the server is a development server or `REFLOW_BUILDS=1`**. See
+[Builds are off unless you turn them on](#builds-are-off-unless-you-turn-them-on). Nothing here
+calls `claude -p` or Claude Code.
 
-## Quick start
+## Turn builds on
+
+Builds need Linux with pidfd support, and `python3` 3.9 or newer with only the standard library.
 
 ```sh
 cd web
@@ -18,16 +22,15 @@ REFLOW_BUILDS_CONCURRENCY=2 ...           # two page builds at once (default 1)
 bun run docs:build fw9                    # shows up in the page as a "cli" job
 ```
 
-Requirements: Linux with pidfd support and `python3` 3.9 or newer (standard library only).
-`build-docs.ts` finds its helper, the web folder and the default data root from its own path, so
-`bun /abs/path/web/scripts/build-docs.ts fw9` works from any folder. In a worktree the converter
-uses the main checkout's venv with the current checkout on `PYTHONPATH`, and samples missing from
-the worktree are read from the main checkout.
+`build-docs.ts` finds its helper, the web folder, and the default data root from its own path. You
+can therefore run `bun /abs/path/web/scripts/build-docs.ts fw9` from any folder. In a worktree, the
+converter uses the main checkout's venv with the current checkout on `PYTHONPATH`. It reads samples
+that are missing from the worktree from the main checkout.
 
-## The build record
+## The build record lives in `.builds/`
 
-Everything lives under `<data root>/.builds/` (`web/.reflow/.builds/`, or
-`$REFLOW_DATA_ROOT/.builds/`). `.reflow/` is gitignored and never served, and `.builds` is not a
+Everything lives under `<data root>/.builds/`, which is `web/.reflow/.builds/` or
+`$REFLOW_DATA_ROOT/.builds/`. `.reflow/` is gitignored and never served, and `.builds` is not a
 document slug.
 
 ```
@@ -39,219 +42,261 @@ document slug.
   coordination.lock     a kernel flock shared by every server and CLI writer
 ```
 
-A job (`JobRecord`, `web/src/lib/builds/record.ts`):
+A job is a `JobRecord`, defined in `web/src/lib/builds/record.ts`.
 
-| field | meaning |
+| Field | Meaning |
 | --- | --- |
-| `id` | `<ms since epoch, base 36>-<8 random hex>`: sorts by time, safe as a file name |
-| `slug` | a document from `SAMPLE_DOCS` |
-| `who` | `ui` (queued by the page) or `cli` (`bun run docs:build`) |
-| `state` | `queued`, `running`, `done`, `failed`, `cancelled`, `interrupted` |
-| `stage`, `done`, `total` | the stage reflow is in ("Rendering page images") and its progress in pages or chunks; `total` is null when unknown |
-| `enqueuedAt`, `startedAt`, `finishedAt` | epoch ms, null until they happen |
-| `error` | one line, for `failed` and `interrupted` |
-| `pid`, `pidStart` | the build script (`build-docs.ts`) and its start time from `/proc/<pid>/stat`, so a reused pid is not mistaken for it |
-| `runnerPid`, `runnerStart` | the server that dispatched a page job, until the script's pid is recorded |
-| `childPid`, `childStart` | the current converter or audit worker, recorded before it may run |
+| `id` | `<ms since epoch, base 36>-<8 random hex>`. It sorts by time and is safe as a file name. |
+| `slug` | A document from `SAMPLE_DOCS`. |
+| `who` | `ui` when the page queued the job, `cli` when `bun run docs:build` did. |
+| `state` | `queued`, `running`, `done`, `failed`, `cancelled`, or `interrupted`. |
+| `stage`, `done`, `total` | The stage that reflow is in ("Rendering page images"), and its progress in pages or chunks. `total` is null when unknown. |
+| `enqueuedAt`, `startedAt`, `finishedAt` | Epoch ms. Each is null until its event happens. |
+| `error` | One line, for `failed` and `interrupted`. |
+| `pid`, `pidStart` | The build script (`build-docs.ts`) and its start time from `/proc/<pid>/stat`. The start time keeps a reused pid from passing as the script. |
+| `runnerPid`, `runnerStart` | The server that dispatched a page job, until the script's pid is recorded. |
+| `childPid`, `childStart` | The current converter or audit worker, recorded before the worker may run. |
 
-The queue order is not a separate file: it is the queued jobs sorted by `enqueuedAt`, then `id`.
-Every file is written to `<name>.<pid>.tmp` and renamed over the target, so a reader sees the old
-file or the new one; a file that fails to parse is skipped. History keeps the newest 50 finished
-jobs.
+No file stores the queue order. The queue is the queued jobs sorted by `enqueuedAt`, then by `id`.
+`writeAtomic` writes every file to `<name>.<pid>.<random hex>.tmp` and renames it over the target,
+so a reader sees either the old file or the new one. A reader skips a file that fails to parse.
+History keeps the newest 50 finished jobs.
 
 The server and the CLI both write through `BuildStore` (`web/src/lib/builds/store.ts`). Every
-decision that reads and changes shared state (enqueue, claims, dispatch, progress, cancel,
-recovery) holds `coordination.lock` through `web/scripts/build-process.py`, which keeps a Linux
-`flock` until its pipe closes. A writer that dies closes the pipe and so releases the lock; there is
-no lease to expire. Do not delete or replace `coordination.lock` while writers are active. The
-build directory is trusted local storage on one host: it must not be writable by untrusted users or
-shared across machines.
+decision that reads and changes shared state holds `coordination.lock`. These decisions are
+enqueue, claims, dispatch, progress, cancel, and recovery. `BuildStore` takes the lock through
+`web/scripts/build-process.py`, which keeps a Linux `flock` until its pipe closes. When a writer
+dies, its pipe closes, which releases the lock. There is no lease to expire. Do not delete or
+replace `coordination.lock` while writers are active.
+
+The build directory is trusted local storage on one host. It must not be writable by untrusted
+users, and it must not be shared across machines.
 
 ## One build of a document at a time
 
-`claims/<slug>.json` names the job that owns a document. Enqueue checks the current owner and
-writes the new claim before the job record, in one transaction; a second enqueue of the same slug
-returns the existing job with `created: false`. The claim stays while the job is queued, and while
-its script or its recorded worker lives, so a converter that survives its killed script still
-keeps the document. The runner checks the claim before dispatch, and the script checks the claim,
-state, pid and start time before it adopts a job; a duplicate exits before it can start a converter.
+`claims/<slug>.json` names the job that owns a document. In one transaction, enqueue checks the
+current owner and writes the new claim before the job record. A second enqueue of the same slug
+returns the existing job with `created: false`.
 
-## The runner
+The claim stays while the job is queued, and while its script or its recorded worker lives. A
+converter that survives its killed script therefore still keeps the document. The runner checks
+the claim before dispatch. Before the script adopts a job, it checks the claim, the state, the
+pid, and the start time. A duplicate script exits before it can start a converter.
+
+## The runner starts page builds inside the Next server
 
 `web/src/lib/builds/runner.ts` runs the queue of `ui` jobs inside the Next server. One instance
-lives on `globalThis`, and `web/src/instrumentation.ts` starts it at boot, so queued jobs run after a
-restart even if nobody opens the page.
+lives on `globalThis`, and `web/src/instrumentation.ts` starts it at boot. Queued jobs therefore
+run after a restart even if nobody opens the page.
 
-- **Concurrency**: `REFLOW_BUILDS_CONCURRENCY`, default 1. Free slots are filled from the front of
-  the queue when a job is added or finishes, on each page poll, and on a one-second timer. Servers
-  sharing a data root must use the same setting. A command-line build does not count against it.
-- **No lock without work**: each pass first reads the record without the lock and takes it only if
-  something would change (a job whose process is gone, a claim or publication left by a dead
-  process, or a queued page job with a free slot). An idle server starts no helper process.
-- **Spawn**: `nice -n 19 bun scripts/build-docs.ts <slug>` in `web/`, with `REFLOW_BUILD_JOB=<id>`.
-  `REFLOW_BUILDS_BUN` overrides the `bun` executable. The slug, checked against `SAMPLE_DOCS`, is
-  the only variable argument. The runner records the child's pid before releasing the transaction,
-  so a child whose server died before that cannot adopt the job.
-- **`build-docs.ts` does every build** and writes its progress, for the page and the CLI alike. With
-  `REFLOW_BUILD_JOB` it adopts that job; without it, it creates one `cli` job per slug and takes
-  their claims. Progress comes from `reflow convert-many --progress-json`: JSON lines on stdout such
-  as `{"event":"progress","out":"<dir>","stage":"Rendering page images","done":12,"total":52}`,
-  written to the job at most about four times a second.
-- **Workers**: each converter and audit starts through a Python wrapper that waits until the script
-  has recorded its pid and start time, then `exec`s (keeping both). A wrapper whose script died
-  first gets EOF and exits without running anything.
-- **Restart recovery**: a running job whose script and recorded worker are gone becomes
+- **Concurrency.** `REFLOW_BUILDS_CONCURRENCY` sets the number of page builds at once. The default
+  is 1. The runner fills free slots from the front of the queue when a job is added or finishes,
+  on each page poll, and on a one-second timer. Servers that share a data root must use the same
+  setting. A command-line build does not count against it.
+- **No lock without work.** Each pass first reads the record without the lock. It takes the lock
+  only if something would change: a job whose process is gone, a claim or a publication left by a
+  dead process, or a queued page job with a free slot. An idle server starts no helper process.
+- **Spawn.** The runner runs `nice -n 19 bun scripts/build-docs.ts <slug>` in `web/`, with
+  `REFLOW_BUILD_JOB=<id>`. `REFLOW_BUILDS_BUN` overrides the `bun` executable. The slug, checked
+  against `SAMPLE_DOCS`, is the only variable argument. The runner records the child's pid before
+  it releases the transaction. A child whose server died before that point cannot adopt the job.
+- **One script for every build.** `build-docs.ts` does every build and writes its progress, for
+  the page and the CLI alike. With `REFLOW_BUILD_JOB`, it adopts that job. Without it, it creates
+  one `cli` job per slug and takes their claims. Progress comes from
+  `reflow convert-many --progress-json` as JSON lines on stdout, such as
+  `{"event":"progress","out":"<dir>","stage":"Rendering page images","done":12,"total":52}`. The
+  script writes progress to the job at most about four times a second.
+- **Workers.** Each converter and audit worker starts through a Python wrapper. The wrapper waits
+  until the script has recorded the worker's pid and start time, then calls `exec`, which keeps
+  both. If the script died first, the wrapper gets EOF and exits without running anything.
+- **Restart recovery.** A running job whose script and recorded worker are gone becomes
   `interrupted`, or `cancelled` if its cancel marker exists. A queued page job stays queued. A live
   recorded converter keeps its job active after its script dies, and Cancel can stop it.
-- **Cancel** writes the marker in the same transaction as dispatch, so a queued job cannot slip into
-  running. One CLI invocation shares one converter across its documents, so cancelling one of them
-  stops every active document of that invocation; the UI says so beside the Cancel buttons.
-- **Stopping a process tree**: the helper opens pidfds, checks each saved pid against its `/proc`
-  start time, freezes the tree while it finds it, sends TERM and CONT, waits five seconds, then
-  KILLs what is left, and waits for exit. Signals go through the pinned pidfds, so a reused pid is
-  never hit. It does not defend against hostile process creation or daemonized descendants:
-  workers must stop on TERM. The helper runs in its own session, ignores INT, TERM and HUP, and
-  resumes anything it froze before it exits; if it is SIGKILLed, the caller runs it again.
-- **A stop during startup** ends every record as "Stopped by <signal>", frees the claims and exits
-  130 or 143. Any other failure exits 1.
-- **Retry** is an ordinary enqueue of the same slug, allowed for `failed`, `interrupted` and
-  `cancelled` jobs.
+- **Cancel.** Cancel writes the cancel marker under `coordination.lock`, which dispatch also holds,
+  so a queued job cannot slip into running. One CLI invocation shares one converter across its documents.
+  Cancelling one of them therefore stops every active document of that invocation. The UI says so
+  beside the Cancel buttons.
+- **Stopping a process tree.** The helper opens pidfds and checks each saved pid against its
+  `/proc` start time. It freezes the tree while it finds the tree's processes, sends TERM and CONT,
+  and waits five seconds. It then sends KILL to what is left and waits for exit. Signals go through
+  the pinned pidfds, so a reused pid is never hit. The helper does not defend against hostile
+  process creation or against descendants that daemonize, so workers must stop on TERM. The helper
+  runs in its own session and ignores INT, TERM, and HUP. It resumes anything it froze before it
+  exits. If something SIGKILLs the helper, the caller runs it again.
+- **Stopping the script.** A SIGINT or SIGTERM to `build-docs.ts`, even during startup, marks every
+  unfinished record "Stopped by <signal>", frees the claims, and exits with 130 or 143. Any other
+  failure exits with 1.
+- **Retry.** A retry is an ordinary enqueue of the same slug. It is allowed for `failed`,
+  `interrupted`, and `cancelled` jobs.
 
-## API
+## The API under `/api/builds`
 
-All under `/api/builds`, JSON, `Cache-Control: no-store`. Errors are `{error: "<sentence>"}`.
+Every route is under `/api/builds` and answers JSON with `Cache-Control: no-store`. An error is
+`{error: "<sentence>"}`.
 
-| route | |
+| Route | Answer |
 | --- | --- |
-| `GET /api/builds/enabled` | `{enabled: boolean}`, 200 whether builds are on or off. It reads only the gate. |
-| `GET /api/builds` | `{concurrency, active, recent, built, published}`. `active`: running jobs, then queued in order. `recent`: the 20 newest finished. `built`: the mtime of `public/docs/<slug>/manifest.json`. `published`: each document's publication generation. Optional `?behind=<slug>:<generation>,...` (see [After a build](#after-a-build)). |
-| `POST /api/builds` `{slug}` | 202 `{job, created: true}`; 200 `{job, created: false}` when the slug is already queued or running |
-| `POST /api/builds/<id>/cancel` | 200 `{job}`; 404 unknown job; 409 already finished |
-| `POST /api/builds/<id>/retry` | 202 or 200 as above; 404; 409 when the job is not failed, interrupted or cancelled |
+| `GET /api/builds/enabled` | `{enabled: boolean}`, with 200 whether builds are on or off. It reads only the gate. |
+| `GET /api/builds` | `{concurrency, active, recent, built, published}`. `active` is the running jobs, then the queued jobs in order. `recent` is the 20 newest finished jobs. `built` is the mtime of `public/docs/<slug>/manifest.json`. `published` is each document's publication generation. It takes an optional `?behind=<slug>:<generation>,...`. See [A stuck page reports itself](#a-stuck-page-reports-itself). |
+| `POST /api/builds` `{slug}` | 202 `{job, created: true}`. 200 `{job, created: false}` when the slug is already queued or running. |
+| `POST /api/builds/<id>/cancel` | 200 `{job}`. 404 for an unknown job. 409 when the job has already finished. |
+| `POST /api/builds/<id>/retry` | 202 or 200 as for `POST /api/builds`. 404 for an unknown job. 409 when the job is not failed, interrupted, or cancelled. |
 
-The page polls `GET /api/builds` every second while a job is queued or running (or for its first
-ten polls while it is behind a publication), every 5 s otherwise, and not while the tab is hidden.
-Polling rather than a stream: a CLI build is a file the server only sees by reading the directory
-anyway, and a poll needs no connection cleanup, survives a server restart and reads at most about
-70 small files.
+The page polls `GET /api/builds` every second while a job is queued or running. It also polls
+every second for its first ten polls while it is behind a publication. Otherwise it polls every
+5 s, and it does not poll while the tab is hidden.
 
-## The gate
+### Why the page polls instead of streaming
 
-`buildsEnabled(env)` (`web/src/lib/builds/gate.ts`): `NODE_ENV === "development"` or
-`REFLOW_BUILDS === "1"`, read on every request, never at build time. One production build serves
-builds on or off.
+The server sees a CLI build only by reading the build directory, so a stream would read the same
+files. A poll needs no connection cleanup and survives a server restart. Each poll reads at most
+about 70 small files.
 
-- **Off**: every `/api/builds` route except `enabled` answers an empty 404, `/builds` is a 404, the
-  runner does not start, and no build control renders.
-- **On**: the Rebuild buttons, the status cells and the Builds page exist.
-- **Every request**: `Sec-Fetch-Site`, when present, must be `same-origin` (`none` is allowed for
-  `GET`); `Origin`, when present, must match the request's host; enqueue needs `application/json`
-  and at most 1,000 bytes; `slug` must equal a `SAMPLE_DOCS` slug. Requests without
-  `Sec-Fetch-Site` (curl, scripts) are accepted. This is not authentication: **do not set
-  `REFLOW_BUILDS=1` on a server the public can reach**, since anyone who can reach the port can
-  spend the machine's CPU.
+## Builds are off unless you turn them on
 
-`web/src/proxy.ts` gates `/builds` before anything renders, by rewriting to a path that does not
-exist. A page cannot do this itself: under Cache Components it streams inside a `Suspense`
-boundary, so the status is already 200 by the time it could call `notFound()`. The same proxy gives
-a real 404 for `/docs/<slug>`, `/view/<slug>` and `/inspect/<slug>` when the slug is not in
-`SAMPLE_DOCS`, or is malformed percent-encoding. It is a set lookup, and the published files
-(`/docs/<slug>/<file>`) do not pass through it.
+`buildsEnabled(env)` in `web/src/lib/builds/gate.ts` turns builds on when
+`NODE_ENV === "development"` or `REFLOW_BUILDS === "1"`. The gate reads these on every request,
+never at build time, so one production build can serve with builds on or off.
 
-The pages read nothing per request for builds: they stay static, with the same `Cache-Control` as
+- **Off.** Every `/api/builds` route except `enabled` answers an empty 404, and `/builds` is a
+  404. The runner does not start, and no build control renders.
+- **On.** The Rebuild buttons, the status cells, and the Builds page exist.
+- **Every request.** `Sec-Fetch-Site`, when present, must be `same-origin`, and `none` is also
+  allowed for `GET` and `HEAD`. `Origin`, when present, must match the request's host. Enqueue
+  needs `application/json` and a body of at most 1,000 bytes. `slug` must equal a `SAMPLE_DOCS`
+  slug. The routes accept requests without `Sec-Fetch-Site`, such as requests from curl or a
+  script. These checks are not authentication. **Do not set `REFLOW_BUILDS=1` on a server the
+  public can reach**, because anyone who can reach the port can spend the machine's CPU.
+
+`web/src/proxy.ts` gates `/builds` before anything renders, by rewriting the request to a path
+that does not exist. A page cannot do this itself. Under Cache Components, the page streams inside
+a `Suspense` boundary, so the status is already 200 by the time the page could call `notFound()`.
+The same proxy gives a real 404 for `/docs/<slug>`, `/view/<slug>`, and `/inspect/<slug>` when the
+slug is not in `SAMPLE_DOCS` or is malformed percent-encoding. The check is a set lookup. The
+published files (`/docs/<slug>/<file>`) do not pass through the proxy.
+
+The pages read nothing per request for builds. They stay static, with the same `Cache-Control` as
 with builds off. The root layout wraps the content in a client `BuildsProvider`, which asks
-`GET /api/builds/enabled` once after hydration. Off, that is all it does; on, the controls appear
-and polling starts. With builds off, each page still carries the provider's client code (about
-3.6 KB gzip) and one probe request per load.
+`GET /api/builds/enabled` once after hydration. When builds are off, the provider does nothing
+more. When builds are on, the controls appear and polling starts. With builds off, each page still
+carries the provider's client code, about 3.6 KB gzip, and makes one probe request per load.
 
-## After a build
+## Pages update when a build publishes
 
-What a page shows changes when a build **publishes**, not when it finishes. The public swap of
-`public/docs/<slug>`, the source audit (`audit.json`) and the removal of the old audit before a
-conversion are each a publication. `build-docs.ts` runs each through `BuildStore.publish`: it marks
-the document as publishing in `publications.json`, does the write, then adds one to the document's
-generation, whatever the job then becomes. A write that throws still counts. If the script dies
-halfway, recovery adds the generation once the job's processes are gone.
+What a page shows changes when a build **publishes**, not when it finishes.
 
-**Stamped reads.** `web/src/lib/docs-data.ts` has two reads, `readDocument(slug)` and
-`readPage(slug, page)`. Each is one `"use cache"` entry tagged `doc:<slug>` that reads the
-document's generation **before** its files and returns it with them, so a read's generation is never
-newer than its content. Every page that shows a document renders `RenderedFrom`, which puts
-`{slug: generation}` into the page (the lowest, when a page read a document twice).
+### Each write to a document's files is a publication
 
-**The poll.** `GET /api/builds` returns `published`, each document's current generation, and marks
-the cached reads of every document whose generation changed since this server last asked as stale
-(`revalidateTag("doc:<slug>", "max")`). What it has marked is kept in the server's memory, so each
-server on a shared data root marks every publication itself, and a restarted server marks every
+Three writes are publications: the public swap of `public/docs/<slug>`, the source audit
+(`audit.json`), and the removal of the old audit before a conversion. `build-docs.ts` runs each
+one through `BuildStore.publish`. `BuildStore.publish` marks the document as publishing in
+`publications.json` and does the write. It then adds one to the document's generation, whatever
+the job becomes after that. A write that throws still counts. If the script dies halfway,
+recovery adds to the generation once the job's processes are gone.
+
+### Reads carry the generation they saw
+
+`web/src/lib/docs-data.ts` has two reads, `readDocument(slug)` and `readPage(slug, page)`. Each is
+one `"use cache"` entry tagged `doc:<slug>`. Each reads the document's generation **before** its
+files and returns the generation with the files, so a read's generation is never newer than its
+content. Every page that shows a document renders `RenderedFrom`, which puts
+`{slug: generation}` into the page. When a page read a document twice, it puts the lower
+generation.
+
+### The poll marks changed documents stale
+
+`GET /api/builds` returns `published`, each document's current generation. It also marks as stale
+the cached reads of every document whose generation changed since this server last asked, with
+`revalidateTag("doc:<slug>", "max")`. The server keeps in memory what it has marked. Each server
+on a shared data root therefore marks every publication itself, and a restarted server marks every
 published document on its first poll. The cache itself survives a restart.
 
-**The page** (`Freshness`, `web/src/lib/builds/view.ts`) compares the generations it rendered with
-`published`. While one differs it calls `router.refresh()`, at most once per poll answer, once after
-a client navigation, and never while a refresh is in flight. After a refresh focus stays where it
-was, or goes to `main` if the focused element was removed. A current page never refreshes.
+### The page refreshes until it is current
 
-**Re-marking a stuck page.** Next compares a mark with the time a cache entry was *saved*, not with
-when its data was read. A render that read publication A and is still running when B is published
-and marked saves A's page after the mark, and Next takes that entry as fresh: refreshes keep getting
-A. So after three poll answers in a row that find it behind (`STUCK_POLLS`), the page sends
-`?behind=fw9:154`, the generations it rendered. The server treats this as untrusted input (known
-slugs, whole numbers, at most 100 pairs) and marks a document again when a page reports a
-generation below the published one, at most once every 3 s per document (`RENEW_AFTER_MS`). A page
-that is only waiting normally becomes current before its third answer and never reports.
+`Freshness` (`web/src/lib/builds/view.ts`) compares the generations that the page rendered with
+`published`. While one differs, it calls `router.refresh()` at most once per poll answer, once
+after a client navigation, and never while a refresh is in flight. After a refresh, focus stays
+where it was, or goes to `main` if the focused element was removed. A current page never
+refreshes.
 
-**Why stale, not expired.** With `{ expire: 0 }`, the next request is a blocking miss, and Next
-answers an RSC refresh of a prerendered page that meets a miss with an empty 404; the router then
-reloads the whole page, losing focus and scroll. With `"max"`, the stale entry is served while Next
+### A stuck page reports itself
+
+Next compares a mark with the time that a cache entry was *saved*, not with the time that its data
+was read. Take a render that read publication A and is still running when B is published and
+marked. That render saves A's page after the mark, and Next takes the entry as fresh, so refreshes
+keep getting A.
+
+To fix this, a page that finds itself behind on three poll answers in a row (`STUCK_POLLS`) sends
+the generations it rendered, such as `?behind=fw9:154`. The server treats this as untrusted input.
+It accepts only known slugs and whole numbers, and at most 100 pairs. The server marks a document
+again when a page reports a generation below the published one, at most once every 3 s per
+document (`RENEW_AFTER_MS`). A page that is only waiting normally becomes current before its third
+answer and never reports.
+
+### Why the poll marks entries stale, not expired
+
+With `{ expire: 0 }`, the next request is a blocking miss. Next answers an RSC refresh of a
+prerendered page that meets a miss with an empty 404, and the router then reloads the whole page.
+The reader loses focus and scroll position. With `"max"`, Next serves the stale entry while it
 reads the new one, and the page asks again at its next poll. `web/src/lib/builds/system.test.ts`
 fails if the poll marks with anything but `doc:<slug>` and `"max"`.
 
-Measured on 2026-10-26 on a production build with a fixture converter: an open tab already polling
-quickly was current 2.0 to 2.1 s after a publication; one that first had to notice a build at the
-idle pace, 5.2 to 6.6 s; one stuck behind an overtaking render, 5.1 to 6.5 s (six runs). A page
-behind its document typically makes three refreshes (the first two answered from the stale entry
-and the browser's HTTP cache), each one cached RSC request (about 30 KB for a document page).
-Plain loads after the poll had the new generation from the second load, 110 to 170 ms later. No
-load ever paired a generation with older content.
+### Pages catch up within seconds of a publication
 
-## Files of a document built after the server started
+These times come from six runs on 2026-10-26, on a production build with a fixture converter:
 
-`next start` indexes `public/` once at boot; a file added later would be a 404. `web/next.config.ts`
-therefore has **fallback rewrites**: `/docs/:slug/:path+` and `/pdfs/:file` go to
-`/api/files/docs/...` and `/api/files/pdfs/...` only when no static file matched. The route
-(`web/src/app/api/files/[kind]/[...path]/route.ts`, logic in `web/src/lib/public-files.ts`) reads
-the file from `public/` on each request:
+- An open tab that was already polling every second was current 2.0 to 2.1 s after a publication.
+- A tab that first had to notice a build at the idle pace was current after 5.2 to 6.6 s.
+- A tab stuck behind an overtaking render was current after 5.1 to 6.5 s.
 
-- Only `public/docs/<slug>/...` of a `SAMPLE_DOCS` slug and `public/pdfs/<slug>.pdf`. The
+A page behind its document typically makes three refreshes, each one cached RSC request of about
+30 KB for a document page. The stale entry and the browser's HTTP cache
+answer the first two refreshes. Plain loads after the poll had the new generation from the second load, 110
+to 170 ms later. No load ever paired a generation with older content.
+
+## Files added after the server started come from a route
+
+`next start` indexes `public/` once at boot, so a file added later would be a 404. To serve those
+files, `web/next.config.ts` has **fallback rewrites**. When no static file matches,
+`/docs/:slug/:path+` goes to `/api/files/docs/...` and `/pdfs/:file` goes to `/api/files/pdfs/...`.
+The route (`web/src/app/api/files/[kind]/[...path]/route.ts`, logic in
+`web/src/lib/public-files.ts`) reads the file from `public/` on each request, with these rules:
+
+- It serves only `public/docs/<slug>/...` of a `SAMPLE_DOCS` slug and `public/pdfs/<slug>.pdf`. The
   conversion in the data root (`audit.json`, `layout/`, `trace/`) is not reachable.
-- Every path segment must be a plain name; the extension one of html, json, css, js, webp, png,
-  jpg, gif, svg, pdf, txt; and the real path (symlinks followed) a file inside that document's
-  folder. Anything else is 404.
-- Headers match the static ones: `immutable` for a versioned URL (`?v=`) under `pages`, `figures`,
-  `chunks` or `assets`, `max-age=0, must-revalidate` for the rest of those and the entry JSON,
-  `max-age=0` otherwise; plus `ETag`, `Last-Modified`, 304 and HEAD.
+- Every path segment must be a plain name. The extension must be one of html, json, css, js, webp,
+  png, jpg, gif, svg, pdf, or txt. The real path, with symlinks followed, must be a file inside
+  that document's folder. Anything else is a 404.
+- The headers match the static ones. A versioned URL (`?v=`) under `pages`, `figures`, `chunks`, or
+  `assets` gets `immutable`. The rest of those folders and the entry JSON get
+  `max-age=0, must-revalidate`, and everything else gets `max-age=0`. The route also sends `ETag`
+  and `Last-Modified`, answers 304, and handles HEAD.
 
-## The interface
+## The interface shows status on every document
 
-- **Documents list** (`DocumentsTable`): per row a status (built at a time, queued with its place,
-  building with stage and progress bar, failed with the error) and a Rebuild button, plus a link to
-  the Builds page with the number of active jobs. On narrow screens the status sits under the title.
-- **Not converted** notice on a document page: a **Build** button and the build status in place of
-  the command.
-- **`/builds`**: the queue (running, then queued, with Cancel) and recent jobs (with Retry), live.
-- **Accessibility**: every button's name includes the document; progress is a native `<progress>`
-  with `aria-label`, `aria-valuetext` and visible text ("12 of 52 pages"); a polite live region
-  named "Build status" announces state changes ("resnet: queued", "resnet: built"), never ticks. A
-  busy button stays focusable (`aria-disabled`); after Cancel or Retry focus moves to the affected
-  row. The viewer has its own unnamed polite region, so `/view/<slug>` has two with builds on;
-  `scripts/ask-e2e.ts` fails if a page has any other polite region without a name.
+- **Documents list.** `DocumentsTable` gives each row a status and a Rebuild button. The status is
+  built at a time, queued with its place, building with its stage and a progress bar, or failed
+  with the error. The list also links to the Builds page with the number of active jobs. On narrow
+  screens, the status sits under the title.
+- **Not converted notice.** On a document page, the notice shows a **Build** button and the build
+  status in place of the command.
+- **`/builds`.** The page shows the queue, with running jobs, then queued jobs, each with Cancel. It
+  also shows recent jobs with Retry. Both lists update live.
+- **Accessibility.** Every button's name includes the document. Progress is a native `<progress>`
+  with `aria-label`, `aria-valuetext`, and visible text ("12 of 52 pages"). A polite live region
+  named "Build status" announces state changes ("resnet: queued", "resnet: built"), never ticks.
+  A busy button stays focusable (`aria-disabled`). After Cancel or Retry, focus moves to the
+  affected row. The viewer has its own unnamed polite region, so `/view/<slug>` has two with builds
+  on. `scripts/ask-e2e.ts` fails if a page has any other polite region without a name.
 
 ## Known limits
 
-- **Recovery needs an open polling page.** A stale document heals only while a page showing it is
-  open and polling: a hidden tab updates when shown again, and a document no page has open stays as
-  it is until one does. A program that loads the HTML without polling is not repaired.
+- **Recovery needs an open polling page.** A stale document heals only while a page that shows it
+  is open and polling. A hidden tab updates when it is shown again. A document that no page has
+  open stays as it is until a page opens it. Recovery does not reach a program that loads the HTML
+  without polling.
 - **The 3 s re-mark limit is per process.** Each server keeps its own marks and its own
-  `RENEW_AFTER_MS` clock; two servers on one data root each mark every publication.
+  `RENEW_AFTER_MS` clock. Two servers on one data root each mark every publication.
 - **Recheck the overtaking-render case after a Next upgrade.** The re-mark depends on how Next
   compares a mark with an entry's save time. The production check for it, `crossing-mark.ts`, is
   not in the tree: it is in git at commit `627c0b3`, under
@@ -259,19 +304,23 @@ the file from `public/` on each request:
   export with the fixture converter `fixture-reflow.py`, `crossing-trace.cjs` is loaded into the
   server to hold one read of fw9's manifest, and `lib.ts` has the helpers). Restore it with
   `git show` and rerun it after any Next upgrade.
-- With builds off, nothing marks the cached reads stale: they follow the default cache life
-  (regenerated in the background by a request more than 15 minutes after the read).
-- A page shown from the client cache (Back, Forward, a prefetch) shows what was cached until its
-  refresh arrives.
-- Behind a shared HTTP cache, that cache keeps serving the HTML and RSC responses it holds after a
-  publication. Builds are meant for a server with no cache in front of it.
-- A mark Next never applies (its cache handler failed) leaves the pages behind until the next
-  publication; they keep reporting, which marks again at most every 3 s.
-- The converter swaps its data-root folder (the sidecars and traces `readPage` reads) just before
-  the public swap's publication. A stop between the two leaves those reads unmarked until the
-  document's next publication.
+- **Nothing marks reads stale with builds off.** The cached reads then follow the default cache
+  life. A request more than 15 minutes after the read regenerates them in the background.
+- **The client cache shows old content first.** A page shown from the client cache (Back, Forward,
+  or a prefetch) shows what was cached until its refresh arrives.
+- **Builds do not purge a shared HTTP cache.** Behind a shared HTTP cache, that cache keeps serving the
+  HTML and RSC responses it holds after a publication. Builds are meant for a server with no cache
+  in front of it.
+- **A mark that Next never applies leaves pages behind.** If Next's cache handler fails, the pages
+  stay behind until the next publication. They keep reporting, which marks again at most every 3 s.
+- **A stop between two swaps leaves reads unmarked.** The converter swaps its data-root folder,
+  which holds the sidecars and traces that `readPage` reads, just before the public swap's
+  publication. A stop between the two leaves those reads unmarked until the document's next
+  publication.
 
-## Testing
+## Test builds
+
+Run the automated tests from `web/`:
 
 ```sh
 cd web
@@ -281,10 +330,15 @@ bun run typecheck && bun run lint
 cd .. && .venv/bin/python -m pytest -o pythonpath=src -q tests/test_build_process.py   # the Python helper
 ```
 
-For a manual check, run a production build with `REFLOW_BUILDS=1 bun run start -p 3447` and use the
-`verify-reflow-web` skill: rebuild from the list, queue a second document, cancel and retry from
-`/builds`, run `bun run docs:build <slug>` in a terminal while the server runs (it appears as a
-`cli` job; one for a slug already queued or building prints "skipped, already running as job ..."), and kill
-and restart the server while a build runs (the job keeps running and keeps its claim). With
-`REFLOW_BUILDS` unset, `/builds` and `/api/builds` must answer 404 and the list must show no build
-controls.
+To check builds by hand, use the `verify-reflow-web` skill:
+
+1. Start a production build with `REFLOW_BUILDS=1 bun run start -p 3447`.
+2. Rebuild a document from the list.
+3. Queue a second document.
+4. Cancel a job and retry it from `/builds`.
+5. While the server runs, run `bun run docs:build <slug>` in a terminal. The build appears as a
+   `cli` job. For a slug that is already queued or building, the command prints
+   `<slug>: skipped, already <state> as job <id> (<who>)`.
+6. Kill and restart the server while a build runs. The job keeps running and keeps its claim.
+7. Restart the server with `REFLOW_BUILDS` unset. `/builds` and `/api/builds` must answer 404,
+   and the list must show no build controls.
