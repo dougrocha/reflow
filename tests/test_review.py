@@ -257,11 +257,11 @@ def test_a_page_fact_s_boxes_are_the_item_s_targets_and_their_union_its_bbox():
 
 
 def test_a_page_error_and_a_page_warning_keep_both_geometries():
-    doc = build(p1=[Fact("handwriting-like-ink", Source.HEURISTIC, data={"region_boxes": A}),
+    doc = build(p1=[Fact("scan-noisy", Source.HEURISTIC, data={"region_boxes": A}),
                     Fact("empty-transcript", Source.HEURISTIC, data={"region_boxes": B + C})])
     [item] = published(doc)
     assert (item["severity"], item["label"]) == ("error", review.CODES["empty-transcript"].label)
-    assert item["targets"] == [{"code": "handwriting-like-ink", "box": A},
+    assert item["targets"] == [{"code": "scan-noisy", "box": A},
                                {"code": "empty-transcript", "box": B},
                                {"code": "empty-transcript", "box": C}]
     assert item["bbox"] == [10.0, 20.0, 500.0, 620.0]
@@ -269,10 +269,10 @@ def test_a_page_error_and_a_page_warning_keep_both_geometries():
 
 def test_two_warning_facts_on_one_page_keep_both_targets():
     doc = build(p1=[Fact("ocr-band-missing", Source.HEURISTIC, data={"region_boxes": A}),
-                    Fact("handwriting-like-ink", Source.HEURISTIC, data={"region_boxes": B})])
+                    Fact("scan-noisy", Source.HEURISTIC, data={"region_boxes": B})])
     [item] = published(doc)
     assert [(t["code"], t["box"]) for t in item["targets"]] == [
-        ("ocr-band-missing", A), ("handwriting-like-ink", B)]
+        ("ocr-band-missing", A), ("scan-noisy", B)]
 
 
 def test_a_node_item_takes_targets_from_all_its_facts_and_keeps_its_box():

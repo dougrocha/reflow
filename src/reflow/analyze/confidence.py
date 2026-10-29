@@ -43,7 +43,6 @@ CODES: dict[str, CodeSpec] = {
     # engine priors (recorded by apply itself, weight 0: the prior is the base)
     "prior": CodeSpec("Engine prior", 0.0, None),
     # OCR (#41)
-    "handwriting-like-ink": CodeSpec("Scanned page with handwriting-like ink", 0.0, "warning", "page"),
     "table-giant-cell": CodeSpec("Table that is one giant cell", -0.3, "warning"),
     "calendar-grid-mismatch": CodeSpec("Printed month whose dates are not the month's", -0.3,
                                        "warning"),

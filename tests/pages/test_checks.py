@@ -714,12 +714,12 @@ def test_doc_checks_read_the_excerpt_page_of_a_source_page(tmp_path):
     # Quick mode: source page 30 is page 2 of the excerpt.
     pages = [{"number": 1, "width": 612.0, "height": 792.0, "facts": []},
              {"number": 2, "width": 612.0, "height": 792.0,
-              "facts": [{"code": "handwriting-like-ink", "source": "heuristic"}]}]
+              "facts": [{"code": "scan-noisy", "source": "heuristic"}]}]
     doc = _converted(tmp_path, page_map={1: 1, 30: 2}, pages=pages)
-    _doc_check("review_has", ["handwriting-like-ink"], doc, page=30)
-    _doc_check("review_lacks", ["handwriting-like-ink"], doc, page=1)
+    _doc_check("review_has", ["scan-noisy"], doc, page=30)
+    _doc_check("review_lacks", ["scan-noisy"], doc, page=1)
     with pytest.raises(KeyError, match="quick excerpt"):
-        _doc_check("review_has", ["handwriting-like-ink"], doc, page=2)
+        _doc_check("review_has", ["scan-noisy"], doc, page=2)
 
 
 def test_review_codes_come_from_every_fact_of_a_nested_node(tmp_path):
@@ -731,9 +731,9 @@ def test_review_codes_come_from_every_fact_of_a_nested_node(tmp_path):
               "children": [label]}
     doc = _converted(tmp_path, nodes=[{"role": "section", "children": [figure]}])
     _doc_check("review_has", ["ocr-in-picture", "alt-missing"], doc)
-    _doc_check("review_lacks", ["handwriting-like-ink"], doc)
+    _doc_check("review_lacks", ["scan-noisy"], doc)
     with pytest.raises(CheckFailed, match="alt-missing"):
-        _doc_check("review_lacks", ["handwriting-like-ink", "alt-missing"], doc)
+        _doc_check("review_lacks", ["scan-noisy", "alt-missing"], doc)
     with pytest.raises(CheckFailed):
         _doc_check("review_has", ["prior"], doc)   # no severity: never a review item
 
