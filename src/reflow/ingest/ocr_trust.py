@@ -191,17 +191,45 @@ _WORD_SPAN = re.compile(r"<span\b[^>]*\bclass=['\"]ocrx_word['\"][^>]*>.*?</span
 _ID = re.compile(r"\bid=['\"]([^'\"]+)['\"]")
 
 
+_LINE_TAG = re.compile(r"<span\b[^>]*\bclass=['\"](?:%s)['\"][^>]*>"
+                       % "|".join(sorted(_LINE_CLASSES)))
+
+
 def clean_hocr(hocr: str, words: Sequence[Word], ids: Sequence[str]) -> str:
     """The hOCR without its UNREAD words: each word element whose id is graded UNREAD is removed,
     whole, so the text layer never holds it. `ids[i]` is the hOCR id of `words[i]` (RawWord.id).
-    Every other element is kept as it was."""
+    OCRmyPDF sizes a line's font from the height of its box, so a line that lost a word has the
+    top of its box lowered to the top of the words it keeps (an upright line only; the bottom
+    and the baseline, measured from it, stay). Every other element is kept as it was."""
     unread = {i for w, i in zip(words, ids) if w.grade is Grade.UNREAD and i}
 
-    def drop(m: re.Match[str]) -> str:
-        found = _ID.search(m.group(0)[:m.group(0).index(">")])
-        return "" if found and found.group(1) in unread else m.group(0)
+    def clean(segment: str) -> str:
+        kept: list[int] = []
+        dropped = False
+        def drop(m: re.Match[str]) -> str:
+            nonlocal dropped
+            tag = m.group(0)[:m.group(0).index(">")]
+            found = _ID.search(tag)
+            if found and found.group(1) in unread:
+                dropped = True
+                return ""
+            if box := _BBOX.search(tag):
+                kept.append(int(box.group(2)))
+            return m.group(0)
+        out = _WORD_SPAN.sub(drop, segment)
+        line = _LINE_TAG.match(out)
+        if not (dropped and kept and line) or "textangle" in line.group(0):
+            return out
+        box = _BBOX.search(line.group(0))
+        if box is None or min(kept) <= int(box.group(2)):
+            return out
+        x0, _, x1, y1 = box.group(1), box.group(2), box.group(3), box.group(4)
+        tag = line.group(0).replace(box.group(0), f"bbox {x0} {min(kept)} {x1} {y1}", 1)
+        return tag + out[line.end():]
 
-    return _WORD_SPAN.sub(drop, hocr)
+    cuts = [m.start() for m in _LINE_TAG.finditer(hocr)]
+    edges = [0, *cuts, len(hocr)]
+    return "".join(clean(hocr[a:b]) for a, b in zip(edges, edges[1:]))
 
 
 # -- grading ------------------------------------------------------------------------------------
@@ -238,7 +266,9 @@ def grade_words(raw: Sequence[RawWord], image: Image.Image | None) -> list[Word]
       2. conf < UNREAD_CONF, or conf < SHAPE_CONF and the token is neither letters nor digits
          ("6S512", "|87)88-HY"): UNREAD.
       3. otherwise DOUBT, but UNREAD when the word is pen-coloured (pen >= PEN_UNREAD) or script
-         (tall >= SCRIPT_HEIGHT).
+         (tall >= SCRIPT_HEIGHT), unless a word of its line that rule 1 read, and that is longer
+         than STRAY_CHARS, is coloured or as tall too: then the line is printed in colour or
+         large type ("Carmel Area Wastewater District", a map's "CHAMBERLIN AVENUE").
       4. a READ word of at most STRAY_CHARS characters in a line whose words are at least
          STRAY_LINE UNREAD: UNREAD (stray confident letters of handwriting).
 
@@ -247,14 +277,23 @@ def grade_words(raw: Sequence[RawWord], image: Image.Image | None) -> list[Word]
     pens = pen_shares(image, [w.box for w in raw]) if image is not None else [None] * len(raw)
     read = [_height(w.box) for w in raw if w.conf >= READ_CONF]
     ref = statistics.median(read) if read else None
+    talls = [round(_height(w.box) / ref, 3) if ref else 1.0 for w in raw]
+    # Per line: whether a confidently read word (not a stray) is coloured, and whether one is tall.
+    printed: dict[int, tuple[bool, bool]] = {}
+    for w, pen, tall in zip(raw, pens, talls):
+        if w.conf >= READ_CONF and len(_core(w.text) or w.text) > STRAY_CHARS:
+            coloured, large = printed.get(w.line, (False, False))
+            printed[w.line] = (coloured or (pen is not None and pen >= PEN_UNREAD),
+                               large or tall >= SCRIPT_HEIGHT)
     words: list[Word] = []
-    for w, pen in zip(raw, pens):
-        tall = round(_height(w.box) / ref, 3) if ref else 1.0
+    for w, pen, tall in zip(raw, pens, talls):
+        coloured, large = printed.get(w.line, (False, False))
         if w.conf >= READ_CONF:
             grade = Grade.READ
         elif w.conf < UNREAD_CONF or (w.conf < SHAPE_CONF and not _plausible(w.text)):
             grade = Grade.UNREAD
-        elif (pen is not None and pen >= PEN_UNREAD) or tall >= SCRIPT_HEIGHT:
+        elif ((pen is not None and pen >= PEN_UNREAD and not coloured)
+              or (tall >= SCRIPT_HEIGHT and not large)):
             grade = Grade.UNREAD
         else:
             grade = Grade.DOUBT
