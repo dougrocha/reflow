@@ -69,6 +69,7 @@ from reflow.analyze.text_quality import ocr_gate, ungraded_reason
 from reflow.analyze.outline import relevel_numbered
 from reflow.analyze.rhythm import Rhythm, snap_ocr_sizes
 from reflow.extract import SOFT_HYPHEN, Line, PageContent
+from reflow.extract.scan import visible_ocr
 from reflow.ingest.ocr_trust import PEN_UNREAD
 from reflow.extract.tables import (
     TableData,
@@ -269,14 +270,7 @@ def _prepare(pages: list[PageContent], executor: Executor | None = None,
     # Map PUA bullets to the bullets they show before anything reads the text. Other PUA
     # characters have no mapping, so they stay as they are.
     for page in pages:
-        # Some scans have a visible OCR layer. A page-sized raster is the same scan
-        # evidence used by ingest.classify, even when the PDF text render mode is visible.
-        # A page with an invisible layer has its OCR there: its visible text is the file's own
-        # (a title the scan was stamped with, kept by redo OCR).
-        scanned = any(max(0, min(x1, page.width) - max(x0, 0))
-                      * max(0, min(y1, page.height) - max(y0, 0))
-                      >= 0.9 * page.width * page.height
-                      for x0, y0, x1, y1 in page.images) and not any(l.ocr for l in page.lines)
+        scanned = visible_ocr(page.images, page.lines, page.width, page.height)
         for line in page.lines:
             line.text = line.text.translate(PUA_BULLETS)
             line.ocr = line.ocr or scanned

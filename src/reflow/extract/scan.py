@@ -222,7 +222,7 @@ def scan_image(image: Image.Image, lines: Sequence[Line], words: PageWords | Non
         return PageScan()
     rgb = image.convert("RGB")
     grey = _on_white(rgb.convert("L"))
-    strokes = stroke_ratios(grey, lines)
+    strokes = stroke_ratios(grey, lines, visible_ocr(images, lines, width, height))
     mask = _mask(grey.size, lines, rulings, words)
     ink = _residual_ink(grey, mask)
     objects = _classify_objects(ink, mask, lines, images)
@@ -254,10 +254,20 @@ def scan_image(image: Image.Image, lines: Sequence[Line], words: PageWords | Non
                     tuple(pictures + [InkRegion(box, "rule") for box in rules] + pens), strokes)
 
 
-def stroke_ratios(grey: Image.Image, lines: Sequence[Line]) -> tuple[float | None, ...]:
+def visible_ocr(images: Sequence[BBox], lines: Sequence[Line], width: float, height: float) -> bool:
+    """Whether the page's text is a visible OCR layer: a page-sized raster (the scan evidence of
+    ingest.classify, whatever the text's render mode) and no invisible line. A page with an
+    invisible layer has its OCR there: its visible text is the file's own (a title the scan was
+    stamped with, kept by redo OCR)."""
+    return any(max(0, min(x1, width) - max(x0, 0)) * max(0, min(y1, height) - max(y0, 0))
+               >= 0.9 * width * height for x0, y0, x1, y1 in images) and not any(l.ocr for l in lines)
+
+
+def stroke_ratios(grey: Image.Image, lines: Sequence[Line],
+                  visible: bool = False) -> tuple[float | None, ...]:
     """Each OCR line's stroke weight over the median of the page's measured OCR lines, in `lines`
     order; None for a line that is not measured (born-digital, rotated, under STROKE_MIN_CHARS
-    characters, or no ink in its box). A line's stroke is the median weight of the horizontal runs
+    characters, or no ink in its box). With `visible` (visible_ocr) every line is OCR. A line's stroke is the median weight of the horizontal runs
     of ink pixels in its box, a run weighing its summed ink: a sub-pixel stroke width, which
     separates bold from regular type at 1 px/pt where the share of dark pixels does not."""
     cut = math.floor(255 * (1 - STROKE_INK))   # grey at or below this is ink
@@ -265,7 +275,7 @@ def stroke_ratios(grey: Image.Image, lines: Sequence[Line]) -> tuple[float | Non
     raw: list[float | None] = []
     for line in lines:
         weight = None
-        if (line.ocr and not line.rotated
+        if ((line.ocr or visible) and not line.rotated
                 and sum(not c.isspace() for c in line.text) >= STROKE_MIN_CHARS):
             x0, top, x1, bottom = _pixels(line.bbox, grey.size)
             crop = grey.crop((x0, top, x1, bottom))
