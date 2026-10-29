@@ -235,3 +235,79 @@ def test_an_ocr_suggestion_on_image_text_is_its_own_item_with_its_own_label():
     assert item["id"] == nodes[0].id and item["warn"] == "ocr-suggestion"
     assert item["label"] == "OCR reading may be wrong" and "group" not in item
     assert [i["group"]["nodeIds"] for i in items if "group" in i] == [[n.id for n in nodes[1:]]]
+
+
+# Review targets (#82): every fact's boxes, tagged with its code.
+
+A, B, C = [10.0, 20.0, 110.0, 40.0], [50.0, 300.0, 250.0, 330.0], [400.0, 600.0, 500.0, 620.0]
+
+
+def published(doc: Document) -> list[dict]:
+    """The queue as review.json publishes it."""
+    import json
+    return json.loads(json.dumps(queue(doc)))
+
+
+def test_a_page_fact_s_boxes_are_the_item_s_targets_and_their_union_its_bbox():
+    doc = build(p1=[Fact("ocr-band-missing", Source.HEURISTIC, data={"region_boxes": A + B})])
+    [item] = published(doc)
+    assert item["targets"] == [{"code": "ocr-band-missing", "box": A},
+                               {"code": "ocr-band-missing", "box": B}]
+    assert item["boxes"] == [A, B] and item["bbox"] == [10.0, 20.0, 250.0, 330.0]
+
+
+def test_a_page_error_and_a_page_warning_keep_both_geometries():
+    doc = build(p1=[Fact("handwriting-like-ink", Source.HEURISTIC, data={"region_boxes": A}),
+                    Fact("empty-transcript", Source.HEURISTIC, data={"region_boxes": B + C})])
+    [item] = published(doc)
+    assert (item["severity"], item["label"]) == ("error", review.CODES["empty-transcript"].label)
+    assert item["targets"] == [{"code": "handwriting-like-ink", "box": A},
+                               {"code": "empty-transcript", "box": B},
+                               {"code": "empty-transcript", "box": C}]
+    assert item["bbox"] == [10.0, 20.0, 500.0, 620.0]
+
+
+def test_two_warning_facts_on_one_page_keep_both_targets():
+    doc = build(p1=[Fact("ocr-band-missing", Source.HEURISTIC, data={"region_boxes": A}),
+                    Fact("handwriting-like-ink", Source.HEURISTIC, data={"region_boxes": B})])
+    [item] = published(doc)
+    assert [(t["code"], t["box"]) for t in item["targets"]] == [
+        ("ocr-band-missing", A), ("handwriting-like-ink", B)]
+
+
+def test_a_node_item_takes_targets_from_all_its_facts_and_keeps_its_box():
+    node = Node(Role.P, page=1, text="x", bbox=(5.0, 5.0, 600.0, 700.0), confidence=0.9,
+                facts=[Fact("ocr-image-text", Source.OCR, data={"box": A}),
+                       Fact("unicode-errors", Source.HEURISTIC, data={"region_boxes": B + C})])
+    [item] = published(build(node))
+    assert item["bbox"] == [5.0, 5.0, 600.0, 700.0]
+    assert item["targets"] == [{"code": "ocr-image-text", "box": A},
+                               {"code": "unicode-errors", "box": B},
+                               {"code": "unicode-errors", "box": C}]
+    assert review.item_for(node, [612, 792], node.facts[0], [])["targets"] == item["targets"]
+
+
+def test_a_collapsed_group_holds_every_member_s_targets():
+    nodes = [Node(Role.P, page=1, text=f"line {n}", confidence=0.3,
+                  facts=[Fact("ocr-image-text", Source.OCR, data={"box": box})])
+             for n, box in enumerate((A, B))]
+    [item] = published(build(*nodes))
+    assert item["group"] == {"nodeIds": [n.id for n in nodes]}
+    assert item["targets"] == [{"code": "ocr-image-text", "box": A},
+                               {"code": "ocr-image-text", "box": B}]
+
+
+def test_a_fact_without_boxes_has_no_targets_and_the_old_bbox():
+    fig = Node(Role.FIGURE, page=1, bbox=(10.0, 20.0, 110.0, 220.0), attrs={"needs": "alt"})
+    doc = build(fig, p2=[Fact("ocr-missing", Source.OCR)])
+    node_item, page_item = published(doc)   # page 1, then page 2
+    assert (node_item["targets"], node_item["bbox"]) == ([], [10.0, 20.0, 110.0, 220.0])
+    assert (page_item["targets"], page_item["boxes"], page_item["bbox"]) == ([], [], None)
+
+
+def test_a_box_list_that_is_not_four_numbers_each_is_a_corrupt_ledger():
+    with pytest.raises(ValueError):
+        review.targets_of([Fact("ocr-band-missing", Source.HEURISTIC,
+                                data={"region_boxes": [1.0, 2.0, 3.0]})])
+    with pytest.raises(ValueError):
+        review.targets_of([Fact("ocr-image-text", Source.OCR, data={"box": [1.0, 2.0]})])

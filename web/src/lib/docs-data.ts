@@ -122,6 +122,7 @@ export async function readDocument(slug: string): Promise<DocumentData> {
         ...item,
         bbox: item.bbox ?? null,
         pageSize: item.pageSize ?? null,
+        targets: item.targets ?? [],
         pageLabel: item.page ? (labels[item.page - 1] ?? null) : null,
       }))
     : null;

@@ -25,6 +25,9 @@ export type ReviewItem = {
   pageSize: number[] | null;
   /** Words OCR may have misread, each with the reading the document's own evidence suggests. */
   suggestions?: OcrSuggestion[];
+  /** Every place on the page a reviewer must look, each with the code of the fact that found it.
+   * A page item's bbox is their union; a node item's bbox stays the node's box. */
+  targets?: ReviewTarget[];
 };
 
 /** OCR's reading of a word, the reading the document suggests, the rule that found it, and the
@@ -36,6 +39,14 @@ const RULE_NAMES: Record<string, string> = { "zip-digit": "ZIP code digit", "spl
 /** "OCR read ‘8011O’ · suggested ‘80110’ (ZIP code digit)". */
 export function suggestionText(s: OcrSuggestion): string {
   return `OCR read ‘${s.was}’ · suggested ‘${s.now}’ (${RULE_NAMES[s.rule] ?? s.rule})`;
+}
+
+export type ReviewTarget = { code: string; box: number[] };
+
+/** The boxes to draw for an item: its targets, or its bbox when it has none. */
+export function reviewBoxes(item: ReviewItem): number[][] {
+  if (item.targets?.length) return item.targets.map((t) => t.box);
+  return item.bbox ? [item.bbox] : [];
 }
 
 /** Every block represented by this queue item, including its first block. */
