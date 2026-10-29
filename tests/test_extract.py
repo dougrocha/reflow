@@ -3,9 +3,11 @@ import struct
 import pikepdf
 from pikepdf import Dictionary, Name
 
-from conftest import make_text_pdf
+from conftest import make_scan_pdf, make_text_pdf
 from reflow.extract import (SOFT_HYPHEN, Line, StyleRun, _Char, _logical_rtl_runs, _make_line,
                             _starts_new_line, extract_pages)
+from reflow.extract.parallel import extract_document
+from reflow.stagecache import load_extract, save_extract
 
 
 def lines_of(tmp_path, items):
@@ -469,6 +471,7 @@ def test_page_lines_of_p17_match_the_recorded_baseline():
                     d.pop("ligature_words")  # measured after the baseline was recorded
                     d.pop("runs")            # nor are the style runs (tested on their own)
                     assert d.pop("grades") is None   # nor the OCR word grades (no OCR here)
+                    assert d.pop("stroke") is None   # nor the stroke weight (not a scan)
                     d["bbox"] = list(d["bbox"])
                     got.append(d)
             finally:
@@ -704,3 +707,44 @@ def test_a_triangle_holds_only_its_half_of_its_box(tmp_path):
     # page y 700..720 → top-left 72..92; the triangle's corner is at the bottom right
     assert tri.bbox == (100, 72, 120, 92)
     assert tri.holds(118, 90) and not tri.holds(102, 74)
+
+
+HEAVY_PAGE = [(100, "Conditions Affecting the District", True),
+              (130, "Management is unaware of any conditions that could"),
+              (146, "significantly impact the financial position of the"),
+              (162, "District or any other factors that would matter")]
+
+
+def test_ocr_lines_of_a_scanned_page_carry_their_stroke_weight(tmp_path):
+    [page] = extract_pages(make_scan_pdf(tmp_path / "s.pdf", [HEAVY_PAGE]))
+    heavy, *plain = page.lines
+    assert all(line.ocr for line in page.lines)
+    assert heavy.stroke >= 1.5
+    assert all(abs(line.stroke - 1.0) <= 0.1 for line in plain)
+    assert [line.stroke for line in page.lines] == list(page.scan.strokes)
+
+
+def test_a_born_digital_line_has_no_stroke(tmp_path):
+    assert lines_of(tmp_path, [(72, 100, 12, "Annual report of the district")])[0].stroke is None
+
+
+def test_stroke_weights_are_the_same_serial_pooled_and_from_the_stage_cache(tmp_path):
+    pdf = make_scan_pdf(tmp_path / "s.pdf", [HEAVY_PAGE, HEAVY_PAGE[::-1]])
+    serial, tables = extract_document(pdf, 2, jobs=1)
+    pooled, _ = extract_document(pdf, 2, jobs=2, chunk_pages=1)
+    strokes = [[line.stroke for line in p.lines] for p in serial]
+    assert all(s is not None for page in strokes for s in page)
+    assert [[line.stroke for line in p.lines] for p in pooled] == strokes
+    save_extract(tmp_path / "cache", pdf, "none", [], (serial, tables))
+    cached, _ = load_extract(tmp_path / "cache", pdf, "none", [])
+    assert [[line.stroke for line in p.lines] for p in cached] == strokes
+
+
+def test_a_joined_line_is_no_longer_measured_and_a_cut_one_keeps_its_stroke():
+    a = Line(1, (72, 100, 200, 112), "Conditions Affecting", 12, False, False, "OCR", ocr=True,
+             stroke=2.1)
+    b = Line(1, (210, 100, 300, 112), "Financial Position", 12, False, False, "OCR", ocr=True,
+             stroke=1.0)
+    assert a.joined(b).stroke is None
+    assert a.cut(0, 10).stroke == 2.1
+    assert a.retext("Conditions Affecting!").stroke == 2.1
