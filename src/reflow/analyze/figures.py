@@ -14,7 +14,7 @@ from reflow.analyze import geometry
 from reflow.analyze.constants import CAPTION_KEPT
 from reflow.extract import Icon, Line, PageContent
 from reflow.extract.ocrwords import GradedWord
-from reflow.extract.scan import TILE, holds
+from reflow.extract.scan import TILE, InkRegion, holds
 from reflow.model import BBox
 
 
@@ -220,10 +220,12 @@ def figure_boxes(page: PageContent, lines: list[Line], body: float | None = None
     return _with_unread(page, found)
 
 
-# A pen region lying this much inside the image objects found as figures turns them unread (the
-# ledger strips of permit p1). One overlapping a picture by this IoU is the picture's own ink (a
-# map's linework, a photographed sign).
+# A pen region lying this much inside the image objects found as figures belongs to them, and
+# turns unread each object its regions cover this much of (the ledger strips of permit p1); in
+# any other it is the object's own ink (a label of Carmel p10's timeline graphic). One overlapping
+# a picture by this IoU is the picture's own ink too (a map's linework, a photographed sign).
 UNREAD_INSIDE = 0.6
+UNREAD_COVER = 0.5
 UNREAD_PICTURE_IOU = 0.5
 UNREAD_WHY = "unread: ink that no trusted text explains"
 
@@ -235,7 +237,7 @@ def _with_unread(page: PageContent, found: list[FigureCandidate]) -> list[Figure
     which keeps the words beside it in the flow (labels ())."""
     if not page.scan.pen or (page.lines and not any(l.ocr for l in page.lines)):
         return found
-    merged: dict[int, list[float | None]] = {}
+    merged: dict[int, list[InkRegion]] = {}
     new: list[FigureCandidate] = []
     for region in page.scan.pen:
         box = region.bbox
@@ -244,13 +246,17 @@ def _with_unread(page: PageContent, found: list[FigureCandidate]) -> list[Figure
         if objects and sum(geometry.overlap(box, found[i].bbox) for i in objects) \
                 >= UNREAD_INSIDE * geometry.area(box):
             for i in objects:
-                merged.setdefault(i, []).append(region.pen_share)
+                merged.setdefault(i, []).append(region)
         elif not any(f.source == "picture" and geometry.iou(box, f.bbox) >= UNREAD_PICTURE_IOU
                      for f in found):
             new.append(FigureCandidate(box, "pen", f"{UNREAD_WHY}, {size_text(box)}", (),
                                        _evidence(page, box, [region.pen_share])))
-    return [replace(f, why=f"{f.why}, {UNREAD_WHY}", unread=_evidence(page, f.bbox, merged[i]))
-            if i in merged else f for i, f in enumerate(found)] + new
+    unread = {i: regions for i, regions in merged.items()
+              if sum(geometry.overlap(r.bbox, found[i].bbox) for r in regions)
+              >= UNREAD_COVER * geometry.area(found[i].bbox)}
+    return [replace(f, why=f"{f.why}, {UNREAD_WHY}",
+                    unread=_evidence(page, f.bbox, [r.pen_share for r in unread[i]]))
+            if i in unread else f for i, f in enumerate(found)] + new
 
 
 def _evidence(page: PageContent, box: BBox, shares: Sequence[float | None]) -> UnreadEvidence:

@@ -614,13 +614,22 @@ def test_pen_regions_inside_a_ledger_strip_turn_that_object_unread():
     from reflow.extract.scan import PageScan
     strip = (16.0, 58.0, 982.0, 420.0)
     lines = [_ocr(30, "BUILDING PERMIT APPLICATIONS", 300, 700)]
-    for regions in ([_pen((100.0, 100.0, 300.0, 200.0))],
-                    [_pen((100.0, 100.0, 300.0, 200.0)), _pen((500.0, 250.0, 900.0, 400.0))]):
+    for regions in ([_pen((16.0, 56.0, 984.0, 420.0))],
+                    [_pen((20.0, 60.0, 980.0, 240.0)), _pen((20.0, 244.0, 980.0, 418.0))]):
         page = PageContent(1, 1008, 612, lines, [strip],
                            scan=PageScan("scanned", (_object(strip, "plain", 0.3),), tuple(regions)))
         [found] = figure_boxes(page, page.lines, 10.0)
         assert (found.bbox, found.source, found.labels) == (strip, "object", None)
         assert found.unread is not None
+
+
+def test_a_small_pen_region_in_a_graphic_is_the_graphics_own_ink():
+    # Carmel p10: two timeline labels OCR could not read, inside the timeline's image object.
+    graphic = (92.0, 385.0, 497.0, 474.0)
+    page = _scanned_page([_ocr(100, "A typed letter to the board.")],
+                         [_object(SCAN_PAGE, "text", 0.05), _object(graphic, "plain", 0.3)],
+                         [_pen((296.0, 392.0, 344.0, 408.0), 0.0)])
+    assert [(f.bbox, f.unread) for f in figure_boxes(page, page.lines, 10.0)] == [(graphic, None)]
 
 
 def test_a_pen_region_spanning_two_strips_turns_both_unread():
