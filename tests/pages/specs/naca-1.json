@@ -11,6 +11,8 @@
     {"heading": {"text": "EFFECT OF CENTRIFUGAL FORCE ON THE ELASTIC CURVE OF A VIBRATING CANTILEVER BEAM", "levels": [1, 2]}},
     {"not_heading": ["By SCOTT H. SIMPKINSON, LAUREL J. EATHERTON"]},
     {"contains_in_order": ["NATIONAL ADVISORY COMMITTEE", "FOR AERONAUTICS", "REPORT No. 914", "EFFECT OF CENTRIFUGAL FORCE ON THE ELASTIC", "CURVE OF A VIBRATING CANTILEVER BEAM", "SCOTT H. SIMPKINSON", "MORTON B. MILLENSON", "1948", "For sale by the Superintendent of Documents"]},
-    {"same_block": [["SCOTT H. SIMPKINSON", "LAUREL J. EATHERTON"]]}
+    {"same_block": [["SCOTT H. SIMPKINSON", "LAUREL J. EATHERTON"]]},
+    {"unread_figures": {"min": 1}, "why": "The red MIT library stamp is ink no text reads (#84). The handwritten 'Copy #3' is not found: the file's own OCR layer reads it."},
+    {"unread_over_text": ["NATIONAL ADVISORY COMMITTEE", "EFFECT OF CENTRIFUGAL FORCE", "SCOTT H. SIMPKINSON"], "why": "No crop lies over typed text."}
   ]
 }
