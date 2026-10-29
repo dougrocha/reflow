@@ -88,3 +88,17 @@ def test_text_layer_lines_are_not_snapped():
 
     assert tall.size == 14.2
     assert [l.size for l in lines] == [11.0] * 10
+
+
+def test_a_body_line_read_at_a_larger_size_is_not_a_heading():
+    # p5: "(a) In this section, ..." came out of OCR at 14.2 pt among 11 pt lines.
+    from reflow.analyze.layout import analyze
+    from reflow.extract import PageContent
+    from reflow.model import Role
+
+    lines = column(10, size=11.0)
+    lines[4].size = 14.2
+    nodes = analyze([PageContent(5, 612, 1008, lines, [])])
+
+    assert not any(n.role.value.startswith("h") for parent in nodes for n in parent.walk())
+    assert lines[4].size == 11 and Role.P in {n.role for parent in nodes for n in parent.walk()}
