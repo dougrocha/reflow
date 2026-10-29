@@ -227,6 +227,9 @@ def _adopt(nodes: list[Node], d: Node, page: int, decisions: list[dict]) -> list
                      if fits else ""))
     else:
         d.children = [*caps, *labels]
+        if any(label.source == Source.OCR for label in labels):   # as layout._attach_figures
+            d.fact("ocr-in-picture", Source.OCR,
+                   f"{len(labels)} lines read inside the picture are listed under it")
         reason = "docling figure" + (f", replaces {len(fits)} heuristic objects; "
                                      f"{len(labels)} labels kept" if fits else "")
     d.attrs["why"] = [reason]
