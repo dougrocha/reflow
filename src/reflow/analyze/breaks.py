@@ -69,7 +69,11 @@ def break_reason(prev: Line, line: Line, starts: bool | None = None,
         return "a hyphenated line ends and the next line is in another column"
     if abs(prev.size - line.size) > 0.5:
         return f"font size changes from {prev.size:g} to {line.size:g} pt"
-    if underlined(prev) and not underlined(line):
+    # An inserted passage of a tracked change is underlined too, and it carries its sentence on
+    # into the next line.
+    if (underlined(prev) and not underlined(line) and not ends_mid_phrase(prev.text)
+            and not prev.text.rstrip().endswith((".", "!", "?"))
+            and not line.text.strip()[:1].islower()):
         return "underlined line ends"
     # A bold word split by its hyphen ("de-" then "duction.") is one word, and the rest of it
     # is set in the body's weight: the weight change does not end the paragraph.
