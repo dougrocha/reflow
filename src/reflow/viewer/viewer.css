@@ -93,6 +93,8 @@ figure img { max-width: 100%; height: auto; background: #fff; }
 /* Form fields (fillable PDF forms): real controls, for reading and typing along. Nothing is
    submitted. The width follows the printed box (--w, in points), never wider than its cell. */
 .form-note { border: 1px solid var(--rule); border-inline-start: 4px solid var(--focus); padding: .5rem .75rem; font-size: .95rem; }
+/* That OCR read the page (render.html.ocr_note): muted, like the form note, and printed. */
+.ocr-note { color: var(--muted); font-size: .95rem; border-inline-start: 4px solid var(--rule); padding-inline-start: .75rem; }
 .field { margin-block: .25rem .6rem; margin-inline: 0; }
 .field label { display: block; font-size: .9rem; color: var(--muted); margin-block-end: .15rem; }
 .field-check { display: flex; align-items: baseline; gap: .5rem; }
@@ -136,4 +138,6 @@ td .field, td fieldset.fields { margin-block: .15rem; }
   .print-notice, .print-placeholder { display: block; }
   .print-notice { border: 1px solid; padding: .5rem; margin-block: 0 1rem; margin-inline: 0; font-weight: bold; }
   .print-placeholder { font-style: italic; margin-block: 1rem; margin-inline: 0; }
+  .ocr-note { color: inherit; border-inline-start: 2px solid; }
+  .ocr-doubt { text-decoration: underline dotted 1px; }
 }

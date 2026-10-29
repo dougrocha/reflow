@@ -38,7 +38,7 @@ function finite(v: unknown): v is number {
 
 function parseEvidence(v: unknown): Evidence | null {
   if (!isRecord(v)) return null;
-  const { page, node, quote, section, region } = v;
+  const { page, node, quote, section, region, doubt } = v;
   if (typeof page !== "number" || !Number.isInteger(page) || page < 1) return null;
   if (typeof node !== "string" || typeof quote !== "string" || typeof section !== "string") return null;
   if (!isRecord(region)) return null;
@@ -46,7 +46,18 @@ function parseEvidence(v: unknown): Evidence | null {
   if (!Array.isArray(bbox) || bbox.length !== 4 || !bbox.every(finite)) return null;
   if (!finite(width) || !finite(height) || width <= 0 || height <= 0) return null;
   const [x0, top, x1, bottom] = bbox as number[];
-  return { page, node, quote, section, region: { bbox: [x0, top, x1, bottom], width, height } };
+  const ranges: [number, number][] = [];
+  if (doubt !== undefined) {
+    if (!Array.isArray(doubt)) return null;
+    for (const r of doubt) {
+      if (!Array.isArray(r) || r.length !== 2 || !r.every((n) => Number.isInteger(n))) return null;
+      const [a, z] = r as number[];
+      if (a < 0 || z <= a || z > quote.length) return null;
+      ranges.push([a, z]);
+    }
+  }
+  return { page, node, quote, section, region: { bbox: [x0, top, x1, bottom], width, height },
+           ...(ranges.length ? { doubt: ranges } : {}) };
 }
 
 /** Unknown JSON from the server to an AskResult. Anything that does not fit becomes

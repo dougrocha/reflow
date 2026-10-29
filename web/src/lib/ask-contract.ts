@@ -26,6 +26,8 @@ export type Evidence = {
   section: string;
   /** Page-image box in PDF points with the page size: boxPercent() draws it. */
   region: SourceRegion;
+  /** [start, end) ranges of `quote` that OCR is unsure of; absent when there are none. */
+  doubt?: [number, number][];
 };
 
 export type NoAnswerReason =
