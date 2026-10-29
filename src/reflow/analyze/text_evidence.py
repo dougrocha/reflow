@@ -20,10 +20,15 @@ so confidence and the review queue treat it like any other doubt:
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Sequence
+from dataclasses import dataclass, field
 
+from reflow.analyze import geometry
 from reflow.analyze.blocks import follows, marker_of
-from reflow.model import Document, Fact, Node, Role, Source
+from reflow.extract.ocrwords import GradedWord, PageWords
+from reflow.ingest.ocr_trust import Grade
+from reflow.model import BBox, Document, Fact, Mark, Node, Role, Source, mark_order
 
 BLOCKS = (Role.P, Role.LI)
 # Words that cannot end a sentence: articles, prepositions, conjunctions, auxiliaries.
@@ -213,3 +218,254 @@ def _follows_below(node: Node, nxt: Node) -> bool:
     overlap = min(node.bbox[2], nxt.bbox[2]) - max(node.bbox[0], nxt.bbox[0])
     narrower = min(node.bbox[2] - node.bbox[0], nxt.bbox[2] - nxt.bbox[0])
     return nxt.bbox[1] >= node.bbox[1] and overlap >= 0.5 * narrower
+
+
+# -- OCR word grades on the tree (#83) -----------------------------------------------------------
+
+@dataclass(frozen=True)
+class OcrEvidence:
+    """What the marks pass knows about each page's OCR, whatever engine built the tree."""
+    words: dict[int, PageWords] = field(default_factory=dict)       # pages whose grades bound
+    invisible: dict[int, list[BBox]] = field(default_factory=dict)  # invisible-text boxes
+    ocr_pages: frozenset[int] = frozenset()                         # pages reflow OCR'd
+    missing: dict[int, str] = field(default_factory=dict)           # lost grades: page → why
+
+
+def ocr_evidence(run, pages: Sequence | None) -> OcrEvidence:
+    """The evidence of a conversion: the grades bound in extraction (`pages`, the engine's
+    PageContents) or, for an engine that reads no lines (Docling), bound here from the sidecar
+    against the working copy's text layer; the invisible-text boxes; the pages with an ocr-page
+    fact; and the pages reflow OCR'd with a grading engine whose grades are not usable."""
+    from reflow.extract.ocrwords import bind_words, invisible_boxes, missing_grades
+    from reflow.ingest.ocr_trust import read_sidecar
+
+    done = list(run.ocr.done)
+    read = read_sidecar(run.working) if done else None
+    words: dict[int, PageWords] = {}
+    invisible: dict[int, list[BBox]] = {}
+    if pages is not None:
+        for page in pages:
+            if page.words is not None:
+                words[page.number] = page.words
+            invisible[page.number] = [line.bbox for line in page.lines if line.ocr]
+    else:
+        import pypdfium2 as pdfium
+        with run.workers.pdfium:
+            pdf = pdfium.PdfDocument(run.working)
+            try:
+                for i in range(len(pdf)):
+                    page = pdf[i]
+                    try:
+                        if read is not None and (grade := read.pages.get(i + 1)) is not None:
+                            words[i + 1] = bind_words(grade, page, None)
+                        invisible[i + 1] = invisible_boxes(page)
+                    finally:
+                        page.close()
+            finally:
+                pdf.close()
+    missing = (missing_grades(read, done) if read is not None and run.ocr.graded else {})
+    ocr_pages = frozenset(p.number for p in run.doc.pages
+                          if any(f.code == "ocr-page" for f in p.facts))
+    return OcrEvidence(words, invisible, ocr_pages, missing)
+
+
+def ocr_origin(node: Node, evidence: OcrEvidence) -> bool:
+    """Whether OCR read the node's text. A heuristic node knows: it is Source.OCR exactly when
+    it holds an OCR line. Any other node (Docling's, hybrid's) is OCR when its page was OCR'd by
+    reflow, or when at least half of its box lies under the page's invisible text (someone
+    else's OCR layer)."""
+    if node.source == Source.OCR:
+        return True
+    if node.source == Source.HEURISTIC or node.page is None:
+        return False
+    if node.page in evidence.ocr_pages:
+        return True
+    boxes = evidence.invisible.get(node.page) or ()
+    if not (node.bbox and boxes and geometry.area(node.bbox)):
+        return False
+    # The words of a layer do not overlap one another, so their overlaps add up.
+    return sum(geometry.overlap(node.bbox, b) for b in boxes) >= 0.5 * geometry.area(node.bbox)
+
+
+def _inside(word: GradedWord, box: BBox) -> bool:
+    cx, cy = (word.bbox[0] + word.bbox[2]) / 2, (word.bbox[1] + word.bbox[3]) / 2
+    return box[0] <= cx <= box[2] and box[1] <= cy <= box[3]
+
+
+def _overlaps(a: BBox, b: BBox) -> bool:
+    return min(a[2], b[2]) > max(a[0], b[0]) and min(a[3], b[3]) > max(a[1], b[1])
+
+
+def _find(text: str, word: str, start: int, taken: set[int] = frozenset()) -> int:
+    """The offset of `word` as a whole token in `text` from `start`, not at a `taken` offset, or
+    -1."""
+    at = text.find(word, start)
+    while at >= 0:
+        end = at + len(word)
+        if (at not in taken and (at == 0 or not text[at - 1].isalnum())
+                and (end == len(text) or not text[end].isalnum())):
+            return at
+        at = text.find(word, at + 1)
+    return -1
+
+
+def _printed(word: GradedWord) -> str:
+    """The word as the text layer reads it back: a ligature Tesseract wrote ("ﬂ") is its letters."""
+    return unicodedata.normalize("NFKC", word.layer_text or word.text)
+
+
+def _holds(node: Node, word: GradedWord) -> bool:
+    """Whether the node prints the word: in its text, or in its printed marker ("(2)")."""
+    printed = _printed(word)
+    return (_find(node.text or "", printed, 0) >= 0
+            or _find(str(node.attrs.get("marker") or ""), printed, 0) >= 0)
+
+
+def _doubt_marks(node: Node, words: list[GradedWord]) -> tuple[list[Mark], list[str]]:
+    """Doubt marks for the node's graded words, aligned to its text in reading order: every
+    word kept in the layer advances through the text, so a repeated word is marked where it
+    stands. A word of the node's printed marker is not in its text and gets no mark. A doubtful
+    word the node does not print (an edit took it) is returned as lost, unless it has no letter
+    or digit: extraction folds and drops stray quotes and bars, and nothing of it is shown."""
+    text = node.text or ""
+    marker = str(node.attrs.get("marker") or "")
+    marks, lost, cursor = [], [], 0
+    taken: set[int] = set()
+    for word in words:
+        printed = _printed(word)
+        at = _find(text, printed, cursor, taken)
+        if at < 0 and word.grade is Grade.DOUBT:
+            at = _find(text, printed, 0, taken)
+        if at < 0:
+            if (word.grade is Grade.DOUBT and _find(marker, printed, 0) < 0
+                    and any(c.isalnum() for c in printed)):
+                lost.append(word.text)
+            continue
+        cursor = at + len(printed)
+        taken.add(at)
+        if word.grade is Grade.DOUBT:
+            marks.append(Mark(at, at + len(printed), "doubt", printed))
+    return marks, lost
+
+
+def _owners(nodes: list[Node], page: PageWords) -> dict[int, list[GradedWord]]:
+    """id(node) → the kept words it owns, in page order. A word belongs to one node: of the
+    nodes whose box holds its centre, the smallest that prints it, else the smallest (where it
+    is then lost). Boxes of OCR blocks overlap on a busy page, so a box alone does not say."""
+    owned: dict[int, list[GradedWord]] = {}
+    for i, w in enumerate(page.words):
+        if i not in page.matched or w.grade is Grade.UNREAD:
+            continue
+        around = sorted((n for n in nodes if _inside(w, n.bbox)), key=lambda n: geometry.area(n.bbox))
+        owner = next((n for n in around if _holds(n, w)), around[0] if around else None)
+        if owner is not None:
+            owned.setdefault(id(owner), []).append(w)
+    return owned
+
+
+def _omitted_boxes(words: PageWords) -> list[BBox]:
+    """The page's dropped words, those within one read-line height of each other grouped into
+    one box, top to bottom."""
+    gap = words.read_height or 0.0
+    boxes: list[list[float]] = []
+    for w in sorted(words.omitted, key=lambda w: (w.bbox[1], w.bbox[0])):
+        for box in boxes:
+            if (w.bbox[0] - gap <= box[2] and box[0] - gap <= w.bbox[2]
+                    and w.bbox[1] - gap <= box[3] and box[1] - gap <= w.bbox[3]):
+                box[:] = [min(box[0], w.bbox[0]), min(box[1], w.bbox[1]),
+                          max(box[2], w.bbox[2]), max(box[3], w.bbox[3])]
+                break
+        else:
+            boxes.append(list(w.bbox))
+    return [tuple(round(v, 2) for v in b) for b in boxes]
+
+
+MARKS_CODES = ("ocr-doubtful", "ocr-mark-lost")
+PAGE_CODES = ("ocr-words-omitted", "ocr-grades-unmatched")
+
+
+def flag_ocr_marks(doc: Document, evidence: OcrEvidence) -> dict[str, int]:
+    """Put the OCR word grades on the tree, for every engine, right after the engine built it
+    and before the title, the tags and the outline read it (evidence.witness):
+
+      * `attrs["ocr"]` on every OCR-origin node (`ocr_origin`): "graded" when its page's grades
+        bound and none failed to match inside its box, else "ungraded"; and `attrs["ocr_remnant"]`
+        when it holds a word left alone on a mostly unreadable OCR line (GradedWord.remnant);
+      * a `doubt` mark on each word graded doubtful inside the node's box, with one
+        "ocr-doubtful" fact per node; a doubtful word the text does not hold is named in an
+        "ocr-mark-lost" fact instead of being dropped;
+      * a heading that fails text_quality.node_gate is demoted to a paragraph (headings.demote):
+        Docling's and hybrid's headings never met the gate, and a heuristic heading met it on its
+        lines, whose words can differ from the ones its box holds where OCR lines overlap;
+      * per page, "ocr-words-omitted" (an error) with the box of every word left out of the text
+        layer, and "ocr-grades-unmatched" (a warning) when the grades did not bind
+        ("partial"/"misaligned", with the unmatched boxes) or were lost after OCR ("absent",
+        "corrupt", "stale", "no-page").
+
+    Idempotent. Returns the count of each fact code added."""
+    from reflow.analyze.constants import HEADING_ROLES
+    from reflow.analyze.headings import demote
+    from reflow.analyze.text_quality import node_gate
+
+    counts = dict.fromkeys(MARKS_CODES + PAGE_CODES + ("demoted",), 0)
+    nodes = [n for n in doc.root.walk() if n.text and n.text.strip() and ocr_origin(n, evidence)]
+    graded: dict[int, list[Node]] = {}
+    for node in nodes:
+        node.facts = [f for f in node.facts if f.code not in MARKS_CODES]
+        node.marks = [m for m in node.marks if m.kind != "doubt" or m.alt]
+        page = evidence.words.get(node.page)
+        ok = (page is not None and page.status != "misaligned" and node.bbox is not None
+              and not any(_overlaps(node.bbox, b) for b in page.unmatched))
+        node.attrs["ocr"] = "graded" if ok else "ungraded"
+        if ok:
+            graded.setdefault(node.page, []).append(node)
+    owned = {key: words for number, members in graded.items()
+             for key, words in _owners(members, evidence.words[number]).items()}
+    for node in nodes:
+        node.attrs.pop("ocr_remnant", None)
+        if node.attrs["ocr"] == "graded":
+            if any(w.remnant for w in owned.get(id(node), [])):
+                node.attrs["ocr_remnant"] = True
+            marks, lost = _doubt_marks(node, owned.get(id(node), []))
+            if marks:
+                node.marks = sorted([*node.marks, *marks], key=mark_order)
+                words = [m.text for m in marks]
+                node.fact("ocr-doubtful", Source.OCR,
+                          f"OCR is unsure of {len(words)} word(s): " + ", ".join(words[:5]),
+                          words=words)
+                counts["ocr-doubtful"] += 1
+            if lost:
+                node.fact("ocr-mark-lost", Source.OCR,
+                          "OCR is unsure of words the text no longer holds: " + ", ".join(lost[:5]),
+                          kind="doubt", words=lost)
+                counts["ocr-mark-lost"] += 1
+        if node.role in HEADING_ROLES and (reason := node_gate(node)):
+            demote(node, reason)
+            counts["demoted"] += 1
+    for info in doc.pages:
+        info.facts = [f for f in info.facts if f.code not in PAGE_CODES]
+        page = evidence.words.get(info.number)
+        if page is not None and (boxes := _omitted_boxes(page)):
+            count = len(page.omitted)
+            info.facts.append(Fact(
+                "ocr-words-omitted", Source.OCR,
+                f"{count} word(s) OCR could not read are not shown; see the original page",
+                {"count": count, "region_boxes": [v for box in boxes for v in box]}))
+            counts["ocr-words-omitted"] += 1
+        if page is not None and page.status != "graded":
+            info.facts.append(Fact(
+                "ocr-grades-unmatched", Source.OCR,
+                f"{len(page.unmatched)} OCR word(s) matched no text: the page's OCR text is "
+                "checked by spelling only where they lie" if page.status == "partial" else
+                "The OCR word grades do not match the page's text: its OCR text is checked by "
+                "spelling only",
+                {"reason": page.status,
+                 "region_boxes": [round(v, 2) for box in page.unmatched for v in box]}))
+            counts["ocr-grades-unmatched"] += 1
+        elif (why := evidence.missing.get(info.number)) is not None:
+            info.facts.append(Fact(
+                "ocr-grades-unmatched", Source.OCR,
+                f"The OCR word grades of this page are {why.replace('-', ' ')}: its OCR text is "
+                "checked by spelling only", {"reason": why}))
+            counts["ocr-grades-unmatched"] += 1
+    return counts

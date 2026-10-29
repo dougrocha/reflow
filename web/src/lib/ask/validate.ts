@@ -7,7 +7,8 @@ import { asciiDigits, locateQuote, numbersIn } from "./quote";
 
 /** A verified citation. `quote` is the document's slice of `passage.text` at the located offsets,
  *  clipped to ASK_QUOTE_CHARS at a word boundary; the model's own string is never forwarded. */
-export type Citation = { passage: Passage; quote: string };
+/** `at`: where the quote starts in the passage's text. */
+export type Citation = { passage: Passage; quote: string; at?: number };
 
 export type Verdict =
   | { kind: "answer"; answer: string; picks: [Citation, ...Citation[]] }
@@ -150,6 +151,10 @@ export function validateReply(raw: string, offered: ReadonlyMap<Label, Passage>,
   if (!numbersIn(withoutReferences(answer, kept)).every((n) => known.has(n))) return { kind: "none", why: "unverified" };
 
   kept.sort((a, b) => a.passage.order - b.passage.order || a.span[0] - b.span[0]);
-  const picks = kept.map((k) => ({ passage: k.passage, quote: clip(k.passage.text, k.span[0], k.span[1]) }));
+  const picks = kept.map((k) => {
+    const slice = k.passage.text.slice(k.span[0], k.span[1]);
+    return { passage: k.passage, quote: clip(k.passage.text, k.span[0], k.span[1]),
+             at: k.span[0] + slice.length - slice.trimStart().length };
+  });
   return { kind: "answer", answer, picks: picks as [Citation, ...Citation[]] };
 }

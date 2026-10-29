@@ -26,7 +26,7 @@ from jinja2 import Environment, PackageLoader, select_autoescape
 from markupsafe import Markup, escape
 
 from reflow.analyze.sections import heading_of
-from reflow.model import Document, Mark, Node, Role, Span
+from reflow.model import Document, Mark, Node, PageInfo, Role, Source, Span
 from reflow.render.annotations import SEPARATOR, annotations
 from reflow.render.language import (
     block_language,
@@ -397,10 +397,10 @@ class NodeRenderer:
                     else self._heading_text(node.text or ""))
             if role == Role.H1:
                 return (f'<p class="title"{self._lang_dir(node.text or "", node.page)} '
-                        f'data-node="{escape(node.id)}">{text}</p>')
+                        f'{node_attrs(node)}>{text}</p>')
             n = HEADINGS[role]
             return (f'<h{n} id="{anchor(node)}"{self._lang_dir(node.text or "", node.page)} '
-                    f'data-node="{escape(node.id)}">{text}{status(node)}</h{n}>')
+                    f'{node_attrs(node)}>{text}{status(node)}</h{n}>')
         if role == Role.SECTION:
             return self.section(node.children[0], self._cell_fields(node.children))
         if role == Role.LIST:
@@ -416,22 +416,22 @@ class NodeRenderer:
         if role == Role.CAPTION:
             text = inline(node)
             return (f'<p class="caption"{self._lang_dir(node.text or "", node.page)} '
-                    f'data-node="{escape(node.id)}">{text}</p>')
+                    f'{node_attrs(node)}>{text}</p>')
         if role == Role.NOTE and node.attrs.get("marker"):
             return self._footnote(node)
         if role == Role.NOTE:
             text = inline(node)
             return (f'<p class="note"{self._lang_dir(node.text or "", node.page)} '
-                    f'data-node="{escape(node.id)}">{text}</p>')
+                    f'{node_attrs(node)}>{text}</p>')
         if node.attrs.get("context"):
             return (f'<p class="continued"{self._lang_dir(node.text or "", node.page)} '
-                    f'data-node="{escape(node.id)}">{inline(node, auto=False)}</p>')
+                    f'{node_attrs(node)}>{inline(node, auto=False)}</p>')
         # Linkify paragraphs but not headings
         lines = node.attrs.get("lines")
         text = self._lines(node, lines) if lines else inline(node)
         css = ' class="i"' if node.attrs.get("italic") else ""
         dir_attr = self._lang_dir(node.text or " ".join(lines or []), node.page)
-        return f'<p{css}{dir_attr} data-node="{escape(node.id)}">{text}{status(node)}</p>'
+        return f'<p{css}{dir_attr} {node_attrs(node)}>{text}{status(node)}</p>'
 
     def _lines(self, node: Node, lines: list[str]) -> Markup:
         """A paragraph set line by line (an address): `node.text` is the lines joined by one
@@ -464,7 +464,7 @@ class NodeRenderer:
             backs.append(f'<a role="doc-backlink" href="{escape(back)}" '
                          f'aria-label="{escape(label)}">{escape(text)}</a>')
         return (f'<aside class="footnote" role="doc-footnote" id="n-{escape(node.id)}"'
-                f'{self._lang_dir(node.text or "", node.page)} data-node="{escape(node.id)}">'
+                f'{self._lang_dir(node.text or "", node.page)} {node_attrs(node)}>'
                 f'{" ".join(backs)} {inline(node)}</aside>')
 
     def _item(self, node: Node, label: bool = False) -> str:
@@ -474,26 +474,26 @@ class NodeRenderer:
         if not node.attrs.get("contents"):
             shown = (f'<span class="marker">{escape(node.attrs.get("marker", ""))}</span> '
                      if label and node.attrs.get("marker") else "")
-            return (f'<li{self._lang_dir(node.text or "", node.page)} data-node="{escape(node.id)}">'
+            return (f'<li{self._lang_dir(node.text or "", node.page)} {node_attrs(node)}>'
                     f'{shown}{inline(node)}{status(node)}{nested}</li>')
         # A contents entry: the title, then its page number (linked when it is a page here).
         ref = node.attrs.get("page_ref", "")
         target = self.page_of_label.get(ref)
         number = f'<a href="\x00p{target}\x00">{escape(ref)}</a>' if target else escape(ref)
-        return f'<li data-node="{escape(node.id)}">{escape(node.text or "")} {number}{nested}</li>'
+        return f'<li {node_attrs(node)}>{escape(node.text or "")} {number}{nested}</li>'
 
     def _list(self, node: Node) -> str:
         if not node.attrs.get("ordered"):
             items = "".join(self._item(c) for c in node.children if c.role == Role.LI)
-            return f'<ul data-node="{escape(node.id)}">{items}</ul>'
+            return f'<ul {node_attrs(node)}>{items}</ul>'
         markers = [c.attrs.get("marker", "") for c in node.children if c.role == Role.LI]
         if markers and _is_legal_label(markers[0]):
             # A legal list keeps each label as printed, shown as text (see _item): the browser
             # would number "(a)" as "a." and "(1)" as "1.", and would not restart a nested run.
             items = "".join(self._item(c, label=True) for c in node.children if c.role == Role.LI)
-            return f'<ol class="legal" role="list" data-node="{escape(node.id)}">{items}</ol>'
+            return f'<ol class="legal" role="list" {node_attrs(node)}>{items}</ol>'
         items = "".join(self._item(c) for c in node.children if c.role == Role.LI)
-        return f'<ol{_ordered_attrs(markers)} data-node="{escape(node.id)}">{items}</ol>'
+        return f'<ol{_ordered_attrs(markers)} {node_attrs(node)}>{items}</ol>'
 
     def _table(self, node: Node) -> str:
         caption = next((c for c in node.children if c.role == Role.CAPTION), None)
@@ -519,7 +519,7 @@ class NodeRenderer:
                            if c.attrs.get("headers") else "")
                 fields = self._cell_fields([f for f in c.children
                                             if f.role in (Role.FIELD, Role.GROUP)])
-                trace = f' data-node="{escape(c.id)}"' if c.bbox else ""
+                trace = f' {node_attrs(c)}' if c.bbox else ""
                 out.append(f"<{tag}{scope}{span}{cell_id}{headers}{trace}>{inline(c)}{status(c)}"
                            f"{fields}</{tag}>")
             return f"<tr>{''.join(out)}</tr>"
@@ -531,7 +531,7 @@ class NodeRenderer:
         body = f"<tbody>{''.join(row_html(r) for r in rows[len(header):])}</tbody>"
         # The viewer makes this region keyboard-focusable only while the table overflows.
         return (f'<div class="table-wrap" role="region" aria-label="{escape(label[:120])}"'
-                f'><table id="{anchor(node)}" data-node="{escape(node.id)}">{cap}{head}{body}</table></div>')
+                f'><table id="{anchor(node)}" {node_attrs(node)}>{cap}{head}{body}</table></div>')
 
     def _field_name(self, node: Node) -> str:
         """The accessible name of a control with no tooltip, printed label or cell header: its
@@ -599,7 +599,7 @@ class NodeRenderer:
         (there is no <form>), and ids are the page and annotation index, unique per document."""
         a = node.attrs
         kind, fid = a.get("kind"), str(a.get("fid"))
-        attrs = [f'id="{escape(fid)}"', f'data-node="{escape(node.id)}"']
+        attrs = [f'id="{escape(fid)}"', node_attrs(node)]
         # Where the control lives in the PDF: the AcroForm field's fully qualified name, and for
         # a checkbox or radio its export value. The viewer's "Download filled PDF" fills the
         # original with these (radios of one group share the field name).
@@ -662,7 +662,7 @@ class NodeRenderer:
         legend = (f"<legend>{escape(node.text)}</legend>" if node.text else
                   f'<legend class="sr-only">{escape(node.attrs.get("aria", ""))}</legend>')
         kids = "".join(self.render(c) for c in node.children)
-        return f'<fieldset class="fields" data-node="{escape(node.id)}">{legend}{kids}</fieldset>'
+        return f'<fieldset class="fields" {node_attrs(node)}>{legend}{kids}</fieldset>'
 
     def _figure(self, node: Node) -> str:
         caption = next((c for c in node.children if c.role == Role.CAPTION), None)
@@ -693,7 +693,20 @@ class NodeRenderer:
         if labels:
             items = "".join(f"<li>{inline(c)}</li>" for c in labels)
             details += f"<details><summary>Text in the figure</summary><ul>{items}</ul></details>"
-        return f'<figure id="{anchor(node)}" data-node="{escape(node.id)}">{img}{cap}{details}</figure>'
+        return f'<figure id="{anchor(node)}" {node_attrs(node)}>{img}{cap}{details}</figure>'
+
+
+def is_ocr(node: Node) -> bool:
+    """Whether OCR read the node's text (text_evidence.flag_ocr_marks writes `attrs["ocr"]` on
+    every OCR-origin node, whatever its engine)."""
+    return "ocr" in node.attrs or node.source == Source.OCR
+
+
+def node_attrs(node: Node) -> str:
+    """The attributes that trace a block to its node: `data-node`, and `data-source="ocr"` when
+    OCR read it, which the React viewer keeps (it reads the page's inner HTML)."""
+    source = ' data-source="ocr"' if is_ocr(node) else ""
+    return f'data-node="{escape(node.id)}"{source}'
 
 
 FORM_NOTE = ('<p class="form-note" role="note">This document has fillable fields. They are '
@@ -706,6 +719,26 @@ SCAN_FORM_NOTE = ('<p class="form-note" role="note">The fields in this document 
                   'Typing is for reading along: what you type stays in your browser and is not '
                   'sent anywhere. You can download or print the transcript with what you typed '
                   'from the contents.</p>')
+
+
+def ocr_note(page: PageInfo, has_ocr_text: bool) -> str:
+    """The note that says OCR read the page (#83), or "": for a page reflow OCR'd, how many
+    words it left out; for OCR text the PDF brought with it, that nobody checked it. Marked
+    `data-generated`: the reader's Find skips text reflow wrote itself."""
+    facts = {f.code: f for f in page.facts}
+    if "ocr-page" in facts:
+        part = (facts["ocr-page"].data or {}).get("reason") == "textless-band"
+        text = "Part of the text on this page was read by OCR." if part else \
+            "Text on this page was read by OCR."
+        if omitted := facts.get("ocr-words-omitted"):
+            n = int(omitted.data.get("count", 0))
+            text += (f" {n} words it could not read are not shown; see the original page." if n != 1
+                     else " 1 word it could not read is not shown; see the original page.")
+    elif has_ocr_text:
+        text = "Text on this page comes from an OCR layer in the PDF and was not checked."
+    else:
+        return ""
+    return f'<p class="ocr-note" role="note" data-generated>{escape(text)}</p>'
 
 
 @dataclass
@@ -788,10 +821,14 @@ def make_chunks(doc: Document, r: NodeRenderer, has_images: bool) -> list[Chunk]
     note = ""
     if fields:
         note = SCAN_FORM_NOTE if any(n.attrs.get("detected") for n in fields) else FORM_NOTE
+    infos = {p.number: p for p in doc.pages}
     for number, items in by_page.items():
         opens_section = opens_top_section(items)
+        notes = note if number == next(iter(by_page)) else ""
+        notes += ocr_note(infos[number], any(is_ocr(n) for item in leaves(items)
+                                             for n in item.walk()))
         html = _page_html(number, r.labels.get(number, str(number)), items, r, has_images,
-                          note if number == next(iter(by_page)) else "")
+                          notes)
         first = len(chunks) == 1
         if chunks[-1].pages and (
                 size + len(html) > FIRST_TARGET_BYTES if first

@@ -44,7 +44,7 @@ def _scan(corpus: Corpus, slug: str, page: int) -> PageScan:
     [content] = list(extract_pages(working, number, number))
     with pdfium.PdfDocument(str(working)) as pdf, closing(pdf[number - 1]) as pdf_page:
         rulings = [d.bbox for d in content.drawings if d.only_rules]
-        return scan_page(pdf_page, content.lines, None, content.images, rulings)
+        return scan_page(pdf_page, content.lines, content.words, content.images, rulings)
 
 
 @pytest.mark.parametrize("entry", PAGES, ids=[f"{e['doc']}-{e['page']}" for e in PAGES])

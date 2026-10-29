@@ -107,3 +107,6 @@ export function notInTranscript(onPage: string | null): string {
   const sorry = "Could not find the passage in the transcript.";
   return onPage ? `${sorry} ${onPage}` : sorry;
 }
+
+/** The tooltip of a word OCR is unsure of, in a quote (the transcript's own wording). */
+export const OCR_DOUBT = "OCR is unsure of this word";
