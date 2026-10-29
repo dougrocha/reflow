@@ -7,12 +7,13 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from reflow.analyze import geometry
 from reflow.analyze.constants import CAPTION_KEPT
 from reflow.extract import Icon, Line, PageContent
+from reflow.extract.ocrwords import GradedWord
 from reflow.extract.scan import TILE, holds
 from reflow.model import BBox
 
@@ -130,6 +131,20 @@ def figure_groups(figures: Sequence[BBox], captions: Sequence[BBox], body: float
 
 
 @dataclass(frozen=True)
+class UnreadEvidence:
+    """What reflow knows of ink on a scanned page that no trusted text explains (#84)."""
+    # The words OCR left out of the text layer (PageWords.omitted) centred in the figure, in
+    # OCR's order: its guess, for the inspector only.
+    words: tuple[GradedWord, ...] = ()
+    pen_share: float | None = None     # the most chromatic of its pen regions (InkRegion.pen_share)
+    kind: Literal["writing"] = "writing"   # #85 adds signatures
+
+    @property
+    def ocr_guess(self) -> str:
+        return " ".join(w.text for w in self.words)
+
+
+@dataclass(frozen=True)
 class FigureCandidate:
     """One figure as detection found it, carried unchanged from detection to the FIGURE node."""
     bbox: BBox
@@ -139,6 +154,7 @@ class FigureCandidate:
     # None: the figure takes no text, and a ruled table it overlaps vetoes it. (): it keeps its
     # words in the flow beside it, and it survives that veto.
     labels: tuple[int, ...] | None = None
+    unread: UnreadEvidence | None = None    # writing no text transcribes: a crop, not a picture
 
 
 def line_indexes(page: PageContent, lines: Sequence[Line]) -> tuple[int, ...]:
@@ -201,7 +217,48 @@ def figure_boxes(page: PageContent, lines: list[Line], body: float | None = None
             grown, "chart" if d.marks else "drawing",
             f"vector drawing of {d.paths} paths ({d.outlines} outlined), {size_text(grown)}, "
             "with outlines, not a solid backdrop", labels))
-    return found
+    return _with_unread(page, found)
+
+
+# A pen region lying this much inside the image objects found as figures turns them unread (the
+# ledger strips of permit p1). One overlapping a picture by this IoU is the picture's own ink (a
+# map's linework, a photographed sign).
+UNREAD_INSIDE = 0.6
+UNREAD_PICTURE_IOU = 0.5
+UNREAD_WHY = "unread: ink that no trusted text explains"
+
+
+def _with_unread(page: PageContent, found: list[FigureCandidate]) -> list[FigureCandidate]:
+    """The candidates with the page scan's pen regions (PageScan.pen) as unread figures, on a
+    page whose text OCR read or that has none. A region inside image objects turns them unread,
+    keeping their boxes; one over a picture adds nothing; any other is a figure of its own,
+    which keeps the words beside it in the flow (labels ())."""
+    if not page.scan.pen or (page.lines and not any(l.ocr for l in page.lines)):
+        return found
+    merged: dict[int, list[float | None]] = {}
+    new: list[FigureCandidate] = []
+    for region in page.scan.pen:
+        box = region.bbox
+        objects = [i for i, f in enumerate(found)
+                   if f.source == "object" and geometry.overlap(box, f.bbox) > 0]
+        if objects and sum(geometry.overlap(box, found[i].bbox) for i in objects) \
+                >= UNREAD_INSIDE * geometry.area(box):
+            for i in objects:
+                merged.setdefault(i, []).append(region.pen_share)
+        elif not any(f.source == "picture" and geometry.iou(box, f.bbox) >= UNREAD_PICTURE_IOU
+                     for f in found):
+            new.append(FigureCandidate(box, "pen", f"{UNREAD_WHY}, {size_text(box)}", (),
+                                       _evidence(page, box, [region.pen_share])))
+    return [replace(f, why=f"{f.why}, {UNREAD_WHY}", unread=_evidence(page, f.bbox, merged[i]))
+            if i in merged else f for i, f in enumerate(found)] + new
+
+
+def _evidence(page: PageContent, box: BBox, shares: Sequence[float | None]) -> UnreadEvidence:
+    known = [s for s in shares if s is not None]
+    words = tuple(w for w in (page.words.omitted if page.words is not None else ())
+                  if box[0] <= (w.bbox[0] + w.bbox[2]) / 2 <= box[2]
+                  and box[1] <= (w.bbox[1] + w.bbox[3]) / 2 <= box[3])
+    return UnreadEvidence(words, max(known) if known else None)
 
 
 def _raster_figures(page: PageContent, lines: Sequence[Line], area: float) -> list[FigureCandidate]:

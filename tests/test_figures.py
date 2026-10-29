@@ -578,3 +578,75 @@ def test_a_title_line_centred_on_the_edge_of_a_picture_stays_in_the_flow():
                          [_picture((80.0, 88.0, 520.0, 696.0))])
     [found] = figure_boxes(page, page.lines, 10.0)
     assert found.labels == (1,)
+
+
+# Unread figures (#84): the page scan's pen regions, as candidates.
+def _pen(box, share=None):
+    from reflow.extract.scan import InkRegion
+    return InkRegion(box, "pen", share)
+
+
+def _omitted(box, text):
+    from reflow.extract.ocrwords import GradedWord
+    from reflow.ingest.ocr_trust import Grade
+    return GradedWord(box, text, "", 20, Grade.UNREAD, None, 1.0)
+
+
+def test_a_pen_region_on_a_scan_page_is_one_unread_figure_with_its_omitted_words():
+    from reflow.extract.ocrwords import PageWords
+    region = (300.0, 200.0, 420.0, 240.0)
+    inside = [_omitted((305, 205, 350, 235), "Sxa"), _omitted((355, 205, 415, 235), "~mth")]
+    outside = _omitted((72, 600, 90, 612), "x")
+    page = _scanned_page([_ocr(100, "A typed letter to the board.")],
+                         [_object(SCAN_PAGE, "text", 0.05)], [_pen(region, 0.95)])
+    page.words = PageWords("graded", (*inside, outside), 12.0)
+
+    [found] = figure_boxes(page, page.lines, 10.0)
+
+    assert (found.bbox, found.source, found.labels) == (region, "pen", ())
+    assert found.unread.words == tuple(inside) and found.unread.ocr_guess == "Sxa ~mth"
+    assert found.unread.pen_share == 0.95
+
+
+def test_pen_regions_inside_a_ledger_strip_turn_that_object_unread():
+    # docaccess-permit p1: the handwritten ledger is two image objects, 96%x59% and 97%x24% of
+    # the page. Every pen region inside one makes it unread: one figure, not two.
+    from reflow.extract.scan import PageScan
+    strip = (16.0, 58.0, 982.0, 420.0)
+    lines = [_ocr(30, "BUILDING PERMIT APPLICATIONS", 300, 700)]
+    for regions in ([_pen((100.0, 100.0, 300.0, 200.0))],
+                    [_pen((100.0, 100.0, 300.0, 200.0)), _pen((500.0, 250.0, 900.0, 400.0))]):
+        page = PageContent(1, 1008, 612, lines, [strip],
+                           scan=PageScan("scanned", (_object(strip, "plain", 0.3),), tuple(regions)))
+        [found] = figure_boxes(page, page.lines, 10.0)
+        assert (found.bbox, found.source, found.labels) == (strip, "object", None)
+        assert found.unread is not None
+
+
+def test_a_pen_region_spanning_two_strips_turns_both_unread():
+    from reflow.extract.scan import PageScan
+    upper, lower = (16.0, 58.0, 982.0, 420.0), (16.0, 422.0, 996.0, 570.0)
+    page = PageContent(1, 1008, 612, [_ocr(30, "BUILDING PERMIT APPLICATIONS", 300, 700)],
+                       [upper, lower],
+                       scan=PageScan("scanned", (_object(upper, "plain", 0.3),
+                                                 _object(lower, "plain", 0.3)),
+                                     (_pen((16.0, 56.0, 984.0, 576.0), 0.0),)))
+    found = figure_boxes(page, page.lines, 10.0)
+    assert [(f.bbox, f.unread is not None) for f in found] == [(upper, True), (lower, True)]
+
+
+def test_a_pen_region_over_a_picture_is_the_pictures_and_one_beside_it_is_its_own():
+    over = (110.0, 310.0, 390.0, 480.0)     # IoU with PHOTO 0.79: the photo's own ink
+    beside = (420.0, 320.0, 520.0, 380.0)
+    page = _scanned_page([], [_object(SCAN_PAGE, "text", 0.05)],
+                         [_picture(PHOTO), _pen(over), _pen(beside)])
+    found = figure_boxes(page, [], 10.0)
+    assert [(f.bbox, f.source, f.unread is not None) for f in found] == [
+        (PHOTO, "picture", False), (beside, "pen", True)]
+
+
+def test_a_born_digital_page_with_a_photo_makes_no_unread_figure():
+    live = Line(1, (72, 100, 400, 112), "A born-digital report.", 10, False, False, "Times")
+    page = _scanned_page([live], [_object(SCAN_PAGE, "text", 0.05)],
+                         [_pen((300.0, 200.0, 420.0, 240.0))])
+    assert figure_boxes(page, page.lines, 10.0) == []

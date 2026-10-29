@@ -1,5 +1,7 @@
 from dataclasses import replace
 
+import pytest
+
 from conftest import make_text_pdf
 from reflow.analyze.blocks import Block, join_lines, join_wrapped, marker_of, visual_lines
 from reflow.analyze.layout import PUA_BULLETS, analyze
@@ -1774,3 +1776,60 @@ def test_scan_pictures_grouped_under_one_caption_keep_only_their_own_labels():
     assert [c.text for c in figure.children if c.attrs.get("figure_label")] == ["T2 — -"]
     flow = _flow_text(nodes)
     assert "Section Two Overview" in flow and "Rd xa" in flow
+
+
+# Unread figures (#84): a pen region of the page scan is a crop with reflow's note, no alt to write.
+def _unread_page(lines, regions, objects=None, words=None):
+    from reflow.extract.scan import PageScan, ScannedObject
+    objects = objects or (ScannedObject(SCAN_BOX, "text", (), 0.05),)
+    return PageContent(1, 612, 792, lines, [o.bbox for o in objects],
+                       scan=PageScan("scanned", tuple(objects), tuple(regions)), words=words)
+
+
+PEN_BOX = (300.0, 200.0, 420.0, 240.0)
+LETTER = [_scan_line((72, 100, 500, 112), "Honorable President and Members of the Board"),
+          _scan_line((72, 300, 500, 312), "Respectfully submitted to the Board this day.")]
+
+
+@pytest.mark.parametrize("share, kind, code, handwritten", [
+    (0.95, "handwriting", "unread-handwriting", True), (None, "unread-text", "unread-text", False)])
+def test_an_unread_figure_says_what_reflow_knows(share, kind, code, handwritten):
+    from reflow.analyze import confidence
+    from reflow.extract.scan import InkRegion
+    from reflow.model import Document, PageInfo
+    nodes = analyze([_unread_page(LETTER, [InkRegion(PEN_BOX, "pen", share)])])
+    [figure] = [n for n in nodes if n.role == Role.FIGURE]
+    assert figure.attrs["unread"] is True and figure.attrs["kind"] == kind
+    assert figure.attrs["handwritten"] is handwritten
+    assert figure.attrs["alt"] == ("Handwriting, not transcribed." if handwritten
+                                   else "Writing that OCR could not read, not transcribed.")
+    assert "needs" not in figure.attrs
+    doc = Document(Node(Role.DOC, children=nodes), [PageInfo(1, 612, 792)], {"lang": "en"})
+    confidence.apply(doc)
+    codes = {f.code for f in figure.facts}
+    assert code in codes and "alt-missing" not in codes
+
+
+def test_a_ledger_strip_that_turns_unread_needs_no_alt_and_keeps_its_caption():
+    from reflow.extract.scan import InkRegion, ScannedObject
+    strip = (72.0, 150.0, 540.0, 400.0)
+    caption = _scan_line((72, 410, 400, 422), "Figure 1. The permit ledger for 1988")
+    nodes = analyze([_unread_page([LETTER[0], caption],
+                                  [InkRegion((100.0, 200.0, 400.0, 350.0), "pen")],
+                                  (ScannedObject(strip, "plain", (), 0.3),))])
+    [figure] = [n for n in nodes if n.role == Role.FIGURE]
+    assert figure.bbox == strip and figure.attrs["unread"] is True
+    assert "needs" not in figure.attrs and not any(f.code == "alt-missing" for f in figure.facts)
+    assert [c.role for c in figure.children] == [Role.CAPTION]
+
+
+def test_a_read_line_inside_a_pen_region_stays_in_the_flow_by_position():
+    from reflow.extract.scan import InkRegion
+    printed = _scan_line((305, 205, 400, 217), "President")
+    nodes = analyze([_unread_page([LETTER[0], printed, LETTER[1]],
+                                  [InkRegion((300.0, 190.0, 420.0, 250.0), "pen", 0.95)])])
+    tops = [n for n in nodes if n.role != Role.ARTIFACT]
+    assert "President" in _flow_text(nodes)
+    order = [n.role if n.role == Role.FIGURE else n.text for n in tops]
+    assert order.index(Role.FIGURE) < order.index("Respectfully submitted to the Board this day.")
+    assert order.index("Honorable President and Members of the Board") < order.index(Role.FIGURE)
