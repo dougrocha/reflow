@@ -5,7 +5,8 @@ from pikepdf import Dictionary, Name
 
 from conftest import make_scan_pdf, make_text_pdf
 from reflow.extract import (SOFT_HYPHEN, Line, StyleRun, _Char, _logical_rtl_runs, _make_line,
-                            _starts_new_line, extract_pages)
+                            _run_break_is_space, _settle_gap_spaces, _starts_new_line,
+                            extract_pages)
 from reflow.extract.parallel import extract_document
 from reflow.stagecache import load_extract, save_extract
 
@@ -331,6 +332,54 @@ def test_runs_set_tight_against_each_other_stay_one_word(tmp_path):
     assert _texts(_raw_pdf(tmp_path, [
         "BT /F1 6.5 Tf 72 700 Td (of) Tj ET",
         "BT /F1 6.5 Tf 77.42 700 Td (Loan) Tj ET"])) == ["ofLoan"]
+
+
+def _runs(pieces, size=6.8, x=72.0, step=4.5):
+    """A line of runs, each (text, gap before it in points), its letters `step` wide; the
+    spaces _run_break_is_space would infer are inferred, then settled as page_lines does."""
+    chars = []
+    for run, (text, gap) in enumerate(pieces):
+        x += gap
+        for k, ch in enumerate(text):
+            c = _Char(ch, x, 100, x + step, 100 + size, size, False, False, "Arial", False,
+                      False, False, run)
+            if k == 0 and chars and _run_break_is_space(chars[-1], c):
+                c.space_before = c.gap_space = True
+            chars.append(c)
+            x += step
+    _settle_gap_spaces(chars)
+    return "".join((" " if c.space_before else "") + c.ch for c in chars)
+
+
+def test_a_word_set_glyph_by_glyph_keeps_its_letters_together():
+    # The dental claim form sets "POLICYHOLDER" in runs of a letter or two. Some runs touch, so
+    # the letters are placed one by one, and gaps of 0.18 em between the others are the error
+    # of the glyph boxes, not word spaces (it read "POL ICY HOL DER").
+    assert _runs([("PO", 0), ("L", 0.1), ("IC", 1.2), ("Y", 0.05), ("HO", 1.2), ("L", 0.1),
+                  ("DER", 1.2)]) == "POLICYHOLDER"
+
+
+def test_a_wide_gap_on_a_line_set_glyph_by_glyph_is_still_a_space():
+    assert _runs([("PO", 0), ("L", 0.1), ("IC", 0.05), ("Y", 0.1), ("NAME", 2.4)]) == "POLICY NAME"
+
+
+def test_one_gap_between_runs_is_a_space_when_no_run_breaks_a_word():
+    assert _runs([("of", 0), ("Loan", 1.2)]) == "of Loan"
+
+
+def test_a_spread_run_makes_its_line_judged_glyph_by_glyph():
+    chars_line = _runs([("Infor", 0), ("mation", 1.2)])
+    assert chars_line == "Infor mation"  # no spread run, no in-word break: a space
+    chars = []
+    for run, (text, x0, step) in enumerate([("nfor", 72.0, 4.73), ("mation", 92.1, 1.0)]):
+        for k, ch in enumerate(text):
+            c = _Char(ch, x0 + k * step, 100, x0 + (k + 1) * step, 106.8, 6.8, False, False,
+                      "Arial", False, False, False, run, spread=k > 0)
+            if k == 0 and chars and _run_break_is_space(chars[-1], c):
+                c.space_before = c.gap_space = True
+            chars.append(c)
+    _settle_gap_spaces(chars)
+    assert "".join((" " if c.space_before else "") + c.ch for c in chars) == "nformation"
 
 
 def test_ocr_run_boxes_do_not_add_spaces_inside_words(tmp_path):
