@@ -420,21 +420,26 @@ def page_languages(doc: Document, doc_lang: str) -> dict[int, str]:
 
     The page's Latin-script text, pooled, must read as that language, at least two of its
     blocks must read as it by themselves (a directory's names pool into a language they are
-    not in), and no block of the page may read as another one by itself (an English paragraph on a Spanish page makes it
+    not in), and no block of the page may read as another one by itself, in words or in script (an English paragraph on a Spanish page makes it
     a mixed page, which keeps only its per-block tags). A page of a Spanish notice in an
     English document then tags its short headings and list items too, which carry too few
     function words to say so alone.
     """
     primary = doc_lang.split("-", 1)[0].lower()
     by_page: dict[int, list[str]] = {}
+    mixed: set[int] = set()  # pages with a block in a script that names another language
     for node in doc.root.walk():
         text = node.text if node.role != Role.ARTIFACT else None
-        if text and node.page is not None and is_ltr_text(text) and _is_latin_text(text):
+        if not (text and node.page is not None and is_ltr_text(text)):
+            continue
+        if _is_latin_text(text):
             by_page.setdefault(node.page, []).append(text)
+        elif _script_block_language(text):
+            mixed.add(node.page)
     langs: dict[int, str] = {}
     for page, texts in by_page.items():
         pooled = detect_latin_language(texts)
-        if not pooled or pooled.split("-", 1)[0].lower() == primary:
+        if not pooled or pooled.split("-", 1)[0].lower() == primary or page in mixed:
             continue
         own = Counter(_latin_block_language(text) for text in texts)
         del own[None]
