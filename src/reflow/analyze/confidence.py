@@ -22,6 +22,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
+from reflow.analyze import geometry
 from reflow.analyze.layout import UNHELD_WHY
 from reflow.model import Document, Fact, Node, Role, Source
 
@@ -60,6 +61,9 @@ CODES: dict[str, CodeSpec] = {
     "ocr-page": CodeSpec("Text recognized by OCR", -0.25, None, "page"),
     "ocr-image-text": CodeSpec("Text recovered from an image", 0.0, "warning"),
     "ocr-doc": CodeSpec("Document has image-only pages", 0.0, "error", "doc"),
+    # the OCR plan (#82): a page image band with ink and no text that was not read
+    "ocr-band-missing": CodeSpec("Part of the page image holds text that was not read", 0.0,
+                                 "warning", "page"),
     # the page scan (#81)
     "scan-noisy": CodeSpec("Page image is too grainy to find pictures; check for missing figures",
                            0.0, "warning", "page"),
@@ -196,6 +200,22 @@ def score(facts: Sequence[Fact], page_facts: Sequence[Fact] = ()) -> Score:
     return Score(value, tuple(label for _, _, label in moved))
 
 
+def page_facts_of(node: Node, facts: Sequence[Fact]) -> list[Fact]:
+    """The page facts that weigh on `node`: all of them, except that one recording the regions
+    it found (data["region_boxes"], four numbers per box) weighs only on nodes that overlap one
+    of them, or have no box. A page OCR'd in redo mode for its textless bands keeps its own
+    visible text: only what was read in the bands is OCR text."""
+    out = []
+    for fact in facts:
+        flat = fact.data.get("region_boxes")
+        if flat and node.bbox is not None and not any(
+                geometry.overlap(node.bbox, tuple(flat[i:i + 4])) > 0
+                for i in range(0, len(flat), 4)):
+            continue
+        out.append(fact)
+    return out
+
+
 def apply(doc: Document) -> dict[str, int]:
     """Set `node.confidence` on every node from its ledger. The only writer of confidence
     after the engines ran. Idempotent: a node that already has a "prior" fact keeps it.
@@ -208,7 +228,7 @@ def apply(doc: Document) -> dict[str, int]:
         if not any(f.code == "prior" for f in node.facts):
             node.facts.insert(0, prior_fact(node))
         node.facts.extend(legacy_facts(node))
-        result = score(node.facts, page_facts.get(node.page, ()))
+        result = score(node.facts, page_facts_of(node, page_facts.get(node.page, ())))
         node.confidence = result.value
         if node.role != Role.ARTIFACT and result.below(node.role):
             below[node.role.value] = below.get(node.role.value, 0) + 1

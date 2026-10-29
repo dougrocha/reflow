@@ -39,7 +39,7 @@ def test_sparse_page_with_outlined_content_gets_ocr_despite_page_number(tmp_path
         pdf.pages[0].Contents = pdf.make_stream(pdf.pages[0].Contents.read_bytes()
                                               + ops.encode())
         pdf.save(path)
-    assert needs_ocr(ingest(path), path) == [1]
+    assert sorted(needs_ocr(ingest(path), path).pages) == [1]
 
 
 def test_decorative_rule_with_page_number_does_not_request_ocr(tmp_path):
@@ -48,7 +48,7 @@ def test_decorative_rule_with_page_number_does_not_request_ocr(tmp_path):
         pdf.pages[0].Contents = pdf.make_stream(pdf.pages[0].Contents.read_bytes()
                                               + b" 50 680 m 550 680 l S")
         pdf.save(path)
-    assert needs_ocr(ingest(path), path) == []
+    assert needs_ocr(ingest(path), path).pages == {}
 
 
 def test_internal_table_row_labels_do_not_hide_an_empty_transcript(tmp_path):

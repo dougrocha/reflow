@@ -78,6 +78,18 @@ def test_page_facts_lower_every_node_on_the_page():
     assert CODES["order-disagreement"].label in score(on_page.facts, pages[0].facts).reasons
 
 
+def test_a_page_fact_with_regions_lowers_only_the_nodes_in_them():
+    # Redo OCR read only the page's textless bands: its own visible title is not OCR text.
+    band = Fact("ocr-page", Source.OCR, data={"reason": "textless-band", "mode": "redo",
+                                              "region_boxes": [0, 160, 612, 1008]})
+    title = Node(Role.H1, page=1, bbox=(170, 70, 440, 130), confidence=0.6)
+    body = Node(Role.P, page=1, bbox=(80, 200, 540, 260), confidence=0.6)
+    unplaced = Node(Role.P, page=1, confidence=0.6)
+    apply(doc_of(title, body, unplaced, pages=[PageInfo(1, 612, 1008, facts=[band])]))
+    assert title.confidence == pytest.approx(0.6)
+    assert body.confidence == pytest.approx(0.35) and unplaced.confidence == pytest.approx(0.35)
+
+
 def test_apply_counts_nodes_below_their_threshold_by_role():
     weak = Node(Role.TABLE, page=1, confidence=0.5)
     fine = Node(Role.TABLE, page=1, confidence=0.9)

@@ -3,7 +3,8 @@
 An item is produced for:
   * every node whose ledger holds a fact with a severity (CODES[code].severity);
   * every node whose score is below its role's threshold (confidence.Score.below);
-  * every page fact with a severity (role "page", id "page:N", bbox None);
+  * every page with a fact that has a severity (role "page", id "page:N"): one item, labelled
+    by its worst fact, whose targets are the boxes of all of them;
   * every document fact with a severity (role "doc", the root's id).
 
 The item shape is review.json's, kept compatible with web/src/lib/review.ts, plus `label`
@@ -12,8 +13,14 @@ and `reasons` so the web no longer maps codes to labels itself:
     {"id", "severity", "role", "page", "confidence", "source",
      "needs": <error code or None>, "warn": <warning code or None>,   # compatibility
      "label": CODES[code].label, "reasons": [labels...], "text", "bbox", "pageSize",
+     "targets": [{"code", "box"}...],                                  # targets_of
+     "boxes": [[x0, top, x1, bottom]...],                              # page items only
      "alt", "description",                                             # figures only
      "suggestions": [{"was", "now", "rule", "bbox"}]}                  # OCR suggestions only
+
+A target is a place a reviewer must look, tagged with the code of the fact that found it. A
+page item's bbox is the union of its targets (None without any) and `boxes` lists the same
+boxes for readers that do not know codes; a node item's bbox stays the node's own box.
 
 `needs`/`warn` stay for one phase so the existing web and tests keep working; the web
 switches to `label` in U31 and the two fields go in the phase after.
@@ -21,6 +28,7 @@ switches to `label` in U31 and the two fields go in the phase after.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
 from reflow.analyze import confidence
@@ -29,6 +37,7 @@ from reflow.model import Document, Fact, Node, Role
 from reflow.render.language import resolve_language
 
 ReviewItem = dict[str, Any]
+ReviewTarget = dict[str, Any]   # {"code": str, "box": [x0, top, x1, bottom]}, page points
 
 # The old short names of the error codes, kept in `needs` for one phase.
 NEEDS_NAMES = {"alt-missing": "alt", "label-missing": "label", "ocr-missing": "ocr",
@@ -47,6 +56,31 @@ def _worst(facts: list[Fact]) -> Fact | None:
             if _severity(fact) == wanted:
                 return fact
     return None
+
+
+def targets_of(facts: Iterable[Fact]) -> list[ReviewTarget]:
+    """The places the facts point at, in fact order then box order: each box of a fact's
+    data["region_boxes"] (stored flat, four numbers per box) and its data["box"], tagged with
+    the fact's code. A box list whose length is not a multiple of four is a corrupt ledger."""
+    out: list[ReviewTarget] = []
+    for fact in facts:
+        flat = list(fact.data.get("region_boxes") or [])
+        if (box := fact.data.get("box")) is not None:
+            if len(box) != 4:
+                raise ValueError(f"{fact.code}: data['box'] must hold four numbers, not {box!r}")
+            flat += list(box)
+        if len(flat) % 4:
+            raise ValueError(f"{fact.code}: data['region_boxes'] must hold four numbers per box")
+        out += [{"code": fact.code, "box": flat[i:i + 4]} for i in range(0, len(flat), 4)]
+    return out
+
+
+def _union(targets: list[ReviewTarget]) -> list[float] | None:
+    if not targets:
+        return None
+    boxes = [t["box"] for t in targets]
+    return [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes),
+            max(b[3] for b in boxes)]
 
 
 def _compat(facts: list[Fact]) -> tuple[str | None, str | None]:
@@ -89,14 +123,15 @@ def items(doc: Document) -> list[ReviewItem]:
         out.append({"id": doc.root.id, "severity": CODES[choice.issue].severity,
                     "role": "doc", "page": None, "confidence": 1.0, "source": "heuristic",
                     "needs": None, "warn": choice.issue, "label": CODES[choice.issue].label,
-                    "reasons": [], "text": text, "bbox": None, "pageSize": None})
+                    "reasons": [], "text": text, "bbox": None, "pageSize": None,
+                    "targets": []})
 
     paged: list[tuple[int, int, ReviewItem]] = []   # (page, 0 page item / 1 node, item)
     for page in doc.pages:
         severe = [f for f in page.facts if _severity(f)]
         if severe:
             item = _fact_item(f"page:{page.number}", "page", page.number,
-                              sizes[page.number], _worst(severe))
+                              sizes[page.number], _worst(severe), severe)
             item["needs"], item["warn"] = _compat(severe)
             item["reasons"] = [CODES[f.code].label for f in severe]
             paged.append((page.number, 0, item))
@@ -110,7 +145,7 @@ def items(doc: Document) -> list[ReviewItem]:
             current = node.page
         if not any(f.code == "prior" for f in node.facts):
             raise RuntimeError(f"node {node.id} has no prior fact: run confidence.apply first")
-        result = score(node.facts, page_facts.get(node.page, ()))
+        result = score(node.facts, confidence.page_facts_of(node, page_facts.get(node.page, ())))
         worst = _worst(node.facts)
         if worst is None and not result.below(node.role):
             continue
@@ -143,21 +178,25 @@ def _collapse(items: list[ReviewItem]) -> list[ReviewItem]:
             "confidence": min(item["confidence"] for item in members),
             "text": f"{len(members)} blocks on this page. {first['text']}",
             "group": {"nodeIds": [item["id"] for item in members]},
+            "targets": [t for item in members for t in item["targets"]],
         }
         omitted.update(id(item) for item in members[1:])
     return [replacements.get(id(item), item) for item in items if id(item) not in omitted]
 
 
 def _fact_item(item_id: str, role: str, page: int | None, size: list[float] | None,
-               fact: Fact | None) -> ReviewItem:
-    """An item for a document or page fact."""
+               fact: Fact | None, facts: list[Fact] | None = None) -> ReviewItem:
+    """An item for a document fact, or for a page whose worst fact is `fact`: its targets are
+    those of `facts` (all of the page's severe facts), or of `fact` alone."""
     assert fact is not None
     spec = CODES[fact.code]
     needs, warn = _compat([fact])
+    targets = targets_of(facts if facts is not None else [fact])
     return {"id": item_id, "severity": spec.severity, "role": role, "page": page,
             "confidence": 1.0, "source": fact.source.value, "needs": needs, "warn": warn,
             "label": spec.label, "reasons": [], "text": fact.detail or spec.label,
-            "bbox": None, "pageSize": size}
+            "bbox": _union(targets), "pageSize": size, "targets": targets,
+            "boxes": [t["box"] for t in targets]}
 
 
 def item_for(node: Node, page_size: list[float] | None, worst: Fact | None,
@@ -177,7 +216,8 @@ def item_for(node: Node, page_size: list[float] | None, worst: Fact | None,
         "confidence": node.confidence, "source": node.source.value, "needs": needs,
         "warn": warn, "label": label, "reasons": reasons, "text": (node.text or "")[:200],
         # Where to draw it: [x0, top, x1, bottom] in points, and the page size.
-        "bbox": list(node.bbox) if node.bbox else None, "pageSize": page_size}
+        "bbox": list(node.bbox) if node.bbox else None, "pageSize": page_size,
+        "targets": targets_of(node.facts)}
     if node.role == Role.FIGURE:
         item["alt"] = node.attrs.get("alt")
         item["description"] = node.attrs.get("description")

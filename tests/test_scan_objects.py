@@ -53,6 +53,37 @@ def test_text_image_emits_reviewable_text_and_keeps_only_pictures(tmp_path, pict
     assert all(i["confidence"] <= 0.35 for i in items if i["source"] == "ocr")
 
 
+def test_a_visible_title_beside_an_invisible_ocr_layer_is_the_file_s_own_text(tmp_path):
+    # Redo OCR keeps a scan's visible title and reads its body into an invisible layer: the page
+    # image is then an image of text, but only the invisible lines were read from it.
+    body = ["This is the first paragraph of the annual report to the district.",
+            "The accounts show the income and expenses for the fiscal year.",
+            "The board approved the budget after reviewing these figures."]
+    path = make_text_pdf(tmp_path / "scan.pdf", [
+        [(150, 60, 20, "CONFERENCE COMMITTEE REPORT")]
+        + [(72, 200 + i * 18, 10, text) for i, text in enumerate(body)]])
+    with pikepdf.open(path, allow_overwriting_input=True) as pdf:
+        page = pdf.pages[0]
+        raster = pdf.make_stream(Image.new("L", (612, 792), 255).tobytes())
+        raster.update(Dictionary(Type=Name.XObject, Subtype=Name.Image, Width=612, Height=792,
+                                 ColorSpace=Name.DeviceGray, BitsPerComponent=8))
+        page.Resources.XObject = Dictionary(Im0=raster)
+        ops = page.Contents.read_bytes().split(b"\n")
+        page.Contents = pdf.make_stream(b"q 612 0 0 792 0 0 cm /Im0 Do Q\n" + ops[0] + b"\n"
+                                        + b"\n".join(op.replace(b"BT ", b"BT 3 Tr ")
+                                                     for op in ops[1:]))
+        pdf.save(path)
+
+    nodes = [n for top in analyze(list(extract_pages(path))) for n in top.walk()
+             if n.text and n.role != Role.ARTIFACT]
+    title, *read = nodes
+    assert title.text == "CONFERENCE COMMITTEE REPORT"
+    assert title.source == Source.HEURISTIC and title.confidence > 0.5
+    assert "ocr-image-text" not in [f.code for f in title.facts]
+    assert " ".join(n.text for n in read) == " ".join(body)
+    assert all(n.source == Source.OCR and n.confidence <= 0.35 for n in read)
+
+
 PHOTO = (80.0, 300.0, 250.0, 450.0)
 
 

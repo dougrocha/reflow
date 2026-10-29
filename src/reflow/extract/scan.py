@@ -99,6 +99,9 @@ REGION_INSIDE = 0.5      # a region belongs to an object when this share of it l
 SNAP_IOU = 0.8           # a region this close to a plain photo object takes the object's box
 SAME_IOU = 0.5           # two results this close are one figure ...
 SAME_INSIDE = 0.8        # ... as is one lying this much inside the other
+# A text object whose line boxes cover this share of it is a band of type (a title's white words
+# on flat colour), not a smooth photo under a title: its ink beyond the lines is the band's ground.
+TITLE_BAND_COVER = 0.5
 
 
 @dataclass(frozen=True)
@@ -121,6 +124,7 @@ class ScannedObject:
     text_image: bool = False          # passes the text-image test (_text_heavy): an image of
                                       # text, whose words are read from it, not a photo with a
                                       # line laid over it
+    text_cover: float = 0.0           # share of its pixels under the padded line and rule masks
 
 
 @dataclass(frozen=True)
@@ -154,9 +158,11 @@ class PageScan:
                          if geometry.share(r.bbox, obj.bbox) >= REGION_INSIDE]
                 out += found
                 # A smooth photo under a live title, which the texture test can miss. Never on a
-                # noisy page: grain alone puts most text objects over the bound.
+                # noisy page: grain alone puts most text objects over the bound. Never on a band
+                # of type that its lines cover (TITLE_BAND_COVER).
                 if (not found and self.status == "scanned" and obj.kind == "text"
-                        and size < PAGE_SIZED * page_area and obj.residual_share >= EMPTY_INK):
+                        and size < PAGE_SIZED * page_area and obj.residual_share >= EMPTY_INK
+                        and obj.text_cover < TITLE_BAND_COVER):
                     out.append(obj.bbox)
             elif obj.kind == "plain" and obj.bbox in plain:
                 out.append(obj.bbox)
@@ -197,7 +203,7 @@ def scan_image(image: Image.Image, lines: Sequence[Line], words: object | None,
     grey = _on_white(rgb.convert("L"))
     mask = _mask(grey.size, lines, rulings)
     ink = _residual_ink(grey, mask)
-    objects = _classify_objects(ink, lines, images)
+    objects = _classify_objects(ink, mask, lines, images)
     grid, share = _texture(grey, mask)
     if share > NOISY_SHARE:
         return PageScan("noisy", objects)
@@ -314,7 +320,7 @@ def _text_heavy(box: BBox, lines: Sequence[Line]) -> bool:
             and sum(len(line.text.split()) >= TEXT_WORDS for line in inside) >= TEXT_LINES)
 
 
-def _classify_objects(ink: Image.Image, lines: Sequence[Line],
+def _classify_objects(ink: Image.Image, mask: Image.Image, lines: Sequence[Line],
                       images: Sequence[BBox]) -> tuple[ScannedObject, ...]:
     """Each image object: text (it holds a line's centre, or is a text image), empty (no line
     and almost no ink left after the masks) or plain (a photo, a logo)."""
@@ -323,6 +329,7 @@ def _classify_objects(ink: Image.Image, lines: Sequence[Line],
         crop = _pixels(box, ink.size)
         pixels = (crop[2] - crop[0]) * (crop[3] - crop[1])
         residual = _unruled(ink.crop(crop)) / pixels if pixels else 0.0
+        cover = mask.crop(crop).histogram()[255] / pixels if pixels else 0.0
         held = tuple(i for i, line in enumerate(lines) if holds(box, line))
         heavy = _text_heavy(box, lines)
         if held or heavy:
@@ -331,7 +338,7 @@ def _classify_objects(ink: Image.Image, lines: Sequence[Line],
             kind = "empty"
         else:
             kind = "plain"
-        objects.append(ScannedObject(box, kind, held, round(residual, 6), heavy))
+        objects.append(ScannedObject(box, kind, held, round(residual, 6), heavy, round(cover, 6)))
     return tuple(objects)
 
 
