@@ -81,3 +81,75 @@ def test_visible_ocr_on_a_page_sized_scan_is_checked():
 def test_a_small_image_does_not_make_born_digital_text_ocr():
     assert classify("LaTeX and OpenType", ocr=False,
                     images=[(0, 0, 100, 100)]).role == Role.H2
+
+
+# Graded OCR (#83): the words of each line carry Tesseract's grade.
+
+from reflow.extract.ocrwords import GradedWord  # noqa: E402
+from reflow.ingest.ocr_trust import Grade  # noqa: E402
+from reflow.analyze.text_quality import fragment_reason, ocr_gate, ocr_text_reason  # noqa: E402
+
+
+def graded(text, *grades):
+    """`text`'s words graded, in order (READ where `grades` runs out)."""
+    words = text.split()
+    marks = list(grades) + [Grade.READ] * (len(words) - len(grades))
+    return tuple(GradedWord((72 + 40 * i, 100, 100 + 40 * i, 116), w, w, 90 if g is Grade.READ
+                            else 60, g, None, 1.0) for i, (w, g) in enumerate(zip(words, marks)))
+
+
+def classify_graded(text, *grades, size=16, ocr_lines=True):
+    lines = [line(100, text, size=size)]
+    lines[0].grades = graded(text, *grades)
+    for i in range(8):
+        body = line(150 + i * 14, "The body text explains the requirements of this document.")
+        body.grades = graded(body.text)
+        lines.append(body)
+    nodes = analyze([PageContent(1, 612, 792, lines, [])])
+    return next(n for parent in nodes for n in parent.walk()
+                if n.bbox and n.bbox[1] == 100 and n.text)
+
+
+@pytest.mark.parametrize("size", [16, 40])
+def test_a_graded_line_with_a_doubtful_word_is_no_heading_whatever_its_size(size):
+    node = classify_graded("Annual King Report", Grade.READ, Grade.DOUBT, size=size)
+    assert node.role == Role.P
+    assert "OCR is unsure of the word ‘King’" in " ".join(node.attrs["why"])
+    assert node.confidence > 0.4      # a doubtful word is not noise: the block keeps its weight
+
+
+def test_a_graded_line_without_doubt_may_be_a_heading():
+    assert classify_graded("NATIONAL ADVISORY COMMITTEE").role == Role.H2
+    # Its words were read confidently: the lexical gate is for ungraded text only.
+    assert classify_graded("3Ww. Report").role == Role.H2
+
+
+def test_a_doubtful_word_keeps_a_contents_entry_out():
+    node = classify_graded("Annual Report .......... 12", Grade.DOUBT, size=10)
+    assert node.attrs.get("contents") is None
+
+
+@pytest.mark.parametrize("text", ["s S", "b LR SR S", "A el el e", "I P e e S"])
+def test_ungraded_fragments_fail_the_lexical_gate(text):
+    assert fragment_reason(text) == "fragmentary OCR text"
+    assert ocr_text_reason(text) is not None
+    assert classify(text).role == Role.P
+
+
+@pytest.mark.parametrize("text", ["Part A", "IV. B", "U.S. EPA", "Annual Report"])
+def test_short_printed_tokens_are_not_fragments(text):
+    assert fragment_reason(text) is None
+
+
+def test_the_gate_reads_each_line_by_its_grading():
+    graded_line = line(100, "el B o", size=40)
+    graded_line.grades = graded("el B o")
+    assert ocr_gate([graded_line]) is None                 # READ words, whatever they spell
+    ungraded = line(100, "el B o", size=40)
+    assert ocr_gate([ungraded]) == "fragmentary OCR text"
+    # "King" passes every lexical rule: only its grade can refuse it.
+    assert ocr_gate([line(100, "el King", size=40)]) is None
+    doubted = line(100, "el King", size=40)
+    doubted.grades = graded("el King", Grade.READ, Grade.DOUBT)
+    assert ocr_gate([doubted]) == "OCR is unsure of the word ‘King’"
+    assert ocr_gate([line(100, "s S", ocr=False)]) is None  # born-digital
