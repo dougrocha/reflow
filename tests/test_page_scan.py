@@ -370,3 +370,22 @@ def test_a_ledger_of_script_under_printed_lines_is_pen_not_a_map():
         draw.line((104, 340 + 40 * i, 400, 340 + 40 * i), fill=0, width=1)
     result = scan_image(image, rows, PageWords("graded", (*printed, *script), 12.0), [PAGE], [])
     assert [r.kind for r in result.regions] == ["pen"]
+
+
+def test_a_scanned_table_grid_is_not_pen():
+    # naca p2: the rules of a table drawn in the page image, not as vector rulings.
+    image = page()
+    draw = ImageDraw.Draw(image)
+    for y in (200, 230, 260, 290):
+        draw.line((100, y, 300, y), fill=0, width=1)
+    for x in (100, 170, 240, 300):
+        draw.line((x, 200, x, 290), fill=0, width=1)
+    assert scan_image(image, [], None, [PAGE], []).pen == ()
+
+
+def test_a_typed_line_with_leaders_masks_its_ink():
+    leader = line((134, 231, 300, 241), "Length ______________", ocr=True)
+    image = page()
+    typeset(image, [leader])
+    scrawl(image, leader.bbox)
+    assert scan_image(image, [leader], None, [PAGE], []).regions == ()
