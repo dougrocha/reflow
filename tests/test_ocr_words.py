@@ -177,7 +177,7 @@ def test_the_pass_is_idempotent():
 def test_an_address_set_line_by_line_marks_the_zip_and_keeps_its_breaks():
     node = address(["750 W. Hampden Ave.", "Englewood, CO 8011O"])
     flag(doc_of(node), None)
-    html = re.sub(r' data-node="[^"]*"', "", str(render.NodeRenderer({}, {}).render(node)))
+    html = re.sub(r' data-(?:node|source)="[^"]*"', "", str(render.NodeRenderer({}, {}).render(node)))
     assert html.startswith(
         '<p>750 W. Hampden Ave.<br>Englewood, CO <span class="ocr-doubt" data-alt="80110" '
         'title="OCR is unsure of this word. The document suggests: 80110">8011O</span>')

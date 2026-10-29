@@ -15,6 +15,8 @@ const BLOCK = new Set([
 
 /** Text nodes the viewer adds itself ("Show on page" buttons) are not part of the document's text. */
 const SKIP_LIVE = "[data-show-source], script, style";
+/** Nor is text reflow wrote itself (the page's OCR note), in the chunk HTML and on screen alike. */
+const SKIP_ALWAYS = "[data-generated]";
 
 export type PageTextMap = { text: string; parts: { node: Text; start: number }[] };
 
@@ -29,7 +31,7 @@ export function collectText(root: Node, live: boolean): PageTextMap {
   for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
     const parent = node.parentElement;
     if (!parent) continue;
-    if (live && parent.closest(SKIP_LIVE)) continue;
+    if (parent.closest(SKIP_ALWAYS) || (live && parent.closest(SKIP_LIVE))) continue;
     if (parent !== lastParent) {
       let block: Element | null = parent;
       while (block && !BLOCK.has(block.tagName)) block = block.parentElement;

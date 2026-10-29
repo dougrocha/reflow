@@ -24,6 +24,8 @@ export type Passage = {
   readonly trail: string;
   /** Lead-in sentence or table caption, "" if none. Indexed and shown; never quotable. */
   readonly lead: string;
+  /** [start, end) UTF-16 ranges of `text` that OCR is unsure of (the file's "u"), if any. */
+  readonly doubt?: readonly (readonly [number, number])[];
 };
 
 export type Hit = { passage: Passage; score: number };
@@ -39,7 +41,7 @@ export type Corpus = {
   retrieve(question: string, k?: number): Hit[];
   /** The client-facing highlight for a passage and a quote already located in it: region from the
    *  passage bbox and its page size in the header, section from the trail. */
-  evidence(passage: Passage, quote: string): Evidence;
+  evidence(passage: Passage, quote: string, at?: number): Evidence;
 };
 
 /** File access for the loader, injectable for tests. `stat` resolves null when the file is missing. */
@@ -154,12 +156,14 @@ function parsePassage(line: string, no: number, order: number, pageCount: number
     return fail(no, "not JSON");
   }
   if (!r || typeof r !== "object") return fail(no, "not an object");
-  const { id, n, b, k, t, h, c } = r;
+  const { id, n, b, k, t, h, c, u } = r;
   if (typeof id !== "string" || !id) return fail(no, "bad id");
   if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > pageCount) return fail(no, "bad page");
   if (!Array.isArray(b) || b.length !== 4 || !b.every(isNum)) return fail(no, "bad bbox");
   if (typeof k !== "string" || !KINDS.has(k)) return fail(no, "bad kind");
   if (typeof t !== "string") return fail(no, "bad text");
+  const doubt = u === undefined ? undefined : doubtRanges(u, t);
+  if (doubt === null) return fail(no, "bad doubt ranges");
   return {
     id,
     node: id.split("#")[0],
@@ -170,7 +174,24 @@ function parsePassage(line: string, no: number, order: number, pageCount: number
     text: t,
     trail: typeof h === "string" ? h : "",
     lead: typeof c === "string" ? c : "",
+    ...(doubt?.length ? { doubt } : {}),
   };
+}
+
+/** The file's "u": [start, end) ranges in code points (Python's offsets), as UTF-16 ranges of
+ *  `text`; null when one is not a pair of integers inside the text in order. */
+function doubtRanges(u: unknown, text: string): [number, number][] | null {
+  if (!Array.isArray(u)) return null;
+  const units: number[] = [0]; // code point index -> UTF-16 offset
+  for (const ch of text) units.push(units[units.length - 1] + ch.length);
+  const out: [number, number][] = [];
+  for (const r of u) {
+    if (!Array.isArray(r) || r.length !== 2 || !r.every((v) => Number.isInteger(v))) return null;
+    const [a, z] = r as number[];
+    if (a < 0 || z <= a || z >= units.length) return null;
+    out.push([units[a], units[z]]);
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -265,14 +286,20 @@ export function parseCorpus(slug: string, jsonl: string): Corpus {
     }
   }
 
-  function evidence(passage: Passage, quote: string): Evidence {
+  function evidence(passage: Passage, quote: string, at = passage.text.indexOf(quote)): Evidence {
     const size = pages[passage.page - 1];
+    const shown = clipQuote(quote);
+    // The passage's doubtful words that the quote shows, as ranges of the quote.
+    const doubt = at < 0 ? [] : (passage.doubt ?? [])
+      .map(([a, z]): [number, number] => [Math.max(a - at, 0), Math.min(z - at, shown.length)])
+      .filter(([a, z]) => a < z);
     return {
       page: passage.page,
       node: passage.node,
-      quote: clipQuote(quote),
+      quote: shown,
       section: passage.trail,
       region: { bbox: [...passage.bbox], width: size[0], height: size[1] },
+      ...(doubt.length ? { doubt } : {}),
     };
   }
 

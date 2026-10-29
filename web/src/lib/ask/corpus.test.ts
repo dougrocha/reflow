@@ -484,3 +484,25 @@ describe("synthetic 60k-passage corpus", () => {
     expect(worst).toBeLessThan(50);
   });
 });
+
+describe("doubtful words (u)", () => {
+  const header = '{"schema":1,"v":"x","pages":[[10,10]]}';
+  const line = (o: object) => JSON.stringify({ id: "p0", n: 1, b: [0, 0, 1, 1], k: "p", t: "Dear 😀 Sxra, the fee", h: "", c: "", ...o });
+  test("a passage with u parses, its code point ranges as UTF-16 ranges of the text", () => {
+    const c = parseCorpus("d", [header, line({ u: [[7, 11]] })].join("\n"));
+    const passage = c.retrieve("fee", 1)[0].passage;
+    expect(passage.doubt).toEqual([[8, 12]]);
+    expect(passage.text.slice(8, 12)).toBe("Sxra");
+    expect(c.evidence(passage, "Sxra, the fee", 8).doubt).toEqual([[0, 4]]);
+    expect(c.evidence(passage, "the fee", 14).doubt).toBeUndefined();
+  });
+  test("a passage without u still parses, with no doubt", () => {
+    const c = parseCorpus("d", [header, line({})].join("\n"));
+    expect(c.retrieve("fee", 1)[0].passage.doubt).toBeUndefined();
+  });
+  test("a bad range is a malformed line", () => {
+    for (const u of [[[3, 2]], [[0, 99]], "x", [[1]]]) {
+      expect(() => parseCorpus("d", [header, line({ u })].join("\n"))).toThrow();
+    }
+  });
+});
