@@ -315,7 +315,7 @@ def test_a_box_list_that_is_not_four_numbers_each_is_a_corrupt_ledger():
 
 def _unread(page, box, code):
     fig = Node(Role.FIGURE, page=page, bbox=box, attrs={"unread": True, "alt": "a note"})
-    fig.fact(code, Source.HEURISTIC, "")
+    fig.fact(code, Source.HEURISTIC, "", box=list(box))
     return fig
 
 
@@ -331,5 +331,7 @@ def test_unread_figures_give_one_error_per_page_and_code_with_every_crop():
     grouped = items[0]
     assert grouped["id"] == a.id and grouped["bbox"] == list(a.bbox)
     assert grouped["group"] == {"nodeIds": [a.id, b.id], "boxes": [list(a.bbox), list(b.bbox)]}
+    assert grouped["targets"] == [{"code": "unread-text", "box": list(a.bbox)},
+                                  {"code": "unread-text", "box": list(b.bbox)}]
     assert "group" not in items[1] and "group" not in items[2]
 

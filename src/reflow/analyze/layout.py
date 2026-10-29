@@ -710,7 +710,8 @@ def _figure_node(fig: FigureCandidate, page: int) -> Node:
     node = Node(Role.FIGURE, page=page, bbox=fig.bbox, confidence=CONF_FIGURE_NO_ALT,
                 attrs={"unread": True, "kind": kind, "alt": alt, "handwritten": pen,
                        "ocr_guess": fig.unread.ocr_guess, "why": why})
-    node.fact(code, Source.HEURISTIC, f"{alt} Check the original page.")
+    # The box makes the crop a review target, so a page's grouped item draws every crop.
+    node.fact(code, Source.HEURISTIC, f"{alt} Check the original page.", box=list(fig.bbox))
     return node
 
 
