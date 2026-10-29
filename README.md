@@ -72,7 +72,7 @@ The output directory holds the site and the data of the conversion:
 | `--device` | `auto` | Device for docling and the local models: `auto`, `cuda`, `mps`, or `cpu`. `auto` picks cuda, then mps, else cpu. Naming a GPU that is not available is an error |
 | `--alt-text` | `none` | `none` lists the figures without alt text in `review.json`. `local` also drafts suggestions with an on-device model. `local` needs the docling extra, and a GPU makes it much faster |
 | `--assist` | `none` | `local` drafts missing alt text, and transcribes hard scans and handwriting after OCR, with an on-device model. It needs torch, transformers, and a CUDA GPU |
-| `--ocr` | `auto` | `auto` runs OCRmyPDF on image-only pages when OCRmyPDF is installed, and flags the pages when it is not. `none` never runs OCRmyPDF. `ocrmypdf` requires it |
+| `--ocr` | `auto` | `auto` runs OCRmyPDF when it is installed, and flags the pages when it is not. It reads image-only pages, pages of unreadable text, and the textless parts of a page image in an untagged document. It redoes the text layer and keeps the page's images and visible text, except on pages of outlined or unreadable visible text, which it rasterizes. A page with a readable invisible layer keeps it. `none` never runs OCRmyPDF. `ocrmypdf` requires it |
 | `--allow-restricted` | off | Convert a PDF whose owner forbids text extraction, and flag it. Without this option, reflow refuses such a PDF |
 | `--scan-fields` | off | Find the form fields of a scanned form that has none. Rules read the page image and keep the places that they are sure of. No model runs |
 | `-j, --jobs N` | CPU count minus 2, at least 1 | Worker processes. `1` runs everything in one process. The output is the same either way |
