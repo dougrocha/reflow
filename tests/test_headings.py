@@ -715,3 +715,68 @@ def test_a_demoted_label_never_goes_below_h6():
     assert _outline([(2, 1, "Part", False), (3, 1, "Chapter", False), (4, 1, "Topic", False),
                      (5, 1, "Item", False), (6, 1, "3. DEEP", False),
                      (6, 1, "DEEP LABEL", True)]) == [2, 3, 4, 5, 6, 6]
+
+
+# A scan's body line read at a larger size (da-legislation p15: a 21.6 pt box among 11 pt lines,
+# too tall for rhythm.snap_ocr_sizes). Body text 10 pt, x 72 to 540; the candidate is 13.8 pt.
+LONG_LINE = "The party filing the motion is entitled to recover costs and fees"
+
+
+def _page(candidate, *, ocr=True):
+    def body(top, text):
+        return Block([Line(page=15, bbox=(72.0, top, 540.0, top + 10), text=text, size=10.0,
+                           bold=False, italic=False, font="GlyphLessFont", ocr=ocr)])
+    return [body(80, "Section 4. Section 30.020, Civil Practice and Remedies Code, is amended"),
+            body(120, "Under the rules of the court the clerk keeps the record of each motion."),
+            candidate,
+            body(200, "Section 5. The changes in law made by this Act apply to an action filed.")]
+
+
+def _candidate(text, *, ocr=True, size=13.8, bold=False, x1=538.0, top=150.0, lines=1):
+    return Block([Line(page=15, bbox=(72.0, top + i * 1.5 * size, x1, top + i * 1.5 * size + size),
+                       text=text, size=size, bold=bold, italic=False, font="GlyphLessFont",
+                       ocr=ocr) for i in range(lines)])
+
+
+def test_a_long_ocr_line_that_fills_its_column_is_not_a_heading():
+    cand = _candidate(LONG_LINE)
+    blocks = _page(cand)
+
+    style, why = heading_decision(cand, 10.0, blocks)
+    assert style is None
+    assert why == "OCR body text: eight or more words that run to the column's edge"
+
+
+def test_the_same_line_from_the_text_layer_is_still_a_heading():
+    cand = _candidate(LONG_LINE, ocr=False)
+
+    assert heading(_page(cand, ocr=False), 2) == (13.8, False)
+
+
+def test_a_born_digital_bold_title_of_ten_words_at_the_edge_stays_a_heading():
+    cand = _candidate("Annual Report of the Board of Directors to the Members", ocr=False,
+                      bold=True)
+
+    assert heading(_page(cand, ocr=False), 2) == (13.8, True)
+
+
+def test_an_ocr_display_title_stays_a_heading():
+    # Bold, two lines, twice the body size: the display-title exemption overrides the veto.
+    cand = _candidate("Conference Committee Report on the House Bill and Senate", size=20.0,
+                      bold=True, lines=2)
+
+    assert heading(_page(cand), 2) == (20.0, True)
+
+
+def test_a_short_ocr_heading_short_of_the_edge_stays_a_heading():
+    cand = _candidate("Conference Committee Report", x1=300.0)
+
+    assert heading(_page(cand), 2) == (13.8, False)
+
+
+def test_a_long_ocr_title_in_capitals_stays_a_heading():
+    # naca p1: "EFFECT OF CENTRIFUGAL FORCE ON THE ELASTIC" / "CURVE OF A VIBRATING CANTILEVER
+    # BEAM", centred, reaches the column's edge within four of its sizes.
+    cand = _candidate("EFFECT OF CENTRIFUGAL FORCE ON THE ELASTIC CURVE OF A VIBRATING BEAM")
+
+    assert heading(_page(cand), 2) == (13.8, False)

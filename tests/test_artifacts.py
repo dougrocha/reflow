@@ -343,3 +343,48 @@ def test_a_bold_form_title_on_every_page_keeps_its_first_appearance():
     pages = document(12, build)
     assert reason_of(pages, "Practitioner Data Form") == [None] + [
         "running header or footer, repeats on 12 pages"] * 11
+
+
+# da-legislation pp4-12: a legal-size scan whose text area starts a quarter of the way down,
+# and whose registration moves the running head by up to 3.5 pt from page to page.
+SCAN_HEAD_TOPS = [257.2, 260.7, 258.0, 260.7, 257.2]
+
+
+def scan_page(n, *, ocr=True, title_top=None):
+    """A double-spaced legal-size page: "H.B. No. 40" heads its text, body lines follow at a
+    23 pt pitch, "89R34727 AMF-D" ends it."""
+    def at(top, text, width=432.0):
+        return Line(page=n, bbox=(108.0, top, 108.0 + width, top + 11.4), text=text, size=11.0,
+                    bold=False, italic=False, font="GlyphLessFont", ocr=ocr)
+    head = SCAN_HEAD_TOPS[(n - 1) % len(SCAN_HEAD_TOPS)]
+    lines = [at(head, "H.B. No. 40", width=60.0)]
+    lines += [at(350.0 + 23.0 * i, "court, each party or the party's attorney shall include")
+              for i in range(24)]
+    if title_top is not None:
+        lines.append(at(title_top, "SECTION 6. Civil Practice and Remedies Code", width=250.0))
+    lines.append(at(933.0 - (head - 257.2), "89R34727 AMF-D", width=90.0))
+    return PageContent(number=n, width=612.0, height=1008.0, lines=lines, images=[])
+
+
+def test_a_scans_running_head_a_quarter_down_the_page_is_dropped():
+    pages = [scan_page(n) for n in range(1, 6)]
+    reasons = artifact_reasons(pages, body=11.0)
+    for text in ("H.B. No. 40", "89R34727 AMF-D"):
+        assert [reasons.get(id(l)) for p in pages for l in p.lines if l.text == text] == [
+            "running header or footer, repeats on 5 pages"] * 5
+
+
+def test_the_same_running_head_on_text_layer_pages_stays_text():
+    pages = [scan_page(n, ocr=False) for n in range(1, 6)]
+    reasons = artifact_reasons(pages, body=11.0)
+    assert [reasons.get(id(l)) for p in pages for l in p.lines if l.text == "H.B. No. 40"] == [
+        None] * 5
+
+
+def test_a_scans_section_title_repeating_at_different_heights_stays_text():
+    # The title opens the text on each page (so it is in the scan's margin band), but at a
+    # different height each time: a repeated title, not a running head.
+    pages = [scan_page(n, title_top=270.0 + 10.0 * n) for n in range(1, 6)]
+    reasons = artifact_reasons(pages, body=11.0)
+    title = "SECTION 6. Civil Practice and Remedies Code"
+    assert [reasons.get(id(l)) for p in pages for l in p.lines if l.text == title] == [None] * 5

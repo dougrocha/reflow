@@ -759,3 +759,30 @@ def test_load_specs_rejects_alt_not_without_a_figure_count(tmp_path, monkeypatch
         "doc": "scan", "page": 1, "assertions": [{"alt_not": ["^Figure on page"]},
                                                   {"min_figures": 1}]}))
     assert [a.check for a in load_specs()[0].assertions] == ["alt_not", "min_figures"]
+
+
+def test_max_blocks_counts_the_text_blocks_of_the_page():
+    pg = parse_html('<div class="pg"><p class="pg-label">Page 5</p><h2>Title</h2><p>one</p>'
+                    '<ul><li>two</li><li>three</li></ul></div>')
+    run_check(Assertion("max_blocks", 4), pg, lambda: "")
+    with pytest.raises(CheckFailed, match="4 text blocks, at most 3 expected"):
+        run_check(Assertion("max_blocks", 3), pg, lambda: "")
+
+
+def test_same_item_needs_both_texts_in_one_list_item():
+    pg = parse_html("<ul><li>the last three numbers of the driver's license number; and</li>"
+                    "<li>the social security number</li></ul>"
+                    "<p>split from its item</p>")
+    run_check(Assertion("same_item", [["the last three numbers", "license number; and"]]), pg,
+              lambda: "")
+    with pytest.raises(CheckFailed, match="not in one list item"):
+        run_check(Assertion("same_item", [["the social security", "split from its item"]]), pg,
+                  lambda: "")
+
+
+def test_same_item_does_not_count_a_nested_list():
+    pg = parse_html("<ul><li>(a) A claim against a judge<ol><li>must be made under oath;</li>"
+                    "</ol></li></ul>")
+    with pytest.raises(CheckFailed, match="not in one list item"):
+        run_check(Assertion("same_item", [["A claim against", "made under oath"]]), pg,
+                  lambda: "")

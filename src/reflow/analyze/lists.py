@@ -30,6 +30,7 @@ from reflow.analyze.constants import (
     ROMAN_VALUES,
 )
 from reflow.analyze.context import PageContext
+from reflow.analyze.rhythm import Rhythm, line_gap
 from reflow.extract import Line
 from reflow.model import Node, Role
 
@@ -163,13 +164,14 @@ def _continues_chain(blocks: list[Block], chain: list[int], m: Marker) -> bool:
 
 
 def list_items(blocks: list[Block], counts: Counter[tuple[int, float]],
-                lines: Sequence[Line] = ()) -> list[Block]:
+                lines: Sequence[Line] = (), rhythm: Rhythm | None = None) -> list[Block]:
     """Mark the blocks that are list items, and end each item where its list ends. A marker
     is a list only with list context: it runs with the next or previous block's consecutive
     marker (1. 2. / a. b.), or it is followed by a hanging indent (its wrapped lines sit at
     the item's text x, see text_offset, right of the marker). Bullet glyphs stand alone. Initials
     ("R. M. Hazen") and section numbers need a run of their own. Inside an item, only lines
-    at the item's text x (or a lowercase line carried on directly under it) belong to it."""
+    at the item's text x (or a lowercase line carried on directly under it) belong to it.
+    `rhythm` is the page's leading on a scan (see rhythm.Rhythm)."""
     _resolve_romans(blocks)
     for b in blocks:
         if b.label is not None:
@@ -247,7 +249,7 @@ def list_items(blocks: list[Block], counts: Counter[tuple[int, float]],
         text_x = b.first.x0 + offset if offset is not None else None
         piece = Block([b.lines[0]], why=b.why, marker=b.marker, item=True)
         for line in b.lines[1:]:
-            if piece.item and leaves_item(piece, line, text_x, lines):
+            if piece.item and leaves_item(piece, line, text_x, lines, rhythm):
                 if not piece.text[len(b.marker.text):].strip():
                     piece.item = False  # a marker with no words after it is a paragraph
                 out.append(piece)
@@ -255,7 +257,7 @@ def list_items(blocks: list[Block], counts: Counter[tuple[int, float]],
             else:
                 piece.lines.append(line)
         out.append(piece)
-    out = _join_legal_wraps(out, lines)
+    out = _join_legal_wraps(out, lines, rhythm)
     joined: list[Block] = []
     i = 0
     while i < len(out):
@@ -293,7 +295,8 @@ def _opens_legal_item(b: Block) -> bool:
             and b.text[len(m.text):].lstrip()[:1].isupper())
 
 
-def _join_legal_wraps(blocks: list[Block], lines: Sequence[Line]) -> list[Block]:
+def _join_legal_wraps(blocks: list[Block], lines: Sequence[Line],
+                      rhythm: Rhythm | None = None) -> list[Block]:
     """Join a block that wraps back to the margin under a legal item: "(2) at a place ... of the
     United States," / "States, in any manner ..." is one item, and so is "(1) ... 406 U. S., at"
     / "218. Whether ...". The block must sit left of the label, under a line that ran to the
@@ -304,7 +307,7 @@ def _join_legal_wraps(blocks: list[Block], lines: Sequence[Line]) -> list[Block]
         if prev is not None and prev.item and not b.item and legal(prev.marker) and lines \
                 and not _opens_legal_item(b):
             last, line = prev.lines[-1], b.first
-            gap = line.top - last.bottom
+            gap = line_gap(last, line, rhythm)
             under = (-last.height < gap <= 0.5 * last.size
                      and line.x0 < last.x1 and last.x0 < line.x1)
             if (under and line.x0 < prev.first.x0 and line.bold == last.bold
