@@ -13,6 +13,8 @@ rendered: their scan is `skipped` and the figure finder keeps its object rule.
 from __future__ import annotations
 
 import math
+import re
+import statistics
 from array import array
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -115,6 +117,11 @@ SAME_INSIDE = 0.8        # ... as is one lying this much inside the other
 # on flat colour), not a smooth photo under a title: its ink beyond the lines is the band's ground.
 TITLE_BAND_COVER = 0.5
 
+# Stroke weight (stroke_ratios): a pixel with more than STROKE_INK ink (0 paper, 1 black) is in a
+# stroke; a line with fewer than STROKE_MIN_CHARS non-space characters is not measured.
+STROKE_INK = 0.25
+STROKE_MIN_CHARS = 6
+
 
 @dataclass(frozen=True)
 class InkRegion:
@@ -144,6 +151,9 @@ class PageScan:
     status: ScanStatus = "skipped"    # skipped: image coverage < 20%, nothing was rendered
     objects: tuple[ScannedObject, ...] = ()
     regions: tuple[InkRegion, ...] = ()   # always () when status is "noisy"
+    # Each line's stroke weight over the page median (stroke_ratios), indexed like
+    # PageContent.lines; () when nothing was rendered.
+    strokes: tuple[float | None, ...] = ()
 
     @property
     def pen(self) -> tuple[InkRegion, ...]:
@@ -212,12 +222,13 @@ def scan_image(image: Image.Image, lines: Sequence[Line], words: PageWords | Non
         return PageScan()
     rgb = image.convert("RGB")
     grey = _on_white(rgb.convert("L"))
+    strokes = stroke_ratios(grey, lines, visible_ocr(images, lines, width, height))
     mask = _mask(grey.size, lines, rulings, words)
     ink = _residual_ink(grey, mask)
     objects = _classify_objects(ink, mask, lines, images)
     grid, share = _texture(grey, mask)
     if share > NOISY_SHARE:
-        return PageScan("noisy", objects)
+        return PageScan("noisy", objects, strokes=strokes)
     pictures = _pictures(grid, grey, mask, ink, lines)
     loose = ink.copy()
     for region in pictures:
@@ -240,7 +251,49 @@ def scan_image(image: Image.Image, lines: Sequence[Line], words: PageWords | Non
             and _straight(loose, box) < STRAIGHT_SHARE
             and not any(geometry.share(box, p.bbox) >= REGION_INSIDE for p in pictures)]
     return PageScan("scanned", objects,
-                    tuple(pictures + [InkRegion(box, "rule") for box in rules] + pens))
+                    tuple(pictures + [InkRegion(box, "rule") for box in rules] + pens), strokes)
+
+
+def visible_ocr(images: Sequence[BBox], lines: Sequence[Line], width: float, height: float) -> bool:
+    """Whether the page's text is a visible OCR layer: a page-sized raster (the scan evidence of
+    ingest.classify, whatever the text's render mode) and no invisible line. A page with an
+    invisible layer has its OCR there: its visible text is the file's own (a title the scan was
+    stamped with, kept by redo OCR)."""
+    return any(max(0, min(x1, width) - max(x0, 0)) * max(0, min(y1, height) - max(y0, 0))
+               >= 0.9 * width * height for x0, y0, x1, y1 in images) and not any(l.ocr for l in lines)
+
+
+def stroke_ratios(grey: Image.Image, lines: Sequence[Line],
+                  visible: bool = False) -> tuple[float | None, ...]:
+    """Each OCR line's stroke weight over the median of the page's measured OCR lines, in `lines`
+    order; None for a line that is not measured (born-digital, rotated, under STROKE_MIN_CHARS
+    characters, or no ink in its box). With `visible` (visible_ocr) every line is OCR. A line's stroke is the median weight of the horizontal runs
+    of ink pixels in its box, a run weighing its summed ink: a sub-pixel stroke width, which
+    separates bold from regular type at 1 px/pt where the share of dark pixels does not."""
+    cut = math.floor(255 * (1 - STROKE_INK))   # grey at or below this is ink
+    dark = bytes(1 if v <= cut else 0 for v in range(256))
+    raw: list[float | None] = []
+    for line in lines:
+        weight = None
+        if ((line.ocr or visible) and not line.rotated
+                and sum(not c.isspace() for c in line.text) >= STROKE_MIN_CHARS):
+            x0, top, x1, bottom = _pixels(line.bbox, grey.size)
+            crop = grey.crop((x0, top, x1, bottom))
+            width, data = x1 - x0, crop.tobytes()
+            flags = data.translate(dark)
+            runs = []
+            for y in range(bottom - top):
+                row = slice(y * width, (y + 1) * width)
+                for run in re.finditer(b"\x01+", flags[row]):
+                    a, b = row.start + run.start(), row.start + run.end()
+                    runs.append((b - a) - sum(data[a:b]) / 255)
+            weight = statistics.median(runs) if runs else None
+        raw.append(weight)
+    measured = [w for w in raw if w is not None]
+    if not measured:
+        return tuple(raw)
+    page = statistics.median(measured)
+    return tuple(None if w is None or page <= 0 else w / page for w in raw)
 
 
 def _on_white(grey: Image.Image) -> Image.Image:

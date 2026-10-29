@@ -7,6 +7,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 
 from reflow.analyze import geometry
 from reflow.analyze.blocks import Block, ends_hyphenated, line_fills
@@ -33,6 +34,15 @@ from reflow.model import BBox, Node, Role
 TWIN_GAP = 3.0  # see _has_row_twin
 HEADING_MAX_CHARS = 200
 BOLD_HEADING_MAX_CHARS = 120
+
+# A one-line OCR block whose stroke weight (Line.stroke) is at least this many times the page's
+# median is set in bold (ink_cue). Calibrated on the scanned samples (#93): bold headings read
+# 1.8 to 2.9, and no line of body text reaches 1.8 (the heaviest, 1.75 and 1.65, are a struck
+# line and a paragraph in larger type than the page's small print).
+STROKE_HEADING = 1.8
+INK_MIN_LETTERS = 12
+UNDERLINE_COVER = 0.9  # underlined words span this share of their line (underlined)
+WORD_SPACE = 0.5       # a gap between words up to this share of the line's height is a space
 
 
 # A page is an index when at least this many of its blocks end in page references, and at least
@@ -406,6 +416,66 @@ def ocr_noise(block: Block) -> str | None:
     return ocr_gate(block.lines)
 
 
+@dataclass(frozen=True)
+class InkCue:
+    """Why a scanned line looks like a heading on the page image when its text cannot say."""
+    stroke: float | None    # Line.stroke of the one line
+    underlined: bool        # an underline runs under the whole line
+    why: str
+
+
+def _size_heading(block: Block, body: float) -> bool:
+    return block.size >= body * HEADING_SCALE and len(block.text) <= HEADING_MAX_CHARS
+
+
+def underlined(line: Line) -> bool:
+    """Whether an underline runs under the whole OCR line: it has graded words (Line.grades), at
+    least 2 of those with a letter, each of them underlined (GradedWord.underlined, #86), and
+    together they span UNDERLINE_COVER of the line's width. Words without a letter (a dash, a
+    bracket) are left out, and each word is judged by its own box, never matched by its text. The
+    spaces between the words count as covered (WORD_SPACE), as the underline runs on under them."""
+    words = [w for w in line.grades or () if any(c.isalpha() for c in w.layer_text)]
+    if len(words) < 2 or not all(w.underlined for w in words):
+        return False
+    covered, reach = 0.0, None
+    for x0, x1 in sorted((w.bbox[0], w.bbox[2]) for w in words):
+        if reach is not None and 0 < x0 - reach <= WORD_SPACE * line.height:
+            x0 = reach
+        start, end = max(x0, line.x0 if reach is None else reach), min(x1, line.x1)
+        if end > start:
+            covered, reach = covered + end - start, end
+    return covered >= UNDERLINE_COVER * (line.x1 - line.x0)
+
+
+def ink_cue(block: Block, body: float) -> InkCue | None:
+    """The page-image cue of a one-line, all-OCR block that the size rule does not already make a
+    heading: its stroke weight is at least STROKE_HEADING, or it is underlined. Only blocks of at
+    least INK_MIN_LETTERS letters that do not end in a sentence's punctuation or a colon (a bold
+    lead-in to a list or a value), and whose text ocr_gate trusts. The heading rule tries it after
+    every rule that reads the text (from_ink)."""
+    if len(block.lines) != 1 or not block.first.ocr or _size_heading(block, body):
+        return None
+    text = block.text.strip()
+    if (sum(c.isalpha() for c in text) < INK_MIN_LETTERS or text.endswith((".", ",", ";", ":"))
+            or ocr_gate(block.lines) is not None):
+        return None
+    stroke, under = block.first.stroke, underlined(block.first)
+    heavy = stroke is not None and stroke >= STROKE_HEADING
+    if not heavy and not under:
+        return None
+    seen = [f"strokes {stroke:.2f}× as heavy as the page's text"] if heavy else []
+    seen += ["underlined"] if under else []
+    return InkCue(stroke, under, f"{' and '.join(seen)} on the page image")
+
+
+def from_ink(block: Block, body: float, why: str) -> InkCue | None:
+    """The cue that made the block a heading, given the heading rule's reason; None when a rule
+    that reads the text did. Its style is not ranked and its node goes to review, so a heading
+    the text already shows keeps its level and its confidence."""
+    cue = ink_cue(block, body)
+    return cue if cue is not None and cue.why == why else None
+
+
 def demote(node: Node, reason: str) -> None:
     """Make a heading a paragraph because its text may not be navigation; the reason goes in its
     `why`, as the heading rule writes a refused candidate's."""
@@ -471,7 +541,7 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
         return None, "a lone column header beside a larger heading"
     if _is_checklist_label(block, body, blocks):
         return None, "a label of a checklist: the numbers in its column name it, not a heading"
-    if block.size >= body * HEADING_SCALE and len(text) <= HEADING_MAX_CHARS:
+    if _size_heading(block, body):
         return (block.size, block.bold), f"{block.size:g} pt is {block.size / body:.2f}× body text ({body:g} pt)"
     if (block.bold and block.size >= body - 0.5 and len(text) <= BOLD_HEADING_MAX_CHARS
             and (not text.endswith((".", ",", ";")) or _is_standalone_bold_sentence(block, blocks)
@@ -481,6 +551,8 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
         return (block.size, True), f"bold, short, at body size ({block.size:g} pt)"
     if _is_centred_caps(block, body, blocks, ruled):
         return (block.size, block.bold), f"one centred line of capitals at body size ({block.size:g} pt)"
+    if (cue := ink_cue(block, body)) is not None:
+        return (block.size, True), cue.why
     if block.size >= body * HEADING_SCALE:
         return None, f"longer than {HEADING_MAX_CHARS} characters"
     if block.bold and block.size >= body - 0.5:
@@ -705,6 +777,16 @@ def heading_levels(styles: Counter) -> dict[tuple[float, bool], int]:
                           default=None)
             levels[st] = levels[nearest] if nearest else 2
     return levels
+
+
+def style_level(levels: dict[tuple[float, bool], int], style: tuple[float, bool]) -> int:
+    """The level of a heading style. A style left out of the ranking (an ink heading's, see
+    ink_cue: it must not move the levels of the headings found from the text) takes the level of
+    the ranked style closest in size, as a rare style does."""
+    if style in levels:
+        return levels[style]
+    nearest = min(levels, key=lambda f: (abs(f[0] - style[0]), f[0] < style[0]), default=None)
+    return levels[nearest] if nearest else 2
 
 
 def fix_heading_levels(nodes: list[Node]) -> None:

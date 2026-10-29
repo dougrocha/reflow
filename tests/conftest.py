@@ -75,6 +75,39 @@ def make_text_pdf(path: Path, pages: list[list[tuple]], size=LETTER) -> Path:
     return path
 
 
+def make_scan_pdf(path: Path, pages: list[list[tuple]], visible: bool = False) -> Path:
+    """Scanned Letter pages as OCRmyPDF leaves them: a page image at 1 px/pt holding each line,
+    and the same words over it as invisible text (drawn, with `visible`, as some OCR tools
+    leave it). Each page is a list of (top, text) or (top, text, heavy); a heavy line is drawn
+    with a 1 px stroke around its glyphs, as bold type prints."""
+    import zlib
+
+    from PIL import Image, ImageDraw, ImageFont
+
+    font = ImageFont.load_default(size=12)
+    ascent = font.getmetrics()[0]
+    pdf = pikepdf.new()
+    helvetica = pdf.make_indirect(Dictionary(Type=Name.Font, Subtype=Name.Type1,
+                                             BaseFont=Name.Helvetica))
+    for items in pages:
+        image = Image.new("L", (612, 792), 255)
+        draw = ImageDraw.Draw(image)
+        ops = "q 612 0 0 792 0 0 cm /Im0 Do Q\n"
+        for top, text, *heavy in items:
+            draw.text((72, top), text, fill=0, font=font, stroke_width=1 if heavy and heavy[0] else 0,
+                      stroke_fill=0)
+            ops += f"BT {0 if visible else 3} Tr /F1 12 Tf 72 {792 - top - ascent} Td ({text}) Tj ET\n"
+        stream = pikepdf.Stream(pdf, zlib.compress(image.tobytes()), Type=Name.XObject,
+                                Subtype=Name.Image, Width=612, Height=792,
+                                ColorSpace=Name.DeviceGray, BitsPerComponent=8,
+                                Filter=Name.FlateDecode)
+        page = pdf.add_blank_page(page_size=(612, 792))
+        page.Resources = Dictionary(Font=Dictionary(F1=helvetica), XObject=Dictionary(Im0=stream))
+        page.Contents = pdf.make_stream(ops.encode())
+    pdf.save(path)
+    return path
+
+
 @pytest.fixture
 def mixed_pdf(tmp_path):
     return make_pdf(tmp_path / "mixed.pdf", ["text", "scan", "scan+text", "empty"],
