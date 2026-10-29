@@ -27,6 +27,7 @@ from markupsafe import Markup, escape
 
 from reflow.analyze.sections import heading_of
 from reflow.model import Document, Mark, Node, Role, Span
+from reflow.render.annotations import SEPARATOR, annotations
 from reflow.render.language import (
     block_language,
     document_language,
@@ -298,10 +299,21 @@ def inline(node: Node, *, auto: bool = True) -> Markup:
 
 
 def status(node: Node) -> str:
-    """What a status icon beside the node's text means, from the page's legend
-    ("Accepting New Patients"); see reflow.analyze.layout.find_legend."""
-    value = node.attrs.get("status")
-    return f' <span class="status">— {escape(value)}</span>' if value else ""
+    """What the page says about the node beside its text (render.annotations): what a status
+    icon beside it means, from the page's legend ("Accepting New Patients", see
+    reflow.analyze.layout.find_legend), and a calendar day's key labels and list notes. Words
+    copied from elsewhere on the page sit in a span that says where from (data-from) and the
+    boxes they are printed in (data-bbox), so they are never taken for the cell's own text."""
+    out = []
+    for a in annotations(node):
+        if a.origin == "legend":
+            out.append(f' <span class="status">— {escape(a.text)}</span>')
+            continue
+        kind = "day-status" if a.kind == "status" else "day-note"
+        boxes = json.dumps([list(b) for b in a.sources], separators=(",", ":"))
+        out.append(f'{SEPARATOR}<span class="{kind}" data-from="{a.origin}" '
+                   f'data-bbox="{escape(boxes)}">{escape(a.text)}</span>')
+    return "".join(out)
 
 
 # A contents page number links to its page with a placeholder, filled in by resolve_links once
@@ -508,7 +520,8 @@ class NodeRenderer:
                 fields = self._cell_fields([f for f in c.children
                                             if f.role in (Role.FIELD, Role.GROUP)])
                 trace = f' data-node="{escape(c.id)}"' if c.bbox else ""
-                out.append(f"<{tag}{scope}{span}{cell_id}{headers}{trace}>{inline(c)}{fields}</{tag}>")
+                out.append(f"<{tag}{scope}{span}{cell_id}{headers}{trace}>{inline(c)}{status(c)}"
+                           f"{fields}</{tag}>")
             return f"<tr>{''.join(out)}</tr>"
 
         label = (caption.text if caption and caption.text

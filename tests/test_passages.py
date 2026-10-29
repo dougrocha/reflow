@@ -248,3 +248,26 @@ def test_jobs_one_and_two_write_the_same_bytes(resnet):
 
 def test_a_converted_folder_is_still_replaceable(resnet):
     check_replaceable(resnet / "jobs1")
+
+
+DAY = {"status": [
+    {"label": "Closed / Holiday", "label_boxes": [[410.8, 872.9, 495.8, 884.2]],
+     "swatch": [387.1, 870.0, 405.5, 888.5], "evidence": [33.0, 236.0, 60.0, 249.0]},
+    {"label": "Teacher PD or Work Day/ Student Holiday",
+     "label_boxes": [[586.5, 872.4, 719.6, 883.6], [586.5, 884.4, 670.9, 895.6]],
+     "swatch": [563.5, 870.0, 581.7, 888.5], "evidence": [33.0, 236.0, 60.0, 249.0]}],
+    "notes": [{"text": "Labor Day", "box": [39.9, 1042.9, 146.7, 1053.4]}]}
+
+
+def test_a_calendar_day_reads_with_its_statuses_and_notes():
+    table = node(Role.TABLE, children=[
+        row("S", "M", th=True),
+        node(Role.TR, children=[node(Role.TD, "01"), node(Role.TD, "02", day=DAY)])])
+    (found,) = passages(document(table))
+    assert found.text == ("S | M\n01 | 02 — Closed / Holiday — Teacher PD or Work Day/ Student "
+                          "Holiday — Labor Day")
+
+
+def test_an_icon_legend_status_joins_its_passage():
+    (found,) = passages(document(node(Role.P, "Dyer, Kim", status="Not Accepting New Patients")))
+    assert found.text == "Dyer, Kim — Not Accepting New Patients"
