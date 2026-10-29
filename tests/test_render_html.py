@@ -936,3 +936,15 @@ def test_a_cell_with_a_box_is_traceable_and_one_without_is_not(tmp_path):
     _, index = write(tmp_path, doc_with([t], pages=1))
     assert '<td data-node="1:cell">01</td>' in index
     assert '<td></td>' in index
+
+
+def test_an_unread_figure_is_a_framed_crop_with_reflows_note_and_no_ocr_guess(tmp_path):
+    fig = Node(Role.FIGURE, page=1, bbox=(0, 0, 10, 10), confidence=0.2,
+               attrs={"unread": True, "kind": "handwriting", "alt": "Handwriting, not transcribed.",
+                      "handwritten": True, "ocr_guess": "Sxa ~mth"})
+    _, index = write(tmp_path, doc_with([fig], pages=1), figures={fig.id: ("f.webp", 20, 20)})
+    assert 'class="unread" data-kind="handwriting"' in index
+    assert 'alt="Handwriting, not transcribed."' in index
+    assert ('<p class="unread-note" data-generated>Not transcribed: check the original page.</p>'
+            in index)
+    assert "Sxa" not in index and "~mth" not in index

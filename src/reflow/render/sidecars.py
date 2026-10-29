@@ -34,7 +34,7 @@ from reflow.model import Document, Role
 SIDECAR_DIR = "layout"
 TEXT_LIMIT = 200
 INSPECTOR_ATTRS = ("why", "method", "rows", "columns", "header_rows", "needs", "warn",
-                   "alt", "label", "marker", "level", "scope")
+                   "alt", "label", "marker", "level", "scope", "ocr_guess")
 
 
 def sidecar_name(page: int) -> str:

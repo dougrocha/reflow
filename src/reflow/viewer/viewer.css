@@ -89,6 +89,9 @@ caption { text-align: start; color: var(--muted); padding-bottom: .4rem; }
 th, td { border: 1px solid var(--rule); padding: .3rem .6rem; text-align: start; vertical-align: top; }
 th { font-weight: 600; }
 figure img { max-width: 100%; height: auto; background: #fff; }
+/* Writing no text transcribes (#84): a crop in a dashed frame, with reflow's note under it. */
+figure.unread { border: 1px dashed var(--muted); padding: .5rem; }
+.unread-note { color: var(--muted); font-size: .95rem; margin-block: .25rem 0; }
 
 /* Form fields (fillable PDF forms): real controls, for reading and typing along. Nothing is
    submitted. The width follows the printed box (--w, in points), never wider than its cell. */

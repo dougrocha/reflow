@@ -89,3 +89,11 @@ def test_labels_cover_the_fact_codes_on_the_page():
     assert page_sidecar(_doc(), 1)["labels"] == {
         "table-giant-cell": CODES["table-giant-cell"].label}
     assert page_sidecar(_doc(), 2)["labels"] == {"role-agreement": CODES["role-agreement"].label}
+
+
+def test_the_ocr_guess_of_an_unread_figure_is_for_the_inspector():
+    fig = Node(Role.FIGURE, page=1, bbox=(0, 0, 10, 10),
+               attrs={"unread": True, "alt": "Handwriting, not transcribed.", "ocr_guess": "Sxa"})
+    doc = Document(root=Node(Role.DOC, children=[fig]),
+                   pages=[PageInfo(number=1, width=612, height=792)])
+    assert page_sidecar(doc, 1)["nodes"][0]["attrs"]["ocr_guess"] == "Sxa"

@@ -271,3 +271,8 @@ def test_a_calendar_day_reads_with_its_statuses_and_notes():
 def test_an_icon_legend_status_joins_its_passage():
     (found,) = passages(document(node(Role.P, "Dyer, Kim", status="Not Accepting New Patients")))
     assert found.text == "Dyer, Kim — Not Accepting New Patients"
+
+
+def test_an_unread_figure_yields_no_passage():
+    fig = node(Role.FIGURE, unread=True, alt="Handwriting, not transcribed.", ocr_guess="Sxa")
+    assert list(passages(document(fig))) == []
