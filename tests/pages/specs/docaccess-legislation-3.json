@@ -1,0 +1,10 @@
+{
+  "doc": "docaccess-legislation",
+  "page": 3,
+  "description": "Legislation page 3: a scanned bill under a visible title. Only the title has a text layer; the band of the image under it is read by redo OCR (#82), which keeps the title.",
+  "assertions": [
+    {"contains_in_order": ["CONFERENCE COMMITTEE REPORT", "3rd Printing"]},
+    {"xfail_without_ocr": "Without an OCR runner, the band of the page image is not read.", "contains_in_order": ["H.B. No. 40", "A BILL TO BE ENTITLED", "BE IT ENACTED BY THE LEGISLATURE OF THE STATE OF TEXAS", "applies to each court in this state", "the Fifteenth Court of Appeals"]},
+    {"xfail_without_ocr": "Without an OCR runner, the band of the page image is not read.", "review_lacks": ["ocr-band-missing"]}
+  ]
+}
