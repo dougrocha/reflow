@@ -116,8 +116,9 @@ def test_queue_stays_usable(corpus: Corpus) -> None:
         ocr_pages = {p["number"] for p in doc["pages"]
                      if p.get("kind") == "mixed"
                      or any(f["code"] == "ocr-page" for f in p.get("facts", []))}
-        if len(ocr_pages) == len(doc["pages"]):
-            continue  # all OCR: no born-digital content to cap
+        blank = {p["number"] for p in doc["pages"] if p.get("kind") == "empty"}
+        if len(ocr_pages | blank) == len(doc["pages"]):
+            continue  # all OCR or blank: no born-digital content to cap
         nodes = _count_nodes(doc["root"], ocr_pages)
         count = sum(1 for i in _review(corpus, slug)
                     if i["severity"] != "error" and i["source"] != "ocr"

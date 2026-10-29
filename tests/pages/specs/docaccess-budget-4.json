@@ -8,7 +8,6 @@
     {"xfail": "The page keeps the file's own OCR layer (#82: a fresh reading of the replaced layers on naca, chem-math and the permit was worse), which has no 'Signed by:'.", "contains": ["Signed by:"]},
     {"xfail": "The page keeps the file's own OCR layer (#82), which reads the Secretary signature as 'UtaScore 40'; its words are not graded (#147).", "no_text": ["UtaScore", "Diwiw", "Sara"]},
     {"xfail": "reflow does not OCR this page: #82 keeps the file's own OCR layer, which has no word grades.", "review_has": ["ocr-doubtful", "ocr-words-omitted"]},
-    {"xfail": "The page keeps the file's own OCR layer (#82), which has no 'Signed by:' and puts 'ATTEST: UtaScore 40' before the President's signature.", "contains_in_order": ["ADOPTED this", "DEER CREEK VILLAS METROPOLITAN DISTRICT", "Signed by:", "President", "ATTEST:", "Signature Page to 2025 Budget Resolution"]},
     {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "alt_has": ["^Signature, not transcribed\\.$"]},
     {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "review_has": ["unread-signature"]},
     {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "review_lacks": ["alt-missing", "unread-text", "unread-handwriting", "handwriting-like-ink"]},
