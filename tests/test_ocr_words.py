@@ -1,7 +1,14 @@
 """OCR suggestions (#99): a likely slip, and the reading the document's own evidence suggests."""
 
-from reflow.analyze.ocr_words import document_lexicon, suggestions
-from reflow.model import Node, Role, Source
+import re
+from types import SimpleNamespace
+
+from reflow.analyze import structure
+from reflow.analyze.engine import Backbone
+from reflow.analyze.ocr_words import document_lexicon, flag, suggestions
+from reflow.extract import Line, PageContent
+from reflow.model import Document, Mark, Node, PageInfo, Role, Source
+from reflow.render import html as render
 
 
 def p(page, text, **attrs):
@@ -90,3 +97,102 @@ def test_a_zip_at_the_end_of_an_address_line_is_a_candidate():
     lines = ["Englewood, CO 8011O", "Phone 303-555-0100"]
     node = p(5, " ".join(lines), lines=lines)
     assert suggested(node, [node]) == [("8011O", "80110", "zip-digit")]
+
+
+# The pass: a doubt mark with the suggestion as its alt, a fact, and the text unchanged.
+
+def address(lines, page=5):
+    return Node(Role.P, page=page, bbox=(72.0, 100.0, 300.0, 136.0), text=" ".join(lines),
+                attrs={"lines": list(lines)}, source=Source.OCR)
+
+
+def doc_of(*nodes):
+    return Document(Node(Role.DOC, children=list(nodes)), [PageInfo(5, 612.0, 792.0)])
+
+
+def at(text, word, kind, alt=""):
+    start = text.index(word)
+    return Mark(start, start + len(word), kind, word, alt)
+
+
+def test_the_pass_marks_the_slip_and_keeps_the_text():
+    lines = ["Colorado Community Media", "Englewood, CO 8011O"]
+    node = address(lines)
+    assert flag(doc_of(node), None) == 1
+    assert node.text == " ".join(lines) and node.attrs["lines"] == lines
+    assert node.marks == [at(node.text, "8011O", "doubt", alt="80110")]
+    [fact] = node.facts
+    assert fact.code == "ocr-suggestion" and fact.source == Source.OCR
+    assert fact.detail == "OCR read ‘8011O’; the document suggests ‘80110’ (ZIP code digit)"
+    assert fact.data == {"was": "8011O", "now": "80110", "rule": "zip-digit",
+                         "start": 39, "end": 44, "line_box": [72.0, 100.0, 300.0, 136.0]}
+
+
+def test_the_fact_points_at_the_ocr_line_that_holds_the_slip():
+    node = address(["Colorado Community Media", "Englewood, CO 8011O"])
+    lines = [Line(5, (72.0, 100.0, 250.0, 112.0), "Colorado Community Media", 10.0, False, False,
+                  "F", ocr=True),
+             Line(5, (72.0, 124.0, 210.0, 136.0), "Englewood, CO 8011O", 10.0, False, False, "F",
+                  ocr=True)]
+    flag(doc_of(node), [PageContent(5, 612.0, 792.0, lines, [])])
+    assert node.facts[0].data["line_box"] == [72.0, 124.0, 210.0, 136.0]
+
+
+def test_an_existing_doubt_on_the_token_is_widened_not_doubled():
+    node = address(["Englewood, CO 8011O"])
+    node.marks = [Mark(18, 19, "doubt", "O")]
+    flag(doc_of(node), None)
+    assert node.marks == [Mark(14, 19, "doubt", "8011O", "80110")]
+    wide = address(["Englewood, CO 8011O"])
+    wide.marks = [at(wide.text, "CO 8011O", "doubt")]
+    flag(doc_of(wide), None)
+    assert wide.marks == [Mark(11, 14, "doubt", "CO "), Mark(14, 19, "doubt", "8011O", "80110")]
+
+
+def test_a_suggestion_inside_an_insertion_or_a_deletion_nests_in_it():
+    for kind in ("del", "ins"):
+        node = address(["Englewood, CO 8011O"])
+        node.marks = [at(node.text, "CO 8011O", kind)]
+        flag(doc_of(node), None)
+        assert str(render.inline(node)) == (
+            f'Englewood, <{kind}>CO <span class="ocr-doubt" data-alt="80110" title="OCR is unsure '
+            f'of this word. The document suggests: 80110">8011O</span></{kind}>')
+
+
+def test_a_struck_unread_word_inside_the_token_is_never_a_candidate():
+    node = address(["Englewood, CO 8011O"])
+    node.marks = [Mark(16, 16, "del-unread", "")]
+    assert flag(doc_of(node), None) == 0 and not node.facts
+
+
+def test_the_pass_is_idempotent():
+    node = address(["Englewood, CO 8011O"])
+    doc = doc_of(node)
+    flag(doc, None)
+    marks, facts = list(node.marks), list(node.facts)
+    flag(doc, None)
+    assert node.marks == marks and node.facts == facts and len(facts) == 1
+
+
+def test_an_address_set_line_by_line_marks_the_zip_and_keeps_its_breaks():
+    node = address(["750 W. Hampden Ave.", "Englewood, CO 8011O"])
+    flag(doc_of(node), None)
+    html = re.sub(r' data-node="[^"]*"', "", str(render.NodeRenderer({}, {}).render(node)))
+    assert html.startswith(
+        '<p>750 W. Hampden Ave.<br>Englewood, CO <span class="ocr-doubt" data-alt="80110" '
+        'title="OCR is unsure of this word. The document suggests: 80110">8011O</span>')
+
+
+def test_only_ocr_text_is_flagged():
+    node = address(["Englewood, CO 8011O"])
+    node.source = Source.HEURISTIC
+    assert flag(doc_of(node), None) == 0 and not node.marks
+
+
+def test_the_structure_pass_runs_it():
+    node = address(["Englewood, CO 8011O"])
+    doc = doc_of(node)
+    structure.finish(SimpleNamespace(doc=doc), Backbone(pages=None, tables={}, trace={},
+                                                        routing=None))
+    assert [f.code for f in node.facts] == ["ocr-suggestion"]
+    assert node.marks == [Mark(14, 19, "doubt", "8011O", "80110")]

@@ -16,10 +16,11 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
-from reflow.model import Role, Source
+from reflow.extract import PageContent
+from reflow.model import Document, Mark, Role, Source, mark_order
 
 WORD = re.compile(r"[^\W\d_]+")
 
@@ -167,3 +168,57 @@ def suggestions(node, lexicon: Lexicon) -> list[Suggestion]:
         if not kept or s.start >= kept[-1].end:
             kept.append(s)
     return kept
+
+
+def _line_box(node, was: str, pages: Sequence[PageContent] | None) -> list[float]:
+    """The box of the OCR line that holds `was`: the page's line whose centre is in the node's
+    box and whose text contains it; the node's own box when no line does (or there are none)."""
+    if pages and node.bbox:
+        x0, top, x1, bottom = node.bbox
+        for page in pages:
+            if page.number != node.page:
+                continue
+            for line in page.lines:
+                cx, cy = (line.bbox[0] + line.bbox[2]) / 2, (line.bbox[1] + line.bbox[3]) / 2
+                if x0 <= cx <= x1 and top <= cy <= bottom and was in line.text:
+                    return [round(v, 2) for v in line.bbox]
+    return [round(v, 2) for v in node.bbox] if node.bbox else []
+
+
+def _place(node, s: Suggestion) -> None:
+    """A `doubt` mark over the suggestion with `alt`. A doubt mark already on any of its words is
+    widened to it: its part outside the range stays a doubt of its own, so no word is doubted
+    twice."""
+    text = node.text or ""
+    kept, pieces = [], []
+    for m in node.marks:
+        if m.kind != "doubt" or m.end <= s.start or s.end <= m.start:
+            kept.append(m)
+            continue
+        if m.start < s.start:
+            pieces.append(Mark(m.start, s.start, "doubt", text[m.start:s.start]))
+        if s.end < m.end:
+            pieces.append(Mark(s.end, m.end, "doubt", text[s.end:m.end]))
+    node.marks = sorted([*kept, *pieces, Mark(s.start, s.end, "doubt", s.was, s.now)],
+                        key=mark_order)
+
+
+def flag(doc: Document, pages: Sequence[PageContent] | None) -> int:
+    """Mark every suggestion on the document's OCR nodes: a `doubt` mark with the suggestion as
+    its `alt`, and an "ocr-suggestion" fact for the review queue. The text never changes. The
+    pass is idempotent: run again, it finds the same ranges and sets the same marks and facts.
+    Returns the number of suggestions."""
+    lexicon = document_lexicon(doc.root.children)
+    found = 0
+    for node in doc.root.walk():
+        if node.source != Source.OCR or not node.text:
+            continue
+        node.facts = [f for f in node.facts if f.code != "ocr-suggestion"]
+        for s in suggestions(node, lexicon):
+            _place(node, s)
+            node.fact("ocr-suggestion", Source.OCR,
+                      f"OCR read ‘{s.was}’; the document suggests ‘{s.now}’ ({RULE_LABEL[s.rule]})",
+                      was=s.was, now=s.now, rule=s.rule, start=s.start, end=s.end,
+                      line_box=_line_box(node, s.was, pages))
+            found += 1
+    return found
