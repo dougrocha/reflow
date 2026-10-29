@@ -1,0 +1,15 @@
+{
+  "doc": "docaccess-legislation",
+  "page": 5,
+  "description": "Legislation page 5, a double-spaced scan: each printed paragraph and list item is one block, not one block per line, no body line is a heading, and the running head and footer are artifacts.",
+  "assertions": [
+    {"same_item": [["the last three numbers of the party's driver's", "license number, if the party has been issued a driver's license; and"]], "xfail_without_ocr": "No OCR runner"},
+    {"separate_blocks": [["license number, if the party has been issued a driver's license; and", "the last three numbers of the party's social"]], "xfail_without_ocr": "No OCR runner"},
+    {"same_block": [["SECTION 6.", "Code, is amended to read as follows:"]], "xfail_without_ocr": "No OCR runner"},
+    {"separate_blocks": [["Code, is amended to read as follows:", "In a civil action filed in a district court"]], "xfail_without_ocr": "No OCR runner"},
+    {"max_blocks": 14, "xfail_without_ocr": "No OCR runner"},
+    {"max_headings": 0, "xfail_without_ocr": "No OCR runner"},
+    {"not_heading": ["H.B. No. 40"], "xfail_without_ocr": "No OCR runner"},
+    {"no_text": ["H.B. No. 40", "89R34727"], "xfail_without_ocr": "No OCR runner"}
+  ]
+}
