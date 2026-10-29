@@ -1,0 +1,11 @@
+{
+  "doc": "docaccess-permit",
+  "page": 3,
+  "description": "Permit ledger page 3 (scanned, handwritten entries): OCR's unreadable words are left out and reported, and its junk is never navigation (#83).",
+  "assertions": [
+    {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "no_text": ["3Ww.", "CHARLES IL.", "¢ meT", "B3L40d"], "why": "Words OCR could not read are not printed."},
+    {"max_headings": 0, "why": "A handwritten ledger has no heading."},
+    {"toc_lacks": ["3Ww.", "vzw/é’fl/", "Syl", "Volip", "edce"]},
+    {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "review_has": ["ocr-words-omitted"]}
+  ]
+}

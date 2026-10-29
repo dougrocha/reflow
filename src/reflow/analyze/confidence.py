@@ -113,6 +113,12 @@ CODES: dict[str, CodeSpec] = {
     "empty-header-row": CodeSpec("Table header row is empty", -0.2, "warning"),
     # an OCR word mark (doubt, ins, del) that a text edit could not carry over (Node.set_text)
     "ocr-mark-lost": CodeSpec("A word mark could not be placed", -0.1, "warning"),
+    # OCR word grades (#83, ingest.ocr_trust and text_evidence.flag_ocr_marks)
+    "ocr-doubtful": CodeSpec("OCR unsure of some words", -0.1, "warning"),
+    "ocr-words-omitted": CodeSpec("Words OCR could not read are not shown", 0.0, "error",
+                                  "page"),
+    "ocr-grades-unmatched": CodeSpec("OCR word grades did not match the text", 0.0, "warning",
+                                     "page"),
     # a likely OCR slip with a reading the document itself suggests (analyze.ocr_words)
     "ocr-suggestion": CodeSpec("OCR reading may be wrong", -0.1, "warning"),
     # the title (analyze.title via evidence.witness): which candidate won, for Summary

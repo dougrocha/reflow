@@ -3,6 +3,9 @@
   "page": 1,
   "description": "Chemistry worksheet page 1 (scanned): the worksheet title is recovered by OCR.",
   "assertions": [
-    {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "contains": ["Colligative Properties with Ionic Compounds"]}
+    {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "contains": ["Colligative Properties with Ionic Compounds"]},
+    {"no_text": ["DgCusoux", "CusOy"], "xfail": "reflow does not OCR this page: #82 keeps the file's own readable OCR layer, which prints these words."},
+    {"max_headings": 2},
+    {"xfail": "reflow does not OCR this page: #82 keeps the file's own readable OCR layer (a fresh reading was worse), and that layer has no grades.", "review_has": ["ocr-words-omitted"]}
   ]
 }
