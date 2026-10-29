@@ -685,6 +685,11 @@ class NodeRenderer:
                    f'{described} loading="lazy" decoding="async">')
         cap = (f'<figcaption id="{anchor(node)}-cap">{inline(caption)}</figcaption>'
                if caption else "")
+        unread = ""
+        if node.attrs.get("unread"):
+            # Writing no text transcribes (#84): reflow's note, which Find skips; never OCR's guess.
+            unread = f' class="unread" data-kind="{escape(str(node.attrs.get("kind")))}"'
+            img += UNREAD_NOTE
         desc = node.attrs.get("description")
         details = (f"<details><summary>Image description</summary><p>{escape(desc)}</p></details>"
                    if desc and not node.attrs.get("decorative") else "")
@@ -693,7 +698,11 @@ class NodeRenderer:
         if labels:
             items = "".join(f"<li>{inline(c)}</li>" for c in labels)
             details += f"<details><summary>Text in the figure</summary><ul>{items}</ul></details>"
-        return f'<figure id="{anchor(node)}" {node_attrs(node)}>{img}{cap}{details}</figure>'
+        return (f'<figure id="{anchor(node)}"{unread} {node_attrs(node)}>'
+                f'{img}{cap}{details}</figure>')
+
+
+UNREAD_NOTE = '<p class="unread-note" data-generated>Not transcribed: check the original page.</p>'
 
 
 def is_ocr(node: Node) -> bool:
