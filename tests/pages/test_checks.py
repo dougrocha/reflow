@@ -319,6 +319,13 @@ def test_block_lang_respects_overrides_and_the_page_language():
             CHECKS["block_lang"]([{"text": "Plain English", "lang": lang}], pg, lambda: "")
 
 
+def test_block_lang_null_wants_no_language_on_the_block():
+    pg = parse_html('<div class="pg"><p lang="es">Hola a todos</p><p>Plain English</p></div>')
+    CHECKS["block_lang"]([{"text": "Plain English", "lang": None}], pg, lambda: "")
+    with pytest.raises(CheckFailed, match="Hola a todos"):
+        CHECKS["block_lang"]([{"text": "Hola a todos", "lang": None}], pg, lambda: "")
+
+
 def test_report_scorecard_summarises_a_document(monkeypatch, capsys, tmp_path):
     import report
 
