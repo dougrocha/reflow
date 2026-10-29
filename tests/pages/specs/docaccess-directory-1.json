@@ -11,6 +11,7 @@
     {"heading": {"text": "Boulder", "levels": [2, 2]}},
     {"heading": {"text": "Boulder Community Health", "levels": [3, 3]}},
     {"not_heading": ["CICP Provider Directory"]},
+    {"toc_lacks": ["CICP Provider Directory"], "why": "The running title on every page is not a section of the Contents."},
     {"figures": 0}
   ]
 }
