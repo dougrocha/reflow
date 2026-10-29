@@ -213,6 +213,16 @@ def test_a_struck_or_underlined_word_no_node_places_is_a_page_target():
         list(words[4].bbox), list(kept_struck.bbox)]
 
 
+def test_an_underlined_comma_the_text_lost_is_unplaced():
+    page, words = bill([("court,", {"part": (5, 6)}), ("a", {})])
+    para = node("court a", (0, 0, 300, 20))
+    doc = doc_of(para)
+    run(doc, page)
+    assert not para.marks
+    [unplaced] = [f for f in doc.pages[0].facts if f.code == "tracked-change-unplaced"]
+    assert unplaced.data["kinds"] == ["ins"]
+
+
 def test_every_deletion_box_is_a_target_of_its_node_also_once_collapsed():
     page, words = bill(
         [("a", {}), ("[e¥]", STRUCK), ("b", {}), ("[e¥]", STRUCK), ("c", {}), ("[e¥]", STRUCK),
