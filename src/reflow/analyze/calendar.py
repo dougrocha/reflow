@@ -9,6 +9,11 @@ wide line starts, and a day belongs to the column whose header letter it lies un
 The printed days are checked against the weekday arithmetic (`CalendarGrid.check`): the days of
 a month are 1 to N, each in the column of its weekday. A grid that fails is still published as
 printed, with a warning (the numbers are what the page says).
+
+A colour behind a day, or a mark beside it, says what the day is, and the page's colour key says
+what the colour means (`read_key`, `day_status`). Every word written into a day's cell is printed on the
+page, and keeps the box it is printed in: a key's label. A colour that no key entry names goes to
+review; it never becomes a guessed label (`annotate`).
 """
 
 from __future__ import annotations
@@ -16,11 +21,14 @@ from __future__ import annotations
 import calendar
 import re
 import statistics
+from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 
 from reflow.analyze import geometry
-from reflow.extract import Line
+from reflow.analyze.blocks import join_lines
+from reflow.extract import Fill, Line
 from reflow.extract.tables import TableData
 from reflow.model import BBox
 
@@ -256,3 +264,221 @@ def find_calendars(lines: list[Line]) -> list[CalendarGrid]:
         if grid:
             grids.append(grid)
     return sorted(grids, key=lambda g: (round(g.title_line.top / 20), g.title_line.x0))
+
+
+# --- The colour key, the days it marks, and the dated list ---
+
+KEY_ANCHOR = re.compile(r"(colou?r\s+)?(key|legend)\s*:?", re.I)
+COLOUR_TOLERANCE = 40   # per channel: a colour this close to a key colour is that colour
+MIN_COLOUR_SHARE = 0.2  # a colour seen on this share of a day's coloured cell marks the day
+LATTICE = 5             # sample points across and down a box
+MAX_SWATCH = 3.0        # a swatch, or a list's marker, is at most this many text heights on a side
+LABEL_REACH = 1.5       # a label starts within this many swatch widths right of its swatch
+SAME_X = 2.0            # points: a wrapped line starts this close to the x of the line above
+WRAP_GAP = 0.5          # ... less than this share of the text size below it
+SAME_SIZE = 0.1         # ... in a size that differs by less than this share
+type Rgb = tuple[int, int, int]
+
+
+@dataclass(frozen=True)
+class KeyEntry:
+    rgb: Rgb
+    shape: str                      # "box" or "mark", as the swatch's Fill
+    label: str                      # as printed, its wrapped lines joined (blocks.join_lines)
+    label_boxes: tuple[BBox, ...]   # every printed line of the label
+    swatch: BBox
+
+
+@dataclass(frozen=True)
+class Status:
+    entry: KeyEntry
+    evidence: BBox  # the fill that shows the key's colour or mark on the day
+
+
+def _close(a: Rgb, b: Rgb) -> bool:
+    return max(abs(x - y) for x, y in zip(a, b)) <= COLOUR_TOLERANCE
+
+
+def _match(rgb: Rgb, shape: str, key: Sequence[KeyEntry]) -> KeyEntry | None:
+    """The key entry of this shape whose colour is close to `rgb`. None when no entry is, and
+    when more than one is: a colour two entries could name is not given either name."""
+    found = [e for e in key if e.shape == shape and _close(e.rgb, rgb)]
+    return found[0] if len(found) == 1 else None
+
+
+def _beside(line: Line, box: BBox) -> bool:
+    """Whether a swatch or marker is on the line's row: they share at least half of the
+    shorter one's height (a marker that only grazes the line under its heading is not its)."""
+    shared = min(line.bottom, box[3]) - max(line.top, box[1])
+    return shared >= 0.5 * min(line.height, box[3] - box[1])
+
+
+def _centre_in(box: BBox, region: BBox) -> bool:
+    x, y = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+    return region[0] <= x <= region[2] and region[1] <= y <= region[3]
+
+
+def _wrapped(first: Line, lines: Sequence[Line], stop: frozenset[int] = frozenset()) -> list[Line]:
+    """`first` and the lines wrapped under it: each starts at its x (within SAME_X), in its size
+    (within SAME_SIZE), less than WRAP_GAP of that size below the line above, and is not in
+    `stop` (ids of lines that start something else)."""
+    out = [first]
+    while True:
+        prev = out[-1]
+        below = [l for l in lines if id(l) not in stop and all(l is not o for o in out)
+                 and abs(l.x0 - first.x0) <= SAME_X
+                 and abs(l.size - first.size) <= SAME_SIZE * first.size
+                 and l.top > prev.top + prev.height / 2
+                 and l.top - prev.bottom < WRAP_GAP * first.size]
+        if not below:
+            return out
+        out.append(min(below, key=lambda l: l.top))
+
+
+def _rows(items: list, top, height: float) -> list:
+    """Items in reading order: rows top to bottom (a row's tops differ by less than half
+    `height`), each left to right."""
+    rows: list[list] = []
+    for item in sorted(items, key=lambda i: top(i)[1]):
+        if rows and top(item)[1] - top(rows[-1][0])[1] < height / 2:
+            rows[-1].append(item)
+        else:
+            rows.append([item])
+    return [i for row in rows for i in sorted(row, key=lambda i: top(i)[0])]
+
+
+def read_key(lines: Sequence[Line], fills: Sequence[Fill],
+             grids: Sequence[CalendarGrid]) -> list[KeyEntry]:
+    """The page's colour key, [] when it has none. The key starts at a line that reads "COLOR
+    KEY", "COLOUR KEY", "KEY" or "LEGEND" and ends at the next line at least as large (the next
+    heading); only the fills and lines between are read. A swatch is a fill there, at most
+    MAX_SWATCH text heights on a side, whose colour and shape also occur in a month grid: a
+    decoration that marks no day is no swatch. Its label is the line starting just right of it
+    (within LABEL_REACH swatch widths) beside it, with the lines wrapped under it (`_wrapped`).
+    Entries come in reading order."""
+    anchors = [l for l in lines if KEY_ANCHOR.fullmatch(l.text.strip())]
+    if not anchors or not grids:
+        return []
+    anchor = min(anchors, key=lambda l: (l.top, l.x0))
+    end = min((l.top for l in lines if l.top > anchor.bottom and l.size >= anchor.size),
+              default=float("inf"))
+    region = (float("-inf"), anchor.top, float("inf"), end)
+    text = [l for l in lines if l is not anchor and _centre_in(l.bbox, region)]
+    if not text:
+        return []
+    height = statistics.median(l.height for l in text)
+    in_grids = [f for f in fills if any(_centre_in(f.bbox, g.bbox) for g in grids)]
+    swatches = [f for f in fills if _centre_in(f.bbox, region)
+                and max(f.bbox[2] - f.bbox[0], f.bbox[3] - f.bbox[1]) <= MAX_SWATCH * height
+                and any(g.shape == f.shape and _close(g.rgb, f.rgb) for g in in_grids)]
+    firsts: list[tuple[Fill, Line]] = []
+    for f in swatches:
+        reach = f.bbox[2] + LABEL_REACH * (f.bbox[2] - f.bbox[0])
+        beside = [l for l in text if f.bbox[2] - SAME_X <= l.x0 <= reach and _beside(l, f.bbox)]
+        if beside:
+            firsts.append((f, min(beside, key=lambda l: l.x0)))
+    starts = frozenset(id(l) for _, l in firsts)
+    entries = []
+    for f, first in firsts:
+        label = _wrapped(first, text, starts - {id(first)})
+        entries.append(KeyEntry(f.rgb, f.shape, join_lines([l.text for l in label]),
+                                tuple(l.bbox for l in label), f.bbox))
+    return _rows(entries, lambda e: e.swatch, height)
+
+
+def _lattice(box: BBox) -> list[tuple[float, float]]:
+    x0, y0, x1, y1 = box
+    return [(x0 + (i + 0.5) * (x1 - x0) / LATTICE, y0 + (j + 0.5) * (y1 - y0) / LATTICE)
+            for i in range(LATTICE) for j in range(LATTICE)]
+
+
+def _top(boxes: Sequence[Fill], x: float, y: float) -> Fill | None:
+    """The fill the reader sees at a point: the one painted last of those that paint it."""
+    return max((f for f in boxes if f.holds(x, y)), key=lambda f: f.order, default=None)
+
+
+def cell_colours(line: Line, region: BBox, boxes: Sequence[Fill]) -> Counter[Fill]:
+    """How many of a LATTICE × LATTICE sample of a day's coloured cell each fill shows. The
+    coloured cell is the day's region, clipped to the box of the fills under its numeral: the
+    colours behind a day may split beside the numeral rather than across it (a cell half
+    yellow, half green, cut on the diagonal)."""
+    under = {f for x, y in _lattice(line.bbox) if (f := _top(boxes, x, y)) is not None}
+    painted = geometry.union([f.bbox for f in under])
+    cell = painted and (max(painted[0], region[0]), max(painted[1], region[1]),
+                        min(painted[2], region[2]), min(painted[3], region[3]))
+    seen: Counter[Fill] = Counter()
+    if cell and cell[0] < cell[2] and cell[1] < cell[3]:
+        for x, y in _lattice(cell):
+            if (f := _top(boxes, x, y)) is not None:
+                seen[f] += 1
+    return seen
+
+
+def day_status(grid: CalendarGrid, fills: Sequence[Fill], key: Sequence[KeyEntry]
+               ) -> tuple[dict[tuple[int, int], list[Status]], list[tuple[int, int, Rgb, BBox]]]:
+    """Each day's statuses by (week, column) of the grid, in key order, and the colours and
+    marks on days that no key entry names, as (week, column, colour, box).
+
+    A colour marks the day when the reader sees it on at least MIN_COLOUR_SHARE of the day's
+    coloured cell (`cell_colours`): at each sample point the box fill painted last that paints
+    the point (`Fill.holds`), so a colour hidden under a later fill marks nothing. A mark (a
+    drawn symbol, such as a star) marks the day whose region holds its centre: it sits beside
+    the numeral, not on it. A day keeps every entry it matches (`_match`)."""
+    near = [f for f in fills if geometry.overlap(f.bbox, grid.bbox) > 0]
+    boxes = [f for f in near if f.shape == "box"]
+    marks = [f for f in near if f.shape == "mark"]
+    found: dict[tuple[int, int], list[Status]] = {}
+    unmapped: list[tuple[int, int, Rgb, BBox]] = []
+    for r, week in enumerate(grid.weeks):
+        for c, line in enumerate(week):
+            if line is None:
+                continue
+            seen = cell_colours(line, grid.regions[r][c], boxes)
+            shares: Counter[Rgb] = Counter()
+            for f, n in seen.items():
+                shares[f.rgb] += n
+            total = sum(shares.values())
+            shown = [(f.rgb, f.bbox, "box") for f, _ in seen.most_common()
+                     if shares[f.rgb] >= MIN_COLOUR_SHARE * total]
+            shown += [(m.rgb, m.bbox, "mark") for m in marks if _centre_in(m.bbox, grid.regions[r][c])]
+            statuses: dict[KeyEntry, Status] = {}
+            missed: dict[Rgb, BBox] = {}
+            for rgb, box, shape in shown:
+                entry = _match(rgb, shape, key)
+                if entry is not None:
+                    statuses.setdefault(entry, Status(entry, box))
+                else:
+                    missed.setdefault(rgb, box)
+            if statuses:
+                found[(r, c)] = sorted(statuses.values(), key=lambda s: key.index(s.entry))
+            unmapped += [(r, c, rgb, box) for rgb, box in missed.items()]
+    return found, unmapped
+
+
+def _box(box: BBox) -> list[float]:
+    return [round(v, 2) for v in box]
+
+
+def annotate(grids: Sequence[CalendarGrid], tables: Sequence[TableData], lines: Sequence[Line],
+             fills: Sequence[Fill]) -> None:
+    """Write what the page prints about each day into its month table (`tables[i]` is
+    `grids[i]`'s): `cell_attrs[(row, column)]["day"]` holds the key labels of its colours and
+    marks ("status"), each with the boxes its words are printed in. The colours no key entry
+    names go to review as one fact per table, never one per day (`calendar-colour-unmapped`)."""
+    if not grids:
+        return
+    key = read_key(lines, fills, grids)
+    for g, t in zip(grids, tables):
+        found, unmapped = day_status(g, fills, key)
+        for (r, c), statuses in found.items():
+            t.cell_attrs.setdefault((r + 1, c), {})["day"] = {"status": [
+                {"label": s.entry.label, "label_boxes": [_box(b) for b in s.entry.label_boxes],
+                 "swatch": _box(s.entry.swatch), "evidence": _box(s.evidence)} for s in statuses]}
+        if unmapped:
+            days = [{"day": f"{g.title} {g.cell_text(r, c)}", "rgb": list(rgb), "box": _box(box)}
+                    for r, c, rgb, box in unmapped]
+            t.facts.append(("calendar-colour-unmapped",
+                            f"{g.title}: {len(days)} coloured or marked days that no entry of the "
+                            "colour key names: " + ", ".join(
+                                f"{d['day']} (colour {tuple(d['rgb'])})" for d in days[:5]),
+                            {"days": days}))
