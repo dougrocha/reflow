@@ -1891,15 +1891,16 @@ def test_a_signature_sits_directly_before_its_role_after_lists_and_sections():
     from reflow.analyze.sections import nest_sections
     from reflow.extract.scan import InkRegion
     title = replace(_scan_line((72, 60, 400, 78), "Resolution of the Board"), size=18.0, bold=True)
-    signed = _scan_line((302, 202, 340, 210), "Signed by:")   # printed inside the signature's box
-    page = _unread_page([title, LETTER[0], signed, _role(PRESIDENT, "President"), LETTER[1]],
+    # A printed line across the signature's foot, read before the role: it keeps its place.
+    note = _scan_line((300, 228, 420, 236), "signed for the district by its officer")
+    page = _unread_page([title, LETTER[0], note, _role(PRESIDENT, "President"), LETTER[1]],
                         [InkRegion(PEN_BOX, "pen", None)])
     nodes = [n for n in analyze([page]) if n.role != Role.ARTIFACT]
     for tree in (nodes, nest_sections(nodes)):
         level = _siblings_of(tree, "President")
         at = next(i for i, n in enumerate(level) if n.text == "President")
         assert level[at - 1].role == Role.FIGURE and level[at - 1].attrs["kind"] == "signature"
-        assert level[at - 2].text == "Signed by:"
+        assert level[at - 2].text == "signed for the district by its officer"
     [figure] = [n for n in nodes if n.role == Role.FIGURE]
     assert figure.children == []
 
