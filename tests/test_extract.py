@@ -612,3 +612,30 @@ def test_a_symbol_font_run_is_flagged():
                            False, False, False, 1))
     line = _make_line(1, chars)
     assert [(r.start, r.end, r.symbol) for r in line.runs] == [(0, 1, True), (1, 4, False)]
+
+
+def _errors_of(text, font="Arial", flagged=()):
+    chars = [_Char(ch, i * 5.0, 100, i * 5.0 + 5, 110, 10, False, False, font,
+                   False, i in flagged, False, 1) for i, ch in enumerate(text)]
+    return _make_line(1, chars).unicode_errors
+
+
+def test_a_bare_replacement_character_counts_as_a_unicode_error():
+    # pdfium returns U+FFFD for a lost vowel sign without flagging a map error.
+    assert _errors_of("ध्यान द� यद") == 1
+    assert _errors_of("Chapter one") == 0
+
+
+def test_a_replacement_leader_is_not_a_unicode_error():
+    assert _errors_of("Housing ���� 12") == 0
+    assert _errors_of("Housing ���� 1�2") == 1
+
+
+def test_a_flagged_replacement_character_counts_once():
+    assert _errors_of("a�b", flagged={1}) == 1
+    assert _errors_of("abc", flagged={1}) == 1
+
+
+def test_text_in_a_legacy_navajo_font_cannot_be_trusted():
+    assert _errors_of("Bilag1ana y1n7[ti", font="YTWIXQ+TimesNewRomanNavajo") == 16
+    assert _errors_of("Bilag1ana y1n7[ti", font="YTWIXQ+TimesNewRomanPSMT") == 0

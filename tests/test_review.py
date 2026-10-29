@@ -171,6 +171,17 @@ def test_recovered_image_text_collapses_without_hiding_independent_errors():
     assert items[1]["needs"] == "alt"
 
 
+def test_lost_characters_collapse_to_one_item_per_page():
+    nodes = [Node(Role.P, page=1, text=f"line {n}", attrs={"unicode_errors": 2})
+             for n in range(3)]
+    elsewhere = Node(Role.P, page=2, text="other page", attrs={"unicode_errors": 1})
+    items = queue(build(*nodes, elsewhere))
+    assert [i["warn"] for i in items] == ["unicode-errors", "unicode-errors"]
+    assert items[0]["group"] == {"nodeIds": [n.id for n in nodes]}
+    assert items[0]["text"].startswith("3 blocks on this page.")
+    assert "group" not in items[1]
+
+
 def test_repeated_errors_remain_individually_reviewable():
     nodes = [Node(Role.FIELD, page=1, text=f"field {n}",
                   facts=[Fact("ocr-image-text", Source.OCR),
