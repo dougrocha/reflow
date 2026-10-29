@@ -11,11 +11,13 @@ from statistics import median
 
 from reflow.analyze import geometry
 from reflow.analyze.constants import HEADING_SCALE, MIN_RULED_RULES
+from reflow.analyze.rhythm import ocr_page
 from reflow.extract import Line, PageContent
 from reflow.extract.tables import CODE_START, NUMBER
 
 
-# Running headers/footers live in the outer MARGIN fraction of the page height.
+# Running headers/footers live in the outer MARGIN fraction of the page height; on a scan, of
+# the height of its text (a legal-size scan sets its running head a quarter of the way down).
 MARGIN = 0.1
 
 
@@ -30,6 +32,8 @@ MIN_REPEATS = 3
 # points of the median top. A section title or table row repeats without that.
 POSITION_SHARE = 0.9
 POSITION_TOLERANCE = 2.0
+# A scan's registration moves its lines from page to page: about half a scanned line.
+SCAN_POSITION_TOLERANCE = 5.0
 
 
 # A line this close (in font sizes) to a body line in its column is text of that column, not
@@ -52,12 +56,26 @@ PAGE_NUMBER = re.compile(r"^(page\s*)?([0-9]+|[ivxlcdm]+)(\s*(of|/)\s*[0-9]+)?$"
 PAGE_OF_PREFIX = re.compile(r"^page\s+([0-9]+)\s+of\s+[0-9]+\b", re.I)
 
 
-def _margin_key(line: Line, page_height: float) -> str | None:
-    """Key for comparing margin lines across pages. Digits are ignored only in mostly
-    alphabetic lines ("Page 12 of 142 · Fileid ..."); otherwise every address of the same
-    shape ("4150 N 108th Ave, Ste 142") at the top of a column would look like one
-    running header."""
-    if line.top > page_height * MARGIN and line.bottom < page_height * (1 - MARGIN):
+Band = tuple[float, float]
+
+
+def _margin_band(page: PageContent) -> Band:
+    """Where a page's top margin ends and its bottom margin starts: MARGIN of the page box in,
+    or on a scan (see rhythm.ocr_page) MARGIN of its text's extent in, from the top of its
+    highest line to the bottom of its lowest."""
+    top, bottom = 0.0, page.height
+    if ocr_page(page.lines):
+        text = [l for l in page.lines if not l.rotated and l.text.strip()]
+        top, bottom = min(l.top for l in text), max(l.bottom for l in text)
+    return top + MARGIN * (bottom - top), bottom - MARGIN * (bottom - top)
+
+
+def _margin_key(line: Line, band: Band) -> str | None:
+    """Key for comparing margin lines across pages (`band` is the page's _margin_band). Digits
+    are ignored only in mostly alphabetic lines ("Page 12 of 142 · Fileid ..."); otherwise every
+    address of the same shape ("4150 N 108th Ave, Ste 142") at the top of a column would look
+    like one running header."""
+    if line.top > band[0] and line.bottom < band[1]:
         return None
     text = " ".join(line.text.lower().split())
     digits = sum(c.isdigit() for c in text)
@@ -100,7 +118,7 @@ def _is_table_text(line: Line) -> bool:
     return bool(NUMBER.match(text)) or bool(CODE_START.match(text))
 
 
-def _shares_row(line: Line, page: PageContent, furniture: Collection[int]) -> bool:
+def _shares_row(line: Line, page: PageContent, furniture: Collection[int], band: Band) -> bool:
     """Whether other text sits on the same row as the line, in any column: body text, or margin
     text that is a table's (see _is_table_text: a value or a row code, as in a table row in the
     bottom band, "4000 Budget authority … 7"). Running headers and footers (`furniture`), other
@@ -110,7 +128,7 @@ def _shares_row(line: Line, page: PageContent, furniture: Collection[int]) -> bo
     return any(o is not line and o.bbox[1] < bottom and top < o.bbox[3]
                and not o.rotated and any(ch.isalnum() for ch in o.text)
                and id(o) not in furniture
-               and (_margin_key(o, page.height) is None or _is_table_text(o))
+               and (_margin_key(o, band) is None or _is_table_text(o))
                for o in page.lines)
 
 
@@ -127,8 +145,9 @@ def _page_number_ids(pages: list[PageContent], furniture: Collection[int] = ()) 
     # edge is its distance from the nearer outer side, so facing pages' mirrored folios match.
     found: list[tuple[int, int, float, Line, bool]] = []
     for page in pages:
+        band = _margin_band(page)
         for line in page.lines:
-            if _margin_key(line, page.height) is None or _shares_row(line, page, furniture):
+            if _margin_key(line, band) is None or _shares_row(line, page, furniture, band):
                 continue
             edge = min(line.x0, page.width - line.x1)
             text = line.text.strip()
@@ -162,27 +181,33 @@ def _repeats_across(occurrences: list[tuple[PageContent, Line]], page_count: int
     return len(nums) >= REPEAT_SHARE * page_count or len(nums) >= CHAPTER_SHARE * span
 
 
-def _repeats_in_place(occurrences: list[tuple[PageContent, Line]], page_count: int) -> bool:
+def _repeats_in_place(occurrences: list[tuple[PageContent, Line]], page_count: int,
+                      scans: Collection[int] = ()) -> bool:
     """Whether a margin line repeats as page furniture: its text (digits ignored) appears on
     REPEAT_SHARE of all pages or on CHAPTER_SHARE of the pages from its first to its last
     appearance, and in each half of the page (a header and a footer may both repeat) it sits
     at the same height on POSITION_SHARE of its appearances. A count alone is not enough: a
     section title or a table row can repeat many times. A sideways copy (the footer of a
-    landscape page, read as displayed) is compared only with the other sideways copies."""
+    landscape page, read as displayed) is compared only with the other sideways copies. The
+    same height is SCAN_POSITION_TOLERANCE when every appearance is on a scan (page numbers in
+    `scans`), POSITION_TOLERANCE otherwise."""
     nums = sorted({page.number for page, _ in occurrences})
     span = nums[-1] - nums[0] + 1
     if len(nums) < MIN_REPEATS:
         return False
     if len(nums) < REPEAT_SHARE * page_count and len(nums) < CHAPTER_SHARE * span:
         return False
-    groups: dict[tuple[bool, bool], list[float]] = {}
+    groups: dict[tuple[bool, bool], list[tuple[int, float]]] = {}
     for page, line in occurrences:
-        groups.setdefault((line.rotated, line.top < page.height / 2), []).append(line.top)
+        groups.setdefault((line.rotated, line.top < page.height / 2), []).append(
+            (page.number, line.top))
     for group in groups.values():
         if not group:
             continue
-        mode = median(group)
-        in_place = sum(abs(top - mode) <= POSITION_TOLERANCE for top in group)
+        mode = median(top for _, top in group)
+        tol = (SCAN_POSITION_TOLERANCE if all(number in scans for number, _ in group)
+               else POSITION_TOLERANCE)
+        in_place = sum(abs(top - mode) <= tol for _, top in group)
         if in_place < POSITION_SHARE * len(group):
             return False
     return True
@@ -193,6 +218,7 @@ def _is_text_block(page: PageContent, line: Line) -> bool:
     against it in its column, or the stack of margin lines it sits in is longer than
     MAX_HEADER_LINES (a table's header or a list, not a running head or foot)."""
     stack, frontier = {id(line)}, [line]
+    band = _margin_band(page)
     while frontier:
         current = frontier.pop()
         x0, top, x1, bottom = current.bbox
@@ -203,7 +229,7 @@ def _is_text_block(page: PageContent, line: Line) -> bool:
             if (ox0 >= x1 or ox1 <= x0 or not max(otop - bottom, top - obottom) <= reach
                     or id(other) in stack):
                 continue
-            if _margin_key(other, page.height) is None:
+            if _margin_key(other, band) is None:
                 return True  # body text right against the stack
             stack.add(id(other))
             frontier.append(other)
@@ -398,14 +424,16 @@ def artifact_reasons(pages: list[PageContent], body: float | None = None) -> dic
     follows the page index (see _page_number_ids).
     """
     margin: dict[str, list[tuple[PageContent, Line]]] = {}
+    scans = {page.number for page in pages if ocr_page(page.lines)}
     for page in pages:
+        band = _margin_band(page)
         for line in page.lines:
-            if (key := _margin_key(line, page.height)) is not None:
+            if (key := _margin_key(line, band)) is not None:
                 margin.setdefault(key, []).append((page, line))
 
     running: dict[int, str] = {}  # id(line) → reason, for repeating margin lines
     for occurrences in margin.values():
-        if not _repeats_in_place(occurrences, len(pages)):
+        if not _repeats_in_place(occurrences, len(pages), scans):
             continue
         first = min(page.number for page, _ in occurrences)
         repeats = len({page.number for page, _ in occurrences})
@@ -448,8 +476,9 @@ def collect_page_number_candidates(pages: list[PageContent]) -> dict[int, list[s
     candidates: dict[int, list[str]] = {}
     for page in pages:
         page_candidates = []
+        band = (page.height * MARGIN, page.height * (1 - MARGIN))
         for line in page.lines:
-            if _margin_key(line, page.height) is None:
+            if _margin_key(line, band) is None:
                 continue
             # Check if this line looks like a page number.
             if PAGE_NUMBER.match(line.text.strip()):
