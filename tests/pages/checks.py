@@ -931,6 +931,48 @@ def _max_review_items(value, doc, page):
         _fail(f"{len(items)} review items on the page, at most {value}")
 
 
+def _signature_items(value, doc, page):
+    """The page has exactly this many review items that point at a signature (unread-signature)."""
+    number = doc.excerpt_page(page)
+    n = sum(1 for i in doc.review() if i.get("page") == number
+            and any(t["code"] == "unread-signature" for t in i.get("targets", [])))
+    if n != int(value):
+        _fail(f"{n} signature review items on the page, expected {value}")
+
+
+SIGNATURE = "<figure kind=signature>"
+
+
+def _figure_order(values, doc, page):
+    """The entries come in this order among the page's nodes (document.json, in document order,
+    a figure's children skipped): a text entry is a node whose text holds it, SIGNATURE a
+    signature figure. A signature followed by a text entry must be directly before its node."""
+    nodes, skip = [], set()
+    for n in _page_nodes(doc, page):
+        if id(n) in skip:
+            continue
+        nodes.append(n)
+        if n.get("role") == "figure":
+            skip.update(id(c) for c in _walk_json(n) if c is not n)
+
+    def matches(entry: str, n: dict) -> bool:
+        if entry == SIGNATURE:
+            return n.get("role") == "figure" and (n.get("attrs") or {}).get("kind") == "signature"
+        return norm(entry) in norm(n.get("text") or "")
+
+    at = 0
+    for k, entry in enumerate(values):
+        following = values[k + 1] if k + 1 < len(values) else None
+        found = next((i for i in range(at, len(nodes)) if matches(entry, nodes[i]) and (
+            entry != SIGNATURE or following in (None, SIGNATURE)
+            or (i + 1 < len(nodes) and matches(following, nodes[i + 1])))), None)
+        if found is None:
+            order = [SIGNATURE if matches(SIGNATURE, n) else (n.get("text") or n.get("role"))[:40]
+                     for n in nodes]
+            _fail(f"{entry!r} not found in order after {values[:k]}; the page reads {order}")
+        at = found + 1
+
+
 def _alt_matches(pattern: str, alt: str) -> bool:
     """A substring of the alt, or a regular expression when the pattern starts with `^`."""
     return bool(re.search(pattern, alt)) if pattern.startswith("^") else norm(pattern) in alt
@@ -971,6 +1013,8 @@ DOC_CHECKS: dict[str, Callable] = {
     "min_figures": _min_figures,
     "max_review_items": _max_review_items,
     "unread_over_text": _unread_over_text,
+    "signature_items": _signature_items,
+    "figure_order": _figure_order,
 }
 
 # Checks that read the document shell (index.html) instead of one page.
