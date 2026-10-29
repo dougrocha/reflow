@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { ASK_ANSWER_CHARS, ASK_MAX_EVIDENCE, ASK_QUOTE_CHARS } from "@/lib/ask-contract";
-import type { Passage } from "./corpus";
+import { type Passage, parseCorpus } from "./corpus";
 import type { Label } from "./prompt";
 import { validateReply } from "./validate";
 
@@ -278,5 +280,26 @@ describe("validateReply", () => {
   test("the same answer citing only the chart label is still unverified", () => {
     const raw = reply({ evidence: [{ passage: "P1", quote: "Projected Budget Revenues 2024-25" }], found: true, answer: "The total revenue and financing for FY 2024-25 is $18.6 million." });
     expect(validateReply(raw, carmel, question)).toEqual({ kind: "none", why: "unverified" });
+  });
+});
+
+describe("a calendar day's status, from the converter", () => {
+  // The September table of the school calendar (#96): the cell of the 2nd carries the colour
+  // key's label and the dated list's note, so Ask can quote them against the table.
+  const text = readFileSync(join(import.meta.dir, "fixtures", "calendar-passages.jsonl"), "utf8");
+  const corpus = parseCorpus("docaccess-calendar", text);
+  const september = corpus.retrieve("Labor Day Closed Holiday September", 8).map((h) => h.passage).find((p) => p.lead === "SEPTEMBER 2024");
+
+  test("the September table is retrieved, and a quote of its holiday validates against it", () => {
+    expect(september).toBeDefined();
+    if (!september) return;
+    for (const quote of ["Closed / Holiday", "02 — Closed / Holiday — Labor Day"]) {
+      const v = validateReply(
+        reply({ evidence: [{ passage: "P1", quote }], found: true, answer: "Labor Day is a holiday: the district is closed." }),
+        new Map<Label, Passage>([["P1", september]]),
+      );
+      expect(v.kind).toBe("answer");
+      if (v.kind === "answer") expect(v.picks[0].passage.id).toBe(september.id);
+    }
   });
 });
