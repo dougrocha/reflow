@@ -68,6 +68,7 @@ from reflow.analyze.text_quality import ocr_gate, ungraded_reason
 from reflow.analyze.outline import relevel_numbered
 from reflow.analyze.rhythm import Rhythm, snap_ocr_sizes
 from reflow.extract import SOFT_HYPHEN, Line, PageContent
+from reflow.ingest.ocr_trust import PEN_UNREAD
 from reflow.extract.tables import (
     TableData,
     aligned_tables,
@@ -386,6 +387,8 @@ def _find_figures(page: PageContent, lines: list[Line], doc: _Document, ruled: l
     found = [f for f in found if not any(geometry.inside(f.bbox, box) for box in held_boxes)]
     # Pieces of one figure that share a caption beneath them are one figure (see figure_groups).
     captions = [l.bbox for l in lines if CAPTION_KEPT.match(l.text.strip())]
+    unread = [f for f in found if f.unread is not None]   # each is its own crop
+    found = [f for f in found if f.unread is None]
     figures: list[FigureCandidate] = []
     for group in figure_groups([f.bbox for f in found], captions, doc.body):
         pieces = [next(f for f in found if f.bbox is g) for g in group]
@@ -409,6 +412,7 @@ def _find_figures(page: PageContent, lines: list[Line], doc: _Document, ruled: l
         figures.append(FigureCandidate(
             box, sources.pop() if len(sources) == 1 else "drawing",
             f"{len(group)} pieces under one caption, {size_text(box)}", labels))
+    figures += unread
     # The text of a vetoed grid lies in its chart. Whichever route took the chart, its labels
     # move into the figure (as a rescued chart's do), so no text is left only in a picture.
     figures = [replace(f, labels=line_indexes(page, chart_labels(f.bbox, lines)))
@@ -670,8 +674,7 @@ def _attach_figures(nodes: list[Node], figures: list[FigureCandidate], page: Pag
     does each of its labels (see figure_boxes), a paragraph marked figure_label, in label order."""
     for fig in figures:
         box = fig.bbox
-        node = Node(Role.FIGURE, page=page.number, bbox=box, confidence=CONF_FIGURE_NO_ALT,
-                    attrs={"needs": "alt", "why": [f"figure: {fig.why}"]})
+        node = _figure_node(fig, page.number)
         cap = caption_for(box, nodes, table=False)
         if cap is not None:
             at = nodes.index(cap)
@@ -686,6 +689,29 @@ def _attach_figures(nodes: list[Node], figures: list[FigureCandidate], page: Pag
                       f"{len(labels)} lines read inside the picture are listed under it")
         nodes.insert(at, node)
     return nodes
+
+
+# An unread figure (#84) says only what reflow knows: writing in pen colour is handwriting; on a
+# grey scan it may be print too badly scanned to read.
+UNREAD_KINDS = {True: ("handwriting", "Handwriting, not transcribed.", "unread-handwriting"),
+                False: ("unread-text", "Writing that OCR could not read, not transcribed.",
+                        "unread-text")}
+
+
+def _figure_node(fig: FigureCandidate, page: int) -> Node:
+    """A figure's node: one that needs alt text, or an unread figure (fig.unread) whose alt is
+    reflow's note and whose review error is its code (UNREAD_KINDS)."""
+    why = [f"figure: {fig.why}"]
+    if fig.unread is None:
+        return Node(Role.FIGURE, page=page, bbox=fig.bbox, confidence=CONF_FIGURE_NO_ALT,
+                    attrs={"needs": "alt", "why": why})
+    pen = fig.unread.pen_share is not None and fig.unread.pen_share >= PEN_UNREAD
+    kind, alt, code = UNREAD_KINDS[pen]
+    node = Node(Role.FIGURE, page=page, bbox=fig.bbox, confidence=CONF_FIGURE_NO_ALT,
+                attrs={"unread": True, "kind": kind, "alt": alt, "handwritten": pen,
+                       "ocr_guess": fig.unread.ocr_guess, "why": why})
+    node.fact(code, Source.HEURISTIC, f"{alt} Check the original page.")
+    return node
 
 
 def _label_node(line: Line, page: int) -> Node:

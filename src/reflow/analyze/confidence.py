@@ -69,6 +69,9 @@ CODES: dict[str, CodeSpec] = {
                            0.0, "warning", "page"),
     "ocr-in-picture": CodeSpec("Text read inside a picture, listed under the figure; check it",
                                -0.1, "warning"),
+    # unread figures (#84): writing no text transcribes, shown as a crop
+    "unread-handwriting": CodeSpec("Handwriting not transcribed", 0.0, "error"),
+    "unread-text": CodeSpec("Writing OCR could not read", 0.0, "error"),
     # cross-engine and tag agreement (#43, #58)
     "order-disagreement": CodeSpec("Reading order disputed by another engine", -0.3,
                                    "warning", "page"),
