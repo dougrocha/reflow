@@ -127,6 +127,8 @@ CODES: dict[str, CodeSpec] = {
     "struck-word-unread": CodeSpec("Struck word not transcribed", 0.0, "warning"),
     "tracked-change-unplaced": CodeSpec("Tracked change not marked in the text", 0.0, "warning",
                                         "page"),
+    # a heading on a scanned page seen only on its image (#93, headings.ink_cue)
+    "heading-from-ink": CodeSpec("Heading found from the page image", 0.0, "warning"),
     # a likely OCR slip with a reading the document itself suggests (analyze.ocr_words)
     "ocr-suggestion": CodeSpec("OCR reading may be wrong", -0.1, "warning"),
     # the title (analyze.title via evidence.witness): which candidate won, for Summary

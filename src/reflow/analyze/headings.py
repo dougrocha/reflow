@@ -7,6 +7,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 
 from reflow.analyze import geometry
 from reflow.analyze.blocks import Block, ends_hyphenated, line_fills
@@ -33,6 +34,13 @@ from reflow.model import BBox, Node, Role
 TWIN_GAP = 3.0  # see _has_row_twin
 HEADING_MAX_CHARS = 200
 BOLD_HEADING_MAX_CHARS = 120
+
+# A one-line OCR block whose stroke weight (Line.stroke) is at least this many times the page's
+# median is set in bold (ink_cue). Calibrated on the scanned samples (#93): bold headings read
+# 1.8 to 2.9, and no line of body text reaches 1.8 (the heaviest, 1.75 and 1.65, are a struck
+# line and a paragraph in larger type than the page's small print).
+STROKE_HEADING = 1.8
+INK_MIN_LETTERS = 12
 
 
 # A page is an index when at least this many of its blocks end in page references, and at least
@@ -406,6 +414,36 @@ def ocr_noise(block: Block) -> str | None:
     return ocr_gate(block.lines)
 
 
+@dataclass(frozen=True)
+class InkCue:
+    """Why a scanned line looks like a heading on the page image when its text cannot say."""
+    stroke: float | None    # Line.stroke of the one line
+    underlined: bool        # an underline runs under the whole line
+    why: str
+
+
+def _size_heading(block: Block, body: float) -> bool:
+    return block.size >= body * HEADING_SCALE and len(block.text) <= HEADING_MAX_CHARS
+
+
+def ink_cue(block: Block, body: float) -> InkCue | None:
+    """The page-image cue of a one-line, all-OCR block that the size rule does not already make a
+    heading: its stroke weight is at least STROKE_HEADING. Only blocks of at least INK_MIN_LETTERS
+    letters that do not end in a sentence's punctuation, and whose text ocr_gate trusts. The one
+    function both the heading rule and the node's review fact read, so they cannot disagree."""
+    if len(block.lines) != 1 or not block.first.ocr or _size_heading(block, body):
+        return None
+    text = block.text.strip()
+    if (sum(c.isalpha() for c in text) < INK_MIN_LETTERS or text.endswith((".", ",", ";"))
+            or ocr_gate(block.lines) is not None):
+        return None
+    stroke = block.first.stroke
+    if stroke is None or stroke < STROKE_HEADING:
+        return None
+    return InkCue(stroke, False, f"strokes {stroke:.2f}× as heavy as the page's text on the page "
+                                 "image")
+
+
 def demote(node: Node, reason: str) -> None:
     """Make a heading a paragraph because its text may not be navigation; the reason goes in its
     `why`, as the heading rule writes a refused candidate's."""
@@ -471,7 +509,9 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
         return None, "a lone column header beside a larger heading"
     if _is_checklist_label(block, body, blocks):
         return None, "a label of a checklist: the numbers in its column name it, not a heading"
-    if block.size >= body * HEADING_SCALE and len(text) <= HEADING_MAX_CHARS:
+    if (cue := ink_cue(block, body)) is not None:
+        return (block.size, True), cue.why
+    if _size_heading(block, body):
         return (block.size, block.bold), f"{block.size:g} pt is {block.size / body:.2f}× body text ({body:g} pt)"
     if (block.bold and block.size >= body - 0.5 and len(text) <= BOLD_HEADING_MAX_CHARS
             and (not text.endswith((".", ",", ";")) or _is_standalone_bold_sentence(block, blocks)

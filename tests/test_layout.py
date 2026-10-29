@@ -2,7 +2,7 @@ from dataclasses import replace
 
 import pytest
 
-from conftest import make_text_pdf
+from conftest import make_scan_pdf, make_text_pdf
 from reflow.analyze.blocks import Block, join_lines, join_wrapped, marker_of, visual_lines
 from reflow.analyze.layout import PUA_BULLETS, analyze
 from reflow.analyze.worksheets import worksheet_rows
@@ -1912,3 +1912,16 @@ def test_a_field_placed_between_a_signature_and_its_role_goes_before_the_signatu
     field = Node(Role.FIELD, page=1, bbox=(300.0, 244.0, 420.0, 250.0))
     assert place_flow([figure, role], [field], [figure]) == [field, figure, role]
     assert place_flow([figure, role], [field]) == [figure, field, role]
+
+
+def test_a_bold_line_on_a_scan_is_a_heading_flagged_for_review(tmp_path):
+    from test_extract import HEAVY_PAGE
+    pdf = make_scan_pdf(tmp_path / "s.pdf", [HEAVY_PAGE])
+    nodes = [n for n in analyze(list(extract_pages(pdf))) if n.role != Role.ARTIFACT]
+    head, *rest = nodes
+    assert head.role.value.startswith("h") and head.text == "Conditions Affecting the District"
+    [fact] = [f for f in head.facts if f.code == "heading-from-ink"]
+    assert fact.data["stroke"] >= 1.5 and fact.data["underlined"] is False
+    assert head.confidence <= 0.5
+    assert [n.role for n in rest] == [Role.P]
+    assert not [f for f in rest[0].facts if f.code == "heading-from-ink"]
