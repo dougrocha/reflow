@@ -41,6 +41,8 @@ BOLD_HEADING_MAX_CHARS = 120
 # line and a paragraph in larger type than the page's small print).
 STROKE_HEADING = 1.8
 INK_MIN_LETTERS = 12
+UNDERLINE_COVER = 0.9  # underlined words span this share of their line (underlined)
+WORD_SPACE = 0.5       # a gap between words up to this share of the line's height is a space
 
 
 # A page is an index when at least this many of its blocks end in page references, and at least
@@ -426,22 +428,44 @@ def _size_heading(block: Block, body: float) -> bool:
     return block.size >= body * HEADING_SCALE and len(block.text) <= HEADING_MAX_CHARS
 
 
+def underlined(line: Line) -> bool:
+    """Whether an underline runs under the whole OCR line: it has graded words (Line.grades), at
+    least 2 of those with a letter, each of them underlined (GradedWord.underlined, #86), and
+    together they span UNDERLINE_COVER of the line's width. Words without a letter (a dash, a
+    bracket) are left out, and each word is judged by its own box, never matched by its text. The
+    spaces between the words count as covered (WORD_SPACE), as the underline runs on under them."""
+    words = [w for w in line.grades or () if any(c.isalpha() for c in w.layer_text)]
+    if len(words) < 2 or not all(w.underlined for w in words):
+        return False
+    covered, reach = 0.0, None
+    for x0, x1 in sorted((w.bbox[0], w.bbox[2]) for w in words):
+        if reach is not None and 0 < x0 - reach <= WORD_SPACE * line.height:
+            x0 = reach
+        start, end = max(x0, line.x0 if reach is None else reach), min(x1, line.x1)
+        if end > start:
+            covered, reach = covered + end - start, end
+    return covered >= UNDERLINE_COVER * (line.x1 - line.x0)
+
+
 def ink_cue(block: Block, body: float) -> InkCue | None:
     """The page-image cue of a one-line, all-OCR block that the size rule does not already make a
-    heading: its stroke weight is at least STROKE_HEADING. Only blocks of at least INK_MIN_LETTERS
-    letters that do not end in a sentence's punctuation, and whose text ocr_gate trusts. The one
-    function both the heading rule and the node's review fact read, so they cannot disagree."""
+    heading: its stroke weight is at least STROKE_HEADING, or it is underlined. Only blocks of at
+    least INK_MIN_LETTERS letters that do not end in a sentence's punctuation, and whose text
+    ocr_gate trusts. The one function both the heading rule and the node's review fact read, so
+    they cannot disagree."""
     if len(block.lines) != 1 or not block.first.ocr or _size_heading(block, body):
         return None
     text = block.text.strip()
     if (sum(c.isalpha() for c in text) < INK_MIN_LETTERS or text.endswith((".", ",", ";"))
             or ocr_gate(block.lines) is not None):
         return None
-    stroke = block.first.stroke
-    if stroke is None or stroke < STROKE_HEADING:
+    stroke, under = block.first.stroke, underlined(block.first)
+    heavy = stroke is not None and stroke >= STROKE_HEADING
+    if not heavy and not under:
         return None
-    return InkCue(stroke, False, f"strokes {stroke:.2f}× as heavy as the page's text on the page "
-                                 "image")
+    seen = [f"strokes {stroke:.2f}× as heavy as the page's text"] if heavy else []
+    seen += ["underlined"] if under else []
+    return InkCue(stroke, under, f"{' and '.join(seen)} on the page image")
 
 
 def demote(node: Node, reason: str) -> None:

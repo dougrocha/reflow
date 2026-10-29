@@ -33,6 +33,7 @@ from reflow.analyze.constants import (
 )
 from reflow.analyze import geometry
 from reflow.analyze.context import PageContext
+from reflow.analyze.headings import underlined
 from reflow.analyze.lists import continuable, index_items, list_items
 from reflow.analyze.rhythm import Rhythm, line_gap
 from reflow.analyze.worksheets import worksheet_rows
@@ -68,6 +69,8 @@ def break_reason(prev: Line, line: Line, starts: bool | None = None,
         return "a hyphenated line ends and the next line is in another column"
     if abs(prev.size - line.size) > 0.5:
         return f"font size changes from {prev.size:g} to {line.size:g} pt"
+    if underlined(prev) and not underlined(line):
+        return "underlined line ends"
     # A bold word split by its hyphen ("de-" then "duction.") is one word, and the rest of it
     # is set in the body's weight: the weight change does not end the paragraph.
     word_split = ends_hyphenated(prev.text) and line.text.strip()[:1].islower()

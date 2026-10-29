@@ -4,6 +4,7 @@ from reflow.analyze.blocks import Block
 from reflow.analyze.headings import heading_decision, join_wrapped_headings
 from reflow.extract import Line
 import pytest
+from dataclasses import replace
 
 
 def line(top, text, *, size=10.0, bold=False, x0=72.0, width=200.0):
@@ -827,3 +828,44 @@ def test_a_born_digital_line_is_judged_as_before():
     assert head.first.stroke is None
     assert heading([head, Block([line(112, "Management is unaware of any conditions.")])]) is None
 
+
+def underlined_line(words, *, width=None, top=100.0, stroke=1.0):
+    """An OCR line of graded words (text, underlined), 6 points a letter and one 4-point space
+    apart, its box as wide as its words unless `width` says otherwise."""
+    from reflow.extract.ocrwords import GradedWord
+    graded, x = [], 72.0
+    for text, under in words:
+        graded.append(GradedWord((x, top, x + 6 * len(text), top + 10), text, text, 90, "read",
+                                 None, 1.0, underlined=under))
+        x += 6 * len(text) + 4
+    text = " ".join(t for t, _ in words)
+    right = 72.0 + width if width is not None else x - 4
+    return Line(page=1, bbox=(72.0, top, right, top + 10), text=text, size=10.0, bold=False,
+                italic=False, font="GlyphLessFont", ocr=True, stroke=stroke, grades=tuple(graded))
+
+
+CHALLENGES = ["Challenges", "in", "front", "of", "us"]
+
+
+@pytest.mark.parametrize("words,width,expected", [
+    ([(w, True) for w in CHALLENGES], None, True),                       # every word underlined
+    ([(w, w != "front") for w in CHALLENGES], None, False),              # one word is not
+    ([(w, True) for w in CHALLENGES], 400.0, False),                     # under 90% of the line
+    ([("us", False), ("and", True), ("us", True)], None, False),         # the first "us" is not
+    ([(w, True) for w in CHALLENGES] + [("—", False)], None, True),      # a dash has no letter
+    ([("Challenges", True)], None, False),                               # one word is no line
+])
+def test_a_line_is_underlined_when_every_lettered_word_is_and_they_span_it(words, width, expected):
+    from reflow.analyze.headings import underlined
+    assert underlined(underlined_line(words, width=width)) is expected
+
+
+def test_an_underlined_ocr_line_is_a_heading_candidate_and_an_ungraded_one_is_not():
+    from reflow.analyze.headings import ink_cue
+    head = Block([underlined_line([(w, True) for w in CHALLENGES])])
+    blocks = [head, Block(PARAGRAPH)]
+    cue = ink_cue(head, 10.0)
+    assert (cue.underlined, cue.why) == (True, "underlined on the page image")
+    assert heading(blocks) == (10.0, True)
+    bare = Block([replace(head.first, grades=None)])
+    assert ink_cue(bare, 10.0) is None and heading([bare, Block(PARAGRAPH)]) is None
