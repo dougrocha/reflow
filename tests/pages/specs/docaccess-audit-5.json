@@ -7,6 +7,7 @@
     {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "contains": ["TO THE MEMBERS OF THE BOARD OF TRUSTEES AND RESIDENTS OF SAN MATEO COUNTY"]},
     {"xfail_without_ocr": "Without an OCR runner, the band of the page image is not read.", "contains": ["SAN MATEO COUNTY MOSQUITO & VECTOR CONTROL DISTRICT", "1351 Rollins Road", "(650) 344-8592", "www.smcmvcd.org"]},
     {"xfail_without_ocr": "Without an OCR runner, the page is not rasterized by OCR, so the page scan sees another page.", "review_lacks": ["unread-handwriting", "unread-text"]},
-    {"xfail_without_ocr": "Without an OCR runner, the page is not rasterized by OCR, so the page scan sees another page.", "figures": 1}
+    {"xfail_without_ocr": "Without an OCR runner, the page is not rasterized by OCR, so the page scan sees another page.", "figures": 1},
+    {"xfail_without_ocr": "Without an OCR runner, the page is not rasterized by OCR, so the page scan sees another page.", "unread_figures": 0, "why": "No writing on the page (#84)."}
   ]
 }

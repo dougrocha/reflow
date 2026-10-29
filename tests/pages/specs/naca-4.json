@@ -8,6 +8,7 @@
     {"heading": {"text": "TECHNICAL COMMITTEES", "levels": [2, 3]}},
     {"max_headings": 2},
     {"contains_in_order": ["Headquarters, 1724 F Street NW, Washington 25, D. C.", "Created by act of", "Chairman", "Langley Field, Va.", "TECHNICAL COMMITTEES", "Research Needs of Military and Civil Aviation", "Calif.", "Collection, classification, compilation"]},
-    {"contains": ["unified control", "PROPULSION", "Ohio"]}
+    {"contains": ["unified control", "PROPULSION", "Ohio"]},
+    {"unread_over_text": ["Headquarters, 1724 F Street NW", "TECHNICAL COMMITTEES", "Research Needs of Military and Civil Aviation", "unified control", "PROPULSION"], "why": "No crop lies over typed text."}
   ]
 }

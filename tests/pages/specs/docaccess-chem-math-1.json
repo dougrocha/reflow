@@ -6,6 +6,10 @@
     {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "contains": ["Colligative Properties with Ionic Compounds"]},
     {"no_text": ["DgCusoux", "CusOy"], "xfail": "reflow does not OCR this page: #82 keeps the file's own readable OCR layer, which prints these words."},
     {"max_headings": 2},
-    {"xfail": "reflow does not OCR this page: #82 keeps the file's own readable OCR layer (a fresh reading was worse), and that layer has no grades.", "review_has": ["ocr-words-omitted"]}
+    {"xfail": "reflow does not OCR this page: #82 keeps the file's own readable OCR layer (a fresh reading was worse), and that layer has no grades.", "review_has": ["ocr-words-omitted"]},
+    {"xfail": "reflow does not OCR this page: #82 keeps the file's own OCR layer, which has no grades, so its readings of the purple working mask it as lines (pen_missed in tests/pages/fixtures/page-scan.json).", "unread_figures": {"min": 1}, "why": "Writing OCR cannot read is a labelled crop with a review error (#84)."},
+    {"xfail": "reflow does not OCR this page: #82 keeps the file's own OCR layer, which has no grades, so its readings of the purple working mask it as lines (pen_missed in tests/pages/fixtures/page-scan.json).", "review_has": ["unread-handwriting"]},
+    {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "contains": ["van't Hoff factor"]},
+    {"unread_over_text": ["Colligative Properties with Ionic Compounds"], "why": "No crop lies over typed text."}
   ]
 }

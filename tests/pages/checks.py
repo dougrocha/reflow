@@ -481,6 +481,15 @@ def _figures(value, pg, pdf_text):
     _count("figure", "figures")(value, pg, pdf_text)
 
 
+def _unread_figures(value, pg, pdf_text):
+    """The page has this many unread figures (figure.unread, #84): a count, or {"min", "max"}."""
+    n = sum(f.has_class("unread") for f in pg.find_all("figure"))
+    low, high = ((value.get("min", 0), value.get("max", n)) if isinstance(value, dict)
+                 else (value, value))
+    if not low <= n <= high:
+        _fail(f"{n} unread figures on the page, expected {value}")
+
+
 def _fragment(href: str) -> str:
     return href.partition("#")[2]
 
@@ -834,6 +843,23 @@ def _figure_nodes(doc, page: int) -> list[dict]:
     return [n for n in _page_nodes(doc, page) if n.get("role") == "figure"]
 
 
+def _unread_over_text(values, doc, page):
+    """No unread figure of the page overlaps a block whose text holds one of the printed
+    strings: a crop never lies over typed text."""
+    nodes = _page_nodes(doc, page)
+    crops = [n["bbox"] for n in nodes if n.get("role") == "figure"
+             and (n.get("attrs") or {}).get("unread") and n.get("bbox")]
+    for n in nodes:
+        text = norm(n.get("text") or "")
+        hit = next((s for s in values if norm(s) in text), None)
+        if hit is None or not n.get("bbox"):
+            continue
+        x0, top, x1, bottom = n["bbox"]
+        for c in crops:
+            if min(x1, c[2]) > max(x0, c[0]) and min(bottom, c[3]) > max(top, c[1]):
+                _fail(f"an unread figure {c} lies over the block holding {hit!r}")
+
+
 def _max_figure_share(value, doc, page):
     number = doc.excerpt_page(page)
     info = next(p for p in doc.document()["pages"] if p["number"] == number)
@@ -898,6 +924,7 @@ DOC_CHECKS: dict[str, Callable] = {
     "max_figure_share": _max_figure_share,
     "min_figures": _min_figures,
     "max_review_items": _max_review_items,
+    "unread_over_text": _unread_over_text,
 }
 
 # Checks that read the document shell (index.html) instead of one page.
@@ -926,6 +953,7 @@ CHECKS: dict[str, Callable] = {
     "list_items": _list_items,
     "nested_list": _nested_list,
     "figures": _figures,
+    "unread_figures": _unread_figures,
     "fields": _fields,
     "field_group": _field_group,
     "labelled_once": _labelled_once,
