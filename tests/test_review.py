@@ -311,3 +311,25 @@ def test_a_box_list_that_is_not_four_numbers_each_is_a_corrupt_ledger():
                                 data={"region_boxes": [1.0, 2.0, 3.0]})])
     with pytest.raises(ValueError):
         review.targets_of([Fact("ocr-image-text", Source.OCR, data={"box": [1.0, 2.0]})])
+
+
+def _unread(page, box, code):
+    fig = Node(Role.FIGURE, page=page, bbox=box, attrs={"unread": True, "alt": "a note"})
+    fig.fact(code, Source.HEURISTIC, "")
+    return fig
+
+
+def test_unread_figures_give_one_error_per_page_and_code_with_every_crop():
+    a = _unread(1, (10.0, 10.0, 100.0, 50.0), "unread-text")
+    b = _unread(1, (10.0, 300.0, 200.0, 350.0), "unread-text")
+    c = _unread(1, (300.0, 300.0, 400.0, 350.0), "unread-handwriting")
+    other = _unread(2, (10.0, 10.0, 100.0, 50.0), "unread-text")
+    items = queue(build(a, b, c, other))
+    assert [(i["page"], i["label"], i["severity"]) for i in items] == [
+        (1, "Writing OCR could not read", "error"), (1, "Handwriting not transcribed", "error"),
+        (2, "Writing OCR could not read", "error")]
+    grouped = items[0]
+    assert grouped["id"] == a.id and grouped["bbox"] == list(a.bbox)
+    assert grouped["group"] == {"nodeIds": [a.id, b.id], "boxes": [list(a.bbox), list(b.bbox)]}
+    assert "group" not in items[1] and "group" not in items[2]
+
