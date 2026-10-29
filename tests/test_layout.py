@@ -1917,7 +1917,9 @@ def test_a_field_placed_between_a_signature_and_its_role_goes_before_the_signatu
 def test_a_bold_line_on_a_scan_is_a_heading_flagged_for_review(tmp_path):
     from test_extract import HEAVY_PAGE
     pdf = make_scan_pdf(tmp_path / "s.pdf", [HEAVY_PAGE])
-    nodes = [n for n in analyze(list(extract_pages(pdf))) if n.role != Role.ARTIFACT]
+    info: dict = {}
+    nodes = [n for n in analyze(list(extract_pages(pdf)), info=info) if n.role != Role.ARTIFACT]
+    assert info["levels"] == {}   # not ranked: an ink heading moves no other heading's level
     head, *rest = nodes
     assert head.role.value.startswith("h") and head.text == "Conditions Affecting the District"
     [fact] = [f for f in head.facts if f.code == "heading-from-ink"]

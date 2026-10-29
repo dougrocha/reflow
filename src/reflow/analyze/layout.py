@@ -50,13 +50,13 @@ from reflow.analyze.headings import (
     fix_heading_levels,
     heading_decision,
     heading_levels,
-    heading_style,
-    ink_cue,
+    from_ink,
     is_index_letter,
     is_index_lines,
     is_label_caps,
     is_section_heading,
     join_wrapped_headings,
+    style_level,
 )
 from reflow.analyze.lists import (
     continue_roman_items,
@@ -368,7 +368,11 @@ def _plan_page(page: PageContent, doc: _Document, page_tables: list[TableData],
     ctx = PageContext(page, blocks, figures, page_tables, columns, form,
                       plan, {id(l) for l in held}, turned, held)
     _record(ctx, content, doc, chart_grids, [g.to_trace() for g in calendars], unheld, info, trace)
-    doc.styles.update(s for b in blocks if (s := heading_style(b, doc.body, blocks, form)))
+    # An ink heading's style is not ranked: it would move the levels of the text's headings.
+    for b in blocks:
+        style, why = heading_decision(b, doc.body, blocks, form)
+        if style and from_ink(b, doc.body, why) is None:
+            doc.styles[style] += 1
     return ctx
 
 
@@ -560,13 +564,13 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
                     attrs={"context": True, "why": why + ["'(continued)' heading kept as a paragraph"]},
                     confidence=CONF_PARAGRAPH, source=source)
     if style:
-        role = HEADING_ROLES[levels[style] - 1]
+        role = HEADING_ROLES[style_level(levels, style) - 1]
         text = text.rstrip(" \u2610\u2611\u2612") or text  # a drawn check box beside a title is no part of it
         if role == Role.H1 and is_section_heading(text):
             role = Role.H2
         conf = CONF_SIZE_HEADING if style[0] >= body * HEADING_SCALE else CONF_BOLD_HEADING
         why.append(f"heading: {heading_why}")
-        if (cue := ink_cue(block, body)) is not None:
+        if (cue := from_ink(block, body, heading_why)) is not None:
             facts.append(Fact("heading-from-ink", Source.OCR, cue.why,
                               {"stroke": None if cue.stroke is None else round(cue.stroke, 2),
                                "underlined": cue.underlined}))
@@ -590,7 +594,7 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
     attrs: dict = {"italic": True} if all(l.italic for l in block.lines) else {}
     if style:
         attrs["font_size"] = style[0]
-        attrs["style_level"] = levels[style]  # before fix_heading_levels normalizes it
+        attrs["style_level"] = style_level(levels, style)  # before fix_heading_levels normalizes it
         if block.bold and is_label_caps(text):
             attrs["label_caps"] = True  # may rank under a numbered form section (see fix_heading_levels)
         if is_index_letter(block, blocks):
