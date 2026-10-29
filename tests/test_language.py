@@ -458,6 +458,11 @@ def test_a_page_with_a_block_of_another_language_is_a_mixed_page():
     assert page_languages(doc_with(page), "en-US") == {}
 
 
+def test_a_page_with_a_tagline_in_another_script_is_a_mixed_page():
+    korean = Node(Role.P, page=2, text="주의: 한국어를 사용하는 경우, 언어 지원 서비스가 무료로 제공됩니다.")
+    assert page_languages(doc_with(SPANISH_PAGE + [korean]), "en-US") == {}
+
+
 def test_a_page_in_the_documents_language_has_no_page_language():
     assert page_languages(doc_with(ENGLISH_PAGE), "en-US") == {}
     assert page_languages(doc_with(SPANISH_PAGE), "es") == {}
