@@ -1,0 +1,47 @@
+{
+  "doc": "docaccess-legislation",
+  "page": 24,
+  "description": "Legislation page 24: the struck sentences and the struck [$36] are deletions, never headings or Contents entries; the underlined words are insertions (#86).",
+  "assertions": [
+    {
+      "contains": [
+        "at least $5 [] million"
+      ],
+      "xfail_without_ocr": "Without an OCR runner, the page is not read.",
+      "why": "The struck $36 OCR could not read is a placeholder between its brackets (#86)."
+    },
+    {
+      "ins_texts": {
+        "includes": [
+          "$5",
+          "excluding Montgomery County,"
+        ]
+      },
+      "xfail_without_ocr": "Without an OCR runner, the page is not read."
+    },
+    {
+      "review_has": [
+        "struck-word-unread",
+        "tracked-change-unplaced"
+      ],
+      "xfail_without_ocr": "Without an OCR runner, the page is not read.",
+      "why": "Struck lines OCR could not read at all have no neighbour to sit beside: their boxes are review targets."
+    },
+    {
+      "toc_lacks": [
+        "[The—-division—is—aboliched on September—1, 2026"
+      ],
+      "xfail_without_ocr": "Without an OCR runner, the page is not read.",
+      "why": "Struck text is never navigation (#86)."
+    },
+    {
+      "toc_on_page": [],
+      "xfail_without_ocr": "Without an OCR runner, the page is not read.",
+      "why": "The page has no heading: it continues a section and amends three subsections."
+    },
+    {
+      "max_headings": 0,
+      "xfail_without_ocr": "Without an OCR runner, the page is not read."
+    }
+  ]
+}
