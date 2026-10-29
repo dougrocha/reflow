@@ -11,12 +11,11 @@ import hashlib
 import io
 import json
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 import pypdfium2 as pdfium
-from PIL import Image, ImageDraw
 
 from reflow.analyze import sections
 from reflow.analyze.enrich import ProviderError, first_json_object
@@ -67,43 +66,28 @@ class Region:
     bbox: BBox
     reason: str
     handwritten: bool = False
+    node: str | None = None   # an unread figure's id: its draft goes right after it
 
 
 def _handwritten(facts: list[Fact]) -> bool:
     return any(f.data.get("handwritten") is True for f in facts)
 
 
-def _unread_ink(image: Image.Image, rects: list[BBox]) -> bool:
-    """Ink bands with no OCR box, including signatures. This is a candidate heuristic,
-    not a handwriting classifier: the model reports whether handwriting is present.
-    Ignore isolated speckles, thin rules and the outer 12 points of a scan."""
-    ink = image.convert("L").point(lambda p: 255 if p < 100 else 0)
-    total = ink.histogram()[255]
-    draw = ImageDraw.Draw(ink)
-    for x0, y0, x1, y1 in rects:
-        draw.rectangle(((x0 - 2) * SCALE, (y0 - 2) * SCALE,
-                        (x1 + 2) * SCALE, (y1 + 2) * SCALE), fill=0)
-    border = round(12 * SCALE)
-    ink = ink.crop((border, border, ink.width - border, ink.height - border))
-    if ink.histogram()[255] < max(100, total * 0.06):
-        return False
-    run = 0
-    for y in range(ink.height):
-        row = ink.crop((0, y, ink.width, y + 1))
-        count = row.histogram()[255]
-        run = run + 1 if 8 <= count <= ink.width * 0.65 else 0
-        if run >= 6 * SCALE:
-            return True
-    return False
-
-
 def regions(doc: Document, working: Path) -> list[tuple[Region, bytes]]:
-    """Read OCR's text layer first; rasterize only scans or explicit handwriting regions.
-    Caller holds the pdfium lock. All returned coordinates use the model's top-left origin."""
+    """Read OCR's text layer first; rasterize only scans, explicit handwriting regions and the
+    unread figures (#84), each a target of its own. A grainy scan, whose page scan looks for no
+    writing, is sent whole. Caller holds the pdfium lock. All returned coordinates use the
+    model's top-left origin."""
     flagged: dict[int, list[Region]] = {}
+    unread: dict[int, list[Region]] = {}
     for node in doc.root.walk():
-        if node.source != Source.LLM and node.page and node.bbox and (
-                node.attrs.get("handwritten") is True or _handwritten(node.facts)):
+        if node.source == Source.LLM or not node.page or not node.bbox:
+            continue
+        if node.role == Role.FIGURE and node.attrs.get("unread"):
+            unread.setdefault(node.page, []).append(Region(
+                node.page, node.bbox, "unread-figure", node.attrs.get("handwritten") is True,
+                node.id))
+        elif node.attrs.get("handwritten") is True or _handwritten(node.facts):
             flagged.setdefault(node.page, []).append(
                 Region(node.page, node.bbox, "ocr-handwriting", True))
     out = []
@@ -112,7 +96,8 @@ def regions(doc: Document, working: Path) -> list[tuple[Region, bytes]]:
         for info in doc.pages:
             scan = (info.kind == PageKind.SCANNED or info.image_coverage >= 0.5 or
                     any(f.code in ("ocr-page", "ocr-missing") for f in info.facts))
-            if not scan and info.number not in flagged and not _handwritten(info.facts):
+            if (not scan and info.number not in flagged and info.number not in unread
+                    and not _handwritten(info.facts)):
                 continue
             page = pdf[info.number - 1]
             try:
@@ -121,11 +106,9 @@ def regions(doc: Document, working: Path) -> list[tuple[Region, bytes]]:
                 try:
                     text = textpage.get_text_range()
                     count = textpage.count_rects()
-                    rects = []
                     poor_regions = False
                     for i in range(count):
                         left, bottom, right, top = textpage.get_rect(i)
-                        rects.append((left, height - top, right, height - bottom))
                         region_text = textpage.get_text_bounded(left, bottom, right, top)
                         if (len(region_text.strip()) >= 12 and
                                 any(c.isalpha() for c in region_text) and
@@ -142,14 +125,14 @@ def regions(doc: Document, working: Path) -> list[tuple[Region, bytes]]:
                     targets = [Region(info.number, full, "ocr-low-letter-share-region")]
                 elif _handwritten(info.facts):
                     targets = [Region(info.number, full, "ocr-handwriting", True)]
-                elif flagged.get(info.number):
-                    targets = flagged[info.number]
-                elif scan and _unread_ink(image, rects):
-                    targets = [Region(info.number, full, "unrecognized-ink")]
+                elif flagged.get(info.number) or unread.get(info.number):
+                    targets = flagged.get(info.number, []) + unread.get(info.number, [])
+                elif scan and any(f.code == "scan-noisy" for f in info.facts):
+                    targets = [Region(info.number, full, "scan-noisy")]
                 else:
                     targets = []
                 if flagged.get(info.number) or _handwritten(info.facts):
-                    targets = [Region(t.page, t.bbox, t.reason, True) for t in targets]
+                    targets = [t if t.node else replace(t, handwritten=True) for t in targets]
                 for target in dict.fromkeys(targets):
                     crop = image.crop(tuple(round(v * SCALE) for v in target.bbox))
                     buf = io.BytesIO()
@@ -189,6 +172,7 @@ def draft(doc: Document, candidates: list[tuple[Region, bytes]], provider: Trans
                 cache[key] = asdict(result)
             stats["cached" if cached else "drafted"] += 1
             # Empty is a valid result for drawings without text and is cached as well.
+            after = region.node
             for j, paragraph in enumerate(result.text.split("\n\n")):
                 if not paragraph.strip():
                     continue
@@ -199,10 +183,17 @@ def draft(doc: Document, candidates: list[tuple[Region, bytes]], provider: Trans
                                    "handwritten": result.handwritten or region.handwritten,
                                    "format": "markdown", "lines": paragraph.splitlines(),
                                    "assist_reason": region.reason})
+                if region.node is not None:
+                    node.attrs["assist_for"] = region.node
                 node.fact("ai-drafted", Source.LLM, "AI-drafted, not reviewed",
                           model=provider.cache_id, image_sha256=hashlib.sha256(image).hexdigest())
-                if not any(n.id == node.id for n in doc.root.walk()):
-                    # Keep the engine's baseline intact and put the draft on its source page.
+                if any(n.id == node.id for n in doc.root.walk()):
+                    continue
+                # Keep the engine's baseline intact: a draft of an unread figure goes right
+                # under that figure, any other on its source page.
+                if after is not None and _insert_after(doc.root, after, node):
+                    after = node.id
+                else:
                     sections.insert_by_page(doc.root.children, node, region.page)
         except ProviderError as error:
             stats["failed"] += 1
@@ -211,6 +202,16 @@ def draft(doc: Document, candidates: list[tuple[Region, bytes]], provider: Trans
             on_progress(i + 1, len(candidates))
     cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=1), encoding="utf-8")
     return stats
+
+
+def _insert_after(root: Node, node_id: str, new: Node) -> bool:
+    """Put `new` right after the node `node_id`, in its parent; False when no node has the id."""
+    for parent in root.walk():
+        for i, child in enumerate(parent.children):
+            if child.id == node_id:
+                parent.children.insert(i + 1, new)
+                return True
+    return False
 
 
 def transcribe(run: Run, provider: Transcriber) -> None:
