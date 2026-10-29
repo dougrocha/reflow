@@ -103,6 +103,36 @@ def body_size(pages: Iterable[PageContent]) -> float:
     return sizes.most_common(1)[0][0] if sizes else 10.0
 
 
+# A page sets its paragraphs in a larger size than the document's body text when at least
+# PAGE_BODY_SHARE of its text, and PAGE_BODY_MIN_CHARS characters, are wrapped blocks at that size,
+# and that size is a heading's (HEADING_SCALE times the document's body text or more).
+PAGE_BODY_SHARE = 0.5
+PAGE_BODY_MIN_CHARS = 400
+
+
+def page_body(blocks: Sequence[Block], body: float) -> float:
+    """The body size of one page: the document's, or the larger size this page's paragraphs are
+    set in. A claim form's fields are set small and fill most of the document, so its pages of
+    instructions, set larger, would read as headings line by line. Text that wraps is prose; a
+    title of two or three large lines is too short to count. A page set only a little larger
+    keeps the document's size, so its headings keep their levels."""
+    sizes: Counter[float] = Counter()
+    total = 0
+    for b in blocks:
+        chars = sum(len(l.text) for l in b.lines)
+        total += chars
+        if len(b.lines) >= 2:
+            for l in b.lines:
+                sizes[l.size] += len(l.text)
+    if not sizes:
+        return body
+    size, chars = sizes.most_common(1)[0]
+    if (size >= body * HEADING_SCALE and chars >= PAGE_BODY_MIN_CHARS
+            and chars >= PAGE_BODY_SHARE * total):
+        return size
+    return body
+
+
 SECTION_LABEL = re.compile(r"^section\s+\d{1,2}\.?$", re.I)
 
 
@@ -424,6 +454,22 @@ class InkCue:
     why: str
 
 
+# A sentence of SENTENCE_WORDS words or more, set larger than the body text but below
+# DISPLAY_SCALE times it, is an instruction or a notice set large, not a heading.
+SENTENCE_WORDS = 8
+DISPLAY_SCALE = 1.5
+
+
+def _is_large_sentence(block: Block, body: float) -> bool:
+    """A sentence set a little larger than the body text ("Read, sign, and date the Release and
+    Attestation on the next page.", "D. All dates must include the four-digit year."): it ends
+    with a full stop and runs to SENTENCE_WORDS words. Display type, set DISPLAY_SCALE times the
+    body text or more, is a title even when it is a sentence."""
+    text = block.text.strip().rstrip(" *")
+    return (block.size < body * DISPLAY_SCALE and text.endswith(".")
+            and len(text.split()) >= SENTENCE_WORDS and not NUMBERED_TITLE.match(text))
+
+
 def _size_heading(block: Block, body: float) -> bool:
     return block.size >= body * HEADING_SCALE and len(block.text) <= HEADING_MAX_CHARS
 
@@ -541,6 +587,8 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
         return None, "a lone column header beside a larger heading"
     if _is_checklist_label(block, body, blocks):
         return None, "a label of a checklist: the numbers in its column name it, not a heading"
+    if _size_heading(block, body) and _is_large_sentence(block, body):
+        return None, f"a sentence of {len(block.text.split())} words at {block.size:g} pt: set large, not a heading"
     if _size_heading(block, body):
         return (block.size, block.bold), f"{block.size:g} pt is {block.size / body:.2f}× body text ({body:g} pt)"
     if (block.bold and block.size >= body - 0.5 and len(text) <= BOLD_HEADING_MAX_CHARS
