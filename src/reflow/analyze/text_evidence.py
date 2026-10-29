@@ -20,6 +20,7 @@ so confidence and the review queue treat it like any other doubt:
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
@@ -308,9 +309,14 @@ def _find(text: str, word: str, start: int, taken: set[int] = frozenset()) -> in
     return -1
 
 
+def _printed(word: GradedWord) -> str:
+    """The word as the text layer reads it back: a ligature Tesseract wrote ("ﬂ") is its letters."""
+    return unicodedata.normalize("NFKC", word.layer_text or word.text)
+
+
 def _holds(node: Node, word: GradedWord) -> bool:
     """Whether the node prints the word: in its text, or in its printed marker ("(2)")."""
-    printed = word.layer_text or word.text
+    printed = _printed(word)
     return (_find(node.text or "", printed, 0) >= 0
             or _find(str(node.attrs.get("marker") or ""), printed, 0) >= 0)
 
@@ -326,7 +332,7 @@ def _doubt_marks(node: Node, words: list[GradedWord]) -> tuple[list[Mark], list[
     marks, lost, cursor = [], [], 0
     taken: set[int] = set()
     for word in words:
-        printed = word.layer_text or word.text
+        printed = _printed(word)
         at = _find(text, printed, cursor, taken)
         if at < 0 and word.grade is Grade.DOUBT:
             at = _find(text, printed, 0, taken)

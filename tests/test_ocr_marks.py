@@ -208,3 +208,11 @@ def test_a_doubtful_lead_is_no_title_and_an_ocr_lead_makes_the_candidate_ocr():
     assert title.score(joined, [])[1] is not None
     alone = title._heading_candidate(heading, "heading")
     assert alone.ocr and alone.doubtful is None
+
+
+def test_a_ligature_ocr_wrote_is_marked_on_its_letters():
+    para = node("Hflvéflfmfifi", (0, 0, 300, 20), source=Source.OCR)
+    doc = doc_of(para)
+    flag_ocr_marks(doc, evidence({1: page_words(word("Hﬂvéﬂfmﬁﬁ", (0, 0, 100, 20), Grade.DOUBT))}))
+    assert [m.text for m in para.marks] == ["Hflvéflfmfifi"] and not [
+        f for f in para.facts if f.code == "ocr-mark-lost"]
