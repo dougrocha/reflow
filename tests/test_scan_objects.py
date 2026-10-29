@@ -59,7 +59,7 @@ PHOTO = (80.0, 300.0, 250.0, 450.0)
 def _picture_scan(box, lines):
     """The scan of a page-size image holding text and one photograph."""
     return PageScan(status="scanned",
-                    objects=(ScannedObject(box, "text", tuple(range(len(lines))), 0.05),),
+                    objects=(ScannedObject(box, "text", tuple(range(len(lines))), 0.05, True),),
                     regions=(InkRegion(PHOTO, "picture"),))
 
 

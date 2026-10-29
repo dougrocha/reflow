@@ -118,6 +118,9 @@ class ScannedObject:
     lines: tuple[int, ...] = ()       # indexes of the lines (live or OCR) centred inside
     residual_share: float = 0.0       # dark pixels left in the box after the line and rule
                                       # masks, over its pixels (0.0 when nothing was rendered)
+    text_image: bool = False          # passes the text-image test (_text_heavy): an image of
+                                      # text, whose words are read from it, not a photo with a
+                                      # line laid over it
 
 
 @dataclass(frozen=True)
@@ -132,8 +135,8 @@ class PageScan:
 
     @property
     def text_images(self) -> tuple[BBox, ...]:
-        """The image objects that hold text."""
-        return tuple(o.bbox for o in self.objects if o.kind == "text")
+        """The images of text (ScannedObject.text_image): the text read inside them is OCR."""
+        return tuple(o.bbox for o in self.objects if o.text_image)
 
     def pictures_for(self, page_area: float) -> list[BBox]:
         """The figure boxes of a scanned or noisy page: picture regions inside text and
@@ -321,13 +324,14 @@ def _classify_objects(ink: Image.Image, lines: Sequence[Line],
         pixels = (crop[2] - crop[0]) * (crop[3] - crop[1])
         residual = _unruled(ink.crop(crop)) / pixels if pixels else 0.0
         held = tuple(i for i, line in enumerate(lines) if holds(box, line))
-        if held or _text_heavy(box, lines):
+        heavy = _text_heavy(box, lines)
+        if held or heavy:
             kind: ObjectKind = "text"
         elif residual < EMPTY_INK:
             kind = "empty"
         else:
             kind = "plain"
-        objects.append(ScannedObject(box, kind, held, round(residual, 6)))
+        objects.append(ScannedObject(box, kind, held, round(residual, 6), heavy))
     return tuple(objects)
 
 

@@ -164,6 +164,17 @@ def test_an_image_holding_one_short_line_is_text():
     assert len(short.text) == 40
     result = scan_image(page(), [short], None, [box], [])
     assert result.objects[0].kind == "text"
+    # Not an image of text, though: a scanned cover with one title line keeps the title's
+    # confidence (ocr-image-text marks only the text read inside a text image).
+    assert result.text_images == ()
+
+
+def test_a_page_of_text_is_a_text_image():
+    lines = [line((72, 80 + i * 16, 540, 92 + i * 16)) for i in range(4)]   # 188 characters
+    image = page()
+    typeset(image, lines)
+    result = scan_image(image, lines, None, [PAGE], [])
+    assert result.objects[0].text_image and result.text_images == (PAGE,)
 
 
 def test_holds_reads_the_line_centre():
