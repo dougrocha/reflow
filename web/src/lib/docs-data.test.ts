@@ -118,6 +118,17 @@ describe("a stamped read", () => {
     await writeFiles(1);
   });
 
+  test("a review item without targets reads as none, and one with two keeps both", async () => {
+    const targets = [{ code: "ocr-reading-lost", box: [1, 2, 3, 4] }, { code: "ocr-band-missing", box: [5, 6, 7, 8] }];
+    await writeFile(join(docs(), "review.json"), JSON.stringify([
+      { id: "a", page: 1, severity: "warning" },
+      { id: "b", page: 1, severity: "warning", targets },
+    ]));
+    const doc = await data.readDocument("fw9");
+    expect(doc.review?.map((item) => item.targets)).toEqual([[], targets]);
+    await writeFiles(1);
+  });
+
   test("readDocument: a publication landing during the read never pairs old files with the new generation", async () => {
     for (let n = 2; n <= 4; n++) {
       const doc = await readAcrossPublication(() => data.readDocument("fw9"), n);
