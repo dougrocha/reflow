@@ -22,12 +22,14 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageMath
 
 from reflow.analyze import geometry
 from reflow.analyze.text_quality import ocr_noise_reason
+from reflow.ingest.ocr_trust import pen_share
 from reflow.model import BBox
 
 if TYPE_CHECKING:
     import pypdfium2 as pdfium
 
     from reflow.extract import Line
+    from reflow.extract.ocrwords import GradedWord, PageWords
 
 RegionKind = Literal["picture", "pen", "rule"]
 ObjectKind = Literal["text", "empty", "plain"]
@@ -89,8 +91,8 @@ RULE_ASPECT = 12.0
 RULE_SPAN = 0.5   # a pixel row crossing half an image object is a printed rule, not content
 # Pen ink is at least this wide and high (pt): a cluster any thinner is a rule or nothing.
 PEN_MIN = (24, 16)
-# Pen ink is often coloured: a dark pixel whose RGB channels spread by CHROMA is chromatic.
-CHROMA = 40
+# Pen ink is often coloured: pen_share (shared with the OCR word grades, ingest.ocr_trust)
+# measures the chromatic share of a box's dark pixels.
 
 # The figure rule (pictures_for).
 PAGE_SIZED = 0.9         # an object covering this share of the page is the page itself
@@ -176,11 +178,11 @@ def holds(box: BBox, line: Line) -> bool:
     return box[0] <= x <= box[2] and box[1] <= y <= box[3]
 
 
-def scan_page(page: pdfium.PdfPage, lines: Sequence[Line], words: object | None,
+def scan_page(page: pdfium.PdfPage, lines: Sequence[Line], words: PageWords | None,
               images: Sequence[BBox], rulings: Sequence[BBox]) -> PageScan:
     """Render the page once at 1 px/pt and scan it (see scan_image); nothing is rendered when
-    its image objects cover less than SCANNED_MIN_COVERAGE of it. `words` is unused until the
-    graded OCR words exist; lines mask the text."""
+    its image objects cover less than SCANNED_MIN_COVERAGE of it. Lines mask the text, and so do
+    the words OCR read but left out of the text layer (`words.omitted`)."""
     width, height = page.get_size()
     if not _scanned(images, width, height):
         return PageScan()
@@ -192,7 +194,7 @@ def scan_page(page: pdfium.PdfPage, lines: Sequence[Line], words: object | None,
     return scan_image(image, lines, words, images, rulings)
 
 
-def scan_image(image: Image.Image, lines: Sequence[Line], words: object | None,
+def scan_image(image: Image.Image, lines: Sequence[Line], words: PageWords | None,
                images: Sequence[BBox], rulings: Sequence[BBox]) -> PageScan:
     """Scan a page rendered at 1 px/pt: classify its image objects, find picture regions by
     texture, and cluster the remaining ink into pen and rule regions."""
@@ -201,7 +203,7 @@ def scan_image(image: Image.Image, lines: Sequence[Line], words: object | None,
         return PageScan()
     rgb = image.convert("RGB")
     grey = _on_white(rgb.convert("L"))
-    mask = _mask(grey.size, lines, rulings)
+    mask = _mask(grey.size, lines, rulings, words.omitted if words is not None else ())
     ink = _residual_ink(grey, mask)
     objects = _classify_objects(ink, mask, lines, images)
     grid, share = _texture(grey, mask)
@@ -215,8 +217,9 @@ def scan_image(image: Image.Image, lines: Sequence[Line], words: object | None,
     rules = [box for box in clusters if _is_rule(loose, box)]
     # Thin linework with printed labels (a map) is a picture, not pen, and so is a solid mark (a
     # flat logo, whose texture is only at its edges), measured with any picture in it left in.
+    dropped = _dropped_lines(words)
     printed = [box for box in clusters if box not in rules
-               and (_printed(box, lines) or _dense_tiles(ink, box) >= DENSE_MARK)]
+               and (_printed(box, lines, dropped) or _dense_tiles(ink, box) >= DENSE_MARK)]
     pictures += [InkRegion(box, "picture", lines=tuple(i for i, line in enumerate(lines)
                                                          if holds(box, line)))
                  for box in printed]
@@ -236,25 +239,6 @@ def _on_white(grey: Image.Image) -> Image.Image:
     if paper >= TINTED_PAPER or paper == 0:
         return grey
     return grey.point(lambda v: min(255, round(v * 255 / paper)))
-
-
-def pen_share(image: Image.Image, box: BBox) -> float | None:
-    """The chromatic share of the dark pixels in `box` (blue or purple ink against black type);
-    None when the image has no chromatic pixel at all (a grey scan says nothing)."""
-    rgb = image.convert("RGB")
-    r, g, b = rgb.split()
-    spread = ImageChops.subtract(ImageChops.lighter(ImageChops.lighter(r, g), b),
-                                 ImageChops.darker(ImageChops.darker(r, g), b))
-    chroma = spread.point(lambda v: 255 if v >= CHROMA else 0)
-    if chroma.getbbox() is None:
-        return None
-    crop = _pixels(box, rgb.size)
-    dark = rgb.crop(crop).convert("L").point(lambda v: 255 if v < DARK else 0)
-    total = dark.histogram()[255]
-    if not total:
-        return 0.0
-    both = ImageChops.multiply(dark, chroma.crop(crop)).histogram()[255]
-    return both / total
 
 
 # -- the parts --------------------------------------------------------------------------------
@@ -286,20 +270,23 @@ def _clip(box: BBox, to: BBox) -> BBox:
     return (max(box[0], to[0]), max(box[1], to[1]), min(box[2], to[2]), min(box[3], to[3]))
 
 
-def _reliable(line: Line) -> bool:
-    """A line whose text is mostly letters and digits explains its ink; OCR noise does not."""
-    return sum(c.isalnum() for c in line.text) >= 0.5 * sum(not c.isspace() for c in line.text)
+def _reliable(text: str) -> bool:
+    """Text that is mostly letters and digits explains its ink; OCR noise does not."""
+    return sum(c.isalnum() for c in text) >= 0.5 * sum(not c.isspace() for c in text)
 
 
-def _mask(size: tuple[int, int], lines: Sequence[Line], rulings: Sequence[BBox]) -> Image.Image:
-    """255 over the reliable lines' boxes and the vector rules, padded (see LINE_PAD)."""
+def _mask(size: tuple[int, int], lines: Sequence[Line], rulings: Sequence[BBox],
+          omitted: Sequence[GradedWord] = ()) -> Image.Image:
+    """255 over the reliable lines' boxes and the vector rules, padded (see LINE_PAD). A word OCR
+    left out of the text layer as unreadable (#83) masks its own box, as it did when it was part
+    of a line: the picture and pen rules are calibrated on OCR's words, read or not."""
     mask = Image.new("L", size, 0)
     draw = ImageDraw.Draw(mask)
-    for line in lines:
-        if _reliable(line):
-            x0, top, x1, bottom = line.bbox
-            pad = max(2.0, LINE_PAD * (bottom - top))
-            draw.rectangle((x0 - pad, top - pad, x1 + pad, bottom + pad), fill=255)
+    boxes = [line.bbox for line in lines if _reliable(line.text)]
+    boxes += [w.bbox for w in omitted if _reliable(w.text)]
+    for x0, top, x1, bottom in boxes:
+        pad = max(2.0, LINE_PAD * (bottom - top))
+        draw.rectangle((x0 - pad, top - pad, x1 + pad, bottom + pad), fill=255)
     for x0, top, x1, bottom in rulings:
         draw.rectangle((x0 - RULING_PAD, top - RULING_PAD, x1 + RULING_PAD, bottom + RULING_PAD),
                        fill=255)
@@ -519,13 +506,41 @@ def _dense_tiles(ink: Image.Image, box: BBox) -> float:
     return dense / count if count else 0.0
 
 
-def _printed(box: BBox, lines: Sequence[Line]) -> bool:
+def _dropped_lines(words: PageWords | None) -> list[tuple[str, BBox]]:
+    """The runs of OCR words left out of the text layer whole (#83), as (text, box): a line of
+    them, split where the gap between two words is wider than they are tall, as the text layer's
+    lines split. They are no Line, but they are still OCR's reading of the ink."""
+    if words is None:
+        return []
+    by_line: dict[int, list[GradedWord]] = {}
+    for w in words.words:
+        by_line.setdefault(w.ocr_line, []).append(w)
+    runs: list[list[GradedWord]] = []
+    for ws in by_line.values():
+        if any(w.layer_text for w in ws):
+            continue
+        ws = sorted(ws, key=lambda w: w.bbox[0])
+        runs.append([ws[0]])
+        for prev, w in zip(ws, ws[1:]):
+            tall = max(prev.bbox[3] - prev.bbox[1], w.bbox[3] - w.bbox[1])
+            if w.bbox[0] - prev.bbox[2] > tall:
+                runs.append([])
+            runs[-1].append(w)
+    return [(" ".join(w.text for w in run),
+             (min(w.bbox[0] for w in run), min(w.bbox[1] for w in run),
+              max(w.bbox[2] for w in run), max(w.bbox[3] for w in run))) for run in runs]
+
+
+def _printed(box: BBox, lines: Sequence[Line], dropped: Sequence[tuple[str, BBox]] = ()) -> bool:
     """Whether a cluster of thin ink holds PRINTED_LINES OCR lines of plain words: the labels of
-    a printed map or plan. OCR of handwriting gives broken words."""
+    a printed map or plan. OCR of handwriting gives broken words. The lines OCR left out of the
+    text layer count too (`dropped`)."""
     words = 0
-    for line in lines:
-        if line.ocr and holds(box, line) and ocr_noise_reason(line.text, line.unicode_errors) is None:
-            tokens = line.text.replace("“", "").replace("”", "").replace('"', "").split()
+    read = [(line.text, line.unicode_errors, line.bbox) for line in lines if line.ocr]
+    for text, errors, bbox in [*read, *((t, 0, b) for t, b in dropped)]:
+        x, y = (bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2
+        if box[0] <= x <= box[2] and box[1] <= y <= box[3] and ocr_noise_reason(text, errors) is None:
+            tokens = text.replace("“", "").replace("”", "").replace('"', "").split()
             words += bool(tokens) and all(sum(c.isalpha() for c in t) >= 2 for t in tokens)
     return words >= PRINTED_LINES
 

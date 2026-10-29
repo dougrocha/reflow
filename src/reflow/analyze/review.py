@@ -164,7 +164,8 @@ def _collapse(items: list[ReviewItem]) -> list[ReviewItem]:
     groups: dict[tuple, list[ReviewItem]] = {}
     for item in items:
         if (item["severity"] == "warning" and item["page"] is not None
-                and item["warn"] in (LOW_CONFIDENCE, "ocr-image-text", "unicode-errors")):
+                and item["warn"] in (LOW_CONFIDENCE, "ocr-image-text", "unicode-errors",
+                                     "ocr-doubtful")):
             key = (item["page"], item["warn"], tuple(item["reasons"]))
             groups.setdefault(key, []).append(item)
     replacements = {}

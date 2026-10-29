@@ -468,6 +468,7 @@ def test_page_lines_of_p17_match_the_recorded_baseline():
                     d.pop("sup")                  # nor are the raised runs (tested on their own)
                     d.pop("ligature_words")  # measured after the baseline was recorded
                     d.pop("runs")            # nor are the style runs (tested on their own)
+                    assert d.pop("grades") is None   # nor the OCR word grades (no OCR here)
                     d["bbox"] = list(d["bbox"])
                     got.append(d)
             finally:

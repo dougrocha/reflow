@@ -249,7 +249,7 @@ async function answer(
         const picks = [...verdict.picks].sort(
           (a, b) => a.passage.page - b.passage.page || a.passage.order - b.passage.order,
         );
-        const evidence = picks.map((p) => corpus.evidence(p.passage, p.quote)) as [Evidence, ...Evidence[]];
+        const evidence = picks.map((p) => corpus.evidence(p.passage, p.quote, p.at)) as [Evidence, ...Evidence[]];
         return { kind: "answer", answer: verdict.answer, evidence, model: provider.model };
       }
     }

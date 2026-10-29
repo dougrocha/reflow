@@ -19,6 +19,8 @@
   .reflow-transcript figure img { @apply h-auto max-w-full rounded bg-white; }
   .reflow-transcript details { @apply mt-2; }
   .reflow-transcript .form-note { @apply rounded-md border border-border border-s-4 border-s-ring px-3 py-2 text-[0.92rem]; }
+  /* That OCR read the page (render.html.ocr_note), kept by the loader with the page's HTML. */
+  .reflow-transcript .ocr-note { @apply border-s-4 border-border ps-3 text-[0.92rem] text-muted-foreground print:text-foreground; }
   .reflow-transcript .field { @apply my-1; }
   .reflow-transcript .field label { @apply mb-0.5 block text-[0.88rem] text-muted-foreground; }
   .reflow-transcript .field-row { @apply flex flex-wrap items-end gap-x-2 gap-y-1; }

@@ -22,6 +22,11 @@ def test_names_derive_from_the_constants():
     assert {output.PAGES_DIR, output.FIGURES_DIR, output.TRACE_DIR} <= OUTPUT_NAMES
 
 
+def test_the_ocr_word_grades_are_never_published():
+    from reflow.ingest.ocr_trust import SIDECAR_NAME
+    assert output.OCR_WORDS == SIDECAR_NAME and SIDECAR_NAME in INTERNAL_NAMES
+
+
 @pytest.mark.parametrize("name", ["original.pdf", "index.html", "chunks", "assets"])
 def test_is_public_for_reader_files(name):
     assert is_public(name)

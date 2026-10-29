@@ -24,7 +24,7 @@ from reflow.analyze.constants import (
     PAGE_REFERENCE,
     TERMINAL,
 )
-from reflow.analyze.text_quality import ocr_noise_reason
+from reflow.analyze.text_quality import ocr_gate
 from reflow.extract import Line, PageContent
 from reflow.leaders import is_contents_entry
 from reflow.model import BBox, Node, Role
@@ -402,10 +402,17 @@ def _is_centred_caps(block: Block, body: float, blocks: list[Block], ruled: Sequ
 
 
 def ocr_noise(block: Block) -> str | None:
-    for line in block.lines:
-        if line.ocr and (reason := ocr_noise_reason(line.text, line.unicode_errors)):
-            return reason
-    return None
+    """Why the block's OCR text may not be a heading (text_quality.ocr_gate)."""
+    return ocr_gate(block.lines)
+
+
+def demote(node: Node, reason: str) -> None:
+    """Make a heading a paragraph because its text may not be navigation; the reason goes in its
+    `why`, as the heading rule writes a refused candidate's."""
+    node.role = Role.P
+    for key in ("style_level", "label_caps", "index_letter", "outline"):
+        node.attrs.pop(key, None)
+    node.attrs.setdefault("why", []).append(f"paragraph: {reason}")
 
 
 def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequence[BBox],

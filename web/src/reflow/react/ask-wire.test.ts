@@ -23,6 +23,11 @@ describe("parseAskResult", () => {
     expect(parseAskResult({ ...answer, evidence: [{ ...evidence, page: 0 }] })).toEqual(network as never);
     expect(parseAskResult({ ...answer, model: 3 })).toEqual(network as never);
   });
+  test("keeps the doubtful ranges of a quote, and refuses one outside it", () => {
+    const doubtful = { ...evidence, doubt: [[0, 8]] };
+    expect(parseAskResult({ ...answer, evidence: [doubtful] })).toEqual({ ...answer, evidence: [doubtful] } as never);
+    expect(parseAskResult({ ...answer, evidence: [{ ...evidence, doubt: [[0, 99]] }] })).toEqual(network as never);
+  });
   test("turns an unknown kind, an unknown reason and a non-object into a network error", () => {
     expect(parseAskResult({ kind: "maybe" })).toEqual(network as never);
     expect(parseAskResult({ kind: "none", why: "bored", model: null })).toEqual(network as never);

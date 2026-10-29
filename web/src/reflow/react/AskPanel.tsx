@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useId, useImperativeHandle, useRef } from "react";
+import { type ReactNode, useEffect, useId, useImperativeHandle, useRef } from "react";
 import { Button } from "@/components/ui/native-button";
-import type { AnswerResult } from "@/lib/ask-contract";
-import { summaryBy } from "./ask-copy";
+import type { AnswerResult, Evidence } from "@/lib/ask-contract";
+import { OCR_DOUBT, summaryBy } from "./ask-copy";
 
 /**
  * An answer: an <article tabIndex={-1}> (`answerRef`) labelled by its "Answer" heading and described
@@ -14,6 +14,21 @@ import { summaryBy } from "./ask-copy";
  * twice, and a result whose panel was hidden at first (its section collapsed) takes it as soon as
  * it shows. Text only, never HTML.
  */
+/** The quote as it is, with each word OCR is unsure of marked as the transcript marks it. */
+export function quoteParts(ev: Evidence): ReactNode {
+  if (!ev.doubt?.length) return ev.quote;
+  const parts: ReactNode[] = [];
+  let at = 0;
+  for (const [a, z] of [...ev.doubt].sort((x, y) => x[0] - y[0])) {
+    if (a < at) continue;
+    if (a > at) parts.push(ev.quote.slice(at, a));
+    parts.push(<span key={a} className="ocr-doubt cursor-help underline decoration-dotted decoration-2 underline-offset-4" title={OCR_DOUBT}>{ev.quote.slice(a, z)}</span>);
+    at = z;
+  }
+  if (at < ev.quote.length) parts.push(ev.quote.slice(at));
+  return parts;
+}
+
 export function AskPanel({ result, lang, dir, pageLabel, canShowOnPage, active, onShowOnPage, onShowInTranscript, onClear, answerRef, takeFocus }: {
   result: AnswerResult;
   lang: string;
@@ -55,7 +70,7 @@ export function AskPanel({ result, lang, dir, pageLabel, canShowOnPage, active, 
                 <span className="font-medium text-foreground">Page {page}</span>
                 {ev.section ? <span lang={lang} dir="auto">, {ev.section}</span> : null}
               </p>
-              <blockquote lang={lang} dir={dir} className="m-0 border-s-4 border-foreground/40 ps-3 text-base">{ev.quote}</blockquote>
+              <blockquote lang={lang} dir={dir} className="m-0 border-s-4 border-foreground/40 ps-3 text-base">{quoteParts(ev)}</blockquote>
               <div className="flex flex-wrap gap-2">
                 {canShowOnPage(ev.page) ? (
                   <Button type="button" variant="outline" size="sm" data-ask-show-page={i} aria-pressed={active === i}

@@ -5,6 +5,8 @@ onto the requested pages, so the pipeline is tested without an OCR engine.
 """
 
 import importlib
+import json
+import os
 import random
 import shutil
 import subprocess
@@ -19,6 +21,7 @@ from pikepdf import Dictionary, Name
 from reflow.analyze.confidence import CODES
 from reflow.ingest import ingest
 from reflow.ingest import ocr as ocr_mod
+from reflow.ingest import ocr_trust
 from reflow.ingest.ocr import (
     OcrmypdfRunner,
     OcrPage,
@@ -56,6 +59,44 @@ class FakeRunner:
                 stamp = f"BT /F9 12 Tf 72 700 Td ({self.text}) Tj ET\n".encode()
                 page.Contents = pdf.make_stream(page.Contents.read_bytes() + stamp)
             pdf.save(dst)
+
+
+def write_grade(evidence, page, mode, text="Recognized words", conf=92):
+    """The evidence file the grading plugin writes for `page`: `text`'s words, READ."""
+    words = tuple(ocr_trust.Word((300 + 200 * i, 360, 480 + 200 * i, 410), w, conf,
+                                 ocr_trust.Grade.READ, None, 1.0, layer_text=w)
+                  for i, w in enumerate(text.split()))
+    grade = ocr_trust.PageGrade(page, mode, (2550, 3300), words)
+    (Path(evidence) / f"{page}.json").write_text(json.dumps(grade.to_dict()))
+
+
+class GradingRunner(FakeRunner):
+    """FakeRunner that grades, as OcrmypdfRunner with its plugin does; `evidence` edits what it
+    leaves: "missing", "corrupt", "wrong-mode" or "extra" on the last planned page."""
+    grades = True
+
+    def __init__(self, evidence="ok", text="Recognized words"):
+        super().__init__(text)
+        self.evidence, self.dirs, self.environ = evidence, [], []
+
+    def run(self, src, dst, plan, langs, evidence):
+        self.dirs.append(evidence)
+        self.environ.append(dict(os.environ))
+        super().run(src, dst, plan, langs, evidence)
+        last = max(plan.pages)
+        for n, page in plan.pages.items():
+            write_grade(evidence, n, page.mode, self.text)
+        target = Path(evidence) / f"{last}.json"
+        if self.evidence == "missing":
+            target.unlink()
+        elif self.evidence == "corrupt":
+            target.write_text(target.read_text()[:30])
+        elif self.evidence == "wrong-mode":
+            data = json.loads(target.read_text())
+            data["mode"] = "force" if data["mode"] == "redo" else "redo"
+            target.write_text(json.dumps(data))
+        elif self.evidence == "extra":
+            write_grade(evidence, last + 1, "redo")
 
 
 class BrokenRunner:
@@ -322,6 +363,57 @@ def test_ocr_pages_failure_is_all_or_nothing(scans):
     assert not scans.with_suffix(".ocr.tmp").exists()
 
 
+@pytest.mark.parametrize("evidence, says", [("missing", "page 4: no word grades"),
+                                             ("corrupt", "page 4: unreadable word grades"),
+                                             ("wrong-mode", "page 4: word grades of page 4 in force"),
+                                             ("extra", "page 5: word grades for a page that was not planned")])
+def test_ocr_pages_fails_the_run_when_the_word_grades_do_not_match_the_plan(scans, evidence, says):
+    before = scans.read_bytes()
+    runner = GradingRunner(evidence)
+    result = ocr_pages(scans, scan_plan(2, 4), runner)
+    assert result.done == [] and not result.graded
+    assert says in result.failed[0]
+    assert scans.read_bytes() == before
+    assert not ocr_trust.sidecar_path(scans).exists()
+    assert not runner.dirs[0].exists()
+
+
+def test_ocr_pages_writes_the_pdf_then_the_sidecar_with_its_hash(scans):
+    runner = GradingRunner()
+    result = ocr_pages(scans, scan_plan(2, 4), runner)
+    assert result.done == [2, 4] and result.graded
+    read = ocr_trust.read_sidecar(scans)
+    assert read.status == "ok" and sorted(read.pages) == [2, 4]
+    assert read.pages[2].mode == "redo" and [w.text for w in read.pages[2].words] == [
+        "Recognized", "words"]
+    assert json.loads(ocr_trust.sidecar_path(scans).read_text())["pdf_sha256"] == \
+        ocr_trust.file_hash(scans)
+    assert not runner.dirs[0].exists()           # the temp directory is gone
+
+
+def test_a_runner_that_does_not_grade_leaves_no_sidecar(scans):
+    result = ocr_pages(scans, scan_plan(2), FakeRunner())
+    assert result.done == [2] and not result.graded
+    assert not ocr_trust.sidecar_path(scans).exists()
+
+
+def test_each_conversion_has_its_own_evidence_directory_and_no_environment(tmp_path):
+    import threading
+    before = dict(os.environ)
+    runners, docs = [GradingRunner(), GradingRunner()], []
+    for i in range(2):
+        docs.append(make_pdf(tmp_path / f"d{i}.pdf", ["scan", "scan"]))
+    threads = [threading.Thread(target=ocr_pages, args=(d, scan_plan(1, 2), r))
+               for d, r in zip(docs, runners)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert runners[0].dirs[0] != runners[1].dirs[0]
+    assert all(r.environ[0] == before for r in runners) and dict(os.environ) == before
+    assert all(ocr_trust.read_sidecar(d).status == "ok" for d in docs)
+
+
 def test_ocr_pages_with_no_pages_does_not_call_the_runner(scans):
     runner = FakeRunner()
     result = ocr_pages(scans, OcrPlan(), runner)
@@ -391,7 +483,8 @@ def test_ocrmypdf_runner_uses_the_module_force_first_then_redo(monkeypatch, tmp_
     OcrmypdfRunner().run(src, dst, BOTH, ("eng", "por"), tmp_path)
     middle = tmp_path / "b.force.tmp"
     common = {"pdf_renderer": "fpdf2", "output_type": "pdf", "language": "eng+por",
-              "progress_bar": False}
+              "progress_bar": False, "plugins": [OcrmypdfRunner.PLUGIN],
+              "reflow_evidence": str(tmp_path), "reflow_drop": "on"}
     assert calls == [(src, middle, {"pages": "1", "force_ocr": True, **common}),
                      (middle, dst, {"pages": "3-5", "redo_ocr": True, **common})]
     assert not middle.exists()
@@ -410,7 +503,8 @@ def test_ocrmypdf_runner_with_one_mode_makes_one_pass(monkeypatch, tmp_path):
                          tmp_path)
     assert calls == [(tmp_path / "a.pdf", tmp_path / "b.pdf", {
         "pages": "2,4", "redo_ocr": True, "pdf_renderer": "fpdf2", "output_type": "pdf",
-        "language": "eng", "progress_bar": False})]
+        "language": "eng", "progress_bar": False, "plugins": [OcrmypdfRunner.PLUGIN],
+        "reflow_evidence": str(tmp_path), "reflow_drop": "on"})]
 
 
 def test_ocrmypdf_runner_falls_back_to_the_binary(monkeypatch, tmp_path):
@@ -421,10 +515,14 @@ def test_ocrmypdf_runner_falls_back_to_the_binary(monkeypatch, tmp_path):
     OcrmypdfRunner().run(tmp_path / "a.pdf", tmp_path / "b.pdf", BOTH, ("eng",), tmp_path)
     (force, f_options), (redo, r_options) = seen
     middle = str(tmp_path / "b.force.tmp")
+    grading = ["--plugin", str(OcrmypdfRunner.PLUGIN), "--reflow-evidence", str(tmp_path),
+               "--reflow-drop", "on"]
+    assert OcrmypdfRunner.PLUGIN.name == "ocr_trust.py" and OcrmypdfRunner.PLUGIN.is_file()
     assert force == ["/usr/bin/ocrmypdf", "--pages", "1", "--force-ocr", "--pdf-renderer", "fpdf2",
-                     "--output-type", "pdf", "-l", "eng", str(tmp_path / "a.pdf"), middle]
+                     "--output-type", "pdf", "-l", "eng", *grading, str(tmp_path / "a.pdf"),
+                     middle]
     assert redo == ["/usr/bin/ocrmypdf", "--pages", "3-5", "--redo-ocr", "--pdf-renderer", "fpdf2",
-                    "--output-type", "pdf", "-l", "eng", middle, str(tmp_path / "b.pdf")]
+                    "--output-type", "pdf", "-l", "eng", *grading, middle, str(tmp_path / "b.pdf")]
     assert f_options["check"] is True and r_options["check"] is True
 
 
@@ -491,6 +589,8 @@ class StampingModule:
         if mode == self.fail:
             raise self.error
         FakeRunner(f"{mode} words").run(src, dst, scan_plan(*_spec_pages(pages)), (), None)
+        for n in _spec_pages(pages):     # what the grading plugin writes (ingest.ocr_trust)
+            write_grade(Path(kwargs["reflow_evidence"]), n, mode, f"{mode} words")
 
 
 def merge(path, parts):

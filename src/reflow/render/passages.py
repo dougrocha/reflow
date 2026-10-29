@@ -40,13 +40,17 @@ class Passage:
     """Enclosing headings joined by " > ", innermost last, at most TRAIL_CHARS."""
     lead: str
     """Lead-in sentence or table caption, at most LEAD_CHARS, "" if none."""
+    doubt: tuple[tuple[int, int], ...] = ()
+    """[start, end) ranges of `text` that OCR is unsure of (doubt marks, #83)."""
 
     def to_line(self) -> str:
-        """One JSON line, keys id n b k t h c in that order, ensure_ascii=False, no spaces."""
-        return json.dumps(
-            {"id": self.id, "n": self.page, "b": list(self.bbox), "k": self.kind,
-             "t": self.text, "h": self.trail, "c": self.lead},
-            ensure_ascii=False, separators=(",", ":"))
+        """One JSON line, keys id n b k t h c in that order, then u when there are doubtful
+        words; ensure_ascii=False, no spaces."""
+        line: dict[str, object] = {"id": self.id, "n": self.page, "b": list(self.bbox),
+                                   "k": self.kind, "t": self.text, "h": self.trail, "c": self.lead}
+        if self.doubt:
+            line["u"] = [list(r) for r in self.doubt]
+        return json.dumps(line, ensure_ascii=False, separators=(",", ":"))
 
 
 _TEXT_KINDS: dict[Role, PassageKind] = {
@@ -95,10 +99,14 @@ def _text_passage(node: Node, kind: PassageKind, trail: str, lead: str) -> Itera
     """A model's transcription (assist.py) is not the document's own words, so it is not quoted."""
     if node.attrs.get("provenance") == "ai-drafted" or node.attrs.get("reviewed") is False:
         return
-    text = annotated_text(node).strip()
+    full = annotated_text(node)
+    text = full.strip()
     if node.page is not None and node.bbox is not None and _has_content(text):
+        cut = len(full) - len(full.lstrip())
+        doubt = tuple((m.start - cut, m.end - cut) for m in node.marks
+                      if m.kind == "doubt" and m.start >= cut and m.end - cut <= len(text))
         yield Passage(node.id, node.page, node.bbox, kind, text, trail,
-                      lead if kind == "li" else "")
+                      lead if kind == "li" else "", doubt)
 
 
 def _figure_passage(node: Node, trail: str) -> Iterator[Passage]:
