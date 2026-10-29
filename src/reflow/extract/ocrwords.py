@@ -3,7 +3,7 @@
 The grading plugin (ingest.ocr_trust) leaves one `PageGrade` per page reflow OCR'd, in OCR image
 pixels. `bind_words` maps those boxes onto the displayed page and checks them against the working
 copy's own invisible text: the text layer was written from these very words, so every word that
-was kept must coincide with a text-layer word of the same text (IoU >= MATCH_IOU). A sidecar that
+was kept must coincide with a text-layer word of the same text (`same_place`). A sidecar that
 is shifted, turned or bound to another page fails here, on evidence, rather than on its size:
 
   graded      every kept word matched; each OCR line carries its words (`Line.grades`)
@@ -17,6 +17,7 @@ words, and an ungraded line falls back to the lexical OCR gate (analyze.text_qua
 from __future__ import annotations
 
 import statistics
+import unicodedata
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
@@ -51,6 +52,7 @@ class GradedWord:
     struck: bool = False
     underlined: bool = False
     line: int | None = None     # PageContent.lines index; None: dropped, or matched no line
+    ocr_line: int = 0           # Tesseract's line on the page (Word.line)
 
 
 @dataclass(frozen=True)
@@ -69,19 +71,23 @@ class PageWords:
 
 
 def _fold(text: str) -> str:
-    return "".join(text.split())
+    """Text compared without whitespace and in NFKC: Tesseract writes a ligature ("ﬂ") that the
+    text layer reads back as its letters."""
+    return "".join(unicodedata.normalize("NFKC", text).split())
 
 
 def same_place(word: BBox, layer: BBox) -> bool:
     """Whether a graded word and a text-layer word are one word on the page: their horizontal
-    extents overlap by MATCH_IOU (intersection over union), and the word's centre lies within the
-    layer word's height. The layer's boxes are the line's height (OCRmyPDF sets each line's font
-    to fit it), so a short word's box is shorter than its layer box, and a full IoU would refuse
-    it; a shifted or turned sidecar fails either test."""
+    extents overlap by MATCH_IOU (intersection over union), and their vertical extents by half
+    the shorter of the two. The layer's boxes are the font's, set from the line's height
+    (OCRmyPDF sizes each line's font to fit it), so a short word's box is shorter than its layer
+    box, or sits above it, and a full IoU would refuse it; a shifted or turned sidecar fails
+    either test."""
     inter = min(word[2], layer[2]) - max(word[0], layer[0])
     union = max(word[2], layer[2]) - min(word[0], layer[0])
-    cy = (word[1] + word[3]) / 2
-    return union > 0 and inter / union >= MATCH_IOU and layer[1] <= cy <= layer[3]
+    across = min(word[3], layer[3]) - max(word[1], layer[1])
+    shorter = min(word[3] - word[1], layer[3] - layer[1])
+    return union > 0 and inter / union >= MATCH_IOU and across >= 0.5 * shorter > 0
 
 
 def layer_words(page: pdfium.PdfPage) -> list[tuple[str, BBox]]:
@@ -122,20 +128,24 @@ def invisible_boxes(page: pdfium.PdfPage) -> list[BBox]:
     return [box for _, box in layer_words(page)]
 
 
-def _centre_line(box: BBox, lines: Sequence[Line]) -> int | None:
-    """The OCR line holding the word's centre; the one it overlaps most when none holds it."""
+def _centre_line(box: BBox, text: str, lines: Sequence[Line]) -> int | None:
+    """The OCR line holding the word's centre, the one whose text holds the word first (OCR
+    lines overlap on a busy page); the one it overlaps most when none holds its centre."""
     cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
-    best, area = None, 0.0
+    best, area, around = None, 0.0, None
     for i, line in enumerate(lines):
         if not line.ocr:
             continue
         x0, top, x1, bottom = line.bbox
         if x0 <= cx <= x1 and top <= cy <= bottom:
-            return i
+            if text in _fold(line.text):
+                return i
+            around = i if around is None else around
+            continue
         w, h = min(x1, box[2]) - max(x0, box[0]), min(bottom, box[3]) - max(top, box[1])
         if w > 0 and h > 0 and w * h > area:
             best, area = i, w * h
-    return best
+    return around if around is not None else best
 
 
 def _overlaps(a: BBox, b: BBox) -> bool:
@@ -171,9 +181,10 @@ def bind_words(grade: PageGrade, page: pdfium.PdfPage,
                           else "partial" if unmatched else "graded")
     words = []
     for i, (w, box) in enumerate(placed):
-        at = _centre_line(box, lines) if lines is not None and i in matched else None
+        at = (_centre_line(box, _fold(w.layer_text or w.text), lines)
+              if lines is not None and i in matched else None)
         words.append(GradedWord(box, w.text, w.layer_text, w.conf, w.grade, w.pen, w.tall,
-                                w.struck, w.underlined, at))
+                                w.struck, w.underlined, at, w.line))
     reads = [b[3] - b[1] for w, b in placed if w.grade is Grade.READ]
     out = PageWords(status, tuple(words), round(statistics.median(reads), 2) if reads else None,
                     tuple(unmatched), grade.tracked, frozenset(matched))
