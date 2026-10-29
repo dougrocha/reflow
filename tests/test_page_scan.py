@@ -7,8 +7,10 @@ import pytest
 from PIL import Image, ImageDraw
 
 from reflow.extract import Line
+from reflow.extract.ocrwords import GradedWord, PageWords
 from reflow.extract.scan import (EMPTY_INK, InkRegion, PageScan, ScannedObject, holds, pen_share,
                                  scan_image, scan_page)
+from reflow.ingest.ocr_trust import Grade
 
 W, H = 612, 792
 PAGE = (0.0, 0.0, float(W), float(H))
@@ -273,3 +275,98 @@ def test_tinted_paper_is_neither_ink_nor_a_photo(photo):
     assert [r.kind for r in result.regions if r.kind != "rule"] == ["picture"] * int(photo)
     if not photo:
         assert result.objects[0].residual_share < EMPTY_INK
+
+
+# -- the mask by word (#84) -------------------------------------------------------------------
+
+def graded(box, text, grade=Grade.READ, line=0):
+    kept = grade is not Grade.UNREAD
+    return GradedWord(box, text, text if kept else "", 90 if kept else 20, grade, None, 1.0,
+                      line=line if kept else None)
+
+
+def scrawl(image, box):
+    """Pen strokes filling the box, as a signature or a handwritten answer leaves them."""
+    x0, top, x1, bottom = box
+    draw = ImageDraw.Draw(image)
+    for x in range(int(x0), int(x1) - 12, 14):
+        draw.line([(x, bottom - 2), (x + 5, top + 2), (x + 10, bottom - 2), (x + 13, top + 8)],
+                  fill=0, width=1)
+
+
+def ocr_line(bbox, text, words):
+    """An OCR line whose kept words are `words`, graded as extract.ocrwords binds them."""
+    out = line(bbox, text, ocr=True)
+    out.grades = tuple(w for w in words if w.grade is not Grade.UNREAD)
+    return out
+
+
+def test_script_beside_print_on_one_line_is_pen_and_the_print_is_masked():
+    signed, by = graded((72, 212, 120, 224), "Signed"), graded((124, 212, 140, 224), "by")
+    script = graded((300, 196, 420, 240), "Sxa~", Grade.UNREAD)
+    row = ocr_line((72, 196, 420, 240), "Signed by", (signed, by))
+    image = page()
+    typeset(image, [line(signed.bbox), line(by.bbox)])
+    scrawl(image, script.bbox)
+    words = PageWords("graded", (signed, by, script), 12.0)
+    result = scan_image(image, [row], words, [PAGE], [])
+    [pen] = result.pen
+    assert geometry_inside(pen.bbox, (288, 184, 432, 248))
+    assert result.regions == (pen,)
+    # The same line ungraded masks its whole box, the script with it.
+    row.grades = None
+    assert scan_image(image, [row], None, [PAGE], []).pen == ()
+
+
+def test_a_small_omitted_word_between_read_words_is_no_pen():
+    a, b = graded((72, 212, 130, 224), "annual"), graded((150, 212, 200, 224), "report")
+    small = graded((134, 212, 146, 224), "~", Grade.UNREAD)
+    row = ocr_line((72, 212, 200, 224), "annual report", (a, b))
+    image = page()
+    typeset(image, [line(a.bbox), line(b.bbox), line(small.bbox)])
+    words = PageWords("graded", (a, small, b), 12.0)
+    assert scan_image(image, [row], words, [PAGE], []).pen == ()
+    assert words.omitted == (small,)
+
+
+@pytest.mark.parametrize("gap, regions", [(30, 2), (4, 1)])
+def test_omitted_word_clusters_apart_are_two_regions_and_close_ones_one(gap, regions):
+    first = graded((100, 300, 200, 340), "Ixq", Grade.UNREAD)
+    second = graded((200 + gap, 300, 300 + gap, 340), "qwz", Grade.UNREAD)
+    image = page()
+    scrawl(image, first.bbox)
+    scrawl(image, second.bbox)
+    result = scan_image(image, [], PageWords("graded", (first, second), 12.0), [PAGE], [])
+    assert len(result.pen) == regions
+
+
+def test_a_misaligned_page_keeps_the_line_mask():
+    signed = graded((72, 212, 120, 224), "Signed")
+    script = graded((300, 196, 420, 240), "Sxa~", Grade.UNREAD)
+    row = ocr_line((72, 196, 420, 240), "Signed by", (signed,))
+    image = page()
+    typeset(image, [line(signed.bbox)])
+    scrawl(image, script.bbox)
+    assert scan_image(image, [row], PageWords("misaligned", (signed, script), 12.0),
+                      [PAGE], []).pen == ()
+
+
+def test_a_ledger_of_script_under_printed_lines_is_pen_not_a_map():
+    # docaccess-permit p3: a handwritten ledger whose printed column words OCR reads. Three
+    # lines of plain words inside a cluster would make it a printed map, but most of its ink
+    # lies in the words OCR left out: it is writing.
+    printed = [graded((110, 312 + 40 * i, 200, 324 + 40 * i), "Single family", line=i)
+               for i in range(3)]
+    rows = [ocr_line(w.bbox, w.text, (w,)) for w in printed]
+    script = [graded((210, 300 + 40 * i, 400, 336 + 40 * i), "a/@/??m", Grade.UNREAD)
+              for i in range(3)]
+    image = page()
+    typeset(image, [line(w.bbox) for w in printed])
+    for w in script:
+        scrawl(image, w.bbox)
+    draw = ImageDraw.Draw(image)
+    draw.line((104, 296, 104, 424), fill=0, width=1)   # the ledger's rules join its rows
+    for i in range(3):
+        draw.line((104, 340 + 40 * i, 400, 340 + 40 * i), fill=0, width=1)
+    result = scan_image(image, rows, PageWords("graded", (*printed, *script), 12.0), [PAGE], [])
+    assert [r.kind for r in result.regions] == ["pen"]

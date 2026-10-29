@@ -2,8 +2,8 @@
 
 A scanned page reaches extraction as one raster (OCR with --force-ocr) or as image objects with
 text over them. Its photos are pixels inside that raster, so they are found here, from the page
-rendered once at 1 px/pt, and nowhere else: the figure finder reads `PageScan.pictures_for`, the
-handwriting flag reads `PageScan.pen`. A pure function of the working copy, run once per page in
+rendered once at 1 px/pt, and nowhere else: the figure finder reads `PageScan.pictures_for`, and
+its unread figures `PageScan.pen`. A pure function of the working copy, run once per page in
 extraction (Pillow only).
 
 Born-digital pages, whose image objects cover less than SCANNED_MIN_COVERAGE of the page, are not
@@ -22,7 +22,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageMath
 
 from reflow.analyze import geometry
 from reflow.analyze.text_quality import ocr_noise_reason
-from reflow.ingest.ocr_trust import pen_share
+from reflow.ingest.ocr_trust import Grade, pen_share
 from reflow.model import BBox
 
 if TYPE_CHECKING:
@@ -78,6 +78,10 @@ DENSE_INK = 0.2            # a 24 pt tile with this share of dark pixels is dens
 # A cluster of thin ink holding this many OCR lines of plain words is printed linework with
 # its labels (a map, a plan): a picture, not pen.
 PRINTED_LINES = 3
+# A cluster whose ink lies at least this much inside the boxes of words OCR left out of the text
+# layer is writing, whatever printed lines it holds (a handwritten ledger under its column
+# heads): pen, not a map. The permit ledgers reach 0.75, the printed maps 0.03 to 0.26.
+WRITTEN_INK = 0.5
 # A cluster with this share of dense 24 pt tiles is a solid mark (a flat logo, a stamp): a
 # picture, not pen. Handwriting reaches 0.24 on the calibration pages (the permit ledger), the
 # logos and stamps 0.28 to 0.44.
@@ -181,8 +185,7 @@ def holds(box: BBox, line: Line) -> bool:
 def scan_page(page: pdfium.PdfPage, lines: Sequence[Line], words: PageWords | None,
               images: Sequence[BBox], rulings: Sequence[BBox]) -> PageScan:
     """Render the page once at 1 px/pt and scan it (see scan_image); nothing is rendered when
-    its image objects cover less than SCANNED_MIN_COVERAGE of it. Lines mask the text, and so do
-    the words OCR read but left out of the text layer (`words.omitted`)."""
+    its image objects cover less than SCANNED_MIN_COVERAGE of it. The text masks its ink (_mask)."""
     width, height = page.get_size()
     if not _scanned(images, width, height):
         return PageScan()
@@ -203,7 +206,7 @@ def scan_image(image: Image.Image, lines: Sequence[Line], words: PageWords | Non
         return PageScan()
     rgb = image.convert("RGB")
     grey = _on_white(rgb.convert("L"))
-    mask = _mask(grey.size, lines, rulings, words.omitted if words is not None else ())
+    mask = _mask(grey.size, lines, rulings, words)
     ink = _residual_ink(grey, mask)
     objects = _classify_objects(ink, mask, lines, images)
     grid, share = _texture(grey, mask)
@@ -218,8 +221,10 @@ def scan_image(image: Image.Image, lines: Sequence[Line], words: PageWords | Non
     # Thin linework with printed labels (a map) is a picture, not pen, and so is a solid mark (a
     # flat logo, whose texture is only at its edges), measured with any picture in it left in.
     dropped = _dropped_lines(words)
+    written = _omitted_ink(ink, words)
     printed = [box for box in clusters if box not in rules
-               and (_printed(box, lines, dropped) or _dense_tiles(ink, box) >= DENSE_MARK)]
+               and ((_printed(box, lines, dropped) and _share(written, ink, box) < WRITTEN_INK)
+                    or _dense_tiles(ink, box) >= DENSE_MARK)]
     pictures += [InkRegion(box, "picture", lines=tuple(i for i, line in enumerate(lines)
                                                          if holds(box, line)))
                  for box in printed]
@@ -276,14 +281,19 @@ def _reliable(text: str) -> bool:
 
 
 def _mask(size: tuple[int, int], lines: Sequence[Line], rulings: Sequence[BBox],
-          omitted: Sequence[GradedWord] = ()) -> Image.Image:
-    """255 over the reliable lines' boxes and the vector rules, padded (see LINE_PAD). A word OCR
-    left out of the text layer as unreadable (#83) masks its own box, as it did when it was part
-    of a line: the picture and pen rules are calibrated on OCR's words, read or not."""
+          words: PageWords | None = None) -> Image.Image:
+    """255 over the text and the vector rules, padded (see LINE_PAD). On a page whose OCR words
+    bound (#83: graded or partial), an OCR line they grade is masked by the boxes of the words
+    the text layer kept, so script beside print on one line stays ink, and a word OCR left out
+    (`words.omitted`) masks nothing: its ink is pen (#84). Any other line, live text or OCR
+    left ungraded, masks its box when its text is reliable."""
     mask = Image.new("L", size, 0)
     draw = ImageDraw.Draw(mask)
-    boxes = [line.bbox for line in lines if _reliable(line.text)]
-    boxes += [w.bbox for w in omitted if _reliable(w.text)]
+    by_word = words is not None and words.status != "misaligned"
+    boxes = [line.bbox for line in lines
+             if _reliable(line.text) and not (by_word and line.ocr and line.grades is not None)]
+    if by_word:
+        boxes += [w.bbox for w in words.words if w.grade is not Grade.UNREAD]
     for x0, top, x1, bottom in boxes:
         pad = max(2.0, LINE_PAD * (bottom - top))
         draw.rectangle((x0 - pad, top - pad, x1 + pad, bottom + pad), fill=255)
@@ -529,6 +539,22 @@ def _dropped_lines(words: PageWords | None) -> list[tuple[str, BBox]]:
     return [(" ".join(w.text for w in run),
              (min(w.bbox[0] for w in run), min(w.bbox[1] for w in run),
               max(w.bbox[2] for w in run), max(w.bbox[3] for w in run))) for run in runs]
+
+
+def _omitted_ink(ink: Image.Image, words: PageWords | None) -> Image.Image:
+    """The ink inside the boxes of the words OCR left out of the text layer."""
+    boxes = Image.new("L", ink.size, 0)
+    draw = ImageDraw.Draw(boxes)
+    for w in words.omitted if words is not None else ():
+        draw.rectangle(w.bbox, fill=255)
+    return ImageChops.multiply(ink, boxes)
+
+
+def _share(part: Image.Image, whole: Image.Image, box: BBox) -> float:
+    """The share of the box's lit pixels in `whole` that are lit in `part`."""
+    crop = _pixels(box, whole.size)
+    total = whole.crop(crop).histogram()[255]
+    return part.crop(crop).histogram()[255] / total if total else 0.0
 
 
 def _printed(box: BBox, lines: Sequence[Line], dropped: Sequence[tuple[str, BBox]] = ()) -> bool:
