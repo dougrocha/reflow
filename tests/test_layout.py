@@ -1684,3 +1684,15 @@ def test_a_month_that_fails_the_weekday_arithmetic_is_still_published_as_printed
     assert "date 1 is in the Tuesday column" in july.facts[-1].detail
     assert not [f for f in months[1].facts if f.code == "calendar-grid-mismatch"]
     assert any(c.text == "31" for tr in july.children[1:] for c in tr.children)
+
+
+def test_a_block_carries_its_lines_unicode_errors_to_the_review_queue():
+    from reflow.analyze.confidence import apply
+    from reflow.extract import Line, PageContent
+    bad = Line(1, (40, 100, 240, 112), "ध्यान द यद आप", 11, False, False, "Mangal",
+               unicode_errors=2)
+    good = Line(1, (40, 200, 240, 212), "Plain paragraph here.", 11, False, False, "Arial")
+    nodes = [n for n in analyze([PageContent(1, 612, 792, lines=[bad, good], images=[])])
+             if n.role != Role.ARTIFACT]
+    assert {n.text: n.attrs.get("unicode_errors") for n in nodes} == {
+        "ध्यान द यद आप": 2, "Plain paragraph here.": None}
