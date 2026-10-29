@@ -9,7 +9,8 @@ from reflow.analyze.table_evidence import (
     numbers,
     table_warning,
 )
-from reflow.model import Node, Role
+from reflow.analyze.review import queue
+from reflow.model import Document, Node, PageInfo, Role
 
 
 def value_table(value):
@@ -145,3 +146,34 @@ def test_flag_structure_counts_only_new_flags_and_preserves_existing_warning():
     assert flag_structure(root) == Counter({"table-collapsed": 1})
     assert broken.attrs["warn"] == "table-collapsed"
     assert prior.attrs["warn"] == "existing"
+
+
+@pytest.mark.parametrize("length, flagged", [(199, False), (200, True), (3500, True)])
+def test_giant_single_cell_table_is_flagged_but_small_note_is_not(length, flagged):
+    cell = Node(Role.TD, page=1, text="x" * length)
+    table = Node(Role.TABLE, page=1, children=[Node(Role.TR, page=1, children=[cell])])
+    doc = Document(Node(Role.DOC, children=[table]), [PageInfo(1, 612, 792)], {"lang": "en"})
+    flag_structure(doc.root)
+    items = queue(doc)
+    assert [i["label"] for i in items] == (["Table that is one giant cell"] if flagged else [])
+
+
+def test_calendar_months_in_one_cell_are_flagged_even_with_other_notes():
+    calendar = "J U L Y " + " ".join(str(day) for day in range(1, 32))
+    cells = [Node(Role.TH, page=1, text=calendar * 12),
+             Node(Role.TD, page=1, text="Dates to remember"),
+             Node(Role.TD, page=1, text="School holidays and contact information.")]
+    table = Node(Role.TABLE, page=1, children=[Node(Role.TR, page=1, children=cells)])
+    doc = Document(Node(Role.DOC, children=[table]), [PageInfo(1, 612, 792)], {"lang": "en"})
+    flag_structure(doc.root)
+    assert [i["label"] for i in queue(doc) if i["role"] == "table"] == [
+        "Table that is one giant cell"]
+
+
+def test_long_prose_cells_are_not_flattened_calendars():
+    cells = [Node(Role.TD, page=1, text="An ordinary explanatory note. " * 50),
+             Node(Role.TD, page=1, text="Another note.")]
+    table = Node(Role.TABLE, page=1, children=[Node(Role.TR, page=1, children=cells)])
+    root = Node(Role.DOC, children=[table])
+    flag_structure(root)
+    assert "warn" not in table.attrs

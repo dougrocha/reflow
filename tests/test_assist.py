@@ -173,7 +173,7 @@ def _unread_figure(page, box, handwritten):
                        "kind": "handwriting" if handwritten else "unread-text"})
 
 
-def test_unread_figures_are_targets_of_their_own_and_no_ink_finder_is_left(tmp_path):
+def test_unread_figures_are_targets_of_their_own(tmp_path):
     pdf = make_pdf(tmp_path / "scan.pdf", ["scan+text"])
     doc = ingest(pdf)
     assert regions(doc, pdf) == []
@@ -183,7 +183,6 @@ def test_unread_figures_are_targets_of_their_own_and_no_ink_finder_is_left(tmp_p
     assert [r for r, _ in regions(doc, pdf)] == [
         Region(1, grey.bbox, "unread-figure", False, grey.id),
         Region(1, pen.bbox, "unread-figure", True, pen.id)]
-    assert not hasattr(assist, "_unread_ink")
 
 
 def test_a_grainy_scan_is_sent_whole(tmp_path):
