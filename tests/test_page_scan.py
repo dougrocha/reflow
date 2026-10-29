@@ -1,0 +1,255 @@
+"""The page scan (extract/scan.py) on synthetic pages: pictures, pen ink, rules and the image
+objects' kinds, and the figure rule (PageScan.pictures_for) decided from its stored values."""
+
+import random
+
+import pytest
+from PIL import Image, ImageDraw
+
+from reflow.extract import Line
+from reflow.extract.scan import (EMPTY_INK, InkRegion, PageScan, ScannedObject, holds, pen_share,
+                                 scan_image, scan_page)
+
+W, H = 612, 792
+PAGE = (0.0, 0.0, float(W), float(H))
+AREA = W * H
+
+
+def line(bbox, text="The annual report of the district for the year", ocr=False, size=10.0):
+    return Line(1, bbox, text, size, False, False, "OCR" if ocr else "Times", ocr=ocr)
+
+
+def page(colour=255, mode="L"):
+    return Image.new(mode, (W, H), colour)
+
+
+def typeset(image, lines):
+    """Ink inside each line's box, as glyphs would leave it."""
+    draw = ImageDraw.Draw(image)
+    for l in lines:
+        x0, top, x1, bottom = l.bbox
+        for x in range(int(x0), int(x1) - 2, 6):
+            draw.rectangle((x, top + 1, x + 3, bottom - 1), fill=0)
+
+
+def texture(image, box, seed=0):
+    rng = random.Random(seed)
+    x0, top, x1, bottom = box
+    for y in range(top, bottom):
+        for x in range(x0, x1):
+            image.putpixel((x, y), rng.randrange(40, 200))
+
+
+TEXT = [line((72, 80 + i * 16, 540, 92 + i * 16)) for i in range(3)]
+
+
+def test_a_textured_rectangle_beside_text_is_one_picture():
+    image = page()
+    typeset(image, TEXT)
+    texture(image, (100, 300, 300, 450))
+    result = scan_image(image, TEXT, None, [PAGE], [])
+    assert result.status == "scanned"
+    [picture] = [r for r in result.regions if r.kind == "picture"]
+    assert all(abs(a - b) <= 4 for a, b in zip(picture.bbox, (100, 300, 300, 450)))
+    assert result.pen == ()
+
+
+def test_text_lines_alone_give_no_region():
+    image = page()
+    typeset(image, TEXT)
+    result = scan_image(image, TEXT, None, [PAGE], [])
+    assert result.status == "scanned"
+    assert result.regions == ()
+    assert [o.kind for o in result.objects] == ["text"]
+    assert result.pictures_for(AREA) == []
+
+
+def test_a_page_with_little_image_is_skipped_without_rendering():
+    class Page:
+        def get_size(self):
+            return W, H
+
+        def render(self, **kwargs):
+            raise AssertionError("a skipped page is not rendered")
+
+    result = scan_page(Page(), TEXT, None, [(72, 72, 200, 200)], [])
+    assert result == PageScan(status="skipped")
+
+
+def test_a_long_thin_rule_is_a_rule():
+    image = page()
+    ImageDraw.Draw(image).line((56, 103, 552, 103), fill=0, width=1)
+    result = scan_image(image, [], None, [PAGE], [])
+    assert [r.kind for r in result.regions] == ["rule"]
+    assert result.pen == ()
+
+
+def test_purple_strokes_beside_black_text_are_one_pen_region():
+    image = page(mode="RGB", colour=(255, 255, 255))
+    typeset(image, TEXT)
+    draw = ImageDraw.Draw(image)
+    for i in range(5):   # a signature: five strokes, one pixel wide
+        x = 300 + i * 22
+        draw.line([(x, 236), (x + 6, 200), (x + 12, 236), (x + 18, 212)], fill=(110, 30, 140), width=1)
+    result = scan_image(image, TEXT, None, [PAGE], [])
+    assert [r.kind for r in result.regions] == ["pen"]
+    [pen] = result.pen
+    assert pen.pen_share is not None and pen.pen_share >= 0.9
+    assert geometry_inside(pen.bbox, (280, 184, 432, 248))
+
+
+def geometry_inside(inner, outer):
+    return (inner[0] >= outer[0] and inner[1] >= outer[1]
+            and inner[2] <= outer[2] and inner[3] <= outer[3])
+
+
+def test_pen_share_is_none_on_a_grey_page():
+    image = page()
+    ImageDraw.Draw(image).line((300, 200, 390, 230), fill=0, width=2)
+    assert pen_share(image, (290, 190, 400, 240)) is None
+
+
+def test_grain_over_most_of_the_page_is_noisy_and_still_classifies_objects():
+    image = page()
+    texture(image, (0, 0, W, int(H * 0.7)), seed=1)
+    strip = (5.0, 700.0, 607.0, 760.0)
+    lines = [line((72, 20, 300, 32))]
+    result = scan_image(image, lines, None, [PAGE, strip], [])
+    assert result.status == "noisy"
+    assert result.regions == ()
+    assert [o.kind for o in result.objects] == ["text", "empty"]
+
+
+def test_a_big_glyph_overshooting_its_box_leaves_nothing():
+    title = line((100, 100, 400, 130), "Annual Report", size=30)
+    image = page()
+    ImageDraw.Draw(image).rectangle((97, 97, 403, 133), fill=0)   # 3 pt past every side
+    result = scan_image(image, [title], None, [PAGE], [])
+    assert result.regions == ()
+    assert result.objects[0].residual_share < EMPTY_INK
+
+
+FOOTER = (5.0, 597.0, 616.0, 792.0)
+FOLIO = line((302.07, 761.98, 309.93, 772.82), "iii", size=6)
+
+
+def footer_page(folio):
+    image = page()
+    draw = ImageDraw.Draw(image)
+    draw.line((40, 775, 584, 775), fill=100, width=1)
+    if folio:
+        draw.rectangle((303, 763, 309, 771), fill=0)
+    return image
+
+
+def test_a_strip_holding_only_a_rule_is_empty():
+    upper = (5.0, 0.0, 616.0, 597.0)
+    result = scan_image(footer_page(False), [], None, [upper, FOOTER], [])
+    assert result.objects[1].kind == "empty"
+    assert result.pictures_for(AREA) == []
+
+
+def test_a_strip_with_a_rule_and_a_live_folio_is_text_and_no_figure():
+    upper = (5.0, 0.0, 616.0, 597.0)
+    result = scan_image(footer_page(True), [FOLIO], None, [upper, FOOTER], [])
+    strip = result.objects[1]
+    assert strip.kind == "text" and strip.lines == (0,)
+    assert strip.residual_share < EMPTY_INK
+    assert result.pictures_for(AREA) == []
+
+
+def test_an_image_holding_one_short_line_is_text():
+    box = (72.0, 72.0, 540.0, 400.0)
+    short = line((100, 200, 330, 212), "Board of Directors of the District, 2024")
+    assert len(short.text) == 40
+    result = scan_image(page(), [short], None, [box], [])
+    assert result.objects[0].kind == "text"
+    # Not an image of text, though: a scanned cover with one title line keeps the title's
+    # confidence (ocr-image-text marks only the text read inside a text image).
+    assert result.text_images == ()
+
+
+def test_a_page_of_text_is_a_text_image():
+    lines = [line((72, 80 + i * 16, 540, 92 + i * 16)) for i in range(4)]   # 188 characters
+    image = page()
+    typeset(image, lines)
+    result = scan_image(image, lines, None, [PAGE], [])
+    assert result.objects[0].text_image and result.text_images == (PAGE,)
+
+
+def test_holds_reads_the_line_centre():
+    box = (100, 100, 300, 300)
+    assert holds(box, line((220, 150, 360, 160)))       # crosses the right edge, centre inside
+    assert not holds(box, line((280, 150, 500, 160)))   # centre outside
+
+
+def smooth_photo():
+    image = page()
+    draw = ImageDraw.Draw(image)
+    for x in range(72, 540):
+        draw.line((x, 72, x, 400), fill=60 + (x - 72) * 120 // 468)
+    return image
+
+
+def test_a_smooth_photo_under_a_live_title_is_text_with_ink_and_still_a_figure():
+    box = (72.0, 72.0, 540.0, 400.0)
+    title = line((150, 90, 450, 110), "Wastewater District", size=18)
+    result = scan_image(smooth_photo(), [title], None, [box], [])
+    [photo] = result.objects
+    assert photo.kind == "text" and photo.residual_share >= EMPTY_INK
+    assert [r for r in result.regions if r.kind == "picture"] == []
+    # Decided from the stored PageScan alone: no image goes in.
+    stored = PageScan(result.status, result.objects, result.regions)
+    assert stored.pictures_for(AREA) == [box]
+
+
+def test_the_residual_exception_is_off_on_a_noisy_page():
+    photo = ScannedObject((72.0, 72.0, 540.0, 400.0), "text", (0,), 0.2)
+    footer = ScannedObject(FOOTER, "text", (1,), 0.001)
+    assert PageScan("scanned", (photo,)).pictures_for(AREA) == [photo.bbox]
+    assert PageScan("noisy", (photo,)).pictures_for(AREA) == []
+    for status in ("scanned", "noisy"):
+        assert PageScan(status, (footer,)).pictures_for(AREA) == []
+
+
+@pytest.mark.parametrize("status", ["scanned", "noisy"])
+def test_a_page_size_text_object_yields_only_its_pictures(status):
+    scan = PageScan(status, (ScannedObject(PAGE, "text", (0, 1, 2), 0.3),),
+                    (InkRegion((100.0, 300.0, 300.0, 450.0), "picture"),) if status == "scanned" else ())
+    assert scan.pictures_for(AREA) == ([(100.0, 300.0, 300.0, 450.0)] if status == "scanned" else [])
+
+
+def test_a_title_bar_under_a_photo_is_not_part_of_the_picture():
+    # A photo, a 16 pt white gap, then a light title bar with a darker border and its title (the
+    # Carmel p10 timeline heading). Closing bridges the gap; the blank rows cut it again, so the
+    # title's centre is not inside the picture and its words stay in the flow.
+    image = page()
+    texture(image, (100, 200, 500, 400))
+    ImageDraw.Draw(image).rectangle((100, 416, 500, 436), fill=225, outline=120)
+    title = line((220, 420, 380, 432), "Carmel Area Wastewater District Timeline")
+    typeset(image, [title])
+    result = scan_image(image, [title], None, [PAGE], [])
+    [picture] = [r for r in result.regions if r.kind == "picture"]
+    assert all(abs(a - b) <= 4 for a, b in zip(picture.bbox, (100, 200, 500, 400)))
+    assert not holds(picture.bbox, title)
+
+
+@pytest.mark.parametrize("photo", [False, True])
+def test_tinted_paper_is_neither_ink_nor_a_photo(photo):
+    # A buff report cover scanned to grey 175 (naca p1 is 182): its tone is paper, not ink under the
+    # text, so a ruled table of text on it leaves no ink and no picture, while a photo on it is
+    # still a picture.
+    image = page(175)
+    typeset(image, TEXT)
+    draw = ImageDraw.Draw(image)
+    for top in (200, 230, 260, 290):
+        draw.line((100, top, 500, top), fill=60)
+    rows = [line((110, top + 8, 490, top + 20)) for top in (200, 230, 260)]
+    typeset(image, rows)
+    if photo:
+        texture(image, (100, 400, 300, 550))
+    result = scan_image(image, TEXT + rows, None, [PAGE], [])
+    assert result.status == "scanned"
+    assert [r.kind for r in result.regions if r.kind != "rule"] == ["picture"] * int(photo)
+    if not photo:
+        assert result.objects[0].residual_share < EMPTY_INK

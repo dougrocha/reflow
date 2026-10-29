@@ -183,6 +183,10 @@ def load_specs(only: str | None = None) -> list[PageSpec]:
             xfail = raw.get("xfail") or (raw.get("xfail_without_ocr") if not has_ocr else None)
             asserts.append(Assertion(check=check, value=raw[check], xfail=xfail,
                                      why=raw.get("why"), index=i, spec_id=spec_id))
+        checks = {a.check for a in asserts}
+        if "alt_not" in checks and not checks & {"figures", "min_figures"}:
+            # A page that lost every picture has no alt to match: it would pass alt_not.
+            raise ValueError(f"{path.name}: alt_not needs a figures or min_figures check")
         specs.append(PageSpec(spec_id, doc, page, data.get("description", ""), asserts))
     return specs
 
@@ -263,7 +267,14 @@ class DocOutput:
         self._chunks: dict[str, dict[int, Node]] = {}
         self._shell: Node | None = None
         self._document: dict | None = None
+        self._review: list[dict] | None = None
         self._pdf = None
+
+    def review(self) -> list[dict]:
+        """The parsed review.json: one item per node or page in the review queue."""
+        if self._review is None:
+            self._review = json.loads((self.out_dir / "review.json").read_text(encoding="utf-8"))
+        return self._review
 
     def _chunk_pages(self, href: str) -> dict[int, Node]:
         if href not in self._chunks:

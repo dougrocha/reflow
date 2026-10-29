@@ -555,7 +555,9 @@ def test_roman_and_letter_runs_get_the_right_type_and_start(tmp_path):
 
 def test_a_charts_folded_labels_stay_readable_text(tmp_path):
     fig = Node(Role.FIGURE, page=1, bbox=(0, 0, 10, 10), confidence=0.2,
-               attrs={"needs": "alt", "labels": ["Mortality", "20 <5%"]})
+               attrs={"needs": "alt"},
+               children=[Node(Role.P, page=1, bbox=(1, 1, 5, 3), text=t,
+                              attrs={"figure_label": True}) for t in ["Mortality", "20 <5%"]])
     _, index = write(tmp_path, doc_with([fig], pages=1), figures={fig.id: ("f.webp", 20, 20)})
     assert ("<details><summary>Text in the figure</summary>"
             "<ul><li>Mortality</li><li>20 &lt;5%</li></ul></details>") in index

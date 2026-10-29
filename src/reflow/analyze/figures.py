@@ -7,10 +7,13 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Literal
 
 from reflow.analyze import geometry
 from reflow.analyze.constants import CAPTION_KEPT
 from reflow.extract import Icon, Line, PageContent
+from reflow.extract.scan import TILE, holds
 from reflow.model import BBox
 
 
@@ -62,18 +65,24 @@ def _pieces(a: BBox, b: BBox) -> bool:
 
 def _join_pieces(boxes: list[BBox]) -> list[BBox]:
     """Merge the images that are pieces of one rectangular picture (see _pieces) into one box."""
-    boxes = list(boxes)
+    return [box for box, _ in _piece_groups(boxes)]
+
+
+def _piece_groups(boxes: list[BBox]) -> list[tuple[BBox, list[BBox]]]:
+    """The joined boxes of _join_pieces, each with the boxes it was joined from."""
+    groups = [(b, [b]) for b in boxes]
     merged = True
     while merged:
         merged = False
-        for i, a in enumerate(boxes):
-            j = next((j for j in range(i + 1, len(boxes)) if _pieces(a, boxes[j])), None)
+        for i, (a, members) in enumerate(groups):
+            j = next((j for j in range(i + 1, len(groups)) if _pieces(a, groups[j][0])), None)
             if j is not None:
-                b = boxes.pop(j)
-                boxes[i] = (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]))
+                b, more = groups.pop(j)
+                groups[i] = ((min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])),
+                             members + more)
                 merged = True
                 break
-    return boxes
+    return groups
 
 
 # Figures that are columns or rows of one picture (a diagram drawn as three side-by-side
@@ -120,28 +129,33 @@ def figure_groups(figures: Sequence[BBox], captions: Sequence[BBox], body: float
     return groups
 
 
-def figure_boxes(page: PageContent, lines: list[Line], body: float | None = None,
-                 why: dict[BBox, str] | None = None,
-                 labels: dict[BBox, list[Line]] | None = None) -> list[BBox]:
+@dataclass(frozen=True)
+class FigureCandidate:
+    """One figure as detection found it, carried unchanged from detection to the FIGURE node."""
+    bbox: BBox
+    source: Literal["object", "picture", "drawing", "chart", "pen"]
+    why: str                                # inspector text only; never parsed
+    # Indexes into PageContent.lines of the lines that move into the figure, in reading order.
+    # None: the figure takes no text, and a ruled table it overlaps vetoes it. (): it keeps its
+    # words in the flow beside it, and it survives that veto.
+    labels: tuple[int, ...] | None = None
+
+
+def line_indexes(page: PageContent, lines: Sequence[Line]) -> tuple[int, ...]:
+    """The indexes of `lines` (objects of page.lines) in page.lines, in the order given."""
+    index = {id(l): i for i, l in enumerate(page.lines)}
+    return tuple(index[id(l)] for l in lines if id(l) in index)
+
+
+def figure_boxes(page: PageContent, lines: list[Line], body: float | None = None
+                 ) -> list[FigureCandidate]:
     """Raster images and vector drawings that look like figures, with the text labels
     next to them (axis labels, legends) folded into the figure's box. `body` is the body
-    text size; labels are no larger than it. If `why` is given, it's filled with the reason
-    each box counts as a figure, keyed by box. A chart (a drawing with chart marks, see
-    chart_marks) that a backdrop gate would reject is accepted; then `labels` gets the lines
-    that move into it, keyed by box. Its caption, notes and source stay in the flow."""
+    text size; labels are no larger than it. A chart (a drawing with chart marks, see
+    chart_marks) that a backdrop gate would reject is accepted; its labels are the lines that
+    move into it. Its caption, notes and source stay in the flow."""
     area = page.width * page.height
-    boxes = _join_pieces([b for b in page.images
-                          if MIN_FIGURE_AREA * area <= geometry.area(b)
-                          and (geometry.area(b) < 0.9 * area or page.raster_text.get(b, False))
-                          and (b not in page.raster_text or page.raster_text[b])])
-    if labels is not None:
-        for box in boxes:
-            if any(geometry.overlap(box, region) > 0.5 * geometry.area(box)
-                   for region in page.raster_text):
-                labels[box] = []  # its words stay in the transcript beside its pictures
-    for b in boxes:
-        if why is not None:
-            why[b] = f"raster image, {round(b[2] - b[0])}×{round(b[3] - b[1])} pt"
+    found = _raster_figures(page, lines, area)
     for d in page.drawings:
         box = d.bbox
         # Only rules (table lines, underlines): never a picture. Its text stays text,
@@ -166,32 +180,60 @@ def figure_boxes(page: PageContent, lines: list[Line], body: float | None = None
                                 and not l.ocr for l in inside))
         if label_banner:
             continue
-        if sum(geometry.area(l.bbox) for l in inside) < MAX_DRAWING_TEXT * geometry.area(box):
-            grown = _with_labels(box, lines, body)
-            if d.marks:
-                grown = _with_axis_text(grown, lines, [l for l in page.lines if l.rotated], body)
-            boxes.append(grown)
-            if labels is not None and not (prose_backdrop or solid_backdrop):
-                # The text inside the box moves with it, a chart's axis text as much as the
-                # words on a drawn panel ("On average, ~60% of Hospitals…"): no text is left
-                # only in the picture.
-                # A plain drawing with no text left gets no entry: an empty list would keep
-                # it as a figure over the ruled table it draws (see layout._find_figures).
-                kept = chart_labels(grown, lines)
-                if d.marks:
-                    labels[grown] = kept
-                elif kept:
-                    labels[grown] = in_columns(kept)
-            if prose_backdrop or solid_backdrop:
-                if why is not None:
-                    why[grown] = (f"chart: {_mark_text(d.marks)}, {size_text(grown)}, "
-                                  f"not a {'prose' if prose_backdrop else 'solid'} backdrop")
-                if labels is not None:
-                    labels[grown] = chart_labels(grown, lines)
-            elif why is not None:
-                why[grown] = (f"vector drawing of {d.paths} paths ({d.outlines} outlined), "
-                              f"{size_text(grown)}, with outlines, not a solid backdrop")
-    return boxes
+        if sum(geometry.area(l.bbox) for l in inside) >= MAX_DRAWING_TEXT * geometry.area(box):
+            continue
+        grown = _with_labels(box, lines, body)
+        if d.marks:
+            grown = _with_axis_text(grown, lines, [l for l in page.lines if l.rotated], body)
+        kept = chart_labels(grown, lines)
+        if prose_backdrop or solid_backdrop:
+            found.append(FigureCandidate(
+                grown, "chart", f"chart: {_mark_text(d.marks)}, {size_text(grown)}, "
+                f"not a {'prose' if prose_backdrop else 'solid'} backdrop", line_indexes(page, kept)))
+            continue
+        # The text inside the box moves with it, a chart's axis text as much as the words on a
+        # drawn panel ("On average, ~60% of Hospitals…"): no text is left only in the picture.
+        # A plain drawing with no text left takes none (labels None): an empty tuple would keep
+        # it as a figure over the ruled table it draws (see layout._find_figures).
+        labels = (line_indexes(page, kept) if d.marks
+                  else line_indexes(page, in_columns(kept)) if kept else None)
+        found.append(FigureCandidate(
+            grown, "chart" if d.marks else "drawing",
+            f"vector drawing of {d.paths} paths ({d.outlines} outlined), {size_text(grown)}, "
+            "with outlines, not a solid backdrop", labels))
+    return found
+
+
+def _raster_figures(page: PageContent, lines: Sequence[Line], area: float) -> list[FigureCandidate]:
+    """The raster figures. A page the scan skipped (images under SCANNED_MIN_COVERAGE of it) keeps
+    the object rule: each image object between MIN_FIGURE_AREA and 90% of the page. On a scanned
+    or noisy page the figures are the scan's (PageScan.pictures_for): the pictures found in the
+    page image, never the whole scan page. A picture found in the pixels takes the OCR lines
+    centred in it as labels, so Tesseract's reading of a photo leaves the flow; live text over it
+    stays. An image object that is a figure itself takes no labels: a plain one holds no line
+    (None: a ruled table it overlaps vetoes it, as before), and a text one with ink beyond its
+    text keeps its words in the flow beside it and survives that veto (())."""
+    scan = page.scan
+    if scan.status == "skipped":
+        return [FigureCandidate(b, "object", f"raster image, {size_text(b)}")
+                for b in _join_pieces([b for b in page.images
+                                       if MIN_FIGURE_AREA * area <= geometry.area(b) < 0.9 * area])]
+    objects = {o.bbox: o.kind for o in scan.objects}
+    found = []
+    for box, members in _piece_groups(scan.pictures_for(area)):
+        if all(m in objects for m in members):
+            plain = all(objects[m] == "plain" for m in members)
+            found.append(FigureCandidate(box, "object", f"raster image, {size_text(box)}",
+                                         None if plain else ()))
+            continue
+        # The scan knows a picture's edges to a tile: a line centred within a tile of the edge
+        # (the second line of a title over a map) is not read as inside it.
+        inner = (box[0] + TILE, box[1] + TILE, box[2] - TILE, box[3] - TILE)
+        held = [l for l in lines if l.ocr and holds(inner, l)]
+        found.append(FigureCandidate(box, "picture", f"picture in the page image, {size_text(box)}"
+                                     + (f", {len(held)} OCR lines in it" if held else ""),
+                                     line_indexes(page, held)))
+    return found
 
 
 MARK_WORDS = {"bars": "repeated bars", "dots": "dots of one size",

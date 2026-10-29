@@ -135,9 +135,8 @@ def plan_chunk(pages: list[PageContent], tables: dict[int, list[TableData]], bod
         doc.styles = Counter()
         ctx = _plan_page(page, doc, tables.get(page.number, []), None, trace)
         turned = [refs[i][2] for i in ctx.label_turned]
-        planned.append((ctx.blocks, ctx.figures, ctx.tables, ctx.columns, ctx.fig_why,
-                        ctx.fig_labels, ctx.form, ctx.plan, ctx.guarded_lines, turned,
-                        doc.styles))
+        planned.append((ctx.blocks, ctx.figures, ctx.tables, ctx.columns, ctx.form, ctx.plan,
+                        ctx.guarded_lines, turned, doc.styles))
     answer = {
         "planned": planned,
         "trace": trace.get("pages", {}) if trace is not None else {},
@@ -171,10 +170,10 @@ def plan_pages(pages: list[PageContent], tables: dict[int, list[TableData]], doc
             chunk = pages[a - 1:b]
             answer = _loads(future.result(), chunk)
             by_number = {p.number: p for p in chunk}
-            for page, (blocks, figures, page_tables, columns, fig_why, fig_labels, form, plan,
+            for page, (blocks, figures, page_tables, columns, form, plan,
                        guarded_lines, turned, styles) in zip(chunk, answer["planned"]):
                 contexts.append(PageContext(
-                    page, blocks, figures, page_tables, columns, fig_why, fig_labels, form, plan,
+                    page, blocks, figures, page_tables, columns, form, plan,
                     {id(l) for l in guarded_lines}, {id(page.lines[i]) for i in turned},
                     guarded_lines))
                 doc.styles.update(styles)
