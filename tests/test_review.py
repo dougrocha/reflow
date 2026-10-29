@@ -335,3 +335,12 @@ def test_unread_figures_give_one_error_per_page_and_code_with_every_crop():
                                   {"code": "unread-text", "box": list(b.bbox)}]
     assert "group" not in items[1] and "group" not in items[2]
 
+
+def test_each_signature_is_a_warning_of_its_own():
+    a = _unread(1, (10.0, 10.0, 100.0, 50.0), "unread-signature")
+    b = _unread(1, (300.0, 10.0, 400.0, 50.0), "unread-signature")
+    items = queue(build(a, b))
+    assert [(i["id"], i["label"], i["severity"]) for i in items] == [
+        (a.id, "Signature not transcribed", "warning"), (b.id, "Signature not transcribed", "warning")]
+    assert not any("group" in i for i in items)
+
