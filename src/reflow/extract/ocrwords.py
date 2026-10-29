@@ -50,11 +50,12 @@ class GradedWord:
     grade: Grade
     pen: float | None
     tall: float
-    struck: bool = False
-    underlined: bool = False
+    struck: bool = False        # Word.struck: a line runs through it
+    underlined: bool = False    # Word.underlined: a line runs under all of it
     line: int | None = None     # PageContent.lines index; None: dropped, or matched no line
     ocr_line: int = 0           # Tesseract's line on the page (Word.line)
     remnant: bool = False       # kept on a line whose words OCR mostly could not read (REMNANT)
+    under: tuple[int, int] | None = None   # Word.under: the characters of `text` underlined
 
 
 @dataclass(frozen=True)
@@ -68,7 +69,8 @@ class PageWords:
 
     @property
     def omitted(self) -> tuple[GradedWord, ...]:
-        """The words left out of the text layer: graded UNREAD."""
+        """The words whose reading is not printed: graded UNREAD (a struck word's brackets may
+        stay in the layer, `layer_text`)."""
         return tuple(w for w in self.words if w.grade is Grade.UNREAD)
 
 
@@ -172,7 +174,7 @@ def bind_words(grade: PageGrade, page: pdfium.PdfPage,
     unmatched: list[BBox] = []
     kept = 0
     for i, (w, box) in enumerate(placed):
-        if w.grade is Grade.UNREAD:
+        if not w.layer_text:
             continue
         kept += 1
         if any(same_place(box, other) for other in layer.get(_fold(w.layer_text or w.text), ())):
@@ -194,7 +196,7 @@ def bind_words(grade: PageGrade, page: pdfium.PdfPage,
               if lines is not None and i in matched else None)
         words.append(GradedWord(box, w.text, w.layer_text, w.conf, w.grade, w.pen, w.tall,
                                 w.struck, w.underlined, at, w.line,
-                                w.grade is not Grade.UNREAD and w.line in remnant))
+                                w.grade is not Grade.UNREAD and w.line in remnant, w.under))
     reads = [b[3] - b[1] for w, b in placed if w.grade is Grade.READ]
     out = PageWords(status, tuple(words), round(statistics.median(reads), 2) if reads else None,
                     tuple(unmatched), grade.tracked, frozenset(matched))
