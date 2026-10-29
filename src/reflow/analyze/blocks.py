@@ -21,6 +21,7 @@ from reflow.analyze.constants import (
     ROMAN_VALUES,
     TERMINAL,
 )
+from reflow.analyze.rhythm import Rhythm, line_gap
 from reflow.extract import SOFT_HYPHEN, Line
 from reflow.leaders import is_contents_entry
 from reflow.model import BBox
@@ -440,17 +441,17 @@ def text_offset(marker_x: float, counts: Counter[tuple[int, float]]) -> float | 
 
 
 def leaves_item(piece: Block, line: Line, text_x: float | None,
-                 lines: Sequence[Line] = ()) -> bool:
+                 lines: Sequence[Line] = (), rhythm: Rhythm | None = None) -> bool:
     """Whether `line` is no longer the text of the list item `piece`. It stays when it sits at
     the item's text x, or when it starts in lowercase directly under the item and in the same
     column (a sentence the layout carried on). A legal item ("(2) at a place") also keeps a line
     that wraps back to the margin, left of its label, when the item's line above ran to the
     column's edge. Anything else (a first-line indent, a line left of the marker) starts the
-    next paragraph."""
+    next paragraph. On a scan, a line at the page's leading (`rhythm`) is directly under."""
     last = piece.lines[-1]
     if text_x is not None and at_text_x(line.x0, text_x, piece.first.size):
         return False
-    gap = line.top - last.bottom
+    gap = line_gap(last, line, rhythm)
     under = (-last.height < gap <= 0.5 * last.size
              and line.x0 < last.x1 and last.x0 < line.x1)
     if line.text.strip()[:1].islower() and under:

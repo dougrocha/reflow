@@ -66,6 +66,7 @@ from reflow.analyze.lists import (
 )
 from reflow.analyze.marks import marks_for
 from reflow.analyze.outline import relevel_numbered
+from reflow.analyze.rhythm import Rhythm, snap_ocr_sizes
 from reflow.extract import SOFT_HYPHEN, Line, PageContent
 from reflow.extract.tables import (
     TableData,
@@ -274,6 +275,7 @@ def _prepare(pages: list[PageContent], executor: Executor | None = None,
         for line in page.lines:
             line.text = line.text.translate(PUA_BULLETS)
             line.ocr = line.ocr or scanned
+        snap_ocr_sizes(page.lines)  # before body_size, so it and the heading styles see one size
     body = body_size(pages)
     reasons = artifact_reasons(pages, body)
     doc = _Document(body, reasons, set(reasons), find_legend(pages))
@@ -345,7 +347,8 @@ def _plan_page(page: PageContent, doc: _Document, page_tables: list[TableData],
     content = [l for l in lines if not _leaves_flow(l, page, figures)]
     ruled_boxes = [d.bbox for d in page.drawings if d.rules >= MIN_RULED_RULES]
     ordered, columns = xy_cut(merge_list_markers(content), doc.body * 1.2, ruled_boxes)
-    blocks = attach_continued(make_blocks(ordered, doc.offsets, is_index_lines(ordered)),
+    blocks = attach_continued(make_blocks(ordered, doc.offsets, is_index_lines(ordered),
+                                          Rhythm.of(ordered)),
                               [l for l in page.lines if id(l) in doc.artifacts])
     blocks = split_banners(blocks, ruled_boxes, ordered)
     # Ruled boxes that are not tables: the form areas that labels may sit in (see heading_decision).
