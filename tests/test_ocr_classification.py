@@ -129,6 +129,13 @@ def test_a_doubtful_word_keeps_a_contents_entry_out():
     assert node.attrs.get("contents") is None
 
 
+def test_ocr_text_the_gate_refuses_is_no_contents_entry():
+    # Every word READ, but a piece of a sentence: ocr_gate, not only the doubt grade, decides.
+    node = classify_graded("and more .......... 12", size=10)
+    assert node.attrs.get("contents") is None
+    assert classify_graded("Annual Report .......... 12", size=10).attrs.get("contents") is True
+
+
 @pytest.mark.parametrize("text", ["s S", "b LR SR S", "A el el e", "I P e e S"])
 def test_ungraded_fragments_fail_the_lexical_gate(text):
     assert fragment_reason(text) == "fragmentary OCR text"
