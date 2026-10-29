@@ -121,6 +121,10 @@ CODES: dict[str, CodeSpec] = {
                                   "page"),
     "ocr-grades-unmatched": CodeSpec("OCR word grades did not match the text", 0.0, "warning",
                                      "page"),
+    # tracked changes on a scanned page (#86, text_evidence.flag_ocr_marks)
+    "struck-word-unread": CodeSpec("Struck word not transcribed", 0.0, "warning"),
+    "tracked-change-unplaced": CodeSpec("Tracked change not marked in the text", 0.0, "warning",
+                                        "page"),
     # a likely OCR slip with a reading the document itself suggests (analyze.ocr_words)
     "ocr-suggestion": CodeSpec("OCR reading may be wrong", -0.1, "warning"),
     # the title (analyze.title via evidence.witness): which candidate won, for Summary
