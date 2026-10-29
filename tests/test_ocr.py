@@ -129,22 +129,20 @@ def plan_of(path):
     return needs_ocr(ingest(path), path)
 
 
-LAYER = [(72, 100 + 40 * i, 12, "Recognized words of an old layer", 3) for i in range(15)]
+# An invisible layer down the top half of a page image, and ink under it that no character
+# covers: a page whose layer was not found would be a textless band.
+LAYER = [(72, 100 + 40 * i, 12, "Recognized words of an old layer", 3) for i in range(8)]
+UNDER = [(72, 600, 540, 620)]
 
 
-def test_an_invisible_layer_over_a_page_image_is_a_foreign_layer(tmp_path):
-    plan = plan_of(image_pdf(tmp_path / "a.pdf", LAYER))
-    assert plan.pages == {1: OcrPage("foreign-layer", "redo")}
-
-
-def test_a_visible_folio_beside_a_foreign_layer_keeps_the_page_on_redo(tmp_path):
-    plan = plan_of(image_pdf(tmp_path / "a.pdf", LAYER + [(300, 760, 10, "iii", 0)]))
-    assert plan.pages == {1: OcrPage("foreign-layer", "redo")}
-
-
-def test_a_foreign_layer_inside_a_form_xobject_is_found(tmp_path):
-    plan = plan_of(image_pdf(tmp_path / "a.pdf", LAYER, form=True))
-    assert plan.pages == {1: OcrPage("foreign-layer", "redo")}
+@pytest.mark.parametrize("extra, form", [([], False), ([(300, 760, 10, "iii", 0)], False),
+                                         ([], True)], ids=["layer", "folio", "form-xobject"])
+def test_a_readable_invisible_layer_over_a_page_image_is_kept(tmp_path, extra, form):
+    path = image_pdf(tmp_path / "a.pdf", LAYER + extra, marks=UNDER, form=form)
+    assert ingest(path).pages[0].kind is PageKind.MIXED
+    assert plan_of(path).pages == {}
+    visible = image_pdf(tmp_path / "b.pdf", [line[:4] + (0,) for line in LAYER], marks=UNDER)
+    assert plan_of(visible).pages[1].reason == "textless-band"
 
 
 def test_ink_under_a_visible_title_only_is_a_textless_band(tmp_path):
@@ -155,6 +153,16 @@ def test_ink_under_a_visible_title_only_is_a_textless_band(tmp_path):
     ((x0, top, x1, bottom),) = page.region_boxes
     assert (x0, x1, bottom) == (0, W, H)
     assert 50 < top < 70   # just under the title's padded character boxes
+
+
+def test_a_tagged_document_has_no_textless_band(tmp_path):
+    # OCRmyPDF writes no tag tree: OCR on one page would strip the whole document's tags.
+    path = image_pdf(tmp_path / "a.pdf", [(72, 30, 24, "Committee Report Title", 0)],
+                     marks=[(72, 200, 540, 220)])
+    with pikepdf.open(path, allow_overwriting_input=True) as pdf:
+        pdf.Root.StructTreeRoot = pdf.make_indirect(Dictionary(Type=Name.StructTreeRoot))
+        pdf.save(path)
+    assert plan_of(path).pages == {}
 
 
 def test_two_textless_bands_are_kept_top_to_bottom(tmp_path):
@@ -192,7 +200,7 @@ def test_unreadable_visible_text_is_forced_and_a_lone_digit_is_redone(tmp_path):
     assert plan_of(digit).pages == {1: OcrPage("unreadable-text", "redo")}
 
 
-def test_an_unreadable_invisible_layer_is_unreadable_text_not_a_foreign_layer(tmp_path):
+def test_an_unreadable_invisible_layer_is_unreadable_text_on_redo(tmp_path):
     path = image_pdf(tmp_path / "a.pdf", [(72, 100, 12, "ab 12345 67890 #%& 1234 5678 99", 3)])
     assert plan_of(path).pages == {1: OcrPage("unreadable-text", "redo")}
 
@@ -354,7 +362,7 @@ def test_record_adds_no_document_fact_when_everything_was_recognized():
 
 
 BOTH = OcrPlan({1: OcrPage("unreadable-text", "force"), 3: OcrPage("no-text", "redo"),
-                4: OcrPage("foreign-layer", "redo"), 5: OcrPage("textless-band", "redo")})
+                4: OcrPage("unreadable-text", "redo"), 5: OcrPage("textless-band", "redo")})
 
 
 def test_ocrmypdf_runner_without_module_or_binary_is_unavailable(monkeypatch, tmp_path):
@@ -500,11 +508,11 @@ BODY = (72, 400, 12, "A line of the letter body", 0)
 
 @pytest.fixture
 def planned(tmp_path):
-    """Page 1 unreadable-text/force, 2 no-text/redo, 3 foreign-layer/redo, 4 textless-band/redo
-    with two bands."""
+    """Page 1 unreadable-text/force, 2 no-text/redo, 3 a kept invisible layer (not in the plan),
+    4 textless-band/redo with two bands."""
     parts = [image_pdf(tmp_path / "p1.pdf", [(72, 100, 12, "ab 12345 67890 #%& 1234 5678 99", 0)]),
              image_pdf(tmp_path / "p2.pdf", marks=[(72, 200, 540, 220)]),
-             image_pdf(tmp_path / "p3.pdf", LAYER),
+             image_pdf(tmp_path / "p3.pdf", LAYER, marks=UNDER),
              image_pdf(tmp_path / "p4.pdf", [TITLE, BODY],
                        marks=[(72, 200, 540, 220), (72, 600, 540, 620)])]
     return merge(tmp_path / "planned.pdf", parts)
@@ -541,20 +549,20 @@ def test_prepare_runs_force_then_redo_on_the_force_output(monkeypatch, tmp_path,
     module = StampingModule()
     run, _ = prepare_with(monkeypatch, tmp_path, planned, module)
     ((src1, dst1, mode1, pages1), (src2, dst2, mode2, pages2)) = module.calls
-    assert (mode1, pages1, mode2, pages2) == ("force", "1", "redo", "2-4")
+    assert (mode1, pages1, mode2, pages2) == ("force", "1", "redo", "2,4")
     assert src2 == dst1 and dst1.suffix == ".tmp" and not dst1.exists()
     assert "force words" in page_text(run.working, 1)
     assert "redo words" in page_text(run.working, 2)
-    assert run.ocr.done == [1, 2, 3, 4] and run.ocr.failed == {}
+    assert run.ocr.done == [1, 2, 4] and run.ocr.failed == {}
     expected = {1: ("unreadable-text", "force"), 2: ("no-text", "redo"),
-                3: ("foreign-layer", "redo"), 4: ("textless-band", "redo")}
+                4: ("textless-band", "redo")}
+    bands = [v for box in run.ocr.plan.pages[4].region_boxes for v in box]
     for n, (reason, mode) in expected.items():
-        (fact,) = [f for f in page_facts(run, n) if f.code == "ocr-page"]
-        assert fact.data == {"reason": reason, "mode": mode}
-    assert page_facts(run, 3)[0].detail == (
-        "text recognized by ocrmypdf, replacing the file's own OCR layer")
-    assert not any(f.code in ("ocr-missing", "ocr-band-missing")
-                   for n in expected for f in page_facts(run, n))
+        (fact,) = page_facts(run, n)
+        assert (fact.code, fact.detail) == ("ocr-page", "text recognized by ocrmypdf")
+        assert fact.data == {"reason": reason, "mode": mode,
+                             **({"region_boxes": bands} if n == 4 else {})}
+    assert page_facts(run, 3) == [] and "redo words" not in page_text(run.working, 3)
 
 
 def test_a_failing_redo_pass_leaves_the_working_copy_and_flags_by_reason(monkeypatch, tmp_path,
@@ -609,51 +617,3 @@ def test_a_photo_under_a_title_is_redone_and_keeps_its_title(monkeypatch, tmp_pa
     assert [(mode, pages) for _, _, mode, pages in module.calls] == [("redo", "1")]
     text = page_text(run.working, 1)
     assert "Annual Report Title" in text and "redo words" in text
-
-
-class RelayerModule:
-    """A stand-in for ocrmypdf in redo mode: replaces the invisible layer of each page of the
-    pass with `lines` ((x, top, size, text) drawn with 3 Tr)."""
-
-    def __init__(self, lines):
-        self.lines = lines
-
-    def ocr(self, src, dst, *, pages, **kwargs):
-        words = "\n".join(f"BT 3 Tr /F1 {pt} Tf {x} {H - top - pt} Td ({text}) Tj ET"
-                          for x, top, pt, text in self.lines)
-        with pikepdf.open(src) as pdf:
-            for n in _spec_pages(pages):
-                pdf.pages[n - 1].Contents = pdf.make_stream(
-                    b"q 612 0 0 792 0 0 cm /Im0 Do Q\n" + words.encode())
-            pdf.save(dst)
-
-
-OLD = [line[:4] for line in LAYER]
-
-
-def test_a_word_the_new_layer_has_nowhere_near_is_reported_lost(monkeypatch, tmp_path):
-    pdf = image_pdf(tmp_path / "a.pdf", LAYER)
-    old_words = ocr_mod.layer_words(pdf, [1])[1]
-    run, _ = prepare_with(monkeypatch, tmp_path, pdf, RelayerModule(OLD[:5] + OLD[6:]))
-    (lost,) = [f for f in page_facts(run, 1) if f.code == "ocr-reading-lost"]
-    assert CODES["ocr-reading-lost"].severity == "warning"
-    # Line 6 (top 300) is gone: its six words make one box, as wide as the line.
-    line = [box for _, box in old_words if 295 < box[1] < 315]
-    assert len(line) == 6
-    assert lost.data["region_boxes"] == [round(v, 2) for v in (
-        min(b[0] for b in line), min(b[1] for b in line), max(b[2] for b in line),
-        max(b[3] for b in line))]
-
-
-def test_a_respelled_word_in_its_place_is_not_lost(monkeypatch, tmp_path):
-    pdf = image_pdf(tmp_path / "a.pdf", LAYER)
-    respelled = [(72, 100, 12, "Recognlzed w0rds of an o1d layer")] + OLD[1:]
-    run, _ = prepare_with(monkeypatch, tmp_path, pdf, RelayerModule(respelled))
-    assert "ocr-reading-lost" not in [f.code for f in page_facts(run, 1)]
-    assert [f.code for f in page_facts(run, 1)] == ["ocr-page"]
-
-
-def test_lost_words_within_a_line_height_join_and_far_ones_stay_apart():
-    near = [(10, 100, 50, 110), (55, 100, 90, 110), (10, 115, 40, 125)]
-    far = [(300, 500, 340, 510)]
-    assert ocr_mod._join_lines(near + far) == [(10, 100, 90, 125), (300, 500, 340, 510)]
