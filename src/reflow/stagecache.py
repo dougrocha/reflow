@@ -5,7 +5,7 @@ disk, each keyed by the source PDF's bytes and a hash of only the code it runs:
 
   * Ingest (`load_ingest` / `save_ingest`): the working copy qpdf writes and the Document of
     facts and page info read from it.
-  * OCR (`CachedRunner` wraps the OCR runner): the text-layered copy it wrote.
+  * OCR (`CachedRunner` wraps the OCR runner): the text-layered copy it wrote and its word grades.
   * Extraction (`load_extract` / `save_extract`): every page's lines, drawings and ruled tables.
   * Page reads for the tag tree and links (`load` / `save`, see reflow.extract.pagecontent).
 
@@ -225,28 +225,41 @@ def save_ingest(root: Path, pdf: Path, working: Path, value) -> None:
 
 class CachedRunner:
     """An OCR runner that reuses an earlier run's output for the same source PDF, plan (each
-    page's reason and mode), languages and OCR code/tool versions."""
+    page's reason and mode), languages and OCR code/tool versions. An entry holds both things a
+    run leaves, the text-layered copy and the word evidence files (ingest.ocr_trust), and is a
+    miss unless it holds both: grades are never paired with another run's PDF."""
 
     def __init__(self, inner, root: Path, pdf: Path) -> None:
         self.inner, self.root, self.pdf = inner, root, pdf
         self.name = inner.name
+        self.grades = getattr(inner, "grades", False)
 
     def run(self, src: Path, dst: Path, plan, langs: tuple[str, ...], evidence: Path) -> None:
         key = stage_key(OCR_ENTRIES, self.inner.name, plan.key(), tuple(langs))
         entry = _entry(self.root, "ocr", self.pdf, key)
-        if entry.is_file() and _readable_pdf(entry):
-            shutil.copyfile(entry, dst)
-            os.utime(entry)
-            return
-        _remove(entry)   # absent, or corrupt: redo it
+        if (entry.is_dir() and (entry / "evidence").is_dir()
+                and _readable_pdf(entry / "working.pdf")):
+            try:
+                shutil.copyfile(entry / "working.pdf", dst)
+                for f in (entry / "evidence").iterdir():
+                    shutil.copyfile(f, evidence / f.name)
+                os.utime(entry)
+                return
+            except OSError:
+                for f in evidence.iterdir():
+                    f.unlink(missing_ok=True)
+        _remove(entry)   # absent, incomplete or corrupt: redo it
         self.inner.run(src, dst, plan, langs, evidence)
+        tmp = entry.with_name(f".{entry.name}.tmp-{os.getpid()}")
         try:
-            entry.parent.mkdir(parents=True, exist_ok=True)
-            tmp = entry.with_name(f".{entry.name}.tmp-{os.getpid()}")
-            shutil.copyfile(dst, tmp)
+            _remove(tmp)
+            (tmp / "evidence").mkdir(parents=True)
+            shutil.copyfile(dst, tmp / "working.pdf")
+            for f in evidence.iterdir():
+                shutil.copyfile(f, tmp / "evidence" / f.name)
             _publish(tmp, entry)
         except OSError:
-            pass   # the cache is best effort
+            _remove(tmp)   # the cache is best effort
 
 
 def _pickled_entry(root: Path, kind: str, entries: tuple[str, ...], pdf: Path,
