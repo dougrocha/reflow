@@ -20,9 +20,9 @@ from typing import Callable, Iterator
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta",
         "source", "track", "wbr"}
 # Inline elements do not separate words; every other element does.
-INLINE = {"a", "abbr", "b", "bdi", "bdo", "cite", "code", "data", "dfn", "em", "i", "kbd",
-          "mark", "q", "s", "samp", "small", "span", "strong", "sub", "sup", "time", "u",
-          "var"}
+INLINE = {"a", "abbr", "b", "bdi", "bdo", "cite", "code", "data", "del", "dfn", "em", "i",
+          "ins", "kbd", "mark", "q", "s", "samp", "small", "span", "strong", "sub", "sup",
+          "time", "u", "var"}
 # Elements that count as one "block" for same_block: the words of one cell, line or
 # paragraph. Rows (tr) are checked separately so a table row is one block too.
 BLOCK = {"p", "li", "h1", "h2", "h3", "h4", "h5", "h6", "td", "th", "caption", "figcaption",
@@ -365,6 +365,43 @@ def _count(tag: str, label: str):
         if n != int(value):
             _fail(f"{n} {label} on the page, expected {value}")
     return check
+
+
+def _ins_texts(spec, pg, pdf_text):
+    """The text of each <ins> on the page, in order: `{"exactly": [...]}` is all of them,
+    `{"includes": [...]}` some of them."""
+    have = [norm(text_of(n, _is_label)) for n in pg.find_all("ins")]
+    if "exactly" in spec:
+        if have != [norm(t) for t in spec["exactly"]]:
+            _fail(f"the insertions are {have}, expected {spec['exactly']}")
+        return
+    missing = [t for t in spec["includes"] if norm(t) not in have]
+    if missing:
+        _fail(f"no insertion {missing}; the page has {have}")
+
+
+def _unmarked(values, pg, pdf_text):
+    """Each phrase is on the page outside every <ins> and <del>: the text around a tracked
+    change is not marked with it."""
+    pieces: list[str] = []
+
+    def walk(n: Node) -> None:
+        for c in n.children:
+            if isinstance(c, str):
+                pieces.append(c)
+            elif c.tag in ("ins", "del"):
+                pieces.append("\x00")
+            elif not _is_label(c):
+                spaced = c.tag not in INLINE
+                pieces.append(" " if spaced else "")
+                walk(c)
+                pieces.append(" " if spaced else "")
+
+    walk(pg)
+    outside = [norm(p) for p in "".join(pieces).split("\x00")]
+    for phrase in values:
+        if not any(norm(phrase) in part for part in outside):
+            _fail(f"{phrase!r} is not on the page outside the insertions and deletions")
 
 
 def _cells_of(tr: Node) -> list[Node]:
@@ -839,6 +876,14 @@ def _toc_lacks(texts, doc, page):
             _fail(f"{norm(text)!r} is an entry of the Contents")
 
 
+def _toc_on_page(texts, doc, page):
+    """The Contents entries that point at the page are exactly these, in order."""
+    number = doc.excerpt_page(page)
+    have = [norm(e.get("text", "")) for e in doc.manifest.get("toc", []) if e.get("page") == number]
+    if have != [norm(t) for t in texts]:
+        _fail(f"the Contents entries of page {page} are {have}, expected {texts}")
+
+
 def _figure_nodes(doc, page: int) -> list[dict]:
     return [n for n in _page_nodes(doc, page) if n.get("role") == "figure"]
 
@@ -921,6 +966,7 @@ DOC_CHECKS: dict[str, Callable] = {
     "review_has": _review_has,
     "review_lacks": _review_lacks,
     "toc_lacks": _toc_lacks,
+    "toc_on_page": _toc_on_page,
     "max_figure_share": _max_figure_share,
     "min_figures": _min_figures,
     "max_review_items": _max_review_items,
@@ -962,6 +1008,10 @@ CHECKS: dict[str, Callable] = {
     "no_control_names": _no_control_names,
     "field_rows": _field_rows,
     "tables": _count("table", "tables"),
+    "ins_count": _count("ins", "insertions"),
+    "del_count": _count("del", "deletions"),
+    "ins_texts": _ins_texts,
+    "unmarked": _unmarked,
     "calendar_month": _month,
     "footnotes": _footnotes,
     "noterefs": _noterefs,

@@ -10,6 +10,11 @@
   .reflow-transcript :is(.day-status, .day-note) { @apply text-[0.9em] text-muted-foreground; }
   /* A word OCR may have misread: a dotted underline, so it is not colour alone. */
   .reflow-transcript .ocr-doubt { @apply cursor-help underline decoration-dotted decoration-2 underline-offset-4; }
+  /* A tracked change on a scanned bill: inserted words underlined, deleted ones struck, and a
+     struck word OCR could not read a struck ellipsis that holds no text (render.html._UNREAD). */
+  .reflow-transcript ins { @apply underline; }
+  .reflow-transcript del { @apply line-through; }
+  .reflow-transcript .unread-word > span::before { content: "⋯"; }
   .reflow-transcript .table-wrap { @apply my-5 overflow-x-auto; }
   .reflow-transcript table { @apply text-[0.92rem]; }
   .reflow-transcript caption { @apply pb-1.5 text-start text-muted-foreground; }
