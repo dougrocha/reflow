@@ -12,6 +12,13 @@
       "contains": [
         "Print first and last name"
       ]
+    },
+    {
+      "ins_count": 0,
+      "why": "#86: a scan with no tracked changes gets no insertions or deletions."
+    },
+    {
+      "del_count": 0
     }
   ]
 }

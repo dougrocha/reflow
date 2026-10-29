@@ -848,3 +848,29 @@ def test_unread_over_text_fails_a_crop_over_a_block_of_print(tmp_path):
     _doc_check("unread_over_text", ["SCOTT H. SIMPKINSON"], doc)
     with pytest.raises(CheckFailed, match="NATIONAL ADVISORY"):
         _doc_check("unread_over_text", ["NATIONAL ADVISORY", "SCOTT H. SIMPKINSON"], doc)
+
+
+def test_inserted_and_deleted_letters_stay_one_word_and_the_tracked_checks():
+    pg = parse_html('<div class="pg"><p>wo<ins>rd</ins> a [<del class="unread-word" '
+                    'data-generated><span role="img" aria-label="struck word, unreadable"></span>'
+                    '</del>] statutory court<ins>, or the business court</ins>.</p></div>')
+    from checks import page_text
+    assert page_text(pg) == "word a [] statutory court, or the business court."
+    run_check(Assertion("del_count", 1), pg, lambda: "")
+    run_check(Assertion("ins_count", 2), pg, lambda: "")
+    run_check(Assertion("ins_texts", {"exactly": ["rd", ", or the business court"]}), pg,
+              lambda: "")
+    run_check(Assertion("ins_texts", {"includes": [", or the business court"]}), pg, lambda: "")
+    with pytest.raises(CheckFailed, match="no insertion"):
+        run_check(Assertion("ins_texts", {"includes": ["or the business"]}), pg, lambda: "")
+    run_check(Assertion("unmarked", ["statutory court"]), pg, lambda: "")
+    with pytest.raises(CheckFailed, match="outside the insertions"):
+        run_check(Assertion("unmarked", ["court, or"]), pg, lambda: "")
+
+
+def test_toc_on_page_names_exactly_the_entries_of_the_page():
+    doc = SimpleNamespace(excerpt_page=lambda n: n, manifest={"toc": [
+        {"text": "SECTION 44", "page": 24}, {"text": "Elsewhere", "page": 25}]})
+    run_check(Assertion("toc_on_page", ["SECTION 44"]), None, lambda: "", doc=doc, page=24)
+    with pytest.raises(CheckFailed, match="Contents entries of page 25"):
+        run_check(Assertion("toc_on_page", []), None, lambda: "", doc=doc, page=25)

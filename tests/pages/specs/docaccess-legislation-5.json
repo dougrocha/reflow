@@ -10,6 +10,13 @@
     {"max_blocks": 14, "xfail_without_ocr": "No OCR runner"},
     {"max_headings": 0, "xfail_without_ocr": "No OCR runner"},
     {"not_heading": ["H.B. No. 40"], "xfail_without_ocr": "No OCR runner"},
-    {"no_text": ["H.B. No. 40", "89R34727"], "xfail_without_ocr": "No OCR runner"}
+    {"no_text": ["H.B. No. 40", "89R34727"], "xfail_without_ocr": "No OCR runner"},
+    {"no_text": ["e¥"], "xfail_without_ocr": "Without an OCR runner, the page is not read.", "why": "#86: each struck [or] OCR misread as e¥ is a struck placeholder between the printed brackets, the underlined words are insertions, and the text around them is unmarked."},
+    {"del_count": 3, "xfail_without_ocr": "Without an OCR runner, the page is not read."},
+    {"contains": ["a [] statutory probate court", "a district court, [] statutory county court", "court, [] statutory county court, or business court judge"], "xfail_without_ocr": "Without an OCR runner, the page is not read."},
+    {"ins_texts": {"includes": [", or the business court", ", or business court"]}, "xfail_without_ocr": "Without an OCR runner, the page is not read."},
+    {"ins_count": 8, "xfail_without_ocr": "Without an OCR runner, the page is not read.", "why": "Read off the page image: court; a three times; , or the business court; the lone comma of line 19; , or business court twice."},
+    {"unmarked": ["statutory probate court", "statutory county court"], "xfail_without_ocr": "Without an OCR runner, the page is not read."},
+    {"review_has": ["struck-word-unread"], "xfail_without_ocr": "Without an OCR runner, the page is not read."}
   ]
 }
