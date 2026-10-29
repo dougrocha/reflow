@@ -132,6 +132,7 @@ DOCUMENTS = {
     "provider-guide-05-admin": "samples/azblue/provider-guide-05-admin.pdf",
     # More of samples/azblue/site (gitignored, like the three az-* forms above).
     "az-medsup-application": "samples/azblue/site/medsup-application.pdf",
+    "az-hca-nondiscrim-multilang": "samples/azblue/site/hca-nondiscrim-multilang.pdf",
     "az-tsmc-hsa-mandarin": "samples/azblue/site/tsmc-hsa-mandarin-2024.pdf",
     "az-medsup-outline": "samples/azblue/site/medsup-outline-coverage.pdf",
     "az-aca-guide-es": "samples/azblue/site/aca-shoppers-guide-es.pdf",
