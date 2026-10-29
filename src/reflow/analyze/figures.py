@@ -15,6 +15,7 @@ from reflow.analyze.constants import CAPTION_KEPT
 from reflow.extract import Icon, Line, PageContent
 from reflow.extract.ocrwords import GradedWord
 from reflow.extract.scan import TILE, InkRegion, holds
+from reflow.ingest.ocr_trust import Grade
 from reflow.model import BBox
 
 
@@ -155,6 +156,54 @@ class FigureCandidate:
     # words in the flow beside it, and it survives that veto.
     labels: tuple[int, ...] | None = None
     unread: UnreadEvidence | None = None    # writing no text transcribes: a crop, not a picture
+
+
+# A pen region is a signature when it is no larger than SIGNATURE_MAX (w, h) and a short printed
+# line (at most SIGNATURE_WORDS) or a ruling lies in its lower third or within SIGNATURE_GAP under
+# it, overlapping it across by SIGNATURE_OVERLAP of the narrower width. Budget p5's scan finds
+# only the right part of the affidavit signature: it overlaps "For the Golden Transcript" by 0.49.
+SIGNATURE_MAX = (260.0, 90.0)
+SIGNATURE_GAP = 30.0
+SIGNATURE_TIE = 4.0
+SIGNATURE_WORDS = 4
+SIGNATURE_OVERLAP = 0.4
+
+
+@dataclass(frozen=True)
+class SignatureMatch:
+    line: int | None    # index into the lines of the role line; None: on a ruling, no line
+    role: str | None    # the role line's text, only when every one of its words is READ
+
+
+def signature_label(region: BBox, lines: Sequence[Line], rulings: Sequence[BBox]
+                    ) -> SignatureMatch | None:
+    """Whether a pen region is a signature, and which printed line it signs: the nearest short
+    OCR line under it, else a ruling under it (no line). Two lines at nearly the same gap
+    (SIGNATURE_TIE) are ambiguous: None, and so is a region with neither (see SIGNATURE_MAX)."""
+    x0, top, x1, bottom = region
+    if x1 - x0 > SIGNATURE_MAX[0] or bottom - top > SIGNATURE_MAX[1]:
+        return None
+    lower_third = top + 2 * (bottom - top) / 3
+
+    def gap(box: BBox) -> float | None:
+        across = min(x1, box[2]) - max(x0, box[0])
+        if (lower_third <= box[1] <= bottom + SIGNATURE_GAP
+                and across >= SIGNATURE_OVERLAP * min(x1 - x0, box[2] - box[0])):
+            return abs(box[1] - bottom)
+        return None
+
+    near = sorted((g, i) for i, l in enumerate(lines)
+                  if l.ocr and not l.rotated and len(l.text.split()) <= SIGNATURE_WORDS
+                  and (g := gap(l.bbox)) is not None)
+    if near:
+        if len(near) > 1 and near[1][0] - near[0][0] < SIGNATURE_TIE:
+            return None
+        line = lines[near[0][1]]
+        read = bool(line.grades) and all(w.grade is Grade.READ for w in line.grades or ())
+        return SignatureMatch(near[0][1], line.text.strip() if read else None)
+    if any(gap(r) is not None for r in rulings):
+        return SignatureMatch(None, None)
+    return None
 
 
 def line_indexes(page: PageContent, lines: Sequence[Line]) -> tuple[int, ...]:
