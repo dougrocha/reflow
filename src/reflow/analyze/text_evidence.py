@@ -389,7 +389,8 @@ def flag_ocr_marks(doc: Document, evidence: OcrEvidence) -> dict[str, int]:
     and before the title, the tags and the outline read it (evidence.witness):
 
       * `attrs["ocr"]` on every OCR-origin node (`ocr_origin`): "graded" when its page's grades
-        bound and none failed to match inside its box, else "ungraded";
+        bound and none failed to match inside its box, else "ungraded"; and `attrs["ocr_remnant"]`
+        when it holds a word left alone on a mostly unreadable OCR line (GradedWord.remnant);
       * a `doubt` mark on each word graded doubtful inside the node's box, with one
         "ocr-doubtful" fact per node; a doubtful word the text does not hold is named in an
         "ocr-mark-lost" fact instead of being dropped;
@@ -421,7 +422,10 @@ def flag_ocr_marks(doc: Document, evidence: OcrEvidence) -> dict[str, int]:
     owned = {key: words for number, members in graded.items()
              for key, words in _owners(members, evidence.words[number]).items()}
     for node in nodes:
+        node.attrs.pop("ocr_remnant", None)
         if node.attrs["ocr"] == "graded":
+            if any(w.remnant for w in owned.get(id(node), [])):
+                node.attrs["ocr_remnant"] = True
             marks, lost = _doubt_marks(node, owned.get(id(node), []))
             if marks:
                 node.marks = sorted([*node.marks, *marks], key=mark_order)

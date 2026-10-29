@@ -189,3 +189,19 @@ def test_same_place_takes_a_short_word_above_its_font_box_and_refuses_a_shift():
 def test_a_ligature_matches_its_letters():
     from reflow.extract.ocrwords import _fold
     assert _fold("Hﬂvéﬂ fmﬁ") == _fold("Hflvéfl fmfi") == "Hflvéflfmfi"
+
+
+def test_a_word_left_on_a_mostly_dropped_line_is_a_remnant(tmp_path):
+    from dataclasses import replace
+    pdf = invisible_pdf(tmp_path / "w.pdf", [WORDS])
+    lines = _pair(pdf)
+    base = grade_for(1, lines)
+    words = [replace(w, line=i) for i, w in enumerate(base.words)]
+    # Line 2 ("Signature") lost a word with letters, line 1 only a stray mark.
+    words += [Word((1300, 740, 1500, 790), "ﬂu‘#mw/", 48, Grade.UNREAD, None, 4.1, line=2),
+              Word((1300, 570, 1320, 620), "’", 1, Grade.UNREAD, None, 0.2, line=1)]
+    with pdfium.PdfDocument(pdf) as doc:
+        bound = bind_words(PageGrade(1, "redo", base.image_px, tuple(words)), doc[0], None)
+    by_text = {w.text: w.remnant for w in bound.words}
+    assert by_text == {"Committee": False, "report": False, "Signature": True,
+                       "ﬂu‘#mw/": False, "’": False}

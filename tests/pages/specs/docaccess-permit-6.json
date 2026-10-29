@@ -1,0 +1,9 @@
+{
+  "doc": "docaccess-permit",
+  "page": 6,
+  "description": "Permit ledger page 6 (scanned, handwritten entries): the one word OCR read confidently in a line of scrawl is no heading (#83).",
+  "assertions": [
+    {"max_headings": 0, "why": "A handwritten ledger has no heading."},
+    {"toc_lacks": ["SHELL"], "why": "What OCR kept of a mostly unreadable line (a signature, a struck-out passage) is no heading (#83)."}
+  ]
+}

@@ -142,14 +142,36 @@ def test_short_printed_tokens_are_not_fragments(text):
 
 
 def test_the_gate_reads_each_line_by_its_grading():
-    graded_line = line(100, "el B o", size=40)
-    graded_line.grades = graded("el B o")
+    graded_line = line(100, "El B o", size=40)
+    graded_line.grades = graded("El B o")
     assert ocr_gate([graded_line]) is None                 # READ words, whatever they spell
-    ungraded = line(100, "el B o", size=40)
+    ungraded = line(100, "El B o", size=40)
     assert ocr_gate([ungraded]) == "fragmentary OCR text"
     # "King" passes every lexical rule: only its grade can refuse it.
-    assert ocr_gate([line(100, "el King", size=40)]) is None
-    doubted = line(100, "el King", size=40)
-    doubted.grades = graded("el King", Grade.READ, Grade.DOUBT)
+    assert ocr_gate([line(100, "El King", size=40)]) is None
+    doubted = line(100, "El King", size=40)
+    doubted.grades = graded("El King", Grade.READ, Grade.DOUBT)
     assert ocr_gate([doubted]) == "OCR is unsure of the word ‘King’"
     assert ocr_gate([line(100, "s S", ocr=False)]) is None  # born-digital
+
+
+@pytest.mark.parametrize("text", ["and more...", "noted.", "ree D", "r--- I", "—el King"])
+def test_ocr_text_that_starts_in_lowercase_is_never_navigation(text):
+    graded_line = line(100, text, size=40)
+    graded_line.grades = graded(text)
+    assert ocr_gate([graded_line]) == "OCR text starts in lowercase: a piece of a sentence"
+    assert ocr_gate([line(100, text, size=40)]) is not None
+    assert ocr_gate([line(100, text, ocr=False)]) is None   # born-digital: not this gate's call
+
+
+def test_a_second_line_may_go_on_in_lowercase():
+    first, second = line(100, "EFFECT OF FORCE", size=16), line(118, "of a beam", size=16)
+    first.grades, second.grades = graded("EFFECT OF FORCE"), graded("of a beam")
+    assert ocr_gate([first, second]) is None
+
+
+def test_a_word_left_alone_on_an_unreadable_line_is_never_navigation():
+    from dataclasses import replace
+    remnant = line(100, "—JohnSon", size=40)
+    remnant.grades = tuple(replace(w, remnant=True) for w in graded("—JohnSon"))
+    assert ocr_gate([remnant]) == "most of its OCR line could not be read"

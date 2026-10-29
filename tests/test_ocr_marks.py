@@ -216,3 +216,13 @@ def test_a_ligature_ocr_wrote_is_marked_on_its_letters():
     flag_ocr_marks(doc, evidence({1: page_words(word("Hﬂvéﬂfmﬁﬁ", (0, 0, 100, 20), Grade.DOUBT))}))
     assert [m.text for m in para.marks] == ["Hflvéflfmfifi"] and not [
         f for f in para.facts if f.code == "ocr-mark-lost"]
+
+
+def test_a_heading_that_holds_a_remnant_word_becomes_a_paragraph():
+    from dataclasses import replace
+    signature = node("—JohnSon", (0, 0, 300, 20), Role.H2, Source.DOCLING)
+    words = page_words(replace(word("—JohnSon", (0, 0, 80, 20)), remnant=True))
+    doc = doc_of(signature)
+    flag_ocr_marks(doc, evidence({1: words}))
+    assert signature.role == Role.P and signature.attrs["ocr_remnant"] is True
+    assert signature.attrs["why"][-1] == "paragraph: most of its OCR line could not be read"

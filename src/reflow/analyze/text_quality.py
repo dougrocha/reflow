@@ -44,6 +44,16 @@ def ocr_text_reason(text: str, unicode_errors: int = 0) -> str | None:
     return ocr_noise_reason(text, unicode_errors) or fragment_reason(text)
 
 
+def lowercase_start_reason(text: str) -> str | None:
+    """OCR text whose first letter or digit is a lowercase letter is a piece of a sentence or a
+    word ("and more...", "noted.", "ree D", "r--- I"), whatever OCR's confidence: never a heading."""
+    first = next((ch for ch in text if ch.isalnum()), "")
+    return "OCR text starts in lowercase: a piece of a sentence" if first.islower() else None
+
+
+REMNANT_REASON = "most of its OCR line could not be read"
+
+
 def doubt_reason(word: str) -> str:
     return f"OCR is unsure of the word ‘{word}’"
 
@@ -70,20 +80,27 @@ def ocr_gate(lines: Iterable[Any]) -> str | None:
     """Why OCR text may not be navigation or a title, the first reason over the lines in order
     (anything with `.ocr`, `.text`, `.unicode_errors` and `.grades`), None when every line
     passes. The one rule for "may this OCR text be a heading":
-      * a graded line (`grades` a tuple) fails on a word graded doubtful, and passes otherwise:
-        its words were read confidently, whatever their spelling;
+      * OCR text that starts in lowercase fails (`lowercase_start_reason`, on the first line);
+      * a graded line (`grades` a tuple) fails on a word graded doubtful, and on a word left alone
+        on its OCR line when OCR could not read most of that line (`GradedWord.remnant`: the
+        confident letters of a scrawl, the word before a struck-out passage), and passes
+        otherwise: its words were read confidently, whatever their spelling;
       * an ungraded OCR line (no grades: --ocr none, someone else's layer, lost grades) goes
         through the lexical gate, `ocr_text_reason`;
       * a born-digital line always passes."""
-    for line in lines:
+    for i, line in enumerate(lines):
         if not getattr(line, "ocr", False):
             continue
+        if i == 0 and (reason := lowercase_start_reason(line.text)):
+            return reason
         grades = getattr(line, "grades", None)
         if grades is None:
             reason = ocr_text_reason(line.text, getattr(line, "unicode_errors", 0))
         else:
             word = next((w.text for w in grades if w.grade == "doubt"), None)
-            reason = doubt_reason(word) if word is not None else None
+            reason = (doubt_reason(word) if word is not None
+                      else REMNANT_REASON if any(getattr(w, "remnant", False) for w in grades)
+                      else None)
         if reason:
             return reason
     return None
@@ -93,14 +110,22 @@ def node_gate(node: Any) -> str | None:
     """`ocr_gate` for a tree node, for every engine (a heading, a paragraph a tag would promote,
     the nodes of a title): it reads only the node.
       1. a `doubt` mark: OCR is unsure of that word;
-      2. else an OCR node whose words were not graded (`attrs["ocr"] == "ungraded"`, which
-         text_evidence.flag_ocr_marks writes; or a Source.OCR node it has not seen):
-         `ocr_text_reason`;
-      3. else None: born-digital, or OCR with every word graded and none doubtful."""
+      2. OCR text that starts in lowercase (`lowercase_start_reason`);
+      3. a word left alone on a mostly unreadable OCR line (`attrs["ocr_remnant"]`, which
+         text_evidence.flag_ocr_marks writes);
+      4. else an OCR node whose words were not graded (`attrs["ocr"] == "ungraded"`, which
+         flag_ocr_marks writes; or a Source.OCR node it has not seen): `ocr_text_reason`;
+      5. else None: born-digital, or OCR with every word graded and none doubtful."""
     mark = next((m for m in node.marks if m.kind == "doubt"), None)
     if mark is not None:
         return doubt_reason(mark.text)
     ocr = node.attrs.get("ocr")
-    if ocr == "ungraded" or (ocr is None and node.source == Source.OCR):
+    if ocr is None and node.source != Source.OCR:
+        return None
+    if reason := lowercase_start_reason(node.text or ""):
+        return reason
+    if node.attrs.get("ocr_remnant"):
+        return REMNANT_REASON
+    if ocr == "ungraded" or ocr is None:
         return ocr_text_reason(node.text or "", int(node.attrs.get("unicode_errors", 0) or 0))
     return None
