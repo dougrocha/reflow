@@ -11,9 +11,11 @@ a month are 1 to N, each in the column of its weekday. A grid that fails is stil
 printed, with a warning (the numbers are what the page says).
 
 A colour behind a day, or a mark beside it, says what the day is, and the page's colour key says
-what the colour means (`read_key`, `day_status`). Every word written into a day's cell is printed on the
-page, and keeps the box it is printed in: a key's label. A colour that no key entry names goes to
-review; it never becomes a guessed label (`annotate`).
+what the colour means (`read_key`, `day_status`). A dated list under the key ("July 1-5: Staff
+Holiday") names days too (`read_dated_list`). Every word written into a day's cell is printed on
+the page, and keeps the box it is printed in: a key's label, or the text of a list entry. A colour
+that no key entry names, or a list line the grammar cannot read, goes to review; it never becomes
+a guessed label (`annotate`).
 """
 
 from __future__ import annotations
@@ -24,7 +26,7 @@ import statistics
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 
 from reflow.analyze import geometry
 from reflow.analyze.blocks import join_lines
@@ -277,6 +279,14 @@ LABEL_REACH = 1.5       # a label starts within this many swatch widths right of
 SAME_X = 2.0            # points: a wrapped line starts this close to the x of the line above
 WRAP_GAP = 0.5          # ... less than this share of the text size below it
 SAME_SIZE = 0.1         # ... in a size that differs by less than this share
+LIST_GAP = 2.0          # a gap of more text sizes than this ends a group of the dated list
+DASHES = str.maketrans({"\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-",
+                        "\u2014": "-", "\u2212": "-"})
+_MONTH = "|".join(MONTHS)
+# "July 1-5: Staff Holiday", "October 11", "December 23-January 3: Winter Break"
+ENTRY = re.compile(rf"({_MONTH}) (\d{{1,2}})(?:-(?:({_MONTH}) )?(\d{{1,2}}))?(?::(.*))?", re.I)
+STARTS_WITH_MONTH = re.compile(rf"({_MONTH})\b", re.I)
+
 type Rgb = tuple[int, int, int]
 
 
@@ -293,6 +303,33 @@ class KeyEntry:
 class Status:
     entry: KeyEntry
     evidence: BBox  # the fill that shows the key's colour or mark on the day
+
+
+@dataclass(frozen=True)
+class DatedEntry:
+    text: str                  # as printed, its wrapped lines joined
+    boxes: tuple[BBox, ...]    # every printed line of the entry
+    dates: tuple[date, ...]    # every date of its range
+    note: str | None           # the text after the colon, as printed; None for a date alone
+
+
+@dataclass(frozen=True)
+class DatedGroup:
+    heading: str
+    heading_box: BBox
+    key: KeyEntry | None                    # the key entry its marker pairs with; None: not paired
+    entries: tuple[DatedEntry, ...]
+    unparsed: tuple[tuple[str, BBox], ...]  # lines of the group the grammar did not read
+
+    @property
+    def complete(self) -> bool:
+        """Every line of the group was read, so it can be checked both ways."""
+        return not self.unparsed
+
+
+@dataclass(frozen=True)
+class DatedList:
+    groups: tuple[DatedGroup, ...]
 
 
 def _close(a: Rgb, b: Rgb) -> bool:
@@ -335,16 +372,16 @@ def _wrapped(first: Line, lines: Sequence[Line], stop: frozenset[int] = frozense
         out.append(min(below, key=lambda l: l.top))
 
 
-def _rows(items: list, top, height: float) -> list:
-    """Items in reading order: rows top to bottom (a row's tops differ by less than half
-    `height`), each left to right."""
+def _rows(items: list, box, height: float) -> list:
+    """Items in reading order by their `box(item)`: rows top to bottom (a row's tops differ by
+    less than half `height`), each left to right."""
     rows: list[list] = []
-    for item in sorted(items, key=lambda i: top(i)[1]):
-        if rows and top(item)[1] - top(rows[-1][0])[1] < height / 2:
+    for item in sorted(items, key=lambda i: box(i)[1]):
+        if rows and box(item)[1] - box(rows[-1][0])[1] < height / 2:
             rows[-1].append(item)
         else:
             rows.append([item])
-    return [i for row in rows for i in sorted(row, key=lambda i: top(i)[0])]
+    return [i for row in rows for i in sorted(row, key=lambda i: box(i)[0])]
 
 
 def read_key(lines: Sequence[Line], fills: Sequence[Fill],
@@ -455,6 +492,109 @@ def day_status(grid: CalendarGrid, fills: Sequence[Fill], key: Sequence[KeyEntry
     return found, unmapped
 
 
+def _years(grids: Sequence[CalendarGrid]) -> dict[int, int]:
+    """Each month the grids print, with its year; a month printed in two years has none."""
+    seen: dict[int, set[int]] = {}
+    for g in grids:
+        seen.setdefault(g.month, set()).add(g.year)
+    return {m: next(iter(ys)) for m, ys in seen.items() if len(ys) == 1}
+
+
+def _dates(m: re.Match, years: dict[int, int]) -> tuple[date, ...] | None:
+    """The dates an entry names, each month in the one year the grids print it; None when a
+    month is not printed in one year, a date does not exist, or the range runs backwards."""
+    first = MONTHS.index(m[1].upper()) + 1
+    last = MONTHS.index(m[3].upper()) + 1 if m[3] else first
+    if first not in years or last not in years:
+        return None
+    try:
+        start = date(years[first], first, int(m[2]))
+        end = date(years[last], last, int(m[4] or m[2]))
+    except ValueError:
+        return None
+    if not start <= end <= start + timedelta(days=366):
+        return None
+    return tuple(start + timedelta(days=i) for i in range((end - start).days + 1))
+
+
+def _entry(text: str, years: dict[int, int]) -> tuple[tuple[date, ...], str | None] | None:
+    """The dates and the note of a line the grammar reads, else None."""
+    plain = re.sub(r"\s*-\s*", "-", " ".join(text.translate(DASHES).split()))
+    m = ENTRY.fullmatch(plain)
+    if not m or (dates := _dates(m, years)) is None:
+        return None
+    note = " ".join(text.split(":", 1)[1].split()) if m[5] is not None else None
+    return (dates, note) if note != "" else None
+
+
+def read_dated_list(lines: Sequence[Line], fills: Sequence[Fill], key: Sequence[KeyEntry],
+                    grids: Sequence[CalendarGrid]) -> DatedList:
+    """The groups of a dated list ("HOLIDAYS" over "July 1-5: Staff Holiday", ...).
+
+    A group's heading is a line with a marker fill just left of it (within LABEL_REACH marker
+    widths, on its row: `_beside`), with the lines wrapped under it. The group pairs with the key entry of
+    its marker's colour and shape: the same printed colour, no comparison of words. Its lines
+    start between the marker's left edge and the heading's right edge, below the heading, and
+    run to the next heading there or to a gap of LIST_GAP sizes of the line above. Each line is an entry
+    (`ENTRY`: "Month D[-[Month ]D][: text]"), the wrapped text of the entry above (indented, no
+    month), a subtitle (before the first entry, no digit: it names no date), or unparsed.
+    The lines of the grids and the key's labels are never read."""
+    held = frozenset().union(*(g.lines for g in grids)) if grids else frozenset()
+    labels = {b for e in key for b in e.label_boxes}
+    free = [l for l in lines if id(l) not in held and l.bbox not in labels]
+    heads: list[tuple[Line, Fill]] = []
+    for l in free:
+        markers = [f for f in fills if f.bbox[2] <= l.x0 + 1
+                   and l.x0 - f.bbox[2] <= LABEL_REACH * (f.bbox[2] - f.bbox[0])
+                   and _beside(l, f.bbox)
+                   and max(f.bbox[2] - f.bbox[0], f.bbox[3] - f.bbox[1]) <= MAX_SWATCH * l.height]
+        if markers:
+            heads.append((l, max(markers, key=lambda f: f.bbox[2])))
+    starts = frozenset(id(l) for l, _ in heads)
+    headings = [(_wrapped(l, free, starts - {id(l)}), f) for l, f in heads]
+    taken = frozenset(id(l) for h, _ in headings for l in h)
+    years = _years(grids)
+    groups = []
+    for heading, marker in headings:
+        x_lo, x_hi = marker.bbox[0] - SAME_X, max(l.x1 for l in heading)
+        last = heading[-1]
+        below = last.top + last.height / 2
+        end = min((h[0].top for h, _ in headings if h[0].top > heading[0].top
+                   and x_lo <= h[0].x0 <= x_hi), default=float("inf"))
+        body = sorted((l for l in free if id(l) not in taken and x_lo <= l.x0 <= x_hi
+                       and below < l.top < end), key=lambda l: l.top)
+        entries: list[tuple[list[Line], tuple[date, ...], str | None]] = []
+        unparsed: list[tuple[str, BBox]] = []
+        prev, current = last, None
+        for l in body:
+            if l.top - prev.bottom > LIST_GAP * prev.size:
+                break
+            prev = l
+            read = _entry(l.text, years)
+            if read is not None:
+                current = ([l], *read)
+                entries.append(current)
+            elif not entries and not unparsed and not any(ch.isdigit() for ch in l.text):
+                continue  # a subtitle ("District Closed")
+            elif (current is not None and current[2] is not None and l.x0 > current[0][0].x0 + SAME_X
+                  and not STARTS_WITH_MONTH.match(l.text.strip())):
+                current[0].append(l)
+                entries[-1] = current = (current[0], current[1],
+                                         join_lines([current[2], l.text]))
+            else:
+                unparsed.append((l.text, l.bbox))
+                current = None
+        group_key = _match(marker.rgb, marker.shape, key)
+        box = geometry.union([l.bbox for l in heading])
+        assert box is not None
+        groups.append(DatedGroup(
+            join_lines([l.text for l in heading]), box, group_key,
+            tuple(DatedEntry(join_lines([l.text for l in ls]), tuple(l.bbox for l in ls), dates, note)
+                  for ls, dates, note in entries),
+            tuple(unparsed)))
+    return DatedList(tuple(groups))
+
+
 def _box(box: BBox) -> list[float]:
     return [round(v, 2) for v in box]
 
@@ -463,17 +603,33 @@ def annotate(grids: Sequence[CalendarGrid], tables: Sequence[TableData], lines: 
              fills: Sequence[Fill]) -> None:
     """Write what the page prints about each day into its month table (`tables[i]` is
     `grids[i]`'s): `cell_attrs[(row, column)]["day"]` holds the key labels of its colours and
-    marks ("status"), each with the boxes its words are printed in. The colours no key entry
-    names go to review as one fact per table, never one per day (`calendar-colour-unmapped`)."""
+    marks ("status") and the text of the list entries that name it ("notes"), each with the
+    boxes its words are printed in. The doubts go to review as one fact per table or per page,
+    never one per day: colours no key entry names (`calendar-colour-unmapped`, on the table),
+    and, on the page's first month table, the list lines the grammar could not read
+    (`calendar-list-unparsed`) and the disagreements between the list and the colours
+    (`calendar-list-mismatch`). A group whose lines were all read is checked both ways: each
+    entry must name a day of its colour, and each day of its colour must be named. A group
+    with an unread line is checked one way only (an unread line may name any date)."""
     if not grids:
         return
     key = read_key(lines, fills, grids)
-    for g, t in zip(grids, tables):
+    by_date: dict[date, tuple[int, int, int]] = {}  # date → (grid, row, column), in grids that check
+    marked: dict[date, list[Status]] = {}
+    for gi, (g, t) in enumerate(zip(grids, tables)):
         found, unmapped = day_status(g, fills, key)
+        good = g.check() is None
         for (r, c), statuses in found.items():
             t.cell_attrs.setdefault((r + 1, c), {})["day"] = {"status": [
                 {"label": s.entry.label, "label_boxes": [_box(b) for b in s.entry.label_boxes],
                  "swatch": _box(s.entry.swatch), "evidence": _box(s.evidence)} for s in statuses]}
+        for r, week in enumerate(g.weeks):
+            for c, line in enumerate(week):
+                text = g.cell_text(r, c)
+                if good and line is not None and text.isdigit():
+                    day = date(g.year, g.month, int(text))
+                    by_date[day] = (gi, r, c)
+                    marked[day] = found.get((r, c), [])
         if unmapped:
             days = [{"day": f"{g.title} {g.cell_text(r, c)}", "rgb": list(rgb), "box": _box(box)}
                     for r, c, rgb, box in unmapped]
@@ -482,3 +638,58 @@ def annotate(grids: Sequence[CalendarGrid], tables: Sequence[TableData], lines: 
                             "colour key names: " + ", ".join(
                                 f"{d['day']} (colour {tuple(d['rgb'])})" for d in days[:5]),
                             {"days": days}))
+    listed = read_dated_list(lines, fills, key, grids)
+    for group in listed.groups:
+        for e in group.entries:
+            if e.note is None:
+                continue
+            box = geometry.union(list(e.boxes))
+            assert box is not None
+            for day in e.dates:
+                if day in by_date:
+                    gi, r, c = by_date[day]
+                    cell = tables[gi].cell_attrs.setdefault((r + 1, c), {}).setdefault("day", {})
+                    cell.setdefault("notes", []).append({"text": e.note, "box": _box(box)})
+
+    def quote(day: date) -> str:
+        gi, r, c = by_date[day]
+        return " — ".join([f"{grids[gi].title} {grids[gi].cell_text(r, c)}",
+                           *(s.entry.label for s in marked[day])])
+
+    conflicts, unread, unvalidated = [], [], []
+    for group in listed.groups:
+        if group.key is None:
+            continue
+        k = group.key
+        unread += [{"group": group.heading, "text": text, "box": _box(box)}
+                   for text, box in group.unparsed]
+        for e in group.entries:
+            shown = [d for d in e.dates if d in by_date]
+            if shown and not any(any(s.entry == k for s in marked[d]) for d in shown):
+                conflicts.append({"entry": e.text, "entry_box": _box(geometry.union(list(e.boxes))),
+                                  "why": f"{e.text!r} under {group.heading} names no day "
+                                         f"marked {k.label!r}"})
+        if not group.complete:
+            unvalidated.append(group.heading)
+            continue
+        named = {d for e in group.entries for d in e.dates}
+        for day, statuses in sorted(marked.items()):
+            if day not in named and any(s.entry == k for s in statuses):
+                gi, r, c = by_date[day]
+                line = grids[gi].weeks[r][c]
+                assert line is not None
+                conflicts.append({"day": quote(day), "day_box": _box(line.bbox),
+                                  "why": f"{quote(day)} is marked {k.label!r}, and no entry "
+                                         f"under {group.heading} names it"})
+    first = tables[0]
+    if unread:
+        first.facts.append(("calendar-list-unparsed",
+                            f"{len(unread)} lines of the dated list could not be read, so "
+                            f"{', '.join(unvalidated)} could not be checked against the "
+                            "calendar: " + "; ".join(repr(u["text"]) for u in unread[:4]),
+                            {"lines": unread, "unvalidated": unvalidated}))
+    if conflicts:
+        first.facts.append(("calendar-list-mismatch",
+                            f"{len(conflicts)} disagreements between the dated list and the "
+                            "calendar: " + "; ".join(c["why"] for c in conflicts[:3]),
+                            {"conflicts": conflicts}))
