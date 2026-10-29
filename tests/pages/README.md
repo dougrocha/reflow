@@ -58,7 +58,7 @@ The table lists every check kind.
 | `min_recall` | The word recall of the page transcript against the PDF text layer (pypdfium2) meets the numeric floor, or the `floor` in a reference object. |
 | `contains` | Each snippet is on the page. |
 | `doc_lang` | The document shell has the exact `<html lang>` tag. |
-| `block_lang` | Each `{"text": "snippet", "lang": "es"}` snippet has that language on its text or on an ancestor within the page. Nested overrides apply. |
+| `block_lang` | Each `{"text": "snippet", "lang": "es"}` snippet has that language on its text or on an ancestor within the page. Nested overrides apply. A `lang` of `null` wants no language on the snippet: the document's. |
 | `shell_contains` | Each snippet is in the document shell, which the page checks cannot see. The shell is the header with the title, and the pages of the first chunk. |
 | `contains_in_order` | The snippets are on the page, each after the previous one, in reading order. |
 | `links` | Each entry is a link on the page: an `<a>` with that `text` whose `href` is the given `href`, that goes to `page` N, or (with `"internal": true`) that goes to any page of the document. Use `internal` for p17 and other long documents. A `--quick` excerpt renumbers the pages it keeps, so a page number holds only in the full run. |

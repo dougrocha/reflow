@@ -33,6 +33,7 @@ from reflow.render.language import (
     is_ltr_text,
     is_rtl_text,
     ltr_block_language,
+    page_languages,
     detect_latin_language,
     second_block_language,
     STOPWORDS,
@@ -322,7 +323,8 @@ class NodeRenderer:
     def __init__(self, figures: dict[str, tuple[str, int, int]], labels: dict[int, str],
                  page_of_label: dict[str, int] | None = None, rtl_document: bool = False,
                  ltr_lang: str | None = None, second_lang: str | None = None,
-                 doc_lang: str = "en", version: str = ""):
+                 doc_lang: str = "en", version: str = "",
+                 page_langs: dict[int, str] | None = None):
         self.figures = figures  # node id → (filename, width, height)
         self.labels = labels
         self.page_of_label = page_of_label or {}  # printed page label → page number
@@ -330,11 +332,12 @@ class NodeRenderer:
         self.ltr_lang = ltr_lang  # the language of its left-to-right blocks, when clear
         self.second_lang = second_lang
         self.doc_lang = doc_lang
+        self.page_langs = page_langs or {}  # page number → the language a whole page is in
         self.version_query = f"?v={escape(version)}" if version else ""
 
-    def _lang_dir(self, text: str) -> str:
+    def _lang_dir(self, text: str, page: int | None = None) -> str:
         """The block's direction and language when they differ from the document's."""
-        tag = block_language(text, self.doc_lang, self.ltr_lang)
+        tag = block_language(text, self.doc_lang, self.ltr_lang, self.page_langs.get(page))
         lang = f' lang="{escape(tag)}"' if tag else ""
         if not self.rtl_document:
             return (' dir="rtl"' if is_rtl_text(text) else "") + lang
@@ -381,10 +384,10 @@ class NodeRenderer:
             text = (inline(node, auto=False) if node.spans or node.marks
                     else self._heading_text(node.text or ""))
             if role == Role.H1:
-                return (f'<p class="title"{self._lang_dir(node.text or "")} '
+                return (f'<p class="title"{self._lang_dir(node.text or "", node.page)} '
                         f'data-node="{escape(node.id)}">{text}</p>')
             n = HEADINGS[role]
-            return (f'<h{n} id="{anchor(node)}"{self._lang_dir(node.text or "")} '
+            return (f'<h{n} id="{anchor(node)}"{self._lang_dir(node.text or "", node.page)} '
                     f'data-node="{escape(node.id)}">{text}{status(node)}</h{n}>')
         if role == Role.SECTION:
             return self.section(node.children[0], self._cell_fields(node.children))
@@ -400,22 +403,22 @@ class NodeRenderer:
             return self._group(node)
         if role == Role.CAPTION:
             text = inline(node)
-            return (f'<p class="caption"{self._lang_dir(node.text or "")} '
+            return (f'<p class="caption"{self._lang_dir(node.text or "", node.page)} '
                     f'data-node="{escape(node.id)}">{text}</p>')
         if role == Role.NOTE and node.attrs.get("marker"):
             return self._footnote(node)
         if role == Role.NOTE:
             text = inline(node)
-            return (f'<p class="note"{self._lang_dir(node.text or "")} '
+            return (f'<p class="note"{self._lang_dir(node.text or "", node.page)} '
                     f'data-node="{escape(node.id)}">{text}</p>')
         if node.attrs.get("context"):
-            return (f'<p class="continued"{self._lang_dir(node.text or "")} '
+            return (f'<p class="continued"{self._lang_dir(node.text or "", node.page)} '
                     f'data-node="{escape(node.id)}">{inline(node, auto=False)}</p>')
         # Linkify paragraphs but not headings
         lines = node.attrs.get("lines")
         text = self._lines(node, lines) if lines else inline(node)
         css = ' class="i"' if node.attrs.get("italic") else ""
-        dir_attr = self._lang_dir(node.text or " ".join(lines or []))
+        dir_attr = self._lang_dir(node.text or " ".join(lines or []), node.page)
         return f'<p{css}{dir_attr} data-node="{escape(node.id)}">{text}{status(node)}</p>'
 
     def _lines(self, node: Node, lines: list[str]) -> Markup:
@@ -449,7 +452,7 @@ class NodeRenderer:
             backs.append(f'<a role="doc-backlink" href="{escape(back)}" '
                          f'aria-label="{escape(label)}">{escape(text)}</a>')
         return (f'<aside class="footnote" role="doc-footnote" id="n-{escape(node.id)}"'
-                f'{self._lang_dir(node.text or "")} data-node="{escape(node.id)}">'
+                f'{self._lang_dir(node.text or "", node.page)} data-node="{escape(node.id)}">'
                 f'{" ".join(backs)} {inline(node)}</aside>')
 
     def _item(self, node: Node, label: bool = False) -> str:
@@ -459,7 +462,7 @@ class NodeRenderer:
         if not node.attrs.get("contents"):
             shown = (f'<span class="marker">{escape(node.attrs.get("marker", ""))}</span> '
                      if label and node.attrs.get("marker") else "")
-            return (f'<li{self._lang_dir(node.text or "")} data-node="{escape(node.id)}">'
+            return (f'<li{self._lang_dir(node.text or "", node.page)} data-node="{escape(node.id)}">'
                     f'{shown}{inline(node)}{status(node)}{nested}</li>')
         # A contents entry: the title, then its page number (linked when it is a page here).
         ref = node.attrs.get("page_ref", "")
@@ -634,7 +637,7 @@ class NodeRenderer:
             else:
                 control = (f'<input type="text" {joined}{maxlen}{size} autocomplete="off" '
                            f'value="{escape(a.get("value", ""))}">')
-        label = (f'<label for="{escape(fid)}"{self._lang_dir(node.text or "")}>{escape(node.text)}'
+        label = (f'<label for="{escape(fid)}"{self._lang_dir(node.text or "", node.page)}>{escape(node.text)}'
                  f"</label>" if node.text else "")
         check = kind in ("checkbox", "radio")
         css = "field field-check" if check else "field"
@@ -1028,7 +1031,8 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
     ltr_lang = ltr_block_language(doc) if rtl else None
     second_lang = second_block_language(doc, lang, ltr_lang)
     r = NodeRenderer(figures or {}, labels, page_of_label, rtl_document=rtl, ltr_lang=ltr_lang,
-                     second_lang=second_lang, doc_lang=lang, version=version)
+                     second_lang=second_lang, doc_lang=lang, version=version,
+                     page_langs=({} if rtl else page_languages(doc, lang)))
     chunks = make_chunks(doc, r, has_page_images)
     chunk_of_page = {number: chunk for chunk in chunks for number in chunk.pages}
     inlined = inline_count(chunks)
