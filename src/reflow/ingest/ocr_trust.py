@@ -12,6 +12,9 @@ the evidence, so the conversion can report it on its page.
   DOUBT   printed as read, marked doubtful, never navigation
   UNREAD  not printed; its box is a review item
 
+It also measures each word's pixels for a line through it (`struck`), a line under it
+(`underline`) and the brackets at its ends (`bracket_ends`, #86).
+
 `ingest.ocr.ocr_pages` checks the evidence and keeps it beside the working copy as the sidecar
 `ocr-words.json` (`write_sidecar`), tied to that PDF by its hash and to this policy by
 POLICY_VERSION; `extract.ocrwords` binds the grades to the text layer's lines.
@@ -75,6 +78,7 @@ class RawWord:
     conf: int                        # x_wconf, 0..100
     line: int                        # index of its ocr_line in the page, in hOCR order
     id: str = ""                     # the hOCR element id, which clean_hocr removes by
+    base: int | None = None          # its line's baseline under the word's centre, image pixels
 
 
 @dataclass(frozen=True)
@@ -85,14 +89,18 @@ class Word:
     grade: Grade
     pen: float | None                # chromatic share of the word's dark pixels; None on a grey image
     tall: float                      # box height / page median READ height
-    struck: bool = False             # filled by #86
-    underlined: bool = False         # filled by #86
-    layer_text: str = ""             # what clean_hocr wrote: the text, or "" (dropped)
+    struck: bool = False             # a line runs through it (`struck`)
+    underlined: bool = False         # a line runs under all of it (`underline`)
+    layer_text: str = ""             # what clean_hocr wrote: the text, its brackets, or ""
     line: int = 0                    # its hOCR line, for the stray-letters rule
+    # The characters [i, j) of `text` a line runs under when it is not all of them (the comma
+    # before an insertion); None otherwise.
+    under: tuple[int, int] | None = None
 
     def to_dict(self) -> dict:
         d = asdict(self)
         d["box"], d["grade"] = list(self.box), self.grade.value
+        d["under"] = None if self.under is None else list(self.under)
         return d
 
     @classmethod
@@ -101,7 +109,8 @@ class Word:
                    grade=Grade(d["grade"]), pen=None if d.get("pen") is None else float(d["pen"]),
                    tall=float(d["tall"]), struck=bool(d.get("struck", False)),
                    underlined=bool(d.get("underlined", False)),
-                   layer_text=str(d.get("layer_text", "")), line=int(d.get("line", 0)))
+                   layer_text=str(d.get("layer_text", "")), line=int(d.get("line", 0)),
+                   under=None if d.get("under") is None else tuple(int(v) for v in d["under"]))
 
 
 @dataclass(frozen=True)
@@ -136,6 +145,7 @@ class SidecarRead:
 
 _BBOX = re.compile(r"bbox (\d+) (\d+) (\d+) (\d+)")
 _CONF = re.compile(r"x_wconf (\d+)")
+_BASELINE = re.compile(r"baseline (-?[\d.]+) (-?[\d.]+)")
 _LINE_CLASSES = {"ocr_line", "ocr_header", "ocr_caption", "ocr_textfloat"}
 
 
@@ -145,6 +155,7 @@ class _HocrReader(HTMLParser):
         self.words: list[RawWord] = []
         self._stack: list[str | None] = []   # per open span: "line", "word" or None
         self._line = -1
+        self._base: tuple[float, float, float] | None = None   # the line's (x0, y, slope)
         self._word: dict | None = None
 
     def handle_starttag(self, tag, attrs):
@@ -155,6 +166,10 @@ class _HocrReader(HTMLParser):
         title = a.get("title") or ""
         if classes & _LINE_CLASSES:
             self._line += 1
+            self._base = None
+            if (box := _BBOX.search(title)) and (base := _BASELINE.search(title)):
+                x0, _, _, y1 = (int(v) for v in box.groups())
+                self._base = (x0, y1 + float(base.group(2)), float(base.group(1)))
             self._stack.append("line")
         elif "ocrx_word" in classes and (box := _BBOX.search(title)):
             conf = _CONF.search(title)
@@ -171,7 +186,12 @@ class _HocrReader(HTMLParser):
             w = self._word
             text = "".join(w["text"]).strip()
             if text:
-                self.words.append(RawWord(w["box"], text, w["conf"], max(self._line, 0), w["id"]))
+                base = None
+                if self._base is not None:
+                    x0, y, slope = self._base
+                    base = round(y + slope * ((w["box"][0] + w["box"][2]) / 2 - x0))
+                self.words.append(RawWord(w["box"], text, w["conf"], max(self._line, 0), w["id"],
+                                          base))
             self._word = None
 
     def handle_data(self, data):
@@ -356,6 +376,249 @@ def pen_share(image: Image.Image, box: Sequence[float]) -> float | None:
     against black type. None when the image has no chromatic pixel at all (a grey scan says
     nothing); 0.0 when the box holds no dark pixel."""
     return pen_shares(image, [box])[0]
+
+
+# -- tracked changes ----------------------------------------------------------------------------
+#
+# A bill with tracked changes strikes deleted words through the middle and underlines inserted
+# ones. The probes read the page image, in shares of a word's height so they hold at any OCR
+# resolution; a strike or an underline must stop at the words it marks (a rule through or under
+# a table row, a line or a form field runs on past them).
+
+STRIKE_SPAN = 0.55    # a strike runs on, unbroken, under this share of the word's width at least
+STRIKE_LONG = 0.8     # ...and this many read heights (a lone "e" or "H" has its own bar)
+STRIKE_RATIO = 2.5    # ...in rows this many times as dark as the word's median row
+STRIKE_THICK = 0.25   # ...at most this share of the word's height thick
+STRIKE_BAND = (0.2, 0.8)   # ...inside this band of the word's height
+UNDER_SPAN = 0.9      # an underline under this share of a word underlines all of it
+UNDER_BAND = 0.35     # an underline lies under the baseline by at most this share of the height
+UNDER_THICK = 0.25    # ...and is at most this thick
+UNDER_PART = 0.5      # a line under part of a word is at least this share of a letter long
+UNDER_GAP = 0.15      # an underline lies below the baseline by at least this share of the height
+REACH = 1.0           # a mark ends within this many word heights of its line's words
+LETTERED = 0.3       # ...or ends under letters: this share of the columns at its end hold ink
+BRACKET_TALL = 0.8    # a bracket's stroke is dark over this share of the word's height
+
+
+def ink_mask(image: Image.Image) -> Image.Image:
+    """The image's dark pixels (DARK), 255 where set."""
+    return image.convert("L").point(lambda v: 255 if v < DARK else 0)
+
+
+def _cover(ink: Image.Image, box: tuple[int, int, int, int]) -> list[float]:
+    """The share of dark pixels in each row of `box`."""
+    x0, y0, x1, y1 = box
+    return [v / 255 for v in ink.crop(box).resize((1, y1 - y0), Image.BOX).tobytes()]
+
+
+def _columns(ink: Image.Image, y0: int, y1: int) -> list[bool]:
+    """Across the whole image, whether each column is dark in most of the rows [y0, y1)."""
+    strip = ink.crop((0, y0, ink.width, max(y1, y0 + 1))).resize((ink.width, 1), Image.BOX)
+    return [v >= 128 for v in strip.tobytes()]
+
+
+def _run(dark: list[bool], at: int, gap: int) -> tuple[int, int] | None:
+    """The run of dark columns through column `at`, breaks of at most `gap` columns bridged."""
+    if not 0 <= at < len(dark) or not dark[at]:
+        return None
+    a = b = at
+    while True:
+        nxt = next((x for x in range(b + 1, min(len(dark), b + gap + 2)) if dark[x]), None)
+        if nxt is None:
+            break
+        b = nxt
+    while True:
+        prv = next((x for x in range(a - 1, max(-1, a - gap - 2), -1) if dark[x]), None)
+        if prv is None:
+            break
+        a = prv
+    return a, b + 1
+
+
+def _longest(dark: list[bool], x0: int, x1: int, gap: int) -> tuple[int, int] | None:
+    """The longest run of dark columns that overlaps [x0, x1)."""
+    best, x = None, x0
+    while x < x1:
+        if dark[x] and (run := _run(dark, x, gap)) is not None:
+            if best is None or run[1] - run[0] > best[1] - best[0]:
+                best = run
+            x = run[1]
+        x += 1
+    return best
+
+
+def _confined(a: int, b: int, row: Sequence[tuple[int, int, int, int]], slack: float) -> bool:
+    """Whether a mark [a, b) stays within the words of its line, give or take `slack`. Tesseract
+    splits a struck passage into odd boxes, so the line's extent is what is measured."""
+    return min(box[0] for box in row) - slack <= a and b <= max(box[2] for box in row) + slack
+
+
+def _lettered(ink: Image.Image, a: int, b: int, top: int, h: int) -> bool:
+    """Whether both ends of a band [a, b) whose top is row `top` lie under letters: in the half
+    word height inside each end, LETTERED of the columns hold ink above it. A rule through a
+    table row ends in blank space or at a thin border."""
+    def at(x0: int, x1: int) -> bool:
+        x0, x1 = max(0, x0), min(ink.width, x1)
+        if x1 - x0 < 2:
+            return False
+        above = ink.crop((x0, max(0, top - round(0.35 * h)), x1, top))
+        above = above.resize((x1 - x0, 1), Image.BOX)
+        return sum(v > 0 for v in above.tobytes()) >= LETTERED * (x1 - x0)
+    half = round(0.5 * h)
+    return at(a, a + half) and at(b - half, b)
+
+
+def struck(ink: Image.Image, box: tuple[int, int, int, int],
+           row: Sequence[tuple[int, int, int, int]] = (), read: float = 0.0) -> bool:
+    """Whether a line runs through the word (`_strike`)."""
+    return _strike(ink, box, row, read) is not None
+
+
+def _strike(ink: Image.Image, box: tuple[int, int, int, int],
+            row: Sequence[tuple[int, int, int, int]] = (), read: float = 0.0
+            ) -> tuple[int, int, int, int] | None:
+    """The strike through the word, or None: a band in the middle of its height, at most
+    STRIKE_THICK of it thick, at least STRIKE_RATIO times as dark as its median row, unbroken
+    under STRIKE_SPAN of its width between any brackets at its ends and STRIKE_LONG read
+    heights (`read`, the page's median READ height), with letters above and below it, and
+    ending within the words of its line (`row`, their boxes) or under letters. Returns the
+    strike's box: its run, which may reach on through the next struck words, and its rows."""
+    x0, y0, x1, y1 = box
+    w, h = x1 - x0, y1 - y0
+    if w < 3 or h < 5:
+        return None
+    cover = _cover(ink, box)
+    median = statistics.median(cover)
+    lo, hi = round(STRIKE_BAND[0] * h), round(STRIKE_BAND[1] * h)
+    rows = [y for y in range(lo, hi) if cover[y] >= STRIKE_RATIO * median > 0]
+    bands: list[list[int]] = []
+    for y in rows:
+        if bands and y == bands[-1][-1] + 1:
+            bands[-1].append(y)
+        else:
+            bands.append([y])
+    for band in bands:
+        a, b = band[0], band[-1] + 1
+        if b - a > STRIKE_THICK * h or not (median > 0 and max(cover[:a], default=0) >= median
+                                            and max(cover[b:], default=0) >= median):
+            continue
+        dark = _columns(ink, y0 + a, y0 + b)
+        run = _longest(dark, x0, x1, 1)
+        if run is None:
+            continue
+        inside = min(run[1], x1) - max(run[0], x0)
+        left, right = bracket_ends(ink, box)   # a struck "[or]" is struck between its brackets
+        w = (right[0] if right else x1) - (left[2] if left else x0)
+        # Tesseract can lose words of a struck passage, so the line's words may not reach
+        # the ends of its strike; letters at both ends do.
+        if inside >= STRIKE_SPAN * w and inside >= STRIKE_LONG * read and (
+                _confined(run[0], run[1], [box, *row], REACH * h)
+                or _lettered(ink, run[0], run[1], y0 + a, h)):
+            return run[0], y0 + a, run[1], y0 + b
+    return None
+
+
+def underline(ink: Image.Image, box: tuple[int, int, int, int],
+              row: Sequence[tuple[int, int, int, int]] = (), base: int | None = None,
+              read: float = 0.0, chars: int = 1) -> tuple[int, int] | None:
+    """The columns [a, b) of the word a line runs under, or None: a thin dark band under its
+    baseline (`base`, its line's; else the box bottom, which Tesseract sometimes draws round
+    the underline), within UNDER_BAND of the word's height, that stays within the words of its
+    line (`row`): a rule under a whole line or a form field runs on. It covers UNDER_SPAN of
+    the word, or reaches one end of it and is at least UNDER_PART of a letter (of `chars`)
+    long: the comma before an inserted phrase. `read` is the page's median READ height."""
+    x0, y0, x1, y1 = box
+    w, h = x1 - x0, y1 - y0
+    if w < 2 or h < 5:
+        return None
+    pitch = w / max(1, chars)
+    size = max(h, read)   # a short word ("a") is no measure of how far below it a line lies
+    # Below the feet of the letters, whose serifs are as long as a letter.
+    top = (base + max(2, round(UNDER_GAP * size)) if base is not None and base > y0
+           else round(y1 - 0.12 * h))
+    bottom = min(ink.height, round((base if base is not None else y1) + UNDER_BAND * size))
+    gap = max(1, round(0.1 * size))
+    # Shorter than this is a bracket's serif or a descender's foot.
+    need = max(0.5 * read, UNDER_PART * pitch)
+
+    def under(y0: int, y1: int) -> tuple[int, int] | None:
+        run = _longest(_columns(ink, y0, y1), x0, x1, gap)
+        return run if run is not None and min(run[1], x1) - max(run[0], x0) >= need else None
+
+    found = None
+    rows = [y for y in range(top, bottom) if under(y, y + 1)]
+    bands: list[list[int]] = []
+    for y in rows:
+        if bands and y == bands[-1][-1] + 1:
+            bands[-1].append(y)
+        else:
+            bands.append([y])
+    for band in bands:
+        if len(band) > UNDER_THICK * size or (run := under(band[0], band[-1] + 1)) is None:
+            continue
+        lo, hi = max(run[0], x0), min(run[1], x1)
+        # A line under part of the word reaches one of its ends (the comma of "court,").
+        if ((hi - lo >= UNDER_SPAN * w or lo <= x0 + gap or hi >= x1 - gap)
+                and _confined(run[0], run[1], [box, *row], REACH * h)
+                and (found is None or hi - lo > found[1] - found[0])):
+            found = (lo, hi)
+    return found
+
+
+def _bracket(cell: Image.Image) -> tuple[int, int] | None:
+    """The columns [a, b) of a "[" at the left of `cell` (a word's end, ink 255): a stroke dark
+    over BRACKET_TALL of the height, serifs at its top and bottom pointing right, and nothing
+    beside it between them."""
+    e, h = cell.size
+    cols = list(cell.resize((e, 1), Image.BOX).tobytes())
+    s0 = next((x for x in range(e) if cols[x] >= 255 * BRACKET_TALL), None)
+    if s0 is None:
+        return None
+    # The stroke of a scanned bracket wobbles: its edges are the columns half dark around it.
+    s1 = s0
+    while s1 + 1 < e and cols[s1 + 1] >= 255 * BRACKET_TALL / 2:
+        s1 += 1
+    while s0 and cols[s0 - 1] >= 255 * BRACKET_TALL / 2:
+        s0 -= 1
+    # The stroke's own top and bottom: a word's box can reach below a bracket (a descender).
+    stem = cell.crop((s0, 0, s1 + 1, h)).getbbox()
+    if stem is None:
+        return None
+    top, bottom = stem[1], stem[3]
+    t = max(2, round(0.12 * (bottom - top)))
+
+    def serif(y0: int, y1: int) -> int:
+        dark = [v > 0 for v in cell.crop((0, y0, e, y1)).resize((e, 1), Image.BOX).tobytes()]
+        x = s1
+        while x + 1 < e and dark[x + 1]:
+            x += 1
+        return x
+    reach = min(serif(top, top + t), serif(bottom - t, bottom))
+    if reach - s1 < 2:
+        return None
+    mid = (top + round(0.25 * (bottom - top)), top + round(0.75 * (bottom - top)))
+    if cell.crop((s1 + 1, mid[0], reach + 1, mid[1])).getbbox() is not None:
+        return None
+    if s0 and cell.crop((0, mid[0], s0, mid[1])).getbbox() is not None:
+        return None
+    return s0, reach + 1
+
+
+def bracket_ends(ink: Image.Image, box: tuple[int, int, int, int]
+                 ) -> tuple[tuple[int, int, int, int] | None, tuple[int, int, int, int] | None]:
+    """The boxes of a "[" at the word's left end and a "]" at its right, each None when the
+    pixels hold none: measured, so a misread "(e¥)" or "fe¥|" gives the same answer."""
+    x0, y0, x1, y1 = box
+    w, h = x1 - x0, y1 - y0
+    if w < 2 or h < 5:
+        return None, None
+    edge = min(w, round(0.6 * h))
+    pad = round(0.3 * h)   # Tesseract's box can stop short of a bracket
+    a, b = max(0, x0 - pad), min(ink.width, x1 + pad)
+    left = _bracket(ink.crop((a, y0, x0 + edge, y1)))
+    right = _bracket(ink.crop((x1 - edge, y0, b, y1)).transpose(Image.Transpose.FLIP_LEFT_RIGHT))
+    return ((a + left[0], y0, a + left[1], y1) if left else None,
+            (b - right[1], y0, b - right[0], y1) if right else None)
 
 
 # -- the sidecar --------------------------------------------------------------------------------
