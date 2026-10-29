@@ -102,3 +102,33 @@ def test_a_body_line_read_at_a_larger_size_is_not_a_heading():
 
     assert not any(n.role.value.startswith("h") for parent in nodes for n in parent.walk())
     assert lines[4].size == 11 and Role.P in {n.role for parent in nodes for n in parent.walk()}
+
+
+def test_a_title_page_with_no_clear_size_is_not_snapped():
+    # naca p1: a dozen title lines in as many sizes; the 15.6 pt title is not jitter.
+    sizes = [12.4, 20.3, 20.6, 12.4, 15.6, 15.6, 8.8, 8.8, 6.5, 6.8]
+    lines = [line(100.0 + 30 * i, size=s, height=s) for i, s in enumerate(sizes)]
+
+    snap_ocr_sizes(lines)
+
+    assert [l.size for l in lines] == sizes
+
+
+def test_seven_lines_are_not_snapped():
+    lines = column(6, size=11.0)
+    tall = line(600.0, size=14.2)
+
+    snap_ocr_sizes(lines + [tall])
+
+    assert tall.size == 14.2
+
+
+def test_a_bold_ocr_line_keeps_its_size():
+    # naca p4: "TECHNICAL COMMITTEES" in Times-Bold at 9.8 pt over names at 7.3 to 8.4 pt.
+    lines = column(10, size=8.0, pitch=10.0)
+    title = line(600.0, size=9.8, height=11.2, text="TECHNICAL COMMITTEES")
+    title.bold = True
+
+    snap_ocr_sizes(lines + [title])
+
+    assert title.size == 9.8

@@ -772,3 +772,11 @@ def test_a_short_ocr_heading_short_of_the_edge_stays_a_heading():
     cand = _candidate("Conference Committee Report", x1=300.0)
 
     assert heading(_page(cand), 2) == (13.8, False)
+
+
+def test_a_long_ocr_title_in_capitals_stays_a_heading():
+    # naca p1: "EFFECT OF CENTRIFUGAL FORCE ON THE ELASTIC" / "CURVE OF A VIBRATING CANTILEVER
+    # BEAM", centred, reaches the column's edge within four of its sizes.
+    cand = _candidate("EFFECT OF CENTRIFUGAL FORCE ON THE ELASTIC CURVE OF A VIBRATING BEAM")
+
+    assert heading(_page(cand), 2) == (13.8, False)

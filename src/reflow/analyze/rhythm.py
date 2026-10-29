@@ -17,11 +17,12 @@ from reflow.extract import Line
 
 # A line with this many words is body text: its size and spacing are the page's.
 RHYTHM_WORDS = 3
-# The page has a rhythm only when this many such lines are on it...
+# The page's pitch and size are measured only when this many such lines are on it...
 RHYTHM_MIN_LINES = 8
-# ...and this share of the samples lies within PITCH_TOL of the modal pitch.
+# ...and this share of the samples lies within MODE_TOL of the mode. A title page of a dozen
+# lines in as many sizes has neither.
 RHYTHM_SHARE = 0.4
-PITCH_TOL = 0.2
+MODE_TOL = 0.2
 # A baseline distance (× the upper line's size) that can be the leading: shorter is one line
 # set over another, longer is a gap no page sets between its lines.
 PITCH_MIN, PITCH_MAX = 0.9, 3.5
@@ -38,6 +39,16 @@ def ocr_page(lines: Sequence[Line]) -> bool:
 
 def _wordy(line: Line) -> bool:
     return len(line.text.split()) >= RHYTHM_WORDS
+
+
+def _mode(samples: Sequence[float]) -> int | None:
+    """The modal rounded value of the samples, or None when fewer than RHYTHM_SHARE of them
+    lie within MODE_TOL of it."""
+    if not samples:
+        return None
+    mode = Counter(round(v) for v in samples).most_common(1)[0][0]
+    near = sum(abs(v - mode) <= MODE_TOL * mode for v in samples)
+    return mode if near >= RHYTHM_SHARE * len(samples) else None
 
 
 def _same_column(a: Line, b: Line) -> bool:
@@ -62,16 +73,13 @@ class Rhythm:
         samples = [b.bottom - a.bottom for a, b in zip(ordered, ordered[1:])
                    if _wordy(a) and _wordy(b) and _same_column(a, b)
                    and PITCH_MIN * a.size <= b.bottom - a.bottom <= PITCH_MAX * a.size]
-        if not samples:
-            return None
-        pitch = Counter(round(d) for d in samples).most_common(1)[0][0]
-        near = sum(abs(d - pitch) <= PITCH_TOL * pitch for d in samples)
-        return cls(float(pitch)) if near >= RHYTHM_SHARE * len(samples) else None
+        pitch = _mode(samples)
+        return cls(float(pitch)) if pitch is not None else None
 
     def is_leading(self, prev: Line, line: Line) -> bool:
         """Whether `line` sits under `prev` in its column at the page's leading."""
         return (_same_column(prev, line)
-                and abs((line.bottom - prev.bottom) - self.pitch) <= PITCH_TOL * self.pitch)
+                and abs((line.bottom - prev.bottom) - self.pitch) <= MODE_TOL * self.pitch)
 
 
 def line_gap(prev: Line, line: Line, rhythm: Rhythm | None) -> float:
@@ -84,16 +92,17 @@ def line_gap(prev: Line, line: Line, rhythm: Rhythm | None) -> float:
 
 def snap_ocr_sizes(lines: list[Line]) -> None:
     """Set a page's OCR lines in the page's size: the modal size of its OCR lines of
-    RHYTHM_WORDS words. A line takes it when its size or its box height is within SNAP_TOL of
-    the page's mode (OCR sizes jitter by points, and an 18.7 pt size can come in an 11.3 pt
-    box). A taller line keeps its size, and text-layer lines are never touched."""
+    RHYTHM_WORDS words, when it has RHYTHM_MIN_LINES of them and a clear mode (see _mode). A
+    line takes it when its size or its box height is within SNAP_TOL of the page's mode (OCR
+    sizes jitter by points, and an 18.7 pt size can come in an 11.3 pt box). A taller line keeps
+    its size, and so does a bold one: an OCR layer that reports the weight reports the type
+    ("TECHNICAL COMMITTEES" in bold over smaller names). Text-layer lines are never touched."""
     ocr = [l for l in lines if l.ocr and not l.rotated]
     body = [l for l in ocr if _wordy(l)]
-    if not body:
+    if len(body) < RHYTHM_MIN_LINES or (size := _mode([l.size for l in body])) is None:
         return
-    size = Counter(round(l.size) for l in body).most_common(1)[0][0]
     height = Counter(round(l.height) for l in body).most_common(1)[0][0]
     for line in ocr:
-        if (abs(line.size - size) <= SNAP_TOL * size
-                or abs(line.height - height) <= SNAP_TOL * height):
+        if not line.bold and (abs(line.size - size) <= SNAP_TOL * size
+                              or abs(line.height - height) <= SNAP_TOL * height):
             line.size = float(size)
