@@ -1927,3 +1927,13 @@ def test_a_bold_line_on_a_scan_is_a_heading_flagged_for_review(tmp_path):
     assert head.confidence <= 0.5
     assert [n.role for n in rest] == [Role.P]
     assert not [f for f in rest[0].facts if f.code == "heading-from-ink"]
+
+
+def test_a_bold_line_on_a_scan_with_a_visible_ocr_layer_is_a_heading_too(tmp_path):
+    from test_extract import HEAVY_PAGE
+    pdf = make_scan_pdf(tmp_path / "s.pdf", [HEAVY_PAGE], visible=True)
+    pages = list(extract_pages(pdf))
+    assert not any(line.ocr for line in pages[0].lines)   # visible text: OCR only by the scan
+    head = next(n for n in analyze(pages) if n.role != Role.ARTIFACT)
+    assert head.role.value.startswith("h") and head.text == "Conditions Affecting the District"
+    assert any(f.code == "heading-from-ink" for f in head.facts)

@@ -75,11 +75,11 @@ def make_text_pdf(path: Path, pages: list[list[tuple]], size=LETTER) -> Path:
     return path
 
 
-def make_scan_pdf(path: Path, pages: list[list[tuple]]) -> Path:
+def make_scan_pdf(path: Path, pages: list[list[tuple]], visible: bool = False) -> Path:
     """Scanned Letter pages as OCRmyPDF leaves them: a page image at 1 px/pt holding each line,
-    and the same words over it as invisible text. Each page is a list of (top, text) or
-    (top, text, heavy); a heavy line is drawn with a 1 px stroke around its glyphs, as bold type
-    prints."""
+    and the same words over it as invisible text (drawn, with `visible`, as some OCR tools
+    leave it). Each page is a list of (top, text) or (top, text, heavy); a heavy line is drawn
+    with a 1 px stroke around its glyphs, as bold type prints."""
     import zlib
 
     from PIL import Image, ImageDraw, ImageFont
@@ -96,7 +96,7 @@ def make_scan_pdf(path: Path, pages: list[list[tuple]]) -> Path:
         for top, text, *heavy in items:
             draw.text((72, top), text, fill=0, font=font, stroke_width=1 if heavy and heavy[0] else 0,
                       stroke_fill=0)
-            ops += f"BT 3 Tr /F1 12 Tf 72 {792 - top - ascent} Td ({text}) Tj ET\n"
+            ops += f"BT {0 if visible else 3} Tr /F1 12 Tf 72 {792 - top - ascent} Td ({text}) Tj ET\n"
         stream = pikepdf.Stream(pdf, zlib.compress(image.tobytes()), Type=Name.XObject,
                                 Subtype=Name.Image, Width=612, Height=792,
                                 ColorSpace=Name.DeviceGray, BitsPerComponent=8,
