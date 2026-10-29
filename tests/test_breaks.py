@@ -48,3 +48,15 @@ def test_banners_of_two_columns_on_one_row_are_two_blocks():
     assert [b.text for b in blocks] == ["Broomfield", "Delta"]
     # with no ruled boxes around them the two lines stay one block (a bold label row)
     assert len(split_banners([Block([left, right])], [], [left, right])) == 1
+
+
+def test_a_short_last_line_set_flush_right_continues_an_rtl_paragraph():
+    # az-hca-nondiscrim-multilang p3: the Arabic tagline wraps its "(711" onto a short line at
+    # the right margin. Under left-to-right text the same line is a first-line indent.
+    def at(x0, x1, top, text):
+        return Line(page=1, bbox=(x0, top, x1, top + 14), text=text, size=12.0, bold=False,
+                    italic=False, font="ArialMT")
+
+    tail = at(552.0, 576.0, 437.0, "(711")
+    assert break_reason(at(88.0, 576.0, 423.0, "اتصل على 1-800-322-8670 (ھاتف نصي:"), tail) is None
+    assert break_reason(at(36.0, 560.0, 423.0, "Call 1-800-322-8670 (TTY:"), tail) == "first-line indent"
