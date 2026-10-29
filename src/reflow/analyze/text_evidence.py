@@ -507,13 +507,17 @@ def _tracked_marks(node: Node, words: list[GradedWord]
             continue
         if not (w.struck or w.underlined or w.under) or k not in at:
             continue
+        marked = False
         if w.underlined or w.under:
             i, j = w.under if w.under and len(w.layer_text) == len(w.text) else (0, None)
             if span := _span(at[k], i, j):
                 ins.append(span)
-        if w.struck:
-            dels.append(_span(at[k]))
-        placed.append(w)
+                marked = True
+        if w.struck and (span := _span(at[k])):
+            dels.append(span)
+            marked = True
+        if marked:
+            placed.append(w)
     return [*_runs(text, ins, "ins"), *_runs(text, dels, "del"), *marks], unread, placed
 
 
