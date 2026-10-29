@@ -1874,3 +1874,40 @@ def test_short_typed_text_on_a_ruling_is_no_signature_without_pen():
     page = _unread_page([LETTER[0], _role(PRESIDENT, "Signature of applicant")], [])
     page.drawings = [Drawing((280.0, 248.0, 460.0, 249.0), 1, 1)]
     assert figure_boxes(page, page.lines) == []
+
+
+def _siblings_of(nodes, text):
+    """The sibling list holding the node whose text is `text`, anywhere in the tree."""
+    stack = [nodes]
+    while stack:
+        level = stack.pop()
+        if any(n.text == text for n in level):
+            return level
+        stack += [n.children for n in level]
+    raise AssertionError(f"no node {text!r}")
+
+
+def test_a_signature_sits_directly_before_its_role_after_lists_and_sections():
+    from reflow.analyze.sections import nest_sections
+    from reflow.extract.scan import InkRegion
+    title = replace(_scan_line((72, 60, 400, 78), "Resolution of the Board"), size=18.0, bold=True)
+    signed = _scan_line((302, 202, 340, 210), "Signed by:")   # printed inside the signature's box
+    page = _unread_page([title, LETTER[0], signed, _role(PRESIDENT, "President"), LETTER[1]],
+                        [InkRegion(PEN_BOX, "pen", None)])
+    nodes = [n for n in analyze([page]) if n.role != Role.ARTIFACT]
+    for tree in (nodes, nest_sections(nodes)):
+        level = _siblings_of(tree, "President")
+        at = next(i for i, n in enumerate(level) if n.text == "President")
+        assert level[at - 1].role == Role.FIGURE and level[at - 1].attrs["kind"] == "signature"
+        assert level[at - 2].text == "Signed by:"
+    [figure] = [n for n in nodes if n.role == Role.FIGURE]
+    assert figure.children == []
+
+
+def test_a_field_placed_between_a_signature_and_its_role_goes_before_the_signature():
+    from reflow.analyze.forms import place_flow
+    figure = Node(Role.FIGURE, page=1, bbox=PEN_BOX)
+    role = Node(Role.P, page=1, bbox=PRESIDENT, text="President")
+    field = Node(Role.FIELD, page=1, bbox=(300.0, 244.0, 420.0, 250.0))
+    assert place_flow([figure, role], [field], [figure]) == [field, figure, role]
+    assert place_flow([figure, role], [field]) == [figure, field, role]
