@@ -60,3 +60,87 @@ def test_a_short_last_line_set_flush_right_continues_an_rtl_paragraph():
     tail = at(552.0, 576.0, 437.0, "(711")
     assert break_reason(at(88.0, 576.0, 423.0, "اتصل على 1-800-322-8670 (ھاتف نصي:"), tail) is None
     assert break_reason(at(36.0, 560.0, 423.0, "Call 1-800-322-8670 (TTY:"), tail) == "first-line indent"
+
+
+# da-legislation p5, a double-spaced scan: baselines 23 pt apart, boxes 11.4 pt high, text from
+# x 80 to 547, the "(1)" items indented to x 160 and their wrapped lines back at the margin.
+LEGISLATION_PITCH = 23.0
+
+
+def scan_line(top, text, *, x0=80.0, x1=547.0):
+    return Line(page=5, bbox=(x0, top, x1, top + 11.4), text=text, size=11.0, bold=False,
+                italic=False, font="GlyphLessFont", ocr=True)
+
+
+def _rhythm():
+    from reflow.analyze.rhythm import Rhythm
+    return Rhythm(LEGISLATION_PITCH)
+
+
+def test_a_line_at_the_page_pitch_does_not_break_and_one_at_twice_it_does():
+    prev = scan_line(280.0, "court, each party or the party's attorney shall include in its")
+    at_pitch = scan_line(280.0 + LEGISLATION_PITCH, "initial pleading of the party in the case")
+    at_twice = scan_line(280.0 + 2 * LEGISLATION_PITCH, "initial pleading of the party in the case")
+
+    assert break_reason(prev, at_pitch, rhythm=_rhythm()) is None
+    assert break_reason(prev, at_twice, rhythm=_rhythm()).startswith("gap of")
+    assert break_reason(prev, at_pitch).startswith("gap of")  # no rhythm: today's rule
+
+
+def test_an_indented_line_at_the_pitch_still_breaks():
+    prev = scan_line(582.6, "current residence or business address.", x1=344.0)
+    section = scan_line(582.6 + LEGISLATION_PITCH, "SECTION 7. Section 30.016(a), Civil Practice",
+                        x0=124.6)
+
+    assert break_reason(prev, section, rhythm=_rhythm()) == "first-line indent"
+
+
+def _legislation_lines():
+    tops = [326.3 + LEGISLATION_PITCH * i for i in range(7)]
+    return [
+        scan_line(tops[0], "(1) the last three numbers of the party's driver's", x0=160.0),
+        scan_line(tops[1], "license number, if the party has been issued a driver's license; and"),
+        scan_line(tops[2], "(2) the last three numbers of the party's social", x0=160.0),
+        scan_line(tops[3], "security number, if the party has been issued a social security"),
+        scan_line(tops[4], "number.", x1=128.0),
+        scan_line(tops[5], "SECTION 7. Section 30.016(a), Civil Practice and Remedies", x0=124.6),
+        scan_line(tops[6], "Code, is amended to read as follows:", x1=325.0),
+    ]
+
+
+def test_a_list_item_wrapped_at_the_page_pitch_is_one_item():
+    from reflow.analyze.breaks import make_blocks
+
+    blocks = make_blocks(_legislation_lines(), rhythm=_rhythm())
+
+    texts = [(b.item, b.text) for b in blocks]
+    assert texts == [
+        (True, "(1) the last three numbers of the party's driver's license number, if the party "
+               "has been issued a driver's license; and"),
+        (True, "(2) the last three numbers of the party's social security number, if the party "
+               "has been issued a social security number."),
+        (False, "SECTION 7. Section 30.016(a), Civil Practice and Remedies Code, is amended to "
+                "read as follows:"),
+    ]
+
+
+def test_without_a_rhythm_the_same_lines_keep_todays_blocks():
+    from reflow.analyze.breaks import make_blocks
+
+    blocks = make_blocks(_legislation_lines())
+
+    assert len(blocks) == 7
+    assert [b.item for b in blocks][:3] == [True, False, True]
+
+
+def test_a_lowercase_line_at_the_pitch_stays_in_its_item():
+    # leaves_item on its own: a numbered item ("1.", not a legal label, so no legal-wrap join)
+    # whose sentence wraps back to the margin at the page's pitch.
+    from reflow.analyze.blocks import Block, leaves_item, marker_of
+
+    first = scan_line(326.3, "1. the last three numbers of the party's driver's", x0=160.0)
+    wrap = scan_line(326.3 + LEGISLATION_PITCH, "license number, if the party has a license; and")
+    item = Block([first], marker=marker_of(first.text, ""), item=True)
+
+    assert leaves_item(item, wrap, None) is True
+    assert leaves_item(item, wrap, None, rhythm=_rhythm()) is False

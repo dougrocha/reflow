@@ -34,6 +34,7 @@ from reflow.analyze.constants import (
 from reflow.analyze import geometry
 from reflow.analyze.context import PageContext
 from reflow.analyze.lists import continuable, index_items, list_items
+from reflow.analyze.rhythm import Rhythm, line_gap
 from reflow.analyze.worksheets import worksheet_rows
 from reflow.extract import Line
 from reflow.model import BBox
@@ -48,14 +49,16 @@ PARAGRAPH_GAP = 5.0
 
 
 def break_reason(prev: Line, line: Line, starts: bool | None = None,
-                 text_x: float | None = None, item: bool = False) -> str | None:
+                 text_x: float | None = None, item: bool = False,
+                 rhythm: Rhythm | None = None) -> str | None:
     """Why `line` starts a new block after `prev`, or None if it continues the block.
     `starts` says whether the line begins with a list marker (make_blocks decides that
     with the line before it; by default the marker alone decides). `text_x` is the x where
     the text of the list item that prev's block may open starts: a line set at that x is the
     item's hanging indent, not the first-line indent of a new paragraph. `item` says prev's
     block opens with a marker: a lowercase line set directly under it carries its sentence on
-    (its x is checked later, see leaves_item)."""
+    (its x is checked later, see leaves_item). `rhythm` is the page's leading on a scan: a line
+    set at it is directly under `prev`, with no gap (see rhythm.line_gap)."""
     if is_contents_entry(line.text) and not wraps_entry(prev, line):
         return "contents entry"
     if is_contents_entry(prev.text):
@@ -76,7 +79,7 @@ def break_reason(prev: Line, line: Line, starts: bool | None = None,
                  and line.text.strip()[:1].islower())
     if prev.bold != line.bold and not word_split and not continues:
         return "bold changes"
-    gap = line.top - prev.bottom
+    gap = line_gap(prev, line, rhythm)
     if (prev.bold and prev.font != line.font and gap < -0.5 * prev.height
             and NUMBERED_TITLE.match(prev.text.strip())):
         return "a note set beside a numbered section title, in another font"
@@ -115,11 +118,12 @@ def break_reason(prev: Line, line: Line, starts: bool | None = None,
 
 
 def make_blocks(lines: list[Line], counts: Counter[tuple[int, float]] | None = None,
-                index: bool = False) -> list[Block]:
+                index: bool = False, rhythm: Rhythm | None = None) -> list[Block]:
     """Group lines into blocks. A line that starts with a list marker begins a block; whether
     that block is a list item is decided afterwards, from the blocks around it. `counts` is
     the document's hanging indents (see wrap_offsets); by default this page's own. On an
-    index page (`index`) each entry is a block of its own, and the entries are items."""
+    index page (`index`) each entry is a block of its own, and the entries are items. `rhythm`
+    is the page's leading on a scan (see rhythm.Rhythm)."""
     if counts is None:
         counts = wrap_offsets(lines)
     labels: dict[int, str] = {}
@@ -166,7 +170,7 @@ def make_blocks(lines: list[Line], counts: Counter[tuple[int, float]] | None = N
             # A bare number ("519.") with no words after it continues the sentence above it.
             starts = marker is not None and bool(line.text.strip()[len(marker.text):].strip())
             reason = break_reason(head.lines[-1], line, starts=starts,
-                                  text_x=text_x, item=head.marker is not None)
+                                  text_x=text_x, item=head.marker is not None, rhythm=rhythm)
             if reason is None and head.row:
                 reason = "ends the worksheet row"
             if index and reason in ("first-line indent", "bold changes") \
@@ -193,7 +197,7 @@ def make_blocks(lines: list[Line], counts: Counter[tuple[int, float]] | None = N
             b.label = None  # a number with no text beside it is a paragraph of its own
     if index:
         return index_items(blocks)
-    return list_items(blocks, counts, lines)
+    return list_items(blocks, counts, lines, rhythm)
 
 
 def _carries_on(prev: Line, line: Line) -> bool:
