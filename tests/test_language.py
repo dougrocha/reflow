@@ -13,6 +13,7 @@ from reflow.render.language import (
     document_language,
     is_rtl_text,
     normalize_tag,
+    page_languages,
     resolve_language,
     second_block_language,
 )
@@ -367,3 +368,141 @@ def test_variant_han_letters_count_toward_the_kana_share():
     # Three kana in a long Chinese block do not make the block Japanese.
     text = TRADITIONAL + "あいう"
     assert document_language(doc_with([Node(Role.P, page=1, text=text)])) == ("zh-Hant", False)
+
+
+@pytest.mark.parametrize("text, tag", [
+    ("주의: 한국어를 사용하는 경우, 언어 지원 서비스가 무료로 제공됩니다.", "ko"),
+    ("ΠΡΟΣΟΧΗ: εάν μιλάτε Ελληνικά, μπορείτε να λάβετε δωρεάν υπηρεσίες γλωσσικής βοήθειας.", "el"),
+    ("โปรดทราบ: หากคุณพูดภาษาไทย คุณจะสามารถใช้บริการความช่วยเหลือได้โดยไม่มีค่าใช้จ่าย", "th"),
+    ("ચેતવણી: જો તમે ગુજરાતી બોલતા હોવ, તો તમારા માટે મફત ભાષા સહાયતા સેવાઓ ઉપલબ્ધ છે.", "gu"),
+    ("សូមយកចិត្តទុកដាក់៖ ប្រសិនបើអ្នកនិយាយភាសាខ្មែរ នឹងមានសេវាកម្មជំនួយភាសា", "km"),
+    ("注意：日本語を話される場合、無料で言語支援サービスをご利用いただけます。", "ja"),
+    (TRADITIONAL, "zh-Hant"),
+    (SIMPLIFIED, "zh-Hans"),
+])
+def test_a_block_in_a_script_that_names_one_language_gets_that_language(text, tag):
+    assert block_language(text, "en-US", None) == tag
+
+
+@pytest.mark.parametrize("text", [
+    "ВНИМАНИЕ! Если вы говорите на русском языке, вам бесплатно доступны услуги переводчика.",
+    "ध्यान दें: यदि आप हिन्दी बोलते हैं, तो आपके लिए भाषा सहायता सेवाएं उपलब्ध हैं।",
+    "ܐܘܪܚܐ ܕܡܠܬܐ ܕܐܠܗܐ ܒܠܫܢܐ ܣܘܪܝܝܐ",
+    "α β γ",                      # three Greek letters of a formula are not Greek text
+    "Δ",
+    "注意",                        # two kanji could be Chinese or Japanese
+    "Take 5 μg of folate and 40 mg of iron daily.",
+])
+def test_a_shared_or_thin_script_gets_no_language(text):
+    assert block_language(text, "en-US", None) is None
+
+
+def test_a_block_in_the_documents_own_script_gets_no_language():
+    assert block_language("주의: 한국어를 사용하는 경우, 언어 지원 서비스가 무료로 제공됩니다.",
+                          "ko", None) is None
+    assert block_language(TRADITIONAL, "zh-TW", None) is None
+
+
+def test_a_block_that_mixes_two_taglines_is_not_read_as_either():
+    text = ("ध्यान दें: यदि आप हिन्दी बोलते हैं, तो आपके लिए भाषा सहायता सेवाएं उपलब्ध हैं। "
+            "ATTENZIONE: Se parla italiano, sono disponibili per lei servizi gratuiti di "
+            "assistenza linguistica.")
+    assert block_language(text, "en-US", None) is None
+
+
+@pytest.mark.parametrize("text, tag", [
+    ("ATENCIÓN: Si usted habla español, tiene a su disposición servicios de asistencia "
+     "lingüística sin cargo.", "es"),
+    ("ACHTUNG: Wenn Sie Deutsch sprechen, steht Ihnen ein kostenloser Fremdsprachenservice "
+     "zur Verfügung.", "de"),
+    ("ATENÇÃO: Se você fala português brasileiro, oferecemos serviços gratuitos de "
+     "assistência para idiomas.", "pt"),
+    ("ATTENZIONE: Se parla italiano, sono disponibili per lei servizi gratuiti.", "it"),
+    ("ATTENTION: Si vous parlez français, des services d'aide linguistique vous sont "
+     "proposés gratuitement.", "fr"),
+])
+def test_a_short_latin_tagline_that_names_its_language_gets_it(text, tag):
+    assert block_language(text, "en-US", None) == tag
+
+
+@pytest.mark.parametrize("text", [
+    "ATANSYON: Si ou pale Kreyòl Ayisyen, sèvis asistans lang, gratis, disponib pou ou.",
+    "Bilagáana bizaad doo bee yáníłti’ dago, saad bee aná’awo’ bee hane’, la sin cargo.",
+    "Ask for a Spanish interpreter: español, 1-800-555-0100.",
+    "Visit Los Angeles, Las Vegas and El Paso.",
+])
+def test_a_latin_block_without_clear_evidence_gets_no_language(text):
+    assert block_language(text, "en-US", None) is None
+
+
+SPANISH_PAGE = [
+    Node(Role.H2, page=2, text="Notificación de no discriminación"),
+    Node(Role.P, page=2, text=SPANISH),
+    Node(Role.P, page=2, text="Puede presentar el reclamo por correo, fax o por teléfono. "
+                              "Los formularios están en el sitio web."),
+    Node(Role.LIST, page=2, children=[
+        Node(Role.LI, page=2, text="Intérpretes capacitados."),
+        Node(Role.LI, page=2, text="Información escrita en otros idiomas.")]),
+]
+ENGLISH_PAGE = [Node(Role.H2, page=1, text="Notice of Non-Discrimination"),
+                Node(Role.P, page=1, text=ENGLISH)]
+
+
+def test_a_page_that_reads_as_one_other_language_is_that_language():
+    doc = doc_with(ENGLISH_PAGE + SPANISH_PAGE)
+    assert page_languages(doc, "en-US") == {2: "es"}
+
+
+def test_a_page_with_a_block_of_another_language_is_a_mixed_page():
+    page = SPANISH_PAGE + [Node(Role.P, page=2, text=ENGLISH)]
+    assert page_languages(doc_with(page), "en-US") == {}
+
+
+def test_a_page_with_a_tagline_in_another_script_is_a_mixed_page():
+    korean = Node(Role.P, page=2, text="주의: 한국어를 사용하는 경우, 언어 지원 서비스가 무료로 제공됩니다.")
+    assert page_languages(doc_with(SPANISH_PAGE + [korean]), "en-US") == {}
+
+
+def test_a_page_in_the_documents_language_has_no_page_language():
+    assert page_languages(doc_with(ENGLISH_PAGE), "en-US") == {}
+    assert page_languages(doc_with(SPANISH_PAGE), "es") == {}
+
+
+def test_a_block_with_nothing_to_say_takes_the_page_language():
+    assert block_language("Notificación de no discriminación", "en-US", None) is None
+    assert block_language("Notificación de no discriminación", "en-US", None, "es") == "es"
+    # ... unless its own function words say it is something else, or the page is its own.
+    assert block_language("Call us if you need help", "en-US", None, "es") is None
+    assert block_language("Notificación de no discriminación", "es", None, "es") is None
+    # ... and a script that is not Latin keeps to what its letters say.
+    assert block_language("ध्यान दें: यदि आप हिन्दी बोलते हैं", "en-US", None, "es") is None
+
+
+def test_every_block_of_a_spanish_page_is_tagged_and_the_english_page_is_not(tmp_path):
+    doc = doc_with(ENGLISH_PAGE + SPANISH_PAGE)
+    doc.pages.append(PageInfo(2, 612, 792))
+    render_html(doc, "Clinic", tmp_path)
+    html = (tmp_path / "index.html").read_text().split("<main", 1)[1]
+    english, spanish = html.split('<div class="pg" id="p2"')
+    assert "lang=" not in english
+    assert len(re.findall(r'<(?:h2|p|li)\b[^>]*lang="es"', spanish)) == 5  # heading, 2 p, 2 li
+
+
+def test_script_less_documents_and_greek_ones_are_read_by_their_letters():
+    greek = "Καλώς ήρθατε στην κλινική μας. Παρακαλούμε καλέστε μας για ραντεβού."
+    assert document_language(doc_with([Node(Role.P, page=1, text=greek)], lang=None)) == ("el", False)
+    thai = "ยินดีต้อนรับสู่คลินิกของเรา กรุณาโทรเพื่อนัดหมาย"
+    assert document_language(doc_with([Node(Role.P, page=1, text=thai)], lang=None)) == ("th", False)
+
+
+def test_a_page_needs_two_blocks_that_read_as_its_language_alone():
+    # A directory's names pool into "Portuguese" through a stray word or two; no block says so.
+    names = [Node(Role.P, page=1, text=f"Clinic Row {n} Com Smith")
+             for n in range(10)]
+    assert page_languages(doc_with(names), "en-US") == {}
+    one = SPANISH_PAGE[:2] + [Node(Role.P, page=2, text="Intérpretes capacitados.")]
+    assert page_languages(doc_with(one), "en-US") == {}
+
+
+def test_a_form_number_on_a_one_language_page_gets_no_language():
+    assert block_language("Y0137_M41484PY25_C", "en-US", None, "es") is None
