@@ -56,6 +56,7 @@ from reflow.analyze.headings import (
     is_label_caps,
     is_section_heading,
     join_wrapped_headings,
+    page_body,
     style_level,
 )
 from reflow.analyze.lists import (
@@ -355,7 +356,8 @@ def _plan_page(page: PageContent, doc: _Document, page_tables: list[TableData],
     # Ruled boxes that are not tables: the form areas that labels may sit in (see heading_decision).
     form = [d.bbox for d in page.drawings if d.rules >= MIN_RULED_RULES
             and not any(geometry.overlap(d.bbox, t.bbox) > 0 for t in page_tables)]
-    blocks = join_wrapped_headings(blocks, doc.body, form)
+    body = page_body(blocks, doc.body)
+    blocks = join_wrapped_headings(blocks, body, form)
     for b in blocks:  # a notice in the bottom margin is not the heading of what follows on the next page
         b.foot = len(b.lines) == 1 and b.bbox[3] > FOOT_MARGIN * page.height
     held = [l for l in kept if id(l) in unheld]
@@ -364,8 +366,8 @@ def _plan_page(page: PageContent, doc: _Document, page_tables: list[TableData],
     _record(ctx, content, doc, chart_grids, [g.to_trace() for g in calendars], unheld, info, trace)
     # An ink heading's style is not ranked: it would move the levels of the text's headings.
     for b in blocks:
-        style, why = heading_decision(b, doc.body, blocks, form)
-        if style and from_ink(b, doc.body, why) is None:
+        style, why = heading_decision(b, body, blocks, form)
+        if style and from_ink(b, body, why) is None:
             doc.styles[style] += 1
     return ctx
 
@@ -493,7 +495,8 @@ def _page_nodes(ctx: PageContext, doc: _Document, levels: dict) -> list[Node]:
                   text=line.text.replace(SOFT_HYPHEN, ""),
                   attrs={"why": [f"dropped: {doc.reasons.get(id(line), 'running text')}"]})
              for line in page.lines if id(line) in doc.artifacts]
-    page_nodes = [_block_node(b, blocks, page.number, doc.body, levels, ctx.columns, ctx.form)
+    body = page_body(blocks, doc.body)
+    page_nodes = [_block_node(b, blocks, page.number, body, levels, ctx.columns, ctx.form)
                   for b in blocks]
     for b, node in zip(blocks, page_nodes):
         if any(id(l) in ctx.guarded for l in b.lines):

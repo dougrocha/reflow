@@ -172,6 +172,8 @@ export const SAMPLE_DOCS: SampleDoc[] = [
     description: "azblue.com: 16-page PDF, also served by DocAccess" },
   { slug: "az-dental-claim-form", source: "azblue/site/dental-claim-form.pdf", title: "Dental Claim Form",
     description: "azblue.com: 2-page PDF, also served by DocAccess" },
+  { slug: "az-ms-dental-claim-form", source: "azblue/site/ms-dental-claim-form.pdf", title: "Medicare Supplement Dental Claim Form",
+    description: "azblue.com: 2-page PDF, also served by DocAccess" },
   { slug: "az-employee-application-spanish", source: "azblue/site/employee-application-spanish.pdf", title: "Solicitud de empleado",
     description: "azblue.com: 2-page PDF, also served by DocAccess" },
   { slug: "az-geoblue-plans-and-services-flyer", source: "azblue/site/geoblue-plans-and-services-flyer.pdf", title: "Blue Cross Blue Shield Global Health Insurance Plans and Services",

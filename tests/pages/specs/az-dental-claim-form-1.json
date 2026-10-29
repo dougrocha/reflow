@@ -1,0 +1,11 @@
+{
+  "doc": "az-dental-claim-form",
+  "page": 1,
+  "description": "ADA dental claim form: the section titles are set in runs of a letter or a few, with box gaps of up to 0.22 em inside words. They read as whole words.",
+  "assertions": [
+    {"heading": {"text": "Insurance Company/Dental Benefit Plan Information"}},
+    {"heading": {"text": "Patient Information"}},
+    {"heading": {"text": "TREATING DENTIST AND TREATMENT LOCATION INFORMATION"}},
+    {"contains_in_order": ["POLICYHOLDER/SUBSCRIBER INFORMATION (For Insurance Company Named in #3)"]}
+  ]
+}
