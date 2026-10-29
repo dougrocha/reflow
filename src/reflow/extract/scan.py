@@ -22,6 +22,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageMath
 
 from reflow.analyze import geometry
 from reflow.analyze.text_quality import ocr_noise_reason
+from reflow.ingest.ocr_trust import pen_share
 from reflow.model import BBox
 
 if TYPE_CHECKING:
@@ -89,8 +90,8 @@ RULE_ASPECT = 12.0
 RULE_SPAN = 0.5   # a pixel row crossing half an image object is a printed rule, not content
 # Pen ink is at least this wide and high (pt): a cluster any thinner is a rule or nothing.
 PEN_MIN = (24, 16)
-# Pen ink is often coloured: a dark pixel whose RGB channels spread by CHROMA is chromatic.
-CHROMA = 40
+# Pen ink is often coloured: pen_share (shared with the OCR word grades, ingest.ocr_trust)
+# measures the chromatic share of a box's dark pixels.
 
 # The figure rule (pictures_for).
 PAGE_SIZED = 0.9         # an object covering this share of the page is the page itself
@@ -236,25 +237,6 @@ def _on_white(grey: Image.Image) -> Image.Image:
     if paper >= TINTED_PAPER or paper == 0:
         return grey
     return grey.point(lambda v: min(255, round(v * 255 / paper)))
-
-
-def pen_share(image: Image.Image, box: BBox) -> float | None:
-    """The chromatic share of the dark pixels in `box` (blue or purple ink against black type);
-    None when the image has no chromatic pixel at all (a grey scan says nothing)."""
-    rgb = image.convert("RGB")
-    r, g, b = rgb.split()
-    spread = ImageChops.subtract(ImageChops.lighter(ImageChops.lighter(r, g), b),
-                                 ImageChops.darker(ImageChops.darker(r, g), b))
-    chroma = spread.point(lambda v: 255 if v >= CHROMA else 0)
-    if chroma.getbbox() is None:
-        return None
-    crop = _pixels(box, rgb.size)
-    dark = rgb.crop(crop).convert("L").point(lambda v: 255 if v < DARK else 0)
-    total = dark.histogram()[255]
-    if not total:
-        return 0.0
-    both = ImageChops.multiply(dark, chroma.crop(crop)).histogram()[255]
-    return both / total
 
 
 # -- the parts --------------------------------------------------------------------------------

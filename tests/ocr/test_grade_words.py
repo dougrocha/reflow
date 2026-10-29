@@ -1,0 +1,114 @@
+"""The grading policy of reflow.ingest.ocr_trust, on words OCRmyPDF itself read (#83).
+
+The naca and scan fixtures are committed; the DocAccess ones are captured from the gitignored
+samples into the main checkout (tests/ocr/capture.py) and are skipped where they are absent."""
+import pytest
+
+from ocrfixtures import available, by_text, graded
+from reflow.ingest.ocr_trust import (READ_CONF, SCRIPT_HEIGHT, Grade, RawWord, Word,
+                                     grade_words)
+
+
+def _fixture(name):
+    if not available(name):
+        pytest.skip(f"no fixture {name}: run tests/ocr/capture.py")
+    return graded(name)
+
+
+def _one(words, text) -> Word:
+    found = by_text(words, text)
+    assert found, f"{text!r} not in the fixture"
+    return found[0]
+
+
+def test_budget_signature_page():
+    words = _fixture("docaccess-budget-4")
+    assert _one(words, "Signed").grade is Grade.READ and _one(words, "by:").grade is Grade.READ
+    president, attest = _one(words, "President"), _one(words, "ATTEST:")
+    assert (president.conf, president.grade) == (78, Grade.DOUBT)
+    assert (attest.conf, attest.grade) == (66, Grade.DOUBT)
+    diwiw, secretary, sara = _one(words, "Diwiw"), _one(words, "Secretaﬂr"), _one(words, "Sara")
+    assert diwiw.grade is Grade.UNREAD and diwiw.tall > 2
+    assert secretary.grade is Grade.UNREAD and secretary.tall > SCRIPT_HEIGHT
+    assert sara.conf == 77 and sara.tall >= SCRIPT_HEIGHT and sara.grade is Grade.UNREAD
+    assert president.tall < SCRIPT_HEIGHT
+    assert _one(words, "4™").grade is Grade.DOUBT
+
+
+def test_chem_math_worksheet():
+    words = _fixture("docaccess-chem-math-1")
+    assert _one(words, "copper(ll)").grade is Grade.DOUBT
+    assert _one(words, "Zgﬁf)}wﬁq").grade is Grade.UNREAD
+    six = by_text(words, "6S512")
+    assert all(w.grade is Grade.UNREAD for w in six)
+    # The purple working: every word read in pen colour without confidence is dropped.
+    pen = [w for w in words if w.pen is not None and w.pen >= 0.9 and w.conf < READ_CONF]
+    assert pen and all(w.grade is Grade.UNREAD for w in pen)
+    typed = [w for w in words if w.conf >= READ_CONF and (w.pen or 0) < 0.1]
+    assert typed and all(w.grade is Grade.READ for w in typed
+                         if w.text not in ("for", "a", "of"))   # rule 4 strays, see below
+
+
+def test_naca_cover_keeps_confident_coloured_print():
+    words = _fixture("naca-1")
+    for text in ("NATIONAL", "ADVISORY", "COMMITTEE"):
+        assert _one(words, text).grade is Grade.READ
+    coloured = [w for w in words if w.conf >= READ_CONF and w.pen is not None and w.pen >= 0.5]
+    assert coloured and all(w.grade is Grade.READ for w in coloured)
+    copy = _one(words, "Copy")
+    assert copy.pen is not None and copy.pen >= 0.9
+    assert copy.grade is (Grade.READ if copy.conf >= READ_CONF else Grade.DOUBT)
+
+
+def test_permit_ledger_has_no_read_word_under_read_conf():
+    words = _fixture("docaccess-permit-3")
+    assert all(w.grade is not Grade.READ for w in words if w.conf < READ_CONF)
+    assert sum(w.grade is Grade.UNREAD for w in words) > len(words) / 2
+
+
+def test_brochure_map_letters_are_unread():
+    words = _fixture("docaccess-brochure-2")
+    line = [w for w in words if w.text in ("L", "I", "P", "e", "S")]
+    assert line and all(w.grade is Grade.UNREAD for w in line)
+
+
+def test_legislation_bracketed_slips_are_not_read():
+    words = _fixture("docaccess-legislation-5")
+    brackets = by_text(words, "[e¥]")
+    assert sorted(w.conf for w in brackets) == [49, 67, 79]
+    assert all(w.grade is not Grade.READ for w in brackets)
+
+
+def _raw(text, conf, box=(0, 0, 40, 20), line=0):
+    return RawWord(box, text, conf, line)
+
+
+@pytest.mark.parametrize("text", ["CROSBY", "UtaScore", "CHARLES"])
+def test_garbage_capitals_have_no_exception(text):
+    assert grade_words([_raw(text, 45)], None)[0].grade is Grade.DOUBT
+    assert grade_words([_raw(text, 39)], None)[0].grade is Grade.UNREAD
+
+
+def test_the_rules_in_order():
+    words = grade_words([_raw("typed", 92), _raw("6S512", 55), _raw("|87)88-HY", 59),
+                         _raw("owner's", 51), _raw("maybe", 41), _raw("gone", 39)], None)
+    assert [w.grade for w in words] == [Grade.READ, Grade.UNREAD, Grade.UNREAD, Grade.DOUBT,
+                                        Grade.DOUBT, Grade.UNREAD]
+    assert [w.layer_text for w in words] == ["typed", "", "", "owner's", "maybe", ""]
+
+
+def test_tall_doubtful_word_is_script():
+    body = [_raw("word", 90, (0, 0, 40, 20)) for _ in range(3)]
+    words = grade_words([*body, _raw("Sara", 77, (50, 0, 90, 31), 1),
+                         _raw("Heading", 77, (50, 40, 90, 66), 2)], None)
+    assert words[3].tall == pytest.approx(1.55) and words[3].grade is Grade.UNREAD
+    assert words[4].tall == pytest.approx(1.3) and words[4].grade is Grade.DOUBT
+
+
+def test_stray_confident_letters_of_a_scrawl_are_unread():
+    scrawl = [_raw("el", 90, line=1), _raw("#&w", 20, line=1), _raw("frrr", 0, line=1),
+              _raw("Mx", 30, line=1)]
+    words = grade_words([*scrawl, _raw("ok", 90, line=2), _raw("zz", 20, line=2),
+                         _raw("fine", 90, line=2)], None)
+    assert words[0].grade is Grade.UNREAD           # 3 of 4 unread: "el" is a stray
+    assert words[4].grade is Grade.READ             # 1 of 3 unread: "ok" stays
