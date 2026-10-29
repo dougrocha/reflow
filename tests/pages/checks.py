@@ -242,6 +242,17 @@ def _same_block(pairs, pg, pdf_text):
             _fail(f"not in one block/row: {a!r} / {b!r} ({hint})")
 
 
+def _same_item(pairs, pg, pdf_text):
+    """One list item holds both texts in its own words, not in a list nested inside it."""
+    items = [text_of(n, skip=lambda c: _is_label(c) or c.tag in ("ul", "ol"))
+             for n in pg.find_all("li")]
+    for a, b in pairs:
+        a, b = norm(a), norm(b)
+        if not any(a in t and b in t for t in map(norm, items)):
+            where = sum(a in t for t in map(norm, items))
+            _fail(f"not in one list item: {a!r} / {b!r} ({a!r} is in {where} item(s))")
+
+
 def _same_entry(pairs, pg, pdf_text):
     """A heading that holds `name` is followed, before the next heading, by `text`. This is
     the "same entry" test for a directory listing: the provider's name (a heading) and its
@@ -328,6 +339,13 @@ def _max_headings(value, pg, pdf_text):
     n = len(pg.find_all(*HEADINGS))
     if n > int(value):
         _fail(f"{n} headings, at most {value} expected")
+
+
+def _max_blocks(value, pg, pdf_text):
+    """At most `value` text blocks (paragraphs, list items, headings, cells) on the page."""
+    n = sum(1 for b in pg.walk() if b.tag in BLOCK and not _is_label(b))
+    if n > int(value):
+        _fail(f"{n} text blocks, at most {value} expected")
 
 
 def _count(tag: str, label: str):
@@ -863,6 +881,7 @@ CHECKS: dict[str, Callable] = {
     "contains_in_order": _contains_in_order,
     "no_text": _no_text,
     "same_block": _same_block,
+    "same_item": _same_item,
     "separate_blocks": _separate_blocks,
     "same_entry": _same_entry,
     "heading": _heading,
@@ -870,6 +889,7 @@ CHECKS: dict[str, Callable] = {
     "no_block": _no_block,
     "in_figure": _in_figure,
     "max_headings": _max_headings,
+    "max_blocks": _max_blocks,
     "table": _table,
     "list_items": _list_items,
     "nested_list": _nested_list,
