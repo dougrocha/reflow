@@ -51,6 +51,11 @@ CODES: dict[str, CodeSpec] = {
     "ocr-page": CodeSpec("Text recognized by OCR", -0.25, None, "page"),
     "ocr-image-text": CodeSpec("Text recovered from an image", 0.0, "warning"),
     "ocr-doc": CodeSpec("Document has image-only pages", 0.0, "error", "doc"),
+    # the page scan (#81)
+    "scan-noisy": CodeSpec("Page image is too grainy to find pictures; check for missing figures",
+                           0.0, "warning", "page"),
+    "ocr-in-picture": CodeSpec("Text read inside a picture, listed under the figure; check it",
+                               -0.1, "warning"),
     # cross-engine and tag agreement (#43, #58)
     "order-disagreement": CodeSpec("Reading order disputed by another engine", -0.3,
                                    "warning", "page"),

@@ -165,8 +165,8 @@ def flag_text(doc: Document, pages: Sequence | None = None) -> dict[str, int]:
             above = child if child.role == Role.LIST else None
     for node in doc.root.walk():
         have = {f.code for f in node.facts}
-        if node.source == Source.OCR:
-            continue
+        if node.source == Source.OCR or node.attrs.get("figure_label"):
+            continue  # a figure's label is its figure's text, not a block of the flow
         if (node.role in BULLET_ROLES and node.text and "literal-bullets" not in have
                 and (n := literal_bullets(node.text))):
             node.facts.append(Fact("literal-bullets", Source.HEURISTIC,
@@ -178,7 +178,7 @@ def flag_text(doc: Document, pages: Sequence | None = None) -> dict[str, int]:
                                    "The table's first row has no text in any cell"))
             counts["empty-header-row"] += 1
     blocks = [n for n in doc.root.walk() if n.role in BLOCKS and n.text and n.text.strip()
-              and n.source != Source.OCR]
+              and n.source != Source.OCR and not n.attrs.get("figure_label")]
     seen_pages: set[int | None] = set()
     for i, node in enumerate(blocks):
         have = {f.code for f in node.facts}

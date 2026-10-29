@@ -27,6 +27,7 @@ import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
 from reflow.extract.forms import Widget
+from reflow.extract.scan import PageScan
 from reflow.extract.objects import (displayed, displayed_angle, iter_objects, iter_placed, to_top_left,
                                     walk_objects)
 from reflow.leaders import REPLACEMENT, normalize_text
@@ -1353,7 +1354,9 @@ class PageContent:
     drawings: list[Drawing] = field(default_factory=list)
     icons: list[Icon] = field(default_factory=list)  # images ≤ ICON_MAX_SIDE, with keys
     widgets: list[Widget] = field(default_factory=list)  # fillable form fields (extract.forms)
-    raster_text: dict[BBox, bool] = field(default_factory=dict)  # text image → also has pictures
+    # What one look at the page's pixels found (extract.scan): its image objects' kinds, and its
+    # pictures, pen ink and rules. Nothing is rendered for a page with little image.
+    scan: PageScan = field(default_factory=PageScan)
     # What pdfplumber read from a page the table finder parsed anyway (pagecontent.PageContent):
     # engine._extract hands it to the conversion's PageReader and clears it.
     plumber: object | None = field(default=None, repr=False, compare=False)
@@ -1397,7 +1400,7 @@ def extract_pages(path: Path, first: int = 1, last: int | None = None) -> Iterat
     `first` and `last` (1-based, inclusive) select a run of pages; every page is extracted on
     its own, with no state carried from one to the next, so a page's content is the same
     whichever run it is extracted in."""
-    from reflow.extract.raster import text_regions
+    from reflow.extract.scan import scan_page
 
     doc = pdfium.PdfDocument(path)
     glyphs = _GlyphNames(path)
@@ -1409,8 +1412,10 @@ def extract_pages(path: Path, first: int = 1, last: int | None = None) -> Iterat
                 width, height = page.get_size()
                 images, icons = page_images_and_icons(page)
                 lines = page_lines(page, i + 1, glyphs)
-                yield PageContent(i + 1, width, height, lines, images, page_drawings(page),
-                                  icons, raster_text=text_regions(page, lines, images))
+                drawings = page_drawings(page)
+                rulings = [d.bbox for d in drawings if d.only_rules]
+                yield PageContent(i + 1, width, height, lines, images, drawings, icons,
+                                  scan=scan_page(page, lines, None, images, rulings))
             finally:
                 page.close()
     finally:

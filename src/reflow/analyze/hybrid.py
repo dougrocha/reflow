@@ -206,7 +206,7 @@ def _adopt(nodes: list[Node], d: Node, page: int, decisions: list[dict]) -> list
             words = len(" ".join(node_text(prose[0])).split())
             return reject(f"a replaced {prose[0].role.value} block has {words} words: body "
                           f"text, not chart labels", prose[:1])
-    labels = [s for n in replaced for s in node_text(n)] if not table else []
+    labels = [lab for n in replaced for lab in _label_nodes(n)] if not table else []
 
     # Captions: the replaced objects' own, else the nearest heuristic caption of this kind.
     caps = [c for n in replaced for c in n.children if c.role == Role.CAPTION]
@@ -226,9 +226,10 @@ def _adopt(nodes: list[Node], d: Node, page: int, decisions: list[dict]) -> list
                   + (f", replaces {len(fits)} heuristic {'table' if tables else 'figure'}"
                      if fits else ""))
     else:
-        d.children = list(caps)
-        if labels:
-            d.attrs["labels"] = labels
+        d.children = [*caps, *labels]
+        if any(label.source == Source.OCR for label in labels):   # as layout._attach_figures
+            d.fact("ocr-in-picture", Source.OCR,
+                   f"{len(labels)} lines read inside the picture are listed under it")
         reason = "docling figure" + (f", replaces {len(fits)} heuristic objects; "
                                      f"{len(labels)} labels kept" if fits else "")
     d.attrs["why"] = [reason]
@@ -252,6 +253,20 @@ def _adopt(nodes: list[Node], d: Node, page: int, decisions: list[dict]) -> list
                    and min(n.bbox[2], d.bbox[2]) > max(n.bbox[0], d.bbox[0])), len(out))
         out.insert(at, d)
     return out
+
+
+def _label_nodes(node: Node) -> list[Node]:
+    """The text a replaced node gives an adopted figure, as figure labels: a figure's own
+    labels as they are, else one label per text-bearing node (the text of node_text), each
+    with its node's box."""
+    if node.role == Role.CAPTION:
+        return []
+    if node.attrs.get("figure_label"):
+        return [node]
+    own = ([Node(Role.P, page=node.page, bbox=node.bbox, text=node.text,
+                 attrs={"figure_label": True}, confidence=node.confidence, source=node.source)]
+           if node.text and node.role != Role.TR else [])
+    return own + [label for child in node.children for label in _label_nodes(child)]
 
 
 def merge(heuristic: list[Node], docling: list[Node], hard: set[int],

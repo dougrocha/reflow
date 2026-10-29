@@ -183,9 +183,23 @@ def test_docling_figure_takes_over_the_chart_labels_it_covers():
     body = Node(Role.P, page=2, bbox=(72, 300, 300, 330), text="Body text")
     out, dec = _merge([*labels, body], [_figure((72, 100, 300, 260))])
     figures = [n for n in out if n.role == Role.FIGURE]
-    assert len(figures) == 1 and figures[0].attrs["labels"] == ["Accuracy", "Epochs"]
+    assert len(figures) == 1 and [c.text for c in figures[0].children
+                                    if c.attrs.get("figure_label")] == ["Accuracy", "Epochs"]
+    assert [c.bbox for c in figures[0].children] == [labels[0].bbox, labels[1].bbox]
     assert [n.text for n in out if n.role == Role.P] == ["Body text"]
     assert dec[0]["adopted"] is True
+
+
+def test_docling_figure_that_takes_ocr_labels_keeps_the_ocr_in_picture_warning():
+    label = Node(Role.P, page=2, bbox=(80, 120, 120, 130), text="T2 — -", source=Source.OCR,
+                 attrs={"figure_label": True})
+    photo = Node(Role.FIGURE, page=2, bbox=(80, 110, 290, 250), children=[label])
+    photo.fact("ocr-in-picture", Source.OCR, "1 lines read inside the picture are listed under it")
+    out, dec = _merge([photo], [_figure((72, 100, 300, 260))])
+    [figure] = [n for n in out if n.role == Role.FIGURE]
+    assert dec[0]["adopted"] is True and figure.source == Source.DOCLING
+    assert [c.text for c in figure.children] == ["T2 — -"]
+    assert "ocr-in-picture" in {f.code for f in figure.facts}
 
 
 def test_docling_figure_does_not_absorb_body_prose():
