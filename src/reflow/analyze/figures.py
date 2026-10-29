@@ -138,7 +138,8 @@ class UnreadEvidence:
     # OCR's order: its guess, for the inspector only.
     words: tuple[GradedWord, ...] = ()
     pen_share: float | None = None     # the most chromatic of its pen regions (InkRegion.pen_share)
-    kind: Literal["writing"] = "writing"   # #85 adds signatures
+    kind: Literal["writing", "signature"] = "writing"
+    role: str | None = None            # a signature's role (SignatureMatch.role)
 
     @property
     def ocr_guess(self) -> str:
@@ -156,6 +157,8 @@ class FigureCandidate:
     # words in the flow beside it, and it survives that veto.
     labels: tuple[int, ...] | None = None
     unread: UnreadEvidence | None = None    # writing no text transcribes: a crop, not a picture
+    # A signature's role line (PageContent.lines index): the figure goes right before its node.
+    anchor: int | None = None
 
 
 # A pen region is a signature when it is no larger than SIGNATURE_MAX (w, h) and a short printed
@@ -288,6 +291,9 @@ def _with_unread(page: PageContent, found: list[FigureCandidate]) -> list[Figure
         return found
     merged: dict[int, list[InkRegion]] = {}
     new: list[FigureCandidate] = []
+    # A scanned signature line is pixels (a rule region), not a vector.
+    rulings = ([d.bbox for d in page.drawings if d.only_rules]
+               + [r.bbox for r in page.scan.regions if r.kind == "rule"])
     for region in page.scan.pen:
         box = region.bbox
         objects = [i for i, f in enumerate(found)
@@ -298,8 +304,12 @@ def _with_unread(page: PageContent, found: list[FigureCandidate]) -> list[Figure
                 merged.setdefault(i, []).append(region)
         elif not any(f.source == "picture" and geometry.iou(box, f.bbox) >= UNREAD_PICTURE_IOU
                      for f in found):
+            evidence = _evidence(page, box, [region.pen_share])
+            match = signature_label(box, page.lines, rulings)
+            if match is not None:
+                evidence = replace(evidence, kind="signature", role=match.role)
             new.append(FigureCandidate(box, "pen", f"{UNREAD_WHY}, {size_text(box)}", (),
-                                       _evidence(page, box, [region.pen_share])))
+                                       evidence, None if match is None else match.line))
     unread = {i: regions for i, regions in merged.items()
               if sum(geometry.overlap(r.bbox, found[i].bbox) for r in regions)
               >= UNREAD_COVER * geometry.area(found[i].bbox)}

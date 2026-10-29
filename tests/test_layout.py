@@ -1834,3 +1834,43 @@ def test_a_read_line_inside_a_pen_region_stays_in_the_flow_by_position():
     order = [n.role if n.role == Role.FIGURE else n.text for n in tops]
     assert order.index(Role.FIGURE) < order.index("Respectfully submitted to the Board this day.")
     assert order.index("Honorable President and Members of the Board") < order.index(Role.FIGURE)
+
+
+# Signatures (#85): a pen region on a short line or a ruling is a signature crop placed before it.
+def _role(bbox, text, conf=90):
+    from reflow.extract.ocrwords import GradedWord
+    from reflow.ingest.ocr_trust import Grade
+    grade = Grade.READ if conf >= 80 else Grade.DOUBT
+    return replace(_scan_line(bbox, text), grades=tuple(
+        GradedWord(bbox, w, w, conf, grade, None, 1.0) for w in text.split()))
+
+
+PRESIDENT = (320.0, 252.0, 380.0, 264.0)   # 12 pt under PEN_BOX
+
+
+@pytest.mark.parametrize("conf, alt", [(90, "Signature above “President”, not transcribed."),
+                                       (78, "Signature, not transcribed.")])
+def test_a_signature_is_a_crop_with_a_warning_and_no_alt_to_write(conf, alt):
+    from reflow.analyze.review import queue
+    from reflow.extract.scan import InkRegion
+    from reflow.model import Document, PageInfo
+    page = _unread_page([LETTER[0], _role(PRESIDENT, "President", conf), LETTER[1]],
+                        [InkRegion(PEN_BOX, "pen", None)])
+    nodes = analyze([page])
+    [figure] = [n for n in nodes if n.role == Role.FIGURE]
+    assert figure.attrs["kind"] == "signature" and figure.attrs["alt"] == alt
+    assert figure.attrs["unread"] is True and figure.attrs["handwritten"] is True
+    assert "needs" not in figure.attrs
+    doc = Document(Node(Role.DOC, children=nodes), [PageInfo(1, 612, 792)], {"lang": "en"})
+    [item] = [i for i in queue(doc) if i["id"] == figure.id]
+    assert [f.code for f in figure.facts if f.code != "prior"] == ["unread-signature"]
+    assert (item["label"], item["severity"]) == ("Signature not transcribed", "warning")
+    assert "President" in _flow_text(nodes)
+
+
+def test_short_typed_text_on_a_ruling_is_no_signature_without_pen():
+    from reflow.analyze.figures import figure_boxes
+    from reflow.extract import Drawing
+    page = _unread_page([LETTER[0], _role(PRESIDENT, "Signature of applicant")], [])
+    page.drawings = [Drawing((280.0, 248.0, 460.0, 249.0), 1, 1)]
+    assert figure_boxes(page, page.lines) == []

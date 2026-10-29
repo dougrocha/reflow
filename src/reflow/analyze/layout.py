@@ -707,6 +707,11 @@ def _figure_node(fig: FigureCandidate, page: int) -> Node:
                     attrs={"needs": "alt", "why": why})
     pen = fig.unread.pen_share is not None and fig.unread.pen_share >= PEN_UNREAD
     kind, alt, code = UNREAD_KINDS[pen]
+    if fig.unread.kind == "signature":
+        # Only a role every word of which OCR read is quoted; a doubtful one is in the flow after it.
+        role = fig.unread.role
+        kind, pen, code = "signature", True, "unread-signature"
+        alt = f"Signature above “{role}”, not transcribed." if role else "Signature, not transcribed."
     node = Node(Role.FIGURE, page=page, bbox=fig.bbox, confidence=CONF_FIGURE_NO_ALT,
                 attrs={"unread": True, "kind": kind, "alt": alt, "handwritten": pen,
                        "ocr_guess": fig.unread.ocr_guess, "why": why})

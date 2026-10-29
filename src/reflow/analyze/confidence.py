@@ -71,6 +71,8 @@ CODES: dict[str, CodeSpec] = {
     # unread figures (#84): writing no text transcribes, shown as a crop
     "unread-handwriting": CodeSpec("Handwriting not transcribed", 0.0, "error"),
     "unread-text": CodeSpec("Writing OCR could not read", 0.0, "error"),
+    # a signature (#85) is expected to stay unread: a check, not an error, one per signature
+    "unread-signature": CodeSpec("Signature not transcribed", 0.0, "warning"),
     # cross-engine and tag agreement (#43, #58)
     "order-disagreement": CodeSpec("Reading order disputed by another engine", -0.3,
                                    "warning", "page"),
