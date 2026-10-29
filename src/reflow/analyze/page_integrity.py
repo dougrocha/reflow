@@ -54,25 +54,3 @@ def flag_scan_noisy(doc: Document, contents: list[PageContent] | None) -> None:
                                    "Grain covers most of the page image, so no picture was "
                                    "looked for in it; check for missing figures"))
 
-
-def flag_scanned_ink(doc: Document, contents: list[PageContent] | None) -> None:
-    """Flag possible pen strokes in scanned pages that their text layer did not explain: the pen
-    regions of each page's scan (extract.scan), which has already set rules, pictures and
-    reliable OCR text apart. A noisy page has none."""
-    from reflow.model import PageKind
-
-    if contents is None:
-        return
-    by_page = {p.number: p for p in contents}
-    for info in doc.pages:
-        if info.number not in by_page or not (
-                info.kind in (PageKind.SCANNED, PageKind.MIXED)
-                or any(f.code == "ocr-page" for f in info.facts)):
-            continue
-        regions = [r.bbox for r in by_page[info.number].scan.pen]
-        if regions and not any(f.code == "handwriting-like-ink" for f in info.facts):
-            info.facts.append(Fact("handwriting-like-ink", Source.HEURISTIC,
-                                   "Substantial ink outside reliable OCR text boxes; "
-                                   "check for missing handwriting or signatures",
-                                   {"region_count": len(regions),
-                                    "region_boxes": [value for box in regions for value in box]}))

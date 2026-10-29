@@ -257,11 +257,11 @@ def test_a_page_fact_s_boxes_are_the_item_s_targets_and_their_union_its_bbox():
 
 
 def test_a_page_error_and_a_page_warning_keep_both_geometries():
-    doc = build(p1=[Fact("handwriting-like-ink", Source.HEURISTIC, data={"region_boxes": A}),
+    doc = build(p1=[Fact("scan-noisy", Source.HEURISTIC, data={"region_boxes": A}),
                     Fact("empty-transcript", Source.HEURISTIC, data={"region_boxes": B + C})])
     [item] = published(doc)
     assert (item["severity"], item["label"]) == ("error", review.CODES["empty-transcript"].label)
-    assert item["targets"] == [{"code": "handwriting-like-ink", "box": A},
+    assert item["targets"] == [{"code": "scan-noisy", "box": A},
                                {"code": "empty-transcript", "box": B},
                                {"code": "empty-transcript", "box": C}]
     assert item["bbox"] == [10.0, 20.0, 500.0, 620.0]
@@ -269,10 +269,10 @@ def test_a_page_error_and_a_page_warning_keep_both_geometries():
 
 def test_two_warning_facts_on_one_page_keep_both_targets():
     doc = build(p1=[Fact("ocr-band-missing", Source.HEURISTIC, data={"region_boxes": A}),
-                    Fact("handwriting-like-ink", Source.HEURISTIC, data={"region_boxes": B})])
+                    Fact("scan-noisy", Source.HEURISTIC, data={"region_boxes": B})])
     [item] = published(doc)
     assert [(t["code"], t["box"]) for t in item["targets"]] == [
-        ("ocr-band-missing", A), ("handwriting-like-ink", B)]
+        ("ocr-band-missing", A), ("scan-noisy", B)]
 
 
 def test_a_node_item_takes_targets_from_all_its_facts_and_keeps_its_box():
@@ -311,3 +311,27 @@ def test_a_box_list_that_is_not_four_numbers_each_is_a_corrupt_ledger():
                                 data={"region_boxes": [1.0, 2.0, 3.0]})])
     with pytest.raises(ValueError):
         review.targets_of([Fact("ocr-image-text", Source.OCR, data={"box": [1.0, 2.0]})])
+
+
+def _unread(page, box, code):
+    fig = Node(Role.FIGURE, page=page, bbox=box, attrs={"unread": True, "alt": "a note"})
+    fig.fact(code, Source.HEURISTIC, "", box=list(box))
+    return fig
+
+
+def test_unread_figures_give_one_error_per_page_and_code_with_every_crop():
+    a = _unread(1, (10.0, 10.0, 100.0, 50.0), "unread-text")
+    b = _unread(1, (10.0, 300.0, 200.0, 350.0), "unread-text")
+    c = _unread(1, (300.0, 300.0, 400.0, 350.0), "unread-handwriting")
+    other = _unread(2, (10.0, 10.0, 100.0, 50.0), "unread-text")
+    items = queue(build(a, b, c, other))
+    assert [(i["page"], i["label"], i["severity"]) for i in items] == [
+        (1, "Writing OCR could not read", "error"), (1, "Handwriting not transcribed", "error"),
+        (2, "Writing OCR could not read", "error")]
+    grouped = items[0]
+    assert grouped["id"] == a.id and grouped["bbox"] == list(a.bbox)
+    assert grouped["group"] == {"nodeIds": [a.id, b.id], "boxes": [list(a.bbox), list(b.bbox)]}
+    assert grouped["targets"] == [{"code": "unread-text", "box": list(a.bbox)},
+                                  {"code": "unread-text", "box": list(b.bbox)}]
+    assert "group" not in items[1] and "group" not in items[2]
+

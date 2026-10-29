@@ -226,3 +226,19 @@ def test_a_heading_that_holds_a_remnant_word_becomes_a_paragraph():
     flag_ocr_marks(doc, evidence({1: words}))
     assert signature.role == Role.P and signature.attrs["ocr_remnant"] is True
     assert signature.attrs["why"][-1] == "paragraph: most of its OCR line could not be read"
+
+
+def test_an_omitted_word_a_crop_shows_leaves_the_page_error_and_one_outside_stays():
+    # Every omitted word is either in an unread figure (whose own error covers it) or listed in
+    # its page's ocr-words-omitted, never neither.
+    crop = Node(Role.FIGURE, page=1, bbox=(0, 90, 100, 130), attrs={"unread": True})
+    words = page_words(word("Sara", (0, 100, 40, 120), Grade.UNREAD),
+                       word("far", (400, 600, 430, 620), Grade.UNREAD))
+    doc = doc_of(crop)
+    flag_ocr_marks(doc, evidence({1: words}))
+    [omitted] = [f for f in doc.pages[0].facts if f.code == "ocr-words-omitted"]
+    assert omitted.data == {"count": 1, "region_boxes": [400, 600, 430, 620]}
+    crop.attrs["unread"] = False   # any other figure covers nothing
+    flag_ocr_marks(doc, evidence({1: words}))
+    [omitted] = [f for f in doc.pages[0].facts if f.code == "ocr-words-omitted"]
+    assert omitted.data["count"] == 2

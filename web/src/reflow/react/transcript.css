@@ -17,6 +17,9 @@
   .reflow-transcript td { @apply border border-border px-2.5 py-1.5 text-start align-top; }
   .reflow-transcript figure { @apply my-5; }
   .reflow-transcript figure img { @apply h-auto max-w-full rounded bg-white; }
+  /* Writing no text transcribes (#84): a crop in a dashed frame, with reflow's note under it. */
+  .reflow-transcript figure.unread { @apply rounded border border-dashed border-muted-foreground p-2; }
+  .reflow-transcript .unread-note { @apply mt-1 text-[0.92rem] text-muted-foreground; }
   .reflow-transcript details { @apply mt-2; }
   .reflow-transcript .form-note { @apply rounded-md border border-border border-s-4 border-s-ring px-3 py-2 text-[0.92rem]; }
   /* That OCR read the page (render.html.ocr_note), kept by the loader with the page's HTML. */
