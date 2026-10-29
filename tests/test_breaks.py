@@ -217,3 +217,16 @@ def test_a_rule_running_on_past_the_line_is_no_underline(tmp_path):
     from reflow.analyze.breaks import make_blocks
     lines = _underlined_scan(tmp_path, rule_to=560)
     assert [len(b.lines) for b in make_blocks(lines)] == [3]
+
+
+def test_an_underlined_insertion_that_carries_its_sentence_on_stays_in_its_paragraph():
+    # Legislation p28: an inserted line of a tracked change, underlined in full (#94, #86).
+    from test_headings import underlined_line
+    inserted = underlined_line([(w, True) for w in "action was served with process".split()])
+    ends = underlined_line([(w, True) for w in "served with process by the court.".split()])
+    heading = underlined_line([(w, True) for w in "Challenges in front of us".split()])
+    def under(text):
+        return replace(line(112, text), size=10.0, bbox=(72.0, 112.0, 244.0, 122.0))
+    assert break_reason(inserted, under("the supreme court; or")) is None
+    assert break_reason(ends, under("The clerk shall file it.")) is None
+    assert break_reason(heading, under("We have multiple challenges")) == "underlined line ends"
