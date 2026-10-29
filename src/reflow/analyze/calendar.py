@@ -610,7 +610,8 @@ def annotate(grids: Sequence[CalendarGrid], tables: Sequence[TableData], lines: 
     (`calendar-list-unparsed`) and the disagreements between the list and the colours
     (`calendar-list-mismatch`). A group whose lines were all read is checked both ways: each
     entry must name a day of its colour, and each day of its colour must be named. A group
-    with an unread line is checked one way only (an unread line may name any date)."""
+    with an unread line is checked one way only (an unread line may name any date). A fact's
+    data are parallel lists, its boxes four numbers each, one box per item."""
     if not grids:
         return
     key = read_key(lines, fills, grids)
@@ -631,13 +632,14 @@ def annotate(grids: Sequence[CalendarGrid], tables: Sequence[TableData], lines: 
                     by_date[day] = (gi, r, c)
                     marked[day] = found.get((r, c), [])
         if unmapped:
-            days = [{"day": f"{g.title} {g.cell_text(r, c)}", "rgb": list(rgb), "box": _box(box)}
-                    for r, c, rgb, box in unmapped]
+            days = [f"{g.title} {g.cell_text(r, c)}" for r, c, _, _ in unmapped]
+            colours = ["#%02x%02x%02x" % rgb for _, _, rgb, _ in unmapped]
             t.facts.append(("calendar-colour-unmapped",
                             f"{g.title}: {len(days)} coloured or marked days that no entry of the "
                             "colour key names: " + ", ".join(
-                                f"{d['day']} (colour {tuple(d['rgb'])})" for d in days[:5]),
-                            {"days": days}))
+                                f"{d} ({c})" for d, c in list(zip(days, colours))[:5]),
+                            {"days": days, "colours": colours,
+                             "boxes": [v for *_, box in unmapped for v in _box(box)]}))
     listed = read_dated_list(lines, fills, key, grids)
     for group in listed.groups:
         for e in group.entries:
@@ -656,19 +658,22 @@ def annotate(grids: Sequence[CalendarGrid], tables: Sequence[TableData], lines: 
         return " — ".join([f"{grids[gi].title} {grids[gi].cell_text(r, c)}",
                            *(s.entry.label for s in marked[day])])
 
-    conflicts, unread, unvalidated = [], [], []
+    # (entry or "", day or "", why, box): the entry's box, or the day's numeral's
+    conflicts: list[tuple[str, str, str, BBox]] = []
+    unread: list[tuple[str, BBox]] = []
+    unvalidated: list[str] = []
     for group in listed.groups:
         if group.key is None:
             continue
         k = group.key
-        unread += [{"group": group.heading, "text": text, "box": _box(box)}
-                   for text, box in group.unparsed]
+        unread += group.unparsed
         for e in group.entries:
             shown = [d for d in e.dates if d in by_date]
             if shown and not any(any(s.entry == k for s in marked[d]) for d in shown):
-                conflicts.append({"entry": e.text, "entry_box": _box(geometry.union(list(e.boxes))),
-                                  "why": f"{e.text!r} under {group.heading} names no day "
-                                         f"marked {k.label!r}"})
+                box = geometry.union(list(e.boxes))
+                assert box is not None
+                conflicts.append((e.text, "", f"{e.text!r} under {group.heading} names no day "
+                                              f"marked {k.label!r}", box))
         if not group.complete:
             unvalidated.append(group.heading)
             continue
@@ -678,18 +683,21 @@ def annotate(grids: Sequence[CalendarGrid], tables: Sequence[TableData], lines: 
                 gi, r, c = by_date[day]
                 line = grids[gi].weeks[r][c]
                 assert line is not None
-                conflicts.append({"day": quote(day), "day_box": _box(line.bbox),
-                                  "why": f"{quote(day)} is marked {k.label!r}, and no entry "
-                                         f"under {group.heading} names it"})
+                conflicts.append(("", quote(day), f"{quote(day)} is marked {k.label!r}, and no "
+                                                  f"entry under {group.heading} names it", line.bbox))
     first = tables[0]
     if unread:
         first.facts.append(("calendar-list-unparsed",
                             f"{len(unread)} lines of the dated list could not be read, so "
                             f"{', '.join(unvalidated)} could not be checked against the "
-                            "calendar: " + "; ".join(repr(u["text"]) for u in unread[:4]),
-                            {"lines": unread, "unvalidated": unvalidated}))
+                            "calendar: " + "; ".join(repr(text) for text, _ in unread[:4]),
+                            {"lines": [text for text, _ in unread],
+                             "boxes": [v for _, box in unread for v in _box(box)],
+                             "unvalidated": unvalidated}))
     if conflicts:
         first.facts.append(("calendar-list-mismatch",
                             f"{len(conflicts)} disagreements between the dated list and the "
-                            "calendar: " + "; ".join(c["why"] for c in conflicts[:3]),
-                            {"conflicts": conflicts}))
+                            "calendar: " + "; ".join(c[2] for c in conflicts[:3]),
+                            {"entries": [c[0] for c in conflicts], "days": [c[1] for c in conflicts],
+                             "conflicts": [c[2] for c in conflicts],
+                             "boxes": [v for c in conflicts for v in _box(c[3])]}))

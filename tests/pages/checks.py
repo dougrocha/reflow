@@ -114,6 +114,17 @@ def text_of(node: Node, skip: Callable[[Node], bool] | None = None) -> str:
     return norm("".join(pieces))
 
 
+# Spans of words a cell copies from elsewhere on the page (reflow.render.annotations).
+COPIED = ("day-status", "day-note")
+
+
+def own_text(cell: Node) -> str:
+    """A cell's own words: its text without the spans of copied words, and without the " — "
+    separators before them."""
+    text = text_of(cell, skip=lambda n: any(n.has_class(c) for c in COPIED))
+    return norm(re.sub(r"(\s*—)+$", "", text))
+
+
 def _is_label(n: Node) -> bool:
     return n.has_class("pg-label")
 
@@ -703,7 +714,8 @@ def _month(spec, pg, pdf_text):
     """A month grid: exactly one table on the page has a caption equal to `caption`; its first
     row is 7 th; its body cells, read row by row, give non-empty digit texts whose integer
     values are 1 to N for `year` and `month`, each in its weekday's column (Sunday first). The
-    weekdays come from Python's calendar, never from reflow."""
+    weekdays come from Python's calendar, never from reflow. A cell's text is its own
+    (`own_text`): the words it copies from the key or a list are not the printed date."""
     import calendar
     import datetime
 
@@ -722,7 +734,7 @@ def _month(spec, pg, pdf_text):
         if len(cells) != 7:
             _fail(f"{caption}: row {r} has {len(cells)} cells, expected 7")
         for c, cell in enumerate(cells):
-            text = norm(text_of(cell))
+            text = own_text(cell)
             if not text:
                 continue
             if not text.isdigit():

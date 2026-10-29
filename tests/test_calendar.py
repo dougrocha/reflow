@@ -7,6 +7,7 @@ from datetime import date
 
 from reflow.analyze.calendar import (KeyEntry, annotate, day_status, find_calendars,
                                      read_dated_list, read_key)
+from reflow.analyze.layout import table_node
 from reflow.extract import Fill
 from calendarpage import PITCH, ROW, _line, month_lines
 
@@ -210,7 +211,8 @@ def test_a_near_colour_matches_and_a_far_one_is_unmapped():
     tables = [g.to_table(1) for g in grids]
     annotate(grids, tables, lines, fills)
     (fact,) = [f for f in tables[0].facts if f[0] == "calendar-colour-unmapped"]
-    assert fact[2]["days"][0]["day"] == "JULY 2024 11" and fact[2]["days"][0]["rgb"] == list(far)
+    assert fact[2]["days"] == ["JULY 2024 11"] and fact[2]["colours"] == ["#9b7a7a"]
+    assert fact[2]["boxes"] == list(band(11, far, 0).bbox)
     assert not any("day" in a and a["day"].get("status") for (r, c), a in tables[0].cell_attrs.items()
                    if tables[0].rows[r][c] == "11")
 
@@ -380,9 +382,10 @@ def test_an_entry_gives_its_note_to_each_date_with_the_box_it_is_printed_in():
 def test_a_red_day_no_entry_names_and_an_entry_with_no_red_day_disagree():
     table = checked([band(d, RED, 20 + d) for d in (1, 2, 3, 4, 5, 10)],
                     (RED, "HOLIDAYS", ["July 1-5: Staff Holiday", "July 25: Founders Day"]))
-    conflicts = facts_of(table)["calendar-list-mismatch"]["conflicts"]
-    assert [c.get("day") or c.get("entry") for c in conflicts] == [
-        "July 25: Founders Day", "JULY 2024 10 — Closed / Holiday"]
+    mismatch = facts_of(table)["calendar-list-mismatch"]
+    assert mismatch["entries"] == ["July 25: Founders Day", ""]
+    assert mismatch["days"] == ["", "JULY 2024 10 — Closed / Holiday"]
+    assert mismatch["boxes"][4:] == list(day_box(10))
 
 
 def test_reporting_periods_unparsed_leave_their_stars_unvalidated_not_in_conflict():
@@ -393,18 +396,17 @@ def test_reporting_periods_unparsed_leave_their_stars_unvalidated_not_in_conflic
     for d in (2, 9, 10, 15, 16, 23, 24, 30):
         assert "Reporting Period Begins / Ends" in [s["label"] for s in cell(table, d)["status"]]
     facts = facts_of(table)
-    assert [u["text"] for u in facts["calendar-list-unparsed"]["lines"]] == REPORTING
+    assert facts["calendar-list-unparsed"]["lines"] == REPORTING
+    assert len(facts["calendar-list-unparsed"]["boxes"]) == 4 * 4
     assert facts["calendar-list-unparsed"]["unvalidated"] == ["REPORTING PERIODS"]
-    (conflict,) = facts["calendar-list-mismatch"]["conflicts"]
-    assert conflict["day"] == "JULY 2024 19 — Closed / Holiday"
+    assert facts["calendar-list-mismatch"]["days"] == ["JULY 2024 19 — Closed / Holiday"]
 
 
 def test_a_partly_read_group_checks_its_entries_but_not_its_uncovered_days():
     table = checked([band(8, GREY, 20), band(22, GREY, 21)],
                     (GREY, "TEACHER PD", ["July 11", "Week of July 15"]))
     facts = facts_of(table)
-    (conflict,) = facts["calendar-list-mismatch"]["conflicts"]
-    assert conflict["entry"] == "July 11"
+    assert facts["calendar-list-mismatch"]["entries"] == ["July 11"]
     assert facts["calendar-list-unparsed"]["unvalidated"] == ["TEACHER PD"]
 
 
@@ -413,3 +415,18 @@ def test_uncoloured_weekends_inside_a_range_are_no_conflict():
                     (RED, "HOLIDAYS", ["July 8-19: Summer Break"]))
     assert facts_of(table) == {}
     assert cell(table, 13)["notes"][0]["text"] == "Summer Break"   # printed: the range names it
+
+
+def test_the_table_node_carries_each_days_annotations_and_the_tables_facts():
+    lines = month_lines(2024, 7, X, Y) + KEY_LINES
+    more, marker = group(20, 440, RED, "HOLIDAYS", ["July 1-5: Staff Holiday", "July 9 Founders",
+                                                       "July 25: Founders Day"])
+    (grid,) = find_calendars(lines + more)
+    t = grid.to_table(1)
+    annotate([grid], [t], lines + more, SWATCHES + marker + [band(2, RED, 20)])
+    node = table_node(t)
+    tds = {td.text: td for tr in node.children[1:] for td in tr.children}
+    assert [s["label"] for s in tds["02"].attrs["day"]["status"]] == ["Closed / Holiday"]
+    assert tds["03"].attrs["day"] == {"notes": [{"text": "Staff Holiday", "box": [24, 454, 180, 463]}]}
+    assert tds["02"].text == "02" and "day" not in tds["06"].attrs
+    assert {f.code for f in node.facts} == {"calendar-list-unparsed", "calendar-list-mismatch"}
