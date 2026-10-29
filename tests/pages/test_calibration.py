@@ -23,10 +23,9 @@ PAGE_FLOOR = 0.80
 # Documents whose queue must leave the single digits.
 MIN_ITEMS = {"budget-appendix": 20, "p17": 20}
 MAX_ITEM_SHARE = 0.05
-# Documents whose text layer really lost characters (U+FFFD where a letter or vowel sign was): the
-# unicode-errors item is a true positive (#124), so that many items are left out of the cap.
-# cdc-hepb-arabic loses Arabic letters on page 1 and would otherwise sit at 4 of 78 nodes.
-LOST_TEXT_ITEMS = {"cdc-hepb-arabic": 1}
+# Items the text layer proves by construction (#124): a U+FFFD where a letter or vowel sign was,
+# or a legacy-encoded font. They are not noise, so they are left out of the cap.
+LOST_TEXT = "unicode-errors"
 # Documents with no xfail that the queue cap measures anyway: an all-pass spec would otherwise
 # never enter test_queue_stays_usable. The calendar's months are hundreds of nodes (#95), the
 # directory's counties and providers a thousand (#91).
@@ -122,8 +121,7 @@ def test_queue_stays_usable(corpus: Corpus) -> None:
         nodes = _count_nodes(doc["root"], ocr_pages)
         count = sum(1 for i in _review(corpus, slug)
                     if i["severity"] != "error" and i["source"] != "ocr"
-                    and i.get("page") not in ocr_pages)
-        count -= LOST_TEXT_ITEMS.get(slug, 0)
+                    and i.get("page") not in ocr_pages and i.get("warn") != LOST_TEXT)
         if count > MAX_ITEM_SHARE * nodes:
             over.append(f"{slug}: {count} items for {nodes} nodes ({count / nodes:.1%})")
     assert not over, "review queue above 5% of born-digital nodes: " + "; ".join(over)
