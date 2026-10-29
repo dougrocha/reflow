@@ -1752,3 +1752,25 @@ def test_repeated_label_words_each_keep_their_own_box():
     nodes = analyze([_photo_page(twins)])
     [figure] = [n for n in nodes if n.role == Role.FIGURE]
     assert [(c.text, c.bbox) for c in figure.children] == [("PUMP", t.bbox) for t in twins]
+
+
+def test_scan_pictures_grouped_under_one_caption_keep_only_their_own_labels():
+    # Two photos under one caption on a born-digital page: the group keeps the OCR read inside
+    # each photo, not every line in the combined box. Live text over a photo and OCR text in
+    # the gutter between them stay in the flow.
+    from reflow.extract.scan import InkRegion, PageScan, ScannedObject
+    image = (0.0, 0.0, 612.0, 600.0)
+    left, right = (100.0, 100.0, 280.0, 300.0), (290.0, 100.0, 470.0, 300.0)
+    lines = [_scan_line((120, 150, 260, 162), "Section Two Overview", ocr=False),
+             _scan_line((276, 200, 294, 212), "Rd xa"),          # centred in the gutter
+             _scan_line((300, 150, 380, 162), "T2 — -"),          # read inside the right photo
+             _scan_line((100, 310, 470, 322), "Figure 1. Two views of the plant", ocr=False)]
+    scan = PageScan("scanned", (ScannedObject(image, "text", (), 0.05),),
+                    (InkRegion(left, "picture"), InkRegion(right, "picture")))
+    nodes = analyze([PageContent(1, 612, 792, lines, [image], scan=scan)])
+
+    [figure] = [n for n in nodes if n.role == Role.FIGURE]
+    assert figure.bbox == (100.0, 100.0, 470.0, 300.0)
+    assert [c.text for c in figure.children if c.attrs.get("figure_label")] == ["T2 — -"]
+    flow = _flow_text(nodes)
+    assert "Section Two Overview" in flow and "Rd xa" in flow

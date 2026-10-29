@@ -388,10 +388,16 @@ def _find_figures(page: PageContent, lines: list[Line], doc: _Document, ruled: l
             continue
         box = (min(g[0] for g in group), min(g[1] for g in group),
                max(g[2] for g in group), max(g[3] for g in group))
-        # Once one piece keeps its text as labels, the text of the whole figure does: no text
-        # is left in the flow beside a picture that holds it (a line across two pieces too).
-        labels = (line_indexes(page, chart_labels(box, lines))
-                  if any(p.labels is not None for p in pieces) else None)
+        # Once one piece of a drawn figure keeps its text as labels, the text of the whole figure
+        # does: no text is left in the flow beside a picture that holds it (a line across two
+        # pieces too). Raster pieces keep only their own labels (the OCR read inside a picture):
+        # live text over a photo, and text in the gutter between them, stay in the flow.
+        if all(p.labels is None for p in pieces):
+            labels = None
+        elif all(p.source in ("object", "picture") for p in pieces):
+            labels = tuple(dict.fromkeys(i for p in pieces for i in p.labels or ()))
+        else:
+            labels = line_indexes(page, chart_labels(box, lines))
         sources = {p.source for p in pieces}
         figures.append(FigureCandidate(
             box, sources.pop() if len(sources) == 1 else "drawing",
