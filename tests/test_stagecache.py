@@ -1,6 +1,7 @@
 """The opt-in stage cache: hits, invalidation by stage code, and corrupt entries."""
 
 import os
+import shutil
 from pathlib import Path
 
 import pikepdf
@@ -27,6 +28,8 @@ class FakeRunner:
     def run(self, src, dst, plan, langs, evidence) -> None:
         self.calls += 1
         _pdf(Path(dst), 2)
+        for n in plan.pages:   # word evidence, as the grading plugin leaves it
+            (Path(evidence) / f"{n}.json").write_text(f'{{"page": {n}, "run": {self.calls}}}')
 
 
 def test_extract_hit_and_miss(tmp_path):
@@ -90,23 +93,56 @@ def test_partial_temp_files_are_not_entries(tmp_path):
 PLAN = OcrPlan({1: OcrPage("no-text", "redo")})
 
 
+def _evidence(tmp_path, name):
+    path = tmp_path / name
+    path.mkdir()
+    return path
+
+
 def test_ocr_runner_hit_and_corrupt_entry(tmp_path):
     pdf, root = _pdf(tmp_path / "a.pdf"), tmp_path / "cache"
     inner = FakeRunner()
     runner = CachedRunner(inner, root, pdf)
-    runner.run(pdf, tmp_path / "o1.pdf", PLAN, ("eng",), tmp_path)
-    runner.run(pdf, tmp_path / "o2.pdf", PLAN, ("eng",), tmp_path)
+    runner.run(pdf, tmp_path / "o1.pdf", PLAN, ("eng",), _evidence(tmp_path, "e1"))
+    runner.run(pdf, tmp_path / "o2.pdf", PLAN, ("eng",), _evidence(tmp_path, "e2"))
     assert inner.calls == 1
     with pikepdf.open(tmp_path / "o2.pdf") as out:
         assert len(out.pages) == 2
-    runner.run(pdf, tmp_path / "o3.pdf", PLAN, ("deu",), tmp_path)   # other languages
+    runner.run(pdf, tmp_path / "o3.pdf", PLAN, ("deu",), _evidence(tmp_path, "e3"))   # other languages
     assert inner.calls == 2
-    for entry in [p for p in (root / "ocr").rglob("*") if p.is_file()]:
+    for entry in [p for p in (root / "ocr").rglob("working.pdf")]:
         entry.write_bytes(b"garbage")
-    runner.run(pdf, tmp_path / "o4.pdf", PLAN, ("eng",), tmp_path)   # corrupt entries are redone
+    runner.run(pdf, tmp_path / "o4.pdf", PLAN, ("eng",), _evidence(tmp_path, "e4"))   # corrupt: redone
     assert inner.calls == 3
     with pikepdf.open(tmp_path / "o4.pdf"):
         pass
+
+
+def test_an_ocr_hit_restores_the_pdf_and_its_word_evidence(tmp_path):
+    pdf, root = _pdf(tmp_path / "a.pdf"), tmp_path / "cache"
+    inner = FakeRunner()
+    runner = CachedRunner(inner, root, pdf)
+    cold, warm = tmp_path / "cold", tmp_path / "warm"
+    cold.mkdir()
+    warm.mkdir()
+    runner.run(pdf, tmp_path / "o1.pdf", PLAN, ("eng",), cold)
+    runner.run(pdf, tmp_path / "o2.pdf", PLAN, ("eng",), warm)
+    assert inner.calls == 1
+    assert (tmp_path / "o1.pdf").read_bytes() == (tmp_path / "o2.pdf").read_bytes()
+    assert (cold / "1.json").read_bytes() == (warm / "1.json").read_bytes()
+    # An entry holding the PDF without its evidence is a miss.
+    for entry in (root / "ocr").rglob("evidence"):
+        shutil.rmtree(entry)
+    again = tmp_path / "again"
+    again.mkdir()
+    runner.run(pdf, tmp_path / "o3.pdf", PLAN, ("eng",), again)
+    assert inner.calls == 2 and (again / "1.json").exists()
+
+
+def test_the_ocr_key_holds_the_grading_policy():
+    names = {p.relative_to(stagecache.PACKAGE_ROOT).as_posix() for p in
+             stagecache.closure(stagecache.OCR_ENTRIES)}
+    assert "reflow/ingest/ocr_trust.py" in names
 
 
 def test_the_ocr_key_changes_with_a_page_s_mode_or_reason(tmp_path):
@@ -114,9 +150,9 @@ def test_the_ocr_key_changes_with_a_page_s_mode_or_reason(tmp_path):
     inner = FakeRunner()
     runner = CachedRunner(inner, root, pdf)
     band = OcrPlan({1: OcrPage("textless-band", "redo", ((0, 10, 612, 200),))})
-    for plan in (PLAN, OcrPlan({1: OcrPage("no-text", "force")}), band,
-                 OcrPlan({1: OcrPage("textless-band", "redo", ((0, 50, 612, 90),))})):
-        runner.run(pdf, tmp_path / "out.pdf", plan, ("eng",), tmp_path)
+    for i, plan in enumerate((PLAN, OcrPlan({1: OcrPage("no-text", "force")}), band,
+                              OcrPlan({1: OcrPage("textless-band", "redo", ((0, 50, 612, 90),))}))):
+        runner.run(pdf, tmp_path / "out.pdf", plan, ("eng",), _evidence(tmp_path, f"e{i}"))
     assert inner.calls == 3   # the bands are not part of the key
 
 

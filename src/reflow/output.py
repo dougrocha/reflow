@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 # Every name a conversion writes at the top of its output directory exists once, here.
 ORIGINAL_PDF = "original.pdf"      # the input, byte for byte: the reader's copy
 WORKING_PDF = "working.pdf"        # qpdf's repaired, decrypted, linearized copy: what the passes read
+OCR_WORDS = "ocr-words.json"       # the working copy's OCR word grades (ingest.ocr_trust.SIDECAR_NAME)
 DOCUMENT_JSON = "document.json"    # the whole model
 REVIEW_JSON = "review.json"        # the review queue (analyze.review)
 ALT_CACHE = "alt-text-cache.json"  # drafted alt text, carried to the next run
@@ -54,8 +55,8 @@ PUBLIC_NAMES = frozenset({
 })
 # Working files a conversion keeps beside the public ones. They are not for the reader.
 INTERNAL_NAMES = frozenset({
-    WORKING_PDF, DOCUMENT_JSON, ALT_CACHE, ASSIST_CACHE, TRACE_JSON, TRACE_DIR, LAYOUT_DIR,
-    PASSAGES_JSONL,
+    WORKING_PDF, OCR_WORDS, DOCUMENT_JSON, ALT_CACHE, ASSIST_CACHE, TRACE_JSON, TRACE_DIR,
+    LAYOUT_DIR, PASSAGES_JSONL,
 })
 # Everything a conversion writes at the top of its output directory.
 OUTPUT_NAMES = PUBLIC_NAMES | INTERNAL_NAMES
