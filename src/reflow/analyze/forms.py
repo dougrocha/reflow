@@ -839,10 +839,11 @@ def plan_forms(page: PageContent, lines: Sequence[Line], flow: Sequence[Line],
     return _Planner(page, lines, flow, tables).plan()
 
 
-def place_flow(nodes: list[Node], items: Sequence[Node]) -> list[Node]:
+def place_flow(nodes: list[Node], items: Sequence[Node], anchored: Sequence[Node] = ()) -> list[Node]:
     """Put fields and groups into the page's nodes, in reading order. Each goes after the last
     node above it in its column (or before the first below it); controls on one row keep their
-    left-to-right order."""
+    left-to-right order. An item that would come right after an `anchored` figure (a signature,
+    placed directly before the line it signs) goes before the figure instead."""
     placed: list[Node] = []
     for item in sorted(items, key=lambda n: (round(n.bbox[1] / 4), n.bbox[0])):
         same_row = [n for n in placed if abs(n.bbox[1] - item.bbox[1]) < 4 and n in nodes]
@@ -857,6 +858,8 @@ def place_flow(nodes: list[Node], items: Sequence[Node]) -> list[Node]:
             above += [nodes.index(n) for n in placed if n.bbox[1] <= item.bbox[1] + 4]
             above.sort()
             at = above[-1] + 1 if above else below[0] if below else len(nodes)
+        if at and any(nodes[at - 1] is f for f in anchored):
+            at -= 1
         nodes.insert(at, item)
         placed.append(item)
     return nodes
