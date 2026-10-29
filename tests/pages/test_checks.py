@@ -777,6 +777,34 @@ def test_max_review_items_counts_the_page_items(tmp_path):
         _doc_check("max_review_items", 1, doc)
 
 
+def test_signature_items_count_the_page_items_that_point_at_a_signature(tmp_path):
+    sig = {"code": "unread-signature", "box": [0, 0, 10, 10]}
+    review = [{"page": 1, "targets": [sig]}, {"page": 1, "targets": [sig]},
+              {"page": 1, "targets": [{"code": "unread-text", "box": [0, 0, 10, 10]}]},
+              {"page": 2, "targets": [sig]}]
+    doc = _converted(tmp_path, review=review)
+    _doc_check("signature_items", 2, doc)
+    with pytest.raises(CheckFailed, match="2 signature review items"):
+        _doc_check("signature_items", 1, doc)
+
+
+def test_figure_order_wants_a_signature_directly_before_the_line_it_signs(tmp_path):
+    def p(text):
+        return {"role": "p", "page": 1, "text": text}
+    sig = {"role": "figure", "page": 1, "attrs": {"kind": "signature"},
+           "children": [p("President")]}   # a figure's children are not the page's order
+    nodes = [p("Signed by:"), sig, p("President"), p("ATTEST:"), sig, p("Footer")]
+    doc = _converted(tmp_path, nodes=[{"role": "section", "children": nodes}])
+    _doc_check("figure_order", ["Signed by:", "<figure kind=signature>", "President", "ATTEST:",
+                                "<figure kind=signature>"], doc)
+    with pytest.raises(CheckFailed, match="'Signed by:' not found"):
+        _doc_check("figure_order", ["ATTEST:", "Signed by:"], doc)
+    for apart in (["President", "<figure kind=signature>", "ATTEST:"],
+                  ["<figure kind=signature>", "ATTEST:"]):
+        with pytest.raises(CheckFailed, match="'<figure kind=signature>' not found"):
+            _doc_check("figure_order", apart, doc)
+
+
 def test_alt_checks_read_the_page_images():
     pg = parse_html('<div class="pg"><figure><img alt="Photo of a river under a bridge">'
                     '</figure><figure><img alt="Figure on page 4"></figure></div>')

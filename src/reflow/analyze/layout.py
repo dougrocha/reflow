@@ -507,6 +507,7 @@ def _page_nodes(ctx: PageContext, doc: _Document, levels: dict) -> list[Node]:
     # _prepare): it is the file's own text.
     drawn = ({id(n) for b, node in zip(blocks, page_nodes) if not any(l.ocr for l in b.lines)
               for n in node.walk()} if any(line.ocr for line in page.lines) else set())
+    owners = {id(line): node for b, node in zip(blocks, page_nodes) for line in b.lines}
     page_nodes = _attach_tables(page_nodes, ctx.tables, plan.cells if plan else None)
     for node in (n for top in page_nodes for n in top.walk()):
         if (node.text or node.role == Role.TABLE) and node.bbox and id(node) not in drawn and any(
@@ -514,9 +515,9 @@ def _page_nodes(ctx: PageContext, doc: _Document, levels: dict) -> list[Node]:
             node.source = Source.OCR
             node.confidence = min(node.confidence, 0.35)
             node.fact("ocr-image-text", Source.OCR, "Text recovered from a text-heavy image")
-    page_nodes = _attach_figures(page_nodes, ctx.figures, page)
+    page_nodes, anchored = _attach_figures(page_nodes, ctx.figures, page, owners)
     if plan and plan.flow:
-        page_nodes = place_flow(page_nodes, plan.flow)
+        page_nodes = place_flow(page_nodes, plan.flow, anchored)
     held = doc.artifacts | ctx.label_turned
     page_nodes = _place_rotated(page_nodes, _rotated_nodes(page, held))
     return nodes + merge_context(group_lists(page_nodes))
@@ -668,15 +669,23 @@ def _leaves_flow(line: Line, page: PageContent, figures: Sequence[FigureCandidat
     return any(line is page.lines[i] for f in figures for i in f.labels or ())
 
 
-def _attach_figures(nodes: list[Node], figures: list[FigureCandidate], page: PageContent) -> list[Node]:
-    """Place each figure in reading order: at its caption if it has one, else before the
-    first block below it in the same column. The caption becomes the figure's child, and so
-    does each of its labels (see figure_boxes), a paragraph marked figure_label, in label order."""
+def _attach_figures(nodes: list[Node], figures: list[FigureCandidate], page: PageContent,
+                    owners: dict[int, Node]) -> tuple[list[Node], list[Node]]:
+    """Place each figure in reading order: a signature directly before the node of its role
+    line (FigureCandidate.anchor, found in `owners`, the node of each line's block by the line's
+    id), any other at its caption if it has one, else before the first block below it in the
+    same column. The caption becomes the figure's child, and so does each of its labels (see
+    figure_boxes), a paragraph marked figure_label, in label order. Also returns the figures
+    placed at their anchor."""
+    anchored: list[Node] = []
     for fig in figures:
         box = fig.bbox
         node = _figure_node(fig, page.number)
-        cap = caption_for(box, nodes, table=False)
-        if cap is not None:
+        owner = owners.get(id(page.lines[fig.anchor])) if fig.anchor is not None else None
+        at = next((i for i, n in enumerate(nodes) if n is owner), None)
+        if at is not None:
+            anchored.append(node)
+        elif (cap := caption_for(box, nodes, table=False)) is not None:
             at = nodes.index(cap)
             node.children.append(nodes.pop(at))
         else:
@@ -688,7 +697,7 @@ def _attach_figures(nodes: list[Node], figures: list[FigureCandidate], page: Pag
             node.fact("ocr-in-picture", Source.OCR,
                       f"{len(labels)} lines read inside the picture are listed under it")
         nodes.insert(at, node)
-    return nodes
+    return nodes, anchored
 
 
 # An unread figure (#84) says only what reflow knows: writing in pen colour is handwriting; on a
@@ -707,6 +716,11 @@ def _figure_node(fig: FigureCandidate, page: int) -> Node:
                     attrs={"needs": "alt", "why": why})
     pen = fig.unread.pen_share is not None and fig.unread.pen_share >= PEN_UNREAD
     kind, alt, code = UNREAD_KINDS[pen]
+    if fig.unread.kind == "signature":
+        # Only a role every word of which OCR read is quoted; a doubtful one is in the flow after it.
+        role = fig.unread.role
+        kind, pen, code = "signature", True, "unread-signature"
+        alt = f"Signature above “{role}”, not transcribed." if role else "Signature, not transcribed."
     node = Node(Role.FIGURE, page=page, bbox=fig.bbox, confidence=CONF_FIGURE_NO_ALT,
                 attrs={"unread": True, "kind": kind, "alt": alt, "handwritten": pen,
                        "ocr_guess": fig.unread.ocr_guess, "why": why})
