@@ -12,8 +12,9 @@ the evidence, so the conversion can report it on its page.
   DOUBT   printed as read, marked doubtful, never navigation
   UNREAD  not printed; its box is a review item
 
-It also measures each word's pixels for a line through it (`struck`), a line under it
-(`underline`) and the brackets at its ends (`bracket_ends`, #86).
+It also measures each word's pixels for a line through it or under it, and the brackets at its
+ends (`track_changes`, #86): a page with struck and underlined words is a tracked-change page,
+on which a struck word below READ_CONF is never printed; only its brackets stay in the layer.
 
 `ingest.ocr.ocr_pages` checks the evidence and keeps it beside the working copy as the sidecar
 `ocr-words.json` (`write_sidecar`), tied to that PDF by its hash and to this policy by
@@ -26,6 +27,7 @@ has Pillow and no numpy, and loads this file by path. The venv imports it as an 
 from __future__ import annotations
 
 import hashlib
+import html
 import importlib.util
 import json
 import os
@@ -42,7 +44,7 @@ from typing import Literal
 from PIL import Image, ImageChops
 
 # Bump when the grading changes what a sidecar means: an older sidecar then reads as stale.
-POLICY_VERSION = 1
+POLICY_VERSION = 2
 SIDECAR_NAME = "ocr-words.json"
 
 # The grading policy (grade_words), set from the grade report over fixtures captured through
@@ -119,7 +121,7 @@ class PageGrade:
     mode: Mode
     image_px: tuple[int, int]        # the OCR image's size, which the boxes are in
     words: tuple[Word, ...]
-    tracked: bool = False            # #86: this page's own struck/underline gate
+    tracked: bool = False            # a tracked-change page (`track_changes`), from its words alone
 
     def to_dict(self) -> dict:
         return {"page": self.page, "mode": self.mode, "image_px": list(self.image_px),
@@ -217,11 +219,13 @@ _LINE_TAG = re.compile(r"<span\b[^>]*\bclass=['\"](?:%s)['\"][^>]*>"
 
 def clean_hocr(hocr: str, words: Sequence[Word], ids: Sequence[str]) -> str:
     """The hOCR without its UNREAD words: each word element whose id is graded UNREAD is removed,
-    whole, so the text layer never holds it. `ids[i]` is the hOCR id of `words[i]` (RawWord.id).
+    whole, so the text layer never holds it, unless the word keeps a `layer_text` (the brackets
+    of a struck word, `track_changes`): then that is its only text. `ids[i]` is the hOCR id of
+    `words[i]` (RawWord.id).
     OCRmyPDF sizes a line's font from the height of its box, so a line that lost a word has the
     top of its box lowered to the top of the words it keeps (an upright line only; the bottom
     and the baseline, measured from it, stay). Every other element is kept as it was."""
-    unread = {i for w, i in zip(words, ids) if w.grade is Grade.UNREAD and i}
+    unread = {i: w.layer_text for w, i in zip(words, ids) if w.grade is Grade.UNREAD and i}
 
     def clean(segment: str) -> str:
         kept: list[int] = []
@@ -231,6 +235,10 @@ def clean_hocr(hocr: str, words: Sequence[Word], ids: Sequence[str]) -> str:
             tag = m.group(0)[:m.group(0).index(">")]
             found = _ID.search(tag)
             if found and found.group(1) in unread:
+                if keep := unread[found.group(1)]:
+                    if box := _BBOX.search(tag):
+                        kept.append(int(box.group(2)))
+                    return f"{tag}>{html.escape(keep, quote=False)}</span>"
                 dropped = True
                 return ""
             if box := _BBOX.search(tag):
@@ -621,6 +629,75 @@ def bracket_ends(ink: Image.Image, box: tuple[int, int, int, int]
             (b - right[1], y0, b - right[0], y1) if right else None)
 
 
+def _under_part(word: Word, run: tuple[int, int]) -> tuple[int, int] | None:
+    """The characters of a word a line runs under part of: what it reaches from one end, cut
+    where the word's letters meet its punctuation (an inserted comma after "court", or "court"
+    inserted before a comma). A word with no punctuation at that end has no such cut: None."""
+    text, (x0, _, x1, _) = word.text, word.box
+    core = _core(text)
+    if not core:
+        return None
+    start = text.index(core)
+    end = start + len(core)
+    if run[1] >= x1 - 1 and run[0] > x0 and end < len(text):
+        return end, len(text)
+    if run[0] <= x0 + 1 and run[1] < x1 and end < len(text):
+        return 0, end
+    if run[0] <= x0 + 1 and run[1] < x1 and start > 0:
+        return 0, start
+    if run[1] >= x1 - 1 and run[0] > x0 and start > 0:
+        return start, len(text)
+    return None
+
+
+def track_changes(words: Sequence[Word], raw: Sequence[RawWord], image: Image.Image
+                  ) -> tuple[list[Word], bool]:
+    """The words with `struck`, `underlined` and `under` measured, and whether the page is a
+    tracked-change page: one struck word with brackets at both ends, or two struck words, and
+    one underline, all on this page (no count is pooled across pages, so an excerpt decides as
+    the whole document does). On a tracked page a struck word below READ_CONF is never
+    printed, whatever its grade: it is UNREAD, and its text layer holds only the brackets
+    measured at its ends ("[]", "[", "]" or nothing). Elsewhere the flags stay and nothing
+    changes."""
+    ink = ink_mask(image)
+    reads = [_height(w.box) for w in words if w.grade is Grade.READ]
+    read = statistics.median(reads) if reads else 0.0
+    rows: dict[int, list[tuple[int, int, int, int]]] = {}
+    for w in words:
+        rows.setdefault(w.line, []).append(w.box)
+    out: list[Word] = []
+    brackets: list[tuple[bool, bool]] = []
+    strikes = [_strike(ink, w.box, rows[w.line], read) for w in words]
+    by_line: dict[int, list[tuple[int, int, int, int]]] = {}
+    for w, strike in zip(words, strikes):
+        if strike is not None:
+            by_line.setdefault(w.line, []).append(strike)
+    for w, r, strike in zip(words, raw, strikes):
+        row = rows[w.line]
+        # A sliver Tesseract cut from a struck passage ("]", "|") is too short to measure; it is
+        # struck when it lies inside the strike of a word of its line.
+        hit = strike is not None or any(
+            a - 2 <= w.box[0] and w.box[2] <= c + 2 and w.box[1] <= b and d <= w.box[3]
+            for a, b, c, d in by_line.get(w.line, ()))
+        run = (underline(ink, w.box, row, r.base, read, len(w.text))
+               if w.grade is not Grade.UNREAD else None)
+        whole = run is not None and run[1] - run[0] >= UNDER_SPAN * (w.box[2] - w.box[0])
+        under = _under_part(w, run) if run is not None and not whole else None
+        ends = bracket_ends(ink, w.box) if hit else (None, None)
+        brackets.append((ends[0] is not None, ends[1] is not None))
+        out.append(replace(w, struck=hit, underlined=whole, under=under))
+    struck_words = [i for i, w in enumerate(out) if w.struck]
+    tracked = (any(all(brackets[i]) for i in struck_words) or len(struck_words) >= 2) and any(
+        w.underlined or w.under for w in out)
+    if tracked:
+        for i in struck_words:
+            if out[i].conf < READ_CONF:
+                left, right = brackets[i]
+                out[i] = replace(out[i], grade=Grade.UNREAD,
+                                 layer_text=("[" if left else "") + ("]" if right else ""))
+    return out, tracked
+
+
 # -- the sidecar --------------------------------------------------------------------------------
 
 def sidecar_path(working: Path) -> Path:
@@ -705,8 +782,8 @@ def grade_page(input_file: Path, output_hocr: Path, mode: Mode, evidence: Path |
     with Image.open(input_file) as image:
         image.load()
         size = image.size
-        words = grade_words(raw, image)
-    grade = PageGrade(page_of(output_hocr), mode, size, tuple(words))
+        words, tracked = track_changes(grade_words(raw, image), raw, image)
+    grade = PageGrade(page_of(output_hocr), mode, size, tuple(words), tracked)
     if evidence is not None:
         _write_json(Path(evidence) / f"{grade.page}.json", grade.to_dict())
     if drop:
