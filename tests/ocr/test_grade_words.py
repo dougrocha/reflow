@@ -112,3 +112,20 @@ def test_stray_confident_letters_of_a_scrawl_are_unread():
                          _raw("fine", 90, line=2)], None)
     assert words[0].grade is Grade.UNREAD           # 3 of 4 unread: "el" is a stray
     assert words[4].grade is Grade.READ             # 1 of 3 unread: "ok" stays
+
+
+def test_large_type_read_on_its_line_keeps_a_tall_doubtful_word():
+    body = [_raw("word", 90, (0, 0, 40, 20)) for _ in range(3)]
+    street = [_raw("CHAMBERLIN", 90, (0, 30, 80, 70), 1), _raw("AVENUE", 51, (90, 30, 150, 70), 1)]
+    stray = [_raw("J", 95, (0, 80, 20, 120), 2), _raw("Sxmth", 70, (30, 80, 90, 120), 2)]
+    words = grade_words([*body, *street, *stray], None)
+    assert words[4].tall == pytest.approx(2.0) and words[4].grade is Grade.DOUBT
+    assert words[6].grade is Grade.UNREAD           # a stray letter is not proof of print
+
+
+def test_brochure_street_name_under_the_map_is_kept():
+    words = _fixture("docaccess-brochure-3")
+    street = next(w for w in words if w.text == "CHAMBERLIN" and w.tall >= SCRIPT_HEIGHT)
+    avenue = [w for w in words if w.line == street.line and w.text == "AVENUE"]
+    assert street.grade is Grade.READ
+    assert avenue and avenue[0].tall >= SCRIPT_HEIGHT and avenue[0].grade is Grade.DOUBT

@@ -51,6 +51,30 @@ def test_clean_hocr_drops_each_unread_word_alone():
     assert "<strong>words</strong>" in out and "line_1_2" in out
 
 
+def test_clean_hocr_lowers_the_top_of_a_line_that_lost_a_tall_word():
+    """OCRmyPDF sizes a line's font from its box: a dropped tall "é" must not leave its height."""
+    hocr = """<div class='ocr_page' title='bbox 0 0 600 400'>
+  <span class='ocr_line' id='line_1_1' title="bbox 10 0 590 40; baseline 0 -8; x_size 30">
+   <span class='ocrx_word' id='word_1_1' title='bbox 10 18 90 40; x_wconf 93'>House</span>
+   <span class='ocrx_word' id='word_1_2' title='bbox 100 0 120 40; x_wconf 12'>é</span>
+   <span class='ocrx_word' id='word_1_3' title='bbox 130 20 210 40; x_wconf 91'>have</span>
+  </span>
+  <span class='ocr_line' id='line_1_2' title="bbox 10 60 590 90; textangle 90; x_size 30">
+   <span class='ocrx_word' id='word_1_4' title='bbox 10 60 90 90; x_wconf 9'>#&amp;x</span>
+   <span class='ocrx_word' id='word_1_5' title='bbox 100 70 190 90; x_wconf 92'>below</span>
+  </span>
+  <span class='ocr_line' id='line_1_3' title="bbox 10 100 590 130; x_size 30">
+   <span class='ocrx_word' id='word_1_6' title='bbox 10 110 90 130; x_wconf 92'>kept</span>
+  </span>
+</div>"""
+    raw = parse_hocr(hocr)
+    out = clean_hocr(hocr, grade_words(raw, None), [w.id for w in raw])
+    assert "bbox 10 18 590 40; baseline 0 -8" in out           # bottom and baseline stay
+    assert "bbox 10 60 590 90; textangle 90" in out            # a turned line is left alone
+    assert "bbox 10 100 590 130" in out                        # a line that lost nothing too
+    assert [w.text for w in parse_hocr(out)] == ["House", "have", "below", "kept"]
+
+
 def test_page_of_reads_ocrmypdfs_page_file_name(tmp_path):
     assert page_of(tmp_path / "000003_ocr_hocr.hocr") == 3
     with pytest.raises(ValueError):
