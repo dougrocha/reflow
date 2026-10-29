@@ -55,6 +55,8 @@ _SCRIPT_RANGES = [
     ("cyrillic", ((0x0400, 0x04FF),)),
     ("thai", ((0x0E00, 0x0E7F),)),
     ("devanagari", ((0x0900, 0x097F),)),
+    ("gujarati", ((0x0A80, 0x0AFF),)),
+    ("khmer", ((0x1780, 0x17FF), (0x19E0, 0x19FF))),
     ("kana", ((0x3040, 0x30FF),)),
     ("han", ((0x3400, 0x4DBF), (0x4E00, 0x9FFF))),
 ]
@@ -64,8 +66,10 @@ RTL_SCRIPTS = frozenset({"arabic", "hebrew", "syriac", "thaana"})
 RTL_LANGS = frozenset({"ar", "ckb", "dv", "fa", "he", "iw", "ps", "sd", "syr", "ug", "ur", "yi"})
 
 # A script that names one language when a document has no usable /Lang (Han is read by
-# script_language: Chinese or Japanese, Traditional or Simplified).
-SCRIPT_LANG = {"hangul": "ko", "arabic": "ar", "hebrew": "he"}
+# script_language: Chinese or Japanese, Traditional or Simplified). Cyrillic, Devanagari and
+# Syriac are left out: each is written by several languages.
+SCRIPT_LANG = {"hangul": "ko", "arabic": "ar", "hebrew": "he", "greek": "el", "thai": "th",
+               "gujarati": "gu", "khmer": "km"}
 
 # The primary language subtags that are written in each of those scripts. A /Lang outside
 # the set contradicts a text that is mostly in the script.
@@ -236,20 +240,101 @@ def detect_latin_language(texts: Iterable[str], *, min_stopwords: int = MIN_STOP
     return top if n >= min_stopwords and n >= MARGIN * second else None
 
 
-def block_language(text: str, doc_lang: str, ltr_lang: str | None) -> str | None:
+# What a short block says about its own language: the language's name in that language.
+# "Si usted habla español" names Spanish, in Spanish, and a Portuguese or German tagline
+# carries too few function words to say so without it.
+SELF_NAMES = {"es": {"español"}, "fr": {"français"}, "de": {"deutsch"}, "pt": {"português"},
+              "it": {"italiano"}}
+_LANG_OF_NAME = {name: lang for lang, names in SELF_NAMES.items() for name in names}
+
+# The least number of letters in one word, and the share of the block's letters in one script,
+# before the script names the block's language: three Greek letters of a formula are no text. A bare Chinese reading (no kana, no variant
+# characters) needs more of them, because a few kanji could as well be Japanese.
+MIN_SCRIPT_LETTERS_IN_BLOCK = 3
+MIN_SCRIPT_SHARE_IN_BLOCK = 0.5
+MIN_BARE_HAN_LETTERS = 8
+# A Latin-script reading needs nearly all of the block's letters to be Latin: a block that
+# carries a second script (two taglines extracted as one) is not read as one language.
+MIN_LATIN_SHARE = 0.9
+# A block on a one-language page takes the page's language unless the function words of other
+# languages in it outnumber the page language's by more than this factor.
+PAGE_LANG_OTHERS = 2
+MIN_PAGE_LANG_WORD = 4
+
+
+def _dominant_script(text: str) -> tuple[str | None, int, int]:
+    """The script holding most of a block's letters (kana counts as Han), its letter count,
+    and the block's total."""
+    counts = count_scripts([text])
+    if "kana" in counts:
+        counts["han"] += counts.pop("kana")
+    if not counts:
+        return None, 0, 0
+    script, n = counts.most_common(1)[0]
+    return script, n, sum(counts.values())
+
+
+def _is_latin_text(text: str) -> bool:
+    script, n, total = _dominant_script(text)
+    return script == "latin" and n >= MIN_LATIN_SHARE * total
+
+
+def _has_word(text: str) -> bool:
+    """Whether the block has a word of four letters or more: not a form number or a code."""
+    return any(len(word) >= MIN_PAGE_LANG_WORD for word in _WORD.findall(text))
+
+
+def _script_block_language(text: str) -> str | None:
+    """The language a block's script names, or None when the script is shared or too thin."""
+    script, n, total = _dominant_script(text)
+    if (script in (None, "latin") or script in RTL_SCRIPTS or n < MIN_SCRIPT_SHARE_IN_BLOCK * total
+            or not any(sum(map(str.isalpha, word)) >= MIN_SCRIPT_LETTERS_IN_BLOCK
+                       for word in text.split())):
+        return None
+    tag = script_language(script, [text])
+    return None if tag == "zh" and n < MIN_BARE_HAN_LETTERS else tag
+
+
+def _latin_block_language(text: str) -> str | None:
+    """The Latin-script language of one block. Short blocks need four function words; a block
+    that names its own language needs one of that language's and none of any other's."""
+    words = _WORD.findall(text.lower())
+    minimum = max(4, MIN_STOPWORDS // 2) if len(words) < 40 else MIN_STOPWORDS
+    tag = detect_latin_language([text], min_stopwords=minimum)
+    if tag:
+        return tag
+    named = {_LANG_OF_NAME[w] for w in words if w in _LANG_OF_NAME}
+    if len(named) != 1:
+        return None
+    (named_lang,) = named
+    hits = {_LANG_OF_WORD[w] for w in words if w in _LANG_OF_WORD}
+    return named_lang if hits == {named_lang} else None
+
+
+def block_language(text: str, doc_lang: str, ltr_lang: str | None,
+                   page_lang: str | None = None) -> str | None:
     """A block's language when it differs from the document's primary language.
 
-    Short blocks need four function words; longer ones use the document threshold.
-    RTL documents keep the pooled language for their LTR blocks, including short headings.
+    A block in a script that names one language (Hangul, Greek, Thai, Han, Gujarati, Khmer)
+    gets that language. A Latin-script block is read by its function words. RTL documents
+    keep the pooled language for their LTR blocks, including short headings. A block that
+    says nothing of its own takes `page_lang`, the language of a page that reads as one
+    language, unless it holds clearly more function words of other languages than of that one.
     """
     if not is_ltr_text(text):
         return None
     primary = doc_lang.split("-", 1)[0].lower()
-    if primary in RTL_LANGS or ltr_lang:
-        tag = ltr_lang
-    else:
-        minimum = max(4, MIN_STOPWORDS // 2) if len(_WORD.findall(text)) < 40 else MIN_STOPWORDS
-        tag = detect_latin_language([text], min_stopwords=minimum)
+    tag = _script_block_language(text)
+    if tag is None:
+        if primary in RTL_LANGS or ltr_lang:
+            tag = ltr_lang
+        elif _is_latin_text(text):
+            tag = _latin_block_language(text)
+            if tag is None and page_lang and _has_word(text):
+                hits = Counter(_LANG_OF_WORD[w] for w in _WORD.findall(text.lower())
+                               if w in _LANG_OF_WORD)
+                others = sum(hits.values()) - hits[page_lang]
+                tag = page_lang if others <= PAGE_LANG_OTHERS * hits[page_lang] else None
     return tag if tag and tag.split("-", 1)[0].lower() != primary else None
 
 
@@ -330,10 +415,44 @@ def ltr_block_language(doc: Document) -> str | None:
     return detect_latin_language(text for text in _text_of(doc) if is_ltr_text(text))
 
 
+def page_languages(doc: Document, doc_lang: str) -> dict[int, str]:
+    """The language of each page that reads as one language other than the document's.
+
+    The page's Latin-script text, pooled, must read as that language, at least two of its
+    blocks must read as it by themselves (a directory's names pool into a language they are
+    not in), and no block of the page may read as another one by itself, in words or in script (an English paragraph on a Spanish page makes it
+    a mixed page, which keeps only its per-block tags). A page of a Spanish notice in an
+    English document then tags its short headings and list items too, which carry too few
+    function words to say so alone.
+    """
+    primary = doc_lang.split("-", 1)[0].lower()
+    by_page: dict[int, list[str]] = {}
+    mixed: set[int] = set()  # pages with a block in a script that names another language
+    for node in doc.root.walk():
+        text = node.text if node.role != Role.ARTIFACT else None
+        if not (text and node.page is not None and is_ltr_text(text)):
+            continue
+        if _is_latin_text(text):
+            by_page.setdefault(node.page, []).append(text)
+        elif _script_block_language(text):
+            mixed.add(node.page)
+    langs: dict[int, str] = {}
+    for page, texts in by_page.items():
+        pooled = detect_latin_language(texts)
+        if not pooled or pooled.split("-", 1)[0].lower() == primary or page in mixed:
+            continue
+        own = Counter(_latin_block_language(text) for text in texts)
+        del own[None]
+        if set(own) == {pooled} and own[pooled] >= MIN_SECOND_LANGUAGE_BLOCKS:
+            langs[page] = pooled
+    return langs
+
+
 def second_block_language(doc: Document, doc_lang: str, ltr_lang: str | None = None) -> str | None:
     """Most common non-primary language detected across document blocks, with repetition."""
     counts = Counter(tag for text in _text_of(doc)
-                     if (tag := block_language(text, doc_lang, ltr_lang)) is not None)
+                     if is_ltr_text(text) and _is_latin_text(text)
+                     and (tag := block_language(text, doc_lang, ltr_lang)) is not None)
     if not counts:
         return None
     tag, count = counts.most_common(1)[0]
