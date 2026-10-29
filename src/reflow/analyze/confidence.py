@@ -46,6 +46,15 @@ CODES: dict[str, CodeSpec] = {
     "table-giant-cell": CodeSpec("Table that is one giant cell", -0.3, "warning"),
     "calendar-grid-mismatch": CodeSpec("Printed month whose dates are not the month's", -0.3,
                                        "warning"),
+    # what the colour key and the dated list say about each day (analyze.calendar.annotate):
+    # one fact per month table or per page, never one per day. The page's two sit on its first
+    # month table, so the review item points at the calendar.
+    "calendar-colour-unmapped": CodeSpec("Coloured days that the colour key does not name", 0.0,
+                                         "warning"),
+    "calendar-list-mismatch": CodeSpec("Dated list that disagrees with the calendar's colours",
+                                       0.0, "warning", "page"),
+    "calendar-list-unparsed": CodeSpec("Dated list lines that could not be read", 0.0,
+                                       "warning", "page"),
     "empty-transcript": CodeSpec("Non-blank page has an empty transcript", 0.0, "error", "page"),
     "ocr-missing": CodeSpec("Image-only page without OCR", 0.0, "error", "page"),
     "ocr-page": CodeSpec("Text recognized by OCR", -0.25, None, "page"),

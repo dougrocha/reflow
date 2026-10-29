@@ -467,6 +467,39 @@ def test_status_follows_heading_and_paragraph_text():
     assert "status" not in r.render(Node(Role.P, page=1, text="Plain"))
 
 
+
+DAY = {"status": [
+    {"label": "Closed / Holiday", "label_boxes": [[410.8, 872.9, 495.8, 884.2]],
+     "swatch": [387.1, 870.0, 405.5, 888.5], "evidence": [33.0, 236.0, 60.0, 249.0]},
+    {"label": "Teacher PD or Work Day/ Student Holiday",
+     "label_boxes": [[586.5, 872.4, 719.6, 883.6], [586.5, 884.4, 670.9, 895.6]],
+     "swatch": [563.5, 870.0, 581.7, 888.5], "evidence": [33.0, 236.0, 60.0, 249.0]}],
+    "notes": [{"text": "Labor Day", "box": [39.9, 1042.9, 146.7, 1053.4]}]}
+
+
+def test_a_calendar_day_prints_its_number_then_each_copied_label_with_its_source():
+    r = render.NodeRenderer({}, {})
+    day = Node(Role.TD, page=1, bbox=(40, 238, 50, 247), text="02", attrs={"day": DAY})
+    table = Node(Role.TABLE, page=1, children=[
+        Node(Role.TR, page=1, text="row 0", children=[Node(Role.TH, page=1, text="M")]),
+        Node(Role.TR, page=1, text="row 1", children=[day])])
+    (cell,) = re.findall(r"<td[^>]*>(.*?)</td>", r.render(table))
+    assert cell == (
+        '02 — <span class="day-status" data-from="key" data-bbox="[[410.8,872.9,495.8,884.2]]">'
+        'Closed / Holiday</span>'
+        ' — <span class="day-status" data-from="key" '
+        'data-bbox="[[586.5,872.4,719.6,883.6],[586.5,884.4,670.9,895.6]]">'
+        'Teacher PD or Work Day/ Student Holiday</span>'
+        ' — <span class="day-note" data-from="list" data-bbox="[[39.9,1042.9,146.7,1053.4]]">'
+        'Labor Day</span>')
+
+
+def test_a_cell_without_annotations_renders_as_before():
+    r = render.NodeRenderer({}, {})
+    table = Node(Role.TABLE, page=1, children=[
+        Node(Role.TR, page=1, text="row 1", children=[Node(Role.TD, page=1, text="03")])])
+    assert re.findall(r"<td[^>]*>(.*?)</td>", r.render(table)) == ["03"]
+
 def test_address_lines_render_with_line_breaks():
     r = render.NodeRenderer({}, {})
     node = Node(Role.P, page=1, text="1 Main St Gilbert, AZ 85295 (480) 827-5780",
