@@ -177,3 +177,15 @@ def test_serial_and_pool_extraction_bind_the_same_words(tmp_path):
                                                             for p in pooled]
     assert all(p.words.status == "graded" for p in serial)
     assert sidecar_path(pdf).exists()
+
+
+def test_same_place_takes_a_short_word_above_its_font_box_and_refuses_a_shift():
+    from reflow.extract.ocrwords import same_place
+    assert same_place((480, 195, 499, 204), (480, 201, 499, 205))     # '4': the font box sits low
+    assert not same_place((480, 165, 499, 174), (480, 201, 499, 205))  # 30 pt off
+    assert not same_place((440, 201, 459, 205), (480, 201, 499, 205))  # beside it
+
+
+def test_a_ligature_matches_its_letters():
+    from reflow.extract.ocrwords import _fold
+    assert _fold("Hﬂvéﬂ fmﬁ") == _fold("Hflvéfl fmfi") == "Hflvéflfmfi"
