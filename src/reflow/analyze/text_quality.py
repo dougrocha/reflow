@@ -1,7 +1,7 @@
 """Conservative checks for OCR text used as navigation or a document title."""
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from typing import Any
 
 from reflow.model import Source
@@ -52,6 +52,7 @@ def lowercase_start_reason(text: str) -> str | None:
 
 
 REMNANT_REASON = "most of its OCR line could not be read"
+STRUCK_REASON = "most of its OCR words are struck through"
 
 
 def doubt_reason(word: str) -> str:
@@ -76,12 +77,19 @@ def ungraded_reason(lines: Iterable[Any]) -> str | None:
     return None
 
 
+def struck_text(words: Sequence[Any]) -> bool:
+    """Whether at least half the words are struck through (GradedWord.struck): a deletion,
+    never a heading or a Contents entry, whatever the page's tracked-change gate says."""
+    return sum(bool(getattr(w, "struck", False)) for w in words) * 2 >= len(words) > 0
+
+
 def ocr_gate(lines: Iterable[Any]) -> str | None:
     """Why OCR text may not be navigation or a title, the first reason over the lines in order
     (anything with `.ocr`, `.text`, `.unicode_errors` and `.grades`), None when every line
     passes. The one rule for "may this OCR text be a heading":
       * OCR text that starts in lowercase fails (`lowercase_start_reason`, on the first line);
-      * a graded line (`grades` a tuple) fails on a word graded doubtful, and on a word left alone
+      * a graded line (`grades` a tuple) fails when at least half its words are struck through
+        (`struck_text`), on a word graded doubtful, and on a word left alone
         on its OCR line when OCR could not read most of that line (`GradedWord.remnant`: the
         confident letters of a scrawl, the word before a struck-out passage), and passes
         otherwise: its words were read confidently, whatever their spelling;
@@ -98,7 +106,8 @@ def ocr_gate(lines: Iterable[Any]) -> str | None:
             reason = ocr_text_reason(line.text, getattr(line, "unicode_errors", 0))
         else:
             word = next((w.text for w in grades if w.grade == "doubt"), None)
-            reason = (doubt_reason(word) if word is not None
+            reason = (STRUCK_REASON if grades and struck_text(grades)
+                      else doubt_reason(word) if word is not None
                       else REMNANT_REASON if any(getattr(w, "remnant", False) for w in grades)
                       else None)
         if reason:
@@ -112,7 +121,8 @@ def node_gate(node: Any) -> str | None:
       1. a `doubt` mark: OCR is unsure of that word;
       2. OCR text that starts in lowercase (`lowercase_start_reason`);
       3. a word left alone on a mostly unreadable OCR line (`attrs["ocr_remnant"]`, which
-         text_evidence.flag_ocr_marks writes);
+         text_evidence.flag_ocr_marks writes), or words at least half struck through
+         (`attrs["ocr_struck"]`, likewise);
       4. else an OCR node whose words were not graded (`attrs["ocr"] == "ungraded"`, which
          flag_ocr_marks writes; or a Source.OCR node it has not seen): `ocr_text_reason`;
       5. else None: born-digital, or OCR with every word graded and none doubtful."""
@@ -126,6 +136,8 @@ def node_gate(node: Any) -> str | None:
         return reason
     if node.attrs.get("ocr_remnant"):
         return REMNANT_REASON
+    if node.attrs.get("ocr_struck"):
+        return STRUCK_REASON
     if ocr == "ungraded" or ocr is None:
         return ocr_text_reason(node.text or "", int(node.attrs.get("unicode_errors", 0) or 0))
     return None

@@ -170,3 +170,13 @@ def test_join_inline_shifts_the_second_part():
     assert spans == [Span(6, 19, "link", "#p2")]
     assert marks == [Mark(0, 5, "strong", "Prior"), Mark(20, 27, "em", "Request")]
     assert all(text[m.start:m.end] == m.text for m in marks)
+
+
+def test_tracked_change_marks_round_trip():
+    text = "a [] court, or the business court"
+    node = Node(Role.P, page=1, text=text, marks=[
+        Mark(3, 3, "del-unread", ""), _mark(text, ", or the business court", "ins"),
+        _mark(text, "business", "doubt")])
+    d = node.to_dict()
+    assert d["marks"][0] == [3, 3, "del-unread", ""]
+    assert Node.from_dict(json.loads(json.dumps(d))).marks == node.marks

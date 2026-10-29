@@ -182,3 +182,21 @@ def test_a_word_left_alone_on_an_unreadable_line_is_never_navigation():
     remnant = line(100, "—JohnSon", size=40)
     remnant.grades = tuple(replace(w, remnant=True) for w in graded("—JohnSon"))
     assert ocr_gate([remnant]) == "most of its OCR line could not be read"
+
+
+def test_a_line_mostly_struck_through_is_no_heading_on_any_page():
+    """Struck text is never navigation, whether or not its page passed the tracked-change gate
+    (the gate only decides whether the words are marked as deleted)."""
+    from dataclasses import replace
+    text = "The division is abolished September"
+    lines = [line(100, text, size=16)]
+    lines[0].grades = tuple(replace(w, struck=i < 3) for i, w in enumerate(graded(text)))
+    assert ocr_gate(lines) == "most of its OCR words are struck through"
+    for i in range(8):
+        body = line(150 + i * 14, "The body text explains the requirements of this document.")
+        body.grades = graded(body.text)
+        lines.append(body)
+    nodes = analyze([PageContent(1, 612, 792, lines, [])])
+    node = next(n for parent in nodes for n in parent.walk()
+                if n.bbox and n.bbox[1] == 100 and n.text)
+    assert node.role == Role.P

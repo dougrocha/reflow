@@ -171,7 +171,7 @@ def _collapse(items: list[ReviewItem]) -> list[ReviewItem]:
             continue
         if (item["severity"] == "warning"
                 and item["warn"] in (LOW_CONFIDENCE, "ocr-image-text", "unicode-errors",
-                                     "ocr-doubtful")):
+                                     "ocr-doubtful", "struck-word-unread")):
             key = (item["page"], item["warn"], tuple(item["reasons"]))
             groups.setdefault(key, []).append(item)
         elif item["severity"] == "error" and item["label"] in UNREAD_LABELS:
