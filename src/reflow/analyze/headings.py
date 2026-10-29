@@ -146,7 +146,8 @@ def _runs_in(block: Block, nxt: Block, blocks: list[Block]) -> bool:
     return -0.5 * lead.size <= text.x0 - lead.x1 <= RUN_IN_GAP * lead.size
 
 
-# An OCR block of this many words, in plain weight, that runs to its column's edge is body text
+# An OCR block of this many words, in plain weight and not in capitals, that runs to its
+# column's edge is body text
 OCR_BODY_WORDS = 8
 
 
@@ -154,7 +155,8 @@ def _is_fragment(block: Block, blocks: list[Block]) -> str | None:
     """Why this block is part of a sentence rather than a heading: it ends in a line-end
     hyphen (its word goes on in the next line), it reads as a sentence (a lower-case modal
     verb and no full stop: "Employers can register to use"), it is a long OCR line that runs
-    to the column's edge (a scan's line read at a larger size, see OCR_BODY_WORDS), or the block
+    to the column's edge (a scan's line read at a larger size, see OCR_BODY_WORDS; a title in
+    capitals, centred on a title page, is not one), or the block
     right under it, in the same column, starts in lowercase or with a bracket (a bold lead-in or
     a split word: "Getting tax forms and publica" / "tions. Go to IRS.gov"). None when it
     stands on its own."""
@@ -164,7 +166,7 @@ def _is_fragment(block: Block, blocks: list[Block]) -> str | None:
     if (any(w in MODALS for w in block.text.split())
             and not block.text.rstrip().endswith((".", "?", "!"))):
         return "a sentence: a modal verb and no full stop, so it goes on below"
-    if (all(l.ocr for l in block.lines) and not block.bold
+    if (all(l.ocr for l in block.lines) and not block.bold and not block.text.isupper()
             and len(block.text.split()) >= OCR_BODY_WORDS
             and line_fills(last, [l for b in blocks for l in b.lines])):
         return "OCR body text: eight or more words that run to the column's edge"
