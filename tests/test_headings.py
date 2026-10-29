@@ -807,6 +807,7 @@ def test_a_heavy_one_line_ocr_block_is_a_heading_from_the_page_image():
 @pytest.mark.parametrize("text,stroke", [
     ("conditions affecting current financial position", 2.1),   # fails ocr_gate: lowercase
     ("Management is unaware of any such conditions.", 2.1),     # a sentence
+    ("By signing the filled-out form, you:", 2.1),               # a lead-in to a list
     ("Request Info", 2.1),                                        # under 12 letters
     ("Conditions Affecting Current Financial Position", 1.4),    # regular weight
 ])
@@ -869,3 +870,12 @@ def test_an_underlined_ocr_line_is_a_heading_candidate_and_an_ungraded_one_is_no
     assert heading(blocks) == (10.0, True)
     bare = Block([replace(head.first, grades=None)])
     assert ink_cue(bare, 10.0) is None and heading([bare, Block(PARAGRAPH)]) is None
+
+
+def test_an_unranked_style_takes_the_level_of_the_ranked_style_closest_in_size():
+    from reflow.analyze.headings import style_level
+    levels = {(18.0, True): 2, (12.0, True): 3}
+    assert style_level(levels, (12.0, True)) == 3
+    assert style_level(levels, (10.0, True)) == 3
+    assert style_level(levels, (17.0, True)) == 2
+    assert style_level({}, (10.0, True)) == 2
