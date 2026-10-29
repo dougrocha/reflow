@@ -27,7 +27,9 @@ import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
 from reflow.extract.forms import Widget
+from reflow.extract.ocrwords import GradedWord, PageWords, bind_words
 from reflow.extract.scan import PageScan
+from reflow.ingest.ocr_trust import read_sidecar
 from reflow.extract.objects import (displayed, displayed_angle, iter_objects, iter_placed, to_top_left,
                                     walk_objects)
 from reflow.leaders import REPLACEMENT, normalize_text
@@ -123,6 +125,10 @@ class Line:
     # The line's style runs, when its characters differ in style (bold/italic as `bold` and
     # `italic` collapse them to one boolean each). Empty when every character has one style.
     runs: tuple[StyleRun, ...] = ()
+    # The graded words of an OCR line (extract.ocrwords, #83): None when it is ungraded (no
+    # current grades for its page, or they did not match its text); a tuple, even empty, when
+    # every word OCR kept on it was graded.
+    grades: tuple[GradedWord, ...] | None = None
 
     def cut(self, start: int, end: int, *, strip: bool = False) -> Line:
         """The part of the line in text[start:end], its runs and `sup` clipped and rebased.
@@ -140,7 +146,8 @@ class Line:
                      for r in self.runs if r.start < end and r.end > start)
         sup = tuple((max(a, start) - start, min(b, end) - start)
                     for a, b in self.sup if a < end and b > start)
-        return replace(self, text=text[start:end], runs=runs, sup=sup)
+        return replace(self, text=text[start:end], runs=runs, sup=sup,
+                       grades=_kept_grades(self.grades, text[start:end]))
 
     def joined(self, other: Line, sep: str = " ") -> Line:
         """This line followed by `other` on one row: the text joined by `sep`, the boxes
@@ -158,15 +165,16 @@ class Line:
             bbox=(min(self.x0, other.x0), min(self.top, other.top),
                   max(self.x1, other.x1), max(self.bottom, other.bottom)),
             unicode_errors=self.unicode_errors + other.unicode_errors, ocr=self.ocr or other.ocr,
-            sup=(*self.sup, *((a + at, b + at) for a, b in other.sup)), runs=tuple(runs))
+            sup=(*self.sup, *((a + at, b + at) for a, b in other.sup)), runs=tuple(runs),
+            grades=_joined_grades(self, other))
 
     def retext(self, new: str) -> Line:
         """The line with other text. Its runs and `sup` are kept only when the new text is as
         long as the old; otherwise they are dropped, and `bold` and `italic` stay as they
         were (a cosmetic loss, never a wrong mark)."""
         if len(new) == len(self.text):
-            return replace(self, text=new)
-        return replace(self, text=new, runs=(), sup=())
+            return replace(self, text=new, grades=_kept_grades(self.grades, new))
+        return replace(self, text=new, runs=(), sup=(), grades=_kept_grades(self.grades, new))
 
     def edge_style(self, edge: Literal["head", "tail"]) -> tuple[bool, bool]:
         """(bold, italic) of the first or last non-space character; (bold, italic) of the whole
@@ -190,6 +198,23 @@ class Line:
     def bottom(self) -> float: return self.bbox[3]
     @property
     def height(self) -> float: return self.bbox[3] - self.bbox[1]
+
+
+def _kept_grades(grades: tuple[GradedWord, ...] | None, text: str
+                 ) -> tuple[GradedWord, ...] | None:
+    """The graded words that a cut or rewritten line still prints (a word follows its text,
+    since the box of a cut line is not narrowed)."""
+    if grades is None:
+        return None
+    return tuple(w for w in grades if not w.layer_text or w.layer_text in text)
+
+
+def _joined_grades(a: Line, b: Line) -> tuple[GradedWord, ...] | None:
+    """The grades of two lines set on one row: ungraded when an OCR part is ungraded."""
+    parts = [line.grades for line in (a, b) if line.ocr]
+    if any(g is None for g in parts) or not parts:
+        return None
+    return tuple(w for g in parts for w in g)
 
 
 @dataclass
@@ -1421,6 +1446,9 @@ class PageContent:
     # pictures, pen ink and rules. Nothing is rendered for a page with little image.
     scan: PageScan = field(default_factory=PageScan)
     fills: list[Fill] = field(default_factory=list)  # coloured fills in paint order (Fill)
+    # The page's OCR word grades bound to its text layer (extract.ocrwords); None when reflow did
+    # not OCR the page, or its grades are not current.
+    words: PageWords | None = None
     # What pdfplumber read from a page the table finder parsed anyway (pagecontent.PageContent):
     # engine._extract hands it to the conversion's PageReader and clears it.
     plumber: object | None = field(default=None, repr=False, compare=False)
@@ -1466,6 +1494,7 @@ def extract_pages(path: Path, first: int = 1, last: int | None = None) -> Iterat
     whichever run it is extracted in."""
     from reflow.extract.scan import scan_page
 
+    grades = read_sidecar(path).pages   # the OCR word grades, read once per call
     doc = pdfium.PdfDocument(path)
     glyphs = _GlyphNames(path)
     try:
@@ -1476,10 +1505,12 @@ def extract_pages(path: Path, first: int = 1, last: int | None = None) -> Iterat
                 width, height = page.get_size()
                 images, icons = page_images_and_icons(page)
                 lines = page_lines(page, i + 1, glyphs)
+                words = bind_words(grades[i + 1], page, lines) if i + 1 in grades else None
                 drawings, fills = page_drawings_and_fills(page)
                 rulings = [d.bbox for d in drawings if d.only_rules]
                 yield PageContent(i + 1, width, height, lines, images, drawings, icons,
-                                  scan=scan_page(page, lines, None, images, rulings), fills=fills)
+                                  scan=scan_page(page, lines, words, images, rulings), fills=fills,
+                                  words=words)
             finally:
                 page.close()
     finally:
