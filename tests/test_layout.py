@@ -1815,7 +1815,7 @@ def test_a_ledger_strip_that_turns_unread_needs_no_alt_and_keeps_its_caption():
     strip = (72.0, 150.0, 540.0, 400.0)
     caption = _scan_line((72, 410, 400, 422), "Figure 1. The permit ledger for 1988")
     nodes = analyze([_unread_page([LETTER[0], caption],
-                                  [InkRegion((100.0, 200.0, 400.0, 350.0), "pen")],
+                                  [InkRegion((80.0, 160.0, 530.0, 390.0), "pen")],
                                   (ScannedObject(strip, "plain", (), 0.3),))])
     [figure] = [n for n in nodes if n.role == Role.FIGURE]
     assert figure.bbox == strip and figure.attrs["unread"] is True
