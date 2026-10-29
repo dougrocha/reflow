@@ -8,6 +8,8 @@
   .reflow-transcript .note { @apply text-[0.92rem] text-muted-foreground; }
   /* A calendar day's key label or list note, copied from elsewhere on the page (render.annotations). */
   .reflow-transcript :is(.day-status, .day-note) { @apply text-[0.9em] text-muted-foreground; }
+  /* A word OCR may have misread: a dotted underline, so it is not colour alone. */
+  .reflow-transcript .ocr-doubt { @apply cursor-help underline decoration-dotted decoration-2 underline-offset-4; }
   .reflow-transcript .table-wrap { @apply my-5 overflow-x-auto; }
   .reflow-transcript table { @apply text-[0.92rem]; }
   .reflow-transcript caption { @apply pb-1.5 text-start text-muted-foreground; }

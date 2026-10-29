@@ -59,6 +59,7 @@ export function PagePanel({
   nodes,
   trace,
   selected,
+  suggestions,
   onSelect,
   hidden,
   onToggleRole,
@@ -75,6 +76,8 @@ export function PagePanel({
   nodes: InspectNode[];
   trace: InspectTrace | null;
   selected: string | null;
+  /** The selected issue's OCR suggestions: each line's box is drawn over the page. */
+  suggestions: { text: string; bbox: number[] | null }[];
   onSelect: (id: string) => void;
   hidden: Set<string>;
   onToggleRole: (role: string) => void;
@@ -250,6 +253,7 @@ export function PagePanel({
           <PageImage key={image.src} image={image} sizes={`${Math.round(surfaceWidth)}px`} alt={`Page ${pageText} of ${title}`} />
           {trace && showLines ? <LinesLayer trace={trace} width={width} height={height} /> : null}
           <BoxLayer nodes={shown} width={width} height={height} selected={selected} onSelect={onSelect} />
+          <SuggestionLayer suggestions={suggestions} width={width} height={height} />
         </div>
       </div>
 
@@ -304,6 +308,31 @@ const LinesLayer = memo(function LinesLayer({ trace, width, height }: { trace: I
     </>
   );
 });
+
+// The lines that hold the selected issue's OCR suggestions, drawn over the boxes. Not a control:
+// the issue's own box selects it.
+function SuggestionLayer({ suggestions, width, height }: { suggestions: { text: string; bbox: number[] | null }[]; width: number; height: number }) {
+  return (
+    <>
+      {suggestions.map((s, i) => {
+        if (!s.bbox) return null;
+        const [x0, top, x1, bottom] = s.bbox;
+        return (
+          <div key={`suggestion-${i}`} data-suggestion={s.text} aria-hidden="true"
+               className="pointer-events-none absolute z-[3] border-2 border-dashed"
+               style={{
+                 // Drawn on the white page image in both themes, like the boxes: 6.5:1 on white.
+                 borderColor: "#b91c1c",
+                 left: `${(x0 / width) * 100}%`,
+                 top: `${(top / height) * 100}%`,
+                 width: `${((x1 - x0) / width) * 100}%`,
+                 height: `${((bottom - top) / height) * 100}%`,
+               }} />
+        );
+      })}
+    </>
+  );
+}
 
 // The boxes. Memoized: a zoom step or a keypress does not re-render them, only a change of
 // nodes, layers or selection does.

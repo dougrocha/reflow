@@ -1,9 +1,11 @@
 {
   "doc": "docaccess-budget",
   "page": 5,
-  "description": "Budget page 5 (scanned affidavit): no whole-page figure; the notary stamp may be one.",
+  "description": "Budget page 5 (scanned affidavit): no whole-page figure; the notary stamp may be one. OCR reads the ZIP code as 8011O: the text keeps OCR's reading, and the review queue carries the document's suggestion, 80110 (#99).",
   "assertions": [
     {"xfail_without_ocr": "Without an OCR runner, the page is not rasterized by OCR, so the page scan sees another page.", "max_figure_share": 0.6},
-    {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "contains": ["AFFIDAVIT OF PUBLICATION"]}
+    {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "contains": ["AFFIDAVIT OF PUBLICATION"]},
+    {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "contains": ["8011O"]},
+    {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "review_has": ["ocr-suggestion"]}
   ]
 }
