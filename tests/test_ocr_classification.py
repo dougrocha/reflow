@@ -10,7 +10,9 @@ from reflow.model import Role, Source
 
 
 def line(top, text, *, size=10, ocr=True, unicode_errors=0):
-    return Line(1, (72, top, 500, top + 10), text, size, False, False, "Helvetica",
+    # An OCR box is as tall as its glyphs: a box of the body's height holds body text, whatever
+    # size OCR gave it (see rhythm.snap_ocr_sizes).
+    return Line(1, (72, top, 500, top + size), text, size, False, False, "Helvetica",
                 ocr=ocr, unicode_errors=unicode_errors)
 
 

@@ -66,6 +66,7 @@ from reflow.analyze.lists import (
 )
 from reflow.analyze.marks import marks_for
 from reflow.analyze.outline import relevel_numbered
+from reflow.analyze.rhythm import snap_ocr_sizes
 from reflow.extract import SOFT_HYPHEN, Line, PageContent
 from reflow.extract.tables import (
     TableData,
@@ -274,6 +275,7 @@ def _prepare(pages: list[PageContent], executor: Executor | None = None,
         for line in page.lines:
             line.text = line.text.translate(PUA_BULLETS)
             line.ocr = line.ocr or scanned
+        snap_ocr_sizes(page.lines)  # before body_size, so it and the heading styles see one size
     body = body_size(pages)
     reasons = artifact_reasons(pages, body)
     doc = _Document(body, reasons, set(reasons), find_legend(pages))
