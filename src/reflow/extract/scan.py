@@ -95,6 +95,12 @@ RULE_ASPECT = 12.0
 RULE_SPAN = 0.5   # a pixel row crossing half an image object is a printed rule, not content
 # Pen ink is at least this wide and high (pt): a cluster any thinner is a rule or nothing.
 PEN_MIN = (24, 16)
+# A cluster with STRAIGHT_SHARE of its ink in horizontal or vertical runs of RULE_RUN pixels is
+# linework, not pen: the grid of a scanned table (naca p2, 0.81 and 0.95), the ticks of a drawn
+# timeline (Carmel p10, 0.92 and 1.0). Handwriting reaches 0.53 (legislation p1's "HB 40",
+# written on its printed line).
+RULE_RUN = 12
+STRAIGHT_SHARE = 0.6
 # Pen ink is often coloured: pen_share (shared with the OCR word grades, ingest.ocr_trust)
 # measures the chromatic share of a box's dark pixels.
 
@@ -231,6 +237,7 @@ def scan_image(image: Image.Image, lines: Sequence[Line], words: PageWords | Non
     pens = [InkRegion(box, "pen", pen_share(rgb, box)) for box in clusters
             if box not in rules and box not in printed
             and box[2] - box[0] >= PEN_MIN[0] and box[3] - box[1] >= PEN_MIN[1]
+            and _straight(loose, box) < STRAIGHT_SHARE
             and not any(geometry.share(box, p.bbox) >= REGION_INSIDE for p in pictures)]
     return PageScan("scanned", objects,
                     tuple(pictures + [InkRegion(box, "rule") for box in rules] + pens))
@@ -275,9 +282,14 @@ def _clip(box: BBox, to: BBox) -> BBox:
     return (max(box[0], to[0]), max(box[1], to[1]), min(box[2], to[2]), min(box[3], to[3]))
 
 
+LEADERS = frozenset("_-.…")
+
+
 def _reliable(text: str) -> bool:
-    """Text that is mostly letters and digits explains its ink; OCR noise does not."""
-    return sum(c.isalnum() for c in text) >= 0.5 * sum(not c.isspace() for c in text)
+    """Text that is mostly letters and digits explains its ink; OCR noise does not. A leader
+    ("Length ______", a fill-in line) is print, and counts for neither."""
+    chars = [c for c in text if not c.isspace() and c not in LEADERS]
+    return sum(c.isalnum() for c in chars) >= 0.5 * len(chars)
 
 
 def _mask(size: tuple[int, int], lines: Sequence[Line], rulings: Sequence[BBox],
@@ -616,6 +628,30 @@ def _is_rule(ink: Image.Image, box: BBox) -> bool:
     ordered = sorted(rows, reverse=True)
     total = sum(ordered)
     return bool(total) and sum(ordered[:RULE_ROWS]) >= RULE_ROW_SHARE * total
+
+
+def _straight(ink: Image.Image, box: BBox) -> float:
+    """The share of the box's ink in horizontal or vertical runs of at least RULE_RUN pixels."""
+    crop = ink.crop(_pixels(box, ink.size))
+    total = crop.histogram()[255]
+    if not total:
+        return 0.0
+    runs = ImageChops.lighter(_runs(crop, 1, 0), _runs(crop, 0, 1))
+    return runs.histogram()[255] / total
+
+
+def _runs(ink: Image.Image, dx: int, dy: int) -> Image.Image:
+    """The ink in runs of at least RULE_RUN pixels along (dx, dy): an erosion by the run, then a
+    dilation back. The margin keeps ImageChops.offset from wrapping ink round the edges."""
+    pad = Image.new("L", (ink.width + 2 * RULE_RUN, ink.height + 2 * RULE_RUN), 0)
+    pad.paste(ink, (RULE_RUN, RULE_RUN))
+    eroded = pad
+    for k in range(1, RULE_RUN):
+        eroded = ImageChops.darker(eroded, ImageChops.offset(pad, -k * dx, -k * dy))
+    runs = eroded
+    for k in range(1, RULE_RUN):
+        runs = ImageChops.lighter(runs, ImageChops.offset(eroded, k * dx, k * dy))
+    return runs.crop((RULE_RUN, RULE_RUN, RULE_RUN + ink.width, RULE_RUN + ink.height))
 
 
 def _merge_same(boxes: list[BBox]) -> list[BBox]:
