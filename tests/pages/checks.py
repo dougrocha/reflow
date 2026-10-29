@@ -715,7 +715,12 @@ def _month(spec, pg, pdf_text):
     row is 7 th; its body cells, read row by row, give non-empty digit texts whose integer
     values are 1 to N for `year` and `month`, each in its weekday's column (Sunday first). The
     weekdays come from Python's calendar, never from reflow. A cell's text is its own
-    (`own_text`): the words it copies from the key or a list are not the printed date."""
+    (`own_text`): the words it copies from the key or a list are not the printed date.
+
+    Optional, by date: `status` and `notes` are the exact texts of the cell's day-status and
+    day-note spans, in order ({"2": ["Closed / Holiday"]}); `plain` lists dates whose cells
+    copy no words at all. Each copied span must say where it is from (data-from) and where it
+    is printed (data-bbox)."""
     import calendar
     import datetime
 
@@ -729,6 +734,7 @@ def _month(spec, pg, pdf_text):
     if not rows or [c.tag for c in _cells_of(rows[0])] != ["th"] * 7:
         _fail(f"{caption}: the first row is not 7 th")
     expected = 1
+    by_date: dict[int, Node] = {}
     for r, tr in enumerate(rows[1:], start=1):
         cells = _cells_of(tr)
         if len(cells) != 7:
@@ -746,10 +752,24 @@ def _month(spec, pg, pdf_text):
             column = (datetime.date(year, month, expected).weekday() + 1) % 7
             if c != column:
                 _fail(f"{caption}: date {expected} is in column {c + 1}, expected {column + 1}")
+            by_date[expected] = cell
             expected += 1
     last = calendar.monthrange(year, month)[1]
     if expected != last + 1:
         _fail(f"{caption}: the dates stop at {expected - 1}, expected {last}")
+    for day, cell in by_date.items():
+        for span in (n for n in cell.walk() if any(n.has_class(c) for c in COPIED)):
+            if not span.attrs.get("data-from") or not span.attrs.get("data-bbox", "").startswith("[["):
+                _fail(f"{caption}: date {day} copies {text_of(span)!r} without its source")
+    for key, kind in (("status", "day-status"), ("notes", "day-note")):
+        for day, want in spec.get(key, {}).items():
+            got = [text_of(n) for n in by_date[int(day)].walk() if n.has_class(kind)]
+            if got != [norm(w) for w in want]:
+                _fail(f"{caption}: date {day} has {key} {got}, expected {want}")
+    for day in spec.get("plain", []):
+        copied = [text_of(n) for n in by_date[day].walk() if any(n.has_class(c) for c in COPIED)]
+        if copied:
+            _fail(f"{caption}: date {day} should copy no words, it has {copied}")
 
 
 def _walk_json(node: dict) -> Iterator[dict]:

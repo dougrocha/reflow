@@ -605,6 +605,48 @@ def test_calendar_month_wants_a_header_row_of_seven_th():
         _calendar(html)
 
 
+
+KEY_SPAN = ' — <span class="day-status" data-from="key" data-bbox="[[1,2,3,4]]">{}</span>'
+NOTE_SPAN = ' — <span class="day-note" data-from="list" data-bbox="[[5,6,7,8]]">{}</span>'
+
+
+def _annotated(day, spans):
+    """July 2024 with `spans` after the number of `day`."""
+    return _month_html().replace(f"<td>{day:02d}</td>", f"<td>{day:02d}{spans}</td>", 1)
+
+
+def _day_spec(**more):
+    return {"caption": "JULY 2024", "year": 2024, "month": 7, **more}
+
+
+def test_calendar_month_reads_a_days_own_number_beside_its_copied_words():
+    html = _annotated(2, KEY_SPAN.format("Closed / Holiday") + NOTE_SPAN.format("Staff Holiday"))
+    CHECKS["calendar_month"](_day_spec(status={"2": ["Closed / Holiday"]},
+                                       notes={"2": ["Staff Holiday"]}, plain=[1, 3]),
+                             parse_html(html), lambda: "")
+
+
+def test_calendar_month_fails_a_wrong_or_missing_status_or_note():
+    html = _annotated(2, KEY_SPAN.format("Closed / Holiday"))
+    for spec, message in [(_day_spec(status={"2": ["Student Holiday"]}), "date 2 has status"),
+                          (_day_spec(notes={"2": ["Staff Holiday"]}), "date 2 has notes"),
+                          (_day_spec(status={"3": ["Closed / Holiday"]}), "date 3 has status"),
+                          (_day_spec(plain=[2]), "date 2 should copy no words")]:
+        with pytest.raises(CheckFailed, match=message):
+            CHECKS["calendar_month"](spec, parse_html(html), lambda: "")
+
+
+def test_calendar_month_fails_copied_words_without_their_source():
+    html = _annotated(2, ' — <span class="day-status">Closed / Holiday</span>')
+    with pytest.raises(CheckFailed, match="without its source"):
+        CHECKS["calendar_month"](_day_spec(), parse_html(html), lambda: "")
+
+
+def test_calendar_month_fails_a_label_written_into_the_cell_text():
+    html = _month_html().replace("<td>02</td>", "<td>02 Closed / Holiday</td>", 1)
+    with pytest.raises(CheckFailed, match="not a date"):
+        CHECKS["calendar_month"](_day_spec(), parse_html(html), lambda: "")
+
 def _ledger_doc(tmp_path, page_map=None):
     import json
 
