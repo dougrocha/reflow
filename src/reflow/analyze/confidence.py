@@ -60,6 +60,12 @@ CODES: dict[str, CodeSpec] = {
     "ocr-page": CodeSpec("Text recognized by OCR", -0.25, None, "page"),
     "ocr-image-text": CodeSpec("Text recovered from an image", 0.0, "warning"),
     "ocr-doc": CodeSpec("Document has image-only pages", 0.0, "error", "doc"),
+    # the OCR plan (#82): a page image band with ink and no text that was not read
+    "ocr-band-missing": CodeSpec("Part of the page image holds text that was not read", 0.0,
+                                 "warning", "page"),
+    # ... and text the file's own OCR layer read where the new reading has no word
+    "ocr-reading-lost": CodeSpec("The earlier OCR layer read text here that the new OCR did not",
+                                 0.0, "warning", "page"),
     # the page scan (#81)
     "scan-noisy": CodeSpec("Page image is too grainy to find pictures; check for missing figures",
                            0.0, "warning", "page"),
