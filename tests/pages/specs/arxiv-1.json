@@ -9,7 +9,6 @@
     {"same_block": [["Aidan N. Gomez∗ † University of Toronto", "aidan@cs.toronto.edu"]]},
     {"xfail": "Each author name is emitted as an h2 heading, so the names read as section titles instead of the author block.",
      "not_heading": ["Ashish Vaswani∗", "Noam Shazeer∗", "Llion Jones∗", "Łukasz Kaiser∗"]},
-    {"xfail": "The reproduction notice at the top of the page is a running line of body text, not a heading, but the converter emits it as an h2.",
-     "not_heading": ["Provided proper attribution is provided, Google hereby grants permission to reproduce the tables and figures in this paper solely for use in journalistic or scholarly works."]}
+    {"not_heading": ["Provided proper attribution is provided, Google hereby grants permission to reproduce the tables and figures in this paper solely for use in journalistic or scholarly works."]}
   ]
 }

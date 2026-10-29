@@ -102,6 +102,8 @@ DOCUMENTS = {
     "az-privacy-release-spanish": "samples/azblue/site/privacy-release-spanish.pdf",
     "az-deceased-member-affidavit": "samples/azblue/site/deceased-member-affidavit.pdf",
     "az-medical-claim-es": "samples/azblue/site/medical-claim-es.pdf",
+    "az-group-contract-form": "samples/azblue/site/group-contract-form.pdf",
+    "az-dental-claim-form": "samples/azblue/site/dental-claim-form.pdf",
     "census-p60-273": "samples/corpus/census-p60-273.pdf",
     "cdc-firstline-slides-es": "samples/corpus/cdc-firstline-slides-es.pdf",
     "irs-w4-2026": "samples/corpus/irs-w4-2026.pdf",

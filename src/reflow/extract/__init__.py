@@ -42,6 +42,10 @@ SEGMENT_GAP = 1.5
 TRACK_WINDOW = 4
 # A gap, in font sizes, between two runs on one line that is a word space (see _run_break_is_space).
 RUN_SPACE = 0.15
+# On a line whose runs break inside words SPLIT_RUNS times or more, the gap that is a word space
+# (see _settle_gap_spaces).
+SPLIT_RUNS = 2
+SPLIT_RUN_SPACE = 0.25
 # A gap, in font sizes, between two right-to-left letters of one run that is a word space (see
 # _logical_rtl_runs). Letters of a word are at most 0.02 apart; word gaps start at 0.14.
 RTL_WORD_GAP = 0.1
@@ -238,6 +242,10 @@ class _Char:
     angle: float = 0.0  # the baseline's direction in [0, 2π), counter-clockwise from the x axis
     ink: float = 1.0  # the glyphs' darkness on white (see _ink)
     invisible: bool = False  # render mode 3, usually an OCR text layer
+    # pdfium put this letter at the same origin as the letter before it in its run: it spread
+    # the run's width evenly over its letters, so the box is a share, not where the glyph is.
+    spread: bool = False
+    gap_space: bool = False  # space_before inferred from the gap between runs (_run_break_is_space)
 
 
 def program_style(data: bytes) -> tuple[int | None, bool]:
@@ -491,6 +499,12 @@ def _logical_rtl_runs(chars: list[_Char | None]) -> None:
         i = j
 
 
+def _even_share(prev: BBox, box: BBox) -> bool:
+    """Whether `box` starts where `prev` ends and is as wide: what pdfium gives the letters of
+    a run whose glyphs it could not place one by one (see _Char.spread)."""
+    return abs(box[0] - prev[2]) < 0.01 and abs((box[2] - box[0]) - (prev[2] - prev[0])) < 0.01
+
+
 def _centre_inside(box: BBox, outer: BBox) -> bool:
     cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
     return outer[0] < cx < outer[2] and outer[1] < cy < outer[3]
@@ -654,9 +668,17 @@ def _chars(page: pdfium.PdfPage, glyphs: _GlyphNames | None = None,
     has_map_error = pdfium_c.FPDFText_HasUnicodeMapError
     is_hyphen = pdfium_c.FPDFText_IsHyphen
     get_box = pdfium_c.FPDFText_GetLooseCharBox
+    get_origin = pdfium_c.FPDFText_GetCharOrigin
     addressof = ctypes.addressof
+    ox, oy, px, py = (ctypes.c_double() for _ in range(4))
 
     upright = rotation % 360 == 0  # displayed() returns the box as it is
+
+    def _same_origin(a: int, b: int) -> bool:
+        if not (get_origin(textpage, a, ctypes.byref(px), ctypes.byref(py))
+                and get_origin(textpage, b, ctypes.byref(ox), ctypes.byref(oy))):
+            return False
+        return abs(ox.value - px.value) < 0.01 and abs(oy.value - py.value) < 0.01
 
     def box_of(i: int) -> BBox:
         if not get_box(textpage, i, rect):
@@ -676,6 +698,7 @@ def _chars(page: pdfium.PdfPage, glyphs: _GlyphNames | None = None,
         count = page_textpage.count_chars()
         pair_low = False  # the previous char was a high surrogate joined with this one
         prev_ch, prev_box = "", None  # the last character written, and its box
+        prev_i, prev_run = -1, None  # the pdfium index and run of that character
         lig_box = None  # the box of the ligature glyph the last character was drawn in
         for i in range(count):
             if pair_low:
@@ -729,17 +752,20 @@ def _chars(page: pdfium.PdfPage, glyphs: _GlyphNames | None = None,
                     runs[run] = info
             if letters is None and (box_glyph := _symbol_box(info.font, ch)):
                 ch = box_glyph
+            spread = (run is not None and run == prev_run and prev_box is not None
+                      and ch.isalpha() and prev_ch.isalpha()
+                      and _even_share(prev_box, box) and _same_origin(prev_i, i))
             for piece in (letters if letters is not None else ch):
                 yield _Char(
                     ch=piece, x0=box[0], top=box[1], x1=box[2], bottom=box[3],
                     size=info.size, bold=info.bold, italic=info.italic, font=info.font,
                     space_before=space, unicode_error=unicode_error and letters is None,
                     rotated=info.rotated, run=run, angle=info.angle, ink=info.ink,
-                    invisible=info.invisible,
+                    invisible=info.invisible, spread=spread,
                 )
                 space = False
                 prev_ch = piece
-            prev_box = box
+            prev_box, prev_i, prev_run = box, i, run
             lig_box = box if letters is not None or continues else None
     finally:
         page_textpage.close()
@@ -819,6 +845,30 @@ def _run_break_is_space(prev: _Char, c: _Char) -> bool:
     if any(unicodedata.category(ch)[0] not in "LMN" for ch in (prev.ch[-1], c.ch[0])):
         return False
     return c.x0 - prev.x1 > RUN_SPACE * size
+
+
+def _settle_gap_spaces(line: list[_Char]) -> None:
+    """Withdraw the word spaces _run_break_is_space inferred (_Char.gap_space) on a line set glyph
+    by glyph, where pdfium, which places the glyphs by their advances, saw none:
+    some run's boxes are even shares of its width (_Char.spread), or runs break inside words at
+    least SPLIT_RUNS times (one letter touching the next, from another text object). The gaps
+    between runs there carry the letter spacing and the error of the boxes, so only a gap of
+    SPLIT_RUN_SPACE font sizes is a space ("POL ICY HOL DER" and "Infor mation" are one word)."""
+    def gap(a: _Char, b: _Char) -> float:
+        return (b.x0 - a.x1) / max(a.size, b.size, 1.0)
+
+    pairs = list(zip(line, line[1:]))
+    if not any(b.gap_space for _, b in pairs):
+        return
+    spread = any(c.spread for c in line)
+    splits = sum(1 for a, b in pairs
+                 if a.run != b.run and not b.space_before and a.ch[-1:].isalnum()
+                 and b.ch[:1].isalnum() and gap(a, b) <= RUN_SPACE)
+    if not spread and splits < SPLIT_RUNS:
+        return
+    for a, b in pairs:
+        if b.gap_space and gap(a, b) <= SPLIT_RUN_SPACE:
+            b.space_before = b.gap_space = False
 
 
 def _ocr_cell_break(cur: list[_Char], c: _Char) -> bool:
@@ -1104,6 +1154,7 @@ def page_lines(page: pdfium.PdfPage, number: int, glyphs: _GlyphNames | None = N
     def flush() -> None:
         nonlocal cur
         if cur:
+            _settle_gap_spaces(cur)
             line = _make_line(number, cur)
             if wide:
                 line.ligature_words = _dropped_ligature_words(cur, wide)
@@ -1135,7 +1186,7 @@ def page_lines(page: pdfium.PdfPage, number: int, glyphs: _GlyphNames | None = N
         if cur and _ends_marker(cur[-1], c):
             c.space_before = True
         if cur and not c.space_before and _run_break_is_space(cur[-1], c):
-            c.space_before = True  # a word space between two runs of differing style
+            c.space_before = c.gap_space = True  # a word space between two runs of differing style
         broke = False
         if cur:
             top, bottom = min(top, c.top), max(bottom, c.bottom)

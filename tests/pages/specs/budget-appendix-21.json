@@ -13,7 +13,6 @@
     {"heading": {"text": "JOINT ITEMS", "levels": [3, 3]}},
     {"heading": {"text": "CAPITOL POLICE", "levels": [3, 3]}},
     {"tables": 1},
-    {"xfail": "the subsection (c) paragraph of Sec. 110 is a body paragraph on the image, but the converter emits it as an h5 heading",
-     "not_heading": ["(c) As used in this section, the term \"Member of the House of Representatives\" means a Representative in, or a Delegate or Resident Commissioner to, the Congress."]}
+    {"not_heading": ["(c) As used in this section, the term \"Member of the House of Representatives\" means a Representative in, or a Delegate or Resident Commissioner to, the Congress."]}
   ]
 }
