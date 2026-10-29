@@ -64,7 +64,7 @@ from reflow.analyze.lists import (
     promote_legal_labels,
 )
 from reflow.analyze.marks import marks_for
-from reflow.analyze.text_quality import doubtful_word, ungraded_reason
+from reflow.analyze.text_quality import ocr_gate, ungraded_reason
 from reflow.analyze.outline import relevel_numbered
 from reflow.analyze.rhythm import Rhythm, snap_ocr_sizes
 from reflow.extract import SOFT_HYPHEN, Line, PageContent
@@ -532,12 +532,13 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
         why.append(f"reading order: {SPLIT_NAMES[columns]}")
     source = Source.OCR if any(line.ocr for line in block.lines) else Source.HEURISTIC
     # OCR text the lexical gate refuses is a low-confidence paragraph; a word graded doubtful
-    # keeps the block's role but makes it no heading (headings.ocr_noise) and no contents entry.
+    # keeps the block's role, but text ocr_gate refuses is no heading (headings.ocr_noise) and no
+    # contents entry.
     if reason := ungraded_reason(block.lines):
         return Node(Role.P, page=page, bbox=block.bbox, text=text,
                     attrs={"why": why + [f"paragraph: {reason}"]},
                     confidence=0.35, source=source)
-    if (len(block.lines) == 1 and doubtful_word(block.lines) is None
+    if (len(block.lines) == 1 and ocr_gate(block.lines) is None
             and (entry := parse_contents_entry(text))):
         title, page_ref = entry
         return Node(Role.LI, page=page, bbox=block.bbox, text=title,
