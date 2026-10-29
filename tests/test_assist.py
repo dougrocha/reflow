@@ -3,7 +3,7 @@ import json
 
 import pikepdf
 import pytest
-from PIL import Image, ImageDraw
+from PIL import Image
 from typer.testing import CliRunner
 
 from conftest import make_pdf
@@ -167,14 +167,58 @@ def test_page_handwriting_fact_is_preserved_even_when_model_says_false(tmp_path)
     assert queue(doc)[0]["label"] == "AI-drafted, not reviewed"
 
 
-def test_unrecognized_ink_detects_signature_and_ignores_ocr_boxes_and_rules():
-    image = Image.new("RGB", (1224, 1584), "white")
-    draw = ImageDraw.Draw(image)
-    draw.line((100, 500, 1000, 500), fill="black", width=1)
-    assert not assist._unread_ink(image, [])
-    draw.line((200, 400, 240, 420, 220, 390, 260, 430, 300, 410), fill="black", width=3)
-    assert assist._unread_ink(image, [])
-    assert not assist._unread_ink(image, [(95, 190, 155, 220)])
+def _unread_figure(page, box, handwritten):
+    return Node(Role.FIGURE, page=page, bbox=box,
+                attrs={"unread": True, "handwritten": handwritten,
+                       "kind": "handwriting" if handwritten else "unread-text"})
+
+
+def test_unread_figures_are_targets_of_their_own_and_no_ink_finder_is_left(tmp_path):
+    pdf = make_pdf(tmp_path / "scan.pdf", ["scan+text"])
+    doc = ingest(pdf)
+    assert regions(doc, pdf) == []
+    grey = _unread_figure(1, (100.0, 200.0, 300.0, 260.0), False)
+    pen = _unread_figure(1, (100.0, 400.0, 300.0, 460.0), True)
+    doc.root.children += [grey, pen]
+    assert [r for r, _ in regions(doc, pdf)] == [
+        Region(1, grey.bbox, "unread-figure", False, grey.id),
+        Region(1, pen.bbox, "unread-figure", True, pen.id)]
+    assert not hasattr(assist, "_unread_ink")
+
+
+def test_a_grainy_scan_is_sent_whole(tmp_path):
+    # Its page scan looks for no writing (scan-noisy), so the model sees the page.
+    pdf = make_pdf(tmp_path / "scan.pdf", ["scan+text"])
+    doc = ingest(pdf)
+    doc.pages[0].facts.append(Fact("scan-noisy", Source.HEURISTIC, ""))
+    assert [(r.reason, r.bbox) for r, _ in regions(doc, pdf)] == [
+        ("scan-noisy", (0.0, 0.0, 612.0, 792.0))]
+
+
+def test_each_draft_sits_right_under_its_own_crop(tmp_path):
+    first = _unread_figure(1, (10.0, 20.0, 200.0, 60.0), True)
+    second = _unread_figure(1, (10.0, 300.0, 200.0, 340.0), False)
+    doc = document()
+    doc.root.children[1:1] = [first, Node(Role.P, page=1, text="Between"), second]
+    draft(doc, [(Region(1, first.bbox, "unread-figure", True, first.id), b"one"),
+                (Region(1, second.bbox, "unread-figure", False, second.id), b"two")],
+          FakeModel(Transcription("Sara Smith", False)), tmp_path / "cache.json")
+    texts = [n.text if n.role != Role.FIGURE else n.id for n in doc.root.children]
+    assert texts == ["OCR baseline", first.id, "Sara Smith", "Between", second.id, "Sara Smith",
+                     "Next page"]
+    drafts = [n for n in doc.root.children if n.source == Source.LLM]
+    assert [d.attrs["assist_for"] for d in drafts] == [first.id, second.id]
+    assert [d.attrs["handwritten"] for d in drafts] == [True, False]
+    render_html(doc, "Test", tmp_path)
+    assert "Handwritten · AI-drafted, not reviewed" in (tmp_path / "index.html").read_text()
+
+
+def test_regions_are_not_read_when_assist_is_off(tmp_path, monkeypatch):
+    def refuse(*args):
+        raise AssertionError("regions runs only for --assist")
+
+    monkeypatch.setattr(assist, "regions", refuse)
+    convert(make_pdf(tmp_path / "scan.pdf", ["scan+text"]), tmp_path / "out", page_images=False)
 
 
 def test_existing_alt_and_decorative_figures_are_never_sent_to_model(tmp_path):
