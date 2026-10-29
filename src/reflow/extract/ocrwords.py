@@ -36,6 +36,7 @@ if TYPE_CHECKING:
 MATCH_IOU = 0.5      # a kept word and its text-layer word overlap at least this much across
 MIN_MATCHED = 0.9    # a page whose kept words match less than this share is misaligned
 INVISIBLE = 3        # PDF text render mode 3: OCR's text layer
+REMNANT = 0.5        # a line that lost this share of its words keeps only a remnant
 
 PageStatus = Literal["graded", "partial", "misaligned"]
 
@@ -53,6 +54,7 @@ class GradedWord:
     underlined: bool = False
     line: int | None = None     # PageContent.lines index; None: dropped, or matched no line
     ocr_line: int = 0           # Tesseract's line on the page (Word.line)
+    remnant: bool = False       # kept on a line whose words OCR mostly could not read (REMNANT)
 
 
 @dataclass(frozen=True)
@@ -179,12 +181,20 @@ def bind_words(grade: PageGrade, page: pdfium.PdfPage,
             unmatched.append(box)
     status: PageStatus = ("misaligned" if kept and len(matched) < MIN_MATCHED * kept
                           else "partial" if unmatched else "graded")
+    # A line whose words with a letter or digit were at least REMNANT dropped: what it kept is
+    # what was left of a scrawl or a struck-out passage (text_quality.ocr_gate).
+    alnum: dict[int, list[bool]] = {}
+    for w in grade.words:
+        if any(ch.isalnum() for ch in w.text):
+            alnum.setdefault(w.line, []).append(w.grade is Grade.UNREAD)
+    remnant = {line for line, dropped in alnum.items() if sum(dropped) >= REMNANT * len(dropped)}
     words = []
     for i, (w, box) in enumerate(placed):
         at = (_centre_line(box, _fold(w.layer_text or w.text), lines)
               if lines is not None and i in matched else None)
         words.append(GradedWord(box, w.text, w.layer_text, w.conf, w.grade, w.pen, w.tall,
-                                w.struck, w.underlined, at, w.line))
+                                w.struck, w.underlined, at, w.line,
+                                w.grade is not Grade.UNREAD and w.line in remnant))
     reads = [b[3] - b[1] for w, b in placed if w.grade is Grade.READ]
     out = PageWords(status, tuple(words), round(statistics.median(reads), 2) if reads else None,
                     tuple(unmatched), grade.tracked, frozenset(matched))

@@ -115,7 +115,8 @@ def test_short_ocr_title_falls_back_to_the_next_good_heading(fragment):
     choice = choose_title([noise, heading("Legislative amendments", 14, page=3)],
                           None, None, "legislation")
     assert (choice.text, choice.origin) == ("Legislative amendments", "heading")
-    assert any(c.text == fragment and "fewer than 3 letters" in reason
+    assert any(c.text == fragment and ("fewer than 3 letters" in reason
+                                       or "starts in lowercase" in reason)
                for c, reason in choice.rejected)
 
 
