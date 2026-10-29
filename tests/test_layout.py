@@ -1794,7 +1794,7 @@ LETTER = [_scan_line((72, 100, 500, 112), "Honorable President and Members of th
 @pytest.mark.parametrize("share, kind, code, handwritten", [
     (0.95, "handwriting", "unread-handwriting", True), (None, "unread-text", "unread-text", False)])
 def test_an_unread_figure_says_what_reflow_knows(share, kind, code, handwritten):
-    from reflow.analyze import confidence
+    from reflow.analyze.review import queue
     from reflow.extract.scan import InkRegion
     from reflow.model import Document, PageInfo
     nodes = analyze([_unread_page(LETTER, [InkRegion(PEN_BOX, "pen", share)])])
@@ -1805,9 +1805,10 @@ def test_an_unread_figure_says_what_reflow_knows(share, kind, code, handwritten)
                                    else "Writing that OCR could not read, not transcribed.")
     assert "needs" not in figure.attrs
     doc = Document(Node(Role.DOC, children=nodes), [PageInfo(1, 612, 792)], {"lang": "en"})
-    confidence.apply(doc)
+    [item] = [i for i in queue(doc) if i["id"] == figure.id]
     codes = {f.code for f in figure.facts}
     assert code in codes and "alt-missing" not in codes
+    assert item["targets"] == [{"code": code, "box": list(figure.bbox)}]
 
 
 def test_a_ledger_strip_that_turns_unread_needs_no_alt_and_keeps_its_caption():
