@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { SeverityBadge } from "@/components/app/severity-badge";
-import { groupByType, inspectUrl, type ReviewItem } from "@/lib/review";
+import { groupByType, inspectUrl, suggestionText, type ReviewItem } from "@/lib/review";
 import { pageText } from "@/lib/pages";
 import { cn } from "@/lib/utils";
 import type { PageImages } from "@/lib/docs-data";
@@ -42,6 +42,9 @@ export function IssueList({ slug, title, items, images }: { slug: string; title:
                       </span>
                     </p>
                     {excerpt ? <p className="line-clamp-2 type-small text-muted-foreground">{excerpt}</p> : null}
+                    {item.suggestions?.map((s, i) => (
+                      <p key={`${i}-${s.was}`} className="type-small">{suggestionText(s)}</p>
+                    ))}
                   </div>
                   <div className="grid shrink-0 grid-cols-2 gap-2 sm:flex">
                     <Button variant="outline" disabled={!item.page} onClick={() => setViewing(items.indexOf(item))}>

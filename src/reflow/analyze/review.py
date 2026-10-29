@@ -12,7 +12,8 @@ and `reasons` so the web no longer maps codes to labels itself:
     {"id", "severity", "role", "page", "confidence", "source",
      "needs": <error code or None>, "warn": <warning code or None>,   # compatibility
      "label": CODES[code].label, "reasons": [labels...], "text", "bbox", "pageSize",
-     "alt", "description"}                                             # figures only
+     "alt", "description",                                             # figures only
+     "suggestions": [{"was", "now", "rule", "bbox"}]}                  # OCR suggestions only
 
 `needs`/`warn` stay for one phase so the existing web and tests keep working; the web
 switches to `label` in U31 and the two fields go in the phase after.
@@ -180,6 +181,14 @@ def item_for(node: Node, page_size: list[float] | None, worst: Fact | None,
     if node.role == Role.FIGURE:
         item["alt"] = node.attrs.get("alt")
         item["description"] = node.attrs.get("description")
+    # What OCR read and what the document suggests (analyze.ocr_words), with the line to draw.
+    suggestions = [{"was": f.data["was"], "now": f.data["now"], "rule": f.data["rule"],
+                    "bbox": f.data["line_box"] or item["bbox"]}
+                   for f in node.facts if f.code == "ocr-suggestion"]
+    if suggestions:
+        item["suggestions"] = suggestions
+        if severity == "warning":   # the specific reason, never collapsed into a page group
+            item.update(warn="ocr-suggestion", label=CODES["ocr-suggestion"].label)
     return item
 
 
