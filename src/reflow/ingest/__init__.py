@@ -14,7 +14,7 @@ import pypdfium2 as pdfium
 
 from reflow.ingest.classify import page_info
 from reflow.ingest.load import normalize, publish_original, restricted_action
-from reflow.ingest.ocr import make_runner, needs_ocr, ocr_pages, record
+from reflow.ingest.ocr import layer_words, lost_reading, make_runner, needs_ocr, ocr_pages, record
 from reflow.ingest.pages import ingest
 from reflow.model import Document, Fact, Source
 
@@ -42,10 +42,12 @@ def prepare(pdf: Path, stage: Path, options: Options, workers: Workers, *,
       4. restricted_action(doc.meta["allows_extract"], options.allow_restricted):
          "refuse" → raise RestrictedPdf (output.staged discards the stage); "flag" → root
          fact extract-forbidden; "proceed" → nothing                              (#44)
-      5. with workers.pdfium: scanned = needs_ocr(doc, working)
-         result = ocr_pages(working, scanned, runner)   no lock: a subprocess and os.replace,
+      5. with workers.pdfium: plan = needs_ocr(doc, working)   why and how each page is OCR'd
+                 before = layer_words(...)           the foreign layers' words and places
+         result = ocr_pages(working, plan, runner)   no lock: a subprocess and os.replace,
                  with no pdfium handle on `working` open and no pool task submitted yet
-         record(doc, result, scanned)
+         with workers.pdfium: lost = lost_reading(before, working)   when OCR ran
+         record(doc, result, lost)                   facts from each plan page's reason
          with workers.pdfium: re-read page_info for result.done, so kind/char_count describe
                  the copy the engine reads (the ocr-page fact keeps the history)    (#41)
     Invariant: after prepare returns, nothing writes `working` again."""
@@ -90,11 +92,17 @@ def prepare(pdf: Path, stage: Path, options: Options, workers: Workers, *,
 
     start = time.monotonic()
     with workers.pdfium:
-        scanned = needs_ocr(doc, working)
-    if scanned and runner is not None:
+        plan = needs_ocr(doc, working)
+        before = layer_words(working, [n for n, p in plan.pages.items()
+                                       if p.reason == "foreign-layer"])
+    if plan.pages and runner is not None:
         report("Recognizing text", 0, None)
-    result = ocr_pages(working, scanned, runner)
-    record(doc, result, scanned)
+    result = ocr_pages(working, plan, runner)
+    lost = {}
+    if result.done and before:
+        with workers.pdfium:
+            lost = lost_reading(before, working)
+    record(doc, result, lost)
     if result.done:
         with workers.pdfium:
             _reread_pages(doc, working, result.done)

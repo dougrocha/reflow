@@ -224,22 +224,22 @@ def save_ingest(root: Path, pdf: Path, working: Path, value) -> None:
 
 
 class CachedRunner:
-    """An OCR runner that reuses an earlier run's output for the same source PDF, pages,
-    languages and OCR code/tool versions."""
+    """An OCR runner that reuses an earlier run's output for the same source PDF, plan (each
+    page's reason and mode), languages and OCR code/tool versions."""
 
     def __init__(self, inner, root: Path, pdf: Path) -> None:
         self.inner, self.root, self.pdf = inner, root, pdf
         self.name = inner.name
 
-    def run(self, src: Path, dst: Path, pages: list[int], langs: tuple[str, ...]) -> None:
-        key = stage_key(OCR_ENTRIES, self.inner.name, tuple(pages), tuple(langs))
+    def run(self, src: Path, dst: Path, plan, langs: tuple[str, ...], evidence: Path) -> None:
+        key = stage_key(OCR_ENTRIES, self.inner.name, plan.key(), tuple(langs))
         entry = _entry(self.root, "ocr", self.pdf, key)
         if entry.is_file() and _readable_pdf(entry):
             shutil.copyfile(entry, dst)
             os.utime(entry)
             return
         _remove(entry)   # absent, or corrupt: redo it
-        self.inner.run(src, dst, pages, langs)
+        self.inner.run(src, dst, plan, langs, evidence)
         try:
             entry.parent.mkdir(parents=True, exist_ok=True)
             tmp = entry.with_name(f".{entry.name}.tmp-{os.getpid()}")

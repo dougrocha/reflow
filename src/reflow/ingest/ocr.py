@@ -23,28 +23,81 @@ import importlib
 import os
 import shutil
 import subprocess
+import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Protocol
+from collections.abc import Iterable
+from typing import Literal, Protocol
 
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
-from reflow.extract.objects import iter_objects
-from reflow.model import Document, Fact, PageKind, Source
+from reflow.analyze import geometry
+from reflow.extract.objects import iter_objects, to_top_left
+from reflow.model import BBox, Document, Fact, PageKind, Source
 
 OCR_MODES = ("auto", "none", "ocrmypdf")  # the --ocr values; reflow.run.Options validates against it
 MIN_LETTER_SHARE = 0.6  # a MIXED page's text layer with fewer letters than this is redone
 LANGS_DEFAULT = ("eng",)
 
 
+OcrReason = Literal["no-text", "outlined-text", "unreadable-text", "foreign-layer", "textless-band"]
+# A page gets the first reason in this order whose rule matches it.
+REASON_ORDER: tuple[OcrReason, ...] = ("no-text", "outlined-text", "unreadable-text",
+                                       "foreign-layer", "textless-band")
+TEXTLESS = frozenset({"no-text", "outlined-text", "unreadable-text"})  # no usable text without OCR
+OcrMode = Literal["force", "redo"]
+MODE_ORDER: tuple[OcrMode, ...] = ("force", "redo")  # the runner's passes, in this order
+
+# unreadable-text: visible junk text of at least this many non-space characters is rasterized
+# and read again (force); fewer (a lone folio, an invisible layer) keep the page's objects (redo).
+FORCE_MIN_VISIBLE = 20
+INVISIBLE = 3          # PDF text render mode 3: neither filled nor stroked (an OCR layer)
+OUTLINE_SEGMENTS = 100  # a sparse page with this many path segments may hold its words as paths
+# textless-band: a horizontal band of the page image, at least BAND_MIN_HEIGHT of the page tall,
+# that holds no text character but has a dark (< BAND_DARK grey) share of at least BAND_MIN_INK
+# in a render at BAND_SCALE. Character boxes are padded by BAND_PAD of their height.
+BAND_MIN_HEIGHT = 0.1
+BAND_SCALE = 0.5
+BAND_DARK = 180
+BAND_MIN_INK = 0.01
+BAND_PAD = 0.25
+
+
+@dataclass(frozen=True)
+class OcrPage:
+    """Why a page is OCR'd, and so how: redo keeps the page's objects and visible text and reads
+    its images; force rasterizes the page and reads all of it."""
+    reason: OcrReason
+    mode: OcrMode
+    region_boxes: tuple[BBox, ...] = ()   # textless-band: its bands, top to bottom; else ()
+
+
+@dataclass(frozen=True)
+class OcrPlan:
+    pages: dict[int, OcrPage] = field(default_factory=dict)   # 1-based page number
+
+    def by_mode(self) -> dict[str, list[int]]:
+        """{"force": [...], "redo": [...]} in MODE_ORDER, empty modes omitted."""
+        out = {mode: sorted(n for n, p in self.pages.items() if p.mode == mode)
+               for mode in MODE_ORDER}
+        return {mode: pages for mode, pages in out.items() if pages}
+
+    def key(self) -> tuple:
+        """What the runner's output depends on, for the stage cache (not the band boxes)."""
+        return tuple(sorted((n, p.reason, p.mode) for n, p in self.pages.items()))
+
+
 class Runner(Protocol):
-    """Runs OCR on the given pages of `src` and writes the result to `dst` (same page
-    count, new text layer on those pages). Raises OcrUnavailable when it can't run at all."""
+    """Runs OCR on the plan's pages of `src`, each in its mode, and writes the result to `dst`
+    (same page count, new text layer on those pages). `evidence` is an empty directory of this
+    conversion that the engine may write word evidence into. Raises OcrUnavailable when it can't
+    run at all."""
     name: str
 
-    def run(self, src: Path, dst: Path, pages: list[int], langs: tuple[str, ...]) -> None: ...
+    def run(self, src: Path, dst: Path, plan: OcrPlan, langs: tuple[str, ...],
+            evidence: Path) -> None: ...
 
 
 class OcrUnavailable(Exception):
@@ -53,11 +106,15 @@ class OcrUnavailable(Exception):
 
 @dataclass
 class OcrResult:
-    attempted: list[int] = field(default_factory=list)
-    done: list[int] = field(default_factory=list)
+    plan: OcrPlan = field(default_factory=OcrPlan)   # kept in every outcome, for record
+    done: list[int] = field(default_factory=list)    # every plan page of a successful run, else []
     failed: dict[int, str] = field(default_factory=dict)   # page → error
     runner: str = "none"
     seconds: float = 0.0
+
+    @property
+    def attempted(self) -> list[int]:
+        return sorted(self.plan.pages)
 
 
 def _letter_share(text: str) -> float:
@@ -66,13 +123,22 @@ def _letter_share(text: str) -> float:
     return sum(c.isalpha() for c in chars) / len(chars) if chars else 0.0
 
 
-def needs_ocr(doc: Document, working: Path) -> list[int]:
-    """Pages to OCR: every SCANNED page, and MIXED pages whose text layer has fewer letters
-    than MIN_LETTER_SHARE of its non-space characters. Sparse pages with many vector
-    path segments also need OCR: their words may be outlines, leaving only a page number.
-    `working` is the path the text is
-    read from (the working copy); the result is a sorted list of 1-based page numbers."""
-    wanted = {p.number for p in doc.pages if p.kind is PageKind.SCANNED}
+def needs_ocr(doc: Document, working: Path) -> OcrPlan:
+    """Why and how each page is OCR'd (see REASON_ORDER), read from `working`, the copy the text
+    is read from:
+      no-text          a SCANNED page                                                 redo
+      outlined-text    a sparse page (< 20 characters) with >= OUTLINE_SEGMENTS path
+                       segments: its words may be outlines, leaving only a page number force
+      unreadable-text  a MIXED page whose text has fewer letters than MIN_LETTER_SHARE
+                       of its non-space characters        force with >= FORCE_MIN_VISIBLE
+                                                          visible characters, else redo
+      foreign-layer    a MIXED page with any invisible (render mode 3) character:
+                       someone else's OCR layer, which redo replaces                  redo
+      textless-band    a MIXED page with a band of its image that holds ink but no
+                       text character (a letterhead, a body under a visible title)    redo
+    MIXED pages are those with text over images covering >= 90% of the page."""
+    pages: dict[int, OcrPage] = {p.number: OcrPage("no-text", "redo")
+                                 for p in doc.pages if p.kind is PageKind.SCANNED}
     mixed = [p.number for p in doc.pages if p.kind is PageKind.MIXED]
     sparse = [p.number for p in doc.pages
               if p.char_count < 20 and p.kind in (PageKind.BORN_DIGITAL, PageKind.EMPTY)]
@@ -82,75 +148,242 @@ def needs_ocr(doc: Document, working: Path) -> list[int]:
             for number in sorted(set(mixed + sparse)):
                 page = pdf[number - 1]
                 try:
-                    if number in sparse:
-                        segments = sum(pdfium_c.FPDFPath_CountSegments(obj.raw)
-                                       for obj, _ in iter_objects(
-                                           page, {pdfium_c.FPDF_PAGEOBJ_PATH}))
-                        if segments >= 100:
-                            wanted.add(number)
-                        continue
-                    textpage = page.get_textpage()
-                    try:
-                        text = textpage.get_text_range()
-                    finally:
-                        textpage.close()
+                    found = _outlined(page) if number in sparse else _mixed(page)
                 finally:
                     page.close()
-                if _letter_share(text) < MIN_LETTER_SHARE:
-                    wanted.add(number)
+                if found is not None:
+                    pages[number] = found
         finally:
             pdf.close()
-    return sorted(wanted)
+    return OcrPlan(dict(sorted(pages.items())))
 
 
-def ocr_pages(working: Path, pages: list[int], runner: Runner | None,
+def _outlined(page: pdfium.PdfPage) -> OcrPage | None:
+    segments = sum(pdfium_c.FPDFPath_CountSegments(obj.raw)
+                   for obj, _ in iter_objects(page, {pdfium_c.FPDF_PAGEOBJ_PATH}))
+    return OcrPage("outlined-text", "force") if segments >= OUTLINE_SEGMENTS else None
+
+
+def _mixed(page: pdfium.PdfPage) -> OcrPage | None:
+    """The reason of a MIXED page, read from its characters (pdfium's text page also holds the
+    characters of nested form XObjects), or None: its text is readable and explains its image."""
+    textpage = page.get_textpage()
+    try:
+        text = textpage.get_text_range()
+        visible, invisible, boxes = 0, False, []
+        for i in range(textpage.count_chars()):
+            obj = pdfium_c.FPDFText_GetTextObject(textpage.raw, i)
+            if not obj or chr(pdfium_c.FPDFText_GetUnicode(textpage.raw, i)).isspace():
+                continue   # a space, or a break pdfium inserted
+            if pdfium_c.FPDFTextObj_GetTextRenderMode(obj) == INVISIBLE:
+                invisible = True
+            else:
+                visible += 1
+            boxes.append(textpage.get_charbox(i))
+    finally:
+        textpage.close()
+    if _letter_share(text) < MIN_LETTER_SHARE:
+        return OcrPage("unreadable-text", "force" if visible >= FORCE_MIN_VISIBLE else "redo")
+    if invisible:
+        return OcrPage("foreign-layer", "redo")
+    bands = _textless_bands(page, [to_top_left(page, box) for box in boxes])
+    return OcrPage("textless-band", "redo", bands) if bands else None
+
+
+def _textless_bands(page: pdfium.PdfPage, chars: list[BBox]) -> tuple[BBox, ...]:
+    """The horizontal bands of the page's images, at least BAND_MIN_HEIGHT of the page tall,
+    that hold no character but have ink: page-space boxes (top-left points) spanning the images'
+    width, top to bottom."""
+    _, _, width, height = to_top_left(page, page.get_cropbox())
+    images = [to_top_left(page, box)
+              for _, box in iter_objects(page, {pdfium_c.FPDF_PAGEOBJ_IMAGE})]
+    if not images:
+        return ()
+    x0, top = max(0.0, min(b[0] for b in images)), max(0.0, min(b[1] for b in images))
+    x1, bottom = min(width, max(b[2] for b in images)), min(height, max(b[3] for b in images))
+    taken = sorted((c[1] - BAND_PAD * (c[3] - c[1]), c[3] + BAND_PAD * (c[3] - c[1]))
+                   for c in chars)
+    gaps, cursor = [], top
+    for start, end in taken + [(bottom, bottom)]:
+        if min(start, bottom) - cursor >= BAND_MIN_HEIGHT * height:
+            gaps.append((cursor, min(start, bottom)))
+        cursor = max(cursor, end)
+        if cursor >= bottom:
+            break
+    if not gaps or x1 <= x0:
+        return ()
+    bitmap = page.render(scale=BAND_SCALE)
+    try:
+        grey = bitmap.to_pil().convert("L")
+    finally:
+        bitmap.close()
+    sx, sy = grey.width / width, grey.height / height
+    bands = []
+    for g0, g1 in gaps:
+        crop = grey.crop((int(x0 * sx), int(g0 * sy), max(int(x0 * sx) + 1, round(x1 * sx)),
+                          max(int(g0 * sy) + 1, round(g1 * sy))))
+        histogram = crop.histogram()
+        if sum(histogram[:BAND_DARK]) >= BAND_MIN_INK * max(1, sum(histogram)):
+            bands.append((round(x0, 2), round(g0, 2), round(x1, 2), round(g1, 2)))
+    return tuple(bands)
+
+
+def ocr_pages(working: Path, plan: OcrPlan, runner: Runner | None,
               langs: tuple[str, ...] = LANGS_DEFAULT) -> OcrResult:
-    """Add a text layer to `pages` of the working copy, replacing the file atomically.
+    """Add a text layer to the plan's pages of the working copy, replacing the file atomically.
     With runner None, or OcrUnavailable, nothing is written and `done` is empty.
 
     OCRmyPDF reports no per-page failures, so a run is all-or-nothing: on any other error
     nothing is written, `done` is empty and the message is in `failed[0]`."""
-    result = OcrResult(attempted=list(pages))
+    result = OcrResult(plan=plan)
     if runner is None:
         return result
     result.runner = runner.name
-    if not pages:
+    if not plan.pages:
         return result
     tmp = working.with_suffix(".ocr.tmp")
+    evidence = Path(tempfile.mkdtemp(prefix="reflow-ocr-"))
     start = time.monotonic()
     try:
-        runner.run(working, tmp, list(pages), langs)
+        runner.run(working, tmp, plan, langs, evidence)
         os.replace(tmp, working)
-        result.done = list(pages)
+        result.done = sorted(plan.pages)
     except OcrUnavailable:
         result.runner = "unavailable"
     except Exception as error:  # any engine failure leaves the copy untouched
         result.failed[0] = f"{type(error).__name__}: {error}"
     finally:
         tmp.unlink(missing_ok=True)
+        shutil.rmtree(evidence, ignore_errors=True)
         result.seconds = round(time.monotonic() - start, 3)
     return result
 
 
-def record(doc: Document, result: OcrResult, scanned: list[int]) -> None:
-    """Write the OCR facts onto the pages and the document (see the module docstring)."""
+def record(doc: Document, result: OcrResult, lost: dict[int, list[BBox]] | None = None) -> None:
+    """Write the OCR facts onto the pages and the document (see the module docstring), from the
+    plan's reason for each page:
+      done                     ocr-page, with the reason and mode
+      not done, TEXTLESS       ocr-missing (an error), counted in the document's ocr-doc
+      not done, textless-band  ocr-band-missing, a warning with the bands' boxes
+      not done, foreign-layer  nothing: the page keeps the file's own layer, as before
+    and, on a done page with `lost` boxes (lost_reading), ocr-reading-lost with those boxes."""
     by_number = {p.number: p for p in doc.pages}
-    for n in result.done:
-        page = by_number.get(n)
-        if page is not None:
-            page.facts.append(Fact("ocr-page", Source.OCR,
-                                   f"text recognized by {result.runner}"))
     done = set(result.done)
     missing = 0
-    for n in scanned:
+    for n, planned in result.plan.pages.items():
         page = by_number.get(n)
-        if page is not None and n not in done:
+        if page is None:
+            continue
+        if n in done:
+            detail = f"text recognized by {result.runner}"
+            if planned.reason == "foreign-layer":
+                detail += ", replacing the file's own OCR layer"
+            page.facts.append(Fact("ocr-page", Source.OCR, detail,
+                                   {"reason": planned.reason, "mode": planned.mode}))
+            if boxes := (lost or {}).get(n):
+                page.facts.append(Fact(
+                    "ocr-reading-lost", Source.OCR,
+                    "The page's earlier OCR layer read text here that the new OCR did not; "
+                    "check the page", {"region_boxes": [v for box in boxes for v in box]}))
+        elif planned.reason in TEXTLESS:
             page.facts.append(Fact("ocr-missing", Source.HEURISTIC,
                                    "image-only page, no text layer"))
             missing += 1
+        elif planned.reason == "textless-band":
+            page.facts.append(Fact("ocr-band-missing", Source.HEURISTIC,
+                                   "Part of the page image holds text that was not read",
+                                   {"region_boxes": [v for box in planned.region_boxes
+                                                     for v in box]}))
     if missing:
         doc.root.facts.append(Fact("ocr-doc", Source.HEURISTIC,
                                    f"{missing} image-only pages without text"))
+
+
+def layer_words(working: Path, pages: Iterable[int]) -> dict[int, list[tuple[str, BBox]]]:
+    """The words of the text layer of `pages` (1-based), each with its box in page space (top-left
+    points), in the layer's order. Caller holds the pdfium lock."""
+    wanted = sorted(set(pages))
+    if not wanted:
+        return {}
+    out: dict[int, list[tuple[str, BBox]]] = {}
+    pdf = pdfium.PdfDocument(working)
+    try:
+        for n in wanted:
+            page = pdf[n - 1]
+            try:
+                textpage = page.get_textpage()
+                try:
+                    out[n] = _words(page, textpage)
+                finally:
+                    textpage.close()
+            finally:
+                page.close()
+    finally:
+        pdf.close()
+    return out
+
+
+def _words(page: pdfium.PdfPage, textpage: pdfium.PdfTextPage) -> list[tuple[str, BBox]]:
+    words: list[tuple[str, BBox]] = []
+    letters: list[str] = []
+    boxes: list[BBox] = []
+
+    def close() -> None:
+        if letters:
+            words.append(("".join(letters), (min(b[0] for b in boxes), min(b[1] for b in boxes),
+                                             max(b[2] for b in boxes), max(b[3] for b in boxes))))
+            letters.clear()
+            boxes.clear()
+
+    for i in range(textpage.count_chars()):
+        char = chr(pdfium_c.FPDFText_GetUnicode(textpage.raw, i))
+        if char.isspace() or not pdfium_c.FPDFText_GetTextObject(textpage.raw, i):
+            close()
+            continue
+        letters.append(char)
+        boxes.append(to_top_left(page, textpage.get_charbox(i)))
+    close()
+    return words
+
+
+def lost_reading(before: dict[int, list[tuple[str, BBox]]], working: Path,
+                 ) -> dict[int, list[BBox]]:
+    """Where the replaced layer read a word and the new reading has none: for each page of
+    `before` (layer_words of the old layer), the boxes of the old words that no word of the new
+    layer of `working` overlaps, those within a line height of each other joined into one box.
+    Compared by place, not spelling: a misreading has a new word in its place. Caller holds the
+    pdfium lock."""
+    after = layer_words(working, before)
+    out: dict[int, list[BBox]] = {}
+    for n, old in before.items():
+        new = [box for _, box in after.get(n, [])]
+        lost = [box for _, box in old if not any(geometry.overlap(box, b) > 0 for b in new)]
+        if lost:
+            out[n] = _join_lines(lost)
+    return out
+
+
+def _join_lines(boxes: list[BBox]) -> list[BBox]:
+    """Join boxes that lie within one line height (the taller box's height) of each other."""
+    joined = list(boxes)
+    merged = True
+    while merged:
+        merged = False
+        for i in range(len(joined)):
+            for j in range(i + 1, len(joined)):
+                a, b = joined[i], joined[j]
+                reach = max(a[3] - a[1], b[3] - b[1])
+                if (a[0] - reach <= b[2] and b[0] - reach <= a[2]
+                        and a[1] - reach <= b[3] and b[1] - reach <= a[3]):
+                    joined[i] = (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]),
+                                 max(a[3], b[3]))
+                    del joined[j]
+                    merged = True
+                    break
+            if merged:
+                break
+    return sorted((tuple(round(v, 2) for v in box) for box in joined),
+                  key=lambda box: (box[1], box[0]))
 
 
 def _page_ranges(pages: list[int]) -> str:
@@ -175,32 +408,48 @@ def _import_ocrmypdf():
 
 
 class OcrmypdfRunner:
-    """`ocrmypdf --pages a,b-c --force-ocr --output-type pdf -l eng src dst`, through the
-    ocrmypdf Python API when importable, else the binary on PATH."""
+    """One OCRmyPDF pass per mode of the plan, force first, then redo:
+    `ocrmypdf --pages a,b-c --force-ocr|--redo-ocr --pdf-renderer fpdf2 --output-type pdf -l eng
+    src dst`, through the ocrmypdf Python API when importable, else the binary on PATH. With both
+    modes, the force pass writes dst.with_suffix(".force.tmp") and the redo pass reads it."""
     name = "ocrmypdf"
 
     @staticmethod
     def available() -> bool:
         return _import_ocrmypdf() is not None or shutil.which("ocrmypdf") is not None
 
-    def run(self, src: Path, dst: Path, pages: list[int], langs: tuple[str, ...]) -> None:
-        spec = _page_ranges(pages)
-        language = "+".join(langs)
+    def run(self, src: Path, dst: Path, plan: OcrPlan, langs: tuple[str, ...],
+            evidence: Path) -> None:
         module = _import_ocrmypdf()
+        binary = None if module is not None else shutil.which("ocrmypdf")
+        if module is None and binary is None:
+            raise OcrUnavailable("neither the ocrmypdf module nor the binary is installed")
+        passes = list(plan.by_mode().items())
+        middle = dst.with_suffix(".force.tmp")
+        try:
+            current = src
+            for i, (mode, pages) in enumerate(passes):
+                out = dst if i == len(passes) - 1 else middle
+                self._pass(module, binary, current, out, mode, _page_ranges(pages),
+                           "+".join(langs))
+                current = out
+        finally:
+            middle.unlink(missing_ok=True)
+
+    @staticmethod
+    def _pass(module, binary: str | None, src: Path, dst: Path, mode: str, spec: str,
+              language: str) -> None:
         if module is not None:
             try:
-                module.ocr(src, dst, pages=spec, force_ocr=True, output_type="pdf",
-                           language=language, progress_bar=False)
+                module.ocr(src, dst, pages=spec, **{f"{mode}_ocr": True}, pdf_renderer="fpdf2",
+                           output_type="pdf", language=language, progress_bar=False)
             except Exception as error:
                 if type(error).__name__ == "MissingDependencyError":  # no tesseract
                     raise OcrUnavailable(str(error)) from error
                 raise
             return
-        binary = shutil.which("ocrmypdf")
-        if binary is None:
-            raise OcrUnavailable("neither the ocrmypdf module nor the binary is installed")
-        command = [binary, "--pages", spec, "--force-ocr", "--output-type", "pdf",
-                   "-l", language, str(src), str(dst)]
+        command = [binary, "--pages", spec, f"--{mode}-ocr", "--pdf-renderer", "fpdf2",
+                   "--output-type", "pdf", "-l", language, str(src), str(dst)]
         try:
             subprocess.run(command, check=True, capture_output=True, text=True)
         except subprocess.CalledProcessError as error:
