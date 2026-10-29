@@ -76,6 +76,7 @@ export function DetailsPanel({
   node,
   issue,
   issueSeverity,
+  suggestions,
   collapsible,
   collapsed,
   onToggleCollapsed,
@@ -85,6 +86,8 @@ export function DetailsPanel({
   /** The review item this node is, as "Error: Figure missing alt text", or null. */
   issue: string | null;
   issueSeverity: "error" | "warning" | null;
+  /** The item's OCR suggestions, as "OCR read ‘8011O’ · suggested ‘80110’ (ZIP code digit)". */
+  suggestions: { text: string }[];
   /** In the side column: a header-row collapse toggle, and the empty state is the one-line hint. */
   collapsible: boolean;
   collapsed: boolean;
@@ -135,7 +138,7 @@ export function DetailsPanel({
 
       {node ? (
         <div id={bodyId} hidden={collapsed} className="min-h-0 flex-1 overflow-y-auto">
-          <NodeBody node={node} issue={issue} issueSeverity={issueSeverity} contentRef={contentRef} />
+          <NodeBody node={node} issue={issue} issueSeverity={issueSeverity} suggestions={suggestions} contentRef={contentRef} />
         </div>
       ) : !collapsible ? (
         <div className="flex flex-1 items-center justify-center p-6 text-center text-muted-foreground">
@@ -150,11 +153,13 @@ function NodeBody({
   node,
   issue,
   issueSeverity,
+  suggestions,
   contentRef,
 }: {
   node: InspectNode;
   issue: string | null;
   issueSeverity: "error" | "warning" | null;
+  suggestions: { text: string }[];
   contentRef?: Ref<HTMLDivElement>;
 }) {
   const why = Array.isArray(node.attrs.why) ? (node.attrs.why as unknown[]).map(String) : null;
@@ -174,6 +179,9 @@ function NodeBody({
         >
           <p className="font-medium">Review issue</p>
           <p>{issue}</p>
+          {suggestions.map((s, i) => (
+            <p key={`${i}-${s.text}`}>{s.text}</p>
+          ))}
         </div>
       ) : null}
 

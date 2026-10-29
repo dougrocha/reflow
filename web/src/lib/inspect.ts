@@ -46,7 +46,16 @@ export type ReviewBar = {
   current: { type: string; page: string | null } | null;
   prevIssueHref: string | null;
   nextIssueHref: string | null;
-  pageIssues: { id: string; nodeIds: string[]; label: string; href: string; selected: boolean; error: boolean }[];
+  pageIssues: {
+    id: string;
+    nodeIds: string[];
+    label: string;
+    href: string;
+    selected: boolean;
+    error: boolean;
+    /** What OCR read and what the document suggests, with the box of the line to draw. */
+    suggestions: { text: string; bbox: number[] | null }[];
+  }[];
 };
 
 // One colour per role, so the page reads at a glance. Table cells are off by default:

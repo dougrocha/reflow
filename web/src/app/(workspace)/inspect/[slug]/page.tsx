@@ -10,7 +10,7 @@ import { RenderedFrom } from "@/components/builds/rendered-from";
 import { SAMPLE_DOCS, docBase, pdfHref } from "@/docs";
 import { pageImageSet } from "@/reflow/core";
 import { readDocument, readPage, shownTitle } from "@/lib/docs-data";
-import { inspectUrl, issueType, orderedItems, reviewNodeIds, viewerUrl } from "@/lib/review";
+import { inspectUrl, issueType, orderedItems, reviewNodeIds, suggestionText, viewerUrl } from "@/lib/review";
 import { pageText, parsePage } from "@/lib/pages";
 
 export function generateStaticParams() {
@@ -102,6 +102,7 @@ async function Inspector({
       href: hrefOf(i),
       selected: i === selectedItem,
       error: i.severity === "error",
+      suggestions: (i.suggestions ?? []).map((s) => ({ text: suggestionText(s), bbox: s.bbox })),
     })),
   };
 

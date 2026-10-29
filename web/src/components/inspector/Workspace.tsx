@@ -146,6 +146,7 @@ export function InspectorWorkspace(props: WorkspaceProps) {
   const pageIssue = review.pageIssues.find((i) => selected !== null && i.nodeIds.includes(selected)) ?? null;
   const issue = pageIssue?.label ?? null;
   const issueSeverity = pageIssue ? (pageIssue.error ? "error" : "warning") : null;
+  const suggestions = useMemo(() => pageIssue?.suggestions ?? [], [pageIssue]);
 
   const togglePanel = (id: PanelId) => {
     const next = visible.includes(id)
@@ -200,6 +201,7 @@ export function InspectorWorkspace(props: WorkspaceProps) {
       nodes={nodes}
       trace={trace}
       selected={selected}
+      suggestions={suggestions}
       onSelect={select}
       hidden={hidden}
       onToggleRole={toggleRole}
@@ -231,6 +233,7 @@ export function InspectorWorkspace(props: WorkspaceProps) {
       node={selectedNode}
       issue={issue}
       issueSeverity={issueSeverity}
+      suggestions={suggestions}
       collapsible={collapsible}
       collapsed={collapsible && effectiveCollapsed}
       onToggleCollapsed={() => setLayout({ ...layout, detailsCollapsed: !layout.detailsCollapsed })}
