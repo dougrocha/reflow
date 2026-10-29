@@ -23,7 +23,20 @@ export type ReviewItem = {
   pageLabel?: string | null;
   bbox: number[] | null;
   pageSize: number[] | null;
+  /** Words OCR may have misread, each with the reading the document's own evidence suggests. */
+  suggestions?: OcrSuggestion[];
 };
+
+/** OCR's reading of a word, the reading the document suggests, the rule that found it, and the
+ *  box of the OCR line that holds it. The transcript keeps OCR's reading. */
+export type OcrSuggestion = { was: string; now: string; rule: string; bbox: number[] | null };
+
+const RULE_NAMES: Record<string, string> = { "zip-digit": "ZIP code digit", "split-word": "split word" };
+
+/** "OCR read ‘8011O’ · suggested ‘80110’ (ZIP code digit)". */
+export function suggestionText(s: OcrSuggestion): string {
+  return `OCR read ‘${s.was}’ · suggested ‘${s.now}’ (${RULE_NAMES[s.rule] ?? s.rule})`;
+}
 
 /** Every block represented by this queue item, including its first block. */
 export function reviewNodeIds(item: ReviewItem): string[] {

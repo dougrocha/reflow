@@ -206,3 +206,32 @@ def test_docling_order_disagreement_alone_makes_no_item_but_corroborates():
     assert items[0]["warn"] == "low-confidence"
     assert not any(i["role"] == "page" for i in items)
     assert left.confidence == pytest.approx(0.8) and right.confidence == pytest.approx(0.8)
+
+
+def test_an_ocr_suggestion_item_shows_the_reading_the_suggestion_the_rule_and_the_box():
+    from reflow.analyze.ocr_words import flag
+    text = "Englewood, CO 8011O"
+    node = Node(Role.P, page=1, bbox=(72.0, 100.0, 300.0, 112.0), text=text, source=Source.OCR)
+    doc = build(node)
+    flag(doc, None)
+    [item] = queue(doc)
+    assert item["severity"] == "warning" and item["label"] == "OCR reading may be wrong"
+    assert item["text"] == text
+    assert item["suggestions"] == [{"was": "8011O", "now": "80110", "rule": "zip-digit",
+                                    "bbox": [72.0, 100.0, 300.0, 112.0]}]
+
+
+def test_an_ocr_suggestion_on_image_text_is_its_own_item_with_its_own_label():
+    from reflow.analyze.ocr_words import flag
+    nodes = [Node(Role.P, page=1, bbox=(72.0, top, 300.0, top + 12), text=text, source=Source.OCR)
+             for top, text in ((100.0, "Englewood, CO 8011O"), (130.0, "Suite 225"),
+                               (160.0, "Colorado Community Media"))]
+    for node in nodes:
+        node.fact("ocr-image-text", Source.OCR, "Text recovered from a text-heavy image")
+    doc = build(*nodes)
+    flag(doc, None)
+    items = queue(doc)
+    [item] = [i for i in items if i.get("suggestions")]
+    assert item["id"] == nodes[0].id and item["warn"] == "ocr-suggestion"
+    assert item["label"] == "OCR reading may be wrong" and "group" not in item
+    assert [i["group"]["nodeIds"] for i in items if "group" in i] == [[n.id for n in nodes[1:]]]
