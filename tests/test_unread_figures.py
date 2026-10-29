@@ -13,8 +13,10 @@ from conftest import make_pdf
 from reflow.analyze.layout import analyze
 from reflow.analyze.review import queue
 from reflow.extract import Line, extract_pages
+from reflow.extract.ocrwords import GradedWord, PageWords
 from reflow.extract.scan import scan_page
 from reflow.ingest import ingest
+from reflow.ingest.ocr_trust import Grade
 from reflow.model import Node, Role
 
 
@@ -33,14 +35,15 @@ def _scanned(tmp_path, draw_page):
     return path, ingest(path)
 
 
-def _contents(path, extra=()):
-    """The extracted pages with `extra` lines added to page 1's text layer, which is then scanned
-    again, as extraction would have scanned it with those lines."""
+def _contents(path, extra=(), words=None):
+    """The extracted pages with `extra` lines added to page 1's text layer, and `words` its OCR
+    grades, which is then scanned again, as extraction would have scanned it with those lines."""
     contents = list(extract_pages(path))
     page = contents[0]
     page.lines.extend(extra)
+    page.words = words
     with pdfium.PdfDocument(str(path)) as pdf, closing(pdf[0]) as pdf_page:
-        page.scan = scan_page(pdf_page, page.lines, None, page.images,
+        page.scan = scan_page(pdf_page, page.lines, words, page.images,
                               [d.bbox for d in page.drawings if d.only_rules])
     return contents
 
@@ -61,21 +64,30 @@ def _unread(doc, contents):
     return [n for n in doc.root.walk() if n.attrs.get("unread")], items
 
 
-@pytest.mark.parametrize("recognized", ["none", "noise", "text"])
+@pytest.mark.parametrize("recognized", ["none", "noise"])
 def test_signature_ink_outside_reliable_ocr_is_an_unread_figure(tmp_path, recognized):
     path, doc = _scanned(tmp_path, _signature)
     extra = []
     if recognized != "none":
-        extra = [Line(1, (296, 196, 400, 240), "Sara Smith" if recognized == "text" else "|/?!!",
-                      10, False, False, "OCR", ocr=True)]
+        extra = [Line(1, (296, 196, 400, 240), "|/?!!", 10, False, False, "OCR", ocr=True)]
     figures, items = _unread(doc, _contents(path, extra))
-    if recognized == "text":
-        assert figures == []
-    else:
-        [figure] = figures
-        assert figure.attrs["kind"] == "unread-text" and figure.attrs["handwritten"] is False
-        assert [(i["page"], i["role"], i["label"]) for i in items if i["id"] == figure.id] == [
-            (1, "figure", "Writing OCR could not read")]
+    [figure] = figures
+    assert figure.attrs["kind"] == "unread-text" and figure.attrs["handwritten"] is False
+    assert [(i["page"], i["role"], i["label"]) for i in items if i["id"] == figure.id] == [
+        (1, "figure", "Writing OCR could not read")]
+
+
+def test_signature_ink_read_as_words_is_still_a_region(tmp_path):
+    # OCR reads the signature as "Sara Smith": "Sara" is doubtful and stays in the text layer,
+    # "Smith" is tall script it leaves out (#83). Only the kept word masks its ink.
+    path, doc = _scanned(tmp_path, _signature)
+    sara = GradedWord((296, 196, 330, 240), "Sara", "Sara", 66, Grade.DOUBT, None, 1.0, line=1)
+    smith = GradedWord((332, 196, 400, 240), "Smith", "", 40, Grade.UNREAD, None, 2.0)
+    line = Line(1, sara.bbox, "Sara", 10, False, False, "OCR", ocr=True, grades=(sara,))
+    figures, _ = _unread(doc, _contents(path, [line], PageWords("graded", (sara, smith), 20.0)))
+    [figure] = figures
+    assert figure.attrs["kind"] == "unread-text" and figure.attrs["ocr_guess"] == "Smith"
+    assert figure.bbox[2] > smith.bbox[0]
 
 
 def _header_rule(draw):

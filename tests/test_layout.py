@@ -1834,3 +1834,81 @@ def test_a_read_line_inside_a_pen_region_stays_in_the_flow_by_position():
     order = [n.role if n.role == Role.FIGURE else n.text for n in tops]
     assert order.index(Role.FIGURE) < order.index("Respectfully submitted to the Board this day.")
     assert order.index("Honorable President and Members of the Board") < order.index(Role.FIGURE)
+
+
+# Signatures (#85): a pen region on a short line or a ruling is a signature crop placed before it.
+def _role(bbox, text, conf=90):
+    from reflow.extract.ocrwords import GradedWord
+    from reflow.ingest.ocr_trust import Grade
+    grade = Grade.READ if conf >= 80 else Grade.DOUBT
+    return replace(_scan_line(bbox, text), grades=tuple(
+        GradedWord(bbox, w, w, conf, grade, None, 1.0) for w in text.split()))
+
+
+PRESIDENT = (320.0, 252.0, 380.0, 264.0)   # 12 pt under PEN_BOX
+
+
+@pytest.mark.parametrize("conf, alt", [(90, "Signature above “President”, not transcribed."),
+                                       (78, "Signature, not transcribed.")])
+def test_a_signature_is_a_crop_with_a_warning_and_no_alt_to_write(conf, alt):
+    from reflow.analyze.review import queue
+    from reflow.extract.scan import InkRegion
+    from reflow.model import Document, PageInfo
+    page = _unread_page([LETTER[0], _role(PRESIDENT, "President", conf), LETTER[1]],
+                        [InkRegion(PEN_BOX, "pen", None)])
+    nodes = analyze([page])
+    [figure] = [n for n in nodes if n.role == Role.FIGURE]
+    assert figure.attrs["kind"] == "signature" and figure.attrs["alt"] == alt
+    assert figure.attrs["unread"] is True and figure.attrs["handwritten"] is True
+    assert "needs" not in figure.attrs
+    doc = Document(Node(Role.DOC, children=nodes), [PageInfo(1, 612, 792)], {"lang": "en"})
+    [item] = [i for i in queue(doc) if i["id"] == figure.id]
+    assert [f.code for f in figure.facts if f.code != "prior"] == ["unread-signature"]
+    assert (item["label"], item["severity"]) == ("Signature not transcribed", "warning")
+    assert "President" in _flow_text(nodes)
+
+
+def test_short_typed_text_on_a_ruling_is_no_signature_without_pen():
+    from reflow.analyze.figures import figure_boxes
+    from reflow.extract import Drawing
+    page = _unread_page([LETTER[0], _role(PRESIDENT, "Signature of applicant")], [])
+    page.drawings = [Drawing((280.0, 248.0, 460.0, 249.0), 1, 1)]
+    assert figure_boxes(page, page.lines) == []
+
+
+def _siblings_of(nodes, text):
+    """The sibling list holding the node whose text is `text`, anywhere in the tree."""
+    stack = [nodes]
+    while stack:
+        level = stack.pop()
+        if any(n.text == text for n in level):
+            return level
+        stack += [n.children for n in level]
+    raise AssertionError(f"no node {text!r}")
+
+
+def test_a_signature_sits_directly_before_its_role_after_lists_and_sections():
+    from reflow.analyze.sections import nest_sections
+    from reflow.extract.scan import InkRegion
+    title = replace(_scan_line((72, 60, 400, 78), "Resolution of the Board"), size=18.0, bold=True)
+    # A printed line across the signature's foot, read before the role: it keeps its place.
+    note = _scan_line((300, 228, 420, 236), "signed for the district by its officer")
+    page = _unread_page([title, LETTER[0], note, _role(PRESIDENT, "President"), LETTER[1]],
+                        [InkRegion(PEN_BOX, "pen", None)])
+    nodes = [n for n in analyze([page]) if n.role != Role.ARTIFACT]
+    for tree in (nodes, nest_sections(nodes)):
+        level = _siblings_of(tree, "President")
+        at = next(i for i, n in enumerate(level) if n.text == "President")
+        assert level[at - 1].role == Role.FIGURE and level[at - 1].attrs["kind"] == "signature"
+        assert level[at - 2].text == "signed for the district by its officer"
+    [figure] = [n for n in nodes if n.role == Role.FIGURE]
+    assert figure.children == []
+
+
+def test_a_field_placed_between_a_signature_and_its_role_goes_before_the_signature():
+    from reflow.analyze.forms import place_flow
+    figure = Node(Role.FIGURE, page=1, bbox=PEN_BOX)
+    role = Node(Role.P, page=1, bbox=PRESIDENT, text="President")
+    field = Node(Role.FIELD, page=1, bbox=(300.0, 244.0, 420.0, 250.0))
+    assert place_flow([figure, role], [field], [figure]) == [field, figure, role]
+    assert place_flow([figure, role], [field]) == [figure, field, role]

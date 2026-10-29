@@ -103,6 +103,8 @@ excerpt's page that holds the spec's source page.
 | `min_figures` | The page has at least this many figures (`figures` asserts an exact count). |
 | `max_review_items` | The page has at most this many `review.json` items. |
 | `unread_over_text` | No unread figure (writing OCR could not read, shown as a crop) overlaps a block whose text holds one of the printed strings. |
+| `signature_items` | The page has exactly this many `review.json` items that target a signature (`unread-signature`). |
+| `figure_order` | The entries come in this order among the page's nodes in `document.json`, skipping a figure's children. A text entry is a node whose text holds it. `"<figure kind=signature>"` is a signature figure, and it must come directly before the node of the text entry that follows it. |
 
 The checks collapse whitespace and fold curly quotes to straight ones before they compare text.
 Matching is case-sensitive. Take the expected text from the page image. The PDF text layer must

@@ -15,6 +15,7 @@ from reflow.analyze.constants import CAPTION_KEPT
 from reflow.extract import Icon, Line, PageContent
 from reflow.extract.ocrwords import GradedWord
 from reflow.extract.scan import TILE, InkRegion, holds
+from reflow.ingest.ocr_trust import Grade
 from reflow.model import BBox
 
 
@@ -137,7 +138,8 @@ class UnreadEvidence:
     # OCR's order: its guess, for the inspector only.
     words: tuple[GradedWord, ...] = ()
     pen_share: float | None = None     # the most chromatic of its pen regions (InkRegion.pen_share)
-    kind: Literal["writing"] = "writing"   # #85 adds signatures
+    kind: Literal["writing", "signature"] = "writing"
+    role: str | None = None            # a signature's role (SignatureMatch.role)
 
     @property
     def ocr_guess(self) -> str:
@@ -155,6 +157,73 @@ class FigureCandidate:
     # words in the flow beside it, and it survives that veto.
     labels: tuple[int, ...] | None = None
     unread: UnreadEvidence | None = None    # writing no text transcribes: a crop, not a picture
+    # A signature's role line (PageContent.lines index): the figure goes right before its node.
+    anchor: int | None = None
+
+
+# A pen region is a signature when it is no larger than SIGNATURE_MAX (w, h) and a short printed
+# line (at most SIGNATURE_WORDS) or a ruling lies in its lower third or within SIGNATURE_GAP under
+# it, overlapping it across by SIGNATURE_OVERLAP of the narrower width. Budget p5's scan finds
+# only the right part of the affidavit signature: it overlaps "For the Golden Transcript" by 0.49.
+# A region with print beside it on its row (see signature_label) is writing within print instead.
+# A signature line is one thin rule (SIGNATURE_RULE thick at most) under half the page wide: a
+# table's rules (the permit ledgers) span the table, or come as a cluster of rules.
+SIGNATURE_MAX = (260.0, 90.0)
+SIGNATURE_GAP = 30.0
+SIGNATURE_TIE = 4.0
+SIGNATURE_WORDS = 4
+SIGNATURE_OVERLAP = 0.4
+SIGNATURE_RULE = 4.0
+
+
+@dataclass(frozen=True)
+class SignatureMatch:
+    line: int | None    # index into the lines of the role line; None: on a ruling, no line
+    role: str | None    # the role line's text, only when every one of its words is READ
+
+
+def signature_label(region: BBox, lines: Sequence[Line], rulings: Sequence[BBox],
+                    page_width: float) -> SignatureMatch | None:
+    """Whether a pen region is a signature, and which printed line it signs: the nearest short
+    OCR line under it, else a signature line under it (no line, see SIGNATURE_RULE). Two lines at nearly the same gap
+    (SIGNATURE_TIE) are ambiguous: None, and so is a region with neither (see SIGNATURE_MAX).
+    A signature stands above its line: a region with a line on its row (over half the line's
+    height beside its upper two thirds, within two line heights across, as a typewriter spaces
+    its words) is a word in print that OCR could not read, a struck passage or a filled-in
+    blank, never a signature."""
+    x0, top, x1, bottom = region
+    if x1 - x0 > SIGNATURE_MAX[0] or bottom - top > SIGNATURE_MAX[1]:
+        return None
+    lower_third = top + 2 * (bottom - top) / 3
+
+    def on_row(box: BBox) -> bool:
+        height = box[3] - box[1]
+        return (box[1] < lower_third and min(bottom, box[3]) - max(top, box[1]) >= 0.5 * height
+                and max(x0 - box[2], box[0] - x1) <= 2 * height)
+
+    if any(on_row(l.bbox) for l in lines if not l.rotated):
+        return None
+
+    def gap(box: BBox) -> float | None:
+        across = min(x1, box[2]) - max(x0, box[0])
+        if (lower_third <= box[1] <= bottom + SIGNATURE_GAP
+                and across >= SIGNATURE_OVERLAP * min(x1 - x0, box[2] - box[0])):
+            return abs(box[1] - bottom)
+        return None
+
+    near = sorted((g, i) for i, l in enumerate(lines)
+                  if l.ocr and not l.rotated and len(l.text.split()) <= SIGNATURE_WORDS
+                  and (g := gap(l.bbox)) is not None)
+    if near:
+        if len(near) > 1 and near[1][0] - near[0][0] < SIGNATURE_TIE:
+            return None
+        line = lines[near[0][1]]
+        read = bool(line.grades) and all(w.grade is Grade.READ for w in line.grades or ())
+        return SignatureMatch(near[0][1], line.text.strip() if read else None)
+    if any(gap(r) is not None for r in rulings
+           if r[3] - r[1] <= SIGNATURE_RULE and r[2] - r[0] < page_width / 2):
+        return SignatureMatch(None, None)
+    return None
 
 
 def line_indexes(page: PageContent, lines: Sequence[Line]) -> tuple[int, ...]:
@@ -239,6 +308,9 @@ def _with_unread(page: PageContent, found: list[FigureCandidate]) -> list[Figure
         return found
     merged: dict[int, list[InkRegion]] = {}
     new: list[FigureCandidate] = []
+    # A scanned signature line is pixels (a rule region), not a vector.
+    rulings = ([d.bbox for d in page.drawings if d.only_rules]
+               + [r.bbox for r in page.scan.regions if r.kind == "rule"])
     for region in page.scan.pen:
         box = region.bbox
         objects = [i for i, f in enumerate(found)
@@ -249,8 +321,12 @@ def _with_unread(page: PageContent, found: list[FigureCandidate]) -> list[Figure
                 merged.setdefault(i, []).append(region)
         elif not any(f.source == "picture" and geometry.iou(box, f.bbox) >= UNREAD_PICTURE_IOU
                      for f in found):
+            evidence = _evidence(page, box, [region.pen_share])
+            match = signature_label(box, page.lines, rulings, page.width)
+            if match is not None:
+                evidence = replace(evidence, kind="signature", role=match.role)
             new.append(FigureCandidate(box, "pen", f"{UNREAD_WHY}, {size_text(box)}", (),
-                                       _evidence(page, box, [region.pen_share])))
+                                       evidence, None if match is None else match.line))
     unread = {i: regions for i, regions in merged.items()
               if sum(geometry.overlap(r.bbox, found[i].bbox) for r in regions)
               >= UNREAD_COVER * geometry.area(found[i].bbox)}

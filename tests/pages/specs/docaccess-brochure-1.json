@@ -5,6 +5,7 @@
   "assertions": [
     {"xfail_without_ocr": "Without an OCR runner, the page is not rasterized by OCR, so the page scan sees another page.", "max_figure_share": 0.6},
     {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "contains": ["Free admission!"], "why": "The middle column's notice, read on the page image."},
-    {"toc_lacks": ["and more..."], "why": "OCR text that starts in lowercase is a piece of a sentence, never a heading (#83)."}
+    {"toc_lacks": ["and more..."], "why": "OCR text that starts in lowercase is a piece of a sentence, never a heading (#83)."},
+    {"xfail_without_ocr": "Without an OCR runner, the page is not rasterized by OCR, so the page scan sees another page.", "review_lacks": ["unread-signature"], "why": "Italic print OCR could not read, with print beside it on its row, is no signature (#85)."}
   ]
 }
