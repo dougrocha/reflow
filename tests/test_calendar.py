@@ -3,7 +3,10 @@ import random
 
 import pytest
 
-from reflow.analyze.calendar import annotate, day_status, find_calendars, read_key
+from datetime import date
+
+from reflow.analyze.calendar import (KeyEntry, annotate, day_status, find_calendars,
+                                     read_dated_list, read_key)
 from reflow.extract import Fill
 from calendarpage import PITCH, ROW, _line, month_lines
 
@@ -236,3 +239,177 @@ def test_a_star_beside_the_numeral_marks_its_day():
     found, _ = day_status(grid, fills, key)
     assert labels_of(found, 24) == ["Reporting Period Begins / Ends"]
     assert found[next(k for k in found if grid.cell_text(*k) == "24")][0].evidence == mark.bbox
+
+
+# --- the dated list (#96) ---
+
+SCHOOL_YEAR = [(2024, m) for m in range(7, 13)] + [(2025, m) for m in range(1, 7)]
+
+
+def year_grids():
+    lines = []
+    for i, (y, m) in enumerate(SCHOOL_YEAR):
+        lines += month_lines(y, m, 40 + 230 * (i % 3), 100 + 190 * (i // 3))
+    return lines, find_calendars(lines)
+
+
+def entry(rgb, shape="box"):
+    return KeyEntry(rgb, shape, f"label {rgb}", ((0, 0, 1, 1),), (0, 0, 1, 1))
+
+
+def group(x, y, rgb, heading, rows, shape="box", order=100):
+    """A heading with its marker just left of it, and its rows under it. A row starting with a
+    space is indented: the wrapped text of the row above."""
+    marker = Fill((x, y, x + 10, y + 10), rgb, shape, order)
+    lines = [_line(x + 14, y, x + 140, y + 11, heading, 11)]
+    for i, text in enumerate(rows):
+        indent = 6 if text.startswith(" ") else 0
+        lines.append(_line(x + 4 + indent, y + 14 + 11 * i, x + 160, y + 23 + 11 * i, text.strip(), 9))
+    return lines, [marker]
+
+
+def read_groups(*groups, key=None):
+    lines, grids = year_grids()
+    fills = []
+    for i, (rgb, heading, rows, *shape) in enumerate(groups):
+        more, marker = group(20 + 200 * i, 900, rgb, heading, rows, *shape)
+        lines += more
+        fills += marker
+    key = key if key is not None else [entry(RED), entry(GREY), entry(YELLOW), entry(TEAL, "mark")]
+    return read_dated_list(lines, fills, key, grids).groups
+
+
+def test_an_entry_gives_every_date_of_its_range_and_its_note():
+    (holidays,) = read_groups((RED, "HOLIDAYS", ["October 14-18: Fall Break"]))
+    (e,) = holidays.entries
+    assert e.dates == tuple(date(2024, 10, d) for d in range(14, 19))
+    assert e.note == "Fall Break" and holidays.complete and holidays.key == entry(RED)
+
+
+def test_a_range_across_the_new_year_takes_each_month_in_its_printed_year():
+    (holidays,) = read_groups((RED, "HOLIDAYS", ["December 23-January 3: Winter Break"]))
+    (e,) = holidays.entries
+    assert len(e.dates) == 12 and (e.dates[0], e.dates[-1]) == (date(2024, 12, 23), date(2025, 1, 3))
+    assert e.note == "Winter Break"
+
+
+def test_a_date_only_range_gives_its_dates_and_no_note():
+    (pd,) = read_groups((GREY, "TEACHER PROFESSIONAL", ["August 1-13"]))
+    (e,) = pd.entries
+    assert len(e.dates) == 13 and e.note is None and pd.key == entry(GREY)
+
+
+def test_a_single_date_under_the_yellow_marker():
+    (early,) = read_groups((YELLOW, "STUDENT EARLY RELEASE", ["May 22"]))
+    assert early.key == entry(YELLOW) and early.entries[0].dates == (date(2025, 5, 22),)
+
+
+def test_an_en_dash_range_and_a_wrapped_entry():
+    (holidays,) = read_groups((RED, "HOLIDAYS", ["March 17\u201321: Spring Break",
+                                                 "January 20: Martin Luther King", " Jr. Day"]))
+    spring, king = holidays.entries
+    assert spring.dates == tuple(date(2025, 3, d) for d in range(17, 22)) and spring.note == "Spring Break"
+    assert king.note == "Martin Luther King Jr. Day" and len(king.boxes) == 2
+    assert holidays.complete
+
+
+def test_a_line_the_grammar_cannot_read_is_unparsed_and_never_guessed():
+    (periods,) = read_groups((TEAL, "REPORTING PERIODS",
+                              ["1st August 14 to October 10.............41 Days"], "mark"))
+    assert periods.entries == () and not periods.complete
+    assert [t for t, _ in periods.unparsed] == ["1st August 14 to October 10.............41 Days"]
+    assert periods.key == entry(TEAL, "mark")
+
+
+def test_a_subtitle_names_no_date_and_is_not_unparsed():
+    (holidays,) = read_groups((RED, "HOLIDAYS", ["District Closed", "July 1-5: Staff Holiday"]))
+    assert holidays.complete and len(holidays.entries) == 1
+
+
+def test_a_marker_of_no_key_colour_is_a_group_that_pairs_with_nothing():
+    (staar,) = read_groups(((255, 184, 28), "STAAR TESTING", ["April 8: Reading"]))
+    assert staar.key is None
+
+
+def test_a_wide_gap_ends_the_group():
+    lines, grids = year_grids()
+    more, marker = group(20, 900, RED, "HOLIDAYS", ["July 1-5: Staff Holiday"])
+    footer = _line(24, 960, 120, 970, "KISDTV: Spectrum Channel 17", 9)
+    (holidays,) = read_dated_list(lines + more + [footer], marker, [entry(RED)], grids).groups
+    assert holidays.complete and len(holidays.entries) == 1
+
+
+# The list checked against the colours, through annotate, on July 2024 under KEY_LINES.
+
+def checked(day_fills, *groups):
+    lines = month_lines(2024, 7, X, Y) + KEY_LINES
+    fills = SWATCHES + list(day_fills)
+    for i, (rgb, heading, rows, *shape) in enumerate(groups):
+        more, marker = group(20 + 200 * i, 440, rgb, heading, rows, *shape)
+        lines += more
+        fills += marker
+    grids = find_calendars(lines)
+    tables = [g.to_table(1) for g in grids]
+    annotate(grids, tables, lines, fills)
+    return tables[0]
+
+
+def facts_of(table):
+    return {code: data for code, _, data in table.facts}
+
+
+def cell(table, day):
+    return next(table.cell_attrs.get((r, c), {}).get("day", {}) for r, row in enumerate(table.rows)
+                for c, text in enumerate(row) if r and text == f"{day:02d}")
+
+
+REPORTING = ["1st July 2 to July 9..........6 Days", "2nd July 10 to July 15.......4 Days",
+             "3rd July 16 to July 23.......6 Days", "4th July 24 to July 30.......5 Days"]
+
+
+def test_an_entry_gives_its_note_to_each_date_with_the_box_it_is_printed_in():
+    table = checked([band(d, RED, 20 + d) for d in range(1, 6)],
+                    (RED, "HOLIDAYS", ["July 1-5: Staff Holiday"]))
+    for d in range(1, 6):
+        assert cell(table, d)["notes"] == [{"text": "Staff Holiday", "box": [24, 454, 180, 463]}]
+        assert [s["label"] for s in cell(table, d)["status"]] == ["Closed / Holiday"]
+    assert cell(table, 6) == {}
+    assert facts_of(table) == {}
+
+
+def test_a_red_day_no_entry_names_and_an_entry_with_no_red_day_disagree():
+    table = checked([band(d, RED, 20 + d) for d in (1, 2, 3, 4, 5, 10)],
+                    (RED, "HOLIDAYS", ["July 1-5: Staff Holiday", "July 25: Founders Day"]))
+    conflicts = facts_of(table)["calendar-list-mismatch"]["conflicts"]
+    assert [c.get("day") or c.get("entry") for c in conflicts] == [
+        "July 25: Founders Day", "JULY 2024 10 — Closed / Holiday"]
+
+
+def test_reporting_periods_unparsed_leave_their_stars_unvalidated_not_in_conflict():
+    stars = [star(d, 40 + d) for d in (2, 9, 10, 15, 16, 23, 24, 30)]
+    reds = [band(d, RED, 20 + d) for d in (1, 2, 3, 4, 5, 19)]
+    table = checked(reds + stars, (RED, "HOLIDAYS", ["July 1-5: Staff Holiday"]),
+                    (TEAL, "REPORTING PERIODS", REPORTING, "mark"))
+    for d in (2, 9, 10, 15, 16, 23, 24, 30):
+        assert "Reporting Period Begins / Ends" in [s["label"] for s in cell(table, d)["status"]]
+    facts = facts_of(table)
+    assert [u["text"] for u in facts["calendar-list-unparsed"]["lines"]] == REPORTING
+    assert facts["calendar-list-unparsed"]["unvalidated"] == ["REPORTING PERIODS"]
+    (conflict,) = facts["calendar-list-mismatch"]["conflicts"]
+    assert conflict["day"] == "JULY 2024 19 — Closed / Holiday"
+
+
+def test_a_partly_read_group_checks_its_entries_but_not_its_uncovered_days():
+    table = checked([band(8, GREY, 20), band(22, GREY, 21)],
+                    (GREY, "TEACHER PD", ["July 11", "Week of July 15"]))
+    facts = facts_of(table)
+    (conflict,) = facts["calendar-list-mismatch"]["conflicts"]
+    assert conflict["entry"] == "July 11"
+    assert facts["calendar-list-unparsed"]["unvalidated"] == ["TEACHER PD"]
+
+
+def test_uncoloured_weekends_inside_a_range_are_no_conflict():
+    table = checked([band(d, RED, 20 + d) for d in (*range(8, 13), *range(15, 20))],
+                    (RED, "HOLIDAYS", ["July 8-19: Summer Break"]))
+    assert facts_of(table) == {}
+    assert cell(table, 13)["notes"][0]["text"] == "Summer Break"   # printed: the range names it
