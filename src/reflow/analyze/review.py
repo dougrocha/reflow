@@ -120,7 +120,7 @@ def items(doc: Document) -> list[ReviewItem]:
 
 
 def _collapse(items: list[ReviewItem]) -> list[ReviewItem]:
-    """One warning per page and reason for repeated uncertain text structures.
+    """One warning per page and reason for repeated uncertain or unreadable text.
 
     Keep the first node's id and box so existing inspector links still select a real node.
     The member ids let the inspector associate every other block with the same queue item.
@@ -128,7 +128,7 @@ def _collapse(items: list[ReviewItem]) -> list[ReviewItem]:
     groups: dict[tuple, list[ReviewItem]] = {}
     for item in items:
         if (item["severity"] == "warning" and item["page"] is not None
-                and item["warn"] in (LOW_CONFIDENCE, "ocr-image-text")):
+                and item["warn"] in (LOW_CONFIDENCE, "ocr-image-text", "unicode-errors")):
             key = (item["page"], item["warn"], tuple(item["reasons"]))
             groups.setdefault(key, []).append(item)
     replacements = {}

@@ -29,6 +29,7 @@ import pypdfium2.raw as pdfium_c
 from reflow.extract.forms import Widget
 from reflow.extract.objects import (displayed, displayed_angle, iter_objects, iter_placed, to_top_left,
                                     walk_objects)
+from reflow.leaders import REPLACEMENT, normalize_text
 from reflow.model import BBox
 
 # Characters further apart than this many font sizes start a new segment, so text
@@ -851,6 +852,22 @@ def _merge_runs(runs: list[StyleRun], at: int) -> list[StyleRun]:
     return out
 
 
+LEGACY_FONT = re.compile(r"navajo", re.IGNORECASE)
+
+
+def _unicode_errors(text: str, chars: list[_Char]) -> int:
+    """How many characters of a line cannot be trusted. pdfium flags the glyphs it could not
+    map (`unicode_error`), but it also hands back a bare U+FFFD for a lost vowel sign or mark
+    without flagging it, so a U+FFFD that is not part of a dot leader counts too. Every
+    character set in a legacy-encoded font (one named for Navajo: its letters sit on digits and
+    brackets) counts: its text layer is wrong by construction."""
+    flagged = sum(c.unicode_error for c in chars if c.ch != REPLACEMENT)
+    lost = max(sum(c.unicode_error for c in chars if c.ch == REPLACEMENT),
+               normalize_text(text)[2])
+    legacy = sum(1 for c in chars if LEGACY_FONT.search(c.font) and not c.ch.isspace())
+    return flagged + lost + legacy
+
+
 def _make_line(page: int, chars: list[_Char]) -> Line:
     parts, starts, at = [], [], 0
     for i, c in enumerate(chars):
@@ -876,7 +893,7 @@ def _make_line(page: int, chars: list[_Char]) -> Line:
         bold=bold,
         italic=italic,
         font=Counter(c.font for c in chars).most_common(1)[0][0],
-        unicode_errors=sum(c.unicode_error for c in chars),
+        unicode_errors=_unicode_errors(text, chars),
         rotated=chars[0].rotated,
         turn=_turn(chars[0].angle) if chars[0].rotated else 0,
         angle=chars[0].angle,

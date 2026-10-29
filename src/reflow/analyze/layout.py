@@ -476,6 +476,8 @@ def _page_nodes(ctx: PageContext, doc: _Document, levels: dict) -> list[Node]:
     for b, node in zip(blocks, page_nodes):
         if any(id(l) in ctx.guarded for l in b.lines):
             node.attrs.setdefault("why", []).append(UNHELD_WHY)
+        if errors := sum(l.unicode_errors for l in b.lines):
+            node.attrs["unicode_errors"] = errors  # confidence.apply turns it into a review fact
     if doc.marks:
         _apply_marks(blocks, page_nodes, doc.marks)
     plan = ctx.plan
