@@ -16,7 +16,8 @@ and `reasons` so the web no longer maps codes to labels itself:
      "targets": [{"code", "box"}...],                                  # targets_of
      "boxes": [[x0, top, x1, bottom]...],                              # page items only
      "alt", "description",                                             # figures only
-     "suggestions": [{"was", "now", "rule", "bbox"}]}                  # OCR suggestions only
+     "suggestions": [{"was", "now", "rule", "bbox"}],                 # OCR suggestions only
+     "group": {"nodeIds": [...], "boxes": [...]}}                      # collapsed items only
 
 A target is a place a reviewer must look, tagged with the code of the fact that found it. A
 page item's bbox is the union of its targets (None without any) and `boxes` lists the same
@@ -43,6 +44,8 @@ ReviewTarget = dict[str, Any]   # {"code": str, "box": [x0, top, x1, bottom]}, p
 NEEDS_NAMES = {"alt-missing": "alt", "label-missing": "label", "ocr-missing": "ocr",
                "title-suspect": "title", "extract-forbidden": "extract"}
 LOW_CONFIDENCE = "low-confidence"
+# The errors of unread figures, grouped per page and code (_collapse).
+UNREAD_LABELS = {CODES[code].label for code in ("unread-handwriting", "unread-text")}
 
 
 def _severity(fact: Fact) -> str | None:
@@ -156,29 +159,37 @@ def items(doc: Document) -> list[ReviewItem]:
 
 
 def _collapse(items: list[ReviewItem]) -> list[ReviewItem]:
-    """One warning per page and reason for repeated uncertain or unreadable text.
+    """One warning per page and reason for repeated uncertain or unreadable text, and one error
+    per page and code for unread figures (#84), whose `group.boxes` keep every crop a target.
 
     Keep the first node's id and box so existing inspector links still select a real node.
     The member ids let the inspector associate every other block with the same queue item.
     """
     groups: dict[tuple, list[ReviewItem]] = {}
     for item in items:
-        if (item["severity"] == "warning" and item["page"] is not None
+        if item["page"] is None:
+            continue
+        if (item["severity"] == "warning"
                 and item["warn"] in (LOW_CONFIDENCE, "ocr-image-text", "unicode-errors",
                                      "ocr-doubtful")):
             key = (item["page"], item["warn"], tuple(item["reasons"]))
             groups.setdefault(key, []).append(item)
+        elif item["severity"] == "error" and item["label"] in UNREAD_LABELS:
+            groups.setdefault((item["page"], item["label"]), []).append(item)
     replacements = {}
     omitted = set()
     for members in groups.values():
         if len(members) < 2:
             continue
         first = members[0]
+        unread = first["label"] in UNREAD_LABELS
         replacements[id(first)] = {
             **first,
             "confidence": min(item["confidence"] for item in members),
-            "text": f"{len(members)} blocks on this page. {first['text']}",
-            "group": {"nodeIds": [item["id"] for item in members]},
+            "text": (f"{len(members)} {'crops' if unread else 'blocks'} on this page. "
+                     f"{first['text']}").rstrip(),
+            "group": {"nodeIds": [item["id"] for item in members],
+                      **({"boxes": [item["bbox"] for item in members]} if unread else {})},
             "targets": [t for item in members for t in item["targets"]],
         }
         omitted.update(id(item) for item in members[1:])

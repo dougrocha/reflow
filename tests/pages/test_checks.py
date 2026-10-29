@@ -714,12 +714,12 @@ def test_doc_checks_read_the_excerpt_page_of_a_source_page(tmp_path):
     # Quick mode: source page 30 is page 2 of the excerpt.
     pages = [{"number": 1, "width": 612.0, "height": 792.0, "facts": []},
              {"number": 2, "width": 612.0, "height": 792.0,
-              "facts": [{"code": "handwriting-like-ink", "source": "heuristic"}]}]
+              "facts": [{"code": "scan-noisy", "source": "heuristic"}]}]
     doc = _converted(tmp_path, page_map={1: 1, 30: 2}, pages=pages)
-    _doc_check("review_has", ["handwriting-like-ink"], doc, page=30)
-    _doc_check("review_lacks", ["handwriting-like-ink"], doc, page=1)
+    _doc_check("review_has", ["scan-noisy"], doc, page=30)
+    _doc_check("review_lacks", ["scan-noisy"], doc, page=1)
     with pytest.raises(KeyError, match="quick excerpt"):
-        _doc_check("review_has", ["handwriting-like-ink"], doc, page=2)
+        _doc_check("review_has", ["scan-noisy"], doc, page=2)
 
 
 def test_review_codes_come_from_every_fact_of_a_nested_node(tmp_path):
@@ -731,9 +731,9 @@ def test_review_codes_come_from_every_fact_of_a_nested_node(tmp_path):
               "children": [label]}
     doc = _converted(tmp_path, nodes=[{"role": "section", "children": [figure]}])
     _doc_check("review_has", ["ocr-in-picture", "alt-missing"], doc)
-    _doc_check("review_lacks", ["handwriting-like-ink"], doc)
+    _doc_check("review_lacks", ["scan-noisy"], doc)
     with pytest.raises(CheckFailed, match="alt-missing"):
-        _doc_check("review_lacks", ["handwriting-like-ink", "alt-missing"], doc)
+        _doc_check("review_lacks", ["scan-noisy", "alt-missing"], doc)
     with pytest.raises(CheckFailed):
         _doc_check("review_has", ["prior"], doc)   # no severity: never a review item
 
@@ -828,3 +828,23 @@ def test_same_item_does_not_count_a_nested_list():
     with pytest.raises(CheckFailed, match="not in one list item"):
         run_check(Assertion("same_item", [["A claim against", "made under oath"]]), pg,
                   lambda: "")
+
+
+def test_unread_figures_counts_the_unread_figures_of_the_page():
+    pg = parse_html('<figure class="unread"><img alt="a"></figure><figure><img alt="b"></figure>')
+    CHECKS["unread_figures"](1, pg, lambda: "")
+    CHECKS["unread_figures"]({"min": 1}, pg, lambda: "")
+    with pytest.raises(CheckFailed, match="1 unread figures"):
+        CHECKS["unread_figures"](0, pg, lambda: "")
+    with pytest.raises(CheckFailed):
+        CHECKS["unread_figures"]({"min": 2}, pg, lambda: "")
+
+
+def test_unread_over_text_fails_a_crop_over_a_block_of_print(tmp_path):
+    crop = {"role": "figure", "page": 1, "bbox": [100, 100, 300, 200], "attrs": {"unread": True}}
+    title = {"role": "h1", "page": 1, "bbox": [50, 150, 400, 170], "text": "NATIONAL ADVISORY"}
+    beside = {"role": "p", "page": 1, "bbox": [50, 300, 400, 320], "text": "SCOTT H. SIMPKINSON"}
+    doc = _converted(tmp_path, nodes=[crop, title, beside])
+    _doc_check("unread_over_text", ["SCOTT H. SIMPKINSON"], doc)
+    with pytest.raises(CheckFailed, match="NATIONAL ADVISORY"):
+        _doc_check("unread_over_text", ["NATIONAL ADVISORY", "SCOTT H. SIMPKINSON"], doc)

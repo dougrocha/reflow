@@ -292,6 +292,11 @@ def _inside(word: GradedWord, box: BBox) -> bool:
     return box[0] <= cx <= box[2] and box[1] <= cy <= box[3]
 
 
+def _centred(word: BBox, box: BBox) -> bool:
+    x, y = (word[0] + word[2]) / 2, (word[1] + word[3]) / 2
+    return box[0] <= x <= box[2] and box[1] <= y <= box[3]
+
+
 def _overlaps(a: BBox, b: BBox) -> bool:
     return min(a[2], b[2]) > max(a[0], b[0]) and min(a[3], b[3]) > max(a[1], b[1])
 
@@ -363,12 +368,12 @@ def _owners(nodes: list[Node], page: PageWords) -> dict[int, list[GradedWord]]:
     return owned
 
 
-def _omitted_boxes(words: PageWords) -> list[BBox]:
-    """The page's dropped words, those within one read-line height of each other grouped into
+def _omitted_boxes(words: PageWords, omitted: Sequence[GradedWord]) -> list[BBox]:
+    """The dropped words `omitted`, those within one read-line height of each other grouped into
     one box, top to bottom."""
     gap = words.read_height or 0.0
     boxes: list[list[float]] = []
-    for w in sorted(words.omitted, key=lambda w: (w.bbox[1], w.bbox[0])):
+    for w in sorted(omitted, key=lambda w: (w.bbox[1], w.bbox[0])):
         for box in boxes:
             if (w.bbox[0] - gap <= box[2] and box[0] - gap <= w.bbox[2]
                     and w.bbox[1] - gap <= box[3] and box[1] - gap <= w.bbox[3]):
@@ -398,7 +403,8 @@ def flag_ocr_marks(doc: Document, evidence: OcrEvidence) -> dict[str, int]:
         Docling's and hybrid's headings never met the gate, and a heuristic heading met it on its
         lines, whose words can differ from the ones its box holds where OCR lines overlap;
       * per page, "ocr-words-omitted" (an error) with the box of every word left out of the text
-        layer, and "ocr-grades-unmatched" (a warning) when the grades did not bind
+        layer that no unread figure shows (its centre in the figure's box: the figure's own
+        error covers it), and "ocr-grades-unmatched" (a warning) when the grades did not bind
         ("partial"/"misaligned", with the unmatched boxes) or were lost after OCR ("absent",
         "corrupt", "stale", "no-page").
 
@@ -442,11 +448,18 @@ def flag_ocr_marks(doc: Document, evidence: OcrEvidence) -> dict[str, int]:
         if node.role in HEADING_ROLES and (reason := node_gate(node)):
             demote(node, reason)
             counts["demoted"] += 1
+    crops: dict[int, list[BBox]] = {}
+    for node in doc.root.walk():
+        if node.role == Role.FIGURE and node.attrs.get("unread") and node.bbox is not None:
+            crops.setdefault(node.page, []).append(node.bbox)
     for info in doc.pages:
         info.facts = [f for f in info.facts if f.code not in PAGE_CODES]
         page = evidence.words.get(info.number)
-        if page is not None and (boxes := _omitted_boxes(page)):
-            count = len(page.omitted)
+        omitted = [w for w in page.omitted
+                   if not any(_centred(w.bbox, box) for box in crops.get(info.number, ()))
+                   ] if page is not None else []
+        if page is not None and (boxes := _omitted_boxes(page, omitted)):
+            count = len(omitted)
             info.facts.append(Fact(
                 "ocr-words-omitted", Source.OCR,
                 f"{count} word(s) OCR could not read are not shown; see the original page",

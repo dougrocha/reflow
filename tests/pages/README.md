@@ -78,6 +78,7 @@ The table lists every check kind.
 | `table` | Some table has at least `rows` rows and `cols` columns, and holds every cell in `cells` (exact cell text). `"exact": true` makes `rows` and `cols` equalities. The table then has exactly `rows` rows, and every row covers exactly `cols` grid columns, counting `colspan` and `rowspan`. `"row_headers": true` also requires every body row to start with a `th scope="row"`. |
 | `table.cell_contains` | Each entry checks a substring within selected cells of an anchored row. For example, `{"row": {"col": 1, "text": "56×56"}, "cols": [2, 3, 4, 5, 6], "text": "3×3 max pool, stride 2"}` requires an exact whole-cell match at the anchor column of the row, then the substring in at least one selected column of that same row. Columns are zero-based logical grid positions, including spans. Text uses the same normalization as `cells`, and `cells` still requires whole-cell matches. |
 | `tables`, `figures` | The page has exactly that many tables or figures. |
+| `unread_figures` | The page has that many unread figures (`figure.unread`): a count, or `{"min": n, "max": n}`. |
 | `calendar_month` | `{"caption": "JULY 2024", "year": 2024, "month": 7}`: exactly one table has that caption, its first row is 7 `th`, and its body cells give the dates 1 to N in order, each in its weekday's column (Sunday first, from Python's `calendar`). Dates are compared as integers, so `"01"` passes; assert the printed form with `table`. |
 | `review_has`, `review_lacks` | Codes of facts with a severity on the page, or on any node of it, in the `document.json` ledger (not `review.json`, which names only the first error and warning of a node). The page must have, or must not have, each. |
 | `list_items` | A `ul` (or an `ol` when `"ordered"` is set) holds the items, in order (exact item text). |
@@ -101,6 +102,7 @@ excerpt's page that holds the spec's source page.
 | `max_figure_share` | No figure of the page covers more than this share of the page. |
 | `min_figures` | The page has at least this many figures (`figures` asserts an exact count). |
 | `max_review_items` | The page has at most this many `review.json` items. |
+| `unread_over_text` | No unread figure (writing OCR could not read, shown as a crop) overlaps a block whose text holds one of the printed strings. |
 
 The checks collapse whitespace and fold curly quotes to straight ones before they compare text.
 Matching is case-sensitive. Take the expected text from the page image. The PDF text layer must
