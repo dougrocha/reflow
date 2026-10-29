@@ -165,11 +165,15 @@ class FigureCandidate:
 # line (at most SIGNATURE_WORDS) or a ruling lies in its lower third or within SIGNATURE_GAP under
 # it, overlapping it across by SIGNATURE_OVERLAP of the narrower width. Budget p5's scan finds
 # only the right part of the affidavit signature: it overlaps "For the Golden Transcript" by 0.49.
+# A region with print beside it on its row (see signature_label) is writing within print instead.
+# A signature line is one thin rule (SIGNATURE_RULE thick at most) under half the page wide: a
+# table's rules (the permit ledgers) span the table, or come as a cluster of rules.
 SIGNATURE_MAX = (260.0, 90.0)
 SIGNATURE_GAP = 30.0
 SIGNATURE_TIE = 4.0
 SIGNATURE_WORDS = 4
 SIGNATURE_OVERLAP = 0.4
+SIGNATURE_RULE = 4.0
 
 
 @dataclass(frozen=True)
@@ -178,15 +182,27 @@ class SignatureMatch:
     role: str | None    # the role line's text, only when every one of its words is READ
 
 
-def signature_label(region: BBox, lines: Sequence[Line], rulings: Sequence[BBox]
-                    ) -> SignatureMatch | None:
+def signature_label(region: BBox, lines: Sequence[Line], rulings: Sequence[BBox],
+                    page_width: float) -> SignatureMatch | None:
     """Whether a pen region is a signature, and which printed line it signs: the nearest short
-    OCR line under it, else a ruling under it (no line). Two lines at nearly the same gap
-    (SIGNATURE_TIE) are ambiguous: None, and so is a region with neither (see SIGNATURE_MAX)."""
+    OCR line under it, else a signature line under it (no line, see SIGNATURE_RULE). Two lines at nearly the same gap
+    (SIGNATURE_TIE) are ambiguous: None, and so is a region with neither (see SIGNATURE_MAX).
+    A signature stands above its line: a region with a line on its row (over half the line's
+    height beside its upper two thirds, within two line heights across, as a typewriter spaces
+    its words) is a word in print that OCR could not read, a struck passage or a filled-in
+    blank, never a signature."""
     x0, top, x1, bottom = region
     if x1 - x0 > SIGNATURE_MAX[0] or bottom - top > SIGNATURE_MAX[1]:
         return None
     lower_third = top + 2 * (bottom - top) / 3
+
+    def on_row(box: BBox) -> bool:
+        height = box[3] - box[1]
+        return (box[1] < lower_third and min(bottom, box[3]) - max(top, box[1]) >= 0.5 * height
+                and max(x0 - box[2], box[0] - x1) <= 2 * height)
+
+    if any(on_row(l.bbox) for l in lines if not l.rotated):
+        return None
 
     def gap(box: BBox) -> float | None:
         across = min(x1, box[2]) - max(x0, box[0])
@@ -204,7 +220,8 @@ def signature_label(region: BBox, lines: Sequence[Line], rulings: Sequence[BBox]
         line = lines[near[0][1]]
         read = bool(line.grades) and all(w.grade is Grade.READ for w in line.grades or ())
         return SignatureMatch(near[0][1], line.text.strip() if read else None)
-    if any(gap(r) is not None for r in rulings):
+    if any(gap(r) is not None for r in rulings
+           if r[3] - r[1] <= SIGNATURE_RULE and r[2] - r[0] < page_width / 2):
         return SignatureMatch(None, None)
     return None
 
@@ -305,7 +322,7 @@ def _with_unread(page: PageContent, found: list[FigureCandidate]) -> list[Figure
         elif not any(f.source == "picture" and geometry.iou(box, f.bbox) >= UNREAD_PICTURE_IOU
                      for f in found):
             evidence = _evidence(page, box, [region.pen_share])
-            match = signature_label(box, page.lines, rulings)
+            match = signature_label(box, page.lines, rulings, page.width)
             if match is not None:
                 evidence = replace(evidence, kind="signature", role=match.role)
             new.append(FigureCandidate(box, "pen", f"{UNREAD_WHY}, {size_text(box)}", (),

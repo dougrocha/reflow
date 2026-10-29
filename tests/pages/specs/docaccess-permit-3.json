@@ -7,6 +7,7 @@
     {"max_headings": 0, "why": "A handwritten ledger has no heading."},
     {"toc_lacks": ["3Ww.", "vzw/é’fl/", "Syl", "Volip", "edce"]},
     {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "review_has": ["ocr-words-omitted"]},
-    {"xfail_without_ocr": "Without an OCR runner, the page is not rasterized by OCR, so the page scan sees another page.", "unread_figures": {"min": 1}, "why": "Writing OCR cannot read is a labelled crop with a review error (#84)."}
+    {"xfail_without_ocr": "Without an OCR runner, the page is not rasterized by OCR, so the page scan sees another page.", "unread_figures": {"min": 1}, "why": "Writing OCR cannot read is a labelled crop with a review error (#84)."},
+    {"xfail_without_ocr": "Without an OCR runner, the page is not rasterized by OCR, so the page scan sees another page.", "review_lacks": ["unread-signature"], "why": "A ledger entry on a rule across the table is no signature (#85)."}
   ]
 }
