@@ -144,3 +144,15 @@ def test_letters_in_separate_boxes_are_not_reordered_by_the_joined_glyph_rule(tm
     path = _pdf(tmp_path, b"BT /F1 10 Tf 72 700 Td (\x02\x03) Tj ET",
                 to_unicode=_cmap([(2, "0627"), (3, "0644")]))
     assert _texts(path) == ["لا"]
+
+
+def test_rtl_letters_drawn_in_logical_pieces_read_in_logical_order(tmp_path):
+    # InDesign's Arabic taglines (az-hca-nondiscrim-multilang p3): "إذا" is drawn glyph by glyph
+    # in logical order, each moved left by a kern, then "با" as one piece drawn left to right
+    # after a kerned word gap. pdfium reverses the whole object ("بااذإ"); the letters read
+    # right to left on the line.
+    widths = [680, 500, 500, 500, 500] + [0] * 26 + [278]
+    path = _pdf(tmp_path, b"BT /F1 10 Tf 200 700 Td [(\x02) 1000 (\x03) 1000 (\x04) 1800 (\x04\x05)] TJ ET",
+                to_unicode=_cmap([(2, "0625"), (3, "0630"), (4, "0627"), (5, "0628")]),
+                widths=widths)
+    assert _texts(path) == ["إذا با"]

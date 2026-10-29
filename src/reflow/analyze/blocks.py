@@ -183,7 +183,7 @@ class Block:
         return join_lines(_logical_rows(lines))
 
 
-def _rtl(text: str) -> bool:
+def reads_rtl(text: str) -> bool:
     """Whether most strong directional characters read right to left."""
     counts = Counter(unicodedata.bidirectional(ch) for ch in text) if not text.isascii() else {}
     return counts.get("R", 0) + counts.get("AL", 0) > counts.get("L", 0)
@@ -200,7 +200,7 @@ def _logical_rows(lines: Sequence[Line]) -> list[str]:
             rows.append([line])
     texts = []
     for row in rows:
-        if not _rtl(" ".join(line.text for line in row)):
+        if not reads_rtl(" ".join(line.text for line in row)):
             texts.extend(line.text for line in sorted(row, key=lambda line: extraction_order[id(line)]))
             continue
         text = ""
@@ -230,7 +230,7 @@ def join_wrapped(prev: str, nxt: str) -> str:
     if not prev or not nxt:
         return f"{prev}{nxt}" if not prev or not nxt else f"{prev} {nxt}"
 
-    if prev.endswith(("-", SOFT_HYPHEN)) and (_rtl(prev) or _rtl(nxt)):
+    if prev.endswith(("-", SOFT_HYPHEN)) and (reads_rtl(prev) or reads_rtl(nxt)):
         return f"{prev} {nxt}"
 
     # Don't join if nxt starts with uppercase letter (likely a new sentence)
@@ -292,7 +292,7 @@ def join_lines(texts: list[str]) -> str:
         t = t.strip()
         if not t:
             continue
-        if out and ends_hyphenated(out) and not (_rtl(out) or _rtl(t)):
+        if out and ends_hyphenated(out) and not (reads_rtl(out) or reads_rtl(t)):
             stem = out.rstrip()[:-1]
             if _is_url_like(out.split()[-1]):
                 # A wrapped URL keeps its hyphen: a URL is not hyphenated by typesetting
@@ -323,7 +323,7 @@ def visual_lines(texts: list[str]) -> list[str]:
         if not t:
             continue
         prev = out[-1] if out else ""
-        if prev.endswith(SOFT_HYPHEN) and not (_rtl(prev) or _rtl(t)):
+        if prev.endswith(SOFT_HYPHEN) and not (reads_rtl(prev) or reads_rtl(t)):
             out[-1] = prev[:-len(SOFT_HYPHEN)] + t
         elif prev and (join_wrapped(prev, t) == prev + t
                        or (URL_TAIL.search(prev) and URL_REST.match(t))):

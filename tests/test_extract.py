@@ -4,8 +4,8 @@ import pikepdf
 from pikepdf import Dictionary, Name
 
 from conftest import make_text_pdf
-from reflow.extract import (SOFT_HYPHEN, Line, StyleRun, _Char, _make_line, _starts_new_line,
-                            extract_pages)
+from reflow.extract import (SOFT_HYPHEN, Line, StyleRun, _Char, _logical_rtl_runs, _make_line,
+                            _starts_new_line, extract_pages)
 
 
 def lines_of(tmp_path, items):
@@ -47,6 +47,19 @@ def test_overlapping_run_that_restarts_left_at_display_size_starts_a_new_line():
                   False, False, False, 2)
 
     assert _starts_new_line([logo], title)
+
+
+def test_a_colon_or_mark_drawn_against_an_rtl_letter_has_no_space_before_it():
+    # az-hca-nondiscrim-multilang p3: pdfium reports "تنبيه :" and "مجان ًا". The colon and the
+    # fathatan are runs of their own, drawn against the letter before them.
+    def char(ch, x0, x1, run, space=False):
+        return _Char(ch, x0, 100, x1, 110, 10, False, False, "Arial", space, False, False, run)
+
+    chars = [char("ب", 105, 110, 1), char("ه", 100, 105, 1), char(":", 97, 100.1, 2, True),
+             char("ن", 80, 85, 3, True), char("\u064b", 81, 84, 4, True)]
+    _logical_rtl_runs(chars)
+    assert "".join(c.ch for c in chars) == "به:ن\u064b"
+    assert [c.space_before for c in chars] == [False, False, False, True, False]
 
 
 def _ocr_chars(text, x, top=100.0, step=5.0, invisible=True):

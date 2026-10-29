@@ -16,6 +16,7 @@ from reflow.analyze.blocks import (
     ends_mid_phrase,
     line_fills,
     marker_of,
+    reads_rtl,
     shares_column,
     text_offset,
     wrap_offsets,
@@ -96,9 +97,14 @@ def break_reason(prev: Line, line: Line, starts: bool | None = None,
     carried = (item and line.text.strip()[:1].islower()
                and -prev.height < gap <= 0.5 * prev.size
                and line.x0 < prev.x1 and prev.x0 < line.x1)
+    indent, limit = line.x0 - prev.x0, 0.8 * max(prev.size, line.size)
+    if indent > limit and reads_rtl(prev.text):
+        # Right-to-left lines start at their right edge, so the indent is measured from there:
+        # a short last line set flush right ("(711") is not indented.
+        indent = prev.x1 - line.x1
     if (not hanging and not carried and not centered_caps
             and line.top >= prev.top + 0.5 * prev.height
-            and line.x0 - prev.x0 > 0.8 * max(prev.size, line.size)
+            and indent > limit
             and not wraps_entry(prev, line)):
         return "first-line indent"
     if starts is None:
