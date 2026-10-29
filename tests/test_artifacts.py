@@ -1,6 +1,7 @@
 """Which margin lines are page furniture (artifact_reasons), built from synthetic lines."""
 
 import math
+from dataclasses import replace
 
 from reflow.analyze.artifacts import artifact_reasons
 from reflow.extract import Drawing, Line, PageContent
@@ -372,6 +373,16 @@ def test_a_scans_running_head_a_quarter_down_the_page_is_dropped():
     for text in ("H.B. No. 40", "89R34727 AMF-D"):
         assert [reasons.get(id(l)) for p in pages for l in p.lines if l.text == text] == [
             "running header or footer, repeats on 5 pages"] * 5
+
+
+def test_an_ocr_footer_on_a_page_with_its_own_text_keeps_the_scan_tolerance():
+    # da-legislation p3: OCR read the page image's body and footer under the file's own title.
+    first = scan_page(1, ocr=False)
+    first.lines = [replace(l, ocr=True) if l.text == "89R34727 AMF-D" else l for l in first.lines]
+    pages = [first] + [scan_page(n) for n in range(2, 6)]
+    reasons = artifact_reasons(pages, body=11.0)
+    assert [reasons.get(id(l)) for p in pages for l in p.lines if l.text == "89R34727 AMF-D"] == [
+        "running header or footer, repeats on 5 pages"] * 5
 
 
 def test_the_same_running_head_on_text_layer_pages_stays_text():
