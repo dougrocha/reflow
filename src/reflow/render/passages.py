@@ -16,6 +16,7 @@ from typing import Literal
 
 from reflow.analyze.constants import HEADING_ROLES
 from reflow.model import BBox, Document, Node, Role
+from reflow.render.annotations import annotated_text
 
 PASSAGES_JSONL = "passages.jsonl"
 PASSAGES_SCHEMA = 1
@@ -94,7 +95,7 @@ def _text_passage(node: Node, kind: PassageKind, trail: str, lead: str) -> Itera
     """A model's transcription (assist.py) is not the document's own words, so it is not quoted."""
     if node.attrs.get("provenance") == "ai-drafted" or node.attrs.get("reviewed") is False:
         return
-    text = (node.text or "").strip()
+    text = annotated_text(node).strip()
     if node.page is not None and node.bbox is not None and _has_content(text):
         yield Passage(node.id, node.page, node.bbox, kind, text, trail,
                       lead if kind == "li" else "")
@@ -155,7 +156,9 @@ def table_groups(table: Node) -> Iterator[tuple[int, str]]:
 
 
 def _row_text(tr: Node) -> str:
-    cells = [" ".join((c.text or "").split()) for c in tr.children]
+    """A row's cells joined by " | ", each with its annotations (render.annotations): a
+    calendar day reads "02 — Closed / Holiday — Labor Day"."""
+    cells = [" ".join(annotated_text(c).split()) for c in tr.children]
     return " | ".join(cells) if any(cells) else ""
 
 

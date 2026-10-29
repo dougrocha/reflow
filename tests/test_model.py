@@ -47,6 +47,17 @@ def test_json_round_trip():
     assert again == doc
 
 
+
+def test_a_calendar_days_annotations_round_trip():
+    day = {"status": [{"label": "Closed / Holiday", "label_boxes": [[410.8, 872.9, 495.8, 884.2]],
+                       "swatch": [387.1, 870.0, 405.5, 888.5], "evidence": [33.0, 236.0, 60.0, 249.0]}],
+           "notes": [{"text": "Labor Day", "box": [39.9, 1042.9, 146.7, 1053.4]}]}
+    doc = Document(root=Node(Role.DOC, children=[
+        Node(Role.TD, page=1, bbox=(40, 238, 50, 247), text="02", attrs={"day": day})]),
+        pages=[PageInfo(1, 612, 792)])
+    again = Document.from_json(doc.to_json())
+    assert again == doc and again.root.children[0].attrs["day"] == day
+
 def test_ensure_unique_ids():
     dup = dict(page=1, bbox=(0, 0, 10, 10), text="Page 1")
     doc = Document(root=Node(Role.DOC, children=[Node(Role.ARTIFACT, **dup),

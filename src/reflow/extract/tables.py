@@ -109,6 +109,10 @@ class TableData:
     caption: str | None = None  # the table's printed title, and its box
     caption_bbox: BBox | None = None
     mismatch: str | None = None  # why the printed cells are not what the table should hold
+    # Attrs for the cell at (row, column): a calendar day's status and notes (analyze.calendar).
+    cell_attrs: dict[tuple[int, int], dict] = field(default_factory=dict)
+    # Review facts about the table, as (code, detail, data) (analyze.calendar).
+    facts: list[tuple[str, str, dict]] = field(default_factory=list)
 
 
 @dataclass

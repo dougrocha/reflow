@@ -77,7 +77,7 @@ from reflow.extract.tables import (
     repair_ruled,
     unheld_lines,
 )
-from reflow.analyze.calendar import find_calendars
+from reflow.analyze.calendar import annotate, find_calendars
 from reflow.leaders import parse_contents_entry
 from reflow.model import BBox, Mark, Node, Role, Source, make_id
 
@@ -318,10 +318,12 @@ def _plan_page(page: PageContent, doc: _Document, page_tables: list[TableData],
             chart_grids.append({"bbox": list(t.bbox), "why": why})
     # A printed month is a table of its own, found from where its lines lie. Its lines have one
     # owner: the flow, the figures and the aligned tables never see them.
-    calendars = find_calendars([l for l in page.lines if id(l) not in doc.artifacts
-                                and not l.rotated])
+    upright = [l for l in page.lines if id(l) not in doc.artifacts and not l.rotated]
+    calendars = find_calendars(upright)
     held = frozenset().union(*(g.lines for g in calendars))
     cal_tables = [g.to_table(page.number) for g in calendars]
+    # What the colour key and the dated list say about each day (see calendar.annotate).
+    annotate(calendars, cal_tables, upright, page.fills)
     lines = [l for l in page.lines if id(l) not in doc.artifacts and not l.rotated
              and id(l) not in held
              and not any(geometry.inside(l.bbox, t.bbox, slack=2) for t in ruled)]
@@ -738,6 +740,8 @@ def table_node(t: TableData, fields: dict[tuple[int, int], list[Node]] | None = 
                                    attrs={"why": [f"{t.method} table, its printed title"]}))
     if t.mismatch:
         table.fact("calendar-grid-mismatch", Source.HEURISTIC, t.mismatch)
+    for code, detail, data in t.facts:
+        table.fact(code, Source.HEURISTIC, detail, **data)
     for i, row in enumerate(t.rows):
         header = i < t.header_rows
         tr = Node(Role.TR, page=t.page, text=f"row {i}")
@@ -755,6 +759,7 @@ def table_node(t: TableData, fields: dict[tuple[int, int], list[Node]] | None = 
                       attrs={"why": [f"{t.method} table, {where}"]})
             if t.boxes and t.grid[i][j]:
                 td.attrs["cell"] = list(t.grid[i][j])
+            td.attrs.update(t.cell_attrs.get((i, j), {}))
             td.children = (fields or {}).pop((i, j), [])
             tr.children.append(td)
         table.children.append(tr)

@@ -652,3 +652,54 @@ def test_a_flagged_replacement_character_counts_once():
 def test_text_in_a_legacy_navajo_font_cannot_be_trusted():
     assert _errors_of("Bilag1ana y1n7[ti", font="YTWIXQ+TimesNewRomanNavajo") == 16
     assert _errors_of("Bilag1ana y1n7[ti", font="YTWIXQ+TimesNewRomanPSMT") == 0
+
+
+def _fills_of(tmp_path, ops: bytes, cropbox=None):
+    pdf = pikepdf.new()
+    page = pdf.add_blank_page(page_size=(612, 792))
+    page.Resources = Dictionary(ExtGState=Dictionary(Clear=Dictionary(Type=Name.ExtGState, ca=0)))
+    if cropbox:
+        page.obj.CropBox = cropbox
+    page.Contents = pdf.make_stream(ops)
+    path = tmp_path / "fills.pdf"
+    pdf.save(path)
+    [content] = extract_pages(path)
+    return content.fills
+
+
+def test_coloured_fills_are_kept_and_white_or_clear_ones_are_not(tmp_path):
+    fills = _fills_of(tmp_path, b"1 0 0 rg 100 700 20 10 re f "
+                                b"0 0 1 rg 200 700 20 10 re f "
+                                b"1 1 1 rg 300 700 20 10 re f "
+                                b"q /Clear gs 0 1 0 rg 400 700 20 10 re f Q")
+    assert [(f.rgb, f.bbox, f.shape) for f in fills] == [
+        ((255, 0, 0), (100, 82, 120, 92), "box"), ((0, 0, 255), (200, 82, 220, 92), "box")]
+
+
+def test_a_fill_painted_later_has_a_higher_order(tmp_path):
+    red, grey = _fills_of(tmp_path, b"1 0 0 rg 100 700 40 10 re f 0.6 0.6 0.6 rg 110 700 20 10 re f")
+    assert red.rgb == (255, 0, 0) and grey.rgb == (153, 153, 153)
+    assert red.order < grey.order
+
+
+def test_fill_boxes_are_in_crop_box_coordinates(tmp_path):
+    # The crop box starts 8 pt above the media box's bottom, as the school calendar's does.
+    [fill] = _fills_of(tmp_path, b"1 0 0 rg 100 700 20 10 re f", cropbox=[0, 8, 612, 800])
+    assert fill.bbox == (100, 90, 120, 100)
+
+
+def test_an_outline_ring_is_no_fill_and_a_star_is_a_mark(tmp_path):
+    points = [(110, 720), (113, 712), (122, 712), (115, 707), (118, 698), (110, 703), (102, 698),
+              (105, 707), (98, 712), (107, 712)]
+    star = b"%d %d m " % points[0] + b"".join(b"%d %d l " % p for p in points[1:]) + b"h f "
+    # A black ring around it, as a star's outline is drawn: an outer and an inner square, even-odd.
+    ring = b"0 0 0 rg 90 690 m 130 690 l 130 730 l 90 730 l h 95 695 m 125 695 l 125 725 l 95 725 l h f*"
+    fills = _fills_of(tmp_path, b"0 0.76 0.8 rg " + star + ring)
+    assert [(f.rgb, f.shape) for f in fills] == [((0, 194, 204), "mark")]
+
+
+def test_a_triangle_holds_only_its_half_of_its_box(tmp_path):
+    [tri] = _fills_of(tmp_path, b"0 1 0 rg 100 700 m 120 700 l 120 720 l h f")
+    # page y 700..720 → top-left 72..92; the triangle's corner is at the bottom right
+    assert tri.bbox == (100, 72, 120, 92)
+    assert tri.holds(118, 90) and not tri.holds(102, 74)

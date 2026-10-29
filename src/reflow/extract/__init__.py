@@ -1142,6 +1142,39 @@ class Drawing:
         return self.outlines == 0 and self.fills > 0
 
 
+class Fill(NamedTuple):
+    """A path filled with a colour, as painted. Plain data, so it pickles. A later `order` is
+    drawn on top, so where two fills overlap the reader sees the one with the higher order."""
+    bbox: BBox  # top-left, crop-box coordinates, like every box
+    rgb: tuple[int, int, int]
+    shape: Literal["box", "mark"]  # "box": at most FILL_BOX_SEGMENTS segments; "mark": a drawn symbol
+    order: int  # the path's place in the page's paint order
+    # The outline of a straight-edged fill (a triangle, say), in order; () for a curved one,
+    # whose box stands for it.
+    points: tuple[tuple[float, float], ...] = ()
+
+    def holds(self, x: float, y: float) -> bool:
+        """Whether the fill paints the point: inside its box and, when it has an outline,
+        inside that (even-odd)."""
+        x0, y0, x1, y1 = self.bbox
+        if not (x0 <= x <= x1 and y0 <= y <= y1):
+            return False
+        inside = False
+        for (ax, ay), (bx, by) in zip(self.points, self.points[1:] + self.points[:1]):
+            if (ay > y) != (by > y) and x < ax + (y - ay) * (bx - ax) / (by - ay):
+                inside = not inside
+        return inside or not self.points
+
+
+# The fills a page keeps (see page_drawings_and_fills): visible (alpha above 0), not white (some
+# channel below FILL_WHITE), FILL_MIN_WIDTH to FILL_MAX_WIDTH points wide, at most MAX_FILLS.
+FILL_WHITE = 250
+FILL_MIN_WIDTH = 4.0
+FILL_MAX_WIDTH = 300.0
+MAX_FILLS = 400
+FILL_BOX_SEGMENTS = 5  # a rectangle, or a dot of four curves: move and four segments
+
+
 class SubPath(NamedTuple):
     """One subpath of a path object, in top-left page points. Plain data, so it pickles."""
     kind: str  # line, rect, polyline, curve or point (see _kind)
@@ -1150,6 +1183,7 @@ class SubPath(NamedTuple):
     nline: int
     ncurve: int
     vertices: tuple[tuple[float, float], ...] = ()  # filled rects, polylines, curves: grid points
+    points: tuple[tuple[float, float], ...] = ()  # a filled straight-edged subpath's points, in order
 
 
 # A cluster needs this many paths before it is checked for chart marks: the smallest mark
@@ -1209,7 +1243,9 @@ def _subpaths(obj: pdfium.PdfObject, matrix: pdfium.PdfMatrix,
         vertices = ()
         if fill and kind in ("curve", "polyline", "rect"):
             vertices = tuple({(_grid(x), _grid(y)) for x, y in pts})
-        subs.append(SubPath(kind, (min(xs), min(ys), max(xs), max(ys)), fill, nline, ncurve, vertices))
+        points = tuple(pts) if fill and not ncurve else ()
+        subs.append(SubPath(kind, (min(xs), min(ys), max(xs), max(ys)), fill, nline, ncurve, vertices,
+                            points))
     return subs
 
 
@@ -1273,8 +1309,28 @@ def chart_marks(subs: Sequence[SubPath]) -> tuple[tuple[str, int], ...]:
     return tuple(marks)
 
 
+def _fills(subs: Sequence[SubPath], rgb: tuple[int, int, int], order: int) -> list[Fill]:
+    """The areas one filled path paints, one per subpath, so a path of several rectangles gives
+    each its own box. A subpath inside another is a hole (an outline ring, the counter of a
+    letter): the path paints only the band between them, which no box describes, so it gives
+    none (a star's black outline ring would otherwise hide the star it outlines)."""
+    areas = [s for s in subs if s.kind not in ("point", "line")]
+    if any(a is not b and b.box[0] <= a.box[0] and b.box[1] <= a.box[1]
+           and a.box[2] <= b.box[2] and a.box[3] <= b.box[3] for a in areas for b in areas):
+        return []
+    return [Fill(tuple(round(v, 2) for v in s.box), rgb,
+                 "box" if 1 + s.nline + s.ncurve <= FILL_BOX_SEGMENTS else "mark", order,
+                 tuple((round(x, 2), round(y, 2)) for x, y in s.points))
+            for s in areas if FILL_MIN_WIDTH <= s.box[2] - s.box[0] <= FILL_MAX_WIDTH]
+
+
 def page_drawings(page: pdfium.PdfPage, max_paths: int = 5000) -> list[Drawing]:
-    """Cluster the page's vector drawing operations.
+    return page_drawings_and_fills(page, max_paths)[0]
+
+
+def page_drawings_and_fills(page: pdfium.PdfPage, max_paths: int = 5000
+                            ) -> tuple[list[Drawing], list[Fill]]:
+    """Cluster the page's vector drawing operations, and keep its coloured fills in paint order.
 
     Boxes within MERGE_GAP points of each other are merged. Pages with more than
     `max_paths` paths are clustered from the first `max_paths` only, to bound the cost.
@@ -1282,6 +1338,7 @@ def page_drawings(page: pdfium.PdfPage, max_paths: int = 5000) -> list[Drawing]:
     # [x0, top, x1, bottom, paths, rules, fills, strokes, outlines, members]: members are the
     # (path object, matrix to the page) pairs whose subpaths give the cluster's chart marks.
     clusters: list[list] = []
+    fills: list[Fill] = []
     left, bottom_edge, right, top_edge = page.get_cropbox()
     rotation = page.get_rotation()
 
@@ -1300,6 +1357,12 @@ def page_drawings(page: pdfium.PdfPage, max_paths: int = 5000) -> list[Drawing]:
         # includes the stroke width, so a 5 pt separator line looks like a 10 pt tall shape.
         straight = is_stroke and pdfium_c.FPDFPath_CountSegments(obj.raw) <= 2
         rule = straight or min(x1 - x0, bottom - top) <= RULE_THICKNESS
+        if fill_mode.value and len(fills) < MAX_FILLS:
+            r, g, b, a = (ctypes.c_uint() for _ in range(4))
+            pdfium_c.FPDFPageObj_GetFillColor(obj.raw, r, g, b, a)
+            rgb = (r.value, g.value, b.value)
+            if a.value and min(rgb) < FILL_WHITE:
+                fills += _fills(_subpaths(obj, matrix, to_top), rgb, k)[:MAX_FILLS - len(fills)]
         clusters.append([x0, top, x1, bottom, 1, int(rule), int(fill_mode.value != 0),
                          int(is_stroke), int(is_stroke and not rule), [(obj, matrix)]])
 
@@ -1331,7 +1394,7 @@ def page_drawings(page: pdfium.PdfPage, max_paths: int = 5000) -> list[Drawing]:
             marks = chart_marks([s for obj, matrix in c[9] for s in _subpaths(obj, matrix, to_top)])
         drawings.append(Drawing((round(c[0], 2), round(c[1], 2), round(c[2], 2), round(c[3], 2)),
                                 int(c[4]), int(c[5]), int(c[6]), int(c[7]), int(c[8]), marks=marks))
-    return drawings
+    return drawings, fills
 
 
 @dataclass
@@ -1357,6 +1420,7 @@ class PageContent:
     # What one look at the page's pixels found (extract.scan): its image objects' kinds, and its
     # pictures, pen ink and rules. Nothing is rendered for a page with little image.
     scan: PageScan = field(default_factory=PageScan)
+    fills: list[Fill] = field(default_factory=list)  # coloured fills in paint order (Fill)
     # What pdfplumber read from a page the table finder parsed anyway (pagecontent.PageContent):
     # engine._extract hands it to the conversion's PageReader and clears it.
     plumber: object | None = field(default=None, repr=False, compare=False)
@@ -1412,10 +1476,10 @@ def extract_pages(path: Path, first: int = 1, last: int | None = None) -> Iterat
                 width, height = page.get_size()
                 images, icons = page_images_and_icons(page)
                 lines = page_lines(page, i + 1, glyphs)
-                drawings = page_drawings(page)
+                drawings, fills = page_drawings_and_fills(page)
                 rulings = [d.bbox for d in drawings if d.only_rules]
                 yield PageContent(i + 1, width, height, lines, images, drawings, icons,
-                                  scan=scan_page(page, lines, None, images, rulings))
+                                  scan=scan_page(page, lines, None, images, rulings), fills=fills)
             finally:
                 page.close()
     finally:
