@@ -19,6 +19,7 @@ so confidence and the review queue treat it like any other doubt:
 
 from __future__ import annotations
 
+import difflib
 import re
 import unicodedata
 from collections.abc import Sequence
@@ -354,18 +355,25 @@ def _doubt_marks(node: Node, words: list[GradedWord]) -> tuple[list[Mark], list[
 
 
 def _owners(nodes: list[Node], page: PageWords) -> dict[int, list[GradedWord]]:
-    """id(node) → the kept words it owns, in page order. A word belongs to one node: of the
+    """id(node) → the words it owns, in page order: the words kept in the text layer and, on a
+    tracked-change page, the struck words left out of it. A word belongs to one node: of the
     nodes whose box holds its centre, the smallest that prints it, else the smallest (where it
     is then lost). Boxes of OCR blocks overlap on a busy page, so a box alone does not say."""
     owned: dict[int, list[GradedWord]] = {}
     for i, w in enumerate(page.words):
-        if i not in page.matched or w.grade is Grade.UNREAD:
+        if not (i in page.matched or (page.tracked and w.struck and not w.layer_text)):
             continue
         around = sorted((n for n in nodes if _inside(w, n.bbox)), key=lambda n: geometry.area(n.bbox))
         owner = next((n for n in around if _holds(n, w)), around[0] if around else None)
         if owner is not None:
             owned.setdefault(id(owner), []).append(w)
     return owned
+
+
+def _omitted(words: PageWords) -> list[GradedWord]:
+    """The page's dropped words but the struck words of a tracked-change page, which the marks
+    pass reports itself ("struck-word-unread", "tracked-change-unplaced")."""
+    return [w for w in words.omitted if not (words.tracked and w.struck)]
 
 
 def _omitted_boxes(words: PageWords, omitted: Sequence[GradedWord]) -> list[BBox]:
@@ -385,8 +393,144 @@ def _omitted_boxes(words: PageWords, omitted: Sequence[GradedWord]) -> list[BBox
     return [tuple(round(v, 2) for v in b) for b in boxes]
 
 
-MARKS_CODES = ("ocr-doubtful", "ocr-mark-lost")
-PAGE_CODES = ("ocr-words-omitted", "ocr-grades-unmatched")
+# -- tracked changes (#86) ----------------------------------------------------------------------
+#
+# On a tracked-change page (PageWords.tracked) an underlined word is an insertion and a struck
+# word a deletion. Words reach nodes by geometry, then one monotone alignment of the node's
+# words to its final text says where each one is: a line index (GradedWord.line) names the
+# extracted line, which layout may since have joined to a list marker or cut at a form caption.
+
+def _reading(words: list[GradedWord]) -> list[GradedWord]:
+    """The words as the text reads them: rows by vertical overlap, top to bottom, and left to
+    right in a row."""
+    rows: list[list[GradedWord]] = []
+    for w in sorted(words, key=lambda w: (w.bbox[1], w.bbox[0])):
+        mid = (w.bbox[1] + w.bbox[3]) / 2
+        row = next((r for r in rows if r[0].bbox[1] <= mid <= r[0].bbox[3]), None)
+        if row is None:
+            rows.append([w])
+        else:
+            row.append(w)
+    return [w for row in rows for w in sorted(row, key=lambda w: w.bbox[0])]
+
+
+def _folded(text: str) -> tuple[str, list[int]]:
+    """The non-space characters of `text` in NFKC, lower-cased, each with its index in `text`."""
+    chars, origin = [], []
+    for i, ch in enumerate(text):
+        for low in unicodedata.normalize("NFKC", ch).lower():
+            if not low.isspace():
+                chars.append(low)
+                origin.append(i)
+    return "".join(chars), origin
+
+
+def _align(text: str, words: list[GradedWord]) -> dict[int, list[int | None]]:
+    """index in `words` → the offset in `text` of each character of the word's printed text
+    (None for one the text does not hold), for the words kept in the layer that the text holds
+    at least half of. One alignment of all the words' letters to the text, so a repeated word
+    or a repeated "[]" resolves by its place."""
+    stream, owner = [], []
+    for k, w in enumerate(words):
+        if w.layer_text:
+            folded, origin = _folded(w.layer_text)
+            stream.append(folded)
+            owner += [(k, i) for i in origin]
+    target, offsets = _folded(text)
+    matcher = difflib.SequenceMatcher(None, "".join(stream), target, autojunk=False)
+    found: dict[int, list[int | None]] = {}
+    for a, b, size in matcher.get_matching_blocks():
+        for n in range(size):
+            k, i = owner[a + n]
+            found.setdefault(k, [None] * len(words[k].layer_text))[i] = offsets[b + n]
+    return {k: at for k, at in found.items()
+            if sum(o is not None for o in at) * 2 >= len(_folded(words[k].layer_text)[0])}
+
+
+def _span(at: list[int | None], i: int = 0, j: int | None = None) -> tuple[int, int] | None:
+    """The text range of characters [i, j) of a word, from their aligned offsets."""
+    held = [o for o in at[i:j] if o is not None]
+    return (min(held), max(held) + 1) if held else None
+
+
+def _runs(text: str, pieces: list[tuple[int, int]], kind: str) -> list[Mark]:
+    """One mark per run of pieces with only spaces between them."""
+    marks: list[Mark] = []
+    for start, end in sorted(pieces):
+        if marks and marks[-1].end <= start and not text[marks[-1].end:start].strip():
+            start = marks.pop().start
+        elif marks and start < marks[-1].end:
+            start, end = marks[-1].start, max(end, marks.pop().end)
+        marks.append(Mark(start, end, kind, text[start:end]))
+    return marks
+
+
+def _tracked_marks(node: Node, words: list[GradedWord]
+                   ) -> tuple[list[Mark], list[GradedWord], list[GradedWord]]:
+    """The `ins`, `del` and `del-unread` marks of a node on a tracked-change page, from the
+    words it owns; the struck words it does not print, each a `del-unread` point; and every
+    word it placed a mark for.
+
+    A struck word whose layer keeps its brackets is a point between them; one with no brackets
+    a point at its right-hand neighbour in its row (else after its left-hand one)."""
+    text = node.text or ""
+    order = _reading(words)
+    at = _align(text, order)
+    ins: list[tuple[int, int]] = []
+    dels: list[tuple[int, int]] = []
+    marks: list[Mark] = []
+    unread: list[GradedWord] = []
+    placed: list[GradedWord] = []
+    for k, w in enumerate(order):
+        printed = bool(w.layer_text) and w.grade is not Grade.UNREAD
+        if w.struck and not printed:
+            point = None
+            if k in at:
+                brackets = at[k]
+                if w.layer_text.startswith("[") and brackets[0] is not None:
+                    point = brackets[0] + 1
+                elif w.layer_text.endswith("]") and brackets[-1] is not None:
+                    point = brackets[-1]
+            elif not w.layer_text:
+                row = [j for j, o in enumerate(order)
+                       if j in at and o.bbox[1] <= (w.bbox[1] + w.bbox[3]) / 2 <= o.bbox[3]]
+                right = next((j for j in row if j > k), None)
+                left = next((j for j in reversed(row) if j < k), None)
+                if right is not None and (span := _span(at[right])):
+                    point = span[0]
+                elif left is not None and (span := _span(at[left])):
+                    point = span[1]
+            if point is not None:
+                marks.append(Mark(point, point, "del-unread", ""))
+                unread.append(w)
+                placed.append(w)
+            continue
+        if not (w.struck or w.underlined or w.under) or k not in at:
+            continue
+        if w.underlined or w.under:
+            i, j = w.under if w.under and len(w.layer_text) == len(w.text) else (0, None)
+            if span := _span(at[k], i, j):
+                ins.append(span)
+        if w.struck:
+            dels.append(_span(at[k]))
+        placed.append(w)
+    return [*_runs(text, ins, "ins"), *_runs(text, dels, "del"), *marks], unread, placed
+
+
+def _kind(word: GradedWord) -> str:
+    """The mark a struck or underlined word stands for."""
+    if word.struck:
+        return "del" if word.layer_text and word.grade is not Grade.UNREAD else "del-unread"
+    return "ins"
+
+
+def _box(box: BBox) -> list[float]:
+    return [round(v, 2) for v in box]
+
+
+MARKS_CODES = ("ocr-doubtful", "ocr-mark-lost", "struck-word-unread")
+PAGE_CODES = ("ocr-words-omitted", "ocr-grades-unmatched", "tracked-change-unplaced")
+TRACKED = ("ins", "del", "del-unread")
 
 
 def flag_ocr_marks(doc: Document, evidence: OcrEvidence) -> dict[str, int]:
@@ -399,6 +543,10 @@ def flag_ocr_marks(doc: Document, evidence: OcrEvidence) -> dict[str, int]:
       * a `doubt` mark on each word graded doubtful inside the node's box, with one
         "ocr-doubtful" fact per node; a doubtful word the text does not hold is named in an
         "ocr-mark-lost" fact instead of being dropped;
+      * on a tracked-change page (PageWords.tracked, #86), an `ins` mark on each underlined run,
+        a `del` mark on each struck word it prints, and a `del-unread` point for each struck
+        word it does not, with a "struck-word-unread" fact holding the word's box; and
+        `attrs["ocr_struck"]` on any node whose kept words are at least half struck;
       * a heading that fails text_quality.node_gate is demoted to a paragraph (headings.demote):
         Docling's and hybrid's headings never met the gate, and a heuristic heading met it on its
         lines, whose words can differ from the ones its box holds where OCR lines overlap;
@@ -406,7 +554,9 @@ def flag_ocr_marks(doc: Document, evidence: OcrEvidence) -> dict[str, int]:
         layer that no unread figure shows (its centre in the figure's box: the figure's own
         error covers it), and "ocr-grades-unmatched" (a warning) when the grades did not bind
         ("partial"/"misaligned", with the unmatched boxes) or were lost after OCR ("absent",
-        "corrupt", "stale", "no-page").
+        "corrupt", "stale", "no-page"); and "tracked-change-unplaced" (a warning) with the box
+        and mark kind of every struck or underlined word of a tracked-change page that no node
+        placed.
 
     Idempotent. Returns the count of each fact code added."""
     from reflow.analyze.constants import HEADING_ROLES
@@ -418,7 +568,8 @@ def flag_ocr_marks(doc: Document, evidence: OcrEvidence) -> dict[str, int]:
     graded: dict[int, list[Node]] = {}
     for node in nodes:
         node.facts = [f for f in node.facts if f.code not in MARKS_CODES]
-        node.marks = [m for m in node.marks if m.kind != "doubt" or m.alt]
+        node.marks = [m for m in node.marks
+                      if (m.kind != "doubt" or m.alt) and m.kind not in TRACKED]
         page = evidence.words.get(node.page)
         ok = (page is not None and page.status != "misaligned" and node.bbox is not None
               and not any(_overlaps(node.bbox, b) for b in page.unmatched))
@@ -427,12 +578,27 @@ def flag_ocr_marks(doc: Document, evidence: OcrEvidence) -> dict[str, int]:
             graded.setdefault(node.page, []).append(node)
     owned = {key: words for number, members in graded.items()
              for key, words in _owners(members, evidence.words[number]).items()}
+    placed: set[int] = set()
     for node in nodes:
         node.attrs.pop("ocr_remnant", None)
+        node.attrs.pop("ocr_struck", None)
         if node.attrs["ocr"] == "graded":
-            if any(w.remnant for w in owned.get(id(node), [])):
+            words = owned.get(id(node), [])
+            if any(w.remnant for w in words):
                 node.attrs["ocr_remnant"] = True
-            marks, lost = _doubt_marks(node, owned.get(id(node), []))
+            kept = [w for w in words if w.layer_text]
+            if kept and sum(w.struck for w in kept) * 2 >= len(kept):
+                node.attrs["ocr_struck"] = True
+            if evidence.words[node.page].tracked:
+                tracked, unread, done = _tracked_marks(node, words)
+                node.marks = sorted([*node.marks, *tracked], key=mark_order)
+                placed.update(id(w) for w in done)
+                for w in unread:
+                    node.fact("struck-word-unread", Source.OCR,
+                              "A struck word OCR could not read is not transcribed; see the "
+                              "original page", box=_box(w.bbox))
+                    counts["struck-word-unread"] += 1
+            marks, lost = _doubt_marks(node, kept)
             if marks:
                 node.marks = sorted([*node.marks, *marks], key=mark_order)
                 words = [m.text for m in marks]
@@ -455,7 +621,7 @@ def flag_ocr_marks(doc: Document, evidence: OcrEvidence) -> dict[str, int]:
     for info in doc.pages:
         info.facts = [f for f in info.facts if f.code not in PAGE_CODES]
         page = evidence.words.get(info.number)
-        omitted = [w for w in page.omitted
+        omitted = [w for w in _omitted(page)
                    if not any(_centred(w.bbox, box) for box in crops.get(info.number, ()))
                    ] if page is not None else []
         if page is not None and (boxes := _omitted_boxes(page, omitted)):
@@ -465,6 +631,16 @@ def flag_ocr_marks(doc: Document, evidence: OcrEvidence) -> dict[str, int]:
                 f"{count} word(s) OCR could not read are not shown; see the original page",
                 {"count": count, "region_boxes": [v for box in boxes for v in box]}))
             counts["ocr-words-omitted"] += 1
+        unplaced = [w for w in (page.words if page is not None and page.tracked else ())
+                    if (w.struck or w.underlined or w.under) and id(w) not in placed]
+        if unplaced:
+            info.facts.append(Fact(
+                "tracked-change-unplaced", Source.OCR,
+                f"{len(unplaced)} struck or underlined word(s) could not be marked in the text; "
+                "see the original page",
+                {"region_boxes": [v for w in unplaced for v in _box(w.bbox)],
+                 "kinds": [_kind(w) for w in unplaced]}))
+            counts["tracked-change-unplaced"] += 1
         if page is not None and page.status != "graded":
             info.facts.append(Fact(
                 "ocr-grades-unmatched", Source.OCR,
