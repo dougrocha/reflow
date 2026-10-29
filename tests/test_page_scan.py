@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw
 from reflow.extract import Line
 from reflow.extract.ocrwords import GradedWord, PageWords
 from reflow.extract.scan import (EMPTY_INK, InkRegion, PageScan, ScannedObject, holds, pen_share,
-                                 scan_image, scan_page)
+                                 scan_image, scan_page, stroke_ratios)
 from reflow.ingest.ocr_trust import Grade
 
 W, H = 612, 792
@@ -389,3 +389,35 @@ def test_a_typed_line_with_leaders_masks_its_ink():
     typeset(image, [leader])
     scrawl(image, leader.bbox)
     assert scan_image(image, [leader], None, [PAGE], []).regions == ()
+
+
+def bars(image, box, width):
+    """Vertical strokes `width` px wide across the box, as glyph stems cut by every pixel row."""
+    draw = ImageDraw.Draw(image)
+    x0, top, x1, bottom = box
+    for x in range(int(x0), int(x1) - width, 6):
+        draw.rectangle((x, top + 1, x + width - 1, bottom - 1), fill=0)
+
+
+def test_stroke_ratios_weigh_each_ocr_line_against_the_page_median():
+    regular = [line((72, 80 + i * 16, 540, 92 + i * 16), ocr=True) for i in range(3)]
+    heavy = line((72, 160, 540, 172), ocr=True)
+    short = line((72, 200, 140, 212), text="Ab cd", ocr=True)
+    printed = line((72, 240, 540, 252))
+    image = page()
+    for l in regular + [short, printed]:
+        bars(image, l.bbox, 1)
+    bars(image, heavy.bbox, 2)
+    ratios = stroke_ratios(image, regular + [heavy, short, printed])
+    assert ratios[:3] == (1.0, 1.0, 1.0)
+    assert ratios[3] >= 1.8
+    assert ratios[4:] == (None, None)   # under 6 characters; born-digital
+
+
+def test_scan_image_keeps_the_strokes_and_a_born_digital_page_has_none():
+    lines = [line((72, 80 + i * 16, 540, 92 + i * 16), ocr=True) for i in range(3)]
+    image = page()
+    for l in lines:
+        bars(image, l.bbox, 1)
+    assert scan_image(image, lines, None, [PAGE], []).strokes == (1.0, 1.0, 1.0)
+    assert scan_image(image, lines, None, [], []).strokes == ()

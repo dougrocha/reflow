@@ -50,12 +50,13 @@ from reflow.analyze.headings import (
     fix_heading_levels,
     heading_decision,
     heading_levels,
-    heading_style,
+    from_ink,
     is_index_letter,
     is_index_lines,
     is_label_caps,
     is_section_heading,
     join_wrapped_headings,
+    style_level,
 )
 from reflow.analyze.lists import (
     continue_roman_items,
@@ -68,6 +69,7 @@ from reflow.analyze.text_quality import ocr_gate, ungraded_reason
 from reflow.analyze.outline import relevel_numbered
 from reflow.analyze.rhythm import Rhythm, snap_ocr_sizes
 from reflow.extract import SOFT_HYPHEN, Line, PageContent
+from reflow.extract.scan import visible_ocr
 from reflow.ingest.ocr_trust import PEN_UNREAD
 from reflow.extract.tables import (
     TableData,
@@ -80,7 +82,7 @@ from reflow.extract.tables import (
 )
 from reflow.analyze.calendar import annotate, find_calendars
 from reflow.leaders import parse_contents_entry
-from reflow.model import BBox, Mark, Node, Role, Source, make_id
+from reflow.model import BBox, Fact, Mark, Node, Role, Source, make_id
 
 
 # Symbol and Wingdings draw bullets from the Private Use Area: the page shows a bullet, but the
@@ -114,6 +116,7 @@ CAPTION_DISTANCE = 40.0
 # Confidence values for heuristic decisions.
 CONF_SIZE_HEADING = 0.8
 CONF_BOLD_HEADING = 0.6
+CONF_INK_HEADING = 0.5  # a heading seen only on a scan's page image (headings.ink_cue)
 CONF_PARAGRAPH = 0.9
 CONF_COLUMNS = 0.7  # reading order on multi-column pages
 CONF_FIGURE_NO_ALT = 0.2
@@ -267,14 +270,7 @@ def _prepare(pages: list[PageContent], executor: Executor | None = None,
     # Map PUA bullets to the bullets they show before anything reads the text. Other PUA
     # characters have no mapping, so they stay as they are.
     for page in pages:
-        # Some scans have a visible OCR layer. A page-sized raster is the same scan
-        # evidence used by ingest.classify, even when the PDF text render mode is visible.
-        # A page with an invisible layer has its OCR there: its visible text is the file's own
-        # (a title the scan was stamped with, kept by redo OCR).
-        scanned = any(max(0, min(x1, page.width) - max(x0, 0))
-                      * max(0, min(y1, page.height) - max(y0, 0))
-                      >= 0.9 * page.width * page.height
-                      for x0, y0, x1, y1 in page.images) and not any(l.ocr for l in page.lines)
+        scanned = visible_ocr(page.images, page.lines, page.width, page.height)
         for line in page.lines:
             line.text = line.text.translate(PUA_BULLETS)
             line.ocr = line.ocr or scanned
@@ -366,7 +362,11 @@ def _plan_page(page: PageContent, doc: _Document, page_tables: list[TableData],
     ctx = PageContext(page, blocks, figures, page_tables, columns, form,
                       plan, {id(l) for l in held}, turned, held)
     _record(ctx, content, doc, chart_grids, [g.to_trace() for g in calendars], unheld, info, trace)
-    doc.styles.update(s for b in blocks if (s := heading_style(b, doc.body, blocks, form)))
+    # An ink heading's style is not ranked: it would move the levels of the text's headings.
+    for b in blocks:
+        style, why = heading_decision(b, doc.body, blocks, form)
+        if style and from_ink(b, doc.body, why) is None:
+            doc.styles[style] += 1
     return ctx
 
 
@@ -531,6 +531,7 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
     text = block.text
     style, heading_why = heading_decision(block, body, blocks, form)
     why: list[str] = []
+    facts: list[Fact] = []
     if block.why:
         why.append(f"new block: {block.why}")
     if columns:
@@ -557,12 +558,17 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
                     attrs={"context": True, "why": why + ["'(continued)' heading kept as a paragraph"]},
                     confidence=CONF_PARAGRAPH, source=source)
     if style:
-        role = HEADING_ROLES[levels[style] - 1]
+        role = HEADING_ROLES[style_level(levels, style) - 1]
         text = text.rstrip(" \u2610\u2611\u2612") or text  # a drawn check box beside a title is no part of it
         if role == Role.H1 and is_section_heading(text):
             role = Role.H2
         conf = CONF_SIZE_HEADING if style[0] >= body * HEADING_SCALE else CONF_BOLD_HEADING
         why.append(f"heading: {heading_why}")
+        if (cue := from_ink(block, body, heading_why)) is not None:
+            facts.append(Fact("heading-from-ink", Source.OCR, cue.why,
+                              {"stroke": None if cue.stroke is None else round(cue.stroke, 2),
+                               "underlined": cue.underlined}))
+            conf = min(conf, CONF_INK_HEADING)
     elif block.item:
         role, conf = Role.LI, CONF_PARAGRAPH
         why.append("index entry: one item, its sub-entries nest under it" if block.entry
@@ -582,7 +588,7 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
     attrs: dict = {"italic": True} if all(l.italic for l in block.lines) else {}
     if style:
         attrs["font_size"] = style[0]
-        attrs["style_level"] = levels[style]  # before fix_heading_levels normalizes it
+        attrs["style_level"] = style_level(levels, style)  # before fix_heading_levels normalizes it
         if block.bold and is_label_caps(text):
             attrs["label_caps"] = True  # may rank under a numbered form section (see fix_heading_levels)
         if is_index_letter(block, blocks):
@@ -613,7 +619,7 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
             attrs.pop("italic", None)
     attrs["why"] = why
     return Node(role, page=page, bbox=block.bbox, text=text, attrs=attrs, confidence=conf,
-                source=source, marks=marks)
+                source=source, marks=marks, facts=facts)
 
 
 def _apply_marks(blocks: list[Block], nodes: list[Node], marks: dict[int, str]) -> None:

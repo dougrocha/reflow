@@ -4,6 +4,7 @@ from reflow.analyze.blocks import Block
 from reflow.analyze.headings import heading_decision, join_wrapped_headings
 from reflow.extract import Line
 import pytest
+from dataclasses import replace
 
 
 def line(top, text, *, size=10.0, bold=False, x0=72.0, width=200.0):
@@ -780,3 +781,101 @@ def test_a_long_ocr_title_in_capitals_stays_a_heading():
     cand = _candidate("EFFECT OF CENTRIFUGAL FORCE ON THE ELASTIC CURVE OF A VIBRATING BEAM")
 
     assert heading(_page(cand), 2) == (13.8, False)
+
+
+def scanned(top, text, stroke, **kw):
+    return Line(page=1, bbox=(72.0, top, 400.0, top + 10), text=text, size=10.0, bold=False,
+                italic=False, font="GlyphLessFont", ocr=True, stroke=stroke, **kw)
+
+
+PARAGRAPH = [scanned(130 + i * 12, text, 1.0) for i, text in enumerate([
+    "Management is unaware of any conditions that could significantly",
+    "impact the financial position of the District or any other factor"])]
+
+
+def test_a_heavy_one_line_ocr_block_is_a_heading_from_the_page_image():
+    from reflow.analyze.headings import ink_cue
+    head = Block([scanned(100, "Conditions Affecting Current Financial Position", 2.12)])
+    blocks = [head, Block(PARAGRAPH)]
+    style, why = heading_decision(head, 10.0, blocks)
+    assert style == (10.0, True)
+    assert why == "strokes 2.12× as heavy as the page's text on the page image"
+    assert ink_cue(head, 10.0).stroke == 2.12
+    assert ink_cue(blocks[1], 10.0) is None   # two lines: a paragraph
+
+
+@pytest.mark.parametrize("text,stroke", [
+    ("conditions affecting current financial position", 2.1),   # fails ocr_gate: lowercase
+    ("Management is unaware of any such conditions.", 2.1),     # a sentence
+    ("By signing the filled-out form, you:", 2.1),               # a lead-in to a list
+    ("Request Info", 2.1),                                        # under 12 letters
+    ("Conditions Affecting Current Financial Position", 1.4),    # regular weight
+])
+def test_a_heavy_ocr_line_that_reads_as_text_or_is_light_is_not_a_heading(text, stroke):
+    head = Block([scanned(100, text, stroke)])
+    assert heading([head, Block(PARAGRAPH)]) is None
+
+
+def test_a_heavy_ocr_line_with_a_doubtful_word_is_not_a_heading():
+    from reflow.extract.ocrwords import GradedWord
+    doubt = GradedWord((72, 100, 140, 110), "Condltions", "Condltions", 40, "doubt", None, 1.0)
+    head = Block([scanned(100, "Condltions Affecting Current Financial Position", 2.1,
+                          grades=(doubt,))])
+    assert heading([head, Block(PARAGRAPH)]) is None
+
+
+def test_a_born_digital_line_is_judged_as_before():
+    head = Block([line(100, "Conditions Affecting Current Financial Position")])
+    assert head.first.stroke is None
+    assert heading([head, Block([line(112, "Management is unaware of any conditions.")])]) is None
+
+
+def underlined_line(words, *, width=None, top=100.0, stroke=1.0):
+    """An OCR line of graded words (text, underlined), 6 points a letter and one 4-point space
+    apart, its box as wide as its words unless `width` says otherwise."""
+    from reflow.extract.ocrwords import GradedWord
+    graded, x = [], 72.0
+    for text, under in words:
+        graded.append(GradedWord((x, top, x + 6 * len(text), top + 10), text, text, 90, "read",
+                                 None, 1.0, underlined=under))
+        x += 6 * len(text) + 4
+    text = " ".join(t for t, _ in words)
+    right = 72.0 + width if width is not None else x - 4
+    return Line(page=1, bbox=(72.0, top, right, top + 10), text=text, size=10.0, bold=False,
+                italic=False, font="GlyphLessFont", ocr=True, stroke=stroke, grades=tuple(graded))
+
+
+CHALLENGES = ["Challenges", "in", "front", "of", "us"]
+
+
+@pytest.mark.parametrize("words,width,expected", [
+    ([(w, True) for w in CHALLENGES], None, True),                       # every word underlined
+    ([(w, w != "front") for w in CHALLENGES], None, False),              # one word is not
+    ([(w, True) for w in CHALLENGES], 400.0, False),                     # under 90% of the line
+    ([("us", False), ("and", True), ("us", True)], None, False),         # the first "us" is not
+    ([(w, True) for w in CHALLENGES] + [("—", False)], None, True),      # a dash has no letter
+    ([("Challenges", True)], None, False),                               # one word is no line
+])
+def test_a_line_is_underlined_when_every_lettered_word_is_and_they_span_it(words, width, expected):
+    from reflow.analyze.headings import underlined
+    assert underlined(underlined_line(words, width=width)) is expected
+
+
+def test_an_underlined_ocr_line_is_a_heading_candidate_and_an_ungraded_one_is_not():
+    from reflow.analyze.headings import ink_cue
+    head = Block([underlined_line([(w, True) for w in CHALLENGES])])
+    blocks = [head, Block(PARAGRAPH)]
+    cue = ink_cue(head, 10.0)
+    assert (cue.underlined, cue.why) == (True, "underlined on the page image")
+    assert heading(blocks) == (10.0, True)
+    bare = Block([replace(head.first, grades=None)])
+    assert ink_cue(bare, 10.0) is None and heading([bare, Block(PARAGRAPH)]) is None
+
+
+def test_an_unranked_style_takes_the_level_of_the_ranked_style_closest_in_size():
+    from reflow.analyze.headings import style_level
+    levels = {(18.0, True): 2, (12.0, True): 3}
+    assert style_level(levels, (12.0, True)) == 3
+    assert style_level(levels, (10.0, True)) == 3
+    assert style_level(levels, (17.0, True)) == 2
+    assert style_level({}, (10.0, True)) == 2

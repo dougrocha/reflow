@@ -1,5 +1,7 @@
 """Block breaks: where the weight of a line changes and where it does not."""
 
+from dataclasses import replace
+
 from reflow.analyze.breaks import break_reason
 from reflow.extract import Line, StyleRun
 
@@ -144,3 +146,87 @@ def test_a_lowercase_line_at_the_pitch_stays_in_its_item():
 
     assert leaves_item(item, wrap, None) is True
     assert leaves_item(item, wrap, None, rhythm=_rhythm()) is False
+
+
+PX = 300 / 72   # the OCR image's pixels per point
+ROWS = [(100, "Challenges in front of us"), (116, "We have multiple challenges in front"),
+        (132, "of us and a few that stand out")]
+
+
+def _underlined_scan(tmp_path, rule_to=None):
+    """A page OCR'd by reflow: invisible words over nothing, and the grades its plugin would
+    write from an image of those words with a line under the first row, which ends with the row's
+    words, or runs on to `rule_to` points like a rule. Returns the page's lines, graded."""
+    import pikepdf
+    import pypdfium2 as pdfium
+    from pikepdf import Dictionary, Name
+    from PIL import Image, ImageDraw
+
+    from reflow.extract import extract_pages
+    from reflow.extract.ocrwords import layer_words
+    from reflow.ingest.ocr_trust import (PageGrade, RawWord, grade_words, track_changes,
+                                         write_sidecar)
+
+    path = tmp_path / "u.pdf"
+    pdf = pikepdf.new()
+    font = pdf.make_indirect(Dictionary(Type=Name.Font, Subtype=Name.Type1,
+                                        BaseFont=Name.Helvetica))
+    page = pdf.add_blank_page(page_size=(612, 792))
+    page.Resources = Dictionary(Font=Dictionary(F1=font))
+    page.Contents = pdf.make_stream("\n".join(
+        f"BT 3 Tr /F1 12 Tf 72 {792 - top - 12} Td ({text}) Tj ET" for top, text in ROWS).encode())
+    pdf.save(path)
+    doc = pdfium.PdfDocument(path)
+    try:
+        words = layer_words(doc[0])
+    finally:
+        doc.close()
+    image = Image.new("L", (round(612 * PX), round(792 * PX)), 255)
+    draw = ImageDraw.Draw(image)
+    raw = []
+    for text, (x0, top, x1, bottom) in words:
+        box = tuple(round(v * PX) for v in (x0, top, x1, bottom))
+        row = next(i for i, (t, _) in enumerate(ROWS) if abs(t - top) < 8)
+        base = box[1] + round(0.78 * (box[3] - box[1]))   # the loose box holds the descenders
+        for x in range(box[0], box[2] - 4, 10):   # the letters' stems, x-height to baseline
+            draw.rectangle((x, box[1] + round(0.3 * (box[3] - box[1])), x + 4, base), fill=0)
+        raw.append(RawWord(box, text, 95, row, base=base))
+    first = [w for w in raw if w.line == 0]
+    y = first[0].base + 10   # in the band under the baseline that the probe reads
+    draw.rectangle((first[0].box[0], y, round(rule_to * PX) if rule_to else first[-1].box[2],
+                    y + 3), fill=0)
+    graded = [replace(w, layer_text=w.text)
+              for w in track_changes(grade_words(raw, image), raw, image)[0]]
+    write_sidecar(path, [PageGrade(1, "redo", image.size, tuple(graded))])
+    [content] = extract_pages(path)
+    assert all(line.grades for line in content.lines)
+    return content.lines
+
+
+def test_an_underlined_ocr_line_is_a_block_of_its_own(tmp_path):
+    from reflow.analyze.breaks import make_blocks
+    from reflow.analyze.headings import underlined
+    lines = _underlined_scan(tmp_path)
+    assert [underlined(line) for line in lines] == [True, False, False]
+    blocks = make_blocks(lines)
+    assert [b.text for b in blocks] == [ROWS[0][1], f"{ROWS[1][1]} {ROWS[2][1]}"]
+    assert blocks[1].why == "underlined line ends"
+
+
+def test_a_rule_running_on_past_the_line_is_no_underline(tmp_path):
+    from reflow.analyze.breaks import make_blocks
+    lines = _underlined_scan(tmp_path, rule_to=560)
+    assert [len(b.lines) for b in make_blocks(lines)] == [3]
+
+
+def test_an_underlined_insertion_that_carries_its_sentence_on_stays_in_its_paragraph():
+    # Legislation p28: an inserted line of a tracked change, underlined in full (#94, #86).
+    from test_headings import underlined_line
+    inserted = underlined_line([(w, True) for w in "action was served with process".split()])
+    ends = underlined_line([(w, True) for w in "served with process by the court.".split()])
+    heading = underlined_line([(w, True) for w in "Challenges in front of us".split()])
+    def under(text):
+        return replace(line(112, text), size=10.0, bbox=(72.0, 112.0, 244.0, 122.0))
+    assert break_reason(inserted, under("the supreme court; or")) is None
+    assert break_reason(ends, under("The clerk shall file it.")) is None
+    assert break_reason(heading, under("We have multiple challenges")) == "underlined line ends"

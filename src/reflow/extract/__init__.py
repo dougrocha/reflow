@@ -129,6 +129,9 @@ class Line:
     # current grades for its page, or they did not match its text); a tuple, even empty, when
     # every word OCR kept on it was graded.
     grades: tuple[GradedWord, ...] | None = None
+    # The stroke weight of an OCR line on a scanned page over the page's median
+    # (scan.stroke_ratios, #93): about 2 for bold type; None when it was not measured.
+    stroke: float | None = None
 
     def cut(self, start: int, end: int, *, strip: bool = False) -> Line:
         """The part of the line in text[start:end], its runs and `sup` clipped and rebased.
@@ -166,7 +169,7 @@ class Line:
                   max(self.x1, other.x1), max(self.bottom, other.bottom)),
             unicode_errors=self.unicode_errors + other.unicode_errors, ocr=self.ocr or other.ocr,
             sup=(*self.sup, *((a + at, b + at) for a, b in other.sup)), runs=tuple(runs),
-            grades=_joined_grades(self, other))
+            grades=_joined_grades(self, other), stroke=None)
 
     def retext(self, new: str) -> Line:
         """The line with other text. Its runs and `sup` are kept only when the new text is as
@@ -1508,9 +1511,11 @@ def extract_pages(path: Path, first: int = 1, last: int | None = None) -> Iterat
                 words = bind_words(grades[i + 1], page, lines) if i + 1 in grades else None
                 drawings, fills = page_drawings_and_fills(page)
                 rulings = [d.bbox for d in drawings if d.only_rules]
+                scan = scan_page(page, lines, words, images, rulings)
+                for line, stroke in zip(lines, scan.strokes):
+                    line.stroke = stroke
                 yield PageContent(i + 1, width, height, lines, images, drawings, icons,
-                                  scan=scan_page(page, lines, words, images, rulings), fills=fills,
-                                  words=words)
+                                  scan=scan, fills=fills, words=words)
             finally:
                 page.close()
     finally:
