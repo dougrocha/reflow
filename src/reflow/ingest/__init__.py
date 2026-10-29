@@ -42,10 +42,10 @@ def prepare(pdf: Path, stage: Path, options: Options, workers: Workers, *,
       4. restricted_action(doc.meta["allows_extract"], options.allow_restricted):
          "refuse" → raise RestrictedPdf (output.staged discards the stage); "flag" → root
          fact extract-forbidden; "proceed" → nothing                              (#44)
-      5. with workers.pdfium: scanned = needs_ocr(doc, working)
-         result = ocr_pages(working, scanned, runner)   no lock: a subprocess and os.replace,
+      5. with workers.pdfium: plan = needs_ocr(doc, working)   why and how each page is OCR'd
+         result = ocr_pages(working, plan, runner)   no lock: a subprocess and os.replace,
                  with no pdfium handle on `working` open and no pool task submitted yet
-         record(doc, result, scanned)
+         record(doc, result)                         facts from each plan page's reason
          with workers.pdfium: re-read page_info for result.done, so kind/char_count describe
                  the copy the engine reads (the ocr-page fact keeps the history)    (#41)
     Invariant: after prepare returns, nothing writes `working` again."""
@@ -90,11 +90,11 @@ def prepare(pdf: Path, stage: Path, options: Options, workers: Workers, *,
 
     start = time.monotonic()
     with workers.pdfium:
-        scanned = needs_ocr(doc, working)
-    if scanned and runner is not None:
+        plan = needs_ocr(doc, working)
+    if plan.pages and runner is not None:
         report("Recognizing text", 0, None)
-    result = ocr_pages(working, scanned, runner)
-    record(doc, result, scanned)
+    result = ocr_pages(working, plan, runner)
+    record(doc, result)
     if result.done:
         with workers.pdfium:
             _reread_pages(doc, working, result.done)

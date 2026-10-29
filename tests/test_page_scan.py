@@ -203,6 +203,26 @@ def test_a_smooth_photo_under_a_live_title_is_text_with_ink_and_still_a_figure()
     assert stored.pictures_for(AREA) == [box]
 
 
+def test_a_title_band_of_white_words_on_flat_colour_is_not_a_figure():
+    # docaccess-carmel p1 after redo OCR: the title's own image, white type on the cover's blue,
+    # stays an image object under its live lines. Its ink beyond them is the band's ground.
+    box = (149.0, 81.0, 462.0, 156.0)
+    title = [line((170, 88, 440, 108), "Carmel Area Wastewater District", size=18),
+             line((240, 114, 370, 130), "Final Budget", size=14),
+             line((200, 136, 410, 150), "July 1, 2024 - June 30, 2025", size=12)]
+    image = page()
+    draw = ImageDraw.Draw(image)
+    draw.rectangle(box, fill=70)
+    for l in title:
+        x0, top, x1, bottom = l.bbox
+        for x in range(int(x0), int(x1) - 2, 6):
+            draw.rectangle((x, top + 1, x + 3, bottom - 1), fill=255)
+    result = scan_image(image, title, None, [PAGE, box], [])
+    band = result.objects[1]
+    assert band.kind == "text" and band.residual_share >= EMPTY_INK and band.text_cover >= 0.5
+    assert PageScan(result.status, result.objects, result.regions).pictures_for(AREA) == []
+
+
 def test_the_residual_exception_is_off_on_a_noisy_page():
     photo = ScannedObject((72.0, 72.0, 540.0, 400.0), "text", (0,), 0.2)
     footer = ScannedObject(FOOTER, "text", (1,), 0.001)

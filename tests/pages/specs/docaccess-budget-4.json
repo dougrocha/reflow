@@ -3,6 +3,9 @@
   "page": 4,
   "description": "Scanned budget page 4: the district name is recovered by OCR.",
   "assertions": [
-    {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "contains": ["DEER CREEK VILLAS METROPOLITAN DISTRICT"]}
+    {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "contains": ["DEER CREEK VILLAS METROPOLITAN DISTRICT"]},
+    {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "contains": ["ATTEST:", "Signature Page to 2025 Budget Resolution"]},
+    {"xfail": "The page keeps the file's own OCR layer (#82: a fresh reading of the replaced layers on naca, chem-math and the permit was worse), which has no 'Signed by:'.", "contains": ["Signed by:"]},
+    {"xfail": "The page keeps the file's own OCR layer (#82), which reads the signature as 'UtaScore 40'.", "no_text": ["UtaScore"]}
   ]
 }

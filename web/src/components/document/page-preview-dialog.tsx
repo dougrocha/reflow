@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { SeverityBadge } from "@/components/app/severity-badge";
-import { inspectUrl, issueType, viewerUrl, type ReviewItem } from "@/lib/review";
+import { inspectUrl, issueType, reviewBoxes, viewerUrl, type ReviewItem } from "@/lib/review";
 import { pageText } from "@/lib/pages";
 import { pageImageSet } from "@/reflow/core";
 import type { PageImages } from "@/lib/docs-data";
@@ -13,9 +13,10 @@ import { cn } from "@/lib/utils";
 // The dialog is at most 56rem wide (sm:max-w-4xl) and 2rem narrower than the window, minus padding.
 const DIALOG_IMAGE_SIZES = "min(52rem, calc(100vw - 4rem))";
 
-// The page image with every flagged box on that page drawn over it. The selected item is solid
-// and red, the others on the same page are dashed. The page is always white, so the severity
-// colours are pinned to their light values here; dark mode would otherwise lighten them.
+// The page image with every flagged box on that page drawn over it (each item's targets, or its
+// bbox when it has none). The selected item's boxes are solid and red, the others on the same
+// page are dashed. The page is always white, so the severity colours are pinned to their light
+// values here; dark mode would otherwise lighten them.
 export function PagePreviewDialog({
   slug,
   title,
@@ -55,13 +56,12 @@ export function PagePreviewDialog({
         {/* eslint-disable-next-line @next/next/no-img-element -- static page images in public/ */}
         <img {...image} sizes={DIALOG_IMAGE_SIZES} alt={`Page ${page} of ${title}`} className="block h-auto w-full" />
         {width && height
-          ? samePage.map((flag) => {
-              if (!flag.bbox) return null;
-              const [x0, top, x1, bottom] = flag.bbox;
+          ? samePage.flatMap((flag) => reviewBoxes(flag).map((box, n) => {
+              const [x0, top, x1, bottom] = box;
               const selected = flag.id === item.id;
               return (
                 <div
-                  key={flag.id}
+                  key={`${flag.id}:${n}`}
                   aria-hidden="true"
                   className={
                     selected
@@ -78,7 +78,7 @@ export function PagePreviewDialog({
                   }}
                 />
               );
-            })
+            }))
           : null}
       </div>
 

@@ -6,6 +6,7 @@ from pathlib import Path
 import pikepdf
 
 from reflow import stagecache
+from reflow.ingest.ocr import OcrPage, OcrPlan
 from reflow.stagecache import CachedRunner, code_hash, load_extract, save_extract
 
 
@@ -23,7 +24,7 @@ class FakeRunner:
     def __init__(self) -> None:
         self.calls = 0
 
-    def run(self, src, dst, pages, langs) -> None:
+    def run(self, src, dst, plan, langs, evidence) -> None:
         self.calls += 1
         _pdf(Path(dst), 2)
 
@@ -86,23 +87,37 @@ def test_partial_temp_files_are_not_entries(tmp_path):
     assert not [p for p in entry.parent.iterdir() if p.name.startswith(".")]
 
 
+PLAN = OcrPlan({1: OcrPage("no-text", "redo")})
+
+
 def test_ocr_runner_hit_and_corrupt_entry(tmp_path):
     pdf, root = _pdf(tmp_path / "a.pdf"), tmp_path / "cache"
     inner = FakeRunner()
     runner = CachedRunner(inner, root, pdf)
-    runner.run(pdf, tmp_path / "o1.pdf", [1], ("eng",))
-    runner.run(pdf, tmp_path / "o2.pdf", [1], ("eng",))
+    runner.run(pdf, tmp_path / "o1.pdf", PLAN, ("eng",), tmp_path)
+    runner.run(pdf, tmp_path / "o2.pdf", PLAN, ("eng",), tmp_path)
     assert inner.calls == 1
     with pikepdf.open(tmp_path / "o2.pdf") as out:
         assert len(out.pages) == 2
-    runner.run(pdf, tmp_path / "o3.pdf", [1], ("deu",))   # other languages
+    runner.run(pdf, tmp_path / "o3.pdf", PLAN, ("deu",), tmp_path)   # other languages
     assert inner.calls == 2
     for entry in [p for p in (root / "ocr").rglob("*") if p.is_file()]:
         entry.write_bytes(b"garbage")
-    runner.run(pdf, tmp_path / "o4.pdf", [1], ("eng",))   # corrupt entries are redone
+    runner.run(pdf, tmp_path / "o4.pdf", PLAN, ("eng",), tmp_path)   # corrupt entries are redone
     assert inner.calls == 3
     with pikepdf.open(tmp_path / "o4.pdf"):
         pass
+
+
+def test_the_ocr_key_changes_with_a_page_s_mode_or_reason(tmp_path):
+    pdf, root = _pdf(tmp_path / "a.pdf"), tmp_path / "cache"
+    inner = FakeRunner()
+    runner = CachedRunner(inner, root, pdf)
+    band = OcrPlan({1: OcrPage("textless-band", "redo", ((0, 10, 612, 200),))})
+    for plan in (PLAN, OcrPlan({1: OcrPage("no-text", "force")}), band,
+                 OcrPlan({1: OcrPage("textless-band", "redo", ((0, 50, 612, 90),))})):
+        runner.run(pdf, tmp_path / "out.pdf", plan, ("eng",), tmp_path)
+    assert inner.calls == 3   # the bands are not part of the key
 
 
 def _prepare(pdf: Path, stage: Path, root: Path | None, **extra):

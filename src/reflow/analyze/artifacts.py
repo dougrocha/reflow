@@ -181,32 +181,30 @@ def _repeats_across(occurrences: list[tuple[PageContent, Line]], page_count: int
     return len(nums) >= REPEAT_SHARE * page_count or len(nums) >= CHAPTER_SHARE * span
 
 
-def _repeats_in_place(occurrences: list[tuple[PageContent, Line]], page_count: int,
-                      scans: Collection[int] = ()) -> bool:
+def _repeats_in_place(occurrences: list[tuple[PageContent, Line]], page_count: int) -> bool:
     """Whether a margin line repeats as page furniture: its text (digits ignored) appears on
     REPEAT_SHARE of all pages or on CHAPTER_SHARE of the pages from its first to its last
     appearance, and in each half of the page (a header and a footer may both repeat) it sits
     at the same height on POSITION_SHARE of its appearances. A count alone is not enough: a
     section title or a table row can repeat many times. A sideways copy (the footer of a
     landscape page, read as displayed) is compared only with the other sideways copies. The
-    same height is SCAN_POSITION_TOLERANCE when every appearance is on a scan (page numbers in
-    `scans`), POSITION_TOLERANCE otherwise."""
+    same height is SCAN_POSITION_TOLERANCE when every appearance was read by OCR, on a scan or
+    in a band of a page image beside the page's own text, POSITION_TOLERANCE otherwise."""
     nums = sorted({page.number for page, _ in occurrences})
     span = nums[-1] - nums[0] + 1
     if len(nums) < MIN_REPEATS:
         return False
     if len(nums) < REPEAT_SHARE * page_count and len(nums) < CHAPTER_SHARE * span:
         return False
-    groups: dict[tuple[bool, bool], list[tuple[int, float]]] = {}
+    groups: dict[tuple[bool, bool], list[tuple[bool, float]]] = {}
     for page, line in occurrences:
         groups.setdefault((line.rotated, line.top < page.height / 2), []).append(
-            (page.number, line.top))
+            (line.ocr, line.top))
     for group in groups.values():
         if not group:
             continue
         mode = median(top for _, top in group)
-        tol = (SCAN_POSITION_TOLERANCE if all(number in scans for number, _ in group)
-               else POSITION_TOLERANCE)
+        tol = SCAN_POSITION_TOLERANCE if all(ocr for ocr, _ in group) else POSITION_TOLERANCE
         in_place = sum(abs(top - mode) <= tol for _, top in group)
         if in_place < POSITION_SHARE * len(group):
             return False
@@ -424,7 +422,6 @@ def artifact_reasons(pages: list[PageContent], body: float | None = None) -> dic
     follows the page index (see _page_number_ids).
     """
     margin: dict[str, list[tuple[PageContent, Line]]] = {}
-    scans = {page.number for page in pages if ocr_page(page.lines)}
     for page in pages:
         band = _margin_band(page)
         for line in page.lines:
@@ -433,7 +430,7 @@ def artifact_reasons(pages: list[PageContent], body: float | None = None) -> dic
 
     running: dict[int, str] = {}  # id(line) → reason, for repeating margin lines
     for occurrences in margin.values():
-        if not _repeats_in_place(occurrences, len(pages), scans):
+        if not _repeats_in_place(occurrences, len(pages)):
             continue
         first = min(page.number for page, _ in occurrences)
         repeats = len({page.number for page, _ in occurrences})

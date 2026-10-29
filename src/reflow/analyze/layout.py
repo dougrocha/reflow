@@ -268,10 +268,12 @@ def _prepare(pages: list[PageContent], executor: Executor | None = None,
     for page in pages:
         # Some scans have a visible OCR layer. A page-sized raster is the same scan
         # evidence used by ingest.classify, even when the PDF text render mode is visible.
+        # A page with an invisible layer has its OCR there: its visible text is the file's own
+        # (a title the scan was stamped with, kept by redo OCR).
         scanned = any(max(0, min(x1, page.width) - max(x0, 0))
                       * max(0, min(y1, page.height) - max(y0, 0))
                       >= 0.9 * page.width * page.height
-                      for x0, y0, x1, y1 in page.images)
+                      for x0, y0, x1, y1 in page.images) and not any(l.ocr for l in page.lines)
         for line in page.lines:
             line.text = line.text.translate(PUA_BULLETS)
             line.ocr = line.ocr or scanned
@@ -497,9 +499,13 @@ def _page_nodes(ctx: PageContext, doc: _Document, levels: dict) -> list[Node]:
     if doc.marks:
         _apply_marks(blocks, page_nodes, doc.marks)
     plan = ctx.plan
+    # Beside an invisible OCR layer, a block of visible text was not read from the image (see
+    # _prepare): it is the file's own text.
+    drawn = ({id(n) for b, node in zip(blocks, page_nodes) if not any(l.ocr for l in b.lines)
+              for n in node.walk()} if any(line.ocr for line in page.lines) else set())
     page_nodes = _attach_tables(page_nodes, ctx.tables, plan.cells if plan else None)
     for node in (n for top in page_nodes for n in top.walk()):
-        if (node.text or node.role == Role.TABLE) and node.bbox and any(
+        if (node.text or node.role == Role.TABLE) and node.bbox and id(node) not in drawn and any(
                 geometry.inside(node.bbox, region, slack=6) for region in page.scan.text_images):
             node.source = Source.OCR
             node.confidence = min(node.confidence, 0.35)
