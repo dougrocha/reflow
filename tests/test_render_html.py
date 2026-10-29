@@ -948,3 +948,29 @@ def test_an_unread_figure_is_a_framed_crop_with_reflows_note_and_no_ocr_guess(tm
     assert ('<p class="unread-note" data-generated>Not transcribed: check the original page.</p>'
             in index)
     assert "Sxa" not in index and "~mth" not in index
+
+
+def test_tracked_changes_print_on_every_text_path():
+    """A paragraph set line by line, a heading, a caption, a note: the same marks, and an
+    insertion over a link keeps the anchor outermost."""
+    r = render.NodeRenderer({}, {})
+    text = "court, a [] statutory court"
+    marks = [Mark(10, 10, "del-unread", ""), _m(text, "a", "ins")]
+    lines = Node(Role.P, page=1, text=text, attrs={"lines": ["court, a []", "statutory court"]},
+                 marks=list(marks))
+    assert strip_nodes(r.render(lines)) == (
+        f"<p>court, <ins>a</ins> [{UNREAD}]<br>statutory court</p>")
+    for role, tag in ((Role.H2, "h2"), (Role.CAPTION, "p"), (Role.NOTE, "p")):
+        html = r.render(Node(role, page=1, text=text, marks=list(marks)))
+        assert f"court, <ins>a</ins> [{UNREAD}] statutory court</{tag}>" in html
+    linked = _marked("see the rules", Mark(4, 13, "ins", "the rules"),
+                     spans=[Span(8, 13, "link", "https://x.test")])
+    assert str(render.inline(linked)) == (
+        'see <ins>the </ins><a href="https://x.test" rel="noopener"><ins>rules</ins></a>')
+
+
+def test_an_unreadable_struck_word_has_no_text_of_its_own():
+    import re
+    html = str(render.inline(_marked("a [] court", Mark(3, 3, "del-unread", ""))))
+    texts = re.sub(r"<[^>]+>", "\0", html).split("\0")
+    assert not any(w in t for t in texts for w in ("illegible", "unreadable", "e¥"))
