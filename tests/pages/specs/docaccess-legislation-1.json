@@ -5,6 +5,8 @@
   "assertions": [
     {"doc_title": "CONFERENCE COMMITTEE REPORT"},
     {"contains": ["CONFERENCE COMMITTEE REPORT"]},
-    {"xfail_without_ocr": "Without an OCR runner, the page is not rasterized by OCR, so the page scan sees another page.", "max_figure_share": 0.6}
+    {"xfail_without_ocr": "Without an OCR runner, the page is not rasterized by OCR, so the page scan sees another page.", "max_figure_share": 0.6},
+    {"heading": {"text": "CONFERENCE COMMITTEE REPORT FORM"}},
+    {"toc_lacks": ["el", "B o frrr", "King", "rker"], "why": "The signatures OCR reads as words."}
   ]
 }

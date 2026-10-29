@@ -28,6 +28,7 @@ from reflow.analyze import (
     review,
     structure,
     structure_assist,
+    text_evidence,
 )
 from reflow.analyze.enrich import Described, make_provider
 from reflow.extract.parallel import make_pool
@@ -70,6 +71,8 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
         try:
             # root.children; lines, tables, trace, routing. The scan-field pass asks the model.
             backbone = engine.build(run, ask_provider() if opts.assist_scan_fields else None)
+            # OCR word grades onto the tree, for every engine, before the title reads it (#83)
+            text_evidence.flag_ocr_marks(run.doc, text_evidence.ocr_evidence(run, backbone.pages))
             output.start_page_images(run)               # on the pool, while the serial passes run
             prefetch.finish(run)                        # the pages the evidence reads, parsed on the pool
             evidence.witness(run, backbone)             # the title (U20: witnesses → facts and fills)

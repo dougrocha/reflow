@@ -170,3 +170,16 @@ def test_bookmarks_that_do_not_match_leave_the_headings_as_the_contents():
              Bookmark("Chapter C", 1, 4, 10)]
     assert evidence.outline_toc(doc, marks) == 0
     assert "toc" not in doc.root.attrs
+
+
+def test_a_tag_does_not_promote_a_paragraph_ocr_is_unsure_of():
+    """#83: the tag tree cannot make doubtful OCR text navigation; the refusal says why."""
+    from reflow.model import Mark
+    nodes, tags = believed_tree()
+    methods = nodes[2]
+    methods.text, methods.attrs["ocr"] = "Methads", "graded"
+    methods.marks = [Mark(0, 7, "doubt", "Methads")]
+    report = evidence.tag_headings(doc_of(nodes), tags)
+    assert methods.role == Role.P and report.promoted == 0
+    assert methods.attrs["why"][-1] == (
+        "paragraph: OCR is unsure of the word ‘Methads’ (the tag tree has it as a heading)")

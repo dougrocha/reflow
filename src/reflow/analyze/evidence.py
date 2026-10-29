@@ -36,6 +36,7 @@ from typing import TYPE_CHECKING, Protocol
 from reflow.analyze import geometry, title
 from reflow.analyze.marks import drop_emphasis
 from reflow.analyze.headings import fix_heading_levels, is_section_heading
+from reflow.analyze.text_quality import node_gate
 from reflow.model import BBox, Document, Fact, Node, Role, Source, join_inline
 
 if TYPE_CHECKING:
@@ -177,6 +178,7 @@ def promote_title(nodes: list[Node], choice: title.TitleChoice) -> Node | None:
         joined = " ".join((n.text or "").strip() for n in choice.nodes)
         node.text, node.spans, node.marks = join_inline([lead, node])
         node.set_text(joined)
+        merge_ocr(node, [lead, node])
         node.facts += lead.facts
         node.bbox = geometry.union([b for b in (lead.bbox, node.bbox) if b])
         nodes[:] = [n for n in nodes if n is not lead]
@@ -341,6 +343,13 @@ def tag_headings(doc: Document, tags) -> TagHeadings:
         if KIND.get(claim.role) == "heading":
             said = claim.attrs.get("level")
             parts = covered[id(claim)]
+            # The tags never make OCR text navigation that the OCR gate refuses: a block that
+            # fails it is not promoted, and the pieces of a heading are not joined when one does.
+            if (was == Role.P or len(parts) > 1) and any(node_gate(p) for p in parts):
+                if was == Role.P and (reason := node_gate(node)):
+                    node.attrs.setdefault("why", []).append(
+                        f"paragraph: {reason} (the tag tree has it as a heading)")
+                continue
             if claim.attrs.get("generic") or said is None or report.flat:
                 # The tags give no level: keep ours, the deepest of the pieces of the heading that
                 # already were one, or else the level of the heading before it.
@@ -446,7 +455,18 @@ def _join(parts: list[Node]) -> None:
     text = " ".join(" ".join(p.text.split()) for p in kept)
     first.text, first.spans, first.marks = join_inline(kept)
     first.set_text(text)
+    merge_ocr(first, parts)
     first.bbox = geometry.union([p.bbox for p in parts])
+
+
+def merge_ocr(node: Node, parts: list[Node]) -> None:
+    """The OCR grading of a node joined from `parts` (text_evidence.flag_ocr_marks): "ungraded"
+    when any part is, else "graded" when any part is, else none."""
+    found = {p.attrs.get("ocr") for p in parts}
+    if "ungraded" in found:
+        node.attrs["ocr"] = "ungraded"
+    elif "graded" in found:
+        node.attrs["ocr"] = "graded"
 
 
 def outline_toc(doc: Document, bookmarks: list) -> int:

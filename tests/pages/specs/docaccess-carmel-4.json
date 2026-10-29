@@ -3,7 +3,7 @@
   "page": 4,
   "description": "Carmel timelines page 4 (scanned): the Board of Directors label is recovered by OCR; the river photo is the one figure, and OCR's reading of the photo is not body text. OCR's 'Ge neral' carries the document's suggestion, General (#99).",
   "assertions": [
-    {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "doc_title": "Carmel Area Wastewater District"},
+    {"xfail": "OCR reads the cover's coloured 'Carmel' at 72 (doubtful), and a doubtful word never makes the title (#83); the title falls back to 'Final Budget'.", "doc_title": "Carmel Area Wastewater District"},
     {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "contains": ["Board of Directors"]},
     {"xfail_without_ocr": "Without an OCR runner, the page is not rasterized by OCR, so the page scan sees another page.", "figures": 1},
     {"xfail_without_ocr": "Without an OCR runner, the page is not rasterized by OCR, so the page scan sees another page.", "max_figure_share": 0.6},
