@@ -51,6 +51,7 @@ from reflow.analyze.headings import (
     heading_decision,
     heading_levels,
     heading_style,
+    ink_cue,
     is_index_letter,
     is_index_lines,
     is_label_caps,
@@ -80,7 +81,7 @@ from reflow.extract.tables import (
 )
 from reflow.analyze.calendar import annotate, find_calendars
 from reflow.leaders import parse_contents_entry
-from reflow.model import BBox, Mark, Node, Role, Source, make_id
+from reflow.model import BBox, Fact, Mark, Node, Role, Source, make_id
 
 
 # Symbol and Wingdings draw bullets from the Private Use Area: the page shows a bullet, but the
@@ -114,6 +115,7 @@ CAPTION_DISTANCE = 40.0
 # Confidence values for heuristic decisions.
 CONF_SIZE_HEADING = 0.8
 CONF_BOLD_HEADING = 0.6
+CONF_INK_HEADING = 0.5  # a heading seen only on a scan's page image (headings.ink_cue)
 CONF_PARAGRAPH = 0.9
 CONF_COLUMNS = 0.7  # reading order on multi-column pages
 CONF_FIGURE_NO_ALT = 0.2
@@ -531,6 +533,7 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
     text = block.text
     style, heading_why = heading_decision(block, body, blocks, form)
     why: list[str] = []
+    facts: list[Fact] = []
     if block.why:
         why.append(f"new block: {block.why}")
     if columns:
@@ -563,6 +566,11 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
             role = Role.H2
         conf = CONF_SIZE_HEADING if style[0] >= body * HEADING_SCALE else CONF_BOLD_HEADING
         why.append(f"heading: {heading_why}")
+        if (cue := ink_cue(block, body)) is not None:
+            facts.append(Fact("heading-from-ink", Source.OCR, cue.why,
+                              {"stroke": None if cue.stroke is None else round(cue.stroke, 2),
+                               "underlined": cue.underlined}))
+            conf = min(conf, CONF_INK_HEADING)
     elif block.item:
         role, conf = Role.LI, CONF_PARAGRAPH
         why.append("index entry: one item, its sub-entries nest under it" if block.entry
@@ -613,7 +621,7 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
             attrs.pop("italic", None)
     attrs["why"] = why
     return Node(role, page=page, bbox=block.bbox, text=text, attrs=attrs, confidence=conf,
-                source=source, marks=marks)
+                source=source, marks=marks, facts=facts)
 
 
 def _apply_marks(blocks: list[Block], nodes: list[Node], marks: dict[int, str]) -> None:

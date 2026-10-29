@@ -780,3 +780,50 @@ def test_a_long_ocr_title_in_capitals_stays_a_heading():
     cand = _candidate("EFFECT OF CENTRIFUGAL FORCE ON THE ELASTIC CURVE OF A VIBRATING BEAM")
 
     assert heading(_page(cand), 2) == (13.8, False)
+
+
+def scanned(top, text, stroke, **kw):
+    return Line(page=1, bbox=(72.0, top, 400.0, top + 10), text=text, size=10.0, bold=False,
+                italic=False, font="GlyphLessFont", ocr=True, stroke=stroke, **kw)
+
+
+PARAGRAPH = [scanned(130 + i * 12, text, 1.0) for i, text in enumerate([
+    "Management is unaware of any conditions that could significantly",
+    "impact the financial position of the District or any other factor"])]
+
+
+def test_a_heavy_one_line_ocr_block_is_a_heading_from_the_page_image():
+    from reflow.analyze.headings import ink_cue
+    head = Block([scanned(100, "Conditions Affecting Current Financial Position", 2.12)])
+    blocks = [head, Block(PARAGRAPH)]
+    style, why = heading_decision(head, 10.0, blocks)
+    assert style == (10.0, True)
+    assert why == "strokes 2.12× as heavy as the page's text on the page image"
+    assert ink_cue(head, 10.0).stroke == 2.12
+    assert ink_cue(blocks[1], 10.0) is None   # two lines: a paragraph
+
+
+@pytest.mark.parametrize("text,stroke", [
+    ("conditions affecting current financial position", 2.1),   # fails ocr_gate: lowercase
+    ("Management is unaware of any such conditions.", 2.1),     # a sentence
+    ("Request Info", 2.1),                                        # under 12 letters
+    ("Conditions Affecting Current Financial Position", 1.4),    # regular weight
+])
+def test_a_heavy_ocr_line_that_reads_as_text_or_is_light_is_not_a_heading(text, stroke):
+    head = Block([scanned(100, text, stroke)])
+    assert heading([head, Block(PARAGRAPH)]) is None
+
+
+def test_a_heavy_ocr_line_with_a_doubtful_word_is_not_a_heading():
+    from reflow.extract.ocrwords import GradedWord
+    doubt = GradedWord((72, 100, 140, 110), "Condltions", "Condltions", 40, "doubt", None, 1.0)
+    head = Block([scanned(100, "Condltions Affecting Current Financial Position", 2.1,
+                          grades=(doubt,))])
+    assert heading([head, Block(PARAGRAPH)]) is None
+
+
+def test_a_born_digital_line_is_judged_as_before():
+    head = Block([line(100, "Conditions Affecting Current Financial Position")])
+    assert head.first.stroke is None
+    assert heading([head, Block([line(112, "Management is unaware of any conditions.")])]) is None
+
