@@ -27,13 +27,11 @@ import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from collections.abc import Iterable
 from typing import Literal, Protocol
 
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
-from reflow.analyze import geometry
 from reflow.extract.objects import iter_objects, to_top_left
 from reflow.model import BBox, Document, Fact, PageKind, Source
 
@@ -42,10 +40,10 @@ MIN_LETTER_SHARE = 0.6  # a MIXED page's text layer with fewer letters than this
 LANGS_DEFAULT = ("eng",)
 
 
-OcrReason = Literal["no-text", "outlined-text", "unreadable-text", "foreign-layer", "textless-band"]
+OcrReason = Literal["no-text", "outlined-text", "unreadable-text", "textless-band"]
 # A page gets the first reason in this order whose rule matches it.
 REASON_ORDER: tuple[OcrReason, ...] = ("no-text", "outlined-text", "unreadable-text",
-                                       "foreign-layer", "textless-band")
+                                       "textless-band")
 TEXTLESS = frozenset({"no-text", "outlined-text", "unreadable-text"})  # no usable text without OCR
 OcrMode = Literal["force", "redo"]
 MODE_ORDER: tuple[OcrMode, ...] = ("force", "redo")  # the runner's passes, in this order
@@ -132,11 +130,15 @@ def needs_ocr(doc: Document, working: Path) -> OcrPlan:
       unreadable-text  a MIXED page whose text has fewer letters than MIN_LETTER_SHARE
                        of its non-space characters        force with >= FORCE_MIN_VISIBLE
                                                           visible characters, else redo
-      foreign-layer    a MIXED page with any invisible (render mode 3) character:
-                       someone else's OCR layer, which redo replaces                  redo
-      textless-band    a MIXED page with a band of its image that holds ink but no
-                       text character (a letterhead, a body under a visible title)    redo
-    MIXED pages are those with text over images covering >= 90% of the page."""
+      textless-band    a MIXED page with no invisible character and a band of its
+                       image that holds ink but no text character (a letterhead, a
+                       body under a visible title), in a document without a tag tree:
+                       OCRmyPDF drops the tree, and a tagged document's images are
+                       described by it                                                redo
+    MIXED pages are those with text over images covering >= 90% of the page. A readable
+    invisible layer (render mode 3, someone else's OCR) is kept, as it was before the plan:
+    Tesseract reads the NACA report's small capitals, the chemistry worksheet's "Ionic" and the
+    permit's title worse than the layers those files carry."""
     pages: dict[int, OcrPage] = {p.number: OcrPage("no-text", "redo")
                                  for p in doc.pages if p.kind is PageKind.SCANNED}
     mixed = [p.number for p in doc.pages if p.kind is PageKind.MIXED]
@@ -148,7 +150,8 @@ def needs_ocr(doc: Document, working: Path) -> OcrPlan:
             for number in sorted(set(mixed + sparse)):
                 page = pdf[number - 1]
                 try:
-                    found = _outlined(page) if number in sparse else _mixed(page)
+                    found = (_outlined(page) if number in sparse
+                             else _mixed(page, bands=not doc.meta.get("has_struct_tree")))
                 finally:
                     page.close()
                 if found is not None:
@@ -164,9 +167,10 @@ def _outlined(page: pdfium.PdfPage) -> OcrPage | None:
     return OcrPage("outlined-text", "force") if segments >= OUTLINE_SEGMENTS else None
 
 
-def _mixed(page: pdfium.PdfPage) -> OcrPage | None:
+def _mixed(page: pdfium.PdfPage, *, bands: bool) -> OcrPage | None:
     """The reason of a MIXED page, read from its characters (pdfium's text page also holds the
-    characters of nested form XObjects), or None: its text is readable and explains its image."""
+    characters of nested form XObjects), or None: its text is readable and explains its image,
+    or it is a readable invisible layer, which is kept. `bands`: look for textless bands."""
     textpage = page.get_textpage()
     try:
         text = textpage.get_text_range()
@@ -184,10 +188,10 @@ def _mixed(page: pdfium.PdfPage) -> OcrPage | None:
         textpage.close()
     if _letter_share(text) < MIN_LETTER_SHARE:
         return OcrPage("unreadable-text", "force" if visible >= FORCE_MIN_VISIBLE else "redo")
-    if invisible:
-        return OcrPage("foreign-layer", "redo")
-    bands = _textless_bands(page, [to_top_left(page, box) for box in boxes])
-    return OcrPage("textless-band", "redo", bands) if bands else None
+    if invisible or not bands:
+        return None
+    found = _textless_bands(page, [to_top_left(page, box) for box in boxes])
+    return OcrPage("textless-band", "redo", found) if found else None
 
 
 def _textless_bands(page: pdfium.PdfPage, chars: list[BBox]) -> tuple[BBox, ...]:
@@ -259,14 +263,12 @@ def ocr_pages(working: Path, plan: OcrPlan, runner: Runner | None,
     return result
 
 
-def record(doc: Document, result: OcrResult, lost: dict[int, list[BBox]] | None = None) -> None:
+def record(doc: Document, result: OcrResult) -> None:
     """Write the OCR facts onto the pages and the document (see the module docstring), from the
     plan's reason for each page:
-      done                     ocr-page, with the reason and mode
+      done                     ocr-page, with the reason and mode (and the bands it read)
       not done, TEXTLESS       ocr-missing (an error), counted in the document's ocr-doc
-      not done, textless-band  ocr-band-missing, a warning with the bands' boxes
-      not done, foreign-layer  nothing: the page keeps the file's own layer, as before
-    and, on a done page with `lost` boxes (lost_reading), ocr-reading-lost with those boxes."""
+      not done, textless-band  ocr-band-missing, a warning with the bands' boxes"""
     by_number = {p.number: p for p in doc.pages}
     done = set(result.done)
     missing = 0
@@ -275,16 +277,11 @@ def record(doc: Document, result: OcrResult, lost: dict[int, list[BBox]] | None 
         if page is None:
             continue
         if n in done:
-            detail = f"text recognized by {result.runner}"
-            if planned.reason == "foreign-layer":
-                detail += ", replacing the file's own OCR layer"
-            page.facts.append(Fact("ocr-page", Source.OCR, detail,
-                                   {"reason": planned.reason, "mode": planned.mode}))
-            if boxes := (lost or {}).get(n):
-                page.facts.append(Fact(
-                    "ocr-reading-lost", Source.OCR,
-                    "The page's earlier OCR layer read text here that the new OCR did not; "
-                    "check the page", {"region_boxes": [v for box in boxes for v in box]}))
+            data: dict = {"reason": planned.reason, "mode": planned.mode}
+            if planned.region_boxes:   # redo read only the bands: the rest is the file's text
+                data["region_boxes"] = [v for box in planned.region_boxes for v in box]
+            page.facts.append(Fact("ocr-page", Source.OCR, f"text recognized by {result.runner}",
+                                   data))
         elif planned.reason in TEXTLESS:
             page.facts.append(Fact("ocr-missing", Source.HEURISTIC,
                                    "image-only page, no text layer"))
@@ -297,93 +294,6 @@ def record(doc: Document, result: OcrResult, lost: dict[int, list[BBox]] | None 
     if missing:
         doc.root.facts.append(Fact("ocr-doc", Source.HEURISTIC,
                                    f"{missing} image-only pages without text"))
-
-
-def layer_words(working: Path, pages: Iterable[int]) -> dict[int, list[tuple[str, BBox]]]:
-    """The words of the text layer of `pages` (1-based), each with its box in page space (top-left
-    points), in the layer's order. Caller holds the pdfium lock."""
-    wanted = sorted(set(pages))
-    if not wanted:
-        return {}
-    out: dict[int, list[tuple[str, BBox]]] = {}
-    pdf = pdfium.PdfDocument(working)
-    try:
-        for n in wanted:
-            page = pdf[n - 1]
-            try:
-                textpage = page.get_textpage()
-                try:
-                    out[n] = _words(page, textpage)
-                finally:
-                    textpage.close()
-            finally:
-                page.close()
-    finally:
-        pdf.close()
-    return out
-
-
-def _words(page: pdfium.PdfPage, textpage: pdfium.PdfTextPage) -> list[tuple[str, BBox]]:
-    words: list[tuple[str, BBox]] = []
-    letters: list[str] = []
-    boxes: list[BBox] = []
-
-    def close() -> None:
-        if letters:
-            words.append(("".join(letters), (min(b[0] for b in boxes), min(b[1] for b in boxes),
-                                             max(b[2] for b in boxes), max(b[3] for b in boxes))))
-            letters.clear()
-            boxes.clear()
-
-    for i in range(textpage.count_chars()):
-        char = chr(pdfium_c.FPDFText_GetUnicode(textpage.raw, i))
-        if char.isspace() or not pdfium_c.FPDFText_GetTextObject(textpage.raw, i):
-            close()
-            continue
-        letters.append(char)
-        boxes.append(to_top_left(page, textpage.get_charbox(i)))
-    close()
-    return words
-
-
-def lost_reading(before: dict[int, list[tuple[str, BBox]]], working: Path,
-                 ) -> dict[int, list[BBox]]:
-    """Where the replaced layer read a word and the new reading has none: for each page of
-    `before` (layer_words of the old layer), the boxes of the old words that no word of the new
-    layer of `working` overlaps, those within a line height of each other joined into one box.
-    Compared by place, not spelling: a misreading has a new word in its place. Caller holds the
-    pdfium lock."""
-    after = layer_words(working, before)
-    out: dict[int, list[BBox]] = {}
-    for n, old in before.items():
-        new = [box for _, box in after.get(n, [])]
-        lost = [box for _, box in old if not any(geometry.overlap(box, b) > 0 for b in new)]
-        if lost:
-            out[n] = _join_lines(lost)
-    return out
-
-
-def _join_lines(boxes: list[BBox]) -> list[BBox]:
-    """Join boxes that lie within one line height (the taller box's height) of each other."""
-    joined = list(boxes)
-    merged = True
-    while merged:
-        merged = False
-        for i in range(len(joined)):
-            for j in range(i + 1, len(joined)):
-                a, b = joined[i], joined[j]
-                reach = max(a[3] - a[1], b[3] - b[1])
-                if (a[0] - reach <= b[2] and b[0] - reach <= a[2]
-                        and a[1] - reach <= b[3] and b[1] - reach <= a[3]):
-                    joined[i] = (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]),
-                                 max(a[3], b[3]))
-                    del joined[j]
-                    merged = True
-                    break
-            if merged:
-                break
-    return sorted((tuple(round(v, 2) for v in box) for box in joined),
-                  key=lambda box: (box[1], box[0]))
 
 
 def _page_ranges(pages: list[int]) -> str:
