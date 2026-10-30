@@ -595,6 +595,38 @@ def _emphasis(values, pg, pdf_text):
             _fail(f"no <{kind}> with the text {text!r}" + (f" (the page has {seen[:5]})" if seen else ""))
 
 
+def _raised(n: Node, pieces: list[str]) -> None:
+    """The words of `n` with each <sup>'s text between "^(" and ")"."""
+    for c in n.children:
+        if isinstance(c, str):
+            pieces.append(c)
+            continue
+        if c.tag == "sup":
+            pieces.append("^(")
+        elif c.tag not in INLINE:
+            pieces.append(" ")
+        _raised(c, pieces)
+        pieces.append(")" if c.tag == "sup" else "" if c.tag in INLINE else " ")
+
+
+def _superscripts(values, pg, pdf_text):
+    """Each entry `{"text": "1", "after": "each year."}` names a superscript the page prints: a
+    <sup> whose text is `text`, right after the words `after` in one block (so "each year.1"
+    with the 1 on the line fails). A <sup> around a note reference counts."""
+    blocks = []
+    for n in pg.walk():
+        if n.tag in BLOCK:
+            pieces: list[str] = []
+            _raised(n, pieces)
+            blocks.append(norm("".join(pieces)))
+    for want in [values] if isinstance(values, dict) else values:
+        needle = f"{norm(want['after'])}^({norm(want['text'])})"
+        if not any(needle in b for b in blocks):
+            near = [b for b in blocks if norm(want["after"]) in b]
+            _fail(f"no superscript {want['text']!r} after {want['after']!r}"
+                  + (f" (the block reads {near[0][:120]!r})" if near else ""))
+
+
 def _controls(pg: Node) -> dict[str, int]:
     """Form controls on the page by kind: text (inputs and textareas), select, checkbox, radio."""
     counts = {"text": 0, "select": 0, "checkbox": 0, "radio": 0}
@@ -1061,6 +1093,7 @@ CHECKS: dict[str, Callable] = {
     "noterefs": _noterefs,
     "links": _links,
     "emphasis": _emphasis,
+    "superscripts": _superscripts,
     "block_lang": _block_lang,
     "alt_has": _alt_has,
     "alt_not": _alt_not,
