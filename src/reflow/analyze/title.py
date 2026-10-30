@@ -12,10 +12,17 @@ followed by the remaining headings, and the file name as the last resort. A disp
 over two sizes ("Prior Authorization Request for" above "Medications, DME, and Medical Devices")
 is joined into one candidate, so the title is not just its larger half. Each is scored on letter
 share, OCR quality, unicode errors, word count, position and agreement with the others, and every
-line a joined title is made of must pass the OCR gate. The page's spelling beats a metadata
-title it corrects, and a section heading is penalised. The best wins; a weak or OCR-read winner
-carries Fact("title-suspect") on the document (severity error, so it shows in review.json), and
-the lines that formed the title and every rejected candidate are published as `title_evidence`.
+line a joined title is made of must pass the OCR gate. A smaller line under a cover title joins it
+only when the text shows the title goes on (a line that runs on, a bare "Section 19"), so a
+subtitle stays out (#160). The page's spelling beats a metadata title it corrects, a first bookmark
+whose words it prints and more, and a metadata title naming a year the cover does not print; a
+section heading is penalised. The name of a part ("Cover", "Table of Contents") and a web address
+are never the title, and the display lines of a cover set out of reading order (a tall "2026"
+beside a stack of smaller lines) reject every candidate that holds them. The best wins; a weak,
+OCR-read or one-word winner, a cover title joined over very different sizes, and a cover whose
+largest lines are out of reading order carry Fact("title-suspect") on the document (severity
+error, so it shows in review.json), and the lines that formed the title and every rejected
+candidate are published as `title_evidence`.
 """
 
 from __future__ import annotations
@@ -23,7 +30,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from reflow.analyze.headings import is_numbered_heading, is_section_heading
@@ -42,6 +49,16 @@ SUSPECT_SCORE = 0.5
 # Titles that tools write when the author set none. The whole trimmed title must match, so
 # "Document Management Guide" and "PDF Accessibility Primer" stay usable.
 GENERIC_TITLE = re.compile(r"untitled( document)?|document\d*|pdf", re.IGNORECASE)
+# The name of a part of the document, which a first bookmark or a heading often is: "Cover",
+# "Table of Contents". The title is what that part prints, not its name.
+PART_NAME = re.compile(r"(?:front\s+)?cover(?:\s+page)?|(?:table\s+of\s+)?contents|title\s+page",
+                       re.IGNORECASE)
+# A web address ("azblue.com/bluedentalprovider") is where to read more, not the title.
+WEB_ADDRESS = re.compile(r"(?:https?://|www\.)\S+|[\w-]+(?:\.[\w-]+)*\.(?:com|org|gov|net|edu)"
+                         r"(?:/\S*)?", re.IGNORECASE)
+# A year a metadata title names ("Audit Committee Charter 2015"): when the cover prints another
+# and not this one, the metadata is a stale copy of an older edition.
+YEAR = re.compile(r"\b(?:19|20)\d\d\b")
 # What an authoring tool puts around the title it was given: "Microsoft Word - Kitsap 911 -
 # Request for Proposal.docx". `clean_meta` strips both ends.
 TOOL_PREFIX = re.compile(r"microsoft\s+(?:word|powerpoint|excel)\s+-\s+", re.IGNORECASE)
@@ -60,6 +77,8 @@ LEAD_MAX_WORDS = 12
 LEAD_SKIP = (Role.ARTIFACT, Role.FIGURE)
 PRIOR = {"meta": 0.6, "bookmark": 0.6, "cover": 0.55, "heading": 0.5, "docling": 0.5,
          "filename": 0.2}
+# A line that is only a section's label, whose name is set under it ("Section 19").
+SECTION_LABEL = re.compile(r"(?:section|part|chapter|unit|module)\s+(?:\d+|[IVX]+)", re.IGNORECASE)
 # A title that opens with its section number ("Section 1 – Project Description", "5 Requirements").
 SECTION_NUMBER = re.compile(r"(?:section\s+)?\d{1,2}(?:[.)]\s*|\s)(?=\S)", re.IGNORECASE)
 
@@ -69,8 +88,10 @@ COVER_PAGES = (1, 2)
 COVER_TOP = 0.4            # share of the page height the title starts in
 DISPLAY_RATIO = 1.3        # display size over body size
 TOUCH = 0.5                # lines of one title: gap at most this × the title's size
-OVERLAP = 0.3              # ...and at most this × the size of overlap
+OVERLAP = 0.5              # ...and at most this × the size of overlap (a tight leading)
 WRAP_SIZE = 0.1            # a wrapped title line: size within this share of the title's
+ALIGN = 0.5                # a smaller title line: an edge or centre within this × its size
+MIXED_SIZES = 2.0          # a joined title whose largest line is over this × its smallest
 SUBTITLE_GAP = 1.0         # a smaller line this near under the title is recorded as its subtitle
 CENTRE = 0.05              # a centred head: line centre within this share of the page width
 SAME_LINE = 0.5            # a line is the same printed line as a node when this much is inside
@@ -110,6 +131,8 @@ class Candidate:
     subtitle: TitleLine | None = None        # cover: the smaller line below, not joined
     nodes: tuple[Node, ...] = field(default=(), repr=False, compare=False)  # (lead, heading)
     doubtful: str | None = None              # the first gate reason over the contributors
+    suspect: str | None = None               # why the title, if it wins, goes to review
+    named: bool = False                      # the line a stale metadata title names (stale_meta)
 
 
 @dataclass
@@ -233,23 +256,73 @@ def _gap(upper: Line, lower: Line) -> float:
     return lower.bbox[1] - upper.bbox[3]
 
 
+def _aligned(upper: Line, lower: Line) -> bool:
+    """The lower line shares the upper's left or right edge or centre, within ALIGN × its size."""
+    tol = ALIGN * lower.size
+    return (abs(upper.bbox[0] - lower.bbox[0]) <= tol or abs(upper.bbox[2] - lower.bbox[2]) <= tol
+            or abs(upper.bbox[0] + upper.bbox[2] - lower.bbox[0] - lower.bbox[2]) <= 2 * tol)
+
+
+def _runs_on(text: str) -> bool:
+    """The line does not end the title: it ends in a colon or a word that runs on ("for", "of")."""
+    words = text.split()
+    return bool(words) and (text.endswith(":") or words[-1].casefold() in RUN_ON_WORDS)
+
+
+def _continues(upper: Line, lower: Line, main: Line, display: float) -> bool:
+    """Whether `lower`, right under `upper`, is the next line of the title `main` heads: a wrapped
+    line of the title's size, or a smaller line of display size set in line with it when the text
+    shows the title goes on: the line above runs on into it ("INTRODUCING A NEW OPTION:"), it runs
+    on itself ("Appointment of" under "MEDICARE ADVANTAGE"), or the line above is only a section
+    label ("Section 19" over "Claim Submission"). A smaller line that does none of these is a
+    subtitle ("For the Fiscal Year Ended June 30th, 2023")."""
+    if not -OVERLAP * main.size <= _gap(upper, lower) <= TOUCH * main.size:
+        return False
+    if abs(lower.size - main.size) <= WRAP_SIZE * main.size:
+        return True
+    above, text = upper.text.strip(), lower.text.strip()
+    return (display <= lower.size < main.size and _aligned(upper, lower)
+            and (_runs_on(above) or _runs_on(text) or SECTION_LABEL.fullmatch(above) is not None))
+
+
+def tangled_lines(page: PageContent, body: float) -> list[tuple[Line, Line]]:
+    """Pairs of display lines of the page where one line's box holds most of the other's: a large
+    word set beside a stack of smaller lines ("2026" left of "OUTLINE OF" over "COVERAGE"), which
+    the line reader joins to the wrong row, so the words of either line are out of reading order."""
+    lines = [l for l in page.lines if not l.rotated and l.text.strip()
+             and l.size >= DISPLAY_RATIO * body and _line_reason(l) is None]
+    found = []
+    for outer in lines:
+        for inner in lines:
+            if inner is outer:
+                continue
+            w = min(outer.bbox[2], inner.bbox[2]) - max(outer.bbox[0], inner.bbox[0])
+            h = min(outer.bbox[3], inner.bbox[3]) - max(outer.bbox[1], inner.bbox[1])
+            area = (inner.bbox[2] - inner.bbox[0]) * (inner.bbox[3] - inner.bbox[1])
+            if (w > 0 and h > 0 and area > 0 and w * h >= SAME_LINE * area
+                    and inner.bbox[1] > outer.bbox[1] and inner.bbox[3] < outer.bbox[3]):
+                found.append((outer, inner))
+    return found
+
+
 def _display_title(page: PageContent, body: float) -> tuple[list[Line], Line | None] | None:
     """The page's largest line of at least DISPLAY_RATIO × body in its top COVER_TOP that passes the
-    line checks, with the touching lines of its title (a kicker above it of display size, a wrapped
-    line below it of its size) and the smaller line below it, which is not joined."""
+    line checks, with the touching lines of its title (a kicker above it of display size, the lines
+    below it that `_continues` accepts) and the smaller line below it, which is not joined."""
     lines = [l for l in page.lines if not l.rotated and l.text.strip()]
-    big = [l for l in lines if l.size >= DISPLAY_RATIO * body
+    display = DISPLAY_RATIO * body
+    big = [l for l in lines if l.size >= display
            and l.bbox[1] <= COVER_TOP * page.height and _line_reason(l) is None]
     if not big:
         return None
     main = max(big, key=lambda l: (l.size, -l.bbox[1]))
     reach = TOUCH * main.size
     joined = [main]
-    while above := [l for l in lines if l not in joined and l.size >= DISPLAY_RATIO * body
+    while above := [l for l in lines if l not in joined and l.size >= display
                     and -OVERLAP * main.size <= _gap(l, joined[0]) <= reach]:
         joined.insert(0, max(above, key=lambda l: l.bbox[3]))
-    while below := [l for l in lines if l not in joined and abs(l.size - main.size) <= WRAP_SIZE * main.size
-                    and -OVERLAP * main.size <= _gap(joined[-1], l) <= reach]:
+    while below := [l for l in lines
+                    if l not in joined and _continues(joined[-1], l, main, display)]:
         joined.append(min(below, key=lambda l: l.bbox[1]))
     after = [l for l in lines if l not in joined and l.size < main.size
              and 0 <= _gap(joined[-1], l) <= SUBTITLE_GAP * main.size]
@@ -291,10 +364,40 @@ def cover_candidates(pages: Sequence[PageContent]) -> list[Candidate]:
             return []
         page, sub = first, None
     lines = tuple(_title_line(l) for l in joined)
+    # The largest line and the lines joined under it: a kicker above is set small by design.
+    sizes = [l.size for l in joined]
+    under = sizes[sizes.index(max(sizes)):]
+    suspect = (f"the title joins lines set in sizes from {min(under):g} to {max(under):g} pt, "
+               f"so it may hold a slogan or a kicker" if max(under) > MIXED_SIZES * min(under)
+               else None)
     return [Candidate(" ".join(l.text for l in lines), "cover", page.number,
-                      max(l.size for l in joined), sum(l.unicode_errors for l in joined),
+                      max(sizes), sum(l.unicode_errors for l in joined),
                       any(l.ocr for l in joined), 1.0, None, lines, sub, (),
-                      next((l.gate for l in lines if l.gate), None))]
+                      next((l.gate for l in lines if l.gate), None), suspect)]
+
+
+def _plain_words(text: str) -> set[str]:
+    return set(re.findall(r"\w+", text.casefold()))
+
+
+def stale_meta(meta: str, pages: Sequence[PageContent]) -> Line | None:
+    """The cover line that a stale metadata title names: the metadata names a year the cover pages
+    do not print while they print another ("Audit Committee Charter 2015" over a charter of "MARCH
+    2026"), and a line in the top of a cover page holds every other word of it ("AUDIT,
+    COMPLIANCE, AND RISK COMMITTEE CHARTER"). None when the metadata names no year, the cover
+    prints it, or no line holds the rest."""
+    years = set(YEAR.findall(meta))
+    cover = [p for p in pages if p.number in COVER_PAGES]
+    printed = set(YEAR.findall(" ".join(l.text for p in cover for l in p.lines)))
+    rest = _plain_words(YEAR.sub(" ", meta))
+    if not years or not printed or years & printed or len(rest) < 2:
+        return None
+    for p in sorted(cover, key=lambda p: p.number):
+        top = [l for l in p.lines if not l.rotated and l.bbox[1] <= COVER_TOP * p.height]
+        for l in sorted(top, key=lambda l: l.bbox[1]):
+            if rest <= _plain_words(l.text) and _line_reason(l) is None:
+                return l
+    return None
 
 
 def candidates(nodes: list[Node], meta_title: str | None, bookmark_title: str | None,
@@ -311,6 +414,14 @@ def candidates(nodes: list[Node], meta_title: str | None, bookmark_title: str | 
         elif not cleaned:
             out.append(Candidate(raw, "meta", doubtful="generic title from the tool that wrote "
                                  "the file: its file name"))
+        elif (named := stale_meta(cleaned, pages)) is not None:
+            years = ", ".join(sorted(set(YEAR.findall(cleaned))))
+            out.append(Candidate(cleaned, "meta", doubtful=f"the metadata title names {years}, "
+                                 f"which the cover does not print; it prints "
+                                 f"{named.text.strip()!r}"))
+            out.append(Candidate(named.text.strip(), "cover", named.page, named.size,
+                                 named.unicode_errors, named.ocr, lines=(_title_line(named),),
+                                 named=True))
         else:
             out.append(Candidate(cleaned, "meta"))
     if bookmark_title and bookmark_title.strip():
@@ -378,10 +489,14 @@ def score(c: Candidate, others: list[Candidate]) -> tuple[float, str | None]:
         return 0.0, reason
     if GENERIC_TITLE.fullmatch(text):
         return 0.0, "generic title from the metadata or the tool that wrote the file"
+    if PART_NAME.fullmatch(text):
+        return 0.0, "the name of a part of the document (its cover, its contents), not its title"
+    if WEB_ADDRESS.fullmatch(text):
+        return 0.0, "a web address, not a title"
     if c.origin == "meta" and FILE_NAME_META.search(text):
         return 0.0, "metadata title is a working file name (an underscore or a long number)"
 
-    value = PRIOR[c.origin]
+    value = PRIOR[c.origin] + (AGREEMENT if c.named else 0.0)
     if c.origin in ("heading", "cover") and (
             is_section_heading(text) or is_numbered_heading(text) or SECTION_NUMBER.match(text)):
         value /= 2
@@ -448,8 +563,16 @@ def choose_title(nodes: list[Node], meta_title: str | None, bookmark_title: str 
     bonus = [0.0] * len(cands)
 
     # One printed line, one verdict: a line that failed the gate rejects every candidate that
-    # contains it, whichever path (cover line or tree node) read it.
+    # contains it, whichever path (cover line or tree node) read it. So does a display line of a
+    # cover whose words are out of reading order (tangled_lines).
+    cover_pages = [p for p in pages if p.number in COVER_PAGES and p.lines]
+    body = _body_size(cover_pages)
+    tangled = [(p, pair) for p in cover_pages for pair in tangled_lines(p, body)]
     gated = [line for c in cands for line in c.lines if line.gate]
+    for _, (outer, inner) in tangled:
+        why = (f"{outer.text.strip()!r} is set around {inner.text.strip()!r}, so their words are "
+               f"out of reading order")
+        gated += [replace(_title_line(outer), gate=why), replace(_title_line(inner), gate=why)]
     for i, c in enumerate(cands):
         if scored[i][1] is None:
             for line in gated:
@@ -457,11 +580,17 @@ def choose_title(nodes: list[Node], meta_title: str | None, bookmark_title: str 
                     scored[i] = (0.0, line.gate)
                     break
 
-    # The page's spelling wins: a cover that corrects the metadata title replaces it.
-    for i, meta in enumerate(cands):
+    # The page's spelling wins: a cover that corrects the metadata title replaces it, and a cover
+    # that prints the first bookmark's words and more ("Section 19 Claim Submission" over the
+    # bookmark "19 Claim Submission") replaces the bookmark.
+    for i, named in enumerate(cands):
         for j, cover in enumerate(cands):
-            if (meta.origin == "meta" and cover.origin == "cover" and scored[i][1] is None
-                    and scored[j][1] is None and corrects(cover.text, meta.text)):
+            if (cover.origin != "cover" or scored[i][1] is not None
+                    or scored[j][1] is not None):
+                continue
+            if ((named.origin == "meta" and corrects(cover.text, named.text))
+                    or (named.origin == "bookmark"
+                        and _plain_words(named.text) < _plain_words(cover.text))):
                 scored[i] = (0.0, f"the page prints it as {cover.text!r}")
                 bonus[j] = AGREEMENT
 
@@ -501,6 +630,18 @@ def choose_title(nodes: list[Node], meta_title: str | None, bookmark_title: str 
     elif winner.ocr:
         facts.append(Fact("title-suspect", Source.HEURISTIC,
                           f"the title {winner.text!r} was read by OCR", data))
+    elif winner.suspect:
+        facts.append(Fact("title-suspect", Source.HEURISTIC, winner.suspect, data))
+    elif winner.origin in ("cover", "heading", "docling") and len(winner.text.split()) == 1:
+        facts.append(Fact("title-suspect", Source.HEURISTIC,
+                          f"the title {winner.text!r} is one word, which may be only the "
+                          f"largest word of the title", data))
+    elif tangled and max(pair[0].size for _, pair in tangled) >= (winner.font_size or 0):
+        page, (outer, inner) = tangled[0]
+        facts.append(Fact("title-suspect", Source.HEURISTIC,
+                          f"the cover sets {outer.text.strip()!r} around {inner.text.strip()!r} "
+                          f"on page {page.number}, out of reading order, so its title is not "
+                          f"known; published {winner.text!r}", data))
 
     # What promote_title makes the H1: the winner's own heading, or the one heading that prints
     # a cover title's words.

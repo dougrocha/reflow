@@ -1,0 +1,10 @@
+{
+  "doc": "az-nurse-on-call-flyer",
+  "page": 1,
+  "description": "Flyer (#160): the largest text is the one word 'HELLO' over a slogan; a one-word title goes to review.",
+  "assertions": [
+    {
+      "title_suspect": true
+    }
+  ]
+}

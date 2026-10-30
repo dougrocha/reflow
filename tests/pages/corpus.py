@@ -147,6 +147,20 @@ DOCUMENTS = {
     "az-checkup-checklist": "samples/azblue/site/checkup-checklist.pdf",
     "az-medsup-rate-sheet": "samples/azblue/site/medsup-rate-sheet.pdf",
     "az-accident-insurance-flyer": "samples/azblue/site/accident-insurance-flyer.pdf",
+    # The covers whose title #160 published as a fragment or the wrong block.
+    "az-bluecard-provider-guide": "samples/azblue/site/bluecard-provider-guide.pdf",
+    "az-appt-representative-bilingual": "samples/azblue/site/appt-representative-bilingual.pdf",
+    "az-ma-vision-flyer-bilingual": "samples/azblue/site/ma-vision-flyer-bilingual.pdf",
+    "az-large-group-member-guide-with-rx":
+        "samples/azblue/site/large-group-member-guide-with-rx.pdf",
+    "az-ma-sob-classic-maricopa-en": "samples/azblue/site/ma-sob-classic-maricopa-en.pdf",
+    "az-claim-form-instruction-booklet": "samples/azblue/site/claim-form-instruction-booklet.pdf",
+    "az-nurse-on-call-flyer": "samples/azblue/site/nurse-on-call-flyer.pdf",
+    "az-bluehpn-benefits": "samples/azblue/site/bluehpn-benefits.pdf",
+    "az-claim-submission-guide":
+        "samples/azblue/site/19-claim-submission-provider-operating-guide.pdf",
+    "az-audit-compliance-and-risk-committee-charter":
+        "samples/azblue/site/audit-compliance-and-risk-committee-charter.pdf",
 }
 
 

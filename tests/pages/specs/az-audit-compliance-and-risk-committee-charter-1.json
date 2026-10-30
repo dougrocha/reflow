@@ -1,0 +1,13 @@
+{
+  "doc": "az-audit-compliance-and-risk-committee-charter",
+  "page": 1,
+  "description": "Committee charter (#160): the metadata title 'Audit Committee Charter 2015' names a year the charter of 2026 does not print; the line it names is the title.",
+  "assertions": [
+    {
+      "doc_title": "AUDIT, COMPLIANCE, AND RISK COMMITTEE CHARTER"
+    },
+    {
+      "title_suspect": false
+    }
+  ]
+}
