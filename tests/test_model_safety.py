@@ -79,7 +79,7 @@ def test_dynamic_quoted_attributes_use_writer():
             continue
         for before, value in zip(node.values, node.values[1:]):
             if isinstance(before, ast.Constant) and isinstance(value, ast.FormattedValue):
-                assert not re.search(r'[\w-]+="[^"]*$', before.value), ast.unparse(node)
+                assert not re.search(r"""[\w-]+=(?:"[^"]*|'[^']*)$""", before.value), ast.unparse(node)
 
 
 def test_validation_does_not_depend_on_assert():

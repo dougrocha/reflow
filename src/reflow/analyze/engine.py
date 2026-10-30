@@ -112,8 +112,8 @@ def _hybrid(run: Run, provider: LabelProvider | None) -> tuple[list[Node], Backb
 _BUILDERS: dict[str, Callable[[Run, LabelProvider | None], tuple[list[Node], Backbone]]] = {
     "heuristic": _heuristic, "docling": _docling, "hybrid": _hybrid,
 }
-if not (set(_BUILDERS) == set(ENGINES)):
-    raise RuntimeError('run.ENGINES and engine._BUILDERS disagree')
+if set(_BUILDERS) != set(ENGINES):
+    raise RuntimeError("run.ENGINES and engine._BUILDERS disagree")
 
 
 def build(run: Run, provider: LabelProvider | None = None) -> Backbone:
