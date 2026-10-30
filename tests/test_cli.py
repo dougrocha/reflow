@@ -285,3 +285,9 @@ def test_explicit_password_overrides_environment(tmp_path, monkeypatch):
     result = runner.invoke(app, ["inspect", str(pdf), "--password", "explicit"])
     assert result.exit_code == 0, result.output
     assert "visible in the process list" in result.stderr
+
+
+def test_password_value_may_start_with_a_dash(tmp_path):
+    pdf = make_pdf(tmp_path / "locked.pdf", ["text"], password="-secret")
+    result = runner.invoke(app, ["inspect", str(pdf), "--password", "-secret"])
+    assert result.exit_code == 0, result.output

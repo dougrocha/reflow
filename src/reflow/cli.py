@@ -43,10 +43,12 @@ class PasswordCommand(TyperCommand):
     """
     def parse_args(self, ctx: typer.Context, args: list[str]) -> list[str]:
         args = list(args)
+        options = {o for p in self.params for o in (*p.opts, *p.secondary_opts)} | {"--"}
         for i, arg in enumerate(args):
             if arg == "--":
                 break
-            if arg == "--password" and (i + 1 == len(args) or args[i + 1].startswith("-")):
+            following = args[i + 1].split("=", 1)[0] if i + 1 < len(args) else "--"
+            if arg == "--password" and following in options:
                 args[i] = "--password="
                 ctx.meta["prompt_pdf_password"] = True
         return super().parse_args(ctx, args)
