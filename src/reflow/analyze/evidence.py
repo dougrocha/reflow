@@ -473,7 +473,7 @@ def outline_toc(doc: Document, bookmarks: list) -> int:
     """Mark the headings the bookmarks name, so the contents lists the author's outline.
 
     A bookmark names a heading when its title and the heading's text start alike on the
-    bookmark's page (case and spacing folded). When at least OUTLINE_MATCH_SHARE of at least
+    bookmark's page (case, spacing and dashes folded: _outline_key). When at least OUTLINE_MATCH_SHARE of at least
     OUTLINE_MIN bookmarks do, each matched heading gets attrs["outline"] = {"title", "level"}
     (the bookmark's title and its depth, 1 at the top) and the root attrs["toc"] = "bookmarks";
     render.html.toc_entries then lists exactly those headings. Otherwise nothing is marked and
@@ -486,9 +486,9 @@ def outline_toc(doc: Document, bookmarks: list) -> int:
     found: list[tuple[Node, object]] = []
     usable = [b for b in bookmarks if b.page is not None and b.title.strip()]
     for bookmark in usable:
-        title = _fold(bookmark.title)
+        title = _outline_key(bookmark.title)
         for node in headings.get(bookmark.page, ()):
-            text = _fold(node.text)
+            text = _outline_key(node.text)
             if id(node) not in taken and node.role != Role.H1 and (
                     text.startswith(title) or title.startswith(text)):
                 taken.add(id(node))
@@ -564,6 +564,13 @@ def _level(role: Role) -> int | None:
 
 def _fold(text: str) -> str:
     return " ".join(text.split()).casefold()
+
+
+def _outline_key(text: str) -> str:
+    """A bookmark title or a heading with no spaces and one kind of dash, casefolded: a
+    bookmark may run two words together ("deplanificación familiar") or set "-" for the
+    heading's "–"."""
+    return re.sub(r"[\s\u2010-\u2015]", lambda m: "" if m[0].isspace() else "-", text).casefold()
 
 
 def fuse(doc: Document, witnesses: Iterable[Witness], *,
