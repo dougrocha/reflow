@@ -44,8 +44,8 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       // Pages, figures, chunks and assets are immutable only at a versioned URL: the viewer adds
-      // "?v=<digest>" (the manifest's "v", a digest of the document) to every one it loads, so a
-      // reconversion changes the URL and nothing stale is kept. The same files at a bare URL
+      // "?v=<digest>" (the manifest's "v", a digest of the published output) to every one it
+      // loads, so a reconversion that changes any of them changes the URL and nothing stale is kept. The same files at a bare URL
       // (the standalone index.html, older links) are revalidated on every load instead.
       {
         source: "/docs/:slug/:dir(pages|figures|chunks|assets)/:path*",

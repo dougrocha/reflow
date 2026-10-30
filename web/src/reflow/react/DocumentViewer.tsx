@@ -1255,7 +1255,7 @@ function PageError({ height, label, first, onRetry }: { height: number; label: s
 
 const PageCard = memo(function PageCard({ page, base, version, imageWidths, mode, lang, dir, html, count, contentWidth, chunkState, chunkHref, chunkFirst, onRetry, canShowSource, onShowSource, onGoToPage, shown, typed, onBack, onBackToAnswer, onStep }: {
   page: ManifestPage; base: string;
-  /** The manifest's document digest: page image URLs carry it (see core.resolve). */
+  /** The manifest's digest of the output: page image URLs carry it (see core.resolve). */
   version: string | undefined;
   /** The widths of the page image the converter wrote (the manifest's imageWidths), for srcset. */
   imageWidths: number[] | undefined;
