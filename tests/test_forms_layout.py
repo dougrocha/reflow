@@ -728,3 +728,17 @@ def test_a_row_label_spans_the_rows_of_its_fields():
     first, second = table_node(table).children
     assert first.children[0].attrs["rowspan"] == 2
     assert [c.text for c in second.children] == [""]  # the box's own cell only, no blank label cell
+
+
+def test_a_row_label_reaching_down_from_the_header_rows_ends_them():
+    # Group contract form p1: the table's first row was read as its header row, but its row
+    # label spans the field rows under it; HTML lets no rowspan cross from the head to the body.
+    from reflow.analyze.layout import table_node
+
+    table = TableData(1, (0, 0, 400, 40), [["PERSON AUTHORIZED *", "Name and title"], [None, ""]],
+                      method="ruled", header_rows=1,
+                      grid=[[(0, 0, 100, 40), (100, 0, 400, 15)], [None, (100, 15, 400, 40)]])
+    node = table_node(table)
+    assert node.attrs["header_rows"] == 0
+    assert node.children[0].children[0].role == Role.TD
+    assert node.children[0].children[0].attrs["rowspan"] == 2
