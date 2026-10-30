@@ -100,7 +100,7 @@ def test_render_uses_alt_description_and_decorative(tmp_path):
     index = (tmp_path / "index.html").read_text()
     assert f'alt="{PHOTO.alt}"' in index
     assert 'alt=""' in index  # decorative
-    assert "<details><summary>Image description</summary><p>Two lines;" in index
+    assert "<details data-generated><summary>Image description</summary><p>Two lines;" in index
     items = review_items(doc)
     assert (sum(i["severity"] == "error" for i in items),
             sum(i["severity"] == "warning" for i in items)) == (0, 3)

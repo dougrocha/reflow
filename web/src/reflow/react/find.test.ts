@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { collectText } from "./find";
+import { collectText, textOfHtml } from "./find";
 
 function page(html: string): HTMLElement {
   const el = document.createElement("div");
@@ -20,5 +20,25 @@ describe("collectText", () => {
   });
   test("both read the same offsets", () => {
     expect(collectText(page(html), true).text).toBe(collectText(page(html), false).text);
+  });
+});
+
+describe("a figure a model described", () => {
+  const html = '<div class="ai-draft" data-provenance="ai-drafted" data-reviewed="false">'
+    + '<small class="ai-badge" role="note" data-generated>AI-drafted, not reviewed</small>'
+    + '<figure data-node="f1"><img src="figures/a.webp" alt="Bar chart of quarterly sales">'
+    + '<figcaption>Fig. 1. Sales</figcaption>'
+    + '<details data-generated><summary>Image description</summary><p>Two blue bars rise.</p></details>'
+    + '<details><summary>Text in the figure</summary><ul><li>Q1 revenue</li></ul></details>'
+    + '</figure></div>';
+  test("its badge, alt and description are not found; its caption and labels are", () => {
+    for (const text of [textOfHtml(html), collectText(page(html), true).text]) {
+      for (const word of ["ai-drafted", "quarterly", "blue bars", "image description"]) {
+        expect(text).not.toContain(word);
+      }
+      expect(text).toContain("fig. 1. sales");
+      expect(text).toContain("q1 revenue");
+    }
+    expect(textOfHtml(html)).toBe(collectText(page(html), true).text);
   });
 });
