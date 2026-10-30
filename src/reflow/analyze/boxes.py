@@ -43,6 +43,9 @@ RULE_MAX = 4.0           # pt: the thickest horizontal rule of a band
 RULE_MIN = 36.0          # pt: the shortest one
 BAND_WIDTH = 100.0       # pt: the narrowest band: a narrower pair rules a column of figures
 SPAN_TOL = 3.0           # pt: the two rules of a band start and end this close
+# The page scan finds rules on an 8 pt grid (extract.scan._ink_clusters): a scanned rule's box
+# is a tile or two high, and its ends are rounded to the grid.
+SCAN_GRID = 8.0
 BAND_MIN = 18.0          # pt: the least room between a band's rules: two lines of text
 BAND_MAX = 0.35          # of the page height: a pair further apart is a header and a footer rule
 PAGE_SHARE = 0.5         # of the page area: a frame this big is the page's border
@@ -68,17 +71,20 @@ def candidates(page: PageContent) -> list[Candidate]:
               and (d.rules == d.paths if d.paths > 1 else d.outlines == 1)
               and d.bbox[2] - d.bbox[0] >= FRAME_MIN[0] and d.bbox[3] - d.bbox[1] >= FRAME_MIN[1]
               and geometry.area(d.bbox) < PAGE_SHARE * area]
-    rules = sorted({b for b in [d.bbox for d in page.drawings if d.paths == 1 and d.rules == 1]
-                    + [r.bbox for r in page.scan.regions if r.kind == "rule"]
-                    if b[3] - b[1] <= RULE_MAX and b[2] - b[0] >= RULE_MIN},
-                   key=lambda b: (b[1], b[0]))
+    # Each horizontal rule with how far its box may be from the line it draws.
+    tol = {b: SPAN_TOL for b in [d.bbox for d in page.drawings if d.paths == 1 and d.rules == 1]
+           if b[3] - b[1] <= RULE_MAX}
+    tol |= {r.bbox: SCAN_GRID for r in page.scan.regions
+            if r.kind == "rule" and r.bbox[3] - r.bbox[1] <= 2 * SCAN_GRID}
+    rules = sorted((b for b in tol if b[2] - b[0] >= RULE_MIN), key=lambda b: (b[1], b[0]))
     # Every horizontal rule of the page counts against a span, those inside a drawing of many
     # paths (a table's grid) too.
-    spans = [b for b in [d.bbox for d in page.drawings if d.rules] + rules
-             if b[3] - b[1] <= RULE_MAX]
+    spans = [b for b in [d.bbox for d in page.drawings if d.rules] if b[3] - b[1] <= RULE_MAX]
+    spans += rules
     bands = []
     for i, top in enumerate(rules):
-        same = [b for b in spans if abs(b[0] - top[0]) <= SPAN_TOL and abs(b[2] - top[2]) <= SPAN_TOL]
+        same = [b for b in spans if abs(b[0] - top[0]) <= max(tol[top], tol.get(b, SPAN_TOL))
+                and abs(b[2] - top[2]) <= max(tol[top], tol.get(b, SPAN_TOL))]
         low = next((b for b in rules[i + 1:] if b in same), None)
         if (low is None or len(set(same)) != 2 or top[2] - top[0] < BAND_WIDTH
                 or not BAND_MIN <= low[1] - top[3] <= BAND_MAX * page.height
