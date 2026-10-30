@@ -1,0 +1,20 @@
+{
+  "doc": "az-bluedental-manual",
+  "page": 5,
+  "description": "The network overview's subheads are in the Contents, though the bookmarks name only the chapters (#157).",
+  "assertions": [
+    {
+      "heading": {
+        "text": "BlueDental PPO Network"
+      }
+    },
+    {
+      "toc_on_page": [
+        "BlueDental Networks – Overview",
+        "BlueDental PPO Network",
+        "BlueDental Prime Network",
+        "BlueDental DHMO Network"
+      ]
+    }
+  ]
+}

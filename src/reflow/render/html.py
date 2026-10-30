@@ -971,24 +971,74 @@ def drop_repeats(entries: list[dict]) -> list[dict]:
             for e in kept]
 
 
+# A heading the bookmarks leave out is listed under the bookmark before it at most this many
+# levels deeper (outline_levels).
+OUTLINE_NEST_DEPTH = 2
+
+
+def outline_levels(heads: list[Node]) -> dict[int, int]:
+    """The contents level of each heading listed when the bookmarks are the contents, by id().
+    A bookmarked heading takes its bookmark's depth, the top depth at level 2; a lone first
+    bookmark that holds all the others is the document's title, and its depth does not count.
+    A heading the bookmarks leave out is listed when it falls under a bookmark with no
+    bookmarks under it (one per chapter, #157), up to the next bookmark: as many levels under
+    that bookmark as it is under the bookmarked heading, to OUTLINE_NEST_DEPTH, or beside the
+    bookmark when it is at the bookmarked heading's level or above."""
+    marks = [n.attrs.get("outline") for n in heads]
+    depths = [m["level"] for m in marks if m]
+    top = min(depths, default=1)
+    if len(depths) > 1 and depths[0] == top and depths.count(top) == 1:
+        top = min(depths[1:])  # the title's bookmark, over the chapters
+    following: list[int | None] = [None] * len(heads)  # the depth of the next bookmark
+    nxt = None
+    for i in range(len(heads) - 1, -1, -1):
+        following[i] = nxt
+        if marks[i]:
+            nxt = marks[i]["level"]
+    levels: dict[int, int] = {}
+    leaf: tuple[int, int] | None = None  # (contents level, heading level) of the open leaf bookmark
+    for i, (n, mark) in enumerate(zip(heads, marks)):
+        if mark:
+            level = min(max(mark["level"] - top + 2, 2), 6)
+            levels[id(n)] = level
+            ends = following[i] is None or following[i] <= mark["level"]
+            leaf = (level, HEADINGS[n.role]) if ends else None
+        elif leaf is not None:
+            depth = HEADINGS[n.role] - leaf[1]
+            if depth <= OUTLINE_NEST_DEPTH:
+                levels[id(n)] = min(leaf[0] + max(depth, 0), 6)
+    return levels
+
+
 def toc_entries(doc: Document, chunks: list[Chunk]) -> list[dict]:
     """The contents: the headings, or, when the PDF's bookmarks name them (root attrs
     "toc" == "bookmarks", set by analyze.evidence.outline_toc), the bookmarked headings
-    with the bookmarks' titles, nested as the bookmarks nest (their top level is level 2,
-    under the title)."""
+    as the page prints them, nested as the bookmarks nest (their top level is level 2,
+    under the title), with the headings under a bookmark that has none under it
+    (outline_levels)."""
     chunk_of = {p: c for c in chunks for p in c.pages}
     outline = doc.root.attrs.get("toc") == "bookmarks"
     entries: list[dict] = []
     by_level: list[dict] = []  # the open entries by level, for headings outside any SECTION
 
+    def listed(n: Node) -> bool:
+        return n.role in HEADINGS and n.role != Role.H1 and n.page in chunk_of
+
+    def heads(nodes: list[Node]) -> Iterator[Node]:
+        for n in nodes:
+            if n.role == Role.SECTION:
+                yield heading_of(n)
+                yield from heads(n.children[1:])
+            else:
+                yield n
+
+    levels = outline_levels([n for n in heads(doc.root.children) if listed(n)]) if outline else {}
+
     def add(n: Node, parent: str | None, by_section: bool) -> dict | None:
-        if n.role not in HEADINGS or n.role == Role.H1 or n.page not in chunk_of:
+        if not listed(n) or (outline and id(n) not in levels):
             return None
-        mark = n.attrs.get("outline") if outline else None
-        if outline and not mark:
-            return None
-        entry = {"level": min(mark["level"] + 1, 6) if mark else HEADINGS[n.role],
-                 "text": mark["title"] if mark else n.text, "id": anchor(n),
+        entry = {"level": levels[id(n)] if outline else HEADINGS[n.role],
+                 "text": n.text, "id": anchor(n),
                  "page": n.page, "href": f"{chunk_of[n.page].href}#{anchor(n)}"}
         if not by_section:
             while by_level and by_level[-1]["level"] >= entry["level"]:

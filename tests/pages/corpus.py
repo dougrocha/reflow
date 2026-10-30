@@ -161,6 +161,7 @@ DOCUMENTS = {
         "samples/azblue/site/19-claim-submission-provider-operating-guide.pdf",
     "az-audit-compliance-and-risk-committee-charter":
         "samples/azblue/site/audit-compliance-and-risk-committee-charter.pdf",
+    "az-hca-member-handbook": "samples/azblue/site/hca-member-handbook-2026.pdf",
 }
 
 
