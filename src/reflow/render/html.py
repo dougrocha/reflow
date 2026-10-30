@@ -567,8 +567,9 @@ class NodeRenderer:
                 cell_id = f" {attribute('id', c.attrs['id'])}" if c.attrs.get("id") else ""
                 headers = (f" {attribute('headers', ' '.join(c.attrs['headers']))}"
                            if c.attrs.get("headers") else "")
-                fields = self._cell_fields([f for f in c.children
-                                            if f.role in (Role.FIELD, Role.GROUP)])
+                bar = "".join(self.render(h) for h in c.children if h.role in HEADINGS)
+                fields = bar + self._cell_fields([f for f in c.children
+                                                  if f.role in (Role.FIELD, Role.GROUP)])
                 trace = f' {node_attrs(c)}' if c.bbox else ""
                 out.append(f"<{tag}{scope}{span}{cell_id}{headers}{trace}>{inline(c)}{status(c)}"
                            f"{fields}</{tag}>")
@@ -1010,6 +1011,14 @@ def outline_levels(heads: list[Node]) -> dict[int, int]:
     return levels
 
 
+def cell_headings(node: Node) -> list[Node]:
+    """The headings in a table's cells: the section bars of a form table (#163)."""
+    if node.role != Role.TABLE:
+        return []
+    return [h for tr in node.children if tr.role == Role.TR for cell in tr.children
+            for h in cell.children if h.role in HEADINGS]
+
+
 def toc_entries(doc: Document, chunks: list[Chunk]) -> list[dict]:
     """The contents: the headings, or, when the PDF's bookmarks name them (root attrs
     "toc" == "bookmarks", set by analyze.evidence.outline_toc), the bookmarked headings
@@ -1031,6 +1040,7 @@ def toc_entries(doc: Document, chunks: list[Chunk]) -> list[dict]:
                 yield from heads(n.children[1:])
             else:
                 yield n
+                yield from cell_headings(n)
 
     levels = outline_levels([n for n in heads(doc.root.children) if listed(n)]) if outline else {}
 
@@ -1057,6 +1067,8 @@ def toc_entries(doc: Document, chunks: list[Chunk]) -> list[dict]:
                 walk(n.children[1:], entry["id"] if entry else parent)
             else:
                 add(n, None, by_section=False)
+                for h in cell_headings(n):
+                    add(h, None, by_section=False)
 
     walk(doc.root.children, None)
     return drop_repeats(entries)
