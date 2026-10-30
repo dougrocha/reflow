@@ -13,6 +13,7 @@ from reflow.extract.tables import (
     find_tables,
     merge_tables,
     page_frame,
+    recase_cells,
     repair_ruled,
     unheld_lines,
 )
@@ -550,6 +551,27 @@ def test_a_spanning_heading_outside_the_cells_is_added_with_a_colspan():
     assert fixed.rows[0] == ["Total workers", None, "Full-time, year-round workers", None]
     assert unheld_lines(fixed, [heading]) == []
     assert "Full-time, year-round workers" in fixed.why
+
+
+def test_cell_words_take_the_case_of_the_text_lines():
+    # ADA dental claim form p1: the cells' reader maps small-capital glyphs one by one and
+    # gave "OTHER COVERAgE"; the text layer's /ActualText says "other coverage" (#164).
+    grid = [[(100, 100, 250, 130), (250, 100, 400, 130)]]
+    table = _ruled([["OTHER COVERAgE (Mark box) 4. Dental?", "Medical?"]], grid,
+                   bbox=(100, 100, 400, 130))
+    lines = [_line_at(105, 105, "other coverage (Mark box)"), _line_at(105, 116, "4. Dental?"),
+             _line_at(255, 105, "Medical?")]
+    fixed = recase_cells(table, lines)
+    assert fixed.rows == [["other coverage (Mark box) 4. Dental?", "Medical?"]]
+    assert "case" in fixed.why
+    assert recase_cells(fixed, lines) is fixed  # nothing left to change
+
+
+def test_a_cell_word_the_lines_spell_two_ways_keeps_its_own_case():
+    grid = [[(100, 100, 400, 130)]]
+    table = _ruled([["NAME"]], grid, bbox=(100, 100, 400, 130))
+    lines = [_line_at(105, 105, "Name"), _line_at(205, 105, "name")]
+    assert recase_cells(table, lines).rows == [["NAME"]]
 
 
 def test_a_line_whose_cell_is_taken_is_not_forced_into_it():
