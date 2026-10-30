@@ -1,8 +1,9 @@
 {
   "doc": "az-ms-dental-claim-form",
   "page": 1,
-  "description": "ADA dental claim form: each section bar inside the ruled form table is a heading in its cell, and the Contents lists all ten in page order (#163).",
+  "description": "ADA dental claim form: each section bar inside the ruled form table is a heading in its cell, and the Contents lists all ten in page order (#163). Its 203 fields all render (#164).",
   "assertions": [
+    {"fields": {"text": 145, "checkbox": 58}},
     {
       "heading": {
         "text": "OTHER COVERAGE (Mark applicable box and complete items 5-11. If none, leave blank.)"

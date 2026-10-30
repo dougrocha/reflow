@@ -681,6 +681,34 @@ class _Planner:
                           if _cell_at(self.tables, _centre(l.bbox)) == cell)
         return Claim([], "cell", held)
 
+    def caption_above(self, w: Widget) -> str:
+        """The text of the ruled cell right over a text box's own cell, when the box is the only
+        text box there and its cell prints nothing: the form sets each caption in a shaded cell
+        of its own above the box ("Name and title of the legally valid representative ..."). The
+        cell above must be as wide as the box's and hold no text box of its own. A row that
+        prints a label of its own ("Start Time" beside a row of boxes) is a grid whose boxes are
+        named by both their row and their column, so no caption above names a box of it."""
+        cell = self.place[w.index]
+        if cell is None or w.kind not in ("text", "combo", "list"):
+            return ""
+        ti, i, j = cell
+        grid, rows = self.tables[ti].grid, self.label_rows[ti]
+        texts = ("text", "combo", "list")
+        if any(norm(t or "") for t in rows[i]) or sum(1 for v in self.widgets if v.kind in texts
+                                         and self.place[v.index] == cell) != 1:
+            return ""
+        box = grid[i][j]
+        for k in range(i - 1, -1, -1):
+            for l, b in enumerate(grid[k]):
+                if b is None or abs(b[3] - box[1]) > 2 or abs(b[0] - box[0]) > 2 \
+                        or abs(b[2] - box[2]) > 2:
+                    continue
+                if any(v.kind in texts and self.place[v.index] == (ti, k, l) for v in self.widgets):
+                    return ""
+                text = norm(rows[k][l] or "")
+                return text if len(text) <= MAX_ARIA else ""
+        return ""
+
     # -- building -------------------------------------------------------------------------
 
     def consume(self, claim: Claim, widget_cell: tuple[int, int, int] | None) -> bool:
@@ -726,9 +754,15 @@ class _Planner:
             if on:
                 attrs[key] = True
         text = label.text if label is not None and bound else None
+        # A tooltip that joins the author's field-name parts with "_" ("..._Row", "Phone_Best way
+        # to contact you:") is not a name to read out: the caption printed over the box is. The
+        # tooltip stays as the control's title.
+        caption = self.caption_above(w) if "_" in tooltip and not text else ""
         if text and w.kind in ("radio", "checkbox") and bound:
             # A group's members share one tooltip (the question); each is named by its option.
             attrs["label"] = "printed"
+        elif caption:
+            attrs["aria"], attrs["label"] = caption, "printed-nearby"
         elif tooltip:
             attrs["aria"], attrs["label"] = tooltip[:MAX_ARIA], "tooltip"
         elif text:
