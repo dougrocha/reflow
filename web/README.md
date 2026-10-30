@@ -14,7 +14,9 @@ bun run dev
 
 With no arguments, `docs:build` converts every sample in `src/docs.ts`. The big samples take
 minutes and hundreds of MB of page images. `docs:build` passes `REFLOW_ENGINE` and
-`REFLOW_ALT_TEXT` through to `reflow convert-many`.
+`REFLOW_ALT_TEXT` through to `reflow convert-many`. `REFLOW_ALT_TEXT=ollama bun run docs:build
+carmel` drafts figure alt text through a local Ollama server (see
+[docs/assist.md](../docs/assist.md#figure-alt-text)). It is off unless you set it.
 
 Under `bun run dev`, you can also rebuild a document from the `/builds` page. See
 [docs/builds.md](../docs/builds.md). If no Ollama is running, the dev server starts its own
