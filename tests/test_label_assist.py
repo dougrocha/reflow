@@ -21,7 +21,7 @@ SAMPLES = Path(__file__).parent.parent / "samples"
 
 def field(box=(100, 200, 200, 214), page=1, **attrs):
     node = Node(Role.FIELD, page=page, bbox=box,
-                attrs={"kind": "text", "name": "f1", "label": "none", **attrs})
+                attrs={"kind": "text", "fid": "f1-1", "name": "f1", "label": "none", **attrs})
     node.fact("label-missing", Source.HEURISTIC, "no tooltip, printed label or cell header")
     return node
 
