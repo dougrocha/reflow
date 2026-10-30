@@ -1,7 +1,7 @@
 {
   "doc": "az-medsup-application",
   "page": 13,
-  "description": "Confidential information release form: record choices and recipient fields in ruled cells.",
+  "description": "Confidential information release form: record choices and recipient fields in ruled cells. The ruled Mail / Fax box is one framed group named by its first line (#170).",
   "assertions": [
     {
       "min_recall": 97.5
@@ -44,6 +44,40 @@
         "State": 1,
         "ZIP Code": 1
       }
+    },
+    {
+      "ruled_box": {
+        "name": "Mail: BCBSAZ",
+        "texts": [
+          "Mail: BCBSAZ",
+          "Attention: Enrollment",
+          "P.O. Box 13466 | Phoenix, AZ 85002-3466",
+          "Fax: 602-864-4041"
+        ]
+      }
+    },
+    {
+      "box_on_page": {
+        "name": "Mail: BCBSAZ",
+        "bbox": [
+          36.94,
+          680.55,
+          577.94,
+          744.41
+        ]
+      }
+    },
+    {
+      "contains_in_order": [
+        "Please send us your filled-out, signed form by either mail or fax.",
+        "Mail: BCBSAZ",
+        "If you'd like a copy of your signed form"
+      ]
+    },
+    {
+      "review_lacks": [
+        "ruled-box-doubt"
+      ]
     }
   ]
 }
