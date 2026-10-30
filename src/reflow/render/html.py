@@ -462,6 +462,8 @@ class NodeRenderer:
             return self._field(node)
         if role == Role.GROUP:
             return self._group(node)
+        if role == Role.BOX:
+            return self._box(node)
         if role == Role.CAPTION:
             text = inline(node)
             return (f'<p class="caption"{self._lang_dir(node.text or "", node.page)} '
@@ -710,6 +712,14 @@ class NodeRenderer:
                   f'<legend class="sr-only">{escape(node.attrs.get("aria", ""))}</legend>')
         kids = "".join(self.render(c) for c in node.children)
         return f'<fieldset class="fields" {node_attrs(node)}>{legend}{kids}</fieldset>'
+
+    def _box(self, node: Node) -> str:
+        """A ruled box of text (analyze.boxes): its blocks in one framed group, named by its
+        first line as printed."""
+        name = node.attrs.get("name")
+        label = f" {attribute('aria-label', name)}" if name else ""
+        kids = self._cell_fields(node.children)
+        return f'<section class="ruled-box" role="group"{label} {node_attrs(node)}>{kids}</section>'
 
     def _figure(self, node: Node) -> str:
         """A figure shown as its role in the model says (render.alt.figure_role, #169): a
@@ -1097,7 +1107,8 @@ def page_text_sizes(doc: Document) -> dict[int, list[int]]:
     heading, caption, note, figure, list item or table row. Artifacts are not printed,
     so they are not counted."""
     sizes = {p.number: [0, 0, 0] for p in doc.pages}
-    for node in doc.flow():
+    # A ruled box counts as the blocks it holds.
+    for node in (c for n in doc.flow() for c in (n.children if n.role == Role.BOX else [n])):
         if node.role == Role.ARTIFACT or node.page not in sizes:
             continue
         size = sizes[node.page]

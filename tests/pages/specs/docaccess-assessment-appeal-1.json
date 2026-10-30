@@ -1,9 +1,11 @@
 {
   "doc": "docaccess-assessment-appeal",
   "page": 1,
-  "description": "Assessment appeal application page 1: numbered form sections 1-4 are headings; the mailing address, fee and pay-to lines are not; the Wingdings check box is not a letter P. The bold-caps sub-labels in section 3 are h3 under their h2 section; PROPERTY TYPE is also the legend of its check-box group.",
+  "description": "Assessment appeal application page 1: numbered form sections 1-4 are headings; the mailing address, fee and pay-to lines are not; the Wingdings check box is not a letter P. The bold-caps sub-labels in section 3 are h3 under their h2 section; PROPERTY TYPE is also the legend of its check-box group. The Mail to / Fee / Pay to panel, between two thick rules, is one framed group named by its first line, before section 1 (#170).",
   "assertions": [
-    {"doc_title": "ASSESSMENT APPEAL APPLICATION"},
+    {
+      "doc_title": "ASSESSMENT APPEAL APPLICATION"
+    },
     {
       "min_recall": 90
     },
@@ -120,6 +122,41 @@
           "BUSINESS PERSONAL PROPERTY/FIXTURES"
         ]
       }
+    },
+    {
+      "ruled_box": {
+        "name": "MAIL TO: ASSESSMENT APPEALS BOARD CLERK",
+        "texts": [
+          "MAIL TO: ASSESSMENT APPEALS BOARD CLERK",
+          "1055 MONTEREY ST, SUITE D430",
+          "SAN LUIS OBISPO, CA 93408",
+          "FEE: $65.75 PER APPLICATION/PARCEL",
+          "PAY TO: COUNTY OF SAN LUIS OBISPO"
+        ]
+      }
+    },
+    {
+      "box_on_page": {
+        "name": "MAIL TO: ASSESSMENT APPEALS BOARD CLERK",
+        "bbox": [
+          304.96,
+          10.34,
+          578.03,
+          96.83
+        ]
+      }
+    },
+    {
+      "contains_in_order": [
+        "attach hearing evidence to this application.",
+        "PAY TO: COUNTY OF SAN LUIS OBISPO",
+        "1. APPLICANT INFORMATION"
+      ]
+    },
+    {
+      "review_lacks": [
+        "ruled-box-doubt"
+      ]
     }
   ]
 }

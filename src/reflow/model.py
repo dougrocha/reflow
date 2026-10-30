@@ -46,6 +46,7 @@ class Role(StrEnum):
     FORM = "form"
     FIELD = "field"  # a fillable form control (attrs: kind, name, label, ...)
     GROUP = "group"  # a fieldset: related controls under a legend (the node text)
+    BOX = "box"  # a ruled box of text: its blocks, framed as one group (analyze.boxes)
     ARTIFACT = "artifact"  # headers, footers, page numbers: not part of the content
 
 
