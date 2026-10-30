@@ -33,6 +33,10 @@
   --rt-continued: .95rem;
   --rt-gap: 1.5em;                   /* above and below a figure or a table */
   --rt-radius: 0;                    /* figures */
+  --rt-caption-leading: 1.4;         /* captions and notes about a figure, in --rt-small */
+  --rt-chip-pad: .2em .6em;          /* a logo or icon chip, and a missing image's note */
+  --rt-chip-radius: .375em;
+  --rt-chip-mark: 1.75em;            /* the height of the mark in a chip */
   --rt-note-radius: 0;               /* the form note */
   --rt-caption-pad: .4rem;
   --rt-cell-pad: .3rem .6rem;
@@ -112,14 +116,42 @@
 .reflow-transcript del { text-decoration: line-through; }
 .reflow-transcript .unread-word > span::before { content: "\22EF"; }
 
+/* A figure is shown as its role in the model says (render.html._figure, data-figure, #169). */
 .reflow-transcript figure { margin-block: var(--rt-gap); margin-inline: 0; }
-.reflow-transcript figcaption { margin-block-start: .5em; }
+.reflow-transcript figcaption { margin-block-start: .5em; line-height: var(--rt-caption-leading); }
 .reflow-transcript figure img { max-width: 100%; height: auto; background: #fff; border-radius: var(--rt-radius); }
-/* Writing no text transcribes (#84): a crop in a dashed frame, with reflow's note under it. */
-.reflow-transcript figure.unread { border: 1px dashed var(--rt-muted); border-radius: var(--rt-radius); padding: .5rem; }
-.reflow-transcript .unread-note { color: var(--rt-muted); font-size: var(--rt-small); margin-block: .25rem 0; }
-/* A figure with no image file (#144): the alt it would have, in a dashed frame. */
-.reflow-transcript .figure-alt { border: 1px dashed var(--rt-muted); border-radius: var(--rt-radius); padding: .5rem; margin: 0; }
+/* A picture at the size it is printed (--w, in points), never wider than the column. */
+.reflow-transcript figure[data-figure="content"] img { inline-size: var(--w, auto); }
+/* A logo or an icon: a compact chip, the mark at the height of a line, its description beside it. */
+.reflow-transcript figure:is([data-figure="logo"], [data-figure="icon"]) {
+  display: flex; flex-wrap: wrap; align-items: center; gap: .25em .5em;
+  inline-size: fit-content; max-inline-size: 100%; box-sizing: border-box;
+  margin-block: 0 var(--rt-flow); padding: var(--rt-chip-pad);
+  border: 1px solid var(--rt-rule); border-radius: var(--rt-chip-radius);
+  color: var(--rt-muted); font-size: var(--rt-small); line-height: var(--rt-caption-leading);
+}
+.reflow-transcript figure:is([data-figure="logo"], [data-figure="icon"]) img {
+  inline-size: auto; block-size: var(--rt-chip-mark); max-inline-size: 8em; object-fit: contain;
+}
+.reflow-transcript figure:is([data-figure="logo"], [data-figure="icon"]) > :is(figcaption, details) {
+  flex-basis: 100%; margin: 0;
+}
+/* Writing no text transcribes (#84): the crop at its size in a dashed frame that fits it, with
+   reflow's note under it. */
+.reflow-transcript figure.unread {
+  inline-size: fit-content; max-inline-size: 100%; box-sizing: border-box;
+  border: 1px dashed var(--rt-muted); border-radius: var(--rt-radius); padding: .5em .75em;
+}
+.reflow-transcript .unread-note {
+  color: var(--rt-muted); font-size: var(--rt-small); line-height: var(--rt-caption-leading);
+  margin-block: .35em 0;
+}
+/* A figure with no image file (#144): a quiet note in a dashed frame, with the alt it would have. */
+.reflow-transcript .figure-alt {
+  inline-size: fit-content; max-inline-size: 100%; box-sizing: border-box;
+  border: 1px dashed var(--rt-muted); border-radius: var(--rt-radius); padding: var(--rt-chip-pad); margin: 0;
+  font-size: var(--rt-small); line-height: var(--rt-caption-leading);
+}
 .reflow-transcript .figure-alt-label { color: var(--rt-muted); }
 /* What a model drafted (render.html NodeRenderer.render): a bar at its start and a badge that
    says so, on screen and in print. */
