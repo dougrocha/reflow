@@ -211,10 +211,13 @@ def _repeats_in_place(occurrences: list[tuple[PageContent, Line]], page_count: i
     return True
 
 
-def _is_text_block(page: PageContent, line: Line) -> bool:
+def _is_text_block(page: PageContent, line: Line, repeated: Collection[int] = ()) -> bool:
     """Whether a margin line is part of text rather than furniture: a body line sits right
     against it in its column, or the stack of margin lines it sits in is longer than
-    MAX_HEADER_LINES (a table's header or a list, not a running head or foot)."""
+    MAX_HEADER_LINES (a table's header or a list, not a running head or foot). A taller stack
+    whose every line is in `repeated` (the bold running lines at body size or larger, past their
+    first appearance) is a running head: a title block of three rows printed on every page
+    (#159), not the rows of a table."""
     stack, frontier = {id(line)}, [line]
     band = _margin_band(page)
     while frontier:
@@ -231,7 +234,7 @@ def _is_text_block(page: PageContent, line: Line) -> bool:
                 return True  # body text right against the stack
             stack.add(id(other))
             frontier.append(other)
-    return _rows(page, stack) > MAX_HEADER_LINES
+    return _rows(page, stack) > MAX_HEADER_LINES and not stack.issubset(repeated)
 
 
 def _rows(page: PageContent, stack: set[int]) -> int:
@@ -429,6 +432,7 @@ def artifact_reasons(pages: list[PageContent], body: float | None = None) -> dic
                 margin.setdefault(key, []).append((page, line))
 
     running: dict[int, str] = {}  # id(line) → reason, for repeating margin lines
+    repeated: set[int] = set()  # the bold running lines past their first appearance
     for occurrences in margin.values():
         if not _repeats_in_place(occurrences, len(pages)):
             continue
@@ -440,6 +444,8 @@ def artifact_reasons(pages: list[PageContent], body: float | None = None) -> dic
                     and not (document_wide and not line.bold)):
                 continue  # the section's opening title: keep it once
             running[id(line)] = f"running header or footer, repeats on {repeats} pages"
+            if page.number != first and line.bold and body is not None and line.size >= body - 0.5:
+                repeated.add(id(line))
 
     stamps = _rotated_stamps(pages)
     marks = _watermarks(pages)
@@ -457,7 +463,7 @@ def artifact_reasons(pages: list[PageContent], body: float | None = None) -> dic
                 reasons[id(line)] = "rule or icon, no letters or digits"  # "____", "!"
             elif id(line) in numbers:
                 reasons[id(line)] = "page number"
-            elif id(line) in running and not _is_text_block(page, line):
+            elif id(line) in running and not _is_text_block(page, line, repeated):
                 reasons[id(line)] = running[id(line)]
             elif id(line) in marks:
                 reasons[id(line)] = marks[id(line)]

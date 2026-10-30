@@ -1739,7 +1739,7 @@ def _alnum(text: str) -> Counter[str]:
 
 
 def unheld_lines(table: TableData, lines: Sequence[Line]) -> list[Line]:
-    """The text lines inside a ruled table's box that none of its cells holds: the grid's
+    """The text lines inside a ruled table's box (by the middle of their height) that none of its cells holds: the grid's
     text extraction left them out (a cell the grid does not have, a row read as one line,
     a spanning header). Each line must find its letters and digits in the cells it lies on.
     A table with no cell boxes holds all."""
@@ -1750,7 +1750,7 @@ def unheld_lines(table: TableData, lines: Sequence[Line]) -> list[Line]:
              if box is not None]
     have_in = [_alnum(t) for _, t in cells]
     lost: list[Line] = []
-    for line in sorted((l for l in lines if geometry.inside(l.bbox, table.bbox)),
+    for line in sorted((l for l in lines if geometry.inside(geometry.core(l.bbox), table.bbox)),
                        key=lambda l: (l.top, l.x0)):
         need = _alnum(line.text)
         if not need:

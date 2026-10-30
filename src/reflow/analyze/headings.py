@@ -331,6 +331,29 @@ def _is_banner_label(block: Block, body: float, box: BBox, slack: float,
                         for b in blocks))
 
 
+ROW_LABEL_WORDS = 3
+ROW_LABEL_REACH = 12  # font sizes: how far from the label its value may sit on the row
+
+
+def _is_row_label(block: Block, blocks: list[Block], fields: Sequence[BBox]) -> bool:
+    """A label of up to ROW_LABEL_WORDS words that ends in a colon, one line, with other text or
+    a form field (`fields`, the boxes of the page's widgets) on its row within ROW_LABEL_REACH
+    font sizes: "Mail:" before an address, "Fax:" after "Phone:", "Other Agencies:" before its
+    boxes (#159). A heading has its text under it, not beside it."""
+    text = block.text.strip()
+    if not text.endswith(":") or len(block.lines) != 1 or len(text.split()) > ROW_LABEL_WORDS:
+        return False
+    top, bottom = block.bbox[1], block.bbox[3]
+    reach = ROW_LABEL_REACH * block.size
+    beside = [min(o.lines, key=lambda l: abs(l.top - top)).bbox for o in blocks if o is not block]
+    for x0, otop, x1, obottom in [*beside, *fields]:
+        if min(bottom, obottom) - max(top, otop) <= 0.5 * min(bottom - top, obottom - otop):
+            continue  # not on the same row
+        if 0 <= max(x0 - block.bbox[2], block.bbox[0] - x1) <= reach:
+            return True
+    return False
+
+
 def _is_column_label(block: Block, blocks: list[Block]) -> bool:
     """A one- or two-word label set in light type on the same row as a larger block, but not under
     it: a column header ("Page" beside "TABLE OF CONTENTS"), not a heading of its own. A bold
@@ -460,14 +483,23 @@ SENTENCE_WORDS = 8
 DISPLAY_SCALE = 1.5
 
 
+NOTE_MARKS = " *†‡"  # a note mark after a sentence's full stop: "in Arizona.*"
+
+
+def is_sentence(text: str) -> bool:
+    """Whether the text is a sentence, not a title: it ends with a full stop, a note mark
+    aside, and runs to SENTENCE_WORDS words, and is not a numbered title ("3. ...")."""
+    text = text.strip().rstrip(NOTE_MARKS)
+    return (text.endswith(".") and len(text.split()) >= SENTENCE_WORDS
+            and not NUMBERED_TITLE.match(text))
+
+
 def _is_large_sentence(block: Block, body: float) -> bool:
     """A sentence set a little larger than the body text ("Read, sign, and date the Release and
-    Attestation on the next page.", "D. All dates must include the four-digit year."): it ends
-    with a full stop and runs to SENTENCE_WORDS words. Display type, set DISPLAY_SCALE times the
-    body text or more, is a title even when it is a sentence."""
-    text = block.text.strip().rstrip(" *")
-    return (block.size < body * DISPLAY_SCALE and text.endswith(".")
-            and len(text.split()) >= SENTENCE_WORDS and not NUMBERED_TITLE.match(text))
+    Attestation on the next page.", "D. All dates must include the four-digit year."): see
+    is_sentence. Display type, set DISPLAY_SCALE times the body text or more, is a title even
+    when it is a sentence."""
+    return block.size < body * DISPLAY_SCALE and is_sentence(block.text)
 
 
 def _size_heading(block: Block, body: float) -> bool:
@@ -532,7 +564,7 @@ def demote(node: Node, reason: str) -> None:
 
 
 def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequence[BBox],
-                   fragments: bool) -> tuple[tuple[float, bool] | None, str]:
+                   fragments: bool, fields: Sequence[BBox] = ()) -> tuple[tuple[float, bool] | None, str]:
     """The heading decision without its sentence check when `fragments` is False. The
     checks that need the blocks around the candidate are made here, so a candidate that a
     wrapped-heading join would complete is judged in the same context."""
@@ -585,6 +617,8 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
         return None, "a short label inside a ruled form area"
     if _is_column_label(block, blocks):
         return None, "a lone column header beside a larger heading"
+    if _is_row_label(block, blocks, fields):
+        return None, "a label that ends in a colon with text beside it on its row: form data"
     if _is_checklist_label(block, body, blocks):
         return None, "a label of a checklist: the numbers in its column name it, not a heading"
     if _size_heading(block, body) and _is_large_sentence(block, body):
@@ -592,8 +626,8 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
     if _size_heading(block, body):
         return (block.size, block.bold), f"{block.size:g} pt is {block.size / body:.2f}× body text ({body:g} pt)"
     if (block.bold and block.size >= body - 0.5 and len(text) <= BOLD_HEADING_MAX_CHARS
-            and (not text.endswith((".", ",", ";")) or _is_standalone_bold_sentence(block, blocks)
-                 or NUMBERED_TITLE.match(text))):
+            and (not text.rstrip(NOTE_MARKS).endswith((".", ",", ";"))
+                 or _is_standalone_bold_sentence(block, blocks) or NUMBERED_TITLE.match(text))):
         if block.size < body and not text.isupper():  # capitals are a section title, not an entry
             return None, f"bold but smaller than body text ({block.size:g} pt): an index entry"
         return (block.size, True), f"bold, short, at body size ({block.size:g} pt)"
@@ -608,11 +642,12 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
     return None, f"{block.size:g} pt is body text ({body:g} pt)"
 
 
-def heading_decision(block: Block, body: float, blocks: list[Block],
-                     ruled: Sequence[BBox] = ()) -> tuple[tuple[float, bool] | None, str]:
+def heading_decision(block: Block, body: float, blocks: list[Block], ruled: Sequence[BBox] = (),
+                     fields: Sequence[BBox] = ()) -> tuple[tuple[float, bool] | None, str]:
     """(style, why): the (size, bold) style if this block looks like a heading, else None,
-    and the reason either way. `ruled` are the boxes of ruled form areas on the page."""
-    return _heading_style(block, body, blocks, ruled, fragments=True)
+    and the reason either way. `ruled` are the boxes of ruled form areas on the page, `fields`
+    those of its form widgets."""
+    return _heading_style(block, body, blocks, ruled, fragments=True, fields=fields)
 
 
 def heading_style(block: Block, body: float, blocks: list[Block],

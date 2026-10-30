@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from reflow.analyze import geometry, title
 from reflow.analyze.marks import drop_emphasis
-from reflow.analyze.headings import fix_heading_levels, is_section_heading
+from reflow.analyze.headings import fix_heading_levels, is_section_heading, is_sentence
 from reflow.analyze.text_quality import node_gate
 from reflow.model import BBox, Document, Fact, Node, Role, Source, join_inline
 
@@ -349,6 +349,11 @@ def tag_headings(doc: Document, tags) -> TagHeadings:
                 if was == Role.P and (reason := node_gate(node)):
                     node.attrs.setdefault("why", []).append(
                         f"paragraph: {reason} (the tag tree has it as a heading)")
+                continue
+            # Nor a sentence: a flyer's offer tagged /H3 is not navigation (#159).
+            if was == Role.P and is_sentence(node.text):
+                node.attrs.setdefault("why", []).append(
+                    "paragraph: a sentence (the tag tree has it as a heading)")
                 continue
             if claim.attrs.get("generic") or said is None or report.flat:
                 # The tags give no level: keep ours, the deepest of the pieces of the heading that
