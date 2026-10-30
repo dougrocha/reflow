@@ -4,6 +4,7 @@ import json
 import pytest
 
 from conftest import make_pdf
+from reflow import output
 from reflow import run as run_module
 from reflow.analyze import review
 from reflow.convert import PDFIUM_LOCK, Summary, convert, convert_many
@@ -107,11 +108,56 @@ def test_publish_writes_every_derived_file_once(tmp_path):
     assert (out / "original.pdf").read_bytes() == pdf.read_bytes()
     body = (out / "document.json").read_bytes()
     manifest = json.loads((out / "manifest.json").read_text())
-    assert manifest["v"] == hashlib.sha256(body).hexdigest()[:12]
+    assert len(manifest["v"]) == 12 and int(manifest["v"], 16) >= 0
     doc = Document.from_json(body.decode("utf-8"))
     assert json.loads((out / "review.json").read_text()) == review.items(doc)
     assert [p.label for p in doc.pages] == ["1"]
     assert doc.root.attrs["title"] == "one"
+
+
+def _published(out):
+    """The version, and every file that carries it, of a published output."""
+    v = json.loads((out / "manifest.json").read_text())["v"]
+    stamped = [p for p in out.rglob("*") if p.is_file() and output.VERSION_SLOT.encode() in p.read_bytes()]
+    assert not stamped, stamped
+    return v
+
+
+def _also_write(change):
+    """render_html, followed by `change(out_dir)`: rendered output that differs, and a model that doesn't."""
+    real = output.render_html
+
+    def render(doc, title, out_dir, **kw):
+        site = real(doc, title, out_dir, **kw)
+        change(out_dir)
+        return site
+    return render
+
+
+@pytest.mark.parametrize("change", [
+    lambda out: (out / "assets" / "viewer.css").write_text("p { color: red }"),
+    lambda out: [c.write_text(c.read_text().replace("</main>", "<p>new</p></main>"))
+                 for c in (out / "chunks").glob("*.html")],
+], ids=["stylesheet", "renderer"])
+def test_version_follows_the_rendered_output_not_only_the_model(tmp_path, monkeypatch, change):
+    pdf = make_pdf(tmp_path / "one.pdf", ["text", "text"])
+    out = tmp_path / "out"
+    convert(pdf, out, page_images=False)
+    first, body = _published(out), (out / "document.json").read_bytes()
+    convert(pdf, out, page_images=False)
+    assert _published(out) == first  # nothing rendered changed: the cached files stay valid
+
+    monkeypatch.setattr(output, "render_html", _also_write(change))
+    convert(pdf, out, page_images=False)
+    second = _published(out)
+    assert (out / "document.json").read_bytes() == body
+    assert second != first
+    manifest_chunks = json.loads((out / "manifest.json").read_text())["chunks"]
+    index = (out / "index.html").read_text()
+    assert f"viewer.css?v={second}" in index and first not in index
+    assert all(f"{c['href']}?v={second}" in index for c in manifest_chunks)
+    header = json.loads((out / "passages.jsonl").read_text().splitlines()[0])
+    assert header["v"] == second
 
 
 def test_bad_ocr_mode_is_rejected_before_any_work(tmp_path):
