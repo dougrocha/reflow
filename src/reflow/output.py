@@ -199,9 +199,9 @@ def publish(run: Run, backbone: Backbone, figures: Figures, items: list[ReviewIt
 
 
 # What the renderer writes in place of the version, before the version is known. It is not
-# hex, so it is never a digest, and it is long and arbitrary enough that only the renderer
-# writes it.
-VERSION_SLOT = "reflow-version-slot-9c41e7"
+# hex, so it is never a digest, and it has the digest's length, so the sizes render_html
+# measures are those of the stamped files.
+VERSION_SLOT = "reflow-vslot"
 # The files that carry the version, and the ones served immutable at a versioned URL
 # (web/next.config.ts): together, everything the version must change with.
 VERSIONED = (INDEX_HTML, MANIFEST_JSON, TOC_JSON)
