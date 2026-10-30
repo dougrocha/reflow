@@ -29,7 +29,7 @@ from markupsafe import Markup, escape
 
 from reflow.analyze.sections import heading_of
 from reflow.model import MARK_RANK, Document, Mark, Node, PageInfo, Role, Source, Span
-from reflow.render.alt import figure_alt, figure_headings
+from reflow.render.alt import figure_alt, figure_headings, figure_role
 from reflow.render.annotations import SEPARATOR, annotations
 from reflow.render.language import (
     block_language,
@@ -421,7 +421,9 @@ class NodeRenderer:
         handwritten = node.attrs.get("handwritten") is True
         label = "Handwritten · AI-drafted, not reviewed" if handwritten else "AI-drafted, not reviewed"
         bbox = escape(json.dumps(node.bbox))
-        return (f'<div class="ai-draft" data-provenance="ai-drafted" data-reviewed="false" '
+        # Decorative art a model chose to leave out leaves its badge out with it.
+        hidden = " hidden" if out_of_sight(node) else ""
+        return (f'<div class="ai-draft"{hidden} data-provenance="ai-drafted" data-reviewed="false" '
                 f'{attribute("data-handwritten", str(handwritten).lower())} '
                 f'{attribute("data-bbox", bbox)}>'
                 f'<small class="ai-badge" role="note" data-generated>{label}</small>{html}</div>')
@@ -709,25 +711,39 @@ class NodeRenderer:
         return f'<fieldset class="fields" {node_attrs(node)}>{legend}{kids}</fieldset>'
 
     def _figure(self, node: Node) -> str:
+        """A figure shown as its role in the model says (render.alt.figure_role, #169): a
+        picture at the size it is printed, a logo or an icon as a compact chip with its
+        description, and decorative art out of sight. Its role is in `data-figure`."""
         caption = next((c for c in node.children if c.role == Role.CAPTION), None)
         resolved = figure_alt(node, self.labels.get(node.page or 0, str(node.page)),
                               self.headings.get(node.id))
-        alt = resolved.text
+        alt, role = resolved.text, resolved.role
         img = ""
         if node.id in self.figures:
             name, w, h = self.figures[node.id]
             by = ' data-alt-by="reviewer"' if resolved.source == "reviewer" else ""
+            # The printed width, in points, for a picture shown at its own size.
+            size = (f" {attribute('style', '--w:', f'{node.bbox[2] - node.bbox[0]:g}', 'pt')}"
+                    if role == "content" and node.bbox and node.bbox[2] > node.bbox[0] else "")
             img = (f'<img {attribute("src", "figures/", name, self.version_query)} '
                    f'{attribute("alt", alt)} {attribute("width", w)} '
-                   f'{attribute("height", h)}{by} loading="lazy" decoding="async">')
+                   f'{attribute("height", h)}{size}{by} loading="lazy" decoding="async">')
+            if role in ("logo", "icon") and alt and resolved.source in DESCRIBED:
+                # Its description beside the mark, for sighted readers; a screen reader has
+                # it once, from the alt. Not page text, so Find skips it.
+                img += f'<span class="figure-chip-label" aria-hidden="true" data-generated>{escape(alt)}</span>'
         elif alt:
             # No image file (the crop failed): the alt the <img> would carry, as a labelled
             # placeholder, so the figure is not silent.
             # An alt reflow wrote itself (the fallback, its note, the kind) is not page text.
             own = "" if resolved.source in ("author", "reviewer") else " data-generated"
-            img = (f'<p class="figure-alt" role="img" {attribute("aria-label", alt)}>'
-                   f'<span class="figure-alt-label" data-generated>Image not available: </span>'
-                   f'<span{own}>{escape(alt)}</span></p>')
+            # A figure with no description says only that its image is missing: the fallback
+            # alt ("Picture on page 4; no description yet") is for a screen reader, not the flow.
+            shown = ('<span class="figure-alt-label" data-generated>Image not available</span>'
+                     if resolved.source == "fallback" else
+                     f'<span class="figure-alt-label" data-generated>Image not available: </span>'
+                     f'<span{own}>{escape(alt)}</span>')
+            img = f'<p class="figure-alt" role="img" {attribute("aria-label", alt)}>{shown}</p>'
         cap = f"<figcaption>{inline(caption)}</figcaption>" if caption else ""
         unread = ""
         if node.attrs.get("unread"):
@@ -744,7 +760,22 @@ class NodeRenderer:
         if labels:
             items = "".join(f"<li>{inline(c)}</li>" for c in labels)
             details += f"<details><summary>Text in the figure</summary><ul>{items}</ul></details>"
-        return (f"<figure {attribute('id', anchor(node))}{unread} {node_attrs(node)}>{img}{cap}{details}</figure>")
+        hidden = " hidden" if out_of_sight(node) else ""
+        return (f"<figure {attribute('id', anchor(node))}{unread} {attribute('data-figure', role)}"
+                f"{hidden} {node_attrs(node)}>{img}{cap}{details}</figure>")
+
+
+# Where an alt describes the picture, so a chip may show it: not reflow's fallback or the kind.
+DESCRIBED = ("author", "reviewer", "ai-draft")
+
+
+def out_of_sight(node: Node) -> bool:
+    """Whether a figure is left out of the reading flow (`hidden`): decorative art with no words
+    of the page in it, no caption and no labels. It keeps its node, so it still traces to its box
+    and the inspector lists it. Decorative art with a caption shows, for the caption's sake."""
+    return (node.role == Role.FIGURE and figure_role(node) == "decorative"
+            and not node.attrs.get("unread")
+            and not any(c.role == Role.CAPTION or c.attrs.get("figure_label") for c in node.children))
 
 
 UNREAD_NOTE = '<p class="unread-note" data-generated>Not transcribed: check the original page.</p>'
