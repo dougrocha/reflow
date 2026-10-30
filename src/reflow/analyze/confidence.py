@@ -94,6 +94,9 @@ CODES: dict[str, CodeSpec] = {
     "tag-heading": CodeSpec("Heading role taken from the tag tree", 0.2, None),
     "bookmark-level": CodeSpec("Heading level taken from the bookmarks", 0.2, None),
     "link": CodeSpec("Link from the PDF", 0.0, None),
+    # a page link whose page the document does not have: published as plain text (#144)
+    "link-unresolved": CodeSpec("Link to a page this document does not have, shown as plain text",
+                                0.0, "warning"),
     "docling-rejected": CodeSpec("Docling's table or figure was not adopted", -0.1,
                                  "warning"),
     # heuristic self-doubt (#42): the signals layout.py already computes

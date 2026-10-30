@@ -137,7 +137,7 @@ def witness(run: Run, backbone: Backbone) -> FusionReport | None:
     links = LinkWitness.open(run.working, reader=reader_for(run),
                              scanned=run.cache.pop("links_scan", None))   # annotations → inline spans
     if links is not None:
-        links.attach(doc.root.children)
+        links.attach(doc.root.children, {p.number for p in doc.pages})
     doc.root.facts += choice.facts
     doc.root.facts.append(Fact("title", Source.HEURISTIC, f"from the {choice.origin}",
                                {"origin": choice.origin, "score": round(choice.score, 2),

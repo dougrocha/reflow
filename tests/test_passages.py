@@ -76,7 +76,7 @@ def test_a_table_passage_has_the_tables_box_and_no_row_has_one():
 
 def test_the_excluded_roles_and_empty_text_yield_nothing():
     drafted = node(Role.FIGURE, alt="Model-written words", provenance="ai-drafted")
-    same_as_caption = node(Role.FIGURE, alt="Fig. 1", children=[node(Role.CAPTION, "Fig. 1")])
+    same_as_caption = node(Role.FIGURE, alt="fig.  1", children=[node(Role.CAPTION, "Fig. 1")])
     doc = document(
         node(Role.ARTIFACT, "Page 3 of 9"),
         node(Role.H2, "A heading", provenance="ai-drafted"),
