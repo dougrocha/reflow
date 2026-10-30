@@ -50,8 +50,12 @@ from typing import TYPE_CHECKING, Protocol
 
 import pypdfium2 as pdfium
 
-from reflow.analyze.enrich import ProviderError, ProviderUnavailable, first_json_object
+from reflow.analyze.enrich import ProviderError, first_json_object
 from reflow.analyze.forms import starts_lower
+from reflow.analyze.vision import (  # noqa: F401 (the transport's names, as label_assist had them)
+    DECISION_MODELS, DECISION_QUESTION, EMPTY_THINK, EMPTY_THINK_MODELS, OLLAMA_TIMEOUT,
+    AnthropicVision, OllamaVision, VisionImage, is_decision_model, needs_empty_think,
+)
 from reflow.model import BBox, Document, Fact, Node, Role, Source
 
 if TYPE_CHECKING:
@@ -63,17 +67,6 @@ DEFAULT_PROVIDER = "ollama"
 ANTHROPIC_MODEL = "claude-haiku-5-5"
 OLLAMA_MODEL = "gemma4:e4b"
 DEFAULT_MODELS = {"ollama": OLLAMA_MODEL, "anthropic": ANTHROPIC_MODEL}
-# Ollama "decision" models answer through POST /v1/systemone (a state, images and typed questions
-# in; the chosen option with per-option probabilities and a confidence out), not /api/chat. The
-# table is keyed on the model name without its tag.
-DECISION_MODELS = frozenset({"clef-flash", "d1"})
-DECISION_QUESTION = "answer"   # the name of the one question sent to a decision model
-# Ollama 0.40 ignores `think: false` for the thinking-only qwen3-vl tags (their renderer is
-# qwen3-vl-thinking): the model reasons for thousands of tokens and, with a `format`, never
-# answers. An assistant turn that closes an empty think block makes it answer at once.
-EMPTY_THINK_MODELS = frozenset({"qwen3-vl"})
-EMPTY_THINK = "<think>\n\n</think>\n\n"
-OLLAMA_TIMEOUT = 180.0   # seconds per question; a cold model load is the slow part
 DEFAULT_MODEL = OLLAMA_MODEL
 # The answers recorded once with Claude during development (with the owner's permission) and kept
 # in tests/label_assist/ as the reference the local model is compared with.
@@ -189,173 +182,67 @@ class LabelProvider(Protocol):
         ...
 
 
-def is_decision_model(model: str) -> bool:
-    """Whether Ollama serves this model through /v1/systemone (see DECISION_MODELS)."""
-    return model.split(":", 1)[0].strip().lower() in DECISION_MODELS
-
-
-def needs_empty_think(model: str) -> bool:
-    """Whether `think: false` does not stop this model reasoning (see EMPTY_THINK_MODELS); the
-    instruct tags of the same family do not think and are left alone."""
-    name, _, tag = model.strip().lower().partition(":")
-    return name in EMPTY_THINK_MODELS and "instruct" not in tag
-
-
 class OllamaLabelProvider:
-    """A local Ollama server (stdlib urllib). Most models use the native chat API
-    (`POST {OLLAMA_HOST}/api/chat`): the crop goes in the message's `images`; the answer schema
-    goes in `format`, so the reply is constrained to the offered ids. Thinking is off. Decision
-    models (DECISION_MODELS: clef-flash, d1) use `POST /v1/systemone` instead: one `choice`
-    question whose options are the offered ids, answered with the chosen option, a probability
-    per option and a confidence, which is kept in `last_confidence` and recorded with the answer.
-    Temperature 0 and a fixed seed make a run repeatable. Nothing leaves the machine. The reply
-    is still validated against the enum. `last_stats` holds the numbers Ollama reported for the
-    last request (token counts and durations), for benchmarks."""
+    """The label question through a local Ollama server (analyze.vision.OllamaVision): a chat
+    model answers with the offered id under the question's schema; a decision model (clef-flash,
+    d1) picks one option on /v1/systemone, and its confidence is kept in `last_confidence` and
+    recorded with the answer. The reply is still validated against the enum. Nothing leaves the
+    machine."""
 
     def __init__(self, model: str = OLLAMA_MODEL, host: str | None = None,
                  timeout: float = OLLAMA_TIMEOUT, keep_alive: str = "10m") -> None:
-        self.cache_id = model
-        self.model = model
-        self.timeout = timeout
-        self.keep_alive = keep_alive
-        self.host = host
-        self.decision = is_decision_model(model)
-        self.last_confidence: float | None = None
-        self.last_stats: dict = {}
+        self.vision = OllamaVision(model, host, timeout, keep_alive)
+        self.cache_id = self.model = model
+        self.decision = self.vision.decision
+
+    @property
+    def last_confidence(self) -> float | None:
+        return self.vision.last_confidence
+
+    @property
+    def last_stats(self) -> dict:
+        return self.vision.last_stats
 
     def url(self) -> str:
-        host = (self.host or os.environ.get("OLLAMA_HOST") or "").strip() or "localhost:11434"
-        if "://" not in host:
-            host = "http://" + host
-        host = host.rstrip("/").replace("//0.0.0.0", "//localhost")
-        if host.count(":") < 2:
-            host += ":11434"
-        return host + ("/v1/systemone" if self.decision else "/api/chat")
+        return self.vision.url()
 
     def payload(self, question: Question, image: bytes, crop: BBox) -> dict:
-        import base64
-
-        picture = base64.standard_b64encode(image).decode("ascii")
+        picture = VisionImage(image, "image/png")
         if self.decision:
-            return {"model": self.model, "keep_alive": self.keep_alive,
-                    "state": question.prompt(crop), "images": [picture],
-                    "questions": {DECISION_QUESTION: {
-                        "type": "choice",
-                        "instructions": f"{question.system_prompt}\n{question.instruction}",
-                        "criteria": question.criteria}}}
-        messages = [{"role": "system", "content": question.system_prompt},
-                    {"role": "user", "content": question.prompt(crop), "images": [picture]}]
-        if needs_empty_think(self.model):
-            messages.append({"role": "assistant", "content": EMPTY_THINK})
-        return {"model": self.model, "stream": False, "think": False, "format": question.schema(),
-                "keep_alive": self.keep_alive, "options": {"temperature": 0, "seed": 0},
-                "messages": messages}
+            return self.vision.decision_payload(
+                f"{question.system_prompt}\n{question.instruction}", question.prompt(crop),
+                picture, question.criteria)
+        return self.vision.chat_payload(question.system_prompt, question.prompt(crop), picture,
+                                        question.schema())
 
     def choose(self, question: Question, image: bytes, crop: BBox) -> str:
-        import urllib.error
-        import urllib.request
-
-        self.last_confidence = None
-        self.last_stats = {}
-        request = urllib.request.Request(
-            self.url(), json.dumps(self.payload(question, image, crop)).encode(),
-            {"Content-Type": "application/json"})
-        try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                data = json.loads(response.read())
-        except urllib.error.HTTPError as e:
-            detail = e.read().decode("utf-8", "replace")[:200]
-            if e.code == 404 and "not found" in detail.lower():
-                raise ProviderUnavailable(
-                    f"Ollama does not have the model {self.model!r}: start it with "
-                    f"`ollama serve`, then `ollama pull {self.model}`.") from None
-            raise ProviderError(f"Ollama answered {e.code}: {detail}") from e
-        except TimeoutError:
-            raise ProviderError(f"Ollama timed out after {self.timeout:.0f}s") from None
-        except (urllib.error.URLError, ConnectionError) as e:
-            if isinstance(getattr(e, "reason", None), TimeoutError):
-                raise ProviderError(f"Ollama timed out after {self.timeout:.0f}s") from None
-            raise ProviderUnavailable(
-                f"Ollama is not reachable at {self.url()} ({e}): start it with `ollama serve`, "
-                f"then `ollama pull {self.model}`.") from None
-        except ValueError as e:
-            raise ProviderError(f"Ollama sent a reply that is not JSON: {e}") from e
+        picture = VisionImage(image, "image/png")
         if self.decision:
-            return self._decision_answer(data, question)
-        if isinstance(data, dict):
-            self.last_stats = {k: v for k, v in data.items() if k.endswith(("_count", "_duration"))}
-        message = data.get("message") if isinstance(data, dict) else None
-        text = message.get("content", "") if isinstance(message, dict) else ""
-        return parse_answer(json.dumps(first_json_object(text or "")), question)
-
-    def _decision_answer(self, data: object, question: Question) -> str:
-        """The chosen option of a /v1/systemone reply, with its confidence kept for the caller."""
-        answers = data.get("answers") if isinstance(data, dict) else None
-        answer = answers.get(DECISION_QUESTION) if isinstance(answers, dict) else None
-        if not isinstance(answer, dict) or answer.get("type") != "choice":
-            raise ProviderError("Ollama's decision reply has no choice answer")
-        usage = data.get("usage") if isinstance(data, dict) else None
-        self.last_stats = {"usage": usage if isinstance(usage, dict) else {},
-                           "probabilities": answer.get("probabilities")}
-        choice = answer.get("choice")
-        if choice not in question.choices:
-            raise ProviderError(f"reply names {choice!r}, which was not offered")
-        confidence = answer.get("confidence")
-        if isinstance(confidence, (int, float)) and not isinstance(confidence, bool):
-            self.last_confidence = float(confidence)
-        return choice
+            return self.vision.choose(f"{question.system_prompt}\n{question.instruction}",
+                                      question.prompt(crop), picture, question.criteria)
+        reply = self.vision.ask_json(question.system_prompt, question.prompt(crop), picture,
+                                     question.schema())
+        return parse_answer(json.dumps(first_json_object(reply.text)), question)
 
 
 class AnthropicLabelProvider:
-    """Structured output from the Anthropic Messages API (official SDK, imported lazily)."""
+    """The label question through the Anthropic Messages API (analyze.vision.AnthropicVision)."""
 
     def __init__(self, model: str = ANTHROPIC_MODEL, client: object | None = None,
                  max_tokens: int = 2048) -> None:
-        self.cache_id = model
-        self.model = model
+        self.vision = AnthropicVision(model, client)
+        self.cache_id = self.model = model
         self.max_tokens = max_tokens   # thinking tokens count: leave room, the answer is tiny
-        self._client = client
         self.last_confidence: float | None = None
 
-    def _sdk(self):
-        try:
-            import anthropic
-        except ImportError:
-            raise ProviderUnavailable(
-                "--assist-provider anthropic needs the anthropic package, which is not installed. "
-                "Install it (paru -S python-anthropic) and set ANTHROPIC_API_KEY, or use the "
-                "default --assist-provider ollama."
-            ) from None
-        if not self._client and not os.environ.get("ANTHROPIC_API_KEY"):
-            raise ProviderUnavailable(
-                "AI assist needs ANTHROPIC_API_KEY, which is not set. Export your Anthropic API "
-                "key, or rerun without --assist-labels/--assist-structure.")
-        return anthropic
-
     def choose(self, question: Question, image: bytes, crop: BBox) -> str:
-        import base64
+        reply = self.vision.ask_json(question.system_prompt, question.prompt(crop),
+                                     VisionImage(image, "image/png"), question.schema(),
+                                     self.max_tokens)
+        if reply.truncated:
+            raise ProviderError("model stopped: max_tokens")
+        return parse_answer(reply.text, question)
 
-        anthropic = self._sdk()
-        try:
-            client = self._client or anthropic.Anthropic()
-            self._client = client
-            response = client.messages.create(
-                model=self.model, max_tokens=self.max_tokens, system=question.system_prompt,
-                output_config={"effort": "low",
-                               "format": {"type": "json_schema", "schema": question.schema()}},
-                messages=[{"role": "user", "content": [
-                    {"type": "image", "source": {
-                        "type": "base64", "media_type": "image/png",
-                        "data": base64.standard_b64encode(image).decode("ascii")}},
-                    {"type": "text", "text": question.prompt(crop)}]}])
-        except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as e:
-            raise ProviderUnavailable(f"Anthropic rejected the credentials: {e}") from e
-        except anthropic.AnthropicError as e:
-            raise ProviderError(f"Anthropic request failed: {e}") from e
-        if response.stop_reason in ("refusal", "max_tokens"):
-            raise ProviderError(f"model stopped: {response.stop_reason}")
-        text = next((b.text for b in response.content if b.type == "text"), "")
-        return parse_answer(text, question)
 
 def resolve_model(provider: str, model: str | None) -> str:
     """The model id for `provider`: the one asked for, else that provider's default."""
