@@ -426,6 +426,10 @@ def _is_stacked_title(block: Block, body: float) -> bool:
     return len(block.text.split()) <= STACKED_TITLE_WORDS * len(block.lines)
 
 
+ADDRESS = re.compile(r"\S@\S|\bwww\.|https?://", re.I)  # an email or a web address
+REQUIRED_MARK = re.compile(r"\s\*$")  # "NAME *": a form marks its required fields so
+
+
 def _is_standalone_bold_sentence(block: Block, blocks: list[Block]) -> bool:
     """A subheading that is one bold sentence ("Ways to check on the status of your refund."):
     the whole block is bold, and the block under it is set in the regular weight, apart from it.
@@ -435,8 +439,8 @@ def _is_standalone_bold_sentence(block: Block, blocks: list[Block]) -> bool:
     text = block.text.strip()
     if (not text.endswith(".") or block.item or block.marker is not None or block.entry
             or len(block.lines) > 2 or not text[:1].isupper() or len(text.split()) < 3
-            or re.search(r"[.!?]\s", text) or _fills_line(block, blocks)):
-        return False
+            or re.search(r"[.!?]\s", text) or ADDRESS.search(text) or _fills_line(block, blocks)):
+        return False  # an email or a web address: an instruction ("email this form to ...", #163)
     idx = next((k for k, b in enumerate(blocks) if b is block), None)
     if idx is None or idx + 1 >= len(blocks):
         return False
@@ -619,6 +623,8 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
         return None, "a lone column header beside a larger heading"
     if _is_row_label(block, blocks, fields):
         return None, "a label that ends in a colon with text beside it on its row: form data"
+    if fields and REQUIRED_MARK.search(text):
+        return None, "ends in a required-field mark on a page of form controls: a field label"
     if _is_checklist_label(block, body, blocks):
         return None, "a label of a checklist: the numbers in its column name it, not a heading"
     if _size_heading(block, body) and _is_large_sentence(block, body):

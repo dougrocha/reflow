@@ -1735,11 +1735,14 @@ def _covered_cells(line: Line, boxes: list[BBox | None]) -> list[int]:
 
 
 def _alnum(text: str) -> Counter[str]:
-    return Counter(ch for ch in text if ch.isalnum())
+    """The letters and digits of a text, casefolded: the cells' reader and the lines' reader may
+    give a word set in small capitals in different cases ("INFORmATION", "Information")."""
+    return Counter(ch for ch in text.casefold() if ch.isalnum())
 
 
 def unheld_lines(table: TableData, lines: Sequence[Line]) -> list[Line]:
-    """The text lines inside a ruled table's box (by the middle of their height) that none of its cells holds: the grid's
+    """The text lines inside a ruled table's box (by the middle of their height) that none of
+    its cells holds: the grid's
     text extraction left them out (a cell the grid does not have, a row read as one line,
     a spanning header). Each line must find its letters and digits in the cells it lies on.
     A table with no cell boxes holds all."""

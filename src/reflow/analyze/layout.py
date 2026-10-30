@@ -346,6 +346,8 @@ def _plan_page(page: PageContent, doc: _Document, page_tables: list[TableData],
         plan = plan_forms(page, kept, lines, page_tables)
         page_tables = plan.tables
         lines = [l for l in lines if id(l) not in plan.consumed]
+    mark_section_bars(page_tables, plan.cells if plan else {},
+                      [l for l in kept if not plan or id(l) not in plan.consumed])
     content = [l for l in lines if not _leaves_flow(l, page, figures)]
     ruled_boxes = [d.bbox for d in page.drawings if d.rules >= MIN_RULED_RULES]
     ordered, columns = xy_cut(merge_list_markers(content), doc.body * 1.2, ruled_boxes)
@@ -783,6 +785,73 @@ def _attach_tables(nodes: list[Node], tables: list[TableData],
     return nodes
 
 
+BAR_SHARE = 0.4  # a section bar spans at least this share of its form table's width
+BAR_ROW_MAX = 2  # bars side by side in one row: a form's two columns
+
+
+def mark_section_bars(tables: list[TableData], fields: dict[tuple[int, int, int], list[Node]],
+                      lines: Sequence[Line]) -> None:
+    """Mark the section bars of the form tables (#163): a wide cell over more than one column of
+    the grid, with no control, whose text is
+    one or two lines that start in bold ("HEADER INFORMATION", "OTHER COVERAGE (Mark applicable
+    box ...)") titles the fields under it, in a table whose other cells mostly start in the
+    regular weight (its field labels). A row of more than BAR_ROW_MAX bold cells is a row of
+    column headers. `fields` are the controls by (table, row, column); `lines` the page's lines,
+    without the labels the controls took. The cell's attrs get "bar": the box and the text of
+    its lines (table_node). The lines' reader keeps the case the cells' reader can lose
+    ("INFORmATION")."""
+    for k, t in enumerate(tables):
+        if not t.grid:
+            continue
+        width = t.bbox[2] - t.bbox[0]
+        cells = [(i, j, box, sorted((l for l in lines if geometry.inside(geometry.core(l.bbox), box)),
+                                    key=lambda l: l.top))
+                 for i, row in enumerate(t.grid) for j, box in enumerate(row)
+                 if box is not None and (t.rows[i][j] or "").strip()]
+        bold = [c for c in cells if c[3] and c[3][0].edge_style("head")[0]]
+        if 2 * len(bold) >= len(cells):
+            continue  # a table set in bold: no bar stands out
+        per_row = Counter(i for i, *_ in bold)
+        for i, j, box, held in bold:
+            if per_row[i] > BAR_ROW_MAX:
+                continue  # a row of column headers: a form sets two bars side by side at most
+            if (k, i, j) in fields or box[2] - box[0] < BAR_SHARE * width:
+                continue
+            if j + 1 >= len(t.grid[i]) or t.grid[i][j + 1] is not None:
+                continue  # one column of the grid: a column's header, not a bar over the fields
+            text = _letters(t.rows[i][j])
+            n = next((n for n in (1, 2) if _letters(" ".join(l.text for l in held[:n])) == text), 0)
+            if n:  # the bar wraps onto a second line at most
+                t.cell_attrs.setdefault((i, j), {})["bar"] = (
+                    geometry.union(l.bbox for l in held[:n]), " ".join(l.text.strip() for l in held[:n]))
+        _split_bars(t, k, fields, lines, width)
+
+
+def _split_bars(t: TableData, k: int, fields: dict, lines: Sequence[Line], width: float) -> None:
+    """A bar the table's grid cut into several cells of its row ("HEADER INFOR", "mAT", "ION"):
+    one bold line that the row's text cells spell out together. The first cell takes the bar,
+    the others "bar_part" (their text is the bar's)."""
+    for i, row in enumerate(t.grid):
+        parts = [(j, box) for j, box in enumerate(row)
+                 if box is not None and (t.rows[i][j] or "").strip()]
+        if len(parts) < 2 or any((k, i, j) in fields or (i, j) in t.cell_attrs for j, _ in parts):
+            continue
+        span = geometry.union(box for _, box in parts)
+        held = [l for l in lines if geometry.inside(geometry.core(l.bbox), span)]
+        whole = geometry.union(box for box in row if box is not None)  # with the row's empty cells
+        if (len(held) == 1 and held[0].edge_style("head")[0] and whole[2] - whole[0] >= BAR_SHARE * width
+                and _letters(held[0].text) == _letters(" ".join(t.rows[i][j] for j, _ in parts))):
+            t.cell_attrs[(i, parts[0][0])] = {"bar": (held[0].bbox, held[0].text.strip())}
+            for j, _ in parts[1:]:
+                t.cell_attrs[(i, j)] = {"bar_part": True}
+
+
+def _letters(text: str | None) -> str:
+    """The letters and digits of a text, casefolded: a cell's text and its line's may differ in
+    case and spacing when they come from two readers of the text layer."""
+    return "".join(c for c in (text or "").casefold() if c.isalnum())
+
+
 def table_node(t: TableData, fields: dict[tuple[int, int], list[Node]] | None = None) -> Node:
     """Table → TABLE/TR/TH/TD nodes. The leading rows (t.header_rows) are header rows (TH),
     a guess hence the confidence. A None cell is merged into the cell on its left (colspan).
@@ -822,6 +891,15 @@ def table_node(t: TableData, fields: dict[tuple[int, int], list[Node]] | None = 
                 td.attrs["cell"] = list(t.grid[i][j])
             td.attrs.update(t.cell_attrs.get((i, j), {}))
             td.children = (fields or {}).pop((i, j), [])
+            if td.attrs.pop("bar_part", None):
+                td.set_text("")  # the bar's text, in the bar's cell of the row
+            if (bar := td.attrs.pop("bar", None)) is not None:
+                # A form's section bar: its text is the heading of the fields under it, in its cell.
+                box, text = bar
+                td.children.insert(0, Node(Role.H2, page=t.page, bbox=tuple(box), text=text,
+                                           confidence=CONF_TABLE, attrs={"why": [
+                                               "heading: a bold section bar of the form table"]}))
+                td.set_text("")
             tr.children.append(td)
         table.children.append(tr)
     # A control whose cell is not a cell of the rows (a merged one) goes in its row's first cell.

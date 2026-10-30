@@ -166,6 +166,8 @@
   border: 1px solid var(--rt-rule); padding: var(--rt-cell-pad); text-align: start; vertical-align: top;
 }
 .reflow-transcript th { font-weight: 600; }
+/* A form's section bar (#163) is a heading in its cell: set as the bar, not as a page heading. */
+.reflow-transcript :is(th, td) > :is(h2, h3, h4, h5, h6) { font-size: 1em; margin: 0; }
 
 /* A legal list shows each printed label ("(a)", "(ii)") as text; nested runs indent under it. */
 .reflow-transcript ol.legal { list-style: none; padding-inline-start: 0; }

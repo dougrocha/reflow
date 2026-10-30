@@ -1937,3 +1937,66 @@ def test_a_bold_line_on_a_scan_with_a_visible_ocr_layer_is_a_heading_too(tmp_pat
     head = next(n for n in analyze(pages) if n.role != Role.ARTIFACT)
     assert head.role.value.startswith("h") and head.text == "Conditions Affecting the District"
     assert any(f.code == "heading-from-ink" for f in head.facts)
+
+
+# --- form section bars (#163) ------------------------------------------------------------
+
+def _form_table():
+    """A two-column form table: a bold bar over each half, regular field labels under them, and
+    a bar the grid cut into three cells."""
+    from reflow.extract import Line
+    from reflow.extract.tables import TableData
+
+    def line(x0, top, text, bold=False, width=200):
+        return Line(1, (x0, top, x0 + width, top + 9), text, 7.0, bold, False,
+                    "Arial-Black" if bold else "ArialMT")
+    rows = [["HEADER INFOR", "mAT", "ION", None],
+            ["PATIENT INFORMATION", None, "1. Name", None],
+            ["2. Date of Birth", None, "3. Gender", None]]
+    grid = [[(10, 10, 50, 22), (50, 10, 70, 22), (70, 10, 90, 22), (90, 10, 300, 22)],
+            [(10, 22, 300, 34), None, (300, 22, 600, 34), None],
+            [(10, 34, 300, 46), None, (300, 34, 600, 46), None]]
+    lines = [line(12, 11, "HEADER INFORMATION", bold=True, width=70),
+             line(12, 23, "Patient Information", bold=True), line(302, 23, "1. Name"),
+             line(12, 35, "2. Date of Birth"), line(302, 35, "3. Gender")]
+    return TableData(1, (10, 10, 600, 46), rows, grid=grid), lines
+
+
+def test_a_bold_bar_of_a_form_table_is_a_heading_in_its_cell():
+    from reflow.analyze.layout import mark_section_bars, table_node
+    table, lines = _form_table()
+    mark_section_bars([table], {}, lines)
+    node = table_node(table)
+    first, second = node.children[0].children, node.children[1].children
+    assert [c.text for c in first] == ["", "", ""] and first[0].children[0].text == "HEADER INFORMATION"
+    bar = second[0].children[0]
+    # The heading takes the text of its line: the cells' reader may lose the case.
+    assert bar.role == Role.H2 and bar.text == "Patient Information" and second[0].text == ""
+    assert bar.bbox == lines[1].bbox
+    assert second[1].text == "1. Name" and not second[1].children
+
+
+def test_a_table_set_in_bold_has_no_bars():
+    from reflow.analyze.layout import mark_section_bars
+    table, lines = _form_table()
+    lines = [replace(l, bold=True) for l in lines]
+    mark_section_bars([table], {}, lines)
+    assert table.cell_attrs == {}
+
+
+def test_a_row_of_column_headers_has_no_bars():
+    """Bold headers each over one column of their table are not a form's section bars."""
+    from reflow.analyze.layout import mark_section_bars
+    from reflow.extract import Line
+    from reflow.extract.tables import TableData
+
+    def line(x0, top, text, bold=False):
+        return Line(1, (x0, top, x0 + 60, top + 9), text, 7.0, bold, False,
+                    "Arial-Black" if bold else "ArialMT")
+    rows = [["Service", "Cost"], ["Exam", "$0"], ["Lenses", "$10"]]
+    grid = [[(10, y, 300, y + 12), (300, y, 600, y + 12)] for y in (10, 22, 34)]
+    lines = [line(12, 11, "Service", bold=True), line(302, 11, "Cost", bold=True),
+             line(12, 23, "Exam"), line(302, 23, "$0"), line(12, 35, "Lenses"), line(302, 35, "$10")]
+    table = TableData(1, (10, 10, 600, 46), rows, grid=grid)
+    mark_section_bars([table], {}, lines)
+    assert table.cell_attrs == {}

@@ -168,6 +168,7 @@ DOCUMENTS = {
     "az-group-ppo-sob": "samples/azblue/site/group-ppo-sob.pdf",
     "az-sbc-p7950": "samples/azblue/site/sbc-2026-p7950.pdf",
     "az-stigma-media-kit": "samples/azblue/site/stigma-free-az-media-kit.pdf",
+    "az-ms-dental-claim-form": "samples/azblue/site/ms-dental-claim-form.pdf",
 }
 
 
