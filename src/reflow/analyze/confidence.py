@@ -101,6 +101,9 @@ CODES: dict[str, CodeSpec] = {
                                  "warning"),
     # heuristic self-doubt (#42): the signals layout.py already computes
     "soft-columns": CodeSpec("Columns spanned by a table or callout", -0.15, None, "page"),
+    # a ruled box of text that was not grouped, because its text or order is in doubt (#170)
+    "ruled-box-doubt": CodeSpec("Text in a ruled box not shown as one group; check its order",
+                                -0.1, "warning"),
     "aligned-table": CodeSpec("Table found from text alignment alone", -0.1, None),
     "header-guess": CodeSpec("Header row is a guess", -0.05, None),
     "unheld-lines": CodeSpec("Lines inside the table that no cell holds", -0.2, "warning"),

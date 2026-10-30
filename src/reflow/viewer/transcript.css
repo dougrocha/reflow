@@ -51,6 +51,8 @@
   --rt-fieldset-pad: .4rem .75rem .2rem;
   --rt-legend-pad: 0 .35rem;
   --rt-legal-indent: 1.6rem;
+  --rt-box-border: 1px solid var(--rt-muted);  /* a ruled box of text */
+  --rt-box-pad: .75em 1em;
 }
 
 .reflow-transcript { font-size: var(--rt-size); line-height: var(--rt-leading); }
@@ -179,6 +181,12 @@
   border: 1px solid var(--rt-rule); border-inline-start: 4px solid var(--rt-bar);
   border-radius: var(--rt-note-radius); padding: .5rem .75rem; font-size: var(--rt-small);
 }
+/* A ruled box of text (render.html._box): its blocks framed together, as the page rules them. */
+.reflow-transcript .ruled-box {
+  border: var(--rt-box-border); padding: var(--rt-box-pad); margin-block: var(--rt-gap);
+  max-inline-size: var(--rt-measure);
+}
+.reflow-transcript .ruled-box > :last-child { margin-block-end: 0; }
 /* That OCR read the page (render.html.ocr_note). */
 .reflow-transcript .ocr-note {
   color: var(--rt-muted); font-size: var(--rt-small);

@@ -86,6 +86,7 @@ The table lists every check kind.
 | `nested_list` | The list item that starts with `parent` has a nested list that holds `items` in order. |
 | `fields` | The page has exactly these controls: `{"text": n, "select": n, "checkbox": n, "radio": n}`. Kinds left out must be absent. |
 | `field_group` | A fieldset whose legend is `legend` holds checkboxes or radios labelled `options`, in order. Each label is bound to a control inside the fieldset. |
+| `ruled_box` | `{"name": "MAIL TO: ...", "texts": [...]}`: a framed group (`section.ruled-box`, role `group`) whose accessible name is `name` (`null` for none) starts with the first text and holds them all in order. |
 | `labelled_once` | Each text is the label of exactly one control and is on the page exactly once. |
 | `control_names` | Each text is the accessible name of at least one control (`aria-label`, else its bound label). |
 | `no_control_names` | No control is named any of the texts. |
@@ -103,6 +104,7 @@ excerpt's page that holds the spec's source page.
 | `toc_lacks` | None of the texts is an entry of the Contents (`manifest["toc"]`). Document-wide: in quick mode the Contents holds only the converted pages. |
 | `max_figure_share` | No figure of the page covers more than this share of the page. |
 | `min_figures` | The page has at least this many figures (`figures` asserts an exact count). |
+| `box_on_page` | `{"name": "...", "bbox": [x0, top, x1, bottom]}`: exactly one ruled box of the page has that name, its box is `bbox` (within `tol` points, default 2) and every block it holds lies inside it. |
 | `max_review_items` | The page has at most this many `review.json` items. |
 | `unread_over_text` | No unread figure (writing OCR could not read, shown as a crop) overlaps a block whose text holds one of the printed strings. |
 | `signature_items` | The page has exactly this many `review.json` items that target a signature (`unread-signature`). |
