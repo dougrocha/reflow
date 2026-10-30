@@ -79,6 +79,7 @@ from reflow.extract.tables import (
     chart_grid,
     merge_tables,
     page_frame,
+    recase_cells,
     repair_ruled,
     unheld_lines,
 )
@@ -458,8 +459,9 @@ def _find_tables(page: PageContent, doc: _Document, ruled: list[TableData],
     page_tables = merge_tables(ruled, aligned_tables(page.number, text, page.width, rules), text)
     kept = [l for l in page.lines if id(l) not in doc.artifacts and not l.rotated
             and id(l) not in held]
-    # A ruled table whose cells lost lines gets them back where it can (see repair_ruled).
-    page_tables = [repair_ruled(t, kept, glyphs) if t.method == "ruled" else t
+    # A ruled table whose cells lost lines gets them back where it can (see repair_ruled), and
+    # its cell words take the case the text layer gives them (see recase_cells).
+    page_tables = [recase_cells(repair_ruled(t, kept, glyphs), kept) if t.method == "ruled" else t
                    for t in page_tables]
     return page_tables, kept
 

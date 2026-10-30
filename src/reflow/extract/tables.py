@@ -1740,6 +1740,38 @@ def _alnum(text: str) -> Counter[str]:
     return Counter(ch for ch in text.casefold() if ch.isalnum())
 
 
+def recase_cells(table: TableData, lines: Sequence[Line]) -> TableData:
+    """A ruled table whose cell words take the case of the same words in the page's text lines.
+    The cells' reader maps each glyph on its own and misses the text layer's /ActualText, so a
+    word set in small capitals can come out in mixed case ("COVERAgE") where the text layer
+    says "coverage". A word changes only when the lines over its cell spell it, casefolded, one
+    way, and not the cell's way."""
+    if not table.grid:
+        return table
+    rows = [list(r) for r in table.rows]
+    changed = False
+    for i, (boxes, row) in enumerate(zip(table.grid, table.rows)):
+        for j, (box, text) in enumerate(zip(boxes, row)):
+            if box is None or not text:
+                continue
+            spelt: dict[str, set[str]] = {}
+            for l in lines:
+                if geometry.overlap(l.bbox, box) > 0:
+                    for w in l.text.split():
+                        spelt.setdefault(w.casefold(), set()).add(w)
+            words = []
+            for w in text.split(" "):
+                ways = spelt.get(w.casefold(), set())
+                words.append(next(iter(ways)) if len(ways) == 1 and w not in ways else w)
+            if (new := " ".join(words)) != text:
+                rows[i][j] = new
+                changed = True
+    if not changed:
+        return table
+    return replace(table, rows=rows,
+                   why=(table.why or "ruled table") + "; cell words take the text lines' case")
+
+
 def unheld_lines(table: TableData, lines: Sequence[Line]) -> list[Line]:
     """The text lines inside a ruled table's box (by the middle of their height) that none of
     its cells holds: the grid's
