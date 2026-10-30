@@ -899,6 +899,16 @@ def _review_lacks(values, doc, page):
         _fail(f"review fact {present} on page {page}")
 
 
+def _title_suspect(value: bool, doc, page):
+    """The document's title is (true) or is not (false) sent to review: a `title-suspect` fact on
+    the root of document.json. Document-wide, like the title."""
+    facts = doc.document()["root"].get("facts", [])
+    have = any(f["code"] == "title-suspect" for f in facts)
+    if have != value:
+        why = next((f.get("message") for f in facts if f["code"] == "title-suspect"), None)
+        _fail(f"title-suspect is {have}, expected {value}" + (f": {why}" if why else ""))
+
+
 def _toc_lacks(texts, doc, page):
     """None of the texts is an entry of the Contents. Document-global: a quick excerpt's
     Contents holds only the pages it converted."""
@@ -1039,6 +1049,7 @@ def _alt_not(values, pg, pdf_text):
 DOC_CHECKS: dict[str, Callable] = {
     "review_has": _review_has,
     "review_lacks": _review_lacks,
+    "title_suspect": _title_suspect,
     "toc_lacks": _toc_lacks,
     "toc_on_page": _toc_on_page,
     "max_figure_share": _max_figure_share,
