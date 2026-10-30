@@ -60,6 +60,9 @@
 /* Writing no text transcribes (#84): a crop in a dashed frame, with reflow's note under it. */
 .reflow-transcript figure.unread { border: 1px dashed var(--rt-muted); border-radius: var(--rt-radius); padding: .5rem; }
 .reflow-transcript .unread-note { color: var(--rt-muted); font-size: var(--rt-small); margin-block: .25rem 0; }
+/* A figure with no image file (#144): the alt it would have, in a dashed frame. */
+.reflow-transcript .figure-alt { border: 1px dashed var(--rt-muted); border-radius: var(--rt-radius); padding: .5rem; margin: 0; }
+.reflow-transcript .figure-alt-label { color: var(--rt-muted); }
 
 .reflow-transcript .table-wrap { overflow-x: auto; margin-block: var(--rt-gap); margin-inline: 0; }
 .reflow-transcript table { border-collapse: collapse; font-size: var(--rt-small); }
