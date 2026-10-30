@@ -112,7 +112,8 @@ def _text_passage(node: Node, kind: PassageKind, trail: str, lead: str) -> Itera
 
 def _figure_passage(node: Node, trail: str) -> Iterator[Passage]:
     """The figure's alt text when a person wrote it (the same rule the transcript's <img> uses
-    to drop an alt that only repeats the caption). An unread figure's alt is reflow's note."""
+    to drop an alt that only repeats the caption, whatever its spacing or case). An unread
+    figure's alt is reflow's note."""
     if (node.attrs.get("decorative") or node.attrs.get("provenance") == "ai-drafted"
             or node.attrs.get("unread")):
         return
@@ -121,7 +122,7 @@ def _figure_passage(node: Node, trail: str) -> Iterator[Passage]:
         return
     caption = next((c for c in node.children if c.role == Role.CAPTION), None)
     caption_text = " ".join((caption.text or "").split()) if caption is not None else ""
-    if alt == caption_text:
+    if " ".join(alt.split()).casefold() == caption_text.casefold():
         return
     yield Passage(node.id, node.page, node.bbox, "fig", alt, trail,
                   _clip_end(caption_text, LEAD_CHARS))
