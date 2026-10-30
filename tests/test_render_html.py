@@ -125,12 +125,46 @@ def test_captioned_figures_name_their_kind_and_do_not_repeat_the_caption(tmp_pat
                attrs={"kind": "chart"},
                children=[Node(Role.CAPTION, page=1, text="Figure 1. Training error")])
     _, index = write(tmp_path, doc_with([fig], pages=1), figures={fig.id: ("f.webp", 20, 20)})
-    anchor_id = render.anchor(fig)
     assert 'alt="Chart"' in index
-    assert f'aria-describedby="{anchor_id}-cap"' in index
-    assert f'<figcaption id="{anchor_id}-cap">Figure 1. Training error</figcaption>' in index
+    assert '<figcaption>Figure 1. Training error</figcaption>' in index
     assert 'alt="Figure 1. Training error"' not in index
     assert "description needed" not in index
+
+
+def test_a_captioned_figure_is_named_once_by_its_caption(tmp_path):
+    # The <figcaption> names the figure: no aria-describedby reads it again, and an alt that
+    # repeats it with other spacing or case gives way to the figure's kind.
+    fig = Node(Role.FIGURE, page=1, bbox=(0, 0, 10, 10), confidence=0.9,
+               attrs={"alt": "figure 2.  Revenue by year"},
+               children=[Node(Role.CAPTION, page=1, text="Figure 2. Revenue by year")])
+    _, index = write(tmp_path, doc_with([fig], pages=1), figures={fig.id: ("f.webp", 20, 20)})
+    figure = re.search(r"<figure.*?</figure>", index, re.S).group(0)
+    assert "aria-describedby" not in figure and "aria-label" not in figure
+    assert 'alt="Figure"' in figure
+    assert figure.count("Revenue by year") == 1
+
+
+def test_a_figure_with_no_image_file_keeps_its_alt_as_a_labelled_placeholder(tmp_path):
+    fig = Node(Role.FIGURE, page=1, bbox=(0, 0, 10, 10), confidence=0.9,
+               attrs={"alt": "Map of the service area"})
+    _, index = write(tmp_path, doc_with([fig], pages=1))  # no figures: the crop failed
+    figure = re.search(r"<figure.*?</figure>", index, re.S).group(0)
+    assert "<img" not in figure
+    assert ('<p class="figure-alt" role="img" aria-label="Map of the service area">'
+            '<span class="figure-alt-label" data-generated>Image not available: </span>'
+            'Map of the service area</p>') in figure
+
+
+def test_a_decorative_figure_with_no_image_file_stays_silent(tmp_path):
+    fig = Node(Role.FIGURE, page=1, bbox=(0, 0, 10, 10), confidence=0.9,
+               attrs={"alt": "Swirl", "decorative": True})
+    _, index = write(tmp_path, doc_with([fig], pages=1))
+    assert "figure-alt" not in index and "Swirl" not in index
+
+
+def test_a_page_link_with_no_chunk_is_never_an_empty_href():
+    with pytest.raises(ValueError, match="page 9"):
+        render.resolve_links('<a href="\x00p9\x00">page 9</a>', {})
 
 
 def test_figure_captions_keep_their_marks(tmp_path):

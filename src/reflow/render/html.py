@@ -683,9 +683,9 @@ class NodeRenderer:
         alt = node.attrs.get("alt")
         if node.attrs.get("decorative"):
             alt = ""
-        elif caption and (not alt or alt == caption.text):
-            # The caption is printed next to the picture and read through aria-describedby, so
-            # an alt that is missing or only repeats it names the kind of figure instead.
+        elif caption and (not alt or _same_words(alt, caption.text or "")):
+            # The <figcaption> names the figure, so an alt that is missing or only repeats it
+            # names the kind of figure instead: the caption is read once.
             kind = node.attrs.get("kind")
             alt = kind.capitalize() if kind and kind != "other" else "Figure"
         elif not alt:
@@ -694,12 +694,16 @@ class NodeRenderer:
         img = ""
         if node.id in self.figures:
             name, w, h = self.figures[node.id]
-            described = f" {attribute('aria-describedby', anchor(node), '-cap')}" if caption else ""
             img = (f'<img {attribute("src", "figures/", name, self.version_query)} '
                    f'{attribute("alt", alt)} {attribute("width", w)} '
-                   f'{attribute("height", h)}{described} loading="lazy" decoding="async">')
-        cap = (f"<figcaption {attribute('id', anchor(node), '-cap')}>{inline(caption)}</figcaption>"
-               if caption else "")
+                   f'{attribute("height", h)} loading="lazy" decoding="async">')
+        elif alt:
+            # No image file (the crop failed): the alt the <img> would carry, as a labelled
+            # placeholder, so the figure is not silent.
+            img = (f'<p class="figure-alt" role="img" {attribute("aria-label", alt)}>'
+                   f'<span class="figure-alt-label" data-generated>Image not available: </span>'
+                   f'{escape(alt)}</p>')
+        cap = f"<figcaption>{inline(caption)}</figcaption>" if caption else ""
         unread = ""
         if node.attrs.get("unread"):
             # Writing no text transcribes (#84): reflow's note, which Find skips; never OCR's guess.
@@ -714,6 +718,11 @@ class NodeRenderer:
             items = "".join(f"<li>{inline(c)}</li>" for c in labels)
             details += f"<details><summary>Text in the figure</summary><ul>{items}</ul></details>"
         return (f"<figure {attribute('id', anchor(node))}{unread} {node_attrs(node)}>{img}{cap}{details}</figure>")
+
+
+def _same_words(a: str, b: str) -> bool:
+    """Whether two texts are the same words, whatever their spacing and case."""
+    return " ".join(a.split()).casefold() == " ".join(b.split()).casefold()
 
 
 UNREAD_NOTE = '<p class="unread-note" data-generated>Not transcribed: check the original page.</p>'
@@ -822,7 +831,9 @@ def resolve_links(html: str, chunk_of_page: dict[int, Chunk]) -> str:
         page = int(match.group(1))
         chunk = chunk_of_page.get(page)
         if chunk is None:
-            return "#"
+            # attach_links publishes a link to a page the document lacks as plain text, so a
+            # placeholder here is a bug; an href="#" would jump a reader to the top.
+            raise ValueError(f"page link to page {page}, which no chunk holds")
         return f"{chunk.href}#{match.group(2) or f'p{page}'}"
     return PAGE_LINK.sub(link, html)
 
