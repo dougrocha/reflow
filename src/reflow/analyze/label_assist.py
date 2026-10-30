@@ -426,7 +426,8 @@ def asked(node: Node) -> bool:
 
 def candidates_for(node: Node, texts: list[Node]) -> tuple[Candidate, ...]:
     """The nearest text nodes on the control's page, nearest first (ties by position)."""
-    assert node.bbox is not None
+    if node.bbox is None:
+        raise ValueError('label_assist: expected node.bbox is not None')
     near = []
     for t in texts:
         if t.page != node.page or t is node:

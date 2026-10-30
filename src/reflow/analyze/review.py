@@ -200,7 +200,8 @@ def _fact_item(item_id: str, role: str, page: int | None, size: list[float] | No
                fact: Fact | None, facts: list[Fact] | None = None) -> ReviewItem:
     """An item for a document fact, or for a page whose worst fact is `fact`: its targets are
     those of `facts` (all of the page's severe facts), or of `fact` alone."""
-    assert fact is not None
+    if fact is None:
+        raise ValueError('review: expected fact is not None')
     spec = CODES[fact.code]
     needs, warn = _compat([fact])
     targets = targets_of(facts if facts is not None else [fact])

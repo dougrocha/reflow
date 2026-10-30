@@ -100,7 +100,7 @@ uv run reflow convert samples/resnet.pdf \
 
 # Serve the generated static bundle
 python3 -m http.server 8000 \
-  --directory /tmp/reflow-resnet</pre><p>Open <a href="http://localhost:8000/">localhost:8000</a> while the server runs. To inspect or convert an encrypted input, add <code>--password</code> with its password. The inspect JSON has the metadata and page information. The <code>document.json</code> of a conversion also has the analyzed content tree.</p></article><article class="card"><h3>Try ML layout or the sample app</h3><pre># Optional ML dependencies
+  --directory /tmp/reflow-resnet</pre><p>Open <a href="http://localhost:8000/">localhost:8000</a> while the server runs. To inspect or convert an encrypted input, set <code>REFLOW_PDF_PASSWORD</code> or add <code>--password</code> without a value for a hidden prompt (also supported by <code>audit</code>). <code>--password &lt;value&gt;</code> still works but warns that the password is visible in the process list. The inspect JSON has the metadata and page information. The <code>document.json</code> of a conversion also has the analyzed content tree.</p></article><article class="card"><h3>Try ML layout or the sample app</h3><pre># Optional ML dependencies
 uv sync --extra docling
 
 # Hybrid layout using CPU

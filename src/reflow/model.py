@@ -12,7 +12,7 @@ import json
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
-from typing import Any
+from typing import Any, TypedDict
 
 SCHEMA_VERSION = 1
 
@@ -207,6 +207,96 @@ def make_id(page: int | None, bbox: BBox | None, text: str | None) -> str:
     return f"{page if page is not None else 0}:{digest}"
 
 
+NodeAttrs = TypedDict("NodeAttrs", {
+    "alt": str,
+    "alt-source": str,
+    "anchor": str,
+    "aria": str,
+    "assist_for": str,
+    "assist_reason": str,
+    "cell": list[float],
+    "checked": bool,
+    "colspan": int,
+    "columns": int,
+    "comb": bool,
+    "contents": bool,
+    "context": bool,
+    "day": dict[str, Any],
+    "decorative": bool,
+    "description": str,
+    "detected": str,
+    "export": str,
+    "fid": str,
+    "figure_label": bool,
+    "font_size": float,
+    "form_text": str,
+    "format": str,
+    "generic": bool,
+    "group": str,
+    "handwritten": bool,
+    "header_rows": int,
+    "headers": list[str],
+    "height": float,
+    "href": str,
+    "id": str,
+    "index": bool,
+    "index_letter": bool,
+    "italic": bool,
+    "kind": str,
+    "label": str,
+    "label_caps": bool,
+    "level": int,
+    "lines": list[str],
+    "marker": str,
+    "maxlen": int,
+    "method": str,
+    "multiline": bool,
+    "name": str,
+    "needs": str,
+    "ocr": str,
+    "ocr_guess": str,
+    "ocr_remnant": bool,
+    "ocr_struck": bool,
+    "options": list[str],
+    "ordered": bool,
+    "outline": dict[str, Any],
+    "page_ref": str,
+    "pages": list[int],
+    "parent": str | None,
+    "password": bool,
+    "provenance": str,
+    "readonly": bool,
+    "refs": int,
+    "required": bool,
+    "reviewed": bool,
+    "rows": int,
+    "rowspan": int,
+    "scope": str,
+    "selected": list[int],
+    "size": float,
+    "status": str,
+    "style_level": int,
+    "title": str,
+    "title_evidence": dict[str, Any],
+    "toc": str,
+    "tooltip": str,
+    "trail": list[str],
+    "unicode_errors": int,
+    "unread": bool,
+    "value": str,
+    "warn": str,
+    "why": list[str],
+    "width": float,
+    "words": list[str],
+    "x": float,
+}, total=False)
+"""Optional attributes shared by node kinds; absent keys stay absent in JSON.
+
+Nested evidence records retain their evolving JSON schema. ``fid`` is the stable
+form control id, distinct from the source node id.
+"""
+
+
 @dataclass
 class Node:
     role: Role
@@ -214,7 +304,7 @@ class Node:
     page: int | None = None
     bbox: BBox | None = None
     text: str | None = None
-    attrs: dict[str, Any] = field(default_factory=dict)
+    attrs: NodeAttrs = field(default_factory=dict)
     children: list[Node] = field(default_factory=list)
     confidence: float = 1.0
     source: Source = Source.HEURISTIC

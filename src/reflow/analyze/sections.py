@@ -46,6 +46,9 @@ def nest_sections(nodes: list[Node]) -> list[Node]:
 
 def heading_of(section: Node) -> Node:
     """The section's heading node (its first child)."""
+    if (section.role != Role.SECTION or not section.children
+            or section.children[0].role.value not in HEADING_LEVELS):
+        raise ValueError(f"SECTION {section.id!r} must have a heading as its first child")
     return section.children[0]
 
 
