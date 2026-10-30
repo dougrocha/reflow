@@ -94,6 +94,9 @@
 /* A footnote: a note with its marker and backlinks (render.html._footnote). */
 .reflow-transcript .footnote { font-size: .9rem; color: var(--rt-muted); margin: .25rem 0; }
 .reflow-transcript .footnote a[role="doc-backlink"] { margin-inline-end: .35em; }
+/* A raised marker, a note reference's or one no note claims (#166): raised without opening
+   the gap above its line. */
+.reflow-transcript sup { line-height: 0; }
 
 /* A calendar day's key label or list note, copied from elsewhere on the page (render.annotations). */
 .reflow-transcript :is(.day-status, .day-note) { font-size: .9em; color: var(--rt-muted); }

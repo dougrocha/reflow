@@ -66,7 +66,7 @@ def test_no_mark_is_lost_stale_or_on_a_heading(corpus: Corpus, slug: str) -> Non
                 f"{slug}: {mark} is stale on {node.text!r}")
             assert node.role in MARKED_ROLES, f"{slug}: {mark.kind} mark on a {node.role} node"
             # A doubt (#99) and a tracked change (#86) are readings of OCR text only.
-            assert mark.kind in ("strong", "em") or (
+            assert mark.kind in ("strong", "em", "sup") or (
                 mark.kind in ("doubt", "ins", "del", "del-unread") and node.source == Source.OCR), (
                 f"{slug}: {mark.kind} mark on a {node.source} node")
 

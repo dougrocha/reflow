@@ -561,6 +561,14 @@ def test_an_ordinal_suffix_is_not_a_marker():
     assert _marked(_raised_line("the 1st and 4th", {5, 6, 13, 14})) == []
 
 
+def test_a_lowered_subscript_is_not_raised():
+    # The 2 of H2O is set small and lowered: its bottom sits below the baseline, not above it.
+    chars = [_Char(ch, i * 5.0, 100 + (3 if ch == "2" else 0), i * 5.0 + 5,
+                   110 + (3 if ch == "2" else 0), 6 if ch == "2" else 10, False, False, "F",
+                   False, False, False, 1) for i, ch in enumerate("Pure H2O here")]
+    assert _marked(_make_line(1, chars)) == []
+
+
 def test_ocr_form_blank_followed_by_a_gap_under_a_font_size_stays_one_line():
     # "Name: ____    on file": 0.7 and 0.9 font sizes after the blank are still prose.
     cell = _ocr_chars("Name: ____", 400)  # ends at x=450, 10 pt type
