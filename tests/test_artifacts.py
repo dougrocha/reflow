@@ -55,6 +55,19 @@ def test_table_row_in_the_bottom_band_is_content():
     assert reason_of(pages, "Budget authority, gross") == [None] * 30
 
 
+def test_a_bold_title_block_of_three_rows_on_every_page_is_a_running_head():
+    """#159: the charter prints its name on two rows and its date on a third at the top of every
+    page. The first page keeps them; the others drop them."""
+    def build(n):
+        return [line(n, 34, "BLUE CROSS AND BLUE SHIELD OF ARIZONA, INC.", x0=168, bold=True),
+                line(n, 47, "AUDIT, COMPLIANCE, AND RISK COMMITTEE CHARTER", x0=156, bold=True),
+                line(n, 60, "MARCH 2026", x0=271, width=70, bold=True),
+                line(n, 300, "Body text of the charter.")]
+    pages = document(4, build)
+    for text in ("BLUE CROSS AND BLUE SHIELD OF ARIZONA, INC.", "MARCH 2026"):
+        assert reason_of(pages, text) == [None] + ["running header or footer, repeats on 4 pages"] * 3
+
+
 def test_true_running_header_is_dropped():
     def build(n):
         return [line(n, 20, "Annual Report 2025", size=9), line(n, 300, "Body text of the report.")]

@@ -162,6 +162,12 @@ DOCUMENTS = {
     "az-audit-compliance-and-risk-committee-charter":
         "samples/azblue/site/audit-compliance-and-risk-committee-charter.pdf",
     "az-hca-member-handbook": "samples/azblue/site/hca-member-handbook-2026.pdf",
+    "az-assistant-surgeon-codes": "samples/azblue/site/assistant-surgeon-codes-2026-01.pdf",
+    "az-ma-appeals-form": "samples/azblue/site/ma-appeals-form-2026.pdf",
+    "az-psych-pa-form": "samples/azblue/site/psych-pa-form.pdf",
+    "az-group-ppo-sob": "samples/azblue/site/group-ppo-sob.pdf",
+    "az-sbc-p7950": "samples/azblue/site/sbc-2026-p7950.pdf",
+    "az-stigma-media-kit": "samples/azblue/site/stigma-free-az-media-kit.pdf",
 }
 
 

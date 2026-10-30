@@ -131,8 +131,8 @@ UNHELD_WHY = "kept in the text: the table's cells did not hold this line"
 def _in_table(line: Line, table: TableData) -> bool:
     """Whether a line is one of the table's cells. A table's box can hold other text (a prose
     line beside a schedule), which stays text; a table with no cell boxes uses its box."""
-    if not table.cells:
-        return geometry.inside(line.bbox, table.bbox, slack=2)
+    if not table.cells:  # a ruled table's header line can overhang its top rule (#159)
+        return geometry.inside(geometry.core(line.bbox), table.bbox, slack=2)
     # A line split into cells (a row code and its label, a row of figures) overlaps them: most of
     # its box is in cells.
     area = geometry.area(line.bbox)
@@ -366,7 +366,7 @@ def _plan_page(page: PageContent, doc: _Document, page_tables: list[TableData],
     _record(ctx, content, doc, chart_grids, [g.to_trace() for g in calendars], unheld, info, trace)
     # An ink heading's style is not ranked: it would move the levels of the text's headings.
     for b in blocks:
-        style, why = heading_decision(b, body, blocks, form)
+        style, why = heading_decision(b, body, blocks, form, [w.bbox for w in page.widgets])
         if style and from_ink(b, body, why) is None:
             doc.styles[style] += 1
     return ctx
@@ -496,7 +496,8 @@ def _page_nodes(ctx: PageContext, doc: _Document, levels: dict) -> list[Node]:
                   attrs={"why": [f"dropped: {doc.reasons.get(id(line), 'running text')}"]})
              for line in page.lines if id(line) in doc.artifacts]
     body = page_body(blocks, doc.body)
-    page_nodes = [_block_node(b, blocks, page.number, body, levels, ctx.columns, ctx.form)
+    fields = [w.bbox for w in page.widgets]
+    page_nodes = [_block_node(b, blocks, page.number, body, levels, ctx.columns, ctx.form, fields)
                   for b in blocks]
     for b, node in zip(blocks, page_nodes):
         if any(id(l) in ctx.guarded for l in b.lines):
@@ -530,9 +531,9 @@ FOOT_MARGIN = 0.94  # of the page height: text below this line sits in the botto
 
 
 def _block_node(block: Block, blocks: list[Block], page: int, body: float, levels: dict,
-                columns: int, form: Sequence[BBox] = ()) -> Node:
+                columns: int, form: Sequence[BBox] = (), fields: Sequence[BBox] = ()) -> Node:
     text = block.text
-    style, heading_why = heading_decision(block, body, blocks, form)
+    style, heading_why = heading_decision(block, body, blocks, form, fields)
     why: list[str] = []
     facts: list[Fact] = []
     if block.why:

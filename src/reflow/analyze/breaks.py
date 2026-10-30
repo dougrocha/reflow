@@ -188,6 +188,8 @@ def make_blocks(lines: list[Line], counts: Counter[tuple[int, float]] | None = N
                 reason = "a new index entry"
             if reason is None and _paragraph_ends(head.lines[-1], line, lines):
                 reason = "a short last line ends the paragraph"
+            if reason is None and _centred_title_ends(head.lines[-1], line, lines):
+                reason = "a centred title in capitals ends over the paragraph"
         else:
             reason = "first line of the region"
         if reason is None:
@@ -235,6 +237,30 @@ def _paragraph_ends(prev: Line, line: Line, lines: Sequence[Line]) -> bool:
     if abs(line.x0 - prev.x0) > 1.0 or not shares_column(prev, line):
         return False
     return column_right(prev, lines) - prev.x1 > PARAGRAPH_GAP * prev.size
+
+
+# A centred title is set in from both ends of the paragraph line under it by this many font sizes
+TITLE_INSET = 1.5
+
+
+def _centred_title_ends(prev: Line, line: Line, lines: Sequence[Line]) -> bool:
+    """Whether `prev` is a title in capitals centred over the paragraph that `line` starts, set
+    solid on it: it does not end a sentence, it is set in from both ends of `line` and centred
+    on it, and `line` starts at the left edge of the line under it, as a paragraph does, or is
+    a paragraph of one line with the next title under it. Each line of a centred paragraph has
+    its own left edge. ("RECLAMOS DE BLACK LUNG Y FECA" over "El proveedor acepta ...", #158.)"""
+    text = prev.text.strip()
+    inset = TITLE_INSET * prev.size
+    if not (text.isupper() and len(text.split()) >= 2 and not text.endswith(".")
+            and prev.x0 - line.x0 > inset and line.x1 - prev.x1 > inset
+            and abs((prev.x0 + prev.x1) / 2 - (line.x0 + line.x1) / 2) <= prev.size):
+        return False
+    at = next((i for i, l in enumerate(lines) if l is line), None)
+    under = lines[at + 1] if at is not None and at + 1 < len(lines) else None
+    if under is None or under.top <= line.top or not shares_column(line, under):
+        return False
+    return abs(under.x0 - line.x0) <= 1.0 or (under.text.strip().isupper()
+                                              and under.x0 - line.x0 > inset)
 
 
 def link_pages(contexts: list[PageContext]) -> None:

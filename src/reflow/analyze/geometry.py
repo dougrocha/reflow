@@ -50,6 +50,13 @@ def inside(inner: BBox, outer: BBox, slack: float = 2.0) -> bool:
             and inner[2] <= outer[2] + slack and inner[3] <= outer[3] + slack)
 
 
+def core(box: BBox) -> BBox:
+    """The middle half of a line's box, by height: its glyphs without the font's ascent and
+    descent, which can overhang the rules of a thin table row."""
+    quarter = (box[3] - box[1]) / 4
+    return (box[0], box[1] + quarter, box[2], box[3] - quarter)
+
+
 def union(boxes: Iterable[BBox]) -> BBox | None:
     """The smallest box holding every box, or None for no boxes."""
     it = iter(boxes)

@@ -1,0 +1,19 @@
+{
+  "doc": "az-psych-pa-form",
+  "page": 1,
+  "description": "Form labels on a row of fields are not headings (#159).",
+  "assertions": [
+    {
+      "not_heading": [
+        "Fax:",
+        "Other Health Insurance:",
+        "Other Agencies:"
+      ]
+    },
+    {
+      "toc_on_page": [
+        "Required Documentation for each request."
+      ]
+    }
+  ]
+}

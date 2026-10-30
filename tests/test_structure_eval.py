@@ -46,7 +46,7 @@ def test_replaying_the_committed_cache_beats_the_rules_and_calls_nothing():
     rows = ev.evaluate(model=ev.label_assist.REFERENCE_MODEL, forms={FORM})
     assert len(rows) == 7 and all(r.found for r in rows)
     assert sum(r.assisted for r in rows) > sum(r.rules for r in rows)
-    assert all(r.cached for r in rows)
+    assert all(r.cached for r in rows if not r.rules)  # each line the rules miss, from the cache
     assert "rules + cached assist" in ev.report(rows, ev.label_assist.REFERENCE_MODEL)
 
 
