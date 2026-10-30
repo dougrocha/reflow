@@ -750,6 +750,19 @@ def _field_rows(values, pg, pdf_text):
             _fail(f"no row of controls named {want}; rows are {rows}")
 
 
+def _no_empty_field_cells(value, pg, pdf_text):
+    """No table row that holds a form control has an empty cell: a row label beside the rows of
+    its fields spans them (rowspan), so a field's row has no blank where that label stands."""
+    controls = ("input", "select", "textarea")
+    for tr in pg.find_all("tr"):
+        cells = _cells_of(tr)
+        if not any(n.tag in controls for c in cells for n in c.walk()):
+            continue
+        for k, c in enumerate(cells):
+            if not text_of(c) and not any(n.tag in controls for n in c.walk()):
+                _fail(f"an empty cell (cell {k + 1}) in a row of fields: {text_of(tr)[:80]!r}")
+
+
 def _shell_contains(values, shell: Node) -> None:
     """Each text is in the document shell: the header and the first chunk's pages, not one page.
     The renderer prints the title once in the shell header, so a page-level check cannot see it."""
@@ -1136,6 +1149,7 @@ CHECKS: dict[str, Callable] = {
     "control_names": _control_names,
     "no_control_names": _no_control_names,
     "field_rows": _field_rows,
+    "no_empty_field_cells": _no_empty_field_cells,
     "tables": _count("table", "tables"),
     "ins_count": _count("ins", "insertions"),
     "del_count": _count("del", "deletions"),

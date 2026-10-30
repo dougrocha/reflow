@@ -690,3 +690,66 @@ def test_an_option_letter_is_not_cut_out_of_a_word_in_its_cell():
     plan = plan_forms(PageContent(1, 612, 792, lines, images=[], widgets=boxes),
                       lines, [], [table])
     assert plan.tables[0].rows[0][0] == "Available throughout Arizona Plan: \uf0a8"
+
+
+def _contract_rows(tooltip):
+    """A row label beside two rows: a shaded caption cell, and the text box's own cell under it
+    (the group contract form's PERSON AUTHORIZED TO SIGN CONTRACT *)."""
+    table = TableData(1, (0, 0, 400, 40), [["PERSON AUTHORIZED *", "Name and title"], [None, ""]],
+                      method="ruled",
+                      grid=[[(0, 0, 100, 40), (100, 0, 400, 15)], [None, (100, 15, 400, 40)]])
+    widget = Widget(1, 0, "text", (102, 18, 398, 38), name="rep", tooltip=tooltip)
+    [node] = _plan([widget], tables=[table]).cells[(0, 1, 1)]
+    return node
+
+
+def test_a_field_name_tooltip_gives_way_to_the_caption_over_its_box():
+    # Group contract form p1: the tooltip "Name and title ..._Row" joins the author's field-name
+    # parts; the shaded cell over the box prints the caption (#164).
+    node = _contract_rows("Name and title_Row")
+    assert node.attrs["aria"] == "Name and title"
+    assert node.attrs["label"] == "printed-nearby"
+    assert node.attrs["tooltip"] == "Name and title_Row"  # kept, as the control's title
+
+
+def test_a_plain_tooltip_still_names_a_box_under_a_caption():
+    # "Primary Address Street Address" says more than the caption "Street Address" over it.
+    node = _contract_rows("Representative name and title")
+    assert node.attrs["aria"] == "Representative name and title"
+    assert node.attrs["label"] == "tooltip"
+
+
+def test_a_row_label_spans_the_rows_of_its_fields():
+    from reflow.analyze.layout import table_node
+
+    table = TableData(1, (0, 0, 400, 40), [["PERSON AUTHORIZED *", "Name and title"], [None, ""]],
+                      method="ruled",
+                      grid=[[(0, 0, 100, 40), (100, 0, 400, 15)], [None, (100, 15, 400, 40)]])
+    first, second = table_node(table).children
+    assert first.children[0].attrs["rowspan"] == 2
+    assert [c.text for c in second.children] == [""]  # the box's own cell only, no blank label cell
+
+
+def test_a_row_label_reaching_down_from_the_header_rows_ends_them():
+    # Group contract form p1: the table's first row was read as its header row, but its row
+    # label spans the field rows under it; HTML lets no rowspan cross from the head to the body.
+    from reflow.analyze.layout import table_node
+
+    table = TableData(1, (0, 0, 400, 40), [["PERSON AUTHORIZED *", "Name and title"], [None, ""]],
+                      method="ruled", header_rows=1,
+                      grid=[[(0, 0, 100, 40), (100, 0, 400, 15)], [None, (100, 15, 400, 40)]])
+    node = table_node(table)
+    assert node.attrs["header_rows"] == 0
+    assert node.children[0].children[0].role == Role.TD
+    assert node.children[0].children[0].attrs["rowspan"] == 2
+
+
+def test_header_rows_end_above_every_span_that_crosses_them():
+    # Staggered spans: lowering the boundary to row 1 for C leaves A crossing it.
+    from reflow.analyze.layout import table_node
+
+    table = TableData(1, (0, 0, 200, 30), [["A", "B"], [None, "C"], ["D", None]],
+                      method="ruled", header_rows=2,
+                      grid=[[(0, 0, 100, 20), (100, 0, 200, 10)],
+                            [None, (100, 10, 200, 30)], [(0, 20, 100, 30), None]])
+    assert table_node(table).attrs["header_rows"] == 0
