@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from html import escape
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -14,6 +15,27 @@ from corpus import DOCUMENTS, PageSpec, load_specs, source_text
 
 def test_every_corpus_document_has_a_page_spec():
     assert set(DOCUMENTS) == {spec.doc for spec in load_specs()}
+
+
+@pytest.mark.parametrize("keyword, slugs", [
+    ("resnet", ["resnet"]),
+    ("counted", ["docaccess-assessment-appeal", "docaccess-rfp", "p17"]),
+    ("", None),
+])
+def test_mark_layer_prepares_only_the_selected_documents(keyword, slugs):
+    """`-k resnet` converts resnet alone, the counted test its three documents, a run without
+    -k every document of the module (#176)."""
+    import test_mark_layer
+
+    class Collected:
+        def pytest_collection_finish(self, session):
+            self.slugs = test_mark_layer.selected_slugs(session.items)
+
+    collected = Collected()
+    args = ["--collect-only", "-q", "-m", "pages", "-p", "no:cacheprovider",
+            str(Path(test_mark_layer.__file__))]
+    assert pytest.main(args + (["-k", keyword] if keyword else []), plugins=[collected]) == 0
+    assert collected.slugs == (slugs or test_mark_layer.SLUGS)
 
 
 @pytest.mark.parametrize("source", ["", " \r\n\t", "--- …"])

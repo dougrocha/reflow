@@ -21,16 +21,32 @@ pytestmark = pytest.mark.pages
 SLUGS = sorted(slug for slug in DOCUMENTS
                if slug.startswith("docaccess-") or slug in ("fw9", "resnet", "p17", "arxiv"))
 MARKED_ROLES = {Role.P, Role.LI, Role.NOTE, Role.CAPTION}
+# The documents test_the_marks_of_the_sample_documents_are_counted reads.
+COUNTED = ("docaccess-assessment-appeal", "docaccess-rfp", "p17")
+
+
+def selected_slugs(items: list[pytest.Item]) -> list[str]:
+    """The documents the selected tests of this module read (`-k resnet` reads only resnet)."""
+    slugs: set[str] = set()
+    for item in items:
+        if item.module.__name__ != __name__:
+            continue
+        if hasattr(item, "callspec") and "slug" in item.callspec.params:
+            slugs.add(item.callspec.params["slug"])
+        elif item.originalname == "test_the_marks_of_the_sample_documents_are_counted":
+            slugs.update(COUNTED)
+    return sorted(slugs)
 
 
 @pytest.fixture(scope="module")
-def corpus() -> Corpus:
+def corpus(request: pytest.FixtureRequest) -> Corpus:
+    slugs = selected_slugs(request.session.items)
     needed: dict[str, set[int]] = {}
     for spec in load_specs():
-        if spec.doc in SLUGS:
+        if spec.doc in slugs:
             needed.setdefault(spec.doc, set()).add(spec.page)
     c = Corpus()
-    c.prepare(SLUGS, pages=needed)
+    c.prepare(slugs, pages=needed)
     return c
 
 
@@ -59,6 +75,6 @@ def test_the_marks_of_the_sample_documents_are_counted(corpus: Corpus) -> None:
     """The appeal form's bold lead-ins, the RFP's bold and italic words and p17's emphasis are
     on the documents (guards against marks_for quietly returning nothing)."""
     counts = {slug: Counter(m.kind for n in _document(corpus, slug).root.walk() for m in n.marks)
-              for slug in ("docaccess-assessment-appeal", "docaccess-rfp", "p17")}
+              for slug in COUNTED}
     for slug, kinds in counts.items():
         assert kinds["strong"] + kinds["em"] > 0, f"{slug} has no strong or em mark"
