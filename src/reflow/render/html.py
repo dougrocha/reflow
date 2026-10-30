@@ -29,6 +29,7 @@ from markupsafe import Markup, escape
 
 from reflow.analyze.sections import heading_of
 from reflow.model import MARK_RANK, Document, Mark, Node, PageInfo, Role, Source, Span
+from reflow.render.alt import figure_alt, figure_headings
 from reflow.render.annotations import SEPARATOR, annotations
 from reflow.render.language import (
     block_language,
@@ -369,8 +370,10 @@ class NodeRenderer:
                  page_of_label: dict[str, int] | None = None, rtl_document: bool = False,
                  ltr_lang: str | None = None, second_lang: str | None = None,
                  doc_lang: str = "en", version: str = "",
-                 page_langs: dict[int, str] | None = None):
+                 page_langs: dict[int, str] | None = None,
+                 headings: dict[str, str] | None = None):
         self.figures = figures  # node id → (filename, width, height)
+        self.headings = headings or {}  # figure id → the heading before it (render.alt)
         self.labels = labels
         self.page_of_label = page_of_label or {}  # printed page label → page number
         self.rtl_document = rtl_document  # the whole document is right-to-left
@@ -414,7 +417,7 @@ class NodeRenderer:
         return (f'<div class="ai-draft" data-provenance="ai-drafted" data-reviewed="false" '
                 f'{attribute("data-handwritten", str(handwritten).lower())} '
                 f'{attribute("data-bbox", bbox)}>'
-                f'<small class="ai-badge" role="note">{label}</small>{html}</div>')
+                f'<small class="ai-badge" role="note" data-generated>{label}</small>{html}</div>')
 
     def section(self, heading: Node | None, body: str) -> str:
         """A <section> named by its heading. `heading` is None for the part of a section that
@@ -700,29 +703,24 @@ class NodeRenderer:
 
     def _figure(self, node: Node) -> str:
         caption = next((c for c in node.children if c.role == Role.CAPTION), None)
-        alt = node.attrs.get("alt")
-        if node.attrs.get("decorative"):
-            alt = ""
-        elif caption and (not alt or _same_words(alt, caption.text or "")):
-            # The <figcaption> names the figure, so an alt that is missing or only repeats it
-            # names the kind of figure instead: the caption is read once.
-            kind = node.attrs.get("kind")
-            alt = kind.capitalize() if kind and kind != "other" else "Figure"
-        elif not alt:
-            label = self.labels.get(node.page or 0, str(node.page))
-            alt = f"Figure on page {label}"
+        resolved = figure_alt(node, self.labels.get(node.page or 0, str(node.page)),
+                              self.headings.get(node.id))
+        alt = resolved.text
         img = ""
         if node.id in self.figures:
             name, w, h = self.figures[node.id]
+            by = ' data-alt-by="reviewer"' if resolved.source == "reviewer" else ""
             img = (f'<img {attribute("src", "figures/", name, self.version_query)} '
                    f'{attribute("alt", alt)} {attribute("width", w)} '
-                   f'{attribute("height", h)} loading="lazy" decoding="async">')
+                   f'{attribute("height", h)}{by} loading="lazy" decoding="async">')
         elif alt:
             # No image file (the crop failed): the alt the <img> would carry, as a labelled
             # placeholder, so the figure is not silent.
+            # An alt reflow wrote itself (the fallback, its note, the kind) is not page text.
+            own = "" if resolved.source in ("author", "reviewer") else " data-generated"
             img = (f'<p class="figure-alt" role="img" {attribute("aria-label", alt)}>'
                    f'<span class="figure-alt-label" data-generated>Image not available: </span>'
-                   f'{escape(alt)}</p>')
+                   f'<span{own}>{escape(alt)}</span></p>')
         cap = f"<figcaption>{inline(caption)}</figcaption>" if caption else ""
         unread = ""
         if node.attrs.get("unread"):
@@ -730,7 +728,9 @@ class NodeRenderer:
             unread = f""" class="unread" {attribute('data-kind', node.attrs.get('kind'))}"""
             img += UNREAD_NOTE
         desc = node.attrs.get("description")
-        details = (f"<details><summary>Image description</summary><p>{escape(desc)}</p></details>"
+        # A model's description is not page text: Find skips it (data-generated).
+        generated = " data-generated" if resolved.source == "ai-draft" else ""
+        details = (f"<details{generated}><summary>Image description</summary><p>{escape(desc)}</p></details>"
                    if desc and not node.attrs.get("decorative") else "")
         # A chart's labels and figures, folded into the picture: still text for every reader.
         labels = [c for c in node.children if c.attrs.get("figure_label")]
@@ -738,11 +738,6 @@ class NodeRenderer:
             items = "".join(f"<li>{inline(c)}</li>" for c in labels)
             details += f"<details><summary>Text in the figure</summary><ul>{items}</ul></details>"
         return (f"<figure {attribute('id', anchor(node))}{unread} {node_attrs(node)}>{img}{cap}{details}</figure>")
-
-
-def _same_words(a: str, b: str) -> bool:
-    """Whether two texts are the same words, whatever their spacing and case."""
-    return " ".join(a.split()).casefold() == " ".join(b.split()).casefold()
 
 
 UNREAD_NOTE = '<p class="unread-note" data-generated>Not transcribed: check the original page.</p>'
@@ -1137,7 +1132,8 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
     second_lang = second_block_language(doc, lang, ltr_lang)
     r = NodeRenderer(figures or {}, labels, page_of_label, rtl_document=rtl, ltr_lang=ltr_lang,
                      second_lang=second_lang, doc_lang=lang, version=version,
-                     page_langs=({} if rtl else page_languages(doc, lang)))
+                     page_langs=({} if rtl else page_languages(doc, lang)),
+                     headings=figure_headings(doc))
     chunks = make_chunks(doc, r, has_page_images)
     chunk_of_page = {number: chunk for chunk in chunks for number in chunk.pages}
     inlined = inline_count(chunks)

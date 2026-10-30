@@ -58,8 +58,16 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
     ProviderUnavailable, pikepdf.PasswordError / PdfError. Nothing is written before the checks.
     `label_provider` replaces the provider (`assist_provider`) of `assist_labels`, `assist_structure` and `assist_scan_fields` (tests)."""
     opts = Options(**options)                       # ValueError before any work
-    name = opts.assist if opts.assist != "none" else opts.alt_text
-    provider = make_provider(name, device=opts.device) if name == "local" else make_provider(name)
+    # Two jobs, two providers: transcription (assist, local only) and figure description
+    # (alt_text). When both are local they are one LocalProvider, one copy of the model.
+    transcriber = make_provider("local", device=opts.device) if opts.assist == "local" else None
+    model = {"model": opts.alt_text_model} if opts.alt_text_model else {}
+    if opts.alt_text == "local" and transcriber is not None and not model:
+        alt_provider = transcriber
+    elif opts.alt_text == "local":
+        alt_provider = make_provider("local", device=opts.device, **model)
+    else:
+        alt_provider = make_provider(opts.alt_text, **model)
     output.check_replaceable(out_dir)
 
     def ask_provider():
@@ -87,9 +95,9 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
                 # only the fields it found on scanned pages
                 label_assist.run_pass(run, ask_provider(), only_detected=not opts.assist_labels)
             page_integrity.flag_scan_noisy(run.doc, backbone.pages)   # assist sends these whole
-            if opts.assist != "none":
-                assist.transcribe(run, provider)
-            figures = enrich.describe(run, provider)    # figure crops + alt text
+            if transcriber is not None:
+                assist.transcribe(run, transcriber)
+            figures = enrich.describe(run, alt_provider)   # figure crops + alt text
             with run.workers.pdfium:
                 page_integrity.flag_empty(run.doc, run.working)
             items = review.queue(run.doc)               # confidence.apply, then the review items
