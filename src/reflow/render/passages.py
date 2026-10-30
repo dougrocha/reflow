@@ -17,6 +17,7 @@ from typing import Literal
 from reflow.analyze.constants import HEADING_ROLES
 from reflow.analyze.sections import heading_of
 from reflow.model import BBox, Document, Node, Role
+from reflow.render.alt import figure_alt
 from reflow.render.annotations import annotated_text
 
 PASSAGES_JSONL = "passages.jsonl"
@@ -111,20 +112,17 @@ def _text_passage(node: Node, kind: PassageKind, trail: str, lead: str) -> Itera
 
 
 def _figure_passage(node: Node, trail: str) -> Iterator[Passage]:
-    """The figure's alt text when a person wrote it (the same rule the transcript's <img> uses
-    to drop an alt that only repeats the caption, whatever its spacing or case). An unread
-    figure's alt is reflow's note."""
-    if (node.attrs.get("decorative") or node.attrs.get("provenance") == "ai-drafted"
-            or node.attrs.get("unread")):
+    """The figure's alt text when the PDF's author wrote it (render.alt decides whose an alt
+    is): a reviewer's, reflow's own note, a model's draft, the kind named for a caption and the
+    no-description fallback are never quoted."""
+    if node.page is None or node.bbox is None:
         return
-    alt = str(node.attrs.get("alt") or "").strip()
-    if node.page is None or node.bbox is None or not _has_content(alt):
+    resolved = figure_alt(node, str(node.page))
+    if resolved.source != "author" or not _has_content(resolved.text):
         return
     caption = next((c for c in node.children if c.role == Role.CAPTION), None)
     caption_text = " ".join((caption.text or "").split()) if caption is not None else ""
-    if " ".join(alt.split()).casefold() == caption_text.casefold():
-        return
-    yield Passage(node.id, node.page, node.bbox, "fig", alt, trail,
+    yield Passage(node.id, node.page, node.bbox, "fig", resolved.text, trail,
                   _clip_end(caption_text, LEAD_CHARS))
 
 
