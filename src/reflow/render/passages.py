@@ -91,6 +91,8 @@ def _walk(nodes: list[Node], headings: list[str], lead: str) -> Iterator[Passage
                                  headings, lead)
         elif role == Role.LIST:
             yield from _walk(node.children, headings, _lead_in(nodes, i) or lead)
+        elif role == Role.BOX:
+            yield from _walk(node.children, headings, lead)
         elif role == Role.TABLE:
             yield from _table_passages(node, trail, _table_lead(node, nodes, i))
         elif role == Role.FIGURE:

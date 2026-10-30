@@ -87,7 +87,8 @@ MATCH_SHARE = 0.5
 # Words of a block looked up inside a witness block to place it within that block.
 ANCHOR_WORDS = 3
 # Wrappers: opened, not compared as a block.
-HEURISTIC_WRAPPERS = frozenset({Role.LIST, Role.TABLE, Role.TR, Role.GROUP, Role.SECTION})
+HEURISTIC_WRAPPERS = frozenset({Role.LIST, Role.TABLE, Role.TR, Role.GROUP, Role.SECTION,
+                                Role.BOX})
 TAG_WRAPPERS = frozenset({"/Document", "/Part", "/Art", "/Sect", "/Div", "/NonStruct",
                           "/L", "/Table", "/THead", "/TBody", "/TFoot", "/TR", "/TOC",
                           "/TOCI", "/BlockQuote", "/Index"})

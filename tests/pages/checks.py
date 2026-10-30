@@ -671,6 +671,28 @@ def _field_group(spec, pg, pdf_text):
     _fail(f"no fieldset with legend {spec['legend']!r}")
 
 
+def _ruled_box(spec, pg, pdf_text):
+    """A framed group (section.ruled-box, role group) named `name` (aria-label; null for none)
+    holds the `texts`, in order, and nothing before the first of them."""
+    name = spec.get("name")
+    for box in pg.find_all("section"):
+        if not box.has_class("ruled-box"):
+            continue
+        label = box.attrs.get("aria-label")
+        if (norm(label) if label is not None else None) != (norm(name) if name else None):
+            continue
+        if box.attrs.get("role") != "group":
+            _fail(f"box {name!r} is not a group")
+        text, pos = text_of(box), 0
+        for s in spec["texts"]:
+            i = text.find(norm(s), pos)
+            if i < 0 or (pos == 0 and i != 0):
+                _fail(f"box {name!r} holds {text!r}, not {s!r} in its place")
+            pos = i + len(norm(s))
+        return
+    _fail(f"no ruled box named {name!r}")
+
+
 def _labelled_once(values, pg, pdf_text):
     """Each text is the label of exactly one control (bound with for= to an existing id) and
     is on the page exactly once: the printed label became the label, not a second copy."""
@@ -966,6 +988,24 @@ def _min_figures(value, doc, page):
         _fail(f"{n} figures on the page, at least {value} expected")
 
 
+def _box_on_page(spec, doc, page):
+    """A BOX node of the page named `name` traces back to its box: its bbox is `bbox` (within
+    `tol` points, default 2), and every block it holds lies inside it."""
+    tol = spec.get("tol", 2.0)
+    boxes = [n for n in _page_nodes(doc, page)
+             if n["role"] == "box" and n.get("attrs", {}).get("name") == spec["name"]]
+    if len(boxes) != 1:
+        _fail(f"{len(boxes)} boxes named {spec['name']!r} on the page")
+    box = boxes[0]["bbox"]
+    if any(abs(a - b) > tol for a, b in zip(box, spec["bbox"])):
+        _fail(f"box {spec['name']!r} is at {box}, not {spec['bbox']}")
+    for child in boxes[0]["children"]:
+        b = child.get("bbox")
+        if b is None or not (b[0] >= box[0] - tol and b[1] >= box[1] - tol
+                             and b[2] <= box[2] + tol and b[3] <= box[3] + tol):
+            _fail(f"block {child.get('text')!r} at {b} is outside its box {box}")
+
+
 def _max_review_items(value, doc, page):
     number = doc.excerpt_page(page)
     items = [i for i in doc.review() if i.get("page") == number]
@@ -1058,6 +1098,7 @@ DOC_CHECKS: dict[str, Callable] = {
     "unread_over_text": _unread_over_text,
     "signature_items": _signature_items,
     "figure_order": _figure_order,
+    "box_on_page": _box_on_page,
 }
 
 # Checks that read the document shell (index.html) instead of one page.
@@ -1089,6 +1130,7 @@ CHECKS: dict[str, Callable] = {
     "unread_figures": _unread_figures,
     "fields": _fields,
     "field_group": _field_group,
+    "ruled_box": _ruled_box,
     "labelled_once": _labelled_once,
     "field_labels": _field_labels,
     "control_names": _control_names,
