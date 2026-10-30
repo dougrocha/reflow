@@ -147,7 +147,7 @@ def test_a_cover_title_the_tags_call_p_stays_a_heading():
 def test_bookmarks_that_name_the_headings_are_the_contents():
     nodes = [block(Role.H1, "Report", 10), block(Role.H2, "Introduction", 10, page=2),
              block(Role.H3, "Scope", 40, page=2), block(Role.H2, "Results", 10, page=3),
-             block(Role.H2, "Unbookmarked", 40, page=3)]
+             block(Role.H2, "Unbookmarked", 40, page=3), block(Role.H3, "Unbookmarked part", 40, page=4)]
     doc = doc_of(nodes)
     marks = [Bookmark("Introduction  ", 1, 2, 10), Bookmark("Scope", 2, 2, 40),
              Bookmark("Results", 1, 3, 10)]
@@ -155,12 +155,55 @@ def test_bookmarks_that_name_the_headings_are_the_contents():
     assert doc.root.attrs["toc"] == "bookmarks"
 
     class Chunk:
-        pages = [1, 2, 3]
+        pages = [1, 2, 3, 4]
         href = "chunks/0001.html"
 
     entries = toc_entries(doc, [Chunk()])
     assert [(e["text"], e["level"]) for e in entries] == [
-        ("Introduction", 2), ("Scope", 3), ("Results", 2)]
+        ("Introduction", 2), ("Scope", 3), ("Results", 2), ("Unbookmarked", 2),
+        ("Unbookmarked part", 3)]
+
+
+class OneChunk:
+    pages = list(range(1, 10))
+    href = "chunks/0001.html"
+
+
+def test_headings_under_a_bookmark_with_none_under_it_nest_under_it():
+    """#157: one bookmark per chapter keeps the chapter's own headings in the contents, up to
+    the next bookmark: two levels under it at most, or beside it at its level. The title's
+    bookmark over the chapters does not push them down a level."""
+    nodes = [block(Role.H1, "Handbook", 10), block(Role.H2, "Handbook 2026", 40),
+             block(Role.H2, "Front matter", 70),
+             block(Role.H2, "Getting Services", 10, page=2), block(Role.H3, "Member Services", 40, page=2),
+             block(Role.H4, "When to call", 70, page=2), block(Role.H5, "Too deep", 100, page=2),
+             block(Role.H3, "Crisis Hotline", 130, page=2),
+             block(Role.H2, "Unbookmarked chapter", 10, page=3), block(Role.H3, "Its part", 40, page=3),
+             block(Role.H2, "Appeals", 10, page=4), block(Role.H3, "Before the first part", 40, page=4),
+             block(Role.H3, "Bookmarked part", 70, page=4),
+             block(Role.H3, "Part the bookmarks skip", 100, page=4)]
+    doc = doc_of(nodes)
+    marks = [Bookmark("Handbook 2026", 1, 1, 40), Bookmark("Getting Services", 2, 2, 10),
+             Bookmark("Appeals", 2, 4, 10), Bookmark("Bookmarked part", 3, 4, 70)]
+    assert evidence.outline_toc(doc, marks) == 4
+    assert [(e["text"], e["level"]) for e in toc_entries(doc, [OneChunk()])] == [
+        ("Handbook 2026", 2), ("Getting Services", 2), ("Member Services", 3), ("When to call", 4),
+        ("Crisis Hotline", 3), ("Unbookmarked chapter", 2), ("Its part", 3), ("Appeals", 2),
+        ("Bookmarked part", 3), ("Part the bookmarks skip", 3)]
+
+
+def test_a_bookmark_names_its_heading_across_spacing_and_dashes():
+    nodes = [block(Role.H2, "Servicios e insumos de planificación familiar", 10, page=2),
+             block(Role.H2, "Products and Networks – Quick Guide", 10, page=3),
+             block(Role.H2, "Glosario", 10, page=4)]
+    doc = doc_of(nodes)
+    marks = [Bookmark("Servicios e insumos deplanificación familiar", 1, 2, 10),
+             Bookmark("Products and Networks - Quick Guide", 1, 3, 10), Bookmark("Glosario", 1, 4, 10)]
+    assert evidence.outline_toc(doc, marks) == 3
+    # The contents prints the headings as the page does, not as the bookmarks spell them.
+    assert [e["text"] for e in toc_entries(doc, [OneChunk()])] == [
+        "Servicios e insumos de planificación familiar", "Products and Networks – Quick Guide",
+        "Glosario"]
 
 
 def test_bookmarks_that_do_not_match_leave_the_headings_as_the_contents():
