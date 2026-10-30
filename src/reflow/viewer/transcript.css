@@ -37,9 +37,7 @@
 .reflow-transcript .continued { color: var(--rt-muted); font-size: var(--rt-continued); font-style: italic; }
 .reflow-transcript :is(h2, h3, h4, h5, h6) { scroll-margin-top: 1rem; }
 
-/* A note (role NOTE): a footnote with its marker and backlinks (render.html._footnote), or a
-   note with no marker. */
-.reflow-transcript .note { color: var(--rt-muted); font-size: var(--rt-small); }
+/* A footnote: a note with its marker and backlinks (render.html._footnote). */
 .reflow-transcript .footnote { font-size: .9rem; color: var(--rt-muted); margin: .25rem 0; }
 .reflow-transcript .footnote a[role="doc-backlink"] { margin-inline-end: .35em; }
 
