@@ -1339,12 +1339,22 @@ const PageCard = memo(function PageCard({ page, base, version, imageWidths, mode
 
   const onTranscriptClick = (e: React.MouseEvent) => {
     // The default must not run: a "#pN" hash would replace the #reflow= that keeps this viewer open.
-    const link = (e.target as Element).closest<HTMLAnchorElement>("a[href^='#p']");
+    const link = (e.target as Element).closest<HTMLAnchorElement>("a[href^='#']");
     const href = link?.getAttribute("href") ?? "";
     const target = /^#p\d+$/.test(href) ? parsePage(href.slice(2)) : null;
     if (target) {
       e.preventDefault();
       onGoToPage(target);
+      return;
+    }
+    // A note reference ("#n-<id>") and its backlink ("#r-<id>"): the note is on the same page.
+    // Move focus there too, so a screen reader reads the note and Tab continues from it.
+    const note = /^#[nr]-/.test(href) ? document.getElementById(decodeURIComponent(href.slice(1))) : null;
+    if (note) {
+      e.preventDefault();
+      if (!note.matches("a[href]")) note.tabIndex = -1;
+      note.focus({ preventScroll: true });
+      note.scrollIntoView({ block: "center" });
       return;
     }
     const button = (e.target as Element).closest<HTMLElement>("[data-show-source]");
