@@ -113,11 +113,13 @@ const READ_AHEAD_DELAY_MS = 2000;
 // shrink-0: a skipped card would otherwise shrink to 0 in the flex column.
 const ORIGINAL_MAX_PX = 1024; // 64rem: the width of an original page
 const TRANSCRIPT_MAX_PX = 768; // 48rem: the width of the transcript column
-const LABEL_PX = 28; // the page label: a 20px line and its 8px margin
+// The page label: a 20px line, and its margin below (8px over an image, 24px in the transcript).
+const labelPx = (mode: ViewMode) => (mode === "original" ? 28 : 44);
 // Transcript height, fitted on 40 rendered pages (20 each from p17 and pima-directory): a
 // body line is 16px at line-height 1.75; text takes wrapPx × characters ÷ the column's inner
-// width; each block adds blockPx; restPx is the fitted intercept with the card padding taken
-// out (negative, because the line count already covers part of what the wrap term measures).
+// width; each block adds blockPx; restPx is the fitted intercept with the padding the pages had
+// as cards taken out (negative, because the line count already covers part of what the wrap
+// term measures).
 const TRANSCRIPT_MODEL = { linePx: 28, wrapPx: 213, blockPx: 11, restPx: -310, minPx: 120 };
 // The fixed transcript height used before per-page sizes existed (manifests without "text").
 const FALLBACK_TRANSCRIPT_PX = 700;
@@ -130,17 +132,13 @@ function estimateCardHeight(page: ManifestPage, mode: ViewMode, contentWidth: nu
   if (mode === "original") {
     // The image has the page's own aspect ratio, so this is exact once the card is laid out.
     const width = Math.min(ORIGINAL_MAX_PX, contentWidth || ORIGINAL_MAX_PX);
-    return Math.round(LABEL_PX + width * (page.height / page.width));
+    return Math.round(labelPx(mode) + width * (page.height / page.width));
   }
   if (!page.text) return FALLBACK_TRANSCRIPT_PX;
   const m = TRANSCRIPT_MODEL;
-  // The card's padding is clamp(1rem, 4vw, 2.25rem).
-  const viewport = typeof window === "undefined" ? 1280 : window.innerWidth;
-  const pad = Math.min(36, Math.max(16, viewport * 0.04));
   const column = Math.min(TRANSCRIPT_MAX_PX, contentWidth || TRANSCRIPT_MAX_PX);
-  const inner = column - 2 * pad;
   const { chars, blocks, lines } = page.text;
-  const px = 2 * pad + m.linePx * lines + (m.wrapPx * chars) / inner + m.blockPx * blocks + m.restPx;
+  const px = m.linePx * lines + (m.wrapPx * chars) / column + m.blockPx * blocks + m.restPx;
   return Math.max(m.minPx, Math.round(px));
 }
 
@@ -984,7 +982,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
             focusable element (axe scrollable-region-focusable): tabIndex 0, named as a region. */}
         <div ref={scroller} tabIndex={0} role="region" aria-label={manifest ? `Pages of ${documentTitle || manifest.title}` : "Document pages"}
              onInput={onTyped} onChange={onTyped}
-             className="relative flex min-h-0 flex-col gap-6 overflow-y-auto bg-muted/40 px-2 pt-4 pb-16 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:px-4 lg:px-8">
+             className={`relative flex min-h-0 flex-col overflow-y-auto pt-4 pb-16 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset lg:px-8 ${mode === "original" ? "gap-6 bg-muted/40 px-2 sm:px-4" : "gap-10 px-4 sm:px-6"}`}>
           {!manifest && <p aria-busy="true" className="p-8 text-muted-foreground">Loading document…</p>}
           {manifest?.pages.map((p) => {
             const chunk = chunkFor(manifest, p.number);
@@ -1221,7 +1219,7 @@ function PageJump({ current, count, onGo, inputRef }: {
 function PageSkeleton({ height, label }: { height: number; label: string }) {
   const lines = Math.max(3, Math.min(SKELETON_MAX_LINES, Math.floor((height - 32) / 28)));
   return (
-    <div aria-busy="true" className={`overflow-hidden p-[clamp(1rem,4vw,2.25rem)] ${CARD}`} style={{ height }}>
+    <div aria-busy="true" className="overflow-hidden" style={{ height }}>
       <span className="sr-only">Loading page {label}…</span>
       <div aria-hidden="true" className="flex flex-col gap-3.5 motion-safe:animate-pulse">
         {Array.from({ length: lines }, (_, i) => (
@@ -1233,7 +1231,8 @@ function PageSkeleton({ height, label }: { height: number; label: string }) {
   );
 }
 
-const SHOW_SOURCE_LABEL = "Show on page";
+// "Show on page": Lucide's scan-search, drawn into the transcript HTML (so not a component).
+const SHOW_SOURCE_ICON = '<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/></svg>';
 
 /**
  * A transcript section that did not load: the card keeps its place, says so, and offers a retry.
@@ -1242,7 +1241,7 @@ const SHOW_SOURCE_LABEL = "Show on page";
 function PageError({ height, label, first, onRetry }: { height: number; label: string; first: boolean; onRetry: () => void }) {
   return (
     <div role={first ? "alert" : undefined}
-         className={`flex flex-col items-start justify-center gap-3 overflow-hidden p-[clamp(1rem,4vw,2.25rem)] ${CARD}`}
+         className="flex flex-col items-start justify-center gap-3 overflow-hidden"
          style={{ height }}>
       <p className="m-0 type-small">This section of the transcript did not load.</p>
       <Button type="button" variant="outline" onClick={onRetry}>
@@ -1291,13 +1290,14 @@ const PageCard = memo(function PageCard({ page, base, version, imageWidths, mode
   const showButtons = canShowSource && !!page.image;
   const activeItem = shown && shown.items[shown.active]?.page === page.number ? shown.items[shown.active] : null;
 
-  // A "Show on page" button after each heading with no higher-level heading above it on the
-  // page, added to the transcript HTML once it is mounted. A button under every subheading is
+  // A "Show on page" icon button beside each heading with no higher-level heading above it on
+  // the page, added to the transcript HTML once it is mounted. A button by every subheading is
   // noise, and the outline of the section above a subheading already covers it; a subheading
   // that opens the page (its section began on an earlier page) has no such section, so it keeps
-  // its button. It is a sibling of the heading, not inside it, so the heading's accessible name
-  // and the text find searches stay as they were. The HTML is React's (dangerouslySetInnerHTML)
-  // and is replaced whenever the card re-mounts, so this runs again then.
+  // its button. The heading and its button share a row ([data-heading-row], styled in
+  // transcript.css); the button is a sibling of the heading, not inside it, so the heading's
+  // accessible name and the text find searches stay as they were. The HTML is React's
+  // (dangerouslySetInnerHTML) and is replaced whenever the card re-mounts, so this runs again then.
   useLayoutEffect(() => {
     if (body.current) restore(body.current, typed);
   }, [html, mode, typed]);
@@ -1325,14 +1325,18 @@ const PageCard = memo(function PageCard({ page, base, version, imageWidths, mode
       const level = Number(h.tagName[1]);
       if (level > top) continue;
       top = level;
-      if (h.nextElementSibling?.hasAttribute("data-show-source")) continue;
+      if (h.parentElement?.hasAttribute("data-heading-row")) continue;
+      const row = document.createElement("div");
+      row.dataset.headingRow = "";
       const button = document.createElement("button");
       button.type = "button";
       button.lang = "en"; // the label is English whatever the document's language
       button.dataset.showSource = h.dataset.node;
-      button.textContent = SHOW_SOURCE_LABEL;
-      button.setAttribute("aria-label", `${SHOW_SOURCE_LABEL}: ${(h.textContent ?? "").trim().slice(0, 80)}`);
-      h.after(button);
+      button.innerHTML = SHOW_SOURCE_ICON;
+      button.setAttribute("aria-label", `Show ${(h.textContent ?? "").trim().slice(0, 80)} on page`);
+      button.title = "Show on page";
+      h.replaceWith(row);
+      row.append(h, button);
     }
     return () => tableResize.disconnect();
   }, [html, mode, showButtons]);
@@ -1360,15 +1364,17 @@ const PageCard = memo(function PageCard({ page, base, version, imageWidths, mode
     const button = (e.target as Element).closest<HTMLElement>("[data-show-source]");
     const id = button?.dataset.showSource;
     if (!button || !id) return;
-    onShowSource(page.number, id, (button.previousElementSibling?.textContent ?? "").trim());
+    onShowSource(page.number, id, (button.parentElement?.querySelector("[data-node]")?.textContent ?? "").trim());
   };
 
   return (
     <div className={`mx-auto w-full shrink-0 [content-visibility:auto] ${mode === "original" ? "max-w-[64rem]" : "max-w-[48rem]"}`}
          data-page={page.number}
          style={{ containIntrinsicSize: `auto ${estimate}px` }}>
-      <p className="mb-2 scroll-mt-4 text-center type-small text-muted-foreground" data-page-label>
-        Page {label}<span className="sr-only"> of {count}</span>
+      {/* Over an image, a caption; in the transcript, a thin rule that marks where the page begins. */}
+      <p className={`flex scroll-mt-4 items-center gap-3 type-small text-muted-foreground ${mode === "original" ? "mb-2 justify-center" : "mb-6 before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border"}`}
+         data-page-label>
+        <span>Page {label}<span className="sr-only"> of {count}</span></span>
       </p>
       {mode === "original" ? (
         <>
@@ -1424,17 +1430,17 @@ const PageCard = memo(function PageCard({ page, base, version, imageWidths, mode
         </>
       ) : html === undefined ? (
         chunkState === "failed" && chunkHref ? (
-          <PageError height={estimate - LABEL_PX} label={label} first={chunkFirst}
+          <PageError height={estimate - labelPx(mode)} label={label} first={chunkFirst}
                      onRetry={() => onRetry(chunkHref)} />
         ) : (
-          <PageSkeleton height={estimate - LABEL_PX} label={label} />
+          <PageSkeleton height={estimate - labelPx(mode)} label={label} />
         )
       ) : html.trim() ? (
         // Click delegation only: the injected buttons are the focusable controls.
         <div ref={body} data-transcript lang={lang} dir={dir} onClick={onTranscriptClick}
-             className={`${CARD} p-[clamp(1rem,4vw,2.25rem)] ${TRANSCRIPT}`} dangerouslySetInnerHTML={{ __html: html }} />
+             className={TRANSCRIPT} dangerouslySetInnerHTML={{ __html: html }} />
       ) : (
-        <p className={`m-0 p-6 text-muted-foreground italic ${CARD}`}>This page has no text.</p>
+        <p className="m-0 text-muted-foreground italic">This page has no text.</p>
       )}
     </div>
   );
