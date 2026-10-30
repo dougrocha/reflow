@@ -53,7 +53,7 @@ button {
 }
 
 .toc { border-block: 1px solid var(--rule); margin-block: 1rem; }
-.toc h2 { font-size: 1.2rem; }
+.toc h2 { font-size: 1.2rem; line-height: 1.25; margin-block: 1em .5em; }
 /* Headings often carry their own numbers ("3.1."), so the list doesn't add more. */
 .toc ol { list-style: none; padding-inline-start: 1.2rem; }
 .toc > ol { padding-inline-start: 0; }
@@ -63,13 +63,7 @@ button {
 
 main { padding-bottom: 4rem; }
 main:focus { outline: none; }
-h2, h3, h4, h5, h6 { line-height: 1.25; margin-block: 1.6em .5em; margin-inline: 0; scroll-margin-top: 1rem; }
-h2 { font-size: 1.6rem; }
-h3 { font-size: 1.3rem; }
-h4 { font-size: 1.15rem; }
-h5, h6 { font-size: 1rem; }
-p, ul, ol { margin-block: 0 .9em; margin-inline: 0; }
-/* The transcript's own rules are in transcript.css, which comes first in assets/viewer.css. These
+/* The transcript's own rules, its type and rhythm included, are in transcript.css, which comes first in assets/viewer.css. These
    are the ones only the standalone HTML has. */
 .reflow-transcript .status { font-weight: 400; font-size: .9em; }
 .reflow-transcript .field :is(input[type="checkbox"], input[type="radio"]) { accent-color: var(--link); }

@@ -1,3 +1,4 @@
+import path from "node:path";
 import type { NextConfig } from "next";
 
 // Content Security Policy, one constant for every route. Next injects inline scripts for the
@@ -22,6 +23,9 @@ const SECURITY_HEADERS = [
 ];
 
 const nextConfig: NextConfig = {
+  // The repository, not web/: the transcript styles import the stylesheet the Python renderer
+  // also ships (src/reflow/viewer/transcript.css), and Turbopack reads no file outside its root.
+  turbopack: { root: path.join(__dirname, "..") },
   // Extra hostnames (e.g. a LAN IP for testing on a phone) that may load dev assets:
   // REFLOW_DEV_ORIGINS=192.168.0.10,my-host.local bun run dev
   allowedDevOrigins: process.env.REFLOW_DEV_ORIGINS?.split(",").filter(Boolean) ?? [],
