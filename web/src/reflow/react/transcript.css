@@ -9,9 +9,9 @@
     --rt-muted: var(--muted-foreground);
     --rt-rule: var(--border);
     --rt-bar: var(--ring);
+    --rt-size: 1rem;
     --rt-small: 0.92rem;
     --rt-continued: 0.9rem;
-    --rt-gap: 1.25rem;
     --rt-radius: 0.25rem;
     --rt-note-radius: var(--radius-md);
     --rt-caption-pad: 0.375rem;
@@ -27,6 +27,10 @@
     --rt-legend-pad: 0 0.375rem;
     --rt-legal-indent: 1.5rem;
   }
+  /* Nothing above the first block of a page card: the card's padding gives the room. */
+  .reflow-transcript > :first-child,
+  .reflow-transcript > section:first-child > :first-child,
+  .reflow-transcript > section:first-child > section:first-child > :first-child { @apply mt-0; }
   /* A note with no marker (role NOTE); the standalone HTML leaves it plain. */
   .reflow-transcript .note { @apply text-[0.92rem] text-muted-foreground; }
   .reflow-transcript .field-check label { @apply text-base; }
