@@ -27,6 +27,8 @@
     --rt-legend-pad: 0 0.375rem;
     --rt-legal-indent: 1.5rem;
   }
+  /* A note with no marker (role NOTE); the standalone HTML leaves it plain. */
+  .reflow-transcript .note { @apply text-[0.92rem] text-muted-foreground; }
   .reflow-transcript .field-check label { @apply text-base; }
   .reflow-transcript .ocr-note { @apply print:text-foreground; }
   .reflow-transcript details { @apply mt-2; }
