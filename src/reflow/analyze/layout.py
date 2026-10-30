@@ -891,11 +891,16 @@ def table_node(t: TableData, fields: dict[tuple[int, int], list[Node]] | None = 
     its header rows. `fields` are form controls by (row, column), placed in those cells."""
     columns = max((len(r) for r in t.rows), default=0)
     why = t.why or f"{t.method} table"
+    owners = _span_owners(t)
+    # A cell that reaches down from the header rows into the body is a row label beside its
+    # fields, not a column header: the header rows end above its row (and HTML lets no rowspan
+    # cross from the head into the body).
+    heads = min([t.header_rows, *(k for (i, _), (k, _) in owners.items() if k < t.header_rows <= i)])
     table = Node(Role.TABLE, page=t.page, bbox=t.bbox,
                  confidence=CONF_TABLE if t.method in ("ruled", "calendar") else CONF_ALIGNED_TABLE,
                  source=Source.HEURISTIC,
                  attrs={"method": t.method, "rows": len(t.rows), "columns": columns,
-                        "header_rows": t.header_rows, "why": [why]})
+                        "header_rows": heads, "why": [why]})
     if t.caption:
         table.children.append(Node(Role.CAPTION, page=t.page, bbox=t.caption_bbox, text=t.caption,
                                    confidence=CONF_TABLE,
@@ -904,10 +909,9 @@ def table_node(t: TableData, fields: dict[tuple[int, int], list[Node]] | None = 
         table.fact("calendar-grid-mismatch", Source.HEURISTIC, t.mismatch)
     for code, detail, data in t.facts:
         table.fact(code, Source.HEURISTIC, detail, **data)
-    owners = _span_owners(t)
     made: dict[tuple[int, int], Node] = {}
     for i, row in enumerate(t.rows):
-        header = i < t.header_rows
+        header = i < heads
         tr = Node(Role.TR, page=t.page, text=f"row {i}")
         for j, cell in enumerate(row):
             if cell is None and (owner := owners.get((i, j))) in made and owner[0] < i:
