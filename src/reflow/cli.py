@@ -11,6 +11,7 @@ from typing import Annotated
 
 import pikepdf
 import typer
+from typer.core import TyperCommand
 from rich.console import Console
 from rich.progress import Progress
 from rich.table import Table
@@ -34,10 +35,45 @@ app = typer.Typer(no_args_is_help=True, help="Turn PDFs into accessible HTML.")
 err = Console(stderr=True)
 
 
-@app.command()
+class PasswordCommand(TyperCommand):
+    """Typer's option parser requires a value even with prompt_required=False.
+
+    Normalize a bare --password to an empty value and remember its intent in the
+    invocation context. Explicit empty passwords remain distinct from a prompt.
+    """
+    def parse_args(self, ctx: typer.Context, args: list[str]) -> list[str]:
+        args = list(args)
+        options = {o for p in self.get_params(ctx) for o in (*p.opts, *p.secondary_opts)} | {"--"}
+        for i, arg in enumerate(args):
+            if arg == "--":
+                break
+            following = args[i + 1].split("=", 1)[0] if i + 1 < len(args) else "--"
+            if arg == "--password" and following in options:
+                args[i] = "--password="
+                ctx.meta["prompt_pdf_password"] = True
+        return super().parse_args(ctx, args)
+
+
+def _password(ctx: typer.Context, value: str) -> str:
+    if ctx.meta.get("prompt_pdf_password"):
+        return typer.prompt("PDF password", hide_input=True, default="", show_default=False)
+    source = ctx.get_parameter_source("password")
+    if source is not None and source.name == "COMMANDLINE":
+        err.print("Warning: --password <value> is visible in the process list. "
+                  "Use REFLOW_PDF_PASSWORD or --password without a value.")
+    return value
+
+
+PasswordOpt = Annotated[str, typer.Option(
+    "--password", envvar="REFLOW_PDF_PASSWORD", callback=_password,
+    help="Encrypted PDF password: REFLOW_PDF_PASSWORD or --password for a hidden prompt. "
+         "An explicit value is visible in the process list.")]
+
+
+@app.command(cls=PasswordCommand)
 def inspect(
     pdf: Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)],
-    password: Annotated[str, typer.Option(help="Password for encrypted PDFs.")] = "",
+    password: PasswordOpt = "",
     as_json: Annotated[bool, typer.Option("--json", help="Print the document model as JSON.")] = False,
     output: Annotated[Path | None, typer.Option("-o", "--output", help="Write JSON to a file.")] = None,
 ) -> None:
@@ -65,7 +101,6 @@ def inspect(
 
 
 # Each option is declared once and shared by `convert` and `convert-many`.
-PasswordOpt = Annotated[str, typer.Option(help="Password for encrypted PDFs.")]
 PageImagesOpt = Annotated[bool, typer.Option(help="Render page images for \"view original\".")]
 EngineOpt = Annotated[str, typer.Option(
     help=f"Layout engine: {', '.join(ENGINES)}. docling needs the docling extra (ML models); "
@@ -224,7 +259,7 @@ def report(summary: Summary, out_dir: Path, console: Console, err: Console) -> N
         console.print("Time: " + ", ".join(f"{k} {v}s" for k, v in s.seconds.items()))
 
 
-@app.command()
+@app.command(cls=PasswordCommand)
 def convert(
     pdf: Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)],
     output: Annotated[Path, typer.Option("-o", "--output", help="Output directory.")] = Path("out"),
@@ -406,10 +441,10 @@ def _print_summary(doc: Document) -> None:
 _STATUS_STYLE = {"pass": "green", "fail": "red", "warn": "yellow", "skip": "dim"}
 
 
-@app.command()
+@app.command(cls=PasswordCommand)
 def audit(
     pdf: Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)],
-    password: Annotated[str, typer.Option(help="Password for encrypted PDFs.")] = "",
+    password: PasswordOpt = "",
     as_json: Annotated[bool, typer.Option("--json", help="Print the report as JSON.")] = False,
 ) -> None:
     """Check the source PDF against the SRC-* table (SPEC §7). Exits 1 when a check fails."""

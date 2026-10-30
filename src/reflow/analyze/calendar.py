@@ -248,7 +248,8 @@ def _grid(title: tuple[Line, str, int, int], header: tuple[Line, ...], lines: li
                     for r in range(len(rows)))
     consumed = ids | {id(l) for row in rows for l, _ in row}
     box = geometry.union([tline.bbox, *(l.bbox for l in header), *(b for row in regions for b in row)])
-    assert box is not None
+    if box is None:
+        raise ValueError('calendar: expected box is not None')
     return CalendarGrid(name, tline, year, month, header, centres, tuple(weeks), regions, box,
                         frozenset(consumed), tuple(crowded))
 
@@ -586,7 +587,8 @@ def read_dated_list(lines: Sequence[Line], fills: Sequence[Fill], key: Sequence[
                 current = None
         group_key = _match(marker.rgb, marker.shape, key)
         box = geometry.union([l.bbox for l in heading])
-        assert box is not None
+        if box is None:
+            raise ValueError('calendar: expected box is not None')
         groups.append(DatedGroup(
             join_lines([l.text for l in heading]), box, group_key,
             tuple(DatedEntry(join_lines([l.text for l in ls]), tuple(l.bbox for l in ls), dates, note)
@@ -646,7 +648,8 @@ def annotate(grids: Sequence[CalendarGrid], tables: Sequence[TableData], lines: 
             if e.note is None:
                 continue
             box = geometry.union(list(e.boxes))
-            assert box is not None
+            if box is None:
+                raise ValueError('calendar: expected box is not None')
             for day in e.dates:
                 if day in by_date:
                     gi, r, c = by_date[day]
@@ -671,7 +674,8 @@ def annotate(grids: Sequence[CalendarGrid], tables: Sequence[TableData], lines: 
             shown = [d for d in e.dates if d in by_date]
             if shown and not any(any(s.entry == k for s in marked[d]) for d in shown):
                 box = geometry.union(list(e.boxes))
-                assert box is not None
+                if box is None:
+                    raise ValueError('calendar: expected box is not None')
                 conflicts.append((e.text, "", f"{e.text!r} under {group.heading} names no day "
                                               f"marked {k.label!r}", box))
         if not group.complete:
@@ -682,7 +686,8 @@ def annotate(grids: Sequence[CalendarGrid], tables: Sequence[TableData], lines: 
             if day not in named and any(s.entry == k for s in statuses):
                 gi, r, c = by_date[day]
                 line = grids[gi].weeks[r][c]
-                assert line is not None
+                if line is None:
+                    raise ValueError('calendar: expected line is not None')
                 conflicts.append(("", quote(day), f"{quote(day)} is marked {k.label!r}, and no "
                                                   f"entry under {group.heading} names it", line.bbox))
     first = tables[0]
