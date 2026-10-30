@@ -49,6 +49,10 @@ SPLIT_RUN_SPACE = 0.25
 # A gap, in font sizes, between two right-to-left letters of one run that is a word space (see
 # _logical_rtl_runs). Letters of a word are at most 0.02 apart; word gaps start at 0.14.
 RTL_WORD_GAP = 0.1
+# The widest stretch, in font sizes, with no glyph ink between two letters that a space pdfium
+# placed back inside the word may span and still not be a word gap (see _ink_gap). Ink to ink,
+# letters of a word are under 0.2 apart and a word space is 0.5 or more.
+PHANTOM_SPACE_INK = 0.25
 # A character overlapping the current line vertically by less than this fraction of
 # its height starts a new line, even when pdfium didn't insert a line break.
 MIN_LINE_OVERLAP = 0.3
@@ -246,6 +250,9 @@ class _Char:
     # the run's width evenly over its letters, so the box is a share, not where the glyph is.
     spread: bool = False
     gap_space: bool = False  # space_before inferred from the gap between runs (_run_break_is_space)
+    # The gap before this letter holds the ink of a glyph pdfium gave no character (see
+    # phantom_space in _chars): its width says nothing about a word space.
+    inked_gap: bool = False
 
 
 def program_style(data: bytes) -> tuple[int | None, bool]:
@@ -693,8 +700,48 @@ def _chars(page: pdfium.PdfPage, glyphs: _GlyphNames | None = None,
                     _font_size(textpage, i, matrix), _ink(obj) if obj else 1.0,
                     bool(obj) and pdfium_c.FPDFTextObj_GetTextRenderMode(obj) == 3)
 
+    inks: list[tuple[int, BBox]] | None = None  # (address, box) of each drawn text object
+
+    def ink_boxes() -> list[tuple[int, BBox]]:
+        nonlocal inks
+        if inks is None:
+            inks = []
+            for obj, (x0, y0, x1, y1) in iter_objects(page, {pdfium_c.FPDF_PAGEOBJ_TEXT}):
+                if x1 - x0 > 0 and pdfium_c.FPDFTextObj_GetTextRenderMode(obj.raw) != 3:
+                    inks.append((addressof(obj.raw.contents), displayed(
+                        (x0 - left, top_edge - y1, x1 - left, top_edge - y0), width, height,
+                        rotation)))
+        return inks
+
+    def textless(address: int) -> bool:
+        """Whether the text object at `address` gave pdfium no characters of its own."""
+        obj = ctypes.cast(address, pdfium_c.FPDF_PAGEOBJECT)
+        return pdfium_c.FPDFTextObj_GetText(obj, textpage, None, 0) <= 2  # the UTF-16 terminator
+
+    def phantom_space(at: int, box: BBox, run: int | None) -> bool:
+        """Whether the space pdfium generated at index `at`, before the letter in `box` (of the
+        text object `run`), is not a word gap. A run with an /ActualText replacement ("TREA"
+        … "T" read as "treat") hands its text to the first of its objects and spreads it over
+        that object's width, so a glyph the run draws later, after a jump of the text position,
+        has no character of its own. pdfium then sees a gap after the spread letters and
+        generates a space, which it places back at the run's start. When such a textless glyph
+        is drawn in the gap and no stretch of the gap without ink is a word space wide, the
+        space is not one ("Treat ment")."""
+        if (not upright or prev_box is None or not prev_ch.isalpha()
+                or get_text_object(textpage, at) or not get_box(textpage, at, rect)):
+            return False
+        if rect.left - left >= prev_box[2] - 0.5:
+            return False  # placed after the letter before it, where a word gap would be
+        others = [(a, ink) for a, ink in ink_boxes() if a not in (prev_run, run)]
+        gap = _ink_gap(prev_box, box, others)
+        if gap is None or gap[0] >= PHANTOM_SPACE_INK * max(prev_size, 1.0):
+            return False
+        return any(textless(a) for a in gap[1])
+
     try:
         space = False
+        space_at = -1  # the pdfium index of the space that set `space`
+        prev_size = 0.0  # the size of the last character written
         count = page_textpage.count_chars()
         pair_low = False  # the previous char was a high surrogate joined with this one
         prev_ch, prev_box = "", None  # the last character written, and its box
@@ -733,7 +780,7 @@ def _chars(page: pdfium.PdfPage, glyphs: _GlyphNames | None = None,
                 # space drawn over that glyph. Inside a ligature it is not a word gap.
                 if lig_box is not None and _centre_inside(box_of(i), lig_box):
                     continue
-                space = True
+                space, space_at = True, i
                 continue
             if is_hyphen(textpage, i):
                 # pdfium reports a line-end hyphen as \x02. Keep it as a soft hyphen so
@@ -752,6 +799,10 @@ def _chars(page: pdfium.PdfPage, glyphs: _GlyphNames | None = None,
                     runs[run] = info
             if letters is None and (box_glyph := _symbol_box(info.font, ch)):
                 ch = box_glyph
+            inked_gap = (space and letters is None and ch.isalpha() and not info.rotated
+                         and not info.invisible and phantom_space(space_at, box, run))
+            if inked_gap:
+                space = False
             spread = (run is not None and run == prev_run and prev_box is not None
                       and ch.isalpha() and prev_ch.isalpha()
                       and _even_share(prev_box, box) and _same_origin(prev_i, i))
@@ -761,14 +812,34 @@ def _chars(page: pdfium.PdfPage, glyphs: _GlyphNames | None = None,
                     size=info.size, bold=info.bold, italic=info.italic, font=info.font,
                     space_before=space, unicode_error=unicode_error and letters is None,
                     rotated=info.rotated, run=run, angle=info.angle, ink=info.ink,
-                    invisible=info.invisible, spread=spread,
+                    invisible=info.invisible, spread=spread, inked_gap=inked_gap,
                 )
+                inked_gap = False
                 space = False
                 prev_ch = piece
-            prev_box, prev_i, prev_run = box, i, run
+            prev_box, prev_i, prev_run, prev_size = box, i, run, info.size
             lig_box = box if letters is not None or continues else None
     finally:
         page_textpage.close()
+
+
+def _ink_gap(a: BBox, b: BBox, inks: Sequence[tuple[int, BBox]]
+             ) -> tuple[float, list[int]] | None:
+    """The widest stretch between the letters in boxes `a` and `b` (left to right) that no glyph
+    ink on their line covers, and the text objects drawn between them: of `inks`, (address, box)
+    pairs, those whose middle is within the letters' height. None when none is drawn there."""
+    top, bottom = min(a[1], b[1]), max(a[3], b[3])
+    lo, hi = a[2], b[0]
+    covers = sorted((x0, x1, k) for k, (x0, t, x1, btm) in inks
+                    if top <= (t + btm) / 2 <= bottom and x1 > lo and x0 < hi)
+    between = [k for x0, x1, k in covers if lo < (x0 + x1) / 2 < hi]
+    if not between:
+        return None
+    widest, at = 0.0, lo
+    for x0, x1, _ in covers:
+        widest = max(widest, x0 - at)
+        at = max(at, x1)
+    return max(widest, hi - at), between
 
 
 def _ink(obj) -> float:
@@ -1185,7 +1256,7 @@ def page_lines(page: pdfium.PdfPage, number: int, glyphs: _GlyphNames | None = N
             c.space_before = True  # pdfium broke the line mid-row (e.g. after a superscript)
         if cur and _ends_marker(cur[-1], c):
             c.space_before = True
-        if cur and not c.space_before and _run_break_is_space(cur[-1], c):
+        if cur and not c.space_before and not c.inked_gap and _run_break_is_space(cur[-1], c):
             c.space_before = c.gap_space = True  # a word space between two runs of differing style
         broke = False
         if cur:
