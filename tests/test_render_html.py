@@ -858,6 +858,30 @@ def test_the_standalone_stylesheet_is_the_shared_rules_then_the_pages_own(tmp_pa
     assert '<main id="content" class="reflow-transcript"' in index
 
 
+
+def test_headings_printed_in_capitals_are_marked_and_keep_their_case(tmp_path):
+    # The stylesheet spaces .caps headings a little; the words stay as printed (#167).
+    doc = doc_with([Node(Role.H2, page=1, text="3.1 CAD SYSTEM"),
+                    Node(Role.H3, page=1, text="Section 1 – Project Description"),
+                    Node(Role.H3, page=1, text="FAQs"),
+                    Node(Role.P, page=1, text="ACCIDENT INSURANCE")], pages=1)
+    html = strip_nodes(write(tmp_path, doc)[1])
+    assert re.search(r'<h2 id="[^"]*" class="caps">3\.1 CAD SYSTEM</h2>', html)
+    assert re.search(r'<h3 id="[^"]*">Section 1 – Project Description</h3>', html)
+    assert re.search(r'<h3 id="[^"]*">FAQs</h3>', html)
+    assert "<p>ACCIDENT INSURANCE</p>" in html
+
+
+def test_a_paragraph_wholly_in_bold_is_a_lead_in(tmp_path):
+    lead = "Accidents can happen at any time"
+    part = "Note: the rest is plain"
+    doc = doc_with([_marked(lead, _m(lead, lead, "strong")),
+                    _marked(part, _m(part, "Note:", "strong"))], pages=1)
+    html = strip_nodes(write(tmp_path, doc)[1])
+    assert f'<p class="lead"><strong>{lead}</strong></p>' in html
+    assert "<p><strong>Note:</strong> the rest is plain</p>" in html
+
+
 # --- inline marks: one emitter for spans and marks ------------------------------------------
 
 def _marked(text, *marks, spans=()):

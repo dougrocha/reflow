@@ -11,9 +11,27 @@
   --rt-muted: var(--muted);
   --rt-rule: var(--rule);
   --rt-bar: var(--focus);            /* the bar at the start of a form note */
+  /* Type and rhythm (#167): body text, then each heading as a size relative to it. Spacing is
+     in em, so it follows the size of the text it spaces. */
+  --rt-size: 1.0625rem;
+  --rt-leading: 1.55;
+  --rt-measure: 70ch;                /* the longest line of running text */
+  --rt-h1: 1.875em;
+  --rt-h2: 1.5em;
+  --rt-h3: 1.25em;
+  --rt-h4: 1.125em;
+  --rt-h5: 1em;
+  --rt-h6: .9375em;
+  --rt-heading-leading: 1.25;
+  --rt-heading-above: 1.5em;         /* in the heading's own size */
+  --rt-heading-below: .45em;
+  --rt-flow: .85em;                  /* below a paragraph or a list */
+  --rt-item: .3em;                   /* between list items: well below --rt-flow */
+  --rt-lead: .25em;                  /* below a bold lead-in, so it sits on what it introduces */
+  --rt-tracking: .04em;              /* a heading printed in capitals */
   --rt-small: .95rem;                /* captions, tables, notes about the page */
   --rt-continued: .95rem;
-  --rt-gap: 1.5rem;                  /* above and below a figure or a table */
+  --rt-gap: 1.5em;                   /* above and below a figure or a table */
   --rt-radius: 0;                    /* figures */
   --rt-note-radius: 0;               /* the form note */
   --rt-caption-pad: .4rem;
@@ -30,6 +48,42 @@
   --rt-legend-pad: 0 .35rem;
   --rt-legal-indent: 1.6rem;
 }
+
+.reflow-transcript { font-size: var(--rt-size); line-height: var(--rt-leading); }
+
+/* Element rules sit in :where() so the classes below and each place's own rules (the page
+   label, the form controls) override them without a fight over specificity. */
+.reflow-transcript :where(h1, h2, h3, h4, h5, h6) {
+  line-height: var(--rt-heading-leading); margin-block: var(--rt-heading-above) var(--rt-heading-below);
+  margin-inline: 0; text-wrap: balance;
+}
+.reflow-transcript :where(h1) { font-size: var(--rt-h1); font-weight: 700; margin-block-start: .75em; }
+.reflow-transcript :where(h2) { font-size: var(--rt-h2); font-weight: 700; }
+.reflow-transcript :where(h3) { font-size: var(--rt-h3); font-weight: 600; }
+.reflow-transcript :where(h4) { font-size: var(--rt-h4); font-weight: 600; }
+.reflow-transcript :where(h5) { font-size: var(--rt-h5); font-weight: 600; }
+.reflow-transcript :where(h6) { font-size: var(--rt-h6); font-weight: 600; }
+/* A heading printed in capitals (render.html._in_capitals): spaced a little, never recased. */
+.reflow-transcript .caps { letter-spacing: var(--rt-tracking); }
+
+.reflow-transcript :where(p, ul, ol) { margin-block: 0 var(--rt-flow); margin-inline: 0; }
+.reflow-transcript :where(p, li, h1, h2, h3, h4, h5, h6, figcaption) { max-inline-size: var(--rt-measure); }
+.reflow-transcript :where(p) { text-wrap: pretty; }
+/* A paragraph wholly in bold (render.html._bold_lead_in) belongs to what follows it. */
+.reflow-transcript .lead { margin-block-end: var(--rt-lead); }
+
+.reflow-transcript :where(ul, ol) { padding-inline-start: 1.5em; }
+.reflow-transcript :where(ul) { list-style-type: disc; }
+.reflow-transcript :where(ul ul) { list-style-type: circle; }
+.reflow-transcript :where(ol) { list-style-type: decimal; }
+.reflow-transcript :where(ol[type="a" s]) { list-style-type: lower-alpha; }
+.reflow-transcript :where(ol[type="A" s]) { list-style-type: upper-alpha; }
+.reflow-transcript :where(ol[type="i" s]) { list-style-type: lower-roman; }
+.reflow-transcript :where(ol[type="I" s]) { list-style-type: upper-roman; }
+.reflow-transcript :where(li) { margin-block: 0; }
+.reflow-transcript :where(li + li) { margin-block-start: var(--rt-item); }
+.reflow-transcript :where(li > ul, li > ol) { margin-block: var(--rt-item) 0; }
+.reflow-transcript :where(li)::marker { color: var(--rt-muted); }
 
 .reflow-transcript a { color: var(--link); }
 .reflow-transcript .i { font-style: italic; }
@@ -56,6 +110,7 @@
 .reflow-transcript .unread-word > span::before { content: "\22EF"; }
 
 .reflow-transcript figure { margin-block: var(--rt-gap); margin-inline: 0; }
+.reflow-transcript figcaption { margin-block-start: .5em; }
 .reflow-transcript figure img { max-width: 100%; height: auto; background: #fff; border-radius: var(--rt-radius); }
 /* Writing no text transcribes (#84): a crop in a dashed frame, with reflow's note under it. */
 .reflow-transcript figure.unread { border: 1px dashed var(--rt-muted); border-radius: var(--rt-radius); padding: .5rem; }
@@ -117,3 +172,8 @@
 .reflow-transcript .field-row .field label { overflow-wrap: break-word; }
 .reflow-transcript .field-row .field input[type="text"] { width: max(var(--w, 5rem), 2.5rem); min-width: 2.5rem; }
 .reflow-transcript td :is(.field, fieldset.fields) { margin-block: var(--rt-cell-field-margin); }
+
+@media print {
+  .reflow-transcript :where(h1, h2, h3, h4, h5, h6, .lead) { break-after: avoid; }
+  .reflow-transcript :where(p, li) { orphans: 2; widows: 2; }
+}
