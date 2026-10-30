@@ -1041,7 +1041,7 @@ def make_manifest(doc: Document, title: str, lang: str, rtl: bool, chunks: list[
     has one.
     "inlineChunks" is how many chunks, from the first, index.html already contains.
     "v" is the format number (2) unless `version` is given: the caller passes a digest of
-    the document (sha256 of its JSON, first 12 hex digits), which the viewer appends to its
+    the published output (reflow.output.stamp_version), which the viewer appends to its
     asset URLs so that a changed conversion is fetched again.
     """
     # Find the most common page size (rounded to 0.1 pt)
@@ -1106,7 +1106,7 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
                 original_pdf: str | None = "original.pdf", version: str = "",
                 page_widths: tuple[int, ...] = (PAGE_WIDTH,)) -> dict:
     """Write the HTML output. Returns what it measured: chunks, headings, index_bytes,
-    largest_chunk_bytes (reflow.output.SiteStats). `version` is the document digest the
+    largest_chunk_bytes (reflow.output.SiteStats). `version` is the digest of the output the
     manifest carries as "v" (see make_manifest)."""
     labels = labels or {}
     page_of_label: dict[str, int] = {}

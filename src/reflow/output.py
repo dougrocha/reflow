@@ -151,11 +151,13 @@ def publish(run: Run, backbone: Backbone, figures: Figures, items: list[ReviewIt
             ) -> SiteStats:
     """Write every file derived from the finished Document into run.stage, in one place:
       1. page images when options.page_images (on the run's workers)
-      2. DOCUMENT_JSON, serialized once; its digest becomes manifest.json["v"]
+      2. DOCUMENT_JSON, serialized once
       3. REVIEW_JSON from `items` (the renderer scores nothing)
       4. LAYOUT_DIR/NNNN.json, the per-page sidecars
       5. TRACE_DIR/NNNN.json from backbone.trace, when the engine kept one
-      6. the site: index.html, chunks/, toc.json, manifest.json, assets/
+      6. the site: index.html, chunks/, toc.json, manifest.json, assets/, with the version
+         (manifest.json["v"], see `stamp_version`) stamped in once it is all written
+      7. PASSAGES_JSONL, whose header carries the same version
     The swap into out_dir stays in `staged`."""
     doc, stage = run.doc, run.stage
     with run.step("publish"):
@@ -176,12 +178,10 @@ def publish(run: Run, backbone: Backbone, figures: Figures, items: list[ReviewIt
                              extra_widths=widths[1:], on_done=page_done,
                              executor=run.workers.pool, workers=run.workers.jobs)
         body = doc.to_json(indent=None)
-        digest = hashlib.sha256(body.encode("utf-8")).hexdigest()[:12]
         (stage / DOCUMENT_JSON).write_text(body, encoding="utf-8")
         (stage / REVIEW_JSON).write_text(json.dumps(items, ensure_ascii=False, indent=1),
                                          encoding="utf-8")
         write_page_layouts(doc, stage)
-        write_passages(doc, stage, digest)
         if backbone.trace:
             (stage / TRACE_DIR).mkdir()
             for number, page_trace in backbone.trace.get("pages", {}).items():
@@ -192,5 +192,46 @@ def publish(run: Run, backbone: Backbone, figures: Figures, items: list[ReviewIt
                            labels={p.number: p.label for p in doc.pages},
                            has_page_images=run.options.page_images,
                            page_widths=widths,
-                           original_pdf=ORIGINAL_PDF, version=digest)
+                           original_pdf=ORIGINAL_PDF, version=VERSION_SLOT)
+        digest = stamp_version(stage, body)
+        write_passages(doc, stage, digest)
     return SiteStats(**site)
+
+
+# What the renderer writes in place of the version, before the version is known. It is not
+# hex, so it is never a digest, and it is long and arbitrary enough that only the renderer
+# writes it.
+VERSION_SLOT = "reflow-version-slot-9c41e7"
+# The files that carry the version, and the ones served immutable at a versioned URL
+# (web/next.config.ts): together, everything the version must change with.
+VERSIONED = (INDEX_HTML, MANIFEST_JSON, TOC_JSON)
+IMMUTABLE_DIRS = (ASSETS_DIR, CHUNKS_DIR, FIGURES_DIR, PAGES_DIR)
+
+
+def stamp_version(stage: Path, body: str) -> str:
+    """Digest the document JSON `body` and the published site in `stage` (the files in
+    VERSIONED and IMMUTABLE_DIRS, as rendered with VERSION_SLOT), then write the digest over
+    every VERSION_SLOT. Returns the digest (sha256, first 12 hex digits).
+
+    The viewer appends it to every page, figure, chunk and asset URL, which are cached for a
+    year. A change to the renderer, the stylesheet or an image changes it, so a warm browser
+    fetches the new files; a rebuild that writes the same bytes keeps it, and the cache."""
+    files = [stage / name for name in VERSIONED if (stage / name).is_file()]
+    for name in IMMUTABLE_DIRS:
+        if (stage / name).is_dir():
+            files.extend(p for p in (stage / name).rglob("*") if p.is_file())
+    files.sort(key=lambda p: p.relative_to(stage).as_posix())
+    h = hashlib.sha256(body.encode("utf-8"))
+    slot = VERSION_SLOT.encode()
+    stamped = []
+    for path in files:
+        data = path.read_bytes()
+        rel = path.relative_to(stage).as_posix().encode()
+        h.update(b"\0%s\0%d\0" % (rel, len(data)))
+        h.update(data)
+        if slot in data:
+            stamped.append((path, data))
+    digest = h.hexdigest()[:12]
+    for path, data in stamped:
+        path.write_bytes(data.replace(slot, digest.encode()))
+    return digest

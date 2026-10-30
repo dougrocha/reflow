@@ -55,7 +55,7 @@ export type Manifest = {
   toc: TocEntry[];
   /** False when `toc` lists only top-level sections (the full list is in toc.json). */
   tocComplete: boolean;
-  /** Digest of the document this output was made from; absent in older manifests. */
+  /** Digest of the published output (see resolve); absent in older manifests. */
   version?: string;
   /** Widths in px of the page images written, ascending; the first is the plain NNNN.webp.
    *  Absent in older manifests, which have the one image only. */
@@ -64,7 +64,7 @@ export type Manifest = {
 
 /**
  * Join a document base ("/docs/resnet/") and a relative path from its output. With `version`
- * (the manifest's document digest) the URL gets "?v=<digest>": pages, figures, chunks and
+ * (the manifest's digest of the output) the URL gets "?v=<digest>": pages, figures, chunks and
  * assets are served as immutable only when versioned, so a reconverted document is fetched
  * again instead of coming from a cache that may hold it for a year.
  */
@@ -186,7 +186,7 @@ export function normalizeManifest(raw: Raw): Manifest {
     inlineChunks: typeof raw.inlineChunks === "number" ? raw.inlineChunks : undefined,
     fillable: raw.fillable === true ? true : undefined,
     tocComplete: raw.tocComplete !== false,
-    // "v" is the format number (2) unless the converter wrote a document digest into it.
+    // "v" is the format number (2) unless the converter wrote a digest of the output into it.
     version: typeof raw.v === "string" ? raw.v : undefined,
     toc: ((raw.toc as Raw[]) ?? []).map((e) => ({
       level: Number(e.level),
