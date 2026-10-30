@@ -1,5 +1,6 @@
 """Link annotations become inline link spans: placement on nodes and rendering."""
 
+from reflow.analyze.confidence import CODES
 from reflow.extract.links import Link, attach_links, offsets_of
 from reflow.model import Node, Role, Span
 from reflow.render.html import inline
@@ -60,6 +61,25 @@ def test_line_broken_paragraphs_render_the_span_on_its_line():
     attach_links([para], {1: [_link(["beta"])]})
     html = str(NodeRenderer({}, {}).render(para))
     assert 'alpha<br><a href="https://example.com" rel="noopener">beta</a>' in html
+
+
+def test_a_link_to_a_page_the_document_lacks_stays_plain_text_and_goes_to_review():
+    para = _para("See Appendix B for the forms")
+    links = {1: [_link(["Appendix", "B"], "#p40", kind="page")]}
+    assert attach_links([para], links, pages=range(1, 31)) == 0
+    assert para.spans == []
+    [fact] = para.facts
+    assert (fact.code, fact.detail, fact.data["box"]) == ("link-unresolved", "#p40",
+                                                          [100, 105, 160, 120])
+    assert CODES[fact.code].severity == "warning"
+    assert str(inline(para)) == "See Appendix B for the forms"
+
+
+def test_a_link_to_a_page_the_document_has_is_kept():
+    para = _para("See Appendix B for the forms")
+    links = {1: [_link(["Appendix", "B"], "#p20", kind="page")]}
+    assert attach_links([para], links, pages=range(1, 31)) == 1
+    assert para.spans == [Span(4, 14, "link", "#p20")]
 
 
 def test_render_wraps_the_span_and_escapes_the_rest():

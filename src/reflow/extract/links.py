@@ -13,7 +13,7 @@ in fuse because only the tree knows the anchors); /GoToR, /Launch, /JavaScript â
 from __future__ import annotations
 
 from bisect import bisect_left, bisect_right
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Container, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -253,9 +253,9 @@ class LinkWitness:
     def pages(self) -> set[int]:
         return set(self._links)
 
-    def attach(self, nodes: list[Node]) -> int:
+    def attach(self, nodes: list[Node], pages: Container[int] | None = None) -> int:
         """Put the links on the tree as Spans; see attach_links."""
-        return attach_links(nodes, self._links)
+        return attach_links(nodes, self._links, pages)
 
     def claims(self, page: int) -> PageClaims | None:
         links = self._links.get(page)
@@ -305,14 +305,17 @@ LINK_HOSTS = (Role.P, Role.LI, Role.CAPTION, Role.TD, Role.TH, Role.NOTE,
               Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6)
 
 
-def attach_links(nodes: list[Node], links: dict[int, list[Link]]) -> int:
+def attach_links(nodes: list[Node], links: dict[int, list[Link]],
+                 pages: Container[int] | None = None) -> int:
     """Annotate the exact text each link rectangle covers with a Span(kind="link"). The host
     is the smallest text node whose box holds the rectangle's centre; a table cell has no box
     of its own, so the cells of the table holding the centre are tried next. The offsets are
     where the covered words sit in the host's text. A link whose words can't be found in the
     host (the text was joined or reworded) is dropped, as is one that overlaps a span already
     there. Each host that gains a span records a "link" Fact. Returns the number of spans
-    added. Page links keep "#p{n}"; the renderer points them at the chunk holding the page."""
+    added. Page links keep "#p{n}"; the renderer points them at the chunk holding the page.
+    A page link to a page not in `pages` (the document's) gets no span, so its words stay
+    plain text, and its host records a "link-unresolved" Fact with the link's box for review."""
     hosts_on: dict[int, list[Node]] = {}
     tables_on: dict[int, list[Node]] = {}
     for top in nodes:
@@ -334,14 +337,20 @@ def attach_links(nodes: list[Node], links: dict[int, list[Link]]) -> int:
                 if _holds(table.bbox, cx, cy):
                     candidates += [c for c in table.walk()
                                    if c.role in (Role.TD, Role.TH) and c.text and not c.bbox]
+            unresolved = (link.kind == "page" and pages is not None
+                          and int(link.target[2:]) not in pages)
             for host in candidates:
                 at = offsets_of(link.words, host.text or "", host.spans)
-                if at is not None:
+                if at is None:
+                    continue
+                if unresolved:
+                    host.fact("link-unresolved", Source.TAGS, link.target, box=list(link.bbox))
+                else:
                     host.spans.append(Span(at[0], at[1], "link", link.target))
                     host.spans.sort(key=lambda s: s.start)
                     host.fact("link", Source.TAGS, link.target)
                     added += 1
-                    break
+                break
     return added
 
 
