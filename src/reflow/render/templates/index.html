@@ -32,7 +32,7 @@
   {% if not toc_complete %}<p class="toc-note">Only top-level sections are listed. All headings are in <a href="toc.json">toc.json</a>.</p>{% endif %}
 </nav>
 {% endif %}
-<main id="content" tabindex="-1">
+<main id="content" class="reflow-transcript" tabindex="-1">
 {% for c in chunks %}
   {% if loop.index0 < inlined|length %}
   <div class="chunk" data-src="{{ c.href }}{% if version %}?v={{ version }}{% endif %}" data-first="{{ c.pages[0] }}" data-last="{{ c.pages[-1] }}" data-loaded="1">{{ inlined[loop.index0] }}</div>
