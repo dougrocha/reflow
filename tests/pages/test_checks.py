@@ -496,6 +496,23 @@ def test_emphasis_check_rejects_text_that_is_not_the_whole_element(want, message
         run_check(Assertion("emphasis", [want]), parse_html(EMPHASIS_HTML), lambda: "")
 
 
+SUP_HTML = ('<p>Visits 42.2 million times each year.<sup>1</sup></p>'
+            '<p>won competitions<sup><a role="doc-noteref" href="#n-1">2</a></sup> here</p>'
+            '<p>Struggle in an emergency.3</p>')
+
+
+def test_superscripts_check_finds_a_sup_after_its_words():
+    run_check(Assertion("superscripts", [{"text": "1", "after": "each year."},
+                                         {"text": "2", "after": "won competitions"}]),
+              parse_html(SUP_HTML), lambda: "")
+
+
+def test_superscripts_check_rejects_a_marker_left_on_the_line():
+    with pytest.raises(CheckFailed, match="no superscript '3' after 'an emergency.'"):
+        run_check(Assertion("superscripts", [{"text": "3", "after": "an emergency."}]),
+                  parse_html(SUP_HTML), lambda: "")
+
+
 # The unruled "Claim Totals:" label of the remittance scan spans grid columns 0 to 2: a recovery
 # may place it by its left edge, by its centre or across all three.
 LABEL_LEFT = "<td>Claim Totals:</td><td></td><td></td>"

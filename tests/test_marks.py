@@ -207,3 +207,37 @@ def test_stale_runs_are_not_trusted():
     marks, _ = marks_for("Fee: pay later", [edited])
 
     assert marks == []                     # the line's own booleans stand: not bold, not italic
+
+
+
+def raised(text, *runs):
+    """A regular 10 pt line of `text` whose (start, end) `runs` the PDF set small and raised."""
+    return Line(1, (72.0, 100, 72.0 + 5 * len(text), 110), text, 10.0, False, False, "F",
+                sup=tuple(runs))
+
+
+def test_a_raised_marker_is_a_sup_mark_without_the_period_before_it():
+    # az-accident-insurance-flyer p1: "each year.¹", the 1 raised and no note found for it.
+    text = "Americans visit the emergency room 42.2 million times each year.1"
+    lines = [raised(text, (len(text) - 1, len(text)))]
+
+    marks, _ = marks_for(text, lines)
+
+    assert words(text, marks) == [("sup", "1")]
+
+
+def test_a_raised_marker_keeps_its_place_when_the_lines_are_joined():
+    first = raised("Two-thirds of Americans would struggle to")
+    second = raised("pay $1,000 in an emergency.2", (27, 28))
+    text = join_lines([first.text, second.text])
+
+    marks, _ = marks_for(text, [first, second])
+
+    assert words(text, marks) == [("sup", "2")]
+    assert text.endswith("emergency.2")
+
+
+def test_a_line_with_no_raised_runs_has_no_sup():
+    text = "Pure H2O and 10 units"
+    marks, _ = marks_for(text, [raised(text)])
+    assert marks == []

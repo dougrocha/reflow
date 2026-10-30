@@ -1,0 +1,11 @@
+{
+  "doc": "az-accident-insurance-flyer",
+  "page": 1,
+  "description": "Employer flyer for accident insurance (#166). Two statistics end in raised note markers, ¹ and ², whose sources sit at the foot of page 2, so no note on this page claims them. Each must stay a superscript, not run into the sentence as \"each year.1\".",
+  "assertions": [
+    {"superscripts": [{"text": "1", "after": "42.2 million times each year."},
+                      {"text": "2", "after": "pay $1,000 in an emergency."}]},
+    {"contains": ["Americans visit the emergency room for injury-related visits 42.2 million times each year.",
+                  "Two-thirds of Americans would struggle to pay $1,000 in an emergency."]}
+  ]
+}

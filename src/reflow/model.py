@@ -138,15 +138,16 @@ class Span:
         return cls(int(start), int(end), str(kind), str(target))
 
 
-# The inline marks (design: the one layer for emphasis, OCR doubt and OCR insertions and
-# deletions). Span stays for links and note references; every other word-level annotation
-# is a Mark, so a bold word inside a link, or a doubtful word inside an insertion, nests.
-MARK_KINDS = ("strong", "em", "ins", "del", "del-unread", "doubt")
+# The inline marks (design: the one layer for emphasis, raised text, OCR doubt and OCR
+# insertions and deletions). Span stays for links and note references; every other word-level
+# annotation is a Mark, so a bold word inside a link, or a doubtful word inside an insertion,
+# nests. "sup" is a run the PDF sets small and raised (extract.Line.sup) that no note claimed.
+MARK_KINDS = ("strong", "em", "ins", "del", "del-unread", "doubt", "sup")
 # Marks that carry a reading of the page and are never dropped silently: losing one adds an
 # "ocr-mark-lost" fact. A lost strong or em is only cosmetic.
 SEMANTIC_MARKS = frozenset({"ins", "del", "del-unread", "doubt"})
 # Nesting order for marks that start at the same place: the outermost kind first.
-MARK_RANK = {"ins": 0, "del": 0, "del-unread": 0, "strong": 1, "em": 2, "doubt": 3}
+MARK_RANK = {"ins": 0, "del": 0, "del-unread": 0, "strong": 1, "em": 2, "doubt": 3, "sup": 4}
 
 
 def mark_order(mark: Mark) -> tuple[int, int, int]:
