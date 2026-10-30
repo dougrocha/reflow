@@ -855,6 +855,35 @@ def _letters(text: str | None) -> str:
     return "".join(c for c in (text or "").casefold() if c.isalnum())
 
 
+def _span_owners(t: TableData) -> dict[tuple[int, int], tuple[int, int]]:
+    """For each merged (None) place of a ruled grid, the cell whose box covers it: the middle
+    of its column (the narrowest box in that column) and of its row (the shortest box in that
+    row) lies in the box. A place no box covers has no owner."""
+    if not t.grid:
+        return {}
+    xs: dict[int, tuple[float, float]] = {}
+    ys: dict[int, tuple[float, float]] = {}
+    for i, boxes in enumerate(t.grid):
+        for j, b in enumerate(boxes):
+            if b is None:
+                continue
+            if j not in xs or b[2] - b[0] < xs[j][0]:
+                xs[j] = (b[2] - b[0], (b[0] + b[2]) / 2)
+            if i not in ys or b[3] - b[1] < ys[i][0]:
+                ys[i] = (b[3] - b[1], (b[1] + b[3]) / 2)
+    owners: dict[tuple[int, int], tuple[int, int]] = {}
+    for i, row in enumerate(t.rows):
+        for j, cell in enumerate(row):
+            if cell is not None or i not in ys or j not in xs:
+                continue
+            x, y = xs[j][1], ys[i][1]
+            owners[(i, j)] = next(
+                ((k, l) for k in range(i, -1, -1) for l in range(j, -1, -1)
+                 if l < len(t.grid[k]) and (b := t.grid[k][l]) is not None
+                 and b[0] <= x <= b[2] and b[1] <= y <= b[3]), None)
+    return {at: owner for at, owner in owners.items() if owner is not None}
+
+
 def table_node(t: TableData, fields: dict[tuple[int, int], list[Node]] | None = None) -> Node:
     """Table → TABLE/TR/TH/TD nodes. The leading rows (t.header_rows) are header rows (TH),
     a guess hence the confidence. A None cell is merged into the cell on its left (colspan).
@@ -862,11 +891,18 @@ def table_node(t: TableData, fields: dict[tuple[int, int], list[Node]] | None = 
     its header rows. `fields` are form controls by (row, column), placed in those cells."""
     columns = max((len(r) for r in t.rows), default=0)
     why = t.why or f"{t.method} table"
+    owners = _span_owners(t)
+    # A cell that reaches down from the header rows into the body is a row label beside its
+    # fields, not a column header: the header rows end above its row (and HTML lets no rowspan
+    # cross from the head into the body).
+    heads = t.header_rows
+    while crossing := [k for (i, _), (k, _) in owners.items() if k < heads <= i]:
+        heads = min(crossing)
     table = Node(Role.TABLE, page=t.page, bbox=t.bbox,
                  confidence=CONF_TABLE if t.method in ("ruled", "calendar") else CONF_ALIGNED_TABLE,
                  source=Source.HEURISTIC,
                  attrs={"method": t.method, "rows": len(t.rows), "columns": columns,
-                        "header_rows": t.header_rows, "why": [why]})
+                        "header_rows": heads, "why": [why]})
     if t.caption:
         table.children.append(Node(Role.CAPTION, page=t.page, bbox=t.caption_bbox, text=t.caption,
                                    confidence=CONF_TABLE,
@@ -875,10 +911,17 @@ def table_node(t: TableData, fields: dict[tuple[int, int], list[Node]] | None = 
         table.fact("calendar-grid-mismatch", Source.HEURISTIC, t.mismatch)
     for code, detail, data in t.facts:
         table.fact(code, Source.HEURISTIC, detail, **data)
+    made: dict[tuple[int, int], Node] = {}
     for i, row in enumerate(t.rows):
-        header = i < t.header_rows
+        header = i < heads
         tr = Node(Role.TR, page=t.page, text=f"row {i}")
         for j, cell in enumerate(row):
+            if cell is None and (owner := owners.get((i, j))) in made and owner[0] < i:
+                # A cell of an earlier row reaches down over this one (a row label beside the
+                # rows of its fields): it spans these rows, and the row has no cell there.
+                above = made[owner]
+                above.attrs["rowspan"] = max(above.attrs.get("rowspan", 1), i - owner[0] + 1)
+                continue
             if cell is None and tr.children:
                 prev = tr.children[-1]
                 prev.attrs["colspan"] = prev.attrs.get("colspan", 1) + 1
@@ -904,6 +947,7 @@ def table_node(t: TableData, fields: dict[tuple[int, int], list[Node]] | None = 
                                                "heading: a bold section bar of the form table"]}))
                 td.set_text("")
             tr.children.append(td)
+            made[(i, j)] = td
         table.children.append(tr)
     # A control whose cell is not a cell of the rows (a merged one) goes in its row's first cell.
     for (i, _), left in (fields or {}).items():
