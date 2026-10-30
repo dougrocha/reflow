@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import json
 import math
+import os
+import warnings
 import re
 import shutil
 from collections import Counter
@@ -61,6 +63,21 @@ ROMAN_NUMERAL = re.compile(r"^x{0,3}(ix|iv|v?i{0,3})$", re.I)
 ROMAN_VALUE = {"i": 1, "v": 5, "x": 10}
 
 
+def attribute(name: str, *parts: object) -> str:
+    """Write one quoted attribute, or omit invalid None values in production.
+
+    Tests enable REFLOW_STRICT_HTML_ATTRIBUTES to expose malformed model states.
+    Parts allow generated prefixes/suffixes without stringifying None first.
+    """
+    if any(part is None for part in parts):
+        message = f"HTML attribute {name!r} cannot be None"
+        if os.environ.get("REFLOW_STRICT_HTML_ATTRIBUTES") == "1":
+            raise ValueError(message)
+        warnings.warn(message, RuntimeWarning, stacklevel=2)
+        return ""
+    return f'{name}="' + "".join(str(escape(part)) for part in parts) + '"'
+
+
 def _is_legal_label(marker: str) -> bool:
     """A parenthesized label as printed: "(a)", "(1)", "(A)", "(ii)"."""
     return marker.startswith("(") and marker.endswith(")")
@@ -79,16 +96,16 @@ def _ordered_attrs(markers: list[str]) -> str:
     is roman from 4, "c." is the letter from 3. A lone "i" is a letter unless "ii" follows it."""
     token = (markers[0] if markers else "").strip("().")
     if token.isdigit():
-        return f' start="{int(token)}"' if token != "1" else ""
+        return f" {attribute('start', int(token))}" if token != "1" else ""
     value = _roman_value(token)
     if value is not None and (len(token) > 1 or (len(markers) > 1 and
                                                   _roman_value(markers[1].strip("().")) == 2)):
         kind = "i" if token.islower() else "I"
-        return f' type="{kind}"' + (f' start="{value}"' if value != 1 else "")
+        return f" {attribute('type', kind)}" + (f" {attribute('start', value)}" if value != 1 else "")
     if len(token) == 1 and token.isalpha():
         kind = "a" if token.islower() else "A"
         start = ord(token.lower()) - 96
-        return f' type="{kind}"' + (f' start="{start}"' if start != 1 else "")
+        return f" {attribute('type', kind)}" + (f" {attribute('start', start)}" if start != 1 else "")
     return ""
 
 
@@ -158,7 +175,7 @@ def linkify(text: str) -> str:
     """Convert URLs, emails, and phone numbers in text to HTML links, escaping the rest."""
     out, at = [], 0
     for start, end, href in auto_links(text):
-        out.append(f'{escape(text[at:start])}<a href="{escape(href)}">{escape(text[start:end])}</a>')
+        out.append(f"{escape(text[at:start])}<a {attribute('href', href)}>{escape(text[start:end])}</a>")
         at = end
     out.append(str(escape(text[at:])))
     return Markup("".join(out))
@@ -190,13 +207,13 @@ def _anchor_tags(span: Span, page: int | None) -> tuple[str, str]:
         note, _, count = span.target.partition("#")
         frag = f"n-{note}"
         href = f"\x00p{page}:{frag}\x00" if page is not None else f"#{frag}"
-        return (f'<a role="doc-noteref" href="{escape(href)}" id="{escape(ref_id(note, count))}">',
+        return (f"""<a role="doc-noteref" {attribute('href', href)} {attribute('id', ref_id(note, count))}>""",
                 "</a>")
     href = _href(span.target)
     if href is None:
         return "", ""
     rel = ' rel="noopener"' if re.match(r"https?://", href, re.I) else ""
-    return f'<a href="{escape(href)}"{rel}>', "</a>"
+    return f"<a {attribute('href', href)}{rel}>", "</a>"
 
 
 _DOUBT = "OCR is unsure of this word"
@@ -211,9 +228,9 @@ def _mark_tags(mark: Mark) -> tuple[str, str]:
     if mark.kind == "doubt":
         if mark.alt:
             alt = escape(mark.alt)
-            return (f'<span class="ocr-doubt" data-alt="{alt}" '
-                    f'title="{_DOUBT}. The document suggests: {alt}">'), "</span>"
-        return f'<span class="ocr-doubt" title="{_DOUBT}">', "</span>"
+            return (f'<span class="ocr-doubt" {attribute("data-alt", alt)} '
+                    f'{attribute("title", _DOUBT, ". The document suggests: ", alt)}>'), "</span>"
+        return f"""<span class="ocr-doubt" {attribute('title', _DOUBT)}>""", "</span>"
     return f"<{mark.kind}>", f"</{mark.kind}>"
 
 
@@ -253,7 +270,7 @@ def _emit(text: str, spans: list[Span], marks: list[Mark], lo: int, hi: int, pag
     if auto:
         for start, end in free:
             for a, b, href in auto_links(text[start:end]):
-                elements.append(_Element(start + a, start + b, _ANCHOR_RANK, f'<a href="{escape(href)}">', "</a>"))
+                elements.append(_Element(start + a, start + b, _ANCHOR_RANK, f"<a {attribute('href', href)}>", "</a>"))
     points: dict[int, int] = {}
     for mark in marks:
         if mark.end > len(text) or text[mark.start:mark.end] != mark.text:
@@ -311,8 +328,9 @@ def status(node: Node) -> str:
             continue
         kind = "day-status" if a.kind == "status" else "day-note"
         boxes = json.dumps([list(b) for b in a.sources], separators=(",", ":"))
-        out.append(f'{SEPARATOR}<span class="{kind}" data-from="{a.origin}" '
-                   f'data-bbox="{escape(boxes)}">{escape(a.text)}</span>')
+        out.append(f'{SEPARATOR}<span {attribute("class", kind)} '
+                   f'{attribute("data-from", a.origin)} '
+                   f'{attribute("data-bbox", boxes)}>{escape(a.text)}</span>')
     return "".join(out)
 
 
@@ -345,12 +363,12 @@ class NodeRenderer:
         self.second_lang = second_lang
         self.doc_lang = doc_lang
         self.page_langs = page_langs or {}  # page number → the language a whole page is in
-        self.version_query = f"?v={escape(version)}" if version else ""
+        self.version_query = f"?v={version}" if version else ""
 
     def _lang_dir(self, text: str, page: int | None = None) -> str:
         """The block's direction and language when they differ from the document's."""
         tag = block_language(text, self.doc_lang, self.ltr_lang, self.page_langs.get(page))
-        lang = f' lang="{escape(tag)}"' if tag else ""
+        lang = f" {attribute('lang', tag)}" if tag else ""
         if not self.rtl_document:
             return (' dir="rtl"' if is_rtl_text(text) else "") + lang
         if is_ltr_text(text):
@@ -368,8 +386,7 @@ class NodeRenderer:
         if (lang and self.second_lang and lang != primary and
                 left.strip().casefold() != right.strip().casefold() and
                 not (right_words & primary_words)):
-            return Markup(f'{escape(left)}{escape(separator)}<span lang="{lang}">'
-                          f'{escape(right)}</span>')
+            return Markup(f"{escape(left)}{escape(separator)}<span {attribute('lang', lang)}>{escape(right)}</span>")
         return escape(text)
 
     def render(self, node: Node) -> str:
@@ -380,14 +397,15 @@ class NodeRenderer:
         label = "Handwritten · AI-drafted, not reviewed" if handwritten else "AI-drafted, not reviewed"
         bbox = escape(json.dumps(node.bbox))
         return (f'<div class="ai-draft" data-provenance="ai-drafted" data-reviewed="false" '
-                f'data-handwritten="{str(handwritten).lower()}" data-bbox="{bbox}">'
+                f'{attribute("data-handwritten", str(handwritten).lower())} '
+                f'{attribute("data-bbox", bbox)}>'
                 f'<small class="ai-badge" role="note">{label}</small>{html}</div>')
 
     def section(self, heading: Node | None, body: str) -> str:
         """A <section> named by its heading. `heading` is None for the part of a section that
         continues from an earlier page: it has no heading here to name it, so it is a plain
         grouping and not a landmark."""
-        label = f' aria-labelledby="{anchor(heading)}"' if heading is not None else ""
+        label = f" {attribute('aria-labelledby', anchor(heading))}" if heading is not None else ""
         return f"<section{label}>{body}</section>"
 
     def _render(self, node: Node) -> str:
@@ -399,10 +417,11 @@ class NodeRenderer:
                 return (f'<p class="title"{self._lang_dir(node.text or "", node.page)} '
                         f'{node_attrs(node)}>{text}</p>')
             n = HEADINGS[role]
-            return (f'<h{n} id="{anchor(node)}"{self._lang_dir(node.text or "", node.page)} '
+            return (f'<h{n} {attribute("id", anchor(node))}'
+                    f'{self._lang_dir(node.text or "", node.page)} '
                     f'{node_attrs(node)}>{text}{status(node)}</h{n}>')
         if role == Role.SECTION:
-            return self.section(node.children[0], self._cell_fields(node.children))
+            return self.section(heading_of(node), self._cell_fields(node.children))
         if role == Role.LIST:
             return self._list(node)
         if role == Role.FIGURE:
@@ -461,11 +480,10 @@ class NodeRenderer:
             label = f"Back to reference {count} to note {marker}" if many \
                 else f"Back to the reference to note {marker}"
             text = marker if count == 1 else f"\u21a9{count}"
-            backs.append(f'<a role="doc-backlink" href="{escape(back)}" '
-                         f'aria-label="{escape(label)}">{escape(text)}</a>')
-        return (f'<aside class="footnote" role="doc-footnote" id="n-{escape(node.id)}"'
-                f'{self._lang_dir(node.text or "", node.page)} {node_attrs(node)}>'
-                f'{" ".join(backs)} {inline(node)}</aside>')
+            backs.append(f"""<a role="doc-backlink" {attribute('href', back)} {attribute('aria-label', label)}>{escape(text)}</a>""")
+        return (f'<aside class="footnote" role="doc-footnote" {attribute("id", "n-", node.id)}'
+                f'{self._lang_dir(node.text or "", node.page)} '
+                f'{node_attrs(node)}>{" ".join(backs)} {inline(node)}</aside>')
 
     def _item(self, node: Node, label: bool = False) -> str:
         # An item may hold a nested list: its sub-entries, or lettered sub-items. In a legal
@@ -479,7 +497,7 @@ class NodeRenderer:
         # A contents entry: the title, then its page number (linked when it is a page here).
         ref = node.attrs.get("page_ref", "")
         target = self.page_of_label.get(ref)
-        number = f'<a href="\x00p{target}\x00">{escape(ref)}</a>' if target else escape(ref)
+        number = f"<a {attribute('href', '\x00p', target, '\x00')}>{escape(ref)}</a>" if target else escape(ref)
         return f'<li {node_attrs(node)}>{escape(node.text or "")} {number}{nested}</li>'
 
     def _list(self, node: Node) -> str:
@@ -510,12 +528,12 @@ class NodeRenderer:
         def row_html(tr: Node) -> str:
             out = []
             for c in tr.children:
-                span = "".join(f' {k}="{int(c.attrs[k])}"' for k in ("colspan", "rowspan")
+                span = "".join(f" {attribute(k, int(c.attrs[k]))}" for k in ("colspan", "rowspan")
                                if c.attrs.get(k))
                 tag = "th" if c.role == Role.TH else "td"
-                scope = f' scope="{c.attrs.get("scope", "col")}"' if tag == "th" else ""
-                cell_id = f' id="{escape(c.attrs["id"])}"' if c.attrs.get("id") else ""
-                headers = (f' headers="{escape(" ".join(c.attrs["headers"]))}"'
+                scope = f" {attribute('scope', c.attrs.get('scope', 'col'))}" if tag == "th" else ""
+                cell_id = f" {attribute('id', c.attrs['id'])}" if c.attrs.get("id") else ""
+                headers = (f" {attribute('headers', ' '.join(c.attrs['headers']))}"
                            if c.attrs.get("headers") else "")
                 fields = self._cell_fields([f for f in c.children
                                             if f.role in (Role.FIELD, Role.GROUP)])
@@ -530,8 +548,9 @@ class NodeRenderer:
         head = f"<thead>{''.join(row_html(r) for r in header)}</thead>" if header else ""
         body = f"<tbody>{''.join(row_html(r) for r in rows[len(header):])}</tbody>"
         # The viewer makes this region keyboard-focusable only while the table overflows.
-        return (f'<div class="table-wrap" role="region" aria-label="{escape(label[:120])}"'
-                f'><table id="{anchor(node)}" {node_attrs(node)}>{cap}{head}{body}</table></div>')
+        return (f'<div class="table-wrap" role="region" {attribute("aria-label", label[:120])}>'
+                f'<table {attribute("id", anchor(node))} '
+                f'{node_attrs(node)}>{cap}{head}{body}</table></div>')
 
     def _field_name(self, node: Node) -> str:
         """The accessible name of a control with no tooltip, printed label or cell header: its
@@ -598,63 +617,58 @@ class NodeRenderer:
         """A form control and its label. Typing is for reading along only: nothing is submitted
         (there is no <form>), and ids are the page and annotation index, unique per document."""
         a = node.attrs
-        kind, fid = a.get("kind"), str(a.get("fid"))
-        attrs = [f'id="{escape(fid)}"', node_attrs(node)]
+        kind, fid = a.get("kind"), a.get("fid")
+        attrs = [attribute("id", fid), node_attrs(node)]
         # Where the control lives in the PDF: the AcroForm field's fully qualified name, and for
         # a checkbox or radio its export value. The viewer's "Download filled PDF" fills the
         # original with these (radios of one group share the field name).
         if a.get("name"):
-            attrs.append(f'data-pdf-field="{escape(str(a["name"]))}"')
+            attrs.append(attribute('data-pdf-field', a['name']))
             if kind in ("checkbox", "radio") and a.get("export"):
-                attrs.append(f'data-pdf-value="{escape(str(a["export"]))}"')
+                attrs.append(attribute('data-pdf-value', a['export']))
         name = a.get("aria") or ("" if node.text else self._field_name(node))
         if self._prefers_caption(node):
             name = ""   # the <label> names it; the English tooltip stays as its title
         if name:
-            attrs.append(f'aria-label="{escape(name)}"')
+            attrs.append(attribute('aria-label', name))
         if a.get("label") == "assist":
             attrs.append('data-label-source="assist"')   # an AI answer, not a rule's
         if a.get("detected"):
             attrs.append('data-field-source="scan"')   # found on a scanned page, not in the PDF
         tip = a.get("tooltip")
         if tip and tip != name:
-            attrs.append(f'title="{escape(tip)}"')
+            attrs.append(attribute('title', tip))
         if a.get("required"):
             attrs.append("required")
         if a.get("readonly"):
             attrs.append("readonly" if kind == "text" else "disabled")
         width = a.get("width")
-        size = f' style="--w:{width:g}pt"' if width and kind in ("text", "combo", "list") else ""
+        size = f" {attribute('style', '--w:', f'{width:g}', 'pt')}" if width and kind in ("text", "combo", "list") else ""
         joined = " ".join(attrs)
         if kind in ("combo", "list"):
             chosen = set(a.get("selected") or [])
             options = "".join(
-                f'<option value="{escape(o.strip())}"{" selected" if i in chosen else ""}>'
-                f'{escape(o.strip())}</option>' for i, o in enumerate(a.get("options") or []))
+                f"<option {attribute('value', o.strip())}{(' selected' if i in chosen else '')}>{escape(o.strip())}</option>" for i, o in enumerate(a.get("options") or []))
             multiple = " multiple" if kind == "list" else ""
             control = f"<select {joined}{multiple}{size}>{options}</select>"
         elif kind in ("checkbox", "radio"):
             name = a.get("group") or fid
             value = escape(a.get("export") or "on")
             checked = " checked" if a.get("checked") else ""
-            control = (f'<input type="{kind}" name="{escape(name)}" value="{value}" '
-                       f"{joined}{checked}>")
+            control = (f"<input {attribute('type', kind)} {attribute('name', name)} {attribute('value', value)} {joined}{checked}>")
         elif a.get("multiline") and not a.get("password"):
             rows = max(2, round(a.get("height", 0) / 12))
-            control = (f'<textarea {joined}{size} rows="{rows}">'
-                       f'{escape(a.get("value", ""))}</textarea>')
+            control = (f"<textarea {joined}{size} {attribute('rows', rows)}>{escape(a.get('value', ''))}</textarea>")
         else:
-            maxlen = f' maxlength="{int(a["maxlen"])}"' if a.get("maxlen") else ""
+            maxlen = f" {attribute('maxlength', int(a['maxlen']))}" if a.get("maxlen") else ""
             if a.get("password"):  # the stored value is never published, so no value attribute
                 control = f'<input type="password" {joined}{maxlen}{size} autocomplete="off">'
             else:
-                control = (f'<input type="text" {joined}{maxlen}{size} autocomplete="off" '
-                           f'value="{escape(a.get("value", ""))}">')
-        label = (f'<label for="{escape(fid)}"{self._lang_dir(node.text or "", node.page)}>{escape(node.text)}'
-                 f"</label>" if node.text else "")
+                control = (f"""<input type="text" {joined}{maxlen}{size} autocomplete="off" {attribute('value', a.get('value', ''))}>""")
+        label = (f"<label {attribute('for', fid)}{self._lang_dir(node.text or '', node.page)}>{escape(node.text)}</label>" if node.text else "")
         check = kind in ("checkbox", "radio")
         css = "field field-check" if check else "field"
-        return f'<div class="{css}">{control + label if check else label + control}</div>'
+        return f"<div {attribute('class', css)}>{(control + label if check else label + control)}</div>"
 
     def _group(self, node: Node) -> str:
         """Related controls under a question: a fieldset whose legend is the question (hidden
@@ -680,15 +694,16 @@ class NodeRenderer:
         img = ""
         if node.id in self.figures:
             name, w, h = self.figures[node.id]
-            described = f' aria-describedby="{anchor(node)}-cap"' if caption else ""
-            img = (f'<img src="figures/{name}{self.version_query}" alt="{escape(alt)}" width="{w}" height="{h}"'
-                   f'{described} loading="lazy" decoding="async">')
-        cap = (f'<figcaption id="{anchor(node)}-cap">{inline(caption)}</figcaption>'
+            described = f" {attribute('aria-describedby', anchor(node), '-cap')}" if caption else ""
+            img = (f'<img {attribute("src", "figures/", name, self.version_query)} '
+                   f'{attribute("alt", alt)} {attribute("width", w)} '
+                   f'{attribute("height", h)}{described} loading="lazy" decoding="async">')
+        cap = (f"<figcaption {attribute('id', anchor(node), '-cap')}>{inline(caption)}</figcaption>"
                if caption else "")
         unread = ""
         if node.attrs.get("unread"):
             # Writing no text transcribes (#84): reflow's note, which Find skips; never OCR's guess.
-            unread = f' class="unread" data-kind="{escape(str(node.attrs.get("kind")))}"'
+            unread = f""" class="unread" {attribute('data-kind', node.attrs.get('kind'))}"""
             img += UNREAD_NOTE
         desc = node.attrs.get("description")
         details = (f"<details><summary>Image description</summary><p>{escape(desc)}</p></details>"
@@ -698,8 +713,7 @@ class NodeRenderer:
         if labels:
             items = "".join(f"<li>{inline(c)}</li>" for c in labels)
             details += f"<details><summary>Text in the figure</summary><ul>{items}</ul></details>"
-        return (f'<figure id="{anchor(node)}"{unread} {node_attrs(node)}>'
-                f'{img}{cap}{details}</figure>')
+        return (f"<figure {attribute('id', anchor(node))}{unread} {node_attrs(node)}>{img}{cap}{details}</figure>")
 
 
 UNREAD_NOTE = '<p class="unread-note" data-generated>Not transcribed: check the original page.</p>'
@@ -715,7 +729,7 @@ def node_attrs(node: Node) -> str:
     """The attributes that trace a block to its node: `data-node`, and `data-source="ocr"` when
     OCR read it, which the React viewer keeps (it reads the page's inner HTML)."""
     source = ' data-source="ocr"' if is_ocr(node) else ""
-    return f'data-node="{escape(node.id)}"{source}'
+    return f"{attribute('data-node', node.id)}{source}"
 
 
 FORM_NOTE = ('<p class="form-note" role="note">This document has fillable fields. They are '
@@ -762,6 +776,7 @@ def split_by_page(children: list[Node], out: dict[int, list[Node | Slice]]) -> N
     page it touches. Artifacts are dropped; nodes on pages outside `out` are dropped."""
     for node in children:
         if node.role == Role.SECTION:
+            heading_of(node)  # Validate even sections whose children have no page.
             inner: dict[int, list[Node | Slice]] = {number: [] for number in out}
             split_by_page(node.children, inner)
             for number, items in inner.items():
@@ -782,7 +797,7 @@ def leaves(items: list[Node | Slice]) -> Iterator[Node]:
 def _items_html(items: list[Node | Slice], r: NodeRenderer) -> str:
     def one(item: Node | Slice) -> str:
         if isinstance(item, Slice):
-            heading = item.items[0] if item.items[0] is item.section.children[0] else None
+            heading = item.items[0] if item.items[0] is heading_of(item.section) else None
             return r.section(heading, _items_html(item.items, r))
         return r.render(item)
 
@@ -792,9 +807,9 @@ def _items_html(items: list[Node | Slice], r: NodeRenderer) -> str:
 def _page_html(number: int, label: str, items: list[Node | Slice], r: NodeRenderer,
                has_image: bool, note: str = "") -> str:
     name = page_text(number, label)
-    view = (f' <a href="pages/{page_filename(number)}{r.version_query}">View original page {escape(name)}</a>'
+    view = (f" <a {attribute('href', 'pages/', page_filename(number), r.version_query)}>View original page {escape(name)}</a>"
             if has_image else "")
-    return (f'<div class="pg" id="p{number}" data-page="{number}">'
+    return (f'<div class="pg" {attribute("id", "p", number)} {attribute("data-page", number)}>'
             f'<p class="pg-label"><span>Page {escape(name)}</span>{view}</p>{note}'
             f'{_items_html(items, r)}</div>')
 
@@ -817,7 +832,7 @@ def opens_top_section(items: list[Node | Slice]) -> bool:
     SECTION that begins here, with the heading as its first node."""
     first = items[0] if items else None
     return (isinstance(first, Slice) and first.section.attrs.get("level") == 2
-            and first.items[0] is first.section.children[0])
+            and first.items[0] is heading_of(first.section))
 
 
 def make_chunks(doc: Document, r: NodeRenderer, has_images: bool) -> list[Chunk]:

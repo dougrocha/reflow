@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Literal
 
 from reflow.analyze.constants import HEADING_ROLES
+from reflow.analyze.sections import heading_of
 from reflow.model import BBox, Document, Node, Role
 from reflow.render.annotations import annotated_text
 
@@ -75,7 +76,7 @@ def _walk(nodes: list[Node], headings: list[str], lead: str) -> Iterator[Passage
         if role == Role.SECTION:
             # The first child is the section's heading: a passage under the headings above it,
             # then it joins the trail of everything the section holds.
-            heading, rest = (node.children[0], node.children[1:]) if node.children else (None, [])
+            heading, rest = heading_of(node), node.children[1:]
             title = " ".join((heading.text or "").split()) if heading is not None else ""
             if heading is not None and heading.role in HEADING_ROLES:
                 yield from _text_passage(heading, "h", trail, "")

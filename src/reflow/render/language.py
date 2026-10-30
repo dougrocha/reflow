@@ -89,7 +89,8 @@ MIN_SCRIPT_LETTERS = 40
 # pairs in the same order. Whichever set a text uses more names its script.
 _TRADITIONAL = "這們為說開關體學會與電時國後務險費醫藥計資類項點從對應該買單據員際網號處義療內長當發實經師認證無請聯條擔擇選價額"
 _SIMPLIFIED = "这们为说开关体学会与电时国后务险费医药计资类项点从对应该买单据员际网号处义疗内长当发实经师认证无请联条担择选价额"
-assert len(_TRADITIONAL) == len(_SIMPLIFIED)
+if not (len(_TRADITIONAL) == len(_SIMPLIFIED)):
+    raise RuntimeError('language: expected len(_TRADITIONAL) == len(_SIMPLIFIED)')
 _HAN_VARIANT = {**{c: "zh-Hant" for c in _TRADITIONAL}, **{c: "zh-Hans" for c in _SIMPLIFIED}}
 # Characters in both sets of pairs (会, 后...) say nothing about the script.
 for _c in set(_TRADITIONAL) & set(_SIMPLIFIED):

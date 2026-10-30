@@ -214,3 +214,8 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         # The queue-size cap still runs, over the documents quick mode converts whole.
         if "test_calibration" in item.nodeid and "test_queue_stays_usable" not in item.nodeid:
             item.add_marker(skip)
+
+
+@pytest.fixture(autouse=True)
+def strict_html_attributes(monkeypatch):
+    monkeypatch.setenv("REFLOW_STRICT_HTML_ATTRIBUTES", "1")

@@ -111,7 +111,8 @@ LEADER_TOKEN = re.compile(r"[.…·•_\-–]+")
 BOX_GLYPHS = re.compile(r"[\[\]|()Oo0D£¢©®]{1,2}")
 ROUND_NOISE = "OoDQ0"  # what OCR makes of a ring
 MARKER = "□"       # matches forms.OPTION_MARKER, so the planner splits the row's labels
-assert OPTION_MARKER.fullmatch(MARKER)
+if not (OPTION_MARKER.fullmatch(MARKER)):
+    raise RuntimeError('scan_rules: expected OPTION_MARKER.fullmatch(MARKER)')
 
 
 class Shape(StrEnum):
@@ -146,7 +147,8 @@ DOUBT_TEXT: dict[Doubt, str] = {
     Doubt.BULLET: "it is as small and as close to the words beside it as a list bullet",
     Doubt.FEW_FIELDS: "the page has few other places to fill in",
 }
-assert set(DOUBT_TEXT) == set(Doubt), "every Doubt needs its DOUBT_TEXT"
+if not (set(DOUBT_TEXT) == set(Doubt)):
+    raise RuntimeError('every Doubt needs its DOUBT_TEXT')
 
 
 @dataclass(frozen=True)
