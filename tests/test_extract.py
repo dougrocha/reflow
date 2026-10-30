@@ -805,3 +805,33 @@ def test_a_joined_line_is_no_longer_measured_and_a_cut_one_keeps_its_stroke():
     assert a.joined(b).stroke is None
     assert a.cut(0, 10).stroke == 2.1
     assert a.retext("Conditions Affecting!").stroke == 2.1
+
+
+def _actual_text_heading(tmp_path, gap: bytes) -> str:
+    """The text of a heading set as the ADA dental claim form sets it: small capitals whose
+    /ActualText is the lowercase word, the span's last capital drawn after a jump back to the
+    line's start, then the rest of the word `gap` text-space units after it."""
+    pdf = pikepdf.new()
+    font = pdf.make_indirect(Dictionary(Type=Name.Font, Subtype=Name.Type1,
+                                        BaseFont=Name.Helvetica))
+    page = pdf.add_blank_page(page_size=(612, 792))
+    page.Resources = Dictionary(Font=Dictionary(F1=font))
+    page.Contents = pdf.make_stream(
+        b"BT /F1 1 Tf 7 0 0 7 72 700 Tm (A) Tj ET\n"
+        b"BT /Span << /ActualText (treat) >> BDC /F1 1 Tf 7 0 0 7 76.67 700 Tm (TREA) Tj "
+        b"7 0 0 7 20 700 Tm 10.763 0 Td (T) Tj EMC ET\n"
+        b"BT /F1 1 Tf 7 0 0 7 " + gap + b" 700 Tm (MENT) Tj ET")
+    path = tmp_path / "actual.pdf"
+    pdf.save(path)
+    [content] = extract_pages(path)
+    return " ".join(line.text for line in content.lines)
+
+
+def test_a_glyph_given_to_actual_text_leaves_no_space_inside_its_word(tmp_path):
+    # The last T of "TREAT" is drawn at x 95.34 and has no character of its own: pdfium spreads
+    # "treat" over "TREA" and generates a space before "MENT", placed back at x 76.67.
+    assert _actual_text_heading(tmp_path, b"99.62") == "AtreatMENT"
+
+
+def test_a_word_gap_after_an_actual_text_span_stays(tmp_path):
+    assert _actual_text_heading(tmp_path, b"102.5") == "Atreat MENT"
