@@ -59,10 +59,6 @@ button {
 .toc > ol { padding-inline-start: 0; }
 .toc li { margin-block: .2rem; margin-inline: 0; }
 .toc-note { color: var(--muted); font-size: .95rem; }
-/* A legal list shows each printed label ("(a)", "(ii)") as text; nested runs indent under it. */
-ol.legal { list-style: none; padding-inline-start: 0; }
-li > ol.legal { padding-inline-start: 1.6rem; }
-ol.legal .marker { display: inline-block; min-width: 2.2em; }
 .pager ul { display: flex; flex-wrap: wrap; gap: 1rem; list-style: none; padding: 0; }
 
 main { padding-bottom: 4rem; }
@@ -73,55 +69,11 @@ h3 { font-size: 1.3rem; }
 h4 { font-size: 1.15rem; }
 h5, h6 { font-size: 1rem; }
 p, ul, ol { margin-block: 0 .9em; margin-inline: 0; }
-.i { font-style: italic; }
-.caption, figcaption { color: var(--muted); font-size: .95rem; }
-.continued { color: var(--muted); font-size: .95rem; font-style: italic; }
-.ocr-doubt { text-decoration: underline dotted 2px; text-underline-offset: .25em; cursor: help; }
-/* A tracked change on a scanned bill; a struck word OCR could not read holds no text. */
-ins { text-decoration: underline; }
-del { text-decoration: line-through; }
-.unread-word > span::before { content: "\22EF"; }
-.status { font-weight: 400; font-size: .9em; }
-/* A calendar day's key label or list note, copied from elsewhere on the page (render.annotations). */
-.day-status, .day-note { font-size: .9em; color: var(--muted); }
-.footnote { font-size: .9rem; color: var(--muted); margin: .25rem 0; }
-.footnote a[role="doc-backlink"] { margin-inline-end: .35em; }
-figure { margin-block: 1.5rem; margin-inline: 0; }
-.table-wrap { overflow-x: auto; margin-block: 1.5rem; margin-inline: 0; }
-table { border-collapse: collapse; font-size: .95rem; }
-caption { text-align: start; color: var(--muted); padding-bottom: .4rem; }
-th, td { border: 1px solid var(--rule); padding: .3rem .6rem; text-align: start; vertical-align: top; }
-th { font-weight: 600; }
-figure img { max-width: 100%; height: auto; background: #fff; }
-/* Writing no text transcribes (#84): a crop in a dashed frame, with reflow's note under it. */
-figure.unread { border: 1px dashed var(--muted); padding: .5rem; }
-.unread-note { color: var(--muted); font-size: .95rem; margin-block: .25rem 0; }
-
-/* Form fields (fillable PDF forms): real controls, for reading and typing along. Nothing is
-   submitted. The width follows the printed box (--w, in points), never wider than its cell. */
-.form-note { border: 1px solid var(--rule); border-inline-start: 4px solid var(--focus); padding: .5rem .75rem; font-size: .95rem; }
-/* That OCR read the page (render.html.ocr_note): muted, like the form note, and printed. */
-.ocr-note { color: var(--muted); font-size: .95rem; border-inline-start: 4px solid var(--rule); padding-inline-start: .75rem; }
-.field { margin-block: .25rem .6rem; margin-inline: 0; }
-.field label { display: block; font-size: .9rem; color: var(--muted); margin-block-end: .15rem; }
-.field-check { display: flex; align-items: baseline; gap: .5rem; }
-.field-check label { display: inline; font-size: 1rem; color: var(--fg); margin: 0; overflow-wrap: anywhere; }
-.field input[type="text"], .field select, .field textarea {
-  box-sizing: border-box; width: min(100%, max(var(--w, 12rem), 6rem)); max-width: 100%;
-  min-height: 2rem; padding: .25rem .4rem; font: inherit; color: var(--fg);
-  background: var(--bg); border: 1px solid var(--muted); border-radius: 3px;
-}
-.field textarea { min-height: 4rem; resize: vertical; }
-.field input[type="checkbox"], .field input[type="radio"] { width: 1.1rem; height: 1.1rem; flex: none; accent-color: var(--link); }
-.field input:read-only { background: transparent; }
-fieldset.fields { border: 1px solid var(--rule); border-radius: 3px; margin-block: .5rem .9rem; margin-inline: 0; padding: .4rem .75rem .2rem; }
-fieldset.fields > legend { padding: 0 .35rem; font-weight: 600; }
-td:has(.field), td:has(fieldset.fields) { min-width: 7rem; }
-.field-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .25rem .5rem; }
-.field-row > .field { min-width: 0; max-width: 100%; flex: 0 1 auto; }
-.field-row .field label { overflow-wrap: break-word; }
-.field-row .field input[type="text"] { width: max(var(--w, 5rem), 2.5rem); min-width: 2.5rem; }
-td .field, td fieldset.fields { margin-block: .15rem; }
+/* The transcript's own rules are in transcript.css, which comes first in assets/viewer.css. These
+   are the ones only the standalone HTML has. */
+.reflow-transcript .status { font-weight: 400; font-size: .9em; }
+.reflow-transcript .field :is(input[type="checkbox"], input[type="radio"]) { accent-color: var(--link); }
+.reflow-transcript .field input:read-only { background: transparent; }
 
 /* One wrapper per original page. Off-screen pages skip rendering but stay in the DOM
    and the accessibility tree. */
@@ -145,6 +97,6 @@ td .field, td fieldset.fields { margin-block: .15rem; }
   .print-notice, .print-placeholder { display: block; }
   .print-notice { border: 1px solid; padding: .5rem; margin-block: 0 1rem; margin-inline: 0; font-weight: bold; }
   .print-placeholder { font-style: italic; margin-block: 1rem; margin-inline: 0; }
-  .ocr-note { color: inherit; border-inline-start: 2px solid; }
-  .ocr-doubt { text-decoration: underline dotted 1px; }
+  .reflow-transcript { --rt-doubt-thickness: 1px; }
+  .reflow-transcript .ocr-note { color: inherit; border-inline-start: 2px solid; }
 }

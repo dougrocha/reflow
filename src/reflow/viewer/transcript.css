@@ -1,0 +1,116 @@
+/* The transcript's markup (render.html), styled once for every place that shows it: the
+   standalone HTML (render.html concatenates this file before viewer.css into assets/viewer.css)
+   and the web viewer and inspector (web/src/reflow/react/transcript.css imports it). Rules are
+   scoped to .reflow-transcript, the class of the element that holds the pages.
+
+   Each place keeps its own look through the tokens below. The defaults are the standalone HTML's;
+   the web sets its own values in transcript.css. */
+.reflow-transcript {
+  --rt-fg: var(--fg);
+  --rt-bg: var(--bg);
+  --rt-muted: var(--muted);
+  --rt-rule: var(--rule);
+  --rt-bar: var(--focus);            /* the bar at the start of a form note */
+  --rt-small: .95rem;                /* captions, tables, notes about the page */
+  --rt-continued: .95rem;
+  --rt-gap: 1.5rem;                  /* above and below a figure or a table */
+  --rt-radius: 0;                    /* figures */
+  --rt-note-radius: 0;               /* the form note */
+  --rt-caption-pad: .4rem;
+  --rt-cell-pad: .3rem .6rem;
+  --rt-doubt-offset: .25em;
+  --rt-doubt-thickness: 2px;
+  --rt-field-margin: .25rem .6rem;
+  --rt-cell-field-margin: .15rem;
+  --rt-label-size: .9rem;
+  --rt-label-gap: .15rem;
+  --rt-input-pad: .25rem .4rem;
+  --rt-fieldset-margin: .5rem .9rem;
+  --rt-fieldset-pad: .4rem .75rem .2rem;
+  --rt-legend-pad: 0 .35rem;
+  --rt-legal-indent: 1.6rem;
+}
+
+.reflow-transcript a { color: var(--link); }
+.reflow-transcript .i { font-style: italic; }
+.reflow-transcript .caption, .reflow-transcript figcaption { color: var(--rt-muted); font-size: var(--rt-small); }
+.reflow-transcript .continued { color: var(--rt-muted); font-size: var(--rt-continued); font-style: italic; }
+.reflow-transcript :is(h2, h3, h4, h5, h6) { scroll-margin-top: 1rem; }
+
+/* A footnote: a note with its marker and backlinks (render.html._footnote). */
+.reflow-transcript .footnote { font-size: .9rem; color: var(--rt-muted); margin: .25rem 0; }
+.reflow-transcript .footnote a[role="doc-backlink"] { margin-inline-end: .35em; }
+
+/* A calendar day's key label or list note, copied from elsewhere on the page (render.annotations). */
+.reflow-transcript :is(.day-status, .day-note) { font-size: .9em; color: var(--rt-muted); }
+
+/* A word OCR may have misread: a dotted underline, so it is not colour alone. */
+.reflow-transcript .ocr-doubt {
+  text-decoration: underline dotted var(--rt-doubt-thickness);
+  text-underline-offset: var(--rt-doubt-offset); cursor: help;
+}
+/* A tracked change on a scanned bill: inserted words underlined, deleted ones struck, and a
+   struck word OCR could not read a struck ellipsis that holds no text (render.html._UNREAD). */
+.reflow-transcript ins { text-decoration: underline; }
+.reflow-transcript del { text-decoration: line-through; }
+.reflow-transcript .unread-word > span::before { content: "\22EF"; }
+
+.reflow-transcript figure { margin-block: var(--rt-gap); margin-inline: 0; }
+.reflow-transcript figure img { max-width: 100%; height: auto; background: #fff; border-radius: var(--rt-radius); }
+/* Writing no text transcribes (#84): a crop in a dashed frame, with reflow's note under it. */
+.reflow-transcript figure.unread { border: 1px dashed var(--rt-muted); border-radius: var(--rt-radius); padding: .5rem; }
+.reflow-transcript .unread-note { color: var(--rt-muted); font-size: var(--rt-small); margin-block: .25rem 0; }
+
+.reflow-transcript .table-wrap { overflow-x: auto; margin-block: var(--rt-gap); margin-inline: 0; }
+.reflow-transcript table { border-collapse: collapse; font-size: var(--rt-small); }
+.reflow-transcript caption { text-align: start; color: var(--rt-muted); padding-bottom: var(--rt-caption-pad); }
+.reflow-transcript :is(th, td) {
+  border: 1px solid var(--rt-rule); padding: var(--rt-cell-pad); text-align: start; vertical-align: top;
+}
+.reflow-transcript th { font-weight: 600; }
+
+/* A legal list shows each printed label ("(a)", "(ii)") as text; nested runs indent under it. */
+.reflow-transcript ol.legal { list-style: none; padding-inline-start: 0; }
+.reflow-transcript li > ol.legal { padding-inline-start: var(--rt-legal-indent); }
+.reflow-transcript ol.legal > li { padding-inline-start: 0; }
+.reflow-transcript ol.legal .marker { display: inline-block; min-width: 2.2em; }
+
+.reflow-transcript .form-note {
+  border: 1px solid var(--rt-rule); border-inline-start: 4px solid var(--rt-bar);
+  border-radius: var(--rt-note-radius); padding: .5rem .75rem; font-size: var(--rt-small);
+}
+/* That OCR read the page (render.html.ocr_note). */
+.reflow-transcript .ocr-note {
+  color: var(--rt-muted); font-size: var(--rt-small);
+  border-inline-start: 4px solid var(--rt-rule); padding-inline-start: .75rem;
+}
+
+/* Form fields (fillable PDF forms): real controls, for reading and typing along. Nothing is
+   submitted. The width follows the printed box (--w, in points), never wider than its cell. */
+.reflow-transcript .field { margin-block: var(--rt-field-margin); margin-inline: 0; }
+.reflow-transcript .field label {
+  display: block; font-size: var(--rt-label-size); color: var(--rt-muted); margin-block-end: var(--rt-label-gap);
+}
+.reflow-transcript .field-check { display: flex; align-items: baseline; gap: .5rem; }
+.reflow-transcript .field-check label {
+  display: inline; font-size: 1rem; color: var(--rt-fg); margin: 0; overflow-wrap: anywhere;
+}
+.reflow-transcript .field input[type="text"], .reflow-transcript .field select,
+.reflow-transcript .field textarea {
+  box-sizing: border-box; width: min(100%, max(var(--w, 12rem), 6rem)); max-width: 100%;
+  min-height: 2rem; padding: var(--rt-input-pad); font: inherit; color: var(--rt-fg);
+  background: var(--rt-bg); border: 1px solid var(--rt-muted); border-radius: 3px;
+}
+.reflow-transcript .field textarea { min-height: 4rem; resize: vertical; }
+.reflow-transcript .field :is(input[type="checkbox"], input[type="radio"]) { width: 1.1rem; height: 1.1rem; flex: none; }
+.reflow-transcript fieldset.fields {
+  border: 1px solid var(--rt-rule); border-radius: 3px;
+  margin-block: var(--rt-fieldset-margin); margin-inline: 0; padding: var(--rt-fieldset-pad);
+}
+.reflow-transcript fieldset.fields > legend { padding: var(--rt-legend-pad); font-weight: 600; }
+.reflow-transcript td:is(:has(.field), :has(fieldset.fields)) { min-width: 7rem; }
+.reflow-transcript .field-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .25rem .5rem; }
+.reflow-transcript .field-row > .field { min-width: 0; max-width: 100%; flex: 0 1 auto; }
+.reflow-transcript .field-row .field label { overflow-wrap: break-word; }
+.reflow-transcript .field-row .field input[type="text"] { width: max(var(--w, 5rem), 2.5rem); min-width: 2.5rem; }
+.reflow-transcript td :is(.field, fieldset.fields) { margin-block: var(--rt-cell-field-margin); }

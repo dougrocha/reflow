@@ -33,7 +33,7 @@ export async function buildTranscriptFile(
   const css = await fetch(resolve(base, "assets/viewer.css", manifest.version)).then((r) => (r.ok ? r.text() : "")).catch(() => "");
   const title = escapeHtml(manifest.title);
   const body = sections.join("\n").replace(/(src|href)="\/(?!\/)/g, `$1="${location.origin}/`);
-  return `<!doctype html>\n<html lang="${escapeHtml(manifest.lang)}" dir="${escapeHtml(manifest.dir)}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${title}</title>\n<style>${css}</style>\n</head>\n<body>\n<main id="content">\n<h1>${title}</h1>\n${body}\n</main>\n</body>\n</html>\n`;
+  return `<!doctype html>\n<html lang="${escapeHtml(manifest.lang)}" dir="${escapeHtml(manifest.dir)}">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${title}</title>\n<style>${css}</style>\n</head>\n<body>\n<main id="content" class="reflow-transcript">\n<h1>${title}</h1>\n${body}\n</main>\n</body>\n</html>\n`;
 }
 
 /** Offer the file as a download named after the document. */
