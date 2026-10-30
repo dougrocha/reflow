@@ -28,7 +28,7 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
-from reflow.model import Document, Node, Role, Source
+from reflow.model import Document, Node, PageInfo, Role, Source
 
 if TYPE_CHECKING:
     from reflow.analyze.assist import Transcription
@@ -483,6 +483,8 @@ BAND_PT = 12.0          # a figure this thin and BAND_RATIO times as long is a b
 BAND_RATIO = 15.0
 BLANK_STDDEV = 3.0      # grey levels: a crop this even is a blank band
 REPEAT_PAGES = 3        # the same crop on this many pages is a logo or a letterhead
+EDGE_PT = 2.0           # a figure this close to the page's edge is printed to it
+BLEED_RATIO = 4.0       # a band across the page this many times as wide as tall is decoration
 
 
 def crop_print(image: bytes) -> tuple[str, float]:
@@ -501,11 +503,13 @@ def crop_print(image: bytes) -> tuple[str, float]:
 
 def mark_roles(doc: Document, images: dict[str, Path]) -> dict[str, int]:
     """Set `figure_role` on the figures that need no description, before any is sent to a
-    model: a ruling or a blank band is decorative, a crop repeated on REPEAT_PAGES pages is a
+    model: a ruling, a blank band or a band of colour printed across the top or bottom edge of
+    the page (with no words in it) is decorative, a crop repeated on REPEAT_PAGES pages is a
     logo, a tiny one an icon. One that has no alt of its own is also marked decorative with an
     empty alt, and carries a `decorative-guessed` fact with its reason, so it is listed for a
     person to check instead of as missing alt text. Returns the count per reason."""
     sizes = {p.number: p.width * p.height for p in doc.pages}
+    pages = {p.number: p for p in doc.pages}
     figures = [n for n in doc.root.walk()
                if n.role == Role.FIGURE and n.bbox and not n.attrs.get("unread")]
     prints: dict[str, tuple[str, float]] = {}
@@ -529,6 +533,8 @@ def mark_roles(doc: Document, images: dict[str, Path]) -> dict[str, int]:
             reason, role = "ruling", "decorative"
         elif crop and crop[1] < BLANK_STDDEV:
             reason, role = "blank", "decorative"
+        elif bleeds(n, pages.get(n.page or 0)):
+            reason, role = "bleed", "decorative"
         elif crop and len(pages_of[crop[0]]) >= REPEAT_PAGES:
             reason, role = "repeated", "logo"
         elif (w < TINY_PT and h < TINY_PT) or w * h < TINY_SHARE * sizes.get(n.page or 0, 0):
@@ -546,6 +552,18 @@ def mark_roles(doc: Document, images: dict[str, Path]) -> dict[str, int]:
     return counts
 
 
+def bleeds(n: Node, page: PageInfo | None) -> bool:
+    """Whether a figure is a band printed across the whole width of the page at its top or
+    bottom edge, wide and short, with no words in it (no caption, no labels): the coloured
+    banner of a flyer, not a picture of anything."""
+    if page is None or not n.bbox or n.children:
+        return False
+    x0, top, x1, bottom = n.bbox
+    across = x0 <= EDGE_PT and x1 >= page.width - EDGE_PT
+    at_edge = top <= EDGE_PT or bottom >= page.height - EDGE_PT
+    return across and at_edge and x1 - x0 >= BLEED_RATIO * (bottom - top)
+
+
 def store_roles(doc: Document) -> None:
     """Write every figure's role (render.alt.figure_role) into the model, after drafting: a
     model's decorative or logo answer is a role too."""
@@ -559,6 +577,7 @@ def store_roles(doc: Document) -> None:
 DECORATIVE_REASONS = {
     "ruling": "a thin line or band",
     "blank": "an even, empty area",
+    "bleed": "a band printed across the edge of the page, with no words in it",
     "repeated": f"the same picture on {REPEAT_PAGES} or more pages, such as a logo or letterhead",
     "tiny": "too small to need a description",
 }
