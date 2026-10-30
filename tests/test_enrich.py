@@ -462,3 +462,30 @@ def test_a_models_transcription_is_never_the_context_a_draft_is_checked_against(
     assert enrich.ground(AltResult("chart", False, "A total of 9999.", "", False), c).uncertain
     from reflow.render.alt import figure_headings
     assert figure_headings(doc) == {}
+
+
+def test_a_band_printed_across_the_page_edge_with_no_words_is_decorative(tmp_path):
+    # az-accident-insurance-flyer p1: a blue banner across the top of the page (#169).
+    def fig(bbox, *children):
+        return Node(Role.FIGURE, page=1, bbox=bbox, attrs={"needs": "alt"}, children=list(children))
+    banner = fig((0, 0, 612, 94))
+    footer = fig((0, 720, 612, 792))
+    titled = fig((0, 0, 612, 77), Node(Role.P, text="Employee benefits", page=1,
+                                        bbox=(20, 20, 300, 40), attrs={"figure_label": True}))
+    inset = fig((36, 0, 576, 94))            # inside the margins: not across the page
+    tall = fig((0, 0, 612, 300))             # a photo printed to the edge
+    figs = [banner, footer, titled, inset, tall]
+    doc = Document(root=Node(Role.DOC, children=figs), pages=[PageInfo(1, 612, 792)])
+    doc.ensure_unique_ids()
+    from PIL import Image
+    images = {}
+    for i, f in enumerate(figs):
+        path = tmp_path / f"f{i}.webp"
+        Image.effect_noise((300, 60), 80).rotate(i * 7).save(path, "WEBP")
+        images[f.id] = path
+    assert enrich.mark_roles(doc, images) == {"bleed": 2}
+    assert [f.attrs.get("figure_role") for f in figs] == ["decorative", "decorative", None, None, None]
+    for f in (banner, footer):
+        assert f.attrs["decorative"] is True and f.attrs["alt"] == ""
+        (fact,) = [x for x in f.facts if x.code == "decorative-guessed"]
+        assert fact.data["reason"] == "bleed"

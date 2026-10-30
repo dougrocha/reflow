@@ -155,10 +155,80 @@ def test_a_figure_with_no_image_file_keeps_its_alt_as_a_labelled_placeholder(tmp
             '<span>Map of the service area</span></p>') in figure
 
 
-def test_a_fallback_alt_shown_as_text_is_reflows_and_find_skips_it(tmp_path):
+def test_a_figure_with_no_description_and_no_image_says_only_that_the_image_is_missing(tmp_path):
+    # The fallback alt is for a screen reader; the reading flow shows no generic page note (#169).
     fig = Node(Role.FIGURE, page=1, bbox=(0, 0, 10, 10), confidence=0.2, attrs={"needs": "alt"})
     _, index = write(tmp_path, doc_with([fig], pages=1))
-    assert ('<span data-generated>Picture on page 1; no description yet</span>') in index
+    assert ('<p class="figure-alt" role="img" aria-label="Picture on page 1; no description yet">'
+            '<span class="figure-alt-label" data-generated>Image not available</span></p>') in index
+    assert ">Picture on page" not in index
+
+
+def figure_html(tmp_path, fig, pages=1):
+    doc = doc_with([fig], pages=pages)
+    _, index = write(tmp_path, doc, figures={fig.id: ("f.webp", 200, 100)})
+    return re.search(r"<figure.*?</figure>", index, re.S).group(0)
+
+
+def test_a_content_picture_is_shown_at_its_printed_width(tmp_path):
+    fig = Node(Role.FIGURE, page=1, bbox=(72, 100, 340.5, 300), confidence=0.9,
+               attrs={"alt": "Map of the service area", "figure_role": "content"})
+    figure = figure_html(tmp_path, fig)
+    assert 'data-figure="content"' in figure and "hidden" not in figure
+    assert 'style="--w:268.5pt"' in figure
+    assert 'data-node="1:' in figure    # still traces to its box
+
+
+def test_decorative_art_is_out_of_the_reading_flow_but_keeps_its_node(tmp_path):
+    fig = Node(Role.FIGURE, page=1, bbox=(0, 0, 612, 94), confidence=0.9,
+               attrs={"alt": "", "decorative": True, "figure_role": "decorative"})
+    figure = figure_html(tmp_path, fig)
+    assert re.match(r'<figure id="[^"]+" data-figure="decorative" hidden data-node="1:', figure)
+    assert 'alt=""' in figure and "--w" not in figure
+
+
+def test_decorative_art_with_a_caption_still_shows_the_caption(tmp_path):
+    fig = Node(Role.FIGURE, page=1, bbox=(0, 0, 612, 94), confidence=0.9,
+               attrs={"alt": "", "decorative": True, "figure_role": "decorative"},
+               children=[Node(Role.CAPTION, text="Our offices", page=1, bbox=(0, 95, 100, 105))])
+    figure = figure_html(tmp_path, fig)
+    assert " hidden" not in figure and "<figcaption>Our offices</figcaption>" in figure
+
+
+def test_a_model_s_decorative_answer_hides_its_badge_with_the_figure(tmp_path):
+    fig = Node(Role.FIGURE, page=1, bbox=(0, 0, 612, 94), confidence=0.9,
+               attrs={"alt": "", "decorative": True, "figure_role": "decorative",
+                      "provenance": "ai-drafted"})
+    _, index = write(tmp_path, doc_with([fig], pages=1), figures={fig.id: ("f.webp", 20, 20)})
+    assert '<div class="ai-draft" hidden data-provenance="ai-drafted"' in index
+
+
+@pytest.mark.parametrize("role", ["logo", "icon"])
+def test_a_logo_or_icon_is_a_chip_with_its_description(tmp_path, role):
+    fig = Node(Role.FIGURE, page=1, bbox=(500, 10, 560, 40), confidence=0.9,
+               attrs={"alt": "Circular icon with the letters ER", "figure_role": role})
+    figure = figure_html(tmp_path, fig)
+    assert f'data-figure="{role}"' in figure and "--w" not in figure
+    assert ('<span class="figure-chip-label" aria-hidden="true" data-generated>'
+            'Circular icon with the letters ER</span>') in figure
+
+
+@pytest.mark.parametrize("provenance", ["reviewer", "ai-drafted"])
+def test_a_captioned_chip_shows_its_caption_not_the_kind(tmp_path, provenance):
+    fig = Node(Role.FIGURE, page=1, bbox=(500, 10, 560, 40), confidence=0.9,
+               attrs={"alt": "", "kind": "logo", "figure_role": "logo", "provenance": provenance},
+               children=[Node(Role.CAPTION, text="Acme Water", page=1, bbox=(500, 41, 560, 50))])
+    figure = figure_html(tmp_path, fig)
+    assert 'alt="Logo"' in figure and "figure-chip-label" not in figure
+    assert "<figcaption>Acme Water</figcaption>" in figure
+
+
+def test_a_chip_with_no_description_shows_no_generic_label(tmp_path):
+    fig = Node(Role.FIGURE, page=1, bbox=(500, 10, 560, 40), confidence=0.9,
+               attrs={"needs": "alt", "figure_role": "icon"})
+    figure = figure_html(tmp_path, fig)
+    assert 'alt="Picture on page 1; no description yet"' in figure
+    assert "figure-chip-label" not in figure
 
 
 def test_a_decorative_figure_with_no_image_file_stays_silent(tmp_path):

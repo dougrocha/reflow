@@ -91,11 +91,13 @@ async function launch(): Promise<Browser> {
   return chromium.launch({ executablePath });
 }
 
-/** Wait until the page's fonts and the images in view have loaded, so a shot is not half drawn. */
+/** Wait until the page's fonts and the images in view have loaded, so a shot is not half drawn.
+ *  An image that is not drawn (in a `hidden` figure, #169) never loads lazily, so it is skipped. */
 async function settle(page: Page) {
   await page.evaluate(async () => {
     await document.fonts.ready;
-    const inView = [...document.images].filter((img) => img.getBoundingClientRect().top < innerHeight);
+    const inView = [...document.images].filter((img) =>
+      img.getClientRects().length > 0 && img.getBoundingClientRect().top < innerHeight);
     await Promise.all(inView.map((img) => (img.complete ? null : new Promise((r) => { img.onload = img.onerror = r; }))));
   });
   await page.waitForTimeout(300);
