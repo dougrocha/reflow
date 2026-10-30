@@ -1,3 +1,4 @@
+import pytest
 import json
 
 from typer.testing import CliRunner
@@ -98,7 +99,7 @@ def test_audit_not_a_pdf_exits_1_with_a_report(tmp_path):
 def test_audit_password(tmp_path):
     pdf = make_pdf(tmp_path / "locked.pdf", ["text"], password="pw")
     result = runner.invoke(app, ["audit", str(pdf), "--password", "pw", "--json"])
-    txt = next(f for f in json.loads(result.output)["findings"] if f["id"] == "SRC-TXT-001")
+    txt = next(f for f in json.loads(result.stdout)["findings"] if f["id"] == "SRC-TXT-001")
     assert txt["status"] == "pass"
 
 
@@ -245,3 +246,42 @@ def test_summary_says_when_the_cutoff_dropped_the_large_width(tmp_path):
         " ".join(capped.output.split())
     full = runner.invoke(app, ["convert", str(pdf), "-o", str(tmp_path / "b")])
     assert "Page images:" not in full.output
+
+
+@pytest.mark.parametrize("command", ["inspect", "convert", "audit"])
+@pytest.mark.parametrize("source", ["env", "prompt", "explicit"])
+def test_password_sources(command, source, tmp_path, monkeypatch):
+    import reflow.cli as cli
+    pdf = make_pdf(tmp_path / "locked.pdf", ["text"], password="secret")
+    received = []
+
+    def capture(*args, **kwargs):
+        received.append(kwargs.get("password", args[1] if len(args) > 1 else ""))
+        raise ValueError("stop after password capture")
+
+    if command == "inspect":
+        monkeypatch.setattr(cli, "ingest", capture)
+    elif command == "convert":
+        monkeypatch.setattr(cli, "run_convert", capture)
+    else:
+        monkeypatch.setattr(cli, "run_audit", capture)
+    monkeypatch.delenv("REFLOW_PDF_PASSWORD", raising=False)
+    args = [command, str(pdf)]
+    if source == "env":
+        monkeypatch.setenv("REFLOW_PDF_PASSWORD", "secret")
+    else:
+        args += ["--password"]
+        if source == "explicit":
+            args += ["secret"]
+    result = runner.invoke(app, args, input="secret\n" if source == "prompt" else None)
+    assert received == ["secret"], (result.output, result.exception)
+    assert "secret" not in result.output
+    assert ("visible in the process list" in result.output) == (source == "explicit")
+
+
+def test_explicit_password_overrides_environment(tmp_path, monkeypatch):
+    pdf = make_pdf(tmp_path / "locked.pdf", ["text"], password="explicit")
+    monkeypatch.setenv("REFLOW_PDF_PASSWORD", "wrong")
+    result = runner.invoke(app, ["inspect", str(pdf), "--password", "explicit"])
+    assert result.exit_code == 0, result.output
+    assert "visible in the process list" in result.stderr

@@ -64,7 +64,7 @@ The output directory holds the site and the data of the conversion:
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `-o, --output DIR` | `out` | Output directory |
-| `--password TEXT` | empty | Password for encrypted PDFs |
+| `--password [TEXT]` | `REFLOW_PDF_PASSWORD` or empty | Omit TEXT for a hidden prompt; an explicit value is visible in the process list |
 | `--no-page-images` | images on | Skip the page images for "view original" |
 | `--page-widths` | `800,1200` | Page image widths in px, in ascending order. The first width is the default image, and the others are `srcset` candidates. One width turns `srcset` off |
 | `--srcset-max-pages` | `300` | A document with more pages gets only the first width. `0` means no limit |
@@ -296,3 +296,7 @@ settings are in `pyproject.toml`. Mypy is advisory until the existing code passe
 - [docs/research/](docs/research/): research notes
 - [tests/pages/README.md](tests/pages/README.md): the page-check suite
 - [samples/README.md](samples/README.md): the sample PDFs and what each one covers
+
+For encrypted PDFs, `inspect`, `convert`, and `audit` accept `REFLOW_PDF_PASSWORD`.
+Use `--password` without a value for a hidden prompt. `--password <value>` still works,
+but warns because the password is visible in the process list.
