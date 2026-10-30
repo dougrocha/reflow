@@ -44,5 +44,8 @@ next-env.d.ts
 /public/docs/
 /public/pdfs/
 
+# screenshots from scripts/capture.ts
+/.captures/
+
 # dev server log
 .dev-bg.log
