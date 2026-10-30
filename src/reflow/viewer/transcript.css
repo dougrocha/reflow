@@ -85,7 +85,7 @@
 .reflow-transcript :where(li > ul, li > ol) { margin-block: var(--rt-item) 0; }
 .reflow-transcript :where(li)::marker { color: var(--rt-muted); }
 
-.reflow-transcript a { color: var(--link); }
+.reflow-transcript a { color: var(--link); text-decoration: underline; }
 .reflow-transcript .i { font-style: italic; }
 .reflow-transcript .caption, .reflow-transcript figcaption { color: var(--rt-muted); font-size: var(--rt-small); }
 .reflow-transcript .continued { color: var(--rt-muted); font-size: var(--rt-continued); font-style: italic; }
