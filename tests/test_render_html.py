@@ -213,6 +213,16 @@ def test_a_logo_or_icon_is_a_chip_with_its_description(tmp_path, role):
             'Circular icon with the letters ER</span>') in figure
 
 
+@pytest.mark.parametrize("provenance", ["reviewer", "ai-drafted"])
+def test_a_captioned_chip_shows_its_caption_not_the_kind(tmp_path, provenance):
+    fig = Node(Role.FIGURE, page=1, bbox=(500, 10, 560, 40), confidence=0.9,
+               attrs={"alt": "", "kind": "logo", "figure_role": "logo", "provenance": provenance},
+               children=[Node(Role.CAPTION, text="Acme Water", page=1, bbox=(500, 41, 560, 50))])
+    figure = figure_html(tmp_path, fig)
+    assert 'alt="Logo"' in figure and "figure-chip-label" not in figure
+    assert "<figcaption>Acme Water</figcaption>" in figure
+
+
 def test_a_chip_with_no_description_shows_no_generic_label(tmp_path):
     fig = Node(Role.FIGURE, page=1, bbox=(500, 10, 560, 40), confidence=0.9,
                attrs={"needs": "alt", "figure_role": "icon"})
