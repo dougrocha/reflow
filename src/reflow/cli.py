@@ -43,7 +43,7 @@ class PasswordCommand(TyperCommand):
     """
     def parse_args(self, ctx: typer.Context, args: list[str]) -> list[str]:
         args = list(args)
-        options = {o for p in self.params for o in (*p.opts, *p.secondary_opts)} | {"--"}
+        options = {o for p in self.get_params(ctx) for o in (*p.opts, *p.secondary_opts)} | {"--"}
         for i, arg in enumerate(args):
             if arg == "--":
                 break
