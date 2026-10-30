@@ -1,9 +1,10 @@
 """Inline marks: where bold and italic words come from, and the check that none went stale
 (the layer itself is in the model: Mark, Node.set_text, join_inline).
 
-`marks_for` reads a block's style runs (extract.StyleRun) and returns the `strong` and `em`
-marks of its node. A mark only ever says a word *is* bold or italic, against a regular
-baseline: a regular word is never marked, whatever the majority. `check` is the last guard of
+`marks_for` reads a block's style runs (extract.StyleRun) and raised runs (extract.Line.sup)
+and returns the `strong`, `em` and `sup` marks of its node. A mark only ever says a word *is*
+bold, italic or raised, against a regular baseline: a regular word is never marked, whatever
+the majority. `check` is the last guard of
 the layer: a mark whose text no longer matches the node's text is removed, and a lost
 semantic mark becomes an "ocr-mark-lost" fact.
 """
@@ -16,8 +17,8 @@ from collections.abc import Sequence
 from reflow.extract import SOFT_HYPHEN, Line
 from reflow.model import SEMANTIC_MARKS, Document, Mark, Node, Source, mark_order
 
-# (bold, italic, symbol) of one character
-type Style = tuple[bool, bool, bool]
+# (bold, italic, symbol, raised) of one character
+type Style = tuple[bool, bool, bool, bool]
 
 
 def _fold(text: str, strict: bool) -> tuple[str, list[int]]:
@@ -38,14 +39,16 @@ def _fold(text: str, strict: bool) -> tuple[str, list[int]]:
 
 def _styles(line: Line) -> list[Style]:
     """The style of each character of the line's text. Runs recorded for other text (the text
-    was edited after) are not trusted: the line's own booleans stand for all of it."""
+    was edited after) are not trusted: the line's own booleans stand for all of it. The raised
+    runs always fit the text (Line.with_text drops them)."""
     n = len(line.text)
+    raised = {i for start, end in line.sup for i in range(start, end)}
     if not line.runs or line.runs[-1].end != n:
-        return [(line.bold, line.italic, False)] * n
+        return [(line.bold, line.italic, False, i in raised) for i in range(n)]
     out: list[Style] = []
     for run in line.runs:
-        out += [(run.bold, run.italic, run.symbol)] * (run.end - len(out))
-    return out + [(line.bold, line.italic, False)] * (n - len(out))
+        out += [(run.bold, run.italic, run.symbol, i in raised) for i in range(len(out), run.end)]
+    return out + [(line.bold, line.italic, False, i in raised) for i in range(len(out), n)]
 
 
 def _source(lines: Sequence[Line], strict: bool) -> tuple[str, list[Style]]:
@@ -81,8 +84,8 @@ def _runs_of(flags: Sequence[bool | None], text: str, kind: str) -> list[Mark]:
 
 
 def marks_for(text: str, lines: Sequence[Line]) -> tuple[list[Mark], bool]:
-    """The `strong` and `em` marks for a node whose text came from `lines`, and whether the
-    block is wholly italic.
+    """The `strong`, `em` and `sup` marks for a node whose text came from `lines`, and whether
+    the block is wholly italic.
 
     The node text is not the lines' text: lines are joined, soft hyphens removed, sometimes a
     list label cut. So the characters of the two are aligned instead of their offsets (as
@@ -94,7 +97,9 @@ def marks_for(text: str, lines: Sequence[Line]) -> tuple[list[Mark], bool]:
 
     A wholly italic block is the typeface of a caption or a quotation, not stress inside it:
     it gets no `em`, and the caller keeps `class="i"`. A wholly bold block gets one `strong`
-    over all its text. A run in a symbol font (a check box) is never emphasis."""
+    over all its text. A run in a symbol font (a check box) is never emphasis. A `sup` covers
+    only characters the lines raised themselves, never punctuation that took a letter's style
+    (the period of "year.¹" is not raised)."""
     by_lines = all(line.italic for line in lines)
     for strict in (True, False):
         needle, origin = _fold(text, strict)
@@ -112,6 +117,7 @@ def marks_for(text: str, lines: Sequence[Line]) -> tuple[list[Mark], bool]:
     style: list[Style | None] = [None] * len(text)
     for k, i in enumerate(origin):
         style[i] = source[at + k]
+    raised = [None if ch.isspace() else bool(st and st[3]) for ch, st in zip(text, style)]
     if not strict:
         for i, ch in enumerate(text):
             if style[i] is None and _punctuation(ch):
@@ -123,6 +129,7 @@ def marks_for(text: str, lines: Sequence[Line]) -> tuple[list[Mark], bool]:
                  else bool(st and not st[2] and st[which])
                  for ch, st in zip(text, style)]
         marks += _runs_of(flags, text, kind)
+    marks += _runs_of(raised, text, "sup")
     letters = [st for ch, st in zip(text, style) if st is not None and ch.isalnum() and not st[2]]
     whole_italic = bool(letters) and all(st[1] for st in letters)
     if whole_italic:

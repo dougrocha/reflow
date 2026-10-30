@@ -924,7 +924,7 @@ def test_a_url_crossing_a_bold_boundary_is_one_anchor():
 
 
 _OPEN = {"strong": "<strong>", "em": "<em>", "ins": "<ins>", "del": "<del>",
-         "doubt": '<span class="ocr-doubt"'}
+         "doubt": '<span class="ocr-doubt"', "sup": "<sup>"}
 
 
 @pytest.mark.parametrize("a,b", [(a, b) for a in _OPEN for b in _OPEN if MARK_RANK[a] != MARK_RANK[b]])
@@ -937,6 +937,27 @@ def test_two_marks_on_one_word_nest_in_the_models_order(a, b):
     html = str(render.inline(node))
     first, second = sorted(marks, key=mark_order)
     assert html.index("<a ") < html.index(_OPEN[first.kind]) < html.index(_OPEN[second.kind])
+
+
+def test_a_raised_marker_no_note_claims_is_a_sup():
+    # az-accident-insurance-flyer p1: "each year.¹" read "each year.1" before the sup mark.
+    text = "42.2 million times each year.1"
+    node = _marked(text, Mark(len(text) - 1, len(text), "sup", "1"))
+    assert str(render.inline(node)) == "42.2 million times each year.<sup>1</sup>"
+
+
+def test_a_note_reference_is_raised_once():
+    # The reference's raised run is also a sup mark (marks_for reads every raised run); the
+    # <sup> around the anchor already raises it, so the mark adds no second one.
+    text = "won competitions1 here"
+    at = text.index("1")
+    bare = _marked(text, spans=[Span(at, at + 1, "noteref", "1:ab12")])
+    marked = _marked(text, Mark(at, at + 1, "sup", "1"),
+                     spans=[Span(at, at + 1, "noteref", "1:ab12")])
+    want = ('won competitions<sup><a role="doc-noteref" href="\x00p1:n-1:ab12\x00" '
+            'id="r-1:ab12">1</a></sup> here')
+    assert str(render.inline(bare)) == want
+    assert str(render.inline(marked)) == want
 
 
 def test_a_doubt_inside_ins_and_inside_del_nests():

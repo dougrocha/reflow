@@ -219,12 +219,13 @@ def _anchor_tags(span: Span, page: int | None) -> tuple[str, str]:
     link to (its text stays plain)."""
     if span.kind == "noteref":
         # The note is on the same page; a bare "#n-<id>" would resolve against the chunk's
-        # <base href="../">, so it goes through the page placeholder like a page link.
+        # <base href="../">, so it goes through the page placeholder like a page link. The
+        # marker is raised, as the page sets it (notes.find_references reads only raised runs).
         note, _, count = span.target.partition("#")
         frag = f"n-{note}"
         href = f"\x00p{page}:{frag}\x00" if page is not None else f"#{frag}"
-        return (f"""<a role="doc-noteref" {attribute('href', href)} {attribute('id', ref_id(note, count))}>""",
-                "</a>")
+        return (f"""<sup><a role="doc-noteref" {attribute('href', href)} {attribute('id', ref_id(note, count))}>""",
+                "</a></sup>")
     href = _href(span.target)
     if href is None:
         return "", ""
@@ -265,17 +266,21 @@ def _emit(text: str, spans: list[Span], marks: list[Mark], lo: int, hi: int, pag
     """text[lo:hi] as HTML: spans (an offset range over the whole text) as anchors, marks as
     their elements, and, when `auto`, the URLs, emails and phones of the stretches no span
     covers as links. The elements nest by rank, outermost first (anchor, ins/del, strong, em,
-    doubt); where a higher-ranked element starts or ends inside a lower-ranked one, the lower
+    doubt, sup); where a higher-ranked element starts or ends inside a lower-ranked one, the lower
     is closed and re-opened, so the HTML is always well nested. An anchor is outermost, so it
     is never split. Spans that overlap an earlier one or fall outside the text are ignored, and
-    so is a mark whose text is no longer what the node has at its range."""
+    so is a mark whose text is no longer what the node has at its range, and a sup inside a
+    note reference (the reference is already raised)."""
     elements: list[_Element] = []
     free: list[tuple[int, int]] = []        # the stretches of [lo, hi) that no span covers
+    raised: list[tuple[int, int]] = []      # the note references, set as <sup> already
     last, at = 0, lo
     for span in sorted(spans, key=lambda sp: (sp.start, sp.end)):
         if span.start < last or span.end > len(text):
             continue
         last = span.end
+        if span.kind == "noteref":
+            raised.append((span.start, span.end))
         start, end = max(span.start, lo), min(span.end, hi)
         if end <= start:
             continue
@@ -291,6 +296,8 @@ def _emit(text: str, spans: list[Span], marks: list[Mark], lo: int, hi: int, pag
     for mark in marks:
         if mark.end > len(text) or text[mark.start:mark.end] != mark.text:
             continue                         # stale: the text moved on without it
+        if mark.kind == "sup" and any(a <= mark.start and mark.end <= b for a, b in raised):
+            continue
         if mark.kind == "del-unread":
             if lo <= mark.start <= hi:
                 points[mark.start] = points.get(mark.start, 0) + 1
