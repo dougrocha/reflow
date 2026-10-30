@@ -30,7 +30,11 @@
   /* Nothing above the first block of a page card: the card's padding gives the room. */
   .reflow-transcript > :first-child,
   .reflow-transcript > section:first-child > :first-child,
-  .reflow-transcript > section:first-child > section:first-child > :first-child { @apply mt-0; }
+  .reflow-transcript > section:first-child > section:first-child > :first-child,
+  /* nor above the block after decorative art left out of sight (data-figure="decorative") */
+  .reflow-transcript > [hidden]:first-child + *,
+  .reflow-transcript > section:first-child > [hidden]:first-child + *,
+  .reflow-transcript > section:first-child > section:first-child > [hidden]:first-child + * { @apply mt-0; }
   /* A note with no marker (role NOTE); the standalone HTML leaves it plain. */
   .reflow-transcript .note { @apply text-[0.92rem] text-muted-foreground; }
   .reflow-transcript .field-check label { @apply text-base; }
