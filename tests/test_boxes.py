@@ -102,3 +102,21 @@ def test_a_span_ruled_three_times_is_no_band():
     lines, rules = _band()
     third = Drawing((305, 200, 578, 201), 1, 1, strokes=1)
     assert not any(n.role == Role.BOX for n in analyze([_page(lines, [*rules, third], _intro())]))
+
+
+def test_band_from_the_scan_rules_of_a_scanned_page():
+    """The page scan rounds a rule's box to its 8 pt grid; the band is found all the same."""
+    from PIL import Image, ImageDraw
+
+    from reflow.extract.scan import scan_image
+    image = Image.new("RGB", (612, 792), "white")
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((305, 11, 578, 12), fill="black")
+    draw.rectangle((305, 95, 578, 96), fill="black")
+    scan = scan_image(image, [], None, [(0, 0, 612, 792)], [])
+    assert [r.kind for r in scan.regions] == ["rule", "rule"]
+    lines, _ = _band()
+    page = _page(lines, [], _intro())
+    page.scan = scan
+    box = next(n for n in analyze([page]) if n.role == Role.BOX)
+    assert box.attrs["shape"] == "band" and box.attrs["name"] == "MAIL TO: APPEALS BOARD CLERK"
