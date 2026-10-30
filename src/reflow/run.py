@@ -69,7 +69,8 @@ class Options:
     page_images: bool = True
     engine: str = "heuristic"
     device: str = "auto"               # resolved to a concrete device when a model needs one
-    alt_text: str = "none"
+    alt_text: str = "none"             # enrich.PROVIDERS: none | local | ollama | anthropic
+    alt_text_model: str | None = None  # None: the alt-text provider's default model
     assist: str = "none"
     # Opt-in AI choice of which printed caption labels a form field the rules could not name
     # (analyze.label_assist). Sends page crops to a model: off by default.
@@ -102,8 +103,14 @@ class Options:
         return resolve_model(self.assist_provider, self.assist_model)
 
     def __post_init__(self) -> None:
-        if self.alt_text not in ("none", "local"):
-            raise ValueError(f"unknown alt-text provider: {self.alt_text!r} (use none or local)")
+        from reflow.analyze.enrich import PROVIDERS as ALT_PROVIDERS
+        if self.alt_text not in ALT_PROVIDERS:
+            raise ValueError(f"unknown alt-text provider: {self.alt_text!r} "
+                             f"(use {', '.join(ALT_PROVIDERS)})")
+        if self.alt_text_model is not None and not self.alt_text_model.strip():
+            raise ValueError("alt_text_model must not be blank")
+        if self.alt_text_model is not None and self.alt_text == "none":
+            raise ValueError("--alt-text-model needs --alt-text local, ollama or anthropic")
         if self.assist not in ("none", "local"):
             raise ValueError(f"unknown assist provider: {self.assist!r} (use none or local)")
         if self.assist_labels_max_calls < 0:

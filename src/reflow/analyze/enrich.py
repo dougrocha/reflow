@@ -3,11 +3,12 @@
 reflow assumes nothing about alt text. By default (provider "none") every figure
 without alt text is reported in review.json for a person to write it.
 
-Optionally, `--alt-text local` drafts suggestions with an on-device vision model
-(Qwen3-VL-8B on the GPU; documents never leave the machine; needs the docling extra,
-which brings torch/transformers, and ~17 GB of VRAM). Suggestions are a starting point
-for manual review, not a finished result: every suggested figure is still listed in
-review.json as a warning to check.
+Optionally, `--alt-text` drafts suggestions with a vision model: `ollama` through a local
+Ollama server (ALT_OLLAMA_MODEL; documents never leave the machine), `anthropic` through the
+Anthropic API with the user's own key (the crops leave the machine), or `local` in this process
+(Qwen3-VL-8B through torch/transformers, the docling extra, ~17 GB of VRAM). Suggestions are a
+starting point for manual review, not a finished result: every suggested figure is still listed
+in review.json as a warning to check.
 
 Each figure is described from its cropped image plus context: its caption and the
 nearest preceding heading and paragraph. Suggestions are cached in the output directory
@@ -23,7 +24,7 @@ import re
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
@@ -36,8 +37,12 @@ if TYPE_CHECKING:
 # node id → (file name under output.FIGURES_DIR, width, height)
 type Figures = dict[str, tuple[str, int, int]]
 
-PROMPT_VERSION = 2  # part of the cache key: bump with any change to the prompt or parsing
+PROMPT_VERSION = 3  # part of the cache key: bump with any change to the prompt or parsing
 LOCAL_MODEL = "Qwen/Qwen3-VL-8B-Instruct"  # Apache-2.0
+# Figure description needs a vision-language model; the form assists' default (gemma4:e4b) is
+# not this one and stays theirs.
+ALT_OLLAMA_MODEL = "qwen3-vl:8b"
+PROVIDERS = ("none", "local", "ollama", "anthropic")
 
 KINDS = ["photo", "logo", "chart", "diagram", "map", "table", "text", "other"]
 # Kinds whose suggested description especially needs checking (noted in review.json).
@@ -47,6 +52,7 @@ MAX_NEW_TOKENS = 1024  # a full answer is a few hundred tokens; generation stops
 CONTEXT_CHARS = 600
 
 CONF_LOCAL = 0.5
+CONF_MODEL = 0.5   # a draft through Ollama or the Anthropic API: the same check as a local one
 
 SYSTEM_PROMPT = """You write alternative text for images taken from PDF documents, for people \
 using screen readers (WCAG 2.1 success criterion 1.1.1).
@@ -66,7 +72,10 @@ text or a table, transcribe the text. Empty for simple photos and logos.
 - uncertain: true if the image is unclear or you aren't confident in the description.
 
 Only state text, numbers and facts that are visible in the image. If a value can't be read, \
-say so instead of guessing. Use the document context only to interpret the image."""
+say so instead of guessing. Use the document context only to interpret the image.
+- An image may be a collage of several photos: give one short clause per photo.
+- Name a signature, a stamp or a logo as such. Never read a signature as a name.
+- Call text you cannot read unreadable instead of guessing it."""
 
 SCHEMA = {
     "type": "object",
@@ -95,11 +104,15 @@ class FigureContext:
     caption: str
     heading: str
     paragraph: str
+    # The words printed within NEARBY_PT of the figure and the figure's own labels: from the
+    # document, never from a model.
+    printed_nearby: str = ""
 
     def as_text(self) -> str:
         parts = [f"Page: {self.page}"]
         for label, value in (("Caption", self.caption), ("Section heading", self.heading),
-                             ("Nearby text", self.paragraph)):
+                             ("Nearby text", self.paragraph),
+                             ("Printed near the image", self.printed_nearby)):
             if value:
                 parts.append(f"{label}: {value[:CONTEXT_CHARS]}")
         return "Context from the document:\n" + "\n".join(parts)
@@ -373,22 +386,73 @@ def _is_oom(error: BaseException) -> bool:
     return any(m in text for m in ("out of memory", "can't allocate memory", "cannot allocate memory"))
 
 
-def make_provider(name: str, **kw) -> Provider:
+class ModelProvider:
+    """Figure description through a vision transport (analyze.vision): OllamaVision or
+    AnthropicVision. No I/O on construction: the server, the SDK and the key are touched on the
+    first uncached figure, so a fully cached run needs none of them."""
+    confidence = CONF_MODEL
+    workers = 1   # one model server; the Anthropic route is opt-in and small
+
+    def __init__(self, name: str, client, max_tokens: int = MAX_NEW_TOKENS) -> None:
+        self.name, self.client, self.max_tokens = name, client, max_tokens
+        self.cache_id = f"{name}:{client.cache_id}"
+
+    def describe(self, image: bytes, media_type: str, ctx: FigureContext) -> AltResult:
+        from reflow.analyze.vision import VisionImage
+
+        reply = self.client.ask_json(SYSTEM_PROMPT,
+                                     ctx.as_text() + "\n\nAnswer with the JSON object only.",
+                                     VisionImage(image, media_type), SCHEMA, self.max_tokens)
+        return parse_answer(reply.text, reply.truncated)
+
+
+def make_provider(name: str, model: str | None = None, **kw) -> Provider:
+    """The alt-text provider `name` (PROVIDERS), with `model` instead of its default."""
     if name == "local":
-        return LocalProvider(**kw)
+        return LocalProvider(**({"model": model} if model else {}), **kw)
     if name == "none":
         return NoneProvider()
-    raise ValueError(f"unknown alt-text provider: {name!r} (use none or local)")
+    if name == "ollama":
+        from reflow.analyze.vision import OllamaVision
+        return ModelProvider("ollama", OllamaVision(model or ALT_OLLAMA_MODEL))
+    if name == "anthropic":
+        from reflow.analyze.label_assist import ANTHROPIC_MODEL
+        from reflow.analyze.vision import AnthropicVision
+        # thinking tokens count against max_tokens: leave room for a 120-word description
+        return ModelProvider("anthropic", AnthropicVision(
+            model or ANTHROPIC_MODEL, flag="--alt-text anthropic", off="rerun without --alt-text",
+            fallback="--alt-text ollama"), max_tokens=4096)
+    raise ValueError(f"unknown alt-text provider: {name!r} (use {', '.join(PROVIDERS)})")
 
 
 # --- applying results -------------------------------------------------------------------
 
 HEADINGS = {Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6}
+TEXT_ROLES = HEADINGS | {Role.P, Role.LI, Role.TD, Role.TH, Role.CAPTION, Role.NOTE}
+
+
+NEARBY_PT = 40.0   # printed text this close to a figure is part of its context
+
+
+def _gap(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> float:
+    dx = max(0.0, max(a[0], b[0]) - min(a[2], b[2]))
+    dy = max(0.0, max(a[1], b[1]) - min(a[3], b[3]))
+    return max(dx, dy)
+
+
+def _printed_nearby(figure: Node, texts: list[Node]) -> str:
+    labels = [c.text for c in figure.children if c.attrs.get("figure_label") and c.text]
+    own = {id(n) for n in figure.walk()}
+    near = [n.text for n in texts if n.page == figure.page and n.text and n.bbox
+            and id(n) not in own and _gap(n.bbox, figure.bbox) <= NEARBY_PT]
+    return " ".join(" ".join(t.split()) for t in [*labels, *near])
 
 
 def figure_contexts(doc: Document) -> dict[str, FigureContext]:
-    """Caption, nearest preceding heading and paragraph for each figure, in reading order."""
+    """Caption, nearest preceding heading and paragraph, and the words printed near it, for
+    each figure, in reading order."""
     out: dict[str, FigureContext] = {}
+    texts = [n for n in doc.root.walk() if n.role in TEXT_ROLES and n.text and n.bbox]
     heading = paragraph = ""
     for node in doc.flow():
         if node.role in HEADINGS:
@@ -397,8 +461,99 @@ def figure_contexts(doc: Document) -> dict[str, FigureContext]:
             paragraph = node.text
         elif node.role == Role.FIGURE:
             caption = next((c.text or "" for c in node.children if c.role == Role.CAPTION), "")
-            out[node.id] = FigureContext(node.page, caption, heading, paragraph)
+            nearby = _printed_nearby(node, texts) if node.bbox else ""
+            out[node.id] = FigureContext(node.page, caption, heading, paragraph, nearby)
     return out
+
+
+# --- figures that need no description -----------------------------------------------------
+
+TINY_PT = 48.0          # a figure under this on both sides is an icon
+TINY_SHARE = 0.005      # so is one under this share of its page
+RULE_PT = 4.0           # a figure this thin is a ruling
+BAND_PT = 12.0          # a figure this thin and BAND_RATIO times as long is a band
+BAND_RATIO = 15.0
+BLANK_STDDEV = 3.0      # grey levels: a crop this even is a blank band
+REPEAT_PAGES = 3        # the same crop on this many pages is a logo or a letterhead
+
+
+def crop_print(image: bytes) -> tuple[str, float]:
+    """A crop's identity across pages (a hash of its 16x16 grey thumbnail, which survives the
+    sub-pixel shifts of rendering the same mark at another place) and its grey-level spread."""
+    from PIL import Image, ImageStat
+
+    with Image.open(io.BytesIO(image)) as im:
+        grey = im.convert("L")
+        spread = ImageStat.Stat(grey).stddev[0]
+        thumb = grey.resize((16, 16), Image.Resampling.BOX)
+        ratio = round(im.width / max(1, im.height), 1)
+    levels = bytes(v >> 4 for v in thumb.tobytes())
+    return hashlib.sha1(levels + f"{ratio}".encode()).hexdigest(), spread
+
+
+def mark_roles(doc: Document, images: dict[str, Path]) -> dict[str, int]:
+    """Set `figure_role` on the figures that need no description, before any is sent to a
+    model: a ruling or a blank band is decorative, a crop repeated on REPEAT_PAGES pages is a
+    logo, a tiny one an icon. One that has no alt of its own is also marked decorative with an
+    empty alt, and carries a `decorative-guessed` fact with its reason, so it is listed for a
+    person to check instead of as missing alt text. Returns the count per reason."""
+    sizes = {p.number: p.width * p.height for p in doc.pages}
+    figures = [n for n in doc.root.walk()
+               if n.role == Role.FIGURE and n.bbox and not n.attrs.get("unread")]
+    prints: dict[str, tuple[str, float]] = {}
+    for n in figures:
+        if n.id in images:
+            try:
+                prints[n.id] = crop_print(images[n.id].read_bytes())
+            except (OSError, ValueError):
+                pass
+    pages_of: dict[str, set[int | None]] = {}
+    for n in figures:
+        if n.id in prints:
+            pages_of.setdefault(prints[n.id][0], set()).add(n.page)
+    counts: dict[str, int] = {}
+    for n in figures:
+        x0, top, x1, bottom = n.bbox
+        w, h = x1 - x0, bottom - top
+        short, long_ = min(w, h), max(w, h)
+        crop = prints.get(n.id)
+        if short < RULE_PT or (short < BAND_PT and long_ >= BAND_RATIO * max(short, 1e-6)):
+            reason, role = "ruling", "decorative"
+        elif crop and crop[1] < BLANK_STDDEV:
+            reason, role = "blank", "decorative"
+        elif crop and len(pages_of[crop[0]]) >= REPEAT_PAGES:
+            reason, role = "repeated", "logo"
+        elif (w < TINY_PT and h < TINY_PT) or w * h < TINY_SHARE * sizes.get(n.page or 0, 0):
+            reason, role = "tiny", "icon"
+        else:
+            continue
+        n.attrs["figure_role"] = role
+        if n.attrs.get("alt") or n.attrs.get("decorative") or n.attrs.get("provenance"):
+            continue
+        n.attrs.update(decorative=True, alt="")
+        n.attrs.pop("needs", None)
+        n.facts = [f for f in n.facts if f.code != "alt-missing"]
+        n.fact("decorative-guessed", Source.HEURISTIC, DECORATIVE_REASONS[reason], reason=reason)
+        counts[reason] = counts.get(reason, 0) + 1
+    return counts
+
+
+def store_roles(doc: Document) -> None:
+    """Write every figure's role (render.alt.figure_role) into the model, after drafting: a
+    model's decorative or logo answer is a role too."""
+    from reflow.render.alt import figure_role
+
+    for n in doc.root.walk():
+        if n.role == Role.FIGURE:
+            n.attrs["figure_role"] = figure_role(n)
+
+
+DECORATIVE_REASONS = {
+    "ruling": "a thin line or band",
+    "blank": "an even, empty area",
+    "repeated": f"the same picture on {REPEAT_PAGES} or more pages, such as a logo or letterhead",
+    "tiny": "too small to need a description",
+}
 
 
 def apply_result(node: Node, result: AltResult, confidence: float) -> None:
@@ -422,6 +577,85 @@ def apply_result(node: Node, result: AltResult, confidence: float) -> None:
         node.attrs["warn"] = "suggested-description"
     else:
         node.attrs["warn"] = "suggested-alt"
+
+
+# --- grounding: a draft may not name a number or a quotation the page does not hold ------
+
+MONTHS = {m: i for i, m in enumerate(
+    ["january", "february", "march", "april", "may", "june", "july", "august", "september",
+     "october", "november", "december"], 1)} | {m[:3]: i for i, m in enumerate(
+    ["january", "february", "march", "april", "may", "june", "july", "august", "september",
+     "october", "november", "december"], 1)} | {"sept": 9}
+_MONTH = r"(?P<mon>jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?"
+DATES = [
+    re.compile(r"\b(?P<y>\d{4})-(?P<m>\d{1,2})-(?P<d>\d{1,2})\b"),
+    re.compile(r"\b(?P<m>\d{1,2})/(?P<d>\d{1,2})/(?P<y>\d{4})\b"),
+    re.compile(rf"\b{_MONTH}\s+(?P<d>\d{{1,2}})(?:st|nd|rd|th)?,?\s+(?P<y>\d{{4}})\b", re.I),
+    re.compile(rf"\b(?P<d>\d{{1,2}})(?:st|nd|rd|th)?\s+{_MONTH}\s+(?P<y>\d{{4}})\b", re.I),
+]
+UNITS = r"%|\$|€|£|¢|°|km|kg|mg|ml|cm|mm|ft|lbs?|mi|oz|in|m|g|l"
+NUMBER = re.compile(rf"(?<![\w.])(?:[$€£]\s?)?\d(?:[\d,.\u00a0 ]*\d)?(?:\s?(?:{UNITS})(?![a-z]))?", re.I)
+QUOTE = re.compile(r"[\"“”](.+?)[\"“”]")
+
+
+def _dates(text: str) -> tuple[set[tuple[int, int, int]], str]:
+    """The dates in `text` as (year, month, day), and the text with them blanked out."""
+    found: set[tuple[int, int, int]] = set()
+    for pattern in DATES:
+        def take(m: re.Match) -> str:
+            month = (MONTHS.get(m.group("mon").lower().rstrip(".")) if "mon" in m.groupdict()
+                     else int(m.group("m")))
+            found.add((int(m.group("y")), month or 0, int(m.group("d"))))
+            return " "
+        text = pattern.sub(take, text)
+    return found, text
+
+
+def _number(token: str) -> str | None:
+    """A number token in one form: no currency or unit, no thousands separators, a decimal
+    point, no trailing decimal zeros. None for a lone digit with no unit: too common to check."""
+    unit = bool(re.search(rf"(?:{UNITS})$|^[$€£]", token.strip(), re.I))
+    digits = re.sub(r"^[$€£]\s?|\s?(?:" + UNITS + r")$", "", token.strip(), flags=re.I)
+    digits = digits.replace("\u00a0", " ")
+    if re.fullmatch(r"\d{1,3}(?:[, ]\d{3})+(?:\.\d+)?", digits):
+        digits = re.sub(r"[, ]", "", digits)
+    elif re.fullmatch(r"\d+,\d{1,2}", digits):
+        digits = digits.replace(",", ".")
+    digits = digits.replace(" ", "")
+    if not re.fullmatch(r"\d+(?:\.\d+)?", digits):
+        return None
+    if "." in digits:
+        digits = digits.rstrip("0").rstrip(".")
+    digits = digits.lstrip("0") or "0"
+    if sum(c.isdigit() for c in digits) < 2 and not unit:
+        return None
+    return digits
+
+
+def _numbers(text: str) -> set[str]:
+    return {n for m in NUMBER.finditer(text) if (n := _number(m.group(0)))}
+
+
+def _fold(text: str) -> str:
+    return " ".join(text.replace("’", "'").replace("‘", "'").split()).casefold()
+
+
+def ground(result: AltResult, ctx: FigureContext) -> AltResult:
+    """The result with uncertain=True when its alt or description states a number, a date or a
+    quotation that the context (caption, heading, nearby paragraph, printed_nearby) does not
+    hold. Never edits the text. It is a narrow check: a colour, a count of people or what a
+    photo shows is not checked, and every draft is still reviewed."""
+    if result.decorative:
+        return result
+    context = " ".join((ctx.caption, ctx.heading, ctx.paragraph, ctx.printed_nearby))
+    draft = f"{result.alt} {result.description}"
+    held_dates, context_rest = _dates(context)
+    held = _numbers(context_rest) | {str(v) for d in held_dates for v in d}
+    dates, draft_rest = _dates(draft)
+    folded = _fold(context)
+    ok = (dates <= held_dates and _numbers(draft_rest) <= held
+          and all(_fold(q) in folded for q in QUOTE.findall(draft)))
+    return result if ok else replace(result, uncertain=True)
 
 
 def cache_key(image: bytes, ctx: FigureContext, provider: Provider) -> str:
@@ -448,6 +682,7 @@ def enrich_figures(doc: Document, images: dict[str, Path], provider: Provider,
     figures = [n for n in doc.root.walk()
                if n.role == Role.FIGURE and n.id in images and n.id in contexts
                and not n.attrs.get("alt") and not n.attrs.get("decorative")
+               and not n.attrs.get("unread")
                and (n.attrs.get("needs") == "alt"
                     or any(f.code == "alt-missing" for f in n.facts))]
     jobs = []
@@ -476,7 +711,8 @@ def enrich_figures(doc: Document, images: dict[str, Path], provider: Provider,
                 stats["failed"] += 1
                 stats["errors"].append(f"{node.id}: {result}")
                 continue
-            apply_result(node, result, provider.confidence)
+            # the one boundary every answer crosses, fresh or replayed from the cache
+            apply_result(node, ground(result, contexts[node.id]), provider.confidence)
             cache[key] = asdict(result)
             stats["cached" if cached else "described"] += 1
             stats["decorative"] += result.decorative
@@ -511,10 +747,13 @@ def describe(run: Run, provider: Provider) -> Described:
                                jobs=run.workers.jobs, lock=run.workers.pdfium) if names else {}
     files: Figures = {n.id: (name, *sizes[name]) for n, (_, _, name) in zip(nodes, names)}
     label = f"Describing figures ({provider.name})"
+    crops = {i: out / f[0] for i, f in files.items()}
     with run.step("alt_text"):
-        stats = enrich_figures(run.doc, {i: out / f[0] for i, f in files.items()}, provider,
-                               cache_path=run.stage / ALT_CACHE,
+        skipped = mark_roles(run.doc, crops)          # never sent to a model
+        stats = enrich_figures(run.doc, crops, provider, cache_path=run.stage / ALT_CACHE,
                                on_progress=lambda d, n: run.progress(label, d, n))
+        store_roles(run.doc)
+    stats["skipped"] = sum(skipped.values())
     errors = stats.pop("errors")
     return Described(files, provider.name, stats, errors)
 

@@ -109,12 +109,20 @@ DeviceOpt = Annotated[str, typer.Option(help=f"Device for docling and local mode
          "auto picks cuda, then mps, else cpu.")]
 AltTextOpt = Annotated[str, typer.Option(
     "--alt-text", help="none (default): figures without alt text are listed in review.json "
-                       "for you to fix. local: also draft suggestions with an on-device "
-                       "model (GPU, docling extra) for you to check.")]
+                       "for you to fix. Or draft suggestions for you to check, labelled "
+                       "AI-drafted and listed in review.json: ollama (a local Ollama server, "
+                       "nothing leaves the machine), anthropic (the Anthropic API with your "
+                       "ANTHROPIC_API_KEY: each figure's crop and nearby text leave the "
+                       "machine), or local (an on-device model in this process: GPU, docling "
+                       "extra). See docs/assist.md.")]
+AltTextModelOpt = Annotated[str | None, typer.Option(
+    "--alt-text-model", help="The model --alt-text uses, instead of its default (ollama: "
+                             "qwen3-vl:8b; anthropic: claude-haiku-5-5).")]
 AssistOpt = Annotated[str, typer.Option(
-    "--assist", help="none (default) or local: draft missing figure alt text and transcribe "
-                     "hard scans/handwriting after OCR. All drafts are labelled and queued "
-                     "for review. Requires torch, transformers and a CUDA GPU.")]
+    "--assist", help="none (default) or local: transcribe hard scans/handwriting after OCR "
+                     "with an on-device model. Drafts are labelled and queued for review. "
+                     "Requires torch, transformers and a CUDA GPU. Figure alt text is "
+                     "--alt-text.")]
 AssistLabelsOpt = Annotated[bool, typer.Option(
     "--assist-labels", help="Off by default. Ask a model (on this machine by default; see "
         "--assist-provider) which printed caption labels each form "
@@ -215,7 +223,8 @@ def report(summary: Summary, out_dir: Path, console: Console, err: Console) -> N
     if s.figures and a["provider"] != "none":
         console.print(f"Suggested alt text ({a['provider']}): {a['described']} drafted, "
                       f"{a['cached']} from cache, {a['decorative']} marked decorative, "
-                      f"{a['failed']} failed")
+                      f"{a['failed']} failed, {a.get('skipped', 0)} skipped as needing no "
+                      "description")
     for e in s.alt_text_errors[:5]:
         err.print(f"[yellow]  {e}[/yellow]")
     if s.assist:
@@ -270,6 +279,7 @@ def convert(
     engine: EngineOpt = "heuristic",
     device: DeviceOpt = "auto",
     alt_text: AltTextOpt = "none",
+    alt_text_model: AltTextModelOpt = None,
     assist: AssistOpt = "none",
     assist_labels: AssistLabelsOpt = False,
     assist_structure: AssistStructureOpt = False,
@@ -298,6 +308,7 @@ def convert(
                                   page_widths=parse_widths(page_widths),
                                   srcset_max_pages=srcset_max_pages,
                                   engine=engine, device=device, alt_text=alt_text, assist=assist, ocr=ocr,
+                                  alt_text_model=alt_text_model,
                                   assist_labels=assist_labels,
                                   assist_structure=assist_structure,
                                   assist_structure_max_calls=assist_structure_max_calls,
@@ -337,6 +348,7 @@ def convert_many_cmd(
     engine: EngineOpt = "heuristic",
     device: DeviceOpt = "auto",
     alt_text: AltTextOpt = "none",
+    alt_text_model: AltTextModelOpt = None,
     assist: AssistOpt = "none",
     ocr: OcrOpt = "auto",
     progress_json: Annotated[bool, typer.Option(
@@ -400,7 +412,8 @@ def convert_many_cmd(
                            on_done=on_done, on_progress=on_progress,
                            page_images=page_images, page_widths=parse_widths(page_widths),
                            srcset_max_pages=srcset_max_pages, engine=engine, device=device,
-                           alt_text=alt_text, assist=assist, ocr=ocr)
+                           alt_text=alt_text, alt_text_model=alt_text_model, assist=assist,
+                           ocr=ocr)
     failed = sum(not r.ok for r in results)
     if failed:
         err.print(f"[red]{failed} of {len(results)} documents failed.[/red]")
