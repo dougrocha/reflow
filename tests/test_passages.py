@@ -276,3 +276,16 @@ def test_an_icon_legend_status_joins_its_passage():
 def test_an_unread_figure_yields_no_passage():
     fig = node(Role.FIGURE, unread=True, alt="Handwriting, not transcribed.", ocr_guess="Sxa")
     assert list(passages(document(fig))) == []
+
+
+def test_only_an_alt_the_author_wrote_is_quoted():
+    printed = node(Role.P, "Fees by year")
+    alts = [node(Role.FIGURE, alt="Fees by year", provenance="ai-drafted", reviewed=False),
+            node(Role.FIGURE, alt="Signature, not transcribed.", unread=True),
+            node(Role.FIGURE, alt="Checked", provenance="reviewer"),
+            node(Role.FIGURE, children=[node(Role.CAPTION, "Fig. 2")]),
+            node(Role.FIGURE),
+            node(Role.FIGURE, alt="A bar chart of fees")]
+    doc = document(printed, *alts)
+    assert [(p.kind, p.text) for p in passages(doc)] == [("p", "Fees by year"),
+                                                         ("fig", "A bar chart of fees")]

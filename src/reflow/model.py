@@ -12,7 +12,7 @@ import json
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
-from typing import Any, TypedDict
+from typing import Any, Literal, TypedDict
 
 SCHEMA_VERSION = 1
 
@@ -207,6 +207,13 @@ def make_id(page: int | None, bbox: BBox | None, text: str | None) -> str:
     return f"{page if page is not None else 0}:{digest}"
 
 
+# What a figure is for, set on every figure by the figure pass (render.alt.figure_role): a picture
+# that carries the page's meaning, art that carries none, a mark repeated as a letterhead, or a
+# glyph too small to describe. The transcript shows each kind its own way (#169).
+type FigureRole = Literal["content", "decorative", "logo", "icon"]
+FIGURE_ROLES: tuple[FigureRole, ...] = ("content", "decorative", "logo", "icon")
+
+
 NodeAttrs = TypedDict("NodeAttrs", {
     "alt": str,
     "alt-source": str,
@@ -228,6 +235,7 @@ NodeAttrs = TypedDict("NodeAttrs", {
     "export": str,
     "fid": str,
     "figure_label": bool,
+    "figure_role": FigureRole,
     "font_size": float,
     "form_text": str,
     "format": str,

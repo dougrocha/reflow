@@ -113,7 +113,7 @@ def test_figures_without_alt_get_a_placeholder_and_go_to_review(tmp_path):
                attrs={"needs": "alt"})
     doc = doc_with([fig], pages=1)
     _, index = write(tmp_path, doc, figures={fig.id: ("f.webp", 20, 20)})
-    assert 'alt="Figure on page 1"' in index
+    assert 'alt="Picture on page 1; no description yet"' in index and "Figure on page" not in index
     assert "description needed" not in index
     assert 'width="20" height="20"' in index
     assert not (tmp_path / "review.json").exists()  # output.publish writes it, from review.queue
@@ -152,7 +152,13 @@ def test_a_figure_with_no_image_file_keeps_its_alt_as_a_labelled_placeholder(tmp
     assert "<img" not in figure
     assert ('<p class="figure-alt" role="img" aria-label="Map of the service area">'
             '<span class="figure-alt-label" data-generated>Image not available: </span>'
-            'Map of the service area</p>') in figure
+            '<span>Map of the service area</span></p>') in figure
+
+
+def test_a_fallback_alt_shown_as_text_is_reflows_and_find_skips_it(tmp_path):
+    fig = Node(Role.FIGURE, page=1, bbox=(0, 0, 10, 10), confidence=0.2, attrs={"needs": "alt"})
+    _, index = write(tmp_path, doc_with([fig], pages=1))
+    assert ('<span data-generated>Picture on page 1; no description yet</span>') in index
 
 
 def test_a_decorative_figure_with_no_image_file_stays_silent(tmp_path):
@@ -1065,3 +1071,22 @@ def test_an_unreadable_struck_word_has_no_text_of_its_own():
     html = str(render.inline(_marked("a [] court", Mark(3, 3, "del-unread", ""))))
     texts = re.sub(r"<[^>]+>", "\0", html).split("\0")
     assert not any(w in t for t in texts for w in ("illegible", "unreadable", "e¥"))
+
+
+def test_generated_figure_text_is_marked_and_page_text_is_not(tmp_path):
+    label = Node(Role.P, page=1, bbox=(0, 0, 5, 5), text="Q1 sales", attrs={"figure_label": True})
+    caption = Node(Role.CAPTION, page=1, bbox=(0, 12, 10, 14), text="Fig. 1. Sales")
+    drafted = Node(Role.FIGURE, page=1, bbox=(0, 0, 10, 10), children=[label, caption],
+                   attrs={"alt": "Bar chart of sales", "description": "Two bars.", "kind": "chart",
+                          "provenance": "ai-drafted", "reviewed": False})
+    heading = Node(Role.H2, page=1, bbox=(0, 20, 10, 24), text="Results")
+    plain = Node(Role.FIGURE, page=1, bbox=(0, 30, 10, 40))
+    doc = doc_with([drafted, heading, plain], pages=1)
+    _, index = write(tmp_path, doc, figures={drafted.id: ("a.webp", 9, 9), plain.id: ("b.webp", 9, 9)})
+    assert '<small class="ai-badge" role="note" data-generated>AI-drafted, not reviewed</small>' in index
+    assert "<details data-generated><summary>Image description</summary><p>Two bars." in index
+    assert "<details><summary>Text in the figure</summary>" in index
+    assert re.search(r"<figcaption[^>]*>Fig\. 1\. Sales</figcaption>", index)
+    assert 'alt="Bar chart of sales"' in index
+    assert 'alt="Picture on page 1 under “Results”; no description yet"' in index
+    assert "Figure on page" not in index

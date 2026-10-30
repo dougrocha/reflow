@@ -19,8 +19,71 @@ to check.
 `--scan-fields` runs the scanned-form rules alone and calls no model.
 [Question 3](#question-3-finds-fields-on-scanned-forms) describes both scanned-form flags.
 
-`--assist local` is a separate flag. It drafts missing figure alt text and transcribes hard scans
-with an on-device model (`src/reflow/analyze/assist.py`). This page does not cover it.
+`--assist local` is a separate flag. It transcribes hard scans with an on-device model
+(`src/reflow/analyze/assist.py`). This page does not cover it.
+
+`--alt-text` drafts alt text for figures. [Figure alt text](#figure-alt-text) below covers it.
+
+## Figure alt text
+
+`--alt-text` is off by default (`none`). Then every figure without alt text is listed in
+review.json as `alt-missing`, and its `<img alt>` says where the picture is: `Picture on page 4
+under “Message from the General Manager”; no description yet`. The heading is the nearest printed
+heading before it. Only printed text goes into this fallback.
+
+Turn drafting on per conversion, on `convert` and `convert-many`:
+
+| `--alt-text` | Where the model runs | Default model (`--alt-text-model` to change) |
+| --- | --- | --- |
+| `ollama` | a local Ollama server (`OLLAMA_HOST`, default `localhost:11434`); nothing leaves the machine | `qwen3-vl:8b` (`ollama pull qwen3-vl:8b`) |
+| `anthropic` | the Anthropic API with your own `ANTHROPIC_API_KEY` | `claude-haiku-5-5` |
+| `local` | this process, through torch and transformers (docling extra, about 17 GB of VRAM) | `Qwen/Qwen3-VL-8B-Instruct` |
+
+**`anthropic` sends each figure off the machine.** Per uncached figure it sends the figure's crop
+(WebP) and its context: the caption, the nearest heading and paragraph, and the words printed
+within 40 points of it. Figures can show faces, names and signatures.
+
+Figure description and transcription have separate providers. `--assist local --alt-text ollama`
+transcribes with the on-device model and describes figures through Ollama. When both are
+`local`, they share one copy of the model.
+
+### What is never sent
+
+A figure is drafted only when it has no alt of its own. These are never sent to a model:
+
+- a figure whose alt came from the PDF's tags, or that the tags mark decorative;
+- an unread crop of writing (`unread`, #84), which keeps reflow's own note;
+- a figure that needs no description. Before drafting, a ruling or thin band, a blank band, a
+  crop that repeats on 3 or more pages (a logo or letterhead) and a tiny figure (under 48 x 48
+  points, or under 0.5% of its page) get the role `decorative`, `logo` or `icon`. One with no
+  alt of its own is marked decorative with an empty alt. Its `decorative-guessed` warning in
+  review.json names the reason, so a person can check it.
+
+Every figure's role (`content`, `decorative`, `logo` or `icon`) is stored as
+`attrs.figure_role` in document.json.
+
+### Every draft is labelled and checked
+
+A draft is stored with `provenance="ai-drafted"` and `reviewed=false`. The transcript shows the
+badge "AI-drafted, not reviewed" beside it, on screen and in print. The draft is only the
+`<img alt>` and the "Image description" details. Find skips the badge and the description
+(`data-generated`), and Ask never quotes a drafted alt. Every draft is listed in review.json as a
+warning: `suggested-alt`, `suggested-description` for a chart, diagram, map or table, or
+`suggested-alt-uncertain`.
+
+A draft is marked uncertain when it names a number, a date or a quotation that the figure's
+context does not hold. Numbers are compared without thousands separators, decimal commas or
+trailing zeros, and dates as (year, month, day), so `1,497` matches `1497` and `1/2/2025` matches
+`January 2, 2025`. The check never edits the text. It cannot check any other claim, such as a
+colour or what a photo shows.
+
+Answers are cached in `alt-text-cache.json` in the output directory by crop, context, provider,
+model and prompt version. A rebuild sends only new or changed figures. A fully cached run needs no
+server and no key.
+
+AI alt text is always off for the fast suite, the page checks and the web tests, and for any
+conversion run by an agent or in a worktree. The sample builds turn it on only with
+`REFLOW_ALT_TEXT` (see `web/README.md`).
 
 ## Set up a provider
 
