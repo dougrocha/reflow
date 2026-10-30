@@ -1,0 +1,26 @@
+{
+  "doc": "az-ms-dental-claim-form",
+  "page": 1,
+  "description": "ADA dental claim form: each section bar inside the ruled form table is a heading in its cell, and the Contents lists all ten in page order (#163).",
+  "assertions": [
+    {
+      "heading": {
+        "text": "OTHER COVERAGE (Mark applicable box and complete items 5-11. If none, leave blank.)"
+      }
+    },
+    {
+      "toc_on_page": [
+        "HEADER INFORMATION",
+        "POLICYHOLDER/SUBSCRIBER INFORMATION (For Insurance Company Named in #3)",
+        "INSURANCE COMPANY/DENTAL BENEFIT PLAN INFORMATION",
+        "OTHER COVERAGE (Mark applicable box and complete items 5-11. If none, leave blank.)",
+        "PATIENT INFORMATION",
+        "RECORD OF SERVICES PROVIDED",
+        "AUTHORIZATIONS",
+        "ANCILLARY CLAIM/TREATMENT INFORMATION",
+        "BILLING DENTIST OR DENTAL ENTITY (Leave blank if dentist or dental entity is not submitting claim on behalf of the patient or insured/subscriber.)",
+        "TREATING DENTIST AND TREATMENT LOCATION INFORMATION"
+      ]
+    }
+  ]
+}

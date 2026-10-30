@@ -1181,3 +1181,21 @@ def test_generated_figure_text_is_marked_and_page_text_is_not(tmp_path):
     assert 'alt="Bar chart of sales"' in index
     assert 'alt="Picture on page 1 under “Results”; no description yet"' in index
     assert "Figure on page" not in index
+
+
+def test_a_form_bar_heading_is_rendered_in_its_cell_and_listed_in_the_contents():
+    """#163: a section bar of a form table stays in its cell and reaches the Contents."""
+    bar = Node(Role.H2, page=1, bbox=(10, 10, 100, 20), text="PATIENT INFORMATION")
+    cell = Node(Role.TD, page=1, text="", children=[bar])
+    table = Node(Role.TABLE, page=1, bbox=(10, 10, 300, 40),
+                 children=[Node(Role.TR, page=1, children=[cell])])
+    doc = doc_with([Node(Role.H1, page=1, text="Dental Claim Form"), table])
+
+    class Chunk:
+        pages = [1]
+        href = "chunks/0001.html"
+
+    assert [(e["text"], e["level"]) for e in render.toc_entries(doc, [Chunk()])] == [
+        ("PATIENT INFORMATION", 2)]
+    html = render.NodeRenderer({}, {}, {}).render(table)
+    assert f'<td><h2 id="{render.anchor(bar)}"' in html and "PATIENT INFORMATION</h2></td>" in html
