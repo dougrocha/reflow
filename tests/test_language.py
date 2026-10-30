@@ -247,7 +247,7 @@ def test_english_blocks_in_arabic_document_get_their_language(tmp_path):
                     Node(Role.P, page=1, text=ENGLISH)], lang="ar")
     index = write(tmp_path, doc)
     assert '<html lang="ar" dir="rtl">' in index
-    assert re.search(r'<h2 id="[^"]*" dir="ltr" lang="en" data-node', index)
+    assert re.search(r'<h2 id="[^"]*" class="caps" dir="ltr" lang="en" data-node', index)
     assert re.search(r'<p dir="ltr" lang="en" data-node="[^"]*">The vaccines', index)
     assert re.search(r'<p data-node="[^"]*">يجب', index)  # Arabic matches the document: no lang
     manifest = json.loads((tmp_path / "manifest.json").read_text())

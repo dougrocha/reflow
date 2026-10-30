@@ -140,6 +140,21 @@ def anchor(node: Node) -> str:
     return "n" + re.sub(r"[^0-9a-zA-Z_-]", "-", node.id)
 
 
+def _in_capitals(text: str) -> bool:
+    """A heading printed in capitals: two capital letters or more and no lower-case one. The
+    stylesheet spaces its letters a little (.caps); the text keeps the case it was printed in."""
+    return sum(c.isupper() for c in text) >= 2 and not any(c.islower() for c in text)
+
+
+def _bold_lead_in(node: Node) -> bool:
+    """A paragraph set wholly in bold, such as a lead-in over the paragraph it introduces. The
+    stylesheet keeps it close to what follows (.lead)."""
+    text = node.text or ""
+    start, end = len(text) - len(text.lstrip()), len(text.rstrip())
+    return end > start and any(m.kind == "strong" and m.start <= start and m.end >= end and
+                               text[m.start:m.end] == m.text for m in node.marks)
+
+
 # Patterns for what linkify turns into a link. URLs: http(s):// or www., up to whitespace or a
 # closing paren (trailing punctuation is cut off the link). Emails. US phone numbers, formatted
 # only, so plain 10-digit figures (budget amounts, IDs) stay text: (480) 827-5780,
@@ -413,11 +428,14 @@ class NodeRenderer:
         if role in HEADINGS:
             text = (inline(node, auto=False) if node.spans or node.marks
                     else self._heading_text(node.text or ""))
+            caps = _in_capitals(node.text or "")
             if role == Role.H1:
-                return (f'<p class="title"{self._lang_dir(node.text or "", node.page)} '
+                return (f'<p {attribute("class", "title caps" if caps else "title")}'
+                        f'{self._lang_dir(node.text or "", node.page)} '
                         f'{node_attrs(node)}>{text}</p>')
             n = HEADINGS[role]
-            return (f'<h{n} {attribute("id", anchor(node))}'
+            css = f' {attribute("class", "caps")}' if caps else ""
+            return (f'<h{n} {attribute("id", anchor(node))}{css}'
                     f'{self._lang_dir(node.text or "", node.page)} '
                     f'{node_attrs(node)}>{text}{status(node)}</h{n}>')
         if role == Role.SECTION:
@@ -448,7 +466,9 @@ class NodeRenderer:
         # Linkify paragraphs but not headings
         lines = node.attrs.get("lines")
         text = self._lines(node, lines) if lines else inline(node)
-        css = ' class="i"' if node.attrs.get("italic") else ""
+        classes = " ".join(name for name, on in (("i", node.attrs.get("italic")),
+                                                 ("lead", _bold_lead_in(node))) if on)
+        css = f" {attribute('class', classes)}" if classes else ""
         dir_attr = self._lang_dir(node.text or " ".join(lines or []), node.page)
         return f'<p{css}{dir_attr} {node_attrs(node)}>{text}{status(node)}</p>'
 

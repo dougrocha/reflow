@@ -16,10 +16,10 @@ const ASK_MARK_CLASS = [
   "forced-colors:[&_[data-ask-block]]:[outline-color:Highlight]",
 ].join(" ");
 
-// Transcript HTML from reflow: the typography plugin's defaults, plus the classes reflow
-// writes (.i, .continued, .caption, .note, .table-wrap) and bordered table cells. Colours
-// come from the theme, so they follow the OS scheme.
-export const TRANSCRIPT_CLASS = "reflow-transcript prose prose-neutral dark:prose-invert max-w-none break-words [overflow-wrap:anywhere] " + ASK_MARK_CLASS;
+// Transcript HTML from reflow, styled by the stylesheet the standalone HTML uses too
+// (transcript.css): its type scale, rhythm and the classes reflow writes. Colours come from the
+// theme, so they follow the OS scheme.
+export const TRANSCRIPT_CLASS = "reflow-transcript break-words [overflow-wrap:anywhere] " + ASK_MARK_CLASS;
 
 /**
  * The id of a node's element in transcript HTML, as reflow writes it (render/html.py,

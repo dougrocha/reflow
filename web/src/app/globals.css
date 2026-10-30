@@ -4,7 +4,6 @@
 @source not "../lib/utils.ts";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@plugin "@tailwindcss/typography";
 @import "../reflow/react/transcript.css";
 
 /* Dark mode follows the OS setting, the same as the transcripts. */
