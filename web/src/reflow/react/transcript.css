@@ -1,57 +1,38 @@
-/* Transcript markup shares these selectors in the viewer and inspector. */
+/* The transcript's markup is styled by the same stylesheet as the standalone HTML. This file sets
+   its tokens to the viewer's look and adds what only the viewer and inspector have. */
+@import "../../../../src/reflow/viewer/transcript.css" layer(utilities);
+
 @layer utilities {
-  .reflow-transcript a { @apply [color:var(--link)]; }
-  .reflow-transcript .i { @apply italic; }
-  .reflow-transcript .continued { @apply text-[0.9rem] text-muted-foreground italic; }
-  .reflow-transcript .caption { @apply text-[0.92rem] text-muted-foreground; }
-  .reflow-transcript figcaption { @apply text-[0.92rem] text-muted-foreground; }
+  .reflow-transcript {
+    --rt-fg: var(--foreground);
+    --rt-bg: var(--background);
+    --rt-muted: var(--muted-foreground);
+    --rt-rule: var(--border);
+    --rt-bar: var(--ring);
+    --rt-small: 0.92rem;
+    --rt-continued: 0.9rem;
+    --rt-gap: 1.25rem;
+    --rt-radius: 0.25rem;
+    --rt-note-radius: var(--radius-md);
+    --rt-caption-pad: 0.375rem;
+    --rt-cell-pad: 0.375rem 0.625rem;
+    --rt-doubt-offset: 4px;
+    --rt-field-margin: 0.25rem;
+    --rt-cell-field-margin: 0.125rem;
+    --rt-label-size: 0.88rem;
+    --rt-label-gap: 0.125rem;
+    --rt-input-pad: 0.25rem 0.375rem;
+    --rt-fieldset-margin: 0.75rem;
+    --rt-fieldset-pad: 0.375rem 0.75rem 0.125rem;
+    --rt-legend-pad: 0 0.375rem;
+    --rt-legal-indent: 1.5rem;
+  }
+  /* A note with no marker (role NOTE); the standalone HTML leaves it plain. */
   .reflow-transcript .note { @apply text-[0.92rem] text-muted-foreground; }
-  /* A calendar day's key label or list note, copied from elsewhere on the page (render.annotations). */
-  .reflow-transcript :is(.day-status, .day-note) { @apply text-[0.9em] text-muted-foreground; }
-  /* A word OCR may have misread: a dotted underline, so it is not colour alone. */
-  .reflow-transcript .ocr-doubt { @apply cursor-help underline decoration-dotted decoration-2 underline-offset-4; }
-  /* A tracked change on a scanned bill: inserted words underlined, deleted ones struck, and a
-     struck word OCR could not read a struck ellipsis that holds no text (render.html._UNREAD). */
-  .reflow-transcript ins { @apply underline; }
-  .reflow-transcript del { @apply line-through; }
-  .reflow-transcript .unread-word > span::before { content: "⋯"; }
-  .reflow-transcript .table-wrap { @apply my-5 overflow-x-auto; }
-  .reflow-transcript table { @apply text-[0.92rem]; }
-  .reflow-transcript caption { @apply pb-1.5 text-start text-muted-foreground; }
-  .reflow-transcript th { @apply border border-border px-2.5 py-1.5 text-start align-top; }
-  .reflow-transcript td { @apply border border-border px-2.5 py-1.5 text-start align-top; }
-  .reflow-transcript figure { @apply my-5; }
-  .reflow-transcript figure img { @apply h-auto max-w-full rounded bg-white; }
-  /* Writing no text transcribes (#84): a crop in a dashed frame, with reflow's note under it. */
-  .reflow-transcript figure.unread { @apply rounded border border-dashed border-muted-foreground p-2; }
-  .reflow-transcript .unread-note { @apply mt-1 text-[0.92rem] text-muted-foreground; }
+  .reflow-transcript .field-check label { @apply text-base; }
+  .reflow-transcript .ocr-note { @apply print:text-foreground; }
   .reflow-transcript details { @apply mt-2; }
-  .reflow-transcript .form-note { @apply rounded-md border border-border border-s-4 border-s-ring px-3 py-2 text-[0.92rem]; }
-  /* That OCR read the page (render.html.ocr_note), kept by the loader with the page's HTML. */
-  .reflow-transcript .ocr-note { @apply border-s-4 border-border ps-3 text-[0.92rem] text-muted-foreground print:text-foreground; }
-  .reflow-transcript .field { @apply my-1; }
-  .reflow-transcript .field label { @apply mb-0.5 block text-[0.88rem] text-muted-foreground; }
-  .reflow-transcript .field-row { @apply flex flex-wrap items-end gap-x-2 gap-y-1; }
-  .reflow-transcript .field-row > .field { @apply min-w-0 max-w-full flex-[0_1_auto]; }
-  .reflow-transcript .field-row .field label { @apply [overflow-wrap:break-word]; }
-  .reflow-transcript .field-row .field input[type=text] { @apply w-[max(var(--w,5rem),2.5rem)] min-w-10; }
-  .reflow-transcript .field-check { @apply flex items-baseline gap-2; }
-  .reflow-transcript .field-check label { @apply m-0 inline text-base text-foreground [overflow-wrap:anywhere]; }
-  .reflow-transcript .field :is(input[type=text],select,textarea) { @apply box-border min-h-8 w-[min(100%,max(var(--w,12rem),6rem))] max-w-full rounded-[3px] border border-muted-foreground bg-background px-1.5 py-1 text-foreground; }
   .reflow-transcript .field :is(input,select,textarea):focus-visible { @apply outline-2 outline-offset-2 outline-ring; }
-  .reflow-transcript .field :is(input[type=checkbox],input[type=radio]) { @apply size-[1.1rem] flex-none; }
-  .reflow-transcript .field textarea { @apply min-h-16 resize-y; }
-  .reflow-transcript fieldset.fields { @apply my-3 rounded-[3px] border border-border px-3 pt-1.5 pb-0.5; }
-  .reflow-transcript fieldset.fields>legend { @apply px-1.5 font-semibold; }
-  .reflow-transcript td:has(.field) { @apply min-w-28; }
-  .reflow-transcript td:has(fieldset.fields) { @apply min-w-28; }
-  .reflow-transcript td .field { @apply my-0.5; }
-  .reflow-transcript td fieldset.fields { @apply my-0.5; }
-  .reflow-transcript ol.legal { @apply list-none ps-0; }
-  .reflow-transcript li>ol.legal { @apply ps-6; }
-  .reflow-transcript ol.legal>li { @apply ps-0; }
-  .reflow-transcript ol.legal .marker { @apply inline-block min-w-[2.2em]; }
-  .reflow-transcript :is(h2,h3,h4,h5,h6) { @apply scroll-mt-4; }
   .reflow-transcript mark[data-find] { @apply rounded-sm bg-[#fde047] text-[#111827] outline-2 outline-[#111827]; }
   .reflow-transcript [data-show-source] { @apply -mt-1 mb-3 block min-h-6 cursor-pointer rounded-md border border-border bg-card px-2 text-xs text-muted-foreground; }
   .reflow-transcript [data-show-source]:hover { @apply bg-accent text-foreground; }

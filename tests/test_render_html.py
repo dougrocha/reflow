@@ -7,7 +7,7 @@ import pytest
 
 from reflow.analyze.sections import nest_sections
 from reflow.analyze.review import queue
-from reflow.model import Document, Mark, Node, PageInfo, Role, Span
+from reflow.model import MARK_RANK, Document, Mark, Node, PageInfo, Role, Span, mark_order
 from reflow.render import html as render
 from reflow.render.html import render_html, linkify
 
@@ -796,14 +796,32 @@ def test_page_label_names_the_pdf_page_and_its_printed_number(tmp_path):
 REPO = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.parametrize("sheet", ["src/reflow/viewer/viewer.css", "web/src/reflow/react/transcript.css"])
-def test_the_standalone_and_react_stylesheets_both_wrap_field_rows(sheet):
-    # Guards the two copies against drifting apart; the layout itself is checked in a browser.
-    lines = (REPO / sheet).read_text().splitlines()
+SHARED_SHEET = REPO / "src/reflow/viewer/transcript.css"
+
+
+def test_the_web_viewer_imports_the_shared_transcript_stylesheet():
+    # One set of transcript rules for the standalone HTML and the web viewer (#140): the web
+    # file only sets tokens and adds the viewer's own rules.
+    web = (REPO / "web/src/reflow/react/transcript.css").read_text()
+    assert '@import "../../../../src/reflow/viewer/transcript.css"' in web
+    for selector in (".footnote {", ".field-row {", ".ocr-doubt {"):
+        assert selector not in web
+
+
+def test_the_shared_stylesheet_wraps_field_rows():
+    # The layout itself is checked in a browser.
+    lines = SHARED_SHEET.read_text().splitlines()
     row = next(line for line in lines if ".field-row {" in line)
     label = next(line for line in lines if ".field-row .field label {" in line)
-    assert re.search(r"flex-wrap(:\s*wrap|\b)", row)
+    assert "flex-wrap: wrap" in row
     assert "break-word" in label
+
+
+def test_the_standalone_stylesheet_is_the_shared_rules_then_the_pages_own(tmp_path):
+    _, index = write(tmp_path, doc_with([Node(Role.P, page=1, text="x")], pages=1))
+    sheet = (tmp_path / "assets/viewer.css").read_text()
+    assert sheet.index(".reflow-transcript .footnote {") < sheet.index(".doc-header {")
+    assert '<main id="content" class="reflow-transcript"' in index
 
 
 # --- inline marks: one emitter for spans and marks ------------------------------------------
@@ -839,6 +857,22 @@ def test_a_url_crossing_a_bold_boundary_is_one_anchor():
     html = str(render.inline(node))
     assert html == ('visit <a href="https://example.com/forms">https://<strong>example.com/forms'
                     '</strong></a> today')
+
+
+_OPEN = {"strong": "<strong>", "em": "<em>", "ins": "<ins>", "del": "<del>",
+         "doubt": '<span class="ocr-doubt"'}
+
+
+@pytest.mark.parametrize("a,b", [(a, b) for a in _OPEN for b in _OPEN if MARK_RANK[a] != MARK_RANK[b]])
+def test_two_marks_on_one_word_nest_in_the_models_order(a, b):
+    # The HTML nests marks in the model's order (mark_order), inside the anchor, whatever order
+    # the node lists them in.
+    text = "see word now"
+    marks = [_m(text, "word", a), _m(text, "word", b)]
+    node = _marked(text, *marks, spans=[Span(4, 8, "link", "https://x.test")])
+    html = str(render.inline(node))
+    first, second = sorted(marks, key=mark_order)
+    assert html.index("<a ") < html.index(_OPEN[first.kind]) < html.index(_OPEN[second.kind])
 
 
 def test_a_doubt_inside_ins_and_inside_del_nests():
@@ -918,13 +952,12 @@ def test_a_heading_with_a_mark_is_set_through_the_emitter(tmp_path):
     assert '<span class="ocr-doubt" title="OCR is unsure of this word">Prior</span> Authorization' in index
 
 
-@pytest.mark.parametrize("sheet", ["src/reflow/viewer/viewer.css", "web/src/reflow/react/transcript.css"])
-def test_the_standalone_and_react_stylesheets_both_let_checkbox_captions_break_anywhere(sheet):
+def test_the_shared_stylesheet_lets_checkbox_captions_break_anywhere():
     # A fill-in caption ("OTHER: ____") is one unbreakable word; `break-word` would size the whole
-    # fieldset to it. Guards the two copies against drifting apart; the layout is checked in a browser.
-    lines = (REPO / sheet).read_text().splitlines()
-    caption = next(line for line in lines if ".field-check label {" in line)
-    assert "overflow-wrap:anywhere" in caption.replace(": ", ":")
+    # fieldset to it. The layout is checked in a browser.
+    lines = SHARED_SHEET.read_text().splitlines()
+    start = next(i for i, line in enumerate(lines) if ".field-check label {" in line)
+    assert "overflow-wrap: anywhere" in " ".join(lines[start:start + 3])
 
 
 def test_a_cell_with_a_box_is_traceable_and_one_without_is_not(tmp_path):
