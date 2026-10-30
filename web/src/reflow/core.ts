@@ -212,10 +212,11 @@ export async function loadChunkPages(base: string, href: string,
   for (const pg of doc.querySelectorAll<HTMLElement>(".chunk-content .pg")) {
     pg.querySelector(".pg-label")?.remove();
     for (const el of pg.querySelectorAll<HTMLElement>("[src], [href]")) {
-      // A page link into another chunk ("0002.html#p5") would be resolved to a file URL, which
-      // loses the page and leaves the viewer. Keep only "#p5"; the viewer jumps to that page.
-      const pageLink = /^(?![a-z]+:|\/)[^#]*\.html#(p\d+)$/i.exec(el.getAttribute("href") ?? "");
-      if (pageLink) el.setAttribute("href", `#${pageLink[1]}`);
+      // A link into a chunk ("0002.html#p5", or a note's "0002.html#n-3" and its backlink
+      // "#r-3") would be resolved to a file URL, which opens the raw chunk and leaves the viewer.
+      // Keep only the fragment; the viewer jumps to that page or element.
+      const fragment = /^(?![a-z]+:|\/)[^#]*\.html#((?:p\d+|[nr]-.+))$/i.exec(el.getAttribute("href") ?? "");
+      if (fragment) el.setAttribute("href", `#${fragment[1]}`);
       for (const attr of ["src", "href"]) {
         const v = el.getAttribute(attr);
         if (v && !/^([a-z]+:|\/|#)/i.test(v)) el.setAttribute(attr, resolve(base, v, version));
