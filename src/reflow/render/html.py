@@ -4,7 +4,7 @@ Output layout (paths relative to the output directory):
     index.html          shell: title, contents, first chunk inline, a slot per chunk
     chunks/0001.html    each chunk as a full standalone page (works without JS)
     toc.json            every heading → chunk + anchor
-    assets/             viewer.css, viewer.js
+    assets/             viewer.css (transcript.css + viewer.css), viewer.js
 review.json, document.json, the layout sidecars, page images (pages/) and figures (figures/)
 are written by reflow.output.publish and reflow.analyze.enrich.describe; the renderer scores
 nothing and reads the document as it is given.
@@ -26,7 +26,7 @@ from jinja2 import Environment, PackageLoader, select_autoescape
 from markupsafe import Markup, escape
 
 from reflow.analyze.sections import heading_of
-from reflow.model import Document, Mark, Node, PageInfo, Role, Source, Span
+from reflow.model import MARK_RANK, Document, Mark, Node, PageInfo, Role, Source, Span
 from reflow.render.annotations import SEPARATOR, annotations
 from reflow.render.language import (
     block_language,
@@ -200,9 +200,9 @@ def _anchor_tags(span: Span, page: int | None) -> tuple[str, str]:
 
 
 _DOUBT = "OCR is unsure of this word"
-# Nesting by rank, outermost first: an anchor (a link or note reference), then an insertion or
-# deletion, then strong, em and an OCR doubt.
-_MARK_RANK = {"ins": 1, "del": 1, "strong": 2, "em": 3, "doubt": 4}
+# Nesting by rank, outermost first: an anchor (a link or note reference) at 0, then the marks
+# in the model's order (MARK_RANK), one rank further in.
+_ANCHOR_RANK = 0
 _UNREAD = ('<del class="unread-word" data-generated><span role="img" '
            'aria-label="struck word, unreadable"></span></del>')
 
@@ -247,13 +247,13 @@ def _emit(text: str, spans: list[Span], marks: list[Mark], lo: int, hi: int, pag
         if end <= start:
             continue
         free.append((at, start))
-        elements.append(_Element(start, end, 0, *_anchor_tags(span, page)))
+        elements.append(_Element(start, end, _ANCHOR_RANK, *_anchor_tags(span, page)))
         at = end
     free.append((at, hi))
     if auto:
         for start, end in free:
             for a, b, href in auto_links(text[start:end]):
-                elements.append(_Element(start + a, start + b, 0, f'<a href="{escape(href)}">', "</a>"))
+                elements.append(_Element(start + a, start + b, _ANCHOR_RANK, f'<a href="{escape(href)}">', "</a>"))
     points: dict[int, int] = {}
     for mark in marks:
         if mark.end > len(text) or text[mark.start:mark.end] != mark.text:
@@ -264,7 +264,7 @@ def _emit(text: str, spans: list[Span], marks: list[Mark], lo: int, hi: int, pag
             continue
         start, end = max(mark.start, lo), min(mark.end, hi)
         if start < end:
-            elements.append(_Element(start, end, _MARK_RANK[mark.kind], *_mark_tags(mark)))
+            elements.append(_Element(start, end, MARK_RANK[mark.kind] + 1, *_mark_tags(mark)))
     elements.sort(key=lambda e: (e.rank, e.start, -e.end))
     cuts = sorted({lo, hi, *points, *(p for e in elements for p in (e.start, e.end))})
     out: list[str] = []
@@ -1137,9 +1137,13 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
         json.dumps(manifest, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     assets = out_dir / "assets"
     assets.mkdir(exist_ok=True)
-    for name in ("viewer.css", "viewer.js"):
-        with resources.as_file(resources.files("reflow.viewer") / name) as src:
-            shutil.copyfile(src, assets / name)
+    viewer = resources.files("reflow.viewer")
+    # One stylesheet: the transcript's rules, shared with the web viewer, then the page's own.
+    (assets / "viewer.css").write_text(
+        (viewer / "transcript.css").read_text(encoding="utf-8") + "\n"
+        + (viewer / "viewer.css").read_text(encoding="utf-8"), encoding="utf-8")
+    with resources.as_file(viewer / "viewer.js") as src:
+        shutil.copyfile(src, assets / "viewer.js")
 
     return {"chunks": len(chunks), "index_bytes": len(index.encode()),
             "largest_chunk_bytes": max(len(c.html.encode()) for c in chunks),
