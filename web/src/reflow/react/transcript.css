@@ -40,6 +40,8 @@
   .reflow-transcript [data-heading-row]:has(> h5) { font-size: var(--rt-h5); }
   .reflow-transcript [data-heading-row]:has(> h6) { font-size: var(--rt-h6); }
   .reflow-transcript [data-heading-row] > :is(h2, h3, h4, h5, h6) { @apply m-0 min-w-0; font-size: 1em; }
+  /* A form's section bar, a heading in its cell, stays set as the bar. */
+  .reflow-transcript :is(th, td) > [data-heading-row] { @apply m-0; font-size: 1em; }
   /* A light icon, centred on the heading's first line, with a 24px target. */
   .reflow-transcript [data-show-source] {
     @apply inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground;
