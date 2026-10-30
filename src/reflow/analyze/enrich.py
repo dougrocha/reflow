@@ -431,6 +431,11 @@ HEADINGS = {Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6}
 TEXT_ROLES = HEADINGS | {Role.P, Role.LI, Role.TD, Role.TH, Role.CAPTION, Role.NOTE}
 
 
+def printed(node: Node) -> bool:
+    """Whether the node's text is the document's own, not a model's transcription (assist.py)."""
+    return node.attrs.get("provenance") != "ai-drafted" and node.attrs.get("reviewed") is not False
+
+
 NEARBY_PT = 40.0   # printed text this close to a figure is part of its context
 
 
@@ -452,9 +457,12 @@ def figure_contexts(doc: Document) -> dict[str, FigureContext]:
     """Caption, nearest preceding heading and paragraph, and the words printed near it, for
     each figure, in reading order."""
     out: dict[str, FigureContext] = {}
-    texts = [n for n in doc.root.walk() if n.role in TEXT_ROLES and n.text and n.bbox]
+    texts = [n for n in doc.root.walk()
+             if n.role in TEXT_ROLES and n.text and n.bbox and printed(n)]
     heading = paragraph = ""
     for node in doc.flow():
+        if node.role != Role.FIGURE and not printed(node):
+            continue    # a model's transcription is not the page's words
         if node.role in HEADINGS:
             heading = node.text or ""
         elif node.role == Role.P and node.text:
@@ -594,7 +602,10 @@ DATES = [
     re.compile(rf"\b(?P<d>\d{{1,2}})(?:st|nd|rd|th)?\s+{_MONTH}\s+(?P<y>\d{{4}})\b", re.I),
 ]
 UNITS = r"%|\$|€|£|¢|°|km|kg|mg|ml|cm|mm|ft|lbs?|mi|oz|in|m|g|l"
-NUMBER = re.compile(rf"(?<![\w.])(?:[$€£]\s?)?\d(?:[\d,.\u00a0 ]*\d)?(?:\s?(?:{UNITS})(?![a-z]))?", re.I)
+# one number: thousands groups ("1,497", "1 497"), or digits with a decimal point or a decimal
+# comma of one or two places ("3,5"), so a list such as "2024, 2025" is two numbers
+NUMBER = re.compile(rf"(?<![\w.])(?:[$€£]\s?)?(?:\d{{1,3}}(?:[,\u00a0 ]\d{{3}})+(?!\d)(?:\.\d+)?"
+                    rf"|\d+(?:\.\d+|,\d{{1,2}}(?!\d))?)(?:\s?(?:{UNITS})(?![a-z]))?", re.I)
 QUOTE = re.compile(r"[\"“”](.+?)[\"“”]")
 
 

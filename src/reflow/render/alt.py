@@ -97,7 +97,7 @@ def figure_headings(doc: Document) -> dict[str, str]:
     out: dict[str, str] = {}
     heading = ""
     for node in doc.flow():
-        if node.role in HEADINGS:
+        if node.role in HEADINGS and node.attrs.get("provenance") != "ai-drafted":
             heading = node.text or ""
         elif node.role == Role.FIGURE and heading:
             out[node.id] = heading

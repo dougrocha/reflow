@@ -377,6 +377,9 @@ def alt(text, description=""):
     ("The sign reads “Welcome to Carmel”.", 'A sign: "welcome to  carmel"', True),
     ("The sign reads \"Open Daily\".", "Closed", False),
     ("Three people and 2 dogs", "", True),
+    ("Revenue for 2024, 2025.", "", False),
+    ("Revenue for 2024, 2025.", "Years 2024 and 2025", True),
+    ("Revenue for 2024, 2026.", "Years 2024 and 2025", False),
 ])
 def test_ground_flags_numbers_dates_and_quotations_the_page_lacks(draft, context, grounded):
     result = enrich.ground(alt(draft), ctx(context))
@@ -444,3 +447,18 @@ def test_figures_that_need_no_description_are_marked_with_their_reason_and_never
     assert not any(i["needs"] == "alt" for i in items)
     enrich.store_roles(doc)
     assert photo.attrs["figure_role"] == "content"
+
+
+def test_a_models_transcription_is_never_the_context_a_draft_is_checked_against():
+    drafted = Node(Role.P, page=1, bbox=(0, 110, 100, 120), text="Total 9999",
+                   attrs={"provenance": "ai-drafted", "reviewed": False})
+    heading = Node(Role.H2, page=1, bbox=(0, 0, 100, 10), text="Model heading",
+                   attrs={"provenance": "ai-drafted", "reviewed": False})
+    fig = Node(Role.FIGURE, page=1, bbox=(0, 0, 100, 100))
+    doc = Document(root=Node(Role.DOC, children=[heading, drafted, fig]),
+                   pages=[PageInfo(1, 612, 792)])
+    c = enrich.figure_contexts(doc)[fig.id]
+    assert (c.heading, c.paragraph, c.printed_nearby) == ("", "", "")
+    assert enrich.ground(AltResult("chart", False, "A total of 9999.", "", False), c).uncertain
+    from reflow.render.alt import figure_headings
+    assert figure_headings(doc) == {}
