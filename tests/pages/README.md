@@ -99,6 +99,7 @@ excerpt's page that holds the spec's source page.
 | check | holds when |
 |---|---|
 | `review_has`, `review_lacks` | Each code is (or is not) among the review facts of the page: the facts with a severity on the page itself or on any node of the page, nested ones included, read from `document.json`. Not from `review.json`, whose items hold only the first code of each severity. |
+| `title_suspect` | The document's title is (`true`) or is not (`false`) sent to review: a `title-suspect` fact on the root of `document.json`. Document-wide, like the title. |
 | `toc_lacks` | None of the texts is an entry of the Contents (`manifest["toc"]`). Document-wide: in quick mode the Contents holds only the converted pages. |
 | `max_figure_share` | No figure of the page covers more than this share of the page. |
 | `min_figures` | The page has at least this many figures (`figures` asserts an exact count). |

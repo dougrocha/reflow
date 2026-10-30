@@ -400,6 +400,120 @@ def test_the_page_spelling_replaces_a_metadata_typo():
                for c, r in choice.rejected)
 
 
+def boxed(text, top, bottom, size, *, x0=36.0, x1=400.0, page=1):
+    """A line whose box is not its size tall: a display face with a tall box, or a tight leading."""
+    return Line(page, (x0, top, x1, bottom), text, size, False, False, "F")
+
+
+@pytest.mark.parametrize("name", ["Cover", "Table of Contents", "CONTENTS", "Front Cover"])
+def test_a_bookmark_that_names_a_part_of_the_document_is_not_the_title(name):
+    p = page(1, [line("The BlueCard Program Provider Guide", 100, 40), *body()])
+    choice = choose_title([heading(name, 22.0, page=2)], None, name, "guide", [p])
+    assert (choice.text, choice.origin) == ("The BlueCard Program Provider Guide", "cover")
+    assert all(r.startswith("the name of a part") for c, r in choice.rejected if c.text == name)
+
+
+def test_a_web_address_is_not_the_title():
+    nodes = [heading("azblue.com/bluedentalprovider", 20.0), heading("Provider Manual", 18.0)]
+    assert choose_title(nodes, None, None, "manual").text == "Provider Manual"
+
+
+def test_cover_joins_the_lines_of_a_title_set_with_a_tight_leading():
+    texts = ["Protect your", "quality of life by", "protecting", "your eyes."]
+    lines = [boxed(t, 97.2 + 30 * i, 137.0 + 30 * i, 30) for i, t in enumerate(texts)]
+    cover, = cover_candidates([page(1, [*lines, *body()])])
+    assert cover.text == "Protect your quality of life by protecting your eyes."
+
+
+def test_cover_joins_a_year_above_and_the_wrapped_line_below():
+    p = page(1, [boxed("2026", 195.8, 276.6, 59.4), boxed("Member", 258.4, 322.1, 48),
+                 boxed("Guide", 307.4, 371.1, 48), *body()])
+    cover, = cover_candidates([p])
+    assert cover.text == "2026 Member Guide" and cover.suspect is None
+
+
+@pytest.mark.parametrize("lines, title", [
+    # The line above runs on into the smaller line under it.
+    ([boxed("INTRODUCING A NEW OPTION:", 119.4, 160.0, 34),
+      boxed("Blue High Performance Network (BlueHPN)", 158.7, 195.1, 30)],
+     "INTRODUCING A NEW OPTION: Blue High Performance Network (BlueHPN)"),
+    # The smaller line runs on itself, under a kicker set larger.
+    ([boxed("MEDICARE ADVANTAGE", 27.0, 64.1, 28), boxed("Appointment of", 57.2, 89.0, 24),
+      boxed("Representative Instructions", 83.2, 115.0, 24)],
+     "MEDICARE ADVANTAGE Appointment of Representative Instructions"),
+    # The line above is only a section label, right-aligned with its name.
+    ([boxed("Section 19", 109.3, 160.9, 36, x0=364.1, x1=544.1),
+      boxed("Claim Submission", 158.6, 183.2, 18, x0=401.0, x1=545.0)],
+     "Section 19 Claim Submission"),
+])
+def test_cover_joins_a_smaller_line_when_the_text_shows_the_title_goes_on(lines, title):
+    cover, = cover_candidates([page(1, [*lines, *body()])])
+    assert cover.text == title
+
+
+def test_cover_keeps_a_touching_subtitle_out_of_the_title():
+    p = page(1, [boxed("Annual Comprehensive Financial Report", 201.1, 237.7, 30, x0=19.7,
+                       x1=592.3),
+                 boxed("For the Fiscal Year Ended June 30th, 2023", 235.8, 265.1, 24, x0=69.4,
+                       x1=542.6), *body()])
+    cover, = cover_candidates([p])
+    assert cover.text == "Annual Comprehensive Financial Report"
+
+
+def test_a_title_joined_over_very_different_sizes_goes_to_review():
+    p = page(1, [boxed("HELLO", 64.4, 210.2, 111.6, x0=0, x1=340),
+                 boxed("TALK TO A NURSE ANYTIME, AND", 207.1, 234.5, 21, x0=36, x1=309),
+                 boxed("DAY OR NIGHT", 225.6, 264.8, 30, x0=36, x1=239), *body()])
+    choice = choose_title([], None, None, "flyer", [p])
+    assert choice.text == "HELLO TALK TO A NURSE ANYTIME, AND DAY OR NIGHT"
+    assert [f.code for f in choice.facts] == ["title-suspect"]
+    assert "sizes from 21 to 111.6" in choice.facts[0].detail
+
+
+def test_a_one_word_title_goes_to_review():
+    p = page(1, [boxed("HELLO", 64.4, 210.2, 111.6, x0=0, x1=340), *body()])
+    choice = choose_title([], None, None, "flyer", [p])
+    assert choice.text == "HELLO" and [f.code for f in choice.facts] == ["title-suspect"]
+
+
+def test_the_cover_replaces_a_bookmark_it_prints_in_full():
+    p = page(1, [boxed("Section 19", 109.3, 160.9, 36, x0=364.1, x1=544.1),
+                 boxed("Claim Submission", 158.6, 183.2, 18, x0=401.0, x1=545.0), *body()])
+    choice = choose_title([], None, "19 Claim Submission", "guide", [p])
+    assert (choice.text, choice.origin) == ("Section 19 Claim Submission", "cover")
+    assert choice.facts == []
+
+
+def test_a_stale_metadata_title_gives_way_to_the_line_it_names():
+    p = page(1, [line("BLUE CROSS AND BLUE SHIELD OF ARIZONA, INC.", 35, 11, x0=168, x1=444),
+                 line("AUDIT, COMPLIANCE, AND RISK COMMITTEE CHARTER", 47, 11, x0=156, x1=456),
+                 line("MARCH 2026", 60, 11, x0=272, x1=340), *body()])
+    choice = choose_title([], "Audit Committee Charter 2015", None, "charter", [p])
+    assert choice.origin == "cover"
+    assert choice.text == "AUDIT, COMPLIANCE, AND RISK COMMITTEE CHARTER"
+    assert any(c.origin == "meta" and "names 2015" in r for c, r in choice.rejected)
+
+
+def test_a_metadata_title_whose_year_the_cover_prints_stays():
+    p = page(1, [line("AUDIT COMMITTEE CHARTER 2015", 35, 11, x0=156, x1=456), *body()])
+    choice = choose_title([], "Audit Committee Charter 2015", None, "charter", [p])
+    assert choice.origin == "meta"
+
+
+def test_display_lines_set_out_of_reading_order_go_to_review_not_into_the_title():
+    tangled = boxed("2026 COVERAGE", 436.2, 567.6, 35, x0=48.1, x1=487.3)
+    inner = boxed("OUTLINE OF", 461.8, 508.3, 35, x0=300.4, x1=504.7)
+    p = page(1, [tangled, inner, *body()])
+    nodes = [heading("2026 COVERAGE OUTLINE OF", 35.0), heading("Medicare Supplement", 22.0)]
+    nodes[0].bbox = (48.1, 436.2, 504.7, 567.6)
+    choice = choose_title(nodes, None, None, "outline", [p])
+    assert choice.text == "Medicare Supplement"
+    assert [f.code for f in choice.facts] == ["title-suspect"]
+    assert "out of reading order" in choice.facts[0].detail
+    assert any(c.text == "2026 COVERAGE OUTLINE OF" and "out of reading order" in r
+               for c, r in choice.rejected)
+
+
 def test_a_shorter_printed_title_does_not_override_a_longer_metadata_title():
     p = page(1, [line("Form W-9", 100, 20), *body()])
     choice = choose_title([], "Form W-9 Request for Taxpayer Identification Number", None,

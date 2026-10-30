@@ -1,0 +1,13 @@
+{
+  "doc": "az-ma-vision-flyer-bilingual",
+  "page": 1,
+  "description": "Flyer (#160): a four-line title set with a tight leading.",
+  "assertions": [
+    {
+      "doc_title": "Protect your quality of life by protecting your eyes."
+    },
+    {
+      "title_suspect": false
+    }
+  ]
+}
