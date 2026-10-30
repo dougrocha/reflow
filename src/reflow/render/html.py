@@ -728,9 +728,10 @@ class NodeRenderer:
             img = (f'<img {attribute("src", "figures/", name, self.version_query)} '
                    f'{attribute("alt", alt)} {attribute("width", w)} '
                    f'{attribute("height", h)}{size}{by} loading="lazy" decoding="async">')
-            if role in ("logo", "icon") and alt and resolved.source in DESCRIBED:
+            if role in ("logo", "icon") and alt and resolved.source in DESCRIBED and not caption:
                 # Its description beside the mark, for sighted readers; a screen reader has
-                # it once, from the alt. Not page text, so Find skips it.
+                # it once, from the alt. Not page text, so Find skips it. A captioned mark has
+                # its caption instead (its alt is then only the kind, render.alt rule 5).
                 img += f'<span class="figure-chip-label" aria-hidden="true" data-generated>{escape(alt)}</span>'
         elif alt:
             # No image file (the crop failed): the alt the <img> would carry, as a labelled
