@@ -18,3 +18,6 @@ web/.reflow/
 # Local secrets and settings. .worktreeinclude copies them into new worktrees.
 .env
 .env.*
+
+# A worktree's ports, PIDs and logs, from scripts/worktree-setup and scripts/dev
+/.worktree/
