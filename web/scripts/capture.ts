@@ -203,11 +203,11 @@ function reference(): string {
 async function waitForServer(base: string, server: ChildProcess) {
   const deadline = Date.now() + TIMEOUT_MS;
   while (Date.now() < deadline) {
-    if (server.exitCode !== null) fail(`the dev server exited with ${server.exitCode}`);
+    if (server.exitCode !== null) throw new Error(`the dev server exited with ${server.exitCode}`);
     if (await fetch(`${base}/`).then((r) => r.ok, () => false)) return;
     await Bun.sleep(1000);
   }
-  fail(`the dev server did not answer at ${base} in ${TIMEOUT_MS / 1000} s`);
+  throw new Error(`the dev server did not answer at ${base} in ${TIMEOUT_MS / 1000} s`);
 }
 
 /**
@@ -227,7 +227,7 @@ async function captureCommit(sha: string, port: number): Promise<string> {
     for (const dir of ["docs", "pdfs"]) symlinkSync(join(MAIN, "web", "public", dir), join(web, "public", dir));
     console.log(`${sha}: installing dependencies in ${tree}`);
     const install = spawnSync("bun", ["install", "--frozen-lockfile"], { cwd: web, stdio: "inherit" });
-    if (install.status !== 0) fail(`bun install failed in ${web}`);
+    if (install.status !== 0) throw new Error(`bun install failed in ${web}`);
     console.log(`${sha}: starting a dev server on :${port}`);
     server = spawn("bun", ["run", "dev", "-p", String(port)], { cwd: web, detached: true, stdio: "ignore" });
     await waitForServer(base, server);
