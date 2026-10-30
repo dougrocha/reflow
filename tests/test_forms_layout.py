@@ -742,3 +742,14 @@ def test_a_row_label_reaching_down_from_the_header_rows_ends_them():
     assert node.attrs["header_rows"] == 0
     assert node.children[0].children[0].role == Role.TD
     assert node.children[0].children[0].attrs["rowspan"] == 2
+
+
+def test_header_rows_end_above_every_span_that_crosses_them():
+    # Staggered spans: lowering the boundary to row 1 for C leaves A crossing it.
+    from reflow.analyze.layout import table_node
+
+    table = TableData(1, (0, 0, 200, 30), [["A", "B"], [None, "C"], ["D", None]],
+                      method="ruled", header_rows=2,
+                      grid=[[(0, 0, 100, 20), (100, 0, 200, 10)],
+                            [None, (100, 10, 200, 30)], [(0, 20, 100, 30), None]])
+    assert table_node(table).attrs["header_rows"] == 0

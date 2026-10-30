@@ -895,7 +895,9 @@ def table_node(t: TableData, fields: dict[tuple[int, int], list[Node]] | None = 
     # A cell that reaches down from the header rows into the body is a row label beside its
     # fields, not a column header: the header rows end above its row (and HTML lets no rowspan
     # cross from the head into the body).
-    heads = min([t.header_rows, *(k for (i, _), (k, _) in owners.items() if k < t.header_rows <= i)])
+    heads = t.header_rows
+    while crossing := [k for (i, _), (k, _) in owners.items() if k < heads <= i]:
+        heads = min(crossing)
     table = Node(Role.TABLE, page=t.page, bbox=t.bbox,
                  confidence=CONF_TABLE if t.method in ("ruled", "calendar") else CONF_ALIGNED_TABLE,
                  source=Source.HEURISTIC,
