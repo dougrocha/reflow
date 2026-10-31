@@ -57,17 +57,19 @@ def _read_pages(run: Run) -> tuple[list[PageContent], dict[int, list[TableData]]
     run.cache["page_weights"] = weights   # the reader cuts its parse runs by them too
     prefetch.early(run)   # the tag tree and the links, read from the file while the pool extracts
     with run.step("extract", "Extracting text and tables", total=len(run.doc.pages)) as tick:
+        def extract():
+            return extract_document(run.working, len(run.doc.pages), jobs=run.workers.jobs,
+                                    chunk_pages=run.options.chunk_pages,
+                                    executor=run.workers.pool, weights=weights, on_pages=tick)
         root = run.options.stage_cache
-        if root is not None:   # opt-in (reflow.stagecache): only the page-check harness sets it
-            from reflow import stagecache
-            if (hit := stagecache.load_extract(root, run.pdf, run.ocr.runner, run.ocr.done)):
-                tick(len(run.doc.pages))
-                return _hand_over_parse(run, hit)
-        result = extract_document(run.working, len(run.doc.pages), jobs=run.workers.jobs,
-                                  chunk_pages=run.options.chunk_pages,
-                                  executor=run.workers.pool, weights=weights, on_pages=tick)
-        if root is not None:
-            stagecache.save_extract(root, run.pdf, run.ocr.runner, run.ocr.done, result)
+        if root is None:
+            return _hand_over_parse(run, extract())
+        # Opt-in (reflow.stagecache): only the page-check harness sets it.
+        from reflow import stagecache
+        result, hit = stagecache.cached_extract(root, run.pdf, run.ocr.runner, run.ocr.done,
+                                                extract)
+        if hit:
+            tick(len(run.doc.pages))
         return _hand_over_parse(run, result)
 
 
