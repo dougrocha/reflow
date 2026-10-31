@@ -16,6 +16,7 @@ from rich.console import Console
 from rich.progress import Progress
 from rich.table import Table
 
+from reflow import budget
 from reflow.analyze.enrich import ProviderUnavailable
 from reflow.analyze.label_assist import DEFAULT_MAX_CALLS as DEFAULT_LABEL_MAX_CALLS
 from reflow.analyze.label_assist import DEFAULT_PROVIDER as DEFAULT_LABEL_PROVIDER
@@ -189,7 +190,9 @@ def parse_widths(text: str) -> tuple[int, ...]:
 JobsOpt = Annotated[int, typer.Option(
     "--jobs", "-j", min=1,
     help="Worker processes for text extraction, table finding and page images (default: CPU "
-         "count minus 2, at least 1). 1 runs everything in this process.")]
+         "count minus 2, at least 1). 1 runs everything in this process. Every conversion "
+         "on the machine shares one budget of workers (REFLOW_WORKER_BUDGET, default CPU count "
+         "minus 2; 0 turns it off), so with others running this gets its fair share or fewer.")]
 
 
 def report(summary: Summary, out_dir: Path, console: Console, err: Console) -> None:
@@ -296,7 +299,8 @@ def convert(
 ) -> None:
     """Convert a PDF into an accessible HTML site in the output directory."""
     try:
-        with Progress(console=err, transient=True) as progress:
+        with Progress(console=err, transient=True) as progress, budget.lease() as lease:
+            jobs = lease.pool(jobs)   # within the machine's worker budget
             tasks: dict[str, int] = {}
 
             def update(stage: str, done: int, total: int | None) -> None:
@@ -407,13 +411,14 @@ def convert_many_cmd(
         else:
             say("FAILED", str(r.out_dir), f"{type(r.error).__name__}: {r.error}")
 
-    results = convert_many(docs, jobs=jobs, max_docs=max_docs,
-                           on_start=lambda i: say("start", str(docs[i][1]), docs[i][0].name),
-                           on_done=on_done, on_progress=on_progress,
-                           page_images=page_images, page_widths=parse_widths(page_widths),
-                           srcset_max_pages=srcset_max_pages, engine=engine, device=device,
-                           alt_text=alt_text, alt_text_model=alt_text_model, assist=assist,
-                           ocr=ocr)
+    with budget.lease() as lease:   # the shared pool, within the machine's worker budget
+        results = convert_many(docs, jobs=lease.pool(jobs), max_docs=max_docs,
+                               on_start=lambda i: say("start", str(docs[i][1]), docs[i][0].name),
+                               on_done=on_done, on_progress=on_progress,
+                               page_images=page_images, page_widths=parse_widths(page_widths),
+                               srcset_max_pages=srcset_max_pages, engine=engine, device=device,
+                               alt_text=alt_text, alt_text_model=alt_text_model, assist=assist,
+                               ocr=ocr)
     failed = sum(not r.ok for r in results)
     if failed:
         err.print(f"[red]{failed} of {len(results)} documents failed.[/red]")
