@@ -303,11 +303,10 @@ class PageReader:
         root, source, runner, done = self.stage
         kind = "pages-words" if words else "pages"
         parts = (runner, tuple(done), tuple(numbers), words)
-        if (hit := stagecache.load(root, kind, CACHE_ENTRIES, source, *parts)) is not None:
-            return hit
-        found = dict(read_contents(self.pdf, numbers, self.jobs, self.executor, words,
-                                   self.weights))
-        stagecache.save(root, kind, CACHE_ENTRIES, source, found, *parts)
+        found, _ = stagecache.cached(
+            root, kind, CACHE_ENTRIES, source,
+            lambda: dict(read_contents(self.pdf, numbers, self.jobs, self.executor, words,
+                                       self.weights)), *parts)
         return found
 
 

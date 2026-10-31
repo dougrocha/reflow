@@ -234,20 +234,14 @@ def test_corrupt_ingest_entries_are_misses(tmp_path):
             root, pdf, tmp_path / "w.pdf") is not None
 
 
-def test_ingest_partial_temp_dirs_are_not_entries_and_old_ones_pruned(tmp_path):
+def test_ingest_partial_temp_dirs_are_not_entries(tmp_path):
     from conftest import make_pdf
     pdf, root = make_pdf(tmp_path / "a.pdf", ["text"]), tmp_path / "cache"
     _prepare(pdf, tmp_path / "s1", root)
     parent = next((root / "ingest").iterdir())
-    assert not [p for p in parent.iterdir() if p.name.startswith(".")]
-    for i in range(5):   # entries of other ingest code versions
-        (parent / f"old{i}").mkdir()
-        (parent / f"old{i}" / "doc.pkl").write_bytes(b"x")
-        os.utime(parent / f"old{i}", (1000 + i, 1000 + i))
-    (parent / next(d.name for d in parent.iterdir() if not d.name.startswith("old"))).rename(
-        parent / "moved")
-    stagecache.save_ingest(root, pdf, tmp_path / "s1" / "working.pdf", "again")
-    assert len([d for d in parent.iterdir() if not d.name.startswith(".")]) <= stagecache.KEEP
+    entry = next(d for d in parent.iterdir() if not d.name.startswith("."))
+    # Only the entry and its lock: the writer's temp dir was renamed into place.
+    assert sorted(p.name for p in parent.iterdir()) == sorted([entry.name, f".{entry.name}.lock"])
 
 
 def test_ingest_not_cached_with_a_password(tmp_path):

@@ -3,7 +3,9 @@ specs.
 
 A conversion is reused while src/reflow, the conversion's package versions, the PDF and OCR
 availability are unchanged. The cache lives under .pytest_cache/reflow-page-checks/<slug>/<hash>/
-in the main checkout, shared by every worktree.
+in the main checkout, shared by every worktree. A run converts a key only while it holds that
+key's lock (reflow.cachedir) and pins every entry it reads. A page-check session ends with
+`prune`, which evicts by size and age and never removes a pinned entry.
 
 Quick mode (`pytest -m pages --quick`, or REFLOW_PAGE_CHECKS_QUICK=1) converts only the pages the
 selected tests need, with QUICK_CONTEXT pages either side plus a spread of pages for the font
@@ -29,6 +31,7 @@ from pathlib import Path
 import pikepdf
 import pypdfium2 as pdfium
 
+from reflow import cachedir
 from reflow.ingest.ocr import make_runner
 from reflow.stagecache import tool_versions
 
@@ -70,7 +73,12 @@ def source(slug: str) -> Path:
 CACHE_ROOT = _shared_root() / "reflow-page-checks"
 QUICK_CACHE_ROOT = _shared_root() / "reflow-page-checks-quick"
 STAGE_ROOT = _shared_root() / "reflow-page-checks-stages"   # OCR and extraction, see reflow.stagecache
-KEEP_VERSIONS = 8  # conversions kept per document (the most recently used), across branches
+# What `prune` keeps of each cache, across every worktree and branch: the most recently used
+# entries that fit in the budget (bytes), none unused for longer than MAX_AGE (seconds).
+FULL_BUDGET = 10 << 30
+QUICK_BUDGET = 4 << 30
+STAGE_BUDGET = 4 << 30
+MAX_AGE = 14 * 86400
 QUICK_FULL_PAGES = 20  # documents up to this long are converted whole even in quick mode
 QUICK_CONTEXT = 2  # pages kept either side of a tested page, so running headers still repeat
 # Heading levels rank font sizes over the whole document, so an excerpt also keeps the front
@@ -259,8 +267,7 @@ def publish(tmp: Path, out: Path, *, replace: bool = False) -> None:
         return
     aside = None
     if out.exists():
-        aside = out.with_name(f".{out.name}.old-{os.getpid()}")
-        shutil.rmtree(aside, ignore_errors=True)
+        aside = cachedir.temp_path(out, "old")
         try:
             out.rename(aside)
         except OSError:  # another process moved it first
@@ -356,7 +363,9 @@ class DocOutput:
 
 class Corpus:
     """Converts documents (all the ones a run needs at once, in `prepare`) and keeps the
-    results for the session. In quick mode `prepare` also takes the pages each document needs."""
+    results for the session. In quick mode `prepare` also takes the pages each document needs.
+    Every cached conversion it reads stays pinned (a shared lock) until the process ends, so no
+    other run's eviction removes it mid-session."""
 
     def __init__(self, quick: bool | None = None) -> None:
         self.quick = quick_mode() if quick is None else quick
@@ -364,13 +373,18 @@ class Corpus:
         self._errors: dict[str, BaseException] = {}
         self._pages: dict[str, tuple[int, ...]] = {}  # quick mode: the excerpt's source pages
         self._unpublished: dict[str, Path] = {}  # conversions kept for this run only, not cached
+        self._pins: dict[str, cachedir.Lock | None] = {}  # held shared while this run reads them
 
     def doc(self, slug: str) -> DocOutput:
         if slug not in self._docs:
-            if slug not in self._errors and not self._cached(slug):
+            for _ in range(3):   # an entry evicted between its conversion and its pin: again
+                if slug in self._errors or slug in self._unpublished or self._pin(slug):
+                    break
                 self.prepare([slug])
             if slug in self._errors:
                 raise RuntimeError(f"{slug}: conversion failed") from self._errors[slug]
+            if slug not in self._unpublished and slug not in self._pins:
+                raise RuntimeError(f"{slug}: its cached conversion was removed three times")
             pages = self._pages.get(slug)
             page_map = {p: i for i, p in enumerate(pages, 1)} if pages else None
             out = self._out(slug)
@@ -398,6 +412,43 @@ class Corpus:
 
     def _cached(self, slug: str) -> bool:
         return (self._out(slug) / "manifest.json").exists()
+
+    def _pin(self, slug: str) -> bool:
+        """Hold the document's cached conversion shared for the rest of the run; False if there
+        is none. Waits while another run converts or removes it."""
+        if slug in self._pins:
+            return True
+        if not self._cached(slug):
+            return False
+        held = cachedir.try_lock(self._path(slug), shared=True)
+        if self._cached(slug):
+            self._pins[slug] = held   # None on a cache that cannot be locked: read it anyway
+            return True
+        if held is not None:
+            held.release()
+        return False
+
+    def _claim(self, slugs: list[str], fresh: bool, wait: bool
+               ) -> tuple[dict[str, cachedir.Lock | None], set[str]]:
+        """Take the lock of each slug's cache key: ({slug: lock} to convert now, the slugs some
+        other run converted meanwhile). Without `wait`, a key another run holds is skipped."""
+        claimed: dict[str, cachedir.Lock | None] = {}
+        done: set[str] = set()
+        for slug in slugs:
+            try:
+                held = cachedir.lock(self._path(slug), wait=wait)
+            except OSError:   # a cache that cannot be locked: convert unlocked
+                held = None
+            else:
+                if held is None:
+                    continue
+            if not fresh and self._cached(slug):
+                done.add(slug)
+                if held is not None:
+                    held.release()
+            else:
+                claimed[slug] = held
+        return claimed, done
 
     def _excerpt_pages(self, slug: str, wanted: Iterable[int]) -> tuple[int, ...] | None:
         """The source pages of a quick excerpt, or None to convert the whole document."""
@@ -434,18 +485,43 @@ class Corpus:
         only the later stages. A document that fails is remembered and raised when its tests ask
         for it, so the others still run. In quick mode `pages` names the pages each document's
         tests need; a document missing from it is converted whole. `fresh` converts even a cached
-        document, to record its conversion timing again."""
-        from reflow.convert import convert_many, default_jobs
+        document, to record its conversion timing again.
 
+        A document is converted only while this run holds its cache key's lock, and only if the
+        key is still missing once it holds it: two runs never convert one key at once. A run
+        that finds a key being converted elsewhere converts its other documents first, then
+        waits and reads the result."""
         slugs = list(dict.fromkeys(slugs))
         if self.quick and pages:
             for slug in slugs:
                 if slug in pages and slug not in self._pages:
                     if excerpt := self._excerpt_pages(slug, pages[slug]):
                         self._pages[slug] = excerpt
+        if fresh:   # replacing an entry waits for its readers, so this run lets go of its own
+            for slug in slugs:
+                if (held := self._pins.pop(slug, None)) is not None:
+                    held.release()
+                self._docs.pop(slug, None)
         todo = [s for s in slugs if s not in self._errors and (fresh or not self._cached(s))]
-        if not todo:
-            return
+        while todo:
+            claimed, done = self._claim(todo, fresh, wait=False)
+            if not claimed and not done:   # every key is being converted elsewhere: wait
+                claimed, done = self._claim(todo[:1], fresh, wait=True)
+            try:
+                if claimed:
+                    self._convert(list(claimed), jobs=jobs, max_docs=max_docs, fresh=fresh)
+            finally:
+                for held in claimed.values():
+                    if held is not None:
+                        held.release()
+            todo = [s for s in todo if s not in claimed and s not in done
+                    and (fresh or not self._cached(s))]
+
+    def _convert(self, todo: list[str], *, jobs: int | None, max_docs: int | None,
+                 fresh: bool) -> None:
+        """Convert `todo`, whose cache keys this run holds, and publish each result."""
+        from reflow.convert import convert_many, default_jobs
+
         # Biggest first, so the long documents don't start last and run alone at the end.
         todo.sort(key=lambda s: len(self._pages.get(s, ())) or source(s).stat().st_size,
                   reverse=True)
@@ -453,13 +529,11 @@ class Corpus:
         for slug in todo:
             slug_dir = self._path(slug).parent
             slug_dir.mkdir(parents=True, exist_ok=True)
-            tmps[slug] = slug_dir / f".{self._key(slug)}.tmp-{os.getpid()}"
-            shutil.rmtree(tmps[slug], ignore_errors=True)
+            tmps[slug] = cachedir.temp_path(self._path(slug))
             sources[slug] = source(slug)
             if excerpt := self._pages.get(slug):
                 # Keep the document's file name: the filename-fallback title depends on it.
-                src_dir = slug_dir / f".{self._key(slug)}.src-{os.getpid()}"
-                shutil.rmtree(src_dir, ignore_errors=True)
+                src_dir = cachedir.temp_path(self._path(slug), "src")
                 src_dir.mkdir()
                 sources[slug] = self._write_excerpt(slug, excerpt, src_dir / sources[slug].name)
         results = convert_many([(sources[s], tmps[s]) for s in todo], isolate=True,
@@ -483,15 +557,21 @@ class Corpus:
                 print(f"warning: {slug}: OCR failed on pages "
                       f"{sorted(result.summary.ocr.failed)}; the conversion is not cached",
                       file=sys.stderr)
-                private = slug_dir / f".{key}.unpublished-{os.getpid()}"
-                shutil.rmtree(private, ignore_errors=True)
+                private = cachedir.temp_path(out, "unpublished")
                 tmps[slug].rename(private)
                 atexit.register(shutil.rmtree, private, ignore_errors=True)
                 self._unpublished[slug] = private
                 continue
             publish(tmps[slug], out, replace=fresh)
-            entries = sorted((d for d in slug_dir.iterdir()
-                              if d.is_dir() and d.name != key and not d.name.startswith(".")),
-                             key=lambda d: d.stat().st_mtime, reverse=True)
-            for old in entries[KEEP_VERSIONS - 1:]:
-                shutil.rmtree(old, ignore_errors=True)
+
+
+def prune(dry_run: bool | None = None) -> list[cachedir.Report]:
+    """Evict from the shared caches (whole conversions, quick excerpts, stages) by size and
+    age, and sweep the temp files of runs that were killed. See cachedir.evict: entries in use
+    are kept, and the first eviction of each cache only reports what it would remove."""
+    caches = ((CACHE_ROOT, 2, FULL_BUDGET), (QUICK_CACHE_ROOT, 2, QUICK_BUDGET),
+              (STAGE_ROOT, 3, STAGE_BUDGET))
+    reports = (cachedir.evict(root, depth, budget=budget, max_age=MAX_AGE, dry_run=dry_run,
+                              min_idle=cachedir.MIN_IDLE)
+               for root, depth, budget in caches)
+    return [r for r in reports if r is not None]
