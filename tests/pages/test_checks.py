@@ -941,3 +941,82 @@ def test_toc_on_page_names_exactly_the_entries_of_the_page():
     run_check(Assertion("toc_on_page", ["SECTION 44"]), None, lambda: "", doc=doc, page=24)
     with pytest.raises(CheckFailed, match="Contents entries of page 25"):
         run_check(Assertion("toc_on_page", []), None, lambda: "", doc=doc, page=25)
+
+
+def test_two_runs_preparing_one_document_at_once_convert_it_once(tmp_path, monkeypatch):
+    import threading
+    import time
+
+    import corpus as corpus_module
+    import reflow.convert
+
+    monkeypatch.setattr(corpus_module, "CACHE_ROOT", tmp_path)
+    converted = []
+
+    def fake_convert_many(docs, **kwargs):
+        converted.append([out.name for _, out in docs])
+        time.sleep(0.3)   # the other run arrives while this one converts
+        results = []
+        for _, out_dir in docs:
+            _entry(out_dir, "converted")
+            summary = SimpleNamespace(ocr=SimpleNamespace(runner="none", failed={}),
+                                      seconds={}, pages=1)
+            results.append(SimpleNamespace(ok=True, error=None, summary=summary))
+        return results
+
+    monkeypatch.setattr(reflow.convert, "convert_many", fake_convert_many)
+    runs = [corpus_module.Corpus(quick=False) for _ in range(2)]
+    barrier = threading.Barrier(2)
+
+    def run(c):
+        barrier.wait()
+        c.prepare(["scan", "fw9"])
+    threads = [threading.Thread(target=run, args=(c,)) for c in runs]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    keys = sorted(name.split(".")[1] for batch in converted for name in batch)   # .<key>.tmp-…
+    assert keys == sorted([runs[0]._key("scan"), runs[0]._key("fw9")])   # each converted once
+    for c in runs:
+        assert (c.doc("scan").out_dir / "marker").read_text() == "converted"
+        assert (c.doc("fw9").out_dir / "marker").read_text() == "converted"
+    assert sorted(p.name for p in (tmp_path / "scan").iterdir() if ".tmp-" in p.name) == []
+
+
+def test_prune_never_removes_what_a_run_is_reading(tmp_path, monkeypatch):
+    import corpus as corpus_module
+    import reflow.convert
+
+    for name in ("CACHE_ROOT", "QUICK_CACHE_ROOT", "STAGE_ROOT"):
+        monkeypatch.setattr(corpus_module, name, tmp_path / name)
+    monkeypatch.setattr(corpus_module, "FULL_BUDGET", 0)
+
+    def fake_convert_many(docs, **kwargs):
+        summary = SimpleNamespace(ocr=SimpleNamespace(runner="none", failed={}), seconds={},
+                                  pages=1)
+        return [(_entry(out, "converted"), SimpleNamespace(ok=True, error=None,
+                                                           summary=summary))[1]
+                for _, out in docs]
+
+    monkeypatch.setattr(reflow.convert, "convert_many", fake_convert_many)
+    monkeypatch.setattr(corpus_module.cachedir, "MIN_IDLE", 0)   # only the pin keeps it
+    reader = corpus_module.Corpus(quick=False)
+    out = reader.doc("scan").out_dir
+    assert corpus_module.prune()[0].dry_run   # the first prune of a cache only reports
+    report = corpus_module.prune()[0]
+    assert report.pinned == [out] and (out / "manifest.json").exists()
+
+
+def test_a_session_that_only_collects_the_page_checks_never_prunes(monkeypatch):
+    """The fast suite collects the page checks in nested sessions (above); none may evict from
+    the shared caches."""
+    import corpus as corpus_module
+    import test_mark_layer
+
+    calls = []
+    monkeypatch.setattr(corpus_module, "prune", lambda *a, **k: calls.append(1) or [])
+    args = ["--collect-only", "-q", "-m", "pages", "-p", "no:cacheprovider",
+            str(Path(test_mark_layer.__file__))]
+    assert pytest.main(args) == 0
+    assert calls == []
