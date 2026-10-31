@@ -277,8 +277,17 @@ def _convert_many_isolated(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_
                         slots += page_jobs
                 if on_start:
                     on_start(i)
-                running[pool.submit(_convert_in_process, pdf, out_dir, page_jobs, options)] = \
-                    (i, slots)
+                try:
+                    running[pool.submit(_convert_in_process, pdf, out_dir, page_jobs, options)] = \
+                        (i, slots)
+                except BrokenProcessPool as e:   # a worker crashed: this one fails as it would have
+                    if lease:
+                        lease.give(slots)
+                    results[i] = DocResult(pdf, out_dir, error=e)
+                    if on_done:
+                        on_done(i, results[i])
+            if not running:
+                continue
             done, _ = wait(running, timeout=0.25 if waiting else None,
                            return_when=FIRST_COMPLETED)
             for future in done:
