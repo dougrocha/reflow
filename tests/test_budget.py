@@ -76,3 +76,36 @@ def test_isolated_documents_take_free_slots_and_give_them_back(tmp_path):
                                on_start=lambda i: events.append(("start", i)))
         assert [r.ok for r in results] == [True] * 3 and lease.held == 0
     assert events[:3] == [("start", 0), ("start", 1), ("start", 2)]
+
+
+def test_a_broken_pool_fails_the_documents_not_yet_started(tmp_path, monkeypatch):
+    from concurrent.futures import Future
+    from concurrent.futures.process import BrokenProcessPool
+
+    import reflow.convert as convert
+
+    class Crashed:   # the first document's worker dies, so the pool takes no more work
+        def __init__(self, **_):
+            self.submitted = 0
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            pass
+
+        def submit(self, *args):
+            self.submitted += 1
+            if self.submitted > 1:
+                raise BrokenProcessPool("a worker died")
+            future = Future()
+            future.set_exception(BrokenProcessPool("a worker died"))
+            return future
+
+    monkeypatch.setattr(convert, "ProcessPoolExecutor", Crashed)
+    pdfs = [make_pdf(tmp_path / f"{n}.pdf", [f"{n} page"]) for n in "abc"]
+    with budget.lease(tmp_path / "slots", 4) as lease:
+        results = convert_many([(p, tmp_path / p.stem) for p in pdfs], isolate=True, jobs=2,
+                               max_docs=1, lease=lease, page_images=False)
+        assert lease.held == 0
+    assert [type(r.error) for r in results] == [BrokenProcessPool] * 3
