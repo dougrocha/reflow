@@ -31,7 +31,7 @@ from pathlib import Path
 import pikepdf
 import pypdfium2 as pdfium
 
-from reflow import cachedir
+from reflow import budget, cachedir
 from reflow.ingest.ocr import make_runner
 from reflow.stagecache import tool_versions
 
@@ -536,10 +536,12 @@ class Corpus:
                 src_dir = cachedir.temp_path(self._path(slug), "src")
                 src_dir.mkdir()
                 sources[slug] = self._write_excerpt(slug, excerpt, src_dir / sources[slug].name)
-        results = convert_many([(sources[s], tmps[s]) for s in todo], isolate=True,
-                               jobs=jobs or min(4, default_jobs()),
-                               max_docs=max_docs or max(2, (os.cpu_count() or 1) // 2),
-                               page_images=False, stage_cache=STAGE_ROOT)
+        # Within the machine's worker budget, shared with every other agent converting now.
+        with budget.lease() as lease:
+            results = convert_many([(sources[s], tmps[s]) for s in todo], isolate=True,
+                                   jobs=jobs or min(4, default_jobs()),
+                                   max_docs=max_docs or max(2, (os.cpu_count() or 1) // 2),
+                                   lease=lease, page_images=False, stage_cache=STAGE_ROOT)
         for slug, result in zip(todo, results):
             if sources[slug].parent.name.startswith("."):
                 shutil.rmtree(sources[slug].parent, ignore_errors=True)
