@@ -227,3 +227,18 @@ def test_an_entry_used_in_the_last_hour_is_not_evicted_for_size(tmp_path):
     idle = _entry(tmp_path, "a/2", 100, now - 2 * cachedir.MIN_IDLE)
     report = cachedir.evict(tmp_path, 2, budget=0, max_age=86400, dry_run=False, now=now)
     assert [r.path for r in report.removed] == [idle] and recent.exists()
+
+
+def test_a_removed_entry_does_not_hide_the_files_it_shares_with_a_kept_one(tmp_path):
+    now = time.time()
+    a = _entry(tmp_path, "a/1", 100, now - 10)
+    b = _entry(tmp_path, "b/1", 100, now - 20)
+    c = tmp_path / "c" / "1"
+    c.mkdir(parents=True)
+    os.link(b / "data", c / "data")
+    os.utime(c, (now - 30, now - 30))
+    report = cachedir.evict(tmp_path, 2, budget=150, max_age=86400, dry_run=False, now=now,
+                            min_idle=0)
+    # b goes over the budget; c's file is b's, so it is counted (and goes) too.
+    assert [r.path for r in report.removed] == [b, c] and a.exists()
+    assert report.kept_bytes == 100

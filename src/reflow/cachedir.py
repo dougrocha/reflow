@@ -113,17 +113,17 @@ def remove(path: Path) -> None:
         path.unlink(missing_ok=True)
 
 
-def _size(path: Path, seen: set[tuple[int, int]]) -> int:
-    """Bytes of the files under `path` not already in `seen`: a file hard-linked into several
-    entries counts once, in the most recently used one."""
+def _size(path: Path, seen: set[tuple[int, int]], new: set[tuple[int, int]]) -> int:
+    """Bytes of the files under `path` not already in `seen`, whose inodes go into `new`: a
+    file hard-linked into several kept entries counts once, in the most recently used one."""
     def one(p: str) -> int:
         try:
             st = os.lstat(p)
         except OSError:
             return 0
-        if (st.st_dev, st.st_ino) in seen:
+        if (st.st_dev, st.st_ino) in seen or (st.st_dev, st.st_ino) in new:
             return 0
-        seen.add((st.st_dev, st.st_ino))
+        new.add((st.st_dev, st.st_ino))
         return st.st_size
     if not path.is_dir():
         return one(str(path))
@@ -261,15 +261,16 @@ def evict(root: Path, depth: int, *, budget: int, max_age: float,
             except OSError:
                 continue
         found.sort(key=lambda t: t[0], reverse=True)
-        seen: set[tuple[int, int]] = set()
+        seen: set[tuple[int, int]] = set()   # the files of the entries kept
         total = 0
         for used, e in found:
-            size = _size(e, seen)
+            size = _size(e, seen, new := set())
             why = "age" if now - used > max_age else "size" if total + size > budget else None
             if why == "size" and now - used < min_idle:
                 why = None
             if why is None:
                 total += size
+                seen |= new
                 report.kept += 1
                 continue
             held = try_lock(e, wait=False)
@@ -277,6 +278,7 @@ def evict(root: Path, depth: int, *, budget: int, max_age: float,
                 if held is None or e.stat().st_mtime != used:   # in use, or used just now
                     report.pinned.append(e)
                     total += size
+                    seen |= new
                     report.kept += 1
                     continue
                 report.removed.append(Removal(e, size, why))
@@ -291,7 +293,7 @@ def evict(root: Path, depth: int, *, budget: int, max_age: float,
         report.kept_bytes = total
         for parent in _level(root, depth - 1):   # temp files sit beside the entries
             for d in _debris(parent, now):
-                report.debris.append(Removal(d, _size(d, seen), "dead writer"))
+                report.debris.append(Removal(d, _size(d, seen, set()), "dead writer"))
                 if not dry_run:
                     remove(d)
             if not dry_run:
