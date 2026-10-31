@@ -193,3 +193,30 @@ and #10 before #9.
 
 Not measured: the xdist speedup, the savings for #1 (final form), #8 and #9, behaviour with
 16 agents at once, and large scanned documents other than p17.
+
+## Several agents at once (#180)
+
+Measured on 2026-10-30 at `1378ff1` (before) and with the machine's worker budget
+(`reflow.budget`, 10 slots on 12 logical CPUs). Each agent ran `-m pages --quick` with a cold
+conversion cache of its own and a reflink copy of one warm stage cache, which is an agent's run
+after an edit to analysis or rendering code on its own branch (`scripts/bench_agents.py`). The
+agents shared no cache key. Two rounds per side, before and after alternating; the times are
+each round's median agent, in seconds.
+
+| Agents at once | Before | With the budget |
+| --- | --- | --- |
+| 1 | 58.0, 58.5 | 63.0, 59.5 |
+| 4 | 113.8, 108.9 | 99.6, 98.3 |
+| 8 | 240.4, 234.3 | 208.9, 214.4 |
+
+The work is CPU-bound, so no budget makes 8 agents as fast as one: the machine has the same
+cores. What the budget removes is oversubscription. Before, each agent started up to 6 document
+processes, 48 for 8 agents; with it, all of them share 10, plus at most one per agent that has
+none (a lease never waits, so no agent waits for another's whole run). That makes each agent
+9–13% faster at 4 and 8 agents and leaves a lone agent as fast as before.
+
+The targets in #175 are for one agent. Under load they stretch by the agent count over the
+cores: at 8 agents a quick run takes about 3.6 times as long as alone, so a 10 s quick check
+alone would take about 35 s (inferred from the whole quick run, not measured with `-k`).
+The fast suite was not measured with several agents; its conversions call `convert` with fixed
+`jobs` and are outside the budget until #181 sizes xdist by it.

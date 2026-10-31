@@ -10,12 +10,12 @@ import pickle
 import threading
 from collections import Counter
 from collections.abc import Callable, Sequence
-from concurrent.futures import Executor, ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, Executor, ThreadPoolExecutor, as_completed, wait
 from concurrent.futures.process import BrokenProcessPool, ProcessPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from reflow import ingest, output
+from reflow import budget, ingest, output
 from reflow.analyze import (
     assist,
     engine,
@@ -239,11 +239,16 @@ def _convert_in_process(pdf: Path, out_dir: Path, jobs: int, options: dict) -> D
 
 
 def _convert_many_isolated(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_docs: int,
-                           big_pages: int, on_start, on_done, options: dict) -> list[DocResult]:
+                           big_pages: int, lease: budget.Lease | None, on_start, on_done,
+                           options: dict) -> list[DocResult]:
     """convert_many with every document in its own process. The serial steps (layout, review,
     publishing) are plain Python, so documents on threads of one process take turns on the GIL;
     separate processes run them side by side. A document of more than `big_pages` pages also
-    gets `jobs` page workers of its own; shorter ones convert serially in their process."""
+    gets `jobs` page workers of its own; shorter ones convert serially in their process.
+
+    With a `lease` (reflow.budget), a document starts only with a slot for its process, and its
+    page workers only with slots of their own; with none free, a lone document still runs, so the
+    run never waits on another's. Its slots go back when it ends. The output is the same."""
     import pikepdf
 
     def pages(pdf: Path) -> int:
@@ -254,27 +259,43 @@ def _convert_many_isolated(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_
             return 0
 
     results: list[DocResult | None] = [None] * len(docs)
+    waiting = list(range(len(docs)))
+    running: dict = {}   # future -> (document, slots it holds)
     with ProcessPoolExecutor(max_workers=max(1, max_docs),
                              mp_context=multiprocessing.get_context("spawn")) as pool:
-        futures = {}
-        for i, (pdf, out_dir) in enumerate(docs):
-            if on_start:
-                on_start(i)
-            futures[pool.submit(_convert_in_process, pdf, out_dir,
-                                jobs if pages(pdf) > big_pages else 1, options)] = i
-        for future in as_completed(futures):
-            i = futures[future]
-            try:
-                results[i] = future.result()
-            except Exception as e:  # noqa: BLE001 - a crashed worker fails the documents on it
-                results[i] = DocResult(docs[i][0], docs[i][1], error=e)
-            if on_done:
-                on_done(i, results[i])
+        while waiting or running:
+            while waiting and len(running) < max(1, max_docs):
+                slots = lease.take(1) if lease else 1
+                if not slots and running:
+                    break
+                i = waiting.pop(0)
+                pdf, out_dir = docs[i]
+                page_jobs = 1
+                if pages(pdf) > big_pages:
+                    page_jobs = lease.pool(jobs) if lease else jobs
+                    if lease and page_jobs > 1:
+                        slots += page_jobs
+                if on_start:
+                    on_start(i)
+                running[pool.submit(_convert_in_process, pdf, out_dir, page_jobs, options)] = \
+                    (i, slots)
+            done, _ = wait(running, timeout=0.25 if waiting else None,
+                           return_when=FIRST_COMPLETED)
+            for future in done:
+                i, slots = running.pop(future)
+                if lease:
+                    lease.give(slots)
+                try:
+                    results[i] = future.result()
+                except Exception as e:  # noqa: BLE001 - a crashed worker fails the documents on it
+                    results[i] = DocResult(docs[i][0], docs[i][1], error=e)
+                if on_done:
+                    on_done(i, results[i])
     return results  # type: ignore[return-value]
 
 
 def convert_many(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_docs: int = 2,
-                 isolate: bool = False, big_pages: int = 100,
+                 isolate: bool = False, big_pages: int = 100, lease: budget.Lease | None = None,
                  on_start: Callable[[int], None] | None = None,
                  on_done: Callable[[int, DocResult], None] | None = None,
                  on_progress: Callable[[int, str, int, int | None], None] | None = None,
@@ -293,11 +314,12 @@ def convert_many(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_docs: int 
 
     `isolate=True` instead gives every document a process of its own, `max_docs` at a time
     (documents over `big_pages` pages also get `jobs` page workers; no shared pool, and
-    `on_progress` is not called). Output is the same."""
+    `on_progress` is not called). Output is the same. With a `lease` (reflow.budget) the
+    documents and their page workers start only within it."""
     if isolate and options.get("engine", "heuristic") == "heuristic" \
             and options.get("alt_text", "none") == "none":
         return _convert_many_isolated(docs, jobs=jobs, max_docs=max_docs, big_pages=big_pages,
-                                      on_start=on_start, on_done=on_done, options=options)
+                                      lease=lease, on_start=on_start, on_done=on_done, options=options)
     results: list[DocResult | None] = [None] * len(docs)
     if options.get("engine", "heuristic") != "heuristic" or options.get("alt_text", "none") != "none":
         max_docs = 1  # models in the parent (GPU memory, pdfium) are not made for two at once
