@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import os
+import sys
 
 import pikepdf
 import pytest
@@ -214,6 +215,20 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         # The queue-size cap still runs, over the documents quick mode converts whole.
         if "test_calibration" in item.nodeid and "test_queue_stays_usable" not in item.nodeid:
             item.add_marker(skip)
+
+
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    """A page-check session ends by evicting from the shared caches by size and age
+    (tests/pages/corpus.py `prune`), and says what it removed. A session that only collects
+    never prunes: the fast suite collects the page checks in nested sessions."""
+    corpus = sys.modules.get("corpus")
+    if corpus is None or session.config.option.collectonly \
+            or not any(item.get_closest_marker("pages") for item in session.items):
+        return
+    reporter = session.config.pluginmanager.get_plugin("terminalreporter")
+    for report in corpus.prune():
+        if reporter is not None:
+            reporter.write_line(f"page-check cache: {report.summary()}")
 
 
 @pytest.fixture(autouse=True)

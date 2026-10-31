@@ -31,11 +31,13 @@ import pickle
 import shutil
 import subprocess
 import sys
+from contextlib import nullcontext
 from functools import lru_cache
 from pathlib import Path
 
+from reflow import cachedir
+
 PACKAGE_ROOT = Path(__file__).resolve().parent.parent   # the directory holding reflow/
-KEEP = 3   # entries kept per source PDF and stage
 # Every module the cached stages run: extraction, the working copy's repair (qpdf) and OCR.
 EXTRACT_ENTRIES = ("reflow.extract.parallel", "reflow.ingest.load", "reflow.ingest.ocr")
 # Ingest: the working copy qpdf writes and the document facts and page info read from it.
@@ -152,24 +154,65 @@ def _entry(root: Path, kind: str, pdf: Path, key: str) -> Path:
     return root / kind / source_hash(pdf)[:16] / key
 
 
-def _remove(path: Path) -> None:
-    if path.is_dir():
-        shutil.rmtree(path, ignore_errors=True)
-    else:
-        path.unlink(missing_ok=True)
+_MISS = object()
 
 
-def _publish(tmp: Path, dest: Path) -> None:
-    """Rename a finished entry into place; keep the existing one if another process won."""
+def _try_read(entry: Path, read):
+    """`read(entry)`, touched as most recently used (eviction keeps it longest), or _MISS if
+    the entry is absent, incomplete or corrupt."""
+    if not entry.exists():
+        return _MISS
     try:
-        tmp.rename(dest)
+        value = read(entry)
+    except Exception:  # noqa: BLE001 - any failure to read the entry is a miss
+        return _MISS
+    try:
+        os.utime(entry)
     except OSError:
-        _remove(tmp)
-        return
-    siblings = sorted((d for d in dest.parent.iterdir() if not d.name.startswith(".")),
-                      key=lambda d: d.stat().st_mtime, reverse=True)
-    for old in siblings[KEEP:]:
-        _remove(old)
+        pass
+    return value
+
+
+def _read(entry: Path, read):
+    """`_try_read` holding the entry shared, so eviction cannot remove it mid-read. An
+    unreadable entry is removed once no reader holds it."""
+    if not entry.exists():
+        return _MISS
+    with cachedir.try_lock(entry, shared=True) or nullcontext():
+        if (value := _try_read(entry, read)) is not _MISS:
+            return value
+    if (held := cachedir.try_lock(entry, wait=False)) is not None:
+        with held:
+            if entry.exists() and _try_read(entry, read) is _MISS:
+                cachedir.remove(entry)
+    return _MISS
+
+
+def _cached(entry: Path, read, build, write):
+    """(value, True) read from `entry`, or (build(), False) with the value written by
+    `write(tmp, value)` and renamed into place. The build runs holding the entry's lock and only
+    if the entry is still missing once it holds it, so two processes or threads never build one
+    key at once: the second waits, then reads what the first wrote."""
+    if (value := _read(entry, read)) is not _MISS:
+        return value, True
+    with cachedir.try_lock(entry) or nullcontext():
+        if (value := _try_read(entry, read)) is not _MISS:
+            return value, True
+        cachedir.remove(entry)   # absent, or corrupt with no reader left
+        value = build()
+        _write(entry, write, value)
+        return value, False
+
+
+def _write(entry: Path, write, value) -> None:
+    """Write an entry beside its place under a name of this writer's own, then rename it in."""
+    tmp = cachedir.temp_path(entry)
+    try:
+        entry.parent.mkdir(parents=True, exist_ok=True)
+        write(tmp, value)
+        tmp.rename(entry)   # a directory is not replaced: another writer's entry is kept
+    except Exception:  # noqa: BLE001 - the cache is best effort
+        cachedir.remove(tmp)
 
 
 def _readable_pdf(path: Path) -> bool:
@@ -185,42 +228,43 @@ def _ingest_entry(root: Path, pdf: Path) -> Path:
     return _entry(root, "ingest", pdf, stage_key(INGEST_ENTRIES, pdf.name))   # the name is in meta
 
 
-def load_ingest(root: Path, pdf: Path, working: Path):
-    """The Document saved for this source PDF (bytes and file name) and ingest code; its
-    working copy is written to `working`. None on a miss, including an entry that is
-    incomplete or corrupt (which is removed)."""
-    entry = _ingest_entry(root, pdf)
-    if not entry.is_dir():
-        return None
-    try:
+def _read_ingest(working: Path):
+    def read(entry: Path):
         with (entry / "doc.pkl").open("rb") as f:
             value = pickle.load(f)
         if not _readable_pdf(entry / "working.pdf"):
             raise ValueError("unreadable working copy")
         shutil.copyfile(entry / "working.pdf", working)
-    except Exception:  # noqa: BLE001 - any failure to read the entry is a miss
-        _remove(entry)
-        return None
-    try:
-        os.utime(entry)
-    except OSError:
-        pass
-    return value
+        return value
+    return read
+
+
+def _write_ingest(working: Path):
+    def write(tmp: Path, value) -> None:
+        tmp.mkdir()
+        shutil.copyfile(working, tmp / "working.pdf")
+        with (tmp / "doc.pkl").open("wb") as f:
+            pickle.dump(value, f, protocol=pickle.HIGHEST_PROTOCOL)
+    return write
+
+
+def load_ingest(root: Path, pdf: Path, working: Path):
+    """The Document saved for this source PDF (bytes and file name) and ingest code; its
+    working copy is written to `working`. None on a miss, including an entry that is
+    incomplete or corrupt (which is removed)."""
+    value = _read(_ingest_entry(root, pdf), _read_ingest(working))
+    return None if value is _MISS else value
 
 
 def save_ingest(root: Path, pdf: Path, working: Path, value) -> None:
     """Keep `value` (the Document ingest built) and the working copy for `load_ingest`."""
-    entry = _ingest_entry(root, pdf)
-    tmp = entry.with_name(f".{entry.name}.tmp-{os.getpid()}")
-    try:
-        _remove(tmp)
-        tmp.mkdir(parents=True)
-        shutil.copyfile(working, tmp / "working.pdf")
-        with (tmp / "doc.pkl").open("wb") as f:
-            pickle.dump(value, f, protocol=pickle.HIGHEST_PROTOCOL)
-        _publish(tmp, entry)
-    except Exception:  # noqa: BLE001 - the cache is best effort
-        _remove(tmp)
+    _write(_ingest_entry(root, pdf), _write_ingest(working), value)
+
+
+def cached_ingest(root: Path, pdf: Path, working: Path, build):
+    """(Document, hit): the saved one with its working copy written to `working`, or `build()`'s,
+    which writes `working` itself, saved for the next run."""
+    return _cached(_ingest_entry(root, pdf), _read_ingest(working), build, _write_ingest(working))
 
 
 class CachedRunner:
@@ -236,30 +280,27 @@ class CachedRunner:
 
     def run(self, src: Path, dst: Path, plan, langs: tuple[str, ...], evidence: Path) -> None:
         key = stage_key(OCR_ENTRIES, self.inner.name, plan.key(), tuple(langs))
-        entry = _entry(self.root, "ocr", self.pdf, key)
-        if (entry.is_dir() and (entry / "evidence").is_dir()
-                and _readable_pdf(entry / "working.pdf")):
+
+        def read(entry: Path) -> None:
+            if not (entry / "evidence").is_dir() or not _readable_pdf(entry / "working.pdf"):
+                raise ValueError("incomplete entry")
             try:
                 shutil.copyfile(entry / "working.pdf", dst)
                 for f in (entry / "evidence").iterdir():
                     shutil.copyfile(f, evidence / f.name)
-                os.utime(entry)
-                return
             except OSError:
                 for f in evidence.iterdir():
                     f.unlink(missing_ok=True)
-        _remove(entry)   # absent, incomplete or corrupt: redo it
-        self.inner.run(src, dst, plan, langs, evidence)
-        tmp = entry.with_name(f".{entry.name}.tmp-{os.getpid()}")
-        try:
-            _remove(tmp)
+                raise
+
+        def write(tmp: Path, _) -> None:
             (tmp / "evidence").mkdir(parents=True)
             shutil.copyfile(dst, tmp / "working.pdf")
             for f in evidence.iterdir():
                 shutil.copyfile(f, tmp / "evidence" / f.name)
-            _publish(tmp, entry)
-        except OSError:
-            _remove(tmp)   # the cache is best effort
+
+        _cached(_entry(self.root, "ocr", self.pdf, key), read,
+                lambda: self.inner.run(src, dst, plan, langs, evidence), write)
 
 
 def _pickled_entry(root: Path, kind: str, entries: tuple[str, ...], pdf: Path,
@@ -271,37 +312,32 @@ def _extract_entry(root: Path, pdf: Path, runner: str, done: list[int]) -> Path:
     return _pickled_entry(root, "extract", EXTRACT_ENTRIES, pdf, (runner, tuple(done)))
 
 
+def _unpickle(entry: Path):
+    with entry.open("rb") as f:
+        return pickle.load(f)
+
+
+def _pickle(tmp: Path, value) -> None:
+    with tmp.open("wb") as f:
+        pickle.dump(value, f, protocol=pickle.HIGHEST_PROTOCOL)
+
+
 def load(root: Path, kind: str, entries: tuple[str, ...], pdf: Path, *parts):
     """The value saved under `kind` for this source PDF, the code `entries` run and `parts`
     (anything else the result depends on), or None. A corrupt or truncated entry is a miss and
     is removed."""
-    entry = _pickled_entry(root, kind, entries, pdf, parts)
-    try:
-        with entry.open("rb") as f:
-            value = pickle.load(f)
-    except FileNotFoundError:
-        return None
-    except Exception:  # noqa: BLE001 - a corrupt or truncated entry is a miss
-        _remove(entry)
-        return None
-    try:
-        os.utime(entry)
-    except OSError:
-        pass
-    return value
+    value = _read(_pickled_entry(root, kind, entries, pdf, parts), _unpickle)
+    return None if value is _MISS else value
 
 
 def save(root: Path, kind: str, entries: tuple[str, ...], pdf: Path, value, *parts) -> None:
     """Save `value` for `load` to find: written beside the entry, then renamed into place."""
-    entry = _pickled_entry(root, kind, entries, pdf, parts)
-    tmp = entry.with_name(f".{entry.name}.tmp-{os.getpid()}")
-    try:
-        entry.parent.mkdir(parents=True, exist_ok=True)
-        with tmp.open("wb") as f:
-            pickle.dump(value, f, protocol=pickle.HIGHEST_PROTOCOL)
-        _publish(tmp, entry)
-    except Exception:  # noqa: BLE001 - the cache is best effort
-        _remove(tmp)
+    _write(_pickled_entry(root, kind, entries, pdf, parts), _pickle, value)
+
+
+def cached(root: Path, kind: str, entries: tuple[str, ...], pdf: Path, build, *parts):
+    """(value, hit): what `load` finds, or `build()`, saved for `load`; see `_cached`."""
+    return _cached(_pickled_entry(root, kind, entries, pdf, parts), _unpickle, build, _pickle)
 
 
 def load_extract(root: Path, pdf: Path, runner: str, done: list[int]):
@@ -311,3 +347,13 @@ def load_extract(root: Path, pdf: Path, runner: str, done: list[int]):
 
 def save_extract(root: Path, pdf: Path, runner: str, done: list[int], value) -> None:
     save(root, "extract", EXTRACT_ENTRIES, pdf, value, runner, tuple(done))
+
+
+def cached_extract(root: Path, pdf: Path, runner: str, done: list[int], build):
+    """(pages and tables, hit) for this source PDF, OCR outcome and extraction code."""
+    return cached(root, "extract", EXTRACT_ENTRIES, pdf, build, runner, tuple(done))
+
+
+def evict(root: Path, *, budget: int, max_age: float, dry_run: bool | None = None):
+    """Evict stage entries (`root/<stage>/<pdf>/<key>`) by size and age: see cachedir.evict."""
+    return cachedir.evict(root, 3, budget=budget, max_age=max_age, dry_run=dry_run)

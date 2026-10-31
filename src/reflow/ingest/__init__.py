@@ -63,19 +63,20 @@ def prepare(pdf: Path, stage: Path, options: Options, workers: Workers, *,
     # Opt-in (reflow.stagecache): the page-check harness reuses the reading of a PDF it has seen.
     # A password is never part of a key, so a locked PDF is always read.
     root = options.stage_cache if not options.password else None
-    doc = None
-    if root is not None:
-        from reflow import stagecache
-        if (doc := stagecache.load_ingest(root, pdf, working)) is not None:
-            report("Reading pages", len(doc.pages), len(doc.pages))
-    if doc is None:
+
+    def read():
         normalize(pdf, working, options.password)
         # A long document is read on the pool; otherwise ingest holds pdfium's lock for the read.
-        doc = ingest(working, options.password, original=pdf,
-                     on_page=lambda d, n: report("Reading pages", d, n),
-                     executor=workers.pool, jobs=workers.jobs, lock=workers.pdfium)
-        if root is not None:
-            stagecache.save_ingest(root, pdf, working, doc)
+        return ingest(working, options.password, original=pdf,
+                      on_page=lambda d, n: report("Reading pages", d, n),
+                      executor=workers.pool, jobs=workers.jobs, lock=workers.pdfium)
+    if root is None:
+        doc = read()
+    else:
+        from reflow import stagecache
+        doc, hit = stagecache.cached_ingest(root, pdf, working, read)
+        if hit:
+            report("Reading pages", len(doc.pages), len(doc.pages))
 
     action = restricted_action(bool(doc.meta.get("allows_extract", True)),
                                options.allow_restricted)
