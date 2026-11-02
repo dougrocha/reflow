@@ -683,11 +683,13 @@ def test_an_accepted_crop_on_changed_text_is_stale():
 
 
 class Junk(StubProvider):
-    """Calls the scrawl noise and every other block what reflow calls it. Not a model."""
+    """Calls the scrawl noise, the title line a heading, and every other block what reflow calls
+    it. Not a model."""
 
     def check(self, question, image):
         self.calls += 1
-        return reply([{"id": b.id, "role": "noise" if b.snippet == SCRAWL else b.role.value}
+        words = {SCRAWL: "noise", "Annual Report of the Council": "heading"}
+        return reply([{"id": b.id, "role": words.get(b.snippet, b.role.value)}
                       for b in question.blocks])
 
 
@@ -743,6 +745,11 @@ def test_an_unaccepted_crop_leaves_the_output_byte_identical_and_an_accepted_one
                              env={"COLUMNS": "300"})
     assert accepted.exit_code == 0
     assert "--assist-page-vision --assist-page-vision-unread" in accepted.output
+    other = next(p for p in json.loads((on / pv.PROPOSALS_JSON).read_text())["proposals"]
+                 if p["change"] != "unread-crop")
+    later = runner.invoke(app, ["review", str(on), "--reject", other["id"]],
+                          env={"COLUMNS": "300"})   # the saved accept still needs the flag
+    assert "--assist-page-vision --assist-page-vision-unread" in later.output
     convert(pdf, on, page_images=False, assist_page_vision=True, assist_page_vision_unread=True)
     statuses = {p["id"]: p["status"]
                 for p in json.loads((on / pv.PROPOSALS_JSON).read_text())["proposals"]}
