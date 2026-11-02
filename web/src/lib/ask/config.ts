@@ -12,7 +12,7 @@ const OLLAMA_MODEL = "gemma4:e4b";
 const ANTHROPIC_MODEL = "claude-haiku-5-5";
 
 /** The Python assist's normalisation (label_assist.py OllamaLabelProvider.url), minus the path. */
-function ollamaHost(raw: string | undefined): string {
+export function ollamaHost(raw: string | undefined): string {
   let host = (raw ?? "").trim() || "localhost:11434";
   if (!host.includes("://")) host = "http://" + host;
   host = host.replace(/\/+$/, "").replace("//0.0.0.0", "//localhost");

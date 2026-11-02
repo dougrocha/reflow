@@ -34,7 +34,7 @@ function setup(o: Setup = {}) {
   const corpus: Corpus | null =
     o.corpus === undefined
       ? {
-          slug: SLUG, version: "v1", passageCount: 3,
+          slug: SLUG, version: "v1", passageCount: 3, passages: P, rank: () => [],
           retrieve: () => (calls.retrieve++, o.hits ?? P.map((passage) => ({ passage, score: 1 }))),
           evidence: evidenceOf,
         }
@@ -93,6 +93,15 @@ describe("ask: decided before the model", () => {
     });
     expect(await ask(SLUG, REQ, live(), deps)).toEqual({ kind: "none", why: "no-match", model: null });
     expect(calls.complete).toBe(0);
+  });
+
+  test("deps.retrieve, when given, ranks the passages instead of corpus.retrieve", async () => {
+    const { deps, calls } = setup();
+    const seen: string[] = [];
+    deps.retrieve = async (_c, question, k) => (seen.push(`${question}|${k}`), []);
+    expect(await ask(SLUG, REQ, live(), deps)).toEqual({ kind: "none", why: "no-match", model: null });
+    expect(seen).toEqual([`${REQ.question}|8`]);
+    expect(calls.retrieve).toBe(0);
   });
 
   test("an unavailable provider is reported and logged", async () => {
