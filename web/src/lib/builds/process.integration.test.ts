@@ -21,12 +21,16 @@ beforeEach(async () => {
   await mkdir(join(web, "src/lib"), { recursive: true });
   await cp(join(WEB, "src/lib/builds"), join(web, "src/lib/builds"), { recursive: true });
   await copyFile(join(WEB, "src/docs.ts"), join(web, "src/docs.ts"));
-  for (const name of ["build-docs.ts", "build-process.py"]) await copyFile(join(WEB, "scripts", name), join(web, "scripts", name));
+  for (const name of ["build-docs.ts", "build-process.py", "freshness.ts"]) await copyFile(join(WEB, "scripts", name), join(web, "scripts", name));
   await mkdir(join(root, "samples"));
   for (const slug of ["fw9", "resnet"]) await writeFile(join(root, "samples", `${slug}.pdf`), "fixture");
   await mkdir(join(root, ".venv/bin"), { recursive: true });
-  // The venv python only prints PUBLIC_NAMES. FIXTURE_PY_SLEEP makes it slow, FIXTURE_PY_PIDS records its PID.
+  // The venv python prints PUBLIC_NAMES. FIXTURE_PY_SLEEP makes it slow, FIXTURE_PY_PIDS records its PID.
+  // As `-m reflow.provenance snapshot|record SPEC` it answers for every document of the spec at once.
   await writeFile(join(root, ".venv/bin/python"), `#!/bin/sh
+if [ "$2" = reflow.provenance ]; then
+  exec /usr/bin/python3 -c 'import json, sys; docs = json.load(open(sys.argv[2]))["docs"]; print(json.dumps({d["slug"]: {"written": True, "changed": []} if sys.argv[1] == "record" else {} for d in docs}))' "$3" "$4"
+fi
 if [ -n "$FIXTURE_PY_PIDS" ]; then echo $$ >> "$FIXTURE_PY_PIDS"; fi
 sleep "\${FIXTURE_PY_SLEEP:-0}"
 echo manifest.json
@@ -346,8 +350,9 @@ os.execvp(command[0], command)
     FIXTURE_SUCCESS: "1", PATH: `${shim}:${process.env.PATH}`, SHIM_JOBS: join(store.dir, "jobs"), SHIM_LOG: join(root, "shim.log"),
   }, { slugs: ["fw9"] });
   expect({ code: await proc.exited, stderr: await new Response(proc.stderr).text() }).toEqual({ code: 0, stderr: "" });
-  // The public names, the converter and the audit: each found its identity saved before it ran.
-  expect((await readFile(join(root, "shim.log"), "utf8")).trim().split("\n")).toEqual(["saved", "saved", "saved"]);
+  // The public names, the provenance snapshot, the converter, the audit and the provenance record:
+  // each found its identity saved before it ran.
+  expect((await readFile(join(root, "shim.log"), "utf8")).trim().split("\n")).toEqual(["saved", "saved", "saved", "saved", "saved"]);
   expect((await store.snapshot()).recent).toMatchObject([{ slug: "fw9", state: "done" }]);
 }, 30_000);
 
