@@ -76,6 +76,7 @@ def test_the_else_of_a_type_checking_block_is_in_the_key(tmp_path):
     "import importlib\nm = importlib.import_module(name)\n",
     "from importlib import import_module\nm = import_module('.b', 'reflow')\n",
     "m = __import__(name)\n",
+    "from importlib import import_module as load\nm = load(name)\n",
 ])
 def test_an_import_the_scanner_cannot_resolve_fails_closed(tmp_path, source):
     root = _tree(tmp_path, {"reflow/extract/a.py": source})
@@ -89,6 +90,19 @@ def test_a_literal_dynamic_import_is_followed_and_one_outside_reflow_is_not(tmp_
                        "o = importlib.import_module('ocrmypdf')\n",
         "reflow/b.py": "X = 1\n"})
     assert _changes(root, ("reflow.a",), "reflow/b.py", "X = 2\n")
+
+
+def test_an_aliased_literal_dynamic_import_is_followed(tmp_path):
+    root = _tree(tmp_path, {
+        "reflow/a.py": "from importlib import import_module as load\nm = load('reflow.b')\n",
+        "reflow/b.py": "X = 1\n"})
+    assert _changes(root, ("reflow.a",), "reflow/b.py", "X = 2\n")
+
+
+def test_the_body_of_if_not_type_checking_is_in_the_key(tmp_path):
+    root = _tree(tmp_path, {"reflow/a.py": "if not TYPE_CHECKING:\n    from reflow import e\n",
+                            "reflow/e.py": "Z = 1\n"})
+    assert _changes(root, ("reflow.a",), "reflow/e.py", "Z = 2\n")
 
 
 def test_an_entry_that_does_not_exist_fails_closed(tmp_path):

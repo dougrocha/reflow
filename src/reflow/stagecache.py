@@ -84,10 +84,16 @@ def _module_file(root: Path, module: str) -> Path | None:
     return None
 
 
+def _type_checking(test: ast.expr) -> bool:
+    """`TYPE_CHECKING` or `typing.TYPE_CHECKING`, the guard whose body never runs."""
+    return (isinstance(test, ast.Name) and test.id == "TYPE_CHECKING") or \
+        (isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING")
+
+
 def _walk(node: ast.AST):
     """Every node under `node`, without the body of an `if TYPE_CHECKING:` (its else runs)."""
     for child in ast.iter_child_nodes(node):
-        if isinstance(child, ast.If) and "TYPE_CHECKING" in ast.dump(child.test):
+        if isinstance(child, ast.If) and _type_checking(child.test):
             for branch in child.orelse:
                 yield branch
                 yield from _walk(branch)
@@ -115,6 +121,10 @@ def _parsed_imports(source: bytes, module: str, is_package: bool
     tree = ast.parse(source)
     required: set[str] = set()
     optional: set[str] = set()
+    dynamic = _DYNAMIC_IMPORTS | {a.asname for node in _walk(tree)
+                                  if isinstance(node, ast.ImportFrom) and node.module == "importlib"
+                                  for a in node.names
+                                  if a.name in _DYNAMIC_IMPORTS and a.asname}
     for node in _walk(tree):
         if isinstance(node, ast.Import):
             required.update(a.name for a in node.names if a.name.split(".")[0] == "reflow")
@@ -130,7 +140,7 @@ def _parsed_imports(source: bytes, module: str, is_package: bool
             func = node.func
             called = func.id if isinstance(func, ast.Name) else \
                 func.attr if isinstance(func, ast.Attribute) else None
-            if called not in _DYNAMIC_IMPORTS:
+            if called not in dynamic:
                 continue
             arg = node.args[0] if node.args else None
             if not (isinstance(arg, ast.Constant) and isinstance(arg.value, str)) \
