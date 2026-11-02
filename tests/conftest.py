@@ -4,6 +4,7 @@ from pathlib import Path
 
 import os
 import sys
+from contextlib import ExitStack
 
 import pikepdf
 import pytest
@@ -200,6 +201,40 @@ def pytest_addoption(parser: pytest.Parser) -> None:
                      help="page checks: convert only the tested pages of long documents (with "
                           "neighbours), not whole documents. For iterating; run the full suite "
                           "before merging.")
+
+
+FAST_SUITE_WORKERS = pytest.StashKey[int]()
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_cmdline_main(config: pytest.Config) -> None:
+    """The whole fast suite (no paths, no -m, no -n) runs on pytest-xdist workers, as many as
+    the machine's worker budget (reflow.budget) gives this agent now, held until the session
+    ends. A narrower run, the page checks, or a budget share under 2 stays in one process."""
+    if (not config.pluginmanager.hasplugin("xdist") or config.option.numprocesses is not None
+            or config.args_source == pytest.Config.ArgsSource.ARGS
+            or config.option.markexpr != "not pages" or config.option.collectonly
+            or config.option.usepdb or os.environ.get("PYTEST_XDIST_WORKER")):
+        return
+    from reflow import budget
+    held = ExitStack()
+    config.add_cleanup(held.close)
+    workers = held.enter_context(budget.lease()).pool(budget.size() or os.cpu_count() or 1)
+    config.stash[FAST_SUITE_WORKERS] = workers
+    if workers > 1:   # set what xdist's own pytest_cmdline_main would for -n <workers>
+        config.option.numprocesses, config.option.dist = workers, "load"
+        config.option.tx = ["popen"] * workers
+
+
+def pytest_sessionstart(session: pytest.Session) -> None:
+    """Says how many workers the budget gave the fast suite, even under -q: a run that got
+    none is serial, and takes about a minute and a half."""
+    workers = session.config.stash.get(FAST_SUITE_WORKERS, None)
+    reporter = session.config.pluginmanager.get_plugin("terminalreporter")
+    if workers is not None and reporter is not None:
+        reporter.write_line(f"fast suite: {workers} xdist workers from the worker budget"
+                            if workers > 1 else
+                            "fast suite: serial, the worker budget has no 2 slots free")
 
 
 def pytest_configure(config: pytest.Config) -> None:
