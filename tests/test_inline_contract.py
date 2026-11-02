@@ -5,7 +5,9 @@ import re
 import subprocess
 from pathlib import Path
 
-from reflow.analyze import evidence, marks, notes
+import pytest
+
+from reflow.analyze import evidence, notes
 from reflow.analyze.hybrid import join_across_pages
 from reflow.extract import Line, PageContent
 from reflow.leaders import normalize_document
@@ -84,10 +86,8 @@ def test_a_paragraph_joined_across_pages_keeps_its_marks():
     assert [joined.text[m.start:m.end] for m in joined.marks] == ["form", "income"]
 
 
-def test_check_removes_a_stale_mark_and_reports_only_a_semantic_one():
-    node = Node(Role.P, page=1, text="The same words", marks=[
-        Mark(0, 3, "doubt", "Old"), Mark(4, 8, "strong", "same"), Mark(9, 13, "em", "grid")])
-    doc = Document(root=Node(Role.DOC, children=[node]))
-    assert marks.check(doc) == 2
-    assert [m.kind for m in node.marks] == ["strong"]
-    assert [(f.code, f.data["kind"]) for f in node.facts] == [("ocr-mark-lost", "doubt")]
+def test_a_stage_that_leaves_a_stale_mark_fails_the_conversion():
+    """The end of analysis checks every node, so a stale mark fails instead of being dropped."""
+    node = Node(Role.P, page=1, text="The same words", marks=[Mark(9, 13, "em", "grid")])
+    with pytest.raises(ValueError, match="not the text"):
+        node.check_inline()

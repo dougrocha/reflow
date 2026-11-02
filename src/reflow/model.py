@@ -160,8 +160,8 @@ def mark_order(mark: Mark) -> tuple[int, int, int]:
 class Mark:
     """An inline annotation over `node.text[start:end]`: emphasis or an OCR reading.
 
-    `text` is `node.text[start:end]` when the mark was made or last rebased; the renderer and
-    `marks.check` compare it with the node's text and drop a mark that no longer matches.
+    `text` is `node.text[start:end]` when the mark was made or last rebased; Node.check_inline
+    rejects a mark whose text is no longer what the node has at its range.
     A "del-unread" mark is a point (start == end, no text): a struck word the OCR could not
     read, shown at its offset. `alt` is a reading the document's own evidence suggests, for
     "doubt" only.
@@ -418,6 +418,34 @@ class Node:
             self.fact("ocr-mark-lost", Source.OCR, f"A {mark.kind} mark could not be placed",
                       kind=mark.kind, text=mark.text)
 
+    def check_inline(self) -> None:
+        """Raise ValueError, naming this node, unless every span and mark fits its text: in
+        range, a mark's `text` what the node has at its range, and no span over another (an
+        anchor never nests). Marks may cross each other and a span; the renderer splits the
+        lower-ranked element. The load and the end of analysis call this, so the renderer and
+        the saved model never meet a bad one."""
+        if not (self.spans or self.marks):
+            return
+        if self.text is None:
+            raise ValueError(f"node {self.id}: spans or marks but no text")
+        size, last = len(self.text), 0
+        for span in sorted(self.spans, key=lambda s: (s.start, s.end)):
+            if span.end > size:
+                raise ValueError(f"node {self.id}: span {span.start}:{span.end} runs past the "
+                                 f"end of its text ({size})")
+            if span.start < last:
+                raise ValueError(f"node {self.id}: span {span.start}:{span.end} overlaps the "
+                                 f"span that ends at {last}")
+            last = span.end
+        for mark in self.marks:
+            if mark.end > size:
+                raise ValueError(f"node {self.id}: {mark.kind} mark {mark.start}:{mark.end} runs "
+                                 f"past the end of its text ({size})")
+            if self.text[mark.start:mark.end] != mark.text:
+                raise ValueError(f"node {self.id}: {mark.kind} mark {mark.text!r} is not the text "
+                                 f"at {mark.start}:{mark.end} "
+                                 f"({self.text[mark.start:mark.end]!r})")
+
     def walk(self) -> Iterator[Node]:
         """Depth-first, document order."""
         yield self
@@ -448,7 +476,14 @@ class Node:
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> Node:
-        return cls(
+        """The node `to_dict` wrote. Raises ValueError, naming the node, for a bad span or mark
+        (an unknown kind, an empty or reversed range, or one check_inline rejects)."""
+        try:
+            spans = [Span.from_dict(s) for s in d.get("spans", [])]
+            marks = [Mark.from_dict(m) for m in d.get("marks", [])]
+        except ValueError as error:
+            raise ValueError(f"node {d['id']}: {error}") from None
+        node = cls(
             id=d["id"],
             role=Role(d["role"]),
             page=d.get("page"),
@@ -459,9 +494,11 @@ class Node:
             confidence=d.get("confidence", 1.0),
             source=Source(d.get("source", Source.HEURISTIC)),
             facts=[Fact.from_dict(f) for f in d.get("facts", [])],
-            spans=[Span.from_dict(s) for s in d.get("spans", [])],
-            marks=[Mark.from_dict(m) for m in d.get("marks", [])],
+            spans=spans,
+            marks=marks,
         )
+        node.check_inline()
+        return node
 
 
 def join_inline(parts: Sequence[Node], sep: str = " ") -> tuple[str, list[Span], list[Mark]]:
