@@ -421,3 +421,23 @@ def test_scan_image_keeps_the_strokes_and_a_born_digital_page_has_none():
         bars(image, l.bbox, 1)
     assert scan_image(image, lines, None, [PAGE], []).strokes == (1.0, 1.0, 1.0)
     assert scan_image(image, lines, None, [], []).strokes == ()
+
+
+def test_signatures_joined_across_their_lines_are_cut_along_them():
+    """Two signatures on lines one under the other, a stroke of the upper one crossing its line
+    into the lower one: one pen region above each line, and each line a rule (#152)."""
+    image = page()
+    draw = ImageDraw.Draw(image)
+    for rule in (300, 360):
+        draw.line((100, rule, 300, rule), fill=0, width=1)
+        for i in range(6):   # a signature on the line: six strokes
+            x = 110 + i * 26
+            draw.line([(x, rule - 4), (x + 8, rule - 36), (x + 16, rule - 4), (x + 22, rule - 24)],
+                      fill=0, width=1)
+    draw.line([(180, 270), (186, 340)], fill=0, width=1)   # the upper one's descender
+    result = scan_image(image, [], None, [PAGE], [])
+    rules = [r.bbox for r in result.regions if r.kind == "rule"]
+    assert [round(r[1]) for r in rules] == [300, 360]
+    pens = sorted(r.bbox for r in result.pen)
+    assert len(pens) == 2, pens
+    assert [p[3] for p in pens] == [304, 360] and pens[1][1] >= 296, pens
