@@ -41,7 +41,7 @@ from typing import TYPE_CHECKING, Any, NewType, Protocol
 from reflow.analyze import label_assist as la
 from reflow.analyze import proposals as pr
 from reflow.analyze.constants import HEADING_ROLES
-from reflow.analyze.enrich import ProviderError, first_json_object
+from reflow.analyze.enrich import ProviderError
 from reflow.analyze.vision import OllamaVision, VisionImage
 from reflow.model import BBox, Document, Node, PageInfo, Role
 
@@ -210,12 +210,14 @@ def proposals_for(doc: Document, question: PageQuestion, answer: PageAnswer, mod
                   ) -> list[pr.Proposal]:
     """A proposal for each block whose heading-ness the model and the rules disagree on: an h2
     to h6 the model calls something else, or a paragraph it calls a heading. The title (h1)
-    is never proposed. Nothing in the document changes."""
+    is never proposed, nor a block inside a box, form or group, which proposals.apply can't
+    reach (it is offered only as context). Nothing in the document changes."""
     digest = pr.text_digest(doc)
+    reachable = {n.id for n in pr.flatten(doc.root.children)}
     out = []
     for b in question.blocks:
         word = answer.roles.get(b.id)
-        if word is None:
+        if word is None or b.node not in reachable:
             continue
         if b.raw_role in pr.APPLIES_TO[pr.Change.DEMOTE_HEADING] and word is not Word.HEADING:
             change = pr.Change.DEMOTE_HEADING
@@ -265,9 +267,17 @@ class OllamaPageProvider:
         message = data.get("message")
         text = message.get("content", "") if isinstance(message, dict) else ""
         try:
-            return first_json_object(text)
-        except ValueError as e:
-            raise ProviderError(f"reply is not JSON: {e}") from None
+            return json.loads(text, object_pairs_hook=_unique_keys)
+        except ValueError as e:   # prose around the JSON, or a key given twice
+            raise ProviderError(f"reply is not one JSON value: {e}") from None
+
+
+def _unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """json.loads keeps the last of a repeated key; a reply that repeats one is refused."""
+    keys = [k for k, _ in pairs]
+    if len(set(keys)) != len(keys):
+        raise ValueError(f"a key given twice in {keys}")
+    return dict(pairs)
 
 
 def make_provider(model: str | None = None) -> PageProvider:
