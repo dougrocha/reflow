@@ -30,13 +30,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from reflow import budget
-from reflow.model import Document, Node, PageInfo, Role, Source
+from reflow.model import Document, Node, PageInfo, Role, Source, figure_role
 
 if TYPE_CHECKING:
     from reflow.analyze.assist import Transcription
     from reflow.run import Run
 
-# node id → (file name under output.FIGURES_DIR, width, height)
+# node id → (file name under names.FIGURES_DIR, width, height)
 type Figures = dict[str, tuple[str, int, int]]
 
 PROMPT_VERSION = 3  # part of the cache key: bump with any change to the prompt or parsing
@@ -590,10 +590,8 @@ def bleeds(n: Node, page: PageInfo | None) -> bool:
 
 
 def store_roles(doc: Document) -> None:
-    """Write every figure's role (render.alt.figure_role) into the model, after drafting: a
+    """Write every figure's role (model.figure_role) into the model, after drafting: a
     model's decorative or logo answer is a role too."""
-    from reflow.render.alt import figure_role
-
     for n in doc.root.walk():
         if n.role == Role.FIGURE:
             n.attrs["figure_role"] = figure_role(n)
@@ -793,8 +791,8 @@ def describe(run: Run, provider: Provider) -> Described:
     then enrich_figures with `provider` and the carried alt-text cache. The alt attributes
     land on the nodes; the files are returned for the renderer. The one pass besides publish
     that writes files, because the crops must exist before alt text runs."""
-    from reflow.output import ALT_CACHE, FIGURES_DIR
-    from reflow.render.pages import render_figures
+    from reflow.names import ALT_CACHE, FIGURES_DIR
+    from reflow.extract.crops import render_figures
 
     nodes = [n for n in run.doc.root.walk() if n.role == Role.FIGURE and n.bbox]
     names = [(n.page, n.bbox, f"p{n.page:04d}-{i}.webp") for i, n in enumerate(nodes)]

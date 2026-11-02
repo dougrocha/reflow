@@ -17,10 +17,10 @@ from typing import Literal
 from reflow.analyze.constants import HEADING_ROLES
 from reflow.analyze.sections import heading_of
 from reflow.model import BBox, Document, Node, Role
+from reflow.names import PASSAGES_JSONL
 from reflow.render.alt import figure_alt
 from reflow.render.annotations import annotated_text
 
-PASSAGES_JSONL = "passages.jsonl"
 PASSAGES_SCHEMA = 1
 TABLE_GROUP_CHARS = 900
 TRAIL_CHARS = 160

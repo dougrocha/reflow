@@ -247,6 +247,7 @@ def code_hash() -> str:
 
 
 TIMING_FILE = "page-checks-timing.json"
+REUSED = ("previous output", "stage cache")   # Summary.model of a run that rendered a saved model
 
 
 def ocr_failed(summary) -> bool:
@@ -537,7 +538,8 @@ class Corpus:
             results = convert_many([(sources[s], tmps[s]) for s in todo], isolate=True,
                                    jobs=jobs or min(4, default_jobs()),
                                    max_docs=max_docs or max(2, (os.cpu_count() or 1) // 2),
-                                   lease=lease, page_images=False, stage_cache=STAGE_ROOT)
+                                   lease=lease, page_images=False, stage_cache=STAGE_ROOT,
+                                   reuse_model=not fresh)   # fresh: real timings
         for slug, result in zip(todo, results):
             if sources[slug].parent.name.startswith("."):
                 shutil.rmtree(sources[slug].parent, ignore_errors=True)
@@ -548,7 +550,8 @@ class Corpus:
             key = self._key(slug)
             slug_dir = self._path(slug).parent
             out = slug_dir / key
-            _write_timing(tmps[slug], result.summary)
+            if result.summary.model not in REUSED:   # a reused model's seconds are a render's
+                _write_timing(tmps[slug], result.summary)
             if ocr_failed(result.summary):
                 # Tests read this run's output, but a conversion that lost pages to an OCR
                 # failure (a timeout under load) must not satisfy later runs.

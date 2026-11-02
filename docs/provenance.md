@@ -173,6 +173,34 @@ walking the imports) and the package and OCR program versions:
 | extraction | the working copy after OCR | its sha256, the extraction code |
 | page reads | the working copy after OCR | its sha256, the pages and whether their words are read, the page-read code |
 
+### A render-only change renders the saved model (#184)
+
+With the stage cache on, a conversion also keeps its finished model, so a change that only the
+renderer reads (a stylesheet, a template, `render/html.py`, the page widths) renders it again
+instead of building it. `reflow.saved` defines two identities:
+
+- The model key. It is the stage key of `stagecache.STAGES["model"]` (`reflow.pipeline`, which
+  runs every pass, and `reflow.ingest.prepare`): that closure's code and resources, the tool
+  versions, the source's name and bytes, every option that is not a render setting, and the OCR
+  runner with its data. Model code imports no render or output code, and
+  `tests/test_stagecache_keys.py` fails if it does. The figure crops are model code
+  (`extract/crops.py`), because the figure pass reads their pixels.
+- The render key. It is the model key, the closure of `reflow.convert` (output, `render/`, its
+  templates and `viewer/`, which the import walk reaches through `resources.files`), the render
+  settings (the `Options` fields marked `RENDER`), and the renderer's packages.
+
+A conversion writes both keys to `build.json`, beside `document.json`, with the digest of the
+model's files (`names.MODEL_NAMES`: `document.json`, `review.json`, `model.json` with the figures
+map, `trace/`, `figures/`, the working copy and its OCR word grades). The next conversion of the
+same PDF looks for its own model key in the previous output, then in
+`<stage root>/model/<pdf>/<key>`. It copies those files into its stage, and uses them only if they
+hash to the recorded digest and `document.json` parses back to the same text. Otherwise it builds
+the model, and the result is the same. No model is kept or reused when it reads what no key can
+pin down: a model's answers (alt text, the assists, page vision), Docling's weights, a password,
+OCR data the runner can't identify, or OCR that failed. The CLI prints `Model: ...`, and
+`Summary.model` says which way the model came. `reuse_model=False` builds it anyway. The
+page-check harness passes that for its timing runs.
+
 Extraction and the page reads were keyed by the OCR outcome (the runner and the pages it OCR'd)
 until this was fixed, which let them pair a reading with a working copy it was not made from. The
 page-read code leaves out the OCR rules and the qpdf repair, so an edit to them ran OCR again but

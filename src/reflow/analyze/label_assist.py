@@ -520,7 +520,7 @@ def ask_questions(qs, key_of, apply, provider, cache, image_for, max_calls, stat
 def run_pass(run: Run, provider: LabelProvider | None, only_detected: bool = False) -> None:
     """The pipeline pass (after structure.finish, before the review queue is built).
     `only_detected` asks only about the fields analyze.scan_fields found on scanned pages."""
-    from reflow.output import ASSIST_CACHE
+    from reflow.names import ASSIST_CACHE
 
     opts = run.options
     renderer = CropRenderer(run.working)

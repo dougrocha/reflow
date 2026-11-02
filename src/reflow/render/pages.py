@@ -1,4 +1,5 @@
-"""Render page images ("view original") and figure crops as WebP, in parallel.
+"""Render page images ("view original") as WebP, in parallel (the figure crops are model
+code: reflow.extract.crops).
 
 Encoding WebP costs ~10x more than rendering, so pages are spread over worker
 processes. Each worker opens its own PdfDocument: pdfium isn't thread-safe.
@@ -9,28 +10,13 @@ from __future__ import annotations
 import os
 from collections.abc import Callable
 from concurrent.futures import Executor, Future, as_completed, wait
-from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 
 import pypdfium2 as pdfium
 
 from reflow.extract.parallel import make_pool
-from reflow.model import BBox
+from reflow.run import LARGE_WIDTH_MAX_PAGES, PAGE_WIDTH
 
-# Page images: 800 px wide (about 94 dpi on letter) at WebP quality 60. Benchmarked on 60
-# sampled pages: 1000 px was ~112 KB/page; 800 px is ~80 KB (about -29%), with 8 pt text
-# still legible at native size. Quality 50 saves little more and costs visible text.
-PAGE_WIDTH = 800  # px
-# srcset: the viewer's page card is up to 1024 css px wide. 1200 px covers 1x fully and is
-# visibly sharper at 2x, for 2.25x the pixels of 800 px (4x for 1600 px) on a secondary surface.
-# Measured on a 142-page IRS publication: 17.5 MB at 800 px, 49.8 MB with 1200 px added (2.8x
-# the bytes).
-# The first width of a list keeps the plain name NNNN.webp, so older viewers and links still work.
-PAGE_WIDTHS = (PAGE_WIDTH, 1200)
-# Past this many pages only the first width is written: a long document would cost the large
-# images hundreds of MB. `reflow convert --srcset-max-pages` overrides it (0 = no limit).
-LARGE_WIDTH_MAX_PAGES = 300
-FIGURE_SCALE = 2.0  # px per point, so figures stay sharp when zoomed
 QUALITY = 60
 BATCH = 16  # pages per task
 
@@ -137,55 +123,3 @@ def render_pages(pdf: Path, out_dir: Path, page_count: int, *, width: int = PAGE
             done = f.result()
             if on_done:
                 on_done(len(done))
-
-
-def _crop_figures(pdf: str, by_page: dict[int, list[tuple[BBox, str]]], out_dir: str,
-                  quality: int) -> dict[str, tuple[int, int]]:
-    """Render the pages in `by_page` and crop each page's figures to out_dir (one worker's batch)."""
-    sizes: dict[str, tuple[int, int]] = {}
-    doc = pdfium.PdfDocument(pdf)
-    try:
-        for number, items in by_page.items():
-            page = doc[number - 1]
-            try:
-                image = page.render(scale=FIGURE_SCALE).to_pil()
-            finally:
-                page.close()
-            for (x0, top, x1, bottom), name in items:
-                box = tuple(max(0, round(v * FIGURE_SCALE)) for v in (x0, top, x1, bottom))
-                crop = image.crop(box)
-                crop.save(Path(out_dir) / name, "WEBP", quality=quality, method=4)
-                sizes[name] = crop.size
-    finally:
-        doc.close()
-    return sizes
-
-
-def render_figures(pdf: Path, figures: list[tuple[int, BBox, str]], out_dir: Path,
-                   quality: int = 80, *, executor: Executor | None = None, jobs: int = 1,
-                   lock: AbstractContextManager | None = None) -> dict[str, tuple[int, int]]:
-    """Crop figures from their pages. `figures` is (page, bbox, filename); returns the
-    pixel size of each file, for width/height attributes (no layout shift). With an `executor`
-    the pages are cut into runs that go to it; each file is cropped from its own page, so the
-    files do not depend on the batching. Cropping in this process holds `lock` (pdfium's)."""
-    out_dir.mkdir(parents=True, exist_ok=True)
-    by_page: dict[int, list[tuple[BBox, str]]] = {}
-    for number, bbox, name in figures:
-        by_page.setdefault(number, []).append((bbox, name))
-    if executor is None or jobs <= 1 or len(by_page) < 2:
-        with lock or nullcontext():
-            return _crop_figures(str(pdf), by_page, str(out_dir), quality)
-    numbers = list(by_page)
-    size = max(1, -(-len(numbers) // (jobs * 2)))
-    futures = [executor.submit(_crop_figures, str(pdf),
-                               {n: by_page[n] for n in numbers[i:i + size]}, str(out_dir), quality)
-               for i in range(0, len(numbers), size)]
-    sizes: dict[str, tuple[int, int]] = {}
-    try:
-        for future in futures:
-            sizes.update(future.result())
-    except BaseException:
-        for f in futures:
-            f.cancel()
-        raise
-    return sizes

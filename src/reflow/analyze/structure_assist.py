@@ -328,7 +328,7 @@ def assist(doc: Document, provider: la.LabelProvider | None, cache_path: Path, *
 
 def run_pass(run: Run, provider: la.LabelProvider | None) -> None:
     """The pipeline pass (after structure.finish, before the label assist)."""
-    from reflow.output import ASSIST_CACHE
+    from reflow.names import ASSIST_CACHE
 
     opts = run.options
     renderer = la.CropRenderer(run.working)

@@ -1,5 +1,5 @@
-"""Publishing a conversion: the output names, the one writer of document-derived files, and
-the staging folder that is swapped in for the output.
+"""Publishing a conversion: the one writer of the files the renderer derives from the model,
+and the staging folder that is swapped in for the output (the names are reflow.names).
 
 A conversion never writes into the output directory itself. A failed run leaves the previous
 output as it was, and a successful one replaces it whole, so no page image, figure or chunk
@@ -8,7 +8,6 @@ of an earlier document stays reachable beside the new one."""
 from __future__ import annotations
 
 import hashlib
-import json
 import shutil
 import uuid
 from collections.abc import Iterator
@@ -17,60 +16,26 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from reflow.names import (
+    ASSETS_DIR,
+    CARRIED,
+    CHUNKS_DIR,
+    FIGURES_DIR,
+    INDEX_HTML,
+    MANIFEST_JSON,
+    ORIGINAL_PDF,
+    OUTPUT_NAMES,
+    PAGES_DIR,
+    TOC_JSON,
+)
 from reflow.render.html import render_html
 from reflow.render.pages import render_pages, widths_for
-from reflow.render.passages import PASSAGES_JSONL, write_passages
-from reflow.render.sidecars import SIDECAR_DIR as LAYOUT_DIR
+from reflow.render.passages import write_passages
 from reflow.render.sidecars import write_page_layouts
 
 if TYPE_CHECKING:
-    from reflow.analyze.engine import Backbone
-    from reflow.analyze.enrich import Figures
-    from reflow.analyze.review import ReviewItem
+    from reflow.pipeline import Model
     from reflow.run import Run
-
-# Every name a conversion writes at the top of its output directory exists once, here.
-ORIGINAL_PDF = "original.pdf"      # the input, byte for byte: the reader's copy
-WORKING_PDF = "working.pdf"        # qpdf's repaired, decrypted, linearized copy: what the passes read
-OCR_WORDS = "ocr-words.json"       # the working copy's OCR word grades (ingest.ocr_trust.SIDECAR_NAME)
-DOCUMENT_JSON = "document.json"    # the whole model
-REVIEW_JSON = "review.json"        # the review queue (analyze.review)
-ALT_CACHE = "alt-text-cache.json"  # drafted alt text, carried to the next run
-ASSIST_CACHE = "ai-assist-cache.json"
-PROPOSALS_JSON = "page-vision-proposals.json"   # page vision's proposals (analyze.page_vision)
-DECISIONS_JSON = "proposal-decisions.json"      # a reviewer's decisions on them (analyze.proposals)
-INDEX_HTML = "index.html"
-MANIFEST_JSON = "manifest.json"
-TOC_JSON = "toc.json"
-CHUNKS_DIR = "chunks"
-PAGES_DIR = "pages"                # page images, NNNN.webp (+ NNNN-<width>.webp)
-FIGURES_DIR = "figures"            # figure crops, pNNNN-i.webp
-ASSETS_DIR = "assets"
-TRACE_DIR = "trace"                # the heuristic engine's per-page record (and the old single file)
-TRACE_JSON = "trace.json"
-# LAYOUT_DIR ("layout"): the per-page sidecars, named by render.sidecars.
-
-# What a reader of the published site is meant to see at the top of the output directory.
-PUBLIC_NAMES = frozenset({
-    ORIGINAL_PDF, INDEX_HTML, MANIFEST_JSON, TOC_JSON, REVIEW_JSON, CHUNKS_DIR, PAGES_DIR,
-    FIGURES_DIR, ASSETS_DIR,
-})
-# Working files a conversion keeps beside the public ones. They are not for the reader.
-INTERNAL_NAMES = frozenset({
-    WORKING_PDF, OCR_WORDS, DOCUMENT_JSON, ALT_CACHE, ASSIST_CACHE, PROPOSALS_JSON,
-    DECISIONS_JSON, TRACE_JSON, TRACE_DIR, LAYOUT_DIR, PASSAGES_JSONL,
-})
-# Everything a conversion writes at the top of its output directory.
-OUTPUT_NAMES = PUBLIC_NAMES | INTERNAL_NAMES
-# Kept from the previous output: drafted alt text, so a rerun only describes changed figures,
-# the assist answers, and a reviewer's decisions on page-vision proposals.
-CARRIED = (ALT_CACHE, ASSIST_CACHE, DECISIONS_JSON)
-
-
-def is_public(name: str) -> bool:
-    """True for a top-level output name the reader is meant to see (not a working file)."""
-    return name in PUBLIC_NAMES
-
 
 def check_replaceable(out_dir: Path) -> None:
     """Raise ValueError if `out_dir` holds anything a conversion didn't write. Publishing
@@ -150,19 +115,16 @@ def start_page_images(run: Run) -> None:
         width=widths[0], extra_widths=widths[1:], workers=run.workers.jobs)
 
 
-def publish(run: Run, backbone: Backbone, figures: Figures, items: list[ReviewItem]
-            ) -> SiteStats:
-    """Write every file derived from the finished Document into run.stage, in one place:
+def publish(run: Run, model: Model) -> SiteStats:
+    """Write every file the renderer derives from the finished `model` into run.stage, in one
+    place (the model's own files, names.MODEL_NAMES, are already there: pipeline.Model.write):
       1. page images when options.page_images (on the run's workers)
-      2. DOCUMENT_JSON, serialized once
-      3. REVIEW_JSON from `items` (the renderer scores nothing)
-      4. LAYOUT_DIR/NNNN.json, the per-page sidecars
-      5. TRACE_DIR/NNNN.json from backbone.trace, when the engine kept one
-      6. the site: index.html, chunks/, toc.json, manifest.json, assets/, with the version
+      2. LAYOUT_DIR/NNNN.json, the per-page sidecars
+      3. the site: index.html, chunks/, toc.json, manifest.json, assets/, with the version
          (manifest.json["v"], see `stamp_version`) stamped in once it is all written
-      7. PASSAGES_JSONL, whose header carries the same version
+      4. PASSAGES_JSONL, whose header carries the same version
     The swap into out_dir stays in `staged`."""
-    doc, stage = run.doc, run.stage
+    doc, stage = model.doc, run.stage
     with run.step("publish"):
         widths = page_widths(run, len(doc.pages))
         if run.options.page_images:
@@ -180,23 +142,14 @@ def publish(run: Run, backbone: Backbone, figures: Figures, items: list[ReviewIt
                 render_pages(run.working, stage / PAGES_DIR, len(doc.pages), width=widths[0],
                              extra_widths=widths[1:], on_done=page_done,
                              executor=run.workers.pool, workers=run.workers.jobs)
-        body = doc.to_json(indent=None)
-        (stage / DOCUMENT_JSON).write_text(body, encoding="utf-8")
-        (stage / REVIEW_JSON).write_text(json.dumps(items, ensure_ascii=False, indent=1),
-                                         encoding="utf-8")
         write_page_layouts(doc, stage)
-        if backbone.trace:
-            (stage / TRACE_DIR).mkdir()
-            for number, page_trace in backbone.trace.get("pages", {}).items():
-                (stage / TRACE_DIR / f"{number:04d}.json").write_text(
-                    json.dumps(page_trace, ensure_ascii=False, indent=None), encoding="utf-8")
         run.progress("Writing HTML", 0, None)
-        site = render_html(doc, doc.root.attrs["title"], stage, figures=figures,
+        site = render_html(doc, doc.root.attrs["title"], stage, figures=model.figures,
                            labels={p.number: p.label for p in doc.pages},
                            has_page_images=run.options.page_images,
                            page_widths=widths,
                            original_pdf=ORIGINAL_PDF, version=VERSION_SLOT)
-        digest = stamp_version(stage, body)
+        digest = stamp_version(stage, model.body)
         write_passages(doc, stage, digest)
     return SiteStats(**site)
 
