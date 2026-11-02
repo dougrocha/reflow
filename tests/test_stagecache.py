@@ -26,6 +26,9 @@ class FakeRunner:
     def __init__(self) -> None:
         self.calls = 0
 
+    def environment(self, langs):
+        return "fake engine data"
+
     def run(self, src, dst, plan, langs, evidence) -> None:
         self.calls += 1
         _pdf(Path(dst), 2)

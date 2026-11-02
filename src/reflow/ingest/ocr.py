@@ -19,13 +19,16 @@ pdfium, so a caller that shares pdfium across threads holds its lock around the 
 
 from __future__ import annotations
 
+import hashlib
 import importlib
 import os
+import re
 import shutil
 import subprocess
 import tempfile
 import time
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Protocol
 
@@ -98,6 +101,12 @@ class Runner(Protocol):
 
     def run(self, src: Path, dst: Path, plan: OcrPlan, langs: tuple[str, ...],
             evidence: Path) -> None: ...
+
+    def environment(self, langs: tuple[str, ...]) -> str | None:
+        """A digest of what `run`'s output depends on outside reflow's code and the installed
+        packages (the engine's models and configuration), or None when it can't be told; the
+        stage cache (reflow.stagecache.CachedRunner) then runs it uncached."""
+        ...
 
 
 class OcrUnavailable(Exception):
@@ -374,6 +383,9 @@ class OcrmypdfRunner:
     def available() -> bool:
         return _import_ocrmypdf() is not None or shutil.which("ocrmypdf") is not None
 
+    def environment(self, langs: tuple[str, ...]) -> str | None:
+        return ocr_environment(langs)
+
     def run(self, src: Path, dst: Path, plan: OcrPlan, langs: tuple[str, ...],
             evidence: Path) -> None:
         module = _import_ocrmypdf()
@@ -415,6 +427,62 @@ class OcrmypdfRunner:
             tail = (error.stderr or "").strip().splitlines()[-3:]
             raise RuntimeError(f"ocrmypdf exited {error.returncode}: {' | '.join(tail)}") \
                 from error
+
+
+@lru_cache(maxsize=None)
+def _data_hash(path: str, size: int, mtime: int) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+@lru_cache(maxsize=None)
+def _program_output(*command: str) -> str | None:
+    if shutil.which(command[0]) is None:
+        return None
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return (done.stdout or "") + (done.stderr or "")
+
+
+def _tessdata(prefix: str | None) -> Path | None:
+    """The directory tesseract reads its models and configs from: TESSDATA_PREFIX when set
+    (tesseract 4 and later read the models straight from it), else the one `tesseract
+    --list-langs` names."""
+    if prefix:
+        return Path(prefix) if Path(prefix).is_dir() else None
+    listed = _program_output("tesseract", "--list-langs") or ""
+    found = re.search(r'languages in "([^"]+)"', listed)
+    return Path(found.group(1)) if found and Path(found.group(1)).is_dir() else None
+
+
+def ocr_environment(langs: tuple[str, ...]) -> str | None:
+    """A digest of the OCR engine's data: the tessdata directory and TESSDATA_PREFIX, each
+    language's traineddata, every file in configs/ and tessconfigs/ (the output configs OCRmyPDF
+    asks tesseract for), and the Ghostscript version OCRmyPDF may rasterize with. None when the
+    directory or a language's model can't be found."""
+    prefix = os.environ.get("TESSDATA_PREFIX")
+    data = _tessdata(prefix)
+    if data is None:
+        return None
+    h = hashlib.sha256(f"prefix={prefix};dir={data.resolve()}".encode())
+
+    def add(path: Path) -> None:
+        st = path.stat()
+        h.update(f";{path.relative_to(data)}=".encode())
+        h.update(_data_hash(str(path.resolve()), st.st_size, st.st_mtime_ns).encode())
+    for lang in langs:
+        model = data / f"{lang}.traineddata"
+        if not model.is_file():
+            return None
+        add(model)
+    for sub in ("configs", "tessconfigs"):
+        if (data / sub).is_dir():
+            for path in sorted(p for p in (data / sub).iterdir() if p.is_file()):
+                add(path)
+    gs = (_program_output("gs", "--version") or "absent").strip()
+    h.update(f";gs={gs}".encode())
+    return h.hexdigest()
 
 
 def make_runner(name: str) -> Runner | None:
