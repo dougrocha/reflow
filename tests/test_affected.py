@@ -80,7 +80,8 @@ def test_the_opt_in_rows_rest_on_the_harness_defaults():
 
     o = Options()
     assert (o.engine, o.assist, o.alt_text) == ("heuristic", "none", "none")
-    assert not (o.assist_labels or o.assist_structure or o.scan_fields or o.assist_scan_fields)
+    assert not (o.assist_labels or o.assist_structure or o.scan_fields or o.assist_scan_fields
+                or o.assist_page_vision)
     corpus = (ROOT / "tests/pages/corpus.py").read_text(encoding="utf-8")
     for option in ("engine=", "assist", "alt_text", "scan_fields"):
         assert option not in corpus.split("convert_many(", 1)[1].split(")", 1)[0]
