@@ -93,7 +93,7 @@ class Options:
     chunk_pages: int | None = CHUNK_PAGES
     device_requested: str = field(default="", init=False, repr=False, compare=False)
     page_widths: tuple[int, ...] = PAGE_WIDTHS   # srcset candidates; the first keeps the plain name
-    stage_cache: Path | None = field(default=None, compare=False, repr=False)  # reflow.stagecache; page-check harness only
+    stage_cache: Path | None = field(default=None, compare=False, repr=False)  # reflow.stagecache; opt-in (--stage-cache)
     srcset_max_pages: int | None = LARGE_WIDTH_MAX_PAGES   # longer documents get the first only; None/0: no limit
 
     @property

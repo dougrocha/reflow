@@ -207,17 +207,16 @@ def _walk(elements):
         yield from _walk(e.children)
 
 
-def _tag_checks(pdf: Path, meta: dict) -> list[Finding]:
+def _tag_checks(pdf: Path, meta: dict, jobs: int = 1) -> list[Finding]:
     ids = ("SRC-FIG-001", "SRC-TBL-001")
     if not meta["has_struct_tree"]:
         return _skipped("untagged", ids)
     if meta["encrypted"]:
         return _skipped("encrypted: tag tree not read", ids)
     try:
-        from reflow.extract.tags import read_tags
+        tags = _read_tags(pdf, jobs)
     except ImportError:
         return _skipped("tags reader not available", ids)
-    tags = read_tags(pdf, jobs=1)
     if not tags:
         return _skipped("untagged", ids)
     figures = tables = 0
@@ -250,6 +249,21 @@ def _tag_checks(pdf: Path, meta: dict) -> list[Finding]:
     else:
         tbl = _finding("SRC-TBL-001", "pass", f"all {tables} tables have header cells")
     return [fig, tbl]
+
+
+def _read_tags(pdf: Path, jobs: int):
+    """The tag tree's pages, parsed on a pool of up to `jobs` workers when the tree spans enough
+    pages to use one. The workers come out of the machine's budget (reflow.budget), which this
+    joins only then, so a short document neither holds slots nor shrinks another's share."""
+    from reflow.extract.pagecontent import pool_workers
+    from reflow.extract.tags import read_tags, walk_tags
+    walked = walk_tags(pdf)
+    want = pool_workers(len(walked.pages), jobs)
+    if want <= 1:
+        return read_tags(pdf, jobs=1, walked=walked)
+    from reflow import budget
+    with budget.lease() as lease:
+        return read_tags(pdf, jobs=lease.pool(want), walked=walked)
 
 
 # ---- FRM --------------------------------------------------------------------------------------
@@ -286,10 +300,11 @@ def _guard_many(ids: tuple[str, ...], fn, *args) -> list[Finding]:
         return _skipped(f"could not check: {type(e).__name__}: {e}", ids)
 
 
-def audit(pdf: Path, password: str = "") -> AuditReport:
+def audit(pdf: Path, password: str = "", *, jobs: int = 1) -> AuditReport:
     """Run every check on the original file. Never raises for a bad document: an unreadable
     PDF is one failing report, SRC-TXT-001 `fail` with the error and every other check
-    `skip`, so the exit code still gates it."""
+    `skip`, so the exit code still gates it. `jobs` caps the worker processes that parse the
+    pages of the tag tree (1: this process only); the report is the same for any count."""
     pdf = Path(pdf)
     try:
         doc = ingest(pdf, password)
@@ -308,7 +323,7 @@ def audit(pdf: Path, password: str = "") -> AuditReport:
             return _font_check(opened)
 
     findings.append(_guard("SRC-TXT-002", fonts))
-    findings.extend(_guard_many(("SRC-FIG-001", "SRC-TBL-001"), _tag_checks, pdf, meta))
+    findings.extend(_guard_many(("SRC-FIG-001", "SRC-TBL-001"), _tag_checks, pdf, meta, jobs))
     findings.append(_guard("SRC-FRM-001", _form_check, pdf, meta))
     order = {c.id: i for i, c in enumerate(CHECKS)}
     findings.sort(key=lambda f: order[f.check.id])

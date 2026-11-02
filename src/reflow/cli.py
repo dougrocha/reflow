@@ -179,6 +179,14 @@ SrcsetMaxPagesOpt = Annotated[int, typer.Option(
     "--srcset-max-pages", min=0, help="Documents with more pages than this get only the first "
                                       "page width, to bound storage. 0 means no limit.")]
 
+StageCacheOpt = Annotated[Path | None, typer.Option(
+    "--stage-cache", file_okay=False,
+    help="Off by default. Keep the reading of each PDF (the working copy, OCR, text extraction and "
+         "the page reads) in this directory, and reuse it when the same PDF is converted again "
+         "with the same reading code and package versions, so a change to analysis or rendering "
+         "converts faster. Processes can share it. reflow never removes what it keeps there; "
+         "the page-check harness prunes its own cache by size and age (reflow.stagecache).")]
+
 
 def parse_widths(text: str) -> tuple[int, ...]:
     try:
@@ -193,6 +201,11 @@ JobsOpt = Annotated[int, typer.Option(
          "count minus 2, at least 1). 1 runs everything in this process. Every conversion "
          "on the machine shares one budget of workers (REFLOW_WORKER_BUDGET, default CPU count "
          "minus 2; 0 turns it off), so with others running this gets its fair share or fewer.")]
+
+AuditJobsOpt = Annotated[int, typer.Option(
+    "--jobs", "-j", min=1,
+    help="Worker processes that parse the pages of a long tag tree (default: CPU count minus 2, "
+         "at least 1), within the machine's worker budget. The report is the same for any count.")]
 
 
 def report(summary: Summary, out_dir: Path, console: Console, err: Console) -> None:
@@ -295,6 +308,7 @@ def convert(
     assist_labels_max_calls: AssistLabelsMaxCallsOpt = DEFAULT_LABEL_MAX_CALLS,
     ocr: OcrOpt = "auto",
     allow_restricted: AllowRestrictedOpt = False,
+    stage_cache: StageCacheOpt = None,
     jobs: JobsOpt = default_jobs(),
 ) -> None:
     """Convert a PDF into an accessible HTML site in the output directory."""
@@ -322,7 +336,8 @@ def convert(
                                   assist_provider=assist_provider,
                                   assist_model=assist_model,
                                   assist_labels_max_calls=assist_labels_max_calls,
-                                  allow_restricted=allow_restricted, jobs=jobs,
+                                  allow_restricted=allow_restricted, stage_cache=stage_cache,
+                                  jobs=jobs,
                                   on_progress=update)
     except RestrictedPdf as e:
         err.print(f"[red]{e}[/red]")
@@ -355,6 +370,7 @@ def convert_many_cmd(
     alt_text_model: AltTextModelOpt = None,
     assist: AssistOpt = "none",
     ocr: OcrOpt = "auto",
+    stage_cache: StageCacheOpt = None,
     progress_json: Annotated[bool, typer.Option(
         "--progress-json", help="Also print progress as JSON lines on stdout, for a program "
         "to read: {\"event\": \"progress\", \"out\": <output directory>, \"stage\": ..., "
@@ -418,7 +434,7 @@ def convert_many_cmd(
                                page_images=page_images, page_widths=parse_widths(page_widths),
                                srcset_max_pages=srcset_max_pages, engine=engine, device=device,
                                alt_text=alt_text, alt_text_model=alt_text_model, assist=assist,
-                               ocr=ocr)
+                               ocr=ocr, stage_cache=stage_cache)
     failed = sum(not r.ok for r in results)
     if failed:
         err.print(f"[red]{failed} of {len(results)} documents failed.[/red]")
@@ -464,9 +480,10 @@ def audit(
     pdf: Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)],
     password: PasswordOpt = "",
     as_json: Annotated[bool, typer.Option("--json", help="Print the report as JSON.")] = False,
+    jobs: AuditJobsOpt = default_jobs(),
 ) -> None:
     """Check the source PDF against the SRC-* table (SPEC §7). Exits 1 when a check fails."""
-    report = run_audit(pdf, password)
+    report = run_audit(pdf, password, jobs=jobs)   # within the machine's worker budget
     if as_json:
         print(json.dumps(report.to_dict(), indent=2))
     else:
