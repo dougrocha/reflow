@@ -124,10 +124,37 @@ def test_a_run_killed_halfway_converges_on_the_next_trigger(repo, tmp_path):
 
 def test_a_job_killed_every_time_stops_after_its_attempts(repo, tmp_path):
     env = env_for(tmp_path, {"dies": job("import os, signal; os.kill(os.getpid(), signal.SIGKILL)")})
-    for _ in range(2):
-        nightly(repo, env).wait(60)
     report = tmp_path / "nightly" / head(repo)[:12]
+    nightly(repo, env).wait(60)
+    assert fields(report / "status")["state"] == "running"
+    assert not (tmp_path / "nightly" / "latest").exists()   # only a complete report is latest
+    nightly(repo, env).wait(60)
     status = fields(report / "status")
     assert status["state"] == "complete" and status["job dies"].startswith("killed")
     third = nightly(repo, env)
     assert third.wait(60) == 0 and "already has" in third.stdout.read()
+
+
+def test_a_job_that_outlives_its_killed_runner_keeps_the_lock(repo, tmp_path):
+    marker = tmp_path / "started"
+    code = (f"import pathlib, time; pathlib.Path({str(marker)!r}).touch(); time.sleep(3)")
+    env = env_for(tmp_path, {"slow": job(code)})
+    run = nightly(repo, env)
+    deadline = time.monotonic() + 30
+    while not marker.exists():
+        assert time.monotonic() < deadline
+        time.sleep(0.1)
+    os.kill(run.pid, signal.SIGKILL)   # only the runner; long-run and the job go on
+    run.wait(10)
+    second = nightly(repo, env)
+    assert second.wait(30) == 0
+    assert "another run is in progress" in second.stdout.read()
+    report = tmp_path / "nightly" / head(repo)[:12]
+    deadline = time.monotonic() + 30
+    while fields(report / "slow" / "status")["state"] == "running":
+        assert time.monotonic() < deadline
+        time.sleep(0.1)
+    third = nightly(repo, env)
+    assert third.wait(30) == 0, third.stdout.read()
+    assert fields(report / "status")["state"] == "complete"
+    assert (report / ".attempts" / "slow").read_text() == "1\n"   # its result was kept

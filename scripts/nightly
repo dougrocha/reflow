@@ -39,6 +39,7 @@ CHECKOUT = ROOT / "checkout"
 MAX_ATTEMPTS = 2
 KEEP = 30   # reports kept; older complete ones are removed
 FINAL = ("passed", "failed")
+WHOLE_LOG = 80   # an eval's log is its short report; its accuracy isn't in long-run's last lines
 
 # name: (folder of the checkout to run in, argv). {py} is the main checkout's venv python,
 # {checkout} the job worktree, {dir} the job's report folder.
@@ -106,8 +107,9 @@ def on_main(commit: str, main: Path) -> bool:
 
 def point_latest(report: Path, main: Path) -> None:
     """latest -> this report, if its commit is on origin/main and not older than latest's."""
-    commit = read_status(report / "status").get("commit", "")
-    if not commit or not on_main(commit, main):
+    status = read_status(report / "status")
+    commit = status.get("commit", "")
+    if status.get("state") != "complete" or not commit or not on_main(commit, main):
         return
     current = read_status(ROOT / "latest" / "status").get("commit")
     if current and current != commit and subprocess.run(
@@ -132,6 +134,8 @@ def finish_report(report: Path, commit: str, ref: str, jobs: list[str], fields: 
         lines.append(f"job {job}: {state} exit {st.get('exit', '-')} after {st.get('wall', '-')}")
         try:
             text = (report / job / "summary").read_text()
+            if job.startswith("eval-") and state == "passed":
+                text = "".join((report / job / "log").read_text().splitlines(True)[:WHOLE_LOG])
         except OSError:
             text = "no summary\n"
         summary.append(f"== {job}: {state}\n{text}")
@@ -190,6 +194,9 @@ def run_jobs(commit: str, ref: str, jobs: list[str]) -> int:
     fields["runner"] = str(os.getpid())
     finish_report(report, commit, ref, jobs, fields)
     long_run = CHECKOUT / "scripts" / "long-run"
+    # long-run holds the lock too, so a job that outlives its killed runner keeps other runs out
+    # until long-run has written the job's status.
+    lock = (int(os.environ["NIGHTLY_LOCK_FD"]),)
     py = str(main / ".venv" / "bin" / "python")
 
     # The worktree's web dependencies and seeded documents; cheap, and run every time because
@@ -198,7 +205,7 @@ def run_jobs(commit: str, ref: str, jobs: list[str]) -> int:
     shutil.rmtree(setup, ignore_errors=True)
     if subprocess.run([sys.executable, long_run, "--into", setup, "setup", "--",
                        str(CHECKOUT / "scripts" / "worktree-setup")], cwd=CHECKOUT,
-                      stdout=subprocess.DEVNULL).returncode:
+                      stdout=subprocess.DEVNULL, pass_fds=lock).returncode:
         print(f"nightly: worktree-setup failed; see {setup}/log", file=sys.stderr)
         return 1
 
@@ -218,7 +225,7 @@ def run_jobs(commit: str, ref: str, jobs: list[str]) -> int:
         argv = [a.format(**values) for a in argv]
         print(f"nightly: {job}: running (attempt {tries + 1})", flush=True)
         done = subprocess.run([sys.executable, long_run, "--into", report / job, job, "--", *argv],
-                              cwd=CHECKOUT / cwd, stdout=subprocess.DEVNULL)
+                              cwd=CHECKOUT / cwd, stdout=subprocess.DEVNULL, pass_fds=lock)
         state = read_status(report / job / "status").get("state")
         print(f"nightly: {job}: {state}, exit {done.returncode}", flush=True)
         finish_report(report, commit, ref, jobs, fields)
