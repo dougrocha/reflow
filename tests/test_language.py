@@ -159,7 +159,7 @@ def test_the_last_answer_is_reused_only_for_the_same_text_and_lang():
     assert (first.tag, other.tag) == ("es", "en")
     assert resolve_language(doc_with([Node(Role.P, page=1, text=ENGLISH)], lang="es")).tag == "en"
     assert resolve_language(doc_with([Node(Role.P, page=1, text=ENGLISH)], lang="en-US")).tag == "en-US"
-    doc.root.children[0].text = ENGLISH   # the same document, edited between two asks
+    doc.root.children[0].set_text(ENGLISH)   # the same document, edited between two asks
     assert resolve_language(doc).tag == "en"
 
 

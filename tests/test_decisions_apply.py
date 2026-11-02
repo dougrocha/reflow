@@ -14,7 +14,7 @@ import decisions_kit as kit
 from reflow.analyze import confidence, decisions as d, review
 from reflow.analyze.anchors import anchor_of
 from reflow.analyze.ocr_words import flag
-from reflow.model import Document, Fact, Node, PageInfo, Role, Source
+from reflow.model import Document, Fact, Node, PageInfo, Role, Source, make_id
 
 PDF = "a1" * 32
 OTHER = "b2" * 32
@@ -737,8 +737,7 @@ def test_two_equal_crops_on_one_page_make_an_alt_ambiguous(tmp_path):
     fig = drafted_figure()
     twin = drafted_figure()
     twin.bbox = (300.0, 60.0, 500.0, 200.0)
-    twin.id = ""
-    twin.__post_init__()
+    twin.id = make_id(twin.page, twin.bbox, twin.text)
     doc = build(fig, twin)
     d.apply(doc, store(tmp_path, alt_record(fig)))
     assert [o["reason"] for o in doc.meta["decisions"]["ledger"]["orphaned"]] == ["ambiguous"]
