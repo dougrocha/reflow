@@ -163,6 +163,7 @@ AREAS = [
     Area("Systemd units", ("ops/**",)),
     Area("Web build helper", ("web/scripts/build-process.py",),
          files=("tests/test_build_process.py",)),
+    Area("Published-format schema and its contract", ("schema/**",), ("unit", "web", "web-test")),
     Area("Crossing scripts", ("web/scripts/crossing/**",), ("web", "crossing-test")),
     Area("Web app and scripts", ("web/**",), ("web", "web-test")),
     Area("Python dependencies", ("pyproject.toml", "uv.lock", ".python-version"), ("unit", "pages"),

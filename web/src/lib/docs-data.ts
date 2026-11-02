@@ -106,17 +106,17 @@ export async function readDocument(slug: string): Promise<DocumentData> {
     json(readFile(join(DOCS_ROOT, slug, "review.json"), "utf8")),
     json(readFile(join(DATA_ROOT, slug, "audit.json"), "utf8")),
   ]);
-  const m = manifest as { page_count?: unknown; pageCount?: unknown; pages?: unknown[] } | null;
-  const pages = m ? Number(m.page_count ?? m.pageCount ?? m.pages?.length) || null : null;
+  let pages: number | null = null;
   let title: string | null = null;
   let labels: string[] = [];
   let images: PageImages = {};
-  try {
-    const normal = normalizeManifest(manifest as Parameters<typeof normalizeManifest>[0]);
+  if (manifest !== null) { // a manifest that is not one throws, naming its wrong fields
+    const normal = normalizeManifest(manifest);
+    pages = normal.pageCount || null;
     title = normal.title || null;
     labels = normal.pages.map((p) => p.label);
     images = { widths: normal.imageWidths, version: normal.version };
-  } catch { /* no manifest, or not one */ }
+  }
   const review = Array.isArray(rawReview)
     ? (rawReview as ReviewItem[]).map((item) => ({
         ...item,

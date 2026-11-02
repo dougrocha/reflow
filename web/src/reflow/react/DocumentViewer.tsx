@@ -121,8 +121,6 @@ const labelPx = (mode: ViewMode) => (mode === "original" ? 28 : 44);
 // as cards taken out (negative, because the line count already covers part of what the wrap
 // term measures).
 const TRANSCRIPT_MODEL = { linePx: 28, wrapPx: 213, blockPx: 11, restPx: -310, minPx: 120 };
-// The fixed transcript height used before per-page sizes existed (manifests without "text").
-const FALLBACK_TRANSCRIPT_PX = 700;
 // The skeleton's lines: a few, spread over the estimated height.
 const SKELETON_WIDTHS = [100, 96, 91, 100, 58, 100, 94, 88, 100, 72];
 const SKELETON_MAX_LINES = 10;
@@ -134,7 +132,6 @@ function estimateCardHeight(page: ManifestPage, mode: ViewMode, contentWidth: nu
     const width = Math.min(ORIGINAL_MAX_PX, contentWidth || ORIGINAL_MAX_PX);
     return Math.round(labelPx(mode) + width * (page.height / page.width));
   }
-  if (!page.text) return FALLBACK_TRANSCRIPT_PX;
   const m = TRANSCRIPT_MODEL;
   const column = Math.min(TRANSCRIPT_MAX_PX, contentWidth || TRANSCRIPT_MAX_PX);
   const { chars, blocks, lines } = page.text;

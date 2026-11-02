@@ -2506,6 +2506,7 @@ docling = [
 [package.dev-dependencies]
 dev = [
     { name = "hypothesis" },
+    { name = "jsonschema" },
     { name = "pytest" },
     { name = "pytest-xdist" },
 ]
@@ -2529,6 +2530,7 @@ provides-extras = ["docling"]
 [package.metadata.requires-dev]
 dev = [
     { name = "hypothesis", specifier = ">=6.170.5" },
+    { name = "jsonschema", specifier = ">=4.26.0" },
     { name = "pytest", specifier = ">=9.1.1" },
     { name = "pytest-xdist", specifier = ">=3.8.0" },
 ]
