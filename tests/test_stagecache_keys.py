@@ -290,8 +290,7 @@ ALLOWED = {
     "extract": {
         "reflow/__init__.py", "reflow/model.py", "reflow/pdfobjects.py", "reflow/leaders.py",
         "reflow/cachedir.py", "reflow/stagecache.py",
-        "reflow/analyze/__init__.py", "reflow/analyze/geometry.py",
-        "reflow/analyze/text_quality.py",
+        "reflow/geometry.py", "reflow/text_quality.py",
         "reflow/extract/__init__.py", "reflow/extract/forms.py", "reflow/extract/grid.py",
         "reflow/extract/ocrwords.py", "reflow/extract/pagecontent.py",
         "reflow/extract/parallel.py", "reflow/extract/rulings.py", "reflow/extract/scan.py",
@@ -301,8 +300,7 @@ ALLOWED = {
     "pages": {
         "reflow/__init__.py", "reflow/model.py", "reflow/pdfobjects.py", "reflow/leaders.py",
         "reflow/cachedir.py", "reflow/stagecache.py",
-        "reflow/analyze/__init__.py", "reflow/analyze/geometry.py",
-        "reflow/analyze/text_quality.py",
+        "reflow/geometry.py", "reflow/text_quality.py",
         "reflow/extract/__init__.py", "reflow/extract/forms.py", "reflow/extract/ocrwords.py",
         "reflow/extract/pagecontent.py", "reflow/extract/scan.py", "reflow/extract/weights.py",
         "reflow/ingest/__init__.py", "reflow/ingest/classify.py", "reflow/ingest/ocr_trust.py",
@@ -359,7 +357,7 @@ def test_the_model_s_closure_holds_no_renderer_and_no_resources():
              for p in stagecache.closure(stagecache.STAGES["model"])]
     assert not [f for f in files if f.startswith(("reflow/render/", "reflow/viewer/"))
                 or f in RENDERER]
-    assert {"reflow/pipeline.py", "reflow/ingest/prepare.py", "reflow/analyze/enrich.py",
+    assert {"reflow/pipeline.py", "reflow/prepare.py", "reflow/analyze/enrich.py",
             "reflow/extract/crops.py", "reflow/analyze/language.py"} <= set(files)
     assert stagecache.resources(stagecache.closure(stagecache.STAGES["model"])) == []
 
@@ -385,7 +383,7 @@ def test_a_render_edit_keeps_the_model_key_and_changes_the_render_key(tmp_path, 
     assert code_hash(RENDER_ENTRIES, copy) != render
 
 
-@pytest.mark.parametrize("name", ["reflow/pipeline.py", "reflow/ingest/prepare.py",
+@pytest.mark.parametrize("name", ["reflow/pipeline.py", "reflow/prepare.py",
                                   "reflow/analyze/headings.py", "reflow/analyze/language.py",
                                   "reflow/extract/crops.py", "reflow/model.py", "reflow/run.py"])
 def test_a_model_edit_changes_both_keys(tmp_path, name):

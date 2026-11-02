@@ -7,10 +7,12 @@ from pathlib import Path
 
 import pytest
 
+from reflow import providers
 from reflow.analyze import label_assist as la
+from reflow.analyze import vision
 from reflow.analyze.confidence import CODES
-from reflow.analyze.enrich import ProviderError, ProviderUnavailable
 from reflow.analyze.review import queue
+from reflow.analyze.vision import ProviderError, ProviderUnavailable
 from reflow.convert import convert
 from reflow.model import Document, Fact, Node, PageInfo, Role, Source
 from reflow.render.html import render_html
@@ -230,7 +232,7 @@ def test_the_anthropic_provider_needs_the_sdk_only_when_it_asks():
         q = la.questions(document(para("A", (100, 180, 160, 192)), field()))[0]
         with pytest.raises(ProviderUnavailable, match="anthropic package"):
             provider.choose(q, b"png", (0, 0, 1, 1))
-    assert provider.cache_id == la.ANTHROPIC_MODEL == "claude-haiku-5-5"
+    assert provider.cache_id == providers.ANTHROPIC_MODEL == "claude-haiku-5-5"
 
 
 def test_options_reject_a_negative_cap():
@@ -272,8 +274,8 @@ def test_facts_roundtrip_with_the_assist_source():
 
 
 def test_ollama_is_the_default_provider_and_anthropic_the_only_other():
-    assert Options().assist_provider == la.DEFAULT_PROVIDER == "ollama"
-    assert Options().assist_model is None and Options().assist_model_id == la.OLLAMA_MODEL
+    assert Options().assist_provider == providers.DEFAULT_ASSIST_PROVIDER == "ollama"
+    assert Options().assist_model is None and Options().assist_model_id == providers.OLLAMA_MODEL
     assert Options(assist_provider="anthropic").assist_model_id == "claude-haiku-5-5"
     assert Options(assist_model="m").assist_model_id == "m"
     provider = la.make_provider("anthropic", "some-model")
@@ -414,7 +416,7 @@ def test_a_long_caption_is_offered_whole_but_sent_clipped_with_exact_ids(tmp_pat
 # -- decision models (Ollama /v1/systemone) ---------------------------------------------------
 
 
-def decision_reply(choice, confidence=0.947, key=la.DECISION_QUESTION):
+def decision_reply(choice, confidence=0.947, key=vision.DECISION_QUESTION):
     probs = {"c1": 0.99, "none": 0.01} if choice == "c1" else {"c1": 0.1, "none": 0.9}
     return {"model": "clef-flash:9b", "usage": {"input_tokens": 486, "output_tokens": 3},
             "answers": {key: {"type": "choice", "choice": choice, "probabilities": probs,
@@ -422,9 +424,9 @@ def decision_reply(choice, confidence=0.947, key=la.DECISION_QUESTION):
 
 
 def test_the_decision_model_table_is_keyed_on_the_name_without_its_tag():
-    assert la.is_decision_model("clef-flash:9b") and la.is_decision_model("d1:3b")
-    assert la.is_decision_model("D1") and not la.is_decision_model("qwen3-vl:8b")
-    assert not la.is_decision_model("d10:3b")
+    assert vision.is_decision_model("clef-flash:9b") and vision.is_decision_model("d1:3b")
+    assert vision.is_decision_model("D1") and not vision.is_decision_model("qwen3-vl:8b")
+    assert not vision.is_decision_model("d10:3b")
 
 
 def test_a_decision_model_is_asked_one_choice_question_on_the_systemone_endpoint(monkeypatch):
@@ -440,7 +442,7 @@ def test_a_decision_model_is_asked_one_choice_question_on_the_systemone_endpoint
     import base64
     assert sent["model"] == "clef-flash:9b" and sent["images"] == [base64.b64encode(b"PNG").decode()]
     assert sent["state"] == q.prompt((0, 0, 1, 1))
-    asked = sent["questions"][la.DECISION_QUESTION]
+    asked = sent["questions"][vision.DECISION_QUESTION]
     assert asked["type"] == "choice" and list(asked["criteria"]) == ["c1", "none"]
     assert asked["criteria"]["c1"] == "A" and q.system_prompt in asked["instructions"]
     assert "messages" not in sent and "format" not in sent
@@ -460,10 +462,10 @@ def test_a_chat_model_keeps_the_chat_endpoint_with_thinking_off(monkeypatch):
 
 
 def test_a_thinking_only_tag_gets_an_empty_think_turn_so_it_answers(monkeypatch):
-    assert la.needs_empty_think("qwen3-vl:8b") and la.needs_empty_think("Qwen3-VL:30b")
-    assert not la.needs_empty_think("qwen3-vl:8b-instruct") and not la.needs_empty_think("gemma4:12b")
+    assert vision.needs_empty_think("qwen3-vl:8b") and vision.needs_empty_think("Qwen3-VL:30b")
+    assert not vision.needs_empty_think("qwen3-vl:8b-instruct") and not vision.needs_empty_think("gemma4:12b")
     sent = la.OllamaLabelProvider("qwen3-vl:8b").payload(ollama_question(), b"PNG", (0, 0, 1, 1))
-    assert sent["messages"][-1] == {"role": "assistant", "content": la.EMPTY_THINK}
+    assert sent["messages"][-1] == {"role": "assistant", "content": vision.EMPTY_THINK}
     other = la.OllamaLabelProvider("gemma4:12b").payload(ollama_question(), b"PNG", (0, 0, 1, 1))
     assert [m["role"] for m in other["messages"]] == ["system", "user"]
 
@@ -471,7 +473,7 @@ def test_a_thinking_only_tag_gets_an_empty_think_turn_so_it_answers(monkeypatch)
 def test_bad_decision_replies_are_failed_questions(monkeypatch):
     q = ollama_question()
     bad = [decision_reply("c9"), decision_reply("c1", key="other"), {"answers": {}}, [],
-           {"answers": {la.DECISION_QUESTION: {"type": "score", "score": 1}}}]
+           {"answers": {vision.DECISION_QUESTION: {"type": "score", "score": 1}}}]
     for reply in bad:
         monkeypatch.setattr("urllib.request.urlopen", FakeHttp(reply))
         with pytest.raises(ProviderError):
@@ -480,7 +482,7 @@ def test_bad_decision_replies_are_failed_questions(monkeypatch):
 
 def test_a_missing_confidence_is_none(monkeypatch):
     reply = decision_reply("none")
-    del reply["answers"][la.DECISION_QUESTION]["confidence"]
+    del reply["answers"][vision.DECISION_QUESTION]["confidence"]
     monkeypatch.setattr("urllib.request.urlopen", FakeHttp(reply))
     provider = la.OllamaLabelProvider("d1:3b")
     assert provider.choose(ollama_question(), b"png", (0, 0, 1, 1)) == "none"

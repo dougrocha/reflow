@@ -180,7 +180,7 @@ renderer reads (a stylesheet, a template, `render/html.py`, the page widths) ren
 instead of building it. `reflow.saved` defines two identities:
 
 - The model key. It is the stage key of `stagecache.STAGES["model"]` (`reflow.pipeline`, which
-  runs every pass, and `reflow.ingest.prepare`): that closure's code and resources, the tool
+  runs every pass, and `reflow.prepare`): that closure's code and resources, the tool
   versions, the source's name and bytes, every option that is not a render setting, and the OCR
   runner with its data. Model code imports no render or output code, and
   `tests/test_stagecache_keys.py` fails if it does. The figure crops are model code

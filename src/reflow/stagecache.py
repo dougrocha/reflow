@@ -33,10 +33,9 @@ would put code outside the key. tests/test_stagecache_keys.py pins each stage's 
 allow-list.
 
 Only `Options.stage_cache` turns this on: the page-check harness sets it, and the CLI's
-`--stage-cache` (`docs:build --stage-cache`). The tag tree and link reads are not cached whole
-(reflow.extract.tags imports the analysis evidence module, so its key would change with most
-analysis edits); what is cached is the pdfplumber parse of the pages, which lives in a module that
-imports no analysis code.
+`--stage-cache` (`docs:build --stage-cache`). The tag tree and link reads are not cached whole;
+what is cached is the pdfplumber parse of the pages, which lives in a module that imports no
+analysis code (tests/test_layers.py holds every extract module to that).
 """
 
 from __future__ import annotations
@@ -66,7 +65,7 @@ STAGES: dict[str, tuple[str, ...]] = {
     "extract": ("reflow.extract.parallel",),   # extract_document: every page's lines and tables
     "pages": ("reflow.extract.pagecontent",),  # the pdfplumber parse (reflow.extract.pagecontent)
     # The finished model (reflow.saved): every pass, and the source pass that feeds them.
-    "model": ("reflow.pipeline", "reflow.ingest.prepare"),
+    "model": ("reflow.pipeline", "reflow.prepare"),
 }
 INGEST_ENTRIES, OCR_ENTRIES, EXTRACT_ENTRIES = STAGES["ingest"], STAGES["ocr"], STAGES["extract"]
 _DYNAMIC_IMPORTS = {"import_module", "__import__"}
@@ -514,7 +513,7 @@ def _pickled_entry(root: Path, kind: str, entries: tuple[str, ...], pdf: Path,
 
 def working_hash(working: Path) -> str:
     """What keys a stage that parses the working copy: the sha256 of its bytes once OCR is
-    done. A conversion never writes `working` after ingest.prepare returns, and its staging
+    done. A conversion never writes `working` after reflow.prepare returns, and its staging
     folder's name is its own (output.staged), so the hash `source_hash` remembers for the path
     is never another conversion's."""
     return source_hash(working)

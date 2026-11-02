@@ -32,8 +32,8 @@ from pathlib import Path
 
 import pikepdf
 
-from reflow.analyze import geometry
-from reflow.analyze.evidence import Claim, PageClaims
+from reflow import geometry
+from reflow.extract.claims import Claim, PageClaims
 from reflow.extract.pagecontent import PageContent, PageReader, reader_for
 from reflow.model import BBox, Fact, Role, Source
 

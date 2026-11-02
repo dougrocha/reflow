@@ -50,23 +50,17 @@ from typing import TYPE_CHECKING, Protocol
 
 import pypdfium2 as pdfium
 
-from reflow.analyze.enrich import ProviderError, first_json_object
 from reflow.analyze.forms import starts_lower
-from reflow.analyze.vision import (  # noqa: F401 (the transport's names, as label_assist had them)
-    DECISION_MODELS, DECISION_QUESTION, EMPTY_THINK, EMPTY_THINK_MODELS, OLLAMA_TIMEOUT,
-    AnthropicVision, OllamaVision, VisionImage, is_decision_model, needs_empty_think,
-)
+from reflow.analyze.vision import (OLLAMA_TIMEOUT, AnthropicVision, OllamaVision, ProviderError,
+                                   VisionImage, first_json_object)
 from reflow.model import BBox, Document, Fact, Node, Role, Source
+from reflow.providers import (ANTHROPIC_MODEL, ASSIST_PROVIDERS, DEFAULT_ASSIST_PROVIDER, OLLAMA_MODEL,
+                              resolve_model)
 
 if TYPE_CHECKING:
     from reflow.run import Run
 
 PROMPT_VERSION = 2  # part of the cache key: bump with any change to the prompt or the schema
-PROVIDERS = ("ollama", "anthropic")
-DEFAULT_PROVIDER = "ollama"
-ANTHROPIC_MODEL = "claude-haiku-5-5"
-OLLAMA_MODEL = "gemma4:e4b"
-DEFAULT_MODELS = {"ollama": OLLAMA_MODEL, "anthropic": ANTHROPIC_MODEL}
 DEFAULT_MODEL = OLLAMA_MODEL
 # The answers recorded once with Claude during development (with the owner's permission) and kept
 # in tests/label_assist/ as the reference the local model is compared with.
@@ -244,14 +238,9 @@ class AnthropicLabelProvider:
         return parse_answer(reply.text, question)
 
 
-def resolve_model(provider: str, model: str | None) -> str:
-    """The model id for `provider`: the one asked for, else that provider's default."""
-    return (model or "").strip() or DEFAULT_MODELS[provider]
-
-
-def make_provider(name: str = DEFAULT_PROVIDER, model: str | None = None) -> LabelProvider:
-    if name not in PROVIDERS:
-        raise ValueError(f"unknown assist provider: {name!r} (use {' or '.join(PROVIDERS)})")
+def make_provider(name: str = DEFAULT_ASSIST_PROVIDER, model: str | None = None) -> LabelProvider:
+    if name not in ASSIST_PROVIDERS:
+        raise ValueError(f"unknown assist provider: {name!r} (use {' or '.join(ASSIST_PROVIDERS)})")
     model = resolve_model(name, model)
     if name == "ollama":
         return OllamaLabelProvider(model)
@@ -541,5 +530,4 @@ def run_pass(run: Run, provider: LabelProvider | None, only_detected: bool = Fal
 
 
 __all__ = ["AnthropicLabelProvider", "Candidate", "LabelProvider", "OllamaLabelProvider", "Question",
-           "assist", "ask_questions", "cache_key", "make_provider", "questions", "resolve_model",
-           "run_pass"]
+           "assist", "ask_questions", "cache_key", "make_provider", "questions", "run_pass"]

@@ -6,8 +6,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from reflow.analyze.enrich import ProviderError, ProviderUnavailable
-from reflow.analyze.vision import EMPTY_THINK, AnthropicVision, OllamaVision, VisionImage
+from reflow.analyze.vision import (
+    EMPTY_THINK,
+    AnthropicVision,
+    OllamaVision,
+    ProviderError,
+    ProviderUnavailable,
+    VisionImage,
+)
 
 WEBP = VisionImage(b"RIFF....WEBP", "image/webp")
 SCHEMA = {"type": "object"}

@@ -10,7 +10,7 @@ import pytest
 from conftest import make_tagged_pdf
 from pikepdf import Dictionary, Name
 
-from reflow.analyze import geometry
+from reflow import geometry
 from reflow.extract.pagecontent import PageContent
 
 FW9 = Path(__file__).resolve().parent.parent / "samples" / "fw9.pdf"

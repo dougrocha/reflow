@@ -49,9 +49,10 @@ from eval_label_assist import norm, source_pdf  # noqa: E402
 from prosepage import PROSE_ASCII, PROSE_EDGES, list_page, prose_page  # noqa: E402
 
 from reflow.analyze import label_assist, scan_rules  # noqa: E402
-from reflow.analyze.enrich import ProviderError  # noqa: E402
+from reflow.analyze.vision import ProviderError  # noqa: E402
 from reflow.convert import convert  # noqa: E402
 from reflow.model import BBox, Document, Role  # noqa: E402
+from reflow import providers  # noqa: E402
 
 LABELS = REPO / "tests/scan_fields/fields.json"
 CACHE = REPO / "tests/scan_fields/answers-cache.json"
@@ -262,7 +263,7 @@ def evaluate(labels_path: Path = LABELS, cache_path: Path = CACHE, model: str = 
                 out.mkdir()
                 (out / "ai-assist-cache.json").write_text(cache_path.read_text())
                 convert(pdf, out, page_images=False, jobs=1, assist_scan_fields=True,
-                        assist_provider=label_assist.DEFAULT_PROVIDER, assist_model=model, label_provider=Refuse())
+                        assist_provider=providers.DEFAULT_ASSIST_PROVIDER, assist_model=model, label_provider=Refuse())
                 doc = _read(out)
                 assist = score(labels, found_fields(doc))
                 stats = {k: doc.meta[k] for k in ("scan_fields", "label_assist") if k in doc.meta}
@@ -293,11 +294,11 @@ class TimedProvider:
 
 
 def record(labels_path: Path = LABELS, cache_path: Path = CACHE, calls_csv: Path = CALLS_CSV,
-           forms: set[str] | None = None, provider: str = label_assist.DEFAULT_PROVIDER,
+           forms: set[str] | None = None, provider: str = providers.DEFAULT_ASSIST_PROVIDER,
            model: str | None = None, max_calls: int = RECORD_MAX_CALLS) -> dict[str, dict]:
     """Convert each labelled form with the assist on and REAL model calls; append the calls to the CSV and
     merge the answers into the cache file. Returns the per-form scan-field stats."""
-    model = label_assist.resolve_model(provider, model)
+    model = providers.resolve_model(provider, model)
     cache = label_assist.load_cache(cache_path)
     rows: list[dict] = []
     stats = {}
@@ -466,7 +467,7 @@ def main() -> None:
     parser.add_argument("--labels", type=Path, default=LABELS)
     parser.add_argument("--cache", type=Path, default=CACHE)
     parser.add_argument("--calls-csv", type=Path, default=CALLS_CSV)
-    parser.add_argument("--provider", default=label_assist.DEFAULT_PROVIDER, choices=label_assist.PROVIDERS,
+    parser.add_argument("--provider", default=providers.DEFAULT_ASSIST_PROVIDER, choices=providers.ASSIST_PROVIDERS,
                         help="provider used by --record")
     parser.add_argument("--model", default=None, help="model key to replay / record (default: the provider's default)")
     parser.add_argument("--form", action="append", help="only this form (repeatable)")
@@ -481,7 +482,7 @@ def main() -> None:
                         help="make REAL calls through --provider for every labelled form, append them to --calls-csv "
                              "and merge the answers into --cache before scoring")
     args = parser.parse_args()
-    model = label_assist.resolve_model(args.provider, args.model)
+    model = providers.resolve_model(args.provider, args.model)
     forms = set(args.form or [])
     if args.record:
         started = time.time()

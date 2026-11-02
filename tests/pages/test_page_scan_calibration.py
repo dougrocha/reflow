@@ -18,7 +18,7 @@ import pypdfium2 as pdfium
 import pytest
 
 from corpus import Corpus
-from reflow.analyze import geometry
+from reflow import geometry
 from reflow.extract import extract_pages
 from reflow.extract.scan import PageScan, scan_page
 

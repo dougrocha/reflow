@@ -22,7 +22,7 @@ from __future__ import annotations
 import re
 from statistics import median
 
-from reflow.analyze import geometry
+from reflow import geometry
 from reflow.extract import PageContent
 from reflow.model import Node, Role, Span
 

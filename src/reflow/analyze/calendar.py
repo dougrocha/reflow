@@ -28,7 +28,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from reflow.analyze import geometry
+from reflow import geometry
 from reflow.analyze.blocks import join_lines
 from reflow.extract import Fill, Line
 from reflow.extract.tables import TableData

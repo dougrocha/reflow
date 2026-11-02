@@ -1,6 +1,7 @@
 """Evidence fusion: tag-tree and bookmark claims matched to nodes, as facts and fills (#43)."""
 
-from reflow.analyze.evidence import Claim, PageClaims, fuse, match_claims
+from reflow.analyze.evidence import fuse, match_claims
+from reflow.extract.claims import Claim, PageClaims
 from reflow.model import Document, Node, PageInfo, Role, Source
 
 
@@ -255,7 +256,7 @@ def test_match_claims_scores_as_share_and_iou_do():
     """The one-overlap form must pair, score and order exactly as geometry.share and iou say."""
     import random
 
-    from reflow.analyze import geometry
+    from reflow import geometry
     from reflow.analyze.evidence import MATCH_SHARE
 
     def box(rng):

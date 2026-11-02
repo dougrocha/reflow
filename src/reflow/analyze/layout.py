@@ -16,7 +16,8 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import Executor
 from dataclasses import dataclass, field, replace
 
-from reflow.analyze import geometry, pageplan
+from reflow import geometry
+from reflow.analyze import pageplan
 from reflow.analyze.artifacts import artifact_reasons
 from reflow.analyze.blocks import Block, address_lines, set_lines, wrap_offsets
 from reflow.analyze.boxes import group_boxes
@@ -69,7 +70,7 @@ from reflow.analyze.lists import (
     promote_legal_labels,
 )
 from reflow.analyze.marks import marks_for
-from reflow.analyze.text_quality import ocr_gate, ungraded_reason
+from reflow.text_quality import ocr_gate, ungraded_reason
 from reflow.analyze.outline import relevel_numbered
 from reflow.analyze.rhythm import Rhythm, snap_ocr_sizes
 from reflow.extract import SOFT_HYPHEN, Line, PageContent

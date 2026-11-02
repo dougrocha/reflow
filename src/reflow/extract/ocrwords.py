@@ -11,7 +11,7 @@ is shifted, turned or bound to another page fails here, on evidence, rather than
   misaligned  under MIN_MATCHED of them did: every line of the page stays ungraded
 
 Either of the last two is an `ocr-grades-unmatched` warning with the boxes of the unmatched
-words, and an ungraded line falls back to the lexical OCR gate (analyze.text_quality).
+words, and an ungraded line falls back to the lexical OCR gate (text_quality).
 """
 
 from __future__ import annotations
