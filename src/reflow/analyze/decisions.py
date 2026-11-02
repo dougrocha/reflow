@@ -20,8 +20,9 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 from reflow.analyze import geometry, review
-from reflow.analyze.anchors import (EXACT_EDGE_PT, MOVED_IOU, REBASED_IOU, Anchor, text_sha)
-from reflow.model import BBox, Document, Fact, Mark, Node, Role, Source, Span
+from reflow.analyze.anchors import (EXACT_EDGE_PT, MOVED_IOU, REBASED_IOU, Anchor, rounded,
+                                    text_sha)
+from reflow.model import BBox, Document, Fact, Mark, Node, Role, Source, Span, mark_order
 
 VERSION = 1
 MAX_LINE = 8 * 1024           # bytes in a store line, newline excluded
@@ -749,9 +750,8 @@ def revert(doc: Document) -> None:
         prior = node.attrs.get(UNDECIDED)
         if prior is None:
             continue
-        node.text = prior["text"]
-        node.spans = [Span.from_dict(s) for s in prior["spans"]]
-        node.marks = [Mark.from_dict(m) for m in prior["marks"]]
+        node.restore_text(prior["text"], [Span.from_dict(s) for s in prior["spans"]],
+                          [Mark.from_dict(m) for m in prior["marks"]])
         node.facts = [Fact.from_dict(f) for f in prior["facts"]]
         node.source = Source(prior["source"])
         node.confidence = prior["confidence"]
@@ -822,13 +822,21 @@ def apply(target: Any, snapshot: Snapshot) -> dict[str, int]:
             found.append((rec, match(doc, rec)))
 
     clash = _conflicts(found)
+    edits: dict[int, tuple[Node, list[tuple[TextDecision, Target]]]] = {}
     for rec, got in found:
         if isinstance(got, Orphan):
             ledger.orphan(doc, rec, got.reason)
         elif rec.id in clash:
             ledger.orphan(doc, rec, Reason.CONFLICT)
-        # A decision that matched exactly one target is applied in the next step of this
-        # change (the text and alt kinds); until then it is left as the page has it.
+        elif isinstance(got, Satisfied):
+            ledger.satisfied.append({"id": rec.id, "page": rec.anchor.page, "node": got.node.id,
+                                     "now": rec.now if isinstance(rec, Correct) else ""})
+        elif isinstance(got, FigureTarget) and isinstance(rec, AltText):
+            _apply_alt(rec, got.node, ledger)
+        elif isinstance(got, Target) and not isinstance(rec, AltText):
+            edits.setdefault(id(got.node), (got.node, []))[1].append((rec, got))
+    for node, node_edits in edits.values():
+        _apply_text(doc, node, node_edits, ledger)
 
     _warn(doc, snapshot, ledger)
     _settle(doc, dismissals, ledger)
@@ -836,6 +844,165 @@ def apply(target: Any, snapshot: Snapshot) -> dict[str, int]:
                              "ledger": ledger.as_dict(doc, snapshot, folded)}
     return {"applied": len(ledger.applied), "dismissed": len(ledger.dismissed),
             "orphaned": len(ledger.orphaned)}
+
+
+def _norm(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _drop_doubt(node: Node, start: int, end: int) -> None:
+    """Take the doubt over node.text[start:end] off the node: a doubt inside the range goes, one
+    that runs past it keeps the pieces outside (as the OCR-words pass placed them)."""
+    text, kept = node.text or "", []
+    for m in node.marks:
+        if m.kind != "doubt" or m.end <= start or end <= m.start:
+            kept.append(m)
+            continue
+        if m.start < start:
+            kept.append(Mark(m.start, start, "doubt", text[m.start:start]))
+        if end < m.end:
+            kept.append(Mark(end, m.end, "doubt", text[end:m.end]))
+    node.marks = kept
+
+
+def _edit_lines(lines: list[str], edits: list[tuple[int, int, str]]) -> list[str] | None:
+    """`lines` with each (start, end, new) of `edits` (offsets in the lines joined by one space,
+    in order, none overlapping) put in the line that holds it; None when a range crosses a line."""
+    out, at = list(lines), 0
+    spans = []
+    for line in lines:
+        spans.append((at, at + len(line)))
+        at += len(line) + 1
+    for start, end, new in reversed(edits):
+        for i, (a, b) in enumerate(spans):
+            if a <= start and end <= b:
+                out[i] = out[i][:start - a] + new + out[i][end - a:]
+                break
+        else:
+            return None
+    return out
+
+
+def _apply_text(doc: Document, node: Node, edits: list[tuple[TextDecision, Target]],
+                ledger: _Ledger) -> None:
+    """All the corrections and keeps of one node at once: the new text from the last range to the
+    first, one `set_text`, then the marks and facts."""
+    edits = sorted(edits, key=lambda e: e[1].start)
+    remember(node)
+    old = node.text or ""
+    for _, t in edits:
+        _drop_doubt(node, t.start, t.end)
+    new, shift, placed = old, 0, []
+    for rec, t in edits:
+        now = rec.now if isinstance(rec, Correct) else old[t.start:t.end]
+        placed.append((rec, t, t.start + shift, t.start + shift + len(now), now))
+        shift += len(now) - (t.end - t.start)
+    for rec, t, *_ in reversed(placed):
+        if isinstance(rec, Correct):
+            new = new[:t.start] + rec.now + new[t.end:]
+
+    lines = node.attrs.get("lines")
+    new_lines = None
+    if lines and old == " ".join(lines):
+        new_lines = _edit_lines(lines, [(t.start, t.end, rec.now) for rec, t, *_ in placed
+                                         if isinstance(rec, Correct)])
+    node.set_text(new)
+    if new_lines is not None and " ".join(new_lines) == new:
+        node.attrs["lines"] = new_lines
+
+    spans = [(t.start, t.end) for _, t, *_ in placed]
+    node.facts = [_moved(f, placed) for f in node.facts if _kept_fact(f, spans)]
+    title_new = _title_after(doc, old, new)
+    for rec, t, start, end, now in placed:
+        if isinstance(rec, Correct):
+            node.marks.append(Mark(start, end, "fix", now, rec.range.was))
+            node.fact("reviewed-correction", Source.HUMAN,
+                      f"A reviewer corrected ‘{rec.range.was}’ to ‘{now}’. OCR read "
+                      f"‘{rec.range.was}’.", decision=rec.id, was=rec.range.was, now=now,
+                      rule=rec.range.rule, tier=t.tier.value)
+        else:
+            node.fact("reviewed-kept", Source.HUMAN,
+                      f"A reviewer kept OCR’s reading ‘{rec.range.was}’.", decision=rec.id,
+                      was=rec.range.was, rule=rec.range.rule)
+        ledger.applied.append({
+            "id": rec.id, "kind": rec.kind.value, "page": rec.anchor.page,
+            "bbox": list(rounded(node.bbox or rec.anchor.bbox)), "node": node.id,
+            "was": rec.range.was, "now": now, "tier": t.tier.value,
+            "title_unchanged": not (title_new and isinstance(rec, Correct))})
+    node.marks.sort(key=mark_order)
+    if title_new and any(isinstance(rec, Correct) for rec, *_ in placed):
+        root = doc.root
+        root.attrs.setdefault(UNDECIDED_TITLE, root.attrs.get("title", ""))
+        root.attrs["title"] = title_new
+
+
+def _kept_fact(fact: Fact, spans: list[tuple[int, int]]) -> bool:
+    """Whether a fact stays: not an ocr-suggestion for a range a decision settled (or that a
+    settled range overlaps)."""
+    if fact.code != "ocr-suggestion":
+        return True
+    start, end = fact.data.get("start"), fact.data.get("end")
+    return not any(isinstance(start, int) and isinstance(end, int) and start < b and a < end
+                   for a, b in spans)
+
+
+def _moved(fact: Fact, placed: list) -> Fact:
+    """An ocr-suggestion the edits did not settle, with its offsets moved by the length change of
+    every edit before it, so the queue still reads the right words."""
+    if fact.code != "ocr-suggestion" or not isinstance(fact.data.get("start"), int):
+        return fact
+    shift = sum(len(now) - (t.end - t.start) for _, t, _, _, now in placed
+                if t.end <= fact.data["start"])
+    if not shift:
+        return fact
+    return Fact(fact.code, fact.source, fact.detail,
+                {**fact.data, "start": fact.data["start"] + shift, "end": fact.data["end"] + shift})
+
+
+def _title_after(doc: Document, old: str, new: str) -> str:
+    """The document title after a node's text went from `old` to `new`: the new text when the
+    title came from a heading (the `title` fact's origin) and is that node's text, else ""."""
+    root = doc.root
+    title = root.attrs.get("title")
+    origin = next((f.data.get("origin") for f in root.facts if f.code == "title"), None)
+    if (not isinstance(title, str) or origin not in ("heading", "docling")
+            or _norm(title) != _norm(old) or UNDECIDED_TITLE in root.attrs):
+        return ""
+    return new if title == old else _norm(new)
+
+
+AI_FIGURE_FACTS = ("alt-missing", "ai-drafted", "decorative-guessed")
+
+
+def _apply_alt(rec: AltText, node: Node, ledger: _Ledger) -> None:
+    """A reviewer's alt text, or their word that the figure is decorative, in place of whatever
+    the figure had: the PDF's, a draft or none. Nothing AI-made is left under their label."""
+    remember(node)
+    a = node.attrs
+    was_by = str(a.get("provenance") or "")
+    was, was_kind = str(a.get("alt") or ""), str(a.get("kind") or "")
+    a["alt"] = "" if rec.decorative else rec.text
+    a["decorative"] = rec.decorative
+    a["provenance"] = "reviewer"
+    a["reviewed"] = True
+    for key in ("needs", "warn", "description"):
+        a.pop(key, None)
+    if was_by == "ai-drafted":
+        a.pop("kind", None)
+    if "figure_role" in a:
+        a["figure_role"] = "decorative" if rec.decorative else (
+            "content" if a["figure_role"] == "decorative" else a["figure_role"])
+    node.facts = [f for f in node.facts
+                  if f.code not in AI_FIGURE_FACTS and not f.code.startswith("suggested-")]
+    node.fact("reviewed-alt", Source.HUMAN,
+              "A reviewer " + ("marked this figure decorative." if rec.decorative
+                               else "wrote this figure’s alt text."),
+              decision=rec.id, was=was, was_by=was_by, was_kind=was_kind)
+    node.source = Source.HUMAN
+    ledger.applied.append({
+        "id": rec.id, "kind": rec.kind.value, "page": rec.anchor.page,
+        "bbox": list(rounded(node.bbox or rec.anchor.bbox)), "node": node.id, "was": was,
+        "now": a["alt"], "tier": "crop", "title_unchanged": False})
 
 
 def _warn(doc: Document, snapshot: Snapshot, ledger: _Ledger) -> None:

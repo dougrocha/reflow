@@ -426,6 +426,11 @@ class Node:
         self.spans = sorted(spans, key=lambda s: (s.start, -s.end))
         self.marks = sorted(marks, key=mark_order)
 
+    def restore_text(self, text: str | None, spans: list[Span], marks: list[Mark]) -> None:
+        """Put back a text with the spans and marks it had, as they were: no rebasing, no loss
+        facts. For `analyze.decisions.revert`, which returns a node to its saved state."""
+        self.text, self.spans, self.marks = text, spans, marks
+
     def _lose(self, mark: Mark) -> None:
         """Record that a semantic mark could not be placed (a lost strong or em is cosmetic)."""
         if mark.kind in SEMANTIC_MARKS:
