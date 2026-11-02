@@ -184,7 +184,10 @@ bun run docs:build resnet fw9   # convert some samples; no slugs converts all of
 bun run dev                     # development server
 ```
 
-`docs:build` passes `REFLOW_ENGINE` and `REFLOW_ALT_TEXT` through to `reflow convert-many`.
+`docs:build` passes `REFLOW_ENGINE` and `REFLOW_ALT_TEXT` through to `reflow convert-many`. It
+records what each conversion read. `bun run docs:check resnet` says whether a document is
+current against your checkout, and `bun run docs:build --stale resnet fw9` rebuilds only the ones
+that are not. See [docs/provenance.md](docs/provenance.md).
 
 ### Web app scripts
 
@@ -197,7 +200,8 @@ bun run dev                     # development server
 | `bun run test` | Unit tests (`bun test src`) |
 | `bun run a11y resnet fw9` | Accessibility check of the viewer pages. Needs a running server |
 | `bun run ask:e2e` | Browser check of "Ask a question" against a fake model. Run `build` first |
-| `bun run ask:eval` | Golden questions for "Ask a question". Measures the retrieval recall, or with `-- --model`, the real model |
+| `bun run ask:eval` | Golden questions for "Ask a question". Measures the retrieval recall, or with `-- --model`, the real model. Refuses documents that are not current (`-- --allow-stale` measures anyway) |
+| `bun run docs:check [slug ...]` | Whether each document is current, stale, missing or unverifiable against this checkout, and why ([docs/provenance.md](docs/provenance.md)) |
 | `bun run ask:fake` | A fake Ollama, to try "Ask a question" with no model |
 | `bun run ask:ollama` | Checks with real processes that the dev server starts and stops its own Ollama |
 | `bun run check:crossing` | Production check of the overtaking-render case. Rerun it after a Next upgrade (`docs/builds.md`, Known limits) |

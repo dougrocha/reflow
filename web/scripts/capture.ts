@@ -1,6 +1,6 @@
 // Screenshots of a fixed set of documents, so a design change can be compared before and after.
 //
-//   bun run capture [--base URL] [--label NAME] [slug ...]
+//   bun run capture [--base URL] [--label NAME] [--allow-stale] [slug ...]
 //   bun run capture compare BEFORE AFTER [--port N]
 //   bun run capture reference
 //
@@ -19,7 +19,11 @@
 // into .captures/docaccess/. DocAccess has no standalone HTML, and only some 390 px views exist.
 //
 // Every capture reads the converted output in public/docs, which the commits share. A change to
-// the Python renderer (its stylesheet included) shows only after `bun run docs:build` of the set.
+// the Python renderer (its stylesheet included) shows only after `bun run docs:build --stale` of the
+// set. So capture first checks this checkout's documents (what `bun run dev` here serves) and refuses
+// (exit 2) while one is not current against the checkout (docs/provenance.md); --allow-stale
+// captures anyway. capture.json records each document's status. A commit that compare captures from
+// a temporary worktree shows the main checkout's documents, which no commit's check describes.
 //
 // Requires a Chromium binary: $CHROME_PATH, else /usr/bin/chromium, else Playwright's own.
 
@@ -28,6 +32,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync,
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
+import { checkFreshness, formatVerdicts, type Verdict } from "./freshness";
 
 type Doc = {
   slug: string;
@@ -110,8 +115,9 @@ async function checkServer(base: string) {
   if (!res.ok || !/reflow/i.test(title)) fail(`${base} is not a reflow server (status ${res.status}, title "${title}")`, 2);
 }
 
-/** Every view of every document in `docs`, from the server at `base`, into ROOT/<label>/. */
-async function capture(base: string, label: string, docs: Doc[]): Promise<string> {
+/** Every view of every document in `docs`, from the server at `base`, into ROOT/<label>/.
+ *  `freshness`, when the documents were checked, goes into capture.json. */
+async function capture(base: string, label: string, docs: Doc[], freshness?: Verdict[]): Promise<string> {
   await checkServer(base);
   const out = join(ROOT, label);
   rmSync(out, { recursive: true, force: true });
@@ -170,7 +176,8 @@ async function capture(base: string, label: string, docs: Doc[]): Promise<string
   } finally {
     await browser.close();
   }
-  const meta = { label, commit: git(["rev-parse", "HEAD"], WEB), base, capturedAt: new Date().toISOString(), docs: docs.map((d) => d.slug), errors };
+  const documents = freshness?.map((v) => ({ slug: v.slug, status: v.status }));
+  const meta = { label, commit: git(["rev-parse", "HEAD"], WEB), base, capturedAt: new Date().toISOString(), docs: docs.map((d) => d.slug), documents, errors };
   writeFileSync(join(out, "capture.json"), `${JSON.stringify(meta, null, 1)}\n`);
   for (const e of errors) console.error(`  error: ${e}`);
   console.log(`${errors.length ? "captured with errors" : "captured"}: ${out}`);
@@ -317,12 +324,34 @@ async function compare(before: { label: string; dir: string }, after: { label: s
   console.log(`${made.length} before | after images: ${out}`);
 }
 
+/** This checkout's documents in `docs`: each one's status. Fails while one is not current, unless
+ *  `allowStale`, which only warns. */
+function checkDocuments(docs: Doc[], allowStale: boolean): Verdict[] {
+  let verdicts: Verdict[];
+  try {
+    verdicts = checkFreshness(docs.map((d) => d.slug),
+      { data: join(WEB, ".reflow"), site: join(WEB, "public", "docs"), pdfs: join(WEB, "public", "pdfs") });
+  } catch (e) {
+    const why = `the freshness check could not run: ${e instanceof Error ? e.message : String(e)}`;
+    verdicts = docs.map((d) => ({ slug: d.slug, status: "unverifiable", reasons: [why] }));
+  }
+  const behind = verdicts.filter((v) => v.status !== "current");
+  if (behind.length === 0) return verdicts;
+  const rebuild = `bun run docs:build --stale ${behind.map((v) => v.slug).join(" ")}`;
+  console.error(`${formatVerdicts(behind)}\n`);
+  if (!allowStale) fail(`${behind.length} of the documents are not current here. Rebuild them with \`${rebuild}\`, or pass --allow-stale.`, 2);
+  console.error(`capture: warning: capturing ${behind.length} documents that are not current here (${rebuild} would rebuild them)`);
+  return verdicts;
+}
+
 function parse(argv: string[]) {
   const flags: Record<string, string> = {};
   const rest: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === "--base" || a === "--label" || a === "--port") {
+    if (a === "--allow-stale") {
+      flags["allow-stale"] = "1";
+    } else if (a === "--base" || a === "--label" || a === "--port") {
       if (!argv[i + 1]) fail(`${a} needs a value`, 64);
       flags[a.slice(2)] = argv[++i];
     } else if (a.startsWith("--")) {
@@ -351,7 +380,8 @@ async function main() {
     if (unknown.length) fail(`not in the capture set: ${unknown.join(", ")} (the set is ${[...known.keys()].join(", ")})`, 64);
     const docs = rest.length ? rest.map((s) => known.get(s)!) : DOCS;
     const base = (flags.base ?? `http://localhost:${port}`).replace(/\/$/, "");
-    await capture(base, flags.label ?? checkoutLabel(), docs);
+    const freshness = checkDocuments(docs, flags["allow-stale"] === "1");
+    await capture(base, flags.label ?? checkoutLabel(), docs, freshness);
   }
 }
 

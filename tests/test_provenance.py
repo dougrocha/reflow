@@ -1,0 +1,272 @@
+"""Provenance of published documents: what a record holds, and the verdict of each kind of
+document (current, stale, missing, unverifiable), including old outputs and dirty source."""
+
+import hashlib
+import io
+import json
+from contextlib import redirect_stdout
+from pathlib import Path
+
+import pytest
+
+from reflow import output, provenance
+from reflow.provenance import Published, check, environment, inputs, make_record, record_path
+from reflow.render.pages import LARGE_WIDTH_MAX_PAGES
+from reflow.run import Options
+
+VERSION = "0123456789ab"
+
+
+def _package(root: Path) -> Path:
+    pkg = root / "pkg" / "reflow"
+    (pkg / "render" / "templates").mkdir(parents=True)
+    (pkg / "__init__.py").write_text("")
+    (pkg / "render" / "html.py").write_text("def render(): return 1\n")
+    (pkg / "render" / "templates" / "index.html").write_text("<html></html>\n")
+    return pkg
+
+
+class Doc:
+    """One document laid out as docs:build leaves it: the conversion, its public copy, the PDF
+    copy and the record, built from a package of our own."""
+
+    def __init__(self, root: Path, options: Options | None = None) -> None:
+        self.root, self.options = root, options or Options()
+        self.pkg = _package(root)
+        self.pdf = root / "samples" / "a.pdf"
+        self.pdf.parent.mkdir()
+        self.pdf.write_bytes(b"%PDF-1.7 first")
+        data = root / "web" / ".reflow"
+        self.doc = Published("a", self.pdf, data / "a", record_path(data, "a"),
+                             root / "web" / "public" / "docs" / "a",
+                             root / "web" / "public" / "pdfs" / "a.pdf")
+
+    def env(self) -> dict:
+        return environment(self.pkg)
+
+    def now(self, options: Options | None = None):
+        return inputs(self.pdf, options or self.options, self.env()) if self.pdf.exists() else None
+
+    def build(self, version: str = VERSION, *, after=None) -> None:
+        """Convert (a manifest with `version`), publish, copy the PDF and record."""
+        before = self.now()
+        for folder in (self.doc.data, self.doc.site):
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "manifest.json").write_text(json.dumps({"v": version}))
+        self.doc.pdf_copy.parent.mkdir(parents=True, exist_ok=True)
+        self.doc.pdf_copy.write_bytes(self.pdf.read_bytes())
+        provenance.write_record(self.doc.record,
+                                make_record(before, after if after is not None else self.now(),
+                                            version))
+
+    def verdict(self, options: Options | None = None):
+        return check(self.doc, self.now(options))
+
+
+def test_the_source_digest_is_the_page_check_cache_code_hash():
+    """The page-check cache, shared by every worktree, keys on this digest: it must not move."""
+    repo = Path(provenance.__file__).resolve().parents[2]
+    h = hashlib.sha256()
+    files = (p for p in (repo / "src" / "reflow").rglob("*")
+             if p.is_file() and "__pycache__" not in p.parts)
+    for path in sorted(files):
+        h.update(str(path.relative_to(repo)).encode())
+        h.update(path.read_bytes())
+    assert provenance.source_identity(repo / "src" / "reflow")[0] == h.hexdigest()
+
+
+def test_the_source_identity_sees_edits_additions_and_removals_but_not_bytecode(tmp_path):
+    pkg = _package(tmp_path)
+    digest, files = provenance.source_identity(pkg)
+    assert set(files) == {"src/reflow/__init__.py", "src/reflow/render/html.py",
+                          "src/reflow/render/templates/index.html"}
+    (pkg / "__pycache__").mkdir()
+    (pkg / "__pycache__" / "x.cpython-312.pyc").write_bytes(b"bytecode")
+    assert provenance.source_identity(pkg)[0] == digest
+    (pkg / "render" / "html.py").write_text("def render(): return 2\n")   # an uncommitted edit
+    edited, edited_files = provenance.source_identity(pkg)
+    assert edited != digest
+    assert edited_files["src/reflow/render/html.py"] != files["src/reflow/render/html.py"]
+    (pkg / "new.py").write_text("")
+    assert provenance.source_identity(pkg)[0] not in (digest, edited)
+
+
+def test_the_options_record_holds_what_changes_the_output_and_never_the_password(tmp_path):
+    record = provenance.options_record(Options(password="hunter2", stage_cache=tmp_path,
+                                               engine="heuristic"))
+    assert record["password"] is True
+    assert "stage_cache" not in record and "device_requested" not in record
+    assert record["engine"] == "heuristic"
+    assert isinstance(record["page_widths"], list)
+    assert "hunter2" not in json.dumps(record)
+
+
+def test_model_answers_are_inputs_no_record_covers():
+    assert provenance.uncovered(Options()) == []
+    assert "ollama" in provenance.uncovered(Options(alt_text="ollama"))[0]
+    assert provenance.uncovered(Options(assist_labels=True))
+
+
+def test_a_document_built_from_these_inputs_is_current(tmp_path):
+    d = Doc(tmp_path)
+    d.build()
+    v = d.verdict()
+    assert v.status == "current", v.reasons
+
+
+def test_nothing_converted_or_nothing_published_is_missing(tmp_path):
+    d = Doc(tmp_path)
+    assert d.verdict().status == "missing"
+    d.build()
+    (d.doc.site / "manifest.json").unlink()
+    v = d.verdict()
+    assert v.status == "missing" and "not published" in v.reasons[0]
+
+
+def test_an_old_output_without_a_record_is_unverifiable_never_current(tmp_path):
+    d = Doc(tmp_path)
+    d.build()
+    d.doc.record.unlink()   # as main's documents are, from before records were kept
+    v = d.verdict()
+    assert v.status == "unverifiable" and "no provenance record" in v.reasons[0]
+    d.doc.record.write_text("{not json")
+    assert d.verdict().status == "unverifiable"
+    d.doc.record.write_text(json.dumps({"schema": 0}))
+    assert d.verdict().status == "unverifiable"
+
+
+def test_a_conversion_replaced_without_a_new_record_is_unverifiable(tmp_path):
+    """An older docs:build, or a plain reflow convert, rebuilds without writing a record."""
+    d = Doc(tmp_path)
+    d.build()
+    for folder in (d.doc.data, d.doc.site):
+        (folder / "manifest.json").write_text(json.dumps({"v": "ffffffffffff"}))
+    v = d.verdict()
+    assert v.status == "unverifiable" and "another build" in v.reasons[0]
+
+
+def test_dirty_source_makes_it_stale_and_names_the_file(tmp_path):
+    d = Doc(tmp_path)
+    d.build()
+    (d.pkg / "render" / "html.py").write_text("def render(): return 3\n")
+    v = d.verdict()
+    assert v.status == "stale"
+    assert "render/html.py" in v.reasons[0] and "1 changed" in v.reasons[0]
+    (d.pkg / "render" / "html.py").write_text("def render(): return 1\n")   # undone
+    assert d.verdict().status == "current"
+
+
+def test_a_build_from_dirty_source_is_current_while_the_source_is_the_same(tmp_path):
+    d = Doc(tmp_path)
+    (d.pkg / "render" / "html.py").write_text("def render(): return 'uncommitted'\n")
+    d.build()
+    assert d.verdict().status == "current"
+
+
+def test_a_changed_pdf_options_or_dependency_makes_it_stale(tmp_path, monkeypatch):
+    d = Doc(tmp_path)
+    d.build()
+    assert d.verdict(Options(engine="hybrid", device="cpu")).status == "stale"
+    reasons = d.verdict(Options(srcset_max_pages=10)).reasons
+    assert reasons == (f"the conversion options differ: srcset_max_pages {LARGE_WIDTH_MAX_PAGES} -> 10",)
+    real = provenance.dependency_versions()
+    monkeypatch.setattr(provenance, "dependency_versions", lambda: {**real, "pdfplumber": "0.0.1"})
+    v = d.verdict()
+    assert v.status == "stale" and "pdfplumber" in v.reasons[0] and "0.0.1" in v.reasons[0]
+    monkeypatch.undo()
+    d.pdf.write_bytes(b"%PDF-1.7 second")
+    v = d.verdict()
+    assert v.status == "stale" and v.reasons[0] == "the source PDF changed since the build"
+
+
+def test_a_publish_that_did_not_finish_or_another_pdf_copy_is_stale(tmp_path):
+    d = Doc(tmp_path)
+    d.build()
+    (d.doc.site / "manifest.json").write_text(json.dumps({"v": "ffffffffffff"}))
+    assert "published copy" in d.verdict().reasons[0]
+    (d.doc.site / "manifest.json").write_text(json.dumps({"v": VERSION}))
+    d.doc.pdf_copy.write_bytes(b"%PDF-1.7 other")
+    v = d.verdict()
+    assert v.status == "stale" and "public/pdfs/a.pdf" in v.reasons[0]
+
+
+def test_inputs_that_moved_during_the_build_make_it_unverifiable(tmp_path):
+    d = Doc(tmp_path)
+    after = d.now()
+    after = {**after, "source": {**after["source"], "digest": "edited mid-build"}}
+    d.build(after=after)
+    record = json.loads(d.doc.record.read_text())
+    assert record["changed_during_build"] == ["source"]
+    v = d.verdict()
+    assert v.status == "unverifiable" and "changed while it was built" in v.reasons[0]
+
+
+def test_model_answers_make_it_unverifiable_and_stale_wins_over_unverifiable(tmp_path):
+    d = Doc(tmp_path, Options(alt_text="ollama"))
+    d.build()
+    v = d.verdict()
+    assert v.status == "unverifiable" and "figure descriptions" in v.reasons[0]
+    d.pdf.write_bytes(b"%PDF-1.7 second")
+    v = d.verdict()
+    assert v.status == "stale" and len(v.reasons) == 2
+
+
+def test_no_source_pdf_to_compare_is_unverifiable(tmp_path):
+    d = Doc(tmp_path)
+    d.build()
+    d.pdf.unlink()
+    v = d.verdict()
+    assert v.status == "unverifiable" and "source PDF is not here" in v.reasons[0]
+
+
+def test_the_record_lives_outside_the_conversion_so_any_converter_can_replace_it(tmp_path):
+    """Older converters refuse an output folder holding a file they did not write, and a seeded
+    document reaches worktrees on older branches: the record must stay out of the folder."""
+    d = Doc(tmp_path)
+    d.build()
+    assert d.doc.data not in d.doc.record.parents
+    assert d.doc.record.parent.name.startswith(".")   # never taken for a slug
+    output.check_replaceable(d.doc.data)
+
+
+def test_writing_a_record_leaves_no_temp_files_and_replaces_the_old_one(tmp_path):
+    d = Doc(tmp_path)
+    d.build()
+    d.build("abcdefabcdef")
+    assert [p.name for p in d.doc.record.parent.iterdir()] == ["a.json"]
+    assert json.loads(d.doc.record.read_text())["output"]["v"] == "abcdefabcdef"
+
+
+def _main(command: str, spec: dict, tmp_path: Path):
+    path = tmp_path / f"{command}.json"
+    path.write_text(json.dumps(spec))
+    out = io.StringIO()
+    with redirect_stdout(out):
+        assert provenance.main([command, str(path)]) == 0
+    return json.loads(out.getvalue())
+
+
+def test_the_command_line_snapshots_records_and_checks(tmp_path):
+    """The three steps docs:build runs, against this process's own reflow package."""
+    pdf = tmp_path / "a.pdf"
+    pdf.write_bytes(b"%PDF-1.7")
+    data = tmp_path / ".reflow"
+    docs = [{"slug": "a", "pdf": str(pdf), "data": str(data / "a"),
+             "record": str(record_path(data, "a"))},
+            {"slug": "b", "pdf": str(tmp_path / "gone.pdf"), "data": str(data / "b"),
+             "record": str(record_path(data, "b"))}]
+    spec = {"src": str(provenance.PACKAGE_DIR), "options": {}, "docs": docs}
+    before = _main("snapshot", spec, tmp_path)
+    assert list(before) == ["a"]   # no PDF, no snapshot
+    (data / "a").mkdir(parents=True)
+    (data / "a" / "manifest.json").write_text(json.dumps({"v": VERSION}))
+    written = _main("record", {**spec, "before": before}, tmp_path)
+    assert written["a"] == {"written": True, "changed": []}
+    assert "error" in written["b"]
+    verdicts = _main("check", spec, tmp_path)
+    assert [(v["slug"], v["status"]) for v in verdicts] == [("a", "current"), ("b", "missing")]
+
+
+def test_the_command_line_refuses_to_check_another_checkout_s_source(tmp_path):
+    with pytest.raises(SystemExit, match="imports reflow from"):
+        _main("check", {"src": str(tmp_path / "src" / "reflow"), "docs": []}, tmp_path)

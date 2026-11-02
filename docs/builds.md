@@ -25,7 +25,9 @@ bun run docs:build fw9                    # shows up in the page as a "cli" job
 `build-docs.ts` finds its helper, the web folder, and the default data root from its own path. You
 can therefore run `bun /abs/path/web/scripts/build-docs.ts fw9` from any folder. In a worktree, the
 converter uses the main checkout's venv with the current checkout on `PYTHONPATH`. It reads samples
-that are missing from the worktree from the main checkout.
+that are missing from the worktree from the main checkout. Each document it converts also gets a
+provenance record in `DATA_ROOT/.provenance/`, which `bun run docs:check` compares with the
+checkout. See [docs/provenance.md](provenance.md).
 
 ## The build record lives in `.builds/`
 

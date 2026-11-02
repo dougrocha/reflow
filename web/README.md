@@ -18,6 +18,10 @@ minutes and hundreds of MB of page images. `docs:build` passes `REFLOW_ENGINE` a
 carmel` drafts figure alt text through a local Ollama server (see
 [docs/assist.md](../docs/assist.md#figure-alt-text)). It is off unless you set it.
 
+Each build records what its conversion read. `bun run docs:check fw9` says whether a document is
+current against this checkout, and why. `bun run docs:build --stale fw9 resnet` rebuilds only the
+ones that are not current. See [docs/provenance.md](../docs/provenance.md).
+
 Under `bun run dev`, you can also rebuild a document from the `/builds` page. See
 [docs/builds.md](../docs/builds.md). If no Ollama is running, the dev server starts its own
 Ollama for "Ask a question". See [docs/ask.md](../docs/ask.md).
