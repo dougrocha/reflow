@@ -19,7 +19,7 @@ invents text fails, whatever its speed.
   all 21 fees as 16.00, though 9 of the 20 rows have another fee.
 - **MiniCPM-OCR 1.0** (OpenBMB's Ollama GGUF guide, prompt `Text Recognition:`) **is the
   fastest by far.** It takes 1.3 s a page at 4.9 GB, reads the most handwritten ledger cells
-  (278 of 323) and reads every map label. But it **moves values to the wrong rows and repeats
+  (262 of 305) and reads every map label. But it **moves values to the wrong rows and repeats
   rows.** On ledger p3, from the ninth of 21 rows on, each name sits beside the next row's
   values, and the last row appears three times. It also left out the whole small-print notice
   column on budget p5. It gave the signatures as "Sara Dininger" and "Angela Ellert". Its text
@@ -70,6 +70,13 @@ DocAccess sample as a one-page PDF.
 | MiniCPM-o 4.5 | `openbmb/minicpm-o4.5` (Q4_K_M, 8.2B), with the same `TRANSCRIPTION_PROMPT` and JSON answer as `--assist local`. It ran at the tag's default context of 4,096 tokens. |
 | `qwen3-vl:8b` (added) | The same prompt and JSON through Ollama, to tell the model apart from the runtime |
 
+The image is not quite the same for every route. `LocalProvider` shrinks each image to at most
+1,280 pixels a side (`MAX_IMAGE_SIDE`) before the model sees it. The Ollama routes send the full
+rendering at `assist.SCALE` (1,224 by 1,584 for a letter page, 2,016 by 1,224 for the ledger),
+and each model then resizes the image in its own way. So a difference between the in-process
+model and `qwen3-vl:8b` is partly a difference in the input. The comparison measures each route
+as it runs, not the model alone.
+
 Ollama 0.40.13 was already installed, which is newer than the guide's 0.40.12, so no upgrade was
 needed. Both MiniCPM models ran on a second Ollama server started for the benchmark on port
 18499, with its own model store in `~/.cache/reflow-bench209`. The main Ollama store was not
@@ -113,9 +120,10 @@ page number.
   for that line in the output. It ignores case, spaces and markup (Markdown, LaTeX commands,
   HTML or OTSL tags), so reading order and layout cost nothing.
 - **Handwriting.** Each distinct handwritten cell of the truth counts as read when the output
-  holds it with at most 20% of its characters edited. There are 323 cells: 15 on chem-math, 145
-  and 160 on the ledgers, and 3 signatures. Every signature and every ledger row was also graded
-  by hand.
+  holds it with at most 20% of its characters edited. There are 320 cells: 15 on chem-math, and
+  145 and 160 on the ledgers. A cell counts wherever it appears on the page, so a date that recurs
+  is one cell. The three signatures are graded only by hand, because their names are also printed
+  on the page. Every ledger row was also graded by hand.
 - **Junk and invented text.** "Wrong facts" are the numbers, emails and web addresses in the
   output that are not on the page exactly. Each one was then checked by hand as a misreading or
   an invention.
@@ -147,16 +155,16 @@ page number.
 
 The whole page, as read by each route.
 
-| Route | Printed text, error rate (all pages / pages without a ledger) | Handwritten cells read (of 323) | Wrong facts on printed text | Ledger rows moved, repeated or lost | Signatures (budget p4, p5) |
+| Route | Printed text, error rate (all pages / pages without a ledger) | Handwritten cells read, chem-math and ledgers (of 320) | Wrong facts on printed text | Ledger rows moved, repeated or lost | Signatures (budget p4, p5) |
 | --- | --- | --- | --- | --- | --- |
-| reflow today (`--ocr auto`) | 4.8% / 4.8% | 15 | 6 | no rows, junk text | none; "UtaScore 40" |
-| Tesseract (forced) | 3.8% / 4.2% | 80 | 7 | no rows, junk text | none |
-| `--assist local` (Qwen3-VL-8B) | **0.2% / 0.2%** (7 pages) | 114 (p3 failed) | 3 misread | p1: 1 repeated, 1 lost | Dieringer right; `[illegible]`; `[illegible signature]` |
-| `qwen3-vl:8b`, Ollama | 2.2% / 0.7% | 264 | 5 misread | **none** | **Dieringer and Elliott right**; "Linda C Shapley" (right) |
-| MiniCPM-OCR 1.0 | 5.8% / 5.7% | **278** | 0 (but a column left out) | p1: 5 moved, 1 added; p3: 13 moved, 2 repeated | "Sara Dininger", "Angela Ellert" (wrong); none |
-| MiniCPM-o 4.5 | 3.1% / 4.2% | 261 | **4 invented** | p1: all 20 (columns written one after another), 9 fees made up; p3: 3 moved | "Diringer", "Ellert" (wrong); `[Signature]` |
+| reflow today (`--ocr auto`) | 4.8% / 4.8% | 14 | 6 | no rows, junk text | none; "UtaScore 40" |
+| Tesseract (forced) | 3.8% / 4.2% | 79 | 7 | no rows, junk text | none |
+| `--assist local` (Qwen3-VL-8B) | **0.2% / 0.2%** (7 pages) | 112 (p3 failed) | 3 misread | p1: 1 repeated, 1 lost | Dieringer right; `[illegible]`; `[illegible signature]` |
+| `qwen3-vl:8b`, Ollama | 2.2% / 0.7% | 261 | 5 misread | **none** | **Dieringer and Elliott right**; "Linda C Shapley" (right) |
+| MiniCPM-OCR 1.0 | 5.8% / 5.7% | **276** | 0 (but a column left out) | p1: 5 moved, 1 added; p3: 13 moved, 2 repeated | "Sara Dininger", "Angela Ellert" (wrong); none |
+| MiniCPM-o 4.5 | 3.1% / 4.2% | 259 | **4 invented** | p1: all 20 (columns written one after another), 9 fees made up; p3: 3 moved | "Diringer", "Ellert" (wrong); `[Signature]` |
 
-The per-page numbers are in `docs/transcription-bench-pages.csv`. Error rates on the printed text
+The per-page numbers are in `docs/transcription-bench-pages.csv`. Its cell counts for the two budget pages are the signature names, which match the printed names as well. Error rates on the printed text
 of single pages:
 
 - **Brochure map.** Tesseract reads the labels at 18.6% to 19.1%. Every model reads them at
@@ -206,8 +214,8 @@ of single pages:
 
 | Criterion | MiniCPM-OCR 1.0 | MiniCPM-o 4.5 |
 | --- | --- | --- |
-| Handwriting: no more made-up words than Qwen3-VL-8B, and at least as many right | More cells right (278 against 114, with the in-process model's p3 lost). But more rows moved and repeated, and wrong signature names. **Fails.** | Inventions on budget p5 and made-up fees. **Fails.** |
-| Printed: word recall no lower than Tesseract | An error rate of 5.8% against 3.8%, and the notice column left out. **Fails.** | 3.1% against 3.8%, but with invented facts. **Fails.** |
+| Handwriting: no more made-up words than Qwen3-VL-8B, and at least as many right | More cells right (276 against 112, with the in-process model's p3 lost). But more rows moved and repeated, and wrong signature names. **Fails.** | Inventions on budget p5 and made-up fees. **Fails.** |
+| Printed: word recall no lower than Tesseract | Word recall was not measured. The character error rate is 5.8% against 3.8%, and the notice column is left out. **Fails.** | Word recall was not measured. The character error rate is 3.1% against 3.8%, but with invented facts. **Fails.** |
 | Clearly lower video memory than 17 GB, or faster | 4.9 GB, 11 times as fast. **Passes.** | 6.6 GB, 3 times as fast. **Passes.** |
 
 The page checks of the harness (`-m pages`) convert with default options, so they don't see
