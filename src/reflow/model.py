@@ -299,6 +299,7 @@ NodeAttrs = TypedDict("NodeAttrs", {
     "rowspan": int,
     "scope": str,
     "selected": list[int],
+    "set_apart": str,
     "size": float,
     "status": str,
     "style_level": int,
