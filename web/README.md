@@ -20,7 +20,8 @@ carmel` drafts figure alt text through a local Ollama server (see
 
 Each build records what its conversion read. `bun run docs:check fw9` says whether a document is
 current against this checkout, and why. `bun run docs:build --stale fw9 resnet` rebuilds only the
-ones that are not current. See [docs/provenance.md](../docs/provenance.md).
+ones that are not current, and `--stage-cache` reuses each PDF's reading (OCR, extraction) from the
+page-check harness's cache. See [docs/provenance.md](../docs/provenance.md).
 
 Under `bun run dev`, you can also rebuild a document from the `/builds` page. See
 [docs/builds.md](../docs/builds.md). If no Ollama is running, the dev server starts its own

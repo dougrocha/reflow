@@ -150,47 +150,61 @@ five documents of the capture set with `docs:build --stale` took 27 s. `capture 
 ref captures it from a temporary worktree that shows the main checkout's documents, so that side is
 not checked.
 
-## The stage cache does not speed up docs:build yet
+## The stage cache speeds up docs:build when you ask for it
 
-`reflow.stagecache` caches the PDF reading (the working copy and document facts, OCR, extraction,
-and the page reads) for the page-check harness. `docs:build` and the CLI do not use it.
+`reflow.stagecache` keeps the reading of each PDF: the working copy and document facts, OCR,
+extraction, and the page reads for the tag tree and links. The page-check harness always uses it.
+`docs:build --stage-cache` uses the harness's cache in the main checkout too
+(`.pytest_cache/reflow-page-checks-stages`, or under `REFLOW_PAGE_CHECKS_CACHE`), and so does
+`reflow convert --stage-cache DIR`. A change to analysis or rendering code then converts again
+without reading the PDF again:
 
-The possible gain is large. These were measured on this machine with `convert_many` and the machine
-worker budget, each run in a fresh process:
+```sh
+cd web && bun run docs:build --stage-cache --stale p17 fw9
+```
 
-| Document | No cache | Cold cache | Warm cache |
+Each stage's key holds the file it reads, the code it runs (the modules it imports, found by
+walking the imports) and the package and OCR program versions:
+
+| Stage | Reads | Keyed by |
+| --- | --- | --- |
+| ingest | the source PDF | its bytes and name, the ingest code |
+| OCR | the working copy ingest made of that PDF | the source PDF, the plan (each page's reason and mode), the languages, the OCR and ingest code |
+| extraction | the working copy after OCR | its sha256, the extraction code |
+| page reads | the working copy after OCR | its sha256, the pages and whether their words are read, the page-read code |
+
+Extraction and the page reads were keyed by the OCR outcome (the runner and the pages it OCR'd)
+until this was fixed, which let them pair a reading with a working copy it was not made from. The
+page-read code leaves out the OCR rules and the qpdf repair, so an edit to them ran OCR again but
+kept the old page reads. Eviction goes entry by entry and OCR output differs from run to run, so
+an OCR entry evicted on its own ran OCR again but kept the old extraction. Now both are keyed by
+the bytes they parse. A working copy restored from the ingest or OCR entry has the same bytes on
+every hit, so the entries stay warm. One made again is new bytes, because qpdf writes a fresh
+`/ID` and OCR differs run to run, and it misses. `tests/test_stagecache.py` reproduces the evicted
+OCR entry: main's keys published the evicted run's text.
+
+Cached and uncached conversions publish the same manifest `"v"`. The tests check this on a small
+document with an OCR'd page, and these documents showed it too. Each was converted alone with
+`reflow convert` on this machine, with no cache, then an empty cache, then the cache it filled:
+
+| Document | No cache | Empty cache | Filled cache |
 | --- | --- | --- | --- |
-| `p17` (142 pages, no OCR) | 15.2 s, 15.1 s | 16.5 s | 11.6 s, 11.6 s |
-| `az-claim-form-instruction-booklet` (one OCR page) | 18.9 s, 19.3 s | 19.4 s | 1.7 s, 1.7 s |
+| `fw9` (6 pages) | 1.1 s | 1.4 s | 1.3 s |
+| `p17` (142 pages, no OCR) | 15.1 s | 16.2 s | 11.6 s |
+| `az-claim-form-instruction-booklet` (one OCR page) | 17.5 s | 17.9 s | 1.9 s |
 
-The manifest `"v"` of the cached and the uncached runs was the same for both documents.
+`docs:build` of the three at once took 41.6 s with no cache (twice), 42.4 s with an empty cache and
+29.0 s with a filled one. Most of the rest is the source-PDF audit, which runs after every
+conversion has finished: `reflow audit` of `p17` alone takes 14.2 s.
 
-It is not turned on, because two of its keys can hit with the reading of another working copy,
-and a published document has to be trustworthy:
+A record says when its build used the stage cache, with the hash of the working copy that keyed
+it, and `docs:check` says so too. Such a build is current like any other: the keys hold the code
+and versions each stage runs, so it read the inputs its record names. Two limits remain:
 
-- The page-read keys (`pages` and `pages-words`, `reflow.extract.pagecontent`) hold the code
-  closure of `pagecontent` and the OCR outcome (runner and pages done). The closure leaves out
-  `ingest/ocr.py`, `ingest/ocr_trust.py` and `ingest/load.py`, the code that makes the OCR'd
-  working copy that the pages are parsed from. A change to the OCR rules (`FORCE_MIN_VISIBLE`,
-  `MIN_LETTER_SHARE`), to the word-grading plugin or to the qpdf repair runs OCR and extraction
-  again, but the page reads still hit, with the old working copy's text layer.
-- The extraction key also stands for the working copy by the runner and the pages done. Two
-  things give an extraction hit from another working copy. One is an OCR entry evicted on its
-  own: eviction goes entry by entry, and OCR output differs run to run. The other is a plan that
-  changes a page's OCR mode with the same pages done, through code outside the extraction
-  closure. That code is narrow today: the plan reads `classify` and `load`, which are in the
-  closure, and `ingest/pages.py` only orchestrates them.
-
-The page-check harness has the same gaps today, which is narrower harm: a wrong test result, not a
-wrong baseline. The next steps, in order:
-
-1. Key extraction and the page reads on the working copy they read: the sha256 of `working.pdf`
-   once OCR is done, in place of the runner and the pages done. A working copy restored from the
-   ingest or OCR entry has the same bytes on every hit, so the key stays warm. A new one (qpdf
-   writes a fresh `/ID`) is a miss, which is sound.
-2. Test that a cached and an uncached conversion of the same documents publish the same manifest
-   `"v"` (it held for the two documents above), and run the `verify-parallel-conversion` skill:
-   `analyze/engine.py` and `extract/pagecontent.py` are in its coverage record.
-3. Give `docs:build` an opt-in `--stage-cache`, reading the page-check harness's stage root in the
-   main checkout. That root is locked per key and pruned by size and age. Record in the provenance
-   that the stage cache was used, along with the working copy's hash.
+- Nothing evicts the cache but the page-check harness's `prune`, at the end of a page-check
+  session: 4 GB and 14 days, the most recently used kept. `docs:build --stage-cache` of the whole
+  corpus adds to it without pruning.
+- The OCR entry stands for the working copy it read by the source PDF and the ingest code, not by
+  that copy's bytes. A working copy made again differs only in its `/ID`, which qpdf takes from
+  the clock (checked on `fw9` and `p17`), so OCR's output is what OCR of the new copy would give,
+  up to OCR's own variation.
