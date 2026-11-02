@@ -601,6 +601,39 @@ Issue #79 accepted these limits and left them unfixed.
 - **A small label set.** The real-scan labels are one person's measurement of two forms in one
   pass. They show the failure modes, not a rate to expect on other forms.
 
+## Page vision proposes heading changes for review
+
+`--assist-page-vision` (off by default, issue #218) shows a local vision model each page with
+reflow's blocks outlined and numbered, and asks which kind each block is. It runs only through
+Ollama on this machine (`--assist-page-vision-model`, default `qwen3-vl:8b`), and asks at most
+`--assist-page-vision-max-pages` uncached pages per document (default 100). The #210 report
+(`docs/research/vision-page-understanding.md`) measured what the model gets right and wrong.
+
+The model only proposes. Nothing it says changes the output until a reviewer accepts it.
+
+- **The answer is closed.** It is `{"blocks": [{"id": <an offered block id>, "role": <one of 12
+  fixed words>}]}`, parsed once. Any other key, type or string, such as a word outside the list,
+  an id that was not offered, a repeated id or a field of text, rejects the whole answer, and
+  that page makes no proposal. The model never writes text.
+- **A disagreement becomes a proposal.** A heading (h2 to h6) that the model calls something
+  else becomes a proposal to demote it to a paragraph. A paragraph it calls a heading becomes a
+  proposal to promote it, to the level of the heading before it. The title is never proposed.
+  The proposals go to `page-vision-proposals.json` beside the conversion. Until one is
+  accepted, `document.json`, `review.json` and the transcript are byte for byte those of a run
+  without the flag.
+- **A reviewer decides.** `reflow review OUT` lists the proposals. `reflow review OUT --accept
+  ID` or `--reject ID` records a decision in `proposal-decisions.json`, which is carried from
+  one conversion to the next.
+- **An accepted change waits for the text check.** The next `reflow convert --assist-page-vision
+  -o OUT` replays the answers from the cache, with no model call. Before it applies an accepted
+  proposal, it checks that the document's text is the text the reviewer accepted it against,
+  and that the block is still a heading to demote or a paragraph to promote. If either has
+  changed, for example because OCR read the page differently, the proposal is `stale` and
+  nothing changes. The applied change carries a `vision-accepted` fact.
+
+There is no mode that changes structure first and warns after. A rejected or unreviewed
+proposal leaves the output as it would be without the pass.
+
 ## Local models compared on the same 48 questions
 
 `scripts/bench_assist_models.py` asks every question of the label and structure evals directly
