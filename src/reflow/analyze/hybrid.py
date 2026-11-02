@@ -31,7 +31,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from reflow.analyze import geometry
+from reflow import geometry
 from reflow.analyze.blocks import ends_hyphenated, join_lines
 from reflow.analyze.constants import HEADING_ROLES, SPLIT_SOFT, TERMINAL
 from reflow.analyze.headings import fix_heading_levels

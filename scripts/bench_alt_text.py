@@ -128,7 +128,7 @@ def gpu_processes() -> list[str]:
 
 def run(route: str, work: Path, rerun_cached: bool, only: list[str] | None = None) -> None:
     import reflow.convert as rc
-    from reflow.analyze import enrich
+    from reflow.analyze import enrich, vision
 
     kind, _, tag = route.partition(":")
     if kind not in ("local", "ollama") or (kind == "ollama") != bool(tag):
@@ -155,7 +155,7 @@ def run(route: str, work: Path, rerun_cached: bool, only: list[str] | None = Non
                 result = describe(image, media_type, ctx)
                 entry.update(status="ok", raw=result.__dict__)
                 return result
-            except enrich.ProviderError as e:
+            except vision.ProviderError as e:
                 entry.update(status="failed", error=str(e)[:300])
                 raise
             finally:

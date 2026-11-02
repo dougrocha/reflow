@@ -16,12 +16,12 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import urllib.parse
 from collections.abc import Mapping
 from dataclasses import dataclass
 
 from reflow import budget
-from reflow.analyze.enrich import ProviderError, ProviderUnavailable
 
 # Ollama "decision" models answer through POST /v1/systemone (a state, images and typed questions
 # in; the chosen option with per-option probabilities and a confidence out), not /api/chat. The
@@ -34,6 +34,26 @@ DECISION_QUESTION = "answer"   # the name of the one question sent to a decision
 EMPTY_THINK_MODELS = frozenset({"qwen3-vl"})
 EMPTY_THINK = "<think>\n\n</think>\n\n"
 OLLAMA_TIMEOUT = 180.0   # seconds per question; a cold model load is the slow part
+
+
+class ProviderUnavailable(Exception):
+    """The provider can't run at all (missing packages): stop the conversion."""
+
+
+class ProviderError(Exception):
+    """One question to a model went unanswered (a figure keeps its placeholder, a form label
+    stays the rules' choice)."""
+
+
+def first_json_object(text: str) -> dict:
+    """The first {...} in a model's free-text answer."""
+    match = re.search(r"\{.*\}", text, re.S)
+    if not match:
+        raise ProviderError("no JSON in answer")
+    try:
+        return json.loads(match.group(0))
+    except json.JSONDecodeError as e:
+        raise ProviderError(f"invalid JSON: {e}") from e
 
 
 @dataclass(frozen=True)

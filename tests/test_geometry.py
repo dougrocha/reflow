@@ -1,6 +1,6 @@
 import random
 
-from reflow.analyze import geometry
+from reflow import geometry
 from reflow.model import BBox
 
 

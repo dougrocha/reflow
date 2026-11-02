@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from reflow.analyze import page_vision as pv
-from reflow.analyze.enrich import ProviderError
+from reflow.analyze.vision import ProviderError
 
 ROOT = Path(__file__).parent.parent
 spec = importlib.util.spec_from_file_location("eval_complexity",

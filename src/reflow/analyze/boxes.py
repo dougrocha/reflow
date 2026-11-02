@@ -27,7 +27,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from reflow.analyze import geometry
+from reflow import geometry
 from reflow.extract import SOFT_HYPHEN, Line, PageContent
 from reflow.model import BBox, Node, Role, Source
 

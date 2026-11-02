@@ -161,7 +161,7 @@ def make_transcriber(route: str, host: str):
 
 def run(route: str, work: Path, host: str) -> None:
     import reflow.convert as rc
-    from reflow.analyze.enrich import ProviderError
+    from reflow.analyze.vision import ProviderError
     from reflow.model import Document, Source
 
     base = route_dir(work, route)

@@ -54,7 +54,7 @@ directory only when the conversion succeeds. So a failed run leaves the previous
 was.
 
 ```
-ingest.prepare                    source: original.pdf, working.pdf, page info, OCR
+prepare.prepare                   source: original.pdf, working.pdf, page info, OCR
 analyze.engine.build              engine: the node tree
 analyze.evidence.witness          evidence: title, links, tag tree, bookmarks
 analyze.order_evidence.apply      evidence: reading order
@@ -68,7 +68,7 @@ analyze.review.queue              confidence from the facts, then the review ite
 output.publish                    every derived file
 ```
 
-1. **Source** (`ingest.prepare`). This pass copies the input byte for byte to `original.pdf`.
+1. **Source** (`reflow.prepare`). This pass copies the input byte for byte to `original.pdf`.
    It writes `working.pdf`, which qpdf repairs, decrypts, and linearizes. Every later pass reads
    `working.pdf`. The pass records the metadata, the SHA-256 of the input, and the kind and the
    printed label of each page. A page is born-digital, scanned, mixed, or empty. reflow refuses
@@ -399,12 +399,15 @@ src/reflow/
   cli.py              # typer: inspect | convert | convert-many | audit | doctor
   convert.py          # the order of the passes (§3), Summary, convert_many
   run.py              # Options (validated once), Workers (the pool and the pdfium lock), Run
+  prepare.py          # the source pass: original.pdf, working.pdf, OCR, the Run
   model.py            # Node tree, facts and spans (§5), and their (de)serialization
+  geometry.py text_quality.py   # box arithmetic and the OCR text checks every stage shares
+  providers.py        # the AI providers and their default models
   output.py           # output names, the staging folder and swap, publish
   stagecache.py       # opt-in cache of ingest, OCR and extraction, for the page-check suite
   ingest/             # load, repair and linearize (qpdf), classify pages, OCR (OCRmyPDF)
   extract/            # text lines and drawings (pypdfium2), tables, form fields, tags,
-                      # links, the pool's page chunks (parallel.py)
+                      # links, the pool's page chunks (parallel.py), the witnesses' claims
   analyze/
     engine.py         # the engine pass: heuristic, docling or hybrid
     layout.py         # the heuristics that build the Node tree: analyze runs the stages in order
@@ -412,12 +415,11 @@ src/reflow/
     artifacts.py columns.py blocks.py breaks.py lists.py worksheets.py headings.py
     figures.py forms.py
                       # the layout stages. constants.py holds the tunables they share
-    geometry.py       # box arithmetic, defined once
     docling_layout.py hybrid.py   # the Docling and hybrid engines
     evidence.py order_evidence.py title.py prefetch.py   # the evidence pass
     structure.py      # the structure pass: row headers, notes, sections, labels, ids
     row_headers.py notes.py sections.py page_numbers.py   # its steps
-    table_evidence.py text_evidence.py text_quality.py    # checks that become facts
+    table_evidence.py text_evidence.py   # checks that become facts
     scan_rules.py scan_fields.py   # fields on scanned forms
     structure_assist.py label_assist.py assist.py   # the opt-in assist passes
     enrich.py         # figure crops and alt text (local vision model, or none)
@@ -438,6 +440,12 @@ web/                  # Next.js app (bun): document pages, viewer, inspector, re
                       # "Ask a question" (docs/ask.md), conversion jobs (docs/builds.md),
                       # a11y check (scripts/a11y-check.ts)
 ```
+
+Each package and top-level module is a layer, and a module imports only its own layer and the
+ones before it: the base (model, geometry, text_quality, leaders, pdfobjects, names, cachedir,
+budget, providers), then ingest, stagecache, extract, checks, run, prepare, analyze, pipeline,
+viewer, render, output, provenance, saved, convert and cli. `tests/test_layers.py` holds the
+order, imports inside functions included, so a cycle between stages cannot come back.
 
 These parts are not built yet: a search index (`render/search.py`, Pagefind), the HTML output
 checks inside the pipeline (`checks/output/`), the review overrides and the service (`review/`,

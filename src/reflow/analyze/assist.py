@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Protocol
 import pypdfium2 as pdfium
 
 from reflow.analyze import sections
-from reflow.analyze.enrich import ProviderError, first_json_object
+from reflow.analyze.vision import OllamaVision, ProviderError, VisionImage, first_json_object
 from reflow.ingest.ocr import MIN_LETTER_SHARE, _letter_share
 from reflow.model import BBox, Document, Fact, Node, PageKind, Role, Source, make_id
 
@@ -62,15 +62,11 @@ class OllamaTranscriber:
 
     def __init__(self, model: str, host: str | None = None, ocr_prompt: bool = False,
                  max_tokens: int = 4096) -> None:
-        from reflow.analyze.vision import OllamaVision
-
         self.client = OllamaVision(model, host=host)
         self.ocr_prompt, self.max_tokens = ocr_prompt, max_tokens
         self.cache_id = f"ollama:{model}" + (":ocr" if ocr_prompt else "")
 
     def transcribe(self, image: bytes, media_type: str) -> Transcription:
-        from reflow.analyze.vision import VisionImage
-
         picture = VisionImage(image, media_type)
         if not self.ocr_prompt:
             reply = self.client.ask_json(TRANSCRIPTION_PROMPT, "Transcribe this image.", picture,

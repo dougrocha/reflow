@@ -2,9 +2,9 @@ import json
 import pytest
 
 from reflow.analyze import enrich
-from reflow.analyze.enrich import (MAX_ALT, AltResult, FigureContext, ProviderError, cache_key,
-                                   enrich_figures, first_json_object, make_provider, parse_answer,
-                                   parse_result, shorten_alt)
+from reflow.analyze.enrich import (MAX_ALT, AltResult, FigureContext, cache_key, enrich_figures,
+                                   make_provider, parse_answer, parse_result, shorten_alt)
+from reflow.analyze.vision import ProviderError, first_json_object
 from reflow.model import Document, Node, PageInfo, Role, Source
 from reflow.analyze.review import queue as review_items
 from reflow.render.html import render_html

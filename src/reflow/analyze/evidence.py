@@ -31,12 +31,17 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING
 
-from reflow.analyze import geometry, title
+from reflow import geometry
+from reflow.analyze import title
 from reflow.analyze.marks import drop_emphasis
 from reflow.analyze.headings import fix_heading_levels, is_section_heading, is_sentence
-from reflow.analyze.text_quality import node_gate
+from reflow.text_quality import node_gate
+from reflow.extract.claims import Claim, PageClaims, Witness
+from reflow.extract.links import LinkWitness
+from reflow.extract.pagecontent import reader_for
+from reflow.extract.tags import BookmarkWitness, TagWitness, read_bookmarks, shared_tags
 from reflow.model import BBox, Document, Fact, Node, Role, Source, join_inline
 
 if TYPE_CHECKING:
@@ -53,42 +58,6 @@ MATCH_SHARE = 0.5
 ORDER_TAU_MIN = 0.6
 # A page with fewer matched regions than this has no order to compare.
 ORDER_MIN_REGIONS = 4
-
-
-@dataclass(frozen=True)
-class Claim:
-    """One thing a witness says about a region of a page.
-
-    `role` is None when the witness only knows the region exists and where it falls in the
-    reading order (a tagged /P with no useful role, a Docling text item). `text` is a text
-    key for matching when the geometry is ambiguous (the first and last few words).
-    `attrs` carries what the witness knows: {"level": 2}, {"scope": "row"},
-    {"alt": "..."}, {"href": "https://..."}, {"cells": [[...]]}, {"actual_text": "..."}."""
-    bbox: BBox
-    role: Role | None = None
-    text: str | None = None
-    attrs: dict = field(default_factory=dict)
-
-
-@dataclass
-class PageClaims:
-    """A witness' view of one page: the claims in the witness' reading order."""
-    page: int
-    order: list[Claim]
-    # True when the witness is well formed on this page (a tag tree with real roles, not a
-    # /Div soup; a Docling result that covered the page). Ill-formed witnesses still match
-    # regions but never fill attributes, and their disagreement weighs less.
-    trusted: bool = True
-
-
-class Witness(Protocol):
-    """A source of claims. `pages()` lists the pages it has anything to say about; `name` is
-    how a Fact's detail calls it ("tag tree", "bookmarks")."""
-    source: Source
-    name: str
-
-    def pages(self) -> set[int]: ...
-    def claims(self, page: int) -> PageClaims | None: ...
 
 
 @dataclass
@@ -122,10 +91,6 @@ def witness(run: Run, backbone: Backbone) -> FusionReport | None:
     The tag tree and the bookmarks are then fused into the tree (`fuse`): facts on the nodes
     they confirm or dispute, and the alt text and header scopes they state. The link
     annotations become inline spans. TODO(U20): the Docling witness."""
-    from reflow.extract.links import LinkWitness  # links imports Claim from this module
-    from reflow.extract.pagecontent import reader_for
-    from reflow.extract.tags import BookmarkWitness, TagWitness, read_bookmarks, shared_tags
-
     doc = run.doc
     bookmarks = read_bookmarks(run.working)   # pikepdf: no pdfium lock
     first = bookmarks[0].title if bookmarks and bookmarks[0].page == 1 else None

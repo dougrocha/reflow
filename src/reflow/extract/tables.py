@@ -26,7 +26,7 @@ from pathlib import Path
 import pdfplumber
 import pypdfium2 as pdfium
 
-from reflow.analyze import geometry
+from reflow import geometry
 from reflow.extract import Drawing, Line, pagecontent
 from reflow.extract.grid import find_ruled_tables
 from reflow.leaders import is_contents_entry

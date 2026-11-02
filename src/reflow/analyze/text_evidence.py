@@ -25,7 +25,7 @@ import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
-from reflow.analyze import geometry
+from reflow import geometry
 from reflow.analyze.blocks import follows, marker_of
 from reflow.extract.ocrwords import GradedWord, PageWords
 from reflow.ingest.ocr_trust import Grade
@@ -565,7 +565,7 @@ def flag_ocr_marks(doc: Document, evidence: OcrEvidence) -> dict[str, int]:
     Idempotent. Returns the count of each fact code added."""
     from reflow.analyze.constants import HEADING_ROLES
     from reflow.analyze.headings import demote
-    from reflow.analyze.text_quality import node_gate
+    from reflow.text_quality import node_gate
 
     counts = dict.fromkeys(MARKS_CODES + PAGE_CODES + ("demoted",), 0)
     nodes = [n for n in doc.root.walk() if n.text and n.text.strip() and ocr_origin(n, evidence)]

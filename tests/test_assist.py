@@ -9,7 +9,8 @@ from typer.testing import CliRunner
 from conftest import make_pdf
 from reflow.analyze import assist, enrich
 from reflow.analyze.assist import Region, Transcription, draft, parse_transcription, regions
-from reflow.analyze.enrich import AltResult, ProviderError
+from reflow.analyze.enrich import AltResult
+from reflow.analyze.vision import ProviderError
 from reflow.analyze.review import queue
 from reflow.cli import app
 from reflow.convert import convert
@@ -253,7 +254,7 @@ def test_convert_off_by_default_then_ocr_before_assist_and_cache_survives_stagin
 
     monkeypatch.setattr("reflow.pipeline.make_provider", factory)
     runner = FakeRunner("1234 #%&")
-    monkeypatch.setattr("reflow.ingest.prepare.make_runner", lambda _: runner)
+    monkeypatch.setattr("reflow.prepare.make_runner", lambda _: runner)
     transcribe = model.transcribe
 
     def after_ocr(image, media_type):
@@ -289,7 +290,7 @@ def test_invalid_assist_rejected_before_output(tmp_path):
 def test_cli_assist_uses_fake_model_and_reports_drafts(tmp_path, monkeypatch, command):
     model = FakeModel()
     monkeypatch.setattr("reflow.pipeline.make_provider", lambda name, **kw: model)
-    monkeypatch.setattr("reflow.ingest.prepare.make_runner", lambda _: FakeRunner("1234 #%&"))
+    monkeypatch.setattr("reflow.prepare.make_runner", lambda _: FakeRunner("1234 #%&"))
     pdf = make_pdf(tmp_path / "scan.pdf", ["scan"])
     out = tmp_path / "out"
     args = [command, str(pdf)]
@@ -352,7 +353,7 @@ def test_local_alt_text_and_assist_run_end_to_end_without_cuda(tmp_path, monkeyp
         return provider
 
     monkeypatch.setattr("reflow.pipeline.make_provider", make)
-    monkeypatch.setattr("reflow.ingest.prepare.make_runner", lambda _: FakeRunner("1234 #%&"))
+    monkeypatch.setattr("reflow.prepare.make_runner", lambda _: FakeRunner("1234 #%&"))
     pdf = make_pdf(tmp_path / "scan.pdf", ["scan"])
     summary = convert(pdf, tmp_path / "out", assist="local", page_images=False)
     assert seen == ["cpu"]
@@ -394,7 +395,7 @@ def test_cpu_out_of_memory_leaves_the_figure_for_review_and_other_errors_propaga
         return p
 
     monkeypatch.setattr("reflow.pipeline.make_provider", make)
-    monkeypatch.setattr("reflow.ingest.prepare.make_runner", lambda _: FakeRunner("1234 #%&"))
+    monkeypatch.setattr("reflow.prepare.make_runner", lambda _: FakeRunner("1234 #%&"))
     pdf = make_pdf(tmp_path / "scan.pdf", ["scan"])
     summary = convert(pdf, tmp_path / "out", assist="local", page_images=False)
     assert summary.assist["failed"] == 1 and summary.assist["drafted"] == 0
