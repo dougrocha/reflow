@@ -133,7 +133,8 @@ uv run reflow inspect samples/resnet.pdf --json   # the document model as JSON
 ### Audit the source PDF
 
 To check the source PDF against the SRC-* checks in SPEC §7, run `reflow audit`. The command
-exits 1 when a check fails.
+exits 1 when a check fails. A long tag tree is read on a pool of workers (`-j`, within the
+machine's worker budget); the report is the same either way.
 
 ```sh
 uv run reflow audit samples/fw9.pdf

@@ -202,6 +202,11 @@ JobsOpt = Annotated[int, typer.Option(
          "on the machine shares one budget of workers (REFLOW_WORKER_BUDGET, default CPU count "
          "minus 2; 0 turns it off), so with others running this gets its fair share or fewer.")]
 
+AuditJobsOpt = Annotated[int, typer.Option(
+    "--jobs", "-j", min=1,
+    help="Worker processes that parse the pages of a long tag tree (default: CPU count minus 2, "
+         "at least 1), within the machine's worker budget. The report is the same for any count.")]
+
 
 def report(summary: Summary, out_dir: Path, console: Console, err: Console) -> None:
     """Print one conversion's Summary (the lines in design.md's Usage). Reads Summary
@@ -475,9 +480,10 @@ def audit(
     pdf: Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)],
     password: PasswordOpt = "",
     as_json: Annotated[bool, typer.Option("--json", help="Print the report as JSON.")] = False,
+    jobs: AuditJobsOpt = default_jobs(),
 ) -> None:
     """Check the source PDF against the SRC-* table (SPEC §7). Exits 1 when a check fails."""
-    report = run_audit(pdf, password)
+    report = run_audit(pdf, password, jobs=jobs)   # within the machine's worker budget
     if as_json:
         print(json.dumps(report.to_dict(), indent=2))
     else:

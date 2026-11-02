@@ -215,6 +215,16 @@ def read_pages(pdf: Path, numbers: list[int], words: WordsOf = False) -> dict[in
                 for n in numbers if 1 <= n <= len(plumber.pages)}
 
 
+def pool_workers(pages: int, jobs: int | None, executor: Executor | None = None) -> int:
+    """The workers `read_contents` parses `pages` pages on: at most `jobs` (None: MAX_WORKERS),
+    MAX_WORKERS and the CPU count, and one per PAGES_PER_WORKER pages (PAGES_PER_POOL_WORKER on
+    a caller's executor). 1 means serially, in this process."""
+    per_worker = min(PAGES_PER_WORKER, PAGES_PER_POOL_WORKER) if executor is not None \
+        else PAGES_PER_WORKER
+    return min(jobs if jobs else MAX_WORKERS, MAX_WORKERS, os.cpu_count() or 1,
+               -(-pages // per_worker))
+
+
 def read_contents(pdf: Path, numbers: list[int], jobs: int | None,
                   executor: Executor | None = None, words: WordsOf = False,
                   weights: list[int] | None = None):
@@ -222,10 +232,7 @@ def read_contents(pdf: Path, numbers: list[int], jobs: int | None,
     `executor`, or on a spawn pool made here when there is none. With `weights` (one per page
     of the document, see reflow.extract.weights) and an executor, the runs are cut by weight and
     the heaviest is submitted first."""
-    per_worker = min(PAGES_PER_WORKER, PAGES_PER_POOL_WORKER) if executor is not None \
-        else PAGES_PER_WORKER
-    workers = min(jobs if jobs else MAX_WORKERS, MAX_WORKERS, os.cpu_count() or 1,
-                  -(-len(numbers) // per_worker))
+    workers = pool_workers(len(numbers), jobs, executor)
     if workers <= 1:
         yield from read_pages(pdf, numbers, words).items()
         return
