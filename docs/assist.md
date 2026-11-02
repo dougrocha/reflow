@@ -612,15 +612,28 @@ Ollama on this machine (`--assist-page-vision-model`, default `qwen3-vl:8b`), an
 The model only proposes. Nothing it says changes the output until a reviewer accepts it.
 
 - **The answer is closed.** It is `{"blocks": [{"id": <an offered block id>, "role": <one of 12
-  fixed words>}]}`, parsed once. Any other key, type or string, such as a word outside the list,
-  an id that was not offered, a repeated id or a field of text, rejects the whole answer, and
-  that page makes no proposal. The model never writes text.
+  fixed words>}], "complexity": {"dense_table", "diagram", "poor_scan", "handwriting": true or
+  false}}`, parsed once. Any other key, type or string, such as a word outside the list, an id
+  that was not offered, a repeated id, a missing flag or a field of text, rejects the whole
+  answer, and that page makes no proposal and no flag. The model never writes text.
 - **A disagreement becomes a proposal.** A heading (h2 to h6) that the model calls something
   else becomes a proposal to demote it to a paragraph. A paragraph it calls a heading becomes a
   proposal to promote it, to the level of the heading before it. The title is never proposed.
-  The proposals go to `page-vision-proposals.json` beside the conversion. Until one is
-  accepted, `document.json`, `review.json` and the transcript are byte for byte those of a run
-  without the flag.
+  The proposals go to `page-vision-proposals.json` beside the conversion.
+- **A complex page is one review item (issue #219).** A page the model calls complex gets one
+  `vision-complexity` warning, which joins the page's other page facts in one review item.
+  Handwriting and poor scan count only on a scanned or mixed page: #210 saw small print and small
+  images on born-digital pages called handwriting. Refused flags are counted in the summary and
+  in `page-vision-proposals.json`. When dense tables are found on more than a third of the
+  document's pages (the audit: 42 of 93), they become one `vision-dense-tables` item for the
+  document, naming the pages, instead of one per page.
+- **A block the model reads as another kind is for the inspector only.** It gets a
+  `vision-block` fact with no severity and no weight. The inspector shows it, the review queue
+  doesn't, and its confidence doesn't move.
+- **Until a proposal is accepted, the pass changes no role, text or order.** With the
+  `vision-*` facts taken out, `document.json`, the transcript and the inspector's layout are
+  byte for byte those of a run without the flag. The only other changes are the review items
+  above, and the version stamp, which is a digest of the output.
 - **A reviewer decides.** `reflow review OUT` lists the proposals. `reflow review OUT --accept
   ID` or `--reject ID` records a decision in `proposal-decisions.json`, which is carried from
   one conversion to the next.
