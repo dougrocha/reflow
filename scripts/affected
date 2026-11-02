@@ -53,7 +53,9 @@ class Check:
 
 PY = "{py} -m pytest -o pythonpath=src -q"
 CHECKS = {
-    "unit": Check("unit tests", PY, 99),
+    "unit": Check("unit tests", PY, 27,
+                  "on xdist workers from the worker budget; 1 min 25 s serial, when the "
+                  "budget has no 2 slots free"),
     "pages": Check("page checks, quick", f"{PY} -m pages --quick", 58),
     "web": Check("web typecheck and lint", "cd web && bun run typecheck && bun run lint", 4.4),
     "web-test": Check("web unit tests", "cd web && bun test src", 62),
