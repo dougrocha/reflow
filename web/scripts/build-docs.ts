@@ -20,7 +20,8 @@
 //   --check        build nothing: say whether each document is current, stale, missing or
 //                  unverifiable against this checkout, and why. Exits 1 unless all are current.
 //                  It takes no claim and writes nothing. --summary prints counts, not every reason.
-//   --stale        build only the documents that are not current (all of them, or the slugs)
+//   --stale        build only the documents that are not current (all of them, or the slugs).
+//                  It prints why, or the counts (--summary, or more than 12 documents).
 //   --stage-cache  reuse the reading of each PDF (working copy, OCR, extraction, page reads) from
 //                  the page-check harness's stage cache in the main checkout, and add to it
 //                  (reflow.stagecache, docs/provenance.md). Off by default.
@@ -144,6 +145,7 @@ if (unknown.length) {
 let wanted = SAMPLE_DOCS.filter((d) => only.size === 0 || only.has(d.slug));
 
 // --check and --stale: compare each document with what a rebuild here would use. Read only.
+const MANY = 12;
 if (checkOnly || staleOnly) {
   if (process.env.REFLOW_BUILD_JOB) {
     console.error("!! --check and --stale do not run a build the web app queued");
@@ -161,7 +163,8 @@ if (checkOnly || staleOnly) {
     console.log(summary ? summarizeVerdicts(verdicts) : formatVerdicts(verdicts));
     process.exit(behind.length ? 1 : 0);
   }
-  console.log(formatVerdicts(verdicts));
+  // Every reason for a few documents; the counts for many, such as the whole corpus.
+  console.log(summary || verdicts.length > MANY ? summarizeVerdicts(verdicts) : formatVerdicts(verdicts));
   if (behind.length === 0) {
     console.log("-- every document asked for is current; nothing to rebuild");
     process.exit(0);
