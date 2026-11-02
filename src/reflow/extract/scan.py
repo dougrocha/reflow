@@ -103,6 +103,14 @@ PEN_MIN = (24, 16)
 # written on its printed line).
 RULE_RUN = 12
 STRAIGHT_SHARE = 0.6
+# A pen cluster holding SIGNED_RULINGS or more rulings of its own (pixel rows of ink straight for
+# RULING_RUN pt: a scanned form's signature lines) is the writing of that many lines, joined by
+# strokes that cross them: it is cut along them (_cut_at_rulings), and each ruling is a rule region.
+# Legislation p1's signature lines run 75 to 198 pt (where print does not cover them); its nine
+# signatures have no straight run over 60 pt. A cluster with a vertical run as long is a grid (a
+# handwritten ledger, permit p3, whose rules a vertical rule joins): its rows are not cut.
+RULING_RUN = 60
+SIGNED_RULINGS = 2
 # Pen ink is often coloured: pen_share (shared with the OCR word grades, ingest.ocr_trust)
 # measures the chromatic share of a box's dark pixels.
 
@@ -244,11 +252,23 @@ def scan_image(image: Image.Image, lines: Sequence[Line], words: PageWords | Non
     pictures += [InkRegion(box, "picture", lines=tuple(i for i, line in enumerate(lines)
                                                          if holds(box, line)))
                  for box in printed]
-    pens = [InkRegion(box, "pen", pen_share(rgb, box)) for box in clusters
-            if box not in rules and box not in printed
-            and box[2] - box[0] >= PEN_MIN[0] and box[3] - box[1] >= PEN_MIN[1]
-            and _straight(loose, box) < STRAIGHT_SHARE
-            and not any(geometry.share(box, p.bbox) >= REGION_INSIDE for p in pictures)]
+    pens: list[InkRegion] = []
+    cut: list[BBox] = []
+    for box in clusters:
+        if (box in rules or box in printed
+                or box[2] - box[0] < PEN_MIN[0] or box[3] - box[1] < PEN_MIN[1]
+                or _straight(loose, box) >= STRAIGHT_SHARE
+                or any(geometry.share(box, p.bbox) >= REGION_INSIDE for p in pictures)):
+            continue
+        rulings_in, parts = _cut_at_rulings(loose, box)
+        if not rulings_in:
+            pens.append(InkRegion(box, "pen", pen_share(rgb, box)))
+            continue
+        rules += [r for r in rulings_in if r not in rules]
+        cut += parts
+    # Clusters whose boxes overlap cut the same ink: their parts are one region (_merge_same).
+    pens += [InkRegion(part, "pen", pen_share(rgb, part)) for part in _merge_same(cut)
+             if part[2] - part[0] >= PEN_MIN[0] and part[3] - part[1] >= PEN_MIN[1]]
     return PageScan("scanned", objects,
                     tuple(pictures + [InkRegion(box, "rule") for box in rules] + pens), strokes)
 
@@ -620,9 +640,9 @@ def _printed(box: BBox, lines: Sequence[Line], dropped: Sequence[tuple[str, BBox
     return words >= PRINTED_LINES
 
 
-def _ink_clusters(ink: Image.Image) -> list[BBox]:
-    """Substantial clusters of thin ink: an 8 pt grid connects pen strokes without treating
-    individual scan specks as content. Rules and pen are told apart afterwards (see _is_rule)."""
+def _tiles(ink: Image.Image) -> dict[tuple[int, int], int]:
+    """The 8 pt tiles (column, row) holding at least 5 ink pixels, with their counts; the
+    page's edge tiles are left out."""
     counts = array("f", ink.convert("F").reduce(8).tobytes())
     columns = -(-ink.width // 8)
     tiles = {}
@@ -631,6 +651,13 @@ def _ink_clusters(ink: Image.Image) -> list[BBox]:
             count = round(counts[y * columns + x] * 64 / 255)
             if count >= 5:
                 tiles[x, y] = count
+    return tiles
+
+
+def _ink_clusters(ink: Image.Image) -> list[BBox]:
+    """Substantial clusters of thin ink: an 8 pt grid connects pen strokes without treating
+    individual scan specks as content. Rules and pen are told apart afterwards (see _is_rule)."""
+    tiles = _tiles(ink)
     regions = []
     while tiles:
         first, count = tiles.popitem()
@@ -655,6 +682,67 @@ def _ink_clusters(ink: Image.Image) -> list[BBox]:
     return sorted(regions)
 
 
+def _rulings(ink: Image.Image, box: BBox) -> tuple[list[BBox], Image.Image]:
+    """The rulings inside a cluster (page boxes, top to bottom), and their ink (a crop of the
+    box): pixel rows of ink straight for RULING_RUN pt, a row's pieces less than 4 pt apart one
+    ruling, and touching rows one ruling."""
+    crop = ink.crop(_pixels(box, ink.size))
+    long = _runs(crop, 1, 0, RULING_RUN)
+    found: list[list[int]] = []
+    for y in range(long.height):
+        row = long.crop((0, y, long.width, y + 1)).tobytes()
+        xs = [x for x, v in enumerate(row) if v]
+        pieces: list[list[int]] = []
+        for x in xs:
+            if pieces and x - pieces[-1][1] <= 4:
+                pieces[-1][1] = x + 1
+            else:
+                pieces.append([x, x + 1])
+        for x0, x1 in pieces:
+            prev = next((r for r in found if r[3] == y and r[0] < x1 and x0 < r[2]), None)
+            if prev is None:
+                found.append([x0, y, x1, y + 1])
+            else:
+                prev[:] = [min(prev[0], x0), prev[1], max(prev[2], x1), y + 1]
+    left, top = _pixels(box, ink.size)[:2]
+    return ([(float(left + x0), float(top + y0), float(left + x1), float(top + y1))
+             for x0, y0, x1, y1 in sorted(found, key=lambda r: (r[1], r[0]))], long)
+
+
+def _cut_at_rulings(ink: Image.Image, box: BBox) -> tuple[list[BBox], list[BBox]]:
+    """A pen cluster cut along its rulings (#152): the rulings, and the parts. A cluster with
+    fewer than SIGNED_RULINGS rulings is one part, and has none (a signature on its own line
+    keeps the strokes that cross it), and so is a grid (see RULING_RUN). Else each 8 pt tile of its ink off the rulings goes to the
+    nearest ruling at or below it in its column (rulings overlapping across, the one nearest the
+    tile), or under the column's last ruling: one part per ruling and per column's foot, holding
+    at least 160 ink pixels as a cluster does."""
+    rulings, long = _rulings(ink, box)
+    if (len(rulings) < SIGNED_RULINGS
+            or _runs(ink.crop(_pixels(box, ink.size)), 0, 1, RULING_RUN).getbbox() is not None):
+        return [], [box]
+    columns: list[list[BBox]] = []
+    for r in sorted(rulings):
+        if columns and r[0] < max(c[2] for c in columns[-1]):
+            columns[-1].append(r)
+        else:
+            columns.append([r])
+    rest = Image.new("L", ink.size, 0)
+    crop = _pixels(box, ink.size)
+    rest.paste(ImageChops.subtract(ink.crop(crop), long), crop[:2])
+    parts: dict[tuple[int, BBox | None], list[tuple[int, int, int]]] = {}
+    for (tx, ty), count in _tiles(rest).items():
+        x, y = tx * 8 + 4, ty * 8 + 4
+        k = min(range(len(columns)), key=lambda i: max(
+            0, min(r[0] for r in columns[i]) - x, x - max(r[2] for r in columns[i])))
+        below = [r for r in columns[k] if y <= r[3]]
+        under = min(below, key=lambda r: r[1]) if below else None
+        parts.setdefault((k, under), []).append((tx, ty, count))
+    return rulings, sorted(
+        (float(min(t[0] for t in tiles) * 8), float(min(t[1] for t in tiles) * 8),
+         float((max(t[0] for t in tiles) + 1) * 8), float((max(t[1] for t in tiles) + 1) * 8))
+        for tiles in parts.values() if sum(t[2] for t in tiles) >= 160)
+
+
 def _is_rule(ink: Image.Image, box: BBox) -> bool:
     """A cluster that is a printed rule: long and thin, or nearly all its ink in a few rows."""
     width, height = box[2] - box[0], box[3] - box[1]
@@ -677,18 +765,18 @@ def _straight(ink: Image.Image, box: BBox) -> float:
     return runs.histogram()[255] / total
 
 
-def _runs(ink: Image.Image, dx: int, dy: int) -> Image.Image:
-    """The ink in runs of at least RULE_RUN pixels along (dx, dy): an erosion by the run, then a
+def _runs(ink: Image.Image, dx: int, dy: int, run: int = RULE_RUN) -> Image.Image:
+    """The ink in runs of at least `run` pixels along (dx, dy): an erosion by the run, then a
     dilation back. The margin keeps ImageChops.offset from wrapping ink round the edges."""
-    pad = Image.new("L", (ink.width + 2 * RULE_RUN, ink.height + 2 * RULE_RUN), 0)
-    pad.paste(ink, (RULE_RUN, RULE_RUN))
+    pad = Image.new("L", (ink.width + 2 * run, ink.height + 2 * run), 0)
+    pad.paste(ink, (run, run))
     eroded = pad
-    for k in range(1, RULE_RUN):
+    for k in range(1, run):
         eroded = ImageChops.darker(eroded, ImageChops.offset(pad, -k * dx, -k * dy))
     runs = eroded
-    for k in range(1, RULE_RUN):
+    for k in range(1, run):
         runs = ImageChops.lighter(runs, ImageChops.offset(eroded, k * dx, k * dy))
-    return runs.crop((RULE_RUN, RULE_RUN, RULE_RUN + ink.width, RULE_RUN + ink.height))
+    return runs.crop((run, run, run + ink.width, run + ink.height))
 
 
 def _merge_same(boxes: list[BBox]) -> list[BBox]:

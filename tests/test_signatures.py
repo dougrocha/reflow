@@ -60,6 +60,37 @@ def test_two_lines_at_nearly_the_same_gap_are_ambiguous():
     assert signature_label(REGION, lines, [], WIDTH) is None
 
 
+def test_a_signature_line_decides_between_two_lines_at_the_same_gap():
+    # legislation p1: "On the part of the House" under Meyer's line, OCR read in two pieces.
+    lines = [_line((300, 244, 336, 256), "On the"), _line((366, 244, 420, 256), "of the House")]
+    ruling = (300.0, 240.0, 500.0, 241.0)
+    assert signature_label(REGION, lines, [ruling], WIDTH) == SignatureMatch(None, None)
+
+
+def _remnant(bbox, text):
+    line = _line(bbox, text)
+    return Line(1, bbox, text, 10.0, False, False, "GlyphLessFont", ocr=True,
+                grades=tuple(GradedWord(w.bbox, w.text, w.text, 90, Grade.READ, None, 1.0,
+                                        remnant=True) for w in line.grades))
+
+
+def test_an_ocr_remnant_of_writing_is_neither_print_on_the_row_nor_a_role():
+    # legislation p1: the "h" OCR kept of a handwritten "Leach" lies on Meyer's row.
+    ruling = (300.0, 240.0, 500.0, 241.0)
+    beside = _remnant((330, 204, 337, 219), "h")
+    under = _remnant((310, 246, 380, 260), "—JohnSon")
+    assert signature_label(REGION, [beside], [ruling], WIDTH) == SignatureMatch(None, None)
+    assert signature_label(REGION, [under], [ruling], WIDTH) == SignatureMatch(None, None)
+
+
+def test_writing_that_stops_above_an_empty_signature_line_is_no_signature():
+    # legislation p1: "Dyson", written under its own line, ends 28 pt above Johnson's.
+    ruling = (300.0, 268.0, 500.0, 269.0)
+    johnson = _line((310, 270, 380, 282), "Johnson")
+    assert signature_label(REGION, [johnson], [ruling], WIDTH) is None
+    assert signature_label(REGION, [], [ruling], WIDTH) is None
+
+
 def test_initials_beside_a_paragraph_are_no_signature():
     paragraph = _line((60, 205, 290, 217), "the tenant agrees to the terms set out above")
     assert signature_label((292.0, 200.0, 322.0, 220.0), [paragraph], [], WIDTH) is None
