@@ -46,6 +46,8 @@ describe("a manifest that does not match the schema", () => {
     delete m.textBase;
     m.page_count = 4;
     expect(() => normalizeManifest(m)).toThrow(/missing "textBase".*unexpected "page_count"/);
+    // A key every object inherits is still not one of the schema's.
+    expect(validate(MANIFEST_SCHEMA, { ...copy(), constructor: 1 })).toEqual(['(root): unexpected "constructor"']);
   });
 
   test("rejects a page key that is not a page number and a size that is not a pair", () => {

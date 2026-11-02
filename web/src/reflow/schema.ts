@@ -98,12 +98,12 @@ export function validate(schema: Schema, value: unknown, root: Schema = schema, 
   if (actual === "object") {
     const obj = value as Record<string, unknown>;
     for (const key of s.required ?? []) {
-      if (!(key in obj)) errors.push(`${at}: missing "${key}"`);
+      if (!Object.hasOwn(obj, key)) errors.push(`${at}: missing "${key}"`);
     }
     for (const [key, item] of Object.entries(obj)) {
       const keyPath = path ? `${path}.${key}` : key;
       if (s.propertyNames) errors.push(...validate(s.propertyNames, key, root, `${keyPath} (name)`));
-      const propSchema = s.properties?.[key] ?? s.additionalProperties;
+      const propSchema = s.properties && Object.hasOwn(s.properties, key) ? s.properties[key] : s.additionalProperties;
       if (propSchema === false) errors.push(`${at}: unexpected "${key}"`);
       else if (propSchema) errors.push(...validate(propSchema, item, root, keyPath));
     }
