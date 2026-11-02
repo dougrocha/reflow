@@ -281,8 +281,9 @@ _MODEL_LOCK = threading.RLock()
 
 
 class LocalProvider:
-    """Qwen3-VL-8B through transformers on cuda, mps or cpu (cpu works but is slow). Loads lazily (~2.5 min the first time
-    from the Hugging Face cache, ~17 GB VRAM), then ~4 s per figure on an RTX 3090."""
+    """Qwen3-VL-8B through transformers on cuda, mps or cpu (cpu works but is slow). Loads lazily
+    (14 s from the page cache, longer from disk; ~17 GB VRAM), then a median of 4.7 s per figure
+    on an RTX 3090 (docs/research/2026-11-alt-text-models.md)."""
     name = "local"
     confidence = CONF_LOCAL
     workers = 1  # one GPU

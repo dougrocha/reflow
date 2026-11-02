@@ -85,6 +85,26 @@ AI alt text is always off for the fast suite, the page checks and the web tests,
 conversion run by an agent or in a worktree. The sample builds turn it on only with
 `REFLOW_ALT_TEXT` (see `web/README.md`).
 
+### Speed and accuracy
+
+Measured on 85 figures from 8 samples on an RTX 3090, 2026-11-01. Each draft was graded against
+the figure. The full report, with candidates that are not defaults, is
+[docs/research/2026-11-alt-text-models.md](research/2026-11-alt-text-models.md).
+
+| Route | Seconds a figure, median | Video memory | Right, partly, wrong (of 85) |
+| --- | --- | --- | --- |
+| `--alt-text ollama` (`qwen3-vl:8b`) | 2.1 s | 11.3 GB | 55, 9, 21 |
+| `--alt-text local` (Qwen3-VL-8B) | 4.7 s | 17.5 GB | 50, 15, 20 |
+| `--alt-text ollama --alt-text-model gemma4:e4b` | 0.7 s | 5.7 GB | 38, 22, 25 |
+
+About one draft in four states a wrong number, name or label, mostly on charts and tables.
+`suggested-alt-uncertain` catches about half of those. So the sample builds keep alt text off by
+default (#192): every draft needs a person before it replaces the fallback.
+
+The 94 samples hold 873 figures to draft (1,060 figures, less 114 unread crops and 73 skipped
+before drafting). A first full pass takes about 31 minutes through Ollama and about 61 minutes
+in-process. Later passes replay `alt-text-cache.json`.
+
 ## Set up a provider
 
 `--assist-provider` picks the provider and `--assist-model` picks the model. Both apply to all
@@ -714,3 +734,11 @@ The benchmark needs a running `ollama serve`.
 
 `report` writes `docs/assist-bench-runs.csv` and `docs/assist-bench-questions.csv`. To write them
 to a different place, add `--csv-prefix <path>`.
+
+### Run the alt-text benchmark
+
+`scripts/bench_alt_text.py` converts the benchmark's samples once per alt-text route and times each
+figure. Run one route per command, for example
+`.venv/bin/python scripts/bench_alt_text.py run ollama:qwen3-vl:8b` or `... run local`. Then
+`... report` writes the per-figure CSV and a blind grading sheet. The method is in
+[docs/research/2026-11-alt-text-models.md](research/2026-11-alt-text-models.md#method).
