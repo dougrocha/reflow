@@ -404,3 +404,19 @@ def test_cached_and_uncached_conversions_publish_the_same_version(tmp_path, monk
     assert len(extracted) == 2   # the warm conversion read every stage from the cache
     assert published["off"] == published["cold"] == published["warm"]
 
+
+def test_the_command_line_converts_through_the_stage_cache_only_when_asked(tmp_path):
+    from conftest import make_pdf
+    from typer.testing import CliRunner
+
+    from reflow.cli import app
+    pdf = make_pdf(tmp_path / "a.pdf", ["text"])
+    for command in ("convert", "convert-many"):
+        root, out = tmp_path / f"cache-{command}", tmp_path / f"out-{command}"
+        target = ["-o", str(out)] if command == "convert" else [str(out)]
+        common = [command, str(pdf), *target, "--jobs", "1", "--no-page-images", "--ocr", "none"]
+        assert CliRunner().invoke(app, common).exit_code == 0
+        assert not root.exists()
+        result = CliRunner().invoke(app, [*common, "--stage-cache", str(root)])
+        assert result.exit_code == 0, result.output
+        assert {p.name for p in root.iterdir()} >= {"ingest", "extract"}

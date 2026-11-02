@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { chmod, copyFile, cp, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, copyFile, cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GET } from "@/app/api/builds/route";
@@ -26,9 +26,11 @@ beforeEach(async () => {
   for (const slug of ["fw9", "resnet"]) await writeFile(join(root, "samples", `${slug}.pdf`), "fixture");
   await mkdir(join(root, ".venv/bin"), { recursive: true });
   // The venv python prints PUBLIC_NAMES. FIXTURE_PY_SLEEP makes it slow, FIXTURE_PY_PIDS records its PID.
-  // As `-m reflow.provenance snapshot|record SPEC` it answers for every document of the spec at once.
+  // As `-m reflow.provenance snapshot|record SPEC` it answers for every document of the spec at once,
+  // and FIXTURE_SPECS keeps a line per call: the command, then the spec.
   await writeFile(join(root, ".venv/bin/python"), `#!/bin/sh
 if [ "$2" = reflow.provenance ]; then
+  if [ -n "$FIXTURE_SPECS" ]; then printf '%s\\t%s\\n' "$3" "$(cat "$4")" >> "$FIXTURE_SPECS"; fi
   exec /usr/bin/python3 -c 'import json, sys; docs = json.load(open(sys.argv[2]))["docs"]; print(json.dumps({d["slug"]: {"written": True, "changed": []} if sys.argv[1] == "record" else {} for d in docs}))' "$3" "$4"
 fi
 if [ -n "$FIXTURE_PY_PIDS" ]; then echo $$ >> "$FIXTURE_PY_PIDS"; fi
@@ -57,6 +59,9 @@ if os.environ.get("FIXTURE_IGNORE_INT") == "1":
 with open(os.environ["FIXTURE_WORKERS"], "a") as f:
     f.write(str(os.getpid()) + "\\n")
 outs = {os.path.basename(sys.argv[i + 1]): sys.argv[i + 1] for i in range(2, sys.argv.index("--max-docs"), 2)}
+if os.environ.get("FIXTURE_ARGS"):
+    with open(os.environ["FIXTURE_ARGS"], "w") as f:
+        json.dump(sys.argv[1:], f)
 def publish(out):
     os.makedirs(out, exist_ok=True)
     path = os.path.join(out, "manifest.json")
@@ -206,6 +211,32 @@ test("the real script publishes successful conversions and records done without 
   for (const job of recent) {
     expect(job).toMatchObject({ state: "done", error: null, childPid: null, childStart: null });
     expect(await Bun.file(join(web, "public/docs", job.slug, "manifest.json")).json()).toEqual({ pageCount: 1, v: "fixture-1" });
+  }
+}, 10_000);
+
+test("--stage-cache converts through the main checkout's stage cache and records that it did", async () => {
+  const cache = join(root, "shared-cache");
+  for (const flags of [["--stage-cache"], []]) {
+    await rm(join(root, "specs"), { force: true });
+    const proc = Bun.spawn([process.execPath, join(web, "scripts/build-docs.ts"), ...flags, "fw9"], {
+      cwd: web, stdout: "pipe", stderr: "pipe",
+      env: { ...process.env, REFLOW_DATA_ROOT: join(root, "data"), FIXTURE_WORKERS: join(root, "workers"), FIXTURE_SUCCESS: "1",
+             REFLOW_BUILD_JOB: "", REFLOW_PAGE_CHECKS_CACHE: cache, FIXTURE_ARGS: join(root, "args"), FIXTURE_SPECS: join(root, "specs") },
+    });
+    await remember(proc.pid);
+    const [code, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()]);
+    expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
+    const args: string[] = await Bun.file(join(root, "args")).json();
+    const at = args.indexOf("--stage-cache");
+    const record = (await readFile(join(root, "specs"), "utf8")).split("\n").find((l) => l.startsWith("record\t"));
+    const spec = JSON.parse(record!.slice("record\t".length));
+    if (flags.length) {
+      expect(args[at + 1]).toBe(join(cache, "reflow-page-checks-stages"));
+      expect(spec.stageCache).toBe(true);
+    } else {
+      expect(at).toBe(-1);
+      expect(spec.stageCache).toBeUndefined();
+    }
   }
 }, 10_000);
 

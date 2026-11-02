@@ -6,6 +6,7 @@
 //   bun scripts/build-docs.ts [--parallel N] [--out DIR] [--data DIR] [--pdfs DIR] [slug ...]
 //   bun scripts/build-docs.ts --check [--summary] [slug ...]   (bun run docs:check)
 //   bun scripts/build-docs.ts --stale [slug ...]
+//   bun scripts/build-docs.ts --stage-cache [--stale] [slug ...]
 //
 // All documents go through ONE `reflow convert-many` process: up to N (default 2) are converted
 // at once on a single shared worker pool, so the machine is used without oversubscribing it.
@@ -20,6 +21,9 @@
 //                  unverifiable against this checkout, and why. Exits 1 unless all are current.
 //                  It takes no claim and writes nothing. --summary prints counts, not every reason.
 //   --stale        build only the documents that are not current (all of them, or the slugs)
+//   --stage-cache  reuse the reading of each PDF (working copy, OCR, extraction, page reads) from
+//                  the page-check harness's stage cache in the main checkout, and add to it
+//                  (reflow.stagecache, docs/provenance.md). Off by default.
 //
 // Provenance (docs/provenance.md): before a conversion starts, the inputs a rebuild reads (this
 // checkout's converter source, the PDF, the options, the dependency versions) are read; once the
@@ -46,7 +50,7 @@ import { writeAtomic, type JobRecord } from "../src/lib/builds/record";
 import { BuildStore } from "../src/lib/builds/store";
 import {
   buildOptions, checkFreshness, convertArgs, formatVerdicts, provenanceSpec, pythonCmd, reflowCmd, reflowEnv, repo,
-  samplePdf, specFile, summarizeVerdicts, web, type Roots,
+  samplePdf, specFile, stageRoot, summarizeVerdicts, web, type Roots,
 } from "./freshness";
 
 let parallel = 4; // measured: 4 builds about 6% faster than 2, for about 0.5 GB more memory
@@ -57,6 +61,7 @@ const slugs: string[] = [];
 let checkOnly = false;
 let staleOnly = false;
 let summary = false;
+let stageCache = false;
 const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
@@ -64,6 +69,7 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === "--check") checkOnly = true;
   else if (a === "--stale") staleOnly = true;
   else if (a === "--summary") summary = true;
+  else if (a === "--stage-cache") stageCache = true;
   else if (a === "--out") outRoot = argv[++i];
   else if (a === "--data") dataRoot = argv[++i];
   else if (a === "--pdfs") pdfsRoot = argv[++i];
@@ -326,6 +332,7 @@ async function convert() {
   const args = [...reflowCmd, "convert-many"];
   for (const j of jobs) args.push(j.src, j.out);
   args.push("--max-docs", String(parallel), ...convertArgs(options));
+  if (stageCache) args.push("--stage-cache", stageRoot());
   args.push("--progress-json"); // the web app's progress; the lines are not printed
   console.log(`\n== ${jobs.map((j) => j.doc.slug).join(", ")} (${parallel} at a time)`);
   const proc = await worker(args, jobs.map((j) => j.doc.slug));
@@ -420,7 +427,7 @@ async function convert() {
   // Without one, a document reads as unverifiable, never as current.
   const converted = jobs.filter((j) => endings.get(j.doc.slug)?.state === "done").map((j) => j.doc.slug);
   if (stopping || !before || converted.length === 0) return;
-  const written = await provenance("record", converted, { before });
+  const written = await provenance("record", converted, { before, ...(stageCache ? { stageCache: true } : {}) });
   for (const slug of converted) {
     const r = (written as Record<string, { changed?: string[]; error?: string }> | null)?.[slug];
     if (!r || r.error) console.error(`!! ${slug}: no provenance recorded${r?.error ? `: ${r.error}` : ""}`);

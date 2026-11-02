@@ -75,6 +75,7 @@ The output directory holds the site and the data of the conversion:
 | `--ocr` | `auto` | `auto` runs OCRmyPDF when it is installed, and flags the pages when it is not. It reads image-only pages, pages of unreadable text, and the textless parts of a page image in an untagged document. It redoes the text layer and keeps the page's images and visible text, except on pages of outlined or unreadable visible text, which it rasterizes. A page with a readable invisible layer keeps it. `none` never runs OCRmyPDF. `ocrmypdf` requires it |
 | `--allow-restricted` | off | Convert a PDF whose owner forbids text extraction, and flag it. Without this option, reflow refuses such a PDF |
 | `--scan-fields` | off | Find the form fields of a scanned form that has none. Rules read the page image and keep the places that they are sure of. No model runs |
+| `--stage-cache DIR` | off | Keep the reading of each PDF (working copy, OCR, extraction) in DIR, and reuse it when the same PDF is converted again with the same reading code and package versions. The output is the same either way. See [docs/provenance.md](docs/provenance.md) |
 | `-j, --jobs N` | CPU count minus 2, at least 1 | Worker processes. `1` runs everything in one process. The output is the same either way |
 
 [Use the opt-in AI assist](#use-the-opt-in-ai-assist) describes the assist options:
@@ -153,7 +154,7 @@ stop the others, and the command exits 1 if any document failed.
 
 `--max-docs` sets how many documents convert at the same time. The default is 2.
 `convert-many` takes the same `-j`, `--no-page-images`, `--page-widths`, `--srcset-max-pages`,
-`--engine`, `--device`, `--alt-text`, `--assist`, and `--ocr` options as `convert`. With
+`--engine`, `--device`, `--alt-text`, `--assist`, `--ocr`, and `--stage-cache` options as `convert`. With
 `--progress-json`, it also prints its progress as JSON lines, for another program to read.
 
 ## Web app
