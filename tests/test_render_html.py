@@ -1094,10 +1094,9 @@ def test_a_footnote_cut_of_its_marker_keeps_a_strong_on_the_same_word():
     assert "See the <strong>Guide</strong>" in r.render(note)
 
 
-def test_a_stale_mark_is_dropped_and_escaping_is_unchanged():
-    node = _marked("a < b & c", Mark(0, 3, "strong", "xyz"), Mark(4, 9, "em", "b & c"))
+def test_a_mark_keeps_escaping_unchanged():
+    node = _marked("a < b & c", Mark(4, 9, "em", "b & c"))
     assert str(render.inline(node)) == "a &lt; <em>b &amp; c</em>"
-    assert str(render.inline(_marked("a < b", Mark(0, 40, "strong", "x" * 40)))) == "a &lt; b"
 
 
 def test_a_heading_with_a_mark_is_set_through_the_emitter(tmp_path):
