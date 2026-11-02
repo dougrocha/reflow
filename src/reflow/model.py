@@ -142,13 +142,15 @@ class Span:
 # The inline marks (design: the one layer for emphasis, raised text, OCR doubt and OCR
 # insertions and deletions). Span stays for links and note references; every other word-level
 # annotation is a Mark, so a bold word inside a link, or a doubtful word inside an insertion,
-# nests. "sup" is a run the PDF sets small and raised (extract.Line.sup) that no note claimed.
-MARK_KINDS = ("strong", "em", "ins", "del", "del-unread", "doubt", "sup")
+# nests. "fix" is a word a reviewer corrected (docs/review-decisions.md): its `alt` is what OCR
+# read. "sup" is a run the PDF sets small and raised (extract.Line.sup) that no note claimed.
+MARK_KINDS = ("strong", "em", "ins", "del", "del-unread", "doubt", "fix", "sup")
 # Marks that carry a reading of the page and are never dropped silently: losing one adds an
 # "ocr-mark-lost" fact. A lost strong or em is only cosmetic.
-SEMANTIC_MARKS = frozenset({"ins", "del", "del-unread", "doubt"})
+SEMANTIC_MARKS = frozenset({"ins", "del", "del-unread", "doubt", "fix"})
 # Nesting order for marks that start at the same place: the outermost kind first.
-MARK_RANK = {"ins": 0, "del": 0, "del-unread": 0, "strong": 1, "em": 2, "doubt": 3, "sup": 4}
+MARK_RANK = {"ins": 0, "del": 0, "del-unread": 0, "strong": 1, "em": 2, "fix": 3, "doubt": 4,
+             "sup": 5}
 
 
 def mark_order(mark: Mark) -> tuple[int, int, int]:
@@ -163,8 +165,9 @@ class Mark:
     `text` is `node.text[start:end]` when the mark was made or last rebased; Node.check_inline
     rejects a mark whose text is no longer what the node has at its range.
     A "del-unread" mark is a point (start == end, no text): a struck word the OCR could not
-    read, shown at its offset. `alt` is a reading the document's own evidence suggests, for
-    "doubt" only.
+    read, shown at its offset. `alt` is a reading the document's own evidence suggests, for a
+    "doubt"; for a "fix" it is what OCR read before a reviewer corrected the word, and it is
+    required.
     """
     start: int
     end: int
@@ -183,8 +186,10 @@ class Mark:
             raise ValueError(f"mark needs 0 <= start < end: {self.start}:{self.end}")
         if len(self.text) != self.end - self.start:
             raise ValueError(f"mark text {self.text!r} does not fill {self.start}:{self.end}")
-        if self.alt and self.kind != "doubt":
-            raise ValueError(f"only a doubt mark carries alt: {self.kind!r}")
+        if self.alt and self.kind not in ("doubt", "fix"):
+            raise ValueError(f"only a doubt or fix mark carries alt: {self.kind!r}")
+        if self.kind == "fix" and not self.alt:
+            raise ValueError("a fix mark carries the reading it replaced, in alt")
 
     def to_dict(self) -> list[Any]:
         d: list[Any] = [self.start, self.end, self.kind, self.text]
@@ -407,6 +412,12 @@ class Node:
                 self._lose(mark)
                 continue
             text = new[start:end]
+            if mark.kind == "fix":
+                if text != mark.text:   # a correction is kept only while its word is untouched
+                    self._lose(mark)
+                    continue
+                marks.append(replace(mark, start=start, end=end))
+                continue
             alt = "" if text == mark.alt else mark.alt
             marks.append(replace(mark, start=start, end=end, text=text, alt=alt))
         self.text = new
