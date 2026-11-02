@@ -217,8 +217,10 @@ def test_an_ocr_suggestion_item_shows_the_reading_the_suggestion_the_rule_and_th
     [item] = queue(doc)
     assert item["severity"] == "warning" and item["label"] == "OCR reading may be wrong"
     assert item["text"] == text
-    assert item["suggestions"] == [{"was": "8011O", "now": "80110", "rule": "zip-digit",
-                                    "bbox": [72.0, 100.0, 300.0, 112.0]}]
+    [suggestion] = item["suggestions"]
+    assert {k: suggestion[k] for k in ("was", "now", "rule", "bbox")} == {
+        "was": "8011O", "now": "80110", "rule": "zip-digit", "bbox": [72.0, 100.0, 300.0, 112.0]}
+    assert set(suggestion) == {"was", "now", "rule", "bbox", "anchor", "before", "after", "id"}
 
 
 def test_an_ocr_suggestion_on_image_text_is_its_own_item_with_its_own_label():
@@ -344,3 +346,118 @@ def test_each_signature_is_a_warning_of_its_own():
         (a.id, "Signature not transcribed", "warning"), (b.id, "Signature not transcribed", "warning")]
     assert not any("group" in i for i in items)
 
+
+
+# Anchors, finding ids and suggestion ids (#103): what a reviewer's decision copies.
+
+
+def test_a_node_item_lists_one_finding_per_severe_fact_with_a_stable_id():
+    from reflow.analyze.anchors import finding_id, node_scope
+    node = Node(Role.P, page=1, bbox=(10.0, 20.0, 110.0, 40.0), text="Some text",
+                facts=[Fact("ocr-image-text", Source.OCR, "from an image", {"box": A}),
+                       Fact("unicode-errors", Source.OCR, "lost", {"box": B})])
+    [item] = published(build(node))
+    scope = node_scope(node)
+    assert item["findings"] == [
+        {"code": "ocr-image-text", "severity": "warning",
+         "id": finding_id(scope, "ocr-image-text", "from an image", {"box": A})},
+        {"code": "unicode-errors", "severity": "warning",
+         "id": finding_id(scope, "unicode-errors", "lost", {"box": B})}]
+    [again] = published(build(Node(Role.P, page=1, bbox=(10.0, 20.0, 110.0, 40.0),
+                                   text="Some text", facts=node.facts)))
+    assert again["findings"] == item["findings"]   # the id follows the evidence, not the node id
+
+
+def test_a_finding_id_changes_when_the_text_or_the_evidence_does():
+    def ids(text, detail):
+        node = Node(Role.P, page=1, bbox=(10.0, 20.0, 110.0, 40.0), text=text,
+                    facts=[Fact("unicode-errors", Source.OCR, detail, {"box": A})])
+        return [f["id"] for f in published(build(node))[0]["findings"]]
+    assert ids("one", "x") != ids("two", "x") and ids("one", "x") != ids("one", "y")
+
+
+def test_a_low_confidence_item_has_a_low_confidence_finding():
+    para = Node(Role.P, page=1, bbox=(10.0, 20.0, 110.0, 40.0), text="weak", confidence=0.2)
+    [item] = queue(build(para))
+    [finding] = item["findings"]
+    assert finding["code"] == "low-confidence" and finding["severity"] == "warning"
+    assert len(finding["id"]) == 16
+
+
+def test_page_and_document_items_and_the_language_item_have_findings():
+    doc = build(Node(Role.P, page=1, text=ENGLISH), lang="es", p2=[Fact("ocr-missing", Source.OCR)])
+    doc.root.fact("title-suspect", Source.HEURISTIC)
+    by_role = {}
+    for item in queue(doc):
+        by_role.setdefault(item["role"], []).append(item)
+    assert [f["code"] for i in by_role["doc"] for f in i["findings"]] == [
+        "title-suspect", "language-mismatch"]
+    assert [f["code"] for f in by_role["page"][0]["findings"]] == ["ocr-missing"]
+    assert all(len(f["id"]) == 16 for i in queue(doc) for f in i["findings"])
+
+
+def test_a_group_item_lists_every_members_findings():
+    nodes = [Node(Role.P, page=1, bbox=(10.0, 20.0 + 30 * n, 110.0, 40.0 + 30 * n),
+                  text=f"line {n}", confidence=0.3) for n in range(3)]
+    [item] = queue(build(*nodes))
+    assert len(item["group"]["nodeIds"]) == 3
+    assert [f["code"] for f in item["findings"]] == ["low-confidence"] * 3
+    assert len({f["id"] for f in item["findings"]}) == 3
+
+
+def test_node_and_figure_items_carry_an_anchor_and_page_items_do_not():
+    from reflow.analyze.anchors import anchor_of
+    para = Node(Role.P, page=1, bbox=(10.04, 20.0, 110.0, 40.0), text="weak", confidence=0.2)
+    fig = Node(Role.FIGURE, page=1, bbox=(10.0, 60.0, 110.0, 160.0),
+               attrs={"needs": "alt", "crop_sha": "fedcba9876543210"})
+    items = queue(build(para, fig, p2=[Fact("ocr-missing", Source.OCR)]))
+    by_id = {i["id"]: i for i in items}
+    assert by_id[para.id]["anchor"] == anchor_of(para).to_dict()
+    assert by_id[para.id]["anchor"]["bbox"] == [10.0, 20.0, 110.0, 40.0]
+    assert by_id[fig.id]["anchor"]["crop_sha"] == "fedcba9876543210"
+    assert by_id[fig.id]["anchor"]["text_sha"] == "" and by_id[fig.id]["anchor"]["hint"] == fig.id
+    assert "anchor" not in by_id["page:2"]
+
+
+def test_a_node_without_a_box_has_no_anchor():
+    [item] = queue(build(Node(Role.P, page=1, text="weak", confidence=0.2)))
+    assert "anchor" not in item
+
+
+def test_a_suggestion_carries_its_anchor_its_context_and_an_id():
+    import hashlib
+    from reflow.analyze.anchors import anchor_of
+    from reflow.analyze.ocr_words import flag
+    text = "Our main office is at 100 Main Street, Englewood, CO 8011O"
+    node = Node(Role.P, page=1, bbox=(72.0, 100.0, 300.0, 112.0), text=text, source=Source.OCR)
+    doc = build(node)
+    flag(doc, None)
+    [item] = queue(doc)
+    [s] = item["suggestions"]
+    start = text.index("8011O")
+    assert s["before"] == text[start - 20:start] and s["after"] == ""
+    assert len(s["before"]) == 20
+    assert s["anchor"] == anchor_of(node).to_dict() == item["anchor"]
+    key = "|".join([s["was"], s["now"], s["rule"], s["before"], s["after"]])
+    assert s["id"] == hashlib.sha256(key.encode()).hexdigest()[:16]
+    assert s["was"] == "8011O" and s["now"] == "80110"
+
+
+def test_suggestion_context_stops_at_the_ends_of_the_text():
+    from reflow.analyze.ocr_words import flag
+    node = Node(Role.P, page=1, bbox=(72.0, 100.0, 300.0, 112.0), text="Englewood, CO 8011O",
+                source=Source.OCR)
+    doc = build(node)
+    flag(doc, None)
+    [s] = queue(doc)[0]["suggestions"]
+    assert (s["before"], s["after"]) == ("Englewood, CO ", "")
+
+
+def test_the_findings_of_a_suggestion_item_include_its_suggestion_fact():
+    from reflow.analyze.ocr_words import flag
+    node = Node(Role.P, page=1, bbox=(72.0, 100.0, 300.0, 112.0), text="Englewood, CO 8011O",
+                source=Source.OCR)
+    doc = build(node)
+    flag(doc, None)
+    [item] = queue(doc)
+    assert "ocr-suggestion" in [f["code"] for f in item["findings"]]

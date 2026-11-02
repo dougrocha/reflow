@@ -97,6 +97,23 @@ def test_alt_text_model_reaches_the_ollama_request(monkeypatch, tmp_path, comman
     assert not any(i.get("needs") == "alt" for i in review)
 
 
+def test_a_figure_records_the_hash_of_its_crop_when_the_crop_is_made(monkeypatch, tmp_path):
+    from reflow.analyze.anchors import crop_sha
+    from reflow.names import FIGURES_DIR
+    monkeypatch.setattr("urllib.request.urlopen",
+                        FakeHttp({"message": {"content": json.dumps(ANSWER)}}))
+    out = tmp_path / "out"
+    convert_module.convert(photo_pdf(tmp_path / "p.pdf"), out, alt_text="ollama",
+                           page_images=False)
+    doc = Document.from_json((out / "document.json").read_text())
+    [figure] = [n for n in doc.root.walk() if n.role == Role.FIGURE]
+    crops = sorted((out / FIGURES_DIR).iterdir())
+    assert [crop_sha(c.read_bytes()) for c in crops] == [figure.attrs["crop_sha"]]
+    review = json.loads((out / "review.json").read_text())
+    anchors = [i["anchor"] for i in review if i["id"] == figure.id]
+    assert anchors and anchors[0]["crop_sha"] == figure.attrs["crop_sha"]
+
+
 def test_the_providers_and_their_options():
     assert isinstance(enrich.make_provider("anthropic").client, AnthropicVision)
     assert enrich.make_provider("anthropic").client.model == "claude-haiku-5-5"
