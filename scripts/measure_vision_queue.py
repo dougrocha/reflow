@@ -21,7 +21,8 @@ import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests" / "pages"))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests" / "pages")]   # this checkout's code
 from test_calibration import LOST_TEXT, MAX_ITEM_SHARE, _count_nodes  # noqa: E402
 
 from reflow.analyze.confidence import CODES  # noqa: E402
@@ -48,7 +49,7 @@ def shares(doc: dict, items: list[dict]) -> dict:
     nodes = _count_nodes(doc["root"], ocr_pages)
     return {"capped": len(capped), "bd_nodes": nodes,
             "measured": len(ocr_pages | blank) < len(doc["pages"]),   # the test skips the rest
-            "items": len(items), "nodes": _all_nodes(doc["root"]) - 1,   # the root is no node
+            "items": len(items), "nodes": _all_nodes(doc["root"]),   # with the root, as _count_nodes counts it
             "capped_vision": sum(1 for i in capped if _is_vision(i))}
 
 
