@@ -14,6 +14,7 @@ from collections import Counter
 import pytest
 
 from corpus import DOCUMENTS, Corpus, load_specs
+from reflow.analyze.constants import HEADING_ROLES
 from reflow.model import Document, Role, Source
 
 pytestmark = pytest.mark.pages
@@ -21,6 +22,9 @@ pytestmark = pytest.mark.pages
 SLUGS = sorted(slug for slug in DOCUMENTS
                if slug.startswith("docaccess-") or slug in ("fw9", "resnet", "p17", "arxiv"))
 MARKED_ROLES = {Role.P, Role.LI, Role.NOTE, Role.CAPTION}
+# A heading's style is its level, so it carries no emphasis, but an added section's title is an
+# insertion like the rest of the section (#223). Struck text is never a heading (#86).
+HEADING_MARKS = {"ins"}
 # The documents test_the_marks_of_the_sample_documents_are_counted reads.
 COUNTED = ("docaccess-assessment-appeal", "docaccess-rfp", "p17")
 
@@ -64,7 +68,9 @@ def test_no_mark_is_lost_stale_or_on_a_heading(corpus: Corpus, slug: str) -> Non
         for mark in node.marks:
             assert (node.text or "")[mark.start:mark.end] == mark.text, (
                 f"{slug}: {mark} is stale on {node.text!r}")
-            assert node.role in MARKED_ROLES, f"{slug}: {mark.kind} mark on a {node.role} node"
+            assert node.role in MARKED_ROLES or (
+                node.role in HEADING_ROLES and mark.kind in HEADING_MARKS), (
+                f"{slug}: {mark.kind} mark on a {node.role} node")
             # A doubt (#99) and a tracked change (#86) are readings of OCR text only.
             assert mark.kind in ("strong", "em", "sup") or (
                 mark.kind in ("doubt", "ins", "del", "del-unread") and node.source == Source.OCR), (

@@ -134,6 +134,44 @@ def page_body(blocks: Sequence[Block], body: float) -> float:
 
 
 SECTION_LABEL = re.compile(r"^section\s+\d{1,2}\.?$", re.I)
+# A section number and what follows it on its line: "SECTION 3. Section 12 of the ... Code is
+# amended to read:", "Sec. 25A.021. ACTIONS COMMENCED BEFORE SEPTEMBER 1, 2024."
+SECTION_NUMBER_LINE = re.compile(r"^(?:section|sec\.)\s+\d+[a-z]?(?:\.\d+[a-z]?)*\.\s+(?P<rest>\S.*)$", re.I)
+SECTION_TITLE_ROWS = 2  # a section's title wraps onto one more printed row at most
+SECTION_TITLE_WHY = "a section number with its title in capitals (#223)"
+
+
+def _rows(block: Block) -> int:
+    """The printed rows of the block: OCR reads a justified row as several lines side by side."""
+    tops: list[float] = []
+    for line in block.lines:
+        if not any(abs(line.top - t) < 0.5 * line.size for t in tops):
+            tops.append(line.top)
+    return len(tops)
+
+
+def section_title(text: str) -> str | None:
+    """The title on a section number's line, when the line holds only the section's title in
+    capitals ("Sec. 25A.021. ACTIONS COMMENCED BEFORE SEPTEMBER 1, 2024."); None when the number
+    opens a sentence ("SECTION 46. Chapter 25A, Government Code, is amended ...", #223)."""
+    match = SECTION_NUMBER_LINE.match(text.strip())
+    if match is None:
+        return None
+    title = match["rest"]
+    return title if title.isupper() and sum(c.isalpha() for c in title) >= 3 else None
+
+
+def _is_section_title(block: Block, body: float) -> bool:
+    """A section number with its title, and nothing else: one printed row, or two when the title
+    wraps, at about body size (OCR may read the size short, so NUMBERED_CAPS_SCALE is the floor),
+    and the title ends in its full stop (a title cut at the end of its row goes on below, see
+    join_wrapped_headings). The text says it is a heading, so the layout rules that read OCR's
+    pieces of a justified row (a row of several lines, a twin beside it, a long line to the
+    column's edge) do not refuse it."""
+    text = block.text.strip()
+    return (section_title(text) is not None and text.endswith(".")
+            and len(text) <= BOLD_HEADING_MAX_CHARS and block.size >= body * NUMBERED_CAPS_SCALE
+            and _rows(block) <= SECTION_TITLE_ROWS)
 
 
 def _has_row_twin(block: Block, blocks: list[Block]) -> bool:
@@ -558,6 +596,15 @@ def from_ink(block: Block, body: float, why: str) -> InkCue | None:
     return cue if cue is not None and cue.why == why else None
 
 
+def ranks(block: Block, body: float, why: str) -> bool:
+    """Whether a heading's style takes part in ranking the levels (heading_levels), given the
+    heading rule's reason. A heading its type makes does. One the page image (from_ink) or its
+    text alone (a section number with its title) makes does not: its type says nothing of its
+    rank, and OCR may read its size short, so it takes the level of the ranked style closest in
+    size (style_level)."""
+    return why != SECTION_TITLE_WHY and from_ink(block, body, why) is None
+
+
 def demote(node: Node, reason: str) -> None:
     """Make a heading a paragraph because its text may not be navigation; the reason goes in its
     `why`, as the heading rule writes a refused candidate's."""
@@ -577,6 +624,8 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
         return None, reason
     if block.label is not None:
         return None, "a worksheet line number: a list item, not a heading"
+    if _is_section_title(block, body):
+        return (block.size, block.bold), SECTION_TITLE_WHY
     if (len(block.lines) > 3 and not _is_form_step_label(block, blocks)
             and not _is_stacked_title(block, body)):
         return None, "more than 3 lines"
@@ -741,6 +790,22 @@ def _is_title_line(top: Block, nxt: Block) -> bool:
     return abs((top.bbox[0] + top.bbox[2]) - (nxt.bbox[0] + nxt.bbox[2])) / 2 <= CENTRE_TOL
 
 
+def _title_wraps(top: Block, nxt: Block) -> bool:
+    """Whether `nxt` is the rest of a section title that `top` cuts at the end of its row ("Sec.
+    25A.0041. RULES RELATED TO JURISDICTIONAL" / "DETERMINATION."): `top` is one row holding a
+    section number and capitals with no full stop, and `nxt` is the next row, at the column's
+    left, in the same style, in capitals that end in the title's full stop. The body text that
+    runs on after the title on that row is a block of its own (a printed legal label opens it)."""
+    head = top.text.strip()
+    if section_title(head) is None or head.endswith(".") or _rows(top) != 1 or _rows(nxt) != 1:
+        return False
+    tail = nxt.text.strip()
+    if not (tail.isupper() and tail.endswith(".")) or nxt.size != top.size or nxt.bold != top.bold:
+        return False
+    gap = nxt.first.top - top.first.bottom
+    return 0 <= gap <= 2 * top.size and nxt.bbox[0] <= top.bbox[0]
+
+
 CHAPTER_NUMERAL = re.compile(r"^\d{1,2}\.$")  # a chapter number set alone on its line: "10."
 
 
@@ -784,6 +849,9 @@ def join_wrapped_headings(blocks: list[Block], body: float,
                 blocks.remove(title)
                 blocks[i] = Block(top.lines + title.lines, why=top.why)
                 continue
+        if _title_wraps(top, nxt):
+            blocks[i:i + 2] = [Block(top.lines + nxt.lines, why=top.why)]
+            continue
         if _numeral_joins(top, nxt, body, blocks, ruled):
             blocks[i:i + 2] = [Block(top.lines + nxt.lines, why=top.why)]
             continue  # the joined block may take another line
@@ -869,9 +937,9 @@ def heading_levels(styles: Counter) -> dict[tuple[float, bool], int]:
 
 
 def style_level(levels: dict[tuple[float, bool], int], style: tuple[float, bool]) -> int:
-    """The level of a heading style. A style left out of the ranking (an ink heading's, see
-    ink_cue: it must not move the levels of the headings found from the text) takes the level of
-    the ranked style closest in size, as a rare style does."""
+    """The level of a heading style. A style left out of the ranking (see ranks: an ink
+    heading's or a section title's must not move the levels of the headings their type makes)
+    takes the level of the ranked style closest in size, as a rare style does."""
     if style in levels:
         return levels[style]
     nearest = min(levels, key=lambda f: (abs(f[0] - style[0]), f[0] < style[0]), default=None)
