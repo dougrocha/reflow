@@ -1,8 +1,9 @@
 {
   "doc": "pima-directory",
   "page": 72,
-  "description": "Pima County provider directory page 72 (Non-Physicians, Adult Nurse Practitioner, Tucson, continued): one h5 per provider, its addresses as paragraphs under it, in three columns.",
+  "description": "Pima County provider directory page 72 (Non-Physicians, Adult Nurse Practitioner, Tucson, continued): one h5 per provider, its addresses as paragraphs under it, in three columns. The PDF declares /Lang en-US, and its URLs (azblue.com) are no Portuguese \"com\" (#129).",
   "assertions": [
+    {"doc_lang": "en-US"},
     {"min_recall": 94.5},
     {"no_text": ["�"]},
     {"tables": 0},

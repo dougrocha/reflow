@@ -1,8 +1,9 @@
 {
   "doc": "maricopa-directory",
   "page": 243,
-  "description": "Maricopa and Pinal provider directory page 243 (Family Nurse Practitioner, Avondale, continued): one h5 per provider with addresses under it.",
+  "description": "Maricopa and Pinal provider directory page 243 (Family Nurse Practitioner, Avondale, continued): one h5 per provider with addresses under it. The PDF declares /Lang en-US, and its URLs (azblue.com) are no Portuguese \"com\" (#129).",
   "assertions": [
+    {"doc_lang": "en-US"},
     {"min_recall": 95.0},
     {"no_text": ["�"]},
     {"tables": 0},
