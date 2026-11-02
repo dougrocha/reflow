@@ -81,17 +81,33 @@ def start(repo, name, cmd):
     return proc
 
 
-def test_sigterm_stops_the_job_and_status_says_killed(repo):
-    proc = start(repo, "slow", ["bash", "-c", "echo started; sleep 60"])
-    proc.send_signal(signal.SIGTERM)
-    assert proc.wait(timeout=30) == 128 + signal.SIGTERM
+# A worker in the background: bash exits on the signal, and the sleep must not outlive the run.
+WORKER = ["bash", "-c", "sleep 60 & echo $! > worker.pid; wait"]
+
+
+def gone(repo) -> bool:
+    pid = int((repo / "worker.pid").read_text())
+    for _ in range(50):
+        if not Path(f"/proc/{pid}").exists() or "Z" in Path(f"/proc/{pid}/stat").read_text().split()[2]:
+            return True
+        time.sleep(0.1)
+    os.kill(pid, signal.SIGKILL)
+    return False
+
+
+@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT])
+def test_a_signal_stops_the_whole_job_and_status_says_killed(repo, sig):
+    proc = start(repo, "slow", WORKER)
+    proc.send_signal(sig)
+    assert proc.wait(timeout=30) == 128 + sig
+    assert gone(repo)
     _, status, summary = latest(repo, "slow")
-    assert status["state"] == "killed" and status["note"] == "long-run got SIGTERM"
-    assert summary.startswith("killed (long-run got SIGTERM)")
+    assert status["state"] == "killed" and status["note"] == f"long-run got {sig.name}"
+    assert summary.startswith(f"killed (long-run got {sig.name})")
 
 
 def test_sigkilled_runner_is_marked_killed_by_the_next_call(repo):
-    proc = start(repo, "doomed", ["bash", "-c", "sleep 60"])
+    proc = start(repo, "doomed", WORKER)
     os.kill(proc.pid, signal.SIGKILL)
     proc.wait(timeout=10)
     status = repo / ".worktree/runs/doomed-latest/status"
@@ -101,3 +117,4 @@ def test_sigkilled_runner_is_marked_killed_by_the_next_call(repo):
     _, status, summary = latest(repo, "doomed")
     assert status["state"] == "killed" and "runner died" in status["note"]
     assert summary.startswith("killed")
+    assert gone(repo)
