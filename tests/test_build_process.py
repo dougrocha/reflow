@@ -107,6 +107,25 @@ def _state(pid):
         return None
 
 
+# The real helper, held in its frozen window: the stop has frozen the root and ignores the
+# interruptions, and its scan of the descendants waits for a line on stdin. Without the hold that
+# window lasts a few milliseconds, which a test under load can miss.
+HELD_STOP = """import importlib.util, sys
+spec = importlib.util.spec_from_file_location("build_process", sys.argv[1])
+helper = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(helper)
+scan = helper.scan_tree
+def held(root):
+    helper.scan_tree = scan
+    print("frozen", flush=True)
+    sys.stdin.readline()
+    return scan(root)
+helper.scan_tree = held
+sys.argv = sys.argv[1:]
+helper.main()
+"""
+
+
 def test_an_interrupted_stop_never_leaves_the_tree_frozen():
     """Ctrl-C (and TERM, HUP) reaching the stop helper while it has the tree frozen: the real
     helper and a real process tree in a session of its own; only those processes are signalled."""
@@ -127,14 +146,18 @@ def test_an_interrupted_stop_never_leaves_the_tree_frozen():
                     break
                 time.sleep(0.01)
             ref = {"pid": tree.pid, "start": helper.identity(tree.pid)["start"]}
-            stopper = subprocess.Popen([sys.executable, HELPER, "stop", json.dumps(ref), "5"])
+            stopper = subprocess.Popen([sys.executable, "-c", HELD_STOP, HELPER, "stop",
+                                        json.dumps(ref), "5"],
+                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            assert stopper.stdout.readline() == "frozen\n"
             deadline = time.monotonic() + 10
-            while _state(tree.pid) != "T" and stopper.poll() is None and time.monotonic() < deadline:
-                time.sleep(0.0005)
+            while _state(tree.pid) != "T" and time.monotonic() < deadline:
+                time.sleep(0.001)
             assert _state(tree.pid) == "T", "the helper never froze the tree, so nothing was tested"
             stopper.send_signal(interruption)
             stopper.send_signal(interruption)
-            assert stopper.wait(timeout=30) == 0
+            stopper.communicate("\n", timeout=30)
+            assert stopper.returncode == 0
             time.sleep(0.2)
             left = [p for p in [tree.pid, *kids] if _state(p) not in (None, "Z")]
             assert left == [], {p: _state(p) for p in left}
