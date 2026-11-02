@@ -12,11 +12,12 @@ from typer.testing import CliRunner
 
 from reflow.analyze import page_vision as pv
 from reflow.analyze import proposals as pr
+from reflow.analyze import review
 from reflow.analyze.confidence import CODES
 from reflow.analyze.sections import nest_sections
 from reflow.cli import app
 from reflow.convert import convert
-from reflow.model import Document, Node, PageInfo, Role
+from reflow.model import Document, Fact, Node, PageInfo, PageKind, Role, Source
 from reflow.run import Options
 
 
@@ -50,44 +51,57 @@ def ids_by_text(q):
     return {b.snippet: b.id for b in q.blocks}
 
 
+CALM = {c.value: False for c in pv.Complexity}   # no complexity flag
+
+
+def reply(blocks, *flags):
+    """A well-formed answer: these block words, and `flags` the page's complexity."""
+    return {"blocks": blocks, "complexity": {**CALM, **{f: True for f in flags}}}
+
+
 # -- the answer is parsed once, and anything outside the closed vocabulary rejects it ------------
 
 
 def test_a_well_formed_answer_parses_to_block_ids_and_fixed_words():
     q = question(sample())
     b = ids_by_text(q)
-    answer = pv.parse_answer(q, {"blocks": [{"id": b["Introduction"], "role": "heading"},
-                                            {"id": b["Results"], "role": "heading"}]})
+    answer = pv.parse_answer(q, reply([{"id": b["Introduction"], "role": "heading"},
+                                            {"id": b["Results"], "role": "heading"}]))
     assert answer.roles == {b["Introduction"]: pv.Word.HEADING, b["Results"]: pv.Word.HEADING}
 
 
-@pytest.mark.parametrize("reply", [
-    {"blocks": [{"id": "b2", "role": "heading"}], "note": "Results is a heading"},   # extra key
-    {"blocks": [{"id": "b2", "role": "Heading"}]},                 # not a word of the list
-    {"blocks": [{"id": "b2", "role": "a section title"}]},         # free text
-    {"blocks": [{"id": "b99", "role": "heading"}]},                # an id that was not offered
-    {"blocks": [{"id": "b2", "role": "heading", "text": "Results"}]},   # a rewrite attempt
-    {"blocks": [{"id": "b2", "role": "heading"}, {"id": "b2", "role": "paragraph"}]},
-    {"blocks": [{"id": 2, "role": "heading"}]},
-    {"blocks": "b2 heading"},
-    {"blocks": [["b2", "heading"]]},
+@pytest.mark.parametrize("bad", [
+    {**reply([{"id": "b2", "role": "heading"}]), "note": "Results is a heading"},   # extra key
+    reply([{"id": "b2", "role": "Heading"}]),                 # not a word of the list
+    reply([{"id": "b2", "role": "a section title"}]),         # free text
+    reply([{"id": "b99", "role": "heading"}]),                # an id that was not offered
+    reply([{"id": "b2", "role": "heading", "text": "Results"}]),   # a rewrite attempt
+    reply([{"id": "b2", "role": "heading"}, {"id": "b2", "role": "paragraph"}]),
+    reply([{"id": 2, "role": "heading"}]),
+    reply("b2 heading"),
+    reply([["b2", "heading"]]),
+    {"blocks": [{"id": "b2", "role": "heading"}]},            # no complexity
+    {"blocks": [], "complexity": {**CALM, "diagram": "yes"}},     # a flag that is not a bool
+    {"blocks": [], "complexity": {**CALM, "diagram": 1}},         # 1 is not true
+    {"blocks": [], "complexity": {"diagram": True}},              # a flag left out
+    {"blocks": [], "complexity": {**CALM, "busy": True}},         # a flag not in the list
+    {"blocks": [], "complexity": ["diagram"]},
     {},
     ["b2", "heading"],
     "heading",
 ])
-def test_any_other_string_key_or_shape_rejects_the_whole_answer(reply):
+def test_any_other_string_key_or_shape_rejects_the_whole_answer(bad):
     q = question(sample())
     with pytest.raises(pv.AnswerRejected):
-        pv.parse_answer(q, reply)
+        pv.parse_answer(q, bad)
 
 
 def test_a_rejected_answer_keeps_none_of_its_valid_parts():
     q = question(sample())
     b = ids_by_text(q)
-    reply = {"blocks": [{"id": b["Results"], "role": "heading"},
-                        {"id": b["Introduction"], "role": "subtitle"}]}
     with pytest.raises(pv.AnswerRejected):
-        pv.parse_answer(q, reply)
+        pv.parse_answer(q, reply([{"id": b["Results"], "role": "heading"},
+                                  {"id": b["Introduction"], "role": "subtitle"}], "diagram"))
 
 
 def test_the_schema_the_model_answers_in_has_no_free_string():
@@ -115,12 +129,12 @@ def test_heading_disagreements_become_proposals_and_change_nothing():
     before = doc.to_json()
     q = question(doc)
     b = ids_by_text(q)
-    answer = pv.parse_answer(q, {"blocks": [
+    answer = pv.parse_answer(q, reply([
         {"id": b["Report"], "role": "paragraph"},             # the title (h1) is never proposed
         {"id": b["Introduction"], "role": "heading"},         # agrees
         {"id": b["Form 12-B rev 3"], "role": "label"},        # a heading it reads as a label
         {"id": b["Results"], "role": "heading"},              # a paragraph it reads as a heading
-        {"id": b["Sales rose in every region."], "role": "list"}]})   # not about headings
+        {"id": b["Sales rose in every region."], "role": "list"}]))   # not about headings
     got = pv.proposals_for(doc, q, answer, model="stub")
     assert sorted((p.change, p.was, p.word, p.text) for p in got) == [
         (pr.Change.DEMOTE_HEADING, Role.H2, pv.Word.LABEL, "Form 12-B rev 3"),
@@ -145,7 +159,7 @@ def test_a_proposal_id_is_stable_across_runs_and_names_its_change():
 def demotion(doc):
     q = question(doc)
     b = ids_by_text(q)
-    answer = pv.parse_answer(q, {"blocks": [{"id": b["Form 12-B rev 3"], "role": "label"}]})
+    answer = pv.parse_answer(q, reply([{"id": b["Form 12-B rev 3"], "role": "label"}]))
     (proposal,) = pv.proposals_for(doc, q, answer, model="stub")
     return proposal
 
@@ -210,7 +224,7 @@ def test_a_promotion_takes_the_level_of_the_heading_before_it():
     doc = sample()
     q = question(doc)
     b = ids_by_text(q)
-    answer = pv.parse_answer(q, {"blocks": [{"id": b["Results"], "role": "heading"}]})
+    answer = pv.parse_answer(q, reply([{"id": b["Results"], "role": "heading"}]))
     (proposal,) = pv.proposals_for(doc, q, answer, model="stub")
     (accepted,) = pr.review([proposal], pr.Decisions(
         {proposal.id: pr.Decided(pr.Verdict.ACCEPT, proposal.document_text)})).accepted
@@ -263,8 +277,8 @@ class StubProvider:
     def check(self, question, image):
         self.calls += 1
         assert image.startswith(b"\x89PNG")
-        return {"blocks": [{"id": b.id, "role": "label" if b.role == "heading" else "heading"}
-                           for b in question.blocks]}
+        return reply([{"id": b.id, "role": "label" if b.role == "heading" else "heading"}
+                      for b in question.blocks])
 
 
 def make_pdf(path: Path) -> Path:
@@ -282,14 +296,53 @@ def make_pdf(path: Path) -> Path:
 IGNORED = {"working.pdf", "ai-assist-cache.json", pv.PROPOSALS_JSON, pr.DECISIONS_JSON}
 
 
-def files(out: Path) -> dict[str, bytes]:
-    return {p.relative_to(out).as_posix(): p.read_bytes() for p in sorted(out.rglob("*"))
-            if p.is_file() and p.relative_to(out).parts[0] not in IGNORED}
+VISION_FACTS = {"vision-block", "vision-complexity", "vision-dense-tables"}
+
+
+def _strip(value):
+    """`value` without the facts the pass records for review (#219), and without their codes'
+    labels (a layout page lists the label of each code it uses). A page leaves out an empty
+    list of facts, so one emptied here goes too."""
+    if isinstance(value, dict):
+        out = {}
+        for k, v in value.items():
+            if k == "facts" and isinstance(v, list):
+                v = [_strip(f) for f in v if f.get("code") not in VISION_FACTS]
+                if v:
+                    out[k] = v
+            elif k not in VISION_FACTS:
+                out[k] = _strip(v)
+        return out
+    if isinstance(value, list):
+        return [_strip(v) for v in value]
+    return value
+
+
+def files(out: Path, version: str | None = None) -> dict[str, object]:
+    """Every output file, the page-vision facts left out: the bytes, with this output's version
+    stamp read as `version` (the stamp is a digest of the outputs, the facts included), and a
+    JSON file parsed. With the facts gone, nothing of the pass may be left."""
+    own = json.loads((out / "manifest.json").read_text())["v"]
+    out_files: dict[str, object] = {}
+    for p in sorted(out.rglob("*")):
+        name = p.relative_to(out).as_posix()
+        if not p.is_file() or p.relative_to(out).parts[0] in IGNORED:
+            continue
+        body = p.read_bytes()
+        if version:
+            body = body.replace(own.encode(), version.encode())
+        out_files[name] = _strip(json.loads(body)) if name.endswith(".json") else body
+    return out_files
+
+
+def version(out: Path) -> str:
+    return json.loads((out / "manifest.json").read_text())["v"]
 
 
 def test_unreviewed_or_rejected_proposals_leave_the_output_byte_identical(tmp_path):
     """Done when (#218): a rejected or unreviewed proposal leaves the output identical to a run
-    without the pass; an accepted one is applied after the text check."""
+    without the pass, apart from the facts the pass records for review (#219), which change no
+    role, text or order; an accepted one is applied after the text check."""
     pdf = make_pdf(tmp_path / "report.pdf")
     off = tmp_path / "off"
     convert(pdf, off, page_images=False)
@@ -303,7 +356,7 @@ def test_unreviewed_or_rejected_proposals_leave_the_output_byte_identical(tmp_pa
     record = json.loads((on / pv.PROPOSALS_JSON).read_text())
     assert summary.page_vision["proposals"] == len(record["proposals"]) > 0
     assert {p["status"] for p in record["proposals"]} == {"pending"}
-    assert files(on) == baseline                                    # unreviewed
+    assert files(on, version(off)) == baseline                      # unreviewed
 
     runner = CliRunner()
     ids = [p["id"] for p in record["proposals"]]
@@ -312,7 +365,7 @@ def test_unreviewed_or_rejected_proposals_leave_the_output_byte_identical(tmp_pa
     convert(pdf, on, page_images=False, assist_page_vision=True)   # replayed from the cache
     assert {p["status"] for p in json.loads((on / pv.PROPOSALS_JSON).read_text())["proposals"]} \
         == {"rejected"}
-    assert files(on) == baseline                                    # rejected
+    assert files(on, version(off)) == baseline                      # rejected
 
     demote = next(p for p in record["proposals"] if p["change"] == "demote-heading"
                   and p["text"] == "Findings")
@@ -327,7 +380,7 @@ def test_unreviewed_or_rejected_proposals_leave_the_output_byte_identical(tmp_pa
     assert node.role == Role.P
     assert pr.text_digest(doc) == pr.text_digest(Document.from_json(
         (off / "document.json").read_text()))
-    assert files(on) != baseline
+    assert files(on, version(off)) != baseline
 
 
 def test_an_accept_given_on_other_text_is_not_applied(tmp_path):
@@ -344,15 +397,15 @@ def test_an_accept_given_on_other_text_is_not_applied(tmp_path):
     statuses = {p["id"]: p["status"]
                 for p in json.loads((on / pv.PROPOSALS_JSON).read_text())["proposals"]}
     assert statuses[first] == "stale"
-    assert files(on) == files(off)
+    assert files(on, version(off)) == files(off)
 
 
 def test_a_rejected_answer_makes_no_proposal_and_is_counted(tmp_path):
     class Chatty(StubProvider):
         def check(self, question, image):
-            reply = super().check(question, image)
-            reply["blocks"][0]["role"] = "the title of the report"
-            return reply
+            answer = super().check(question, image)
+            answer["blocks"][0]["role"] = "the title of the report"
+            return answer
 
     pdf = make_pdf(tmp_path / "report.pdf")
     summary = convert(pdf, tmp_path / "on", page_images=False, assist_page_vision=True,
@@ -395,5 +448,124 @@ def test_a_block_inside_a_box_is_offered_but_never_proposed():
     doc.root.children.append(Node(Role.BOX, page=1, bbox=(60, 200, 520, 260), children=[boxed]))
     q = question(doc)
     b = ids_by_text(q)
-    answer = pv.parse_answer(q, {"blocks": [{"id": b["Notice"], "role": "label"}]})
+    answer = pv.parse_answer(q, reply([{"id": b["Notice"], "role": "label"}]))
     assert pv.proposals_for(doc, q, answer, model="stub") == []
+
+
+# -- #219: complexity flags as one review item per page; block readings for the inspector only ----
+
+
+def pages_doc(*kinds):
+    """A paragraph on each page, page i of kind kinds[i - 1]."""
+    paras = [para(f"Text on page {i}.", (72, 100, 500, 112), page=i)
+             for i in range(1, len(kinds) + 1)]
+    return Document(Node(Role.DOC, children=paras),
+                    pages=[PageInfo(i, 612, 792, kind=k) for i, k in enumerate(kinds, 1)],
+                    meta={"sha256": "abc"})
+
+
+def flagged(doc, flags_by_page, words=None):
+    """flag() with each page answered by `flags_by_page[page]` (and block words by text)."""
+    answered = []
+    for info in doc.pages:
+        q = pv.question_for(doc, info)
+        blocks = [{"id": b.id, "role": (words or {}).get(b.snippet, b.role.value)}
+                  for b in q.blocks]
+        answered.append((q, pv.parse_answer(q, reply(blocks, *flags_by_page.get(info.number, ())))))
+    return pv.flag(doc, answered, model="stub")
+
+
+def complexity(doc):
+    return {p.number: f.data["kinds"] for p in doc.pages for f in p.facts
+            if f.code == "vision-complexity"}
+
+
+def test_handwriting_and_poor_scan_count_only_on_a_scanned_or_mixed_page():
+    doc = pages_doc(PageKind.BORN_DIGITAL, PageKind.SCANNED, PageKind.MIXED)
+    every = ("handwriting", "poor_scan", "diagram")
+    got = flagged(doc, {1: every, 2: every, 3: every})
+    assert complexity(doc) == {1: ["diagram"], 2: ["diagram", "poor_scan", "handwriting"],
+                               3: ["diagram", "poor_scan", "handwriting"]}
+    assert got.refused == {1: (pv.Complexity.POOR_SCAN, pv.Complexity.HANDWRITING)}
+
+
+def test_a_born_digital_page_with_only_scan_flags_gets_no_item():
+    doc = pages_doc(PageKind.BORN_DIGITAL)
+    flagged(doc, {1: ("handwriting",)})
+    assert complexity(doc) == {}
+    assert review.queue(doc) == []
+
+
+def test_dense_tables_on_more_than_a_third_of_the_pages_are_one_document_item():
+    doc = pages_doc(*[PageKind.BORN_DIGITAL] * 6)
+    got = flagged(doc, {1: ("dense_table",), 2: ("dense_table", "diagram"), 3: ("dense_table",)})
+    assert got.dense_pages == (1, 2, 3)
+    assert complexity(doc) == {2: ["diagram"]}
+    (fact,) = [f for f in doc.root.facts if f.code == "vision-dense-tables"]
+    assert fact.data["pages"] == [1, 2, 3] and "3 of the 6 pages" in fact.detail
+    items = review.queue(doc)
+    assert [(i["role"], i["page"], i["warn"]) for i in items] == [
+        ("doc", None, "vision-dense-tables"), ("page", 2, "vision-complexity")]
+
+
+def test_dense_tables_on_a_third_of_the_pages_or_fewer_stay_per_page():
+    doc = pages_doc(*[PageKind.BORN_DIGITAL] * 6)
+    got = flagged(doc, {1: ("dense_table",), 4: ("dense_table",)})
+    assert got.dense_pages == ()
+    assert complexity(doc) == {1: ["dense_table"], 4: ["dense_table"]}
+    assert not any(f.code == "vision-dense-tables" for f in doc.root.facts)
+    assert [i["page"] for i in review.queue(doc)] == [1, 4]
+
+
+def test_a_flagged_page_is_one_item_beside_the_page_facts_it_already_has():
+    doc = pages_doc(PageKind.SCANNED)
+    doc.pages[0].facts.append(Fact("ocr-missing", Source.HEURISTIC, "no OCR"))
+    flagged(doc, {1: ("handwriting", "diagram")})
+    (item,) = [i for i in review.queue(doc) if i["role"] == "page"]
+    assert item["needs"] == "ocr"                     # the worst fact still labels the item
+    assert item["reasons"] == [CODES["ocr-missing"].label, CODES["vision-complexity"].label]
+
+
+def test_a_block_reading_is_for_the_inspector_and_never_a_review_item():
+    doc = sample()
+    before = {n.id: n.confidence for n in doc.root.walk()}
+    got = flagged(doc, {}, words={"Sales rose in every region.": "handwriting",
+                                  "Form 12-B rev 3": "label"})
+    assert got.blocks == 2
+    readings = {n.text: f.data["word"] for n in doc.root.walk() for f in n.facts
+                if f.code == "vision-block"}
+    assert readings == {"Sales rose in every region.": "handwriting", "Form 12-B rev 3": "label"}
+    assert review.queue(doc) == []
+    assert {n.id: n.confidence for n in doc.root.walk()} == before
+    assert CODES["vision-block"].severity is None and CODES["vision-block"].weight == 0
+
+
+class Flagging(StubProvider):
+    """The stub, calling the page a diagram with handwriting."""
+
+    def check(self, question, image):
+        answer = super().check(question, image)
+        answer["complexity"].update(diagram=True, handwriting=True)
+        return answer
+
+
+def test_a_flagged_page_adds_one_review_item_and_leaves_the_transcript_alone(tmp_path):
+    pdf = make_pdf(tmp_path / "report.pdf")
+    off, on = tmp_path / "off", tmp_path / "on"
+    convert(pdf, off, page_images=False)
+    summary = convert(pdf, on, page_images=False, assist_page_vision=True,
+                      page_vision_provider=Flagging())
+    # a born-digital page: the diagram counts, the handwriting is refused
+    assert summary.page_vision["complexity_pages"] == 1
+    assert summary.page_vision["complexity_refused"] == 1
+    added = [i for i in json.loads((on / "review.json").read_text())
+             if i not in json.loads((off / "review.json").read_text())]
+    assert [(i["role"], i["page"], i["source"], i["warn"]) for i in added] == [
+        ("page", 1, "assist", "vision-complexity")]
+    assert "diagram" in added[0]["text"] and "handwriting" not in added[0]["text"]
+    record = json.loads((on / pv.PROPOSALS_JSON).read_text())["complexity"]
+    assert record == {"pages": {"1": ["diagram"]}, "refused": {"1": ["handwriting"]},
+                      "dense_table_pages": []}
+    # nothing but the review facts and their item: the same document text, roles and transcript
+    assert {k: v for k, v in files(on, version(off)).items() if k != "review.json"} == \
+        {k: v for k, v in files(off).items() if k != "review.json"}
