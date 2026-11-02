@@ -118,6 +118,18 @@ def test_a_check_function_names_its_kinds(func, kinds):
 def test_a_change_outside_the_check_functions_reaches_every_check():
     assert affected.check_kinds(FakeChange(CHECKS_SRC, [1])) is None
     assert affected.check_kinds(FakeChange(CHECKS_SRC, [line_in("run_check")])) is None
+    assert affected.check_kinds(FakeChange(CHECKS_SRC, [line_in("parse_html")])) is None
+
+
+def test_a_commit_reads_the_specs_and_samples_at_that_commit():
+    ch = affected.Change("99f25c9^1", "99f25c9")
+    assert {s.id for s in affected.load_specs(ch)} >= {"fw9-1", "arxiv-1"}
+    docs = affected.sample_docs(ch)
+    assert docs["samples/fw9.pdf"] == "fw9"
+    assert docs["samples/azblue/site/large-group-member-guide-with-rx.pdf"] == \
+        "az-large-group-member-guide-with-rx"   # an entry split over two lines
+    ch.files = {"samples/fw9.pdf": "M"}
+    assert "fw9-1" in affected.plan(ch).pages_k
 
 
 def test_count_checks_name_their_kinds():
