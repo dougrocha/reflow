@@ -15,6 +15,7 @@ ALT_CACHE = "alt-text-cache.json"  # drafted alt text, carried to the next run
 ASSIST_CACHE = "ai-assist-cache.json"
 PROPOSALS_JSON = "page-vision-proposals.json"   # page vision's proposals (analyze.page_vision)
 DECISIONS_JSON = "proposal-decisions.json"      # a reviewer's decisions on them (analyze.proposals)
+DECISIONS_LEDGER = "decisions.json"             # what a reviewer's decisions file did (analyze.decisions)
 INDEX_HTML = "index.html"
 MANIFEST_JSON = "manifest.json"
 TOC_JSON = "toc.json"
@@ -30,7 +31,7 @@ PASSAGES_JSONL = "passages.jsonl"  # the passages Ask reads (render.passages)
 # What a reader of the published site is meant to see at the top of the output directory.
 PUBLIC_NAMES = frozenset({
     ORIGINAL_PDF, INDEX_HTML, MANIFEST_JSON, TOC_JSON, REVIEW_JSON, CHUNKS_DIR, PAGES_DIR,
-    FIGURES_DIR, ASSETS_DIR,
+    FIGURES_DIR, ASSETS_DIR, DECISIONS_LEDGER,
 })
 # Working files a conversion keeps beside the public ones. They are not for the reader.
 INTERNAL_NAMES = frozenset({

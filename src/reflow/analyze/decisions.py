@@ -19,9 +19,9 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, ClassVar
 
-from reflow.analyze import geometry
+from reflow.analyze import geometry, review
 from reflow.analyze.anchors import (EXACT_EDGE_PT, MOVED_IOU, REBASED_IOU, Anchor, text_sha)
-from reflow.model import BBox, Document, Node, Role, Source
+from reflow.model import BBox, Document, Fact, Mark, Node, Role, Source, Span
 
 VERSION = 1
 MAX_LINE = 8 * 1024           # bytes in a store line, newline excluded
@@ -643,3 +643,259 @@ def _match_figure(doc: Document, anchor: Anchor) -> FigureTarget | Orphan:
     if len(same) > 1:
         return Orphan(Reason.AMBIGUOUS)
     return FigureTarget(same[0]) if same else Orphan(Reason.FIGURE_CHANGED)
+
+
+# -- applying ------------------------------------------------------------------------------------
+
+LEDGER_VERSION = 1
+UNDECIDED = "undecided"                 # node.attrs: the node as it was before a decision changed it
+UNDECIDED_TITLE = "undecided_title"     # root.attrs: the title as it was
+DOC_FACTS = frozenset({"decision-orphaned", "decisions-other-pdf", "decisions-unreadable"})
+TEXT_NOW_CHARS = 200
+
+
+def snapshot_of(run: Any) -> Snapshot | None:
+    """The one read of a conversion's decisions file, cached in `run.cache` so the pass and page
+    vision see the same snapshot. None when the run was given no decisions file."""
+    path = run.options.decisions
+    if path is None:
+        return None
+    if "decisions" not in run.cache:
+        run.cache["decisions"] = read(path)
+    return run.cache["decisions"]
+
+
+def proposal_verdicts(run: Any) -> tuple[ProposalVerdict, ...]:
+    """The active proposal decisions of the run's store that were made on this PDF (or one
+    reattached to it), in store order. Page vision layers them over its carried decisions."""
+    snap = snapshot_of(run)
+    if snap is None:
+        return ()
+    folded = fold(snap)
+    sha = str(run.doc.meta.get("sha256") or "")
+    eligible = eligible_pdfs(folded, sha) if sha else frozenset()
+    return tuple(r for r in folded.active if isinstance(r, ProposalVerdict) and r.pdf in eligible)
+
+
+def _scalar(v: object) -> object:
+    """A JSON value of a store, as the ledger may repeat it: a short string, a number or None."""
+    if isinstance(v, str):
+        return v[:40]
+    return v if isinstance(v, (int, float, bool)) or v is None else type(v).__name__
+
+
+def _clip(text: str | None) -> str | None:
+    return None if text is None else text[:64]
+
+
+class _Ledger:
+    """What the pass did, built from explicit field lists: no field of a record that is not
+    listed here reaches a published file."""
+
+    def __init__(self) -> None:
+        self.applied: list[dict[str, Any]] = []
+        self.satisfied: list[dict[str, Any]] = []
+        self.dismissed: list[dict[str, Any]] = []
+        self.refused: list[dict[str, Any]] = []
+        self.orphaned: list[dict[str, Any]] = []
+        self.stale: list[dict[str, Any]] = []
+        self.proposals: list[dict[str, Any]] = []
+        self.fingerprints: list[str] = []
+
+    def orphan(self, doc: Document, rec: Stackable, reason: Reason) -> None:
+        anchor = getattr(rec, "anchor", None)
+        rng = getattr(rec, "range", None)
+        now = rec.now if isinstance(rec, Correct) else rec.text if isinstance(rec, AltText) else ""
+        self.orphaned.append({
+            "id": rec.id, "kind": rec.kind.value,
+            "page": anchor.page if anchor else None,
+            "bbox": list(anchor.bbox) if anchor else None,
+            "reason": reason.value, "was": rng.was if rng else "", "now": now,
+            "text_now": _text_now(doc, anchor) if anchor and anchor.text_sha else ""})
+
+    def as_dict(self, doc: Document, snapshot: Snapshot, folded: Fold) -> dict[str, Any]:
+        return {
+            "v": LEDGER_VERSION,
+            "source": {"sha256": str(doc.meta.get("sha256") or "")},
+            "store": {"id": snapshot.store, "bytes": snapshot.bytes, "lines": snapshot.lines,
+                      "torn": snapshot.torn, "unreadable": len(snapshot.unreadable),
+                      "duplicate": folded.duplicate,
+                      "invalid": [{"id": _clip(i.id), "reason": i.reason} for i in folded.invalid],
+                      "unsupported": [{"id": _clip(u.id), "v": _scalar(u.v), "kind": _scalar(u.kind)}
+                                      for u in folded.unsupported],
+                      "error": snapshot.error},
+            "applied": self.applied, "satisfied": self.satisfied, "dismissed": self.dismissed,
+            "refused": self.refused, "orphaned": self.orphaned, "stale": self.stale,
+            "proposals": self.proposals}
+
+
+def _text_now(doc: Document, anchor: Anchor) -> str:
+    """What the page reads now where the decision pointed: the text of the node whose box overlaps
+    the anchor's the most, when that is at least half. Empty when there is none."""
+    best, at = 0.0, ""
+    for node in _page_nodes(doc, anchor.page):
+        score = geometry.iou(node.bbox or anchor.bbox, anchor.bbox)
+        if score > best:
+            best, at = score, node.text or ""
+    return at[:TEXT_NOW_CHARS] if best >= MOVED_IOU else ""
+
+
+def revert(doc: Document) -> None:
+    """Undo what `apply` left in the model: every node that holds an `undecided` snapshot goes
+    back to it, the title comes back, the root loses its decision facts and the model loses
+    `meta["decisions"]`. A model no decision touched is left as it is. `revert(apply(m)) == m`
+    by `Document.to_json`."""
+    for node in doc.root.walk():
+        prior = node.attrs.get(UNDECIDED)
+        if prior is None:
+            continue
+        node.text = prior["text"]
+        node.spans = [Span.from_dict(s) for s in prior["spans"]]
+        node.marks = [Mark.from_dict(m) for m in prior["marks"]]
+        node.facts = [Fact.from_dict(f) for f in prior["facts"]]
+        node.source = Source(prior["source"])
+        node.confidence = prior["confidence"]
+        node.attrs.clear()
+        node.attrs.update(prior["attrs"])
+    if UNDECIDED_TITLE in doc.root.attrs:
+        doc.root.attrs["title"] = doc.root.attrs.pop(UNDECIDED_TITLE)
+    doc.root.facts = [f for f in doc.root.facts if f.code not in DOC_FACTS]
+    doc.meta.pop("decisions", None)
+
+
+def remember(node: Node) -> None:
+    """Keep the node as it is in `attrs["undecided"]`, once: the first decision that changes a
+    node stores its prior state (the later ones find it there)."""
+    if UNDECIDED in node.attrs:
+        return
+    prior = {"text": node.text, "spans": [s.to_dict() for s in node.spans],
+             "marks": [m.to_dict() for m in node.marks], "facts": [f.to_dict() for f in node.facts],
+             "source": node.source.value, "confidence": node.confidence,
+             "attrs": json.loads(json.dumps(node.attrs))}
+    node.attrs[UNDECIDED] = prior
+
+
+def _overlap(a: Target, b: Target) -> bool:
+    return a.node is b.node and a.start < b.end and b.start < a.end
+
+
+def _conflicts(found: list[tuple[TextDecision | AltText, Match]]) -> set[str]:
+    """The ids of the decisions that cannot both apply: two ranges that overlap in one node
+    (adjacent ranges are fine), or two alt texts for one figure."""
+    out: set[str] = set()
+    targets = [(r, m) for r, m in found if isinstance(m, (Target, FigureTarget))]
+    for i, (ra, ma) in enumerate(targets):
+        for rb, mb in targets[i + 1:]:
+            if isinstance(ma, Target) and isinstance(mb, Target):
+                clash = _overlap(ma, mb)
+            else:
+                clash = ma.node is mb.node
+            if clash:
+                out.update((ra.id, rb.id))
+    return out
+
+
+def apply(target: Any, snapshot: Snapshot) -> dict[str, int]:
+    """Read a reviewer's decisions into the model (docs/review-decisions.md, "Applying"). `target`
+    is a Run or a Document that confidence.apply has scored. In order: revert what an earlier pass
+    left; check the PDF identity and match every active decision against the unchanged model;
+    orphan the conflicting ones; settle the dismissals; write the ledger and the orphans' facts.
+    Returns {"applied", "dismissed", "orphaned"} counts."""
+    doc: Document = getattr(target, "doc", target)
+    revert(doc)
+    folded = fold(snapshot)
+    sha = str(doc.meta.get("sha256") or "")
+    eligible = eligible_pdfs(folded, sha) if sha else frozenset()
+    ledger = _Ledger()
+    found: list[tuple[TextDecision | AltText, Match]] = []
+    dismissals: list[Dismiss] = []
+
+    for rec in folded.active:
+        if rec.pdf not in eligible:
+            ledger.orphan(doc, rec, Reason.OTHER_PDF)
+        elif isinstance(rec, Dismiss):
+            dismissals.append(rec)
+        elif isinstance(rec, ProposalVerdict):
+            ledger.proposals.append({"id": rec.id, "proposal": rec.proposal,
+                                     "verdict": rec.verdict.value})
+        else:
+            found.append((rec, match(doc, rec)))
+
+    clash = _conflicts(found)
+    for rec, got in found:
+        if isinstance(got, Orphan):
+            ledger.orphan(doc, rec, got.reason)
+        elif rec.id in clash:
+            ledger.orphan(doc, rec, Reason.CONFLICT)
+        # A decision that matched exactly one target is applied in the next step of this
+        # change (the text and alt kinds); until then it is left as the page has it.
+
+    _warn(doc, snapshot, ledger)
+    _settle(doc, dismissals, ledger)
+    doc.meta["decisions"] = {"dismissed": ledger.fingerprints,
+                             "ledger": ledger.as_dict(doc, snapshot, folded)}
+    return {"applied": len(ledger.applied), "dismissed": len(ledger.dismissed),
+            "orphaned": len(ledger.orphaned)}
+
+
+def _warn(doc: Document, snapshot: Snapshot, ledger: _Ledger) -> None:
+    """The root facts: a store that could not be read, decisions of another PDF, and one
+    `decision-orphaned` per correction, keep or alt text that no longer matches."""
+    root = doc.root
+    if snapshot.error or snapshot.unreadable or snapshot.torn:
+        parts = ([f"it has {snapshot.error.replace('-', ' ')}"] if snapshot.error else []) \
+            + ([f"{len(snapshot.unreadable)} lines are not records"] if snapshot.unreadable else []) \
+            + (["its last line is cut short"] if snapshot.torn else [])
+        root.fact("decisions-unreadable", Source.HUMAN,
+                  "Part of the decisions file could not be read: " + ", ".join(parts) + ".",
+                  error=snapshot.error or "", unreadable=len(snapshot.unreadable),
+                  torn=snapshot.torn)
+    other = [o for o in ledger.orphaned if o["reason"] == Reason.OTHER_PDF]
+    if other:
+        n = len(other)
+        root.fact("decisions-other-pdf", Source.HUMAN,
+                  f"{n} decision{'s were' if n != 1 else ' was'} made on another PDF and "
+                  f"{'were' if n != 1 else 'was'} not applied.", count=n)
+    for o in ledger.orphaned:
+        if o["kind"] not in (Kind.CORRECT, Kind.KEEP, Kind.ALT):
+            continue
+        root.fact("decision-orphaned", Source.HUMAN, _orphan_text(o), decision=o["id"],
+                  kind=o["kind"], page=o["page"], bbox=o["bbox"], reason=o["reason"],
+                  was=o["was"], now=o["now"], text_now=o["text_now"])
+
+
+def _orphan_text(o: dict[str, Any]) -> str:
+    where = f" on page {o['page']}" if o["page"] else ""
+    match o["kind"]:
+        case Kind.CORRECT:
+            said = f"A reviewer corrected ‘{o['was']}’ to ‘{o['now']}’{where}"
+        case Kind.KEEP:
+            said = f"A reviewer kept OCR’s reading ‘{o['was']}’{where}"
+        case _:
+            said = f"A reviewer wrote alt text for a figure{where}"
+    reads = f": OCR now reads ‘{o['text_now']}’" if o["text_now"] else ""
+    return f"{said}, and this no longer matches the page{reads}."
+
+
+def _settle(doc: Document, dismissals: list[Dismiss], ledger: _Ledger) -> None:
+    """Each fingerprint of the active dismissals: dismissed when a finding of the queue carries it,
+    refused when that finding is an error or a decision warning, else stale. The queue is read
+    from the model as it stands, with the root's decision facts in it."""
+    if not dismissals:
+        return
+    known: dict[str, tuple[str, str | None, int | None]] = {}
+    for item in review.items(doc):
+        for f in item["findings"]:
+            known.setdefault(f["id"], (f["code"], f["severity"], item["page"]))
+    for rec in dismissals:
+        for fp in dict.fromkeys(rec.findings):
+            if fp not in known:
+                ledger.stale.append({"id": rec.id, "kind": rec.kind.value, "finding": fp})
+                continue
+            code, severity, page = known[fp]
+            if severity == "error" or code in DOC_FACTS:
+                ledger.refused.append({"id": rec.id, "finding": fp,
+                                       "reason": Reason.REFUSED_ERROR.value})
+            elif fp not in ledger.fingerprints:
+                ledger.fingerprints.append(fp)
+                ledger.dismissed.append({"id": rec.id, "page": page, "code": code, "finding": fp})

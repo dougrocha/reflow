@@ -16,6 +16,8 @@ from pathlib import Path
 
 from reflow.analyze import (
     assist,
+    confidence,
+    decisions,
     engine,
     enrich,
     evidence,
@@ -174,6 +176,10 @@ def finish(run: Run, backbone: Backbone, providers: Providers) -> Model:
     _close(providers.alt)
     with run.step("empty_pages"), run.workers.pdfium:
         page_integrity.flag_empty(run.doc, run.working)
+    if (snapshot := decisions.snapshot_of(run)) is not None:   # a reviewer's decisions file
+        with run.step("decisions"):
+            confidence.apply(run.doc)       # scored from the converter's own state, before any decision
+            decisions.apply(run, snapshot)
     with run.step("review"):
         items = review.queue(run.doc)       # confidence.apply, then the review items
     facts = ModelFacts(
