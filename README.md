@@ -193,7 +193,7 @@ bun run dev                     # development server
 | `bun run build` | Production build |
 | `bun run start` | Serve the production build. Run `build` first |
 | `bun run typecheck` | Generate the Next.js types and run `tsc --noEmit` |
-| `bun run lint` | ESLint |
+| `bun run lint` | Oxlint |
 | `bun run test` | Unit tests (`bun test src`) |
 | `bun run a11y resnet fw9` | Accessibility check of the viewer pages. Needs a running server |
 | `bun run ask:e2e` | Browser check of "Ask a question" against a fake model. Run `build` first |
