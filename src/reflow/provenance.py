@@ -19,6 +19,10 @@ A record holds:
     record to the one build it describes, so a conversion replaced without a new record (by an
     older docs:build, or a plain `reflow convert`) no longer matches it.
   * changed_during_build: the inputs that differed between the start and the end of the build.
+  * stage_cache: present when the build read the PDF through the stage cache (`docs:build
+    --stage-cache`, reflow.stagecache), with the sha256 of the working copy that keyed its
+    extraction and page reads. The cache's keys hold the code and versions each stage runs, so
+    such a build has the inputs the record names; `check` says it used the cache.
 
 Inputs no record covers, so `check` cannot see them change: Python packages outside the
 dependency list (numpy, charset-normalizer, ...), Docling's model weights in the Hugging Face
@@ -164,13 +168,16 @@ def changed(before: dict[str, Any], after: dict[str, Any] | None) -> list[str]:
     return [name for name, a, b in pairs if a != b]
 
 
-def make_record(before: dict[str, Any], after: dict[str, Any] | None, version: str
-                ) -> dict[str, Any]:
+def make_record(before: dict[str, Any], after: dict[str, Any] | None, version: str, *,
+                stage_cache: dict[str, Any] | None = None) -> dict[str, Any]:
     """The record of a build that read `before` at its start and `after` at its end, and wrote
-    the conversion whose manifest "v" is `version`."""
+    the conversion whose manifest "v" is `version`; `stage_cache` when it read the PDF through
+    the stage cache."""
     record = {**before, "output": {"v": version}}
     if moved := changed(before, after):
         record["changed_during_build"] = moved
+    if stage_cache is not None:
+        record["stage_cache"] = stage_cache
     return record
 
 
@@ -345,8 +352,9 @@ def check(doc: Published, now: dict[str, Any] | None) -> Verdict:
     if unsure:
         return verdict("unverifiable", *unsure)
     built = describe_git(record["source"].get("git"))
+    cached = "; it read the PDF through the stage cache" if record.get("stage_cache") else ""
     return verdict("current", "built from this checkout's converter source, the same PDF, "
-                   "options and dependency versions" + (f" (at {built})" if built else ""))
+                   "options and dependency versions" + (f" (at {built})" if built else "") + cached)
 
 
 # ---- python -m reflow.provenance ------------------------------------------------------------
@@ -354,7 +362,8 @@ def check(doc: Published, now: dict[str, Any] | None) -> Verdict:
 USAGE = """usage: python -m reflow.provenance check|snapshot|record SPEC
 
 SPEC is a JSON file: {"src": <the reflow package a rebuild here runs>, "options": {<reflow.run.Options
-keywords>}, "docs": [{"slug", "pdf", "data", "record", "site"?, "pdfCopy"?}], "before"?: {...}}
+keywords>}, "docs": [{"slug", "pdf", "data", "record", "site"?, "pdfCopy"?}], "before"?: {...},
+"stageCache"?: true when the build read the PDFs through the stage cache}
   check     prints [{"slug", "status", "reasons"}], one verdict per document
   snapshot  prints {slug: inputs} of the documents whose PDF is here: the start of a build
   record    writes each document's record from SPEC's "before" (a snapshot) and the inputs now,
@@ -395,7 +404,9 @@ def run(command: str, spec: dict) -> Any:
                 out[doc.slug] = {"error": "no snapshot from the start of the build"
                                  if before is None else "no converted manifest with a digest"}
                 continue
-            made = make_record(before, now(doc), version)
+            cache = ({"working": file_sha256(doc.data / "working.pdf")}
+                     if spec.get("stageCache") else None)
+            made = make_record(before, now(doc), version, stage_cache=cache)
             write_record(doc.record, made)
             out[doc.slug] = {"written": True, "changed": made.get("changed_during_build", [])}
         return out

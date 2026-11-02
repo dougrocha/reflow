@@ -64,10 +64,9 @@ def _read_pages(run: Run) -> tuple[list[PageContent], dict[int, list[TableData]]
         root = run.options.stage_cache
         if root is None:
             return _hand_over_parse(run, extract())
-        # Opt-in (reflow.stagecache): only the page-check harness sets it.
+        # Opt-in (reflow.stagecache, --stage-cache).
         from reflow import stagecache
-        result, hit = stagecache.cached_extract(root, run.pdf, run.ocr.runner, run.ocr.done,
-                                                extract)
+        result, hit = stagecache.cached_extract(root, run.pdf, run.working, extract)
         if hit:
             tick(len(run.doc.pages))
         return _hand_over_parse(run, result)

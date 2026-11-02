@@ -47,6 +47,13 @@ export function convertArgs(options: Record<string, string>): string[] {
   return args;
 }
 
+/** The page-check harness's stage cache (STAGE_ROOT in tests/pages/corpus.py), in the main
+ *  checkout, which every worktree shares: `docs:build --stage-cache` reads and adds to it. */
+export function stageRoot(env: NodeJS.ProcessEnv = process.env): string {
+  const shared = env.REFLOW_PAGE_CHECKS_CACHE || env.REFLOW_GOLDEN_CACHE || join(mainRepo, ".pytest_cache");
+  return join(shared, "reflow-page-checks-stages");
+}
+
 /** A sample's PDF: in this checkout, else in the main checkout (some samples are gitignored). */
 export function samplePdf(source: string): string {
   const here = join(repo, "samples", source);

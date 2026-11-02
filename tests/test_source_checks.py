@@ -107,6 +107,29 @@ def test_figure_without_alt_and_table_without_th_fail(tmp_path):
     assert by["SRC-TBL-001"].status == "fail" and by["SRC-TBL-001"].pages == [2]
 
 
+def test_the_tag_tree_parsed_on_a_pool_gives_the_same_report(tmp_path, monkeypatch):
+    from reflow.extract import pagecontent
+    path = make_tagged_pdf(tmp_path / "tagged.pdf")
+    with pikepdf.open(path, allow_overwriting_input=True) as pdf:
+        for elem in pdf.Root.StructTreeRoot.K.K:
+            if elem.S == "/Figure":
+                del elem["/Alt"]
+        pdf.save(path)
+    serial = audit(path, jobs=1).to_dict()
+    monkeypatch.setenv("REFLOW_WORKER_BUDGET", "0")            # every slot asked for is free
+    monkeypatch.setattr(pagecontent, "PAGES_PER_WORKER", 1)   # a pool even for two pages
+    pools = []
+
+    class Pool(pagecontent.ProcessPoolExecutor):
+        def __init__(self, *args, **kwargs):
+            pools.append(kwargs.get("max_workers", args[0] if args else None))
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(pagecontent, "ProcessPoolExecutor", Pool)
+    assert audit(path, jobs=2).to_dict() == serial
+    assert pools == [2]
+
+
 def test_no_form_fields_passes_frm_001(tmp_path):
     assert audit(make_pdf(tmp_path / "n.pdf", ["text"])).by_id["SRC-FRM-001"].status == "pass"
 

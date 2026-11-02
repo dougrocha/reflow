@@ -270,3 +270,23 @@ def test_the_command_line_snapshots_records_and_checks(tmp_path):
 def test_the_command_line_refuses_to_check_another_checkout_s_source(tmp_path):
     with pytest.raises(SystemExit, match="imports reflow from"):
         _main("check", {"src": str(tmp_path / "src" / "reflow"), "docs": []}, tmp_path)
+
+
+def test_a_build_through_the_stage_cache_records_its_working_copy_and_stays_current(tmp_path):
+    pdf = tmp_path / "a.pdf"
+    pdf.write_bytes(b"%PDF-1.7")
+    data = tmp_path / ".reflow"
+    docs = [{"slug": "a", "pdf": str(pdf), "data": str(data / "a"),
+             "record": str(record_path(data, "a"))}]
+    spec = {"src": str(provenance.PACKAGE_DIR), "options": {}, "docs": docs}
+    before = _main("snapshot", spec, tmp_path)
+    (data / "a").mkdir(parents=True)
+    (data / "a" / "manifest.json").write_text(json.dumps({"v": VERSION}))
+    (data / "a" / "working.pdf").write_bytes(b"%PDF-1.7 working")
+    _main("record", {**spec, "before": before, "stageCache": True}, tmp_path)
+    record = json.loads(record_path(data, "a").read_text())
+    assert record["stage_cache"] == {"working": hashlib.sha256(b"%PDF-1.7 working").hexdigest()}
+    [verdict] = _main("check", spec, tmp_path)
+    assert verdict["status"] == "current" and "stage cache" in verdict["reasons"][0]
+    _main("record", {**spec, "before": before}, tmp_path)   # rebuilt without it
+    assert "stage_cache" not in json.loads(record_path(data, "a").read_text())
