@@ -58,6 +58,7 @@ from reflow.analyze.headings import (
     is_section_heading,
     join_wrapped_headings,
     page_body,
+    ranks,
     style_level,
 )
 from reflow.analyze.lists import (
@@ -368,10 +369,10 @@ def _plan_page(page: PageContent, doc: _Document, page_tables: list[TableData],
     ctx = PageContext(page, blocks, figures, page_tables, columns, form,
                       plan, {id(l) for l in held}, turned, held)
     _record(ctx, content, doc, chart_grids, [g.to_trace() for g in calendars], unheld, info, trace)
-    # An ink heading's style is not ranked: it would move the levels of the text's headings.
+    # Only a heading its type makes ranks its style (headings.ranks).
     for b in blocks:
         style, why = heading_decision(b, body, blocks, form, [w.bbox for w in page.widgets])
-        if style and from_ink(b, body, why) is None:
+        if style and ranks(b, body, why):
             doc.styles[style] += 1
     return ctx
 

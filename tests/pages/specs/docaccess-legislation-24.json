@@ -37,7 +37,14 @@
     {
       "toc_on_page": [],
       "xfail_without_ocr": "Without an OCR runner, the page is not read.",
-      "why": "The page has no heading: it continues a section and amends three subsections."
+      "why": "The page has no heading: it continues a section and amends subsections, and its SECTION line opens an amendment sentence, so it holds no title (#223)."
+    },
+    {
+      "not_heading": [
+        "SECTION 44. Sections 25A.003(d), (g), (h), (i), (k), (1), and (m), Government Code, are amended to read as follows:"
+      ],
+      "xfail_without_ocr": "Without an OCR runner, the page is not read.",
+      "why": "A SECTION line that opens an amendment sentence holds no title, so it is no heading (#223)."
     },
     {
       "max_headings": 0,
