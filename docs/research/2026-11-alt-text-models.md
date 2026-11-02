@@ -106,8 +106,8 @@ It wraps the provider that convert makes to time each figure, and changes nothin
   changing `OllamaVision`.
 - MiniCPM-V 4.7 did not reason at length despite #208's worry. With `think: false` its answers
   are about 145 tokens, like the other models'.
-- Ollama's context was 32,768 tokens for `qwen3-vl:8b` and `gemma4:e4b`, and 8,192 for the
-  MiniCPM tags. These are their defaults. Part of each memory figure is the key-value cache.
+- Ollama's context was 32,768 tokens for `qwen3-vl:8b`, `gemma4:e4b` and `minicpm-v4.6`, and
+  8,192 for the two MiniCPM-V 4.7 tags. These are their defaults. Part of each memory figure is the key-value cache.
 - The time is the model's. A conversion's other stages are the same for every route.
 
 ### Where the drafts go wrong
