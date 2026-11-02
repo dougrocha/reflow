@@ -48,6 +48,7 @@ from typing import TYPE_CHECKING, Any, NewType, Protocol
 
 from reflow.analyze import label_assist as la
 from reflow.analyze import proposals as pr
+from reflow.analyze import vision_gates as vg
 from reflow.analyze.constants import HEADING_ROLES
 from reflow.analyze.enrich import ProviderError
 from reflow.analyze.vision import OllamaVision, VisionImage
@@ -246,16 +247,31 @@ def question_for(doc: Document, info: PageInfo) -> PageQuestion | None:
     return PageQuestion(info.number, (info.width, info.height), tuple(blocks))
 
 
-def proposals_for(doc: Document, question: PageQuestion, answer: PageAnswer, model: str
-                  ) -> list[pr.Proposal]:
+@dataclass(frozen=True)
+class Gated:
+    """A promotion a check rejected before it was shown (vision_gates, #222)."""
+    node: str
+    page: int
+    text: str
+    gates: tuple[vg.Gate, ...]
+
+    def to_dict(self) -> dict:
+        return {"node": self.node, "page": self.page, "text": self.text,
+                "gates": [g.value for g in self.gates]}
+
+
+def proposals_for(doc: Document, question: PageQuestion, answer: PageAnswer, model: str,
+                  gated: list[Gated] | None = None) -> list[pr.Proposal]:
     """A proposal for each block whose heading-ness the model and the rules disagree on: an h2
     to h6 the model calls something else, or a paragraph it calls a heading. The title (h1)
     is never proposed, nor a block inside a box, form or group, which proposals.apply can't
-    reach (it is offered only as context). Nothing in the document changes."""
+    reach (it is offered only as context). A promotion that a check in vision_gates.ON rejects
+    is not proposed, and goes to `gated` instead. Nothing in the document changes."""
     digest = pr.text_digest(doc)
     reachable = {n.id for n in pr.flatten(doc.root.children)}
+    nodes = {n.id: n for n in doc.root.walk()}
     out = []
-    for b in question.blocks:
+    for i, b in enumerate(question.blocks):
         word = answer.roles.get(b.id)
         if word is None or b.node not in reachable:
             continue
@@ -263,6 +279,13 @@ def proposals_for(doc: Document, question: PageQuestion, answer: PageAnswer, mod
             change = pr.Change.DEMOTE_HEADING
         elif b.raw_role in pr.APPLIES_TO[pr.Change.PROMOTE_HEADING] and word is Word.HEADING:
             change = pr.Change.PROMOTE_HEADING
+            before = next((nodes[x.node] for x in reversed(question.blocks[:i])
+                           if (nodes[x.node].text or "").strip()), None)
+            if rejected := tuple(g for g in vg.heading_gates(nodes[b.node], before)
+                                 if g in vg.ON):
+                if gated is not None:
+                    gated.append(Gated(b.node, question.page, b.snippet, rejected))
+                continue
         else:
             continue
         out.append(pr.Proposal.make(change, b.node, question.page, b.raw_role, word.value,
@@ -380,16 +403,18 @@ def cache_key(pdf_sha256: str, question: PageQuestion, model: str) -> str:
 def propose(doc: Document, provider: PageProvider | None, cache_path: Path, *,
             image_for: Callable[[PageQuestion], bytes], model: str,
             max_pages: int = DEFAULT_MAX_PAGES, progress: Callable[[int], None] | None = None
-            ) -> tuple[list[pr.Proposal], dict[str, int], list[tuple[PageQuestion, PageAnswer]]]:
+            ) -> tuple[list[pr.Proposal], dict[str, int], list[tuple[PageQuestion, PageAnswer]],
+                       list[Gated]]:
     """Ask about every page (or replay the cache), parse each answer and return the proposals,
-    the counts and the parsed answers (for `flag`). `provider` None replays the cache only. The
-    document is not changed."""
+    the counts, the parsed answers (for `flag`) and the promotions the checks rejected.
+    `provider` None replays the cache only. The document is not changed."""
     cache = la.load_cache(cache_path)
     sha = str(doc.meta.get("sha256", ""))
     stats = {"pages": 0, "cached": 0, "calls": 0, "skipped": 0, "too_many_blocks": 0,
              "failed": 0, "answers_rejected": 0}
     found: list[pr.Proposal] = []
     answered: list[tuple[PageQuestion, PageAnswer]] = []
+    gated: list[Gated] = []
     try:
         for info in doc.pages:
             if progress:
@@ -423,13 +448,13 @@ def propose(doc: Document, provider: PageProvider | None, cache_path: Path, *,
             except AnswerRejected:
                 stats["answers_rejected"] += 1
                 continue
-            found += proposals_for(doc, question, answer, model)
+            found += proposals_for(doc, question, answer, model, gated)
             answered.append((question, answer))
     finally:
         if stats["calls"]:
             cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=1),
                                   encoding="utf-8")
-    return found, stats, answered
+    return found, stats, answered, gated
 
 
 @dataclass(frozen=True)
@@ -528,7 +553,7 @@ def run_pass(run: Run, provider: PageProvider | None) -> dict[str, int]:
 
     with run.step("page_vision", "AI page check", total=len(run.doc.pages)) as tick:
         try:
-            found, stats, answered = propose(run.doc, provider, run.stage / ASSIST_CACHE,
+            found, stats, answered, gated = propose(run.doc, provider, run.stage / ASSIST_CACHE,
                                    image_for=image_for, model=model,
                                    max_pages=opts.assist_page_vision_max_pages, progress=tick)
         finally:
@@ -543,9 +568,11 @@ def run_pass(run: Run, provider: PageProvider | None) -> dict[str, int]:
              "complexity_pages": len(flagged.pages),
              "complexity_refused": sum(map(len, flagged.refused.values())),
              "dense_table_pages_in_document_item": len(flagged.dense_pages),
-             "block_readings": flagged.blocks}
+             "block_readings": flagged.blocks, "gated": len(gated),
+             **{f"gated_{g.value}": sum(g in x.gates for x in gated) for g in vg.ON}}
     record = {"model": model, "prompt_version": PROMPT_VERSION, "stats": stats,
               "proposals": [p.to_dict(status[p.id]) for p in found],
+              "gated": [g.to_dict() for g in gated],
               "complexity": {"pages": {str(n): [c.value for c in k]
                                        for n, k in flagged.pages.items()},
                              "refused": {str(n): [c.value for c in k]
@@ -592,7 +619,7 @@ def read_proposals(path: Path) -> list[Listed]:
     return out
 
 
-__all__ = ["PROPOSALS_JSON", "AnswerRejected", "Block", "BlockId", "Complexity", "Flagged",
+__all__ = ["PROPOSALS_JSON", "AnswerRejected", "Block", "BlockId", "Complexity", "Flagged", "Gated",
            "PageAnswer", "PageQuestion", "Word", "cache_key", "flag", "make_provider",
            "parse_answer", "proposals_for", "propose", "question_for", "read_proposals",
            "run_pass", "settle"]
