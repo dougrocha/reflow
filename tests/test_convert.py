@@ -92,7 +92,10 @@ def test_convert_returns_a_summary_derived_from_the_document(tmp_path):
     assert set(summary.review) == {"errors", "warnings", "pages"}
     assert "prior" in summary.facts and summary.ocr.runner == "none" and summary.ocr_missing == 0
     assert summary.alt_text["provider"] == "none" and summary.alt_text_errors == []
-    assert {"ingest", "extract", "layout", "figures", "alt_text", "publish"} <= set(summary.seconds)
+    # every pass is timed, so the timing file adds up to the run (#183)
+    assert list(summary.seconds) == [
+        "ingest", "ocr", "extract", "layout", "ocr_marks", "prefetch", "evidence", "order",
+        "structure", "scan_noisy", "figures", "alt_text", "empty_pages", "review", "publish"]
     untitled = convert(make_pdf(tmp_path / "plain.pdf", ["text"]), tmp_path / "out2",
                        page_images=False, ocr="none")
     assert (untitled.title, untitled.title_origin) == ("plain", "filename")
