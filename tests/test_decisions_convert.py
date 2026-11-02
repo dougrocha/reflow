@@ -260,3 +260,114 @@ def test_a_proposal_decision_made_on_another_pdf_does_not_apply(tmp_path):
     assert status[demote["id"]] == "pending"
     ledger = json.loads((out / DECISIONS_LEDGER).read_text())
     assert [o["reason"] for o in ledger["orphaned"]] == ["other-pdf"]
+
+
+# -- no reviewer name ----------------------------------------------------------------------------
+
+
+def test_a_reviewers_name_in_the_store_reaches_no_published_file(tmp_path):
+    pdf = spanish_pdf(tmp_path / "a.pdf")
+    first = tmp_path / "first"
+    convert(pdf, first, page_images=False)
+    path = tmp_path / "s.jsonl"
+    kit.new_store(path, "a")
+    kit.append(path, record(sha_of(first), "dismiss", findings=[language_finding(first)],
+                            by="doug@example.com", email="doug@example.com"))
+    kit.append(path, record("f" * 64, "dismiss", findings=["e" * 16], by="doug@example.com"))
+    future = record(sha_of(first), "future", by="doug@example.com")
+    future["v"] = 2
+    kit.append(path, future)
+    out = tmp_path / "out"
+    convert(pdf, out, page_images=False, decisions=path)
+    ledger = (out / DECISIONS_LEDGER).read_text(encoding="utf-8")
+    assert "@" not in ledger and '"by"' not in ledger and '"email"' not in ledger
+    for name in ("review.json", "manifest.json", "passages.jsonl", "toc.json", "index.html"):
+        assert "doug@example.com" not in (out / name).read_text(encoding="utf-8")
+    assert not any("doug@example.com" in p.read_text(encoding="utf-8") for p in
+                   (out / "chunks").iterdir())
+
+
+# -- end to end, on a scanned sample -------------------------------------------------------------
+
+SAMPLES = Path(__file__).resolve().parent.parent / "samples"
+
+
+def _ocr_available() -> bool:
+    from reflow.ingest.ocr import make_runner
+    return make_runner("auto") is not None
+
+
+@pytest.mark.pages
+@pytest.mark.skipif(not _ocr_available(), reason="No OCR runner (xfail_without_ocr in the page specs)")
+def test_a_scanned_page_takes_a_correction_a_kept_reading_and_a_dismissal(tmp_path):
+    """samples/scan.pdf has no OCR suggestion, so the decisions answer words its OCR graded as
+    doubtful (a doubt mark is a span reflow itself flagged): one corrected, one kept."""
+    from reflow.analyze import anchors, decisions as dec
+    from reflow.model import Document, Role, Source
+    from reflow.render.passages import passages as quotable
+
+    cache = tmp_path / "cache"
+    pdf = SAMPLES / "scan.pdf"
+    first = tmp_path / "first"
+    convert(pdf, first, page_images=False, stage_cache=cache)
+    doc = Document.from_json((first / "document.json").read_text(encoding="utf-8"))
+    sha = doc.meta["sha256"]
+
+    def target(node, mark, kind, **extra):
+        text = node.text
+        before, after = text[max(0, mark.start - 20):mark.start], text[mark.end:mark.end + 20]
+        body = record(sha, kind, target={"anchor": anchors.anchor_of(node).to_dict(), "range": {
+            "was": mark.text, "before": before, "after": after, "rule": "ocr-doubt"}}, **extra)
+        parsed = dec.parse_record(body)
+        return body if isinstance(dec.match(doc, parsed), dec.Target) else None
+
+    chosen, used = [], set()
+    ids = {p.id for p in quotable(doc)}     # a paragraph Ask can quote
+    for node in doc.root.walk():
+        if (node.source != Source.OCR or node.role != Role.P or node.page in used
+                or node.id not in ids):
+            continue
+        for mark in node.marks:
+            if mark.kind != "doubt":
+                continue
+            kind = "correct" if not chosen else "keep"
+            extra = {"now": mark.text + "."} if kind == "correct" else {}
+            if (body := target(node, mark, kind, **extra)) is not None:
+                chosen.append((node, mark, body))
+                used.add(node.page)
+                break
+        if len(chosen) == 2:
+            break
+    assert len(chosen) == 2, "the sample should hold two matchable doubtful words on two pages"
+    (fixed, fixed_mark, correction), (kept, kept_mark, keep_body) = chosen
+    language = next(i for i in json.loads((first / "review.json").read_text())
+                    if i["warn"] == "language-missing")
+    path = tmp_path / "s.jsonl"
+    kit.new_store(path, "scan")
+    for body in (correction, keep_body,
+                 record(sha, "dismiss", findings=[language["findings"][0]["id"]])):
+        kit.append(path, body)
+
+    out = tmp_path / "out"
+    result = CliRunner().invoke(app, ["convert", str(pdf), "-o", str(out), "--no-page-images",
+                                      "--stage-cache", str(cache), "--decisions", str(path)])
+    assert result.exit_code == 0, result.output
+    assert "decisions: 2 applied, 1 dismissed, 0 orphaned" in " ".join(result.output.split())
+
+    html = "".join(p.read_text(encoding="utf-8") for p in [out / "index.html",
+                                                           *sorted((out / "chunks").iterdir())])
+    assert f'data-was="{fixed_mark.text}"' in html and "review-note" in html
+    after = Document.from_json((out / "document.json").read_text(encoding="utf-8"))
+    by_id = {n.id: n for n in after.root.walk()}
+    assert by_id[fixed.id].text.count(fixed_mark.text + ".") >= 1
+    assert [m.kind for m in by_id[fixed.id].marks if m.kind == "fix"] == ["fix"]
+    assert len([m for m in by_id[kept.id].marks if m.kind == "doubt"]) == len(
+        [m for m in kept.marks if m.kind == "doubt"]) - 1
+    assert by_id[kept.id].text == kept.text
+    review = json.loads((out / "review.json").read_text(encoding="utf-8"))
+    assert not [i for i in review if i["warn"] == "language-missing"]
+    ledger = json.loads((out / DECISIONS_LEDGER).read_text(encoding="utf-8"))
+    assert [e["kind"] for e in ledger["applied"]] == ["correct", "keep"]
+    assert ledger["orphaned"] == [] and len(ledger["dismissed"]) == 1
+    passages = [json.loads(line) for line in (out / "passages.jsonl").read_text().splitlines()[1:]]
+    assert [p["f"] for p in passages if "f" in p][0][0][2] == fixed_mark.text
