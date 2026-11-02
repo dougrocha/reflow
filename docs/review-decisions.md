@@ -136,7 +136,8 @@ it was before the pass changed anything. Tiers run in order:
   node that passes the box test of the exact or moved tier (hash aside), the converter already
   reads the word right: `satisfied`, nothing changes. If both readings occur, `ambiguous`.
 - The page is never relaxed, and the role is not compared (`p` → `h2` still matches).
-- A correction whose node is not `source == ocr` is `not-ocr`.
+- Every text node of the page with a box is a candidate, so a node that is not OCR still makes
+  an OCR twin `ambiguous`. A correction whose one candidate is not `source == ocr` is `not-ocr`.
 
 **Figures** (`alt`) match only by picture: the same page and `crop_sha`, on exactly one figure.
 Two equal crops on one page are `ambiguous`; no figure with that crop is `figure-changed`.
@@ -162,6 +163,10 @@ A dismissal settles one **finding**, never a whole item, code or page.
   pure function of the model. It drops a dismissed finding before it picks an item's worst fact;
   an item with nothing left is not published.
 - **Errors cannot be dismissed** (`refused-error`), nor can the `decision-*` warnings.
+- Dismissals are settled against the model after the edits, so a dismissal of a finding on a node
+  that a correction also changed is `stale` and its finding is reviewed again.
+- Dismissing a finding does not change the node's score: a low-confidence finding is its own
+  finding, dismissed on its own.
 - A `correct` or `keep` settles only its own suggestion: that range's `ocr-suggestion` fact and its
   `doubt` mark.
 
@@ -226,7 +231,11 @@ enrich.describe → flag_empty → confidence.apply → decisions.apply → revi
    "proposals": [{"id", "proposal", "verdict"}]}
   ```
 
-- `reflow convert` prints `decisions: 2 applied, 1 dismissed, 1 orphaned`.
+- `reflow convert` prints `decisions: 2 applied, 1 dismissed, 1 orphaned`, and `manifest.json`
+  gains `reviewed: {corrections, alts, dismissed, orphaned}` when there is a ledger.
+- The ledger also lives in the model, as `document.json`'s `meta["decisions"]`, so a saved model
+  publishes the same `decisions.json`. With a missing or empty store, `document.json` differs from
+  a conversion without the option only by that key.
 
 ## When a decision no longer matches
 
@@ -247,6 +256,12 @@ Main moved after #103 was planned. #104 and #105 follow these:
 - **Proposal decisions (#218, #221)** are one more record kind, `proposal`, so the web can record
   an accept or reject in the same store. `reflow review --accept/--reject` still writes the carried
   `proposal-decisions.json`; the store's decision wins for the same proposal.
+- **Anchor tolerances, measured** (step 1 of #103). 1,795 decisions minted on two older builds
+  of eight OCR documents (`7eef712b` and `8694d836`) and matched against `2393acc3`: 1,203 exact,
+  2 moved, 56 rebased, 27 figures; 367 `no-node`, 48 `range-missing`, 5 `not-ocr`, 19
+  `figure-changed`, none ambiguous. All 56 rebased matches and 50 exact or moved ones were
+  checked by eye against the page images: no false application. The closest same-text pair on a
+  page sits 3.26 pt apart, so the 3 pt edge tolerance must not grow.
 - **Figure identity.** The crop's hash is stored on the figure as `attrs["crop_sha"]` when the crop
   is made, so the review queue can publish a figure's anchor without reading files.
 - `build.json` and `publish(run, model)` already exist (#184), so #105 starts from them.
