@@ -22,7 +22,7 @@ import pikepdf
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
-from reflow.extract.objects import to_top_left
+from reflow.pdfobjects import to_top_left
 from reflow.model import BBox
 
 # Field flags (/Ff), ISO 32000 tables 226, 228, 230 and 232.

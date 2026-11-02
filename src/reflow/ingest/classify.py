@@ -9,7 +9,7 @@ from __future__ import annotations
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
-from reflow.extract.objects import to_top_left, walk_objects
+from reflow.pdfobjects import to_top_left, walk_objects
 from reflow.model import PageInfo, PageKind
 
 # A page with images over at least this fraction of its area and no text is a scan: a logo

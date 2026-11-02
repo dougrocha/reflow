@@ -22,7 +22,8 @@ from reflow.analyze.label_assist import DEFAULT_MAX_CALLS as DEFAULT_LABEL_MAX_C
 from reflow.analyze.label_assist import DEFAULT_PROVIDER as DEFAULT_LABEL_PROVIDER
 from reflow.convert import DocResult, Summary, convert_many, default_jobs
 from reflow.convert import convert as run_convert
-from reflow.ingest import RestrictedPdf, ingest
+from reflow.ingest.pages import ingest
+from reflow.ingest.prepare import RestrictedPdf
 from reflow.ingest.ocr import OCR_MODES, OcrUnavailable
 from reflow.model import Document
 from reflow.render.pagenames import page_count_text

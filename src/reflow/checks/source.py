@@ -20,7 +20,7 @@ from typing import Literal
 
 import pikepdf
 
-from reflow.ingest import ingest
+from reflow.ingest.pages import ingest
 from reflow.model import PageKind
 
 Status = Literal["pass", "fail", "warn", "skip"]

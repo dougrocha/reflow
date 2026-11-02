@@ -1,7 +1,7 @@
 """Read the working copy's document facts and per-page info into a Document (no content yet).
 
 Kept apart from `reflow.ingest.prepare` so that the stage cache (reflow.stagecache) can key the
-result on this reading code alone."""
+result on this reading code alone: `read_source` is the whole of the cached ingest stage."""
 
 from __future__ import annotations
 
@@ -13,10 +13,21 @@ from pathlib import Path
 import pypdfium2 as pdfium
 
 from reflow.ingest.classify import page_info
-from reflow.ingest.load import open_pdf, read_meta, sha256_file
+from reflow.ingest.load import normalize, open_pdf, read_meta, sha256_file
 from reflow.model import Document, Node, PageInfo, Role
 
 PARALLEL_MIN_PAGES = 24   # shorter documents are read here: a hand-off costs more than it saves
+
+
+def read_source(pdf: Path, working: Path, password: str = "", *,
+                on_page: Callable[[int, int], None] | None = None,
+                executor: Executor | None = None, jobs: int = 1,
+                lock: AbstractContextManager | None = None) -> Document:
+    """Write the working copy of `pdf` to `working` (normalize) and read it (ingest). A long
+    document is read on the pool; otherwise ingest holds pdfium's `lock` for the read."""
+    normalize(pdf, working, password)
+    return ingest(working, password, on_page, original=pdf, executor=executor, jobs=jobs,
+                  lock=lock)
 
 
 def ingest(

@@ -105,7 +105,9 @@ def normalize(src: Path, dst: Path, password: str = "") -> None:
 
     Every stage after ingest reads this copy, never the original. qpdf tolerates damage
     that other readers don't (e.g. pdfplumber sees 0 pages when junk precedes `%PDF-`),
-    and linearizing makes the same file servable with HTTP range requests.
+    and linearizing makes the same file servable with HTTP range requests. The copy is the
+    same bytes each time it is made (its /ID is derived from its content, not the clock), so a
+    stage keyed on those bytes (reflow.stagecache) still hits after the copy is made again.
     """
     with open_pdf(src, password) as pdf:
-        pdf.save(dst, linearize=True)
+        pdf.save(dst, linearize=True, deterministic_id=True)
