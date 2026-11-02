@@ -92,5 +92,5 @@ main:focus { outline: none; }
   .print-notice { border: 1px solid; padding: .5rem; margin-block: 0 1rem; margin-inline: 0; font-weight: bold; }
   .print-placeholder { font-style: italic; margin-block: 1rem; margin-inline: 0; }
   .reflow-transcript { --rt-doubt-thickness: 1px; }
-  .reflow-transcript .ocr-note { color: inherit; border-inline-start: 2px solid; }
+  .reflow-transcript :is(.ocr-note, .review-note) { color: inherit; border-inline-start: 2px solid; }
 }

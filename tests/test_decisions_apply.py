@@ -5,6 +5,7 @@ objects and stores written by the test writer, so a record is read the way a rea
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -770,3 +771,97 @@ def test_a_suggestion_the_reviewer_has_not_answered_still_points_at_its_words(tm
     [s] = item["suggestions"]
     assert (s["was"], s["before"], s["after"]) == ("Hospita1", "General and ", " here")
     assert [(m.kind, m.text) for m in node.marks] == [("fix", "General"), ("doubt", "Hospita1")]
+
+
+# -- on the page, and in Ask -------------------------------------------------------------------
+
+
+def rendered(doc: Document, tmp_path: Path, **kw) -> str:
+    from reflow.render.html import render_html
+    render_html(doc, "Report", tmp_path / "site", **kw)
+    return (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
+
+
+def test_a_corrected_word_renders_with_ocrs_reading_and_the_page_says_so(tmp_path):
+    doc = build(suggested("Englewood, CO 8011O", "8011O", "80110", rule="zip-digit"))
+    [c] = corrections(doc, "80110")
+    d.apply(doc, store(tmp_path, c))
+    html = rendered(doc, tmp_path)
+    assert ('<span class="reviewed-fix" data-was="8011O" title="Corrected by a reviewer. '
+            'OCR read: 8011O">80110</span>') in html
+    note = ('<p class="review-note" role="note" data-generated>A reviewer corrected 1 word on '
+            'this page. OCR read ‘8011O’; the page shows ‘80110’.</p>')
+    assert note in html
+    assert html.index('<p class="pg-label">') < html.index(note) < html.index("Englewood")
+
+
+def test_the_page_note_lists_five_words_then_a_count_and_only_on_its_page(tmp_path):
+    words = [("Hospita1", "Hospital"), ("Genera1", "General"), ("Servic3", "Service"),
+             ("Offic3", "Office"), ("Bo4rd", "Board"), ("Repor7", "Report"), ("Budge7", "Budget")]
+    nodes = [suggested(f"The {was} of all", was, now, rule="lexicon",
+                       box=(72.0, 100.0 + 30 * i, 300.0, 112.0 + 30 * i))
+             for i, (was, now) in enumerate(words)]
+    other = Node(Role.P, page=2, bbox=BOX, text="Nothing changed here.")
+    doc = build(*nodes, other)
+    cs = [c for n in nodes for c in
+          [rec("correct", target={"anchor": anchor_of(n).to_dict(), "range": {
+              "was": n.marks[0].text, "before": "The ", "after": " of all", "rule": "lexicon"}},
+              now=n.marks[0].alt)]]
+    d.apply(doc, store(tmp_path, *cs))
+    html = rendered(doc, tmp_path)
+    [note] = re.findall(r'<p class="review-note"[^>]*>(.*?)</p>', html)
+    assert note.startswith("A reviewer corrected 7 words on this page. OCR read ‘Hospita1’, "
+                           "‘Genera1’, ‘Servic3’, ‘Offic3’, ‘Bo4rd’ and 2 more; the page shows "
+                           "‘Hospital’, ‘General’, ‘Service’, ‘Office’, ‘Board’ and 2 more.")
+    assert html.count("review-note") == 1 and html.index("review-note") < html.index('data-page="2"')
+
+
+def test_a_page_with_no_correction_has_no_note(tmp_path):
+    doc = build(Node(Role.P, page=1, bbox=BOX, text="Plain text."))
+    assert "review-note" not in rendered(doc, tmp_path)
+
+
+def test_a_reviewers_alt_is_marked_and_has_no_ai_badge(tmp_path):
+    fig = drafted_figure()
+    doc = build(fig)
+    d.apply(doc, store(tmp_path, alt_record(fig)))
+    html = rendered(doc, tmp_path, figures={fig.id: ("p0002-1.webp", 200, 140)})
+    assert 'alt="Sales rose each quarter"' in html and 'data-alt-by="reviewer"' in html
+    assert "ai-badge" not in html and "AI-drafted" not in html and "Bars of rising" not in html
+
+
+def test_the_figure_resolver_gives_the_reviewer_source_first(tmp_path):
+    from reflow.render.alt import figure_alt
+    fig = drafted_figure()
+    doc = build(fig)
+    assert figure_alt(fig, "2").source == "ai-draft"
+    d.apply(doc, store(tmp_path, alt_record(fig)))
+    resolved = figure_alt(fig, "2")
+    assert (resolved.source, resolved.text) == ("reviewer", "Sales rose each quarter")
+
+
+def test_ask_quotes_the_corrected_word_with_its_range_but_never_a_reviewers_alt(tmp_path):
+    from reflow.render.passages import passages
+    node = suggested("Englewood, CO 8011O", "8011O", "80110", rule="zip-digit")
+    fig = drafted_figure()
+    plain = Node(Role.P, page=1, bbox=(72.0, 300.0, 300.0, 312.0), text="Nothing changed")
+    doc = build(node, fig, plain)
+    [c] = corrections(doc, "80110")
+    d.apply(doc, store(tmp_path, c, alt_record(fig)))
+    got = list(passages(doc))
+    assert [p.text for p in got] == ["Englewood, CO 80110", "Nothing changed"]
+    corrected = got[0]
+    assert corrected.fixed == ((14, 19, "8011O"),)
+    assert corrected.to_line().count('"f":[[14,19,"8011O"]]') == 1
+    assert '"f"' not in got[1].to_line()
+    assert corrected.text[14:19] == "80110"
+
+
+def test_the_passage_range_is_inside_the_stripped_text(tmp_path):
+    from reflow.render.passages import passages
+    node = suggested("  Englewood, CO 8011O", "8011O", "80110", rule="zip-digit")
+    doc = build(node)
+    [c] = corrections(doc, "80110")
+    d.apply(doc, store(tmp_path, c))
+    [p] = passages(doc)
+    assert p.text == "Englewood, CO 80110" and p.fixed == ((14, 19, "8011O"),)
