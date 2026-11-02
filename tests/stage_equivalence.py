@@ -15,9 +15,11 @@ must make that stage miss, the stages it reads from hit, and the output still ma
 run of the same code.
 
 Hits and misses are read off the root's layout (<stage kind>/<source>/<entry>, as
-stagecache.evict walks it), never off a key: a read touches its entry (stagecache._try_read), so
-an entry whose mtime moved past `backdate` was a hit, and a new entry was a miss. The private root
-is the only one written; the shared caches in .pytest_cache are never read or written here.
+stagecache.evict walks it), never off a key. Before a run every entry is marked and backdated
+(`arm`). A read touches its entry (stagecache._try_read), so a marked entry whose mtime moved was
+a hit. An entry without the mark was written by the run, new or in an old one's place: a miss.
+The private root is the only one written; the shared caches in .pytest_cache are never read or
+written here.
 Conversions run in a child process, with the reflow tree they are given first on PYTHONPATH.
 """
 
@@ -26,6 +28,7 @@ from __future__ import annotations
 import difflib
 import enum
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -35,6 +38,9 @@ import time
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
+from typing import Callable
+
+import pikepdf
 
 from reflow import stagecache
 
@@ -71,29 +77,64 @@ EDITED_MODULE = {stage: SRC.joinpath(*stagecache.STAGES[stage.value][0].split(".
 
 @dataclass(frozen=True)
 class Exclusion:
-    """A known difference between two correct conversions: a file's bytes (`field` None), or one
-    top-level field of a JSON file. Never a pattern, and never without its reason."""
+    """A known difference between two correct conversions of one file: `normalize` removes
+    exactly that part of its bytes, and everything else is still compared. Never a pattern, and
+    never without its reason."""
     path: str
     reason: str
-    field: str | None = None
+    normalize: Callable[[bytes], bytes]
 
     def __post_init__(self) -> None:
         if not self.reason.strip():
             raise ValueError(f"{self.path}: an exclusion needs its reason")
 
 
-# Two OCR runs of one PDF differ in these, measured on samples/scan.pdf and scan-w4.pdf; every
-# other file, including the OCR'd text and each page's words, is the same. Applied only between
+def _without_ocr_stamps(data: bytes) -> bytes:
+    """The PDF without the trailer /ID, ModDate, the XMP dates, and with each page's /OCR-<random>
+    XObjects renamed in page order."""
+    with pikepdf.open(io.BytesIO(data)) as pdf:
+        if "/ID" in pdf.trailer:
+            del pdf.trailer["/ID"]
+        if "/ModDate" in pdf.docinfo:
+            del pdf.docinfo["/ModDate"]
+        with pdf.open_metadata(set_pikepdf_as_editor=False, update_docinfo=False) as meta:
+            for key in ("xmp:ModifyDate", "xmp:MetadataDate"):
+                if key in meta:
+                    del meta[key]
+        for i, page in enumerate(pdf.pages):
+            xobjects = page.Resources.get("/XObject", {})
+            ocr = [k for k in list(xobjects.keys()) if k.startswith("/OCR-")]
+            if not ocr:
+                continue
+            contents = page.Contents.read_bytes()
+            for j, name in enumerate(ocr):
+                xobjects[f"/OCR-{i}-{j}"] = xobjects[name]
+                del xobjects[name]
+                contents = contents.replace(name.encode() + b" ", f"/OCR-{i}-{j} ".encode())
+            page.Contents.write(contents)
+        out = io.BytesIO()
+        pdf.save(out, static_id=True)
+        return out.getvalue()
+
+
+def _without_pdf_digest(data: bytes) -> bytes:
+    value = json.loads(data)
+    value.pop("pdf_sha256", None)
+    return json.dumps(value, sort_keys=True).encode()
+
+
+# Two OCR runs of one PDF differ in exactly these, measured on samples/scan.pdf and scan-w4.pdf;
+# every other file and every other byte of these two is the same. Applied only between
 # independent runs of an OCR'd document (ocr-words.json present): a stage-cache hit restores the
 # cached bytes, so the cold and warm runs are compared without it. A document that is not OCR'd
 # compares working.pdf byte for byte, since qpdf's copy is the same bytes each time.
 OCR_NOISE = (
     Exclusion("working.pdf",
               "ocrmypdf stamps each run's copy with a new second /ID, ModDate and XMP dates, and "
-              "names each page's text layer XObject /OCR-<random>; the text it holds is compared "
-              "in document.json, the chunks and ocr-words.json"),
+              "names each page's text layer XObject /OCR-<random>", _without_ocr_stamps),
     Exclusion("ocr-words.json",
-              "pdf_sha256 is the digest of working.pdf, which differs as above", field="pdf_sha256"),
+              "pdf_sha256 is the digest of working.pdf, which differs as above",
+              _without_pdf_digest),
 )
 
 
@@ -126,7 +167,7 @@ class Comparison:
         lines = [f"{self.left} ~ {self.right}: {self.compared} files, "
                  f"{len(self.differences)} differ"]
         for e in self.applied:
-            lines.append(f"  excluded {e.path}{'#' + e.field if e.field else ''}: {e.reason}")
+            lines.append(f"  normalized {e.path}: {e.reason}")
         for d in self.differences:
             lines.append(f"  {d.kind:<10} {d.path}")
             lines.extend(f"    {line}" for line in d.excerpt.splitlines())
@@ -149,16 +190,11 @@ def _excerpt(a: bytes, b: bytes) -> str:
     return "\n".join(line[:200] for line in list(diff)[2:22])
 
 
-def _without(data: bytes, key: str) -> bytes:
-    value = json.loads(data)
-    value.pop(key, None)
-    return json.dumps(value, sort_keys=True).encode()
-
-
 def compare_outputs(left: Path, right: Path, exclusions: tuple[Exclusion, ...] = (),
                     names: tuple[str, str] = ("left", "right")) -> Comparison:
-    """Every file of two conversions' outputs, by bytes. An exclusion is applied only when the
-    file does differ, and is reported when it hid that difference."""
+    """Every file of two conversions' outputs, by bytes. A file that differs is compared again
+    through its exclusion's `normalize`, and the exclusion is reported when that hid the
+    difference."""
     a, b = _files(left), _files(right)
     by_path = {e.path: e for e in exclusions}
     differences: list[Difference] = []
@@ -171,30 +207,50 @@ def compare_outputs(left: Path, right: Path, exclusions: tuple[Exclusion, ...] =
         if x == y:
             continue
         exclusion = by_path.get(rel)
-        if exclusion is not None:
-            if exclusion.field is None or _without(x, exclusion.field) == _without(y, exclusion.field):
-                applied.append(exclusion)
-                continue
+        if exclusion is not None and exclusion.normalize(x) == exclusion.normalize(y):
+            applied.append(exclusion)
+            continue
         differences.append(Difference(rel, "content", _excerpt(x, y)))
     return Comparison(*names, len(a.keys() | b.keys()), tuple(differences), tuple(applied))
 
 
 # --------------------------------------------------------------------------- observing a root
 
-def snapshot(root: Path) -> dict[str, int]:
-    """{"<kind>/<source>/<entry>": mtime_ns} of the stage root. Lock and temp files (cachedir
-    names start with a dot) are not entries."""
+# Set on every entry before a run. A read keeps the entry, so it keeps the mark; an entry built
+# again (stagecache._cached removes an unreadable one, then renames a new one into its place) is a
+# new file without it, at the same path.
+MARK = "user.reflow-stage-equivalence"
+
+
+@dataclass(frozen=True)
+class Seen:
+    mtime_ns: int
+    armed: bool   # the entry `arm` marked: not written since
+
+
+def _armed(path: Path) -> bool:
+    try:
+        return os.getxattr(path, MARK) == b"1"
+    except OSError:
+        return False
+
+
+def snapshot(root: Path) -> dict[str, Seen]:
+    """{"<kind>/<source>/<entry>": Seen} of the stage root. Lock and temp files (cachedir names
+    start with a dot) are not entries."""
     if not root.is_dir():
         return {}
-    return {str(p.relative_to(root)): p.stat().st_mtime_ns for p in sorted(root.glob("*/*/*"))
-            if not p.name.startswith(".")}
+    return {str(p.relative_to(root)): Seen(p.stat().st_mtime_ns, _armed(p))
+            for p in sorted(root.glob("*/*/*")) if not p.name.startswith(".")}
 
 
-def backdate(root: Path) -> None:
-    """Move every entry's mtime BACKDATE_SECONDS back, so a read (which touches it) shows
-    whatever the file system's timestamp resolution."""
+def arm(root: Path) -> None:
+    """Before a run: move every entry's mtime BACKDATE_SECONDS back, so a read (which touches
+    it) shows whatever the file system's timestamp resolution, and mark it (MARK), so an entry
+    built again is not taken for one read."""
     past = time.time() - BACKDATE_SECONDS
     for rel in snapshot(root):
+        os.setxattr(root / rel, MARK, b"1")   # raises where the file system has no user xattrs
         os.utime(root / rel, (past, past))
 
 
@@ -207,13 +263,14 @@ def _stage(rel: str) -> Stage:
 
 @dataclass(frozen=True)
 class StageEvents:
-    hit: frozenset[Stage]    # an entry that was there was read
-    miss: frozenset[Stage]   # an entry was written: the stage was built
+    hit: frozenset[Stage]    # an armed entry was read
+    miss: frozenset[Stage]   # an entry was written, new or in an old one's place: it was built
 
     @staticmethod
-    def between(before: dict[str, int], after: dict[str, int]) -> StageEvents:
-        hit = {_stage(rel) for rel, t in after.items() if rel in before and t > before[rel]}
-        miss = {_stage(rel) for rel in after if rel not in before}
+    def between(before: dict[str, Seen], after: dict[str, Seen]) -> StageEvents:
+        hit = {_stage(rel) for rel, seen in after.items()
+               if seen.armed and rel in before and seen.mtime_ns > before[rel].mtime_ns}
+        miss = {_stage(rel) for rel, seen in after.items() if not seen.armed}
         return StageEvents(frozenset(hit), frozenset(miss))
 
     def render(self) -> str:
@@ -245,11 +302,8 @@ def plant_stale(root: Path, stage: Stage, donor_root: Path) -> list[tuple[str, s
         target, given = root / rel, donor_root / donors[kind]
         if _digest(target) == _digest(given):
             raise PlantError(f"{donors[kind]} holds the same bytes as {rel}")
-        stamp = target.stat().st_mtime
         shutil.rmtree(target) if target.is_dir() else target.unlink()
         (shutil.copytree if given.is_dir() else shutil.copyfile)(given, target)
-        for p in (target, *target.rglob("*")):
-            os.utime(p, (stamp, stamp))
         pairs.append((rel, donors[kind]))
     if not pairs:
         raise PlantError(f"no {stage.value} entry to plant: target or donor wrote none")
@@ -369,12 +423,11 @@ class Subject:
     def primed(self) -> Primed:
         run = self._fresh("cold")
         convert_in_child(self.pdf, run / "out", stage_root=run / "root")
-        backdate(run / "root")
         return Primed(run / "out", run / "root", stages_in(run / "root"))
 
     def _root_copy(self, run: Path) -> Path:
         root = run / "root"
-        shutil.copytree(self.primed.root, root)   # copy2 keeps the backdated mtimes
+        shutil.copytree(self.primed.root, root)
         return root
 
     def _not_exercised(self) -> list[Problem]:
@@ -393,6 +446,7 @@ class Subject:
             pairs = plant_stale(root, plant[0], plant[1])
             evidence += [f"  planted {t} <- donor's {d}" for t, d in pairs]
         problems = self._not_exercised()
+        arm(root)
         before = snapshot(root)
         try:
             convert_in_child(self.pdf, run / "out", stage_root=root)
@@ -427,6 +481,7 @@ class Subject:
         tree = edited_tree(stage, run)
         convert_in_child(self.pdf, run / "uncached", tree=tree, stage_root=None)
         root = self._root_copy(run)
+        arm(root)
         before = snapshot(root)
         try:
             convert_in_child(self.pdf, run / "out", tree=tree, stage_root=root)
