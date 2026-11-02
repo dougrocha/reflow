@@ -40,20 +40,30 @@ allowed to apply its answers on its own word.**
   by the rules, and the vision pass can only be measured on what remains: OCR junk kept as
   paragraphs, missed tables and headings, order, and routing.
 - **No expected failure turns into a pass**, and no page check gets worse in verify mode.
-- **Cost:** 5 to 8 s a page median on a 3090, 9 GB of video memory at a 16k context (11.3 GB at
-  32k). That is fine for an opt-in pass on one document or on hard pages. It is too slow for
+- **Cost:** on a 3090, a median of 4.0 s a page over every page (Fable, mean 5.2 s), and a
+  median of 6.8 to 8.1 s on selected hard pages (Sol). 9 GB of video memory at a 16k context,
+  11.3 GB at 32k. That is fine for an opt-in pass on one document or on hard pages. It is too slow for
   the default conversion, which takes 0.4 s a page.
 
 Recommendation: keep it experimental and off by default. The next step is the routing signal
-and a junk-text witness, both feeding review only (issues 1 to 3 below). Nothing should apply
-structure until the semantic gates (issue 4) and a labelled routing set (issue 2) exist.
+and a junk-text witness, both feeding review only (issues 1 to 4 below).
+
+**Hard rule for every follow-up: review before any change.** The model only proposes or checks
+structure. Nothing it says changes the output until a reviewer accepts it: no heading
+promoted or demoted, no paragraph hidden in an unread crop, no page handed to Docling. Before an
+accepted change is applied, reflow checks that the document's text is unchanged. A review
+warning added *after* a change does not meet this rule. So Fable's `apply` mode, which demotes a
+heading on its own and then warns, is out of scope and must not be carried forward. This rule
+is issue 0 below and comes before any implementation.
 
 ## The model
 
 `qwen3-vl:8b` through Ollama for both, picked from #208 and #209. It had the most correct drafts
 in #208 and invented no text in #209, it uses about 11.5 GB (against 17.5 GB in-process), and it
-is Apache-2.0 upstream. `ollama show --license` prints nothing for the tag, so record the
-upstream card before adoption. Fable also tried `minicpm-v4.6`, Apache-2.0 upstream and 2.3 GB.
+is Apache-2.0 upstream. The two investigators disagree on the tag's own licence text. Sol saved
+the Apache-2.0 text from `ollama show --license` (`sol/vision-heuristic-qwen3-vl_8b/*/licence.txt`),
+while Fable and #208 report the command printing nothing. Recheck on the installed Ollama and
+keep the upstream card with the adoption record. Fable also tried `minicpm-v4.6`, Apache-2.0 upstream and 2.3 GB.
 It is 4 times as fast, but it missed every handwritten line and map label, called 20 of 23
 pages diagrams, looped into the token cap on 2 pages and demoted the budget's title to a running
 header. It is not a small-GPU route for this pass; try `gemma4:e4b` next.
@@ -72,14 +82,16 @@ checks the answer, and every finding is a `source=assist` review item.
 | Table headers | header row and column indices | header row and column counts |
 | Complexity | 4 booleans plus missing-table | 4 booleans; handwriting or poor scan rejected on a born-digital page with no image or OCR |
 | Pages | spec-covered pages plus 4 chart and table pages: 39 per engine | every page (219), plus a `hard` replay (95 pages) and the 4 committed samples |
-| Apply mode | none | demotes an OCR-page heading that the tags don't confirm. Demoted 1 in the corpus, correctly |
+| Apply mode | none | demotes an OCR-page heading that the tags don't confirm, and only then warns. Demoted 1 in the corpus, correctly. This breaks the review-first rule, so it is not carried forward |
 | Contract | loopback Ollama enforced, cached answers checked again, provenance input registered | answers cached by PDF, page, proposal, model and prompt version, `num_ctx` 16k |
 
-The vocabulary decides much of the outcome. Without `handwriting` and `noise`, Sol's model had
-to call chem-math's handwritten numbers `label` (Sol's errors 1 to 7). With them, Fable's
-model called all 15 lines handwriting. Fable's numbered outlines also give the model a direct
-way to tie ids to page regions, and Sol's picture lacks that. A follow-up should build on
-Fable's vocabulary and picture, and add Sol's contract checks.
+The vocabulary may decide much of the outcome, but these runs don't prove it. Sol's list had no
+`handwriting` or `noise`, so its model had no way to call chem-math's working handwriting. It
+also chose `label` where `value` was available and right (Sol's errors 1 to 7), which is a wrong
+choice, not a missing word. Fable's model called all 15 lines handwriting. But the two designs
+changed the vocabulary, the numbered outlines, the resolution, the prompt and the proposal at
+once, so no single change can be credited. Building on Fable's vocabulary and picture is a
+promising hypothesis, to be tested by the ablations of issue 10.
 
 ## Baselines (both investigators agree)
 
@@ -91,7 +103,7 @@ complete outputs.
 |---|---|---|---|
 | default heuristic | 206 / 12 / 0 | 88 s (0.4 s a page) | none |
 | `--engine hybrid --alt-text local --ocr auto` | 188 / 12 / 18 | 577 s (2.6 s a page) | 19.9 GB peak |
-| default + vision verify | 206 / 12 / 0 | +1,238 s model and wall (every page) | 9 GB (16k context) to 11.3 GB (32k context) |
+| default + vision verify, every page (Fable) | 206 / 12 / 0 | 1,238 s wall in all (about 1,150 s above default), of which 1,140 s model time | 9 GB (16k context) to 11.3 GB (32k context) |
 
 The **hybrid baseline is worse than the default** on these documents, before any vision. Its 18
 failures:
@@ -105,11 +117,15 @@ failures:
 - two Carmel alt-text checks are policy differences, since drafting replaces the "no
   description" fallback.
 
-In exchange, hybrid finds more tables on the audit (32 against 22, but with fewer header rows)
-and on the permit ledger (5 against 1).
+In exchange, hybrid finds more tables on the audit (32 against 22) and on the permit ledger (5
+against 1). Whether its audit headers are better is unsettled, because the two investigators
+measured different things. Sol counted distinct rows holding column-scoped `th`, which go up
+from 33 to 40. Fable counted tables whose leading row is all `th`, which go down from 20 to 4.
+The calendar shows the gap: Sol counts 12 header rows and Fable 0. A follow-up must settle one
+definition of a scoped header before it compares header quality.
 
-Per-document headings, Contents entries, tables and header scopes, review codes, times and
-memory are in both reports. Their counts match.
+Per-document headings, Contents entries, table counts, review codes, times and memory are in
+both reports, and their headings, Contents and table counts agree.
 
 ## What the vision pass found
 
@@ -117,7 +133,7 @@ memory are in both reports. Their counts match.
 
 | Class | Caught | Misses and false flags |
 |---|---|---|
-| handwriting | chem-math p1 (no rule flags it), the permit ledger, budget signature pp4 and 5, legislation p1. Sol: 6 of 9 (heuristic) and 7 of 9 (hybrid) known pages; Fable: every one but budget p5 | Sol missed budget p5 and permit p3. False flags on born-digital pages with small images: audit pp9, 15 and 18, the NASA cover, and the printed budget p2 |
+| handwriting | Against Sol's 9 known pages (chem-math p1; permit pp1, 2, 3, 6, 8; legislation p1; budget pp4, 5): Sol 6 of 9 (heuristic) and 7 of 9 (hybrid); Fable 7 of 9. chem-math p1 is caught by both, and no rule flags it | Different misses. Sol missed budget p5, plus permit pp2 and 3 on the heuristic run and permit p3 on the hybrid run. Fable missed permit pp2 and 3. False flags: audit pp9, 15, 18 and the NASA cover (born-digital with small images); budget p2 (printed resolution on a `mixed` page); appeal p1 (already rejected by Fable's page check) |
 | diagram | the RFP's 4 diagram pages, both brochure map pages, the census and NASA charts | none clear |
 | poor scan | the permit ledger, brochure p3 | missed scan-census-1960, the clearest poor scan in the corpus |
 | dense table | the ledger, the calendar, the audit statements | 42 of the audit's 93 pages: true, but a flood for a human queue |
@@ -130,11 +146,15 @@ not precision and recall.
 
 ### Junk text kept as paragraphs
 
-Fable found 112 junk-role disputes, of which it judged 4 wrong:
+Fable's saved records hold 126 disputes ending in `handwriting`, `noise` or `figure_label`, 115
+of them on paragraphs. (Fable's report says 112 and "4 wrong", but neither number can be
+reproduced from the data, and its error list names at least 7 wrong paragraph verdicts: appeal
+p1 twice, audit p15 once, budget p2 four times.) Treat what follows as examples, not as a
+measured precision:
 
 - all 15 handwritten lines of chem-math called handwriting, and the printed question text not;
 - 23 garbled ledger lines called handwriting and 8 one-glyph lines called noise;
-- 35 legislation margin fragments called noise;
+- 35 legislation margin fragments called noise, plus 4 paragraphs and 2 figures called handwriting;
 - 5 brochure map labels called figure labels.
 
 The rules have already moved most junk into unread crops. This is what the crops miss. Sol's
@@ -167,8 +187,9 @@ Applied, the model's heading choices would add 9 to 13 wrong headings and lose o
 `CERTIFICATION` on appeal p2.
 
 Table headers are no better. Sol found Sunday date columns proposed as row headers on all 12
-calendar months, numeric audit columns, and ledger data columns; 7 hybrid answers were rejected
-for out-of-bounds or missing header choices. Fable found 2 of 5 audit header disputes point at
+calendar months, numeric audit columns, and ledger data columns. Two of Sol's 39 hybrid page
+answers were rejected (appeal p1 and calendar p1), holding 8 wrong header decisions between
+them (Sol's errors #74 to #81). Fable found 2 of 5 audit header disputes point at
 real defects (data rows marked as header), but one integer cannot say which rows.
 
 **Policy conflict: legislation SECTION lines.** The model calls the `SECTION n.` lines headings
@@ -237,51 +258,62 @@ glyphs, map labels and diagram pages are where it is rarely wrong.
 |---|---|---|---|
 | default | 0.4 (CPU) | none | 88 s |
 | hybrid + local alt text | 2.6 | 19.9 GB | 577 s |
-| vision verify, every page (Fable) | 5.2 model time, 5.6 wall | 9 GB | 1,238 s |
-| vision verify, selected hard pages (Sol) | 8.1 median heuristic and 6.8 median hybrid; p95 32 and 24 | 11.3 GB | not measured on every page |
-| vision verify, `hard` set (Fable, 95 of 219 pages) | same per page, 38% of the model time | 9 GB | about 430 s |
+| vision verify, every page (Fable, measured) | model time: median 4.0, mean 5.2; wall: mean 5.6 | 9 GB | 1,238 s wall (1,140 s model time) |
+| vision verify, selected hard pages (Sol, measured) | median 8.1 (heuristic) and 6.8 (hybrid); p95 32 and 24 | 11.3 GB | not run on every page |
+| vision verify, `hard` set (Fable, 95 of 219 pages) | **projected** from the every-page run: 38% of its model time | 9 GB | about 430 s of model time, projected. The measured replay took 82.5 s wall from cache, which is not an uncached cost |
 
 Time follows answer length at about 40 tokens a second: 2.5 s for a sparse RFP page, 15 s for
 the 47-block calendar. The first page of each batch pays a 5 to 8 s model load. Answers are
 cached by proposal, so a rebuild that leaves the layout alone costs nothing.
 
 **Every page or hard pages?** Run it on every page only when a user turns it on for one
-document: the 93-page audit takes about 8 minutes. For the sample builds or any corpus, use the
-`hard` page set (scanned, mixed, OCR-read, at least 30% image cover, or Docling-routed). It kept
-every handwriting flag, every junk-text finding and 7 of the 8 order disputes. What it loses is
-the born-digital audit table findings, which need their own trigger (issue 7). Never in the
+document: the 93-page audit took about 8 minutes. For the sample builds or any corpus, the
+`hard` page set (scanned, mixed, OCR-read, at least 30% image cover, or Docling-routed) is the
+cheaper choice, but it loses findings. Comparing Fable's `vision` and `vision-hard` records:
+
+- **Kept:** every handwriting flag on scanned or mixed pages (chem-math, the ledger, the
+  budget), the junk-text findings on chem-math, the permit, the legislation and the brochure,
+  and 7 of the 8 order disputes.
+- **Lost:** the audit's 234 table-row disputes and 42 dense-table pages, the calendar's
+  dense-table flag, RFP p2's diagram flag, 15 junk-role disputes (13 on the audit, including
+  chart axis labels, and 2 on the appeal form), the three audit handwriting flags (which were
+  false), and Carmel's order dispute.
+
+So the hard set keeps the scan and handwriting findings and drops the born-digital table and
+diagram findings. Those need a trigger that runs without the model (issue 7). Never in the
 default conversion.
 
 ## #210's success criteria
 
 | Criterion | Result |
 |---|---|
-| Hybrid and vision measured on the same pages against default, with numbers | **Met** (both investigators) |
-| Removes junk headings and Contents entries on the handwriting and map pages, or flags them, with no new failing checks | **Met by main before the pass.** 0 junk entries on main. The pass flags the junk left as paragraphs (Fable: 112 disputes, 4 wrong), with 0 new failing checks |
-| Complexity flags catch the FAQ's pages without flooding born-digital ones | **Partly met.** Handwriting, diagrams and the ledger are caught, and the directory and appeal form stay quiet. Misses: one handwriting page, one poor scan. Floods: dense table on the audit, handwriting on small-image born-digital pages. Hybrid + verify breaks the 5% cap on the RFP |
-| Cost per page known well enough to choose every page or hard pages | **Met:** hard pages for corpora, every page only on request |
+| Hybrid and vision measured on the same pages against default, with numbers | **Met** (both investigators), with the header-count definitions still to be reconciled |
+| Removes junk headings and Contents entries on the handwriting and map pages, or flags them, with no new failing checks | **Met by main before the pass.** 0 junk entries on main. The pass disputes the junk left as paragraphs (115 paragraph disputes in Fable's records, at least 7 of them wrong; precision not measured), with 0 new failing checks |
+| Complexity flags catch the FAQ's pages without flooding born-digital ones | **Partly met.** Handwriting, diagrams and the ledger are caught, and the directory and appeal form stay quiet. Handwriting caught on 6 or 7 of 9 known pages, with different misses per investigator (budget p5, permit pp2 and 3). The poor scan scan-census-1960 is missed. Floods: dense table on the audit, and handwriting on small-image born-digital pages and on budget p2. Hybrid + verify breaks the 5% review cap on the RFP |
+| Cost per page known well enough to choose every page or hard pages | **Met:** hard pages for corpora, with the coverage loss above. Every page only on request. The hard-set cost is projected, not measured uncached |
 
 ## Proposed issues, ranked
 
-None is filed yet.
+None is filed yet. Issue 0 is a requirement on all the others.
 
 | # | Issue | Size | Risk | Why |
 |---|---|:---:|---|---|
-| 1 | **Page-vision complexity flag as one review item per page**, with handwriting and poor scan allowed only on scanned or mixed pages, and a dense table on more than a third of a document's pages turned into one document note. Keep per-block facts for the inspector only | S | Low | The strongest signal. The stricter page check removes all five born-digital handwriting flags and keeps every true one. Aggregation brings 639 doubts down to a page count under the 5% cap |
+| 0 | **Review before any change from page vision**: a model answer becomes a proposal that a reviewer accepts before it changes the output, whether that is a heading change, a crop, or handing a page to Docling. reflow checks the text is unchanged before applying an accepted proposal. No apply mode that changes first and warns after | S | Low | The hard rule. Fable's `apply` mode and issue 7's routing would otherwise change structure on the model's word, and hybrid replacement already loses required evidence (issue 6) |
+| 1 | **Page-vision complexity flag as one review item per page**, with handwriting and poor scan allowed only on scanned or mixed pages, and a dense table on more than a third of a document's pages turned into one document note. Keep per-block facts for the inspector only | S | Low | The strongest signal. On these runs the stricter page check would remove four more false handwriting flags (audit pp9, 15, 18 and the NASA cover) on top of appeal p1, which the current check already rejects. It would not remove budget p2, a `mixed` page. Aggregation cuts the load, but it does not by itself meet the 5% cap: Sol's hybrid RFP baseline already has 14 of 283 items, so one more item is 5.3%. Measure the combined queue against the cap |
 | 2 | **Labelled routing set**: a held-out, reviewer-labelled set of pages for handwriting, poor scan, dense table and diagram, including clean scans and digital diagrams as negatives | M | Low | Precision and recall for routing are not measured today, and issue 1's thresholds and any skip-or-trust decision need them |
-| 3 | **Junk-text verdict as a second witness for #84's unread crops**: where the model calls an OCR paragraph handwriting, noise or figure label *and* the rules already doubt it (OCR grade, no dictionary words, beside a figure), propose hiding it in an unread crop, queued for review. The text stays in the PDF's layer, nothing is rewritten | M | Medium | It would clear chem-math's 15 lines, the permit's 31 and the legislation's 41. 4 of 112 calls are wrong, hence two witnesses and review |
-| 4 | **Semantic rejection gates** before any heading or table-header answer is shown: no heading ending in a comma, semicolon or lower-case word, no form-id pattern as heading, no numeric, date or Sunday column as row headers, and a font-size or tag witness for paragraph→heading | S | Low | Removes most of the confidently wrong list without touching the useful signals |
+| 3 | **Junk-text verdict as a second witness for #84's unread crops**: where the model calls an OCR paragraph handwriting, noise or figure label *and* a rule already doubts it (OCR grade, no dictionary words, beside a figure), propose an unread crop, accepted by a reviewer per issue 0. The text stays in the PDF's layer, and nothing is rewritten | M | Medium | Candidates, not results: Fable's records hold 15 such paragraph calls on chem-math, 31 on the permit and 39 on the legislation. Neither investigation tested this combined rule, so the issue must measure how many are eligible, how many would be hidden wrongly, and that the text survives |
+| 4 | **Semantic gates** before a heading or table-header dispute is shown: continuation evidence in context (the previous line ends mid-sentence, the block starts in lower case, it ends in a comma or semicolon), form-id patterns, and numeric, date or Sunday columns as row headers. Measure false rejections on the required headings of the specs, such as audit p30's `Requests for Information`, before turning a gate on | M | Medium | It targets most of the confidently wrong list. A blanket "ends in a lower-case word" rule would reject real headings |
 | 5 | **Owner decision: heading policy for legislation SECTION lines**, which the specs forbid on amendment pages while DocAccess and the model promote them | S | Low | It blocks any tuning toward DocAccess's heading counts |
-| 6 | **Protect calendar, form and unread-writing structure from hybrid replacement**, with these 16 structural regressions as fixtures | M | Medium | Hybrid is the issue's baseline and fails 18 checks before any vision. It is not a uniformly stronger engine |
-| 7 | **Missed-table disputes as a Docling routing signal**: route a page to Docling when the model calls 3 or more paragraphs or figures table rows | M | Medium | The audit (234 rows) and the ledger crops are Docling's territory. Measure the audit's table count, and watch issue 6's regressions |
+| 6 | **Protect calendar, form and unread-writing structure from hybrid replacement**, with these 16 structural regressions as fixtures, and one agreed definition of a scoped header row | M | Medium | Hybrid is the issue's baseline and fails 18 checks before any vision. It is not a uniformly stronger engine |
+| 7 | **A trigger for born-digital tables the rules miss**: a cheap check that runs without the model (rows of aligned numbers kept as paragraphs) proposes Docling for a page, and the model's table-row disputes add evidence where the pass ran. Docling's tables become a proposal under issue 0, not a replacement | M | Medium | The audit's 234 rows sit on pages the hard set skips, so a model-only trigger would never fire there. Measure the audit's table count, and watch issue 6's regressions |
 | 8 | **Reading order as a third witness in `order_evidence`**, with the model allowed a full permutation, scored first on a labelled order set | M | Medium | Fable's 8 favourable disputes are not independently verified, and Sol's restricted design showed nothing |
-| 9 | **Build on Fable's prototype with Sol's contract**: Fable's set-of-marks picture, 12 roles and `hard` page set, plus loopback-only enforcement, revalidating cached answers, coverage counters and the provenance input | M | Low | One prototype to carry issues 1, 3, 4 and 7. Neither branch is merged as it stands |
-| 10 | **Prompt, picture and model ablations** on the cached pages: no snippets, a lower resolution, and `gemma4:e4b` for a small GPU | M | Low | Settings were chosen once, and MiniCPM-V 4.6 failed the job |
+| 9 | **One prototype**: start from Fable's set-of-marks picture, 12 roles and `hard` page set, without its apply mode, and add Sol's contract (loopback-only Ollama, revalidating cached answers, coverage counters, the provenance input) | M | Low | Carries issues 1, 3, 4 and 7. Neither branch is merged as it stands |
+| 10 | **Prompt, picture and model ablations** on the cached pages: vocabulary, the outlines, no snippets, a lower resolution, and `gemma4:e4b` for a small GPU | M | Low | The two designs changed several things at once, and MiniCPM-V 4.6 failed the job |
 | 11 | **Row-level table-header question** (which rows are headers, by row id) | L | Medium | A single count can't be applied. 2 of 5 audit disputes point at real defects |
 | 12 | **Anthropic provider for the pass** (the user's own key) | S | Medium | Same pattern as `label_assist`, but it sends a whole page, so the privacy note must say so. Last, because local works |
 
-A vision model only ever proposes or checks structure, and its output goes to review. No issue
-above lets it write or rewrite text.
+A vision model only ever proposes or checks structure, and its proposals go to review before
+they change anything. No issue above lets it write or rewrite text.
 
 ## Reproducing
 
