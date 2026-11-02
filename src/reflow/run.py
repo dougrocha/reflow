@@ -88,6 +88,11 @@ class Options:
     scan_fields: bool = False
     assist_scan_fields: bool = False
     assist_scan_fields_max_calls: int = 25          # uncached questions asked per document
+    # Opt-in page vision (analyze.page_vision, #218): a local vision model (Ollama) reads each
+    # page and proposes heading changes, applied only once a reviewer accepts them.
+    assist_page_vision: bool = False
+    assist_page_vision_max_pages: int = 100         # uncached pages asked per document
+    assist_page_vision_model: str = "qwen3-vl:8b"
     ocr: str = "auto"                  # ingest.ocr.OCR_MODES; prepare acts on it from U18b
     allow_restricted: bool = False     # prepare acts on it from U18b
     chunk_pages: int | None = CHUNK_PAGES
@@ -124,6 +129,10 @@ class Options:
             raise ValueError("assist_structure_max_calls must be >= 0")
         if self.assist_scan_fields_max_calls < 0:
             raise ValueError("assist_scan_fields_max_calls must be >= 0")
+        if self.assist_page_vision_max_pages < 0:
+            raise ValueError("assist_page_vision_max_pages must be >= 0")
+        if not self.assist_page_vision_model.strip():
+            raise ValueError("assist_page_vision_model must not be blank")
         if self.engine not in ENGINES:
             raise ValueError(f"unknown engine: {self.engine!r} (use {', '.join(ENGINES)})")
         if self.detect_scan_fields and self.engine == "docling":

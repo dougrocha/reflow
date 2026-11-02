@@ -139,6 +139,10 @@ def uncovered(options: Options) -> list[str]:
         out.append(f"{', '.join(asked)} chosen by {options.assist_provider} "
                    f"({options.assist_model or 'its default model'}), and the assist cache "
                    "carried over from the previous output")
+    if options.assist_page_vision:
+        out.append(f"heading changes proposed by ollama ({options.assist_page_vision_model}) "
+                   "and accepted by a reviewer, with the assist cache and the decisions carried "
+                   "over from the previous output")
     return out
 
 
