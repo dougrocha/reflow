@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Set up a new worktree once, from inside it: web dependencies, main's gitignored local config
-# (.worktreeinclude), main's published documents, and this worktree's own verify ports.
+# (.worktreeinclude), main's published documents and how fresh they are here, and this worktree's
+# own verify ports.
 # Safe to run again: it never replaces what the worktree already has.
 #   scripts/worktree-setup [SLUG...]
 # With slugs, only those documents are seeded. Without them, every document main has.
@@ -44,13 +45,14 @@ if [[ -f "$here/.worktreeinclude" ]]; then
 fi
 
 # 3. Main's published documents. A document is public/docs/<slug>, public/pdfs/<slug>.pdf and its
-# conversion data in .reflow/<slug>. Copies are reflinks (copy-on-write), so a rebuild here never
+# conversion data in .reflow/<slug>, with its provenance record .reflow/.provenance/<slug>.json
+# when it has one (docs/provenance.md). Copies are reflinks (copy-on-write), so a rebuild here never
 # touches main's files; where reflinks don't work there is no fallback to links, and only the
 # documents named on the command line are copied in full. Build state (.reflow/.builds: jobs,
 # claims, locks) and temporary output are never copied: main's records name live PIDs and queued
 # jobs that this worktree's server would otherwise dispatch or kill.
 mw="$main/web"; hw="$here/web"
-mkdir -p "$hw/public/docs" "$hw/public/pdfs" "$hw/.reflow"
+mkdir -p "$hw/public/docs" "$hw/public/pdfs" "$hw/.reflow/.provenance"
 probe="$hw/.reflow/.reflink-probe"
 reflink=1
 cp --reflink=always "$main/web/package.json" "$probe" 2>/dev/null || reflink=0
@@ -80,6 +82,7 @@ seed() {
       || compgen -G "$mw/.reflow/.$slug.tmp-*" >/dev/null
   }
   if busy; then echo "busy $slug"; return; fi
+  parts+=(".reflow/.provenance/$slug.json")   # the record goes with the conversion it describes
   local staged=()
   for part in "${parts[@]}"; do
     [[ -e "$mw/$part" ]] || continue
@@ -108,28 +111,20 @@ echo "documents: ${seeded:-0} seeded from main, ${kept:-0} already here"
 [[ -n "$(count busy)" ]] && echo "skipped (main is rebuilding them): $(list busy)"
 [[ -n "$(count missing)" ]] && echo "not in main: $(list missing)"
 [[ -n "$(count failed)" ]] && echo "could not copy: $(list failed)"
-if [[ "${seeded:-0}" -gt 0 ]]; then
-  echo "Seeded documents are main's output, not this worktree's, until you rebuild them here:"
-  echo "  cd web && bun run docs:build <slug>"
-fi
-# Stale seeds give wrong baselines (an eval run on old conversions) and cost a rebuild later, so say
-# so here: main's checkout is behind origin/main as of its last fetch, or a seeded document was
-# converted before main's own newest converter commit. (This branch's converter edits are the
-# rebuild-here case above.)
-behind=$(git -C "$main" rev-list --count HEAD..origin/main 2>/dev/null || echo 0)
-changed=$(git -C "$main" log -1 --format=%ct HEAD -- src/reflow 2>/dev/null || echo 0)
-stale=()
-for line in "${results[@]}"; do
-  [[ "$line" == "seeded "* ]] || continue
-  slug="${line#seeded }"; built=$(stat -c %Y "$mw/.reflow/$slug/manifest.json" 2>/dev/null || echo 0)
-  [[ "$built" -lt "${changed:-0}" ]] && stale+=("$slug")
-done
-if [[ "${behind:-0}" -gt 0 || ${#stale[@]} -gt 0 ]]; then
-  echo "warning: main's documents may be stale."
-  [[ "${behind:-0}" -gt 0 ]] && echo "  main's checkout is $behind commits behind origin/main."
-  [[ ${#stale[@]} -gt 0 ]] && echo "  ${#stale[@]} seeded documents were converted before main's src/reflow last changed: ${stale[*]:0:8}$([[ ${#stale[@]} -gt 8 ]] && echo " ...")"
-  echo "  Refresh main for every later worktree: git -C $main pull --ff-only && (cd $main/web && bun install && bun run docs:build)"
-  echo "  Or rebuild here only what you need: cd web && bun run docs:build <slug>"
+
+# 3b. How fresh the documents here are. A seeded document is main's output: it is current here only
+# when its provenance record matches this worktree's converter source, PDF, options and dependency
+# versions. One without a record (built before records were kept) is unverifiable, never current.
+# Only the samples web/src/docs.ts lists: a leftover folder of a removed sample is not checked.
+mapfile -t present < <(comm -12 <(fd -I -td -d1 '^[a-z0-9][a-z0-9-]*$' "$hw/.reflow" -x basename | sort -u) \
+  <(rg -o 'slug: "([a-z0-9-]+)"' -r '$1' "$hw/src/docs.ts" | sort -u))
+if [[ ${#present[@]} -gt 0 ]]; then
+  echo "document freshness against this worktree:"
+  (cd "$hw" && bun scripts/build-docs.ts --check --summary "${present[@]}") \
+    || [[ $? == 1 ]] || echo "  (the freshness check could not run)"
+  echo "Before you measure or compare against a document, check it and rebuild only what you use:"
+  echo "  cd web && bun run docs:check <slug>...            # why each is current, stale, missing or unverifiable"
+  echo "  cd web && bun run docs:build --stale <slug>...    # rebuild here only the ones that are not current"
 fi
 
 # 4. This worktree's own verify-reflow-web browser port and evidence folder, in .worktree/env,
