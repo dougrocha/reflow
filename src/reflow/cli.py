@@ -302,7 +302,9 @@ def report(summary: Summary, out_dir: Path, console: Console, err: Console) -> N
         warnings = f"[yellow]{r['warnings']} warnings[/yellow]" if r["warnings"] else "0 warnings"
         console.print(f"{errors}, {warnings} on {page_count_text(r['pages'])} (see {out_dir}/review.json)")
     if s.seconds:
-        console.print("Time: " + ", ".join(f"{k} {v}s" for k, v in s.seconds.items()))
+        console.print("Time: " + ", ".join(
+            f"{k} {v}s" + (f" ({s.gpu_wait[k]}s waiting for the GPU)" if k in s.gpu_wait else "")
+            for k, v in s.seconds.items()))
 
 
 @app.command(cls=PasswordCommand)

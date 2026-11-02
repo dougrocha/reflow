@@ -16,6 +16,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from reflow import budget
 from reflow.extract.parallel import CHUNK_PAGES, make_pool
 from reflow.ingest.ocr import OCR_MODES, OcrResult
 from reflow.model import Document
@@ -199,7 +200,7 @@ class Run:
     """One conversion in flight. Built by ingest.prepare; read by every pass; never shared.
     Invariants: `working` is written only inside prepare and is immutable after it returns;
     every file a pass writes goes under `stage` with a name from reflow.output;
-    `seconds` is append-only through `step`."""
+    `seconds` and `gpu_wait` are append-only through `step`."""
     pdf: Path                  # the file the user gave: copied byte for byte, read for meta
     stage: Path                # the staging folder from output.staged
     options: Options
@@ -209,15 +210,18 @@ class Run:
     working: Path              # stage / output.WORKING_PDF
     ocr: OcrResult
     seconds: dict[str, float] = field(default_factory=dict)
+    gpu_wait: dict[str, float] = field(default_factory=dict)   # of seconds[name], waiting for the GPU lease
     cache: dict = field(default_factory=dict)   # reads shared between passes ("tags")
 
     @contextmanager
     def step(self, name: str, label: str | None = None, total: int | None = None
              ) -> Iterator[Tick]:
-        """Time a stage into seconds[name]. The body gets tick(k), which adds k to the stage's
-        done count and reports progress(label, done, total). A labelled stage with no `total`
-        (an indeterminate one) is announced at 0 before the body runs; a counted stage speaks
-        at its first tick; a stage with no label reports nothing."""
+        """Time a stage into seconds[name], and the part of it spent waiting for the GPU lease
+        (reflow.budget.gpu) into gpu_wait[name] when that is 0.1 s or more. The body gets
+        tick(k), which adds k to the stage's done count and reports progress(label, done,
+        total). A labelled stage with no `total` (an indeterminate one) is announced at 0 before
+        the body runs; a counted stage speaks at its first tick; a stage with no label reports
+        nothing."""
         stage = label or name
         done = 0
 
@@ -226,10 +230,23 @@ class Run:
             done += k
             self.progress(stage, done, total)
 
+        waited = 0.0
+        outer = budget.GPU_WAIT.get()
+
+        def note(seconds: float) -> None:   # an enclosing step counts the wait too
+            nonlocal waited
+            waited += seconds
+            if outer is not None:
+                outer(seconds)
+
         if label is not None and total is None:
             self.progress(stage, 0, total)
+        token = budget.GPU_WAIT.set(note)
         start = time.monotonic()
         try:
             yield tick
         finally:
+            budget.GPU_WAIT.reset(token)
             self.seconds[name] = round(time.monotonic() - start, 2)
+            if waited >= 0.1:
+                self.gpu_wait[name] = round(waited, 2)

@@ -16,9 +16,11 @@ from __future__ import annotations
 import base64
 import json
 import os
+import urllib.parse
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from reflow import budget
 from reflow.analyze.enrich import ProviderError, ProviderUnavailable
 
 # Ollama "decision" models answer through POST /v1/systemone (a state, images and typed questions
@@ -86,6 +88,13 @@ class OllamaVision:
             host += ":11434"
         return host + ("/v1/systemone" if self.decision else "/api/chat")
 
+    def local(self) -> bool:
+        """Whether the server runs on this machine, and so on its GPU (reflow.budget.gpu). The
+        lease covers reflow's requests only: Ollama keeps a model loaded for `keep_alive` after
+        one, and serves other clients without asking."""
+        host = urllib.parse.urlsplit(self.url()).hostname or ""
+        return host in ("localhost", "127.0.0.1", "::1") or host.startswith("127.")
+
     def chat_payload(self, system: str, prompt: str, image: VisionImage, schema: dict,
                      max_tokens: int | None = None) -> dict:
         messages = [{"role": "system", "content": system},
@@ -116,7 +125,8 @@ class OllamaVision:
         request = urllib.request.Request(self.url(), json.dumps(payload).encode(),
                                          {"Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+            with budget.gpu("cuda" if self.local() else "remote"), \
+                    urllib.request.urlopen(request, timeout=self.timeout) as response:
                 return json.loads(response.read())
         except urllib.error.HTTPError as e:
             detail = e.read().decode("utf-8", "replace")[:200]
@@ -165,6 +175,28 @@ class OllamaVision:
         if isinstance(confidence, (int, float)) and not isinstance(confidence, bool):
             self.last_confidence = float(confidence)
         return choice
+
+
+def unload_ollama(host: str | None = None) -> None:
+    """Ask the local Ollama server to unload every model it holds (`keep_alive` 0), so a model
+    that needs the whole GPU can load. Does nothing for a remote server, or when none answers."""
+    import urllib.request
+
+    probe = OllamaVision("", host)
+    if not probe.local():
+        return
+    base = probe.url().removesuffix("/api/chat")
+    try:
+        with urllib.request.urlopen(base + "/api/ps", timeout=5) as response:
+            models = [m["name"] for m in json.loads(response.read()).get("models", [])]
+        for name in models:
+            body = json.dumps({"model": name, "keep_alive": 0}).encode()
+            request = urllib.request.Request(base + "/api/generate", body,
+                                             {"Content-Type": "application/json"})
+            with urllib.request.urlopen(request, timeout=30) as response:
+                response.read()
+    except (OSError, ValueError, KeyError, TypeError):
+        return   # no server, or an answer we don't read: the load reports its own error
 
 
 class AnthropicVision:

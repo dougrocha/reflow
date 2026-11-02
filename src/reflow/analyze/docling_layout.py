@@ -7,9 +7,12 @@ page images, HTML, review) is shared and the two engines can be compared directl
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from reflow import budget
 from reflow.model import BBox, Node, Role, Source
 
 # Docling doesn't expose per-item confidence in its document; use one value per engine.
@@ -37,9 +40,32 @@ def make_converter(device: str = "auto", ocr: bool = False, threads: int = 8):
 def analyze_docling(pdf: Path, *, device: str = "auto", ocr: bool = False,
                     converter=None) -> list[Node]:
     """Convert `pdf` with Docling and map the result to content nodes in reading order."""
-    converter = converter or make_converter(device=device, ocr=ocr)
-    result = converter.convert(pdf)
+    with on_gpu(device):
+        result = (converter or make_converter(device=device, ocr=ocr)).convert(pdf)
     return to_nodes(result.document)
+
+
+@contextmanager
+def on_gpu(device: str) -> Iterator[None]:
+    """The GPU lease (reflow.budget.gpu) for a Docling stage on cuda, and the models' memory
+    handed back to the card when it ends, so the next holder finds it free."""
+    from reflow.run import resolve_device
+    device = resolve_device(device)
+    with budget.gpu(device):
+        try:
+            yield
+        finally:
+            if device == "cuda":
+                free_cuda()
+
+
+def free_cuda() -> None:
+    """Return the memory of the models no longer referenced to the card (torch keeps it cached)."""
+    import gc
+
+    import torch
+    gc.collect()
+    torch.cuda.empty_cache()
 
 
 def to_nodes(doc: Any) -> list[Node]:

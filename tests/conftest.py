@@ -234,3 +234,12 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
 @pytest.fixture(autouse=True)
 def strict_html_attributes(monkeypatch):
     monkeypatch.setenv("REFLOW_STRICT_HTML_ATTRIBUTES", "1")
+
+
+@pytest.fixture(autouse=True)
+def private_gpu_lease(request, monkeypatch):
+    """Unit tests talk to fake model servers on localhost, so they never wait for the machine's
+    GPU lease (reflow.budget.gpu) behind another agent's real model. Page checks run real models
+    and take the real lease."""
+    if request.node.get_closest_marker("pages") is None:
+        monkeypatch.setenv("REFLOW_GPU_HOLDERS", "0")
