@@ -371,3 +371,28 @@ def test_a_scanned_page_takes_a_correction_a_kept_reading_and_a_dismissal(tmp_pa
     assert ledger["orphaned"] == [] and len(ledger["dismissed"]) == 1
     passages = [json.loads(line) for line in (out / "passages.jsonl").read_text().splitlines()[1:]]
     assert [p["f"] for p in passages if "f" in p][0][0][2] == fixed_mark.text
+
+
+def test_jobs_2_with_a_decisions_file_publishes_what_jobs_1_publishes(tmp_path):
+    """verify-parallel-conversion's promise with a store: a dismissal and an orphan on fw9."""
+    pdf = Path(__file__).parent.parent / "samples" / "fw9.pdf"
+    first = tmp_path / "first"
+    convert(pdf, first, page_images=False)
+    items = json.loads((first / "review.json").read_text())
+    warning = next(f["id"] for i in items for f in i.get("findings", [])
+                   if f["severity"] == "warning")
+    node = next(i for i in items if i.get("anchor"))
+    path = tmp_path / "s.jsonl"
+    kit.new_store(path, "fw9")
+    kit.append(path, record(sha_of(first), "dismiss", findings=[warning]))
+    kit.append(path, record(sha_of(first), "keep", target={
+        "anchor": node["anchor"], "range": {"was": "zz", "before": "", "after": "", "rule": "x"}}))
+
+    convert(pdf, tmp_path / "one", page_images=False, jobs=1, decisions=path)
+    convert(pdf, tmp_path / "two", page_images=False, jobs=2, chunk_pages=2, decisions=path)
+
+    ledger = json.loads((tmp_path / "one" / DECISIONS_LEDGER).read_text())
+    assert len(ledger["dismissed"]) == 1 and len(ledger["orphaned"]) == 1
+    one, two = tree(tmp_path / "one"), tree(tmp_path / "two")
+    assert one.keys() == two.keys()
+    assert [k for k in one if one[k] != two[k] and k != "working.pdf"] == []
