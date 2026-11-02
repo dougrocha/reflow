@@ -294,7 +294,7 @@ default conversion.
 
 ## Proposed issues, ranked
 
-None is filed yet. Issue 0 is a requirement on all the others.
+Issue 0 is a requirement on all the others. Filed: 0 as #218, 1 as #219, 2 as #220, 3 as #221, 4 as #222, 5 as #223. Issues 6 to 12 are not filed.
 
 | # | Issue | Size | Risk | Why |
 |---|---|:---:|---|---|
