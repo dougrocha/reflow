@@ -148,6 +148,12 @@ AssistPageVisionOpt = Annotated[bool, typer.Option(
 AssistPageVisionMaxPagesOpt = Annotated[int, typer.Option(
     "--assist-page-vision-max-pages", min=0,
     help="Most uncached pages asked per document by --assist-page-vision.")]
+AssistPageVisionUnreadOpt = Annotated[bool, typer.Option(
+    "--assist-page-vision-unread", help="Off by default. With --assist-page-vision, also "
+        "propose hiding an OCR paragraph in an unread crop where the model calls it "
+        "handwriting, noise or a figure label and a rule already doubts it (an unsure OCR "
+        "word, no word printed elsewhere in the document, or beside a figure). Like every "
+        "proposal it changes nothing until you accept it; the text stays in the PDF's layer.")]
 AssistPageVisionModelOpt = Annotated[str, typer.Option(
     "--assist-page-vision-model", help="The Ollama model --assist-page-vision asks.")]
 ScanFieldsOpt = Annotated[bool, typer.Option(
@@ -334,6 +340,7 @@ def convert(
     assist_page_vision: AssistPageVisionOpt = False,
     assist_page_vision_max_pages: AssistPageVisionMaxPagesOpt = 100,
     assist_page_vision_model: AssistPageVisionModelOpt = "qwen3-vl:8b",
+    assist_page_vision_unread: AssistPageVisionUnreadOpt = False,
     ocr: OcrOpt = "auto",
     allow_restricted: AllowRestrictedOpt = False,
     stage_cache: StageCacheOpt = None,
@@ -367,6 +374,7 @@ def convert(
                                   assist_page_vision=assist_page_vision,
                                   assist_page_vision_max_pages=assist_page_vision_max_pages,
                                   assist_page_vision_model=assist_page_vision_model,
+                                  assist_page_vision_unread=assist_page_vision_unread,
                                   allow_restricted=allow_restricted, stage_cache=stage_cache,
                                   jobs=jobs,
                                   on_progress=update)
@@ -431,7 +439,8 @@ def review(
     table.add_column("id", no_wrap=True, min_width=15)
     for p in listed:
         decided = decisions.get(p.id)
-        table.add_row(str(p.page), p.change.value, p.text, p.word.value.replace("_", " "),
+        read = p.word.value.replace("_", " ") + (f"; and {p.doubt}" if p.doubt else "")
+        table.add_row(str(p.page), p.change.value, p.text, read,
                       p.status.value, decided.verdict.value if decided else "", p.id)
     Console().print(table)
 

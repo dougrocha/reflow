@@ -654,6 +654,49 @@ The model only proposes. Nothing it says changes the output until a reviewer acc
 There is no mode that changes structure first and warns after. A rejected or unreviewed
 proposal leaves the output as it would be without the pass.
 
+### Unread crops from page vision (off by default)
+
+`--assist-page-vision-unread` (issue #221) adds one more kind of proposal. Where the model
+calls an OCR paragraph `handwriting`, `noise` or `figure_label`, and a rule already doubts it,
+the pass proposes hiding that paragraph in an unread crop (#84). Three rules count as doubt:
+OCR's grade (`text_quality.node_gate`), no word of two letters or more printed anywhere else
+in the document, or a box within 12 pt of a figure. reflow has no dictionary, so the document
+stands in for one.
+
+- **Nothing changes until a reviewer accepts.** `reflow review` lists the crop with the rule
+  that doubts it. Unreviewed or rejected, the output is byte for byte a run without the pass.
+- **An accepted crop takes out only its own paragraph's text.** The paragraph becomes an
+  unread figure with reflow's note, a crop of the page, and the OCR reading in `ocr_guess`.
+  `proposals.apply` checks that no other text changed.
+- **The text leaves the transcript, Find, Ask and the review queue.** Find skips the note,
+  `passages.jsonl` holds no passage for the crop, and the crop is an `unread-*` review item.
+  The inspector (`layout/`, `trace/`) and `document.json` keep the OCR reading. The PDF and
+  its text layer are never touched.
+
+It is off because it hides real text too often. On 2026-11-02 it ran with `qwen3-vl:8b` on the
+11 DocAccess documents and the 28 committed samples. All 31 published ones were current
+(`docs:check`). 21 of the documents hold OCR paragraphs, 3,040 in all, and the model was asked
+about every page that holds one. It called 197 junk, and 178 of those were eligible.
+I checked each eligible paragraph by eye against its page:
+
+| Verdict | Count | What it is |
+| --- | ---: | --- |
+| Wrong: real text read correctly | 36 | 18 NACA chart ticks and labels ("80", "o Experimental points"), 5 typed lines on the budget ("$-0-", "; and", the DocuSign ID), 4 handwritten ledger entries OCR read right ("SHELL", "5699 S"), 3 typed legislation phrases, the W-9's "W-9" and "What's New" |
+| Printed text OCR garbled | 61 | mostly the legislation's line numbers and NACA's symbols and axis ticks. A crop would show them, but labelled handwriting or noise |
+| Right | 81 | rules, specks, halftone, chart curves, and misread handwriting |
+
+The second witness barely filters: 178 of the 197 junk calls pass it. Its rules were built to
+keep OCR text out of navigation, not to judge whether text is real. "Low letter share" fires on
+every number, and "starts in lowercase" fires on every fragment, so a correctly read chart
+tick passes it. Those two account for 22 of the 36 wrong hides. Before this is turned on, the
+witness has to be a rule that tells junk from short real text. No such rule exists in reflow
+today.
+
+`scripts/measure_vision_unread.py` reproduces the count. The model failed on no page and
+rejected no answer. 3 pages with more than 90 blocks (NACA 1, EPA 2) were not asked, so the
+count is a floor for those documents. Two runs over the budget's 11 asked pages gave the same 5
+eligible paragraphs.
+
 ## Local models compared on the same 48 questions
 
 `scripts/bench_assist_models.py` asks every question of the label and structure evals directly

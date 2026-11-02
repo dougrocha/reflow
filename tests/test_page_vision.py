@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 import pytest
-from conftest import make_text_pdf
+from conftest import make_scan_pdf, make_text_pdf
 from typer.testing import CliRunner
 
 from reflow.analyze import page_vision as pv
@@ -18,7 +18,7 @@ from reflow.analyze.confidence import CODES
 from reflow.analyze.sections import nest_sections
 from reflow.cli import app
 from reflow.convert import convert
-from reflow.model import Document, Fact, Node, PageInfo, PageKind, Role, Source
+from reflow.model import Document, Fact, Mark, Node, PageInfo, PageKind, Role, Source
 from reflow.run import Options
 
 
@@ -589,3 +589,194 @@ def test_a_flagged_page_adds_one_review_item_and_leaves_the_transcript_alone(tmp
     # nothing but the review facts and their item: the same document text, roles and transcript
     assert {k: v for k, v in files(on, version(off)).items() if k != "review.json"} == \
         {k: v for k, v in files(off).items() if k != "review.json"}
+
+
+# -- #221: an unread crop, when the model calls OCR text junk and a rule already doubts it -------
+
+
+def ocr_para(text, box, page=1, **attrs):
+    return Node(Role.P, page=page, bbox=box, text=text, source=Source.OCR,
+                attrs={"ocr": "ungraded", **attrs})
+
+
+def junk_doc(*extra):
+    return document(head("Report", (72, 40, 300, 60), Role.H1),
+                    ocr_para("The council met to review the budget.", (72, 100, 500, 112)),
+                    ocr_para("Spending stayed within the budget.", (72, 120, 500, 132)),
+                    *extra)
+
+
+def crops(doc, words, unread=True):
+    """proposals_for's unread crops, with each block called the word `words` gives its text."""
+    q = question(doc)
+    answer = pv.parse_answer(q, reply([{"id": b.id, "role": words.get(b.snippet, b.role.value)}
+                                       for b in q.blocks]))
+    return [p for p in pv.proposals_for(doc, q, answer, model="stub", unread=unread)
+            if p.change is pr.Change.UNREAD_CROP]
+
+
+def test_an_unread_crop_needs_the_models_word_and_a_rules_doubt():
+    graded = ocr_para("Budget", (72, 140, 200, 152))   # a word printed elsewhere, nothing doubtful
+    doubtful = ocr_para("xq Zr kk w", (72, 160, 200, 172))        # the lexical gate doubts it
+    doc = junk_doc(graded, doubtful)
+    assert crops(doc, {"Budget": "noise", "xq Zr kk w": "noise"}, unread=False) == []
+    found = crops(doc, {"Budget": "noise", "xq Zr kk w": "noise"})
+    assert [(p.node, p.word, p.doubt) for p in found] == [
+        (doubtful.id, "noise", "OCR text starts in lowercase: a piece of a sentence")]
+    # a rule's doubt alone, or a word outside handwriting, noise and figure label: no crop
+    assert crops(doc, {"xq Zr kk w": "paragraph"}) == []
+    assert crops(doc, {"xq Zr kk w": "label"}) == []
+    for word in ("handwriting", "figure_label"):
+        assert [p.word for p in crops(doc, {"xq Zr kk w": word})] == [word]
+
+
+def test_born_digital_text_is_never_cropped():
+    doc = junk_doc(para("xq Zr kk w", (72, 160, 200, 172)))
+    assert crops(doc, {"xq Zr kk w": "handwriting"}) == []
+
+
+def test_the_second_witnesses_beside_the_ocr_grade():
+    unique = ocr_para("Quetzal Wombat", (72, 160, 200, 172))
+    doc = junk_doc(unique)
+    lexicon = pv.document_lexicon(pr.flatten(doc.root.children))
+    assert pv.unread_doubt(unique, [], lexicon) == \
+        "no word of it is printed elsewhere in the document"
+    known = ocr_para("The budget", (72, 300, 200, 312))
+    doc = junk_doc(known)
+    lexicon = pv.document_lexicon(pr.flatten(doc.root.children))
+    assert pv.unread_doubt(known, [], lexicon) is None
+    assert pv.unread_doubt(known, [(210, 290, 400, 400)], lexicon) == "it is beside a figure"
+    assert pv.unread_doubt(known, [(240, 290, 400, 400)], lexicon) is None   # 28 pt away
+    marked = ocr_para("The budget", (72, 300, 200, 312))
+    marked.marks = [Mark(4, 10, "doubt", "budget")]
+    assert pv.unread_doubt(marked, [], lexicon) == "OCR is unsure of the word ‘budget’"
+
+
+def test_an_accepted_crop_takes_out_only_its_paragraphs_text():
+    doubtful = ocr_para("xq Zr kk w", (72, 160, 200, 172))
+    doc = junk_doc(doubtful)
+    [p] = crops(doc, {"xq Zr kk w": "handwriting"})
+    expected = pr.text_digest(doc, without=doubtful.id)
+    accepted = pr.review([p], pr.Decisions({p.id: pr.Decided(pr.Verdict.ACCEPT,
+                                                              p.document_text)})).accepted[0]
+    assert pr.apply(doc, accepted) is pr.Status.APPLIED
+    node = next(n for n in doc.root.walk() if n.id == doubtful.id)
+    assert node.role == Role.FIGURE and node.text is None and node.bbox == (72, 160, 200, 172)
+    assert node.attrs["unread"] and node.attrs["kind"] == "handwriting"
+    assert node.attrs["ocr_guess"] == "xq Zr kk w"
+    assert {f.code for f in node.facts} == {"unread-handwriting", "vision-accepted"}
+    assert pr.text_digest(doc) == expected
+    # applied again (a rebuild that already holds the crop): the block is no paragraph, stale
+    assert pr.apply(doc, pr.review([p], pr.Decisions({p.id: pr.Decided(
+        pr.Verdict.ACCEPT, pr.text_digest(doc))})).accepted[0]) is pr.Status.STALE
+
+
+def test_an_accepted_crop_on_changed_text_is_stale():
+    doubtful = ocr_para("xq Zr kk w", (72, 160, 200, 172))
+    doc = junk_doc(doubtful)
+    [p] = crops(doc, {"xq Zr kk w": "noise"})
+    accepted = pr.review([p], pr.Decisions({p.id: pr.Decided(pr.Verdict.ACCEPT,
+                                                              p.document_text)})).accepted[0]
+    doc.root.children[-1].text = "xq Zr kk"
+    assert pr.apply(doc, accepted) is pr.Status.STALE
+    assert doc.root.children[-1].role == Role.P
+
+
+class Junk(StubProvider):
+    """Calls the scrawl noise and every other block what reflow calls it. Not a model."""
+
+    def check(self, question, image):
+        self.calls += 1
+        return reply([{"id": b.id, "role": "noise" if b.snippet == SCRAWL else b.role.value}
+                      for b in question.blocks])
+
+
+SCRAWL = "xq Zr kk w"
+
+
+def make_scan(path: Path) -> Path:
+    return make_scan_pdf(path, [[(60, "Annual Report of the Council"),
+                                 (100, "The council met four times this year to review the budget."),
+                                 (116, "Each meeting was open to the public and recorded."),
+                                 (180, SCRAWL),
+                                 (220, "Spending stayed within the budget this year.")]])
+
+
+def layer_text(pdf: Path) -> str:
+    import pypdfium2 as pdfium
+    doc = pdfium.PdfDocument(pdf)
+    try:
+        return "".join(page.get_textpage().get_text_range() for page in doc)
+    finally:
+        doc.close()
+
+
+def test_an_unaccepted_crop_leaves_the_output_byte_identical_and_an_accepted_one_keeps_the_layer(
+        tmp_path):
+    """Done when (#221, with #218's test): an unreviewed or rejected unread crop leaves every
+    output file as a run without the pass writes it; an accepted one takes out exactly its
+    paragraph's text, which stays in the PDF's text layer and in the crop's `ocr_guess`."""
+    pdf = make_scan(tmp_path / "scan.pdf")
+    off, on = tmp_path / "off", tmp_path / "on"
+    convert(pdf, off, page_images=False)
+    baseline = files(off)
+    assert SCRAWL in layer_text(off / "working.pdf")
+
+    stub = Junk()
+    convert(pdf, on, page_images=False, assist_page_vision=True, assist_page_vision_unread=True,
+            page_vision_provider=stub)
+    assert stub.calls == 1
+    [crop] = [p for p in json.loads((on / pv.PROPOSALS_JSON).read_text())["proposals"]
+              if p["change"] == "unread-crop"]
+    assert (crop["text"], crop["word"], crop["status"]) == (SCRAWL, "noise", "pending")
+    assert crop["doubt"]
+    assert files(on, version(off)) == baseline                      # unreviewed
+
+    runner = CliRunner()
+    listing = runner.invoke(app, ["review", str(on)], env={"COLUMNS": "300"})
+    assert "noise; and " + crop["doubt"] in listing.output
+    assert runner.invoke(app, ["review", str(on), "--reject", crop["id"]]).exit_code == 0
+    convert(pdf, on, page_images=False, assist_page_vision=True, assist_page_vision_unread=True)
+    assert files(on, version(off)) == baseline                      # rejected
+
+    assert runner.invoke(app, ["review", str(on), "--accept", crop["id"]]).exit_code == 0
+    convert(pdf, on, page_images=False, assist_page_vision=True, assist_page_vision_unread=True)
+    statuses = {p["id"]: p["status"]
+                for p in json.loads((on / pv.PROPOSALS_JSON).read_text())["proposals"]}
+    assert statuses[crop["id"]] == "applied"
+    before = Document.from_json((off / "document.json").read_text())
+    after = Document.from_json((on / "document.json").read_text())
+    node = next(n for n in after.root.walk() if n.id == crop["node"])
+    assert node.role == Role.FIGURE and node.attrs["ocr_guess"] == SCRAWL
+    assert pr.text_digest(after) == pr.text_digest(before, without=crop["node"])
+    # out of the transcript, Find, Ask's passages and the review queue; kept for the inspector,
+    # in the crop's ocr_guess, and in the proposal a reviewer reads
+    holding = {p.relative_to(on).as_posix() for p in on.rglob("*")
+               if p.is_file() and SCRAWL.encode() in p.read_bytes()}
+    assert holding == {"document.json", "layout/0001.json", "trace/0001.json", pv.PROPOSALS_JSON}
+    assert any((on / "figures").glob("*.webp"))                     # the crop shows the writing
+    # the PDF and its text layer are what the run without the pass wrote
+    assert (on / "working.pdf").read_bytes() == (off / "working.pdf").read_bytes()
+    assert (on / "original.pdf").read_bytes() == (off / "original.pdf").read_bytes()
+    assert SCRAWL in layer_text(on / "working.pdf")
+
+
+def test_the_unread_option_is_off_by_default():
+    assert Options().assist_page_vision_unread is False
+
+
+def test_every_accepted_crop_applies_though_each_takes_text_out():
+    """The text check is against the document as the reviewer saw it, before this run's
+    accepted changes: the second crop must not read the first one's change as changed text."""
+    first = ocr_para("xq Zr kk w", (72, 160, 200, 172))
+    second = ocr_para("zz Qp", (72, 200, 200, 212))
+    doc = junk_doc(first, second)
+    found = crops(doc, {"xq Zr kk w": "noise", "zz Qp": "handwriting"})
+    assert len(found) == 2
+    expected = pr.text_digest(doc, without=first.id)
+    decisions = pr.Decisions({p.id: pr.Decided(pr.Verdict.ACCEPT, p.document_text) for p in found})
+    status = pv.settle(doc, found, decisions)
+    assert set(status.values()) == {pr.Status.APPLIED}
+    roles = {n.id: n.role for n in doc.root.walk()}
+    assert roles[first.id] == roles[second.id] == Role.FIGURE
+    assert pr.text_digest(doc) != expected   # both paragraphs' text left, not only the first's
