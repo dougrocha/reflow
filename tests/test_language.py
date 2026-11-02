@@ -506,3 +506,35 @@ def test_a_page_needs_two_blocks_that_read_as_its_language_alone():
 
 def test_a_form_number_on_a_one_language_page_gets_no_language():
     assert block_language("Y0137_M41484PY25_C", "en-US", None, "es") is None
+
+
+# A provider directory (#129): one short entry per provider, each with its web address or email,
+# under an English /Lang, with a few English sentences of instructions between them.
+DIRECTORY_ENTRY = ("Casa de Salud Clinic, 2200 S Houghton Rd, Tucson. "
+                   "www.casadesalud.com, frontdesk@casadesalud.com")
+NAMES_ENTRY = "Clinica El Rio, Los Arcos Pharmacy, Las Palmas Medical"
+
+
+def test_function_words_inside_addresses_and_compounds_are_not_counted():
+    # "com" (Portuguese "with") of a domain or an email, "non" (Italian "not") of a compound.
+    assert detect_latin_language(["www.casadesalud.com, frontdesk@casadesalud.com"] * 4) is None
+    assert detect_latin_language(["Non-Participating, Non-Emergency"] * 4) is None
+    # The same words standing alone are still words.
+    assert detect_latin_language(["Você pode falar com o seu médico, com a sua família."] * 4) == "pt"
+
+
+def test_a_directory_of_addresses_keeps_its_declared_english():
+    doc = doc_with([Node(Role.P, page=1, text=DIRECTORY_ENTRY) for _ in range(40)]
+                   + [Node(Role.P, page=1, text=ENGLISH)], lang="en-US")
+    choice = resolve_language(doc)
+    assert (choice.tag, choice.issue) == ("en-US", None)
+
+
+def test_names_alone_do_not_outvote_the_declared_language():
+    # The pooled words read as Spanish ("el", "los", "las" of names), but no block reads as
+    # Spanish by itself, and the English sentences do: the declared /Lang stands.
+    doc = doc_with([Node(Role.P, page=1, text=NAMES_ENTRY) for _ in range(40)]
+                   + [Node(Role.P, page=1, text=ENGLISH)] * 2, lang="en-US")
+    assert detect_latin_language([NAMES_ENTRY] * 40 + [ENGLISH] * 2) == "es"
+    choice = resolve_language(doc)
+    assert (choice.tag, choice.issue) == ("en-US", None)
