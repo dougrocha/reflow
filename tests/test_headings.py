@@ -879,3 +879,32 @@ def test_an_unranked_style_takes_the_level_of_the_ranked_style_closest_in_size()
     assert style_level(levels, (10.0, True)) == 3
     assert style_level(levels, (17.0, True)) == 2
     assert style_level({}, (10.0, True)) == 2
+
+
+def test_a_section_number_line_that_holds_the_title_is_a_heading():
+    # legislation p34 (#223): OCR reads the justified row as two lines, and the added section's
+    # body, opened by its printed label, sits beside the title on the same row.
+    title = Block([line(745, "Sec. 25A.00111.", size=11.0, x0=124, width=80),
+                   line(745, "JUDGE'S EXPENSES; OFFICIAL DUTIES.", size=11.0, x0=215, width=270)])
+    body = Block([line(745, "(a) A business court judge", size=11.0, x0=495, width=50)])
+    assert heading([title, body], body=11.0) == (11.0, False)
+
+
+def test_a_section_number_line_that_opens_an_amendment_sentence_is_not_a_heading():
+    # legislation p5 and p24 (#223): the SECTION line holds no title.
+    opener = Block([line(300, "SECTION 6. Section 30.015(a), Civil Practice and Remedies",
+                         size=11.0, x0=124, width=420),
+                    line(323, "Code, is amended to read as follows:", size=11.0, x0=78, width=250)])
+    assert heading([opener], body=11.0) is None
+
+
+def test_a_section_title_wrapped_onto_the_next_row_is_one_heading():
+    # legislation p30 (#223): the title runs to the row's end, and its last word is the next row,
+    # beside the body's printed label.
+    top = Block([line(792, "Sec. 25A.0041.", x0=123, width=80),
+                 line(792, "RULES RELATED TO JURISDICTIONAL", x0=215, width=330)])
+    tail = Block([line(815, "DETERMINATION.", x0=79, width=98)])
+    body = Block([line(815, "(a) The supreme court by rule shall", x0=190, width=355)])
+    blocks = join_wrapped_headings([top, tail, body], 11.0)
+    assert [b.text for b in blocks][0] == "Sec. 25A.0041. RULES RELATED TO JURISDICTIONAL DETERMINATION."
+    assert heading(blocks, body=11.0) == (10.0, False)
