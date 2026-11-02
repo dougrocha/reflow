@@ -9,6 +9,7 @@
     "lint": "oxlint",
     "docs:build": "bun scripts/build-docs.ts",
     "docs:check": "bun scripts/build-docs.ts --check",
+    "schema:gen": "bun scripts/schema-gen.ts",
     "a11y": "bun scripts/a11y-check.ts",
     "capture": "bun scripts/capture.ts",
     "ask:e2e": "bun scripts/ask-e2e.ts",
