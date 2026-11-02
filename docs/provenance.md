@@ -136,13 +136,19 @@ This rebuilds only the documents whose records do not match, and nothing if main
 `src/reflow`. Never rebuild the baseline from a branch or from a main with uncommitted edits. The
 records would name those edits, and every worktree would see the documents as stale.
 
-## Evaluations refuse documents that are not current
+## Evaluations and captures refuse documents that are not current
 
 `bun run ask:eval` checks the documents that its questions read. It exits 2 unless every one of
 them is current, and prints why and the `docs:build --stale` command that fixes it.
 `--allow-stale` measures anyway, lists the documents that are not current, and writes each
 document's status into the `--json` file. When you report a baseline, say that `docs:check` found
 its documents current.
+
+`bun run capture` does the same for the documents it captures, in this checkout (what
+`bun run dev` here serves), and writes each document's status into `capture.json`. Refreshing the
+five documents of the capture set with `docs:build --stale` took 27 s. `capture compare` of a git
+ref captures it from a temporary worktree that shows the main checkout's documents, so that side is
+not checked.
 
 ## The stage cache does not speed up docs:build yet
 
