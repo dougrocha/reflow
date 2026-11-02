@@ -12,7 +12,10 @@
 //          document and extrapolate the time, instead of embedding all of it (minutes on a large one)
 //
 // Both modes read the converted documents in .reflow/<slug>/passages.jsonl (REFLOW_DATA_ROOT
-// overrides), so run `bun run docs:build` with the slugs in ask-golden.ts (GOLDEN_SLUGS) first. Run from web/.
+// overrides), so run `bun run docs:build --stale` with the slugs in ask-golden.ts (GOLDEN_SLUGS) first. Run from web/.
+// Both refuse (exit 2) while one of those documents is not current against this checkout, because a
+// seeded or stale conversion gives a wrong baseline (docs/provenance.md). --allow-stale measures
+// anyway, says which documents are behind, and puts their status in the --json file.
 //
 // Retrieval mode asks the corpus for its top 8 passages and checks that one of them holds the
 // expected text (a substring, compared with case, spacing and quote style folded). It prints
@@ -48,6 +51,7 @@ import { loadCorpus, parseCorpus } from "@/lib/ask/corpus";
 import { cacheBytes, cachePaths, embedCorpus, ollamaEmbedder, queryText, readRetrieverConfig, retrieverFor, writeVectors } from "@/lib/ask/retriever";
 import type { AskResult } from "@/lib/ask-contract";
 import { GOLDEN, type GoldenSet, type TaggedGolden } from "./ask-golden";
+import { checkFreshness, formatVerdicts, type Verdict as Freshness } from "./freshness";
 
 /** The floors for retrieval mode: a few points under the measured run (recall@1 69/107 = 64.5%, recall@8 103/107 = 96.3%, 2026-11-01, docs/ask.md). */
 const FLOOR_AT_1 = 0.58;
@@ -77,6 +81,7 @@ const retrieverConfig = readRetrieverConfig(wantModel ? process.env : {
 const retrieve = retrieverFor(retrieverConfig, { log: (l) => console.error(`[retriever] ${l}`) });
 const retrieverName = retrieverConfig.mode === "bm25" ? "bm25" : `${retrieverConfig.mode} ${retrieverConfig.model}`;
 
+const allowStale = argv.includes("--allow-stale");
 const dataRoot = resolve(process.env.REFLOW_DATA_ROOT ?? join(process.cwd(), ".reflow"));
 
 /** The passage texts of each node of a document, for checking what a citation points at. */
@@ -216,7 +221,8 @@ async function modelMode(): Promise<number> {
   console.log(`found ${found}, validated ${validated}, right ${counts.right}, mis-cited ${counts["mis-cited"]}, unverified ${counts.unverified}, declined ${counts.declined}, no-match ${counts["no-match"]}, error ${counts.error}`);
   console.log(`unanswerable (${unanswerable}): refused ${counts.refused}, invented ${counts.invented} (a validated answer where the document has none)`);
   if (jsonOut) {
-    await Bun.write(jsonOut, JSON.stringify({ provider, model, n, retrievable, counts, found, validated, seconds, rows }, null, 2));
+    const documents = freshness.map((v) => ({ slug: v.slug, status: v.status }));
+    await Bun.write(jsonOut, JSON.stringify({ provider, model, n, retrievable, counts, found, validated, seconds, documents, rows }, null, 2));
     console.log(`wrote ${jsonOut}`);
   }
   return 0;
@@ -301,6 +307,27 @@ async function benchEmbeddings(slug: string, text: string): Promise<void> {
   times.sort((a, b) => a - b);
   console.log(`${retrieverConfig.mode} question median ${times[2].toFixed(1)} ms, slowest ${times[4].toFixed(1)} ms; process memory ${mb(process.memoryUsage().rss)}`);
 }
+// ---- freshness ------------------------------------------------------------------------------
+
+/** Whether every document the questions read is current against this checkout (or --allow-stale).
+ *  Says which are not, and why. */
+function freshEnough(): boolean {
+  const slugs = [...new Set(questions.map((q) => q.slug))];
+  try {
+    freshness = checkFreshness(slugs, { data: dataRoot });
+  } catch (e) {
+    const why = `the freshness check could not run: ${e instanceof Error ? e.message : String(e)}`;
+    freshness = slugs.map((slug) => ({ slug, status: "unverifiable", reasons: [why] }));
+  }
+  const behind = freshness.filter((v) => v.status !== "current");
+  if (behind.length === 0) return true;
+  console.error(`${allowStale ? "warning: measuring" : "refusing to measure"} ${behind.length} document${behind.length === 1 ? "" : "s"} that ${behind.length === 1 ? "is" : "are"} not current here:`);
+  console.error(formatVerdicts(behind));
+  console.error(`Rebuild them here: bun run docs:build --stale ${behind.map((v) => v.slug).join(" ")}${allowStale ? "" : "   (or pass --allow-stale)"}\n`);
+  return allowStale;
+}
+let freshness: Freshness[] = [];
 
 const benchSlug = argv.includes("--bench") ? argv[argv.indexOf("--bench") + 1] : null;
+if (!benchSlug && !freshEnough()) process.exit(2);
 process.exit(await (benchSlug ? benchMode(benchSlug) : wantModel ? modelMode() : retrievalMode()));

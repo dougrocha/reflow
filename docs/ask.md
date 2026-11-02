@@ -234,14 +234,15 @@ Run the checks from `web/`, on ports other than 3000. Each check stops only the 
 started.
 
 ```sh
-bun run docs:build resnet fw9 p17 frcp-2025   # the documents ask:e2e reads
-bun run docs:build scotus-mahmoud-v-taylor irs-w4-2026 uscis-i9 cdc-firstline-slides-es \
+bun run docs:build --stale resnet fw9 p17 frcp-2025   # the documents ask:e2e reads
+bun run docs:build --stale scotus-mahmoud-v-taylor irs-w4-2026 uscis-i9 cdc-firstline-slides-es \
   cdc-antibiotics-trifold census-p60-273 nasa-se-handbook epa-ghg-inventory-2024   # the rest of ask:eval
 bun run build                         # ask:e2e runs `next start`
 
 bun test src/lib/ask                  # unit tests
 bun run ask:e2e                       # browser check against a fake Ollama
 bun run ask:eval                      # retrieval recall over the golden questions, fails under the floors
+                                      # (refuses documents that are not current; see docs/provenance.md)
 bun run ask:eval -- --bench <slug>    # time, memory and size of loading one document's corpus
 bun run ask:eval -- --model           # the golden questions through the real model (manual)
 bun run ask:eval -- --retriever hybrid --embed-model qwen3-embedding:0.6b   # the experimental retriever

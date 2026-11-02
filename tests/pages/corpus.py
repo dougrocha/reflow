@@ -33,6 +33,7 @@ import pypdfium2 as pdfium
 
 from reflow import budget, cachedir
 from reflow.ingest.ocr import make_runner
+from reflow.provenance import source_identity
 from reflow.stagecache import tool_versions
 
 from checks import Assertion, Node, parse_html
@@ -237,16 +238,11 @@ _code_hash: str | None = None
 
 def code_hash() -> str:
     """Hash of every file under src/reflow (code, rendering templates and viewer assets),
-    computed once per process. Bytecode caches are skipped: they change on every run."""
+    computed once per process. Bytecode caches are skipped: they change on every run. It is the
+    source digest a published document's provenance records (reflow.provenance)."""
     global _code_hash
     if _code_hash is None:
-        h = hashlib.sha256()
-        files = (p for p in (REPO / "src" / "reflow").rglob("*")
-                 if p.is_file() and "__pycache__" not in p.parts)
-        for path in sorted(files):
-            h.update(str(path.relative_to(REPO)).encode())
-            h.update(path.read_bytes())
-        _code_hash = h.hexdigest()
+        _code_hash = source_identity(REPO / "src" / "reflow")[0]
     return _code_hash
 
 

@@ -1,0 +1,416 @@
+"""What a published document was converted from, and whether a rebuild here would publish the same.
+
+docs:build (web/scripts/build-docs.ts) records the inputs of each document it converts in
+DATA_ROOT/.provenance/<slug>.json, beside the conversion in DATA_ROOT/<slug>. `check` compares a
+record with the inputs a rebuild in this checkout would use, and says whether the document is
+current, stale, missing or unverifiable, and why. docs/provenance.md describes the workflow.
+
+A record holds:
+  * source: the digest of every file in the reflow package that ran (code, templates and viewer
+    assets; bytecode caches skipped). This is the page-check cache's code hash, so an uncommitted
+    edit counts as much as a commit. The record also keeps each file's hash, to name the files
+    that changed, and the git commit and uncommitted files, which describe the build but decide
+    nothing.
+  * pdf: the source PDF's sha256 and size.
+  * options: every field of reflow.run.Options that can change the output.
+  * dependencies: stagecache.tool_versions() (Python, the parser, OCR and model packages, the OCR
+    programs: the list both caches key on), plus EXTRA_PACKAGES.
+  * output: the "v" of the conversion's manifest.json (reflow.output.stamp_version). It ties the
+    record to the one build it describes, so a conversion replaced without a new record (by an
+    older docs:build, or a plain `reflow convert`) no longer matches it.
+  * changed_during_build: the inputs that differed between the start and the end of the build.
+
+Inputs no record covers, so `check` cannot see them change: Python packages outside the
+dependency list (numpy, charset-normalizer, ...), Docling's model weights in the Hugging Face
+cache, what the OCR programs run with (ghostscript, tesseract's language data, the system
+Python's Pillow under the grading plugin, TESSDATA_PREFIX, OMP_THREAD_LIMIT), other system
+libraries and fonts, and an edit made and undone while a build ran. "Current" means the same
+inputs, not the same bytes: OCR is not reproducible run to run. A conversion that asks a model for
+figure descriptions or assist answers is never current: the answers, and the caches carried over
+from the previous output, are not inputs a record can pin down (`uncovered`).
+
+Run as `python -m reflow.provenance check|snapshot|record SPEC`; see `main`.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import importlib.metadata
+import json
+import os
+import subprocess
+import sys
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from reflow.run import Options
+
+SCHEMA = 1
+PACKAGE_DIR = Path(__file__).resolve().parent   # the reflow package this process runs
+RECORD_DIR = ".provenance"   # in DATA_ROOT; a slug never starts with a dot
+# Installed packages the conversion's output depends on that tool_versions() leaves out. The
+# renderer escapes text through markupsafe (jinja2's autoescape).
+EXTRA_PACKAGES = ("markupsafe",)
+STATUSES = ("current", "unverifiable", "stale", "missing")   # least to most severe
+
+
+def source_identity(package: Path = PACKAGE_DIR) -> tuple[str, dict[str, str]]:
+    """(digest, {name: sha256 prefix}) of every file in the reflow package at `package`, with
+    bytecode caches skipped. A file is named "src/reflow/<path>" wherever the package is, so the
+    digest is the page-check cache's code hash (tests/pages/corpus.py) of the same files."""
+    digest = hashlib.sha256()
+    files: dict[str, str] = {}
+    paths = (p for p in package.rglob("*")
+             if p.is_file() and "__pycache__" not in p.relative_to(package).parts)
+    for path in sorted(paths):
+        name = "src/reflow/" + path.relative_to(package).as_posix()
+        data = path.read_bytes()
+        digest.update(name.encode())
+        digest.update(data)
+        files[name] = hashlib.sha256(data).hexdigest()[:16]
+    return digest.hexdigest(), files
+
+
+def git_state(package: Path = PACKAGE_DIR) -> dict | None:
+    """The commit of the checkout that holds `package`, and its uncommitted files under it. None
+    outside git. It describes a build; `check` never decides on it."""
+    def git(*args: str) -> str:
+        return subprocess.run(["git", *args], cwd=package, capture_output=True, text=True,
+                              timeout=10, check=True).stdout
+    try:
+        commit = git("rev-parse", "HEAD").strip()
+        status = git("status", "--porcelain=v1", "--untracked-files=all", "--", ".")
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return {"commit": commit, "uncommitted": [line[3:] for line in status.splitlines()]}
+
+
+def dependency_versions() -> dict[str, str]:
+    """{name: version} of stagecache.tool_versions() and EXTRA_PACKAGES."""
+    from reflow.stagecache import tool_versions
+    out = dict(part.split("=", 1) for part in tool_versions().split(";"))
+    for name in EXTRA_PACKAGES:
+        try:
+            out[name] = importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
+            out[name] = "absent"
+    return out
+
+
+def options_record(options: Options) -> dict[str, Any]:
+    """Every field of `options` that Options compares: the ones that can change the output. The
+    password is kept only as whether one was given; the stage-cache folder and the device as
+    asked for are not compared (the resolved device is)."""
+    out: dict[str, Any] = {}
+    for f in dataclasses.fields(options):
+        if not f.compare:
+            continue
+        value = getattr(options, f.name)
+        if f.name == "password":
+            value = bool(value)
+        elif isinstance(value, tuple):
+            value = list(value)
+        out[f.name] = value
+    return out
+
+
+def uncovered(options: Options) -> list[str]:
+    """What a conversion with `options` reads that no record can pin down: a model's answers,
+    and the caches of them carried over from the previous output."""
+    out = []
+    if options.alt_text != "none":
+        out.append(f"figure descriptions drafted by {options.alt_text} "
+                   f"({options.alt_text_model or 'its default model'}), and the alt-text cache "
+                   "carried over from the previous output")
+    if options.assist != "none":
+        out.append(f"transcriptions by the {options.assist} assist model")
+    asked = [what for what, on in (("form-field labels", options.assist_labels),
+                                   ("headings", options.assist_structure),
+                                   ("scanned-form fields", options.assist_scan_fields)) if on]
+    if asked:
+        out.append(f"{', '.join(asked)} chosen by {options.assist_provider} "
+                   f"({options.assist_model or 'its default model'}), and the assist cache "
+                   "carried over from the previous output")
+    return out
+
+
+def environment(package: Path = PACKAGE_DIR) -> dict[str, Any]:
+    """The inputs every document of a build shares: the source and the dependencies."""
+    digest, files = source_identity(package)
+    return {"source": {"digest": digest, "files": files, "git": git_state(package)},
+            "dependencies": dependency_versions()}
+
+
+def inputs(pdf: Path, options: Options, env: dict[str, Any]) -> dict[str, Any]:
+    """What a conversion of `pdf` with `options` reads, given the shared `env` (`environment`)."""
+    from reflow.stagecache import source_hash
+    return {"schema": SCHEMA, **env,
+            "pdf": {"sha256": source_hash(pdf), "bytes": pdf.stat().st_size},
+            "options": options_record(options), "uncovered": uncovered(options)}
+
+
+def changed(before: dict[str, Any], after: dict[str, Any] | None) -> list[str]:
+    """The inputs that differ between two `inputs` of one document."""
+    if after is None:
+        return ["pdf"]
+    pairs = (("source", before["source"]["digest"], after["source"]["digest"]),
+             ("pdf", before["pdf"], after["pdf"]),
+             ("options", before["options"], after["options"]),
+             ("dependencies", before["dependencies"], after["dependencies"]))
+    return [name for name, a, b in pairs if a != b]
+
+
+def make_record(before: dict[str, Any], after: dict[str, Any] | None, version: str
+                ) -> dict[str, Any]:
+    """The record of a build that read `before` at its start and `after` at its end, and wrote
+    the conversion whose manifest "v" is `version`."""
+    record = {**before, "output": {"v": version}}
+    if moved := changed(before, after):
+        record["changed_during_build"] = moved
+    return record
+
+
+def record_path(data_root: Path, slug: str) -> Path:
+    return data_root / RECORD_DIR / f"{slug}.json"
+
+
+def write_record(path: Path, record: dict[str, Any]) -> None:
+    """Write `record` under a name of this writer's own, then rename it in, so a reader sees the
+    old record or the new one."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp")
+    try:
+        tmp.write_text(json.dumps(record, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def read_json(path: Path) -> Any:
+    """The JSON in `path`, or None when it is missing or unreadable."""
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def output_version(out_dir: Path) -> str | None:
+    """The "v" of the conversion's manifest.json: the digest of what it published. None when
+    there is no manifest or it has no digest."""
+    manifest = read_json(out_dir / "manifest.json")
+    v = manifest.get("v") if isinstance(manifest, dict) else None
+    return v if isinstance(v, str) else None
+
+
+def file_sha256(path: Path) -> str | None:
+    from reflow.stagecache import source_hash
+    try:
+        return source_hash(path)
+    except OSError:
+        return None
+
+
+@dataclass(frozen=True)
+class Published:
+    """Where docs:build keeps one document. `site` (public/docs/<slug>) and `pdf_copy`
+    (public/pdfs/<slug>.pdf) are checked only when given."""
+    slug: str
+    pdf: Path            # the source PDF a rebuild would convert
+    data: Path           # DATA_ROOT/<slug>, the whole conversion
+    record: Path         # DATA_ROOT/.provenance/<slug>.json
+    site: Path | None = None
+    pdf_copy: Path | None = None
+
+
+@dataclass(frozen=True)
+class Verdict:
+    slug: str
+    status: str          # one of STATUSES
+    reasons: tuple[str, ...]
+
+    def to_json(self) -> dict[str, Any]:
+        return {"slug": self.slug, "status": self.status, "reasons": list(self.reasons)}
+
+
+def _short(name: str) -> str:
+    return name.removeprefix("src/reflow/")
+
+
+def _names(names: list[str], most: int = 4) -> str:
+    shown = ", ".join(_short(n) for n in names[:most])
+    return shown + (f" and {len(names) - most} more" if len(names) > most else "")
+
+
+def describe_git(git: dict | None) -> str:
+    """"1525bc9a2f10" or "1525bc9a2f10 with 2 uncommitted files under src/reflow"; "" outside git."""
+    if not git:
+        return ""
+    count = len(git.get("uncommitted", []))
+    tail = f" with {count} uncommitted file{'s' if count != 1 else ''} under src/reflow" \
+        if count else ""
+    return f"{git['commit'][:12]}{tail}"
+
+
+def _source_reason(was: dict, now: dict) -> str:
+    a, b = was.get("files", {}), now["files"]
+    parts = []
+    for label, names in (("changed", sorted(k for k in a.keys() & b.keys() if a[k] != b[k])),
+                         ("added", sorted(b.keys() - a.keys())),
+                         ("removed", sorted(a.keys() - b.keys()))):
+        if names:
+            parts.append(f"{len(names)} {label} ({_names(names)})")
+    built, here = describe_git(was.get("git")), describe_git(now.get("git"))
+    where = f"; built from {built}, this checkout is {here}" if built and here else ""
+    return f"the converter source differs from the build's: {'; '.join(parts) or 'files differ'}{where}"
+
+
+def _diff(was: dict, now: dict) -> str:
+    keys = sorted(k for k in was.keys() | now.keys() if was.get(k) != now.get(k))
+    shown = [f"{k} {was.get(k, 'absent')} -> {now.get(k, 'absent')}" for k in keys[:4]]
+    return ", ".join(shown) + (f" and {len(keys) - 4} more" if len(keys) > 4 else "")
+
+
+def _well_formed(record: Any) -> bool:
+    try:
+        return (record["schema"] == SCHEMA and isinstance(record["output"]["v"], str)
+                and isinstance(record["source"]["digest"], str)
+                and isinstance(record["pdf"]["sha256"], str)
+                and isinstance(record["options"], dict)
+                and isinstance(record["dependencies"], dict))
+    except (KeyError, TypeError):
+        return False
+
+
+def check(doc: Published, now: dict[str, Any] | None) -> Verdict:
+    """Whether `doc` is what a rebuild with the inputs `now` (`inputs`, or None when the source
+    PDF is missing) would publish:
+      missing       nothing converted, or not published
+      unverifiable  no record that describes this conversion (an old output, or one replaced
+                    without a record), inputs a record cannot cover, or inputs that changed while
+                    it was built, or no source PDF to compare
+      stale         the record shows other inputs than now: source, PDF, options, dependencies;
+                    or the published copy or PDF copy is not this conversion
+      current       none of these
+    Every reason found is given; the status is the most severe one."""
+    def verdict(status: str, *reasons: str) -> Verdict:
+        return Verdict(doc.slug, status, reasons)
+
+    version = output_version(doc.data)
+    if not (doc.data / "manifest.json").is_file():
+        return verdict("missing", f"not converted here (no {doc.data.name}/manifest.json in the "
+                                  "data folder)")
+    if doc.site is not None and not (doc.site / "manifest.json").is_file():
+        return verdict("missing", "converted but not published (no public copy)")
+    record = read_json(doc.record)
+    if record is None:
+        return verdict("unverifiable", "no provenance record: converted before docs:build "
+                       "recorded provenance, or by an older docs:build or a plain reflow convert")
+    if not _well_formed(record):
+        return verdict("unverifiable", f"the provenance record is not a schema {SCHEMA} record")
+    if version is None:
+        return verdict("unverifiable", "the conversion's manifest.json has no content digest")
+    if record["output"]["v"] != version:
+        return verdict("unverifiable", "the provenance record describes another build of this "
+                       "document: the conversion was replaced without a new record")
+
+    stale: list[str] = []
+    unsure: list[str] = []
+    if doc.site is not None and output_version(doc.site) != version:
+        stale.append("the published copy is not this conversion (a publish that did not finish)")
+    if doc.pdf_copy is not None and file_sha256(doc.pdf_copy) != record["pdf"]["sha256"]:
+        stale.append(f"public/pdfs/{doc.pdf_copy.name} is not the PDF that was converted")
+    if now is None:
+        unsure.append(f"the source PDF is not here to compare ({doc.pdf})")
+    else:
+        if record["pdf"]["sha256"] != now["pdf"]["sha256"]:
+            stale.append("the source PDF changed since the build")
+        if record["source"]["digest"] != now["source"]["digest"]:
+            stale.append(_source_reason(record["source"], now["source"]))
+        if record["options"] != now["options"]:
+            stale.append(f"the conversion options differ: {_diff(record['options'], now['options'])}")
+        if record["dependencies"] != now["dependencies"]:
+            stale.append("the dependency versions differ: "
+                         f"{_diff(record['dependencies'], now['dependencies'])}")
+    if moved := record.get("changed_during_build"):
+        unsure.append(f"its inputs changed while it was built ({', '.join(moved)})")
+    unsure.extend(f"built with inputs a record cannot cover: {what}"
+                  for what in record.get("uncovered", []))
+    if stale:
+        return verdict("stale", *stale, *unsure)
+    if unsure:
+        return verdict("unverifiable", *unsure)
+    built = describe_git(record["source"].get("git"))
+    return verdict("current", "built from this checkout's converter source, the same PDF, "
+                   "options and dependency versions" + (f" (at {built})" if built else ""))
+
+
+# ---- python -m reflow.provenance ------------------------------------------------------------
+
+USAGE = """usage: python -m reflow.provenance check|snapshot|record SPEC
+
+SPEC is a JSON file: {"src": <the reflow package a rebuild here runs>, "options": {<reflow.run.Options
+keywords>}, "docs": [{"slug", "pdf", "data", "record", "site"?, "pdfCopy"?}], "before"?: {...}}
+  check     prints [{"slug", "status", "reasons"}], one verdict per document
+  snapshot  prints {slug: inputs} of the documents whose PDF is here: the start of a build
+  record    writes each document's record from SPEC's "before" (a snapshot) and the inputs now,
+            tied to its conversion's manifest "v"; prints {slug: {"written", "changed"} or {"error"}}
+"""
+
+
+def _published(spec: dict) -> list[Published]:
+    def path(value: str | None) -> Path | None:
+        return Path(value) if value else None
+    return [Published(d["slug"], Path(d["pdf"]), Path(d["data"]), Path(d["record"]),
+                      path(d.get("site")), path(d.get("pdfCopy"))) for d in spec["docs"]]
+
+
+def run(command: str, spec: dict) -> Any:
+    from reflow.run import Options
+    expected = spec.get("src")
+    if expected and Path(expected).resolve() != PACKAGE_DIR:
+        raise SystemExit(f"provenance: this Python imports reflow from {PACKAGE_DIR}, not "
+                         f"{expected}; put that checkout's src first on PYTHONPATH")
+    options = Options(**spec.get("options", {}))
+    docs = _published(spec)
+    env = environment()
+
+    def now(doc: Published) -> dict[str, Any] | None:
+        return inputs(doc.pdf, options, env) if doc.pdf.is_file() else None
+
+    if command == "check":
+        return [check(doc, now(doc)).to_json() for doc in docs]
+    if command == "snapshot":
+        return {doc.slug: found for doc in docs if (found := now(doc)) is not None}
+    if command == "record":
+        out: dict[str, Any] = {}
+        for doc in docs:
+            before = spec.get("before", {}).get(doc.slug)
+            version = output_version(doc.data)
+            if before is None or version is None:
+                out[doc.slug] = {"error": "no snapshot from the start of the build"
+                                 if before is None else "no converted manifest with a digest"}
+                continue
+            made = make_record(before, now(doc), version)
+            write_record(doc.record, made)
+            out[doc.slug] = {"written": True, "changed": made.get("changed_during_build", [])}
+        return out
+    raise SystemExit(USAGE)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    if len(args) != 2 or args[0] not in ("check", "snapshot", "record"):
+        print(USAGE, file=sys.stderr)
+        return 2
+    spec = json.loads(Path(args[1]).read_text(encoding="utf-8"))
+    print(json.dumps(run(args[0], spec)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
