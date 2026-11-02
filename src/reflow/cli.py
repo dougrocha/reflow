@@ -27,7 +27,7 @@ from reflow.ingest.prepare import RestrictedPdf
 from reflow.ingest.ocr import OCR_MODES, OcrUnavailable
 from reflow.model import Document
 from reflow.render.pagenames import page_count_text
-from reflow.render.pages import LARGE_WIDTH_MAX_PAGES, PAGE_WIDTHS
+from reflow.run import LARGE_WIDTH_MAX_PAGES, PAGE_WIDTHS
 from reflow.run import DEVICES, ENGINES
 import json
 from reflow.checks.doctor import probes
@@ -301,6 +301,8 @@ def report(summary: Summary, out_dir: Path, console: Console, err: Console) -> N
         errors = f"[red]{r['errors']} errors[/red]" if r["errors"] else "0 errors"
         warnings = f"[yellow]{r['warnings']} warnings[/yellow]" if r["warnings"] else "0 warnings"
         console.print(f"{errors}, {warnings} on {page_count_text(r['pages'])} (see {out_dir}/review.json)")
+    if s.model:
+        console.print(f"Model: {s.model}")
     if s.seconds:
         console.print("Time: " + ", ".join(
             f"{k} {v}s" + (f" ({s.gpu_wait[k]}s waiting for the GPU)" if k in s.gpu_wait else "")
@@ -503,7 +505,8 @@ def convert_many_cmd(
         if r.ok:
             s = r.summary
             say("ok", str(r.out_dir), f"{page_count_text(s.pages)}, {s.figures} figures, "
-                f"{s.tables} tables, {sum(s.seconds.values()):.0f}s")
+                f"{s.tables} tables, {sum(s.seconds.values()):.0f}s"
+                + (f", model: {s.model}" if s.model else ""))
         else:
             say("FAILED", str(r.out_dir), f"{type(r.error).__name__}: {r.error}")
 

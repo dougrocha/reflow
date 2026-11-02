@@ -53,21 +53,24 @@ class Stage(enum.Enum):
     OCR = "ocr"
     EXTRACT = "extract"
     PAGES = "pages"
+    MODEL = "model"   # the finished model (reflow.saved): a hit reads no other stage
 
     @property
     def upstream(self) -> frozenset[Stage]:
         """The stages whose artifact this one reads (its key holds their bytes): an edit to this
         stage must leave them hits. Extraction and the page reads both read the OCR'd working
-        copy and not each other."""
+        copy and not each other; the model is built from all four."""
         return {Stage.INGEST: frozenset(), Stage.OCR: frozenset({Stage.INGEST}),
                 Stage.EXTRACT: frozenset({Stage.INGEST, Stage.OCR}),
-                Stage.PAGES: frozenset({Stage.INGEST, Stage.OCR})}[self]
+                Stage.PAGES: frozenset({Stage.INGEST, Stage.OCR}),
+                Stage.MODEL: READING}[self]
 
 
+READING = frozenset({Stage.INGEST, Stage.OCR, Stage.EXTRACT, Stage.PAGES})   # read the PDF
 # The kind folders stagecache writes, by stage. A kind not here fails the check: a new stage
 # must say which stage it is.
 KINDS = {"ingest": Stage.INGEST, "ocr": Stage.OCR, "extract": Stage.EXTRACT,
-         "pages": Stage.PAGES, "pages-words": Stage.PAGES}
+         "pages": Stage.PAGES, "pages-words": Stage.PAGES, "model": Stage.MODEL}
 # The module an invalidation case edits: the stage's entry module, which its key always holds.
 EDITED_MODULE = {stage: SRC.joinpath(*stagecache.STAGES[stage.value][0].split(".")).with_suffix(".py")
                  for stage in Stage}
@@ -138,6 +141,20 @@ OCR_NOISE = (
 )
 
 
+@dataclass(frozen=True)
+class Presence:
+    """A file one side writes and the other never does, with its reason. Its absence on the
+    left is allowed; where both sides have it, it is compared as any file is."""
+    path: str
+    reason: str
+
+
+# A conversion records its identities only with the stage cache on (reflow.saved): an uncached
+# run computes no key, so it writes no build.json.
+CACHED_ONLY = (Presence("build.json", "the identities a conversion records only with the stage "
+                                      "cache on (reflow.saved)"),)
+
+
 def noise_of(out: Path) -> tuple[Exclusion, ...]:
     """The exclusions between independent conversions to `out`'s document: OCR_NOISE if it was
     OCR'd, else none."""
@@ -191,7 +208,8 @@ def _excerpt(a: bytes, b: bytes) -> str:
 
 
 def compare_outputs(left: Path, right: Path, exclusions: tuple[Exclusion, ...] = (),
-                    names: tuple[str, str] = ("left", "right")) -> Comparison:
+                    names: tuple[str, str] = ("left", "right"),
+                    right_only: tuple[Presence, ...] = ()) -> Comparison:
     """Every file of two conversions' outputs, by bytes. A file that differs is compared again
     through its exclusion's `normalize`, and the exclusion is reported when that hid the
     difference."""
@@ -200,6 +218,8 @@ def compare_outputs(left: Path, right: Path, exclusions: tuple[Exclusion, ...] =
     differences: list[Difference] = []
     applied: list[Exclusion] = []
     for rel in sorted(a.keys() | b.keys()):
+        if rel not in a and rel in {p.path for p in right_only}:
+            continue
         if rel not in b or rel not in a:
             differences.append(Difference(rel, "only-left" if rel not in b else "only-right"))
             continue
@@ -323,11 +343,19 @@ def _digest(path: Path) -> str:
 def edited_tree(stage: Stage, dest: Path) -> Path:
     """A copy of src/ (without __pycache__) whose `stage` entry module ends with one more
     comment: behaviour is the same, and the bytes the stage's key hashes are not."""
+    return _edited(EDITED_MODULE[stage].relative_to(SRC), f"\n# stage-equivalence: edits {stage.value}\n", dest)
+
+
+def _edited(rel: Path, text: str, dest: Path) -> Path:
     tree = dest / "src"
     shutil.copytree(SRC / "reflow", tree / "reflow", ignore=shutil.ignore_patterns("__pycache__"))
-    module = tree / EDITED_MODULE[stage].relative_to(SRC)
-    module.write_bytes(module.read_bytes() + f"\n# stage-equivalence: edits {stage.value}\n".encode())
+    (tree / rel).write_bytes((tree / rel).read_bytes() + text.encode())
     return tree
+
+
+# A render-only edit: a rule appended to the viewer's stylesheet, which every chunk's page links
+# to and assets/viewer.css holds, so the published files change and the model does not.
+RENDER_EDIT = (Path("reflow/viewer/viewer.css"), "\n.stage-equivalence-edit { color: inherit; }\n")
 
 
 class ConversionFailed(RuntimeError):
@@ -360,6 +388,7 @@ class Code(enum.Enum):
     NOT_EXERCISED = "the document did not exercise a stage the test expects"
     NO_MISS = "editing the stage's code did not make it miss"
     UPSTREAM_MISS = "editing the stage's code made a stage it reads from miss"
+    UNEXPECTED_READ = "a stage the saved model stands for was read"
 
 
 @dataclass(frozen=True)
@@ -435,12 +464,20 @@ class Subject:
         return [Problem(Code.NOT_EXERCISED, ", ".join(sorted(s.value for s in missing)))] \
             if missing else []
 
-    def check_equivalence(self, *, plant: tuple[Stage, Path] | None = None) -> Verdict:
+    def check_equivalence(self, *, plant: tuple[Stage, Path] | None = None,
+                          model: bool = True) -> Verdict:
         """The warm run against the uncached one and the cold one. `plant` (stage, donor root)
-        makes that stage's entries stale first: the check must then fail."""
-        what = f"{self.pdf.name}: cached stages" + (f", {plant[0].value} planted stale" if plant else "")
+        makes that stage's entries stale first: the check must then fail. With the saved model
+        (`model`) the warm run reads it and no other stage; without it (its entries removed
+        first) every stage that reads the PDF must be read."""
+        what = (f"{self.pdf.name}: cached stages" + ("" if model else " without the model")
+                + (f", {plant[0].value} planted stale" if plant else ""))
         run = self._fresh("warm")
         root = self._root_copy(run)
+        if not model:
+            shutil.rmtree(root / Stage.MODEL.value, ignore_errors=True)
+        expected = ({Stage.MODEL} if model and Stage.MODEL in self.primed.stages
+                    else self.primed.stages - {Stage.MODEL})
         evidence = []
         if plant is not None:
             pairs = plant_stale(root, plant[0], plant[1])
@@ -455,7 +492,7 @@ class Subject:
         events = StageEvents.between(before, snapshot(root))
         evidence.append(f"  warm run: {events.render()}")
         against_uncached = compare_outputs(self.uncached, run / "out", noise_of(self.uncached),
-                                           ("uncached", "warm"))
+                                           ("uncached", "warm"), CACHED_ONLY)
         against_cold = compare_outputs(self.primed.out, run / "out", (), ("cold", "warm"))
         for comparison in (against_uncached, against_cold):
             evidence.append(comparison.render())
@@ -463,11 +500,14 @@ class Subject:
                 problems.append(Problem(Code.OUTPUT_DIFFERS, f"{comparison.left} ~ "
                                         f"{comparison.right}: "
                                         + ", ".join(d.path for d in comparison.differences)))
-        if unread := self.primed.stages - events.hit:
+        if unread := expected - events.hit:
             problems.append(Problem(Code.STAGE_NOT_READ, ", ".join(sorted(s.value for s in unread))))
-        if plant is None and events.miss:
-            problems.append(Problem(Code.UNEXPECTED_MISS,
-                                    ", ".join(sorted(s.value for s in events.miss))))
+        if model and events.hit - expected:
+            problems.append(Problem(Code.UNEXPECTED_READ,
+                                    ", ".join(sorted(s.value for s in events.hit - expected))))
+        if plant is None and events.miss - ({Stage.MODEL} if not model else set()):
+            problems.append(Problem(Code.UNEXPECTED_MISS, ", ".join(
+                sorted(s.value for s in events.miss - ({Stage.MODEL} if not model else set())))))
         return Verdict(what, tuple(problems), tuple(evidence), against_uncached.applied)
 
     def check_invalidation(self, stage: Stage) -> Verdict:
@@ -481,6 +521,8 @@ class Subject:
         tree = edited_tree(stage, run)
         convert_in_child(self.pdf, run / "uncached", tree=tree, stage_root=None)
         root = self._root_copy(run)
+        if stage is not Stage.MODEL:   # else the saved model, which no edit upstream touches here
+            shutil.rmtree(root / Stage.MODEL.value, ignore_errors=True)
         arm(root)
         before = snapshot(root)
         try:
@@ -489,7 +531,7 @@ class Subject:
             return Verdict(what, (Problem(Code.CONVERSION_FAILED, str(e)),), ())
         events = StageEvents.between(before, snapshot(root))
         comparison = compare_outputs(run / "uncached", run / "out", noise_of(run / "uncached"),
-                                     ("uncached (edited)", "cached (edited)"))
+                                     ("uncached (edited)", "cached (edited)"), CACHED_ONLY)
         problems = []
         if stage not in events.miss:
             problems.append(Problem(Code.NO_MISS, f"{stage.value} was served from the cache"))
@@ -503,6 +545,56 @@ class Subject:
                                     ", ".join(d.path for d in comparison.differences)))
         return Verdict(what, tuple(problems), (f"  cached run: {events.render()}",
                                                comparison.render()), comparison.applied)
+
+
+    def check_render_edit(self) -> Verdict:
+        """Edit what only the renderer reads (RENDER_EDIT): the saved model must hit, no stage be
+        built, and the output equal, byte for byte, a conversion by the edited code that builds
+        the model again from the same reading (the model entries removed), and an uncached one
+        when the document is not OCR'd. Two OCR runs of a page can give text layers that differ
+        beyond OCR_NOISE (measured on scan-w4 under load), so an OCR'd document's baseline reads
+        the OCR the saved model was built from."""
+        what = f"{self.pdf.name}: {RENDER_EDIT[0]} edited"
+        if Stage.MODEL not in self.primed.stages:
+            return Verdict(what, (Problem(Code.NOT_EXERCISED, Stage.MODEL.value),), ())
+        run = self._fresh("edit-render")
+        tree = _edited(*RENDER_EDIT, run)
+        convert_in_child(self.pdf, run / "uncached", tree=tree, stage_root=None)
+        rebuilt = run / "rebuilt"
+        shutil.copytree(self.primed.root, rebuilt / "root")
+        shutil.rmtree(rebuilt / "root" / Stage.MODEL.value)
+        convert_in_child(self.pdf, rebuilt / "out", tree=tree, stage_root=rebuilt / "root")
+        root = self._root_copy(run)
+        arm(root)
+        before = snapshot(root)
+        try:
+            convert_in_child(self.pdf, run / "out", tree=tree, stage_root=root)
+        except ConversionFailed as e:
+            return Verdict(what, (Problem(Code.CONVERSION_FAILED, str(e)),), ())
+        events = StageEvents.between(before, snapshot(root))
+        comparisons = [compare_outputs(rebuilt / "out", run / "out", (),
+                                       ("model built (edited)", "model reused (edited)"))]
+        if not noise_of(run / "uncached"):
+            comparisons.append(compare_outputs(run / "uncached", run / "out", (),
+                                               ("uncached (edited)", "model reused (edited)"),
+                                               CACHED_ONLY))
+        unchanged = compare_outputs(self.uncached, run / "uncached", noise_of(self.uncached),
+                                    ("before", "edited"))
+        problems = []
+        if Stage.MODEL not in events.hit:
+            problems.append(Problem(Code.STAGE_NOT_READ, Stage.MODEL.value))
+        if events.miss:
+            problems.append(Problem(Code.UNEXPECTED_MISS,
+                                    ", ".join(sorted(s.value for s in events.miss))))
+        for comparison in comparisons:
+            if not comparison.ok:
+                problems.append(Problem(Code.OUTPUT_DIFFERS, f"{comparison.left} ~ "
+                                        f"{comparison.right}: "
+                                        + ", ".join(d.path for d in comparison.differences)))
+        if unchanged.ok:   # the edit must reach the output, or the check proves nothing
+            problems.append(Problem(Code.NOT_EXERCISED, "the edit changed no published file"))
+        return Verdict(what, tuple(problems), (f"  cached run: {events.render()}",
+                                               *(c.render() for c in comparisons)))
 
 
 def _child(tree: str, pdf: str, out: str, stage_root: str) -> None:

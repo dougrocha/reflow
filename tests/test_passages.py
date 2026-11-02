@@ -6,9 +6,10 @@ import pytest
 
 from reflow.convert import convert
 from reflow.model import Document, Node, PageInfo, Role
-from reflow.output import INTERNAL_NAMES, PUBLIC_NAMES, check_replaceable
+from reflow.names import INTERNAL_NAMES, PASSAGES_JSONL, PUBLIC_NAMES
+from reflow.output import check_replaceable
 from reflow.render.passages import (
-    LEAD_CHARS, PASSAGES_JSONL, TABLE_GROUP_CHARS, TRAIL_CHARS, passages, table_groups,
+    LEAD_CHARS, TABLE_GROUP_CHARS, TRAIL_CHARS, passages, table_groups,
     write_passages,
 )
 

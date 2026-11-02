@@ -65,9 +65,14 @@ STAGES: dict[str, tuple[str, ...]] = {
     "ocr": ("reflow.ingest.ocr",),             # the runner; it reads the working copy
     "extract": ("reflow.extract.parallel",),   # extract_document: every page's lines and tables
     "pages": ("reflow.extract.pagecontent",),  # the pdfplumber parse (reflow.extract.pagecontent)
+    # The finished model (reflow.saved): every pass, and the source pass that feeds them.
+    "model": ("reflow.pipeline", "reflow.ingest.prepare"),
 }
 INGEST_ENTRIES, OCR_ENTRIES, EXTRACT_ENTRIES = STAGES["ingest"], STAGES["ocr"], STAGES["extract"]
 _DYNAMIC_IMPORTS = {"import_module", "__import__"}
+# importlib.resources.files(<package>): the files of a package the code reads (the viewer's
+# stylesheets and script). The package is followed as an import, so its resources are in the key.
+_RESOURCE_READS = {"files"}
 
 
 class ClosureError(Exception):
@@ -90,16 +95,20 @@ def _type_checking(test: ast.expr) -> bool:
         (isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING")
 
 
-def _walk(node: ast.AST):
-    """Every node under `node`, without the body of an `if TYPE_CHECKING:` (its else runs)."""
-    for child in ast.iter_child_nodes(node):
-        if isinstance(child, ast.If) and _type_checking(child.test):
-            for branch in child.orelse:
-                yield branch
-                yield from _walk(branch)
-            continue
-        yield child
-        yield from _walk(child)
+def _walk(node: ast.AST) -> list[ast.AST]:
+    """Every node under `node`, without the body of an `if TYPE_CHECKING:` (its else runs). A
+    stack, not nested generators: those pass each node up through every level above it."""
+    out: list[ast.AST] = []
+    todo = [node]
+    while todo:
+        for child in ast.iter_child_nodes(todo.pop()):
+            if isinstance(child, ast.If) and _type_checking(child.test):
+                out.extend(child.orelse)
+                todo.extend(child.orelse)
+                continue
+            out.append(child)
+            todo.append(child)
+    return out
 
 
 def _absolute(module: str, is_package: bool, level: int, name: str | None) -> str:
@@ -118,14 +127,17 @@ def _parsed_imports(source: bytes, module: str, is_package: bool
     optional one (`from M import n`, where n may be a name in M or a submodule) is followed when
     it does. An import name the scanner can't read (a computed import_module or __import__) or a
     relative dynamic import raises ClosureError."""
-    tree = ast.parse(source)
+    nodes = _walk(ast.parse(source))
     required: set[str] = set()
     optional: set[str] = set()
-    dynamic = _DYNAMIC_IMPORTS | {a.asname for node in _walk(tree)
+    dynamic = _DYNAMIC_IMPORTS | {a.asname for node in nodes
                                   if isinstance(node, ast.ImportFrom) and node.module == "importlib"
                                   for a in node.names
                                   if a.name in _DYNAMIC_IMPORTS and a.asname}
-    for node in _walk(tree):
+    reads = {a.asname or a.name for node in nodes
+             if isinstance(node, ast.ImportFrom) and node.module == "importlib.resources"
+             for a in node.names if a.name in _RESOURCE_READS}
+    for node in nodes:
         if isinstance(node, ast.Import):
             required.update(a.name for a in node.names if a.name.split(".")[0] == "reflow")
         elif isinstance(node, ast.ImportFrom):
@@ -140,6 +152,14 @@ def _parsed_imports(source: bytes, module: str, is_package: bool
             func = node.func
             called = func.id if isinstance(func, ast.Name) else \
                 func.attr if isinstance(func, ast.Attribute) else None
+            if _resource_read(func, reads):
+                arg = node.args[0] if node.args else None
+                if not (isinstance(arg, ast.Constant) and isinstance(arg.value, str)):
+                    raise ClosureError(f"{module}:{node.lineno}: a resource read the scanner "
+                                       "cannot follow; name the package")
+                if arg.value.split(".")[0] == "reflow":
+                    required.add(arg.value)
+                continue
             if called not in dynamic:
                 continue
             arg = node.args[0] if node.args else None
@@ -150,6 +170,18 @@ def _parsed_imports(source: bytes, module: str, is_package: bool
             if arg.value.split(".")[0] == "reflow":
                 required.add(arg.value)
     return frozenset(required), frozenset(optional)
+
+
+def _resource_read(func: ast.expr, reads: set[str]) -> bool:
+    """`resources.files(...)`, `importlib.resources.files(...)`, or `files(...)` imported from
+    importlib.resources."""
+    if isinstance(func, ast.Name):
+        return func.id in reads
+    if isinstance(func, ast.Attribute) and func.attr in _RESOURCE_READS:
+        owner = func.value
+        return (isinstance(owner, ast.Name) and owner.id == "resources") or \
+            (isinstance(owner, ast.Attribute) and owner.attr == "resources")
+    return False
 
 
 def _imports(path: Path, module: str) -> tuple[frozenset[str], frozenset[str]]:
@@ -353,6 +385,27 @@ def _write(entry: Path, write, value) -> None:
         tmp.rename(entry)   # a directory is not replaced: another writer's entry is kept
     except Exception:  # noqa: BLE001 - the cache is best effort
         cachedir.remove(tmp)
+
+
+def keep(entry: Path, write) -> None:
+    """Write an entry of a stage that is not built through `cached` (reflow.saved keeps a model
+    the conversion built): `write(tmp, None)` beside it, renamed in; another writer's entry wins."""
+    _write(entry, write, None)
+
+
+def touch(entry: Path) -> None:
+    """Mark an entry read, as `_try_read` does: eviction keeps the most recently used longest."""
+    try:
+        os.utime(entry)
+    except OSError:
+        pass
+
+
+def drop(entry: Path) -> None:
+    """Remove an entry its reader found unusable, once no other reader holds it."""
+    if (held := cachedir.try_lock(entry, wait=False)) is not None:
+        with held:
+            cachedir.remove(entry)
 
 
 def _readable_pdf(path: Path) -> bool:

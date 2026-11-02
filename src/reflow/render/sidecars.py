@@ -4,7 +4,7 @@ document.json is up to 109 MB (budget-appendix) and web/src/lib/docs-data.ts hol
 parsed one for the life of the server. The inspector and "Show on page" only ever need one
 page. So the conversion writes `layout/0001.json` per page, a few KB each, and the web
 reads those; document.json stays as the complete model but is no longer published (it is
-an INTERNAL output name in reflow.output).
+an INTERNAL output name in reflow.names).
 
 Sidecar shape (one file per page; keys short, like the manifest):
 
@@ -30,15 +30,15 @@ from typing import Any
 from reflow.analyze.confidence import CODES
 from reflow.analyze.sections import heading_of, section_region
 from reflow.model import Document, Role
+from reflow.names import LAYOUT_DIR
 
-SIDECAR_DIR = "layout"
 TEXT_LIMIT = 200
 INSPECTOR_ATTRS = ("why", "method", "rows", "columns", "header_rows", "needs", "warn",
                    "alt", "label", "marker", "level", "scope", "ocr_guess")
 
 
 def sidecar_name(page: int) -> str:
-    return f"{SIDECAR_DIR}/{page:04d}.json"
+    return f"{LAYOUT_DIR}/{page:04d}.json"
 
 
 def _by_page(doc: Document) -> tuple[dict[int, list], dict[int, list]]:
@@ -93,7 +93,7 @@ def page_sidecar(doc: Document, page: int,
 
 def write_page_layouts(doc: Document, out_dir: Path) -> int:
     """Write every page's sidecar under out_dir/layout/. Returns the count written."""
-    layout_dir = out_dir / SIDECAR_DIR
+    layout_dir = out_dir / LAYOUT_DIR
     layout_dir.mkdir(parents=True, exist_ok=True)
     count = 0
     grouped = _by_page(doc)

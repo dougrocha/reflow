@@ -19,7 +19,7 @@ or promote a paragraph to a heading. Node ids are made from the page, box and te
 (model.make_id), so a decision outlives a rebuild that lays the page out the same way.
 
 Decisions live in DECISIONS_JSON in the output directory, written by `reflow review` and carried
-from one conversion to the next (output.CARRIED). The file is parsed at its boundary: anything
+from one conversion to the next (names.CARRIED). The file is parsed at its boundary: anything
 but {proposal id: {"verdict": "accept" | "reject", "text": <digest>}} is refused.
 """
 
@@ -37,7 +37,7 @@ from reflow.analyze.constants import HEADING_ROLES
 from reflow.analyze.headings import fix_heading_levels
 from reflow.analyze.sections import nest_sections
 from reflow.model import Document, Node, Role, Source
-from reflow.output import DECISIONS_JSON
+from reflow.names import DECISIONS_JSON
 
 ProposalId = NewType("ProposalId", str)
 TextDigest = NewType("TextDigest", str)

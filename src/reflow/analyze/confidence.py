@@ -177,7 +177,7 @@ CODES: dict[str, CodeSpec] = {
     "suggested-alt": CodeSpec("Suggested alt text to check", 0.0, "warning"),
     "suggested-description": CodeSpec("Suggested description to check", 0.0, "warning"),
     "suggested-alt-uncertain": CodeSpec("Uncertain suggested alt text", -0.2, "warning"),
-    # language (render.language)
+    # language (analyze.language)
     "language-missing": CodeSpec("Document language not set", 0.0, "warning", "doc"),
     "language-mismatch": CodeSpec("Document language contradicts the text", 0.0,
                                   "warning", "doc"),

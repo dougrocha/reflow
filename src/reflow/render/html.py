@@ -28,10 +28,10 @@ from jinja2 import Environment, PackageLoader, select_autoescape
 from markupsafe import Markup, escape
 
 from reflow.analyze.sections import heading_of
-from reflow.model import MARK_RANK, Document, Mark, Node, PageInfo, Role, Source, Span
-from reflow.render.alt import figure_alt, figure_headings, figure_role
+from reflow.model import MARK_RANK, Document, Mark, Node, PageInfo, Role, Source, Span, figure_role
+from reflow.render.alt import figure_alt, figure_headings
 from reflow.render.annotations import SEPARATOR, annotations
-from reflow.render.language import (
+from reflow.analyze.language import (
     block_language,
     document_language,
     is_ltr_text,
@@ -43,7 +43,8 @@ from reflow.render.language import (
     STOPWORDS,
 )
 from reflow.render.pagenames import page_count_text, page_text
-from reflow.render.pages import PAGE_WIDTH, page_filename
+from reflow.render.pages import page_filename
+from reflow.run import PAGE_WIDTH
 
 # Chunks are whole pages. The first chunk is small, because the viewer fetches it before
 # anything else and its size is the viewer's first-load cost: it takes page 1, then more pages
@@ -722,7 +723,7 @@ class NodeRenderer:
         return f'<section class="ruled-box" role="group"{label} {node_attrs(node)}>{kids}</section>'
 
     def _figure(self, node: Node) -> str:
-        """A figure shown as its role in the model says (render.alt.figure_role, #169): a
+        """A figure shown as its role in the model says (model.figure_role, #169): a
         picture at the size it is printed, a logo or an icon as a compact chip with its
         description, and decorative art out of sight. Its role is in `data-figure`."""
         caption = next((c for c in node.children if c.role == Role.CAPTION), None)

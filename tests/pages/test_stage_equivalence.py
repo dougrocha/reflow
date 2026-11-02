@@ -26,8 +26,8 @@ SAMPLES = Path(__file__).resolve().parents[2] / "samples"
 # Each document and the stages it must exercise; priming checks this (NOT_EXERCISED). fw9 is a
 # tagged, linked form; scan-w4 is a scanned form, so it is OCR'd.
 DOCS = {
-    "fw9": frozenset({Stage.INGEST, Stage.EXTRACT, Stage.PAGES}),
-    "scan-w4": frozenset({Stage.INGEST, Stage.OCR, Stage.EXTRACT}),
+    "fw9": frozenset({Stage.INGEST, Stage.EXTRACT, Stage.PAGES, Stage.MODEL}),
+    "scan-w4": frozenset({Stage.INGEST, Stage.OCR, Stage.EXTRACT, Stage.MODEL}),
 }
 CASES = [(slug, stage) for slug, stages in DOCS.items() for stage in Stage if stage in stages]
 PLANT = os.environ.get("REFLOW_STAGE_EQUIVALENCE_PLANT")   # the failing run, on purpose
@@ -68,14 +68,15 @@ def donor(tmp_path_factory, subjects):
     return get
 
 
+@pytest.mark.parametrize("model", [True, False], ids=["saved-model", "reading-stages"])
 @pytest.mark.parametrize("slug", list(DOCS))
-def test_cached_stages_publish_what_an_uncached_conversion_publishes(slug, subjects, donor):
+def test_cached_stages_publish_what_an_uncached_conversion_publishes(slug, model, subjects, donor):
     _needs(slug)
     subject = subjects(slug)
     plant = None
     if PLANT:
         plant = (Stage(PLANT), donor(slug).primed.root)
-    subject.check_equivalence(plant=plant).raise_if_failed()
+    subject.check_equivalence(plant=plant, model=model).raise_if_failed()
 
 
 @pytest.mark.parametrize("slug,stage", CASES, ids=[f"{s}-{t.value}" for s, t in CASES])
@@ -84,7 +85,14 @@ def test_a_planted_stale_entry_is_caught(slug, stage, subjects, donor):
     given = donor(slug)
     if stage not in given.primed.stages:
         pytest.skip(f"the donor wrote no {stage.value} entry")
-    verdict = subjects(slug).check_equivalence(plant=(stage, given.primed.root))
+    if stage is Stage.MODEL:
+        # A saved model proves itself (reflow.saved): another model's entry under this key is
+        # refused, built again in its place, and the output is right.
+        verdict = subjects(slug).check_equivalence(plant=(stage, given.primed.root))
+        assert Code.OUTPUT_DIFFERS not in verdict.codes, verdict.render()
+        assert "built: model" in verdict.render(), verdict.render()
+        return
+    verdict = subjects(slug).check_equivalence(plant=(stage, given.primed.root), model=False)
     assert Code.OUTPUT_DIFFERS in verdict.codes, verdict.render()
 
 
@@ -94,9 +102,15 @@ def test_editing_a_stage_misses_it_and_publishes_the_same(slug, stage, subjects)
     subjects(slug).check_invalidation(stage).raise_if_failed()
 
 
+@pytest.mark.parametrize("slug", list(DOCS))
+def test_a_render_only_edit_renders_the_saved_model_and_publishes_the_same(slug, subjects):
+    _needs(slug)
+    subjects(slug).check_render_edit().raise_if_failed()
+
+
 def test_every_ocr_exclusion_is_needed(subjects):
     """The exclusions are measured, not guessed: on an OCR'd document each one is what makes
     two independent OCR runs agree."""
     _needs("scan-w4")
-    applied = subjects("scan-w4").check_equivalence().applied
+    applied = subjects("scan-w4").check_equivalence(model=False).applied
     assert set(applied) == set(OCR_NOISE)
