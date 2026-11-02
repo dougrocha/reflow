@@ -22,6 +22,12 @@ and `reasons` so the web no longer maps codes to labels itself:
                       "anchor", "before", "after", "id"}],
      "group": {"nodeIds": [...], "boxes": [...]}}                      # collapsed items only
 
+A reviewer's dismissal (decisions.apply puts the fingerprints in doc.meta["decisions"]) removes a
+finding before an item is formed: its worst fact, `needs`/`warn`, reasons, targets and suggestions
+are those of the findings left, and an item with none left is not published. A decision that no
+longer matches the page is an item of its own, `decision:<id>`, role "decision", with the page and
+box of its anchor and no node (`_decision_item`).
+
 A finding is one fact a reviewer can settle, named by `anchors.finding_id`: a hash of the fact and
 its scope (a node's page, box and text; a page; the document), so it changes with the evidence. A
 low-confidence item has the finding "low-confidence", the language item the language issue. A
@@ -72,6 +78,20 @@ def _worst(facts: list[Fact]) -> Fact | None:
             if _severity(fact) == wanted:
                 return fact
     return None
+
+
+def dismissed_of(doc: Document) -> frozenset[str]:
+    """The fingerprints a reviewer dismissed (decisions.apply puts them in the model)."""
+    return frozenset((doc.meta.get("decisions") or {}).get("dismissed") or ())
+
+
+def _live(scope: list[Any], facts: Iterable[Fact], dismissed: frozenset[str]) -> list[Fact]:
+    """The facts a dismissal has not settled: every fact without a severity (it is no finding)
+    and each finding whose fingerprint is not dismissed."""
+    if not dismissed:
+        return list(facts)
+    return [f for f in facts if not _severity(f)
+            or finding_id(scope, f.code, f.detail, f.data) not in dismissed]
 
 
 def _findings(scope: list[Any], facts: Iterable[Fact]) -> list[dict[str, str]]:
@@ -126,11 +146,14 @@ def items(doc: Document) -> list[ReviewItem]:
     confidence.apply to have run (every node has a "prior" fact); raises RuntimeError
     otherwise, so the two can't drift apart."""
     sizes = {p.number: [p.width, p.height] for p in doc.pages}
+    dismissed = dismissed_of(doc)
     out: list[ReviewItem] = []
 
     title_lines = (doc.root.attrs.get("title_evidence") or {}).get("lines") or []
-    for fact in doc.root.facts:
-        if _severity(fact):
+    for fact in _live(DOC_SCOPE, doc.root.facts, dismissed):
+        if fact.code == ORPHANED:
+            out.append(_decision_item(fact, sizes))
+        elif _severity(fact):
             item = _fact_item(doc.root.id, "doc", None, None, fact, scope=DOC_SCOPE)
             if fact.code == "title-suspect" and title_lines:   # point at the line that is the title
                 first = title_lines[0]
@@ -139,7 +162,10 @@ def items(doc: Document) -> list[ReviewItem]:
                                 pageSize=sizes[first["page"]])
             out.append(item)
     choice = resolve_language(doc)
-    if choice.issue and not any(f.code == choice.issue for f in doc.root.facts):
+    language_id = finding_id(DOC_SCOPE, choice.issue, choice.declared, choice.detected) \
+        if choice.issue else ""
+    if (choice.issue and not any(f.code == choice.issue for f in doc.root.facts)
+            and language_id not in dismissed):
         text = (f"The PDF's language is {choice.declared or 'not set'}; the text reads as "
                 f"{choice.detected}. Published as {choice.tag}. Check the document language.")
         out.append({"id": doc.root.id, "severity": CODES[choice.issue].severity,
@@ -148,12 +174,11 @@ def items(doc: Document) -> list[ReviewItem]:
                     "reasons": [], "text": text, "bbox": None, "pageSize": None,
                     "targets": [],
                     "findings": [{"code": choice.issue, "severity": CODES[choice.issue].severity,
-                                  "id": finding_id(DOC_SCOPE, choice.issue, choice.declared,
-                                                   choice.detected)}]})
+                                  "id": language_id}]})
 
     paged: list[tuple[int, int, ReviewItem]] = []   # (page, 0 page item / 1 node, item)
     for page in doc.pages:
-        severe = [f for f in page.facts if _severity(f)]
+        severe = [f for f in _live(page_scope(page.number), page.facts, dismissed) if _severity(f)]
         if severe:
             item = _fact_item(f"page:{page.number}", "page", page.number,
                               sizes[page.number], _worst(severe), severe,
@@ -172,11 +197,16 @@ def items(doc: Document) -> list[ReviewItem]:
         if not any(f.code == "prior" for f in node.facts):
             raise RuntimeError(f"node {node.id} has no prior fact: run confidence.apply first")
         result = score(node.facts, confidence.page_facts_of(node, page_facts.get(node.page, ())))
-        worst = _worst(node.facts)
+        scope = node_scope(node)
+        live = _live(scope, node.facts, dismissed)
+        worst = _worst(live)
         if worst is None and not result.below(node.role):
             continue
+        if worst is None and finding_id(scope, LOW_CONFIDENCE, list(result.reasons),
+                                        None) in dismissed:
+            continue
         paged.append((current, 1, item_for(node, sizes.get(node.page), worst,
-                                           list(result.reasons))))
+                                           list(result.reasons), live)))
     paged.sort(key=lambda entry: entry[:2])   # stable: nodes keep document order
     return out + _collapse([item for _, _, item in paged])
 
@@ -239,15 +269,17 @@ def _fact_item(item_id: str, role: str, page: int | None, size: list[float] | No
 
 
 def item_for(node: Node, page_size: list[float] | None, worst: Fact | None,
-             reasons: list[str]) -> ReviewItem:
+             reasons: list[str], facts: list[Fact] | None = None) -> ReviewItem:
     """One node's item (see the module docstring for the shape). `worst` is the fact that
-    makes it an item; None means the score fell below the role's threshold."""
+    makes it an item; None means the score fell below the role's threshold. `facts` are the
+    node's facts a dismissal has not settled (all of them by default)."""
+    facts = node.facts if facts is None else facts
     if worst is None:
         severity, label = "warning", CODES[LOW_CONFIDENCE].label
         needs, warn = None, LOW_CONFIDENCE
     else:
         severity, label = _severity(worst), CODES[worst.code].label
-        needs, warn = _compat(node.facts)
+        needs, warn = _compat(facts)
         if severity == "warning" and warn is None:
             warn = worst.code
     item: ReviewItem = {
@@ -256,9 +288,9 @@ def item_for(node: Node, page_size: list[float] | None, worst: Fact | None,
         "warn": warn, "label": label, "reasons": reasons, "text": (node.text or "")[:200],
         # Where to draw it: [x0, top, x1, bottom] in points, and the page size.
         "bbox": list(node.bbox) if node.bbox else None, "pageSize": page_size,
-        "targets": targets_of(node.facts)}
+        "targets": targets_of(facts)}
     scope = node_scope(node)
-    item["findings"] = _findings(scope, node.facts)
+    item["findings"] = _findings(scope, facts)
     if worst is None:
         item["findings"] = [{"code": LOW_CONFIDENCE, "severity": "warning",
                              "id": finding_id(scope, LOW_CONFIDENCE, reasons, None)}]
@@ -269,12 +301,33 @@ def item_for(node: Node, page_size: list[float] | None, worst: Fact | None,
         item["alt"] = node.attrs.get("alt")
         item["description"] = node.attrs.get("description")
     # What OCR read and what the document suggests (analyze.ocr_words), with the line to draw.
-    suggestions = [_suggestion(node, f, item) for f in node.facts if f.code == "ocr-suggestion"]
+    suggestions = [_suggestion(node, f, item) for f in facts if f.code == "ocr-suggestion"]
     if suggestions:
         item["suggestions"] = suggestions
         if severity == "warning":   # the specific reason, never collapsed into a page group
             item.update(warn="ocr-suggestion", label=CODES["ocr-suggestion"].label)
     return item
+
+
+ORPHANED = "decision-orphaned"
+
+
+def _decision_item(fact: Fact, sizes: dict[int, list[float]]) -> ReviewItem:
+    """The item of a decision that no longer matches: it has no node, only the page and the box
+    its anchor named. A page this document does not have gives an item with neither."""
+    data = fact.data
+    page, box = data.get("page"), data.get("bbox")
+    here = page in sizes and isinstance(box, list) and len(box) == 4
+    targets = [{"code": fact.code, "box": list(box)}] if here else []
+    spec = CODES[fact.code]
+    ident = str(data.get("decision", ""))
+    return {"id": f"decision:{ident}", "severity": spec.severity, "role": "decision",
+            "page": page if here else None, "confidence": 1.0, "source": fact.source.value,
+            "needs": None, "warn": fact.code, "label": spec.label,
+            "reasons": [str(data.get("reason", ""))], "text": fact.detail or spec.label,
+            "bbox": list(box) if here else None, "pageSize": sizes[page] if here else None,
+            "targets": targets, "boxes": [t["box"] for t in targets],
+            "findings": _findings(["decision", ident], [fact])}
 
 
 def _suggestion(node: Node, fact: Fact, item: ReviewItem) -> dict[str, Any]:

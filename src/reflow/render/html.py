@@ -1286,6 +1286,12 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
         manifest["fillable"] = True  # the original PDF has named AcroForm fields to fill
     if ltr_lang:
         manifest["ltrLang"] = ltr_lang  # the language of the left-to-right blocks
+    if (ledger := (doc.meta.get("decisions") or {}).get("ledger")) is not None:
+        # a reviewer's decisions were read (analyze.decisions): how many changed this document
+        manifest["reviewed"] = {
+            "corrections": sum(e["kind"] == "correct" for e in ledger["applied"]),
+            "alts": sum(e["kind"] == "alt" for e in ledger["applied"]),
+            "dismissed": len(ledger["dismissed"]), "orphaned": len(ledger["orphaned"])}
     (out_dir / "manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     assets = out_dir / "assets"

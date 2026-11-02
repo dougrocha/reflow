@@ -51,6 +51,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NewType, Protocol
 
+from reflow.analyze import decisions as dec
 from reflow.analyze import label_assist as la
 from reflow.analyze import proposals as pr
 from reflow.analyze import vision_gates as vg
@@ -601,6 +602,10 @@ def run_pass(run: Run, provider: PageProvider | None) -> dict[str, int]:
     opts = run.options
     model = opts.assist_page_vision_model
     decisions = pr.load_decisions(run.stage / pr.DECISIONS_JSON)
+    if stored := dec.proposal_verdicts(run):    # the store's decision wins for the same proposal
+        decisions = pr.Decisions({**decisions.by_id, **{
+            pr.ProposalId(v.proposal): pr.Decided(pr.Verdict(v.verdict.value),
+                                                  pr.TextDigest(v.text)) for v in stored}})
     renderer = PageRenderer(run.working)
 
     def image_for(question: PageQuestion) -> bytes:
