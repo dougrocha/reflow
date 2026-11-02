@@ -432,7 +432,10 @@ def review(
             p = by_id[pr.ProposalId(pid)]
             decisions[p.id] = pr.Decided(verdict, p.document_text)
         pr.save_decisions(out_dir / pr.DECISIONS_JSON, pr.Decisions(decisions))
-        Console().print(f"{len(asked)} decisions saved. Convert again with --assist-page-vision "
+        crops = any(by_id[pr.ProposalId(pid)].change is pr.Change.UNREAD_CROP
+                    for pid, verdict in asked if verdict is pr.Verdict.ACCEPT)
+        flags = "--assist-page-vision" + (" --assist-page-vision-unread" if crops else "")
+        Console().print(f"{len(asked)} decisions saved. Convert again with {flags} "
                         f"into {out_dir} to apply the accepted ones.")
         return
     table = Table("page", "change", "text", "model read", "status", "decision")
