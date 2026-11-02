@@ -80,7 +80,7 @@ def test_body_size_text_at_the_foot_is_not_a_note():
 
 def test_a_marker_that_differs_does_not_pair():
     lines, body, foot, _ = scene()
-    foot.text = "2 http://example.org/challenge"
+    foot.set_text("2 http://example.org/challenge")
     lines.lines[1].text = foot.text
     assert notes.attach_footnotes([body, foot], [lines], BODY) == 0
 

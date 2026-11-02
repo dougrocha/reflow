@@ -1,9 +1,5 @@
-"""The inline-mark contract: every text edit after spans or marks exist goes through
-Node.set_text or join_inline, so a mark stays on its word and a lost one is reported."""
-
-import re
-import subprocess
-from pathlib import Path
+"""The inline-mark contract: Node.text has no setter, so every text edit goes through
+Node.set_text or Node.join_inline, and a mark stays on its word and a lost one is reported."""
 
 import pytest
 
@@ -13,31 +9,10 @@ from reflow.extract import Line, PageContent
 from reflow.leaders import normalize_document
 from reflow.model import Document, Mark, Node, PageInfo, Role, Span
 
-SRC = Path(__file__).resolve().parents[1] / "src" / "reflow"
-# `X.text = ...` where X is a node. A Line (`line.text = ...`) is not a node; a join_inline
-# result is unpacked into `node.text, node.spans, node.marks`.
-ASSIGNMENT = r"\b(?!line\b)\w+\.text\s*(=(?!=)|\+=)"
-
 
 def _mark(text: str, word: str, kind: str, **kw) -> Mark:
     at = text.index(word)
     return Mark(at, at + len(word), kind, word, **kw)
-
-
-def test_no_stage_assigns_node_text_outside_the_helpers():
-    """Run on a stage that edits `node.text =` directly, this fails: use set_text."""
-    found = subprocess.run(
-        ["rg", "-nP", ASSIGNMENT, "analyze", "leaders.py", "render", "--glob", "!model.py"],
-        cwd=SRC, capture_output=True, text=True, check=False).stdout.splitlines()
-    stray = [hit for hit in found if "join_inline" not in hit]
-    assert not stray, "assign Node.text with set_text() or join_inline():\n" + "\n".join(stray)
-
-
-def test_the_guard_pattern_sees_a_direct_assignment():
-    assert re.search(ASSIGNMENT, "    node.text = fix(node.text)")
-    assert re.search(ASSIGNMENT, "    first.text += 'x'")
-    assert not re.search(ASSIGNMENT, "    line.text = line.text.translate(T)")
-    assert not re.search(ASSIGNMENT, "    if node.text == 'x':")
 
 
 def test_dot_leaders_removed_before_a_doubt_mark_leave_it_on_its_word():

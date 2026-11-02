@@ -3,7 +3,7 @@ import json
 import pytest
 
 from reflow.model import (Document, Mark, Node, PageInfo, PageKind, Role, Source, Span,
-                          join_inline, make_id)
+                          make_id)
 
 
 def test_id_is_stable_across_float_noise():
@@ -165,11 +165,11 @@ def test_join_inline_shifts_the_second_part():
     a = Node(Role.P, text="Prior Authorization", marks=[Mark(0, 5, "strong", "Prior")],
              spans=[Span(6, 19, "link", "#p2")])
     b = Node(Role.P, text="Request", marks=[Mark(0, 7, "em", "Request")])
-    text, spans, marks = join_inline([a, b])
-    assert text == "Prior Authorization Request"
-    assert spans == [Span(6, 19, "link", "#p2")]
-    assert marks == [Mark(0, 5, "strong", "Prior"), Mark(20, 27, "em", "Request")]
-    assert all(text[m.start:m.end] == m.text for m in marks)
+    a.join_inline([a, b])
+    assert a.text == "Prior Authorization Request"
+    assert a.spans == [Span(6, 19, "link", "#p2")]
+    assert a.marks == [Mark(0, 5, "strong", "Prior"), Mark(20, 27, "em", "Request")]
+    assert all(a.text[m.start:m.end] == m.text for m in a.marks)
 
 
 def test_tracked_change_marks_round_trip():
