@@ -4,6 +4,7 @@ import type { AskResult } from "@/lib/ask-contract";
 // The route is a shell over @/lib/ask. Only the barrel is faked, so no other test file is affected.
 let next: AskResult = { kind: "none", why: "no-match", model: null };
 const seen: { slug: string; body: unknown }[] = [];
+// oxlint-disable-next-line no-restricted-imports -- the test needs the real module behind the mocked barrel
 const real = await import("@/lib/ask/ask");
 mock.module("@/lib/ask", () => ({
   ask: async (slug: string, body: unknown) => {
