@@ -194,8 +194,11 @@ document with an OCR'd page, and these documents showed it too. Each was convert
 | `az-claim-form-instruction-booklet` (one OCR page) | 17.5 s | 17.9 s | 1.9 s |
 
 `docs:build` of the three at once took 41.6 s with no cache (twice), 42.4 s with an empty cache and
-29.0 s with a filled one. Most of the rest is the source-PDF audit, which runs after every
-conversion has finished: `reflow audit` of `p17` alone takes 14.2 s.
+29.0 s with a filled one. Most of the rest was the source-PDF audit, which runs after every
+conversion has finished. It parsed the pages of `p17`'s tag tree in one process, 14.2 s. It now
+parses them on a pool within the machine's worker budget, joined only for a tree long enough to
+use one, in 7.0 s with the same report, and the warm `docs:build` of the three took 21.2 s and
+25.6 s on a machine shared with other agents.
 
 A record says when its build used the stage cache, with the hash of the working copy that keyed
 it, and `docs:check` says so too. Such a build is current like any other: the keys hold the code
