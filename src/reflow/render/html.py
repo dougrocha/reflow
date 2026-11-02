@@ -269,17 +269,13 @@ def _emit(text: str, spans: list[Span], marks: list[Mark], lo: int, hi: int, pag
     covers as links. The elements nest by rank, outermost first (anchor, ins/del, strong, em,
     doubt, sup); where a higher-ranked element starts or ends inside a lower-ranked one, the lower
     is closed and re-opened, so the HTML is always well nested. An anchor is outermost, so it
-    is never split. Spans that overlap an earlier one or fall outside the text are ignored, and
-    so is a mark whose text is no longer what the node has at its range, and a sup inside a
-    note reference (the reference is already raised)."""
+    is never split. A sup inside a note reference is left out (the reference is already
+    raised). The spans and marks fit the text: Node.check_inline holds them to it."""
     elements: list[_Element] = []
     free: list[tuple[int, int]] = []        # the stretches of [lo, hi) that no span covers
     raised: list[tuple[int, int]] = []      # the note references, set as <sup> already
-    last, at = 0, lo
+    at = lo
     for span in sorted(spans, key=lambda sp: (sp.start, sp.end)):
-        if span.start < last or span.end > len(text):
-            continue
-        last = span.end
         if span.kind == "noteref":
             raised.append((span.start, span.end))
         start, end = max(span.start, lo), min(span.end, hi)
@@ -295,8 +291,6 @@ def _emit(text: str, spans: list[Span], marks: list[Mark], lo: int, hi: int, pag
                 elements.append(_Element(start + a, start + b, _ANCHOR_RANK, f"<a {attribute('href', href)}>", "</a>"))
     points: dict[int, int] = {}
     for mark in marks:
-        if mark.end > len(text) or text[mark.start:mark.end] != mark.text:
-            continue                         # stale: the text moved on without it
         if mark.kind == "sup" and any(a <= mark.start and mark.end <= b for a, b in raised):
             continue
         if mark.kind == "del-unread":
