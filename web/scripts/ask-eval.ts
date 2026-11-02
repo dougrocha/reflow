@@ -66,7 +66,9 @@ const questions = GOLDEN.filter((g) => (!only || g.slug === only) && (!onlySet |
 const answerable = questions.filter((g) => g.expect !== null) as (TaggedGolden & { expect: string })[];
 
 const flag = (name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
-const retrieverConfig = readRetrieverConfig({
+// --model reports what ask() retrieves, and ask() reads only the environment, so the flags apply
+// to retrieval and bench modes alone.
+const retrieverConfig = readRetrieverConfig(wantModel ? process.env : {
   ...process.env,
   ...(flag("--retriever") ? { REFLOW_ASK_RETRIEVER: flag("--retriever") } : {}),
   ...(flag("--embed-model") ? { REFLOW_ASK_EMBED_MODEL: flag("--embed-model") } : {}),
