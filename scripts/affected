@@ -248,7 +248,8 @@ class Change:
     def listing(self, folder: str) -> list[str]:
         if self.new is None:
             return sorted(f"{folder}/{p.name}" for p in (REPO / folder).iterdir())
-        return sorted(git("ls-tree", "--name-only", f"{self.new}:{folder}").split())
+        return sorted(f"{folder}/{name}" for name in
+                      git("ls-tree", "--name-only", f"{self.new}:{folder}").split())
 
     def new_lines(self, path: str) -> list[int]:
         """The changed lines on the new side. A deletion gives the line after it."""
@@ -331,9 +332,12 @@ def load_specs(ch: Change) -> list[Spec]:
 
 def sample_docs(ch: Change) -> dict[str, str]:
     """Sample path → document slug, from DOCUMENTS in tests/pages/corpus.py."""
-    text = ch.read("tests/pages/corpus.py") or ""
-    return {path: slug for slug, path in
-            re.findall(r'^\s+"([a-z0-9-]+)": "(samples/[^"]+)"', text, re.M)}
+    for node in ast.parse(ch.read("tests/pages/corpus.py") or "").body:
+        if (isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, ast.Dict)
+                and "DOCUMENTS" in ast.unparse(node.targets[0] if isinstance(node, ast.Assign)
+                                               else node.target)):
+            return {path: slug for slug, path in ast.literal_eval(node.value).items()}
+    return {}
 
 
 def check_kinds(ch: Change) -> set[str] | None:
@@ -368,7 +372,13 @@ def check_kinds(ch: Change) -> set[str] | None:
         if hit is None or hit == "run_check":
             return None
         changed.add(hit)
-    return {kind for kind, fn in registry.items() if any(reaches(fn, c, set()) for c in changed)}
+    kinds = set()
+    for c in changed:
+        reached = {kind for kind, fn in registry.items() if reaches(fn, c, set())}
+        if not reached:   # used outside the checks, as corpus.py uses parse_html for every page
+            return None
+        kinds |= reached
+    return kinds
 
 
 def is_page_file(path: str, ch: Change | None = None) -> bool:
