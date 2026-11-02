@@ -219,6 +219,20 @@ it, and prints a warning. Without that rule, a timeout under load would satisfy 
 
 Conversions run without page images (`--no-page-images`). This changes nothing in the transcript.
 
+## A cached stage must publish what an uncached conversion does
+
+A warm run is served whole from this cache, so it never reads the stage cache
+(`reflow.stagecache`). `test_stage_equivalence.py` checks the stage cache on its own. It converts
+fw9 and the scanned `scan-w4` without the stage cache, then cold and warm through a private stage
+root. Then it compares every published file. It never reads or writes the shared caches. It
+also plants a stale entry in each stage, which the check must catch, and edits each stage's
+module, which must make that stage miss and still publish the same output. The only exclusions
+are OCR's own noise between two OCR runs (`OCR_NOISE` in `tests/stage_equivalence.py`, each entry
+with its reason). To see the check fail on a stale entry, run it with one planted:
+
+    REFLOW_STAGE_EQUIVALENCE_PLANT=extract .venv/bin/python -m pytest -o pythonpath=src -q \
+        -m pages --quick -k "fw9 and publish_what" tests/pages/test_stage_equivalence.py
+
 ## AZ Blue site samples are gitignored
 
 The `az-*` specs use the gitignored PDFs in `samples/azblue/site/`. A worktree reads missing samples
