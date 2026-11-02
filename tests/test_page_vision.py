@@ -739,7 +739,10 @@ def test_an_unaccepted_crop_leaves_the_output_byte_identical_and_an_accepted_one
     convert(pdf, on, page_images=False, assist_page_vision=True, assist_page_vision_unread=True)
     assert files(on, version(off)) == baseline                      # rejected
 
-    assert runner.invoke(app, ["review", str(on), "--accept", crop["id"]]).exit_code == 0
+    accepted = runner.invoke(app, ["review", str(on), "--accept", crop["id"]],
+                             env={"COLUMNS": "300"})
+    assert accepted.exit_code == 0
+    assert "--assist-page-vision --assist-page-vision-unread" in accepted.output
     convert(pdf, on, page_images=False, assist_page_vision=True, assist_page_vision_unread=True)
     statuses = {p["id"]: p["status"]
                 for p in json.loads((on / pv.PROPOSALS_JSON).read_text())["proposals"]}
