@@ -79,14 +79,20 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
         try:
             # root.children; lines, tables, trace, routing. The scan-field pass asks the model.
             backbone = engine.build(run, ask_provider() if opts.assist_scan_fields else None)
-            # OCR word grades onto the tree, for every engine, before the title reads it (#83)
-            text_evidence.flag_ocr_marks(run.doc, text_evidence.ocr_evidence(run, backbone.pages))
-            output.start_page_images(run)               # on the pool, while the serial passes run
-            prefetch.finish(run)                        # the pages the evidence reads, parsed on the pool
-            evidence.witness(run, backbone)             # the title (U20: witnesses → facts and fills)
-            order_evidence.apply(                       # pages whose tag-tree or Docling order disagrees (#58)
-                run, docling=backbone.routing.docling if backbone.routing else ())
-            structure.finish(run, backbone)             # structure facts, row headers, labels, ids
+            # Every pass below runs in a timed step, so the stage seconds add up to the run (#183).
+            with run.step("ocr_marks"):     # OCR word grades onto the tree, before the title (#83)
+                text_evidence.flag_ocr_marks(
+                    run.doc, text_evidence.ocr_evidence(run, backbone.pages))
+            with run.step("prefetch"):
+                output.start_page_images(run)       # on the pool, while the serial passes run
+                prefetch.finish(run)                # the pages the evidence reads, parsed on the pool
+            with run.step("evidence"):
+                evidence.witness(run, backbone)     # the title (U20: witnesses → facts and fills)
+            with run.step("order"):                 # tag-tree or Docling order disagrees (#58)
+                order_evidence.apply(
+                    run, docling=backbone.routing.docling if backbone.routing else ())
+            with run.step("structure"):
+                structure.finish(run, backbone)     # structure facts, row headers, labels, ids
             if opts.assist_structure:                   # opt-in, remote: heading, label or value
                 structure_assist.run_pass(run, ask_provider())
             detected = bool(run.doc.meta.get("scan_fields", {}).get("injected"))
@@ -94,13 +100,15 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
                 # opt-in, remote: which caption labels a field; for --assist-scan-fields alone,
                 # only the fields it found on scanned pages
                 label_assist.run_pass(run, ask_provider(), only_detected=not opts.assist_labels)
-            page_integrity.flag_scan_noisy(run.doc, backbone.pages)   # assist sends these whole
+            with run.step("scan_noisy"):
+                page_integrity.flag_scan_noisy(run.doc, backbone.pages)   # assist sends these whole
             if transcriber is not None:
                 assist.transcribe(run, transcriber)
             figures = enrich.describe(run, alt_provider)   # figure crops + alt text
-            with run.workers.pdfium:
+            with run.step("empty_pages"), run.workers.pdfium:
                 page_integrity.flag_empty(run.doc, run.working)
-            items = review.queue(run.doc)               # confidence.apply, then the review items
+            with run.step("review"):
+                items = review.queue(run.doc)       # confidence.apply, then the review items
             site = output.publish(run, backbone, figures.files, items)   # every derived file
         finally:                                        # a failed run leaves nothing writing into the stage
             if (images := run.cache.pop("page_images", None)) is not None:
