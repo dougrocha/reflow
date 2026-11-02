@@ -34,8 +34,9 @@
 // to run unless you also pass --send-to-anthropic.
 //
 // Lint: web/.oxlintrc.json keeps @/lib/ask/* private to the folder. This script needs the
-// retrieval top 8 (corpus.retrieve), which the public surface (ask, askReady, statusOf) does not
-// give, so the one import of @/lib/ask/corpus below carries a narrow eslint-disable. The public
+// retrieval top 8 (corpus.retrieve) and the retrievers (retriever.ts), which the public surface
+// (ask, askReady, statusOf) does not give, so its imports of @/lib/ask/corpus and
+// @/lib/ask/retriever below each carry a narrow eslint-disable. The public
 // surface stays as small as it was; the model mode uses only the public ask().
 
 import { readFileSync } from "node:fs";
