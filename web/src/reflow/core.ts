@@ -2,6 +2,14 @@
 // UI and no framework. React bindings live in ./react; a plain-script embed could reuse
 // this file as is.
 
+import { MANIFEST_SCHEMA, type ManifestChunk, type PublishedManifest, type TocItem } from "./manifest.gen";
+import { validate } from "./schema";
+
+// manifest.json's own types are generated from schema/manifest.schema.json (manifest.gen.ts).
+// The types below are the document as the viewer reads it: normalizeManifest expands the
+// manifest's sparse pages into one entry per page.
+export type { ManifestChunk };
+
 /** How much transcript text a page has, for estimating how tall its transcript is. */
 export type PageText = {
   chars: number; // characters of text
@@ -16,50 +24,20 @@ export type ManifestPage = {
   height: number; // points
   image: string | null; // relative to the document base
   chunk: string; // relative href of the chunk page that holds this page
-  /** Absent in manifests written before the text sizes were added. */
-  text?: PageText;
+  text: PageText;
 };
 
-export type ManifestChunk = {
-  href: string;
-  first: number;
-  last: number;
-  heading: string | null;
-};
+/** A contents entry, with the id of its heading in the chunk (the fragment of its href). */
+export type TocEntry = TocItem & { id: string };
 
-export type TocEntry = {
-  level: number;
-  text: string;
-  id: string;
-  page: number;
-  href: string;
-};
-
-export type Manifest = {
-  title: string;
-  lang: string;
-  /** Text direction of the whole document. Absent in manifests written before it was added. */
-  dir: "ltr" | "rtl";
-  /** The language of the document's left-to-right blocks, when a right-to-left document has
-   *  them and the text reads clearly as one language. Absent otherwise. */
-  ltrLang?: string;
-  pageCount: number;
+export type Manifest = Pick<PublishedManifest, "title" | "lang" | "dir" | "ltrLang" | "pageCount" |
+  "fillable" | "chunks" | "inlineChunks" | "tocComplete" | "imageWidths"> & {
+  /** The original PDF, relative to the document base. */
   original: string | null;
-  /** The original PDF has named AcroForm fields, and the transcript's controls say which
-   *  (data-pdf-field, data-pdf-value). Absent in older manifests and for documents with no form. */
-  fillable?: boolean;
   pages: ManifestPage[];
-  chunks: ManifestChunk[];
-  /** How many chunks, from the first, the standalone index.html already contains. */
-  inlineChunks?: number;
   toc: TocEntry[];
-  /** False when `toc` lists only top-level sections (the full list is in toc.json). */
-  tocComplete: boolean;
-  /** Digest of the published output (see resolve); absent in older manifests. */
+  /** Digest of the published output (see resolve); absent when the converter wrote none. */
   version?: string;
-  /** Widths in px of the page images written, ascending; the first is the plain NNNN.webp.
-   *  Absent in older manifests, which have the one image only. */
-  imageWidths?: number[];
 };
 
 /**
@@ -101,100 +79,51 @@ export async function loadManifest(base: string, signal?: AbortSignal): Promise<
   return normalizeManifest(await res.json());
 }
 
-// The Python side writes compact keys (n, w, h); accept the long forms too.
-type Raw = Record<string, unknown>;
-const pick = (o: Raw, ...keys: string[]) => keys.map((k) => o[k]).find((v) => v !== undefined);
-
-function widthList(value: unknown): number[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  const widths = value.map(Number).filter((w) => Number.isFinite(w) && w > 0);
-  return widths.length ? widths : undefined;
-}
-
-export function normalizeManifest(raw: Raw): Manifest {
-  const pageCount = Number(pick(raw, "pageCount", "page_count") ?? 0);
-  const chunks = ((raw.chunks as Raw[]) ?? []).map((c) => ({
-    href: String(c.href),
-    first: Number(pick(c, "first", "first_page")),
-    last: Number(pick(c, "last", "last_page")),
-    heading: (pick(c, "heading", "first_heading") as string | null) ?? null,
-  }));
-
-  // Build chunk lookup for deriving page→chunk mapping
+/** manifest.json as the viewer reads it. Throws, naming the first fields that are wrong, when
+ *  `raw` is not a manifest that schema/manifest.schema.json describes. */
+export function normalizeManifest(raw: unknown): Manifest {
+  const errors = validate(MANIFEST_SCHEMA, raw);
+  if (errors.length) {
+    const more = errors.length > 3 ? ` (and ${errors.length - 3} more)` : "";
+    throw new Error(`manifest.json does not match its schema: ${errors.slice(0, 3).join("; ")}${more}`);
+  }
+  const m = raw as PublishedManifest;
   const chunkFor = new Map<number, string>();
-  for (const chunk of chunks) {
-    for (let p = chunk.first; p <= chunk.last; p++) {
-      chunkFor.set(p, chunk.href);
-    }
+  for (const chunk of m.chunks) {
+    for (let p = chunk.first; p <= chunk.last; p++) chunkFor.set(p, chunk.href);
   }
-
-  // Handle v2 format (sparse pages object) and v1 format (pages array)
-  let pages: ManifestPage[];
-  const rawPages = raw.pages;
-  if (Array.isArray(rawPages)) {
-    // v1 format: array of pages
-    pages = rawPages.map((p) => ({
-      number: Number(pick(p, "n", "number")),
-      label: String(pick(p, "label", "n", "number")),
-      width: Number(pick(p, "w", "width") ?? 612),
-      height: Number(pick(p, "h", "height") ?? 792),
-      image: (pick(p, "image") as string | null) ?? null,
-      chunk: String(pick(p, "chunk", "chunk_href", "href") ?? ""),
-    }));
-  } else {
-    // v2 format: sparse object with page number as key
-    const pageSize = (raw.pageSize as [number, number]) ?? [612, 792];
-    const pagesObj = rawPages as Record<string, Raw> | undefined;
-    const labelOffset = Number(raw.labelOffset ?? 0);
-    const hasImages = raw.images !== false;
-    // "text" is a parallel array: [characters, blocks, lines] for each page, in page order.
-    // With "textBase" each count is a step k on a geometric scale (count = base^k - 1, within
-    // 5% of the true count); without it (older manifests) the counts are plain numbers.
-    const textBase = Number(raw.textBase);
-    const count = (k: unknown) =>
-      textBase > 1 ? Math.round(Math.pow(textBase, Number(k)) - 1) : Number(k);
-    const textSizes = Array.isArray(raw.text) ? (raw.text as unknown[]) : [];
-    pages = [];
-    for (let n = 1; n <= pageCount; n++) {
-      const overrides = (pagesObj?.[String(n)] ?? {}) as Raw;
-      const defaultImage = `pages/${String(n).padStart(4, "0")}.webp`;
-      const size = textSizes[n - 1];
-      pages.push({
-        number: n,
-        label: String(overrides.label ?? String(n + labelOffset)),
-        width: Number(overrides.w ?? pageSize[0]),
-        height: Number(overrides.h ?? pageSize[1]),
-        image: hasImages ? defaultImage : null,
-        chunk: chunkFor.get(n) ?? "",
-        ...(Array.isArray(size)
-          ? { text: { chars: count(size[0]), blocks: count(size[1]), lines: count(size[2]) } }
-          : {}),
-      });
-    }
+  // Each text count is a step k on a geometric scale: count = base^k - 1, within 5% of the count.
+  const count = (k: number) => Math.round(Math.pow(m.textBase, k) - 1);
+  const pages: ManifestPage[] = [];
+  for (let n = 1; n <= m.pageCount; n++) {
+    const override = m.pages[String(n)] ?? {};
+    const [chars, blocks, lines] = m.text[n - 1] ?? [0, 0, 0];
+    pages.push({
+      number: n,
+      label: override.label ?? String(n + m.labelOffset),
+      width: override.w ?? m.pageSize[0],
+      height: override.h ?? m.pageSize[1],
+      image: m.images ? `pages/${String(n).padStart(4, "0")}.webp` : null,
+      chunk: chunkFor.get(n) ?? "",
+      text: { chars: count(chars), blocks: count(blocks), lines: count(lines) },
+    });
   }
-
   return {
-    title: String(raw.title ?? ""),
-    lang: String(raw.lang ?? "en"),
-    dir: raw.dir === "rtl" ? "rtl" : "ltr",
-    ltrLang: raw.ltrLang ? String(raw.ltrLang) : undefined,
-    pageCount: pageCount || pages.length,
-    original: (pick(raw, "original", "original_pdf") as string | null) ?? "original.pdf",
+    title: m.title,
+    lang: m.lang,
+    dir: m.dir,
+    ltrLang: m.ltrLang,
+    pageCount: m.pageCount,
+    original: "original.pdf",
     pages,
-    chunks,
-    imageWidths: widthList(raw.imageWidths),
-    inlineChunks: typeof raw.inlineChunks === "number" ? raw.inlineChunks : undefined,
-    fillable: raw.fillable === true ? true : undefined,
-    tocComplete: raw.tocComplete !== false,
+    chunks: m.chunks,
+    imageWidths: m.imageWidths,
+    inlineChunks: m.inlineChunks,
+    fillable: m.fillable,
+    tocComplete: m.tocComplete,
     // "v" is the format number (2) unless the converter wrote a digest of the output into it.
-    version: typeof raw.v === "string" ? raw.v : undefined,
-    toc: ((raw.toc as Raw[]) ?? []).map((e) => ({
-      level: Number(e.level),
-      text: String(e.text),
-      page: Number(e.page),
-      href: String(e.href),
-      id: String(e.id ?? String(e.href).split("#")[1] ?? ""),
-    })),
+    version: typeof m.v === "string" ? m.v : undefined,
+    toc: m.toc.map((e) => ({ ...e, id: e.href.split("#")[1] ?? "" })),
   };
 }
 

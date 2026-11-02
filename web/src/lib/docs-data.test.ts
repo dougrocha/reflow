@@ -28,12 +28,19 @@ const own = () => join(dir, "data", "fw9");
 const record = () => join(dir, "data", ".builds", "publications.json");
 const generationJson = (generation: number) => JSON.stringify({ fw9: { generation, publishedAt: 1, publishing: null } });
 
+/** A manifest.json as reflow writes it (schema/manifest.schema.json), with `n` pages. */
+const manifestJson = (n: number, fields: Record<string, unknown> = {}) => JSON.stringify({
+  v: `v${n}`, title: `Title ${n}`, lang: "en", dir: "ltr", pageCount: n, pageSize: [612, 792], labelOffset: 0,
+  images: true, pages: {}, inlineChunks: 1, chunks: [{ href: "chunks/0001.html", first: 1, last: n, heading: null }],
+  toc: [], textBase: 1.1, text: Array.from({ length: n }, () => [0, 0, 0]), tocComplete: true, ...fields,
+});
+
 /** The files of publication `n`: each one says which publication wrote it. */
 async function writeFiles(n: number): Promise<void> {
   await mkdir(join(own(), "layout"), { recursive: true });
   await mkdir(join(own(), "trace"), { recursive: true });
   await mkdir(docs(), { recursive: true });
-  await writeFile(join(docs(), "manifest.json"), JSON.stringify({ pageCount: n, v: `v${n}`, title: `Title ${n}` }));
+  await writeFile(join(docs(), "manifest.json"), manifestJson(n));
   await writeFile(join(docs(), "review.json"), JSON.stringify(Array.from({ length: n }, (_, i) => ({ id: `r${i}`, page: 1, severity: "warning" }))));
   await writeFile(join(own(), "audit.json"), JSON.stringify({ filename: "fw9.pdf", passed: false, findings: [{ id: `a${n}` }] }));
   await writeFile(join(own(), "layout", "0001.json"), JSON.stringify({ w: n, h: 1, nodes: [] }));
@@ -106,15 +113,15 @@ describe("a stamped read", () => {
     await expect(data.readDocument("../fw9")).rejects.toThrow("unknown document");
   });
 
-  test("the title is the manifest's: it disagrees with the registry, and is null when the manifest has none", async () => {
+  test("the title is the manifest's: it disagrees with the registry, is null when it is empty, and a manifest that is not one is an error", async () => {
     const doc = await data.readDocument("fw9");
     expect(doc.title).toBe(`Title ${doc.pages}`);
     expect(data.shownTitle(doc, { title: "Registry label" })).toBe(`Title ${doc.pages}`);
     expect(data.shownTitle({ title: null }, { title: "Registry label" })).toBe("Registry label");
-    await writeFile(join(docs(), "manifest.json"), JSON.stringify({ pageCount: 9, v: "v9", title: "" }));
+    await writeFile(join(docs(), "manifest.json"), manifestJson(9, { title: "" }));
     expect((await data.readDocument("fw9")).title).toBeNull();
     await writeFile(join(docs(), "manifest.json"), JSON.stringify({ pageCount: 9, v: "v9" }));
-    expect((await data.readDocument("fw9")).title).toBeNull();
+    await expect(data.readDocument("fw9")).rejects.toThrow('manifest.json does not match its schema: (root): missing "title"');
     await writeFiles(1);
   });
 
