@@ -17,6 +17,7 @@ by image + context + model + prompt version, so re-running doesn't run the model
 
 from __future__ import annotations
 
+import contextvars
 import hashlib
 import io
 import json
@@ -28,6 +29,7 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
+from reflow import budget
 from reflow.model import Document, Node, PageInfo, Role, Source
 
 if TYPE_CHECKING:
@@ -278,6 +280,8 @@ class NoneProvider:
 MAX_IMAGE_SIDE = 1280  # px: figure crops are scaled down to this before the model sees them
 _LOADED: dict[tuple[str, str], tuple] = {}  # (model id, device) -> (model, processor)
 _MODEL_LOCK = threading.RLock()
+_USERS: set[LocalProvider] = set()   # the providers that loaded the model and have not closed
+_GPU: list[budget.GpuHold] = []      # the whole GPU lease, while a model is loaded on cuda
 
 
 class LocalProvider:
@@ -301,9 +305,16 @@ class LocalProvider:
 
     def _load(self):
         # One copy per process, shared by every document (convert_many makes a provider per
-        # document): a second 17 GB copy would not fit beside the first on a 24 GB card.
+        # document): a second 17 GB copy would not fit beside the first on a 24 GB card. On
+        # cuda it holds the whole GPU lease (reflow.budget) until the last provider closes, and
+        # asks Ollama to unload first: its qwen3-vl:8b (7.5 GB) and this model do not fit together.
+        _USERS.add(self)
         key = (self.model_id, self.device)
         if key not in _LOADED:
+            if self.device == "cuda" and not _GPU:
+                from reflow.analyze.vision import unload_ollama
+                _GPU.append(budget.hold_gpu(whole=True))
+                unload_ollama()
             import torch
             from transformers import AutoModelForImageTextToText, AutoProcessor
             processor = AutoProcessor.from_pretrained(self.model_id)
@@ -311,6 +322,19 @@ class LocalProvider:
                 self.model_id, dtype=torch.bfloat16).to(self.device)
             _LOADED[key] = (model, processor)
         return _LOADED[key]
+
+    def close(self) -> None:
+        """Done with the model. The last provider to close unloads it and gives the GPU lease
+        back. Safe to call twice, or without a load."""
+        with _MODEL_LOCK:
+            _USERS.discard(self)
+            if _USERS:
+                return
+            _LOADED.clear()
+            if _GPU:
+                from reflow.analyze.docling_layout import free_cuda
+                free_cuda()
+                _GPU.pop().release()
 
     def describe(self, image: bytes, media_type: str, ctx: FigureContext) -> AltResult:
         text, truncated = self.generate(image, SYSTEM_PROMPT,
@@ -734,7 +758,9 @@ def enrich_figures(doc: Document, images: dict[str, Path], provider: Provider,
 
     done = 0
     with ThreadPoolExecutor(max_workers=max(1, provider.workers)) as pool:
-        for node, key, result, cached in pool.map(run, jobs):
+        # each job in a copy of this context, so the GPU lease's wait reaches the step's timing
+        copies = [contextvars.copy_context() for _ in jobs]
+        for node, key, result, cached in pool.map(lambda c, j: c.run(run, j), copies, jobs):
             done += 1
             if on_progress:
                 on_progress(done, len(jobs))

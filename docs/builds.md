@@ -94,7 +94,9 @@ run after a restart even if nobody opens the page.
 - **Concurrency.** `REFLOW_BUILDS_CONCURRENCY` sets the number of page builds at once. The default
   is 1. The runner fills free slots from the front of the queue when a job is added or finishes,
   on each page poll, and on a one-second timer. Servers that share a data root must use the same
-  setting. A command-line build does not count against it.
+  setting. A command-line build does not count against it. The GPU is not part of this limit:
+  each conversion takes the machine's GPU lease (`src/reflow/budget.py`) around its stages that
+  load a model, so builds wait for each other only there, and their other stages run side by side.
 - **No lock without work.** Each pass first reads the record without the lock. It takes the lock
   only if something would change: a job whose process is gone, a claim or a publication left by a
   dead process, or a queued page job with a free slot. An idle server starts no helper process.

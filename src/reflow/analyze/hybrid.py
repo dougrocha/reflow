@@ -348,9 +348,9 @@ def analyze_hybrid(pdf: Path, pages: list[PageContent], tables: dict[int, list[T
     if not routing.hard:
         return heuristic, routing
 
-    from reflow.analyze.docling_layout import make_converter
-    converter = converter or make_converter(device=device)
-    docling = docling_nodes(pdf, routing.pages, converter)
+    from reflow.analyze.docling_layout import make_converter, on_gpu
+    with on_gpu(device):
+        docling = docling_nodes(pdf, routing.pages, converter or make_converter(device=device))
     routing.docling = docling
     # Heading levels are the heuristic ranking's on every page: back on the same scale
     # (style rank) before normalizing once.
