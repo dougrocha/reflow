@@ -180,3 +180,49 @@ def test_tracked_change_marks_round_trip():
     d = node.to_dict()
     assert d["marks"][0] == [3, 3, "del-unread", ""]
     assert Node.from_dict(json.loads(json.dumps(d))).marks == node.marks
+
+
+def _loaded(spans=(), marks=(), text="Deep nets win"):
+    d = {"id": "1:a", "role": "p", "text": text}
+    if spans:
+        d["spans"] = list(spans)
+    if marks:
+        d["marks"] = list(marks)
+    return Node.from_dict(d)
+
+
+@pytest.mark.parametrize("node, problem", [
+    ({"spans": [[5, 20, "link", "https://x.test"]]}, "past the end"),          # out of range
+    ({"spans": [[5, 5, "link", "https://x.test"]]}, "start < end"),            # empty
+    ({"spans": [[9, 5, "link", "https://x.test"]]}, "start < end"),            # reversed
+    ({"spans": [[0, 4, "anchor", "#p2"]]}, "span kind"),                       # unknown kind
+    ({"spans": [[0, 9, "link", "https://x.test"], [5, 13, "noteref", "n1"]]},
+     "overlaps"),                                                              # spans cross
+    ({"marks": [[10, 15, "strong", "win  "]]}, "past the end"),                # out of range
+    ({"marks": [[14, 14, "del-unread", ""]]}, "past the end"),                 # point past end
+    ({"marks": [[5, 9, "strong", "Deep"]]}, "not the text"),                   # stale text
+    ({"marks": [[0, 4, "bold", "Deep"]]}, "mark kind"),                        # unknown kind
+    ({"marks": [[4, 0, "em", ""]]}, "start < end"),                            # reversed
+    ({"marks": [[0, 4, "em", "Deep"]], "text": None}, "no text"),               # marks, no text
+])
+def test_a_bad_span_or_mark_fails_the_load_and_names_its_node(node, problem):
+    with pytest.raises(ValueError, match=problem) as error:
+        _loaded(**node)
+    assert "node 1:a" in str(error.value)
+
+
+def test_marks_that_cross_and_a_mark_across_a_link_load():
+    """Marks may cross each other and a span: the renderer splits the lower-ranked element."""
+    node = _loaded(spans=[[5, 13, "link", "https://x.test"]],
+                   marks=[[0, 9, "strong", "Deep nets"], [5, 13, "em", "nets win"],
+                          [13, 13, "del-unread", ""]])
+    assert len(node.marks) == 3 and len(node.spans) == 1
+
+
+def test_a_bad_mark_in_a_document_fails_its_load():
+    doc = Document(root=Node(Role.DOC, children=[Node(Role.P, page=1, text="abc")]),
+                   pages=[PageInfo(number=1, width=612, height=792)])
+    d = doc.to_dict()
+    d["root"]["children"][0]["marks"] = [[0, 3, "em", "xyz"]]
+    with pytest.raises(ValueError, match="not the text"):
+        Document.from_dict(d)
