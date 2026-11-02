@@ -120,7 +120,7 @@ for it.
 
 ## Server environment variables
 
-The server reads these variables in `web/src/lib/ask/config.ts` and `ollama-supervisor.ts`.
+The server reads these variables in `web/src/lib/ask/config.ts`, `ollama-supervisor.ts` and `retriever.ts`.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -131,6 +131,9 @@ The server reads these variables in `web/src/lib/ask/config.ts` and `ollama-supe
 | `OLLAMA_HOST` | `localhost:11434` | Normalised the same way as the Python assist normalises it. |
 | `ANTHROPIC_API_KEY` | none | Required for `anthropic`. Without it, readers see "questions are not set up". |
 | `REFLOW_DATA_ROOT` | `web/.reflow` | The folder that holds the converted documents. |
+| `REFLOW_ASK_RETRIEVER` | `bm25` | Experimental. `embed` or `hybrid` ranks passages with a local embedding model. See [Experimental: retrieval by embeddings](#experimental-retrieval-by-embeddings). |
+| `REFLOW_ASK_EMBED_MODEL` | `qwen3-embedding:0.6b` | The Ollama embedding model for `embed` and `hybrid`. |
+| `REFLOW_ASK_EMBED_CACHE` | `~/.cache/reflow/embeddings` | Where `embed` and `hybrid` cache the vectors. |
 
 ## The route does not authenticate callers
 
@@ -190,6 +193,27 @@ everywhere. The supervisor never applies to `anthropic`.
   group, it sends SIGTERM, then SIGKILL after 3 s. If something SIGKILLs the watchdog itself, stop
   the group with `kill -- -N`, where N is the pid in `started Ollama pid N`.
 
+## Experimental: retrieval by embeddings
+
+BM25 is the default and the only retriever that the server uses unless you opt in. With
+`REFLOW_ASK_RETRIEVER=embed` or `hybrid`, `web/src/lib/ask/retriever.ts` ranks the passages with
+an embedding model in the local Ollama (`POST /api/embed` at `OLLAMA_HOST`):
+
+- `embed` ranks every passage by cosine similarity to the question.
+- `hybrid` merges the BM25 ranking and the embedding ranking by reciprocal rank fusion.
+
+Neither mode drops passages under a score floor, so a question with no word of the document still
+goes to the model. The first question about a document embeds all its passages, which takes
+minutes on a large document, and caches the vectors in `REFLOW_ASK_EMBED_CACHE` (default
+`~/.cache/reflow/embeddings`) as `<model>/<slug>-<version>.f32` and `.json`. The cache is keyed by
+the conversion's version, so worktrees with the same conversion share it, and a new conversion
+gets new vectors. It is not in the conversion's folder, because a conversion refuses to replace a
+folder that holds files it didn't write. Nothing evicts it: delete a model's folder to free the
+space (about 0.5 GB for 0.6b over the golden documents and maricopa-directory). Only the
+text of `passages.jsonl` is embedded, so text drafted by `--assist local` stays out. If the
+embedding call fails, the server logs it and answers that question with BM25. The measurements
+are in `docs/research/2026-11-ask-embeddings.md`.
+
 ## Each question sends up to 6,000 characters to the provider
 
 Each question sends the question and at most 6,000 characters of the document's text to the
@@ -220,6 +244,8 @@ bun run ask:e2e                       # browser check against a fake Ollama
 bun run ask:eval                      # retrieval recall over the golden questions, fails under the floors
 bun run ask:eval -- --bench <slug>    # time, memory and size of loading one document's corpus
 bun run ask:eval -- --model           # the golden questions through the real model (manual)
+bun run ask:eval -- --retriever hybrid --embed-model qwen3-embedding:0.6b   # the experimental retriever
+bun run ask:eval -- --bench <slug> --retriever hybrid --sample 2000          # its cost, from a sample
 bun run ask:ollama                    # the Ollama supervisor and watchdog with real processes (about 35 s)
 ```
 
@@ -251,7 +277,7 @@ overrides it. Never use port 3000. It can run next to an existing Ollama on 1143
 
 ## Measured numbers
 
-The retrieval measurements date from 2026-10-28, after headings became passages; the model
+The retrieval measurements date from 2026-11-01; the model
 measurements date from 2026-10-23 unless a paragraph says otherwise. Model replies vary a little
 between runs, so one run is a sample.
 
@@ -268,11 +294,14 @@ judged only on the questions it was tuned on:
 
 | | Questions | recall@1 | recall@8 |
 | --- | --- | --- | --- |
-| tune | 28 | 17 (60.7%) | 27 (96.4%) |
+| tune | 28 | 18 (64.3%) | 27 (96.4%) |
 | hold | 12 | 9 (75.0%) | 12 (100%) |
-| new | 47 | 28 (59.6%) | 43 (91.5%) |
-| confirm | 20 | 14 (70.0%) | 20 (100%) |
-| **all** | **107** | **68 (63.6%)** | **102 (95.3%)** |
+| new | 47 | 27 (57.4%) | 44 (93.6%) |
+| confirm | 20 | 15 (75.0%) | 20 (100%) |
+| **all** | **107** | **69 (64.5%)** | **103 (96.3%)** |
+
+These are from 2026-11-01. On 2026-10-28 the totals were 68 and 102. The converter changed in
+between, and "phone number" moved into the top 8 (rank 5).
 
 Making headings passages left these totals as they were: the same build with its headings left
 out also scores 68 and 102. Individual ranks moved both ways, and none left the top 8.
@@ -301,16 +330,16 @@ These changes were tried and dropped, because none gained on the `new` and `conf
 - changes to where `passages.py` cuts passages (making headings passages adds a passage kind and
   moves no cut point)
 
-The 5 answerable questions not in the top 8 share no meaningful word with their passage:
+The 4 answerable questions not in the top 8 share no meaningful word with their passage:
 
 - "formula" against an equation
-- "phone number" against "contact SSA at 800-772-1213"
 - "how long can a deposition last" against "limited to one day of 7 hours"
 - "become taxable" against "is more than $25,000"
 - "what is verification", defined in one table cell of a document where 388 passages use the word
 
-Fixing those needs a retriever that knows synonyms. Such a retriever would replace
-`Corpus.retrieve`.
+Fixing those needs a retriever that knows synonyms. Qwen3 embeddings were measured for this on
+2026-11-01 and did not beat BM25 (`docs/research/2026-11-ask-embeddings.md`); they remain an
+opt-in experiment, [Experimental: retrieval by embeddings](#experimental-retrieval-by-embeddings).
 
 ### The largest document loads in about 300 ms
 

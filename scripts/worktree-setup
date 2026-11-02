@@ -112,6 +112,25 @@ if [[ "${seeded:-0}" -gt 0 ]]; then
   echo "Seeded documents are main's output, not this worktree's, until you rebuild them here:"
   echo "  cd web && bun run docs:build <slug>"
 fi
+# Stale seeds give wrong baselines (an eval run on old conversions) and cost a rebuild later, so say
+# so here: main's checkout is behind origin/main as of its last fetch, or a seeded document was
+# converted before main's own newest converter commit. (This branch's converter edits are the
+# rebuild-here case above.)
+behind=$(git -C "$main" rev-list --count HEAD..origin/main 2>/dev/null || echo 0)
+changed=$(git -C "$main" log -1 --format=%ct HEAD -- src/reflow 2>/dev/null || echo 0)
+stale=()
+for line in "${results[@]}"; do
+  [[ "$line" == "seeded "* ]] || continue
+  slug="${line#seeded }"; built=$(stat -c %Y "$mw/.reflow/$slug/manifest.json" 2>/dev/null || echo 0)
+  [[ "$built" -lt "${changed:-0}" ]] && stale+=("$slug")
+done
+if [[ "${behind:-0}" -gt 0 || ${#stale[@]} -gt 0 ]]; then
+  echo "warning: main's documents may be stale."
+  [[ "${behind:-0}" -gt 0 ]] && echo "  main's checkout is $behind commits behind origin/main."
+  [[ ${#stale[@]} -gt 0 ]] && echo "  ${#stale[@]} seeded documents were converted before main's src/reflow last changed: ${stale[*]:0:8}$([[ ${#stale[@]} -gt 8 ]] && echo " ...")"
+  echo "  Refresh main for every later worktree: git -C $main pull --ff-only && (cd $main/web && bun install && bun run docs:build)"
+  echo "  Or rebuild here only what you need: cd web && bun run docs:build <slug>"
+fi
 
 # 4. This worktree's own verify-reflow-web browser port and evidence folder, in .worktree/env,
 # which the skill's env.sh reads. scripts/dev adds REFLOW_PORT when it starts the server.
