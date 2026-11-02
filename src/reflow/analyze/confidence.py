@@ -160,6 +160,15 @@ CODES: dict[str, CodeSpec] = {
     # a page-vision proposal a reviewer accepted and reflow applied (analyze.proposals, #218):
     # already reviewed, so not a review item
     "vision-accepted": CodeSpec("Heading change accepted in review", 0.0, None),
+    # page vision's complexity flags (analyze.page_vision, #219): one item per page, and dense
+    # tables on more than a third of the pages as one document item. They route a page to a
+    # reviewer and change nothing, so they weigh nothing.
+    "vision-complexity": CodeSpec("AI page check: a complex page to check against the PDF",
+                                  0.0, "warning", "page"),
+    "vision-dense-tables": CodeSpec("AI page check: dense tables on many pages", 0.0,
+                                    "warning", "doc"),
+    # the model read a block as another kind: shown in the inspector, never a review item
+    "vision-block": CodeSpec("AI page check read this block as another kind", 0.0, None),
     # a figure with no alt marked decorative before drafting: a ruling, a blank band, a band
     # across the page edge, a crop repeated on several pages or a tiny one (enrich.mark_roles);
     # its reason is in the fact
