@@ -3,8 +3,8 @@
 Parsing a page with pdfminer costs about 0.07 s of CPU on a page of p17 (142 pages; the densest
 takes 0.43 s), and both the tag tree (chars and graphics grouped by marked-content id) and the link annotations
 (the words under each rectangle) need it. `PageReader` parses a page once for both, on the
-conversion's pool when it has one, and, when the page-check harness opted into the stage cache
-(`Options.stage_cache`), keeps the result on disk keyed by the source PDF and this module's code
+conversion's pool when it has one, and, with the stage cache on (`Options.stage_cache`), keeps
+the result on disk keyed by the bytes of the working copy it parsed and this module's code
 (reflow.stagecache). This module imports nothing from the analysis, so editing the analysis
 leaves the saved pages valid.
 """
@@ -27,7 +27,7 @@ from reflow.analyze import geometry
 from reflow.extract.weights import weighted_chunks
 from reflow.model import BBox
 
-# The saved pages depend on this module and what it imports, nothing else.
+# The saved pages depend on the working copy's bytes, this module and what it imports.
 CACHE_ENTRIES = ("reflow.extract.pagecontent",)
 PAGES_PER_WORKER = 12        # a pool made here costs a process start per worker
 PAGES_PER_POOL_WORKER = 4    # the conversion's pool is running already
@@ -260,12 +260,11 @@ class PageReader:
     """Pages parsed once and kept: `get` parses only the pages not read yet (and, for the pages
     whose words are asked for, those read without them). A page is marked tried only once the
     read has returned, so a parse that raises leaves the pages unread and the next `get` parses
-    them and raises again. `stage` is (stage cache root, the source PDF, OCR
-    runner name, OCR'd pages) when the stage cache is on; the working copy is a function of
-    those, so they key the saved pages."""
+    them and raises again. `stage` is (stage cache root, the source PDF) when the stage cache
+    is on; the saved pages are keyed by the bytes of `pdf`, the working copy they parse."""
 
     def __init__(self, pdf: Path, *, jobs: int | None = None, executor: Executor | None = None,
-                 stage: tuple[Path, Path, str, list[int]] | None = None,
+                 stage: tuple[Path, Path] | None = None,
                  weights: list[int] | None = None):
         self.pdf, self.jobs, self.executor, self.stage = pdf, jobs, executor, stage
         self.weights = weights
@@ -300,9 +299,9 @@ class PageReader:
             return dict(read_contents(self.pdf, numbers, self.jobs, self.executor, words,
                                       self.weights))
         from reflow import stagecache
-        root, source, runner, done = self.stage
+        root, source = self.stage
         kind = "pages-words" if words else "pages"
-        parts = (runner, tuple(done), tuple(numbers), words)
+        parts = (stagecache.working_hash(self.pdf), tuple(numbers), words)
         found, _ = stagecache.cached(
             root, kind, CACHE_ENTRIES, source,
             lambda: dict(read_contents(self.pdf, numbers, self.jobs, self.executor, words,
@@ -315,8 +314,7 @@ def reader_for(run) -> PageReader:
     share the pages they both need."""
     if "pages" not in run.cache:
         options = run.options
-        stage = ((options.stage_cache, run.pdf, run.ocr.runner, run.ocr.done)
-                 if options.stage_cache is not None else None)
+        stage = (options.stage_cache, run.pdf) if options.stage_cache is not None else None
         run.cache["pages"] = PageReader(run.working, jobs=run.workers.jobs,
                                         executor=run.workers.pool, stage=stage,
                                         weights=run.cache.get("page_weights"))

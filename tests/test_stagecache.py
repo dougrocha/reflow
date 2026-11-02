@@ -1,5 +1,6 @@
 """The opt-in stage cache: hits, invalidation by stage code, and corrupt entries."""
 
+import json
 import os
 import shutil
 from pathlib import Path
@@ -32,21 +33,27 @@ class FakeRunner:
             (Path(evidence) / f"{n}.json").write_text(f'{{"page": {n}, "run": {self.calls}}}')
 
 
-def test_extract_hit_and_miss(tmp_path):
+def test_extract_is_keyed_by_the_working_copy_it_parsed(tmp_path):
     pdf, root = _pdf(tmp_path / "a.pdf"), tmp_path / "cache"
-    assert load_extract(root, pdf, "none", []) is None
-    save_extract(root, pdf, "none", [], ([1, 2], {0: []}))
-    assert load_extract(root, pdf, "none", []) == ([1, 2], {0: []})
-    assert load_extract(root, pdf, "ocrmypdf", [3]) is None   # other OCR outcome
+    working = _pdf(tmp_path / "working.pdf")
+    assert load_extract(root, pdf, working) is None
+    save_extract(root, pdf, working, ([1, 2], {0: []}))
+    assert load_extract(root, pdf, working) == ([1, 2], {0: []})
+    restored = tmp_path / "restored.pdf"   # from the ingest or OCR entry: the same bytes
+    shutil.copyfile(working, restored)
+    assert load_extract(root, pdf, restored) == ([1, 2], {0: []})
+    redone = tmp_path / "redone.pdf"       # OCR or qpdf run again: other bytes
+    redone.write_bytes(working.read_bytes() + b"\n% another run\n")
+    assert load_extract(root, pdf, redone) is None
     other = _pdf(tmp_path / "b.pdf", 2)
-    assert load_extract(root, other, "none", []) is None      # other PDF bytes
+    assert load_extract(root, other, working) is None   # other source PDF
 
 
 def test_extract_invalidated_by_extract_code(tmp_path, monkeypatch):
     pdf, root = _pdf(tmp_path / "a.pdf"), tmp_path / "cache"
-    save_extract(root, pdf, "none", [], "value")
+    save_extract(root, pdf, pdf, "value")
     monkeypatch.setattr(stagecache, "code_hash", lambda entries, root=None: "changed")
-    assert load_extract(root, pdf, "none", []) is None
+    assert load_extract(root, pdf, pdf) is None
 
 
 def test_extract_code_hash_ignores_analysis_but_sees_extraction(tmp_path):
@@ -74,19 +81,19 @@ def test_real_stage_closure_excludes_analysis_and_render():
 
 def test_corrupt_extract_entry_is_ignored(tmp_path):
     pdf, root = _pdf(tmp_path / "a.pdf"), tmp_path / "cache"
-    save_extract(root, pdf, "none", [], "value")
-    entry = stagecache._extract_entry(root, pdf, "none", [])
+    save_extract(root, pdf, pdf, "value")
+    entry = stagecache._extract_entry(root, pdf, pdf)
     entry.write_bytes(entry.read_bytes()[:5])   # truncated
-    assert load_extract(root, pdf, "none", []) is None
+    assert load_extract(root, pdf, pdf) is None
     assert not entry.exists()
     entry.write_bytes(b"not a pickle")
-    assert load_extract(root, pdf, "none", []) is None
+    assert load_extract(root, pdf, pdf) is None
 
 
 def test_partial_temp_files_are_not_entries(tmp_path):
     pdf, root = _pdf(tmp_path / "a.pdf"), tmp_path / "cache"
-    save_extract(root, pdf, "none", [], "value")
-    entry = stagecache._extract_entry(root, pdf, "none", [])
+    save_extract(root, pdf, pdf, "value")
+    entry = stagecache._extract_entry(root, pdf, pdf)
     assert not [p for p in entry.parent.iterdir() if p.name.startswith(".")]
 
 
@@ -263,7 +270,7 @@ def test_page_reader_shares_pages_between_tags_and_links_and_caches(tmp_path, mo
     monkeypatch.setattr(pagecontent, "read_pages",
                         lambda p, numbers, words=False: parsed.append((tuple(numbers), words))
                         or real(p, numbers, words))
-    stage = (root, pdf, "none", [])
+    stage = (root, pdf)
     reader = PageReader(pdf, jobs=1, stage=stage)
     first = reader.get([1, 2], words=True)
     assert reader.get([1, 2]) is not None and reader.get([2]).keys() == {2}
@@ -322,6 +329,78 @@ def test_tool_versions_cover_the_parsers_and_the_ocr_programs(monkeypatch):
 
 def test_extract_invalidated_by_a_package_upgrade(tmp_path, monkeypatch):
     pdf, root = _pdf(tmp_path / "a.pdf"), tmp_path / "cache"
-    save_extract(root, pdf, "none", [], "value")
+    save_extract(root, pdf, pdf, "value")
     monkeypatch.setattr(stagecache, "tool_versions", lambda: "pdfminer.six=newer")
-    assert load_extract(root, pdf, "none", []) is None
+    assert load_extract(root, pdf, pdf) is None
+
+
+def test_page_reads_are_keyed_by_the_working_copy_they_parse(tmp_path, monkeypatch):
+    from conftest import make_tagged_pdf
+
+    from reflow.extract import pagecontent
+    from reflow.extract.pagecontent import PageReader
+    source, root = make_tagged_pdf(tmp_path / "t.pdf"), tmp_path / "cache"
+    parsed = []
+    real = pagecontent.read_pages
+    monkeypatch.setattr(pagecontent, "read_pages",
+                        lambda p, numbers, words=False: parsed.append(Path(p).name)
+                        or real(p, numbers, words))
+    first = tmp_path / "first.pdf"
+    shutil.copyfile(source, first)
+    PageReader(first, jobs=1, stage=(root, source)).get([1])
+    restored = tmp_path / "restored.pdf"   # from the ingest or OCR entry: the same bytes
+    shutil.copyfile(first, restored)
+    PageReader(restored, jobs=1, stage=(root, source)).get([1])
+    assert parsed == ["first.pdf"]
+    redone = tmp_path / "redone.pdf"       # written again: qpdf gives it a fresh /ID
+    with pikepdf.open(first) as pdf:
+        pdf.save(redone)
+    assert redone.read_bytes() != first.read_bytes()
+    PageReader(redone, jobs=1, stage=(root, source)).get([1])
+    assert parsed == ["first.pdf", "redone.pdf"]
+
+
+def _published(out: Path) -> tuple[str, str]:
+    """(document.json, manifest "v") of a conversion."""
+    return (out / "document.json").read_text(), json.loads((out / "manifest.json").read_text())["v"]
+
+
+def test_an_ocr_run_again_is_never_read_through_an_old_extraction(tmp_path, monkeypatch):
+    # OCR output differs from run to run. With the OCR entry gone (eviction goes entry by entry)
+    # OCR runs again with the same runner on the same pages; extraction and the page reads must
+    # parse the copy it wrote, not hit with the reading of the copy the evicted entry held.
+    from conftest import make_pdf
+    from test_ocr import FakeRunner as StampingRunner
+
+    from reflow.convert import convert
+    pdf, root = make_pdf(tmp_path / "scan.pdf", ["text", "scan"]), tmp_path / "cache"
+    runner = StampingRunner("first reading")
+    monkeypatch.setattr("reflow.ingest.make_runner", lambda _: runner)
+    convert(pdf, tmp_path / "one", page_images=False, stage_cache=root)
+    assert "first reading" in _published(tmp_path / "one")[0]
+    shutil.rmtree(root / "ocr")
+    runner.text = "second reading"
+    convert(pdf, tmp_path / "two", page_images=False, stage_cache=root)
+    text, _ = _published(tmp_path / "two")
+    assert "second reading" in text and "first reading" not in text
+    assert runner.calls == [([2], ("eng",))] * 2
+
+
+def test_cached_and_uncached_conversions_publish_the_same_version(tmp_path, monkeypatch):
+    from conftest import make_pdf
+    from test_ocr import FakeRunner as StampingRunner
+
+    from reflow.analyze import engine
+    from reflow.convert import convert
+    pdf, root = make_pdf(tmp_path / "doc.pdf", ["text", "scan", "text"]), tmp_path / "cache"
+    monkeypatch.setattr("reflow.ingest.make_runner", lambda _: StampingRunner())
+    extracted = []
+    real = engine.extract_document
+    monkeypatch.setattr(engine, "extract_document",
+                        lambda *a, **k: extracted.append(1) or real(*a, **k))
+    published = {name: (convert(pdf, tmp_path / name, page_images=False, stage_cache=cache),
+                        _published(tmp_path / name))[1]
+                 for name, cache in (("off", None), ("cold", root), ("warm", root))}
+    assert len(extracted) == 2   # the warm conversion read every stage from the cache
+    assert published["off"] == published["cold"] == published["warm"]
+
