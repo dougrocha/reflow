@@ -400,3 +400,373 @@ def test_a_non_matching_decision_changes_nothing_but_its_orphan_record(tmp_path)
     assert unchanged_but_decisions(doc) == before
     assert [o["reason"] for o in doc.meta["decisions"]["ledger"]["orphaned"]] == ["range-missing"]
     assert [f.code for f in doc.root.facts] == ["decision-orphaned"]
+
+
+# -- corrections and kept readings -------------------------------------------------------------
+
+
+def suggested(text: str, was: str, now: str, *, box=BOX, page: int = 1, rule: str = "lexicon",
+              nth: int = 0, **kw) -> Node:
+    """An OCR node that carries what the OCR-words pass leaves: a doubt mark with the suggestion
+    as its alt, and an ocr-suggestion fact for that range."""
+    from reflow.model import Mark
+    at = -1
+    for _ in range(nth + 1):
+        at = text.index(was, at + 1)
+    node = Node(Role.P, page=page, bbox=box, text=text, source=Source.OCR,
+                marks=[Mark(at, at + len(was), "doubt", was, now)], **kw)
+    node.fact("ocr-suggestion", Source.OCR, f"OCR read ‘{was}’; the document suggests ‘{now}’",
+              was=was, now=now, rule=rule, start=at, end=at + len(was), line_box=None)
+    return node
+
+
+def corrections(doc: Document, *nows: str, **extra) -> list[dict]:
+    """One correction per suggestion of the published item, in order, as the web writes them."""
+    [item] = [i for i in review.items(doc) if i.get("suggestions")]
+    return [rec("correct", target={"anchor": s["anchor"], "range": {
+        "was": s["was"], "before": s["before"], "after": s["after"], "rule": s["rule"]}},
+        now=now, **extra) for s, now in zip(item["suggestions"], nows)]
+
+
+def keeps(doc: Document) -> list[dict]:
+    [item] = [i for i in review.items(doc) if i.get("suggestions")]
+    return [rec("keep", target={"anchor": s["anchor"], "range": {
+        "was": s["was"], "before": s["before"], "after": s["after"], "rule": s["rule"]}})
+        for s in item["suggestions"]]
+
+
+def general(doc_text: str = "Ge neral rules apply here") -> Document:
+    node = suggested(doc_text, "Ge neral", "General")
+    node.facts.append(Fact("unfinished-sentence", Source.HEURISTIC, "stops"))
+    return build(node)
+
+
+def test_a_correction_replaces_the_flagged_word_and_keeps_ocrs_reading_on_the_page(tmp_path):
+    doc = general()
+    [c] = corrections(doc, "General")
+    d.apply(doc, store(tmp_path, c))
+    [node] = [n for n in doc.root.walk() if n.role == Role.P]
+    assert node.text == "General rules apply here" and node.source == Source.OCR
+    assert [(m.kind, m.text, m.alt) for m in node.marks] == [("fix", "General", "Ge neral")]
+    codes = [f.code for f in node.facts]
+    assert "ocr-suggestion" not in codes and "unfinished-sentence" in codes
+    [fact] = [f for f in node.facts if f.code == "reviewed-correction"]
+    assert fact.source == Source.HUMAN
+    assert fact.data == {"decision": c["id"], "was": "Ge neral", "now": "General",
+                         "rule": "lexicon", "tier": "exact"}
+    [entry] = doc.meta["decisions"]["ledger"]["applied"]
+    assert entry == {"id": c["id"], "kind": "correct", "page": 1, "bbox": list(BOX),
+                     "node": node.id, "was": "Ge neral", "now": "General", "tier": "exact",
+                     "title_unchanged": True}
+
+
+def test_the_suggestions_finding_is_settled_but_another_doubt_stays(tmp_path):
+    doc = general()
+    [c] = corrections(doc, "General")
+    d.apply(doc, store(tmp_path, c))
+    [item] = review.items(doc)
+    assert item["warn"] == "unfinished-sentence" and "suggestions" not in item
+
+
+def test_a_correction_may_be_the_reviewers_own_reading_of_the_span(tmp_path):
+    doc = general()
+    [c] = corrections(doc, "Genera1")
+    d.apply(doc, store(tmp_path, c))
+    [node] = [n for n in doc.root.walk() if n.role == Role.P]
+    assert node.text == "Genera1 rules apply here"
+
+
+def test_a_link_after_the_corrected_word_keeps_its_text(tmp_path):
+    from reflow.model import Span
+    node = suggested("Ge neral rules at example.com today", "Ge neral", "General")
+    at = node.text.index("example.com")
+    node.spans = [Span(at, at + len("example.com"), "link", "https://example.com")]
+    doc = build(node)
+    [c] = corrections(doc, "General")
+    d.apply(doc, store(tmp_path, c))
+    [link] = node.spans
+    assert node.text[link.start:link.end] == "example.com"
+
+
+def test_the_line_that_holds_the_word_is_edited_in_the_lines_attribute(tmp_path):
+    node = suggested("1 Main St Ge neral Hospital", "Ge neral", "General",
+                     attrs={"lines": ["1 Main St", "Ge neral Hospital"]})
+    doc = build(node)
+    [c] = corrections(doc, "General")
+    d.apply(doc, store(tmp_path, c))
+    assert node.attrs["lines"] == ["1 Main St", "General Hospital"]
+    assert node.text == " ".join(node.attrs["lines"])
+
+
+def test_two_adjacent_corrections_in_one_node_both_apply(tmp_path):
+    text = "Ge neral Hospita1 here"
+    node = suggested(text, "Ge neral", "General")
+    from reflow.model import Mark
+    at = text.index("Hospita1")
+    node.marks.append(Mark(at, at + 8, "doubt", "Hospita1", "Hospital"))
+    node.marks.sort(key=lambda m: m.start)
+    node.fact("ocr-suggestion", Source.OCR, "second", was="Hospita1", now="Hospital",
+              rule="lexicon", start=at, end=at + 8, line_box=None)
+    doc = build(node)
+    cs = corrections(doc, "General", "Hospital")
+    d.apply(doc, store(tmp_path, *cs))
+    assert node.text == "General Hospital here"
+    assert [(m.kind, m.text, m.alt) for m in node.marks] == [
+        ("fix", "General", "Ge neral"), ("fix", "Hospital", "Hospita1")]
+    assert len(doc.meta["decisions"]["ledger"]["applied"]) == 2
+
+
+def test_a_shorter_first_correction_does_not_move_the_second(tmp_path):
+    # the edits are built from the last range to the first, so offsets stay valid
+    text = "Ge  neral and Hospita1"
+    node = suggested(text, "Ge  neral", "General")
+    from reflow.model import Mark
+    at = text.index("Hospita1")
+    node.marks.append(Mark(at, at + 8, "doubt", "Hospita1", "Hospital"))
+    node.fact("ocr-suggestion", Source.OCR, "second", was="Hospita1", now="Hospital",
+              rule="lexicon", start=at, end=at + 8, line_box=None)
+    doc = build(node)
+    d.apply(doc, store(tmp_path, *corrections(doc, "General", "Hospital")))
+    assert node.text == "General and Hospital"
+    assert [m.text for m in node.marks if m.kind == "fix"] == ["General", "Hospital"]
+
+
+def test_two_overlapping_corrections_are_both_conflicts_and_change_nothing(tmp_path):
+    text = "Ge neral rules"
+    node = suggested(text, "Ge neral", "General")
+    doc = build(node)
+    [a] = corrections(doc, "General")
+    b = json.loads(json.dumps(a))
+    b["id"] = kit.mint_id()
+    b["target"]["range"]["was"] = "eral"           # a different family, inside the first range
+    b["target"]["range"]["before"] = "Ge n"
+    b["target"]["range"]["after"] = " rules"
+    b["now"] = "era1"
+    before = unchanged_but_decisions(doc)
+    d.apply(doc, store(tmp_path, a, b))
+    assert [o["reason"] for o in doc.meta["decisions"]["ledger"]["orphaned"]] == ["conflict"] * 2
+    assert unchanged_but_decisions(doc) == before
+
+
+def test_text_that_already_reads_the_correction_is_satisfied(tmp_path):
+    doc = general()
+    [c] = corrections(doc, "General")
+    fresh = build(Node(Role.P, page=1, bbox=BOX, text="General rules apply here",
+                       source=Source.OCR))
+    before = unchanged_but_decisions(fresh)
+    d.apply(fresh, store(tmp_path, c))
+    ledger = fresh.meta["decisions"]["ledger"]
+    assert [(s["id"], s["page"], s["now"]) for s in ledger["satisfied"]] == [(c["id"], 1, "General")]
+    assert ledger["applied"] == [] and ledger["orphaned"] == []
+    assert unchanged_but_decisions(fresh) == before
+
+
+@pytest.mark.parametrize("now", ["x" * 201, "line\nbreak", "bidi‮word", "tab\there", "x" * 40])
+def test_a_now_over_the_limits_is_invalid_now(tmp_path, now):
+    doc = general()
+    [c] = corrections(doc, now)
+    before = unchanged_but_decisions(doc)
+    d.apply(doc, store(tmp_path, c))
+    assert [o["reason"] for o in doc.meta["decisions"]["ledger"]["orphaned"]] == ["invalid-now"]
+    assert unchanged_but_decisions(doc) == before
+
+
+def test_a_correction_applied_twice_is_applied_once(tmp_path):
+    doc = general()
+    [c] = corrections(doc, "General")
+    snap = store(tmp_path, c)
+    d.apply(doc, snap)
+    once = doc.to_json()
+    d.apply(doc, snap)
+    assert doc.to_json() == once
+    [node] = [n for n in doc.root.walk() if n.role == Role.P]
+    assert [f.code for f in node.facts].count("reviewed-correction") == 1
+    assert [m.kind for m in node.marks] == ["fix"]
+
+
+def test_revert_restores_a_corrected_model(tmp_path):
+    node = suggested("1 Main St Ge neral Hospital", "Ge neral", "General",
+                     attrs={"lines": ["1 Main St", "Ge neral Hospital"], "italic": False})
+    doc = build(node, Node(Role.H1, page=1, text="Plain", bbox=(1.0, 1.0, 2.0, 2.0)))
+    doc.root.attrs["title"] = "Plain"
+    start = doc.to_json()
+    [c] = corrections(doc, "General")
+    d.apply(doc, store(tmp_path, c))
+    assert doc.to_json() != start and node.attrs["undecided"]["text"] == "1 Main St Ge neral Hospital"
+    d.revert(doc)
+    assert doc.to_json() == start
+
+
+@pytest.mark.parametrize("origin,heading,updated", [
+    ("heading", True, True), ("docling", True, True), ("meta", True, False),
+    ("heading", False, False)])
+def test_the_title_follows_a_correction_of_the_heading_it_came_from(tmp_path, origin, heading,
+                                                                      updated):
+    node = suggested("Ge neral Report", "Ge neral", "General")
+    doc = build(node)
+    doc.root.attrs["title"] = "Ge neral Report" if heading else "Another Title"
+    doc.root.facts.append(Fact("title", Source.HEURISTIC, "from the heading", {"origin": origin}))
+    [c] = corrections(doc, "General")
+    d.apply(doc, store(tmp_path, c))
+    [entry] = doc.meta["decisions"]["ledger"]["applied"]
+    assert entry["title_unchanged"] is (not updated)
+    assert doc.root.attrs["title"] == ("General Report" if updated else
+                                       ("Ge neral Report" if heading else "Another Title"))
+    if updated:
+        assert doc.root.attrs["undecided_title"] == "Ge neral Report"
+    else:
+        assert "undecided_title" not in doc.root.attrs
+    d.revert(doc)
+    assert doc.root.attrs["title"] == ("Ge neral Report" if heading else "Another Title")
+
+
+def test_a_keep_removes_the_doubt_and_the_suggestion_and_leaves_the_text(tmp_path):
+    doc = general()
+    [k] = keeps(doc)
+    d.apply(doc, store(tmp_path, k))
+    [node] = [n for n in doc.root.walk() if n.role == Role.P]
+    assert node.text == "Ge neral rules apply here" and node.marks == []
+    codes = [f.code for f in node.facts]
+    assert "ocr-suggestion" not in codes and "unfinished-sentence" in codes
+    [fact] = [f for f in node.facts if f.code == "reviewed-kept"]
+    assert fact.source == Source.HUMAN
+    assert fact.data == {"decision": k["id"], "was": "Ge neral", "rule": "lexicon"}
+    [entry] = doc.meta["decisions"]["ledger"]["applied"]
+    assert entry["kind"] == "keep" and entry["was"] == "Ge neral"
+
+
+def test_a_keep_after_a_correction_of_the_same_range_replaces_it(tmp_path):
+    doc = general()
+    [c] = corrections(doc, "General")
+    k = json.loads(json.dumps(c))
+    k.update(id=kit.mint_id(), kind="keep")
+    del k["now"]
+    d.apply(doc, store(tmp_path, c, k))
+    [node] = [n for n in doc.root.walk() if n.role == Role.P]
+    assert node.text == "Ge neral rules apply here"
+    assert [f.code for f in node.facts if f.code.startswith("reviewed")] == ["reviewed-kept"]
+
+
+@pytest.mark.parametrize("reason", ["no-node", "ambiguous", "range-missing", "not-ocr"])
+def test_a_decision_that_does_not_match_exactly_one_target_never_changes_the_output(
+        tmp_path, reason):
+    doc = general()
+    [c] = corrections(doc, "General")
+    if reason == "no-node":
+        c["target"]["anchor"]["page"] = 2
+    elif reason == "range-missing":
+        c["target"]["range"]["after"] = " nowhere"
+    elif reason == "ambiguous":
+        twin = suggested("Ge neral rules apply here", "Ge neral", "General")
+        doc.root.children.append(twin)
+        confidence.apply(doc)
+    else:
+        doc.root.children[0].source = Source.HEURISTIC
+    before = unchanged_but_decisions(doc)
+    d.apply(doc, store(tmp_path, c))
+    assert [o["reason"] for o in doc.meta["decisions"]["ledger"]["orphaned"]] == [reason]
+    assert unchanged_but_decisions(doc) == before
+    [item] = [i for i in review.items(doc) if i["role"] == "decision"]
+    assert item["id"] == f"decision:{c['id']}" and item["reasons"] == [reason]
+
+
+# -- alt text ----------------------------------------------------------------------------------
+
+
+def drafted_figure(sha: str = "c" * 16) -> Node:
+    fig = Node(Role.FIGURE, page=2, bbox=(50.0, 60.0, 250.0, 200.0), source=Source.LLM,
+               attrs={"alt": "A bar chart", "provenance": "ai-drafted", "kind": "chart",
+                      "description": "Bars of rising height", "warn": "ai-drafted",
+                      "crop_sha": sha})
+    for code in ("ai-drafted", "suggested-alt", "suggested-description", "alt-missing"):
+        fig.fact(code, Source.LLM, "x")
+    fig.fact("tag-alt", Source.TAGS, "kept")
+    return fig
+
+
+def alt_record(fig: Node, text: str = "Sales rose each quarter", decorative: bool = False,
+               pdf: str = PDF) -> dict:
+    return rec("alt", pdf, target={"anchor": anchor_of(fig).to_dict()},
+               alt={"text": text, "decorative": decorative})
+
+
+def test_a_reviewers_alt_replaces_the_drafts_and_every_trace_of_it(tmp_path):
+    fig = drafted_figure()
+    doc = build(fig)
+    a = alt_record(fig)
+    d.apply(doc, store(tmp_path, a))
+    assert fig.attrs["alt"] == "Sales rose each quarter" and fig.attrs["decorative"] is False
+    assert fig.attrs["provenance"] == "reviewer" and fig.attrs["reviewed"] is True
+    for key in ("needs", "warn", "description", "kind"):
+        assert key not in fig.attrs
+    assert [f.code for f in fig.facts if f.code not in ("prior", "reviewed-alt")] == ["tag-alt"]
+    [fact] = [f for f in fig.facts if f.code == "reviewed-alt"]
+    assert fact.source == Source.HUMAN
+    assert fact.data == {"decision": a["id"], "was": "A bar chart", "was_by": "ai-drafted",
+                         "was_kind": "chart"}
+    assert fig.source == Source.HUMAN
+    [entry] = doc.meta["decisions"]["ledger"]["applied"]
+    assert entry["kind"] == "alt" and entry["node"] == fig.id and entry["now"] == a["alt"]["text"]
+    assert [i for i in review.items(doc) if i["role"] == "figure"] == []
+
+
+def test_a_decorative_alt_is_empty(tmp_path):
+    fig = drafted_figure()
+    doc = build(fig)
+    d.apply(doc, store(tmp_path, alt_record(fig, text="", decorative=True)))
+    assert fig.attrs["alt"] == "" and fig.attrs["decorative"] is True
+    from reflow.render.alt import figure_alt
+    resolved = figure_alt(fig, "2")
+    assert (resolved.text, resolved.source) == ("", "reviewer")
+
+
+def test_an_alt_for_a_changed_picture_is_figure_changed_and_the_draft_stays(tmp_path):
+    fig = drafted_figure()
+    doc = build(fig)
+    a = alt_record(fig)
+    fig.attrs["crop_sha"] = "d" * 16
+    before = unchanged_but_decisions(doc)
+    d.apply(doc, store(tmp_path, a))
+    assert [o["reason"] for o in doc.meta["decisions"]["ledger"]["orphaned"]] == ["figure-changed"]
+    assert unchanged_but_decisions(doc) == before
+    [item] = [i for i in review.items(doc) if i["role"] == "decision"]
+    assert item["page"] == 2 and item["bbox"] == [50.0, 60.0, 250.0, 200.0]
+
+
+def test_two_equal_crops_on_one_page_make_an_alt_ambiguous(tmp_path):
+    fig = drafted_figure()
+    twin = drafted_figure()
+    twin.bbox = (300.0, 60.0, 500.0, 200.0)
+    twin.id = ""
+    twin.__post_init__()
+    doc = build(fig, twin)
+    d.apply(doc, store(tmp_path, alt_record(fig)))
+    assert [o["reason"] for o in doc.meta["decisions"]["ledger"]["orphaned"]] == ["ambiguous"]
+    assert fig.attrs["provenance"] == "ai-drafted"
+
+
+def test_revert_restores_a_figure_a_reviewer_described(tmp_path):
+    fig = drafted_figure()
+    doc = build(fig)
+    start = doc.to_json()
+    d.apply(doc, store(tmp_path, alt_record(fig)))
+    d.apply(doc, store(tmp_path, alt_record(fig), name="again.jsonl"))
+    d.revert(doc)
+    assert doc.to_json() == start
+
+
+def test_a_suggestion_the_reviewer_has_not_answered_still_points_at_its_words(tmp_path):
+    from reflow.model import Mark
+    text = "Ge neral and Hospita1 here"
+    node = suggested(text, "Ge neral", "General")
+    at = text.index("Hospita1")
+    node.marks.append(Mark(at, at + 8, "doubt", "Hospita1", "Hospital"))
+    node.fact("ocr-suggestion", Source.OCR, "second", was="Hospita1", now="Hospital",
+              rule="lexicon", start=at, end=at + 8, line_box=None)
+    doc = build(node)
+    [first, _] = corrections(doc, "General", "Hospital")
+    d.apply(doc, store(tmp_path, first))
+    [item] = [i for i in review.items(doc) if i.get("suggestions")]
+    [s] = item["suggestions"]
+    assert (s["was"], s["before"], s["after"]) == ("Hospita1", "General and ", " here")
+    assert [(m.kind, m.text) for m in node.marks] == [("fix", "General"), ("doubt", "Hospita1")]
