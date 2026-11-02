@@ -19,7 +19,9 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, ClassVar
 
-from reflow.analyze.anchors import Anchor
+from reflow.analyze import geometry
+from reflow.analyze.anchors import (EXACT_EDGE_PT, MOVED_IOU, REBASED_IOU, Anchor, text_sha)
+from reflow.model import BBox, Document, Node, Role, Source
 
 VERSION = 1
 MAX_LINE = 8 * 1024           # bytes in a store line, newline excluded
@@ -512,3 +514,132 @@ def eligible_pdfs(fold_: Fold, current: str) -> frozenset[str]:
     """The `pdf` values whose records may apply to the PDF with hash `current`: its own and
     those reattached to it. One hop: reattachments do not chain."""
     return frozenset({current, *(r.from_ for r in fold_.reattach if r.to == current)})
+
+
+# -- matching ------------------------------------------------------------------------------------
+
+
+class Tier(StrEnum):
+    EXACT = "exact"
+    MOVED = "moved"
+    REBASED = "rebased"
+
+
+@dataclass(frozen=True)
+class Target:
+    """The one place in the text a correction or a keep applies: node.text[start:end]."""
+    node: Node
+    start: int
+    end: int
+    tier: Tier
+
+
+@dataclass(frozen=True)
+class FigureTarget:
+    node: Node
+
+
+@dataclass(frozen=True)
+class Satisfied:
+    """The converter already reads the corrected word: nothing to change."""
+    node: Node
+
+
+@dataclass(frozen=True)
+class Orphan:
+    reason: Reason
+
+
+Match = Target | FigureTarget | Satisfied | Orphan
+
+
+def _edges_close(a: BBox, b: BBox) -> bool:
+    return all(abs(x - y) <= EXACT_EDGE_PT for x, y in zip(a, b))
+
+
+def _count(text: str, needle: str) -> int:
+    """How often `needle` occurs in `text`, overlapping occurrences included."""
+    n, at = 0, text.find(needle)
+    while at >= 0:
+        n += 1
+        at = text.find(needle, at + 1)
+    return n
+
+
+def _page_nodes(doc: Document, page: int) -> list[Node]:
+    return [n for n in doc.root.walk() if n.page == page and n.bbox and n.text]
+
+
+def match(doc: Document, decision: Correct | Keep | AltText) -> Match:
+    """Where a decision applies in `doc`, or why nowhere. Fail-closed: anything but exactly one
+    candidate is an Orphan. Reads the model; changes nothing. The caller checks the PDF identity
+    first and matches against the model as it was before any decision changed it."""
+    if isinstance(decision, AltText):
+        return _match_figure(doc, decision.anchor)
+    if isinstance(decision, Correct) and invalid_now(decision.now, decision.range.was):
+        return Orphan(Reason.INVALID_NOW)
+    nodes = _page_nodes(doc, decision.anchor.page)
+    found = _find_node(nodes, decision.anchor)
+    if isinstance(found, Orphan) and found.reason == Reason.AMBIGUOUS:
+        return found
+    if isinstance(found, Orphan):
+        return _satisfied(nodes, decision) or found
+    node, tier = found
+    if node.source != Source.OCR:
+        return Orphan(Reason.NOT_OCR)
+    text, r = node.text or "", decision.range
+    needle = r.before + r.was + r.after
+    if (hits := _count(text, needle)) == 1:
+        if isinstance(decision, Correct) and _count(text, r.before + decision.now + r.after):
+            return Orphan(Reason.AMBIGUOUS)
+        start = text.index(needle) + len(r.before)
+        return Target(node, start, start + len(r.was), tier)
+    if hits == 0:
+        return _satisfied(nodes, decision) or Orphan(Reason.RANGE_MISSING)
+    return Orphan(Reason.RANGE_MISSING)
+
+
+def _find_node(nodes: list[Node], anchor: Anchor) -> tuple[Node, Tier] | Orphan:
+    """The tiers in order. One candidate ends the search with it, two or more with ambiguous."""
+    def box(n: Node) -> BBox:
+        return n.bbox or (0.0, 0.0, 0.0, 0.0)   # _page_nodes keeps only nodes with a box
+
+    tiers = (
+        (Tier.EXACT, lambda n: text_sha(n.text or "") == anchor.text_sha
+         and _edges_close(box(n), anchor.bbox)),
+        (Tier.MOVED, lambda n: text_sha(n.text or "") == anchor.text_sha
+         and geometry.iou(box(n), anchor.bbox) >= MOVED_IOU),
+        (Tier.REBASED, lambda n: geometry.iou(box(n), anchor.bbox) >= REBASED_IOU))
+    for tier, test in tiers:
+        candidates = [n for n in nodes if test(n)]
+        if len(candidates) > 1:
+            return Orphan(Reason.AMBIGUOUS)
+        if candidates:
+            return candidates[0], tier
+    return Orphan(Reason.NO_NODE)
+
+
+def _satisfied(nodes: list[Node], decision: Correct | Keep) -> Satisfied | Orphan | None:
+    """The corrected reading, already in the text of the one node that passes the box test of
+    the exact or moved tier (hash aside). None when it is not there."""
+    if not isinstance(decision, Correct):
+        return None
+    r, anchor = decision.range, decision.anchor
+    needle = r.before + decision.now + r.after
+    near = [n for n in nodes if n.bbox and (_edges_close(n.bbox, anchor.bbox)
+                                           or geometry.iou(n.bbox, anchor.bbox) >= MOVED_IOU)]
+    holding = [n for n in near if _count(n.text or "", needle)]
+    if not holding:
+        return None
+    if len(holding) > 1 or _count(holding[0].text or "", needle) > 1:
+        return Orphan(Reason.AMBIGUOUS)
+    return Satisfied(holding[0])
+
+
+def _match_figure(doc: Document, anchor: Anchor) -> FigureTarget | Orphan:
+    """A picture matches only by its page and its crop's hash, on exactly one figure."""
+    same = [n for n in doc.root.walk() if n.role == Role.FIGURE and n.page == anchor.page
+            and anchor.crop_sha and n.attrs.get("crop_sha") == anchor.crop_sha]
+    if len(same) > 1:
+        return Orphan(Reason.AMBIGUOUS)
+    return FigureTarget(same[0]) if same else Orphan(Reason.FIGURE_CHANGED)

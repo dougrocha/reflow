@@ -240,6 +240,7 @@ NodeAttrs = TypedDict("NodeAttrs", {
     "assist_for": str,
     "assist_reason": str,
     "cell": list[float],
+    "crop_sha": str,
     "checked": bool,
     "colspan": int,
     "columns": int,

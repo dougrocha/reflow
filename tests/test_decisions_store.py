@@ -176,7 +176,7 @@ def worker(path: str, n: int) -> None:
 
 
 def test_two_processes_appending_fifty_records_each_give_a_hundred_parseable_lines(store):
-    ctx = multiprocessing.get_context("fork")
+    ctx = multiprocessing.get_context("spawn")
     procs = [ctx.Process(target=worker, args=(str(store), 50)) for _ in range(2)]
     for p in procs:
         p.start()
