@@ -37,6 +37,8 @@ DOCUMENT_JSON = "document.json"    # the whole model
 REVIEW_JSON = "review.json"        # the review queue (analyze.review)
 ALT_CACHE = "alt-text-cache.json"  # drafted alt text, carried to the next run
 ASSIST_CACHE = "ai-assist-cache.json"
+PROPOSALS_JSON = "page-vision-proposals.json"   # page vision's proposals (analyze.page_vision)
+DECISIONS_JSON = "proposal-decisions.json"      # a reviewer's decisions on them (analyze.proposals)
 INDEX_HTML = "index.html"
 MANIFEST_JSON = "manifest.json"
 TOC_JSON = "toc.json"
@@ -55,13 +57,14 @@ PUBLIC_NAMES = frozenset({
 })
 # Working files a conversion keeps beside the public ones. They are not for the reader.
 INTERNAL_NAMES = frozenset({
-    WORKING_PDF, OCR_WORDS, DOCUMENT_JSON, ALT_CACHE, ASSIST_CACHE, TRACE_JSON, TRACE_DIR,
-    LAYOUT_DIR, PASSAGES_JSONL,
+    WORKING_PDF, OCR_WORDS, DOCUMENT_JSON, ALT_CACHE, ASSIST_CACHE, PROPOSALS_JSON,
+    DECISIONS_JSON, TRACE_JSON, TRACE_DIR, LAYOUT_DIR, PASSAGES_JSONL,
 })
 # Everything a conversion writes at the top of its output directory.
 OUTPUT_NAMES = PUBLIC_NAMES | INTERNAL_NAMES
-# Kept from the previous output: drafted alt text, so a rerun only describes changed figures.
-CARRIED = (ALT_CACHE, ASSIST_CACHE)
+# Kept from the previous output: drafted alt text, so a rerun only describes changed figures,
+# the assist answers, and a reviewer's decisions on page-vision proposals.
+CARRIED = (ALT_CACHE, ASSIST_CACHE, DECISIONS_JSON)
 
 
 def is_public(name: str) -> bool:
