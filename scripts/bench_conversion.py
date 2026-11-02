@@ -130,6 +130,8 @@ def orchestrate(args: list[str]) -> None:
     if json_out:
         Path(json_out).write_text(json.dumps({"pdf": pdf, "jobs": jobs, "cores": os.cpu_count(),
                                               "results": results}, indent=1))
+    if any(len(rows) < runs for rows in results.values()):
+        sys.exit("some runs failed")
 
 
 if len(sys.argv) > 6 and sys.argv[1] == "--child":
