@@ -67,6 +67,8 @@ text layer), and at least one of these makes some of its print hard to read at n
 - a scan whose only flaw is in handwriting, a stamp or a photo on it.
 
 Paper colour alone (yellowed, grey paper) counts only when it lowers the contrast of the print.
+A bitonal photocopy whose print is crisp is a clean scan, even when its handwriting is thickened
+or speckled (owner's decision on the permit ledger).
 
 ### dense_table
 
@@ -81,7 +83,8 @@ is being filled in (a ledger row) counts.
 - prose in columns, a table of contents, an index, a list of names in two columns, a directory
   of addresses: text that is not read across a row;
 - a form with fields scattered over the page, not in a grid;
-- a chart, even one with a data table drawn inside it, unless the table itself meets the count.
+- a chart, even one with a data table drawn inside it, unless the table itself meets the count;
+- a grid inside a screenshot of a software screen (owner's decision on RFP p10).
 
 ### diagram
 
@@ -116,9 +119,120 @@ scored as the rules' signal for the class.
 The rules have no handwriting signal for a born-digital page and none for a diagram that is not a
 figure. That is part of what the scores show.
 
-## Candidate pages
+## The set
 
-`tests/complexity/candidates.json` lists the pages picked for the set before labelling, each
-with why it was picked and whether #210 or #219 saw it. They were chosen to put the known hard
-cases of #220 and enough positives and hard negatives of each class into the set, from the
-rendered pages only.
+`tests/complexity/labels.json` holds 95 pages from 24 documents, each with its four labels,
+`signature_only`, a note on the deciding detail, and `seen`: `#210,#219` for the 56 pages of the
+11 DocAccess documents, which #210's investigators and #219's measurement looked at, `#210` for
+the NASA cover, and empty for the 38 pages neither saw. The pages were picked from the rendered pages
+before any model run, to hold the hard cases of #220 and positives and hard negatives of each
+class. Four pages the definitions left open were put to the owner with a crop and labelled from the
+answers (noted on each page): permit p2 (not a poor scan), NACA p3 (handwriting: a faint pencil
+number along the edge), RFP p10 (not a dense table) and Carmel p10 (not a poor scan). For these
+four only, and with the owner's permission, Claude Haiku and Sonnet (`claude -p`, development
+reference only) were given the definitions and the crops. Both agreed on permit p2, both read
+NACA p3 as handwriting (the owner then changed that label), Sonnet called Carmel p10 a poor scan
+(the owner kept it as not), and RFP p10 turned on the screenshot rule the owner set. No model
+labelled any other page.
+
+`scripts/eval_complexity.py` scores the set. It replays `tests/complexity/answers-cache.json`
+and calls nothing; `--record` asks a local Ollama server for missing answers. See its docstring.
+
+## Results
+
+Measured 2026-11-02 from main at 6d512f2 (with #233's GPU lease) on the RTX 3090: `qwen3-vl:8b`
+through local Ollama, prompt version 2, one answer per page, recorded once with
+`scripts/eval_complexity.py --record` (94 pages answered in 14 minutes, conversions included;
+naca p8 offers 91 blocks, one over `MAX_BLOCKS`, so the pass asks nothing and it counts as not
+flagged, as in a real conversion). On every page the scorer's gated flags equal what the pass
+itself wrote to `page-vision-proposals.json`. Replay: `.venv/bin/python scripts/eval_complexity.py
+--pages`, about 5 minutes of conversions and no model call.
+
+Positives and negatives over the 95 pages: handwriting 19 and 76 (6 of the 19 are signatures
+only), poor scan 5 and 90, dense table 19 and 76, diagram 24 and 71.
+
+### All 95 pages
+
+| Class | Predictor | Precision | Recall | TP | FP | FN | TN |
+|---|---|--:|--:|--:|--:|--:|--:|
+| handwriting | vision raw | 72% | 68% | 13 | 5 | 6 | 71 |
+| handwriting | vision gated | 79% | 58% | 11 | 3 | 8 | 73 |
+| handwriting | rules: unread-pen | 75% | 16% | 3 | 1 | 16 | 75 |
+| handwriting, signatures not counted | vision raw | 44% | 62% | 8 | 10 | 5 | 72 |
+| handwriting, signatures not counted | vision gated | 57% | 62% | 8 | 6 | 5 | 76 |
+| handwriting, signatures not counted | rules: unread-pen | 25% | 8% | 1 | 3 | 12 | 79 |
+| poor_scan | vision raw = gated | 14% | 40% | 2 | 12 | 3 | 78 |
+| poor_scan | rules: scan-noisy | - | 0% | 0 | 0 | 5 | 90 |
+| poor_scan | rules: unread-text (= any) | 6% | 20% | 1 | 15 | 4 | 75 |
+| dense_table | vision raw = gated | 83% | 53% | 10 | 2 | 9 | 74 |
+| dense_table | rules: table (= any) | 40% | 32% | 6 | 9 | 13 | 67 |
+| dense_table | rules: table-dense | 33% | 11% | 2 | 4 | 17 | 72 |
+| diagram | vision raw = gated | 95% | 83% | 20 | 1 | 4 | 70 |
+| diagram | rules: vector-figure | 33% | 17% | 4 | 8 | 20 | 63 |
+| diagram | rules: figure (= any) | 40% | 96% | 23 | 35 | 1 | 36 |
+
+### The 38 pages #210 and #219 never saw
+
+| Class | Predictor | Precision | Recall | TP | FP | FN | TN |
+|---|---|--:|--:|--:|--:|--:|--:|
+| handwriting | vision raw = gated | 33% | 25% | 1 | 2 | 3 | 32 |
+| handwriting | rules: unread-pen | 50% | 25% | 1 | 1 | 3 | 33 |
+| poor_scan | vision raw = gated | 20% | 33% | 1 | 4 | 2 | 31 |
+| poor_scan | rules: unread-text (= any) | 0% | 0% | 0 | 6 | 3 | 29 |
+| dense_table | vision raw = gated | 75% | 60% | 3 | 1 | 2 | 32 |
+| dense_table | rules: table (= any) | 33% | 60% | 3 | 6 | 2 | 27 |
+| diagram | vision raw = gated | 91% | 77% | 10 | 1 | 3 | 24 |
+| diagram | rules: figure (= any) | 46% | 92% | 12 | 14 | 1 | 11 |
+
+None of the unseen handwriting is signatures only, so the second handwriting variant is the same
+here. `--pages` lists every page each predictor gets wrong.
+
+### What the numbers say, and what they rest on
+
+- **Diagram is the one class the pass gets right on both counts**: 20 of its 21 flags are
+  diagrams, and it finds 20 of the 24. The false flag is the census cover's triangle art. The
+  misses are the audit's map (p6), two NACA graph pages (p6, and p8, which the pass doesn't ask)
+  and the census's two line charts on p22. The rules' `figure` finds 23 of the 24, but 35 of the
+  58 pages it fires on hold no diagram (photos, logos, cover pictures, the ruled lines of the
+  audit's statements), so it can't stand in for the pass.
+- **Dense table: precise, half the recall.** 10 of 12 flags are right (the false two are a
+  3-column report list and a 3-column prose table). It misses 9 of 19: four audit statements
+  (pp21, 23, 27, 29), the calendar, the RFP's number table, the rotated ledger list (permit p8),
+  the census business-cycle table and the 1960 census fuel grid. The rules find tables on only
+  6 of the 19, because aligned statements mostly stay paragraphs; the definition's count applied
+  to their tables (`table-dense`) finds 2.
+- **Handwriting: the gate trades recall for precision.** Raw, the pass finds 13 of 19 and is
+  right on 13 of 18 flags. The scan gate removes 2 false flags (appeal p1, the NASA cover) and 2
+  true ones (the signature images on audit pp15 and 18), so it reads 11 of 14 right and finds 11
+  of 19. Its 3 remaining false flags are all on clean scans of forms (budget p2, census 1970 p1,
+  the W-9 scan). Its misses: permit p2, audit p12's signatures, the hand-lettered map (brochure
+  p3), three NACA library and margin notes (pp2, 3, 8). Not counting signatures, the gated pass
+  finds 8 of 13 and is right on 8 of 14. The rules' unread pen crops find 3 of 19: they see
+  coloured or tall writing only.
+- **Poor scan is not measured well by either.** The pass flags 14 pages and 2 are poor scans
+  (brochure p3, NACA p12); it still misses both census 1960 pages, #220's hard case, and the
+  brochure cover. 6 of its 12 false flags are the permit ledger, which the owner labelled a clean
+  bitonal scan: had the ledger counted as poor, the pass would be right on 8 of 14 flags and find
+  8 of 11. So this precision mostly measures that one decision. The rules have nothing: the
+  `scan-noisy` fact never fires on these pages, and 15 of the 16 pages with an `unread-text`
+  crop are not poor scans: the crop marks writing OCR could not read, not a poor page.
+
+Limits, which every figure above carries:
+
+- **Size.** 95 pages, 24 documents. A positive is worth 1/5 of poor-scan recall, about 1/19 of
+  handwriting or dense-table recall and 1/24 of diagram recall. On the 38 unseen pages the
+  classes hold 4, 3, 5 and 13 positives, too few to compare with the whole set. The 4 unseen
+  handwriting pages are all NACA library marks and margin notes, two of them faint, the hardest
+  kind in the set.
+- **Balance.** Negatives outnumber positives 3 to 1 or more in every class (18 to 1 for poor
+  scan), so a few false flags move precision a lot.
+- **Not independent.** 57 pages were seen before: 56 from the 11 DocAccess documents, which
+  #210's investigators and #219's measurement looked at, and the NASA cover. #219's scan gate was
+  built from their false flags (appeal p1, audit pp9, 15, 18, the NASA cover).
+- **One labeller, one run.** The labels are one reader's application of the definitions, with
+  four pages decided by the owner. The model answered each page once; a second run may differ.
+- **Clustered.** Pages of one document share a scanner and a layout: the 6 permit pages decide
+  most of the poor-scan precision, and the audit decides most of the dense-table recall.
+
+The set is held out. These scores report on #219's thresholds (`SCAN_FLAGS`, `SCAN_KINDS`,
+`DENSE_SHARE`) and change none of them.
