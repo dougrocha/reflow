@@ -241,3 +241,4 @@ def test_a_line_with_no_raised_runs_has_no_sup():
     text = "Pure H2O and 10 units"
     marks, _ = marks_for(text, [raised(text)])
     assert marks == []
+

@@ -112,6 +112,12 @@
   text-decoration: underline dotted var(--rt-doubt-thickness);
   text-underline-offset: var(--rt-doubt-offset); cursor: help;
 }
+/* A word a reviewer corrected: the same dotted underline, so the page shows it was changed. It
+   stays in print, where the tooltip does not. */
+.reflow-transcript .reviewed-fix {
+  text-decoration: underline dotted var(--rt-doubt-thickness);
+  text-underline-offset: var(--rt-doubt-offset); cursor: help;
+}
 /* A tracked change on a scanned bill: inserted words underlined, deleted ones struck, and a
    struck word OCR could not read a struck ellipsis that holds no text (render.html._UNREAD). */
 .reflow-transcript ins { text-decoration: underline; }

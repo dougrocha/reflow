@@ -226,3 +226,43 @@ def test_a_bad_mark_in_a_document_fails_its_load():
     d["root"]["children"][0]["marks"] = [[0, 3, "em", "xyz"]]
     with pytest.raises(ValueError, match="not the text"):
         Document.from_dict(d)
+
+
+# -- the fix mark: a reviewer's correction (#103) ----------------------------------------------
+
+
+def test_a_fix_mark_needs_its_reading_and_a_doubt_may_have_one():
+    with pytest.raises(ValueError):
+        Mark(0, 3, "fix", "abc")
+    with pytest.raises(ValueError):
+        Mark(0, 3, "strong", "abc", alt="x")
+    fix = Mark(0, 5, "fix", "80110", alt="8011O")
+    assert fix.to_dict() == [0, 5, "fix", "80110", "8011O"]
+    assert Mark.from_dict(fix.to_dict()) == fix
+
+
+def test_a_fix_nests_inside_em_and_outside_doubt_and_sup_stays_last():
+    from reflow.model import MARK_RANK, SEMANTIC_MARKS
+    assert (MARK_RANK["strong"] < MARK_RANK["em"] < MARK_RANK["fix"] < MARK_RANK["doubt"]
+            < MARK_RANK["sup"])
+    assert "fix" in SEMANTIC_MARKS
+
+
+def test_set_text_keeps_a_fix_while_its_text_is_unchanged():
+    text = "General rules"
+    node = Node(Role.P, page=1, text=text, marks=[Mark(0, 7, "fix", "General", alt="Ge neral")])
+    node.set_text("The General rules")
+    assert node.marks == [Mark(4, 11, "fix", "General", alt="Ge neral")]
+    assert node.facts == []
+
+
+def test_set_text_drops_a_changed_fix_with_a_fact_and_never_clears_its_alt():
+    text = "General rules"
+    node = Node(Role.P, page=1, text=text, marks=[Mark(0, 7, "fix", "General", alt="Ge neral")])
+    node.set_text("Genxral rules")
+    assert node.marks == []
+    assert [(f.code, f.data["kind"]) for f in node.facts] == [("ocr-mark-lost", "fix")]
+    # an alt equal to the new text does not make the mark vanish quietly either
+    other = Node(Role.P, page=1, text="a b", marks=[Mark(0, 1, "fix", "a", alt="b")])
+    other.set_text("b b")
+    assert other.marks == [] and other.facts[0].data["kind"] == "fix"

@@ -243,6 +243,10 @@ _UNREAD = ('<del class="unread-word" data-generated><span role="img" '
 
 
 def _mark_tags(mark: Mark) -> tuple[str, str]:
+    if mark.kind == "fix":   # a reviewer's correction: the page shows the word, the tooltip OCR's reading
+        was = escape(mark.alt)
+        return (f'<span class="reviewed-fix" {attribute("data-was", was)} '
+                f'{attribute("title", "Corrected by a reviewer. OCR read: ", was)}>'), "</span>"
     if mark.kind == "doubt":
         if mark.alt:
             alt = escape(mark.alt)
