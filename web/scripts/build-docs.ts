@@ -4,6 +4,8 @@
 // to public/pdfs/<slug>.pdf (what the test page links to).
 //
 //   bun scripts/build-docs.ts [--parallel N] [--out DIR] [--data DIR] [--pdfs DIR] [slug ...]
+//   bun scripts/build-docs.ts --check [--summary] [slug ...]   (bun run docs:check)
+//   bun scripts/build-docs.ts --stale [slug ...]
 //
 // All documents go through ONE `reflow convert-many` process: up to N (default 2) are converted
 // at once on a single shared worker pool, so the machine is used without oversubscribing it.
@@ -14,6 +16,15 @@
 //                  REFLOW_DATA_ROOT; with a custom --out, default <parent of --out>/.reflow)
 //   --pdfs DIR     where the PDF copies go (default web/public/pdfs; env REFLOW_PDFS_OUT;
 //                  with a custom --out, default <parent of --out>/pdfs)
+//   --check        build nothing: say whether each document is current, stale, missing or
+//                  unverifiable against this checkout, and why. Exits 1 unless all are current.
+//                  It takes no claim and writes nothing. --summary prints counts, not every reason.
+//   --stale        build only the documents that are not current (all of them, or the slugs)
+//
+// Provenance (docs/provenance.md): before a conversion starts, the inputs a rebuild reads (this
+// checkout's converter source, the PDF, the options, the dependency versions) are read; once the
+// documents are published and audited, each converted one gets DATA_ROOT/.provenance/<slug>.json,
+// tied to its conversion by the manifest's "v". --check and --stale compare those records.
 //
 // Env: REFLOW_ENGINE (heuristic | docling | hybrid) and REFLOW_ALT_TEXT are passed to
 // `reflow convert-many` when set; otherwise the CLI defaults apply.
@@ -24,29 +35,35 @@
 // builds of one document never run at once. The web app starts this script with REFLOW_BUILD_JOB=<id>
 // for a build it queued; that job is then updated instead of a new one made.
 
-import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { copyFile, cp, mkdir, rename, rm } from "node:fs/promises";
-import { delimiter, dirname, join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { SAMPLE_DOCS } from "../src/docs";
 import { processHelper } from "../src/lib/builds/lock";
 import { buildsDir } from "../src/lib/builds/paths";
 import { realProcs } from "../src/lib/builds/proc";
 import { writeAtomic, type JobRecord } from "../src/lib/builds/record";
 import { BuildStore } from "../src/lib/builds/store";
-
-const web = resolve(import.meta.dir, "..");
-const repo = resolve(web, "..");
+import {
+  buildOptions, checkFreshness, convertArgs, formatVerdicts, provenanceSpec, pythonCmd, reflowCmd, reflowEnv, repo,
+  samplePdf, specFile, summarizeVerdicts, web, type Roots,
+} from "./freshness";
 
 let parallel = 4; // measured: 4 builds about 6% faster than 2, for about 0.5 GB more memory
 let outRoot = process.env.REFLOW_DOCS_OUT ?? join(web, "public/docs");
 let dataRoot: string | undefined = process.env.REFLOW_DATA_ROOT;
 let pdfsRoot: string | undefined = process.env.REFLOW_PDFS_OUT;
 const slugs: string[] = [];
+let checkOnly = false;
+let staleOnly = false;
+let summary = false;
 const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   if (a === "--parallel") parallel = Number(argv[++i]);
+  else if (a === "--check") checkOnly = true;
+  else if (a === "--stale") staleOnly = true;
+  else if (a === "--summary") summary = true;
   else if (a === "--out") outRoot = argv[++i];
   else if (a === "--data") dataRoot = argv[++i];
   else if (a === "--pdfs") pdfsRoot = argv[++i];
@@ -66,18 +83,10 @@ const pdfsDir = resolve(pdfsRoot ?? (customOut ? join(dirname(outRoot), "pdfs") 
 // DATA_ROOT holds what is not served; a custom --out gets its own, never the real web/.reflow.
 const data = resolve(dataRoot ?? (customOut ? join(dirname(outRoot), ".reflow") : join(web, ".reflow")));
 
-// One list of public names, owned by reflow.output. Use the repo's venv when it has one;
-// `uv run --frozen` otherwise, because uv.lock can be stale and a plain `uv run` would sync.
-const commonGit = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: repo, encoding: "utf8" });
-const mainRepo = commonGit.status === 0 ? dirname(commonGit.stdout.trim()) : repo;
-const venvBin = join(mainRepo, ".venv/bin");
-const reflowCmd = existsSync(join(venvBin, "reflow"))
-  ? [join(venvBin, "reflow")]
-  : ["uv", "run", "--frozen", "--project", repo, "reflow"];
-const pythonCmd = existsSync(join(venvBin, "python"))
-  ? [join(venvBin, "python")]
-  : ["uv", "run", "--frozen", "--project", repo, "python"];
+const roots: Roots = { data, site: outRoot, pdfs: pdfsDir };
+const options = buildOptions();
 
+// One list of public names, owned by reflow.output.
 async function publicNames(): Promise<string[]> {
   const proc = await worker([...pythonCmd, "-c", "from reflow.output import PUBLIC_NAMES; print(*sorted(PUBLIC_NAMES))"], [...records.keys()]);
   const text = await new Response(proc.stdout).text();
@@ -126,7 +135,34 @@ if (unknown.length) {
   console.error(`unknown slug: ${unknown.join(", ")}`);
   process.exit(2);
 }
-const wanted = SAMPLE_DOCS.filter((d) => only.size === 0 || only.has(d.slug));
+let wanted = SAMPLE_DOCS.filter((d) => only.size === 0 || only.has(d.slug));
+
+// --check and --stale: compare each document with what a rebuild here would use. Read only.
+if (checkOnly || staleOnly) {
+  if (process.env.REFLOW_BUILD_JOB) {
+    console.error("!! --check and --stale do not run a build the web app queued");
+    process.exit(2);
+  }
+  let verdicts;
+  try {
+    verdicts = checkFreshness(wanted.map((d) => d.slug), roots, options);
+  } catch (e) {
+    console.error(`!! ${String(e instanceof Error ? e.message : e)}`);
+    process.exit(2);
+  }
+  const behind = verdicts.filter((v) => v.status !== "current");
+  if (checkOnly) {
+    console.log(summary ? summarizeVerdicts(verdicts) : formatVerdicts(verdicts));
+    process.exit(behind.length ? 1 : 0);
+  }
+  console.log(formatVerdicts(verdicts));
+  if (behind.length === 0) {
+    console.log("-- every document asked for is current; nothing to rebuild");
+    process.exit(0);
+  }
+  const rebuild = new Set(behind.map((v) => v.slug));
+  wanted = wanted.filter((d) => rebuild.has(d.slug));
+}
 
 await mkdir(outRoot, { recursive: true });
 await mkdir(pdfsDir, { recursive: true });
@@ -181,7 +217,7 @@ function endRecord(slug: string, state: "done" | "failed", error: string | null 
 // Each finished document is then copied, public names only, into public/docs.
 const jobs = docs.map((d) => ({
   doc: d,
-  src: existsSync(join(repo, "samples", d.source)) ? join(repo, "samples", d.source) : join(mainRepo, "samples", d.source),
+  src: samplePdf(d.source),
   out: join(data, d.slug),
   site: join(outRoot, d.slug),
 }));
@@ -212,7 +248,7 @@ function worker(args: string[], slugs: string[]) {
 }
 async function launchWorker(args: string[], slugs: string[]) {
   if (stopping) throw new Error("The build is stopping.");
-  const proc = Bun.spawn(["python3", processHelper(), "worker", JSON.stringify(args)], { cwd: repo, env: { ...process.env, PYTHONPATH: [join(repo, "src"), process.env.PYTHONPATH].filter(Boolean).join(delimiter) }, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+  const proc = Bun.spawn(["python3", processHelper(), "worker", JSON.stringify(args)], { cwd: repo, env: reflowEnv(), stdin: "pipe", stdout: "pipe", stderr: "pipe" });
   const start = await realProcs.start(proc.pid);
   if (start === null) { proc.stdin.end(); throw new Error("Could not identify the build worker."); }
   workers.set(proc.pid, { start, exited: proc.exited });
@@ -285,11 +321,11 @@ async function convert() {
     publishing.push(removed.catch(() => {})); // a stop waits for its publication to be recorded
     await removed;
   }
+  // What the conversions read, from before they start: the record of each one is written from it.
+  const before = await provenance("snapshot", jobs.map((j) => j.doc.slug));
   const args = [...reflowCmd, "convert-many"];
   for (const j of jobs) args.push(j.src, j.out);
-  args.push("--max-docs", String(parallel));
-  if (process.env.REFLOW_ENGINE) args.push("--engine", process.env.REFLOW_ENGINE);
-  if (process.env.REFLOW_ALT_TEXT) args.push("--alt-text", process.env.REFLOW_ALT_TEXT);
+  args.push("--max-docs", String(parallel), ...convertArgs(options));
   args.push("--progress-json"); // the web app's progress; the lines are not printed
   console.log(`\n== ${jobs.map((j) => j.doc.slug).join(", ")} (${parallel} at a time)`);
   const proc = await worker(args, jobs.map((j) => j.doc.slug));
@@ -379,6 +415,35 @@ async function convert() {
       }
     }),
   );
+
+  // The provenance of every document this run converted, from the snapshot and the inputs now.
+  // Without one, a document reads as unverifiable, never as current.
+  const converted = jobs.filter((j) => endings.get(j.doc.slug)?.state === "done").map((j) => j.doc.slug);
+  if (stopping || !before || converted.length === 0) return;
+  const written = await provenance("record", converted, { before });
+  for (const slug of converted) {
+    const r = (written as Record<string, { changed?: string[]; error?: string }> | null)?.[slug];
+    if (!r || r.error) console.error(`!! ${slug}: no provenance recorded${r?.error ? `: ${r.error}` : ""}`);
+    else if (r.changed?.length) console.error(`!! ${slug}: its ${r.changed.join(", ")} changed during the build; it reads as unverifiable`);
+  }
+}
+
+/** Run `python -m reflow.provenance <command>` for the slugs on a worker, and its JSON answer.
+ *  A failure is logged, not thrown: the documents then have no record, so they read as
+ *  unverifiable, and the build goes on. */
+async function provenance(command: "snapshot" | "record", slugs: string[], extra: object = {}): Promise<unknown> {
+  const spec = specFile(provenanceSpec(slugs, roots, options, extra));
+  try {
+    const proc = await worker([...pythonCmd, "-m", "reflow.provenance", command, spec.path], slugs);
+    const [out, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+    if (code !== 0) throw new Error(`exit ${code}`);
+    return JSON.parse(out);
+  } catch (e) {
+    if (!stopping) console.error(`!! could not ${command} the provenance of ${slugs.join(", ")}: ${String(e)}`);
+    return null;
+  } finally {
+    spec.done();
+  }
 }
 try {
   if (jobs.length) await convert();
