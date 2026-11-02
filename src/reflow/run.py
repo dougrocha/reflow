@@ -112,6 +112,9 @@ class Options:
     assist_page_vision: bool = False
     assist_page_vision_max_pages: int = 100         # uncached pages asked per document
     assist_page_vision_model: str = "qwen3-vl:8b"
+    # Also propose unread crops (#221): an OCR paragraph the model calls handwriting, noise or a
+    # figure label, and that a rule already doubts. Each still waits for a reviewer's accept.
+    assist_page_vision_unread: bool = False
     ocr: str = "auto"                  # ingest.ocr.OCR_MODES; prepare acts on it from U18b
     allow_restricted: bool = False     # prepare acts on it from U18b
     chunk_pages: int | None = CHUNK_PAGES
