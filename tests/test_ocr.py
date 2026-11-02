@@ -47,6 +47,9 @@ class FakeRunner:
         self.text = text
         self.calls = []
 
+    def environment(self, langs):
+        return "fake engine data"
+
     def run(self, src, dst, plan, langs, evidence):
         pages = sorted(plan.pages)
         self.calls.append((pages, langs))

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING
 
 from reflow.analyze import prefetch
@@ -57,10 +58,11 @@ def _read_pages(run: Run) -> tuple[list[PageContent], dict[int, list[TableData]]
     run.cache["page_weights"] = weights   # the reader cuts its parse runs by them too
     prefetch.early(run)   # the tag tree and the links, read from the file while the pool extracts
     with run.step("extract", "Extracting text and tables", total=len(run.doc.pages)) as tick:
-        def extract():
-            return extract_document(run.working, len(run.doc.pages), jobs=run.workers.jobs,
-                                    chunk_pages=run.options.chunk_pages,
-                                    executor=run.workers.pool, weights=weights, on_pages=tick)
+        # A partial, not a closure here: the stage cache keys extraction on the code of
+        # reflow.extract.parallel, and these arguments only schedule the work.
+        extract = partial(extract_document, run.working, len(run.doc.pages),
+                          jobs=run.workers.jobs, chunk_pages=run.options.chunk_pages,
+                          executor=run.workers.pool, weights=weights, on_pages=tick)
         root = run.options.stage_cache
         if root is None:
             return _hand_over_parse(run, extract())
