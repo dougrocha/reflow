@@ -792,8 +792,8 @@ def test_stroke_weights_are_the_same_serial_pooled_and_from_the_stage_cache(tmp_
     strokes = [[line.stroke for line in p.lines] for p in serial]
     assert all(s is not None for page in strokes for s in page)
     assert [[line.stroke for line in p.lines] for p in pooled] == strokes
-    save_extract(tmp_path / "cache", pdf, "none", [], (serial, tables))
-    cached, _ = load_extract(tmp_path / "cache", pdf, "none", [])
+    save_extract(tmp_path / "cache", pdf, pdf, (serial, tables))
+    cached, _ = load_extract(tmp_path / "cache", pdf, pdf)
     assert [[line.stroke for line in p.lines] for p in cached] == strokes
 
 

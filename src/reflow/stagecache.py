@@ -1,13 +1,22 @@
-"""An opt-in cache of the conversion's slowest early stages, for the page-check harness.
+"""An opt-in cache of the slowest early stages of a conversion (page checks, `--stage-cache`).
 
 Editing analysis or rendering code should not repeat the PDF reading. Four stages are cached on
-disk, each keyed by the source PDF's bytes and a hash of only the code it runs:
+disk, each keyed by the file it reads and a hash of only the code it runs:
 
   * Ingest (`load_ingest` / `save_ingest`): the working copy qpdf writes and the Document of
-    facts and page info read from it.
+    facts and page info read from it. Keyed by the source PDF's bytes and name.
   * OCR (`CachedRunner` wraps the OCR runner): the text-layered copy it wrote and its word grades.
+    Keyed by the source PDF's bytes and the plan; the working copy OCR reads is what ingest made
+    of that PDF, and ingest's code is in the OCR key.
   * Extraction (`load_extract` / `save_extract`): every page's lines, drawings and ruled tables.
   * Page reads for the tag tree and links (`load` / `save`, see reflow.extract.pagecontent).
+
+Extraction and the page reads are keyed by the bytes of the working copy they parse, once OCR is
+done (`working_hash`), not by how it was made. A working copy restored from the ingest or OCR
+entry has the same bytes on every hit, so their entries stay warm. One made again is new bytes
+(qpdf writes a fresh /ID, OCR output differs run to run) and misses: an edit to the OCR rules or
+the qpdf repair, an OCR entry evicted on its own, or a plan that OCRs a page another way can never
+pair a reading with a working copy it was not made from.
 
 The code hash is never a hand-kept list. `code_hash(entries)` walks the import graph from the
 stage's entry modules (static imports, including ones inside functions; `if TYPE_CHECKING`
@@ -15,10 +24,11 @@ blocks are skipped) and hashes every reflow module it reaches, so an import adde
 code puts the new module in the key. A parent package's `__init__` is hashed because importing
 a module runs it; its own imports are followed only when a module imports the package itself
 (`from reflow.extract import Line`). The installed packages and OCR tools the stages run are in
-the key too (`tool_versions`). Only `Options.stage_cache` turns this on; the CLI never sets it. The tag tree
-and link reads are not cached whole (reflow.extract.tags imports the analysis evidence module,
-so its key would change with most analysis edits); what is cached is the pdfplumber parse of
-the pages, which lives in a module that imports no analysis code.
+the key too (`tool_versions`). Only `Options.stage_cache` turns this on: the page-check harness
+sets it, and the CLI's `--stage-cache` (`docs:build --stage-cache`). The tag tree and link reads
+are not cached whole (reflow.extract.tags imports the analysis evidence module, so its key would
+change with most analysis edits); what is cached is the pdfplumber parse of the pages, which
+lives in a module that imports no analysis code.
 """
 
 from __future__ import annotations
@@ -38,8 +48,8 @@ from pathlib import Path
 from reflow import cachedir
 
 PACKAGE_ROOT = Path(__file__).resolve().parent.parent   # the directory holding reflow/
-# Every module the cached stages run: extraction, the working copy's repair (qpdf) and OCR.
-EXTRACT_ENTRIES = ("reflow.extract.parallel", "reflow.ingest.load", "reflow.ingest.ocr")
+# The modules extraction runs. How the working copy was made is in its key as its bytes.
+EXTRACT_ENTRIES = ("reflow.extract.parallel",)
 # Ingest: the working copy qpdf writes and the document facts and page info read from it.
 INGEST_ENTRIES = ("reflow.ingest.pages", "reflow.ingest.load")
 OCR_ENTRIES = ("reflow.ingest.ocr", "reflow.ingest.load")
@@ -106,6 +116,7 @@ def _file_hash(path: str, size: int, mtime: int) -> str:
 
 
 def source_hash(pdf: Path) -> str:
+    """The sha256 of a file's bytes, read again only when its size or mtime changes."""
     st = pdf.stat()
     return _file_hash(str(pdf.resolve()), st.st_size, st.st_mtime_ns)
 
@@ -308,8 +319,16 @@ def _pickled_entry(root: Path, kind: str, entries: tuple[str, ...], pdf: Path,
     return _entry(root, kind, pdf, stage_key(entries, *parts))
 
 
-def _extract_entry(root: Path, pdf: Path, runner: str, done: list[int]) -> Path:
-    return _pickled_entry(root, "extract", EXTRACT_ENTRIES, pdf, (runner, tuple(done)))
+def working_hash(working: Path) -> str:
+    """What keys a stage that parses the working copy: the sha256 of its bytes once OCR is
+    done. A conversion never writes `working` after ingest.prepare returns, and its staging
+    folder's name is its own (output.staged), so the hash `source_hash` remembers for the path
+    is never another conversion's."""
+    return source_hash(working)
+
+
+def _extract_entry(root: Path, pdf: Path, working: Path) -> Path:
+    return _pickled_entry(root, "extract", EXTRACT_ENTRIES, pdf, (working_hash(working),))
 
 
 def _unpickle(entry: Path):
@@ -340,18 +359,19 @@ def cached(root: Path, kind: str, entries: tuple[str, ...], pdf: Path, build, *p
     return _cached(_pickled_entry(root, kind, entries, pdf, parts), _unpickle, build, _pickle)
 
 
-def load_extract(root: Path, pdf: Path, runner: str, done: list[int]):
-    """(pages, tables) saved for this source PDF, OCR outcome and extraction code, or None."""
-    return load(root, "extract", EXTRACT_ENTRIES, pdf, runner, tuple(done))
+def load_extract(root: Path, pdf: Path, working: Path):
+    """(pages, tables) saved for this source PDF's working copy (its bytes, after OCR) and the
+    extraction code, or None."""
+    return load(root, "extract", EXTRACT_ENTRIES, pdf, working_hash(working))
 
 
-def save_extract(root: Path, pdf: Path, runner: str, done: list[int], value) -> None:
-    save(root, "extract", EXTRACT_ENTRIES, pdf, value, runner, tuple(done))
+def save_extract(root: Path, pdf: Path, working: Path, value) -> None:
+    save(root, "extract", EXTRACT_ENTRIES, pdf, value, working_hash(working))
 
 
-def cached_extract(root: Path, pdf: Path, runner: str, done: list[int], build):
-    """(pages and tables, hit) for this source PDF, OCR outcome and extraction code."""
-    return cached(root, "extract", EXTRACT_ENTRIES, pdf, build, runner, tuple(done))
+def cached_extract(root: Path, pdf: Path, working: Path, build):
+    """(pages and tables, hit) for this source PDF's working copy and the extraction code."""
+    return cached(root, "extract", EXTRACT_ENTRIES, pdf, build, working_hash(working))
 
 
 def evict(root: Path, *, budget: int, max_age: float, dry_run: bool | None = None):
