@@ -24,6 +24,7 @@ from reflow.analyze import (
     label_assist,
     order_evidence,
     page_integrity,
+    page_vision,
     prefetch,
     review,
     structure,
@@ -47,7 +48,8 @@ def default_jobs() -> int:
 
 def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | None = None,
             on_progress: Progress | None = None,
-            label_provider: label_assist.LabelProvider | None = None, **options) -> Summary:
+            label_provider: label_assist.LabelProvider | None = None,
+            page_vision_provider: page_vision.PageProvider | None = None, **options) -> Summary:
     """Convert `pdf` into `out_dir`; returns what was produced.
 
     `options` are the fields of reflow.run.Options. `jobs` > 1 runs the page work (text,
@@ -56,7 +58,8 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
     The output is built beside `out_dir` and replaces it only once the conversion succeeds
     (reflow.output.staged). Raises ValueError (bad option, foreign files in out_dir),
     ProviderUnavailable, pikepdf.PasswordError / PdfError. Nothing is written before the checks.
-    `label_provider` replaces the provider (`assist_provider`) of `assist_labels`, `assist_structure` and `assist_scan_fields` (tests)."""
+    `label_provider` replaces the provider (`assist_provider`) of `assist_labels`, `assist_structure` and `assist_scan_fields` (tests).
+    `page_vision_provider` replaces the local Ollama model of `assist_page_vision` (tests)."""
     opts = Options(**options)                       # ValueError before any work
     # Two jobs, two providers: transcription (assist, local only) and figure description
     # (alt_text). When both are local they are one LocalProvider, one copy of the model.
@@ -100,6 +103,10 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
                 # opt-in, remote: which caption labels a field; for --assist-scan-fields alone,
                 # only the fields it found on scanned pages
                 label_assist.run_pass(run, ask_provider(), only_detected=not opts.assist_labels)
+            if opts.assist_page_vision:                 # opt-in, local: proposals; applies only the accepted
+                run.cache["page_vision"] = page_vision.run_pass(
+                    run, page_vision_provider or page_vision.make_provider(
+                        opts.assist_page_vision_model))
             with run.step("scan_noisy"):
                 page_integrity.flag_scan_noisy(run.doc, backbone.pages)   # assist sends these whole
             if transcriber is not None:
@@ -148,6 +155,7 @@ class Summary:
     label_assist: dict[str, int | str] = field(default_factory=dict)   # meta["label_assist"]
     structure_assist: dict[str, int | str] = field(default_factory=dict)   # meta["structure_assist"]
     scan_fields: dict[str, int | str] = field(default_factory=dict)   # meta["scan_fields"]
+    page_vision: dict[str, int] = field(default_factory=dict)   # page_vision.run_pass's counts
     seconds: dict[str, float] = field(default_factory=dict)
     device: str = ""               # the device models ran on; "" when no model ran
     device_notes: list[str] = field(default_factory=list)   # fallbacks and slow-on-CPU warnings
@@ -185,6 +193,7 @@ class Summary:
             label_assist=dict(doc.meta.get("label_assist", {})),
             structure_assist=dict(doc.meta.get("structure_assist", {})),
             scan_fields=dict(doc.meta.get("scan_fields", {})),
+            page_vision=dict(run.cache.get("page_vision", {})),
             seconds=dict(run.seconds),
             srcset_cutoff=(run.options.srcset_max_pages
                            if run.options.page_images

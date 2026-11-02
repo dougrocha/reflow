@@ -138,6 +138,17 @@ AssistStructureOpt = Annotated[bool, typer.Option(
 AssistStructureMaxCallsOpt = Annotated[int, typer.Option(
     "--assist-structure-max-calls", min=0,
     help="Most uncached questions asked per document by --assist-structure.")]
+AssistPageVisionOpt = Annotated[bool, typer.Option(
+    "--assist-page-vision", help="Off by default. A local vision model (Ollama) looks at each "
+        "page with reflow's blocks outlined and proposes heading changes (demote a heading, "
+        "promote a paragraph). A proposal changes nothing until you accept it with `reflow "
+        "review`; the next conversion with this flag applies it, if the text is unchanged. "
+        "It never writes text. Sends one page picture per page to the local server.")]
+AssistPageVisionMaxPagesOpt = Annotated[int, typer.Option(
+    "--assist-page-vision-max-pages", min=0,
+    help="Most uncached pages asked per document by --assist-page-vision.")]
+AssistPageVisionModelOpt = Annotated[str, typer.Option(
+    "--assist-page-vision-model", help="The Ollama model --assist-page-vision asks.")]
 ScanFieldsOpt = Annotated[bool, typer.Option(
     "--scan-fields", help="Off by default. Find the form fields of a scanned form that has no "
         "fillable fields: rules read the page image (underlines, blank cells, digit boxes, "
@@ -275,6 +286,15 @@ def report(summary: Summary, out_dir: Path, console: Console, err: Console) -> N
                       f"{a['confirmed']} rules' guesses kept, {a['none']} none, {a['rejected']} rejected by the page, "
                       f"{a['cached']} from cache, {a['calls']} calls, {a['failed']} failed, "
                       f"{a['skipped']} left to the rules (see review.json)")
+    if s.page_vision:
+        a = s.page_vision
+        waiting = (f"; {a['pending']} waiting for review (reflow review {out_dir})"
+                   if a["pending"] else "")
+        console.print(f"AI page check: {a['pages']} pages read ({a['cached']} from cache, "
+                      f"{a['calls']} calls, {a['failed']} failed, {a['answers_rejected']} answers "
+                      f"rejected, {a['skipped']} skipped); {a['proposals']} heading proposals: "
+                      f"{a['applied']} applied, {a['rejected']} rejected, {a['stale']} stale"
+                      f"{waiting}")
     r = s.review
     if r["errors"] or r["warnings"]:
         errors = f"[red]{r['errors']} errors[/red]" if r["errors"] else "0 errors"
@@ -306,6 +326,9 @@ def convert(
     assist_provider: AssistProviderOpt = DEFAULT_LABEL_PROVIDER,
     assist_model: AssistModelOpt = None,
     assist_labels_max_calls: AssistLabelsMaxCallsOpt = DEFAULT_LABEL_MAX_CALLS,
+    assist_page_vision: AssistPageVisionOpt = False,
+    assist_page_vision_max_pages: AssistPageVisionMaxPagesOpt = 100,
+    assist_page_vision_model: AssistPageVisionModelOpt = "qwen3-vl:8b",
     ocr: OcrOpt = "auto",
     allow_restricted: AllowRestrictedOpt = False,
     stage_cache: StageCacheOpt = None,
@@ -336,6 +359,9 @@ def convert(
                                   assist_provider=assist_provider,
                                   assist_model=assist_model,
                                   assist_labels_max_calls=assist_labels_max_calls,
+                                  assist_page_vision=assist_page_vision,
+                                  assist_page_vision_max_pages=assist_page_vision_max_pages,
+                                  assist_page_vision_model=assist_page_vision_model,
                                   allow_restricted=allow_restricted, stage_cache=stage_cache,
                                   jobs=jobs,
                                   on_progress=update)
@@ -352,6 +378,57 @@ def convert(
         err.print(f"[red]Could not open {pdf}: {e}[/red]")
         raise typer.Exit(1)
     report(summary, output, Console(), err)
+
+
+@app.command()
+def review(
+    out_dir: Annotated[Path, typer.Argument(exists=True, file_okay=False,
+                                            help="A conversion's output directory.")],
+    accept: Annotated[list[str] | None, typer.Option(
+        "--accept", help="Accept this proposal (repeatable).")] = None,
+    reject: Annotated[list[str] | None, typer.Option(
+        "--reject", help="Reject this proposal (repeatable).")] = None,
+) -> None:
+    """List the page-vision proposals of a conversion, or accept or reject them.
+
+    A decision is kept in the output directory and carried from one conversion to the next.
+    The next `reflow convert --assist-page-vision` into the same directory applies the accepted
+    proposals, each only if the document's text is still the text you reviewed."""
+    from reflow.analyze import page_vision as pv
+    from reflow.analyze import proposals as pr
+
+    try:
+        listed = pv.read_proposals(out_dir / pv.PROPOSALS_JSON)
+        decisions = dict(pr.load_decisions(out_dir / pr.DECISIONS_JSON).by_id)
+    except ValueError as e:
+        err.print(f"[red]{e}[/red]")
+        raise typer.Exit(2) from None
+    by_id = {p.id: p for p in listed}
+    asked = [(pid, pr.Verdict.ACCEPT) for pid in accept or []] + \
+        [(pid, pr.Verdict.REJECT) for pid in reject or []]
+    unknown = [pid for pid, _ in asked if pid not in by_id]
+    twice = {pid for pid, _ in asked if sum(1 for q, _ in asked if q == pid) > 1}
+    if unknown or twice:
+        if unknown:
+            err.print(f"[red]No such proposal: {', '.join(unknown)}[/red]")
+        if twice:
+            err.print(f"[red]Decided more than once: {', '.join(sorted(twice))}[/red]")
+        raise typer.Exit(2)
+    if asked:
+        for pid, verdict in asked:
+            p = by_id[pr.ProposalId(pid)]
+            decisions[p.id] = pr.Decided(verdict, p.document_text)
+        pr.save_decisions(out_dir / pr.DECISIONS_JSON, pr.Decisions(decisions))
+        Console().print(f"{len(asked)} decisions saved. Convert again with --assist-page-vision "
+                        f"into {out_dir} to apply the accepted ones.")
+        return
+    table = Table("page", "change", "text", "model read", "status", "decision")
+    table.add_column("id", no_wrap=True, min_width=15)
+    for p in listed:
+        decided = decisions.get(p.id)
+        table.add_row(str(p.page), p.change.value, p.text, p.word.value.replace("_", " "),
+                      p.status.value, decided.verdict.value if decided else "", p.id)
+    Console().print(table)
 
 
 @app.command("convert-many")

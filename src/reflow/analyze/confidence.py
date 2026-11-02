@@ -157,6 +157,9 @@ CODES: dict[str, CodeSpec] = {
     "structure-assisted": CodeSpec("Form line judged by AI to be a label or value, not a "
                                    "heading; to check", 0.0, "warning"),
     "ai-assist-failed": CodeSpec("AI transcription failed", 0.0, "warning", "page"),
+    # a page-vision proposal a reviewer accepted and reflow applied (analyze.proposals, #218):
+    # already reviewed, so not a review item
+    "vision-accepted": CodeSpec("Heading change accepted in review", 0.0, None),
     # a figure with no alt marked decorative before drafting: a ruling, a blank band, a band
     # across the page edge, a crop repeated on several pages or a tiny one (enrich.mark_roles);
     # its reason is in the fact
