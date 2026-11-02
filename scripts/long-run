@@ -75,9 +75,39 @@ def wall(seconds: float) -> str:
     return f"{h}h{m:02d}m{s:02d}s" if h else f"{m}m{s:02d}s" if m else f"{s}s"
 
 
+def tagged(run: Path) -> list[int]:
+    """The PIDs whose environment carries this run's LONG_RUN tag: the job and all it started."""
+    tag = f"LONG_RUN={run}".encode()
+    pids = []
+    for proc in Path("/proc").iterdir():
+        if proc.name.isdigit() and int(proc.name) != os.getpid():
+            try:
+                if tag in (proc / "environ").read_bytes().split(b"\0"):
+                    pids.append(int(proc.name))
+            except OSError:
+                pass
+    return pids
+
+
+def reap(run: Path, grace: float = 10) -> None:
+    """Stop what is left of a run's job, so an interrupted run leaves no workers behind."""
+    sig, deadline = signal.SIGTERM, time.monotonic() + grace
+    while pids := tagged(run):
+        for pid in pids:
+            try:
+                os.kill(pid, sig)
+            except ProcessLookupError:
+                pass
+        if time.monotonic() > deadline:
+            sig = signal.SIGKILL
+        time.sleep(0.2)
+
+
 def sweep(runs: Path) -> None:
     """Mark killed the runs whose runner is gone but whose status still says running."""
     for status in runs.glob("*/status"):
+        if status.parent.is_symlink():  # <name>-latest; the tag names the real folder
+            continue
         try:
             fields = read_status(status)
         except OSError:
@@ -89,6 +119,7 @@ def sweep(runs: Path) -> None:
             continue
         fields.update(state="killed", exit=None,
                       note="the runner died without writing status (SIGKILL or a crash)")
+        reap(status.parent)
         write_status(status, fields)
         summary = status.with_name("summary")
         if not summary.exists():
@@ -229,7 +260,8 @@ def main(argv: list[str]) -> int:
     with open(log, "wb") as out:
         try:
             child = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=out,
-                                     stderr=subprocess.STDOUT, preexec_fn=preexec)
+                                     stderr=subprocess.STDOUT, preexec_fn=preexec,
+                                     env={**os.environ, "LONG_RUN": str(run)})
         except OSError as e:
             out.write(f"long-run: cannot start {cmd[0]}: {e}\n".encode())
             child = None
@@ -252,6 +284,8 @@ def main(argv: list[str]) -> int:
 
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    if caught or code < 0:
+        reap(run)
     exit_code = 128 - code if code < 0 else code
     if caught or code < 0:
         sig = signal.Signals(caught[0] if caught else -code).name
