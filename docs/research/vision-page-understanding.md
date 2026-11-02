@@ -244,7 +244,7 @@ disputes and leaves out debatable cases. Merged, by kind:
 | Data columns as row headers | Sunday columns on all 12 calendar months; audit p62 numeric columns; ledger columns (permit pp2, 6, hybrid) | Sol |
 | Header rows wrong | appeal p1 authorisation prose as a header row; audit p91 header counted as 0; calendar header rows empty (rejected) | both |
 | Missed table | `missing_table=false` beside a visible handwritten ledger (permit pp1, 8) | Sol (Fable's model called the same crops tables) |
-| Calculated values as labels | 10 chem-math answers such as `82.034 g` and `Th = -1.39°C` | Sol (a vocabulary gap, as above) |
+| Calculated values as labels | 10 chem-math answers such as `82.034 g` and `Th = -1.39°C` | Sol (a wrong role choice: `value` was available, as above) |
 | Signatures half wrong | legislation p1: 2 of 4 signature figures called noise | Fable |
 | Poor scan missed | scan-census-1960 p2 | Fable |
 
@@ -273,11 +273,11 @@ cheaper choice, but it loses findings. Comparing Fable's `vision` and `vision-ha
 
 - **Kept:** every handwriting flag on scanned or mixed pages (chem-math, the ledger, the
   budget), the junk-text findings on chem-math, the permit, the legislation and the brochure,
-  and 7 of the 8 order disputes.
+  and all 8 order disputes.
 - **Lost:** the audit's 234 table-row disputes and 42 dense-table pages, the calendar's
   dense-table flag, RFP p2's diagram flag, 15 junk-role disputes (13 on the audit, including
   chart axis labels, and 2 on the appeal form), the three audit handwriting flags (which were
-  false), and Carmel's order dispute.
+  false).
 
 So the hard set keeps the scan and handwriting findings and drops the born-digital table and
 diagram findings. Those need a trigger that runs without the model (issue 7). Never in the
