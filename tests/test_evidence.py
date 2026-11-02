@@ -7,11 +7,11 @@ from conftest import make_pdf, make_tagged_pdf
 
 from reflow.analyze import evidence
 from reflow.analyze.engine import Backbone
-from reflow.analyze.enrich import Described
 from reflow.convert import Summary
 from reflow.ingest.ocr import OcrResult
 from reflow.model import Document, Node, Role
 from reflow.output import SiteStats
+from reflow.pipeline import Model, ModelFacts
 from reflow.run import Options, Run, Workers
 
 SAMPLES = Path(__file__).resolve().parent.parent / "samples"
@@ -95,8 +95,9 @@ def test_promote_title_without_a_matching_heading_changes_nothing():
 
 
 def summary_of(run: Run) -> Summary:
-    return Summary.of(run, BACKBONE, Described({}, "none"), [],
-                      SiteStats(1, 0, 0, 0))
+    model = Model(run.doc, run.doc.to_json(indent=None), [], {},
+                  ModelFacts(ocr=run.ocr, alt_text={"provider": "none"}))
+    return Summary.of(run, model, SiteStats(1, 0, 0, 0))
 
 
 def test_summary_title_origin_comes_from_the_title_fact(plain):

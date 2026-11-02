@@ -93,11 +93,11 @@ const data = resolve(dataRoot ?? (customOut ? join(dirname(outRoot), ".reflow") 
 const roots: Roots = { data, site: outRoot, pdfs: pdfsDir };
 const options = buildOptions();
 
-// One list of public names, owned by reflow.output.
+// One list of public names, owned by reflow.names.
 async function publicNames(): Promise<string[]> {
-  const proc = await worker([...pythonCmd, "-c", "from reflow.output import PUBLIC_NAMES; print(*sorted(PUBLIC_NAMES))"], [...records.keys()]);
+  const proc = await worker([...pythonCmd, "-c", "from reflow.names import PUBLIC_NAMES; print(*sorted(PUBLIC_NAMES))"], [...records.keys()]);
   const text = await new Response(proc.stdout).text();
-  if ((await proc.exited) !== 0) throw new Error("could not read PUBLIC_NAMES from reflow.output");
+  if ((await proc.exited) !== 0) throw new Error("could not read PUBLIC_NAMES from reflow.names");
   return text.trim().split(/\s+/).filter(Boolean);
 }
 

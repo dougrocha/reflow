@@ -382,6 +382,7 @@ def test_an_ocr_run_again_is_never_read_through_an_old_extraction(tmp_path, monk
     convert(pdf, tmp_path / "one", page_images=False, stage_cache=root)
     assert "first reading" in _published(tmp_path / "one")[0]
     shutil.rmtree(root / "ocr")
+    shutil.rmtree(root / "model")   # else the model it built is rendered again (reflow.saved)
     runner.text = "second reading"
     convert(pdf, tmp_path / "two", page_images=False, stage_cache=root)
     text, _ = _published(tmp_path / "two")

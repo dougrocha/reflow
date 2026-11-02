@@ -50,7 +50,7 @@ def prepare(pdf: Path, stage: Path, options: Options, workers: Workers, *,
          with workers.pdfium: re-read page_info for result.done, so kind/char_count describe
                  the copy the engine reads (the ocr-page fact keeps the history)    (#41)
     Invariant: after prepare returns, nothing writes `working` again."""
-    from reflow.output import ORIGINAL_PDF, WORKING_PDF
+    from reflow.names import ORIGINAL_PDF, WORKING_PDF
     from reflow.run import Run
 
     report: Progress = progress or (lambda *_: None)

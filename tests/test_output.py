@@ -1,9 +1,8 @@
 import pytest
 
-from reflow import output
-from reflow.output import (
-    INTERNAL_NAMES, OUTPUT_NAMES, PUBLIC_NAMES, check_replaceable, is_public,
-)
+from reflow import names as output
+from reflow.names import INTERNAL_NAMES, OUTPUT_NAMES, PUBLIC_NAMES, is_public
+from reflow.output import check_replaceable
 
 
 def test_public_and_internal_sets_are_disjoint():

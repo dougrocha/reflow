@@ -260,7 +260,7 @@ def run_pass(run: Run, pages: list[PageContent], provider: la.LabelProvider | No
     """The engine's pass over the extracted pages (analyze.engine._extract). `provider` None
     replays the cache only. Mutates `page.widgets` and `page.lines` of the eligible pages, the
     page facts and `run.doc.meta["scan_fields"]`."""
-    from reflow.output import ASSIST_CACHE
+    from reflow.names import ASSIST_CACHE
 
     opts = run.options
     asking = opts.assist_scan_fields

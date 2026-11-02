@@ -35,7 +35,7 @@ from typing import Any
 from reflow.analyze import confidence
 from reflow.analyze.confidence import CODES, score
 from reflow.model import Document, Fact, Node, Role
-from reflow.render.language import resolve_language
+from reflow.analyze.language import resolve_language
 
 ReviewItem = dict[str, Any]
 ReviewTarget = dict[str, Any]   # {"code": str, "box": [x0, top, x1, bottom]}, page points
