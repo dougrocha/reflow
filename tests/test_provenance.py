@@ -11,7 +11,7 @@ import pytest
 
 from reflow import output, provenance
 from reflow.provenance import Published, check, environment, inputs, make_record, record_path
-from reflow.render.pages import LARGE_WIDTH_MAX_PAGES
+from reflow.run import LARGE_WIDTH_MAX_PAGES
 from reflow.run import Options
 
 VERSION = "0123456789ab"

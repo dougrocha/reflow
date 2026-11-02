@@ -263,7 +263,7 @@ def _insert_after(root: Node, node_id: str, new: Node) -> bool:
 
 
 def transcribe(run: Run, provider: Transcriber) -> None:
-    from reflow.output import ASSIST_CACHE
+    from reflow.names import ASSIST_CACHE
 
     with run.step("assist"):
         with run.workers.pdfium:

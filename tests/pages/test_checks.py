@@ -404,7 +404,7 @@ def test_prepare_does_not_cache_a_conversion_with_failed_ocr(tmp_path, monkeypat
         results = []
         for _, out_dir in docs:
             _entry(out_dir, "converted")
-            summary = SimpleNamespace(ocr=ocr, seconds={}, pages=1)
+            summary = SimpleNamespace(ocr=ocr, seconds={}, pages=1, model="")
             results.append(SimpleNamespace(ok=True, error=None, summary=summary))
         return results
 
@@ -960,7 +960,7 @@ def test_two_runs_preparing_one_document_at_once_convert_it_once(tmp_path, monke
         for _, out_dir in docs:
             _entry(out_dir, "converted")
             summary = SimpleNamespace(ocr=SimpleNamespace(runner="none", failed={}),
-                                      seconds={}, pages=1)
+                                      seconds={}, pages=1, model="")
             results.append(SimpleNamespace(ok=True, error=None, summary=summary))
         return results
 
@@ -994,7 +994,7 @@ def test_prune_never_removes_what_a_run_is_reading(tmp_path, monkeypatch):
 
     def fake_convert_many(docs, **kwargs):
         summary = SimpleNamespace(ocr=SimpleNamespace(runner="none", failed={}), seconds={},
-                                  pages=1)
+                                  pages=1, model="")
         return [(_entry(out, "converted"), SimpleNamespace(ok=True, error=None,
                                                            summary=summary))[1]
                 for _, out in docs]

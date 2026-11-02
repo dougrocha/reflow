@@ -251,7 +251,7 @@ def test_convert_off_by_default_then_ocr_before_assist_and_cache_survives_stagin
         names.append(name)
         return model if name == "local" else enrich.NoneProvider()
 
-    monkeypatch.setattr("reflow.convert.make_provider", factory)
+    monkeypatch.setattr("reflow.pipeline.make_provider", factory)
     runner = FakeRunner("1234 #%&")
     monkeypatch.setattr("reflow.ingest.prepare.make_runner", lambda _: runner)
     transcribe = model.transcribe
@@ -288,7 +288,7 @@ def test_invalid_assist_rejected_before_output(tmp_path):
 @pytest.mark.parametrize("command", ["convert", "convert-many"])
 def test_cli_assist_uses_fake_model_and_reports_drafts(tmp_path, monkeypatch, command):
     model = FakeModel()
-    monkeypatch.setattr("reflow.convert.make_provider", lambda name, **kw: model)
+    monkeypatch.setattr("reflow.pipeline.make_provider", lambda name, **kw: model)
     monkeypatch.setattr("reflow.ingest.prepare.make_runner", lambda _: FakeRunner("1234 #%&"))
     pdf = make_pdf(tmp_path / "scan.pdf", ["scan"])
     out = tmp_path / "out"
@@ -351,7 +351,7 @@ def test_local_alt_text_and_assist_run_end_to_end_without_cuda(tmp_path, monkeyp
                 ' "alt": "A tree.", "long_description": ""}', False)
         return provider
 
-    monkeypatch.setattr("reflow.convert.make_provider", make)
+    monkeypatch.setattr("reflow.pipeline.make_provider", make)
     monkeypatch.setattr("reflow.ingest.prepare.make_runner", lambda _: FakeRunner("1234 #%&"))
     pdf = make_pdf(tmp_path / "scan.pdf", ["scan"])
     summary = convert(pdf, tmp_path / "out", assist="local", page_images=False)
@@ -393,7 +393,7 @@ def test_cpu_out_of_memory_leaves_the_figure_for_review_and_other_errors_propaga
             p.generate = boom
         return p
 
-    monkeypatch.setattr("reflow.convert.make_provider", make)
+    monkeypatch.setattr("reflow.pipeline.make_provider", make)
     monkeypatch.setattr("reflow.ingest.prepare.make_runner", lambda _: FakeRunner("1234 #%&"))
     pdf = make_pdf(tmp_path / "scan.pdf", ["scan"])
     summary = convert(pdf, tmp_path / "out", assist="local", page_images=False)

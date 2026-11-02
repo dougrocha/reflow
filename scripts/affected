@@ -193,7 +193,7 @@ FEATURES = [
              "no_control_names", "field_rows", "no_empty_field_cells"), seconds=6.4),
     Feature("ruled boxes", ("src/reflow/analyze/boxes.py",), ("ruled_box", "box_on_page"), seconds=3.4),
     Feature("bold and italic", ("src/reflow/analyze/marks.py",), ("emphasis",), ("test_mark_layer",), seconds=13.4),
-    Feature("language", ("src/reflow/render/language.py",), ("doc_lang", "block_lang"), seconds=10.4),
+    Feature("language", ("src/reflow/analyze/language.py",), ("doc_lang", "block_lang"), seconds=10.4),
     Feature("alt text", ("src/reflow/render/alt.py", "src/reflow/analyze/enrich.py"),
             ("alt_has", "alt_not"), seconds=13.9),
     Feature("figures", ("src/reflow/analyze/figures.py",),

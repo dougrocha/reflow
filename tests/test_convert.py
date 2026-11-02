@@ -95,7 +95,7 @@ def test_convert_returns_a_summary_derived_from_the_document(tmp_path):
     # every pass is timed, so the timing file adds up to the run (#183)
     assert list(summary.seconds) == [
         "ingest", "ocr", "extract", "layout", "ocr_marks", "prefetch", "evidence", "order",
-        "structure", "scan_noisy", "figures", "alt_text", "empty_pages", "review", "publish"]
+        "structure", "scan_noisy", "figures", "alt_text", "empty_pages", "review", "model", "publish"]
     untitled = convert(make_pdf(tmp_path / "plain.pdf", ["text"]), tmp_path / "out2",
                        page_images=False, ocr="none")
     assert (untitled.title, untitled.title_origin) == ("plain", "filename")

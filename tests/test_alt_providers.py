@@ -9,6 +9,7 @@ from pikepdf import Dictionary, Name
 from typer.testing import CliRunner
 
 from reflow import convert as convert_module
+from reflow import pipeline
 from reflow.analyze import enrich
 from reflow.analyze.enrich import ModelProvider
 from reflow.analyze.vision import AnthropicVision, OllamaVision
@@ -58,10 +59,10 @@ def test_the_alt_text_and_transcription_providers_are_built_independently(monkey
         return Transcriber() if name == "local" else enrich.make_provider(name, **kw)
 
     real_describe = enrich.describe
-    monkeypatch.setattr(convert_module, "make_provider", make)
-    monkeypatch.setattr(convert_module.assist, "transcribe",
+    monkeypatch.setattr(pipeline, "make_provider", make)
+    monkeypatch.setattr(pipeline.assist, "transcribe",
                         lambda run, p: used.setdefault("transcribe", p))
-    monkeypatch.setattr(convert_module.enrich, "describe",
+    monkeypatch.setattr(pipeline.enrich, "describe",
                         lambda run, p: (used.setdefault("describe", p), real_describe(run, p))[1])
     monkeypatch.setattr("urllib.request.urlopen", FakeHttp({"message": {"content": json.dumps(ANSWER)}}))
     monkeypatch.setattr(Options, "uses_model", property(lambda self: False))   # no torch here

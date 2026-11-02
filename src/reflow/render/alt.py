@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from reflow.model import FIGURE_ROLES, Document, FigureRole, Node, Role
+from reflow.model import Document, FigureRole, Node, Role, figure_role
 
 type AltSource = Literal["reviewer", "reflow", "ai-draft", "decorative", "caption-kind", "author",
                          "fallback"]
@@ -30,22 +30,6 @@ class Alt:
 def same_words(a: str, b: str) -> bool:
     """Whether two texts are the same words, whatever their spacing and case."""
     return " ".join(a.split()).casefold() == " ".join(b.split()).casefold()
-
-
-def figure_role(node: Node) -> FigureRole:
-    """What the figure is for: the role the figure pass stored, else what its alt says (a
-    decorative figure is decorative, a figure whose kind is logo is a logo). An unread crop
-    (#84) is content: it stands for words a reader needs."""
-    stored = node.attrs.get("figure_role")
-    if stored in FIGURE_ROLES:
-        return stored
-    if node.attrs.get("unread"):
-        return "content"
-    if node.attrs.get("decorative"):
-        return "decorative"
-    if node.attrs.get("kind") == "logo":
-        return "logo"
-    return "content"
 
 
 def figure_alt(node: Node, page_label: str, heading: str | None = None) -> Alt:

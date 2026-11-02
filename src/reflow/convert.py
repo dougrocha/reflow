@@ -15,23 +15,8 @@ from concurrent.futures.process import BrokenProcessPool, ProcessPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from reflow import budget, output
-from reflow.analyze import (
-    assist,
-    engine,
-    enrich,
-    evidence,
-    label_assist,
-    order_evidence,
-    page_integrity,
-    page_vision,
-    prefetch,
-    review,
-    structure,
-    structure_assist,
-    text_evidence,
-)
-from reflow.analyze.enrich import Described, make_provider
+from reflow import budget, output, pipeline, saved
+from reflow.analyze import label_assist, page_vision, prefetch, review
 from reflow.extract.parallel import make_pool
 from reflow.ingest.ocr import OcrResult
 from reflow.ingest.prepare import prepare
@@ -57,83 +42,36 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
     tables, page images) in that many worker processes, with the same output as jobs=1; with
     `executor` (a process pool, see convert_many) that pool is used and `jobs` is its size.
     The output is built beside `out_dir` and replaces it only once the conversion succeeds
-    (reflow.output.staged). Raises ValueError (bad option, foreign files in out_dir),
-    ProviderUnavailable, pikepdf.PasswordError / PdfError. Nothing is written before the checks.
+    (reflow.output.staged). With the stage cache on, a saved model whose identity is proved
+    (reflow.saved: the previous output, or the stage root) is rendered instead of built again.
+    Raises ValueError (bad option, foreign files in out_dir), ProviderUnavailable,
+    pikepdf.PasswordError / PdfError. Nothing is written before the checks.
     `label_provider` replaces the provider (`assist_provider`) of `assist_labels`, `assist_structure` and `assist_scan_fields` (tests).
     `page_vision_provider` replaces the local Ollama model of `assist_page_vision` (tests)."""
     opts = Options(**options)                       # ValueError before any work
-    # Two jobs, two providers: transcription (assist, local only) and figure description
-    # (alt_text). When both are local they are one LocalProvider, one copy of the model.
-    transcriber = make_provider("local", device=opts.device) if opts.assist == "local" else None
-    model = {"model": opts.alt_text_model} if opts.alt_text_model else {}
-    if opts.alt_text == "local" and transcriber is not None and not model:
-        alt_provider = transcriber
-    elif opts.alt_text == "local":
-        alt_provider = make_provider("local", device=opts.device, **model)
-    else:
-        alt_provider = make_provider(opts.alt_text, **model)
+    providers = pipeline.Providers.make(opts, label_provider, page_vision_provider)
     output.check_replaceable(out_dir)
-
-    def ask_provider():
-        return label_provider or label_assist.make_provider(opts.assist_provider,
-                                                            opts.assist_model_id)
+    reuse = saved.Reuse.open(pdf, out_dir, opts)     # reads only; inert without the stage cache
 
     with output.staged(out_dir) as stage, workers_for(executor, jobs) as workers:
-        run = prepare(pdf, stage, opts, workers, progress=on_progress)
+        restored = reuse.restore(stage, workers, on_progress)   # the saved model, proved, or None
+        run = restored[0] if restored else prepare(pdf, stage, opts, workers, progress=on_progress)
         try:
-            # root.children; lines, tables, trace, routing. The scan-field pass asks the model.
-            backbone = engine.build(run, ask_provider() if opts.assist_scan_fields else None)
-            # Every pass below runs in a timed step, so the stage seconds add up to the run (#183).
-            with run.step("ocr_marks"):     # OCR word grades onto the tree, before the title (#83)
-                text_evidence.flag_ocr_marks(
-                    run.doc, text_evidence.ocr_evidence(run, backbone.pages))
-            with run.step("prefetch"):
+            if restored:
+                model = restored[1]
+                output.start_page_images(run)       # on the pool; nothing else is running
+            else:
+                backbone = pipeline.read_pages(run, providers)
                 output.start_page_images(run)       # on the pool, while the serial passes run
-                prefetch.finish(run)                # the pages the evidence reads, parsed on the pool
-            with run.step("evidence"):
-                evidence.witness(run, backbone)     # the title (U20: witnesses → facts and fills)
-            with run.step("order"):                 # tag-tree or Docling order disagrees (#58)
-                order_evidence.apply(
-                    run, docling=backbone.routing.docling if backbone.routing else ())
-            with run.step("structure"):
-                structure.finish(run, backbone)     # structure facts, row headers, labels, ids
-            if opts.assist_structure:                   # opt-in, remote: heading, label or value
-                structure_assist.run_pass(run, ask_provider())
-            detected = bool(run.doc.meta.get("scan_fields", {}).get("injected"))
-            if opts.assist_labels or (opts.assist_scan_fields and detected):
-                # opt-in, remote: which caption labels a field; for --assist-scan-fields alone,
-                # only the fields it found on scanned pages
-                label_assist.run_pass(run, ask_provider(), only_detected=not opts.assist_labels)
-            if opts.assist_page_vision:                 # opt-in, local: proposals; applies only the accepted
-                run.cache["page_vision"] = page_vision.run_pass(
-                    run, page_vision_provider or page_vision.make_provider(
-                        opts.assist_page_vision_model))
-            with run.step("scan_noisy"):
-                page_integrity.flag_scan_noisy(run.doc, backbone.pages)   # assist sends these whole
-            if transcriber is not None:
-                assist.transcribe(run, transcriber)
-                if transcriber is not alt_provider:   # its model and GPU lease go before alt text
-                    _close(transcriber)
-            figures = enrich.describe(run, alt_provider)   # figure crops + alt text
-            _close(alt_provider)
-            with run.step("empty_pages"), run.workers.pdfium:
-                page_integrity.flag_empty(run.doc, run.working)
-            with run.step("review"):
-                items = review.queue(run.doc)       # confidence.apply, then the review items
-            site = output.publish(run, backbone, figures.files, items)   # every derived file
+                model = pipeline.finish(run, backbone, providers)
+            site = output.publish(run, model)       # every file the renderer derives
+            reuse.close(run, model)                 # build.json; the model into the stage root
         finally:                                        # a failed run leaves nothing writing into the stage
-            _close(transcriber)
-            _close(alt_provider)
+            providers.close()                           # local models and their GPU lease
             if (images := run.cache.pop("page_images", None)) is not None:
                 images.cancel()
             prefetch.abandon(run)
-    return Summary.of(run, backbone, figures, items, site)
-
-
-def _close(provider) -> None:
-    """Unload a local model and give back its GPU lease (enrich.LocalProvider.close); idempotent."""
-    if (close := getattr(provider, "close", None)) is not None:
-        close()
+    return Summary.of(run, model, site, reuse.note)
 
 
 def device_report(opts: Options) -> dict:
@@ -174,12 +112,13 @@ class Summary:
     device_notes: list[str] = field(default_factory=list)   # fallbacks and slow-on-CPU warnings
     srcset_cutoff: int | None = None   # the page limit that dropped the large page image width, if it did
     base_width: int = 800              # the page image width written when the large one is dropped
+    model: str = ""   # with the stage cache: "built, kept", "previous output", "stage cache", or why not kept
 
     @classmethod
-    def of(cls, run: Run, backbone: engine.Backbone, figures: Described,
-           items: list[review.ReviewItem], site: output.SiteStats) -> Summary:
+    def of(cls, run: Run, model: pipeline.Model, site: output.SiteStats, reused: str = ""
+           ) -> Summary:
         """The one place that knows each field's origin."""
-        doc = run.doc
+        doc, known, items = model.doc, model.facts, model.items
         facts = Counter(f.code for f in doc.root.facts)
         facts.update(f.code for p in doc.pages for f in p.facts)
         facts.update(f.code for n in doc.root.walk() if n is not doc.root for f in n.facts)
@@ -199,20 +138,19 @@ class Summary:
             chunks=site.chunks, headings=site.headings, index_bytes=site.index_bytes,
             largest_chunk_bytes=site.largest_chunk_bytes,
             review=review.summary(items), facts=dict(facts), ocr=run.ocr,
-            ocr_missing=facts["ocr-missing"],
-            docling_pages=dict(backbone.routing.hard) if backbone.routing else {},
-            alt_text={"provider": figures.provider, **figures.stats},
-            alt_text_errors=list(figures.errors), assist=dict(doc.meta.get("ai_assist", {})),
+            ocr_missing=facts["ocr-missing"], docling_pages=dict(known.docling_pages),
+            alt_text=dict(known.alt_text), alt_text_errors=list(known.alt_text_errors),
+            assist=dict(doc.meta.get("ai_assist", {})),
             label_assist=dict(doc.meta.get("label_assist", {})),
             structure_assist=dict(doc.meta.get("structure_assist", {})),
             scan_fields=dict(doc.meta.get("scan_fields", {})),
-            page_vision=dict(run.cache.get("page_vision", {})),
+            page_vision=dict(known.page_vision),
             seconds=dict(run.seconds), gpu_wait=dict(run.gpu_wait),
             srcset_cutoff=(run.options.srcset_max_pages
                            if run.options.page_images
                            and len(output.page_widths(run, len(doc.pages))) < len(run.options.page_widths)
                            else None),
-            base_width=run.options.page_widths[0], **device_report(run.options))
+            base_width=run.options.page_widths[0], model=reused, **device_report(run.options))
 
 
 class _PoolHolder:

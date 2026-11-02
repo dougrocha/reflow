@@ -515,7 +515,7 @@ def run_pass(run: Run, provider: PageProvider | None) -> dict[str, int]:
     """The pipeline pass (after structure.finish and the other assists, before review): propose,
     apply what a reviewer accepted, flag complex pages for review, and write PROPOSALS_JSON.
     Returns the counts."""
-    from reflow.output import ASSIST_CACHE
+    from reflow.names import ASSIST_CACHE
 
     opts = run.options
     model = opts.assist_page_vision_model

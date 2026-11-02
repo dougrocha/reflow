@@ -314,7 +314,7 @@ def test_each_stage_s_closure_is_its_allow_list():
     assert stagecache.STAGES["pages"] == CACHE_ENTRIES
     closures = {kind: {p.relative_to(stagecache.PACKAGE_ROOT).as_posix()
                        for p in stagecache.closure(entries)}
-                for kind, entries in stagecache.STAGES.items()}
+                for kind, entries in stagecache.STAGES.items() if kind != "model"}
     assert closures == ALLOWED
     assert all(not stagecache.resources(stagecache.closure(entries))
                for entries in stagecache.STAGES.values())
@@ -329,18 +329,84 @@ def test_every_reflow_module_s_imports_resolve():
     assert len(stagecache.closure(modules)) == len(modules)
 
 
+READING = ("ingest", "ocr", "extract", "pages")   # the stages that read the PDF
+
+
 def test_an_analysis_or_rendering_edit_keeps_every_stage_s_key(tmp_path):
     copy = tmp_path / "src"
     shutil.copytree(stagecache.PACKAGE_ROOT / "reflow", copy / "reflow",
                     ignore=shutil.ignore_patterns("__pycache__"))
-    before = {k: code_hash(e, copy) for k, e in stagecache.STAGES.items()}
+    before = {k: code_hash(stagecache.STAGES[k], copy) for k in READING}
     for name in ("reflow/analyze/headings.py", "reflow/render/html.py", "reflow/convert.py",
                  "reflow/analyze/engine.py", "reflow/render/templates/index.html"):
         with (copy / name).open("a") as f:
             f.write("\n# edited\n")
-    assert {k: code_hash(e, copy) for k, e in stagecache.STAGES.items()} == before
+    assert {k: code_hash(stagecache.STAGES[k], copy) for k in READING} == before
     with (copy / "reflow/extract/__init__.py").open("a") as f:
         f.write("\n# edited\n")
-    after = {k: code_hash(e, copy) for k, e in stagecache.STAGES.items()}
+    after = {k: code_hash(stagecache.STAGES[k], copy) for k in READING}
     assert after["ingest"] == before["ingest"] and after["ocr"] == before["ocr"]
     assert after["extract"] != before["extract"] and after["pages"] != before["pages"]
+
+
+# The model stage (#184): the model's key holds every pass and none of the renderer.
+
+RENDERER = ("reflow/output.py", "reflow/convert.py", "reflow/saved.py", "reflow/cli.py")
+
+
+def test_the_model_s_closure_holds_no_renderer_and_no_resources():
+    files = [p.relative_to(stagecache.PACKAGE_ROOT).as_posix()
+             for p in stagecache.closure(stagecache.STAGES["model"])]
+    assert not [f for f in files if f.startswith(("reflow/render/", "reflow/viewer/"))
+                or f in RENDERER]
+    assert {"reflow/pipeline.py", "reflow/ingest/prepare.py", "reflow/analyze/enrich.py",
+            "reflow/extract/crops.py", "reflow/analyze/language.py"} <= set(files)
+    assert stagecache.resources(stagecache.closure(stagecache.STAGES["model"])) == []
+
+
+def _copy(tmp_path: Path) -> Path:
+    copy = tmp_path / "src"
+    shutil.copytree(stagecache.PACKAGE_ROOT / "reflow", copy / "reflow",
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    return copy
+
+
+@pytest.mark.parametrize("name", ["reflow/viewer/viewer.css", "reflow/viewer/transcript.css",
+                                  "reflow/viewer/viewer.js", "reflow/render/templates/chunk.html",
+                                  "reflow/render/html.py", "reflow/output.py", "reflow/convert.py",
+                                  "reflow/render/pages.py"])
+def test_a_render_edit_keeps_the_model_key_and_changes_the_render_key(tmp_path, name):
+    from reflow.saved import RENDER_ENTRIES
+    copy = _copy(tmp_path)
+    model, render = code_hash(stagecache.STAGES["model"], copy), code_hash(RENDER_ENTRIES, copy)
+    with (copy / name).open("a") as f:
+        f.write("\n# edited\n" if name.endswith(".py") else "\n/* edited */\n")
+    assert code_hash(stagecache.STAGES["model"], copy) == model
+    assert code_hash(RENDER_ENTRIES, copy) != render
+
+
+@pytest.mark.parametrize("name", ["reflow/pipeline.py", "reflow/ingest/prepare.py",
+                                  "reflow/analyze/headings.py", "reflow/analyze/language.py",
+                                  "reflow/extract/crops.py", "reflow/model.py", "reflow/run.py"])
+def test_a_model_edit_changes_both_keys(tmp_path, name):
+    from reflow.saved import RENDER_ENTRIES
+    copy = _copy(tmp_path)
+    model, render = code_hash(stagecache.STAGES["model"], copy), code_hash(RENDER_ENTRIES, copy)
+    with (copy / name).open("a") as f:
+        f.write("\n# edited\n")
+    assert code_hash(stagecache.STAGES["model"], copy) != model
+    assert code_hash(RENDER_ENTRIES, copy) != render
+
+
+def test_a_resource_read_is_followed_and_a_computed_one_fails_closed(tmp_path):
+    root = _tree(tmp_path, {
+        "reflow/a.py": "from importlib import resources\nresources.files('reflow.assets')\n",
+        "reflow/assets/__init__.py": "", "reflow/assets/style.css": "a {}",
+        "reflow/b.py": "import importlib.resources\nimportlib.resources.files('reflow.assets')\n",
+        "reflow/c.py": "from importlib.resources import files as f\nf('reflow.assets')\n",
+        "reflow/d.py": "from importlib import resources\nname = 'reflow.assets'\nresources.files(name)\n",
+    })
+    for module in ("reflow.a", "reflow.b", "reflow.c"):
+        assert _changes(root, (module,), "reflow/assets/style.css", f"/* {module} */")
+    with pytest.raises(ClosureError):
+        stagecache.closure(("reflow.d",), root)
