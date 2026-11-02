@@ -2,6 +2,7 @@
 """Run a long job with its output in a file, and leave a short summary of its failures.
 
     scripts/long-run <name> -- <cmd> [args...]
+    scripts/long-run --into <dir> <name> -- <cmd> [args...]
     scripts/long-run status [<name>]
 
 A run writes .worktree/runs/<name>-<time>/ with
@@ -11,6 +12,8 @@ A run writes .worktree/runs/<name>-<time>/ with
            other command, the lines that match an error pattern and the last lines of the log
 .worktree/runs/<name>-latest points at the newest run of that name. stdout gets the run folder
 at the start and the summary at the end, and the exit code is the command's (128+N for signal N).
+With --into, the run goes to <dir> itself, which must not exist yet, and no -latest link is made
+(scripts/nightly keeps its reports this way).
 
 A SIGINT, SIGTERM or SIGHUP stops the command's process group and writes status `killed`. A run
 whose runner died without writing status (SIGKILL) is marked killed by the next long-run call.
@@ -197,18 +200,30 @@ def status_command(runs: Path, name: str | None) -> int:
 
 
 def main(argv: list[str]) -> int:
+    into = None
+    if argv[:1] == ["--into"] and len(argv) > 1:
+        into, argv = Path(argv[1]).absolute(), argv[2:]
     runs = top() / ".worktree" / "runs"
-    runs.mkdir(parents=True, exist_ok=True)
-    sweep(runs)
-    if argv[:1] == ["status"] and "--" not in argv:
+    if into is None:
+        runs.mkdir(parents=True, exist_ok=True)
+        sweep(runs)
+    if argv[:1] == ["status"] and "--" not in argv and into is None:
         return status_command(runs, argv[1] if len(argv) > 1 else None)
     if len(argv) < 3 or argv[1] != "--" or not re.fullmatch(r"[\w.-]+", argv[0]):
         print(__doc__.strip().split("\n\n")[1], file=sys.stderr)
         return 2
     name, cmd = argv[0], argv[2:]
 
+    if into is not None:
+        run = into
+        try:
+            run.parent.mkdir(parents=True, exist_ok=True)
+            run.mkdir()
+        except FileExistsError:
+            print(f"long-run: {run} exists already", file=sys.stderr)
+            return 2
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-    for n in range(1000):
+    for n in range(0 if into is not None else 1000):
         run = runs / (f"{name}-{stamp}" + (f"-{n}" if n else ""))
         try:
             run.mkdir()
@@ -222,11 +237,12 @@ def main(argv: list[str]) -> int:
         # xunit1 records each test's file, so a failure reads as its node id
         cmd = [*cmd, f"--junitxml={junit}", "-o", "junit_family=xunit1"]
 
-    latest = runs / f"{name}-latest"
-    tmp_link = runs / f".{name}-latest.{os.getpid()}"
-    tmp_link.unlink(missing_ok=True)
-    tmp_link.symlink_to(run.name)
-    tmp_link.replace(latest)
+    if into is None:
+        latest = runs / f"{name}-latest"
+        tmp_link = runs / f".{name}-latest.{os.getpid()}"
+        tmp_link.unlink(missing_ok=True)
+        tmp_link.symlink_to(run.name)
+        tmp_link.replace(latest)
 
     begin = time.monotonic()
     fields = {"state": "running", "exit": None, "wall": None, "commit": commit(),
