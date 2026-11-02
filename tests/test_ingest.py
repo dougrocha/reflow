@@ -3,7 +3,8 @@ import pikepdf
 import pytest
 
 from conftest import make_pdf
-from reflow.ingest import ingest, normalize
+from reflow.ingest.load import normalize
+from reflow.ingest.pages import ingest
 from reflow.ingest.load import (
     extraction_allowed,
     open_pdf,

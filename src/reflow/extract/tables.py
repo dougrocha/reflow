@@ -2,7 +2,7 @@
 
 Ruled tables: pdfplumber's "lines" strategy finds tables drawn with a full grid of rules. It is
 slow (~6x pypdfium2), so it only runs on candidate pages: pages with enough vector drawing
-operations to hold a ruled table. Run it on the normalized copy (see reflow.ingest.normalize).
+operations to hold a ruled table. Run it on the normalized copy (see reflow.ingest.load.normalize).
 
 Aligned tables: tables without a full grid (booktabs rules, short underlines, or whitespace
 alone). They are found from the text lines: consecutive rows whose cells line up in columns.

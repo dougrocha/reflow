@@ -15,7 +15,7 @@ from concurrent.futures.process import BrokenProcessPool, ProcessPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from reflow import budget, ingest, output
+from reflow import budget, output
 from reflow.analyze import (
     assist,
     engine,
@@ -34,6 +34,7 @@ from reflow.analyze import (
 from reflow.analyze.enrich import Described, make_provider
 from reflow.extract.parallel import make_pool
 from reflow.ingest.ocr import OcrResult
+from reflow.ingest.prepare import prepare
 from reflow.model import Role
 from reflow.run import DEVICES, ENGINES, PDFIUM_LOCK, Options, Progress, Run, workers_for
 
@@ -78,7 +79,7 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
                                                             opts.assist_model_id)
 
     with output.staged(out_dir) as stage, workers_for(executor, jobs) as workers:
-        run = ingest.prepare(pdf, stage, opts, workers, progress=on_progress)
+        run = prepare(pdf, stage, opts, workers, progress=on_progress)
         try:
             # root.children; lines, tables, trace, routing. The scan-field pass asks the model.
             backbone = engine.build(run, ask_provider() if opts.assist_scan_fields else None)

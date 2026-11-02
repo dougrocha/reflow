@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Literal
 
 import pypdfium2.raw as pdfium_c
 
-from reflow.extract.objects import to_top_left
+from reflow.pdfobjects import to_top_left
 from reflow.ingest.ocr_trust import Grade, PageGrade, SidecarRead
 from reflow.model import BBox
 

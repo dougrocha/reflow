@@ -27,7 +27,7 @@ import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
 from reflow.extract.grid import RuledFinder
-from reflow.extract.objects import iter_placed
+from reflow.pdfobjects import iter_placed
 
 SLACK = 0.01   # points: coordinates this close are equal (pdfium rounds to float32)
 

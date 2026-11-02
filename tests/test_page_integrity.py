@@ -3,7 +3,7 @@ import pikepdf
 from conftest import make_pdf, make_text_pdf
 from reflow.analyze.page_integrity import flag_empty
 from reflow.analyze.review import queue
-from reflow.ingest import ingest
+from reflow.ingest.pages import ingest
 from reflow.ingest.ocr import needs_ocr
 from reflow.model import Node, Role
 
