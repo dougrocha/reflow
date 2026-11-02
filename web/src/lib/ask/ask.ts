@@ -15,10 +15,13 @@ import { Gate } from "./gate";
 import { buildPrompt, PROMPT_VERSION } from "./prompt";
 import { createProvider, excerpt, ProviderFailure, ProviderUnavailable, type ModelProvider } from "./providers";
 import { ollamaSupervisorFor } from "./ollama-supervisor";
+import { readRetrieverConfig, retrieverFor, type Retriever } from "./retriever";
 import { validateReply } from "./validate";
 
 export type AskDeps = {
   corpus: (slug: string) => Promise<Corpus | null>;
+  /** How passages are ranked for a question; Corpus.retrieve (BM25) when absent. */
+  retrieve?: Retriever;
   provider: () => ModelProvider | { unavailable: UnavailableReason; operatorMessage: string };
   gate: Gate;
   /** LRU of 200; only answer and none results are stored. */
@@ -58,6 +61,7 @@ export function defaultDeps(): AskDeps {
   let provider: ReturnType<AskDeps["provider"]> | undefined;
   shared = {
     corpus: loadCorpus,
+    retrieve: retrieverFor(readRetrieverConfig(), { log }),
     provider: () => {
       if (!provider) {
         const config = readAskConfig();
@@ -106,7 +110,7 @@ function remember(cache: Map<string, AskResult>, key: string, result: AskResult)
  *     served without spending the budget
  *  4. charge the gate's per-minute budget (refused -> busy); an in-flight hit refunds it.
  *     corpus null -> unavailable/not-indexed; corpus.version !== request.version -> unavailable/stale
- *  5. corpus.retrieve; no hits -> none/no-match WITHOUT a model call
+ *  5. deps.retrieve (default corpus.retrieve, BM25); no hits -> none/no-match WITHOUT a model call
  *  6. provider unavailable -> unavailable; gate.run(buildPrompt -> provider.complete) -> busy if refused;
  *     ProviderFailure -> error/timeout or error/provider-failed
  *  7. validateReply: malformed -> error/unusable-reply; none -> none; answer -> corpus.evidence() per
@@ -206,7 +210,7 @@ async function answer(
       deps.gate.refund(charged);
       return gone();
     }
-    const hits = corpus.retrieve(question, RETRIEVE_K);
+    const hits = deps.retrieve ? await deps.retrieve(corpus, question, RETRIEVE_K) : corpus.retrieve(question, RETRIEVE_K);
     if (hits.length === 0) return { kind: "none", why: "no-match", model: null };
 
     if ("unavailable" in provider) {

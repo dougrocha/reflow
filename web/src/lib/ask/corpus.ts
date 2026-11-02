@@ -35,6 +35,11 @@ export type Corpus = {
   /** The conversion this corpus belongs to (header "v", the manifest's "v"). */
   readonly version: string;
   readonly passageCount: number;
+  /** Every passage in file order (index = `order`). */
+  readonly passages: readonly Passage[];
+  /** BM25 ranking of every passage that shares a token with the question, best first, cut to
+   *  `depth`, with no score floor. For fusion with another retriever (retriever.ts). */
+  rank(question: string, depth: number): Hit[];
   /** Top passages for the question by BM25 (design section 7): at most `k` (default 8), none below
    *  0.3 of the best score, at least 3 when available. Empty when no question token occurs in the
    *  corpus. Never throws on odd input. */
@@ -256,28 +261,40 @@ export function parseCorpus(slug: string, jsonl: string): Corpus {
   building.clear();
   const norm = Float64Array.from(lengths, (len) => BM25_K1 * (1 - BM25_B + (BM25_B * len) / avgLength));
 
+  function rankAll(question: string): Hit[] {
+    const scores = new Map<number, number>();
+    for (const term of new Set(tokenize(question))) {
+      const posting = index.get(term);
+      if (!posting) continue;
+      const df = posting.docs.length;
+      const idf = Math.log(1 + (n - df + 0.5) / (df + 0.5));
+      for (let j = 0; j < df; j++) {
+        const d = posting.docs[j];
+        const f = posting.tf[j];
+        scores.set(d, (scores.get(d) ?? 0) + (idf * f * (BM25_K1 + 1)) / (f + norm[d]));
+      }
+    }
+    const ranked: Hit[] = [];
+    for (const [d, score] of scores) ranked.push({ passage: passages[d], score });
+    ranked.sort((a, b) => b.score - a.score || a.passage.order - b.passage.order);
+    return ranked;
+  }
+
+  function rank(question: string, depth: number): Hit[] {
+    try {
+      return depth > 0 && n > 0 ? rankAll(question).slice(0, Math.floor(depth)) : [];
+    } catch {
+      return [];
+    }
+  }
+
   function retrieve(question: string, k: number = DEFAULT_K): Hit[] {
     try {
       const limit = Number.isFinite(k) ? Math.floor(k) : DEFAULT_K;
       if (limit <= 0 || n === 0) return [];
-      const scores = new Map<number, number>();
-      for (const term of new Set(tokenize(question))) {
-        const posting = index.get(term);
-        if (!posting) continue;
-        const df = posting.docs.length;
-        const idf = Math.log(1 + (n - df + 0.5) / (df + 0.5));
-        for (let j = 0; j < df; j++) {
-          const d = posting.docs[j];
-          const f = posting.tf[j];
-          scores.set(d, (scores.get(d) ?? 0) + (idf * f * (BM25_K1 + 1)) / (f + norm[d]));
-        }
-      }
-      if (scores.size === 0) return [];
-      let best = 0;
-      for (const s of scores.values()) if (s > best) best = s;
-      const ranked: Hit[] = [];
-      for (const [d, score] of scores) ranked.push({ passage: passages[d], score });
-      ranked.sort((a, b) => b.score - a.score || a.passage.order - b.passage.order);
+      const ranked = rankAll(question);
+      if (ranked.length === 0) return [];
+      const best = ranked[0].score;
       let keep = 0;
       while (keep < ranked.length && ranked[keep].score >= SCORE_FLOOR * best) keep++;
       return ranked.slice(0, Math.min(limit, Math.max(keep, MIN_HITS)));
@@ -303,7 +320,7 @@ export function parseCorpus(slug: string, jsonl: string): Corpus {
     };
   }
 
-  return { slug, version, passageCount: n, retrieve, evidence };
+  return { slug, version, passageCount: n, passages, rank, retrieve, evidence };
 }
 
 // ---------------------------------------------------------------------------------------------
