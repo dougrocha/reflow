@@ -1,34 +1,42 @@
 """An opt-in cache of the slowest early stages of a conversion (page checks, `--stage-cache`).
 
 Editing analysis or rendering code should not repeat the PDF reading. Four stages are cached on
-disk, each keyed by the file it reads and a hash of only the code it runs:
+disk (`STAGES`), each keyed by what it reads and a hash of only the code it runs:
 
-  * Ingest (`load_ingest` / `save_ingest`): the working copy qpdf writes and the Document of
-    facts and page info read from it. Keyed by the source PDF's bytes and name.
+  * Ingest (`cached_ingest`, build `reflow.ingest.pages.read_source`): the working copy qpdf
+    writes and the Document of facts and page info read from it. Keyed by the source PDF's bytes
+    and name.
   * OCR (`CachedRunner` wraps the OCR runner): the text-layered copy it wrote and its word grades.
-    Keyed by the source PDF's bytes and the plan; the working copy OCR reads is what ingest made
-    of that PDF, and ingest's code is in the OCR key.
-  * Extraction (`load_extract` / `save_extract`): every page's lines, drawings and ruled tables.
-  * Page reads for the tag tree and links (`load` / `save`, see reflow.extract.pagecontent).
+    Keyed by the bytes of the working copy it reads, the plan, the languages and the engine's
+    data (traineddata, configs, TESSDATA_PREFIX: `Runner.environment`).
+  * Extraction (`cached_extract`, build `extract_document`): every page's lines, drawings and
+    ruled tables. Keyed by the working copy once OCR is done and the word grades beside it.
+  * Page reads for the tag tree and links (`cached`, see reflow.extract.pagecontent). Keyed by
+    the working copy once OCR is done.
 
-Extraction and the page reads are keyed by the bytes of the working copy they parse, once OCR is
-done (`working_hash`), not by how it was made. A working copy restored from the ingest or OCR
-entry has the same bytes on every hit, so their entries stay warm. One made again is new bytes
-(qpdf writes a fresh /ID, OCR output differs run to run) and misses: an edit to the OCR rules or
-the qpdf repair, an OCR entry evicted on its own, or a plan that OCRs a page another way can never
-pair a reading with a working copy it was not made from.
+So each stage is keyed by the artifact the stage before it made, by its bytes. The working copy
+is the same bytes each time qpdf makes it (reflow.ingest.load.normalize), so a stage after ingest
+still hits when the ingest entry is made again. OCR output differs run to run, so a reading is
+never paired with a copy OCR'd by another run: an edit to the OCR rules, an OCR entry evicted on
+its own, or a plan that OCRs a page another way makes extraction and the page reads miss.
 
-The code hash is never a hand-kept list. `code_hash(entries)` walks the import graph from the
-stage's entry modules (static imports, including ones inside functions; `if TYPE_CHECKING`
-blocks are skipped) and hashes every reflow module it reaches, so an import added to extraction
-code puts the new module in the key. A parent package's `__init__` is hashed because importing
-a module runs it; its own imports are followed only when a module imports the package itself
-(`from reflow.extract import Line`). The installed packages and OCR tools the stages run are in
-the key too (`tool_versions`). Only `Options.stage_cache` turns this on: the page-check harness
-sets it, and the CLI's `--stage-cache` (`docs:build --stage-cache`). The tag tree and link reads
-are not cached whole (reflow.extract.tags imports the analysis evidence module, so its key would
-change with most analysis edits); what is cached is the pdfplumber parse of the pages, which
-lives in a module that imports no analysis code.
+The code hash is never a hand-kept list. `code_hash(entries)` hashes `closure(entries)`: every
+reflow module importing the entries runs, found by walking imports (static ones, ones inside
+functions, relative ones and literal import_module calls; not the body of an `if TYPE_CHECKING`)
+and every parent package, whose `__init__` runs first and whose imports are followed too. The
+package `__init__` files the stages reach import little for that reason (reflow.ingest's imports
+nothing). An import the walk can't resolve, or a computed one, raises ClosureError: a key that
+might miss code is never made. The non-Python files beside the closure are in the hash too
+(`resources`), and so are the installed packages and OCR tools (`tool_versions`). The build a
+stage is given must be code in its closure (`_check_build`): a lambda written at the call site
+would put code outside the key. tests/test_stagecache_keys.py pins each stage's closure to an
+allow-list.
+
+Only `Options.stage_cache` turns this on: the page-check harness sets it, and the CLI's
+`--stage-cache` (`docs:build --stage-cache`). The tag tree and link reads are not cached whole
+(reflow.extract.tags imports the analysis evidence module, so its key would change with most
+analysis edits); what is cached is the pdfplumber parse of the pages, which lives in a module that
+imports no analysis code.
 """
 
 from __future__ import annotations
@@ -39,20 +47,33 @@ import importlib.metadata
 import os
 import pickle
 import shutil
+import inspect
 import subprocess
 import sys
 from contextlib import nullcontext
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
 
 from reflow import cachedir
 
 PACKAGE_ROOT = Path(__file__).resolve().parent.parent   # the directory holding reflow/
-# The modules extraction runs. How the working copy was made is in its key as its bytes.
-EXTRACT_ENTRIES = ("reflow.extract.parallel",)
-# Ingest: the working copy qpdf writes and the document facts and page info read from it.
-INGEST_ENTRIES = ("reflow.ingest.pages", "reflow.ingest.load")
-OCR_ENTRIES = ("reflow.ingest.ocr", "reflow.ingest.load")
+# Each cached stage and the modules it runs. A stage's key holds the closure of its entries
+# (`closure`) and the artifacts it reads, never the code that calls it: the build a stage is
+# given must be code inside that closure (`_check_build`).
+STAGES: dict[str, tuple[str, ...]] = {
+    "ingest": ("reflow.ingest.pages",),        # read_source: the working copy and its Document
+    "ocr": ("reflow.ingest.ocr",),             # the runner; it reads the working copy
+    "extract": ("reflow.extract.parallel",),   # extract_document: every page's lines and tables
+    "pages": ("reflow.extract.pagecontent",),  # the pdfplumber parse (reflow.extract.pagecontent)
+}
+INGEST_ENTRIES, OCR_ENTRIES, EXTRACT_ENTRIES = STAGES["ingest"], STAGES["ocr"], STAGES["extract"]
+_DYNAMIC_IMPORTS = {"import_module", "__import__"}
+
+
+class ClosureError(Exception):
+    """A stage's code reaches an import the scanner cannot resolve to a file, or the stage was
+    given a build outside its code, so its key could miss code it runs. Never caught: an
+    unsound key would serve stale entries."""
 
 
 def _module_file(root: Path, module: str) -> Path | None:
@@ -63,51 +84,159 @@ def _module_file(root: Path, module: str) -> Path | None:
     return None
 
 
-def _imports(path: Path) -> set[str]:
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    skipped: set[int] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.If) and "TYPE_CHECKING" in ast.dump(node.test):
-            skipped.update(id(n) for n in ast.walk(node))
-    found: set[str] = set()
-    for node in ast.walk(tree):
-        if id(node) in skipped:
+def _type_checking(test: ast.expr) -> bool:
+    """`TYPE_CHECKING` or `typing.TYPE_CHECKING`, the guard whose body never runs."""
+    return (isinstance(test, ast.Name) and test.id == "TYPE_CHECKING") or \
+        (isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING")
+
+
+def _walk(node: ast.AST):
+    """Every node under `node`, without the body of an `if TYPE_CHECKING:` (its else runs)."""
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, ast.If) and _type_checking(child.test):
+            for branch in child.orelse:
+                yield branch
+                yield from _walk(branch)
             continue
+        yield child
+        yield from _walk(child)
+
+
+def _absolute(module: str, is_package: bool, level: int, name: str | None) -> str:
+    """The absolute name of `from <level dots><name> import ...` written in `module`."""
+    package = module.split(".") if is_package else module.split(".")[:-1]
+    if level > len(package):
+        raise ClosureError(f"{module}: a relative import climbs out of the package")
+    base = package[:len(package) - level + 1]
+    return ".".join(base + ([name] if name else []))
+
+
+@lru_cache(maxsize=4096)
+def _parsed_imports(source: bytes, module: str, is_package: bool
+                    ) -> tuple[frozenset[str], frozenset[str]]:
+    """(required, optional) reflow modules `module` imports. A required one must resolve; an
+    optional one (`from M import n`, where n may be a name in M or a submodule) is followed when
+    it does. An import name the scanner can't read (a computed import_module or __import__) or a
+    relative dynamic import raises ClosureError."""
+    tree = ast.parse(source)
+    required: set[str] = set()
+    optional: set[str] = set()
+    dynamic = _DYNAMIC_IMPORTS | {a.asname for node in _walk(tree)
+                                  if isinstance(node, ast.ImportFrom) and node.module == "importlib"
+                                  for a in node.names
+                                  if a.name in _DYNAMIC_IMPORTS and a.asname}
+    for node in _walk(tree):
         if isinstance(node, ast.Import):
-            found.update(a.name for a in node.names if a.name.split(".")[0] == "reflow")
-        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module \
-                and node.module.split(".")[0] == "reflow":
-            found.add(node.module)
-            found.update(f"{node.module}.{a.name}" for a in node.names)  # may be a submodule
-    return found
+            required.update(a.name for a in node.names if a.name.split(".")[0] == "reflow")
+        elif isinstance(node, ast.ImportFrom):
+            source = node.module or ""
+            if node.level:
+                source = _absolute(module, is_package, node.level, node.module)
+            if source.split(".")[0] != "reflow":
+                continue
+            required.add(source)
+            optional.update(f"{source}.{a.name}" for a in node.names if a.name != "*")
+        elif isinstance(node, ast.Call):
+            func = node.func
+            called = func.id if isinstance(func, ast.Name) else \
+                func.attr if isinstance(func, ast.Attribute) else None
+            if called not in dynamic:
+                continue
+            arg = node.args[0] if node.args else None
+            if not (isinstance(arg, ast.Constant) and isinstance(arg.value, str)) \
+                    or arg.value.startswith("."):
+                raise ClosureError(f"{module}:{node.lineno}: a dynamic import the scanner "
+                                   "cannot read; import the module by name")
+            if arg.value.split(".")[0] == "reflow":
+                required.add(arg.value)
+    return frozenset(required), frozenset(optional)
+
+
+def _imports(path: Path, module: str) -> tuple[frozenset[str], frozenset[str]]:
+    """`_parsed_imports` of the file's bytes, parsed once per content."""
+    return _parsed_imports(path.read_bytes(), module, path.name == "__init__.py")
 
 
 def closure(entries: tuple[str, ...], root: Path = PACKAGE_ROOT) -> list[Path]:
-    """The reflow files `entries` import, transitively, sorted."""
+    """The reflow files importing `entries` runs, sorted: their imports, transitively (static
+    ones, ones inside functions, relative ones and literal import_module calls; not the body of
+    an `if TYPE_CHECKING:`), and every parent package of each, whose own imports run first and
+    are followed the same way. A reflow module that resolves to no file raises ClosureError."""
     seen: dict[Path, None] = {}
-    followed: set[Path] = set()
-    todo = list(entries)
+    todo = [(module, True) for module in entries]
     while todo:
-        module = todo.pop()
+        module, required = todo.pop()
         path = _module_file(root, module)
-        if path is None or path in followed:
+        if path is None:
+            if required and not root.joinpath(*module.split(".")).is_dir():   # a namespace dir runs nothing
+                raise ClosureError(f"{module} is imported but is no module under {root}")
             continue
-        followed.add(path)
-        seen.setdefault(path)
+        if path in seen:
+            continue
+        seen[path] = None
         parts = module.split(".")
-        for i in range(1, len(parts)):   # parent packages run too, but are not followed
-            if parent := _module_file(root, ".".join(parts[:i])):
-                seen.setdefault(parent)
-        todo.extend(_imports(path))
+        todo.extend((".".join(parts[:i]), True) for i in range(1, len(parts)))
+        must, may = _imports(path, module)
+        todo.extend((m, True) for m in must)
+        todo.extend((m, False) for m in may)
     return sorted(seen)
 
 
+def resources(files: list[Path]) -> list[Path]:
+    """The non-Python files beside `files`, sorted: those in each file's directory and in its
+    subdirectories that are not packages (a package is reached by import, or not at all). Any of
+    them may be read by the code beside it, so all of them are in the key."""
+    found: set[Path] = set()
+    todo = sorted({path.parent for path in files})
+    while todo:
+        directory = todo.pop()
+        for item in directory.iterdir():
+            if item.is_dir():
+                if item.name != "__pycache__" and not (item / "__init__.py").exists():
+                    todo.append(item)
+            elif item.suffix != ".py":
+                found.add(item)
+    return sorted(found)
+
+
 def code_hash(entries: tuple[str, ...], root: Path = PACKAGE_ROOT) -> str:
+    """The sha256 of the stage's closure and the resources beside it, by name and bytes."""
     h = hashlib.sha256()
-    for path in closure(entries, root):
+    files = closure(entries, root)
+    for path in files + resources(files):
         h.update(str(path.relative_to(root)).encode())
         h.update(path.read_bytes())
     return h.hexdigest()
+
+
+def _code_file(build) -> Path | None:
+    """The file defining the function `build` runs, through partials, bound methods and
+    functools.wraps; None when it has no Python code."""
+    seen = 0
+    while seen < 32:
+        seen += 1
+        if isinstance(build, partial):
+            build = build.func
+        elif inspect.ismethod(build):
+            build = build.__func__
+        elif getattr(build, "__wrapped__", None) is not None:
+            build = build.__wrapped__
+        else:
+            break
+    code = getattr(build, "__code__", None)
+    return Path(code.co_filename).resolve() if code is not None else None
+
+
+def _check_build(entries: tuple[str, ...], build) -> None:
+    """Refuse a build whose code is in the reflow package but not in the stage's closure: an
+    edit to it would not change the key. A build from outside the package (a test's double) is
+    not reflow code and is allowed; one with no Python code is refused."""
+    path = _code_file(build)
+    if path is None:
+        raise ClosureError(f"{build!r} has no Python code to put in the key")
+    if path.is_relative_to(PACKAGE_ROOT / "reflow") and path not in closure(entries):
+        raise ClosureError(f"{path.relative_to(PACKAGE_ROOT)} builds a stage of {entries} "
+                           "but is not in its key; build with a function the stage's modules define")
 
 
 @lru_cache(maxsize=None)
@@ -274,15 +403,19 @@ def save_ingest(root: Path, pdf: Path, working: Path, value) -> None:
 
 def cached_ingest(root: Path, pdf: Path, working: Path, build):
     """(Document, hit): the saved one with its working copy written to `working`, or `build()`'s,
-    which writes `working` itself, saved for the next run."""
+    which writes `working` itself, saved for the next run. `build` is read_source with its
+    arguments bound."""
+    _check_build(INGEST_ENTRIES, build)
     return _cached(_ingest_entry(root, pdf), _read_ingest(working), build, _write_ingest(working))
 
 
 class CachedRunner:
-    """An OCR runner that reuses an earlier run's output for the same source PDF, plan (each
-    page's reason and mode), languages and OCR code/tool versions. An entry holds both things a
-    run leaves, the text-layered copy and the word evidence files (ingest.ocr_trust), and is a
-    miss unless it holds both: grades are never paired with another run's PDF."""
+    """An OCR runner that reuses an earlier run's output for the same copy read (the working
+    copy's bytes), plan (each page's reason and mode), languages, OCR code and tool versions, and
+    the engine's data (`inner.environment(langs)`: its models and configuration). A runner that
+    can't say what its data is runs uncached. An entry holds both things a run leaves, the
+    text-layered copy and the word evidence files (ingest.ocr_trust), and is a miss unless it
+    holds both: grades are never paired with another run's PDF."""
 
     def __init__(self, inner, root: Path, pdf: Path) -> None:
         self.inner, self.root, self.pdf = inner, root, pdf
@@ -290,7 +423,14 @@ class CachedRunner:
         self.grades = getattr(inner, "grades", False)
 
     def run(self, src: Path, dst: Path, plan, langs: tuple[str, ...], evidence: Path) -> None:
-        key = stage_key(OCR_ENTRIES, self.inner.name, plan.key(), tuple(langs))
+        environment = getattr(self.inner, "environment", None)
+        data = environment(tuple(langs)) if environment is not None else None
+        if data is None:
+            self.inner.run(src, dst, plan, langs, evidence)
+            return
+        _check_build(OCR_ENTRIES, self.inner.run)
+        key = stage_key(OCR_ENTRIES, self.inner.name, plan.key(), tuple(langs), data,
+                        source_hash(src))
 
         def read(entry: Path) -> None:
             if not (entry / "evidence").is_dir() or not _readable_pdf(entry / "working.pdf"):
@@ -327,8 +467,16 @@ def working_hash(working: Path) -> str:
     return source_hash(working)
 
 
+def _extract_parts(working: Path) -> tuple[str, str]:
+    """What extraction reads: the working copy, and the OCR word grades kept beside it
+    (extract_pages reads them through ingest.ocr_trust.read_sidecar)."""
+    from reflow.ingest.ocr_trust import sidecar_path
+    sidecar = sidecar_path(working)
+    return working_hash(working), source_hash(sidecar) if sidecar.is_file() else "no grades"
+
+
 def _extract_entry(root: Path, pdf: Path, working: Path) -> Path:
-    return _pickled_entry(root, "extract", EXTRACT_ENTRIES, pdf, (working_hash(working),))
+    return _pickled_entry(root, "extract", EXTRACT_ENTRIES, pdf, _extract_parts(working))
 
 
 def _unpickle(entry: Path):
@@ -355,23 +503,26 @@ def save(root: Path, kind: str, entries: tuple[str, ...], pdf: Path, value, *par
 
 
 def cached(root: Path, kind: str, entries: tuple[str, ...], pdf: Path, build, *parts):
-    """(value, hit): what `load` finds, or `build()`, saved for `load`; see `_cached`."""
+    """(value, hit): what `load` finds, or `build()`, saved for `load`; see `_cached`. `build`
+    must run code in the closure of `entries` (`_check_build`)."""
+    _check_build(entries, build)
     return _cached(_pickled_entry(root, kind, entries, pdf, parts), _unpickle, build, _pickle)
 
 
 def load_extract(root: Path, pdf: Path, working: Path):
-    """(pages, tables) saved for this source PDF's working copy (its bytes, after OCR) and the
-    extraction code, or None."""
-    return load(root, "extract", EXTRACT_ENTRIES, pdf, working_hash(working))
+    """(pages, tables) saved for this source PDF's working copy (its bytes, after OCR, and its
+    word grades) and the extraction code, or None."""
+    return load(root, "extract", EXTRACT_ENTRIES, pdf, *_extract_parts(working))
 
 
 def save_extract(root: Path, pdf: Path, working: Path, value) -> None:
-    save(root, "extract", EXTRACT_ENTRIES, pdf, value, working_hash(working))
+    save(root, "extract", EXTRACT_ENTRIES, pdf, value, *_extract_parts(working))
 
 
 def cached_extract(root: Path, pdf: Path, working: Path, build):
-    """(pages and tables, hit) for this source PDF's working copy and the extraction code."""
-    return cached(root, "extract", EXTRACT_ENTRIES, pdf, build, working_hash(working))
+    """(pages and tables, hit) for this source PDF's working copy and the extraction code.
+    `build` is extract_document with its arguments bound."""
+    return cached(root, "extract", EXTRACT_ENTRIES, pdf, build, *_extract_parts(working))
 
 
 def evict(root: Path, *, budget: int, max_age: float, dry_run: bool | None = None):

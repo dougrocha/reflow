@@ -15,7 +15,7 @@ from reflow.analyze.review import queue
 from reflow.extract import Line, extract_pages
 from reflow.extract.ocrwords import GradedWord, PageWords
 from reflow.extract.scan import scan_page
-from reflow.ingest import ingest
+from reflow.ingest.pages import ingest
 from reflow.ingest.ocr_trust import Grade
 from reflow.model import Node, Role
 

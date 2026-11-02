@@ -17,7 +17,7 @@ from conftest import make_pdf
 from pikepdf import Dictionary, Name
 from PIL import Image
 
-from reflow import ingest
+from reflow.ingest import prepare as ingest
 from reflow.analyze import label_assist as la
 from reflow.analyze import scan_fields as sf
 from reflow.analyze import scan_rules as sr

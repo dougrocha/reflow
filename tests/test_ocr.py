@@ -19,7 +19,7 @@ from conftest import make_pdf, make_text_pdf
 from pikepdf import Dictionary, Name
 
 from reflow.analyze.confidence import CODES
-from reflow.ingest import ingest
+from reflow.ingest.pages import ingest
 from reflow.ingest import ocr as ocr_mod
 from reflow.ingest import ocr_trust
 from reflow.ingest.ocr import (
@@ -46,6 +46,9 @@ class FakeRunner:
     def __init__(self, text="Recognized words"):
         self.text = text
         self.calls = []
+
+    def environment(self, langs):
+        return "fake engine data"
 
     def run(self, src, dst, plan, langs, evidence):
         pages = sorted(plan.pages)
@@ -621,7 +624,7 @@ def planned(tmp_path):
 def prepare_with(monkeypatch, tmp_path, pdf, module=None, ocr="auto"):
     """ingest.prepare with OcrmypdfRunner over `module` (no runner when None); returns the Run
     and the working copy's bytes just before OCR."""
-    from reflow import ingest as ingest_pkg
+    from reflow.ingest import prepare as ingest_pkg
     from reflow.run import Options, Workers
 
     monkeypatch.setattr(ocr_mod, "_import_ocrmypdf", lambda: module)

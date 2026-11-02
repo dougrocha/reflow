@@ -1,7 +1,7 @@
 """Text extraction: characters → lines with font size, weight, style and position.
 
 Uses pypdfium2 (about 6x faster than pdfplumber on samples/p17.pdf). Always run it on
-the normalized copy from `reflow.ingest.normalize`, never the original.
+the normalized copy from `reflow.ingest.load.normalize`, never the original.
 
 Coordinates follow the model: PDF points, top-left origin, relative to the crop box.
 """
@@ -30,7 +30,7 @@ from reflow.extract.forms import Widget
 from reflow.extract.ocrwords import GradedWord, PageWords, bind_words
 from reflow.extract.scan import PageScan
 from reflow.ingest.ocr_trust import read_sidecar
-from reflow.extract.objects import (displayed, displayed_angle, iter_objects, iter_placed, to_top_left,
+from reflow.pdfobjects import (displayed, displayed_angle, iter_objects, iter_placed, to_top_left,
                                     walk_objects)
 from reflow.leaders import REPLACEMENT, normalize_text
 from reflow.model import BBox

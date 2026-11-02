@@ -26,6 +26,9 @@ class FakeRunner:
     def __init__(self) -> None:
         self.calls = 0
 
+    def environment(self, langs):
+        return "fake engine data"
+
     def run(self, src, dst, plan, langs, evidence) -> None:
         self.calls += 1
         _pdf(Path(dst), 2)
@@ -164,7 +167,7 @@ def test_the_ocr_key_changes_with_a_page_s_mode_or_reason(tmp_path):
 
 
 def _prepare(pdf: Path, stage: Path, root: Path | None, **extra):
-    from reflow import ingest
+    from reflow.ingest import prepare as ingest
     from reflow.run import Options, Workers
     stage.mkdir(parents=True, exist_ok=True)
     return ingest.prepare(pdf, stage, Options(ocr="none", stage_cache=root, **extra),
@@ -179,7 +182,7 @@ def test_ingest_hit_reuses_working_copy_and_document(tmp_path, monkeypatch):
     first = _prepare(pdf, tmp_path / "s1", root)
     calls = []
     real = ingest_pages.ingest
-    monkeypatch.setattr("reflow.ingest.ingest", lambda *a, **k: calls.append(1) or real(*a, **k))
+    monkeypatch.setattr("reflow.ingest.pages.ingest", lambda *a, **k: calls.append(1) or real(*a, **k))
     second = _prepare(pdf, tmp_path / "s2", root)
     assert not calls   # not read again
     assert second.doc == first.doc
@@ -375,7 +378,7 @@ def test_an_ocr_run_again_is_never_read_through_an_old_extraction(tmp_path, monk
     from reflow.convert import convert
     pdf, root = make_pdf(tmp_path / "scan.pdf", ["text", "scan"]), tmp_path / "cache"
     runner = StampingRunner("first reading")
-    monkeypatch.setattr("reflow.ingest.make_runner", lambda _: runner)
+    monkeypatch.setattr("reflow.ingest.prepare.make_runner", lambda _: runner)
     convert(pdf, tmp_path / "one", page_images=False, stage_cache=root)
     assert "first reading" in _published(tmp_path / "one")[0]
     shutil.rmtree(root / "ocr")
@@ -393,7 +396,7 @@ def test_cached_and_uncached_conversions_publish_the_same_version(tmp_path, monk
     from reflow.analyze import engine
     from reflow.convert import convert
     pdf, root = make_pdf(tmp_path / "doc.pdf", ["text", "scan", "text"]), tmp_path / "cache"
-    monkeypatch.setattr("reflow.ingest.make_runner", lambda _: StampingRunner())
+    monkeypatch.setattr("reflow.ingest.prepare.make_runner", lambda _: StampingRunner())
     extracted = []
     real = engine.extract_document
     monkeypatch.setattr(engine, "extract_document",
