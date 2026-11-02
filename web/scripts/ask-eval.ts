@@ -4,6 +4,12 @@
 //   bun run ask:eval -- --model          the same questions through the real server path and model
 //   bun run ask:eval -- --bench <slug>   time and size of loading one document's corpus
 //   --slug <slug>, --set tune|hold|new|confirm   keep only one document's or one set's questions
+//   --retriever bm25|embed|hybrid, --embed-model <tag>   the experimental embedding retriever
+//          (src/lib/ask/retriever.ts; REFLOW_ASK_RETRIEVER and REFLOW_ASK_EMBED_MODEL otherwise).
+//          Retrieval and bench modes only; --model uses the server's own retriever from the env.
+//   --json <file>   write the per-question results (retrieval and model modes)
+//   --sample <n>    with --bench and an embedding retriever: embed only n passages spread over the
+//          document and extrapolate the time, instead of embedding all of it (minutes on a large one)
 //
 // Both modes read the converted documents in .reflow/<slug>/passages.jsonl (REFLOW_DATA_ROOT
 // overrides), so run `bun run docs:build` with the slugs in ask-golden.ts (GOLDEN_SLUGS) first. Run from web/.
@@ -37,10 +43,12 @@ import { join, resolve } from "node:path";
 import { ask } from "@/lib/ask";
 // eslint-disable-next-line no-restricted-imports -- the eval needs corpus.retrieve and parseCorpus, which the public surface lacks
 import { loadCorpus, parseCorpus } from "@/lib/ask/corpus";
+// eslint-disable-next-line no-restricted-imports -- the eval compares retrievers, which the public surface does not expose
+import { cacheBytes, cachePaths, embedCorpus, ollamaEmbedder, queryText, readRetrieverConfig, retrieverFor, writeVectors } from "@/lib/ask/retriever";
 import type { AskResult } from "@/lib/ask-contract";
 import { GOLDEN, type GoldenSet, type TaggedGolden } from "./ask-golden";
 
-/** The floors for retrieval mode: a few points under the measured run (recall@1 68/107 = 63.6%, recall@8 102/107 = 95.3%, docs/ask.md). */
+/** The floors for retrieval mode: a few points under the measured run (recall@1 69/107 = 64.5%, recall@8 103/107 = 96.3%, 2026-11-01, docs/ask.md). */
 const FLOOR_AT_1 = 0.58;
 const FLOOR_AT_8 = 0.9;
 
@@ -56,6 +64,15 @@ const jsonOut = argv.includes("--json") ? argv[argv.indexOf("--json") + 1] : nul
 const onlySet = argv.includes("--set") ? (argv[argv.indexOf("--set") + 1] as GoldenSet) : null;
 const questions = GOLDEN.filter((g) => (!only || g.slug === only) && (!onlySet || g.set === onlySet));
 const answerable = questions.filter((g) => g.expect !== null) as (TaggedGolden & { expect: string })[];
+
+const flag = (name: string): string | undefined => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
+const retrieverConfig = readRetrieverConfig({
+  ...process.env,
+  ...(flag("--retriever") ? { REFLOW_ASK_RETRIEVER: flag("--retriever") } : {}),
+  ...(flag("--embed-model") ? { REFLOW_ASK_EMBED_MODEL: flag("--embed-model") } : {}),
+});
+const retrieve = retrieverFor(retrieverConfig, { log: (l) => console.error(`[retriever] ${l}`) });
+const retrieverName = retrieverConfig.mode === "bm25" ? "bm25" : `${retrieverConfig.mode} ${retrieverConfig.model}`;
 
 const dataRoot = resolve(process.env.REFLOW_DATA_ROOT ?? join(process.cwd(), ".reflow"));
 
@@ -76,8 +93,10 @@ function nodeTexts(slug: string): Map<string, string[]> {
 // ---- retrieval mode -------------------------------------------------------------------------
 
 async function retrievalMode(): Promise<number> {
+  console.log(`retriever ${retrieverName}\n`);
   let at1 = 0;
   let at8 = 0;
+  const rows: { set: GoldenSet; slug: string; question: string; rank: number; ms: number }[] = [];
   const bySet = new Map<GoldenSet, { n: number; at1: number; at8: number }>();
   for (const g of answerable) {
     const corpus = await loadCorpus(g.slug);
@@ -85,7 +104,9 @@ async function retrievalMode(): Promise<number> {
       console.error(`${g.slug}: no passages.jsonl in ${dataRoot}; run bun run docs:build ${g.slug}`);
       return 2;
     }
-    const hits = corpus.retrieve(g.question, 8);
+    const q0 = performance.now();
+    const hits = await retrieve(corpus, g.question, 8);
+    const ms = performance.now() - q0;
     const want = norm(g.expect);
     const rank = hits.findIndex((h) => norm(h.passage.text).includes(want)) + 1;
     if (rank === 1) at1++;
@@ -95,6 +116,7 @@ async function retrievalMode(): Promise<number> {
     if (rank === 1) tally.at1++;
     if (rank >= 1) tally.at8++;
     bySet.set(g.set, tally);
+    rows.push({ set: g.set, slug: g.slug, question: g.question, rank, ms });
     const label = rank ? `rank ${rank}` : "MISS";
     console.log(`${label.padEnd(7)} ${g.set.padEnd(4)} ${g.slug.padEnd(10)} ${g.question}`);
   }
@@ -108,6 +130,10 @@ async function retrievalMode(): Promise<number> {
   }
   console.log(`\nrecall@1 ${at1}/${n} = ${(r1 * 100).toFixed(1)}%   (floor ${(FLOOR_AT_1 * 100).toFixed(0)}%)`);
   console.log(`recall@8 ${at8}/${n} = ${(r8 * 100).toFixed(1)}%   (floor ${(FLOOR_AT_8 * 100).toFixed(0)}%)`);
+  if (jsonOut) {
+    await Bun.write(jsonOut, JSON.stringify({ retriever: retrieverName, n, at1, at8, sets: Object.fromEntries(bySet), rows }, null, 2));
+    console.log(`wrote ${jsonOut}`);
+  }
   if (only || onlySet) return 0; // a floor over one document or one set means little
   if (r1 < FLOOR_AT_1 || r8 < FLOOR_AT_8) {
     console.log("FAIL: recall under its floor");
@@ -151,7 +177,7 @@ async function modelMode(): Promise<number> {
     }
     if (!texts.has(g.slug)) texts.set(g.slug, nodeTexts(g.slug));
     const want = g.expect === null ? null : norm(g.expect);
-    if (want !== null && corpus.retrieve(g.question, 8).some((h) => norm(h.passage.text).includes(want))) retrievable++;
+    if (want !== null && (await retrieve(corpus, g.question, 8)).some((h) => norm(h.passage.text).includes(want))) retrievable++;
     const t0 = Date.now();
     const result = await askOnce(g.slug, g.question, corpus.version);
     const ms = Date.now() - t0;
@@ -221,7 +247,56 @@ async function benchMode(slug: string): Promise<number> {
     times.sort((a, b) => a - b);
     console.log(`build ${run}: ${ms.toFixed(0)} ms, heap held ${mb(held)}, process memory +${mb(rssGrew)}, question median ${times[2].toFixed(1)} ms, slowest ${times[4].toFixed(1)} ms (${corpus.passageCount} passages)`);
   }
+  if (retrieverConfig.mode !== "bm25") await benchEmbeddings(slug, text);
   return 0;
+}
+
+/** The embedding side of --bench: embed every passage once (timed, cache rewritten), the cache
+ *  size, then the question latency (embedding the question plus the search) warm. */
+async function benchEmbeddings(slug: string, text: string): Promise<void> {
+  const mb = (n: number) => `${(n / 1048576).toFixed(1)} MB`;
+  const { model, host } = retrieverConfig;
+  const corpus = parseCorpus(slug, text);
+  const embed = ollamaEmbedder(host, model);
+  await embed([queryText("warm up")]); // load the model, so the time below is embedding only
+  const sample = Number(flag("--sample") ?? 0);
+  if (sample > 0 && sample < corpus.passageCount) {
+    // Every k-th passage, so short headings and long tables are both in the sample.
+    const step = corpus.passageCount / sample;
+    const picked = Array.from({ length: sample }, (_, i) => corpus.passages[Math.floor(i * step)]);
+    const t0 = performance.now();
+    const part = await embedCorpus({ ...corpus, passages: picked, passageCount: picked.length }, embed);
+    const s = (performance.now() - t0) / 1000;
+    const rate = sample / s;
+    console.log(`${model}: embedded a sample of ${sample} of ${corpus.passageCount} passages (dim ${part.dim}) in ${s.toFixed(1)} s, ${rate.toFixed(0)} passages/s`);
+    console.log(`estimate for all: ${(corpus.passageCount / rate / 60).toFixed(1)} min, cache ${mb(corpus.passageCount * part.dim * 4)}`);
+    return;
+  }
+  const rss0 = process.memoryUsage().rss;
+  const t0 = performance.now();
+  let last = 0;
+  const vectors = await embedCorpus(corpus, embed, (done) => {
+    if (performance.now() - last > 15_000) {
+      last = performance.now();
+      console.error(`  ${done}/${corpus.passageCount} after ${((last - t0) / 1000).toFixed(0)} s`);
+    }
+  });
+  const s = (performance.now() - t0) / 1000;
+  await writeVectors(corpus, model, vectors, retrieverConfig.cacheDir);
+  console.log(`${model}: embedded ${vectors.count} passages (dim ${vectors.dim}) in ${s.toFixed(1)} s, ${(vectors.count / s).toFixed(0)} passages/s, process memory +${mb(process.memoryUsage().rss - rss0)}`);
+  console.log(`cache ${cachePaths(corpus, model, retrieverConfig.cacheDir).vec}: ${mb(await cacheBytes(corpus, model, retrieverConfig.cacheDir))}`);
+  const retrieveWith = retrieverFor(retrieverConfig);
+  const c0 = performance.now();
+  await retrieveWith(corpus, "warm up", 8); // reads the cache it just wrote
+  console.log(`first question (cache read + question): ${(performance.now() - c0).toFixed(0)} ms`);
+  const times: number[] = [];
+  for (const q of ["What is the phone number of Village Medical in Mesa?", "Which doctors speak Spanish in Peoria?", "Where is Desert Spine and Sports located?", "Chandler Blvd medical office address", "Moher Christian MD"]) {
+    const q0 = performance.now();
+    await retrieveWith(corpus, q, 8);
+    times.push(performance.now() - q0);
+  }
+  times.sort((a, b) => a - b);
+  console.log(`${retrieverConfig.mode} question median ${times[2].toFixed(1)} ms, slowest ${times[4].toFixed(1)} ms; process memory ${mb(process.memoryUsage().rss)}`);
 }
 
 const benchSlug = argv.includes("--bench") ? argv[argv.indexOf("--bench") + 1] : null;
