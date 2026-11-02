@@ -1,6 +1,6 @@
-"""Opt-in page vision (#210, #218, #219): a local vision model reads each page, proposes heading
-changes, which change the output only once a reviewer accepts them (analyze.proposals), and
-flags complex pages for review.
+"""Opt-in page vision (#210, #218, #219, #221): a local vision model reads each page, proposes
+heading changes and unread crops, which change the output only once a reviewer accepts them
+(analyze.proposals), and flags complex pages for review.
 
 The rules stay the engine. The pass shows the model the rendered page with reflow's blocks
 outlined and numbered (b1, b2, ...), with each block's role, box and the start of its text, and
@@ -20,6 +20,11 @@ The contract:
   without the pass until a reviewer accepts a proposal (`reflow review OUT --accept ID`). The
   next conversion with the pass applies it, after checking the document's text is the text the
   reviewer saw (proposals.apply). There is no mode that changes first and warns after.
+- With `assist_page_vision_unread` (#221), an OCR paragraph the model calls handwriting, noise
+  or a figure label, and that a rule already doubts (`unread_doubt`: OCR's grade, no word
+  printed elsewhere in the document, or beside a figure), becomes a proposal to hide it in an
+  unread crop (#84). Accepted, it takes only that paragraph's text out of the transcript, into
+  the crop's `ocr_guess`; the PDF's text layer is never touched.
 - Flags route pages to a reviewer and change nothing (`flag`, #219). A page the model calls
   complex gets one `vision-complexity` fact, so one review item: handwriting and poor scan count
   only on a scanned or mixed page, and dense tables found on more than a third of the
@@ -51,6 +56,8 @@ from reflow.analyze import proposals as pr
 from reflow.analyze import vision_gates as vg
 from reflow.analyze.constants import HEADING_ROLES
 from reflow.analyze.enrich import ProviderError
+from reflow.analyze.ocr_words import WORD, Lexicon, document_lexicon
+from reflow.analyze.text_quality import node_gate
 from reflow.analyze.vision import OllamaVision, VisionImage
 from reflow.model import BBox, Document, Fact, Node, PageInfo, PageKind, Role, Source
 
@@ -260,21 +267,62 @@ class Gated:
                 "gates": [g.value for g in self.gates]}
 
 
+# What the model may call an OCR paragraph for it to be proposed as an unread crop (#221).
+JUNK = frozenset({Word.HANDWRITING, Word.NOISE, Word.FIGURE_LABEL})
+BESIDE = 12.0   # pt: a paragraph this close to a figure's box (or inside it) is beside it
+
+
+def _gap(a: BBox, b: BBox) -> float:
+    """The distance between two boxes (0 when they touch or overlap)."""
+    dx = max(0.0, max(a[0], b[0]) - min(a[2], b[2]))
+    dy = max(0.0, max(a[1], b[1]) - min(a[3], b[3]))
+    return max(dx, dy)
+
+
+def unread_doubt(node: Node, figures: Iterable[BBox], lexicon: Lexicon) -> str | None:
+    """Why a rule already doubts this paragraph's OCR, the second witness an unread crop needs
+    beside the model's word (#221); None for a born-digital paragraph or one no rule doubts:
+      1. OCR's grade: text_quality.node_gate (an unsure word, a remnant of an unread line,
+         struck words, or the lexical gate for ungraded OCR);
+      2. no word of two letters or more is printed anywhere else in the document (reflow has no
+         dictionary: the document is the only word list it trusts, as in ocr_words);
+      3. its box is within BESIDE of a figure's on the same page."""
+    if "ocr" not in node.attrs and node.source != Source.OCR:
+        return None
+    if reason := node_gate(node):
+        return reason
+    words = [m.group() for m in WORD.finditer(node.text or "") if len(m.group()) >= 2]
+    own = lexicon.where(node)   # a text repeated on many pages is one place, printed elsewhere
+    if (node.text or "") not in lexicon.repeated and not any(where != own for w in words
+               for where, _ in lexicon.places.get(w.casefold(), ())):
+        return "no word of it is printed elsewhere in the document"
+    if node.bbox is not None and any(_gap(node.bbox, f) <= BESIDE for f in figures):
+        return "it is beside a figure"
+    return None
+
+
 def proposals_for(doc: Document, question: PageQuestion, answer: PageAnswer, model: str,
-                  gated: list[Gated] | None = None) -> list[pr.Proposal]:
+                  gated: list[Gated] | None = None, *, unread: bool = False,
+                  lexicon: Lexicon | None = None) -> list[pr.Proposal]:
     """A proposal for each block whose heading-ness the model and the rules disagree on: an h2
-    to h6 the model calls something else, or a paragraph it calls a heading. The title (h1)
-    is never proposed, nor a block inside a box, form or group, which proposals.apply can't
-    reach (it is offered only as context). A promotion that a check in vision_gates.ON rejects
-    is not proposed, and goes to `gated` instead. Nothing in the document changes."""
+    to h6 the model calls something else, or a paragraph it calls a heading. With `unread`,
+    also an unread crop for each OCR paragraph the model calls handwriting, noise or a figure
+    label and that a rule already doubts (`unread_doubt`). The title (h1) is never proposed,
+    nor a block inside a box, form or group, which proposals.apply can't reach (it is offered
+    only as context). A promotion that a check in vision_gates.ON rejects is not proposed, and
+    goes to `gated` instead. Nothing in the document changes."""
     digest = pr.text_digest(doc)
-    reachable = {n.id for n in pr.flatten(doc.root.children)}
+    flat = pr.flatten(doc.root.children)
+    reachable = {n.id for n in flat}
     nodes = {n.id: n for n in doc.root.walk()}
+    figures = [n.bbox for n in nodes.values()
+               if n.role == Role.FIGURE and n.page == question.page and n.bbox is not None]
     out = []
     for i, b in enumerate(question.blocks):
         word = answer.roles.get(b.id)
         if word is None or b.node not in reachable:
             continue
+        doubt = ""
         if b.raw_role in pr.APPLIES_TO[pr.Change.DEMOTE_HEADING] and word is not Word.HEADING:
             change = pr.Change.DEMOTE_HEADING
         elif b.raw_role in pr.APPLIES_TO[pr.Change.PROMOTE_HEADING] and word is Word.HEADING:
@@ -286,10 +334,14 @@ def proposals_for(doc: Document, question: PageQuestion, answer: PageAnswer, mod
                 if gated is not None:
                     gated.append(Gated(b.node, question.page, b.snippet, rejected))
                 continue
+        elif (unread and b.raw_role in pr.APPLIES_TO[pr.Change.UNREAD_CROP] and word in JUNK
+              and (doubt := unread_doubt(nodes[b.node], figures, lexicon if lexicon
+                                         is not None else document_lexicon(flat)) or "")):
+            change = pr.Change.UNREAD_CROP
         else:
             continue
         out.append(pr.Proposal.make(change, b.node, question.page, b.raw_role, word.value,
-                                    b.snippet, digest, model))
+                                    b.snippet, digest, model, doubt))
     return out
 
 
@@ -402,13 +454,16 @@ def cache_key(pdf_sha256: str, question: PageQuestion, model: str) -> str:
 
 def propose(doc: Document, provider: PageProvider | None, cache_path: Path, *,
             image_for: Callable[[PageQuestion], bytes], model: str,
-            max_pages: int = DEFAULT_MAX_PAGES, progress: Callable[[int], None] | None = None
+            max_pages: int = DEFAULT_MAX_PAGES, progress: Callable[[int], None] | None = None,
+            unread: bool = False
             ) -> tuple[list[pr.Proposal], dict[str, int], list[tuple[PageQuestion, PageAnswer]],
                        list[Gated]]:
     """Ask about every page (or replay the cache), parse each answer and return the proposals,
-    the counts, the parsed answers (for `flag`) and the promotions the checks rejected.
-    `provider` None replays the cache only. The document is not changed."""
+    the counts, the parsed answers (for `flag`) and the promotions the checks rejected. With
+    `unread`, unread crops are proposed too (proposals_for). `provider` None replays the cache
+    only. The document is not changed."""
     cache = la.load_cache(cache_path)
+    lexicon = document_lexicon(pr.flatten(doc.root.children)) if unread else None
     sha = str(doc.meta.get("sha256", ""))
     stats = {"pages": 0, "cached": 0, "calls": 0, "skipped": 0, "too_many_blocks": 0,
              "failed": 0, "answers_rejected": 0}
@@ -448,7 +503,8 @@ def propose(doc: Document, provider: PageProvider | None, cache_path: Path, *,
             except AnswerRejected:
                 stats["answers_rejected"] += 1
                 continue
-            found += proposals_for(doc, question, answer, model, gated)
+            found += proposals_for(doc, question, answer, model, gated, unread=unread,
+                                   lexicon=lexicon)
             answered.append((question, answer))
     finally:
         if stats["calls"]:
@@ -531,8 +587,9 @@ def settle(doc: Document, found: list[pr.Proposal], decisions: pr.Decisions
     text check). Returns every proposal's status."""
     reviewed = pr.review(found, decisions)
     status = dict(reviewed.status)
+    seen = pr.text_digest(doc)   # the text every proposal was made against
     for accepted in reviewed.accepted:
-        status[accepted.proposal.id] = pr.apply(doc, accepted)
+        status[accepted.proposal.id] = pr.apply(doc, accepted, seen)
     return status
 
 
@@ -555,7 +612,8 @@ def run_pass(run: Run, provider: PageProvider | None) -> dict[str, int]:
         try:
             found, stats, answered, gated = propose(run.doc, provider, run.stage / ASSIST_CACHE,
                                    image_for=image_for, model=model,
-                                   max_pages=opts.assist_page_vision_max_pages, progress=tick)
+                                   max_pages=opts.assist_page_vision_max_pages, progress=tick,
+                                   unread=opts.assist_page_vision_unread)
         finally:
             with run.workers.pdfium:
                 renderer.close()
@@ -593,6 +651,7 @@ class Listed:
     word: Word
     document_text: pr.TextDigest
     status: pr.Status
+    doubt: str = ""   # an unread crop's second witness
 
 
 def read_proposals(path: Path) -> list[Listed]:
@@ -613,7 +672,7 @@ def read_proposals(path: Path) -> list[Listed]:
             out.append(Listed(pr.ProposalId(str(entry["id"])), pr.Change(entry["change"]),
                               int(entry["page"]), str(entry["text"]), Word(entry["word"]),
                               pr.TextDigest(str(entry["document_text"])),
-                              pr.Status(entry["status"])))
+                              pr.Status(entry["status"]), str(entry.get("doubt", ""))))
         except (KeyError, TypeError, ValueError) as err:
             raise ValueError(f"{path}: a malformed proposal ({err})") from None
     return out

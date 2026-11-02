@@ -12,10 +12,12 @@ The life of a proposal:
 is accept, and `apply` takes nothing else. So a proposal that is applied without being accepted
 can't be written down. `apply` first compares the document's text (`text_digest`, every node's
 text in document order) with the digest the reviewer accepted, and leaves the document alone if
-they differ; a change never touches text, and `apply` checks that too.
+they differ. A heading change never touches text, and `apply` checks that too. An unread crop
+takes exactly its own paragraph's text out of the transcript, into the crop's `ocr_guess`, and
+`apply` checks that nothing else changed; the PDF's text layer is never touched.
 
 A proposal names one closed change to one block by its node id: demote a heading to a paragraph,
-or promote a paragraph to a heading. Node ids are made from the page, box and text
+promote a paragraph to a heading, or hide an OCR paragraph in an unread crop (#221). Node ids are made from the page, box and text
 (model.make_id), so a decision outlives a rebuild that lays the page out the same way.
 
 Decisions live in DECISIONS_JSON in the output directory, written by `reflow review` and carried
@@ -46,12 +48,14 @@ TextDigest = NewType("TextDigest", str)
 class Change(StrEnum):
     DEMOTE_HEADING = "demote-heading"     # an h2..h6 becomes a paragraph
     PROMOTE_HEADING = "promote-heading"   # a paragraph becomes a heading
+    UNREAD_CROP = "unread-crop"           # an OCR paragraph becomes an unread crop (#84, #221)
 
 
 # The role a block must have now for each change to apply to it.
 APPLIES_TO: dict[Change, frozenset[Role]] = {
     Change.DEMOTE_HEADING: frozenset(HEADING_ROLES) - {Role.H1},
     Change.PROMOTE_HEADING: frozenset({Role.P}),
+    Change.UNREAD_CROP: frozenset({Role.P}),
 }
 
 
@@ -67,11 +71,12 @@ class Status(StrEnum):
     STALE = "stale"         # accepted, but the text or the block is not what was reviewed
 
 
-def text_digest(doc: Document) -> TextDigest:
-    """The document's text: every node's text in document order, roles and structure aside."""
+def text_digest(doc: Document, without: str | None = None) -> TextDigest:
+    """The document's text: every node's text in document order, roles and structure aside;
+    with `without`, the text of every node but that one (what an unread crop must leave)."""
     h = hashlib.sha256()
     for node in doc.root.walk():
-        if node.text is not None:
+        if node.text is not None and node.id != without:
             h.update(node.text.encode("utf-8"))
             h.update(b"\0")
     return TextDigest(h.hexdigest())
@@ -81,7 +86,8 @@ def text_digest(doc: Document) -> TextDigest:
 class Proposal:
     """One change a model proposes to one block. `word` is the model's answer (a fixed word),
     `text` the block's own text (for the reviewer; the model never writes it) and
-    `document_text` the document's text when the proposal was made."""
+    `document_text` the document's text when the proposal was made. `doubt` is the rule that
+    already doubts an unread crop's paragraph (the second witness, #221), else empty."""
     id: ProposalId
     change: Change
     node: str
@@ -91,21 +97,25 @@ class Proposal:
     text: str
     document_text: TextDigest
     model: str
+    doubt: str = ""
 
     @classmethod
     def make(cls, change: Change, node: str, page: int, was: Role, word: str, text: str,
-             document_text: TextDigest, model: str) -> Proposal:
+             document_text: TextDigest, model: str, doubt: str = "") -> Proposal:
         """The id names the change, the block and its role: the same question on a rebuild is
         the same proposal, whatever the model's word or the rest of the text."""
         digest = hashlib.sha256(json.dumps([change.value, node, was.value]).encode())
         return cls(ProposalId("pv-" + digest.hexdigest()[:12]), change, node, page, was, word,
-                   text, document_text, model)
+                   text, document_text, model, doubt)
 
     def to_dict(self, status: Status) -> dict:
-        return {"id": self.id, "change": self.change.value, "node": self.node,
-                "page": self.page, "was": self.was.value, "word": self.word, "text": self.text,
-                "document_text": self.document_text, "model": self.model,
-                "status": status.value}
+        out = {"id": self.id, "change": self.change.value, "node": self.node,
+               "page": self.page, "was": self.was.value, "word": self.word, "text": self.text,
+               "document_text": self.document_text, "model": self.model,
+               "status": status.value}
+        if self.doubt:
+            out["doubt"] = self.doubt
+        return out
 
 
 @dataclass(frozen=True)
@@ -183,22 +193,57 @@ def _promoted_role(flat: list[Node], node: Node) -> Role:
     return before or Role.H2
 
 
-def apply(doc: Document, accepted: Accepted) -> Status:
+def _unread_crop(node: Node, p: Proposal) -> None:
+    """Turn the paragraph into an unread crop as #84 makes them (layout._figure_node): a figure
+    of its box, reflow's note as its alt and its review code, OCR's reading kept only as
+    `ocr_guess`. The node keeps its id, page and box."""
+    from reflow.analyze.layout import CONF_FIGURE_NO_ALT, UNREAD_KINDS
+
+    pen = p.word == "handwriting"
+    kind, alt, code = UNREAD_KINDS[pen]
+    guess = node.text or ""
+    why = [f"figure: a reviewer accepted the AI page check's reading as "
+           f"{p.word.replace('_', ' ')}, and {p.doubt or 'a rule doubts its OCR'}"]
+    node.role = Role.FIGURE
+    node.text, node.spans, node.marks, node.children = None, [], [], []
+    node.attrs = {"unread": True, "kind": kind, "alt": alt, "handwritten": pen,
+                  "ocr_guess": guess, "why": why}
+    node.confidence, node.source = CONF_FIGURE_NO_ALT, Source.HEURISTIC
+    # The old facts were about the text, which is no longer shown; the crop is a review target.
+    node.facts = []
+    node.fact(code, Source.HEURISTIC, f"{alt} Check the original page.",
+              box=list(node.bbox or ()))
+
+
+def apply(doc: Document, accepted: Accepted, seen: TextDigest | None = None) -> Status:
     """Make an accepted change, if the document's text is the text the reviewer accepted it
     against and the block is still the kind the change is for (a heading to demote, a paragraph
-    to promote; an earlier change may have renumbered a heading's level); else STALE, and
-    nothing changes."""
+    to promote or crop; an earlier change may have renumbered a heading's level); else STALE,
+    and nothing changes. `seen` is the document's text before this run's accepted changes
+    (`settle` passes it): an unread crop accepted earlier in the run takes its own text out,
+    which is not a change to the text the reviewer saw."""
     if not isinstance(accepted, Accepted):
         raise TypeError("only an Accepted proposal can be applied")
     p = accepted.proposal
     before = text_digest(doc)
-    if before != accepted.reviewed_text:
+    if (seen or before) != accepted.reviewed_text:
         return Status.STALE
     flat = flatten(doc.root.children)
     node = next((n for n in flat if n.id == p.node), None)
     if node is None or node.role not in APPLIES_TO[p.change]:
         return Status.STALE
     word = p.word.replace("_", " ")
+    if p.change is Change.UNREAD_CROP:
+        if node.bbox is None:
+            return Status.STALE
+        expected = text_digest(doc, without=node.id)
+        _unread_crop(node, p)
+        node.fact("vision-accepted", Source.HUMAN,
+                  f"unread crop accepted in review ({p.model} read it as {word})",
+                  proposal=p.id, model=p.model, word=p.word, was=p.was.value)
+        if text_digest(doc) != expected:   # only this paragraph's text leaves the transcript
+            raise AssertionError(f"applying {p.id} changed text beyond its paragraph")
+        return Status.APPLIED
     if p.change is Change.DEMOTE_HEADING:
         node.role = Role.P
         why = f"paragraph: a reviewer accepted the AI page check's reading as {word}"

@@ -159,7 +159,7 @@ CODES: dict[str, CodeSpec] = {
     "ai-assist-failed": CodeSpec("AI transcription failed", 0.0, "warning", "page"),
     # a page-vision proposal a reviewer accepted and reflow applied (analyze.proposals, #218):
     # already reviewed, so not a review item
-    "vision-accepted": CodeSpec("Heading change accepted in review", 0.0, None),
+    "vision-accepted": CodeSpec("Structure change accepted in review", 0.0, None),
     # page vision's complexity flags (analyze.page_vision, #219): one item per page, and dense
     # tables on more than a third of the pages as one document item. They route a page to a
     # reviewer and change nothing, so they weigh nothing.
