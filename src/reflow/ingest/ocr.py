@@ -32,7 +32,7 @@ from typing import Literal, Protocol
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
-from reflow.extract.objects import iter_objects, to_top_left
+from reflow.pdfobjects import iter_objects, to_top_left
 import reflow.ingest.ocr_trust as ocr_trust
 from reflow.model import BBox, Document, Fact, PageKind, Source
 
