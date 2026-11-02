@@ -13,6 +13,7 @@ from typer.testing import CliRunner
 from reflow.analyze import page_vision as pv
 from reflow.analyze import proposals as pr
 from reflow.analyze import review
+from reflow.analyze import vision_gates as vg
 from reflow.analyze.confidence import CODES
 from reflow.analyze.sections import nest_sections
 from reflow.cli import app
@@ -141,6 +142,25 @@ def test_heading_disagreements_become_proposals_and_change_nothing():
         (pr.Change.PROMOTE_HEADING, Role.P, pv.Word.HEADING, "Results")]
     assert all(p.document_text == pr.text_digest(doc) for p in got)
     assert doc.to_json() == before
+
+
+def test_a_promotion_a_check_rejects_is_not_proposed_and_is_listed(monkeypatch):
+    # #222: legislation p9's `court.` and appeal p1's form identifier, as the #210 model read them
+    doc = document(para("BOE-305-AH (P1) REV. 12 (05-24)", (72, 40, 300, 52)),
+                   para("a writ of garnishment returnable to the clerk's", (72, 60, 500, 72)),
+                   para("court.", (72, 80, 120, 92)),
+                   para("Results", (72, 100, 200, 112)))
+    q = question(doc)
+    answer = pv.parse_answer(q, reply([{"id": b.id, "role": "heading"} for b in q.blocks
+                                       if b.snippet != "a writ of garnishment returnable to the clerk's"]))
+    gated: list[pv.Gated] = []
+    got = pv.proposals_for(doc, q, answer, model="stub", gated=gated)
+    assert [p.text for p in got] == ["Results"]
+    assert [(g.text, g.gates) for g in gated] == [
+        ("BOE-305-AH (P1) REV. 12 (05-24)", (vg.Gate.FORM_ID,)),
+        ("court.", (vg.Gate.CONTINUATION,))]
+    monkeypatch.setattr(vg, "ON", frozenset())   # a check that is off rejects nothing
+    assert len(pv.proposals_for(doc, q, answer, model="stub")) == 3
 
 
 def test_a_proposal_id_is_stable_across_runs_and_names_its_change():

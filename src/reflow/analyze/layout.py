@@ -59,6 +59,7 @@ from reflow.analyze.headings import (
     join_wrapped_headings,
     page_body,
     ranks,
+    set_apart,
     style_level,
 )
 from reflow.analyze.lists import (
@@ -596,6 +597,10 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
     if columns:
         conf = min(conf, CONF_COLUMNS)
     attrs: dict = {"italic": True} if all(l.italic for l in block.lines) else {}
+    if role == Role.P or style:
+        # the type's own witness to a heading, which the page-vision checks read (vision_gates)
+        if (apart := set_apart(block, body)) is not None:
+            attrs["set_apart"] = apart
     if style:
         attrs["font_size"] = style[0]
         attrs["style_level"] = style_level(levels, style)  # before fix_heading_levels normalizes it

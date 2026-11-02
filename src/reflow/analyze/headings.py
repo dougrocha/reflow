@@ -596,6 +596,18 @@ def from_ink(block: Block, body: float, why: str) -> InkCue | None:
     return cue if cue is not None and cue.why == why else None
 
 
+def set_apart(block: Block, body: float) -> str | None:
+    """What sets the block apart from the body text in its type, whatever the heading rule
+    decided: "larger" (HEADING_SCALE times the body text), "bold" (at body size or more) or
+    "ink" (a heading's stroke or underline on a scan, ink_cue). None when nothing does. The
+    page-vision checks read it as a heading's witness (analyze.vision_gates)."""
+    if block.size >= body * HEADING_SCALE:
+        return "larger"
+    if block.bold and block.size >= body - 0.5:
+        return "bold"
+    return "ink" if ink_cue(block, body) is not None else None
+
+
 def ranks(block: Block, body: float, why: str) -> bool:
     """Whether a heading's style takes part in ranking the levels (heading_levels), given the
     heading rule's reason. A heading its type makes does. One the page image (from_ink) or its

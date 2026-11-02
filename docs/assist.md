@@ -620,6 +620,13 @@ The model only proposes. Nothing it says changes the output until a reviewer acc
   else becomes a proposal to demote it to a paragraph. A paragraph it calls a heading becomes a
   proposal to promote it, to the level of the heading before it. The title is never proposed.
   The proposals go to `page-vision-proposals.json` beside the conversion.
+- **A promotion the page's own evidence contradicts is not proposed (issue #222).** A block
+  that starts in lower case or ends in a comma or semicolon is a piece of a sentence, and a form
+  code beside a revision mark (`BOE-305-AH (P1) REV. 12 (05-24)`) is a form's identifier. The
+  model calls both headings with confidence. Such a promotion is listed under `gated` in
+  `page-vision-proposals.json` and is never shown for review. Only the checks that reject none
+  of the headings the page specs require are on. `docs/research/vision-gates.md` has the counts,
+  and the checks that are off.
 - **A complex page is one review item (issue #219).** A page the model calls complex gets one
   `vision-complexity` warning, which joins the page's other page facts in one review item.
   Handwriting and poor scan count only on a scanned or mixed page: #210 saw small print and small
