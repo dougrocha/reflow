@@ -422,3 +422,46 @@ class _Model:
 
     def generate(self, **kw):
         raise self.error
+
+
+class FakeOllama:
+    """urllib.request.urlopen for one Ollama /api/chat reply; keeps what was sent."""
+
+    def __init__(self, reply):
+        self.reply, self.sent = reply, []
+
+    def __call__(self, request, timeout=None):
+        self.sent.append(json.loads(request.data))
+        return io.BytesIO(json.dumps(self.reply).encode())
+
+
+def test_ollama_transcriber_asks_the_assist_prompt_for_the_same_json(monkeypatch):
+    fake = FakeOllama({"message": {"content": '{"text": "Tf = -1.39 °C", "handwritten": true}'},
+                       "done_reason": "stop"})
+    monkeypatch.setattr("urllib.request.urlopen", fake)
+    model = assist.OllamaTranscriber("openbmb/minicpm-o4.5", host="h:1")
+    assert model.transcribe(b"png", "image/png") == Transcription("Tf = -1.39 °C", True)
+    sent = fake.sent[0]
+    assert sent["messages"][0] == {"role": "system", "content": assist.TRANSCRIPTION_PROMPT}
+    assert sent["format"] == assist.TRANSCRIPTION_SCHEMA and sent["think"] is False
+    assert model.cache_id == "ollama:openbmb/minicpm-o4.5"
+
+
+def test_ollama_ocr_prompt_sends_the_bare_prompt_and_leaves_handwriting_to_the_region(monkeypatch):
+    fake = FakeOllama({"message": {"content": "  ADOPTED this 4th day\n"}, "done_reason": "stop"})
+    monkeypatch.setattr("urllib.request.urlopen", fake)
+    model = assist.OllamaTranscriber("minicpm-ocr", ocr_prompt=True)
+    assert model.transcribe(b"png", "image/png") == Transcription("ADOPTED this 4th day", False)
+    sent = fake.sent[0]
+    assert [m["role"] for m in sent["messages"]] == ["user"]
+    assert sent["messages"][0]["content"] == assist.OCR_PROMPT and "format" not in sent
+    assert model.cache_id == "ollama:minicpm-ocr:ocr"   # never shares a cache entry with JSON
+
+
+@pytest.mark.parametrize("ocr_prompt", [False, True])
+def test_ollama_transcription_cut_at_the_token_limit_is_discarded(monkeypatch, ocr_prompt):
+    fake = FakeOllama({"message": {"content": '{"text": "87/88-1 87/88-1 87/88-1'},
+                       "done_reason": "length"})
+    monkeypatch.setattr("urllib.request.urlopen", fake)
+    with pytest.raises(ProviderError, match="token limit"):
+        assist.OllamaTranscriber("qwen3-vl:8b", ocr_prompt=ocr_prompt).transcribe(b"png", "image/png")

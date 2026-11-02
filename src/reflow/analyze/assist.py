@@ -47,6 +47,54 @@ class Transcriber(Protocol):
     def transcribe(self, image: bytes, media_type: str) -> Transcription: ...
 
 
+TRANSCRIPTION_SCHEMA = {"type": "object", "required": ["text", "handwritten"],
+                        "properties": {"text": {"type": "string"},
+                                       "handwritten": {"type": "boolean"}}}
+OCR_PROMPT = "Text Recognition:"   # MiniCPM-OCR's prompt for a text region (OpenBMB's docs)
+
+
+class OllamaTranscriber:
+    """Experimental (#209): transcription through a local Ollama server. By default it asks
+    TRANSCRIPTION_PROMPT for the same JSON answer as LocalProvider, so only the model changes.
+    With `ocr_prompt`, it asks as an OCR model is asked (OCR_PROMPT, plain text back); such a
+    model cannot report handwriting, so `handwritten` stays False and the region's flag
+    decides. Either way the text is a draft that assist.draft adds next to OCR's reading."""
+
+    def __init__(self, model: str, host: str | None = None, ocr_prompt: bool = False,
+                 max_tokens: int = 4096) -> None:
+        from reflow.analyze.vision import OllamaVision
+
+        self.client = OllamaVision(model, host=host)
+        self.ocr_prompt, self.max_tokens = ocr_prompt, max_tokens
+        self.cache_id = f"ollama:{model}" + (":ocr" if ocr_prompt else "")
+
+    def transcribe(self, image: bytes, media_type: str) -> Transcription:
+        from reflow.analyze.vision import VisionImage
+
+        picture = VisionImage(image, media_type)
+        if not self.ocr_prompt:
+            reply = self.client.ask_json(TRANSCRIPTION_PROMPT, "Transcribe this image.", picture,
+                                         TRANSCRIPTION_SCHEMA, self.max_tokens)
+            if reply.truncated:
+                raise ProviderError(f"transcription reached the {self.max_tokens}-token limit; "
+                                    "draft discarded")
+            return parse_transcription(reply.text)
+        payload = self.client.chat_payload("", OCR_PROMPT, picture, {}, self.max_tokens)
+        payload["messages"] = payload["messages"][1:]   # no system turn: the prompt is the turn
+        del payload["format"]
+        payload["options"].update(top_k=1)
+        data = self.client.post(payload)
+        if isinstance(data, dict):
+            self.client.last_stats = {k: v for k, v in data.items()
+                                      if k.endswith(("_count", "_duration"))}
+        if not isinstance(data, dict) or data.get("done_reason") == "length":
+            raise ProviderError(f"transcription reached the {self.max_tokens}-token limit; "
+                                "draft discarded")
+        message = data.get("message")
+        text = message.get("content", "") if isinstance(message, dict) else ""
+        return Transcription(str(text).strip(), False)
+
+
 def parse_transcription(answer: str) -> Transcription:
     data = first_json_object(answer)
     if not isinstance(data.get("text"), str) or not isinstance(data.get("handwritten"), bool):
