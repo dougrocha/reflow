@@ -109,3 +109,178 @@ def test_a_broken_pool_fails_the_documents_not_yet_started(tmp_path, monkeypatch
                                max_docs=1, lease=lease, page_images=False)
         assert lease.held == 0
     assert [type(r.error) for r in results] == [BrokenProcessPool] * 3
+
+
+# The GPU lease: slots that wait, a whole-card holder, and the wait reported per stage.
+
+HOLD = ("import sys, time; from pathlib import Path; from reflow import budget\n"
+        "budget.hold_gpu(folder=Path(sys.argv[1]), holders=int(sys.argv[2]), "
+        "whole=sys.argv[3] == 'whole')\n"
+        "print('held', flush=True); time.sleep(120)")
+
+
+def holder(folder, holders, whole=False):
+    """A process that takes the GPU lease and keeps it; returns once it holds, unless `whole`
+    waits (then it returns at once, the process still waiting)."""
+    src = str(Path(budget.__file__).parents[1])
+    proc = subprocess.Popen([sys.executable, "-c", HOLD, str(folder), str(holders),
+                             "whole" if whole else "light"], stdout=subprocess.PIPE, text=True,
+                            env={**os.environ, "PYTHONPATH": src})
+    return proc
+
+
+def wait_until_held(path, timeout=10.0):
+    import time
+    end = time.monotonic() + timeout
+    while (fd := budget._try_flock(path)) is not None:   # free: not taken yet
+        os.close(fd)
+        assert time.monotonic() < end, f"nobody took {path}"
+        time.sleep(0.02)
+
+
+def take_in_thread(folder, holders, whole=False):
+    import threading
+    got = []
+    thread = threading.Thread(target=lambda: got.append(
+        budget.hold_gpu(folder=folder, holders=holders, whole=whole)), daemon=True)
+    thread.start()
+    return thread, got
+
+
+def test_a_killed_gpu_holder_frees_the_lease(tmp_path):
+    proc = holder(tmp_path, 1)
+    try:
+        assert proc.stdout.readline().strip() == "held"
+        thread, got = take_in_thread(tmp_path, 1)
+        thread.join(0.5)
+        assert thread.is_alive() and not got   # one holder at a time: it waits
+        proc.kill()                            # SIGKILL: no cleanup runs in the holder
+        proc.wait()
+        thread.join(5)
+        assert got and got[0].waited >= 0.5
+        got[0].release()
+    finally:
+        proc.kill()
+
+
+def test_a_killed_whole_holder_waiting_at_the_gate_frees_it(tmp_path):
+    first = budget.hold_gpu(folder=tmp_path, holders=2)   # one of two slots
+    proc = holder(tmp_path, 2, whole=True)                # waits for both, holding the gate
+    try:
+        wait_until_held(tmp_path / "gate")
+        thread, got = take_in_thread(tmp_path, 2)
+        thread.join(0.5)
+        assert thread.is_alive()   # a slot is free, but the whole holder waits first
+        proc.kill()
+        proc.wait()
+        thread.join(5)
+        assert got
+        got[0].release()
+    finally:
+        proc.kill()
+        first.release()
+
+
+def test_a_waiting_whole_holder_goes_before_later_light_ones(tmp_path):
+    light = budget.hold_gpu(folder=tmp_path, holders=2)
+    whole_thread, whole = take_in_thread(tmp_path, 2, whole=True)
+    whole_thread.join(0.3)
+    later_thread, later = take_in_thread(tmp_path, 2)
+    later_thread.join(0.3)
+    assert not whole and not later   # the later one waits though a slot is free
+    light.release()
+    whole_thread.join(5)
+    assert whole and not later
+    whole[0].release()
+    later_thread.join(5)
+    assert later
+    later[0].release()
+
+
+def test_two_light_holders_share_two_slots_and_a_third_waits(tmp_path):
+    a = budget.hold_gpu(folder=tmp_path, holders=2)
+    b = budget.hold_gpu(folder=tmp_path, holders=2)
+    thread, got = take_in_thread(tmp_path, 2)
+    thread.join(0.3)
+    assert not got
+    b.release()
+    b.release()   # twice is harmless
+    thread.join(5)
+    assert got
+    a.release()
+    got[0].release()
+
+
+def test_a_nested_take_in_one_thread_does_not_wait_for_itself(tmp_path):
+    with budget.gpu(folder=tmp_path, holders=1), budget.gpu(folder=tmp_path, holders=1):
+        pass
+    with budget.gpu("cpu", folder=tmp_path, holders=1):   # a model on the CPU takes none
+        assert budget.hold_gpu(folder=tmp_path, holders=1, whole=True).waited < 1
+
+
+def test_off_holds_nothing(tmp_path, monkeypatch):
+    monkeypatch.setenv("REFLOW_GPU_HOLDERS", "0")
+    a, b = budget.hold_gpu(folder=tmp_path), budget.hold_gpu(folder=tmp_path, whole=True)
+    assert (a.waited, b.waited) == (0.0, 0.0)
+
+
+def test_a_step_reports_the_time_it_waited_for_the_gpu(tmp_path):
+    from types import SimpleNamespace
+
+    from reflow.run import Run
+    run = SimpleNamespace(progress=lambda *a: None, seconds={}, gpu_wait={})
+    blocker = budget.hold_gpu(folder=tmp_path, holders=1)
+    import threading
+    threading.Timer(0.4, blocker.release).start()
+    with Run.step(run, "outer"), Run.step(run, "docling"):
+        with budget.gpu(folder=tmp_path, holders=1):
+            pass
+    with Run.step(run, "review"):
+        pass
+    assert run.gpu_wait["docling"] >= 0.3 and run.gpu_wait["outer"] == run.gpu_wait["docling"]
+    assert run.seconds["docling"] >= run.gpu_wait["docling"] and "review" not in run.gpu_wait
+    assert budget.GPU_WAIT.get() is None   # each step put the callback back
+
+
+def test_alt_text_threads_report_their_wait_to_the_step(tmp_path):
+    from reflow.analyze.enrich import AltResult, enrich_figures
+    from reflow.model import Document, Node, PageInfo, Role
+
+    class Waits:   # a provider whose every call waited 0.25 s for the lease
+        name = cache_id = "waits"
+        confidence, workers = 0.8, 2
+
+        def describe(self, image, media_type, ctx):
+            budget.GPU_WAIT.get()(0.25)
+            return AltResult("photo", False, "A photo", "", False)
+
+    figures = [Node(Role.FIGURE, page=1, bbox=(0, 0, 10, 10), attrs={"needs": "alt"})
+               for _ in range(3)]
+    doc = Document(root=Node(Role.DOC, children=figures), pages=[PageInfo(1, 612, 792)])
+    doc.ensure_unique_ids()
+    images = {}
+    for i, f in enumerate(figures):
+        images[f.id] = tmp_path / f"f{i}.webp"
+        images[f.id].write_bytes(f"image {i}".encode())
+    waited = []
+    token = budget.GPU_WAIT.set(waited.append)
+    try:
+        assert enrich_figures(doc, images, Waits())["described"] == 3
+    finally:
+        budget.GPU_WAIT.reset(token)
+    assert waited == [0.25] * 3
+
+
+def test_closing_the_local_model_gives_the_whole_lease_back(tmp_path):
+    from reflow.analyze import enrich
+    provider = object.__new__(enrich.LocalProvider)
+    enrich._USERS.add(provider)
+    enrich._GPU.append(budget.hold_gpu(folder=tmp_path, holders=2, whole=True))
+    thread, got = take_in_thread(tmp_path, 2)
+    thread.join(0.3)
+    assert not got
+    provider.close()
+    provider.close()   # idempotent
+    thread.join(5)
+    assert got and not enrich._GPU and not enrich._USERS
+    got[0].release()

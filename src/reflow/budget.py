@@ -12,6 +12,14 @@ half each. Taking a slot never waits; a lease that gets none runs serially, so n
 another's whole run, and the machine runs at most `size()` plus one worker per agent.
 
 REFLOW_WORKER_BUDGET sets the size (0 turns the budget off); REFLOW_WORKER_DIR moves the slots.
+
+The GPU lease (`gpu`, `hold_gpu`) is the same idea for the one GPU: `gpu_holders()` slot files
+under `root()/gpu`, each an exclusive flock, so a holder that dies frees its slot. Unlike a
+worker slot, it waits: a stage that loads a model on the GPU cannot run serially instead. A
+model that fills the card takes every slot (`whole`). Each holder takes a `gate` lock first and
+keeps it until it has its slots, so a waiting whole holder is not starved by a stream of small
+ones. The time spent waiting goes to the callback in `GPU_WAIT` (reflow.run.Run.step sets one per
+stage). REFLOW_GPU_HOLDERS sets the slot count (0 turns the lease off).
 """
 
 from __future__ import annotations
@@ -21,8 +29,11 @@ import os
 import random
 import secrets
 import tempfile
-from collections.abc import Iterator
+import threading
+import time
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 
@@ -164,3 +175,93 @@ def lease(folder: Path | None = None, slots: int | None = None) -> Iterator[Leas
         yield held
     finally:
         held.close()
+
+
+# Two light holders fit in the RTX 3090's 24 GB: docling peaks at 1.6 GB, Ollama's qwen3-vl:8b
+# at 9.2 GB and gemma4:e4b at 5.4 GB, beside 1.6 GB of desktop (nvidia-smi, issue #213). The
+# local transformers model peaks at 17.9 GB, so it takes the whole card (`whole`).
+GPU_HOLDERS = 2
+GPU_POLL = 0.05   # s between tries while a light holder waits for a free slot
+
+# Called with the seconds a holder waited, in the context that took the lease.
+GPU_WAIT: ContextVar[Callable[[float], None] | None] = ContextVar("reflow_gpu_wait", default=None)
+_thread = threading.local()   # whether this thread holds the lease, so a nested take is a no-op
+
+
+def gpu_holders() -> int:
+    """The number of GPU slots: REFLOW_GPU_HOLDERS, else GPU_HOLDERS. 0 is off."""
+    if (value := os.environ.get("REFLOW_GPU_HOLDERS", "").strip()):
+        return max(0, int(value))
+    return GPU_HOLDERS
+
+
+class GpuHold:
+    """The GPU slots one holder took, until `release` (safe to call twice)."""
+
+    def __init__(self, fds: list[int], waited: float = 0.0) -> None:
+        self._fds, self.waited = fds, waited
+
+    def release(self) -> None:
+        fds, self._fds = self._fds, []
+        for fd in fds:
+            os.close(fd)
+
+
+def hold_gpu(*, whole: bool = False, folder: Path | None = None,
+             holders: int | None = None) -> GpuHold:
+    """Wait for a GPU slot (every slot when `whole`) and hold it until `release`. With the lease
+    off, or a folder that can't be made, it holds nothing and returns at once."""
+    holders = gpu_holders() if holders is None else holders
+    folder = root() / "gpu" if folder is None else folder
+    if holders <= 0:
+        return GpuHold([])
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        gate = os.open(folder / "gate", os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o666)
+    except OSError:
+        return GpuHold([])
+    start = time.monotonic()
+    fds: list[int] = []
+    try:
+        fcntl.flock(gate, fcntl.LOCK_EX)
+        if whole:   # in order, holding the gate: no new holder starts while this one waits
+            for i in range(holders):
+                fds.append(os.open(folder / f"slot-{i}",
+                                   os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o666))
+                fcntl.flock(fds[-1], fcntl.LOCK_EX)
+        else:
+            while not fds:
+                for i in random.sample(range(holders), holders):
+                    if (fd := _try_flock(folder / f"slot-{i}")) is not None:
+                        fds.append(fd)
+                        break
+                else:
+                    time.sleep(GPU_POLL)
+    except BaseException:
+        for fd in fds:
+            os.close(fd)
+        raise
+    finally:
+        os.close(gate)
+    waited = time.monotonic() - start
+    if (note := GPU_WAIT.get()) is not None:
+        note(waited)
+    return GpuHold(fds, waited)
+
+
+@contextmanager
+def gpu(device: str = "cuda", *, whole: bool = False, folder: Path | None = None,
+        holders: int | None = None) -> Iterator[None]:
+    """Hold the GPU lease for the body when `device` is "cuda" (a model on the CPU or on MPS
+    needs none). A take inside one this thread already holds is a no-op: a second open of a
+    slot file would wait for the first, in the same thread, forever."""
+    if device != "cuda" or getattr(_thread, "holds", False):
+        yield
+        return
+    hold = hold_gpu(whole=whole, folder=folder, holders=holders)
+    _thread.holds = True
+    try:
+        yield
+    finally:
+        _thread.holds = False
+        hold.release()

@@ -112,17 +112,28 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
                 page_integrity.flag_scan_noisy(run.doc, backbone.pages)   # assist sends these whole
             if transcriber is not None:
                 assist.transcribe(run, transcriber)
+                if transcriber is not alt_provider:   # its model and GPU lease go before alt text
+                    _close(transcriber)
             figures = enrich.describe(run, alt_provider)   # figure crops + alt text
+            _close(alt_provider)
             with run.step("empty_pages"), run.workers.pdfium:
                 page_integrity.flag_empty(run.doc, run.working)
             with run.step("review"):
                 items = review.queue(run.doc)       # confidence.apply, then the review items
             site = output.publish(run, backbone, figures.files, items)   # every derived file
         finally:                                        # a failed run leaves nothing writing into the stage
+            _close(transcriber)
+            _close(alt_provider)
             if (images := run.cache.pop("page_images", None)) is not None:
                 images.cancel()
             prefetch.abandon(run)
     return Summary.of(run, backbone, figures, items, site)
+
+
+def _close(provider) -> None:
+    """Unload a local model and give back its GPU lease (enrich.LocalProvider.close); idempotent."""
+    if (close := getattr(provider, "close", None)) is not None:
+        close()
 
 
 def device_report(opts: Options) -> dict:
@@ -158,6 +169,7 @@ class Summary:
     scan_fields: dict[str, int | str] = field(default_factory=dict)   # meta["scan_fields"]
     page_vision: dict[str, int] = field(default_factory=dict)   # page_vision.run_pass's counts
     seconds: dict[str, float] = field(default_factory=dict)
+    gpu_wait: dict[str, float] = field(default_factory=dict)   # of seconds, waiting for the GPU lease
     device: str = ""               # the device models ran on; "" when no model ran
     device_notes: list[str] = field(default_factory=list)   # fallbacks and slow-on-CPU warnings
     srcset_cutoff: int | None = None   # the page limit that dropped the large page image width, if it did
@@ -195,7 +207,7 @@ class Summary:
             structure_assist=dict(doc.meta.get("structure_assist", {})),
             scan_fields=dict(doc.meta.get("scan_fields", {})),
             page_vision=dict(run.cache.get("page_vision", {})),
-            seconds=dict(run.seconds),
+            seconds=dict(run.seconds), gpu_wait=dict(run.gpu_wait),
             srcset_cutoff=(run.options.srcset_max_pages
                            if run.options.page_images
                            and len(output.page_widths(run, len(doc.pages))) < len(run.options.page_widths)
