@@ -1,0 +1,575 @@
+{
+ "about": "Pages picked for the #220 set before labelling (docs/research/complexity-labels.md). pdf is relative to samples/; docaccess/ is gitignored and read from the main checkout. seen: the work that already looked at the page.",
+ "pages": [
+  {
+   "pdf": "docaccess/01-chem-math.pdf",
+   "page": 1,
+   "why": "handwritten working no rule flags (#210)",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/02-building-permit-applications.pdf",
+   "page": 1,
+   "why": "handwritten ledger; pp2, 3 handwriting missed (#220 hard cases); poor scan, dense table",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/02-building-permit-applications.pdf",
+   "page": 2,
+   "why": "handwritten ledger; pp2, 3 handwriting missed (#220 hard cases); poor scan, dense table",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/02-building-permit-applications.pdf",
+   "page": 3,
+   "why": "handwritten ledger; pp2, 3 handwriting missed (#220 hard cases); poor scan, dense table",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/02-building-permit-applications.pdf",
+   "page": 6,
+   "why": "handwritten ledger; pp2, 3 handwriting missed (#220 hard cases); poor scan, dense table",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/02-building-permit-applications.pdf",
+   "page": 7,
+   "why": "handwritten ledger; pp2, 3 handwriting missed (#220 hard cases); poor scan, dense table",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/02-building-permit-applications.pdf",
+   "page": 8,
+   "why": "handwritten ledger; pp2, 3 handwriting missed (#220 hard cases); poor scan, dense table",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/03-assessment-appeal-application.pdf",
+   "page": 1,
+   "why": "born-digital form; p1 a false handwriting flag (#210)",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/03-assessment-appeal-application.pdf",
+   "page": 2,
+   "why": "born-digital form; p1 a false handwriting flag (#210)",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/04-school-district-calendar.pdf",
+   "page": 1,
+   "why": "12 month grids: dense table",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/05-legislation-tracked-changes.pdf",
+   "page": 1,
+   "why": "p1 signatures; scanned print, tracked changes",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/05-legislation-tracked-changes.pdf",
+   "page": 3,
+   "why": "p1 signatures; scanned print, tracked changes",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/05-legislation-tracked-changes.pdf",
+   "page": 12,
+   "why": "p1 signatures; scanned print, tracked changes",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/05-legislation-tracked-changes.pdf",
+   "page": 25,
+   "why": "p1 signatures; scanned print, tracked changes",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/06-complex-rfp-diagrams.pdf",
+   "page": 1,
+   "why": "chart, map, flowcharts; photo and UI screenshots as diagram negatives; tables",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/06-complex-rfp-diagrams.pdf",
+   "page": 2,
+   "why": "chart, map, flowcharts; photo and UI screenshots as diagram negatives; tables",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/06-complex-rfp-diagrams.pdf",
+   "page": 3,
+   "why": "chart, map, flowcharts; photo and UI screenshots as diagram negatives; tables",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/06-complex-rfp-diagrams.pdf",
+   "page": 4,
+   "why": "chart, map, flowcharts; photo and UI screenshots as diagram negatives; tables",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/06-complex-rfp-diagrams.pdf",
+   "page": 6,
+   "why": "chart, map, flowcharts; photo and UI screenshots as diagram negatives; tables",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/06-complex-rfp-diagrams.pdf",
+   "page": 7,
+   "why": "chart, map, flowcharts; photo and UI screenshots as diagram negatives; tables",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/06-complex-rfp-diagrams.pdf",
+   "page": 8,
+   "why": "chart, map, flowcharts; photo and UI screenshots as diagram negatives; tables",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/06-complex-rfp-diagrams.pdf",
+   "page": 9,
+   "why": "chart, map, flowcharts; photo and UI screenshots as diagram negatives; tables",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/06-complex-rfp-diagrams.pdf",
+   "page": 10,
+   "why": "chart, map, flowcharts; photo and UI screenshots as diagram negatives; tables",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/06-complex-rfp-diagrams.pdf",
+   "page": 12,
+   "why": "chart, map, flowcharts; photo and UI screenshots as diagram negatives; tables",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/07-financial-audit-comprehensive.pdf",
+   "page": 1,
+   "why": "pp9, 15, 18 false handwriting flags (#220 hard cases); cover photo, logo, map, charts, signatures, statements",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/07-financial-audit-comprehensive.pdf",
+   "page": 2,
+   "why": "pp9, 15, 18 false handwriting flags (#220 hard cases); cover photo, logo, map, charts, signatures, statements",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/07-financial-audit-comprehensive.pdf",
+   "page": 6,
+   "why": "pp9, 15, 18 false handwriting flags (#220 hard cases); cover photo, logo, map, charts, signatures, statements",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/07-financial-audit-comprehensive.pdf",
+   "page": 9,
+   "why": "pp9, 15, 18 false handwriting flags (#220 hard cases); cover photo, logo, map, charts, signatures, statements",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/07-financial-audit-comprehensive.pdf",
+   "page": 12,
+   "why": "pp9, 15, 18 false handwriting flags (#220 hard cases); cover photo, logo, map, charts, signatures, statements",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/07-financial-audit-comprehensive.pdf",
+   "page": 14,
+   "why": "pp9, 15, 18 false handwriting flags (#220 hard cases); cover photo, logo, map, charts, signatures, statements",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/07-financial-audit-comprehensive.pdf",
+   "page": 15,
+   "why": "pp9, 15, 18 false handwriting flags (#220 hard cases); cover photo, logo, map, charts, signatures, statements",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/07-financial-audit-comprehensive.pdf",
+   "page": 18,
+   "why": "pp9, 15, 18 false handwriting flags (#220 hard cases); cover photo, logo, map, charts, signatures, statements",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/07-financial-audit-comprehensive.pdf",
+   "page": 19,
+   "why": "pp9, 15, 18 false handwriting flags (#220 hard cases); cover photo, logo, map, charts, signatures, statements",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/07-financial-audit-comprehensive.pdf",
+   "page": 21,
+   "why": "pp9, 15, 18 false handwriting flags (#220 hard cases); cover photo, logo, map, charts, signatures, statements",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/07-financial-audit-comprehensive.pdf",
+   "page": 23,
+   "why": "pp9, 15, 18 false handwriting flags (#220 hard cases); cover photo, logo, map, charts, signatures, statements",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/07-financial-audit-comprehensive.pdf",
+   "page": 25,
+   "why": "pp9, 15, 18 false handwriting flags (#220 hard cases); cover photo, logo, map, charts, signatures, statements",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/07-financial-audit-comprehensive.pdf",
+   "page": 27,
+   "why": "pp9, 15, 18 false handwriting flags (#220 hard cases); cover photo, logo, map, charts, signatures, statements",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/07-financial-audit-comprehensive.pdf",
+   "page": 29,
+   "why": "pp9, 15, 18 false handwriting flags (#220 hard cases); cover photo, logo, map, charts, signatures, statements",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/08-multi-column-brochure.pdf",
+   "page": 1,
+   "why": "maps; p3 a poor scan (#210)",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/08-multi-column-brochure.pdf",
+   "page": 2,
+   "why": "maps; p3 a poor scan (#210)",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/08-multi-column-brochure.pdf",
+   "page": 3,
+   "why": "maps; p3 a poor scan (#210)",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/09-scanned-budget-handwriting.pdf",
+   "page": 1,
+   "why": "p5 handwriting missed (#220 hard case); p2 a false flag on a mixed page; signatures; statements",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/09-scanned-budget-handwriting.pdf",
+   "page": 2,
+   "why": "p5 handwriting missed (#220 hard case); p2 a false flag on a mixed page; signatures; statements",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/09-scanned-budget-handwriting.pdf",
+   "page": 4,
+   "why": "p5 handwriting missed (#220 hard case); p2 a false flag on a mixed page; signatures; statements",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/09-scanned-budget-handwriting.pdf",
+   "page": 5,
+   "why": "p5 handwriting missed (#220 hard case); p2 a false flag on a mixed page; signatures; statements",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/09-scanned-budget-handwriting.pdf",
+   "page": 8,
+   "why": "p5 handwriting missed (#220 hard case); p2 a false flag on a mixed page; signatures; statements",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/09-scanned-budget-handwriting.pdf",
+   "page": 11,
+   "why": "p5 handwriting missed (#220 hard case); p2 a false flag on a mixed page; signatures; statements",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/09-scanned-budget-handwriting.pdf",
+   "page": 12,
+   "why": "p5 handwriting missed (#220 hard case); p2 a false flag on a mixed page; signatures; statements",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/10-directory-providers.pdf",
+   "page": 1,
+   "why": "born-digital listings: dense text that is not a table",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/10-directory-providers.pdf",
+   "page": 10,
+   "why": "born-digital listings: dense text that is not a table",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/11-timelines-difficult-graphics.pdf",
+   "page": 1,
+   "why": "cover photo, pie chart, timeline graphic, plaque photos, staffing table",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/11-timelines-difficult-graphics.pdf",
+   "page": 3,
+   "why": "cover photo, pie chart, timeline graphic, plaque photos, staffing table",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/11-timelines-difficult-graphics.pdf",
+   "page": 8,
+   "why": "cover photo, pie chart, timeline graphic, plaque photos, staffing table",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/11-timelines-difficult-graphics.pdf",
+   "page": 10,
+   "why": "cover photo, pie chart, timeline graphic, plaque photos, staffing table",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/11-timelines-difficult-graphics.pdf",
+   "page": 11,
+   "why": "cover photo, pie chart, timeline graphic, plaque photos, staffing table",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "docaccess/11-timelines-difficult-graphics.pdf",
+   "page": 12,
+   "why": "cover photo, pie chart, timeline graphic, plaque photos, staffing table",
+   "seen": "#210,#219"
+  },
+  {
+   "pdf": "scan-census-1960.pdf",
+   "page": 1,
+   "why": "grey-paper scan; p2 the poor scan #210 missed (#220 hard case)",
+   "seen": ""
+  },
+  {
+   "pdf": "scan-census-1960.pdf",
+   "page": 2,
+   "why": "grey-paper scan; p2 the poor scan #210 missed (#220 hard case)",
+   "seen": ""
+  },
+  {
+   "pdf": "scan-census-1970.pdf",
+   "page": 1,
+   "why": "real paper scan at 400 dpi: a clean-scan negative",
+   "seen": ""
+  },
+  {
+   "pdf": "scan-census-1970.pdf",
+   "page": 2,
+   "why": "real paper scan at 400 dpi: a clean-scan negative",
+   "seen": ""
+  },
+  {
+   "pdf": "naca-ocr.pdf",
+   "page": 1,
+   "why": "1940s report scan: yellowed paper, handwritten library marks, plotted graphs, a symbols table",
+   "seen": ""
+  },
+  {
+   "pdf": "naca-ocr.pdf",
+   "page": 2,
+   "why": "1940s report scan: yellowed paper, handwritten library marks, plotted graphs, a symbols table",
+   "seen": ""
+  },
+  {
+   "pdf": "naca-ocr.pdf",
+   "page": 3,
+   "why": "1940s report scan: yellowed paper, handwritten library marks, plotted graphs, a symbols table",
+   "seen": ""
+  },
+  {
+   "pdf": "naca-ocr.pdf",
+   "page": 5,
+   "why": "1940s report scan: yellowed paper, handwritten library marks, plotted graphs, a symbols table",
+   "seen": ""
+  },
+  {
+   "pdf": "naca-ocr.pdf",
+   "page": 6,
+   "why": "1940s report scan: yellowed paper, handwritten library marks, plotted graphs, a symbols table",
+   "seen": ""
+  },
+  {
+   "pdf": "naca-ocr.pdf",
+   "page": 8,
+   "why": "1940s report scan: yellowed paper, handwritten library marks, plotted graphs, a symbols table",
+   "seen": ""
+  },
+  {
+   "pdf": "naca-ocr.pdf",
+   "page": 9,
+   "why": "1940s report scan: yellowed paper, handwritten library marks, plotted graphs, a symbols table",
+   "seen": ""
+  },
+  {
+   "pdf": "naca-ocr.pdf",
+   "page": 12,
+   "why": "1940s report scan: yellowed paper, handwritten library marks, plotted graphs, a symbols table",
+   "seen": ""
+  },
+  {
+   "pdf": "scan.pdf",
+   "page": 1,
+   "why": "fw9 rendered as an image: a clean-scan negative",
+   "seen": ""
+  },
+  {
+   "pdf": "scan.pdf",
+   "page": 2,
+   "why": "fw9 rendered as an image: a clean-scan negative",
+   "seen": ""
+  },
+  {
+   "pdf": "scan-i9.pdf",
+   "page": 1,
+   "why": "scanned form made from a born-digital one: a clean-scan negative",
+   "seen": ""
+  },
+  {
+   "pdf": "scan-w4.pdf",
+   "page": 1,
+   "why": "scanned form made from a born-digital one: a clean-scan negative",
+   "seen": ""
+  },
+  {
+   "pdf": "corpus/nchs-bar-chart.pdf",
+   "page": 1,
+   "why": "vector pie and bar charts: digital diagrams",
+   "seen": ""
+  },
+  {
+   "pdf": "corpus/nchs-bar-chart.pdf",
+   "page": 2,
+   "why": "vector pie and bar charts: digital diagrams",
+   "seen": ""
+  },
+  {
+   "pdf": "corpus/census-p60-273.pdf",
+   "page": 1,
+   "why": "cover, charts, dense born-digital tables",
+   "seen": ""
+  },
+  {
+   "pdf": "corpus/census-p60-273.pdf",
+   "page": 11,
+   "why": "cover, charts, dense born-digital tables",
+   "seen": ""
+  },
+  {
+   "pdf": "corpus/census-p60-273.pdf",
+   "page": 13,
+   "why": "cover, charts, dense born-digital tables",
+   "seen": ""
+  },
+  {
+   "pdf": "corpus/census-p60-273.pdf",
+   "page": 22,
+   "why": "cover, charts, dense born-digital tables",
+   "seen": ""
+  },
+  {
+   "pdf": "corpus/census-p60-273.pdf",
+   "page": 33,
+   "why": "cover, charts, dense born-digital tables",
+   "seen": ""
+  },
+  {
+   "pdf": "corpus/census-p60-273.pdf",
+   "page": 36,
+   "why": "cover, charts, dense born-digital tables",
+   "seen": ""
+  },
+  {
+   "pdf": "corpus/census-p60-273.pdf",
+   "page": 37,
+   "why": "cover, charts, dense born-digital tables",
+   "seen": ""
+  },
+  {
+   "pdf": "corpus/nasa-se-handbook.pdf",
+   "page": 1,
+   "why": "p1 the cover #210 flagged as handwriting; digital diagrams, tables, a dense list of figures",
+   "seen": "#210"
+  },
+  {
+   "pdf": "corpus/nasa-se-handbook.pdf",
+   "page": 6,
+   "why": "p1 the cover #210 flagged as handwriting; digital diagrams, tables, a dense list of figures",
+   "seen": ""
+  },
+  {
+   "pdf": "corpus/nasa-se-handbook.pdf",
+   "page": 18,
+   "why": "p1 the cover #210 flagged as handwriting; digital diagrams, tables, a dense list of figures",
+   "seen": ""
+  },
+  {
+   "pdf": "corpus/nasa-se-handbook.pdf",
+   "page": 19,
+   "why": "p1 the cover #210 flagged as handwriting; digital diagrams, tables, a dense list of figures",
+   "seen": ""
+  },
+  {
+   "pdf": "corpus/nasa-se-handbook.pdf",
+   "page": 21,
+   "why": "p1 the cover #210 flagged as handwriting; digital diagrams, tables, a dense list of figures",
+   "seen": ""
+  },
+  {
+   "pdf": "corpus/nasa-se-handbook.pdf",
+   "page": 27,
+   "why": "p1 the cover #210 flagged as handwriting; digital diagrams, tables, a dense list of figures",
+   "seen": ""
+  },
+  {
+   "pdf": "corpus/nasa-se-handbook.pdf",
+   "page": 29,
+   "why": "p1 the cover #210 flagged as handwriting; digital diagrams, tables, a dense list of figures",
+   "seen": ""
+  },
+  {
+   "pdf": "corpus/nasa-se-handbook.pdf",
+   "page": 34,
+   "why": "p1 the cover #210 flagged as handwriting; digital diagrams, tables, a dense list of figures",
+   "seen": ""
+  },
+  {
+   "pdf": "corpus/cdc-antibiotics-trifold.pdf",
+   "page": 1,
+   "why": "born-digital leaflet with small images and icons",
+   "seen": ""
+  },
+  {
+   "pdf": "corpus/cdc-antibiotics-trifold.pdf",
+   "page": 2,
+   "why": "born-digital leaflet with small images and icons",
+   "seen": ""
+  },
+  {
+   "pdf": "corpus/uscis-i9.pdf",
+   "page": 1,
+   "why": "born-digital form: negative for every class",
+   "seen": ""
+  },
+  {
+   "pdf": "resnet.pdf",
+   "page": 1,
+   "why": "born-digital paper: small figures, result tables",
+   "seen": ""
+  },
+  {
+   "pdf": "resnet.pdf",
+   "page": 6,
+   "why": "born-digital paper: small figures, result tables",
+   "seen": ""
+  },
+  {
+   "pdf": "fw9.pdf",
+   "page": 1,
+   "why": "born-digital form with a logo",
+   "seen": ""
+  }
+ ]
+}
