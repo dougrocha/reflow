@@ -372,3 +372,28 @@ def test_review_lists_proposals_and_refuses_an_unknown_id(tmp_path):
     bad = runner.invoke(app, ["review", str(on), "--accept", "pv-nope"])
     assert bad.exit_code != 0
     assert not (on / pr.DECISIONS_JSON).exists()
+
+
+# -- review round 1: the reply text itself, and blocks apply can't reach --------------------------
+
+
+@pytest.mark.parametrize("content", [
+    'Here is my answer: {"blocks": [{"id": "b2", "role": "heading"}]}',
+    '{"blocks": [{"id": "b2", "role": "the title", "role": "heading"}]}',
+])
+def test_the_ollama_reply_is_read_whole_and_strictly(content, monkeypatch):
+    provider = pv.OllamaPageProvider("qwen3-vl:8b")
+    monkeypatch.setattr(provider.vision, "post",
+                        lambda payload: {"message": {"content": content}, "done_reason": "stop"})
+    with pytest.raises(pv.ProviderError):
+        provider.check(question(sample()), b"png")
+
+
+def test_a_block_inside_a_box_is_offered_but_never_proposed():
+    boxed = head("Notice", (72, 210, 300, 222))
+    doc = sample()
+    doc.root.children.append(Node(Role.BOX, page=1, bbox=(60, 200, 520, 260), children=[boxed]))
+    q = question(doc)
+    b = ids_by_text(q)
+    answer = pv.parse_answer(q, {"blocks": [{"id": b["Notice"], "role": "label"}]})
+    assert pv.proposals_for(doc, q, answer, model="stub") == []
