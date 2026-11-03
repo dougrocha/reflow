@@ -916,7 +916,8 @@ def _apply_text(doc: Document, node: Node, edits: list[tuple[TextDecision, Targe
         new_lines = _edit_lines(lines, [(t.start, t.end, rec.now) for rec, t, *_ in placed
                                          if isinstance(rec, Correct)])
     # The edits are known exactly, so spans and marks move by them, not by a diff of the text.
-    node.set_text(new, edits=[(t.start, t.end, len(now)) for _, t, _, _, now in placed])
+    node.set_text(new, edits=[(t.start, t.end, len(now)) for rec, t, _, _, now in placed
+                              if isinstance(rec, Correct)])   # a kept range is an equal stretch
     if new_lines is not None and " ".join(new_lines) == new:
         node.attrs["lines"] = new_lines
 
