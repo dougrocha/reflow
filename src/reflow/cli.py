@@ -411,6 +411,66 @@ def convert(
 
 
 @app.command()
+def rerender(
+    out_dir: Annotated[Path, typer.Argument(file_okay=False, help="A conversion's output directory.")],
+    decisions: Annotated[Path, typer.Option(
+        "--decisions", dir_okay=False,
+        help="The reviewer's decisions file (JSONL, docs/review-decisions.md) to apply.")],
+    stage_cache: StageCacheOpt = None,
+    progress_json: Annotated[bool, typer.Option(
+        "--progress-json", help="Print `start`, then `ok` or `FAILED`, and progress as JSON "
+        "lines on stdout, as convert-many does.")] = False,
+    jobs: JobsOpt = default_jobs(),
+) -> None:
+    """Apply a decisions file to a conversion without converting it again.
+
+    Replays the file on the model the conversion saved (the stage cache, with --stage-cache on
+    the conversion) and renders the site again, with the options the conversion recorded. It
+    runs only when a full conversion would build the same model: the same converter code, tool
+    versions, options and PDF. Else it changes nothing and exits 4, naming what moved.
+    Exits 2 when OUT_DIR holds no conversion or the decisions file is not readable."""
+    from reflow.rerender import CannotRerender, NoConversion, rerender as replay
+    last: dict[str, tuple[str, int, float]] = {}
+
+    def say(*parts: str) -> None:
+        if progress_json:
+            print(*parts, sep="\t", flush=True)
+
+    def on_progress(stage: str, done: int, total: int | None) -> None:
+        if not progress_json:
+            return
+        now = time.monotonic()
+        prev = last.get("p")
+        finished = total is not None and done >= total
+        if prev and prev[0] == stage and (prev[1] == done or (not finished and now - prev[2] < 0.25)):
+            return
+        last["p"] = (stage, done, now)
+        print(json.dumps({"event": "progress", "out": str(out_dir), "stage": stage,
+                          "done": done, "total": total}), flush=True)
+
+    say("start", str(out_dir), out_dir.name)
+    try:
+        with budget.lease() as lease:
+            summary = replay(out_dir, decisions, stage_cache=stage_cache,
+                             jobs=lease.pool(jobs), on_progress=on_progress)
+    except (NoConversion, ValueError) as e:
+        say("FAILED", str(out_dir), f"{type(e).__name__}: {e}")
+        err.print(f"[red]{e}[/red]")
+        raise typer.Exit(2)
+    except CannotRerender as e:
+        say("FAILED", str(out_dir), f"CannotRerender: {e}")
+        err.print(f"[red]Cannot apply the decisions without a full conversion ({e}).[/red]")
+        raise typer.Exit(4)
+    except Exception as e:  # noqa: BLE001 - reported on the progress channel, then raised
+        say("FAILED", str(out_dir), f"{type(e).__name__}: {e}")
+        raise
+    say("ok", str(out_dir), f"{page_count_text(summary.pages)}, {summary.figures} figures, "
+        f"{summary.tables} tables, {sum(summary.seconds.values()):.0f}s"
+        + (f", model: {summary.model}" if summary.model else ""))
+    report(summary, out_dir, Console(), err)
+
+
+@app.command()
 def review(
     out_dir: Annotated[Path, typer.Argument(exists=True, file_okay=False,
                                             help="A conversion's output directory.")],

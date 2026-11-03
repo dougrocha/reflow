@@ -156,9 +156,8 @@ def test_a_model_saved_with_decisions_restored_without_any_equals_a_build_withou
     assert not (out / "decisions.json").exists()
 
 
-def test_a_conversion_with_decisions_is_saved_and_reused(tmp_path):
+def test_the_decisions_file_is_not_in_the_model_key(tmp_path):
     opts = Options(decisions=tmp_path / "a.jsonl")
-    assert not saved.unprovable(opts)
     assert saved.identify(RESNET, opts).model == saved.identify(RESNET, Options()).model
 
 
@@ -289,3 +288,139 @@ def test_the_stage_root_never_carries_images(tmp_path, rendered):
     convert(FW9, tmp_path / "a", stage_cache=root)
     summary = convert(FW9, tmp_path / "b", stage_cache=root)
     assert summary.model == "stage cache" and len(rendered) == 2
+
+
+# -- reflow rerender -----------------------------------------------------------------------------
+
+from typer.testing import CliRunner  # noqa: E402
+
+from reflow import stagecache  # noqa: E402
+from reflow.cli import app  # noqa: E402
+from reflow.rerender import CannotRerender, NoConversion, rerender  # noqa: E402
+
+
+def tree(root: Path) -> dict[str, tuple[bytes, int]]:
+    return {p.relative_to(root).as_posix(): (p.read_bytes(), p.stat().st_mtime_ns)
+            for p in sorted(root.rglob("*")) if p.is_file()}
+
+
+@pytest.fixture(scope="module")
+def built(tmp_path_factory):
+    """fw9, under another file name, converted with the stage cache, and a store of one dismissal."""
+    work = tmp_path_factory.mktemp("rerender")
+    pdf = work / "Form W-9 (2024).pdf"
+    shutil.copyfile(FW9, pdf)
+    out = work / "out"
+    convert(pdf, out, page_images=False, stage_cache=work / "root")
+    return work, pdf, out, _store(work, pdf, out)
+
+
+def fresh_out(built, tmp_path) -> Path:
+    shutil.copytree(built[2], tmp_path / "out")
+    return tmp_path / "out"
+
+
+def leftovers(out: Path) -> list[str]:
+    return sorted(p.name for p in out.parent.iterdir() if p.name.startswith(f".{out.name}"))
+
+
+def test_rerender_publishes_what_a_full_conversion_with_the_store_publishes(
+        built, tmp_path, monkeypatch):
+    work, pdf, _, store = built
+    out = fresh_out(built, tmp_path)
+    real = pipeline.read_pages
+    no_build(monkeypatch)
+    summary = rerender(out, store)
+    monkeypatch.setattr(pipeline, "read_pages", real)
+    assert summary.model == "previous output" and summary.decisions["dismissed"] == 1
+    full = tmp_path / "full"
+    convert(pdf, full, page_images=False, decisions=store)
+    assert files(out) == files(full)
+    assert not leftovers(out)
+    # build.json says the same as it did: the decided model is a base for the next rerender
+    assert rerender(out, store).model == "previous output"
+
+
+def test_the_cli_prints_the_decisions_line_and_the_progress_lines(built, tmp_path):
+    out = fresh_out(built, tmp_path)
+    result = CliRunner().invoke(app, ["rerender", str(out), "--decisions", str(built[3]),
+                                      "--progress-json"])
+    assert result.exit_code == 0, result.output
+    lines = result.stdout.splitlines()
+    assert lines[0].split("\t")[:2] == ["start", str(out)]
+    ok = [line for line in lines if line.startswith("ok\t")]
+    assert len(ok) == 1 and ok[0].split("\t")[1] == str(out)
+    events = [json.loads(line) for line in lines if line.startswith("{")]
+    assert events and all(e["event"] == "progress" and e["out"] == str(out) for e in events)
+    assert "decisions: 0 applied, 1 dismissed, 0 orphaned" in " ".join(result.stdout.split())
+
+
+@pytest.mark.parametrize("change", ["code", "tools", "options", "pdf"])
+def test_a_conversion_the_current_build_would_not_make_is_refused_and_left_as_it_was(
+        built, tmp_path, monkeypatch, change):
+    out = fresh_out(built, tmp_path)
+    if change == "code":
+        monkeypatch.setattr(stagecache, "code_hash", lambda *_, **__: "0" * 64)
+    elif change == "tools":
+        monkeypatch.setattr(stagecache, "tool_versions", lambda: "python=0.0.0")
+    elif change == "options":
+        record = json.loads((out / BUILD_JSON).read_text())
+        record["options"]["chunk_pages"] = 3
+        (out / BUILD_JSON).write_text(json.dumps(record))
+    else:
+        (out / "original.pdf").write_bytes(SAMPLES.joinpath("resnet.pdf").read_bytes())
+    before = tree(out)
+    result = CliRunner().invoke(app, ["rerender", str(out), "--decisions", str(built[3]),
+                                      "--progress-json"])
+    assert result.exit_code == 4, result.output
+    failed = [line for line in result.stdout.splitlines() if line.startswith("FAILED\t")]
+    assert len(failed) == 1 and f"CannotRerender: {change}:" in failed[0]
+    assert tree(out) == before and not leftovers(out)
+
+
+def test_a_folder_without_a_record_or_a_store_that_is_not_a_file_exits_2(built, tmp_path):
+    out = fresh_out(built, tmp_path)
+    (out / BUILD_JSON).unlink()
+    assert CliRunner().invoke(app, ["rerender", str(out), "--decisions", str(built[3])]
+                              ).exit_code == 2
+    with pytest.raises(NoConversion):
+        rerender(out, built[3])
+    out = tmp_path / "again" / "out"
+    shutil.copytree(built[2], out)
+    result = CliRunner().invoke(app, ["rerender", str(out), "--decisions",
+                                      str(tmp_path / "nope.jsonl")])
+    assert result.exit_code == 2
+    assert CliRunner().invoke(app, ["rerender", str(tmp_path / "empty"), "--decisions",
+                                    str(built[3])]).exit_code == 2
+
+
+def test_a_record_from_before_rerender_is_refused_not_misread(built, tmp_path):
+    out = fresh_out(built, tmp_path)
+    record = json.loads((out / BUILD_JSON).read_text())
+    del record["options"]
+    (out / BUILD_JSON).write_text(json.dumps(record))
+    with pytest.raises(CannotRerender) as e:
+        rerender(out, built[3])
+    assert e.value.reason == "record"
+
+
+def test_a_failure_during_the_replay_leaves_the_output_and_no_stage(
+        built, tmp_path, monkeypatch):
+    out = fresh_out(built, tmp_path)
+    before = tree(out)
+
+    def boom(*_):
+        raise RuntimeError("the replay broke")
+    monkeypatch.setattr(dec, "apply", boom)
+    with pytest.raises(RuntimeError, match="replay broke"):
+        rerender(out, built[3])
+    assert tree(out) == before and not leftovers(out)
+
+
+def test_the_page_images_are_carried_and_the_carried_files_are_the_same_bytes(tmp_path, rendered):
+    out = tmp_path / "out"
+    convert(FW9, out, stage_cache=tmp_path / "root")
+    before = files(out, ("pages",))
+    path = _store(tmp_path, FW9, out)
+    rerender(out, path)
+    assert len(rendered) == 1 and files(out, ("pages",)) == before
