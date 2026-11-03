@@ -539,10 +539,9 @@ def test_two_overlapping_corrections_are_both_conflicts_and_change_nothing(tmp_p
     [a] = corrections(doc, "General")
     b = json.loads(json.dumps(a))
     b["id"] = kit.mint_id()
-    b["target"]["range"]["was"] = "eral"           # a different family, inside the first range
-    b["target"]["range"]["before"] = "Ge n"
-    b["target"]["range"]["after"] = " rules"
-    b["now"] = "era1"
+    b["target"]["range"]["before"] = ""             # a different family, the same flagged span
+    b["target"]["range"]["after"] = ""
+    b["now"] = "Gen eral"
     before = unchanged_but_decisions(doc)
     d.apply(doc, store(tmp_path, a, b))
     assert [o["reason"] for o in doc.meta["decisions"]["ledger"]["orphaned"]] == ["conflict"] * 2
@@ -865,3 +864,26 @@ def test_the_passage_range_is_inside_the_stripped_text(tmp_path):
     d.apply(doc, store(tmp_path, c))
     [p] = passages(doc)
     assert p.text == "Englewood, CO 80110" and p.fixed == ((14, 19, "8011O"),)
+
+
+def test_a_correction_moves_no_other_mark_or_link_of_the_node(tmp_path):
+    from reflow.model import Mark, Span
+    text = "cat cat cat cat"
+    node = Node(Role.P, page=1, bbox=BOX, text=text, source=Source.OCR,
+                marks=[Mark(4, 7, "doubt", "cat", "dog"), Mark(8, 11, "doubt", "cat")],
+                spans=[Span(12, 15, "link", "https://x.test")])
+    doc = build(node)
+    snap = store(tmp_path, rec("correct", target={"anchor": anchor_of(node).to_dict(), "range": {
+        "was": "cat", "before": "cat ", "after": " cat cat", "rule": "split-word"}}, now="dog"))
+    d.apply(doc, snap)
+    assert node.text == "cat dog cat cat"
+    assert [(m.start, m.end, m.kind) for m in node.marks] == [(4, 7, "fix"), (8, 11, "doubt")]
+    assert [(s.start, s.end, s.kind) for s in node.spans] == [(12, 15, "link")]
+
+
+def test_an_empty_correction_is_invalid_and_changes_nothing(tmp_path):
+    doc = flagged(zip_node())
+    before = unchanged_but_decisions(doc)
+    d.apply(doc, store(tmp_path, correction(doc, now="")))
+    assert unchanged_but_decisions(doc) == before
+    assert [o["reason"] for o in doc.meta["decisions"]["ledger"]["orphaned"]] == ["invalid-now"]

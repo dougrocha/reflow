@@ -7,7 +7,7 @@ import pytest
 from reflow.analyze import anchors, decisions as d
 from reflow.analyze.anchors import Anchor, anchor_of, crop_sha, finding_id, text_sha
 from reflow.analyze.decisions import Orphan, Reason, Satisfied, Target, Tier
-from reflow.model import Document, Node, PageInfo, Role, Source
+from reflow.model import Document, Mark, Node, PageInfo, Role, Source
 
 PDF = "a1" * 32
 BOX = (72.0, 100.0, 300.0, 112.0)
@@ -19,8 +19,17 @@ def doc_of(*nodes: Node, pages: int = 3) -> Document:
                     pages=[PageInfo(number=n, width=612, height=792) for n in range(1, pages + 1)])
 
 
-def ocr(text=TEXT, box=BOX, page=1, role=Role.P, source=Source.OCR, ident="") -> Node:
-    return Node(role, id=ident, page=page, bbox=box, text=text, source=source)
+FLAGGED = "8011O"   # the word reflow flagged (a doubt mark), as ocr_words.flag leaves it
+
+
+def ocr(text=TEXT, box=BOX, page=1, role=Role.P, source=Source.OCR, ident="",
+        doubt=True) -> Node:
+    node = Node(role, id=ident, page=page, bbox=box, text=text, source=source)
+    at = text.find(FLAGGED) if doubt else -1
+    while at >= 0:
+        node.marks.append(Mark(at, at + len(FLAGGED), "doubt", FLAGGED, "80110"))
+        at = text.find(FLAGGED, at + 1)
+    return node
 
 
 def shifted(box, dx=0.0, dy=0.0, dw=0.0, dh=0.0):
@@ -309,3 +318,17 @@ def test_a_finding_id_is_canonical_and_follows_its_evidence():
 def test_tolerances_are_named_constants():
     assert (anchors.EXACT_EDGE_PT, anchors.MOVED_IOU, anchors.REBASED_IOU,
             anchors.CONTEXT_CHARS) == (3.0, 0.5, 0.85, 20)
+
+
+# -- only a span reflow flagged can be decided ----------------------------------------------------
+
+def test_a_range_with_no_doubt_mark_is_not_flagged_and_never_applies():
+    node = ocr(doubt=False)
+    assert d.match(doc_of(node), correct(node)) == Orphan(Reason.NOT_FLAGGED)
+    assert d.match(doc_of(node), keep(node)) == Orphan(Reason.NOT_FLAGGED)
+
+
+def test_a_range_wider_than_the_flagged_span_is_not_flagged():
+    node = ocr()
+    wide = correct(node, range=rng(was="CO 8011O", before="Englewood, "), now="CO 80110")
+    assert d.match(doc_of(node), wide) == Orphan(Reason.NOT_FLAGGED)

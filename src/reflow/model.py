@@ -158,6 +158,22 @@ def mark_order(mark: Mark) -> tuple[int, int, int]:
     return (mark.start, -mark.end, MARK_RANK[mark.kind])
 
 
+def _ops_of(edits: list[tuple[int, int, int]], length: int) -> list[tuple[str, int, int, int, int]]:
+    """SequenceMatcher opcodes for known edits: equal stretches between replaced ranges."""
+    ops, at, shift = [], 0, 0
+    for start, end, size in sorted(edits):
+        if start < at:
+            raise ValueError(f"edits overlap at {start}")
+        if at < start:
+            ops.append(("equal", at, start, at + shift, start + shift))
+        ops.append(("replace", start, end, start + shift, start + shift + size))
+        shift += size - (end - start)
+        at = end
+    if at < length:
+        ops.append(("equal", at, length, at + shift, length + shift))
+    return ops
+
+
 @dataclass(frozen=True)
 class Mark:
     """An inline annotation over `node.text[start:end]`: emphasis or an OCR reading.
@@ -363,7 +379,7 @@ class Node:
         self.facts.append(fact)
         return fact
 
-    def set_text(self, new: str) -> None:
+    def set_text(self, new: str, edits: list[tuple[int, int, int]] | None = None) -> None:
         """Replace `text`, moving every span and mark with the words it covers.
 
         The old and new text are diffed; a boundary in an unchanged stretch moves by that
@@ -372,12 +388,17 @@ class Node:
         "ocr-mark-lost" fact so a reviewer sees it. A mark over an edited word stays on it, with
         its `text` updated. Every stage that edits text after spans or marks exist calls this
         rather than assigning `text`.
+
+        `edits` names the changes exactly, as disjoint (start, end, new length) ranges of the old
+        text in order, when the caller knows them (a reviewer's correction): then nothing outside
+        them moves, which a diff of two texts with repeated words can't promise.
         """
         old = self.text or ""
         if new == old or not (self.spans or self.marks):
             self.text = new
             return
-        ops = difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes()
+        ops = (_ops_of(edits, len(old)) if edits is not None
+               else difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes())
 
         def start_of(p: int) -> int:
             for tag, i1, i2, j1, _ in ops:

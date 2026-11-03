@@ -237,7 +237,7 @@ def test_a_proposal_verdict_needs_a_digest_and_a_proposal_id():
 
 
 @pytest.mark.parametrize("now,was,ok", [
-    ("80110", "8011O", True), ("", "8011O", True), ("a\nb", "ab", False), ("a\tb", "ab", False),
+    ("80110", "8011O", True), ("", "8011O", False), ("a\nb", "ab", False), ("a\tb", "ab", False),
     ("a‮b", "ab", False), ("a⁦b", "ab", False), ("a‏b", "ab", False),
     ("a b", "ab", False), ("x" * 201, "x" * 100, False), ("x" * 200, "x" * 50, True),
     ("x" * 9, "ab", False), ("x" * 8, "ab", True), ("café", "cafe", True)])
@@ -345,3 +345,16 @@ def test_reattachments_do_not_chain():
     assert d.eligible_pdfs(fold_, OTHER) == {OTHER, PDF}
     assert d.eligible_pdfs(fold_, "c3" * 32) == {"c3" * 32, OTHER}
     assert d.eligible_pdfs(fold_, PDF) == {PDF}
+
+
+@pytest.mark.parametrize("kind", [[], {}, 1, None])
+def test_a_kind_that_is_not_a_string_is_unsupported(kind):
+    assert isinstance(d.parse_record({"v": 1, "id": "m1-00000001", "kind": kind}), d.Unsupported)
+
+
+@pytest.mark.parametrize("verdict", [[], {}, 1])
+def test_a_proposal_verdict_that_is_not_a_string_is_invalid(verdict):
+    parsed = d.parse_record({"v": 1, "id": "m1-00000001", "at": "t", "pdf": "a1" * 32,
+                             "kind": "proposal", "proposal": "pv-1", "verdict": verdict,
+                             "text": "c3" * 32})
+    assert isinstance(parsed, d.Invalid)

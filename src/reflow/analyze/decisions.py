@@ -66,6 +66,7 @@ class Reason(StrEnum):
     INVALID_NOW = "invalid-now"
     FIGURE_CHANGED = "figure-changed"
     REFUSED_ERROR = "refused-error"
+    NOT_FLAGGED = "not-flagged"   # the range is not exactly a span reflow flagged (a doubt mark)
 
 
 # -- records -----------------------------------------------------------------------------------
@@ -252,7 +253,8 @@ def parse_record(obj: Mapping[str, Any]) -> Parsed:
     a known kind with a wrong field is Invalid. The only place that reads a raw record."""
     ident = obj.get("id") if isinstance(obj.get("id"), str) else None
     v, kind = obj.get("v"), obj.get("kind")
-    if isinstance(v, bool) or v != VERSION or kind not in {k.value for k in Kind}:
+    if (isinstance(v, bool) or v != VERSION or not isinstance(kind, str)
+            or kind not in {k.value for k in Kind}):
         return Unsupported(ident, v, kind)
     try:
         base = {"id": _hex_id(obj, "id"), "at": _str(obj, "at"), "pdf": _hex(obj, "pdf", _HEX64, 64)}
@@ -287,7 +289,7 @@ def parse_record(obj: Mapping[str, Any]) -> Parsed:
                 pid, verdict = _str(obj, "proposal"), obj.get("verdict")
                 if not pid.startswith("pv-"):
                     raise _Bad("proposal must be a proposal id")
-                if verdict not in {x.value for x in Verdict}:
+                if not isinstance(verdict, str) or verdict not in {x.value for x in Verdict}:
                     raise _Bad("verdict must be accept or reject")
                 return ProposalVerdict(**base, proposal=pid, verdict=Verdict(verdict),
                                        text=_hex(obj, "text", _HEX64, 64))
@@ -300,6 +302,8 @@ def invalid_now(now: str, was: str) -> str | None:
     """Why a correction's `now` cannot be applied, or None: one line, no control or bidi
     character, at most NOW_MAX_CHARS characters and NOW_MAX_GROWTH times the length of `was`.
     The apply step orphans a correction with a reason as `invalid-now`."""
+    if not now:
+        return "empty"
     if len(now) > NOW_MAX_CHARS:
         return f"longer than {NOW_MAX_CHARS} characters"
     if len(now) > NOW_MAX_GROWTH * len(was):
@@ -594,7 +598,11 @@ def match(doc: Document, decision: Correct | Keep | AltText) -> Match:
         if isinstance(decision, Correct) and _count(text, r.before + decision.now + r.after):
             return Orphan(Reason.AMBIGUOUS)
         start = text.index(needle) + len(r.before)
-        return Target(node, start, start + len(r.was), tier)
+        end = start + len(r.was)
+        # Print only what the page says: a decision may change only a span reflow itself doubted.
+        if not any(m.kind == "doubt" and (m.start, m.end) == (start, end) for m in node.marks):
+            return Orphan(Reason.NOT_FLAGGED)
+        return Target(node, start, end, tier)
     if hits == 0:
         return _satisfied(nodes, decision) or Orphan(Reason.RANGE_MISSING)
     return Orphan(Reason.RANGE_MISSING)
@@ -906,7 +914,8 @@ def _apply_text(doc: Document, node: Node, edits: list[tuple[TextDecision, Targe
     if lines and old == " ".join(lines):
         new_lines = _edit_lines(lines, [(t.start, t.end, rec.now) for rec, t, *_ in placed
                                          if isinstance(rec, Correct)])
-    node.set_text(new)
+    # The edits are known exactly, so spans and marks move by them, not by a diff of the text.
+    node.set_text(new, edits=[(t.start, t.end, len(now)) for _, t, _, _, now in placed])
     if new_lines is not None and " ".join(new_lines) == new:
         node.attrs["lines"] = new_lines
 
