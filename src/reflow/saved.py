@@ -210,7 +210,10 @@ class Reuse:
 
     @classmethod
     def open(cls, pdf: Path, out_dir: Path, opts: Options) -> Reuse:
-        return cls(pdf, out_dir, opts, identify(pdf, opts) if opts.stage_cache else None)
+        # A conversion with a decisions file records its identity even without the stage cache, so
+        # its own output can be rerendered when only the store changes (Apply decisions, #105).
+        keyed = opts.stage_cache is not None or opts.decisions is not None
+        return cls(pdf, out_dir, opts, identify(pdf, opts) if keyed else None)
 
     @property
     def note(self) -> str:
@@ -219,7 +222,9 @@ class Reuse:
             return ""
         if self.identity.model is None:
             return "built, not kept: " + "; ".join(self.identity.unprovable)
-        return self.origin if self.origin != "built" else "built, kept"
+        if self.origin != "built":
+            return self.origin
+        return "built, kept" if self._entry() is not None else "built"   # kept in the stage root
 
     def _entry(self) -> Path | None:
         if self.identity is None or self.identity.model is None or self.opts.stage_cache is None:

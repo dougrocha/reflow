@@ -35,7 +35,7 @@ class CannotRerender(Exception):
         self.reason, self.detail = reason, detail
 
 
-def _options(recorded: dict, store: Path, cache: Path) -> dict:
+def _options(recorded: dict, store: Path, cache: Path | None) -> dict:
     """The keyword options of the recorded conversion, with this store and stage root."""
     kwargs = dict(recorded)
     if kwargs.pop("password", False):
@@ -96,8 +96,8 @@ def rerender(out: Path, store: Path, *, stage_cache: Path | None = None, jobs: i
             os.link(original, pdf)
         except OSError:
             shutil.copyfile(original, pdf)
-        cache = stage_cache or work / "cache"
-        kwargs = _options(recorded, store, cache)
+        # The output's own build.json proves the model; a stage root is only used when given.
+        kwargs = _options(recorded, store, stage_cache)
         if (refusal := _refusal(record, kwargs, pdf)) is not None:
             raise refusal
         try:

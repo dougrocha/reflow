@@ -394,7 +394,8 @@ def test_jobs_2_with_a_decisions_file_publishes_what_jobs_1_publishes(tmp_path):
     assert len(ledger["dismissed"]) == 1 and len(ledger["orphaned"]) == 1
     one, two = tree(tmp_path / "one"), tree(tmp_path / "two")
     assert one.keys() == two.keys()
-    assert [k for k in one if one[k] != two[k] and k != "working.pdf"] == []
+    # working.pdf's /ID is fresh on every run, and build.json holds the model's digest with it
+    assert [k for k in one if one[k] != two[k] and k not in ("working.pdf", "build.json")] == []
 
 
 def test_a_manifest_with_a_ledger_validates_against_the_published_schema(tmp_path):
