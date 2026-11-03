@@ -30,10 +30,10 @@ from reflow.names import (
     PAGES_DIR,
     TOC_JSON,
 )
-from reflow.render.html import render_html
 from reflow.render.pages import render_pages, widths_for
 from reflow.render.passages import write_passages
 from reflow.render.sidecars import write_page_layouts
+from reflow.render.site import render_html
 
 if TYPE_CHECKING:
     from reflow.pipeline import Model

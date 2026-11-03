@@ -775,7 +775,7 @@ def test_a_suggestion_the_reviewer_has_not_answered_still_points_at_its_words(tm
 
 
 def rendered(doc: Document, tmp_path: Path, **kw) -> str:
-    from reflow.render.html import render_html
+    from reflow.render.site import render_html
     render_html(doc, "Report", tmp_path / "site", **kw)
     return (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
 

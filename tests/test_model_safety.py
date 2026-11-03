@@ -8,6 +8,7 @@ import pytest
 from reflow.analyze.sections import heading_of
 from reflow.model import Node, NodeAttrs, Role
 from reflow.render import html
+from reflow.render.links import attribute
 from reflow.render.passages import _walk
 
 
@@ -32,9 +33,9 @@ def test_attrs_round_trip():
 @pytest.mark.parametrize("name", ["id", "scope", "lang", "data-from", "href"])
 def test_none_attributes_raise_in_tests(name):
     with pytest.raises(ValueError, match="cannot be None"):
-        html.attribute(name, None)
+        attribute(name, None)
     with pytest.raises(ValueError, match="cannot be None"):
-        html.attribute(name, "prefix", None, "suffix")
+        attribute(name, "prefix", None, "suffix")
 
 
 def test_missing_fid_is_rejected():
@@ -66,7 +67,7 @@ def test_sections_require_heading(children):
 @pytest.mark.parametrize("name", ["data-from", "scope", "lang", "id", "href", "title"])
 def test_attributes_round_trip_special_characters(name):
     value = "\"<>&'"
-    parsed = Tags(f"<span {html.attribute(name, value)}></span>")
+    parsed = Tags(f"<span {attribute(name, value)}></span>")
     assert parsed.tags == [("span", {name: value})]
 
 
