@@ -144,7 +144,7 @@ run after a restart even if nobody opens the page.
   --progress-json` replays a decisions store on the conversion in `<out>` without converting the
   PDF again, and prints the same `start`, `ok`, `FAILED` and progress lines as `convert-many`; it
   exits 4 with the reason when a full build is needed (`docs/review-decisions.md`, "Applying
-  decisions without a full conversion"). The builds queue does not run it yet.
+  decisions without a full conversion"). The builds queue runs it as a `rerender` job.
 - **Workers.** Each converter and audit worker starts through a Python wrapper. The wrapper waits
   until the script has recorded the worker's pid and start time, then calls `exec`, which keeps
   both. If the script died first, the wrapper gets EOF and exits without running anything.
