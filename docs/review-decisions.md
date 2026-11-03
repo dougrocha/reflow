@@ -377,8 +377,9 @@ builds are on and a decision is waiting. It queues a `rerender` job (`POST /api/
 kind: "rerender"}`, [builds.md](builds.md#a-job-is-a-build-or-a-rerender)), which runs
 `bun scripts/build-docs.ts --rerender <slug>`: `reflow rerender` on the document's store, then the
 public files and the carried audit are published. Nothing else starts one: recording a decision
-never does. When the saved model cannot be proved (no `build.json`, because a page build does not
-use the stage cache; or exit 4), the job runs a full build, which applies the store too. The
+never does. A conversion given a decisions file records `build.json` even without the stage cache,
+so a page build can be rerendered from its own output. When the saved model cannot be proved (no
+`build.json`, from a build before this; or exit 4), the job runs a full build, which applies the store too. The
 browser check ran on a scratch data root: a conversion of `da-scanned-budget-handwriting` with
 `--stage-cache` took 7.8 s wall (6.96 s as a job); accepting ‘80110’ on page 5 and pressing *Apply
 decisions* gave a job labelled "Applying decisions" that took 1.7 s with no OCR (the converter's

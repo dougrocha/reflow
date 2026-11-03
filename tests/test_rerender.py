@@ -424,3 +424,23 @@ def test_the_page_images_are_carried_and_the_carried_files_are_the_same_bytes(tm
     path = _store(tmp_path, FW9, out)
     rerender(out, path)
     assert len(rendered) == 1 and files(out, ("pages",)) == before
+
+
+def test_a_build_with_a_store_and_no_stage_cache_can_be_rerendered_from_its_own_output(
+        tmp_path, monkeypatch):
+    """The web's builds pass a store but no stage cache: the output's own build.json proves the
+    model, so Apply decisions needs no stage root and keeps nothing outside the output."""
+    store = tmp_path / "s.jsonl"
+    out = tmp_path / "out"
+    first = convert(FW9, out, page_images=False, decisions=store)
+    assert (out / BUILD_JSON).is_file() and first.model == "built"
+    no_build(monkeypatch)
+    again = convert(FW9, out, page_images=False, decisions=store)
+    assert again.model == "previous output"
+    assert not list(tmp_path.glob("**/model/*"))   # no stage root was written
+
+
+def test_a_build_without_a_store_or_a_stage_cache_records_nothing(tmp_path):
+    out = tmp_path / "out"
+    assert convert(FW9, out, page_images=False).model == ""
+    assert not (out / BUILD_JSON).exists()
