@@ -41,7 +41,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Literal
 
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageDraw
 
 # Bump when the grading changes what a sidecar means: an older sidecar then reads as stale.
 POLICY_VERSION = 3
@@ -702,6 +702,21 @@ def _bracket(cell: Image.Image) -> tuple[int, int] | None:
     return s0, reach + 1
 
 
+def _bare(ink: Image.Image, box: tuple[int, int, int, int],
+          bracket: tuple[int, int, int, int], strike: tuple[int, int, int, int]) -> bool:
+    """Whether the word in `box` holds no letters left of its measured `bracket`: no ink in the
+    upper middle of its height but the `strike` that runs into it ("law]" keeps "law"). The
+    bracket's own arms run left along its top and bottom, and the full stop of a struck
+    sentence (legislation p24's "legislation.]") sits on the baseline, below its letters."""
+    if bracket[0] - 1 <= box[0]:
+        return True
+    h = box[3] - box[1]
+    top = box[1] + round(0.2 * h)
+    left = ink.crop((box[0], top, bracket[0] - 1, box[1] + round(0.55 * h)))
+    ImageDraw.Draw(left).rectangle((0, strike[1] - top - 1, left.width, strike[3] - top + 1), fill=0)
+    return left.getbbox() is None
+
+
 def bracket_ends(ink: Image.Image, box: tuple[int, int, int, int]
                  ) -> tuple[tuple[int, int, int, int] | None, tuple[int, int, int, int] | None]:
     """The boxes of a "[" at the word's left end and a "]" at its right, each None when the
@@ -806,16 +821,17 @@ def track_changes(words: Sequence[Word], raw: Sequence[RawWord], image: Image.Im
                 left, right = brackets[i]
                 out[i] = replace(out[i], grade=Grade.UNREAD,
                                  layer_text=("[" if left else "") + ("]" if right else ""))
-        # The "]" that closes a struck passage, where a strike of its line ends, is measured,
+        # The lone "]" that closes a struck passage, where a strike of its line ends, is measured,
         # not read (legislation p24 reads it "R" and "|"): it belongs to the deletion, as the
         # brackets of a struck "[$36]" do. Alone on its line it keeps no text: the layer would
         # set a lone "]" above its box, where no line binds it (#150).
         for i, w in enumerate(out):
             h = _height(w.box)
-            if (not w.struck and bracket_ends(ink, w.box)[1] is not None
-                    and any(w.box[0] - REACH * h <= c <= (w.box[0] + w.box[2]) / 2
-                            and b < w.box[3] and d > w.box[1]
-                            for _, b, c, d in by_line.get(w.line, ()))):
+            right = None if w.struck else bracket_ends(ink, w.box)[1]
+            ends = next((s for s in by_line.get(w.line, ()) if right is not None
+                         and w.box[0] - REACH * h <= s[2] <= (w.box[0] + w.box[2]) / 2
+                         and s[1] < w.box[3] and s[3] > w.box[1]), None)
+            if ends is not None and _bare(ink, w.box, right, ends):
                 out[i] = replace(w, struck=True, grade=Grade.UNREAD, layer_text="")
     return out, tracked
 
