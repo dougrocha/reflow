@@ -5,10 +5,10 @@ A well-formed BCP 47 tag is kept as written, a language name is mapped to its ta
 when neither works the letters of the text decide: Hangul, Arabic or Hebrew script each
 name one language unambiguously, and Han script names Chinese (Traditional or Simplified) or,
 with kana beside it, Japanese. Latin-script text is read by its function words, which
-can fill in a missing /Lang or override one the text clearly contradicts (recorded as a
-review item). So does a document that is mostly one of those scripts, under a /Lang for a
-language that is not written in it (a Chinese summary of benefits tagged en-US). Anything
-else keeps the old default, "en".
+can fill in a missing /Lang or override one the text clearly contradicts, pooled and block
+by block (recorded as a review item). So does a document that is mostly one of those
+scripts, under a /Lang for a language that is not written in it (a Chinese summary of
+benefits tagged en-US). Anything else keeps the old default, "en".
 """
 
 from __future__ import annotations
@@ -215,6 +215,9 @@ STOPWORDS = {
 }
 _LANG_OF_WORD = {word: lang for lang, words in STOPWORDS.items() for word in words}
 _WORD = re.compile(r"[^\W\d_]+")
+# A function word stands alone: the "com" of azblue.com or of an email address, and the "non" of
+# "Non-Participating", are pieces of another word, not Portuguese or Italian (#129).
+_FUNCTION_WORD = re.compile(r"(?<![\w@/.-])[^\W\d_]+(?![\w@/-]|\.\w)")
 
 # A detection needs this many function words, and the winner must have at least this many
 # times the count of the runner-up. Short or mixed text stays undetected.
@@ -229,7 +232,7 @@ def detect_latin_language(texts: Iterable[str], *, min_stopwords: int = MIN_STOP
     """The language of Latin-script text by its function words, or None when unclear."""
     hits: Counter = Counter()
     for text in texts:
-        for word in _WORD.findall(text.lower()):
+        for word in _FUNCTION_WORD.findall(text.lower()):
             lang = _LANG_OF_WORD.get(word)
             if lang:
                 hits[lang] += 1
@@ -299,7 +302,7 @@ def _script_block_language(text: str) -> str | None:
 def _latin_block_language(text: str) -> str | None:
     """The Latin-script language of one block. Short blocks need four function words; a block
     that names its own language needs one of that language's and none of any other's."""
-    words = _WORD.findall(text.lower())
+    words = _FUNCTION_WORD.findall(text.lower())
     minimum = max(4, MIN_STOPWORDS // 2) if len(words) < 40 else MIN_STOPWORDS
     tag = detect_latin_language([text], min_stopwords=minimum)
     if tag:
@@ -332,7 +335,7 @@ def block_language(text: str, doc_lang: str, ltr_lang: str | None,
         elif _is_latin_text(text):
             tag = _latin_block_language(text)
             if tag is None and page_lang and _has_word(text):
-                hits = Counter(_LANG_OF_WORD[w] for w in _WORD.findall(text.lower())
+                hits = Counter(_LANG_OF_WORD[w] for w in _FUNCTION_WORD.findall(text.lower())
                                if w in _LANG_OF_WORD)
                 others = sum(hits.values()) - hits[page_lang]
                 tag = page_lang if others <= PAGE_LANG_OTHERS * hits[page_lang] else None
@@ -366,12 +369,23 @@ def _written_in(detected: str, declared: str, script: str | None) -> bool:
     return primary == detected.split("-", 1)[0].lower() or primary in SCRIPT_LANGS.get(script, ())
 
 
+def _blocks_agree(texts: Iterable[str], detected: str, declared: str) -> bool:
+    """Whether more blocks read as the detected language by themselves than as the declared
+    one. Pooled words can come from names ("Clinica El Rio", "Los Arcos") that no block reads
+    as a language: they do not outvote the sentences that read as the /Lang."""
+    primary = declared.split("-", 1)[0].lower()
+    own = Counter(_latin_block_language(text) for text in texts if _is_latin_text(text))
+    as_declared = sum(n for tag, n in own.items() if tag and tag.split("-", 1)[0] == primary)
+    return own[detected] > as_declared
+
+
 def resolve_language(doc: Document) -> LanguageChoice:
     """The language to publish, and what the PDF said about it.
 
-    A usable /Lang is kept unless the text clearly reads as another Latin-script language,
-    in which case the text wins and the mismatch is reported. Without a usable /Lang the
-    text decides when it can, else the script decides, else "en".
+    A usable /Lang is kept unless the text clearly reads as another Latin-script language
+    and more of its blocks read as that language by themselves than as the /Lang, in which
+    case the text wins and the mismatch is reported. Without a usable /Lang the text decides
+    when it can, else the script decides, else "en".
     """
     global _resolved
     texts = tuple(_text_of(doc))
@@ -392,7 +406,8 @@ def resolve_language(doc: Document) -> LanguageChoice:
             tag, issue = detected, "language-missing"
         else:
             tag = by_script or DEFAULT_LANG
-    elif detected and not _written_in(detected, declared, dominant):
+    elif (detected and not _written_in(detected, declared, dominant)
+          and _blocks_agree(texts, detected, declared)):
         tag, issue = detected, "language-mismatch"
     elif (by_script and _strong_script(counts, dominant)
           and not _written_in(by_script, declared, dominant)):
