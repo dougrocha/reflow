@@ -25,7 +25,7 @@ from dataclasses import dataclass, field, replace
 
 from reflow.extract import SOFT_HYPHEN, Line, PageContent
 from reflow.extract.forms import Widget
-from reflow.extract.tables import TableData
+from reflow.extract.tables.cells import TableData
 from reflow.model import BBox, Node, Role, Source
 
 ABOVE_GAP = 14.0  # a label above a field ends at most this far over it (points)

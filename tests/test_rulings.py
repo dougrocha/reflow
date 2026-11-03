@@ -6,7 +6,7 @@ from conftest import make_text_pdf
 
 from reflow.extract.parallel import extract_chunk
 from reflow.extract.rulings import page_edges, ruled_pages, worth_parsing
-from reflow.extract.tables import find_tables
+from reflow.extract.tables.ruled import find_tables
 
 
 def _with_ops(path, ops: list[str]):

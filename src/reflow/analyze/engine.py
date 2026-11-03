@@ -18,7 +18,7 @@ from reflow.analyze.layout import analyze
 from reflow.extract import PageContent
 from reflow.extract.parallel import extract_document
 from reflow.extract.weights import page_weights
-from reflow.extract.tables import TableData
+from reflow.extract.tables.cells import TableData
 from reflow.leaders import normalize_document
 from reflow.model import Node
 from reflow.run import ENGINES, Run
