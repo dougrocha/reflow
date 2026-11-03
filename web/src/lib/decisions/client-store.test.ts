@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { DecisionsStore } from "./client-store";
+import { DecisionsStore, publishedGeneration } from "./client-store";
 
 const answer = (n: number) => ({ slug: "fw9", rev: "r", generation: 1, source: null, pending: n, decisions: [] });
 
@@ -38,6 +38,18 @@ describe("DecisionsStore", () => {
     const sent = await s.post({ choice: "undo", of: "x" });
     expect(sent).toEqual({ ok: false, message: "old", reload: true });
     expect(calls).toEqual(["POST"]);
+  });
+  test("a document with no publication yet is generation 0 once the builds data is in, so its first build reads again", async () => {
+    expect(publishedGeneration(null, "fw9")).toBeUndefined();
+    expect(publishedGeneration({ published: {} }, "fw9")).toBe(0);
+    expect(publishedGeneration({ published: { fw9: 2 } }, "fw9")).toBe(2);
+    const { f, calls } = fake();
+    const s = new DecisionsStore("fw9", f);
+    await s.refresh();
+    s.noteGeneration(publishedGeneration({ published: {} }, "fw9"));
+    s.noteGeneration(publishedGeneration({ published: { fw9: 1 } }, "fw9"));
+    await s.refresh();
+    expect(calls.length).toBe(2);
   });
   test("a failed read keeps what was shown and says why", async () => {
     const s = new DecisionsStore("fw9", (async () => new Response("{}", { status: 500 })) as unknown as typeof fetch);
