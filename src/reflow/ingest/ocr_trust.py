@@ -44,7 +44,7 @@ from typing import Literal
 from PIL import Image, ImageChops, ImageDraw
 
 # Bump when the grading changes what a sidecar means: an older sidecar then reads as stale.
-POLICY_VERSION = 3
+POLICY_VERSION = 4
 SIDECAR_NAME = "ocr-words.json"
 
 # The grading policy (grade_words), set from the grade report over fixtures captured through
@@ -103,6 +103,7 @@ class Word:
     # The characters [i, j) of `text` a line runs under when it is not all of them (the comma
     # before an insertion); None otherwise.
     under: tuple[int, int] | None = None
+    closes: bool = False             # the measured "]" a struck passage ends at (#150)
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -117,7 +118,8 @@ class Word:
                    tall=float(d["tall"]), struck=bool(d.get("struck", False)),
                    underlined=bool(d.get("underlined", False)),
                    layer_text=str(d.get("layer_text", "")), line=int(d.get("line", 0)),
-                   under=None if d.get("under") is None else tuple(int(v) for v in d["under"]))
+                   under=None if d.get("under") is None else tuple(int(v) for v in d["under"]),
+                   closes=bool(d.get("closes", False)))
 
 
 @dataclass(frozen=True)
@@ -823,8 +825,9 @@ def track_changes(words: Sequence[Word], raw: Sequence[RawWord], image: Image.Im
                                  layer_text=("[" if left else "") + ("]" if right else ""))
         # The lone "]" that closes a struck passage, where a strike of its line ends, is measured,
         # not read (legislation p24 reads it "R" and "|"): it belongs to the deletion, as the
-        # brackets of a struck "[$36]" do. Alone on its line it keeps no text: the layer would
-        # set a lone "]" above its box, where no line binds it (#150).
+        # brackets of a struck "[$36]" do, and it closes the passage (`closes`). Alone on its line
+        # it keeps no text: the layer would set a lone "]" above its box, where no line binds it
+        # (#150).
         for i, w in enumerate(out):
             h = _height(w.box)
             right = None if w.struck else bracket_ends(ink, w.box)[1]
@@ -832,7 +835,7 @@ def track_changes(words: Sequence[Word], raw: Sequence[RawWord], image: Image.Im
                          and w.box[0] - REACH * h <= s[2] <= (w.box[0] + w.box[2]) / 2
                          and s[1] < w.box[3] and s[3] > w.box[1]), None)
             if ends is not None and _bare(ink, w.box, right, ends):
-                out[i] = replace(w, struck=True, grade=Grade.UNREAD, layer_text="")
+                out[i] = replace(w, struck=True, grade=Grade.UNREAD, layer_text="", closes=True)
     return out, tracked
 
 
