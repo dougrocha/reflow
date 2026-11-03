@@ -566,7 +566,7 @@ def test_rule_only_drawings_are_never_figures():
 
 
 def test_tables_replace_their_text_and_take_their_caption(tmp_path):
-    from reflow.extract.tables import TableData
+    from reflow.extract.tables.cells import TableData
     pages = list(extract_pages(make_text_pdf(tmp_path / "t.pdf", [[
         body(80, "Table 1. Revenue by year."),
         body(100, "Year"), (200, 100, 10, "Revenue"),
@@ -1406,7 +1406,7 @@ def test_a_table_atop_the_right_column_follows_the_left_column():
     # column opens with a schedule continued from the page before. The table belongs after the
     # left column, not between the page heading and the left column's first paragraph.
     from reflow.analyze.layout import _attach_tables
-    from reflow.extract.tables import TableData
+    from reflow.extract.tables.cells import TableData
     from reflow.model import Node
     heading = Node(Role.H2, page=1, bbox=(200, 40, 410, 56), text="DEPARTMENT OF HOMELAND SECURITY")
     left = [Node(Role.P, page=1, bbox=(36, 70 + 40 * i, 300, 100 + 40 * i), text=f"Left {i}")
@@ -1421,7 +1421,7 @@ def test_a_table_atop_the_right_column_follows_the_left_column():
 
 def test_a_table_under_a_heading_in_one_column_stays_under_it():
     from reflow.analyze.layout import _attach_tables
-    from reflow.extract.tables import TableData
+    from reflow.extract.tables.cells import TableData
     from reflow.model import Node
     heading = Node(Role.H2, page=1, bbox=(36, 40, 300, 56), text="Schedule")
     after = Node(Role.P, page=1, bbox=(36, 300, 576, 330), text="After")
@@ -1435,7 +1435,7 @@ def test_a_table_under_a_wide_title_stays_under_it_when_text_sits_beside_it():
     # Census p34: a title wider than its table, and a label to the right of the table (not an
     # earlier column): the table stays under its title.
     from reflow.analyze.layout import _attach_tables
-    from reflow.extract.tables import TableData
+    from reflow.extract.tables.cells import TableData
     from reflow.model import Node
     title = Node(Role.H4, page=1, bbox=(53, 55, 320, 78), text="Title")
     beside = Node(Role.P, page=1, bbox=(331, 82, 370, 92), text="Beside")
@@ -1449,7 +1449,7 @@ def test_a_table_under_a_wide_title_stays_under_it_when_text_sits_beside_it():
 def test_a_line_no_table_cell_holds_stays_in_the_text(tmp_path):
     # The text-loss guard: the grid's cells hold "Year" and "Revenue" only; the line
     # "Note: unaudited" lies inside the table's box and in no cell, so it must not vanish.
-    from reflow.extract.tables import TableData
+    from reflow.extract.tables.cells import TableData
     pages = list(extract_pages(make_text_pdf(tmp_path / "t.pdf", [[
         body(100, "Year"), (200, 100, 10, "Revenue"),
         body(114, "2024"), (200, 114, 10, "$10"),
@@ -1945,7 +1945,7 @@ def _form_table():
     """A two-column form table: a bold bar over each half, regular field labels under them, and
     a bar the grid cut into three cells."""
     from reflow.extract import Line
-    from reflow.extract.tables import TableData
+    from reflow.extract.tables.cells import TableData
 
     def line(x0, top, text, bold=False, width=200):
         return Line(1, (x0, top, x0 + width, top + 9), text, 7.0, bold, False,
@@ -1988,7 +1988,7 @@ def test_a_row_of_column_headers_has_no_bars():
     """Bold headers each over one column of their table are not a form's section bars."""
     from reflow.analyze.layout import mark_section_bars
     from reflow.extract import Line
-    from reflow.extract.tables import TableData
+    from reflow.extract.tables.cells import TableData
 
     def line(x0, top, text, bold=False):
         return Line(1, (x0, top, x0 + 60, top + 9), text, 7.0, bold, False,
