@@ -110,6 +110,11 @@ run after a restart even if nobody opens the page.
   `reflow convert-many --progress-json` as JSON lines on stdout, such as
   `{"event":"progress","out":"<dir>","stage":"Rendering page images","done":12,"total":52}`. The
   script writes progress to the job at most about four times a second.
+- **Applying decisions without a build.** `reflow rerender <out> --decisions FILE
+  --progress-json` replays a decisions store on the conversion in `<out>` without converting the
+  PDF again, and prints the same `start`, `ok`, `FAILED` and progress lines as `convert-many`; it
+  exits 4 with the reason when a full build is needed (`docs/review-decisions.md`, "Applying
+  decisions without a full conversion"). The builds queue does not run it yet.
 - **Workers.** Each converter and audit worker starts through a Python wrapper. The wrapper waits
   until the script has recorded the worker's pid and start time, then calls `exec`, which keeps
   both. If the script died first, the wrapper gets EOF and exits without running anything.
