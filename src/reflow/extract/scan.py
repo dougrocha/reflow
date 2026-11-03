@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Literal
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageMath
 
 from reflow import geometry
-from reflow.ingest.ocr_trust import Grade, pen_share
+from reflow.ingest.ocr_trust import Grade, pen_share, stroke_weight
 from reflow.model import BBox
 from reflow.text_quality import ocr_noise_reason
 
@@ -117,9 +117,8 @@ SAME_INSIDE = 0.8        # ... as is one lying this much inside the other
 # on flat colour), not a smooth photo under a title: its ink beyond the lines is the band's ground.
 TITLE_BAND_COVER = 0.5
 
-# Stroke weight (stroke_ratios): a pixel with more than STROKE_INK ink (0 paper, 1 black) is in a
-# stroke; a line with fewer than STROKE_MIN_CHARS non-space characters is not measured.
-STROKE_INK = 0.25
+# Stroke weight (stroke_ratios, with ocr_trust.stroke_weight): a line with fewer than
+# STROKE_MIN_CHARS non-space characters is not measured.
 STROKE_MIN_CHARS = 6
 
 
@@ -267,28 +266,13 @@ def stroke_ratios(grey: Image.Image, lines: Sequence[Line],
                   visible: bool = False) -> tuple[float | None, ...]:
     """Each OCR line's stroke weight over the median of the page's measured OCR lines, in `lines`
     order; None for a line that is not measured (born-digital, rotated, under STROKE_MIN_CHARS
-    characters, or no ink in its box). With `visible` (visible_ocr) every line is OCR. A line's stroke is the median weight of the horizontal runs
-    of ink pixels in its box, a run weighing its summed ink: a sub-pixel stroke width, which
-    separates bold from regular type at 1 px/pt where the share of dark pixels does not."""
-    cut = math.floor(255 * (1 - STROKE_INK))   # grey at or below this is ink
-    dark = bytes(1 if v <= cut else 0 for v in range(256))
-    raw: list[float | None] = []
-    for line in lines:
-        weight = None
-        if ((line.ocr or visible) and not line.rotated
-                and sum(not c.isspace() for c in line.text) >= STROKE_MIN_CHARS):
-            x0, top, x1, bottom = _pixels(line.bbox, grey.size)
-            crop = grey.crop((x0, top, x1, bottom))
-            width, data = x1 - x0, crop.tobytes()
-            flags = data.translate(dark)
-            runs = []
-            for y in range(bottom - top):
-                row = slice(y * width, (y + 1) * width)
-                for run in re.finditer(b"\x01+", flags[row]):
-                    a, b = row.start + run.start(), row.start + run.end()
-                    runs.append((b - a) - sum(data[a:b]) / 255)
-            weight = statistics.median(runs) if runs else None
-        raw.append(weight)
+    characters, or no ink in its box). With `visible` (visible_ocr) every line is OCR. A line's
+    stroke is ocr_trust.stroke_weight of its box, which separates bold from regular type at
+    1 px/pt."""
+    raw = [stroke_weight(grey, line.bbox)
+           if ((line.ocr or visible) and not line.rotated
+               and sum(not c.isspace() for c in line.text) >= STROKE_MIN_CHARS) else None
+           for line in lines]
     measured = [w for w in raw if w is not None]
     if not measured:
         return tuple(raw)
