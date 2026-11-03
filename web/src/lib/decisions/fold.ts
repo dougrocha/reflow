@@ -107,7 +107,7 @@ export function fold(snapshot: Snapshot): Fold {
   });
   return {
     active, reattach, records: snapshot.entries.length, torn: snapshot.torn, unreadable: snapshot.unreadable.length,
-    duplicate, invalid, unsupported, error: snapshot.error, store: snapshot.store,
+    duplicate, invalid, unsupported, error: snapshot.error, store: snapshot.store, undone: [...undone],
   };
 }
 

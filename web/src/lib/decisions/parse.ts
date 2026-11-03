@@ -168,3 +168,15 @@ export function parseSnapshot(data: Uint8Array): Snapshot {
   if (header === null) return { store: null, bytes: cut, lines: number, torn, unreadable, entries: [], error: NO_HEADER, slug: null };
   return { store: header.id, bytes: cut, lines: number, torn, unreadable, entries, error: null, slug: header.slug };
 }
+
+/** The `anchor` of a published review item or suggestion (a text anchor has `text_sha`, a figure's
+ *  has `crop_sha`), or null when it is not exactly one. */
+export function readAnchor(container: unknown, text: boolean): Anchor | null {
+  if (!isObj(container)) return null;
+  try {
+    return anchor({ anchor: container }, text);
+  } catch (e) {
+    if (e instanceof Bad) return null;
+    throw e;
+  }
+}

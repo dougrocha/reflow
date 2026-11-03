@@ -73,6 +73,8 @@ export type Fold = {
   unsupported: UnsupportedRecord[];
   error: typeof NO_HEADER | null;
   store: string | null;
+  /** The ids of the decisions an `undo` took off (not in the converter's fold; the web needs it). */
+  undone: string[];
 };
 
 // -- the published ledger (decisions.json) ---------------------------------------------------------

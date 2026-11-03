@@ -28,11 +28,22 @@ export type ReviewItem = {
   /** Every place on the page a reviewer must look, each with the code of the fact that found it.
    * A page item's bbox is their union; a node item's bbox stays the node's box. */
   targets?: ReviewTarget[];
+  /** What a decision copies to find the node or figure again (a figure's has a crop hash). */
+  anchor?: ReviewAnchor;
+  /** The facts a reviewer can settle, one fingerprint each (a group item lists its members'). */
+  findings?: ReviewFinding[];
 };
+
+export type ReviewAnchor = { page: number; bbox: number[]; text_sha: string; crop_sha: string; hint: string };
+export type ReviewFinding = { code: string; severity: "error" | "warning"; id: string };
 
 /** OCR's reading of a word, the reading the document suggests, the rule that found it, and the
  *  box of the OCR line that holds it. The transcript keeps OCR's reading. */
-export type OcrSuggestion = { was: string; now: string; rule: string; bbox: number[] | null };
+export type OcrSuggestion = {
+  was: string; now: string; rule: string; bbox: number[] | null;
+  /** What a decision on it copies: the node's anchor, the text on each side of the word, and an id of all of those. */
+  anchor?: ReviewAnchor | null; before?: string; after?: string; id?: string;
+};
 
 const RULE_NAMES: Record<string, string> = { "zip-digit": "ZIP code digit", "split-word": "split word" };
 
