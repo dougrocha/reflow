@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { provenanceSpec, pythonCmd, reflowEnv, repo, samplePdf, specFile } from "../../../scripts/freshness";
 import { append } from "../decisions/store";
@@ -194,7 +194,8 @@ test("--rerender on a conversion the converter changed says so and runs a full b
 }, 480_000);
 
 test("--rerender on a conversion with no saved model runs a full build", async () => {
-  expect((await run(["fw9"], noOptions)).code).toBe(0); // no stage cache: no build.json
+  expect((await run(["fw9"], noOptions)).code).toBe(0);
+  rmSync(join(root, ".reflow", "fw9", "build.json")); // as if built before builds recorded one
   await append("fw9", orphan, join(root, ".reflow"));
   const r = await run(["--rerender", "fw9"], noOptions);
   expect(r.code).toBe(0);
