@@ -348,30 +348,51 @@ form control id, distinct from the source node id.
 """
 
 
-@dataclass
+@dataclass(init=False)
 class Node:
     role: Role
-    id: str = ""
-    page: int | None = None
-    bbox: BBox | None = None
-    text: str | None = None
-    attrs: NodeAttrs = field(default_factory=dict)
-    children: list[Node] = field(default_factory=list)
-    confidence: float = 1.0
-    source: Source = Source.HEURISTIC
+    id: str
+    page: int | None
+    bbox: BBox | None
+    # The text, read through `text`. It changes only through set_text and join_inline, which
+    # keep spans and marks on their words, and restore_text, which puts a saved state back;
+    # there is no setter.
+    _text: str | None
+    attrs: NodeAttrs
+    children: list[Node]
+    confidence: float
+    source: Source
     # Evidence about this node (see Fact). The engines append; reflow.analyze.confidence is
     # the one writer of `confidence` from it, and reflow.analyze.review the one reader for
     # review.json. Empty until the phase-next units land.
-    facts: list[Fact] = field(default_factory=list)
+    facts: list[Fact]
     # Inline links and note references over `text` (see Span), in offset order.
-    spans: list[Span] = field(default_factory=list)
+    spans: list[Span]
     # Inline emphasis and OCR marks over `text` (see Mark), sorted by (start, -end, rank).
-    # Change `text` through set_text or join_inline, which keep spans and marks in place.
-    marks: list[Mark] = field(default_factory=list)
+    marks: list[Mark]
 
-    def __post_init__(self) -> None:
-        if not self.id:
-            self.id = make_id(self.page, self.bbox, self.text)
+    def __init__(self, role: Role, id: str = "", page: int | None = None,
+                 bbox: BBox | None = None, text: str | None = None,
+                 attrs: NodeAttrs | None = None, children: list[Node] | None = None,
+                 confidence: float = 1.0, source: Source = Source.HEURISTIC,
+                 facts: list[Fact] | None = None, spans: list[Span] | None = None,
+                 marks: list[Mark] | None = None) -> None:
+        self.role = role
+        self.page = page
+        self.bbox = bbox
+        self._text = text
+        self.attrs = {} if attrs is None else attrs
+        self.children = [] if children is None else children
+        self.confidence = confidence
+        self.source = source
+        self.facts = [] if facts is None else facts
+        self.spans = [] if spans is None else spans
+        self.marks = [] if marks is None else marks
+        self.id = id or make_id(page, bbox, text)
+
+    @property
+    def text(self) -> str | None:
+        return self._text
 
     def fact(self, code: str, source: Source, detail: str = "", **data: Any) -> Fact:
         """Append a Fact about this node and return it (saves each engine a line)."""
@@ -379,24 +400,26 @@ class Node:
         self.facts.append(fact)
         return fact
 
-    def set_text(self, new: str, edits: list[tuple[int, int, int]] | None = None) -> None:
-        """Replace `text`, moving every span and mark with the words it covers.
+    def set_text(self, new: str | None, edits: list[tuple[int, int, int]] | None = None) -> None:
+        """Replace `text`, moving every span and mark with the words it covers. None (a node
+        with no text, such as a figure) is diffed as an empty text; a caller that turns a node
+        into one with no text clears its spans and marks first.
 
         The old and new text are diffed; a boundary in an unchanged stretch moves by that
         stretch's shift, a start inside a changed stretch moves to its new start and an end to
         its new end. A span or mark left empty is lost; a lost semantic mark adds an
         "ocr-mark-lost" fact so a reviewer sees it. A mark over an edited word stays on it, with
-        its `text` updated. Every stage that edits text after spans or marks exist calls this
-        rather than assigning `text`.
+        its `text` updated.
 
         `edits` names the changes exactly, as disjoint (start, end, new length) ranges of the old
         text in order, when the caller knows them (a reviewer's correction): then nothing outside
         them moves, which a diff of two texts with repeated words can't promise.
         """
-        old = self.text or ""
-        if new == old or not (self.spans or self.marks):
-            self.text = new
+        old = self._text or ""
+        if new == self._text or not (self.spans or self.marks):
+            self._text = new
             return
+        stored, new = new, new or ""
         ops = (_ops_of(edits, len(old)) if edits is not None
                else difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes())
 
@@ -443,14 +466,33 @@ class Node:
                 continue
             alt = "" if text == mark.alt else mark.alt
             marks.append(replace(mark, start=start, end=end, text=text, alt=alt))
-        self.text = new
+        self._text = stored
         self.spans = sorted(spans, key=lambda s: (s.start, -s.end))
         self.marks = sorted(marks, key=mark_order)
 
     def restore_text(self, text: str | None, spans: list[Span], marks: list[Mark]) -> None:
         """Put back a text with the spans and marks it had, as they were: no rebasing, no loss
         facts. For `analyze.decisions.revert`, which returns a node to its saved state."""
-        self.text, self.spans, self.marks = text, spans, marks
+        self._text, self.spans, self.marks = text, spans, marks
+
+    def join_inline(self, parts: Sequence[Node], sep: str = " ") -> None:
+        """Set this node's text to the parts' texts joined by `sep`, with every span and mark
+        shifted to its new offset. `parts` may include this node.
+
+        A caller that then normalizes the joined text (a removed hyphen) calls `set_text`,
+        which moves the offsets again.
+        """
+        texts: list[str] = []
+        spans: list[Span] = []
+        marks: list[Mark] = []
+        at = 0
+        for part in parts:
+            text = part.text or ""
+            texts.append(text)
+            spans += [replace(s, start=s.start + at, end=s.end + at) for s in part.spans]
+            marks += [replace(m, start=m.start + at, end=m.end + at) for m in part.marks]
+            at += len(text) + len(sep)
+        self._text, self.spans, self.marks = sep.join(texts), spans, sorted(marks, key=mark_order)
 
     def _lose(self, mark: Mark) -> None:
         """Record that a semantic mark could not be placed (a lost strong or em is cosmetic)."""
@@ -539,22 +581,6 @@ class Node:
         )
         node.check_inline()
         return node
-
-
-def join_inline(parts: Sequence[Node], sep: str = " ") -> tuple[str, list[Span], list[Mark]]:
-    """The parts' texts joined by `sep`, with every span and mark shifted to its new offset.
-
-    A caller that then normalizes the joined text (a removed hyphen) assigns it with
-    `set_text`, which moves the offsets again.
-    """
-    texts, spans, marks, at = [], [], [], 0
-    for part in parts:
-        text = part.text or ""
-        texts.append(text)
-        spans += [replace(s, start=s.start + at, end=s.end + at) for s in part.spans]
-        marks += [replace(m, start=m.start + at, end=m.end + at) for m in part.marks]
-        at += len(text) + len(sep)
-    return sep.join(texts), spans, sorted(marks, key=mark_order)
 
 
 @dataclass

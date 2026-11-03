@@ -225,7 +225,7 @@ def test_an_accepted_proposal_on_changed_text_is_stale_and_changes_nothing():
     (accepted,) = pr.review([proposal], pr.Decisions(
         {proposal.id: pr.Decided(pr.Verdict.ACCEPT, proposal.document_text)})).accepted
     para_node = next(n for n in doc.root.walk() if n.text == "This report covers the year.")
-    para_node.text = "This report covers the year 2025."   # OCR read the page differently
+    para_node.set_text("This report covers the year 2025.")   # OCR read the page differently
     before = doc.to_json()
     assert pr.apply(doc, accepted) is pr.Status.STALE
     assert doc.to_json() == before
@@ -677,7 +677,7 @@ def test_an_accepted_crop_on_changed_text_is_stale():
     [p] = crops(doc, {"xq Zr kk w": "noise"})
     accepted = pr.review([p], pr.Decisions({p.id: pr.Decided(pr.Verdict.ACCEPT,
                                                               p.document_text)})).accepted[0]
-    doc.root.children[-1].text = "xq Zr kk"
+    doc.root.children[-1].set_text("xq Zr kk")
     assert pr.apply(doc, accepted) is pr.Status.STALE
     assert doc.root.children[-1].role == Role.P
 
