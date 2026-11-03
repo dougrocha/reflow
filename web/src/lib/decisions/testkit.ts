@@ -34,7 +34,7 @@ export const alt = (over: Partial<AltText> = {}): AltText => ({
 
 // -- a published document ------------------------------------------------------------------------
 
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rm as rmFile, writeFile } from "node:fs/promises";
 import type { Ledger } from "./types";
 import type { Publication, Publications } from "../builds/record";
 
@@ -81,6 +81,7 @@ export async function writePublished(docsRoot: string, slug: string, files: Publ
   await writeFile(`${dir}/manifest.json`, JSON.stringify(files.manifest ?? { v: files.rev ?? "b4915b7aad14" }));
   await writeFile(`${dir}/review.json`, JSON.stringify(files.items ?? [ocrItem(), figureItem(), warningItem()]));
   if (files.ledger !== null) await writeFile(`${dir}/decisions.json`, JSON.stringify(files.ledger ?? emptyLedger()));
+  else await rmFile(`${dir}/decisions.json`, { force: true });
 }
 
 export const REV = "b4915b7aad14";

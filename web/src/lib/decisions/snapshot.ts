@@ -160,3 +160,9 @@ export async function readPublished(slug: string, env: PublishedEnv): Promise<{ 
     },
   };
 }
+
+/** decisions.json alone, or null when there is none or it is unusable. */
+export async function readLedger(docsRoot: string, slug: string): Promise<Ledger | null> {
+  if (!SLUG_RE.test(slug)) throw new Error(`not a document slug: ${JSON.stringify(slug)}`);
+  return parseLedger(await readJson(join(docsRoot, slug, "decisions.json")));
+}
