@@ -9,6 +9,7 @@ converts in full. `out` is as it was after any failure (output.staged)."""
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import shutil
 import tempfile
@@ -20,6 +21,9 @@ from reflow.names import DOCUMENT_JSON, ORIGINAL_PDF
 from reflow.run import Options, Progress
 
 REASONS = ("pdf", "options", "code", "tools", "record", "model")
+# The options a caller can say a full conversion would run with (`reflow rerender --source`):
+# the ones docs:build sets (REFLOW_ENGINE, REFLOW_ALT_TEXT).
+EXPECTED = ("engine", "alt_text")
 
 
 class NoConversion(Exception):
@@ -58,22 +62,47 @@ def _refusal(record: dict, kwargs: dict, pdf: Path) -> CannotRerender | None:
     if now.model == record["model"]["key"]:
         return None
     before = record["model"].get("inputs") or {}
-    for reason, name in (("options", "options"), ("code", "code"), ("tools", "tools"),
-                         ("tools", "ocr")):
-        if before.get(name) != now.inputs[name]:
-            what = {"options": "the options", "code": "the converter's code",
-                    "tools": "the tools' versions" if name == "tools" else "the OCR data"}[name]
+    for reason, name, what in (("options", "options", "the options"),
+                               ("code", "code", "the converter's code"),
+                               ("tools", "tools", "the tools' versions"),
+                               ("tools", "ocr", "the OCR data")):
+        if before.get(name) != now.inputs.get(name):
             return CannotRerender(reason, f"{what} changed since the conversion")
     return CannotRerender("model", "the saved model's key is not the one a conversion makes now")
 
 
+def _expected(record: dict, recorded: dict, source: Path, options: dict[str, str]) -> None:
+    """Raise CannotRerender when a full conversion of `source` with `options` (the flags it would
+    be given; an option not given is Options' default) is not the conversion recorded."""
+    if not source.is_file():
+        raise ValueError(f"{source} is not a file")
+    if source.name != Path(record["source"]["name"]).name:
+        raise CannotRerender("pdf", f"the conversion was of {record['source']['name']}, "
+                             f"not {source.name}")
+    if stagecache.source_hash(source) != record["source"]["sha256"]:
+        raise CannotRerender("pdf", f"{source} is not the PDF that was converted")
+    defaults = {f.name: f.default for f in dataclasses.fields(Options)}
+    for name in EXPECTED:
+        want = options.get(name, defaults[name])
+        if recorded.get(name) != want:
+            raise CannotRerender("options", f"the conversion ran with {name} "
+                                 f"{recorded.get(name)!r}, not {want!r}")
+
+
 def rerender(out: Path, store: Path, *, stage_cache: Path | None = None, jobs: int = 1,
-             on_progress: Progress | None = None) -> Summary:
-    """Replay `store` on the conversion in `out`. Raises NoConversion, CannotRerender,
-    ValueError (the store is not a readable file, or `out` holds foreign files)."""
+             on_progress: Progress | None = None, source: Path | None = None,
+             options: dict[str, str] | None = None) -> Summary:
+    """Replay `store` on the conversion in `out`. With `source`, it runs only when a full
+    conversion of that PDF with `options` (EXPECTED's keys; one not given is Options' default)
+    would be the conversion recorded. Raises NoConversion, CannotRerender, ValueError (the store
+    or the source is not a readable file, or `out` holds foreign files)."""
     out, store = Path(out), Path(store)
     if not store.is_file() or not os.access(store, os.R_OK):
         raise ValueError(f"{store} is not a readable file")
+    if options and source is None:
+        raise ValueError("options are checked only against a source")
+    if options and (extra := set(options) - set(EXPECTED)):
+        raise ValueError(f"only {', '.join(EXPECTED)} are checked, not {', '.join(sorted(extra))}")
     record = saved.read_record(out)
     original = out / ORIGINAL_PDF
     if record is None or not (out / DOCUMENT_JSON).is_file() or not original.is_file():
@@ -87,6 +116,8 @@ def rerender(out: Path, store: Path, *, stage_cache: Path | None = None, jobs: i
                              "recorded the conversion's options")
     if not isinstance(recorded, dict) or not name:
         raise CannotRerender("record", f"the {saved.BUILD_JSON} holds no options")
+    if source is not None:
+        _expected(record, recorded, Path(source), options or {})
     out.parent.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix=f".{out.name}.rerender-", dir=out.parent))
     try:

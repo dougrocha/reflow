@@ -345,18 +345,25 @@ saved.
   figures and on `samples/scan.pdf`. An undone correction brings OCR's reading, its doubt mark
   and its review item back.
 
-`reflow rerender <out> --decisions FILE [--stage-cache DIR] [--progress-json]` does the replay
-without the PDF at hand and without any conversion option. `build.json` records the conversion's
+`reflow rerender <out> --decisions FILE [--stage-cache DIR] [--source PDF [--engine E]
+[--alt-text P]] [--progress-json]` does the replay without the PDF at hand and without any
+conversion option. `build.json` records the conversion's
 options (`options`) and what its model key hashed (`model.inputs`: code, tools, options, OCR data);
 its `source.name` is the name the PDF had, which the key hashes with the PDF's bytes, so the
 command links `<out>/original.pdf` under that name. It runs `convert` with the recorded options and
-`must_reuse`, which raises before any work if the saved model cannot be proved.
+`must_reuse`, which raises before any work if the saved model cannot be proved. That proves the
+output true to the PDF and options it was made from, not that they are still the ones a caller
+would convert. `--source` says which: the command runs only when that PDF has the recorded name
+and bytes and `--engine` and `--alt-text` (their defaults when not given) are the recorded ones,
+and exits 4 with `pdf` or `options` otherwise. `docs:build --rerender` passes the sample's PDF and
+its own options, so a sample replaced since the conversion, or another `REFLOW_ENGINE` or
+`REFLOW_ALT_TEXT`, sends the job to a full build.
 
 | exit | meaning |
 |---|---|
 | 0 | done; prints the review and decisions lines of `convert` |
 | 2 | `<out>` holds no conversion (no readable `build.json`, `document.json` or `original.pdf`), `FILE` is not a readable file, or `<out>` holds foreign files |
-| 4 | a full conversion would build another model: `pdf` (`original.pdf` is not the converted PDF), `options`, `code`, `tools`, `record` (a `build.json` from before options were recorded) or `model`; `<out>` is unchanged |
+| 4 | a full conversion would build another model: `pdf` (`original.pdf`, or the `--source` PDF, is not the converted PDF), `options`, `code`, `tools` (their versions, or the OCR runner's data), `record` (a `build.json` from before options were recorded) or `model`; `<out>` is unchanged |
 
 With `--progress-json` it prints `start`, the JSON `progress` lines and `ok` or `FAILED` (with the
 reason after `CannotRerender:`), as `convert-many` does. A rerender always renders the site with

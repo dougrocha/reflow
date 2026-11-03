@@ -355,11 +355,20 @@ def test_the_cli_prints_the_decisions_line_and_the_progress_lines(built, tmp_pat
     assert "decisions: 0 applied, 1 dismissed, 0 orphaned" in " ".join(result.stdout.split())
 
 
-@pytest.mark.parametrize("change", ["code", "tools", "options", "pdf"])
+class _Runner:
+    name = "fake-ocr"
+
+    def environment(self, _langs):
+        return "data-v2"
+
+
+@pytest.mark.parametrize("change", ["code", "tools", "ocr", "options", "pdf"])
 def test_a_conversion_the_current_build_would_not_make_is_refused_and_left_as_it_was(
         built, tmp_path, monkeypatch, change):
     out = fresh_out(built, tmp_path)
-    if change == "code":
+    if change == "ocr":  # the OCR data moved, and no tool's version did
+        monkeypatch.setattr(saved, "make_runner", lambda *_: _Runner())
+    elif change == "code":
         monkeypatch.setattr(stagecache, "code_hash", lambda *_, **__: "0" * 64)
     elif change == "tools":
         monkeypatch.setattr(stagecache, "tool_versions", lambda: "python=0.0.0")
@@ -374,8 +383,40 @@ def test_a_conversion_the_current_build_would_not_make_is_refused_and_left_as_it
                                       "--progress-json"])
     assert result.exit_code == 4, result.output
     failed = [line for line in result.stdout.splitlines() if line.startswith("FAILED\t")]
-    assert len(failed) == 1 and f"CannotRerender: {change}:" in failed[0]
+    reason = "tools" if change == "ocr" else change
+    assert len(failed) == 1 and f"CannotRerender: {reason}:" in failed[0]
     assert tree(out) == before and not leftovers(out)
+
+
+def test_with_a_source_it_runs_only_for_the_pdf_and_options_a_full_build_would_use(
+        built, tmp_path):
+    work, pdf, _, store = built
+    out = fresh_out(built, tmp_path)
+    assert rerender(out, store, source=pdf).model == "previous output"
+    assert rerender(out, store, source=pdf, options={"engine": "heuristic"}).decisions[
+        "dismissed"] == 1
+    changed = tmp_path / pdf.name           # the sample was replaced since the conversion
+    changed.write_bytes(SAMPLES.joinpath("resnet.pdf").read_bytes())
+    renamed = tmp_path / "fw9.pdf"
+    shutil.copyfile(pdf, renamed)
+    before = tree(out)
+    for source, options, reason in ((changed, {}, "pdf"), (renamed, {}, "pdf"),
+                                    (pdf, {"engine": "docling"}, "options"),
+                                    (pdf, {"alt_text": "local"}, "options")):
+        with pytest.raises(CannotRerender) as e:
+            rerender(out, store, source=source, options=options)
+        assert e.value.reason == reason, (source, options)
+    assert tree(out) == before and not leftovers(out)
+    with pytest.raises(ValueError):
+        rerender(out, store, options={"engine": "heuristic"})
+    with pytest.raises(ValueError):
+        rerender(out, store, source=pdf, options={"chunk_pages": "3"})
+    result = CliRunner().invoke(app, ["rerender", str(out), "--decisions", str(store),
+                                      "--source", str(pdf), "--alt-text", "local",
+                                      "--progress-json"])
+    assert result.exit_code == 4, result.output
+    assert "CannotRerender: options:" in result.stdout
+    assert tree(out) == before
 
 
 def test_a_folder_without_a_record_or_a_store_that_is_not_a_file_exits_2(built, tmp_path):

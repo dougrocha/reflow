@@ -417,6 +417,14 @@ def rerender(
         "--decisions", dir_okay=False,
         help="The reviewer's decisions file (JSONL, docs/review-decisions.md) to apply.")],
     stage_cache: StageCacheOpt = None,
+    source: Annotated[Path | None, typer.Option(
+        "--source", dir_okay=False,
+        help="Run only if a full conversion of this PDF, with --engine and --alt-text (their "
+        "defaults when not given), is the conversion recorded; else exit 4.")] = None,
+    engine: Annotated[str | None, typer.Option(
+        "--engine", help="With --source: the engine a full conversion would use.")] = None,
+    alt_text: Annotated[str | None, typer.Option(
+        "--alt-text", help="With --source: the alt-text provider a full conversion would use.")] = None,
     progress_json: Annotated[bool, typer.Option(
         "--progress-json", help="Print `start`, then `ok` or `FAILED`, and progress as JSON "
         "lines on stdout, as convert-many does.")] = False,
@@ -451,8 +459,10 @@ def rerender(
     say("start", str(out_dir), out_dir.name)
     try:
         with budget.lease() as lease:
+            expected = {k: v for k, v in (("engine", engine), ("alt_text", alt_text)) if v}
             summary = replay(out_dir, decisions, stage_cache=stage_cache,
-                             jobs=lease.pool(jobs), on_progress=on_progress)
+                             jobs=lease.pool(jobs), on_progress=on_progress,
+                             source=source, options=expected)
     except (NoConversion, ValueError) as e:
         say("FAILED", str(out_dir), f"{type(e).__name__}: {e}")
         err.print(f"[red]{e}[/red]")

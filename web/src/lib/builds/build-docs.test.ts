@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { provenanceSpec, pythonCmd, reflowEnv, repo, samplePdf, specFile } from "../../../scripts/freshness";
+import { provenanceSpec, pythonCmd, reflowCmd, reflowEnv, repo, samplePdf, specFile } from "../../../scripts/freshness";
 import { append } from "../decisions/store";
 import type { Keep } from "../decisions/types";
 import { buildsDir } from "./paths";
@@ -200,6 +200,25 @@ test("--rerender on a conversion with no saved model runs a full build", async (
   const r = await run(["--rerender", "fw9"], noOptions);
   expect(r.code).toBe(0);
   expect(r.out).toContain("running a full build");
+  expect(ledger().store).toMatchObject({ lines: 2, error: null });
+}, 480_000);
+
+test("--rerender of a conversion whose sample PDF changed since runs a full build", async () => {
+  // The conversion in .reflow/fw9 is of a PDF that is no longer the sample (one byte more after
+  // %%EOF), with a build.json true to it: only the sample itself can say the model is stale.
+  const old = join(root, "old", "fw9.pdf");
+  mkdirSync(join(root, "old"));
+  writeFileSync(old, Buffer.concat([readFileSync(samplePdf("fw9.pdf")), Buffer.from("\n")]));
+  mkdirSync(join(root, ".decisions-old"));
+  const made = spawnSync(reflowCmd[0], [...reflowCmd.slice(1), "convert", old, "-o", join(root, ".reflow", "fw9"),
+    "--decisions", join(root, ".decisions-old", "fw9.jsonl")], { cwd: repo, env: reflowEnv(), encoding: "utf8" });
+  expect(made.status).toBe(0);
+  expect(existsSync(join(root, ".reflow", "fw9", "build.json"))).toBe(true);
+  await append("fw9", orphan, join(root, ".reflow"));
+  const r = await run(["--rerender", "fw9"], noOptions);
+  expect(r.code).toBe(0);
+  expect(r.out).toContain("CannotRerender: pdf:");
+  expect(r.out).toContain("The converter changed; running a full build");
   expect(ledger().store).toMatchObject({ lines: 2, error: null });
 }, 480_000);
 
