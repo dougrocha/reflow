@@ -23,8 +23,9 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 
-from reflow.extract import SOFT_HYPHEN, Line, PageContent
 from reflow.extract.forms import Widget
+from reflow.extract.lines import SOFT_HYPHEN, Line
+from reflow.extract.pages import PageContent
 from reflow.extract.tables.cells import TableData
 from reflow.model import BBox, Node, Role, Source
 

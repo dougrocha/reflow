@@ -31,7 +31,7 @@ from reflow.model import BBox
 if TYPE_CHECKING:
     import pypdfium2 as pdfium
 
-    from reflow.extract import Line
+    from reflow.extract.lines import Line
 
 MATCH_IOU = 0.5      # a kept word and its text-layer word overlap at least this much across
 MIN_MATCHED = 0.9    # a page whose kept words match less than this share is misaligned

@@ -1,7 +1,7 @@
 """set_lines: a block whose author broke every line keeps its lines (rendered with <br>)."""
 
 from reflow.analyze.blocks import Block, set_lines
-from reflow.extract import Line
+from reflow.extract.lines import Line
 
 
 def _block(texts, x1s, x0=54.0, top=107.0, pitch=13.7, size=12.0):

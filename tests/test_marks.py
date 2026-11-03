@@ -2,7 +2,7 @@
 
 from reflow.analyze.blocks import Block, join_lines
 from reflow.analyze.marks import marks_for
-from reflow.extract import SOFT_HYPHEN, Line, StyleRun
+from reflow.extract.lines import SOFT_HYPHEN, Line, StyleRun
 from reflow.model import Mark, Role
 
 REGULAR, BOLD, ITALIC, BOTH = (False, False), (True, False), (False, True), (True, True)
@@ -161,7 +161,7 @@ def test_a_text_whose_punctuation_was_edited_still_aligns_by_letters():
 
 
 def _page(*lines):
-    from reflow.extract import PageContent
+    from reflow.extract.pages import PageContent
     return PageContent(1, 612, 792, list(lines), [])
 
 

@@ -2,7 +2,7 @@
 
 import calendar
 
-from reflow.extract import Line
+from reflow.extract.lines import Line
 
 PITCH = 28.0
 ROW = 25.0

@@ -4,7 +4,9 @@ import math
 from dataclasses import replace
 
 from reflow.analyze.artifacts import artifact_reasons
-from reflow.extract import Drawing, Line, PageContent
+from reflow.extract.drawings import Drawing
+from reflow.extract.lines import Line
+from reflow.extract.pages import PageContent
 
 WIDTH, HEIGHT = 612.0, 792.0
 BODY = 10.0

@@ -6,7 +6,8 @@ from conftest import make_scan_pdf, make_text_pdf
 from reflow.analyze.blocks import Block, join_lines, join_wrapped, marker_of, visual_lines
 from reflow.analyze.layout import PUA_BULLETS, analyze
 from reflow.analyze.worksheets import worksheet_rows
-from reflow.extract import SOFT_HYPHEN, PageContent, extract_pages
+from reflow.extract.lines import SOFT_HYPHEN
+from reflow.extract.pages import PageContent, extract_pages
 from reflow.model import Node, Role
 
 
@@ -547,7 +548,7 @@ def test_merge_context_flags_orphan_content():
 def test_bare_continued_joins_the_running_header_above(tmp_path):
     from reflow.analyze.blocks import Block
     from reflow.analyze.breaks import attach_continued
-    from reflow.extract import Line
+    from reflow.extract.lines import Line
     header = Line(page=1, bbox=(65, 68, 191, 84), text="NON-PHYSICIANS", size=14.0,
                   bold=True, italic=False, font="F")
     bare = Line(page=1, bbox=(91, 84, 166, 101), text="(continued)", size=14.0, bold=True,
@@ -558,7 +559,8 @@ def test_bare_continued_joins_the_running_header_above(tmp_path):
 
 def test_rule_only_drawings_are_never_figures():
     from reflow.analyze.figures import figure_boxes
-    from reflow.extract import Drawing, PageContent
+    from reflow.extract.drawings import Drawing
+    from reflow.extract.pages import PageContent
     rules = Drawing((72, 100, 540, 300), paths=12, rules=12)    # booktabs-style table
     chart = Drawing((72, 400, 540, 600), paths=40, rules=10)    # curves and boxes
     page = PageContent(1, 612, 792, lines=[], images=[], drawings=[rules, chart])
@@ -585,7 +587,7 @@ def test_tables_replace_their_text_and_take_their_caption(tmp_path):
 
 
 def _line(x0, top, text, size=10.0):
-    from reflow.extract import Line
+    from reflow.extract.lines import Line
     return Line(1, (x0, top, x0 + 6 * len(text), top + size * 1.2), text, size, False, False, "Helvetica")
 
 
@@ -595,14 +597,15 @@ OK, NO = "ok-key", "no-key"
 
 
 def _icon(key, x0, top, side=11.0):
-    from reflow.extract import Icon
+    from reflow.extract.images import Icon
     return Icon((x0, top, x0 + side, top + side), key)
 
 
 def _directory_page(number, providers, legend=True):
     """A directory page: bold provider names, each followed by an icon on its right and
     an address below, and a footer legend "[ok] Accepting New Patients [no] Not ..."."""
-    from reflow.extract import Line, PageContent
+    from reflow.extract.lines import Line
+    from reflow.extract.pages import PageContent
     lines, icons = [], []
     for i, (name, key) in enumerate(providers):
         top = 100 + 60 * i
@@ -659,7 +662,7 @@ def test_one_legend_counts_when_its_icon_marks_text_elsewhere():
 
 def test_icons_before_names_are_not_a_legend():
     from reflow.analyze.figures import find_legend
-    from reflow.extract import PageContent
+    from reflow.extract.pages import PageContent
     pages = []
     for n in range(1, 6):
         names = [_line(60, 100 + 40 * i, f"Provider {n}-{i}") for i in range(4)]
@@ -669,7 +672,7 @@ def test_icons_before_names_are_not_a_legend():
 
 
 def test_paragraph_beside_a_legend_icon_gets_the_status():
-    from reflow.extract import Line
+    from reflow.extract.lines import Line
     pages = _directory()
     pages[0].lines.append(Line(1, (40, 300, 160, 312), "Clinic open Saturdays", 11, False,
                                False, "Helvetica"))
@@ -681,7 +684,8 @@ def test_paragraph_beside_a_legend_icon_gets_the_status():
 
 def test_shapes_behind_prose_are_backdrops_not_figures():
     from reflow.analyze.figures import figure_boxes
-    from reflow.extract import Drawing, PageContent
+    from reflow.extract.drawings import Drawing
+    from reflow.extract.pages import PageContent
     backdrop = Drawing((30, 60, 330, 400), paths=8, rules=0)   # header bars and side tab
     lines = [_line(40, 190 + 13 * i, text) for i, text in enumerate([
         "Tamburro, Larry S, MD (M)", "4600 E Shea Blvd, Ste 100", "Phoenix, AZ 85028",
@@ -692,7 +696,8 @@ def test_shapes_behind_prose_are_backdrops_not_figures():
 
 def test_label_absorption_does_not_chain_through_short_lines():
     from reflow.analyze.figures import figure_boxes
-    from reflow.extract import Drawing, PageContent
+    from reflow.extract.drawings import Drawing
+    from reflow.extract.pages import PageContent
     chart = Drawing((100, 100, 300, 250), paths=30, rules=4)
     label = _line(120, 255, "iter. (1e4)")                       # 5pt below the chart
     column = [_line(120, 268 + 13 * i, t) for i, t in enumerate(  # each 1pt below the last
@@ -856,7 +861,7 @@ def test_prose_and_single_lines_are_not_addresses(tmp_path):
 # --- reading order: gutters ---------------------------------------------------------------
 
 def _span(x0, x1, top, text, size=10.0):
-    from reflow.extract import Line
+    from reflow.extract.lines import Line
     return Line(1, (x0, top, x1, top + size * 1.2), text, size, False, False, "Helvetica")
 
 
@@ -1072,12 +1077,12 @@ def test_directory_rows_across_the_gutter_keep_their_columns():
 
 
 def _page(number, lines):
-    from reflow.extract import PageContent
+    from reflow.extract.pages import PageContent
     return PageContent(number, 612.0, 792.0, lines, images=[], drawings=[])
 
 
 def _rotated(number, x0, top, text):
-    from reflow.extract import Line
+    from reflow.extract.lines import Line
     return Line(number, (x0, top, x0 + 9.0, top + 9.0 * len(text) * 0.5), text, 8.0, False,
                 False, "Helvetica", rotated=True, turn=1)
 
@@ -1139,7 +1144,7 @@ def test_a_sideways_axis_label_is_not_a_heading():
     # resnet p8: rotated axis labels, "error (%)" at 5 pt and "std" at 6 pt. On their own
     # pseudo-page "std" is the larger type, yet it is a chart label, not a heading.
     from reflow.analyze.layout import analyze
-    from reflow.extract import Line
+    from reflow.extract.lines import Line
 
     def label(x0, top, bottom, text, size):
         return Line(1, (x0, top, x0 + 4.6, bottom), text, size, False, False, "Times-Roman",
@@ -1333,7 +1338,7 @@ def test_capital_letter_before_a_roman_run_is_still_its_sibling(tmp_path):
     # "(H)" then the indented numerals (i)-(iii), then "(I)" back at the level of "(H)": the
     # letter guard must not read "(H)" as the letter before "(i)".
     from reflow.analyze.breaks import make_blocks
-    from reflow.extract import extract_pages
+    from reflow.extract.pages import extract_pages
     page = [[
         (192, 100, 10, _long("(H) Proceedings exempt from initial disclosure, which are these:")),
         (210, 112, 10, _long("(i) an action for review on an administrative record;")),
@@ -1690,7 +1695,8 @@ def test_a_month_that_fails_the_weekday_arithmetic_is_still_published_as_printed
 
 def test_a_block_carries_its_lines_unicode_errors_to_the_review_queue():
     from reflow.analyze.confidence import apply
-    from reflow.extract import Line, PageContent
+    from reflow.extract.lines import Line
+    from reflow.extract.pages import PageContent
     bad = Line(1, (40, 100, 240, 112), "ध्यान द यद आप", 11, False, False, "Mangal",
                unicode_errors=2)
     good = Line(1, (40, 200, 240, 212), "Plain paragraph here.", 11, False, False, "Arial")
@@ -1706,7 +1712,7 @@ PHOTO_BOX = (100.0, 300.0, 400.0, 500.0)
 
 
 def _scan_line(bbox, text, ocr=True):
-    from reflow.extract import Line
+    from reflow.extract.lines import Line
     return Line(1, bbox, text, 10.0, False, False, "GlyphLessFont", ocr=ocr)
 
 
@@ -1870,7 +1876,7 @@ def test_a_signature_is_a_crop_with_a_warning_and_no_alt_to_write(conf, alt):
 
 def test_short_typed_text_on_a_ruling_is_no_signature_without_pen():
     from reflow.analyze.figures import figure_boxes
-    from reflow.extract import Drawing
+    from reflow.extract.drawings import Drawing
     page = _unread_page([LETTER[0], _role(PRESIDENT, "Signature of applicant")], [])
     page.drawings = [Drawing((280.0, 248.0, 460.0, 249.0), 1, 1)]
     assert figure_boxes(page, page.lines) == []
@@ -1944,7 +1950,7 @@ def test_a_bold_line_on_a_scan_with_a_visible_ocr_layer_is_a_heading_too(tmp_pat
 def _form_table():
     """A two-column form table: a bold bar over each half, regular field labels under them, and
     a bar the grid cut into three cells."""
-    from reflow.extract import Line
+    from reflow.extract.lines import Line
     from reflow.extract.tables.cells import TableData
 
     def line(x0, top, text, bold=False, width=200):
@@ -1987,7 +1993,7 @@ def test_a_table_set_in_bold_has_no_bars():
 def test_a_row_of_column_headers_has_no_bars():
     """Bold headers each over one column of their table are not a form's section bars."""
     from reflow.analyze.layout import mark_section_bars
-    from reflow.extract import Line
+    from reflow.extract.lines import Line
     from reflow.extract.tables.cells import TableData
 
     def line(x0, top, text, bold=False):

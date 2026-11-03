@@ -4,9 +4,11 @@ import pikepdf
 from pikepdf import Dictionary, Name
 
 from conftest import make_scan_pdf, make_text_pdf
-from reflow.extract import (SOFT_HYPHEN, Line, StyleRun, _Char, _logical_rtl_runs, _make_line,
-                            _run_break_is_space, _settle_gap_spaces, _starts_new_line,
-                            extract_pages)
+from reflow.extract.chars import _Char
+from reflow.extract.lines import SOFT_HYPHEN, Line, StyleRun
+from reflow.extract.pages import extract_pages
+from reflow.extract.rtl import _logical_rtl_runs
+from reflow.extract.text import (_make_line, _run_break_is_space, _settle_gap_spaces, _starts_new_line)
 from reflow.extract.parallel import extract_document
 from reflow.stagecache import load_extract, save_extract
 
@@ -273,7 +275,7 @@ def test_sheared_matrix_is_italic_and_upright_text_is_not(tmp_path):
 def test_drawn_lean_ignores_rotation_and_reads_shear():
     from types import SimpleNamespace as M
 
-    from reflow.extract import drawn_lean
+    from reflow.extract.fonts import drawn_lean
     assert drawn_lean(M(a=14, b=0, c=0, d=14)) == 0
     assert round(drawn_lean(M(a=14, b=0, c=4.2, d=14)), 1) == 16.7  # leans right
     assert abs(drawn_lean(M(a=0, b=14, c=-14, d=0))) < 1e-9  # rotated 90 degrees, upright
@@ -291,7 +293,7 @@ def _truetype(tables):
 
 
 def test_program_style_reads_embedded_weight_and_slant():
-    from reflow.extract import program_style
+    from reflow.extract.fonts import program_style
     os2 = bytearray(96)
     struct.pack_into(">H", os2, 4, 700)  # usWeightClass
     struct.pack_into(">H", os2, 62, 0)   # fsSelection: upright
@@ -483,7 +485,7 @@ def test_text_written_up_the_page_is_rotated_rows(tmp_path):
 
 
 def test_a_surrogate_pair_joins_into_one_character():
-    from reflow.extract import join_surrogates
+    from reflow.extract.chars import join_surrogates
     assert chr(join_surrogates(0xD835, 0xDC3A)) == "\U0001D43A"  # MATHEMATICAL ITALIC CAPITAL G
     assert join_surrogates(0xD835, 0x0041) is None  # a lone high surrogate is not a pair
     assert join_surrogates(0x0041, 0xDC3A) is None
@@ -501,7 +503,8 @@ def test_page_lines_of_p17_match_the_recorded_baseline():
     import pypdfium2 as pdfium
     import pytest
 
-    from reflow.extract import _GlyphNames, page_lines
+    from reflow.extract.fonts import _GlyphNames
+    from reflow.extract.text import page_lines
 
     root = Path(__file__).parent
     pdf = root.parent / "samples" / "p17.pdf"
@@ -628,7 +631,7 @@ def test_a_list_marker_joined_to_its_text_keeps_the_bold_run():
 
 def test_a_caption_cut_keeps_the_bold_word_and_its_run():
     from reflow.analyze.forms import apply_cuts, split_captions
-    from reflow.extract import PageContent
+    from reflow.extract.pages import PageContent
     from reflow.extract.forms import Widget
     caption = _row("CITY STATE ZIP", 100.0, top=194.7, size=6.0,
                    runs=[StyleRun(0, 11, False, False), StyleRun(11, 14, True, False)])

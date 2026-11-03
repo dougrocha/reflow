@@ -5,7 +5,8 @@ import pytest
 from reflow.analyze.blocks import Block
 from reflow.analyze.headings import heading_decision
 from reflow.analyze.layout import analyze
-from reflow.extract import Line, PageContent
+from reflow.extract.lines import Line
+from reflow.extract.pages import PageContent
 from reflow.model import Role, Source
 
 
