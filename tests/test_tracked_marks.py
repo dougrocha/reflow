@@ -4,6 +4,8 @@ lines; and the review queue publishes every box it could not place."""
 
 from dataclasses import replace
 
+import pytest
+
 from reflow.analyze import review
 from reflow.analyze.lists import merge_list_markers
 from reflow.analyze.text_evidence import OcrEvidence, flag_ocr_marks
@@ -14,14 +16,15 @@ from reflow.model import Document, Mark, Node, PageInfo, Role, Source
 
 
 def word(text, x, top=0.0, *, grade=Grade.READ, struck=False, under=False, part=None,
-         layer=None, line=0):
+         layer=None, line=0, closes=False):
     """A graded word at x (10 points a letter, one row 20 high at `top`), kept in the layer
-    unless UNREAD; `layer` overrides what the layer holds (a struck word's "[]")."""
+    unless UNREAD; `layer` overrides what the layer holds (a struck word's "[]"). `line` is both its
+    text-layer line and its Tesseract line."""
     kept = text if grade is not Grade.UNREAD else ""
     return GradedWord((x, top, x + 10 * len(text), top + 20), text,
                       kept if layer is None else layer,
                       {Grade.READ: 90, Grade.DOUBT: 60, Grade.UNREAD: 30}[grade], grade, None,
-                      1.0, struck, under, line, under=part)
+                      1.0, struck, under, line, line, under=part, closes=closes)
 
 
 def bill(*rows, tracked=True):
@@ -239,3 +242,103 @@ def test_every_deletion_box_is_a_target_of_its_node_also_once_collapsed():
     items = review.queue(doc)
     boxes = [t["box"] for i in items for t in i["targets"] if t["code"] == "struck-word-unread"]
     assert boxes == struck
+
+
+def test_a_passage_of_struck_lines_is_one_deletion_at_its_bracket():
+    """Legislation p24 (#150): a struck passage runs on over two lines no word of which is
+    printed, to its lone "]". Every word of it sits at the point its "[" opens: no other mark,
+    and nothing unplaced; each box OCR could not read stays a review target of the node."""
+    gone = {"grade": Grade.UNREAD, "struck": True}
+    page, words = bill([("appropriations.", {}), ("[The", {**gone, "layer": "["}),
+                        ("division", gone)],
+                       [("unless", gone), ("reauthorized", gone)],
+                       [("additional", gone), ("]", {**gone, "layer": "]"})])
+    para = node("appropriations. [", (0, 0, 300, 20))
+    doc = doc_of(para)
+    counts = run(doc, page)
+    assert {(m.kind, m.start) for m in para.marks} == {("del-unread", 17)}
+    assert not [f for f in doc.pages[0].facts if f.code == "tracked-change-unplaced"]
+    boxes = [f.data["box"] for f in para.facts if f.code == "struck-word-unread"]
+    assert boxes == [list(w.bbox) for w in words[1:]] and counts["struck-word-unread"] == 6
+
+
+@pytest.mark.parametrize("x, top, line", [(450.0, 0.0, 9), (450.0, 30.0, 9), (450.0, 30.0, 1),
+                                          (450.0, 600.0, 9)],
+                         ids=["same-row-other-column", "next-row-other-column",
+                              "next-tesseract-line-other-column", "rows-below"])
+def test_a_struck_word_far_from_a_passage_is_not_part_of_it(x, top, line):
+    """Sol on #150: a struck passage runs on along its line, past a few lost words, and down to
+    the next line in its column. An unread struck word across a gutter on its row, on the next
+    row in another column (on Tesseract's next line too: its counter runs across the page), or
+    rows below, belongs to no deletion and stays unplaced."""
+    gone = {"grade": Grade.UNREAD, "struck": True}
+    page, words = bill([("a", {}), ("[", {**gone, "layer": "["})])
+    far = word("division", x, top, line=line, **gone)
+    page = PageWords("graded", (*words, far), 20.0, tracked=True, matched=page.matched)
+    para = node("a [", (0, 0, 100, 20))
+    doc = doc_of(para)
+    run(doc, page)
+    [fact] = [f for f in doc.pages[0].facts if f.code == "tracked-change-unplaced"]
+    assert fact.data["region_boxes"] == list(far.bbox)
+
+
+def test_a_deletion_after_a_closed_passage_is_not_part_of_it():
+    """Sol on #150: a passage ends at its "]". A struck word after it, with no point of its own,
+    is not placed at that passage's point."""
+    gone = {"grade": Grade.UNREAD, "struck": True}
+    page, words = bill([("a", {}), ("[x]", {**gone, "layer": "[]"})],
+                   [("division", gone)])
+    para = node("a []", (0, 0, 300, 20))
+    doc = doc_of(para)
+    run(doc, page)
+    assert [m.start for m in para.marks] == [3]
+    [fact] = [f for f in doc.pages[0].facts if f.code == "tracked-change-unplaced"]
+    assert fact.data["region_boxes"] == list(words[2].bbox)
+
+
+def test_a_second_reading_inside_a_struck_word_is_part_of_its_passage():
+    """Legislation p24 (#150): Tesseract read a struck line twice, once as one word across it
+    whose "]" closes the passage, and again word by word inside that box. The words inside it
+    are the same ink: they are placed with the passage, not left unplaced, and they leave it
+    closed (sol on #150)."""
+    gone = {"grade": Grade.UNREAD, "struck": True}
+    page, words = bill([("a", {}), ("[x", {**gone, "layer": "["})],
+                       [("fundedthrough]", {**gone, "layer": "]"})])
+    inner = word("through]", 60.0, 30.0, line=1, **gone)
+    # The second reading leaves the passage closed: a deletion on the next row is its own.
+    after = word("other", 0.0, 60.0, line=2, **gone)
+    page = PageWords("graded", (*words, inner, after), 20.0, tracked=True, matched=page.matched)
+    para = node("a [", (0, 0, 100, 20))
+    doc = doc_of(para)
+    run(doc, page)
+    [fact] = [f for f in doc.pages[0].facts if f.code == "tracked-change-unplaced"]
+    assert fact.data["region_boxes"] == list(after.bbox)
+
+
+def test_a_measured_closing_bracket_closes_its_passage():
+    """Sol on #150: the "]" a passage ends at keeps no text (OCR misreads it "R"); its measured
+    flag closes the passage. It is placed with the passage, and a deletion on the row after it
+    is its own."""
+    gone = {"grade": Grade.UNREAD, "struck": True}
+    page, words = bill([("a", {}), ("[x", {**gone, "layer": "["})],
+                       [("R", {**gone, "layer": "", "closes": True})],
+                       [("other", gone)])
+    para = node("a [", (0, 0, 100, 20))
+    doc = doc_of(para)
+    run(doc, page)
+    [fact] = [f for f in doc.pages[0].facts if f.code == "tracked-change-unplaced"]
+    assert fact.data["region_boxes"] == list(words[3].bbox)
+
+
+def test_a_passage_wraps_to_the_start_of_its_next_line():
+    """Sol on #150: a passage opened at the end of a short line runs on at the left margin of
+    Tesseract's next line, left of its node's box: that line runs under the one above."""
+    gone = {"grade": Grade.UNREAD, "struck": True}
+    opener = [word("a", 200.0), word("[x", 220.0, **gone, layer="[")]
+    more = [word("more", 0.0, 30.0, line=1, **gone), word("words", 210.0, 30.0, line=1, **gone)]
+    page = PageWords("graded", (*opener, *more), 20.0, tracked=True, matched=frozenset({0, 1}))
+    para = node("a [", (200, 0, 260, 20))
+    doc = doc_of(para)
+    run(doc, page)
+    assert not [f for f in doc.pages[0].facts if f.code == "tracked-change-unplaced"]
+    assert [m.kind for m in para.marks] == ["del-unread"]
