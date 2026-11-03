@@ -108,7 +108,9 @@ STRAIGHT_SHARE = 0.6
 # strokes that cross them: it is cut along them (_cut_at_rulings), and each ruling is a rule region.
 # Legislation p1's signature lines run 75 to 198 pt (where print does not cover them); its nine
 # signatures have no straight run over 60 pt. A cluster with a vertical run as long is a grid (a
-# handwritten ledger, permit p3, whose rules a vertical rule joins): its rows are not cut.
+# handwritten ledger, permit p3, whose rules a vertical rule joins), and so is one with a ruling
+# that a vertical run of RULE_RUN meets at both ends (a printed form's cell, claim-form booklet
+# p3; a stroke crosses at most one end of a signature line): its rows are not cut.
 RULING_RUN = 60
 SIGNED_RULINGS = 2
 # Pen ink is often coloured: pen_share (shared with the OCR word grades, ingest.ocr_trust)
@@ -709,16 +711,25 @@ def _rulings(ink: Image.Image, box: BBox) -> tuple[list[BBox], Image.Image]:
              for x0, y0, x1, y1 in sorted(found, key=lambda r: (r[1], r[0]))], long)
 
 
+def _closed(ink: Image.Image, ruling: BBox) -> bool:
+    """Whether a vertical run of RULE_RUN meets the ruling at both ends: a cell's border."""
+    x0, top, x1, bottom = (round(v) for v in ruling)
+    return all(_runs(ink.crop((x - 4, top - RULE_RUN - 2, x + 4, bottom + RULE_RUN + 2)), 0, 1)
+               .getbbox() is not None for x in (x0, x1))
+
+
 def _cut_at_rulings(ink: Image.Image, box: BBox) -> tuple[list[BBox], list[BBox]]:
     """A pen cluster cut along its rulings (#152): the rulings, and the parts. A cluster with
     fewer than SIGNED_RULINGS rulings is one part, and has none (a signature on its own line
-    keeps the strokes that cross it), and so is a grid (see RULING_RUN). Else each 8 pt tile of its ink off the rulings goes to the
-    nearest ruling at or below it in its column (rulings overlapping across, the one nearest the
-    tile), or under the column's last ruling: one part per ruling and per column's foot, holding
-    at least 160 ink pixels as a cluster does."""
+    keeps the strokes that cross it), and so is a grid (see RULING_RUN). Else each 8 pt tile of
+    its ink off the rulings goes to the nearest ruling at or below it in its column (rulings
+    overlapping across, the one nearest the tile), or under the column's last ruling: one part
+    per ruling and per column's foot. No ink of the cluster is lost: a part is a piece of it,
+    never a speck."""
     rulings, long = _rulings(ink, box)
     if (len(rulings) < SIGNED_RULINGS
-            or _runs(ink.crop(_pixels(box, ink.size)), 0, 1, RULING_RUN).getbbox() is not None):
+            or _runs(ink.crop(_pixels(box, ink.size)), 0, 1, RULING_RUN).getbbox() is not None
+            or any(_closed(ink, r) for r in rulings)):
         return [], [box]
     columns: list[list[BBox]] = []
     for r in sorted(rulings):
@@ -729,18 +740,18 @@ def _cut_at_rulings(ink: Image.Image, box: BBox) -> tuple[list[BBox], list[BBox]
     rest = Image.new("L", ink.size, 0)
     crop = _pixels(box, ink.size)
     rest.paste(ImageChops.subtract(ink.crop(crop), long), crop[:2])
-    parts: dict[tuple[int, BBox | None], list[tuple[int, int, int]]] = {}
-    for (tx, ty), count in _tiles(rest).items():
+    parts: dict[tuple[int, BBox | None], list[tuple[int, int]]] = {}
+    for tx, ty in _tiles(rest):
         x, y = tx * 8 + 4, ty * 8 + 4
         k = min(range(len(columns)), key=lambda i: max(
             0, min(r[0] for r in columns[i]) - x, x - max(r[2] for r in columns[i])))
         below = [r for r in columns[k] if y <= r[3]]
         under = min(below, key=lambda r: r[1]) if below else None
-        parts.setdefault((k, under), []).append((tx, ty, count))
+        parts.setdefault((k, under), []).append((tx, ty))
     return rulings, sorted(
         (float(min(t[0] for t in tiles) * 8), float(min(t[1] for t in tiles) * 8),
          float((max(t[0] for t in tiles) + 1) * 8), float((max(t[1] for t in tiles) + 1) * 8))
-        for tiles in parts.values() if sum(t[2] for t in tiles) >= 160)
+        for tiles in parts.values())
 
 
 def _is_rule(ink: Image.Image, box: BBox) -> bool:
