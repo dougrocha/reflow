@@ -7,8 +7,8 @@ import pikepdf
 import pytest
 from conftest import make_pdf, make_tagged_pdf
 
-from reflow.analyze.evidence import Claim
 from reflow.extract import pagecontent, tags
+from reflow.extract.claims import Claim
 from reflow.extract.tags import (
     Bookmark,
     BookmarkWitness,

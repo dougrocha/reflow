@@ -568,7 +568,7 @@ def test_real_ocrmypdf_recognizes_a_scanned_page(tmp_path):
     assert result.done == [1]
 
 
-# End to end through ingest.prepare, with OcrmypdfRunner driving a fake ocrmypdf module that
+# End to end through reflow.prepare, with OcrmypdfRunner driving a fake ocrmypdf module that
 # stamps "<mode> words" onto the pages of each pass.
 
 def _spec_pages(spec):
@@ -622,25 +622,25 @@ def planned(tmp_path):
 
 
 def prepare_with(monkeypatch, tmp_path, pdf, module=None, ocr="auto"):
-    """ingest.prepare with OcrmypdfRunner over `module` (no runner when None); returns the Run
+    """reflow.prepare with OcrmypdfRunner over `module` (no runner when None); returns the Run
     and the working copy's bytes just before OCR."""
-    from reflow.ingest import prepare as ingest_pkg
+    from reflow import prepare as prepare_module
     from reflow.run import Options, Workers
 
     monkeypatch.setattr(ocr_mod, "_import_ocrmypdf", lambda: module)
-    monkeypatch.setattr(ingest_pkg, "make_runner",
+    monkeypatch.setattr(prepare_module, "make_runner",
                         lambda name: OcrmypdfRunner() if module is not None else None)
     before = {}
-    real = ingest_pkg.ocr_pages
+    real = prepare_module.ocr_pages
 
     def spy(working, plan, runner, *args):
         before["bytes"], before["plan"] = working.read_bytes(), plan
         return real(working, plan, runner, *args)
 
-    monkeypatch.setattr(ingest_pkg, "ocr_pages", spy)
+    monkeypatch.setattr(prepare_module, "ocr_pages", spy)
     stage = tmp_path / "stage"
     stage.mkdir()
-    run = ingest_pkg.prepare(pdf, stage, Options(ocr=ocr), Workers.serial())
+    run = prepare_module.prepare(pdf, stage, Options(ocr=ocr), Workers.serial())
     return run, before
 
 

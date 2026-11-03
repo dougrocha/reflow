@@ -31,7 +31,7 @@ from reflow.analyze.constants import (
     NUMBERED_TITLE,
     WORKSHEET_SUB_START,
 )
-from reflow.analyze import geometry
+from reflow import geometry
 from reflow.analyze.context import PageContext
 from reflow.analyze.headings import underlined
 from reflow.analyze.lists import continuable, index_items, list_items

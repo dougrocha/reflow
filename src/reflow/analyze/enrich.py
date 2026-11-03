@@ -27,14 +27,25 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import Protocol
 
 from reflow import budget
+from reflow.analyze.assist import TRANSCRIPTION_PROMPT, Transcription, parse_transcription
+from reflow.analyze.docling_layout import free_cuda
+from reflow.analyze.vision import (
+    AnthropicVision,
+    OllamaVision,
+    ProviderError,
+    ProviderUnavailable,
+    VisionImage,
+    first_json_object,
+    unload_ollama,
+)
+from reflow.extract.crops import render_figures
 from reflow.model import Document, Node, PageInfo, Role, Source, figure_role
-
-if TYPE_CHECKING:
-    from reflow.analyze.assist import Transcription
-    from reflow.run import Run
+from reflow.names import ALT_CACHE, FIGURES_DIR
+from reflow.providers import ALT_TEXT_PROVIDERS, ANTHROPIC_MODEL
+from reflow.run import Run, resolve_device
 
 # node id → (file name under names.FIGURES_DIR, width, height)
 type Figures = dict[str, tuple[str, int, int]]
@@ -44,7 +55,6 @@ LOCAL_MODEL = "Qwen/Qwen3-VL-8B-Instruct"  # Apache-2.0
 # Figure description needs a vision-language model; the form assists' default (gemma4:e4b) is
 # not this one and stays theirs.
 ALT_OLLAMA_MODEL = "qwen3-vl:8b"
-PROVIDERS = ("none", "local", "ollama", "anthropic")
 
 KINDS = ["photo", "logo", "chart", "diagram", "map", "table", "text", "other"]
 # Kinds whose suggested description especially needs checking (noted in review.json).
@@ -91,14 +101,6 @@ SCHEMA = {
     "required": ["kind", "decorative", "alt", "description", "uncertain"],
     "additionalProperties": False,
 }
-
-class ProviderUnavailable(Exception):
-    """The provider can't run at all (missing packages): stop the conversion."""
-
-
-class ProviderError(Exception):
-    """One figure couldn't be described; the figure keeps its placeholder."""
-
 
 @dataclass
 class FigureContext:
@@ -233,17 +235,6 @@ def parse_result(data: dict) -> AltResult:
     return result
 
 
-def first_json_object(text: str) -> dict:
-    """The first {...} in a model's free-text answer."""
-    match = re.search(r"\{.*\}", text, re.S)
-    if not match:
-        raise ProviderError("no JSON in answer")
-    try:
-        return json.loads(match.group(0))
-    except json.JSONDecodeError as e:
-        raise ProviderError(f"invalid JSON: {e}") from e
-
-
 def parse_answer(text: str, truncated: bool = False) -> AltResult:
     """A model's free-text answer as an AltResult.
 
@@ -298,7 +289,6 @@ class LocalProvider:
             import transformers  # noqa: F401
         except ImportError as e:
             raise ProviderUnavailable("local AI needs torch and transformers: " + str(e)) from e
-        from reflow.run import resolve_device
         self.model_id, self.device = model, resolve_device(device)
         self.cache_id = f"local:{model}"
         self._model = self._processor = None
@@ -312,7 +302,6 @@ class LocalProvider:
         key = (self.model_id, self.device)
         if key not in _LOADED:
             if self.device == "cuda" and not _GPU:
-                from reflow.analyze.vision import unload_ollama
                 _GPU.append(budget.hold_gpu(whole=True))
                 unload_ollama()
             import torch
@@ -332,7 +321,6 @@ class LocalProvider:
                 return
             _LOADED.clear()
             if _GPU:
-                from reflow.analyze.docling_layout import free_cuda
                 free_cuda()
                 _GPU.pop().release()
 
@@ -343,7 +331,6 @@ class LocalProvider:
         return parse_answer(text, truncated)
 
     def transcribe(self, image: bytes, media_type: str) -> Transcription:
-        from reflow.analyze.assist import TRANSCRIPTION_PROMPT, parse_transcription
 
         text, truncated = self.generate(image, TRANSCRIPTION_PROMPT,
                                         "Transcribe this image.", 4096)
@@ -423,7 +410,6 @@ class ModelProvider:
         self.cache_id = f"{name}:{client.cache_id}"
 
     def describe(self, image: bytes, media_type: str, ctx: FigureContext) -> AltResult:
-        from reflow.analyze.vision import VisionImage
 
         reply = self.client.ask_json(SYSTEM_PROMPT,
                                      ctx.as_text() + "\n\nAnswer with the JSON object only.",
@@ -432,22 +418,19 @@ class ModelProvider:
 
 
 def make_provider(name: str, model: str | None = None, **kw) -> Provider:
-    """The alt-text provider `name` (PROVIDERS), with `model` instead of its default."""
+    """The alt-text provider `name` (providers.ALT_TEXT_PROVIDERS), with `model` instead of its default."""
     if name == "local":
         return LocalProvider(**({"model": model} if model else {}), **kw)
     if name == "none":
         return NoneProvider()
     if name == "ollama":
-        from reflow.analyze.vision import OllamaVision
         return ModelProvider("ollama", OllamaVision(model or ALT_OLLAMA_MODEL))
     if name == "anthropic":
-        from reflow.analyze.label_assist import ANTHROPIC_MODEL
-        from reflow.analyze.vision import AnthropicVision
         # thinking tokens count against max_tokens: leave room for a 120-word description
         return ModelProvider("anthropic", AnthropicVision(
             model or ANTHROPIC_MODEL, flag="--alt-text anthropic", off="rerun without --alt-text",
             fallback="--alt-text ollama"), max_tokens=4096)
-    raise ValueError(f"unknown alt-text provider: {name!r} (use {', '.join(PROVIDERS)})")
+    raise ValueError(f"unknown alt-text provider: {name!r} (use {', '.join(ALT_TEXT_PROVIDERS)})")
 
 
 # --- applying results -------------------------------------------------------------------
@@ -791,8 +774,6 @@ def describe(run: Run, provider: Provider) -> Described:
     then enrich_figures with `provider` and the carried alt-text cache. The alt attributes
     land on the nodes; the files are returned for the renderer. The one pass besides publish
     that writes files, because the crops must exist before alt text runs."""
-    from reflow.names import ALT_CACHE, FIGURES_DIR
-    from reflow.extract.crops import render_figures
 
     nodes = [n for n in run.doc.root.walk() if n.role == Role.FIGURE and n.bbox]
     names = [(n.page, n.bbox, f"p{n.page:04d}-{i}.webp") for i, n in enumerate(nodes)]

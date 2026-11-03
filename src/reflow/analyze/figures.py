@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from reflow.analyze import geometry
+from reflow import geometry
 from reflow.analyze.constants import CAPTION_KEPT
 from reflow.extract import Icon, Line, PageContent
 from reflow.extract.ocrwords import GradedWord

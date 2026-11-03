@@ -1,6 +1,6 @@
 """Read the working copy's document facts and per-page info into a Document (no content yet).
 
-Kept apart from `reflow.ingest.prepare` so that the stage cache (reflow.stagecache) can key the
+Kept apart from `reflow.prepare` so that the stage cache (reflow.stagecache) can key the
 result on this reading code alone: `read_source` is the whole of the cached ingest stage."""
 
 from __future__ import annotations

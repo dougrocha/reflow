@@ -34,9 +34,9 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from reflow.analyze.headings import is_numbered_heading, is_section_heading
-from reflow.analyze.text_quality import node_gate, ocr_gate, ocr_noise_reason
 from reflow.extract import Line, PageContent
 from reflow.model import BBox, Fact, Node, Role, Source
+from reflow.text_quality import node_gate, ocr_gate, ocr_noise_reason
 
 MIN_LETTER_SHARE = 0.6
 # Punctuation ordinary titles use ("Form W-9 (Rev. March 2024)"); left out of the letter share

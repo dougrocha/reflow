@@ -11,7 +11,7 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from reflow.analyze import geometry
+from reflow import geometry
 from reflow.extract import Line
 
 

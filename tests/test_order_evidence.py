@@ -240,7 +240,7 @@ def test_match_is_the_overlap_rule_written_out():
     docstring: mostly inside (shared words, then the smaller block) or the first one mostly inside it."""
     import random
 
-    from reflow.analyze import geometry
+    from reflow import geometry
 
     def reference(b, witness):
         own, best, found, first = set(b.words), None, None, None

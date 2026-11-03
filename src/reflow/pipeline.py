@@ -1,7 +1,7 @@
 """The model half of a conversion: from a prepared Run to the finished `Model`, the passes in
 order, and the files that hold it (names.MODEL_NAMES).
 
-Everything this module and ingest.prepare import is in the model's key (reflow.saved, the
+Everything this module and reflow.prepare import is in the model's key (reflow.saved, the
 "model" stage of reflow.stagecache), so nothing here may import reflow.output, reflow.render or
 reflow.convert: an edit to the renderer must leave the key, and the saved model, as they are
 (tests/test_stagecache_keys.py fails if model code reaches render code). `convert` runs
