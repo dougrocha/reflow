@@ -62,7 +62,14 @@ export function reviewBoxes(item: ReviewItem): number[][] {
 
 /** Every block represented by this queue item, including its first block. */
 export function reviewNodeIds(item: ReviewItem): string[] {
+  if (item.role === "decision") return []; // an orphaned decision: a page and a box, no node
   return item.group?.nodeIds ?? [item.id];
+}
+
+/** The item a deep link names: by its own id (a node-less item has no node), or by one of its nodes. */
+export function itemFor(items: ReviewItem[], id: string | null | undefined): ReviewItem | null {
+  if (!id) return null;
+  return items.find((i) => i.id === id) ?? items.find((i) => reviewNodeIds(i).includes(id)) ?? null;
 }
 
 // The type of problem an item reports. The dashboard groups items by it, and the inspector
