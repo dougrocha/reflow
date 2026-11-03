@@ -125,9 +125,8 @@ export function needsPublished(r: Request): boolean {
 
 // -- values ----------------------------------------------------------------------------------------
 
-export const NOW_MAX_CHARS = 200;
-export const NOW_MAX_GROWTH = 4;
-export const ALT_MAX_CHARS = 1000;
+export { ALT_MAX_CHARS, NOW_MAX_CHARS, NOW_MAX_GROWTH } from "./limits";
+import { ALT_MAX_CHARS, NOW_MAX_CHARS, NOW_MAX_GROWTH } from "./limits";
 const BIDI = /[؜‎‏‪-‮⁦-⁩]/u;
 const CONTROL = /[\p{Cc}\p{Zl}\p{Zp}]/u;
 

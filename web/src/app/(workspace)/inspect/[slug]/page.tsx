@@ -138,6 +138,8 @@ async function Inspector({
         nextPageHref={requested < pageCount ? inspectUrl({ slug, page: requested + 1 }) : null}
         pagesWithIssues={pagesWithIssues}
         viewerHref={viewerUrl({ slug, page: requested })}
+        rev={images.version ?? null}
+        supersedes={firstParam(query.supersedes) ?? null}
       />
     </>
   );

@@ -68,10 +68,14 @@ export type WorkspaceProps = {
   nextPageHref: string | null;
   pagesWithIssues: { page: number; count: number; label: string | null }[];
   viewerHref: string;
+  /** The manifest `v` of the build this page shows: a decision is bound to it. */
+  rev: string | null;
+  /** `?supersedes=`: the orphaned decision a choice made here replaces. */
+  supersedes: string | null;
 };
 
 export function InspectorWorkspace(props: WorkspaceProps) {
-  const { slug, title, base, page, pageCount, pageText, width, height, image, nodes, trace, selectedId, review, pagesWithIssues, prevPageHref, nextPageHref, viewerHref } = props;
+  const { slug, title, base, page, pageCount, pageText, width, height, image, nodes, trace, selectedId, review, pagesWithIssues, prevPageHref, nextPageHref, viewerHref, rev, supersedes } = props;
   const router = useRouter();
 
   const [layout, setLayout] = usePersisted(LAYOUT_KEY, DEFAULT_LAYOUT, validLayout);
@@ -147,6 +151,12 @@ export function InspectorWorkspace(props: WorkspaceProps) {
   const pageIssue = (selected !== null
     ? review.pageIssues.find((i) => i.nodeIds.includes(selected))
     : review.pageIssues.find((i) => i.selected && i.nodeIds.length === 0)) ?? null;
+  const decide = useMemo(() => ({
+    slug, rev, supersedes,
+    // An orphaned decision is replaced by deciding on one of the page's other issues.
+    redecide: review.pageIssues.filter((i) => i.item.role !== "decision" && (i.item.suggestions?.length || i.item.role === "figure"))
+      .map((i) => ({ label: i.label, href: i.href })),
+  }), [slug, rev, supersedes, review.pageIssues]);
   const bareItem = !selectedNode && pageIssue ? pageIssue.item : null;
   const issue = pageIssue?.label ?? null;
   const issueSeverity = pageIssue ? (pageIssue.error ? "error" : "warning") : null;
@@ -235,7 +245,8 @@ export function InspectorWorkspace(props: WorkspaceProps) {
   const details = (collapsible: boolean) => (
     <DetailsPanel
       node={selectedNode}
-      item={bareItem}
+      item={pageIssue?.item ?? null}
+      decide={decide}
       issue={issue}
       issueSeverity={issueSeverity}
       suggestions={suggestions}
