@@ -1,5 +1,5 @@
 import { fold, pending } from "./fold";
-import type { Box, DecisionRecord, Ledger, Snapshot } from "./types";
+import type { Anchor, Box, DecisionRecord, Range, Ledger, Snapshot } from "./types";
 
 // What GET /api/decisions/<slug> says about each decision: the folded store set against the
 // published decisions.json. A pure function of the two.
@@ -22,9 +22,9 @@ type Common = {
 };
 
 export type DecisionView = Common & (
-  | { kind: "correct"; was: string; now: string }
-  | { kind: "keep"; was: string }
-  | { kind: "alt"; text: string; decorative: boolean }
+  | { kind: "correct"; was: string; now: string; anchor: Anchor; range: Range }
+  | { kind: "keep"; was: string; anchor: Anchor; range: Range }
+  | { kind: "alt"; text: string; decorative: boolean; anchor: Anchor }
   | { kind: "dismiss"; findings: string[] }
   | { kind: "proposal"; proposal: string; verdict: "accept" | "reject" }
 );
@@ -81,9 +81,9 @@ export function decisionViews(snapshot: Snapshot, ledger: Ledger | null): { deci
       supersedes: "supersedes" in rec ? rec.supersedes : null, page: page ?? verdict?.page ?? null, bbox, reason: verdict?.reason ?? null,
     });
     switch (rec.kind) {
-      case "correct": decisions.push({ ...common(rec.anchor.page, rec.anchor.bbox), kind: "correct", was: rec.range.was, now: rec.now }); break;
-      case "keep": decisions.push({ ...common(rec.anchor.page, rec.anchor.bbox), kind: "keep", was: rec.range.was }); break;
-      case "alt": decisions.push({ ...common(rec.anchor.page, rec.anchor.bbox), kind: "alt", text: rec.text, decorative: rec.decorative }); break;
+      case "correct": decisions.push({ ...common(rec.anchor.page, rec.anchor.bbox), kind: "correct", was: rec.range.was, now: rec.now, anchor: rec.anchor, range: rec.range }); break;
+      case "keep": decisions.push({ ...common(rec.anchor.page, rec.anchor.bbox), kind: "keep", was: rec.range.was, anchor: rec.anchor, range: rec.range }); break;
+      case "alt": decisions.push({ ...common(rec.anchor.page, rec.anchor.bbox), kind: "alt", text: rec.text, decorative: rec.decorative, anchor: rec.anchor }); break;
       case "dismiss": decisions.push({ ...common(null, null), kind: "dismiss", findings: rec.findings }); break;
       case "proposal": decisions.push({ ...common(null, null), kind: "proposal", proposal: rec.proposal, verdict: rec.verdict }); break;
     }
