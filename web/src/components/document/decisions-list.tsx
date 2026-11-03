@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Section } from "@/components/app/section";
 import { BuildStatus } from "@/components/builds/build-status";
+import { ApplyDecisionsButton } from "@/components/builds/apply-decisions-button";
 import { RebuildButton } from "@/components/builds/rebuild-button";
 import { ChangeControls, type Handle } from "@/components/decisions/controls";
 import { useDecisions } from "@/components/decisions/use-decisions";
@@ -31,10 +32,11 @@ export function DecisionsSection({ slug, title }: { slug: string; title: string 
       <Section
         id="decisions"
         title="Decisions"
-        description="What reviewers decided about this document. A decision takes effect at the next build."
+        description="What reviewers decided about this document. A decision takes effect when you apply decisions or rebuild."
         actions={
           <div className="flex flex-wrap items-center gap-3">
             {line ? <p data-pending-line className="type-small font-medium">{line}</p> : null}
+            <ApplyDecisionsButton slug={slug} title={title} pending={changesNextBuild(d.decisions)} />
             <RebuildButton slug={slug} title={title} />
             <BuildStatus slug={slug} />
           </div>

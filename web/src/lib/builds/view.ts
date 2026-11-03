@@ -190,6 +190,15 @@ export function formatDuration(ms: number): string {
 /** What the job does, for the status line: "Building", or "Applying decisions" for a rerender. */
 export const doing = (job: Pick<JobRecord, "kind">) => job.kind === "rerender" ? "Applying decisions" : "Building";
 const noun = (job: Pick<JobRecord, "kind">) => job.kind === "rerender" ? "Applying decisions" : "Build";
+/** The Apply decisions button: busy while any job of the document is active or being asked for, and
+ *  then its label says what is going on (a build applies the decisions too). */
+export function applyDecisionsView(data: BuildsData, slug: string, asking: boolean): { busy: boolean; label: string } {
+  const job = data.active.find((j) => j.slug === slug);
+  if (job?.state === "running") return { busy: true, label: job.kind === "rerender" ? "Applying…" : "Building…" };
+  if (job) return { busy: true, label: "Queued" };
+  return asking ? { busy: true, label: "Starting…" } : { busy: false, label: "Apply decisions" };
+}
+
 const STOPPED: Record<string, string> = { cancelled: "cancelled", interrupted: "interrupted" };
 
 /** The status line of one document. */

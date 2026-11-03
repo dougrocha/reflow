@@ -23,6 +23,8 @@ export type Builds = {
   /** Slugs and job ids with a request in flight. */
   pending: ReadonlySet<string>;
   rebuild: (slug: string) => Promise<void>;
+  /** Queue a job that applies the document's recorded decisions to its built model (kind "rerender"). */
+  applyDecisions: (slug: string) => Promise<void>;
   cancel: (id: string) => Promise<void>;
   retry: (id: string) => Promise<void>;
   /** A job row that should take focus when it appears (after Cancel or Retry): a job id, or `end:<id>` for the row of that job once it has ended. */

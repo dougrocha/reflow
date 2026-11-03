@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { newJob, type JobRecord } from "./record";
 import {
-  announcements, behind, behindParam, formatAgo, Freshness, lowest, parseBehind, pollPath, progressOf, queuePosition, statusView, STUCK_POLLS, type BuildsData,
+  announcements, behind, behindParam, formatAgo, Freshness, lowest, parseBehind, applyDecisionsView, pollPath, progressOf, queuePosition, statusView, STUCK_POLLS, type BuildsData,
 } from "./view";
 
 const NOW = 10_000_000;
@@ -30,6 +30,18 @@ describe("a rerender job says it is applying decisions", () => {
 
   test("a build still reads as Building", () => {
     expect(statusView(data({ active: [job("fw9", { state: "running" })] }), "fw9", NOW).text).toBe("Building");
+  });
+});
+
+describe("the Apply decisions button", () => {
+  test("idle: ready; any active job of the slug, or a request in flight, makes it busy and says why", () => {
+    expect(applyDecisionsView(data(), "fw9", false)).toEqual({ busy: false, label: "Apply decisions" });
+    expect(applyDecisionsView(data({ recent: [job("fw9", { state: "failed" })] }), "fw9", false).busy).toBe(false);
+    expect(applyDecisionsView(data(), "fw9", true)).toEqual({ busy: true, label: "Starting…" });
+    expect(applyDecisionsView(data({ active: [job("fw9", { kind: "rerender" })] }), "fw9", false)).toEqual({ busy: true, label: "Queued" });
+    expect(applyDecisionsView(data({ active: [job("fw9", { kind: "rerender", state: "running" })] }), "fw9", false)).toEqual({ busy: true, label: "Applying…" });
+    expect(applyDecisionsView(data({ active: [job("fw9", { state: "running" })] }), "fw9", false)).toEqual({ busy: true, label: "Building…" });
+    expect(applyDecisionsView(data({ active: [job("resnet", { state: "running" })] }), "fw9", false).busy).toBe(false);
   });
 });
 
