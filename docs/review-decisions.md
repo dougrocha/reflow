@@ -285,6 +285,37 @@ the result with its `.expected.json`, as the converter's test does, so the two c
 - **No reviewer name.** The body has no name field (a field the server does not know is a 400),
   and the record holds no `by`.
 
+### The controls
+
+All of them render only when the builds are on (`useBuilds()` is not null) and the page knows the
+build it shows (the manifest `v`, sent as `rev`). They are real buttons and labelled fields, and
+every result goes to a polite live region.
+
+- **Inspector, under "Review issue".** An OCR suggestion offers *Accept ‘…’*, *Keep ‘…’* and
+  *Another reading…* (one labelled field, with its length limit in its description). A figure
+  offers an *Alt text* textarea, a *Decorative* checkbox and *Save alt text*. Each warning finding
+  gets a *Dismiss: <label>* button; an error gets none, and the panel says "Errors are fixed, not
+  dismissed". An orphaned decision offers *Re-decide* (links to the page's other issues with
+  `?supersedes=<id>`, so the new choice replaces it, and offers *Use the previous alt text* for an
+  orphaned alt) and *Remove* (an undo). `decisions-other-pdf` offers *Try them on this PDF*.
+- **A decided node.** A node that has a `reviewed-correction`, `reviewed-kept` or `reviewed-alt`
+  fact says "Corrected by a reviewer. OCR read ‘…’." with *Change* and *Undo*.
+- **Document page.** A *Decisions* section beside the issue list holds *Rebuild*, the line "N
+  decisions will apply at the next build" and every decision with its status in words, a link to
+  its page in the inspector, *Undo* and *Change*. An issue whose decision waits for the next build
+  carries a "Decided: …" badge. N counts the decisions that change the next build: an undone
+  decision that no build has seen does not count.
+- **What the reader hears.** "Saved. Takes effect when you rebuild." after a write. A 409 shows
+  the server's sentence and a *Reload* button, and writes nothing.
+- **Items with no node.** An orphaned decision has role `decision`, a page and a box. The
+  inspector draws the box and selects no node; the page preview draws the box alone.
+
+The browser checks of #104 ran on a scratch data root (`REFLOW_DATA_ROOT`): accepting ‘80110’
+wrote one line, a rebuild showed `.reviewed-fix` `80110` with `data-was="8011O"` and the note "OCR
+read ‘8011O’", an undo and a rebuild brought back `8011O` with its doubt mark, a tab that was open
+before a rebuild got the reload sentence and wrote nothing, and an alt text became the figure's
+`alt` with `data-alt-by="reviewer"`.
+
 ## Changes from the plan in #103
 
 Main moved after #103 was planned. #104 and #105 follow these:
