@@ -129,3 +129,12 @@ def test_brochure_street_name_under_the_map_is_kept():
     avenue = [w for w in words if w.line == street.line and w.text == "AVENUE"]
     assert street.grade is Grade.READ
     assert avenue and avenue[0].tall >= SCRIPT_HEIGHT and avenue[0].grade is Grade.DOUBT
+
+
+def test_print_with_a_confident_neighbour_of_its_stroke_is_doubtful_not_unread():
+    words = _fixture("scan-1")
+    whats, new = _one(words, "What’s"), _one(words, "New")
+    assert whats.tall >= SCRIPT_HEIGHT and new.grade is Grade.READ
+    assert whats.grade is Grade.DOUBT          # the bold heading: "New" is as bold (#148)
+    url = _one(words, "www.rs.gov/FormW9.")
+    assert url.conf < 60 and url.grade is Grade.DOUBT   # the URL in a line of its print
