@@ -239,3 +239,21 @@ def test_every_deletion_box_is_a_target_of_its_node_also_once_collapsed():
     items = review.queue(doc)
     boxes = [t["box"] for i in items for t in i["targets"] if t["code"] == "struck-word-unread"]
     assert boxes == struck
+
+
+def test_a_passage_of_struck_lines_is_one_deletion_at_its_bracket():
+    """Legislation p24 (#150): a struck passage runs on over two lines no word of which is
+    printed, to its lone "]". Every word of it sits at the point its "[" opens: no other mark,
+    and nothing unplaced; each box OCR could not read stays a review target of the node."""
+    gone = {"grade": Grade.UNREAD, "struck": True}
+    page, words = bill([("appropriations.", {}), ("[The", {**gone, "layer": "["}),
+                        ("division", gone)],
+                       [("unless", gone), ("reauthorized", gone)],
+                       [("additional", gone), ("]", {**gone, "layer": "]"})])
+    para = node("appropriations. [", (0, 0, 300, 20))
+    doc = doc_of(para)
+    counts = run(doc, page)
+    assert {(m.kind, m.start) for m in para.marks} == {("del-unread", 17)}
+    assert not [f for f in doc.pages[0].facts if f.code == "tracked-change-unplaced"]
+    boxes = [f.data["box"] for f in para.facts if f.code == "struck-word-unread"]
+    assert boxes == [list(w.bbox) for w in words[1:]] and counts["struck-word-unread"] == 6

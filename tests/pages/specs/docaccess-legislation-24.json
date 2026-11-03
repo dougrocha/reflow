@@ -21,11 +21,33 @@
     },
     {
       "review_has": [
-        "struck-word-unread",
+        "struck-word-unread"
+      ],
+      "xfail_without_ocr": "Without an OCR runner, the page is not read.",
+      "why": "The struck words OCR could not read are not transcribed: their boxes are review targets."
+    },
+    {
+      "review_lacks": [
         "tracked-change-unplaced"
       ],
       "xfail_without_ocr": "Without an OCR runner, the page is not read.",
-      "why": "Struck lines OCR could not read at all have no neighbour to sit beside: their boxes are review targets."
+      "why": "A struck line OCR could not read belongs to the passage its bracket opens: one deletion at the bracket (#150)."
+    },
+    {
+      "no_text": [
+        "legiclati"
+      ],
+      "xfail_without_ocr": "Without an OCR runner, the page is not read.",
+      "why": "What OCR kept of a struck line it could not read is no text (#150)."
+    },
+    {
+      "no_block": [
+        "1",
+        "1,",
+        "R"
+      ],
+      "xfail_without_ocr": "Without an OCR runner, the page is not read.",
+      "why": "What OCR kept of a struck passage it could not read is no text of its own (#150)."
     },
     {
       "toc_lacks": [

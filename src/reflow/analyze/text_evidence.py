@@ -358,13 +358,25 @@ def _owners(nodes: list[Node], page: PageWords) -> dict[int, list[GradedWord]]:
     """id(node) → the words it owns, in page order: the words kept in the text layer and, on a
     tracked-change page, the struck words left out of it. A word belongs to one node: of the
     nodes whose box holds its centre, the smallest that prints it, else the smallest (where it
-    is then lost). Boxes of OCR blocks overlap on a busy page, so a box alone does not say."""
+    is then lost). Boxes of OCR blocks overlap on a busy page, so a box alone does not say.
+    On a tracked-change page a struck word in no node's box (a struck line no word of which is
+    printed, or its closing "]") belongs to the passage the struck words before it open, which
+    runs on to the next printed word: their node (#150)."""
     owned: dict[int, list[GradedWord]] = {}
+    passage: Node | None = None   # the node of the struck words just before, in page order
     for i, w in enumerate(page.words):
-        if not (i in page.matched or (page.tracked and w.struck and not w.layer_text)):
+        if not w.struck and w.layer_text:   # a printed word ends the passage
+            passage = None
+        if not (i in page.matched or (page.tracked and w.struck)):
             continue
         around = sorted((n for n in nodes if _inside(w, n.bbox)), key=lambda n: geometry.area(n.bbox))
         owner = next((n for n in around if _holds(n, w)), around[0] if around else None)
+        if owner is None and page.tracked and w.struck:
+            owner = passage
+        elif i not in page.matched and w.layer_text:
+            continue   # kept in the layer but bound to no line of it: its own place is unknown
+        if w.struck:
+            passage = owner
         if owner is not None:
             owned.setdefault(id(owner), []).append(w)
     return owned
@@ -472,7 +484,9 @@ def _tracked_marks(node: Node, words: list[GradedWord]
     word it placed a mark for.
 
     A struck word whose layer keeps its brackets is a point between them; one with no brackets
-    a point at its right-hand neighbour in its row (else after its left-hand one)."""
+    a point at its right-hand neighbour in its row (else after its left-hand one). A struck word
+    with neither (a line of a struck passage no word of which is printed, or its lone "]") is
+    the point of the struck word before it: a passage of struck lines is one deletion (#150)."""
     text = node.text or ""
     order = _reading(words)
     at = _align(text, order)
@@ -481,7 +495,10 @@ def _tracked_marks(node: Node, words: list[GradedWord]
     marks: list[Mark] = []
     unread: list[GradedWord] = []
     placed: list[GradedWord] = []
+    passage: int | None = None   # the point of the struck word just before, in reading order
     for k, w in enumerate(order):
+        if not w.struck:
+            passage = None
         printed = bool(w.layer_text) and w.grade is not Grade.UNREAD
         if w.struck and not printed:
             point = None
@@ -502,8 +519,11 @@ def _tracked_marks(node: Node, words: list[GradedWord]
                     point = span[1]
             if point is not None:
                 marks.append(Mark(point, point, "del-unread", ""))
+            point = passage if point is None else point
+            if point is not None:
                 unread.append(w)
                 placed.append(w)
+            passage = point
             continue
         if not (w.struck or w.underlined or w.under) or k not in at:
             continue
