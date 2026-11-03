@@ -187,7 +187,7 @@ class SignatureMatch:
 
 
 def signature_label(region: BBox, lines: Sequence[Line], rulings: Sequence[BBox],
-                    page_width: float) -> SignatureMatch | None:
+                    page_width: float, words: Sequence[GradedWord] = ()) -> SignatureMatch | None:
     """Whether a pen region is a signature, and which printed line it signs: the nearest short
     OCR line under it, else a signature line under it (no line, see SIGNATURE_RULE). Two lines at nearly the same gap
     (SIGNATURE_TIE) are ambiguous: the signature line alone decides, as it does with no line
@@ -196,16 +196,21 @@ def signature_label(region: BBox, lines: Sequence[Line], rulings: Sequence[BBox]
     A signature stands above its line: a region with a line on its row (over half the line's
     height beside its upper two thirds, within two line heights across, as a typewriter spaces
     its words) is a word in print that OCR could not read, a struck passage or a filled-in
-    blank, never a signature. A line of nothing but OCR remnants (GradedWord.remnant: what OCR
-    kept of writing, legislation p1's "h" of a handwritten "Leach") is no print: it is neither
-    beside a signature nor its role line."""
+    blank, never a signature. A line of nothing but OCR remnants (GradedWord.remnant) of OCR
+    lines that hold no struck word (`words`, the page's graded words) is what OCR kept of
+    writing (legislation p1's "h" of a handwritten "Leach"): no print, neither beside a
+    signature nor its role line. Beside a struck passage OCR left out, a remnant is print
+    (legislation p37's "county")."""
     x0, top, x1, bottom = region
     if x1 - x0 > SIGNATURE_MAX[0] or bottom - top > SIGNATURE_MAX[1]:
         return None
     lower_third = top + 2 * (bottom - top) / 3
 
+    struck = {w.ocr_line for w in words if w.struck}
+
     def printed(line: Line) -> bool:
-        return not line.rotated and not (line.grades and all(w.remnant for w in line.grades))
+        return not line.rotated and not (line.grades and all(
+            w.remnant and w.ocr_line not in struck for w in line.grades))
 
     def on_row(box: BBox) -> bool:
         height = box[3] - box[1]
@@ -334,7 +339,8 @@ def _with_unread(page: PageContent, found: list[FigureCandidate]) -> list[Figure
         elif not any(f.source == "picture" and geometry.iou(box, f.bbox) >= UNREAD_PICTURE_IOU
                      for f in found):
             evidence = _evidence(page, box, [region.pen_share])
-            match = signature_label(box, page.lines, rulings, page.width)
+            match = signature_label(box, page.lines, rulings, page.width,
+                                    page.words.words if page.words is not None else ())
             if match is not None:
                 evidence = replace(evidence, kind="signature", role=match.role)
             new.append(FigureCandidate(box, "pen", f"{UNREAD_WHY}, {size_text(box)}", (),

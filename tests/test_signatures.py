@@ -83,6 +83,16 @@ def test_an_ocr_remnant_of_writing_is_neither_print_on_the_row_nor_a_role():
     assert signature_label(REGION, [under], [ruling], WIDTH) == SignatureMatch(None, None)
 
 
+def test_a_remnant_beside_a_struck_passage_is_print_on_the_row():
+    # legislation p37: OCR left out the struck words of "county"'s line, so "county" is a
+    # remnant, but of a struck passage, not of writing: print beside the region.
+    county = _remnant((432, 204, 474, 218), "county")
+    struck = GradedWord((300, 204, 420, 218), "extent—practicable", "", 30, Grade.UNREAD, None,
+                        1.0, struck=True)
+    ruling = (300.0, 240.0, 500.0, 241.0)
+    assert signature_label(REGION, [county], [ruling], WIDTH, [struck, *county.grades]) is None
+
+
 def test_writing_that_stops_above_an_empty_signature_line_is_no_signature():
     # legislation p1: "Dyson", written under its own line, ends 28 pt above Johnson's.
     ruling = (300.0, 268.0, 500.0, 269.0)
