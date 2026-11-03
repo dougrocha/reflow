@@ -7,6 +7,7 @@
 //   bun scripts/build-docs.ts --check [--summary] [slug ...]   (bun run docs:check)
 //   bun scripts/build-docs.ts --stale [slug ...]
 //   bun scripts/build-docs.ts --stage-cache [--stale] [slug ...]
+//   bun scripts/build-docs.ts --rerender <slug>
 //
 // All documents go through ONE `reflow convert-many` process: up to N (default 2) are converted
 // at once on a single shared worker pool, so the machine is used without oversubscribing it.
@@ -25,6 +26,10 @@
 //   --stage-cache  reuse the reading of each PDF (working copy, OCR, extraction, page reads) from
 //                  the page-check harness's stage cache in the main checkout, and add to it
 //                  (reflow.stagecache, docs/provenance.md). Off by default.
+//   --rerender     apply the slug's recorded decisions to its built document without converting it
+//                  again (`reflow rerender`, docs/review-decisions.md), as a job of kind "rerender".
+//                  The source audit is carried over. When the saved model cannot be proved (none
+//                  saved, or the converter, tools, options or PDF changed), a full build runs.
 //
 // Provenance (docs/provenance.md): before a conversion starts, the inputs a rebuild reads (this
 // checkout's converter source, the PDF, the options, the dependency versions) are read; once the
@@ -48,7 +53,7 @@ import { processHelper } from "../src/lib/builds/lock";
 import { buildsDir } from "../src/lib/builds/paths";
 import { decisionsDir } from "../src/lib/decisions/paths";
 import { realProcs } from "../src/lib/builds/proc";
-import { writeAtomic, type JobRecord } from "../src/lib/builds/record";
+import { writeAtomic, type JobKind, type JobRecord } from "../src/lib/builds/record";
 import { BuildStore } from "../src/lib/builds/store";
 import {
   buildOptions, checkFreshness, convertArgs, formatVerdicts, provenanceSpec, pythonCmd, reflowCmd, reflowEnv, repo,
@@ -64,6 +69,7 @@ let checkOnly = false;
 let staleOnly = false;
 let summary = false;
 let stageCache = false;
+let rerendering = false;
 const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
@@ -72,6 +78,7 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === "--stale") staleOnly = true;
   else if (a === "--summary") summary = true;
   else if (a === "--stage-cache") stageCache = true;
+  else if (a === "--rerender") rerendering = true;
   else if (a === "--out") outRoot = argv[++i];
   else if (a === "--data") dataRoot = argv[++i];
   else if (a === "--pdfs") pdfsRoot = argv[++i];
@@ -84,6 +91,11 @@ if (!Number.isInteger(parallel) || parallel < 1) {
   console.error("--parallel needs a whole number of at least 1");
   process.exit(2);
 }
+if (rerendering && (slugs.length !== 1 || checkOnly || staleOnly)) {
+  console.error("--rerender takes one document, and not --check or --stale");
+  process.exit(2);
+}
+const kind: JobKind = rerendering ? "rerender" : "build";
 outRoot = resolve(outRoot);
 // With a custom output root the PDF copies go next to it, never into the real public/pdfs.
 const customOut = outRoot !== resolve(join(web, "public/docs"));
@@ -185,15 +197,15 @@ const adopted = process.env.REFLOW_BUILD_JOB;
 const records = new Map<string, JobRecord>(); // slug -> its job
 const self = { pid: process.pid, pidStart: await realProcs.start(process.pid) };
 if (adopted) {
-  const job = self.pidStart === null ? null : await store.adopt(adopted, wanted[0]?.slug ?? "", { pid: self.pid, start: self.pidStart });
+  const job = self.pidStart === null ? null : await store.adopt(adopted, wanted[0]?.slug ?? "", { pid: self.pid, start: self.pidStart }, kind);
   if (!job || wanted.length !== 1 || job.slug !== wanted[0].slug) {
-    console.error(`!! REFLOW_BUILD_JOB=${adopted} is not a job for ${wanted.map((d) => d.slug).join(", ")}`);
+    console.error(`!! REFLOW_BUILD_JOB=${adopted} is not a ${kind} job for ${wanted.map((d) => d.slug).join(", ")}`);
     process.exit(2);
   }
   records.set(job.slug, job);
 } else {
   for (const d of wanted) {
-    const { job, created } = await store.enqueue(d.slug, "cli", self);
+    const { job, created } = await store.enqueue(d.slug, "cli", { ...self, kind });
     if (created) records.set(d.slug, job);
     else console.log(`-- ${d.slug}: skipped, already ${job.state} as job ${job.id} (${job.who})`);
   }
@@ -317,15 +329,19 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
 // The startup awaits (the PUBLIC_NAMES read, the audit removal, the converter's launch) fail once a
 // stop begins: worker() refuses to start, or the stop killed the worker. That failure is the stop,
 // not a crash, so it waits for the signal handler, which finishes the records and exits.
+let names: string[] = [];
 async function convert() {
   for (const j of jobs) await copyFile(j.src, join(pdfsDir, `${j.doc.slug}.pdf`));
-  const names = await publicNames();
+  names = await publicNames();
   // A conversion refuses an output folder that holds files it did not write; audit.json is
   // written after it, so clear the old one first. The document page shows it, so its removal is a
   // publication too: the page stops showing an audit that is gone, even if this build then fails.
+  // A rerender keeps the report in memory: the PDF is the one it was made from, so it is still true.
+  const carried = new Map<string, string>();
   for (const j of jobs) {
     const audit = join(j.out, "audit.json");
     if (!existsSync(audit)) continue;
+    if (rerendering) carried.set(j.doc.slug, await Bun.file(audit).text());
     if (stopping) throw new Error("The build is stopping."); // the handler may already have counted the publications
     const removed = published(j.doc.slug, () => rm(audit, { force: true }));
     publishing.push(removed.catch(() => {})); // a stop waits for its publication to be recorded
@@ -338,16 +354,86 @@ async function convert() {
   // web app writes the stores (src/lib/decisions); the converter only reads them.
   const decisions = decisionsDir(data);
   await mkdir(decisions, { recursive: true });
-  const args = [...reflowCmd, "convert-many"];
-  for (const j of jobs) args.push(j.src, j.out);
-  args.push("--max-docs", String(parallel), ...convertArgs(options), "--decisions-dir", decisions);
-  if (stageCache) args.push("--stage-cache", stageRoot());
-  args.push("--progress-json"); // the web app's progress; the lines are not printed
-  console.log(`\n== ${jobs.map((j) => j.doc.slug).join(", ")} (${parallel} at a time)`);
-  const proc = await worker(args, jobs.map((j) => j.doc.slug));
+  let rerendered = false;
+  if (rerendering) {
+    const j = jobs[0];
+    if (!existsSync(join(j.out, "build.json"))) {
+      // Only a conversion made with the stage cache saves its model (docs/review-decisions.md).
+      await say(j, "No saved model; running a full build");
+    } else {
+      const args = [...reflowCmd, "rerender", j.out, "--decisions", join(decisions, `${j.doc.slug}.jsonl`)];
+      if (stageCache) args.push("--stage-cache", stageRoot());
+      args.push("--progress-json");
+      console.log(`\n== rerender ${j.doc.slug}`);
+      const refusal = await runConverter(args, true);
+      if (refusal === null) rerendered = true;
+      else await say(j, "The converter changed; running a full build", refusal);
+    }
+  }
+  if (!rerendered) {
+    const args = [...reflowCmd, "convert-many"];
+    for (const j of jobs) args.push(j.src, j.out);
+    args.push("--max-docs", String(parallel), ...convertArgs(options), "--decisions-dir", decisions);
+    if (stageCache) args.push("--stage-cache", stageRoot());
+    args.push("--progress-json"); // the web app's progress; the lines are not printed
+    console.log(`\n== ${jobs.map((j) => j.doc.slug).join(", ")} (${parallel} at a time)`);
+    await runConverter(args, false);
+  }
 
-  // convert-many prints "start|ok|FAILED<TAB>output dir<TAB>details" as each document begins
-  // or ends, and (with --progress-json) JSON progress lines, which go to the build record only.
+  if (stopping) await forever();
+
+  // The source audit of every requested sample, converted or not (a few at a time). A rerender
+  // writes back the report it set aside; with none to carry, it audits like a build.
+  const queue = [...jobs];
+  await Promise.all(
+    Array.from({ length: Math.min(parallel, queue.length) }, async () => {
+      for (let j = queue.shift(); j && !stopping; j = queue.shift()) {
+        if (settledRecords.has(j.doc.slug)) continue; // a failed conversion
+        const saved = rerendered ? carried.get(j.doc.slug) : undefined;
+        void record(j.doc.slug, { stage: saved === undefined ? "Auditing the source PDF" : "Publishing", done: null, total: null });
+        const audited = published(j.doc.slug, saved === undefined
+          ? () => audit(j.src, join(j.out, "audit.json"), j.doc.slug)
+          : () => writeAtomic(join(j.out, "audit.json"), saved));
+        publishing.push(audited.catch(() => {})); // a stop waits for its publication to be recorded
+        try {
+          await audited;
+        } catch (e) {
+          if (!stopping) console.error(`!! ${j.doc.slug}: audit failed: ${String(e)}`);
+        }
+        // The document is published; a failed audit does not undo that. It is the same as before: logged.
+        // A stop that killed the audit is the signal handler's to record.
+        endRecord(j.doc.slug, "done");
+      }
+    }),
+  );
+
+  // The provenance of every document this run converted, from the snapshot and the inputs now.
+  // Without one, a document reads as unverifiable, never as current.
+  const converted = jobs.filter((j) => endings.get(j.doc.slug)?.state === "done").map((j) => j.doc.slug);
+  if (stopping || !before || converted.length === 0) return;
+  const written = await provenance("record", converted, { before, ...(stageCache ? { stageCache: true } : {}) });
+  for (const slug of converted) {
+    const r = (written as Record<string, { changed?: string[]; error?: string }> | null)?.[slug];
+    if (!r || r.error) console.error(`!! ${slug}: no provenance recorded${r?.error ? `: ${r.error}` : ""}`);
+    else if (r.changed?.length) console.error(`!! ${slug}: its ${r.changed.join(", ")} changed during the build; it reads as unverifiable`);
+  }
+}
+
+/** Say what the job is doing in its stage, and in the log. */
+async function say(j: (typeof jobs)[number], stage: string, why?: string) {
+  console.log(`-- ${j.doc.slug}: ${stage}${why ? ` (${why})` : ""}`);
+  await record(j.doc.slug, { stage, done: null, total: null });
+}
+
+/** Run a converter process (`reflow convert-many`, or `reflow rerender` when `rerender`) and publish
+ *  each document it reports done. It prints "start|ok|FAILED<TAB>output dir<TAB>details" as each
+ *  document begins or ends, and (with --progress-json) JSON progress lines, which go to the build
+ *  record only. Returns null, or, for a rerender that answers `CannotRerender` (exit 4: the saved
+ *  model is not the one a full build would make), the reason: nothing is failed or published then,
+ *  and the caller runs the full build. */
+async function runConverter(args: string[], rerender: boolean): Promise<string | null> {
+  const proc = await worker(args, jobs.map((j) => j.doc.slug));
+  let refusal: string | null = null;
   const decoder = new TextDecoder();
   let buffer = "";
   const lastProgress = new Map<string, { stage: string; at: number }>();
@@ -380,6 +466,10 @@ async function convert() {
       return;
     }
     if (status !== "ok" && status !== "FAILED") return;
+    if (status === "FAILED" && rerender && details?.startsWith("CannotRerender:")) {
+      refusal = details.slice("CannotRerender:".length).trim() || "the saved model cannot be proved";
+      return;
+    }
     settled.add(j.out);
     if (status === "FAILED") fail(j, details || "The conversion failed.");
     else {
@@ -406,42 +496,10 @@ async function convert() {
   if (buffer) handle(buffer);
   await proc.exited;
   await Promise.all(publishing);
+  if (refusal !== null) return refusal;
   // A document that never reported (the process died) counts as failed.
   for (const j of jobs) if (!settled.has(j.out)) fail(j, "The converter ended without reporting this document.");
-
-  if (stopping) await forever();
-
-  // The source audit of every requested sample, converted or not (a few at a time).
-  const queue = [...jobs];
-  await Promise.all(
-    Array.from({ length: Math.min(parallel, queue.length) }, async () => {
-      for (let j = queue.shift(); j && !stopping; j = queue.shift()) {
-        if (settledRecords.has(j.doc.slug)) continue; // a failed conversion
-        void record(j.doc.slug, { stage: "Auditing the source PDF", done: null, total: null });
-        const audited = published(j.doc.slug, () => audit(j.src, join(j.out, "audit.json"), j.doc.slug));
-        publishing.push(audited.catch(() => {})); // a stop waits for its publication to be recorded
-        try {
-          await audited;
-        } catch (e) {
-          if (!stopping) console.error(`!! ${j.doc.slug}: audit failed: ${String(e)}`);
-        }
-        // The document is published; a failed audit does not undo that. It is the same as before: logged.
-        // A stop that killed the audit is the signal handler's to record.
-        endRecord(j.doc.slug, "done");
-      }
-    }),
-  );
-
-  // The provenance of every document this run converted, from the snapshot and the inputs now.
-  // Without one, a document reads as unverifiable, never as current.
-  const converted = jobs.filter((j) => endings.get(j.doc.slug)?.state === "done").map((j) => j.doc.slug);
-  if (stopping || !before || converted.length === 0) return;
-  const written = await provenance("record", converted, { before, ...(stageCache ? { stageCache: true } : {}) });
-  for (const slug of converted) {
-    const r = (written as Record<string, { changed?: string[]; error?: string }> | null)?.[slug];
-    if (!r || r.error) console.error(`!! ${slug}: no provenance recorded${r?.error ? `: ${r.error}` : ""}`);
-    else if (r.changed?.length) console.error(`!! ${slug}: its ${r.changed.join(", ")} changed during the build; it reads as unverifiable`);
-  }
+  return null;
 }
 
 /** Run `python -m reflow.provenance <command>` for the slugs on a worker, and its JSON answer.

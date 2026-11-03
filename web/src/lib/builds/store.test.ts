@@ -282,3 +282,14 @@ describe("cancel", () => {
     expect((await store.cancel("0000000aa-deadbeef")).outcome).toBe("unknown");
   });
 });
+
+describe("adopt and the job kind", () => {
+  test("a build script adopts a build job and a rerender script a rerender job, never the other", async () => {
+    const ref = procs.add(4242);
+    const { job } = await store.enqueue("fw9", "ui", { kind: "rerender" });
+    await store.update(job.id, { state: "running", pid: ref.pid, pidStart: ref.start });
+    expect(await store.adopt(job.id, "fw9", ref)).toBeNull();
+    expect(await store.adopt(job.id, "fw9", ref, "build")).toBeNull();
+    expect((await store.adopt(job.id, "fw9", ref, "rerender"))?.kind).toBe("rerender");
+  });
+});
