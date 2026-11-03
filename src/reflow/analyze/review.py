@@ -15,9 +15,25 @@ and `reasons` so the web no longer maps codes to labels itself:
      "label": CODES[code].label, "reasons": [labels...], "text", "bbox", "pageSize",
      "targets": [{"code", "box"}...],                                  # targets_of
      "boxes": [[x0, top, x1, bottom]...],                              # page items only
+     "findings": [{"code", "severity", "id"}...],                      # one per severe fact
+     "anchor": {"page", "bbox", "text_sha", "crop_sha", "hint"},       # node and figure items
      "alt", "description",                                             # figures only
-     "suggestions": [{"was", "now", "rule", "bbox"}],                 # OCR suggestions only
+     "suggestions": [{"was", "now", "rule", "bbox",                    # OCR suggestions only
+                      "anchor", "before", "after", "id"}],
      "group": {"nodeIds": [...], "boxes": [...]}}                      # collapsed items only
+
+A reviewer's dismissal (decisions.apply puts the fingerprints in doc.meta["decisions"]) removes a
+finding before an item is formed: its worst fact, `needs`/`warn`, reasons, targets and suggestions
+are those of the findings left, and an item with none left is not published. A decision that no
+longer matches the page is an item of its own, `decision:<id>`, role "decision", with the page and
+box of its anchor and no node (`_decision_item`).
+
+A finding is one fact a reviewer can settle, named by `anchors.finding_id`: a hash of the fact and
+its scope (a node's page, box and text; a page; the document), so it changes with the evidence. A
+low-confidence item has the finding "low-confidence", the language item the language issue. A
+group item lists its members' findings. A node's `anchor` is what a decision copies to find the
+node again (docs/review-decisions.md); a suggestion carries the node's anchor, up to
+CONTEXT_CHARS characters of text on each side, and an `id` (16 hex over was|now|rule|before|after).
 
 A target is a place a reviewer must look, tagged with the code of the fact that found it. A
 page item's bbox is the union of its targets (None without any) and `boxes` lists the same
@@ -29,10 +45,13 @@ switches to `label` in U31 and the two fields go in the phase after.
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Iterable
 from typing import Any
 
 from reflow.analyze import confidence
+from reflow.analyze.anchors import (CONTEXT_CHARS, DOC_SCOPE, anchor_of, finding_id, node_scope,
+                                    page_scope)
 from reflow.analyze.confidence import CODES, score
 from reflow.model import Document, Fact, Node, Role
 from reflow.analyze.language import resolve_language
@@ -59,6 +78,26 @@ def _worst(facts: list[Fact]) -> Fact | None:
             if _severity(fact) == wanted:
                 return fact
     return None
+
+
+def dismissed_of(doc: Document) -> frozenset[str]:
+    """The fingerprints a reviewer dismissed (decisions.apply puts them in the model)."""
+    return frozenset((doc.meta.get("decisions") or {}).get("dismissed") or ())
+
+
+def _live(scope: list[Any], facts: Iterable[Fact], dismissed: frozenset[str]) -> list[Fact]:
+    """The facts a dismissal has not settled: every fact without a severity (it is no finding)
+    and each finding whose fingerprint is not dismissed."""
+    if not dismissed:
+        return list(facts)
+    return [f for f in facts if not _severity(f)
+            or finding_id(scope, f.code, f.detail, f.data) not in dismissed]
+
+
+def _findings(scope: list[Any], facts: Iterable[Fact]) -> list[dict[str, str]]:
+    """One finding per fact that has a severity, in fact order."""
+    return [{"code": f.code, "severity": sev, "id": finding_id(scope, f.code, f.detail, f.data)}
+            for f in facts if (sev := _severity(f))]
 
 
 def targets_of(facts: Iterable[Fact]) -> list[ReviewTarget]:
@@ -107,12 +146,15 @@ def items(doc: Document) -> list[ReviewItem]:
     confidence.apply to have run (every node has a "prior" fact); raises RuntimeError
     otherwise, so the two can't drift apart."""
     sizes = {p.number: [p.width, p.height] for p in doc.pages}
+    dismissed = dismissed_of(doc)
     out: list[ReviewItem] = []
 
     title_lines = (doc.root.attrs.get("title_evidence") or {}).get("lines") or []
-    for fact in doc.root.facts:
-        if _severity(fact):
-            item = _fact_item(doc.root.id, "doc", None, None, fact)
+    for fact in _live(DOC_SCOPE, doc.root.facts, dismissed):
+        if fact.code == ORPHANED:
+            out.append(_decision_item(fact, sizes))
+        elif _severity(fact):
+            item = _fact_item(doc.root.id, "doc", None, None, fact, scope=DOC_SCOPE)
             if fact.code == "title-suspect" and title_lines:   # point at the line that is the title
                 first = title_lines[0]
                 if first.get("page") in sizes and first.get("bbox"):
@@ -120,21 +162,27 @@ def items(doc: Document) -> list[ReviewItem]:
                                 pageSize=sizes[first["page"]])
             out.append(item)
     choice = resolve_language(doc)
-    if choice.issue and not any(f.code == choice.issue for f in doc.root.facts):
+    language_id = finding_id(DOC_SCOPE, choice.issue, choice.declared, choice.detected) \
+        if choice.issue else ""
+    if (choice.issue and not any(f.code == choice.issue for f in doc.root.facts)
+            and language_id not in dismissed):
         text = (f"The PDF's language is {choice.declared or 'not set'}; the text reads as "
                 f"{choice.detected}. Published as {choice.tag}. Check the document language.")
         out.append({"id": doc.root.id, "severity": CODES[choice.issue].severity,
                     "role": "doc", "page": None, "confidence": 1.0, "source": "heuristic",
                     "needs": None, "warn": choice.issue, "label": CODES[choice.issue].label,
                     "reasons": [], "text": text, "bbox": None, "pageSize": None,
-                    "targets": []})
+                    "targets": [],
+                    "findings": [{"code": choice.issue, "severity": CODES[choice.issue].severity,
+                                  "id": language_id}]})
 
     paged: list[tuple[int, int, ReviewItem]] = []   # (page, 0 page item / 1 node, item)
     for page in doc.pages:
-        severe = [f for f in page.facts if _severity(f)]
+        severe = [f for f in _live(page_scope(page.number), page.facts, dismissed) if _severity(f)]
         if severe:
             item = _fact_item(f"page:{page.number}", "page", page.number,
-                              sizes[page.number], _worst(severe), severe)
+                              sizes[page.number], _worst(severe), severe,
+                              scope=page_scope(page.number))
             item["needs"], item["warn"] = _compat(severe)
             item["reasons"] = [CODES[f.code].label for f in severe]
             paged.append((page.number, 0, item))
@@ -149,11 +197,16 @@ def items(doc: Document) -> list[ReviewItem]:
         if not any(f.code == "prior" for f in node.facts):
             raise RuntimeError(f"node {node.id} has no prior fact: run confidence.apply first")
         result = score(node.facts, confidence.page_facts_of(node, page_facts.get(node.page, ())))
-        worst = _worst(node.facts)
+        scope = node_scope(node)
+        live = _live(scope, node.facts, dismissed)
+        worst = _worst(live)
         if worst is None and not result.below(node.role):
             continue
+        if worst is None and finding_id(scope, LOW_CONFIDENCE, list(result.reasons),
+                                        None) in dismissed:
+            continue
         paged.append((current, 1, item_for(node, sizes.get(node.page), worst,
-                                           list(result.reasons))))
+                                           list(result.reasons), live)))
     paged.sort(key=lambda entry: entry[:2])   # stable: nodes keep document order
     return out + _collapse([item for _, _, item in paged])
 
@@ -191,13 +244,15 @@ def _collapse(items: list[ReviewItem]) -> list[ReviewItem]:
             "group": {"nodeIds": [item["id"] for item in members],
                       **({"boxes": [item["bbox"] for item in members]} if unread else {})},
             "targets": [t for item in members for t in item["targets"]],
+            "findings": [f for item in members for f in item["findings"]],
         }
         omitted.update(id(item) for item in members[1:])
     return [replacements.get(id(item), item) for item in items if id(item) not in omitted]
 
 
 def _fact_item(item_id: str, role: str, page: int | None, size: list[float] | None,
-               fact: Fact | None, facts: list[Fact] | None = None) -> ReviewItem:
+               fact: Fact | None, facts: list[Fact] | None = None,
+               scope: list[Any] = DOC_SCOPE) -> ReviewItem:
     """An item for a document fact, or for a page whose worst fact is `fact`: its targets are
     those of `facts` (all of the page's severe facts), or of `fact` alone."""
     if fact is None:
@@ -209,19 +264,22 @@ def _fact_item(item_id: str, role: str, page: int | None, size: list[float] | No
             "confidence": 1.0, "source": fact.source.value, "needs": needs, "warn": warn,
             "label": spec.label, "reasons": [], "text": fact.detail or spec.label,
             "bbox": _union(targets), "pageSize": size, "targets": targets,
-            "boxes": [t["box"] for t in targets]}
+            "boxes": [t["box"] for t in targets],
+            "findings": _findings(scope, facts if facts is not None else [fact])}
 
 
 def item_for(node: Node, page_size: list[float] | None, worst: Fact | None,
-             reasons: list[str]) -> ReviewItem:
+             reasons: list[str], facts: list[Fact] | None = None) -> ReviewItem:
     """One node's item (see the module docstring for the shape). `worst` is the fact that
-    makes it an item; None means the score fell below the role's threshold."""
+    makes it an item; None means the score fell below the role's threshold. `facts` are the
+    node's facts a dismissal has not settled (all of them by default)."""
+    facts = node.facts if facts is None else facts
     if worst is None:
         severity, label = "warning", CODES[LOW_CONFIDENCE].label
         needs, warn = None, LOW_CONFIDENCE
     else:
         severity, label = _severity(worst), CODES[worst.code].label
-        needs, warn = _compat(node.facts)
+        needs, warn = _compat(facts)
         if severity == "warning" and warn is None:
             warn = worst.code
     item: ReviewItem = {
@@ -230,19 +288,59 @@ def item_for(node: Node, page_size: list[float] | None, worst: Fact | None,
         "warn": warn, "label": label, "reasons": reasons, "text": (node.text or "")[:200],
         # Where to draw it: [x0, top, x1, bottom] in points, and the page size.
         "bbox": list(node.bbox) if node.bbox else None, "pageSize": page_size,
-        "targets": targets_of(node.facts)}
+        "targets": targets_of(facts)}
+    scope = node_scope(node)
+    item["findings"] = _findings(scope, facts)
+    if worst is None:
+        item["findings"] = [{"code": LOW_CONFIDENCE, "severity": "warning",
+                             "id": finding_id(scope, LOW_CONFIDENCE, reasons, None)}]
+    anchor = anchor_of(node)
+    if anchor is not None:
+        item["anchor"] = anchor.to_dict()
     if node.role == Role.FIGURE:
         item["alt"] = node.attrs.get("alt")
         item["description"] = node.attrs.get("description")
     # What OCR read and what the document suggests (analyze.ocr_words), with the line to draw.
-    suggestions = [{"was": f.data["was"], "now": f.data["now"], "rule": f.data["rule"],
-                    "bbox": f.data["line_box"] or item["bbox"]}
-                   for f in node.facts if f.code == "ocr-suggestion"]
+    suggestions = [_suggestion(node, f, item) for f in facts if f.code == "ocr-suggestion"]
     if suggestions:
         item["suggestions"] = suggestions
         if severity == "warning":   # the specific reason, never collapsed into a page group
             item.update(warn="ocr-suggestion", label=CODES["ocr-suggestion"].label)
     return item
+
+
+ORPHANED = "decision-orphaned"
+
+
+def _decision_item(fact: Fact, sizes: dict[int, list[float]]) -> ReviewItem:
+    """The item of a decision that no longer matches: it has no node, only the page and the box
+    its anchor named. A page this document does not have gives an item with neither."""
+    data = fact.data
+    page, box = data.get("page"), data.get("bbox")
+    here = page in sizes and isinstance(box, list) and len(box) == 4
+    targets = [{"code": fact.code, "box": list(box)}] if here else []
+    spec = CODES[fact.code]
+    ident = str(data.get("decision", ""))
+    return {"id": f"decision:{ident}", "severity": spec.severity, "role": "decision",
+            "page": page if here else None, "confidence": 1.0, "source": fact.source.value,
+            "needs": None, "warn": fact.code, "label": spec.label,
+            "reasons": [str(data.get("reason", ""))], "text": fact.detail or spec.label,
+            "bbox": list(box) if here else None, "pageSize": sizes[page] if here else None,
+            "targets": targets, "boxes": [t["box"] for t in targets],
+            "findings": _findings(["decision", ident], [fact])}
+
+
+def _suggestion(node: Node, fact: Fact, item: ReviewItem) -> dict[str, Any]:
+    """One OCR suggestion: the reading, the proposal, the line to draw, and what a decision on it
+    copies: the node's anchor, the text on each side of the word, and an id of all of those."""
+    data, text = fact.data, node.text or ""
+    was, now, rule = data["was"], data["now"], data["rule"]
+    start, end = data["start"], data["end"]
+    before, after = text[max(0, start - CONTEXT_CHARS):start], text[end:end + CONTEXT_CHARS]
+    key = "|".join([was, now, rule, before, after])
+    return {"was": was, "now": now, "rule": rule, "bbox": data["line_box"] or item["bbox"],
+            "anchor": item.get("anchor"), "before": before, "after": after,
+            "id": hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]}
 
 
 def summary(review: list[ReviewItem]) -> dict[str, int]:

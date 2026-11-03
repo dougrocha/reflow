@@ -142,18 +142,36 @@ class Span:
 # The inline marks (design: the one layer for emphasis, raised text, OCR doubt and OCR
 # insertions and deletions). Span stays for links and note references; every other word-level
 # annotation is a Mark, so a bold word inside a link, or a doubtful word inside an insertion,
-# nests. "sup" is a run the PDF sets small and raised (extract.Line.sup) that no note claimed.
-MARK_KINDS = ("strong", "em", "ins", "del", "del-unread", "doubt", "sup")
+# nests. "fix" is a word a reviewer corrected (docs/review-decisions.md): its `alt` is what OCR
+# read. "sup" is a run the PDF sets small and raised (extract.Line.sup) that no note claimed.
+MARK_KINDS = ("strong", "em", "ins", "del", "del-unread", "doubt", "fix", "sup")
 # Marks that carry a reading of the page and are never dropped silently: losing one adds an
 # "ocr-mark-lost" fact. A lost strong or em is only cosmetic.
-SEMANTIC_MARKS = frozenset({"ins", "del", "del-unread", "doubt"})
+SEMANTIC_MARKS = frozenset({"ins", "del", "del-unread", "doubt", "fix"})
 # Nesting order for marks that start at the same place: the outermost kind first.
-MARK_RANK = {"ins": 0, "del": 0, "del-unread": 0, "strong": 1, "em": 2, "doubt": 3, "sup": 4}
+MARK_RANK = {"ins": 0, "del": 0, "del-unread": 0, "strong": 1, "em": 2, "fix": 3, "doubt": 4,
+             "sup": 5}
 
 
 def mark_order(mark: Mark) -> tuple[int, int, int]:
     """Sort key: by start, the longer first, then the outer kind first."""
     return (mark.start, -mark.end, MARK_RANK[mark.kind])
+
+
+def _ops_of(edits: list[tuple[int, int, int]], length: int) -> list[tuple[str, int, int, int, int]]:
+    """SequenceMatcher opcodes for known edits: equal stretches between replaced ranges."""
+    ops, at, shift = [], 0, 0
+    for start, end, size in sorted(edits):
+        if start < at:
+            raise ValueError(f"edits overlap at {start}")
+        if at < start:
+            ops.append(("equal", at, start, at + shift, start + shift))
+        ops.append(("replace", start, end, start + shift, start + shift + size))
+        shift += size - (end - start)
+        at = end
+    if at < length:
+        ops.append(("equal", at, length, at + shift, length + shift))
+    return ops
 
 
 @dataclass(frozen=True)
@@ -163,8 +181,9 @@ class Mark:
     `text` is `node.text[start:end]` when the mark was made or last rebased; Node.check_inline
     rejects a mark whose text is no longer what the node has at its range.
     A "del-unread" mark is a point (start == end, no text): a struck word the OCR could not
-    read, shown at its offset. `alt` is a reading the document's own evidence suggests, for
-    "doubt" only.
+    read, shown at its offset. `alt` is a reading the document's own evidence suggests, for a
+    "doubt"; for a "fix" it is what OCR read before a reviewer corrected the word, and it is
+    required.
     """
     start: int
     end: int
@@ -183,8 +202,10 @@ class Mark:
             raise ValueError(f"mark needs 0 <= start < end: {self.start}:{self.end}")
         if len(self.text) != self.end - self.start:
             raise ValueError(f"mark text {self.text!r} does not fill {self.start}:{self.end}")
-        if self.alt and self.kind != "doubt":
-            raise ValueError(f"only a doubt mark carries alt: {self.kind!r}")
+        if self.alt and self.kind not in ("doubt", "fix"):
+            raise ValueError(f"only a doubt or fix mark carries alt: {self.kind!r}")
+        if self.kind == "fix" and not self.alt:
+            raise ValueError("a fix mark carries the reading it replaced, in alt")
 
     def to_dict(self) -> list[Any]:
         d: list[Any] = [self.start, self.end, self.kind, self.text]
@@ -240,6 +261,7 @@ NodeAttrs = TypedDict("NodeAttrs", {
     "assist_for": str,
     "assist_reason": str,
     "cell": list[float],
+    "crop_sha": str,
     "checked": bool,
     "colspan": int,
     "columns": int,
@@ -305,6 +327,8 @@ NodeAttrs = TypedDict("NodeAttrs", {
     "style_level": int,
     "title": str,
     "title_evidence": dict[str, Any],
+    "undecided": dict[str, Any],
+    "undecided_title": str,
     "toc": str,
     "tooltip": str,
     "trail": list[str],
@@ -355,7 +379,7 @@ class Node:
         self.facts.append(fact)
         return fact
 
-    def set_text(self, new: str) -> None:
+    def set_text(self, new: str, edits: list[tuple[int, int, int]] | None = None) -> None:
         """Replace `text`, moving every span and mark with the words it covers.
 
         The old and new text are diffed; a boundary in an unchanged stretch moves by that
@@ -364,12 +388,17 @@ class Node:
         "ocr-mark-lost" fact so a reviewer sees it. A mark over an edited word stays on it, with
         its `text` updated. Every stage that edits text after spans or marks exist calls this
         rather than assigning `text`.
+
+        `edits` names the changes exactly, as disjoint (start, end, new length) ranges of the old
+        text in order, when the caller knows them (a reviewer's correction): then nothing outside
+        them moves, which a diff of two texts with repeated words can't promise.
         """
         old = self.text or ""
         if new == old or not (self.spans or self.marks):
             self.text = new
             return
-        ops = difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes()
+        ops = (_ops_of(edits, len(old)) if edits is not None
+               else difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes())
 
         def start_of(p: int) -> int:
             for tag, i1, i2, j1, _ in ops:
@@ -406,11 +435,22 @@ class Node:
                 self._lose(mark)
                 continue
             text = new[start:end]
+            if mark.kind == "fix":
+                if text != mark.text:   # a correction is kept only while its word is untouched
+                    self._lose(mark)
+                    continue
+                marks.append(replace(mark, start=start, end=end))
+                continue
             alt = "" if text == mark.alt else mark.alt
             marks.append(replace(mark, start=start, end=end, text=text, alt=alt))
         self.text = new
         self.spans = sorted(spans, key=lambda s: (s.start, -s.end))
         self.marks = sorted(marks, key=mark_order)
+
+    def restore_text(self, text: str | None, spans: list[Span], marks: list[Mark]) -> None:
+        """Put back a text with the spans and marks it had, as they were: no rebasing, no loss
+        facts. For `analyze.decisions.revert`, which returns a node to its saved state."""
+        self.text, self.spans, self.marks = text, spans, marks
 
     def _lose(self, mark: Mark) -> None:
         """Record that a semantic mark could not be placed (a lost strong or em is cosmetic)."""
