@@ -19,7 +19,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, ClassVar
 
-from reflow.analyze import geometry, review
+from reflow import geometry
+from reflow.analyze import review
 from reflow.analyze.anchors import (EXACT_EDGE_PT, MOVED_IOU, REBASED_IOU, Anchor, rounded,
                                     text_sha)
 from reflow.model import BBox, Document, Fact, Mark, Node, Role, Source, Span, mark_order
