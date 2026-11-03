@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { BuildProgress } from "./build-status";
 import { useBuilds } from "./context";
 import type { JobRecord } from "@/lib/builds/record";
-import { formatAgo, formatDuration, progressOf, queuePosition } from "@/lib/builds/view";
+import { doing, formatAgo, formatDuration, progressOf, queuePosition } from "@/lib/builds/view";
 
 const WHO = { ui: "Started on this page", cli: "Started from the command line" } as const;
 const END: Record<string, string> = { done: "Built", failed: "Failed", cancelled: "Cancelled", interrupted: "Interrupted" };
@@ -50,7 +50,7 @@ function JobRow({ job, title, position }: { job: JobRecord; title: string; posit
         </div>
         <p className="type-small text-muted-foreground">
           {job.state === "queued" ? (position && position > 1 ? `Queued, number ${position}` : "Queued, next")
-            : job.state === "running" ? `Building${job.stage ? `: ${job.stage}` : ""}`
+            : job.state === "running" ? `${doing(job)}${job.stage ? `: ${job.stage}` : ""}`
             : `${END[job.state]} ${formatAgo(when, builds.now)}${took ? `, took ${took}` : ""}`}
         </p>
         {active && job.who === "cli" ? <p className="type-small text-muted-foreground">Cancel stops all documents in this command.</p> : null}

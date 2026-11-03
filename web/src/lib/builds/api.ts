@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { connection } from "next/server";
 import { buildsEnabled } from "./gate";
 import { crossSite, fail, json, notFound, readJsonObject } from "./http";
-import { isFinished, isJobId, type JobRecord } from "./record";
+import { isFinished, isJobId, type JobKind, type JobRecord } from "./record";
 import { getBuilds, type Builds } from "./system";
 import { parseBehind } from "./view";
 
@@ -72,9 +72,9 @@ export function listBuilds(req: Request): Promise<Response> {
   });
 }
 
-async function enqueueSlug(b: Builds, slug: string): Promise<Response> {
+async function enqueueSlug(b: Builds, slug: string, kind: JobKind = "build"): Promise<Response> {
   if (!b.slugs().includes(slug)) return fail(400, "That is not a document.");
-  const { job, created } = await b.runner.enqueue(slug);
+  const { job, created } = await b.runner.enqueue(slug, kind);
   return json({ job, created }, created ? 202 : 200);
 }
 
@@ -83,7 +83,9 @@ export function enqueueBuild(req: Request): Promise<Response> {
     const read = await readJsonObject(r);
     if ("error" in read) return fail(400, read.error);
     if (typeof read.body.slug !== "string") return fail(400, "Give the document as {\"slug\": \"...\"}.");
-    return enqueueSlug(b, read.body.slug);
+    // A full build is the default; the one other job is applying the recorded decisions.
+    if (read.body.kind !== undefined && read.body.kind !== "rerender") return fail(400, "The kind can only be \"rerender\".");
+    return enqueueSlug(b, read.body.slug, read.body.kind ?? "build");
   });
 }
 
@@ -108,6 +110,6 @@ export function retryBuild(req: Request, id: string): Promise<Response> {
     const job = await jobOr404(b, id);
     if (job instanceof Response) return job;
     if (job.state === "done" || !isFinished(job)) return fail(409, "Only a build that failed, was cancelled or was interrupted can be retried.");
-    return enqueueSlug(b, job.slug);
+    return enqueueSlug(b, job.slug, job.kind);
   });
 }
