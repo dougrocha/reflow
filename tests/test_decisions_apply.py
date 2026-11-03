@@ -887,3 +887,22 @@ def test_an_empty_correction_is_invalid_and_changes_nothing(tmp_path):
     d.apply(doc, store(tmp_path, correction(doc, now="")))
     assert unchanged_but_decisions(doc) == before
     assert [o["reason"] for o in doc.meta["decisions"]["ledger"]["orphaned"]] == ["invalid-now"]
+
+
+def test_a_kept_range_beside_a_correction_keeps_its_links_where_they_are(tmp_path):
+    from reflow.model import Mark, Span
+    text = "cat cat cat cat"
+    node = Node(Role.P, page=1, bbox=BOX, text=text, source=Source.OCR,
+                marks=[Mark(0, 7, "doubt", "cat cat"), Mark(8, 11, "doubt", "cat", "dog")],
+                spans=[Span(0, 3, "link", "https://a.test"), Span(4, 7, "link", "https://b.test")])
+    doc = build(node)
+    anchor = anchor_of(node).to_dict()
+    snap = store(tmp_path,
+                 rec("keep", target={"anchor": anchor, "range": {
+                     "was": "cat cat", "before": "", "after": " cat cat", "rule": "x"}}),
+                 rec("correct", target={"anchor": anchor, "range": {
+                     "was": "cat", "before": "cat cat ", "after": " cat", "rule": "x"}}, now="dog"))
+    d.apply(doc, snap)
+    assert node.text == "cat cat dog cat"
+    assert [(s.start, s.end) for s in node.spans] == [(0, 3), (4, 7)]
+    node.check_inline()
