@@ -3,7 +3,7 @@
 from dataclasses import replace
 
 from reflow.analyze.breaks import break_reason
-from reflow.extract import Line, StyleRun
+from reflow.extract.lines import Line, StyleRun
 
 
 def line(top, text, *, bold=False, runs=()):
@@ -162,7 +162,7 @@ def _underlined_scan(tmp_path, rule_to=None):
     from pikepdf import Dictionary, Name
     from PIL import Image, ImageDraw
 
-    from reflow.extract import extract_pages
+    from reflow.extract.pages import extract_pages
     from reflow.extract.ocrwords import layer_words
     from reflow.ingest.ocr_trust import (PageGrade, RawWord, grade_words, track_changes,
                                          write_sidecar)

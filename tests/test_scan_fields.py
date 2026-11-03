@@ -23,7 +23,8 @@ from reflow.analyze import scan_fields as sf
 from reflow.analyze import scan_rules as sr
 from reflow.analyze.confidence import CODES
 from reflow.convert import convert
-from reflow.extract import Line, PageContent
+from reflow.extract.lines import Line
+from reflow.extract.pages import PageContent
 from reflow.extract.forms import Detection, Widget
 from reflow.model import Document, Fact, Node, PageInfo, PageKind, Role, Source
 from reflow.render.html import FORM_NOTE, SCAN_FORM_NOTE

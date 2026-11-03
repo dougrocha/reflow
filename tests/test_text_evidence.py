@@ -1,7 +1,10 @@
 from reflow.analyze.review import queue
 from reflow.analyze.text_evidence import (flag_text, ligature_repairs, table_like,
                                           unfinished_reason)
-from reflow.extract import Line, PageContent, _Char, _dropped_ligature_words, _wide_f
+from reflow.extract.chars import _Char
+from reflow.extract.lines import Line
+from reflow.extract.pages import PageContent
+from reflow.extract.text import _dropped_ligature_words, _wide_f
 from reflow.model import Document, Node, PageInfo, Role, Source
 
 

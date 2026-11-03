@@ -16,7 +16,7 @@ import re
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
 
-from reflow.extract import Line
+from reflow.extract.lines import Line
 from reflow.extract.tables.cells import LEFT_TOL, TableData, _Cell, _cell, _ink
 
 MAX_CELL_WORDS = 8  # average words in a label cell of an unruled table: more is running text

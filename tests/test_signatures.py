@@ -1,6 +1,6 @@
 """signature_label (#85): a pen region is a signature by the short line or ruling it sits on."""
 from reflow.analyze.figures import SignatureMatch, signature_label
-from reflow.extract import Line
+from reflow.extract.lines import Line
 from reflow.extract.ocrwords import GradedWord
 from reflow.ingest.ocr_trust import Grade
 

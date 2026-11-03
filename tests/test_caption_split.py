@@ -1,8 +1,9 @@
 """Captions that the text layer joined across neighbouring form cells are cut at the fields."""
 
 from reflow.analyze.forms import apply_cuts, split_captions
-from reflow.extract import Line, PageContent
 from reflow.extract.forms import Widget
+from reflow.extract.lines import Line
+from reflow.extract.pages import PageContent
 
 
 def line(text, x0, x1, top=194.7):

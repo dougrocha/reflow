@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from reflow import geometry
-from reflow.extract import Line
+from reflow.extract.lines import Line
 
 
 # A line with this many words is body text: its size and spacing are the page's.

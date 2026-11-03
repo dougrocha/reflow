@@ -15,7 +15,7 @@ import re
 from collections.abc import Sequence
 
 from reflow import geometry
-from reflow.extract import Line
+from reflow.extract.lines import Line
 from reflow.extract.tables.cells import (
     CELL_MARKS,
     HEADER_TOL,

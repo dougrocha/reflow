@@ -6,7 +6,7 @@ Shared by tests/test_scan_rules.py and scripts/eval_scan_fields.py."""
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from reflow.analyze.scan_rules import SCALE
-from reflow.extract import Line
+from reflow.extract.lines import Line
 
 FONT_DIRS = ("/usr/share/fonts/liberation", "/usr/share/fonts/TTF", "/usr/share/fonts/truetype/liberation",
              "/usr/share/fonts/truetype/dejavu")

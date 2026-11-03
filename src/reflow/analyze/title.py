@@ -34,7 +34,8 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from reflow.analyze.headings import is_numbered_heading, is_section_heading
-from reflow.extract import Line, PageContent
+from reflow.extract.lines import Line
+from reflow.extract.pages import PageContent
 from reflow.model import BBox, Fact, Node, Role, Source
 from reflow.text_quality import node_gate, ocr_gate, ocr_noise_reason
 

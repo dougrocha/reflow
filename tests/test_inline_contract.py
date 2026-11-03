@@ -5,7 +5,8 @@ import pytest
 
 from reflow.analyze import evidence, notes
 from reflow.analyze.hybrid import join_across_pages
-from reflow.extract import Line, PageContent
+from reflow.extract.lines import Line
+from reflow.extract.pages import PageContent
 from reflow.leaders import normalize_document
 from reflow.model import Document, Mark, Node, PageInfo, Role, Span
 

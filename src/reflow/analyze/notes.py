@@ -23,7 +23,7 @@ import re
 from statistics import median
 
 from reflow import geometry
-from reflow.extract import PageContent
+from reflow.extract.pages import PageContent
 from reflow.model import Node, Role, Span
 
 FOOT_SHARE = 0.25      # footnotes sit in the bottom quarter of the page

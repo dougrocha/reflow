@@ -4,7 +4,8 @@ import re
 
 from reflow.analyze.breaks import break_reason
 from reflow.analyze.layout import analyze
-from reflow.extract import Line, PageContent
+from reflow.extract.lines import Line
+from reflow.extract.pages import PageContent
 from reflow.leaders import normalize_document, normalize_text, parse_contents_entry
 from reflow.model import Document, Node, PageInfo, Role
 from reflow.render.html import render_html

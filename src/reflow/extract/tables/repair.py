@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 
 from reflow import geometry
-from reflow.extract import Line
+from reflow.extract.lines import Line
 from reflow.extract.tables.cells import TableData
 from reflow.extract.tables.rows import _split_merged
 from reflow.model import BBox

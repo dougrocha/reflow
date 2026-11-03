@@ -30,7 +30,7 @@ from reflow.text_quality import ocr_noise_reason
 if TYPE_CHECKING:
     import pypdfium2 as pdfium
 
-    from reflow.extract import Line
+    from reflow.extract.lines import Line
     from reflow.extract.ocrwords import GradedWord, PageWords
 
 RegionKind = Literal["picture", "pen", "rule"]

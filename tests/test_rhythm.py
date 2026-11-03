@@ -2,7 +2,7 @@
 (da-legislation p5: baseline pitch 23 pt, boxes 11.4 pt high, OCR sizes 9.7 to 11.7 pt)."""
 
 from reflow.analyze.rhythm import Rhythm, line_gap, ocr_page, snap_ocr_sizes
-from reflow.extract import Line
+from reflow.extract.lines import Line
 
 SIZES = [11.0, 9.7, 11.7, 10.4, 11.2, 10.9, 11.5, 10.1, 11.0, 10.6]
 
@@ -93,7 +93,7 @@ def test_text_layer_lines_are_not_snapped():
 def test_a_body_line_read_at_a_larger_size_is_not_a_heading():
     # p5: "(a) In this section, ..." came out of OCR at 14.2 pt among 11 pt lines.
     from reflow.analyze.layout import analyze
-    from reflow.extract import PageContent
+    from reflow.extract.pages import PageContent
     from reflow.model import Role
 
     lines = column(10, size=11.0)
