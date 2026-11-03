@@ -249,6 +249,42 @@ Never applied, never deleted, always visible. The reasons are `other-pdf`, `no-n
 uncertain again. A dismissal whose finding is gone is listed `stale`, not queued. Orphans never
 fail a conversion.
 
+## Recording decisions from the web
+
+The web app (#104) records decisions through `GET` and `POST /api/decisions/<slug>`
+(`web/src/lib/decisions/`). It follows the write protocol and the fold above in TypeScript, and
+`web/src/lib/decisions/fold.test.ts` folds every file in `tests/fixtures/decisions/` and compares
+the result with its `.expected.json`, as the converter's test does, so the two cannot drift.
+
+- **Routes.** `GET` answers the folded store, with each decision's status for the published build
+  (`pending`, `applied`, `satisfied`, `dismissed`, `orphaned`, `stale`, `refused`, `undone`), the
+  count of pending records, the build's `source.sha256` and the ledger's `store` snapshot. `POST`
+  takes one choice (`accept`, `keep`, `other`, `alt`, `dismiss`, `undo`, `reattach`) and answers
+  201 `{"decision": "<id>", "pending": n}` only after the record is durable. A decision never starts
+  a build. The reviewer decides several things and then rebuilds, and every build (the page's button
+  or `bun run docs:build`) passes `--decisions-dir <data>/.decisions`.
+- **The gate.** The builds switch (`REFLOW_BUILDS=1`, or a development server) and no other. Off,
+  every `/api/decisions` route is an empty 404.
+- **The boundary.** Every route, reads included, requires a loopback `Host` (`localhost`,
+  `127.0.0.1` or `[::1]`, with an optional port). A `POST` needs an `Origin` equal to `Host`, a
+  `Sec-Fetch-Site` of `same-origin` when it is sent, `application/json`, and at most 8 KB. The slug
+  must be a known document. *This stops* a cross-site page, a DNS-rebinding page and a page on
+  another origin of the same machine. *It does not stop* a program that can reach the port and sends
+  `Host: localhost` with a matching `Origin`: on the machine that is any local process, and on a
+  server that listens on a network interface it is any host on that network. So the server listens
+  on `127.0.0.1` (`bun run dev` does; the production line in `docs/builds.md` passes `-H`), and a
+  reviewer on another machine needs an authenticated design that this does not provide.
+- **Bound to the build the reviewer saw.** The client sends the manifest's `v` (`rev`), the review
+  item's id and the id of the suggestion or finding it chose. The server reads `manifest.json`,
+  `review.json` and `decisions.json` without the cache, between two reads of the publication record,
+  and answers 409 if a publication is under way or the generation changed. A `rev` that is not the
+  snapshot's, or an item, suggestion or finding that is not in it, is also a 409, and nothing is
+  written. The record's anchor and range come from the published suggestion and its `pdf` from
+  `decisions.json`, never from the client. A document built before decisions (no `decisions.json`)
+  is a 409: rebuild it once.
+- **No reviewer name.** The body has no name field (a field the server does not know is a 400),
+  and the record holds no `by`.
+
 ## Changes from the plan in #103
 
 Main moved after #103 was planned. #104 and #105 follow these:
