@@ -7,7 +7,7 @@ from reflow.analyze.enrich import (MAX_ALT, AltResult, FigureContext, cache_key,
 from reflow.analyze.vision import ProviderError, first_json_object
 from reflow.model import Document, Node, PageInfo, Role, Source
 from reflow.analyze.review import queue as review_items
-from reflow.render.html import render_html
+from reflow.render.site import render_html
 
 
 class FakeProvider:

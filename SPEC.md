@@ -285,7 +285,7 @@ the serialized `Document`.
 ### Accessible HTML view (primary)
 
 - **Chunking.** The converter splits the document into runs of whole pages
-  (`render/html.py`). The first chunk keeps within 30 KB, because the viewer fetches it first.
+  (`render/chunks.py`). The first chunk keeps within 30 KB, because the viewer fetches it first.
   A later chunk ends at a page boundary once it reaches 150 KB. It also ends at a page that
   opens a top-level section, once it has 40 KB. The output looks like this:
   ```
@@ -429,7 +429,9 @@ src/reflow/
     source.py         # Phase 1 PDF checks (SRC-*)
     doctor.py         # which optional tools this machine has
   render/
-    html.py           # Node tree to chunked semantic HTML (Jinja2)
+    site.py           # render_html: the shell, the chunk pages, toc.json and the assets (Jinja2)
+    html.py           # Node tree to semantic HTML: inline text (links.py) and each block
+    chunks.py toc.py manifest.py   # the chunks of whole pages, the contents, manifest.json
     pages.py          # each page to WebP (pypdfium2) at each srcset width, figure crops
     language.py sidecars.py
     passages.py       # passages.jsonl, for "Ask a question" in the web app

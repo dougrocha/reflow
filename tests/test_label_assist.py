@@ -15,7 +15,7 @@ from reflow.analyze.review import queue
 from reflow.analyze.vision import ProviderError, ProviderUnavailable
 from reflow.convert import convert
 from reflow.model import Document, Fact, Node, PageInfo, Role, Source
-from reflow.render.html import render_html
+from reflow.render.site import render_html
 from reflow.run import Options
 
 SAMPLES = Path(__file__).parent.parent / "samples"
