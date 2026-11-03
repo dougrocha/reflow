@@ -296,22 +296,40 @@ def _inside(word: GradedWord, box: BBox) -> bool:
 LINE_REACH = 2.5   # how far below a struck line, in word heights, the passage's next line starts
 
 
-def _continues(before: GradedWord | None, word: GradedWord) -> bool:
-    """Whether struck `word` goes on the passage struck `before` opens: `word` lies inside
-    `before`'s box, or `before` does not close it with its "]" and `word` follows it along its
-    line (past the words OCR lost) or on the next line down (a bill is double-spaced: legislation p24's lines are two word heights
-    apart)."""
+def _within(before: GradedWord, word: GradedWord) -> bool:
+    """Whether `word` lies inside `before`'s box on its line: Tesseract's second reading of the
+    same ink (legislation p24 reads a struck line as one word and again word by word)."""
+    (a0, a1, a2, a3), (b0, b1, b2, b3) = before.bbox, word.bbox
+    return b1 < a3 and b3 > a1 and a0 - 1 <= b0 and b2 <= a2 + 1
+
+
+def _continues(before: GradedWord | None, word: GradedWord, column: tuple[float, float]) -> bool:
+    """Whether struck `word` goes on the passage whose last struck word is `before` and whose
+    lines run across `column` (x0, x1): `word` lies inside `before`'s box (`_within`), or
+    `before` does not close the passage with its "]" and `word` follows it along its OCR line,
+    past the words OCR lost, or starts the next line down in its column (a bill is
+    double-spaced: legislation p24's lines are two word heights apart)."""
     if before is None:
         return False
-    (a0, a1, a2, a3), (b0, b1, b2, b3) = before.bbox, word.bbox
-    line = b1 < a3 and b3 > a1
-    if line and a0 - 1 <= b0 and b2 <= a2 + 1:
-        return True   # inside its box: Tesseract's second reading of the same ink (p24)
+    if _within(before, word):
+        return True
     if before.layer_text.endswith("]"):
         return False
-    if line:
-        return b0 >= a2 - 1
-    return 0 <= b1 - a3 <= LINE_REACH * max(a3 - a1, b3 - b1)
+    (a0, a1, a2, a3), (b0, b1, b2, b3) = before.bbox, word.bbox
+    h = max(a3 - a1, b3 - b1)
+    if b1 < a3 and b3 > a1:   # the same row: Tesseract's line, which stops at a column's edge
+        return word.ocr_line == before.ocr_line and b0 >= a2 - 1
+    return 0 <= b1 - a3 <= LINE_REACH * h and column[0] - h <= b0 and b0 <= column[1]
+
+
+def _follow(before: GradedWord | None, word: GradedWord) -> GradedWord:
+    """The last struck word of a passage after `word`: a second reading inside `before` leaves
+    `before`, and its closing "]", in place."""
+    return before if before is not None and _within(before, word) else word
+
+
+def _widen(column: tuple[float, float], box: BBox) -> tuple[float, float]:
+    return min(column[0], box[0]), max(column[1], box[2])
 
 
 def _centred(word: BBox, box: BBox) -> bool:
@@ -387,6 +405,7 @@ def _owners(nodes: list[Node], page: PageWords) -> dict[int, list[GradedWord]]:
     owned: dict[int, list[GradedWord]] = {}
     passage: Node | None = None   # the node of the struck words just before, in page order
     before: GradedWord | None = None   # the last struck word of that passage
+    column = (0.0, 0.0)   # how far across the page its node and its words run
     for i, w in enumerate(page.words):
         if not w.struck and w.layer_text:   # a printed word ends the passage
             passage = None
@@ -395,12 +414,17 @@ def _owners(nodes: list[Node], page: PageWords) -> dict[int, list[GradedWord]]:
         around = sorted((n for n in nodes if _inside(w, n.bbox)), key=lambda n: geometry.area(n.bbox))
         owner = next((n for n in around if _holds(n, w)), around[0] if around else None)
         if owner is None and page.tracked and w.struck:
-            if passage is not None and _continues(before, w):
+            if passage is not None and _continues(before, w, column):
                 owner = passage
         elif i not in page.matched and w.layer_text:
             continue   # kept in the layer but bound to no line of it: its own place is unknown
         if w.struck:
-            passage, before = owner, w
+            if owner is not None and owner is passage:
+                column, before = _widen(column, w.bbox), _follow(before, w)
+            else:
+                column = _widen((owner.bbox[0], owner.bbox[2]), w.bbox) if owner is not None else (0.0, 0.0)
+                before = w
+            passage = owner
         if owner is not None:
             owned.setdefault(id(owner), []).append(w)
     return owned
@@ -522,6 +546,7 @@ def _tracked_marks(node: Node, words: list[GradedWord]
     placed: list[GradedWord] = []
     passage: int | None = None   # the point of the struck word just before, in reading order
     before: GradedWord | None = None   # that struck word
+    column = (node.bbox[0], node.bbox[2]) if node.bbox is not None else (0.0, 0.0)
     for k, w in enumerate(order):
         if not w.struck:
             passage = before = None
@@ -545,12 +570,14 @@ def _tracked_marks(node: Node, words: list[GradedWord]
                     point = span[1]
             if point is not None:
                 marks.append(Mark(point, point, "del-unread", ""))
-            if point is None and _continues(before, w):
+            joined = point is None and passage is not None and _continues(before, w, column)
+            if joined:
                 point = passage
             if point is not None:
                 unread.append(w)
                 placed.append(w)
-            passage, before = point, w
+                column = _widen(column, w.bbox)
+            passage, before = point, (_follow(before, w) if joined else w)
             continue
         if not (w.struck or w.underlined or w.under) or k not in at:
             continue

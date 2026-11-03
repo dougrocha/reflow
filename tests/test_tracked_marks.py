@@ -4,6 +4,8 @@ lines; and the review queue publishes every box it could not place."""
 
 from dataclasses import replace
 
+import pytest
+
 from reflow.analyze import review
 from reflow.analyze.lists import merge_list_markers
 from reflow.analyze.text_evidence import OcrEvidence, flag_ocr_marks
@@ -16,12 +18,13 @@ from reflow.model import Document, Mark, Node, PageInfo, Role, Source
 def word(text, x, top=0.0, *, grade=Grade.READ, struck=False, under=False, part=None,
          layer=None, line=0):
     """A graded word at x (10 points a letter, one row 20 high at `top`), kept in the layer
-    unless UNREAD; `layer` overrides what the layer holds (a struck word's "[]")."""
+    unless UNREAD; `layer` overrides what the layer holds (a struck word's "[]"). `line` is both its
+    text-layer line and its Tesseract line."""
     kept = text if grade is not Grade.UNREAD else ""
     return GradedWord((x, top, x + 10 * len(text), top + 20), text,
                       kept if layer is None else layer,
                       {Grade.READ: 90, Grade.DOUBT: 60, Grade.UNREAD: 30}[grade], grade, None,
-                      1.0, struck, under, line, under=part)
+                      1.0, struck, under, line, line, under=part)
 
 
 def bill(*rows, tracked=True):
@@ -259,12 +262,15 @@ def test_a_passage_of_struck_lines_is_one_deletion_at_its_bracket():
     assert boxes == [list(w.bbox) for w in words[1:]] and counts["struck-word-unread"] == 6
 
 
-def test_a_struck_word_far_from_a_passage_is_not_part_of_it():
-    """Sol on #150: a struck passage runs on line by line in its column. An unread struck word
-    rows below it, or in another column, belongs to no deletion and stays unplaced."""
+@pytest.mark.parametrize("x, top", [(450.0, 0.0), (450.0, 30.0), (450.0, 600.0)],
+                         ids=["same-row-other-column", "next-row-other-column", "rows-below"])
+def test_a_struck_word_far_from_a_passage_is_not_part_of_it(x, top):
+    """Sol on #150: a struck passage runs on along its line, past a few lost words, and down to
+    the next line in its column. An unread struck word across a gutter on its row, on the next
+    row in another column, or rows below, belongs to no deletion and stays unplaced."""
     gone = {"grade": Grade.UNREAD, "struck": True}
     page, words = bill([("a", {}), ("[", {**gone, "layer": "["})])
-    far = word("division", 450.0, 600.0, line=9, **gone)
+    far = word("division", x, top, line=9, **gone)   # its own Tesseract line
     page = PageWords("graded", (*words, far), 20.0, tracked=True, matched=page.matched)
     para = node("a [", (0, 0, 100, 20))
     doc = doc_of(para)
@@ -290,13 +296,17 @@ def test_a_deletion_after_a_closed_passage_is_not_part_of_it():
 def test_a_second_reading_inside_a_struck_word_is_part_of_its_passage():
     """Legislation p24 (#150): Tesseract read a struck line twice, once as one word across it
     whose "]" closes the passage, and again word by word inside that box. The words inside it
-    are the same ink: they are placed with the passage, not left unplaced."""
+    are the same ink: they are placed with the passage, not left unplaced, and they leave it
+    closed (sol on #150)."""
     gone = {"grade": Grade.UNREAD, "struck": True}
     page, words = bill([("a", {}), ("[x", {**gone, "layer": "["})],
                        [("fundedthrough]", {**gone, "layer": "]"})])
     inner = word("through]", 60.0, 30.0, line=1, **gone)
-    page = PageWords("graded", (*words, inner), 20.0, tracked=True, matched=page.matched)
+    # The second reading leaves the passage closed: a deletion on the next row is its own.
+    after = word("other", 0.0, 60.0, line=2, **gone)
+    page = PageWords("graded", (*words, inner, after), 20.0, tracked=True, matched=page.matched)
     para = node("a [", (0, 0, 100, 20))
     doc = doc_of(para)
     run(doc, page)
-    assert not [f for f in doc.pages[0].facts if f.code == "tracked-change-unplaced"]
+    [fact] = [f for f in doc.pages[0].facts if f.code == "tracked-change-unplaced"]
+    assert fact.data["region_boxes"] == list(after.bbox)
