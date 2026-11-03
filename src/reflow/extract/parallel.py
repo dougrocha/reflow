@@ -19,9 +19,9 @@ from collections.abc import Callable
 from concurrent.futures import Executor, ProcessPoolExecutor
 from pathlib import Path
 
-from reflow.extract import PageContent, extract_pages
 from reflow.extract.forms import read_widgets
 from reflow.extract.pagecontent import PageContent as PlumberPage
+from reflow.extract.pages import PageContent, extract_pages
 from reflow.extract.rulings import ruled_pages
 from reflow.extract.tables.cells import TableData
 from reflow.extract.tables.ruled import candidate_pages, find_tables

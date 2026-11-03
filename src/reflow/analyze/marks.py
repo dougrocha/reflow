@@ -12,7 +12,7 @@ from __future__ import annotations
 import unicodedata
 from collections.abc import Sequence
 
-from reflow.extract import SOFT_HYPHEN, Line
+from reflow.extract.lines import SOFT_HYPHEN, Line
 from reflow.model import Mark, Node, mark_order
 
 # (bold, italic, symbol, raised) of one character

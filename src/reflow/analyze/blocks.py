@@ -22,7 +22,7 @@ from reflow.analyze.constants import (
     TERMINAL,
 )
 from reflow.analyze.rhythm import Rhythm, line_gap
-from reflow.extract import SOFT_HYPHEN, Line
+from reflow.extract.lines import SOFT_HYPHEN, Line
 from reflow.leaders import is_contents_entry
 from reflow.model import BBox
 

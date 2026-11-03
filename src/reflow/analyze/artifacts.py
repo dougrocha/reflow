@@ -12,7 +12,8 @@ from statistics import median
 from reflow import geometry
 from reflow.analyze.constants import HEADING_SCALE, MIN_RULED_RULES
 from reflow.analyze.rhythm import ocr_page
-from reflow.extract import Line, PageContent
+from reflow.extract.lines import Line
+from reflow.extract.pages import PageContent
 from reflow.extract.tables.cells import NUMBER
 from reflow.extract.tables.rows import CODE_START
 

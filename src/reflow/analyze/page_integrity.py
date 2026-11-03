@@ -10,7 +10,7 @@ import pypdfium2 as pdfium
 from reflow.model import Document, Fact, Role, Source
 
 if TYPE_CHECKING:
-    from reflow.extract import PageContent
+    from reflow.extract.pages import PageContent
 
 
 def flag_empty(doc: Document, working: Path) -> None:

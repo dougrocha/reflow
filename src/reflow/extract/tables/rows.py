@@ -10,7 +10,7 @@ import re
 from dataclasses import replace
 from itertools import combinations
 
-from reflow.extract import Line
+from reflow.extract.lines import Line
 from reflow.extract.tables.cells import (
     CELL_MARKS,
     LABEL_GROUP,

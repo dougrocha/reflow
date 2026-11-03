@@ -37,7 +37,7 @@ from reflow.analyze.constants import HEADING_ROLES, SPLIT_SOFT, TERMINAL
 from reflow.analyze.headings import fix_heading_levels
 from reflow.analyze.layout import analyze, caption_for
 from reflow.analyze.table_evidence import compare, node_text
-from reflow.extract import PageContent
+from reflow.extract.pages import PageContent
 from reflow.extract.tables.cells import TableData
 from reflow.model import Node, PageInfo, PageKind, Role, Source
 

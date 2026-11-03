@@ -15,7 +15,7 @@ from reflow.analyze.constants import (
     SPLIT_NONE,
     SPLIT_SOFT,
 )
-from reflow.extract import Line
+from reflow.extract.lines import Line
 from reflow.model import BBox
 
 

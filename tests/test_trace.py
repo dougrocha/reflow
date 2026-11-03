@@ -6,7 +6,8 @@ from reflow.analyze.breaks import break_reason
 from reflow.analyze.constants import SPLIT_COLUMNS, SPLIT_NAMES
 from reflow.analyze.headings import heading_decision, heading_style
 from reflow.analyze.layout import analyze
-from reflow.extract import Line, PageContent
+from reflow.extract.lines import Line
+from reflow.extract.pages import PageContent
 from reflow.model import Document, Node, PageInfo, Role, Source
 from reflow.analyze.review import queue as review_items
 

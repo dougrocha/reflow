@@ -299,7 +299,7 @@ def test_page_code_key_ignores_analysis_code():
 
 
 def test_a_package_imported_by_name_has_its_imports_followed(tmp_path):
-    # `from reflow.extract import Line` runs extract/__init__.py, whose function-level import of
+    # `from reflow.extract import regions` runs extract/__init__.py, whose function-level import of
     # scan is in the stage; the parent of the entry module is hashed before that import is met.
     pkg = tmp_path / "reflow"
     (pkg / "extract").mkdir(parents=True)

@@ -9,7 +9,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from itertools import combinations
 
-from reflow.extract import Line
+from reflow.extract.lines import Line
 from reflow.model import BBox
 
 # Dot leaders ("Operating forces ............ 8,268"): the leader is cut from the cell text.

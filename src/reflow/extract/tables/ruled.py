@@ -17,8 +17,10 @@ import pdfplumber
 import pypdfium2 as pdfium
 
 from reflow import geometry
-from reflow.extract import Drawing, Line, pagecontent
+from reflow.extract import pagecontent
+from reflow.extract.drawings import Drawing
 from reflow.extract.grid import find_ruled_tables
+from reflow.extract.lines import Line
 from reflow.extract.tables.cells import MIN_FILL, TableData, _looks_numeric
 from reflow.model import BBox
 

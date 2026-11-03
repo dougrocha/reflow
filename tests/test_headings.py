@@ -2,7 +2,7 @@
 
 from reflow.analyze.blocks import Block
 from reflow.analyze.headings import heading_decision, join_wrapped_headings
-from reflow.extract import Line
+from reflow.extract.lines import Line
 import pytest
 from dataclasses import replace
 
