@@ -16,7 +16,7 @@ from reflow.model import Document, Mark, Node, PageInfo, Role, Source
 
 
 def word(text, x, top=0.0, *, grade=Grade.READ, struck=False, under=False, part=None,
-         layer=None, line=0):
+         layer=None, line=0, closes=False):
     """A graded word at x (10 points a letter, one row 20 high at `top`), kept in the layer
     unless UNREAD; `layer` overrides what the layer holds (a struck word's "[]"). `line` is both its
     text-layer line and its Tesseract line."""
@@ -24,7 +24,7 @@ def word(text, x, top=0.0, *, grade=Grade.READ, struck=False, under=False, part=
     return GradedWord((x, top, x + 10 * len(text), top + 20), text,
                       kept if layer is None else layer,
                       {Grade.READ: 90, Grade.DOUBT: 60, Grade.UNREAD: 30}[grade], grade, None,
-                      1.0, struck, under, line, line, under=part)
+                      1.0, struck, under, line, line, under=part, closes=closes)
 
 
 def bill(*rows, tracked=True):
@@ -310,3 +310,32 @@ def test_a_second_reading_inside_a_struck_word_is_part_of_its_passage():
     run(doc, page)
     [fact] = [f for f in doc.pages[0].facts if f.code == "tracked-change-unplaced"]
     assert fact.data["region_boxes"] == list(after.bbox)
+
+
+def test_a_measured_closing_bracket_closes_its_passage():
+    """Sol on #150: the "]" a passage ends at keeps no text (OCR misreads it "R"); its measured
+    flag closes the passage. It is placed with the passage, and a deletion on the row after it
+    is its own."""
+    gone = {"grade": Grade.UNREAD, "struck": True}
+    page, words = bill([("a", {}), ("[x", {**gone, "layer": "["})],
+                       [("R", {**gone, "layer": "", "closes": True})],
+                       [("other", gone)])
+    para = node("a [", (0, 0, 100, 20))
+    doc = doc_of(para)
+    run(doc, page)
+    [fact] = [f for f in doc.pages[0].facts if f.code == "tracked-change-unplaced"]
+    assert fact.data["region_boxes"] == list(words[3].bbox)
+
+
+def test_a_passage_wraps_to_the_start_of_its_next_line():
+    """Sol on #150: a passage opened at the end of a short line runs on at the left margin of
+    Tesseract's next line, left of its node's box."""
+    gone = {"grade": Grade.UNREAD, "struck": True}
+    opener = [word("a", 200.0), word("[x", 220.0, **gone, layer="[")]
+    more = word("more", 0.0, 30.0, line=1, **gone)
+    page = PageWords("graded", (*opener, more), 20.0, tracked=True, matched=frozenset({0, 1}))
+    para = node("a [", (200, 0, 260, 20))
+    doc = doc_of(para)
+    run(doc, page)
+    assert not [f for f in doc.pages[0].facts if f.code == "tracked-change-unplaced"]
+    assert [m.kind for m in para.marks] == ["del-unread"]
