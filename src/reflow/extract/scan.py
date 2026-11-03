@@ -269,8 +269,7 @@ def scan_image(image: Image.Image, lines: Sequence[Line], words: PageWords | Non
         rules += [r for r in rulings_in if r not in rules]
         cut += parts
     # Clusters whose boxes overlap cut the same ink: their parts are one region (_merge_same).
-    pens += [InkRegion(part, "pen", pen_share(rgb, part)) for part in _merge_same(cut)
-             if part[2] - part[0] >= PEN_MIN[0] and part[3] - part[1] >= PEN_MIN[1]]
+    pens += [InkRegion(part, "pen", pen_share(rgb, part)) for part in _merge_same(cut)]
     return PageScan("scanned", objects,
                     tuple(pictures + [InkRegion(box, "rule") for box in rules] + pens), strokes)
 
@@ -725,7 +724,8 @@ def _cut_at_rulings(ink: Image.Image, box: BBox) -> tuple[list[BBox], list[BBox]
     its ink off the rulings goes to the nearest ruling at or below it in its column (rulings
     overlapping across, the one nearest the tile), or under the column's last ruling: one part
     per ruling and per column's foot. No ink of the cluster is lost: a part is a piece of it,
-    never a speck."""
+    never a speck, and a cut that would leave a part too small for pen (PEN_MIN) is none: its
+    rulings are the underlines and strikes of a line of print (legislation p34's "[remaining]")."""
     rulings, long = _rulings(ink, box)
     if (len(rulings) < SIGNED_RULINGS
             or _runs(ink.crop(_pixels(box, ink.size)), 0, 1, RULING_RUN).getbbox() is not None
@@ -748,10 +748,12 @@ def _cut_at_rulings(ink: Image.Image, box: BBox) -> tuple[list[BBox], list[BBox]
         below = [r for r in columns[k] if y <= r[3]]
         under = min(below, key=lambda r: r[1]) if below else None
         parts.setdefault((k, under), []).append((tx, ty))
-    return rulings, sorted(
-        (float(min(t[0] for t in tiles) * 8), float(min(t[1] for t in tiles) * 8),
-         float((max(t[0] for t in tiles) + 1) * 8), float((max(t[1] for t in tiles) + 1) * 8))
-        for tiles in parts.values())
+    cut = sorted((float(min(t[0] for t in tiles) * 8), float(min(t[1] for t in tiles) * 8),
+                  float((max(t[0] for t in tiles) + 1) * 8), float((max(t[1] for t in tiles) + 1) * 8))
+                 for tiles in parts.values())
+    if any(b[2] - b[0] < PEN_MIN[0] or b[3] - b[1] < PEN_MIN[1] for b in cut):
+        return [], [box]   # rulings closer than a line of writing: a struck or underlined print
+    return rulings, cut
 
 
 def _is_rule(ink: Image.Image, box: BBox) -> bool:
