@@ -28,11 +28,22 @@ export type ReviewItem = {
   /** Every place on the page a reviewer must look, each with the code of the fact that found it.
    * A page item's bbox is their union; a node item's bbox stays the node's box. */
   targets?: ReviewTarget[];
+  /** What a decision copies to find the node or figure again (a figure's has a crop hash). */
+  anchor?: ReviewAnchor;
+  /** The facts a reviewer can settle, one fingerprint each (a group item lists its members'). */
+  findings?: ReviewFinding[];
 };
+
+export type ReviewAnchor = { page: number; bbox: number[]; text_sha: string; crop_sha: string; hint: string };
+export type ReviewFinding = { code: string; severity: "error" | "warning"; id: string };
 
 /** OCR's reading of a word, the reading the document suggests, the rule that found it, and the
  *  box of the OCR line that holds it. The transcript keeps OCR's reading. */
-export type OcrSuggestion = { was: string; now: string; rule: string; bbox: number[] | null };
+export type OcrSuggestion = {
+  was: string; now: string; rule: string; bbox: number[] | null;
+  /** What a decision on it copies: the node's anchor, the text on each side of the word, and an id of all of those. */
+  anchor?: ReviewAnchor | null; before?: string; after?: string; id?: string;
+};
 
 const RULE_NAMES: Record<string, string> = { "zip-digit": "ZIP code digit", "split-word": "split word" };
 
@@ -51,7 +62,17 @@ export function reviewBoxes(item: ReviewItem): number[][] {
 
 /** Every block represented by this queue item, including its first block. */
 export function reviewNodeIds(item: ReviewItem): string[] {
+  // A decision's orphan, a page item (`page:N`) and a document item carry a page and maybe a box, and no node:
+  // their ids are not node ids.
+  if (item.role === "decision" || item.role === "page" || item.role === "doc") return [];
   return item.group?.nodeIds ?? [item.id];
+}
+
+/** The item a deep link names: by its own id (a node-less item has no node), or by one of its nodes. */
+export function itemFor(items: ReviewItem[], id: string | null | undefined, warn?: string | null): ReviewItem | null {
+  if (!id) return null;
+  // Document items all carry the document's id, so `warn` (the finding's code) picks one of them.
+  return (warn ? items.find((i) => i.id === id && i.warn === warn) : undefined) ?? items.find((i) => i.id === id) ?? items.find((i) => reviewNodeIds(i).includes(id)) ?? null;
 }
 
 // The type of problem an item reports. The dashboard groups items by it, and the inspector
@@ -85,6 +106,12 @@ export function inspectUrl({ slug, page, item }: { slug: string; page?: number |
   if (item) query.set("item", item);
   const search = query.toString();
   return `/inspect/${slug}${search ? `?${search}` : ""}`;
+}
+
+/** The inspector link of one queue item: a document item also names its code, since its id is the document's. */
+export function itemUrl(slug: string, item: ReviewItem): string {
+  const url = inspectUrl({ slug, page: item.page, item: item.id });
+  return item.role === "doc" && item.warn ? `${url}${url.includes("?") ? "&" : "?"}warn=${encodeURIComponent(item.warn)}` : url;
 }
 
 /** The viewer's link to one page of a document. */

@@ -249,6 +249,73 @@ Never applied, never deleted, always visible. The reasons are `other-pdf`, `no-n
 uncertain again. A dismissal whose finding is gone is listed `stale`, not queued. Orphans never
 fail a conversion.
 
+## Recording decisions from the web
+
+The web app (#104) records decisions through `GET` and `POST /api/decisions/<slug>`
+(`web/src/lib/decisions/`). It follows the write protocol and the fold above in TypeScript, and
+`web/src/lib/decisions/fold.test.ts` folds every file in `tests/fixtures/decisions/` and compares
+the result with its `.expected.json`, as the converter's test does, so the two cannot drift.
+
+- **Routes.** `GET` answers the folded store, with each decision's status for the published build
+  (`pending`, `applied`, `satisfied`, `dismissed`, `orphaned`, `stale`, `refused`, `undone`), the
+  count of pending records, the build's `source.sha256` and the ledger's `store` snapshot. `POST`
+  takes one choice (`accept`, `keep`, `other`, `alt`, `dismiss`, `undo`, `reattach`) and answers
+  201 `{"decision": "<id>", "pending": n}` only after the record is durable. A decision never starts
+  a build. The reviewer decides several things and then rebuilds, and every build (the page's button
+  or `bun run docs:build`) passes `--decisions-dir <data>/.decisions`.
+- **The gate.** The builds switch (`REFLOW_BUILDS=1`, or a development server) and no other. Off,
+  every `/api/decisions` route is an empty 404.
+- **The boundary.** Every route, reads included, requires a loopback `Host` (`localhost`,
+  `127.0.0.1` or `[::1]`, with an optional port). A `POST` needs an `Origin` equal to `Host`, a
+  `Sec-Fetch-Site` of `same-origin` when it is sent, `application/json`, and at most 8 KB. The slug
+  must be a known document. *This stops* a cross-site page, a DNS-rebinding page and a page on
+  another origin of the same machine. *It does not stop* a program that can reach the port and sends
+  `Host: localhost` with a matching `Origin`: on the machine that is any local process, and on a
+  server that listens on a network interface it is any host on that network. So the server listens
+  on `127.0.0.1` (`bun run dev` does; the production line in `docs/builds.md` passes `-H`), and a
+  reviewer on another machine needs an authenticated design that this does not provide.
+- **Bound to the build the reviewer saw.** The client sends the manifest's `v` (`rev`), the review
+  item's id and the id of the suggestion or finding it chose. The server reads `manifest.json`,
+  `review.json` and `decisions.json` without the cache, between two reads of the publication record,
+  and answers 409 if a publication is under way or the generation changed. A `rev` that is not the
+  snapshot's, or an item, suggestion or finding that is not in it, is also a 409, and nothing is
+  written. The record's anchor and range come from the published suggestion and its `pdf` from
+  `decisions.json`, never from the client. A document built before decisions (no `decisions.json`)
+  is a 409: rebuild it once.
+- **No reviewer name.** The body has no name field (a field the server does not know is a 400),
+  and the record holds no `by`.
+
+### The controls
+
+All of them render only when the builds are on (`useBuilds()` is not null) and the page knows the
+build it shows (the manifest `v`, sent as `rev`). They are real buttons and labelled fields, and
+every result goes to a polite live region.
+
+- **Inspector, under "Review issue".** An OCR suggestion offers *Accept ‘…’*, *Keep ‘…’* and
+  *Another reading…* (one labelled field, with its length limit in its description). A figure
+  offers an *Alt text* textarea, a *Decorative* checkbox and *Save alt text*. Each warning finding
+  gets a *Dismiss: <label>* button; an error gets none, and the panel says "Errors are fixed, not
+  dismissed". An orphaned decision offers *Re-decide* (links to the page's other issues with
+  `?supersedes=<id>`, so the new choice replaces it, and offers *Use the previous alt text* for an
+  orphaned alt) and *Remove* (an undo). `decisions-other-pdf` offers *Try them on this PDF*.
+- **A decided node.** A node that has a `reviewed-correction`, `reviewed-kept` or `reviewed-alt`
+  fact says "Corrected by a reviewer. OCR read ‘…’." with *Change* and *Undo*.
+- **Document page.** A *Decisions* section beside the issue list holds *Rebuild*, the line "N
+  decisions will apply at the next build" and every decision with its status in words, a link to
+  its page in the inspector, *Undo* and *Change*. An issue whose decision waits for the next build
+  carries a "Decided: …" badge. N counts the decisions that change the next build: an undone
+  decision that no build has seen does not count.
+- **What the reader hears.** "Saved. Takes effect when you rebuild." after a write. A 409 shows
+  the server's sentence and a *Reload* button, and writes nothing.
+- **Items with no node.** An orphaned decision has role `decision`, a page and a box. The
+  inspector draws the box and selects no node; the page preview draws the box alone.
+
+The browser checks of #104 ran on a scratch data root (`REFLOW_DATA_ROOT`): accepting ‘80110’
+wrote one line, a rebuild showed `.reviewed-fix` `80110` with `data-was="8011O"` and the note "OCR
+read ‘8011O’", an undo and a rebuild brought back `8011O` with its doubt mark, a tab that was open
+before a rebuild got the reload sentence and wrote nothing, and an alt text became the figure's
+`alt` with `data-alt-by="reviewer"`.
+
 ## Changes from the plan in #103
 
 Main moved after #103 was planned. #104 and #105 follow these:

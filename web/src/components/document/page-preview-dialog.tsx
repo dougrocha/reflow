@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { SeverityBadge } from "@/components/app/severity-badge";
-import { inspectUrl, issueType, reviewBoxes, viewerUrl, type ReviewItem } from "@/lib/review";
+import { issueType, itemUrl, reviewBoxes, viewerUrl, type ReviewItem } from "@/lib/review";
 import { pageText } from "@/lib/pages";
 import { pageImageSet } from "@/reflow/core";
 import type { PageImages } from "@/lib/docs-data";
@@ -106,7 +106,7 @@ export function PagePreviewDialog({
           <Link href={viewerUrl({ slug, page })} className={cn(buttonVariants({ variant: "outline" }))}>
             Read transcript
           </Link>
-          <Link href={inspectUrl({ slug, page, item: item.id })} className={cn(buttonVariants({ variant: "outline" }))}>
+          <Link href={itemUrl(slug, { ...item, page })} className={cn(buttonVariants({ variant: "outline" }))}>
             Open inspector
           </Link>
         </div>

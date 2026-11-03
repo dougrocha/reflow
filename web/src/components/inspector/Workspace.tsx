@@ -68,10 +68,14 @@ export type WorkspaceProps = {
   nextPageHref: string | null;
   pagesWithIssues: { page: number; count: number; label: string | null }[];
   viewerHref: string;
+  /** The manifest `v` of the build this page shows: a decision is bound to it. */
+  rev: string | null;
+  /** `?supersedes=`: the orphaned decision a choice made here replaces. */
+  supersedes: string | null;
 };
 
 export function InspectorWorkspace(props: WorkspaceProps) {
-  const { slug, title, base, page, pageCount, pageText, width, height, image, nodes, trace, selectedId, review, pagesWithIssues, prevPageHref, nextPageHref, viewerHref } = props;
+  const { slug, title, base, page, pageCount, pageText, width, height, image, nodes, trace, selectedId, review, pagesWithIssues, prevPageHref, nextPageHref, viewerHref, rev, supersedes } = props;
   const router = useRouter();
 
   const [layout, setLayout] = usePersisted(LAYOUT_KEY, DEFAULT_LAYOUT, validLayout);
@@ -143,7 +147,17 @@ export function InspectorWorkspace(props: WorkspaceProps) {
   const activeTab = shown.includes(tab) ? tab : shown[0];
 
   const selectedNode = nodes.find((n) => n.id === selected) ?? null;
-  const pageIssue = review.pageIssues.find((i) => selected !== null && i.nodeIds.includes(selected)) ?? null;
+  // An item with no node (an orphaned decision) is selected by the URL alone, and only while no node is.
+  const pageIssue = (selected !== null
+    ? review.pageIssues.find((i) => i.nodeIds.includes(selected))
+    : review.pageIssues.find((i) => i.selected && i.nodeIds.length === 0)) ?? null;
+  const decide = useMemo(() => ({
+    slug, rev, supersedes,
+    // An orphaned decision is replaced by deciding on one of the page's other issues.
+    redecide: review.pageIssues.filter((i) => i.item.role !== "decision" && (i.item.suggestions?.length || i.item.role === "figure"))
+      .map((i) => ({ label: i.label, href: i.href })),
+  }), [slug, rev, supersedes, review.pageIssues]);
+  const bareItem = !selectedNode && pageIssue ? pageIssue.item : null;
   const issue = pageIssue?.label ?? null;
   const issueSeverity = pageIssue ? (pageIssue.error ? "error" : "warning") : null;
   const suggestions = useMemo(() => pageIssue?.suggestions ?? [], [pageIssue]);
@@ -161,7 +175,7 @@ export function InspectorWorkspace(props: WorkspaceProps) {
   const detailsContentRef = useRef<HTMLDivElement>(null);
   const [sideEl, setSideEl] = useState<HTMLDivElement | null>(null);
   const sideHeight = useElementHeight(sideEl);
-  const effectiveCollapsed = !selectedNode || layout.detailsCollapsed;
+  const effectiveCollapsed = !(selectedNode || bareItem) || layout.detailsCollapsed;
 
   // The saved split is applied to the live group. defaultLayout is read only on mount, and the saved
   // value arrives after hydration, so it cannot be relied on for a reload or a reset.
@@ -231,6 +245,8 @@ export function InspectorWorkspace(props: WorkspaceProps) {
   const details = (collapsible: boolean) => (
     <DetailsPanel
       node={selectedNode}
+      item={pageIssue?.item ?? null}
+      decide={decide}
       issue={issue}
       issueSeverity={issueSeverity}
       suggestions={suggestions}
@@ -250,7 +266,7 @@ export function InspectorWorkspace(props: WorkspaceProps) {
           onLayoutChanged={(l, meta) => {
             if (!meta?.isUserInteraction) return; // our own resize or collapse calls
             if (detailsRef.current?.isCollapsed()) {
-              if (selectedNode) setLayout({ ...layout, detailsCollapsed: true });
+              if (selectedNode || bareItem) setLayout({ ...layout, detailsCollapsed: true });
             } else if (typeof l.details === "number") {
               setLayout({ ...layout, detailsSize: l.details, detailsCollapsed: false });
             }
@@ -259,7 +275,7 @@ export function InspectorWorkspace(props: WorkspaceProps) {
           <ResizablePanel id="details" panelRef={detailsRef} collapsible collapsedSize={DETAILS_COLLAPSED_PX} minSize={DETAILS_MIN_PX} maxSize="85%" defaultSize="35%" className="min-h-0">
             {details(true)}
           </ResizablePanel>
-          <ResizableHandle withHandle disabled={!selectedNode} />
+          <ResizableHandle withHandle disabled={!(selectedNode || bareItem)} />
           <ResizablePanel id="transcript" minSize={DETAILS_MIN_PX} className="min-h-0">
             {renderTranscript()}
           </ResizablePanel>

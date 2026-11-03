@@ -1,9 +1,11 @@
 // Shared types and look of the inspector. A plain module: the server page computes these, and
 // the client workspace draws them.
 
+import type { ReviewItem } from "@/lib/review";
+
 // One thing the converter noted about a node (a Fact in the sidecar), with the review label of
 // its code. A code the label table does not know shows the code itself.
-export type InspectFact = { code: string; label: string; source: string; detail?: string };
+export type InspectFact = { code: string; label: string; source: string; detail?: string; data?: Record<string, unknown> };
 
 // A node of the page's layout sidecar (layout/NNNN.json): what the converter decided, with its
 // box. Boxes are [x0, top, x1, bottom] in PDF points with the origin at the top-left.
@@ -53,8 +55,11 @@ export type ReviewBar = {
     href: string;
     selected: boolean;
     error: boolean;
-    /** What OCR read and what the document suggests, with the box of the line to draw. */
+    /** What OCR read and what the document suggests, with the box of the line to draw. For an item
+     *  with no node (an orphaned decision), the item's own text and box, so the page draws it. */
     suggestions: { text: string; bbox: number[] | null }[];
+    /** The queue item itself: the decision controls read its suggestions, findings and anchor. */
+    item: ReviewItem;
   }[];
 };
 
