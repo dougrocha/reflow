@@ -36,7 +36,7 @@ CALIBRATION = [
     ("docaccess-carmel", 4, "redo", False),
     ("naca", 1, "redo", True),
     ("naca", 8, "redo", False),
-    ("scan", 1, "redo", False),
+    ("scan", 1, "redo", True),
 ]
 COMMITTED = HERE / "fixtures"
 PRIVATE = MAIN / "samples" / "docaccess" / "fixtures" / "ocr"
