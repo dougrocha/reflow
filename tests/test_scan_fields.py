@@ -17,7 +17,7 @@ from conftest import make_pdf
 from pikepdf import Dictionary, Name
 from PIL import Image
 
-from reflow.ingest import prepare as ingest
+from reflow.prepare import prepare
 from reflow.analyze import label_assist as la
 from reflow.analyze import scan_fields as sf
 from reflow.analyze import scan_rules as sr
@@ -238,7 +238,7 @@ def test_a_page_is_eligible_when_it_is_an_image_with_a_text_layer_and_lines():
 def prepared(tmp_path, **extra):
     stage = tmp_path / "stage"
     stage.mkdir()
-    return ingest.prepare(scan_pdf(tmp_path / "scan.pdf"), stage,
+    return prepare(scan_pdf(tmp_path / "scan.pdf"), stage,
                           Options(ocr="none", **extra), Workers.serial())
 
 
@@ -462,7 +462,7 @@ def test_replay_with_no_provider_and_no_cache_asks_nothing(tmp_path, monkeypatch
 
 
 def test_a_failed_question_leaves_the_candidate_out(tmp_path, monkeypatch):
-    from reflow.analyze.enrich import ProviderError
+    from reflow.analyze.vision import ProviderError
 
     class Failing(FakeProvider):
         def choose(self, question, image, crop):

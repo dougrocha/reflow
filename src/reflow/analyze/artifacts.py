@@ -9,7 +9,7 @@ import re
 from collections.abc import Collection
 from statistics import median
 
-from reflow.analyze import geometry
+from reflow import geometry
 from reflow.analyze.constants import HEADING_SCALE, MIN_RULED_RULES
 from reflow.analyze.rhythm import ocr_page
 from reflow.extract import Line, PageContent

@@ -1,6 +1,6 @@
 """What one conversion runs with: the options, the workers and the lock, the run itself.
 
-`convert` builds a frozen `Run` and hands it to the passes (ingest.prepare, analyze.engine.build,
+`convert` builds a frozen `Run` and hands it to the passes (reflow.prepare, analyze.engine.build,
 analyze.evidence.witness, analyze.structure.finish, analyze.enrich.describe, analyze.review.queue,
 output.publish). A pass reads any field; the only things it may change are `run.doc` and `run.seconds`, through
 `step`.
@@ -20,6 +20,7 @@ from reflow import budget
 from reflow.extract.parallel import CHUNK_PAGES, make_pool
 from reflow.ingest.ocr import OCR_MODES, OcrResult
 from reflow.model import Document
+from reflow.providers import ALT_TEXT_PROVIDERS, resolve_model
 
 # on_progress(stage, done, total); total is None when unknown.
 type Progress = Callable[[str, int, int | None], None]
@@ -88,13 +89,13 @@ class Options:
     page_images: bool = field(default=True, metadata={RENDER: True})
     engine: str = "heuristic"
     device: str = "auto"               # resolved to a concrete device when a model needs one
-    alt_text: str = "none"             # enrich.PROVIDERS: none | local | ollama | anthropic
+    alt_text: str = "none"             # providers.ALT_TEXT_PROVIDERS: none | local | ollama | anthropic
     alt_text_model: str | None = None  # None: the alt-text provider's default model
     assist: str = "none"
     # Opt-in AI choice of which printed caption labels a form field the rules could not name
     # (analyze.label_assist). Sends page crops to a model: off by default.
     assist_labels: bool = False
-    assist_provider: str = "ollama"                  # label_assist.PROVIDERS: ollama (local server, default) | anthropic
+    assist_provider: str = "ollama"                  # providers.ASSIST_PROVIDERS: ollama (local server, default) | anthropic
     assist_model: str | None = None                 # both assist steps; None: the provider's default model
     assist_labels_max_calls: int = 25               # uncached questions asked per document
     # Opt-in AI choice of whether a low-confidence heading on a form is a heading, a label or a
@@ -129,14 +130,12 @@ class Options:
     @property
     def assist_model_id(self) -> str:
         """The model the assist steps use: assist_model, else the provider's default."""
-        from reflow.analyze.label_assist import resolve_model
         return resolve_model(self.assist_provider, self.assist_model)
 
     def __post_init__(self) -> None:
-        from reflow.analyze.enrich import PROVIDERS as ALT_PROVIDERS
-        if self.alt_text not in ALT_PROVIDERS:
+        if self.alt_text not in ALT_TEXT_PROVIDERS:
             raise ValueError(f"unknown alt-text provider: {self.alt_text!r} "
-                             f"(use {', '.join(ALT_PROVIDERS)})")
+                             f"(use {', '.join(ALT_TEXT_PROVIDERS)})")
         if self.alt_text_model is not None and not self.alt_text_model.strip():
             raise ValueError("alt_text_model must not be blank")
         if self.alt_text_model is not None and self.alt_text == "none":
@@ -221,7 +220,7 @@ def workers_for(executor: Executor | None, jobs: int) -> Iterator[Workers]:
 
 @dataclass(frozen=True)
 class Run:
-    """One conversion in flight. Built by ingest.prepare; read by every pass; never shared.
+    """One conversion in flight. Built by reflow.prepare; read by every pass; never shared.
     Invariants: `working` is written only inside prepare and is immutable after it returns;
     every file a pass writes goes under `stage` with a name from reflow.output;
     `seconds` and `gpu_wait` are append-only through `step`."""

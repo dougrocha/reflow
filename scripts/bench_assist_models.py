@@ -44,7 +44,7 @@ import eval_structure_assist as esa  # noqa: E402
 
 from reflow.analyze import label_assist as la  # noqa: E402
 from reflow.analyze import structure_assist as sa  # noqa: E402
-from reflow.analyze.enrich import ProviderError, ProviderUnavailable  # noqa: E402
+from reflow.analyze.vision import ProviderError, ProviderUnavailable  # noqa: E402
 from reflow.convert import convert  # noqa: E402
 from reflow.model import Document  # noqa: E402
 

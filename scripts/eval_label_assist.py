@@ -27,6 +27,7 @@ sys.path.insert(0, str(REPO / "src"))
 from reflow.analyze import label_assist  # noqa: E402
 from reflow.convert import convert  # noqa: E402
 from reflow.model import Document, Node, Role  # noqa: E402
+from reflow import providers  # noqa: E402
 
 LABELS = REPO / "tests/label_assist/labels.json"
 CACHE = REPO / "tests/label_assist/answers-cache.json"
@@ -168,8 +169,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--labels", type=Path, default=LABELS)
     parser.add_argument("--cache", type=Path, default=CACHE)
-    parser.add_argument("--provider", default=label_assist.DEFAULT_PROVIDER,
-                        choices=label_assist.PROVIDERS, help="provider used by --record")
+    parser.add_argument("--provider", default=providers.DEFAULT_ASSIST_PROVIDER,
+                        choices=providers.ASSIST_PROVIDERS, help="provider used by --record")
     parser.add_argument("--model", default=None,
                         help="model key to replay / record (default: the provider's default; "
                              f"the Claude reference is {label_assist.REFERENCE_MODEL})")
@@ -178,7 +179,7 @@ def main() -> None:
                         help="make REAL calls through --provider (a local Ollama server by default) for every labelled form and merge "
                              "the answers into --cache before scoring")
     args = parser.parse_args()
-    args.model = label_assist.resolve_model(args.provider, args.model)
+    args.model = providers.resolve_model(args.provider, args.model)
     if args.record:
         import time
         t = time.time()

@@ -87,7 +87,7 @@ def test_a_small_image_does_not_make_born_digital_text_ocr():
 
 from reflow.extract.ocrwords import GradedWord  # noqa: E402
 from reflow.ingest.ocr_trust import Grade  # noqa: E402
-from reflow.analyze.text_quality import fragment_reason, ocr_gate, ocr_text_reason  # noqa: E402
+from reflow.text_quality import fragment_reason, ocr_gate, ocr_text_reason  # noqa: E402
 
 
 def graded(text, *grades):

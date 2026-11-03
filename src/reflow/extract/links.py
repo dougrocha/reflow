@@ -20,8 +20,8 @@ from pathlib import Path
 import pikepdf
 from pikepdf import Name
 
-from reflow.analyze import geometry
-from reflow.analyze.evidence import Claim, PageClaims
+from reflow import geometry
+from reflow.extract.claims import Claim, PageClaims
 from reflow.pdfobjects import displayed
 from reflow.extract.pagecontent import PageReader, Word
 from reflow.model import BBox, Node, Role, Source, Span

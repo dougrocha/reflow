@@ -212,7 +212,7 @@ def test_scanned_pages_without_ocr_are_flagged_and_both_pdfs_are_written(tmp_pat
 def test_a_runner_recognizes_scanned_pages_and_the_page_describes_the_ocrd_copy(tmp_path, monkeypatch):
     from test_ocr import FakeRunner
     runner = FakeRunner()
-    monkeypatch.setattr("reflow.ingest.prepare.make_runner", lambda name: runner)
+    monkeypatch.setattr("reflow.prepare.make_runner", lambda name: runner)
     pdf = make_pdf(tmp_path / "mixed.pdf", ["text", "scan", "empty"])
     out = tmp_path / "out"
     summary = convert(pdf, out, page_images=False)
@@ -231,7 +231,7 @@ def test_a_runner_recognizes_scanned_pages_and_the_page_describes_the_ocrd_copy(
 
 
 def test_an_owner_locked_pdf_is_refused_and_leaves_no_output(tmp_path):
-    from reflow.ingest.prepare import RestrictedPdf
+    from reflow.prepare import RestrictedPdf
     pdf = make_pdf(tmp_path / "locked.pdf", ["text"], owner_only=True)
     out = tmp_path / "out"
     with pytest.raises(RestrictedPdf, match="forbids text extraction"):

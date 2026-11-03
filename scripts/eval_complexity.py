@@ -38,7 +38,7 @@ from eval_label_assist import source_pdf  # noqa: E402
 
 from reflow.analyze import label_assist as la  # noqa: E402
 from reflow.analyze import page_vision as pv  # noqa: E402
-from reflow.analyze.enrich import ProviderError  # noqa: E402
+from reflow.analyze.vision import ProviderError  # noqa: E402
 from reflow.convert import convert  # noqa: E402
 from reflow.ingest.load import sha256_file  # noqa: E402
 from reflow.model import Document, Node, Role  # noqa: E402

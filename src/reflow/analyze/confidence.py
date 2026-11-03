@@ -22,7 +22,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from reflow.analyze import geometry
+from reflow import geometry
 from reflow.analyze.layout import UNHELD_WHY
 from reflow.model import Document, Fact, Node, Role, Source
 

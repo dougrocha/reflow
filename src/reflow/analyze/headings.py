@@ -9,7 +9,7 @@ from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
-from reflow.analyze import geometry
+from reflow import geometry
 from reflow.analyze.blocks import Block, ends_hyphenated, line_fills
 from reflow.analyze.constants import (
     NUMBERED_TITLE,
@@ -25,7 +25,7 @@ from reflow.analyze.constants import (
     PAGE_REFERENCE,
     TERMINAL,
 )
-from reflow.analyze.text_quality import ocr_gate
+from reflow.text_quality import ocr_gate
 from reflow.extract import Line, PageContent
 from reflow.leaders import is_contents_entry
 from reflow.model import BBox, Node, Role

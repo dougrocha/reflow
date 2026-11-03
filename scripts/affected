@@ -210,7 +210,7 @@ FEATURES = [
     Feature("contents pages", ("src/reflow/leaders.py",), ("toc_on_page", "toc_lacks"), seconds=12.3),
     Feature("OCR", ("src/reflow/ingest/ocr.py", "src/reflow/ingest/ocr_trust.py",
                     "src/reflow/extract/ocrwords.py", "src/reflow/analyze/ocr_words.py",
-                    "src/reflow/analyze/rhythm.py", "src/reflow/analyze/text_quality.py"), ocr=True, seconds=56.1),
+                    "src/reflow/analyze/rhythm.py", "src/reflow/text_quality.py"), ocr=True, seconds=56.1),
     Feature("the page scan", ("src/reflow/extract/scan.py",), files=("test_page_scan_calibration",),
             ocr=True, seconds=48.4),
 ]

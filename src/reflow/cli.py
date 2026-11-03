@@ -17,15 +17,15 @@ from rich.progress import Progress
 from rich.table import Table
 
 from reflow import budget
-from reflow.analyze.enrich import ProviderUnavailable
+from reflow.analyze.vision import ProviderUnavailable
 from reflow.analyze.label_assist import DEFAULT_MAX_CALLS as DEFAULT_LABEL_MAX_CALLS
-from reflow.analyze.label_assist import DEFAULT_PROVIDER as DEFAULT_LABEL_PROVIDER
 from reflow.convert import DocResult, Summary, convert_many, default_jobs
 from reflow.convert import convert as run_convert
 from reflow.ingest.pages import ingest
-from reflow.ingest.prepare import RestrictedPdf
+from reflow.prepare import RestrictedPdf
 from reflow.ingest.ocr import OCR_MODES, OcrUnavailable
 from reflow.model import Document
+from reflow.providers import DEFAULT_ASSIST_PROVIDER
 from reflow.render.pagenames import page_count_text
 from reflow.run import LARGE_WIDTH_MAX_PAGES, PAGE_WIDTHS
 from reflow.run import DEVICES, ENGINES
@@ -334,7 +334,7 @@ def convert(
     scan_fields: ScanFieldsOpt = False,
     assist_scan_fields: AssistScanFieldsOpt = False,
     assist_scan_fields_max_calls: AssistScanFieldsMaxCallsOpt = DEFAULT_LABEL_MAX_CALLS,
-    assist_provider: AssistProviderOpt = DEFAULT_LABEL_PROVIDER,
+    assist_provider: AssistProviderOpt = DEFAULT_ASSIST_PROVIDER,
     assist_model: AssistModelOpt = None,
     assist_labels_max_calls: AssistLabelsMaxCallsOpt = DEFAULT_LABEL_MAX_CALLS,
     assist_page_vision: AssistPageVisionOpt = False,

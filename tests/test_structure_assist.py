@@ -8,7 +8,7 @@ import pytest
 
 from reflow.analyze import structure_assist as sa
 from reflow.analyze.confidence import CODES
-from reflow.analyze.enrich import ProviderError
+from reflow.analyze.vision import ProviderError
 from reflow.analyze.review import queue
 from reflow.analyze.sections import nest_sections
 from reflow.model import Document, Node, PageInfo, Role, Source

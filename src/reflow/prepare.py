@@ -9,7 +9,6 @@ from __future__ import annotations
 import time
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING
 
 import pypdfium2 as pdfium
 
@@ -17,10 +16,10 @@ from reflow.ingest.classify import page_info
 from reflow.ingest.load import publish_original, restricted_action
 from reflow.ingest.ocr import make_runner, needs_ocr, ocr_pages, record
 from reflow.ingest.pages import read_source
+from reflow import stagecache
 from reflow.model import Document, Fact, Source
-
-if TYPE_CHECKING:
-    from reflow.run import Options, Progress, Run, Workers
+from reflow.names import ORIGINAL_PDF, WORKING_PDF
+from reflow.run import Options, Progress, Run, Workers
 
 __all__ = ["RestrictedPdf", "prepare"]
 
@@ -50,14 +49,10 @@ def prepare(pdf: Path, stage: Path, options: Options, workers: Workers, *,
          with workers.pdfium: re-read page_info for result.done, so kind/char_count describe
                  the copy the engine reads (the ocr-page fact keeps the history)    (#41)
     Invariant: after prepare returns, nothing writes `working` again."""
-    from reflow.names import ORIGINAL_PDF, WORKING_PDF
-    from reflow.run import Run
-
     report: Progress = progress or (lambda *_: None)
     runner = make_runner(options.ocr)
     if runner is not None and options.stage_cache is not None:
-        from reflow.stagecache import CachedRunner
-        runner = CachedRunner(runner, options.stage_cache, pdf)
+        runner = stagecache.CachedRunner(runner, options.stage_cache, pdf)
     start = time.monotonic()
     publish_original(pdf, stage / ORIGINAL_PDF)
     working = stage / WORKING_PDF
@@ -73,7 +68,6 @@ def prepare(pdf: Path, stage: Path, options: Options, workers: Workers, *,
     if root is None:
         doc = read()
     else:
-        from reflow import stagecache
         doc, hit = stagecache.cached_ingest(root, pdf, working, read)
         if hit:
             report("Reading pages", len(doc.pages), len(doc.pages))

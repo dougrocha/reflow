@@ -22,10 +22,10 @@ from typing import TYPE_CHECKING, Literal
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageMath
 
-from reflow.analyze import geometry
-from reflow.analyze.text_quality import ocr_noise_reason
+from reflow import geometry
 from reflow.ingest.ocr_trust import Grade, pen_share
 from reflow.model import BBox
+from reflow.text_quality import ocr_noise_reason
 
 if TYPE_CHECKING:
     import pypdfium2 as pdfium

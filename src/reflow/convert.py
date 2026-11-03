@@ -19,7 +19,7 @@ from reflow import budget, output, pipeline, saved
 from reflow.analyze import label_assist, page_vision, prefetch, review
 from reflow.extract.parallel import make_pool
 from reflow.ingest.ocr import OcrResult
-from reflow.ingest.prepare import prepare
+from reflow.prepare import prepare
 from reflow.model import Role
 from reflow.run import DEVICES, ENGINES, PDFIUM_LOCK, Options, Progress, Run, workers_for
 

@@ -23,7 +23,7 @@ import pdfplumber
 from pdfminer.layout import LTContainer
 from pdfplumber.utils import extract_words, resolve_all
 
-from reflow.analyze import geometry
+from reflow import geometry
 from reflow.extract.weights import weighted_chunks
 from reflow.model import BBox
 
