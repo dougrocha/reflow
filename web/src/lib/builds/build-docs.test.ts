@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { provenanceSpec, pythonCmd, reflowEnv, repo, samplePdf, specFile } from "../../../scripts/freshness";
+import { append } from "../decisions/store";
 import { buildsDir } from "./paths";
 import { listJobs } from "./record";
 import { BuildStore } from "./store";
@@ -121,3 +122,26 @@ test("--check and --stale never run a build the web app queued", async () => {
     expect(r.code).toBe(2);
   }
 }, 30_000);
+
+// The converter gets --decisions-dir <data>/.decisions, so every build replays the store: a store
+// seeded for fw9 shows in the ledger the conversion publishes (decisions.json names the store's id).
+test("a build passes --decisions-dir <data>/.decisions and the converter reads the store there", async () => {
+  const data = join(root, ".reflow");
+  await append("fw9", { kind: "keep", id: "m2k9x4q1-00000001", at: "2026-11-02T10:00:00Z", pdf: "a1".repeat(32), supersedes: null,
+    anchor: { page: 1, bbox: [72, 100, 300, 112], text_sha: "0123456789abcdef", crop_sha: "", hint: "n-1" },
+    range: { was: "8011O", before: "CO ", after: "", rule: "zip-digit" } }, data);
+  const header = JSON.parse(readFileSync(join(data, ".decisions", "fw9.jsonl"), "utf8").split("\n")[0]!);
+  const r = await run(["fw9"], noOptions);
+  expect(r.code).toBe(0);
+  const ledger = JSON.parse(readFileSync(join(root, "docs", "fw9", "decisions.json"), "utf8"));
+  expect(ledger.store).toMatchObject({ id: header.id, lines: 2, error: null });
+  expect(ledger.orphaned).toHaveLength(1); // made on another PDF: listed, never applied
+  expect(ledger.orphaned[0]).toMatchObject({ id: "m2k9x4q1-00000001", reason: "other-pdf" });
+}, 240_000);
+
+test("a build with no store still makes the store folder and publishes an empty ledger", async () => {
+  const r = await run(["fw9"], noOptions);
+  expect(r.code).toBe(0);
+  expect(existsSync(join(root, ".reflow", ".decisions"))).toBe(true);
+  expect(JSON.parse(readFileSync(join(root, "docs", "fw9", "decisions.json"), "utf8")).store.id).toBeNull();
+}, 240_000);

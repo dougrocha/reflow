@@ -17,7 +17,7 @@ Builds need Linux with pidfd support, and `python3` 3.9 or newer with only the s
 ```sh
 cd web
 bun run dev                               # builds are on in development
-REFLOW_BUILDS=1 bun run start -p 3447     # or a production build, explicitly (never port 3000)
+REFLOW_BUILDS=1 bun run start -H 127.0.0.1 -p 3447   # or a production build, explicitly (never port 3000)
 REFLOW_BUILDS_CONCURRENCY=2 ...           # two page builds at once (default 1)
 bun run docs:build fw9                    # shows up in the page as a "cli" job
 ```
@@ -171,6 +171,27 @@ never at build time, so one production build can serve with builds on or off.
   slug. The routes accept requests without `Sec-Fetch-Site`, such as requests from curl or a
   script. These checks are not authentication. **Do not set `REFLOW_BUILDS=1` on a server the
   public can reach**, because anyone who can reach the port can spend the machine's CPU.
+
+### Where the server listens
+
+`bun run dev` is `next dev -H 127.0.0.1`, and the production line above passes the same `-H`.
+`next dev` and `next start` listen on every interface unless given `-H`. The same gate also turns
+on the `/api/decisions` routes (`docs/review-decisions.md`, "Recording decisions from the web"),
+which change the words a published conversion shows, so the listening address matters more now.
+
+- **What the request checks stop:** a page on another site, a DNS-rebinding page (its requests
+  carry the attacker's host name, and the decisions routes accept only `localhost`, `127.0.0.1`
+  and `[::1]` as `Host`), and a page on another origin of the same machine.
+- **What they do not stop:** a program that can reach the port and sends `Host: localhost` with a
+  matching `Origin`. A route cannot tell where a request came from: Next takes `x-forwarded-for`
+  from the client when it sends one, and `Host` and `Origin` are whatever the client writes. On the
+  machine, that program is any local user or process. If the server listens on a network
+  interface, it is any host on that network. These docs never describe writes as limited to local
+  processes.
+- **So:** a server started on another interface with the gate on (for example
+  `bunx next dev -H 0.0.0.0` to test on a phone) accepts builds and decisions from that whole
+  network. A reviewer on another machine, or behind a reverse proxy, needs an authenticated
+  design, which is out of scope here.
 
 `web/src/proxy.ts` gates `/builds` before anything renders, by rewriting the request to a path
 that does not exist. A page cannot do this itself. Under Cache Components, the page streams inside
@@ -341,7 +362,7 @@ cd .. && .venv/bin/python -m pytest -o pythonpath=src -q tests/test_build_proces
 
 To check builds by hand, use the `verify-reflow-web` skill:
 
-1. Start a production build with `REFLOW_BUILDS=1 bun run start -p 3447`.
+1. Start a production build with `REFLOW_BUILDS=1 bun run start -H 127.0.0.1 -p 3447`.
 2. Rebuild a document from the list.
 3. Queue a second document.
 4. Cancel a job and retry it from `/builds`.

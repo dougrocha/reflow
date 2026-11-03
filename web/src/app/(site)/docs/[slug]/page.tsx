@@ -11,6 +11,7 @@ import { NotConvertedNotice } from "@/components/app/not-converted";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { IssueList } from "@/components/document/issue-list";
 import { DocumentFacts } from "@/components/document/document-facts";
+import { DecisionsSection } from "@/components/builds/controls";
 import { RenderedFrom } from "@/components/builds/rendered-from";
 import { readDocument } from "@/lib/docs-data";
 import { summarize } from "@/lib/documents";
@@ -107,6 +108,7 @@ export default async function DocumentPage(props: PageProps<"/docs/[slug]">) {
               <NotConvertedNotice slug={slug} pdfHref={doc.pdfHref} title={doc.title} />
             </Section>
           )}
+          {converted ? <DecisionsSection slug={slug} title={doc.title} /> : null}
           {audit ? (
             <div className="mt-10">
               <Section

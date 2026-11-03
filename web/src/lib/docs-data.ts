@@ -140,7 +140,7 @@ type RawSidecar = {
   h: number;
   nodes: (Omit<InspectNode, "facts" | "text"> & {
     text: string | null;
-    facts?: { code: string; source: string; detail?: string }[];
+    facts?: { code: string; source: string; detail?: string; data?: Record<string, unknown> }[];
   })[];
   sections?: PageSidecar["sections"];
   labels?: Record<string, string>;

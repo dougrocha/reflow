@@ -10,7 +10,7 @@ import { RenderedFrom } from "@/components/builds/rendered-from";
 import { SAMPLE_DOCS, docBase, pdfHref } from "@/docs";
 import { pageImageSet } from "@/reflow/core";
 import { readDocument, readPage, shownTitle } from "@/lib/docs-data";
-import { inspectUrl, issueType, orderedItems, reviewNodeIds, suggestionText, viewerUrl } from "@/lib/review";
+import { inspectUrl, issueType, itemFor, itemUrl, orderedItems, reviewNodeIds, suggestionText, viewerUrl } from "@/lib/review";
 import { pageText, parsePage } from "@/lib/pages";
 
 export function generateStaticParams() {
@@ -68,7 +68,7 @@ async function Inspector({
   // the item's page is shown.
   const itemId = firstParam(query.item);
   const ordered = orderedItems(data.review ?? []);
-  const selectedItem = ordered.find((i) => reviewNodeIds(i).includes(itemId ?? "")) ?? null;
+  const selectedItem = itemFor(ordered, itemId, firstParam(query.warn));
   const pageCount = data.pages;
   const requested = Math.min(pageCount, Math.max(1, parsePage(firstParam(query.page)) ?? selectedItem?.page ?? 1));
 
@@ -82,8 +82,10 @@ async function Inspector({
   const images = data.images;
   const labelOf = (n: number) => data.labels[n - 1] ?? null;
 
-  const hrefOf = (i: (typeof ordered)[number]) => inspectUrl({ slug, page: i.page, item: i.id });
+  const hrefOf = (i: (typeof ordered)[number]) => itemUrl(slug, i);
   const pageItems = ordered.filter((i) => i.page === requested);
+  // A document item (the language, decisions made on another PDF) has no page: it is selected wherever the page is.
+  if (selectedItem && selectedItem.page === null && !pageItems.includes(selectedItem)) pageItems.push(selectedItem);
   const index = selectedItem ? ordered.indexOf(selectedItem) : -1;
   const review: ReviewBar = {
     total: ordered.length,
@@ -102,7 +104,11 @@ async function Inspector({
       href: hrefOf(i),
       selected: i === selectedItem,
       error: i.severity === "error",
-      suggestions: (i.suggestions ?? []).map((s) => ({ text: suggestionText(s), bbox: s.bbox })),
+      // An item with no node has only its box: drawn as one line, so the page shows where to look.
+      suggestions: reviewNodeIds(i).length === 0
+        ? [{ text: i.text, bbox: i.bbox }]
+        : (i.suggestions ?? []).map((s) => ({ text: suggestionText(s), bbox: s.bbox })),
+      item: i,
     })),
   };
 
@@ -134,6 +140,8 @@ async function Inspector({
         nextPageHref={requested < pageCount ? inspectUrl({ slug, page: requested + 1 }) : null}
         pagesWithIssues={pagesWithIssues}
         viewerHref={viewerUrl({ slug, page: requested })}
+        rev={images.version ?? null}
+        supersedes={firstParam(query.supersedes) ?? null}
       />
     </>
   );
