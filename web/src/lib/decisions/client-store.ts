@@ -1,5 +1,13 @@
 import { send, type Body, type DecisionsAnswer, type Sent } from "./client";
 
+/** A document's published generation as the builds poll reports it: undefined until the poll has
+ *  answered, then 0 for a document no build has published here yet (a seeded copy), so its first
+ *  build is a change. */
+export function publishedGeneration(data: { published?: Record<string, number> } | null | undefined,
+                                    slug: string): number | undefined {
+  return data ? (data.published?.[slug] ?? 0) : undefined;
+}
+
 // One shared copy of a document's decisions for every component on the page (the panel, the
 // decided node, the issue list, the decisions list). `useDecisions(slug)` subscribes to it. A
 // plain class so it can be tested without React.

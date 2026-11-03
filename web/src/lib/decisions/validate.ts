@@ -191,12 +191,15 @@ function earlier(ctx: BuildContext, id: string, kinds: readonly StoreRecord["kin
   return active as Correct | Keep | AltText;
 }
 
-function found(ctx: BuildContext, rev: string, itemId: string): { published: Published; item: PublishedItem } | Conflict {
+/** The item the reviewer acted on. Document items share the document's id, so `fits` (the
+ *  suggestion, finding or warning the request names) picks the one they saw. */
+function found(ctx: BuildContext, rev: string, itemId: string,
+               fits: (item: PublishedItem) => boolean = () => true): { published: Published; item: PublishedItem } | Conflict {
   const published = ctx.published;
   if (!published) return conflict(409, STALE, true);
   if (!published.ledger) return conflict(409, NEEDS_REBUILD);
   if (rev !== published.rev) return conflict(409, OLDER_BUILD, true);
-  const item = published.items.find((i) => i.id === itemId);
+  const item = published.items.find((i) => i.id === itemId && fits(i));
   return item ? { published, item } : conflict(409, STALE, true);
 }
 
@@ -209,7 +212,7 @@ function textRecord(ctx: BuildContext, r: Extract<Request, { choice: "accept" | 
     if (old.kind === "alt") return conflict(409, NO_LONGER);
     base = { pdf: old.pdf, anchor: old.anchor, range: old.range, supersedes: old.id };
   } else {
-    const f = found(ctx, t.rev, t.item);
+    const f = found(ctx, t.rev, t.item, (i) => i.suggestions.some((x) => x.id === t.suggestion));
     if (isConflict(f)) return f;
     const s = f.item.suggestions.find((x) => x.id === t.suggestion);
     if (!s) return conflict(409, STALE, true);
@@ -260,7 +263,7 @@ function altRecord(ctx: BuildContext, r: Extract<Request, { choice: "alt" }>): B
 }
 
 function dismissRecord(ctx: BuildContext, r: Extract<Request, { choice: "dismiss" }>): Built {
-  const f = found(ctx, r.rev, r.item);
+  const f = found(ctx, r.rev, r.item, (i) => r.findings.every((id) => i.findings.some((x) => x.id === id)));
   if (isConflict(f)) return f;
   const chosen = r.findings.map((id) => f.item.findings.find((x) => x.id === id));
   if (chosen.some((x) => x === undefined)) return conflict(409, STALE, true);
@@ -285,7 +288,7 @@ function undoRecord(ctx: BuildContext, r: Extract<Request, { choice: "undo" }>):
 }
 
 function reattachRecords(ctx: BuildContext, r: Extract<Request, { choice: "reattach" }>): Built {
-  const f = found(ctx, r.rev, r.item);
+  const f = found(ctx, r.rev, r.item, (i) => i.findings.some((x) => x.code === "decisions-other-pdf"));
   if (isConflict(f)) return f;
   if (!f.item.findings.some((x) => x.code === "decisions-other-pdf")) return conflict(409, STALE, true);
   const ledger = f.published.ledger!;

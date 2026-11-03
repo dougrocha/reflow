@@ -2,7 +2,7 @@
 
 import { useEffect, useSyncExternalStore } from "react";
 import { useBuilds } from "@/components/builds/context";
-import { IDLE, storeFor, type DecisionsState } from "@/lib/decisions/client-store";
+import { IDLE, publishedGeneration, storeFor, type DecisionsState } from "@/lib/decisions/client-store";
 import type { Body, DecisionsAnswer, Sent } from "@/lib/decisions/client";
 import type { DecisionView } from "@/lib/decisions/status";
 
@@ -24,7 +24,7 @@ const NONE: DecisionView[] = [];
 export function useDecisions(slug: string): UseDecisions {
   const builds = useBuilds();
   const enabled = builds !== null;
-  const generation = builds?.data?.published?.[slug];
+  const generation = publishedGeneration(builds?.data, slug);
   const store = storeFor(slug);
   const state = useSyncExternalStore(store.subscribe, store.get, () => IDLE);
   const idle = state.status === "idle";

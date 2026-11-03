@@ -297,6 +297,13 @@ describe("buildRecords: reattach", () => {
     expect(build({ ...body, item: "3:aabbccddeeff" }, await published([warningItem(), docItem], ledger([{ id: a.id, reason: "other-pdf" }])), store(a))).toMatchObject({ ok: false, status: 409 });
   });
 
+  test("another document warning listed first under the same id does not hide the other-pdf item", async () => {
+    const a = correct({ id: "m2k9x4q1-00000001", pdf: OTHER_PDF });
+    const title = warningItem({ id: "doc", role: "doc", findings: [{ code: "title-suspect", severity: "warning", id: "cccccccccccccccc" }] });
+    const p = await published([title, docItem], ledger([{ id: a.id, reason: "other-pdf" }]));
+    expect(records(build(body, p, store(a)))).toHaveLength(1);
+  });
+
   test("a hash already reattached to this PDF is not written again", async () => {
     const a = correct({ id: "m2k9x4q1-00000001", pdf: OTHER_PDF });
     const done = { kind: "reattach", id: "m2k9x4q2-00000002", at: "x", pdf: PDF, from: OTHER_PDF, to: PDF } as StoreRecord;
