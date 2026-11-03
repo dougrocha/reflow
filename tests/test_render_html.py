@@ -1198,3 +1198,25 @@ def test_a_form_bar_heading_is_rendered_in_its_cell_and_listed_in_the_contents()
         ("PATIENT INFORMATION", 2)]
     html = render.NodeRenderer({}, {}, {}).render(table)
     assert f'<td><h2 id="{render.anchor(bar)}"' in html and "PATIENT INFORMATION</h2></td>" in html
+
+
+def test_a_fix_renders_as_a_reviewed_span_that_keeps_ocrs_reading():
+    text = "Englewood, CO 80110"
+    node = _marked(text, _m(text, "80110", "fix", alt="8011O"))
+    assert str(render.inline(node)) == (
+        'Englewood, CO <span class="reviewed-fix" data-was="8011O" '
+        'title="Corrected by a reviewer. OCR read: 8011O">80110</span>')
+
+
+def test_a_fix_nests_outside_a_doubt_and_inside_em():
+    text = "see word now"
+    fix = _m(text, "word", "fix", alt="wurd")
+    em = _m(text, "word", "em")
+    html = str(render.inline(_marked(text, fix, em)))
+    assert html.index("<em>") < html.index('class="reviewed-fix"')
+
+
+def test_the_shared_stylesheet_underlines_a_reviewed_fix_dotted():
+    css = SHARED_SHEET.read_text()
+    rule = css[css.index(".reflow-transcript .reviewed-fix"):].split("}", 1)[0]
+    assert "underline dotted" in rule

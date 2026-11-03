@@ -197,6 +197,18 @@ SrcsetMaxPagesOpt = Annotated[int, typer.Option(
     "--srcset-max-pages", min=0, help="Documents with more pages than this get only the first "
                                       "page width, to bound storage. 0 means no limit.")]
 
+DecisionsOpt = Annotated[Path | None, typer.Option(
+    "--decisions", dir_okay=False,
+    help="Off by default. A reviewer's decisions file (JSONL, docs/review-decisions.md): "
+         "corrections, kept readings, alt texts and dismissed warnings. Each is applied only "
+         "where it still matches the page exactly; the rest go to review.json. Writes "
+         "decisions.json beside the site. A missing file is an empty store; the converter "
+         "never writes it.")]
+DecisionsDirOpt = Annotated[Path | None, typer.Option(
+    "--decisions-dir", file_okay=False,
+    help="Off by default. A folder of decisions files: each document reads "
+         "<folder>/<its output folder name>.jsonl. See `reflow convert --decisions`.")]
+
 StageCacheOpt = Annotated[Path | None, typer.Option(
     "--stage-cache", file_okay=False,
     help="Off by default. Keep the reading of each PDF (the working copy, OCR, text extraction and "
@@ -307,6 +319,10 @@ def report(summary: Summary, out_dir: Path, console: Console, err: Console) -> N
         errors = f"[red]{r['errors']} errors[/red]" if r["errors"] else "0 errors"
         warnings = f"[yellow]{r['warnings']} warnings[/yellow]" if r["warnings"] else "0 warnings"
         console.print(f"{errors}, {warnings} on {page_count_text(r['pages'])} (see {out_dir}/review.json)")
+    if s.decisions:
+        a = s.decisions
+        console.print(f"decisions: {a['applied']} applied, {a['dismissed']} dismissed, "
+                      f"{a['orphaned']} orphaned (see {out_dir}/decisions.json)")
     if s.model:
         console.print(f"Model: {s.model}")
     if s.seconds:
@@ -343,6 +359,7 @@ def convert(
     assist_page_vision_unread: AssistPageVisionUnreadOpt = False,
     ocr: OcrOpt = "auto",
     allow_restricted: AllowRestrictedOpt = False,
+    decisions: DecisionsOpt = None,
     stage_cache: StageCacheOpt = None,
     jobs: JobsOpt = default_jobs(),
 ) -> None:
@@ -376,7 +393,7 @@ def convert(
                                   assist_page_vision_model=assist_page_vision_model,
                                   assist_page_vision_unread=assist_page_vision_unread,
                                   allow_restricted=allow_restricted, stage_cache=stage_cache,
-                                  jobs=jobs,
+                                  decisions=decisions, jobs=jobs,
                                   on_progress=update)
     except RestrictedPdf as e:
         err.print(f"[red]{e}[/red]")
@@ -465,6 +482,7 @@ def convert_many_cmd(
     alt_text_model: AltTextModelOpt = None,
     assist: AssistOpt = "none",
     ocr: OcrOpt = "auto",
+    decisions_dir: DecisionsDirOpt = None,
     stage_cache: StageCacheOpt = None,
     progress_json: Annotated[bool, typer.Option(
         "--progress-json", help="Also print progress as JSON lines on stdout, for a program "
@@ -530,7 +548,7 @@ def convert_many_cmd(
                                page_images=page_images, page_widths=parse_widths(page_widths),
                                srcset_max_pages=srcset_max_pages, engine=engine, device=device,
                                alt_text=alt_text, alt_text_model=alt_text_model, assist=assist,
-                               ocr=ocr, stage_cache=stage_cache)
+                               ocr=ocr, stage_cache=stage_cache, decisions_dir=decisions_dir)
     failed = sum(not r.ok for r in results)
     if failed:
         err.print(f"[red]{failed} of {len(results)} documents failed.[/red]")

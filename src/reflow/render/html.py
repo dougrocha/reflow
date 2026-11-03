@@ -243,6 +243,10 @@ _UNREAD = ('<del class="unread-word" data-generated><span role="img" '
 
 
 def _mark_tags(mark: Mark) -> tuple[str, str]:
+    if mark.kind == "fix":   # a reviewer's correction: the page shows the word, the tooltip OCR's reading
+        was = escape(mark.alt)
+        return (f'<span class="reviewed-fix" {attribute("data-was", was)} '
+                f'{attribute("title", "Corrected by a reviewer. OCR read: ", was)}>'), "</span>"
     if mark.kind == "doubt":
         if mark.alt:
             alt = escape(mark.alt)
@@ -833,6 +837,30 @@ def ocr_note(page: PageInfo, has_ocr_text: bool) -> str:
     return f'<p class="ocr-note" role="note" data-generated>{escape(text)}</p>'
 
 
+REVIEW_NOTE_WORDS = 5   # words a page note names before it counts the rest
+
+
+def review_note(items: list[Node | Slice]) -> str:
+    """The note that says a reviewer corrected words on the page (docs/review-decisions.md), or
+    "": what OCR read and what the page shows, at most REVIEW_NOTE_WORDS words and then a count.
+    Marked `data-generated`: the reader's Find skips it; the corrected word itself is page text."""
+    fixes = [(m.alt, m.text) for item in leaves(items) for n in item.walk() for m in n.marks
+             if m.kind == "fix"]
+    if not fixes:
+        return ""
+
+    def listed(words: list[str]) -> str:
+        shown = ", ".join(f"‘{w}’" for w in words[:REVIEW_NOTE_WORDS])
+        more = len(words) - REVIEW_NOTE_WORDS
+        return f"{shown} and {more} more" if more > 0 else shown
+
+    n = len(fixes)
+    text = (f"A reviewer corrected {n} word{'s' if n != 1 else ''} on this page. "
+            f"OCR read {listed([w for w, _ in fixes])}; "
+            f"the page shows {listed([w for _, w in fixes])}.")
+    return f'<p class="review-note" role="note" data-generated>{escape(text)}</p>'
+
+
 @dataclass
 class Slice:
     """The part of a SECTION that falls on one page."""
@@ -922,6 +950,7 @@ def make_chunks(doc: Document, r: NodeRenderer, has_images: bool) -> list[Chunk]
         notes = note if number == next(iter(by_page)) else ""
         notes += ocr_note(infos[number], any(is_ocr(n) for item in leaves(items)
                                              for n in item.walk()))
+        notes += review_note(items)
         html = _page_html(number, r.labels.get(number, str(number)), items, r, has_images,
                           notes)
         first = len(chunks) == 1
@@ -1282,6 +1311,12 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
         manifest["fillable"] = True  # the original PDF has named AcroForm fields to fill
     if ltr_lang:
         manifest["ltrLang"] = ltr_lang  # the language of the left-to-right blocks
+    if (ledger := (doc.meta.get("decisions") or {}).get("ledger")) is not None:
+        # a reviewer's decisions were read (analyze.decisions): how many changed this document
+        manifest["reviewed"] = {
+            "corrections": sum(e["kind"] == "correct" for e in ledger["applied"]),
+            "alts": sum(e["kind"] == "alt" for e in ledger["applied"]),
+            "dismissed": len(ledger["dismissed"]), "orphaned": len(ledger["orphaned"])}
     (out_dir / "manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     assets = out_dir / "assets"

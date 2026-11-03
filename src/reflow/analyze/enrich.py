@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Protocol
 
 from reflow import budget
+from reflow.analyze.anchors import crop_sha
 from reflow.analyze.assist import TRANSCRIPTION_PROMPT, Transcription, parse_transcription
 from reflow.analyze.docling_layout import free_cuda
 from reflow.analyze.vision import (
@@ -782,6 +783,8 @@ def describe(run: Run, provider: Provider) -> Described:
         sizes = render_figures(run.working, names, out, executor=run.workers.pool,
                                jobs=run.workers.jobs, lock=run.workers.pdfium) if names else {}
     files: Figures = {n.id: (name, *sizes[name]) for n, (_, _, name) in zip(nodes, names)}
+    for n in nodes:   # the picture's identity, for a reviewer's decision to find it again
+        n.attrs["crop_sha"] = crop_sha((out / files[n.id][0]).read_bytes())
     label = f"Describing figures ({provider.name})"
     crops = {i: out / f[0] for i, f in files.items()}
     with run.step("alt_text"):
