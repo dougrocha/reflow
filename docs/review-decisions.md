@@ -202,7 +202,8 @@ enrich.describe → flag_empty → confidence.apply → decisions.apply → revi
   `title_unchanged`. Node ids never change, so heading anchors do not move.
 - **The record of the change.** The first decision on a node stores its prior state in
   `attrs["undecided"]`; the prior title goes to `root.attrs["undecided_title"]`.
-  `revert(apply(m)) == m`, compared by `Document.to_json`, is a test. #105 uses `revert`.
+  `revert(apply(m)) == m`, compared by `Document.to_json`, is a test. Replaying a store on a saved
+  model uses `revert`.
 - **Determinism.** Without `--decisions`, the output is what it was. The pass is serial and reads
   only the model, the crops and the snapshot, so `--jobs N` equals `--jobs 1`.
 
@@ -316,13 +317,67 @@ read ‘8011O’", an undo and a rebuild brought back `8011O` with its doubt mar
 before a rebuild got the reload sentence and wrote nothing, and an alt text became the figure's
 `alt` with `data-alt-by="reviewer"`.
 
+## Applying decisions without a full conversion
+
+A decision changes only the tail of the model: nothing before the decisions pass reads a store. So
+the converter does not repeat the model for a new store; it replays the store on the model it
+saved.
+
+- **The store is not part of the model key** (`Options.decisions` is not compared), so a
+  conversion with `--decisions` and `--stage-cache` saves its model like any other, and the next
+  conversion of the same PDF restores it.
+- **One replay for both paths.** `pipeline.decide(run)` is the tail of `pipeline.finish`:
+  `decisions.revert`, then, when the run has a decisions file, `confidence.apply` and
+  `decisions.apply`, then `review.queue`. `saved.Reuse.restore` runs it through
+  `pipeline.redecide` on every restored model (the previous output or the stage root), then
+  rewrites `document.json` and `review.json` in the stage. The saved model may hold the decisions
+  of the build that made it; `revert` takes them back first. A model with none, restored by a run
+  with no store, is left as it is. `Reuse.close` records the digest of what the stage then holds.
+- **The page images are carried** when they cannot differ. On a restore from the previous
+  output, if its `build.json` render key equals this run's and its `pages/` holds exactly the
+  files this run would write, `pages/` is cloned into the stage and nothing is rendered.
+  Otherwise they are rendered as always.
+- **The result equals a full build.** `tests/test_rerender.py` converts with a store S0, then with
+  S (more decisions and an undo of one of S0's) into the same folder, which must reuse the model,
+  and compares it with a conversion of the same PDF with S, stage cache off: `document.json`,
+  `review.json`, `decisions.json`, `passages.jsonl`, `index.html`, `chunks/`, `layout/`,
+  `figures/`, `trace/` and the manifest's `v` are byte-identical, on a born-digital PDF with
+  figures and on `samples/scan.pdf`. An undone correction brings OCR's reading, its doubt mark
+  and its review item back.
+
+`reflow rerender <out> --decisions FILE [--stage-cache DIR] [--progress-json]` does the replay
+without the PDF at hand and without any conversion option. `build.json` records the conversion's
+options (`options`) and what its model key hashed (`model.inputs`: code, tools, options, OCR data);
+its `source.name` is the name the PDF had, which the key hashes with the PDF's bytes, so the
+command links `<out>/original.pdf` under that name. It runs `convert` with the recorded options and
+`must_reuse`, which raises before any work if the saved model cannot be proved.
+
+| exit | meaning |
+|---|---|
+| 0 | done; prints the review and decisions lines of `convert` |
+| 2 | `<out>` holds no conversion (no readable `build.json`, `document.json` or `original.pdf`), `FILE` is not a readable file, or `<out>` holds foreign files |
+| 4 | a full conversion would build another model: `pdf` (`original.pdf` is not the converted PDF), `options`, `code`, `tools`, `record` (a `build.json` from before options were recorded) or `model`; `<out>` is unchanged |
+
+With `--progress-json` it prints `start`, the JSON `progress` lines and `ok` or `FAILED` (with the
+reason after `CannotRerender:`), as `convert-many` does. A rerender always renders the site with
+the current renderer, so a render-only change needs no full conversion either. Any change to the
+code the model runs (`reflow.pipeline`, `reflow.prepare` and what they import) is exit 4. The
+reason is deliberate: a model made by other code is not the model a full build makes.
+
+Measured on `samples/docaccess/09-scanned-budget-handwriting.pdf` (12 pages), scratch folder,
+warm machine: a full `reflow convert --stage-cache` took 6.8 s (stages: ocr 3.9 s, extract 0.6 s,
+layout 0.2 s, figures 0.5 s, publish 0.1 s, 5.6 s in all); `reflow rerender` with a one-decision
+store took 2.1 s, of which the stages are restore 0.02 s, decisions 0.03 s, review 0.03 s and
+publish 0.07 s. What is left is starting Python and loading the converter.
+
 ## Changes from the plan in #103
 
 Main moved after #103 was planned. #104 and #105 follow these:
 
 - **The saved model (#184).** The decisions pass is a model pass, so a model built with decisions
-  holds them. Until #105 replays a store on a saved model (`revert`, then `apply`), a conversion
-  given `--decisions` neither reuses a saved model nor saves one (`provenance.uncovered`).
+  holds them. A store is not a model input, so a conversion given `--decisions` saves and reuses a
+  model like any other; a reused model is made a valid base again by `revert` and then takes the
+  store (see "Applying decisions without a full conversion").
 - **Proposal decisions (#218, #221)** are one more record kind, `proposal`, so the web can record
   an accept or reject in the same store. `reflow review --accept/--reject` still writes the carried
   `proposal-decisions.json`; the store's decision wins for the same proposal.
@@ -334,4 +389,4 @@ Main moved after #103 was planned. #104 and #105 follow these:
   page sits 3.26 pt apart, so the 3 pt edge tolerance must not grow.
 - **Figure identity.** The crop's hash is stored on the figure as `attrs["crop_sha"]` when the crop
   is made, so the review queue can publish a figure's anchor without reading files.
-- `build.json` and `publish(run, model)` already exist (#184), so #105 starts from them.
+- `build.json` and `publish(run, model)` already exist (#184); #105 builds on them.
