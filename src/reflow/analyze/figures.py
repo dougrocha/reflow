@@ -12,7 +12,9 @@ from typing import Literal
 
 from reflow import geometry
 from reflow.analyze.constants import CAPTION_KEPT
-from reflow.extract import Icon, Line, PageContent
+from reflow.extract.images import Icon
+from reflow.extract.lines import Line
+from reflow.extract.pages import PageContent
 from reflow.extract.ocrwords import GradedWord
 from reflow.extract.scan import TILE, InkRegion, holds
 from reflow.ingest.ocr_trust import Grade

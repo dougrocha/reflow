@@ -41,7 +41,7 @@ def test_collapsed_table_is_a_warning():
 def test_a_shifted_month_grid_is_one_warning_on_its_table():
     from reflow.analyze.layout import analyze
     from calendarpage import month_lines
-    from reflow.extract import PageContent
+    from reflow.extract.pages import PageContent
     nodes = analyze([PageContent(1, 612, 792, images=[],
                                  lines=month_lines(2024, 7, 40, 100, shift=1))])
     items = [i for i in queue(build(*nodes, pages=1)) if i["warn"] == "calendar-grid-mismatch"]

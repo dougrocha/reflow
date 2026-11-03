@@ -6,7 +6,7 @@ import random
 import pytest
 from PIL import Image, ImageDraw
 
-from reflow.extract import Line
+from reflow.extract.lines import Line
 from reflow.extract.ocrwords import GradedWord, PageWords
 from reflow.extract.scan import (EMPTY_INK, InkRegion, PageScan, ScannedObject, holds, pen_share,
                                  scan_image, scan_page, stroke_ratios)

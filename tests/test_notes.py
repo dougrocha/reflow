@@ -1,6 +1,7 @@
 import re
 from reflow.analyze import notes
-from reflow.extract import Line, PageContent
+from reflow.extract.lines import Line
+from reflow.extract.pages import PageContent
 from reflow.model import Node, Role, Span
 
 BODY = 10.0

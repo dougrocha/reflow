@@ -7,7 +7,7 @@ from dataclasses import replace
 from reflow.analyze import review
 from reflow.analyze.lists import merge_list_markers
 from reflow.analyze.text_evidence import OcrEvidence, flag_ocr_marks
-from reflow.extract import Line
+from reflow.extract.lines import Line
 from reflow.extract.ocrwords import GradedWord, PageWords
 from reflow.ingest.ocr_trust import Grade
 from reflow.model import Document, Mark, Node, PageInfo, Role, Source

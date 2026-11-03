@@ -1,6 +1,7 @@
 from dataclasses import replace
 
-from reflow.extract import Drawing, Line
+from reflow.extract.drawings import Drawing
+from reflow.extract.lines import Line
 from reflow.extract.tables.aligned import _layout_gutter, aligned_tables
 from reflow.extract.tables.cells import TableData
 from reflow.extract.tables.repair import (
@@ -347,7 +348,8 @@ def test_resnet_architecture_table_keeps_all_four_columns():
     # vertical rules) covers the middle of it; the aligned table covers the whole grid and
     # replaces the ruled one. Lost columns here mean the aligned lines were withheld.
     from reflow.analyze.layout import analyze
-    from reflow.extract import Drawing, PageContent
+    from reflow.extract.drawings import Drawing
+    from reflow.extract.pages import PageContent
     from reflow.model import Role
     # (x0, x1, top, text), size 9
     cells = [(82.17, 138.95, 635.30, "output map size"), (155.29, 180.39, 634.70, "32×32"),
@@ -1027,7 +1029,7 @@ def test_a_page_of_scattered_ocr_text_tries_only_a_few_stub_columns():
 
 
 def test_zapf_dingbats_letters_read_as_the_marks_they_draw():
-    from reflow.extract import _symbol_box
+    from reflow.extract.chars import _symbol_box
     assert _symbol_box("ZTYYXD+ZapfDingbatsITC", "l") == "●"
     assert _symbol_box("ZapfDingbats", "4") == "✔"
     assert _symbol_box("Helvetica", "l") is None

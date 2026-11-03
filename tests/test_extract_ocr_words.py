@@ -4,7 +4,7 @@ import pypdfium2 as pdfium
 import pytest
 from pikepdf import Array, Dictionary, Name
 
-from reflow.extract import extract_pages
+from reflow.extract.pages import extract_pages
 from reflow.extract.ocrwords import bind_words, missing_grades
 from reflow.extract.parallel import extract_document
 from reflow.ingest.ocr_trust import (Grade, PageGrade, SidecarRead, Word, read_sidecar,

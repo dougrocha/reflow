@@ -73,7 +73,8 @@ from reflow.analyze.marks import marks_for
 from reflow.text_quality import ocr_gate, ungraded_reason
 from reflow.analyze.outline import relevel_numbered
 from reflow.analyze.rhythm import Rhythm, snap_ocr_sizes
-from reflow.extract import SOFT_HYPHEN, Line, PageContent
+from reflow.extract.lines import SOFT_HYPHEN, Line
+from reflow.extract.pages import PageContent
 from reflow.extract.scan import visible_ocr
 from reflow.ingest.ocr_trust import PEN_UNREAD
 from reflow.extract.tables.aligned import aligned_tables

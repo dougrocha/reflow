@@ -26,7 +26,8 @@ from reflow.analyze.constants import (
     TERMINAL,
 )
 from reflow.text_quality import ocr_gate
-from reflow.extract import Line, PageContent
+from reflow.extract.lines import Line
+from reflow.extract.pages import PageContent
 from reflow.leaders import is_contents_entry
 from reflow.model import BBox, Node, Role
 

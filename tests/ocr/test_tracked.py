@@ -9,7 +9,7 @@ import pytest
 from PIL import Image, ImageDraw, ImageFont
 
 from ocrfixtures import PRIVATE
-from reflow.extract import extract_pages
+from reflow.extract.pages import extract_pages
 from reflow.extract.ocrwords import bind_words
 from reflow.ingest.ocr_trust import (READ_CONF, Grade, PageGrade, Word, bracket_ends, clean_hocr,
                                      grade_words, ink_mask, parse_hocr, read_evidence, struck,
