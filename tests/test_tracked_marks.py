@@ -257,3 +257,46 @@ def test_a_passage_of_struck_lines_is_one_deletion_at_its_bracket():
     assert not [f for f in doc.pages[0].facts if f.code == "tracked-change-unplaced"]
     boxes = [f.data["box"] for f in para.facts if f.code == "struck-word-unread"]
     assert boxes == [list(w.bbox) for w in words[1:]] and counts["struck-word-unread"] == 6
+
+
+def test_a_struck_word_far_from_a_passage_is_not_part_of_it():
+    """Sol on #150: a struck passage runs on line by line in its column. An unread struck word
+    rows below it, or in another column, belongs to no deletion and stays unplaced."""
+    gone = {"grade": Grade.UNREAD, "struck": True}
+    page, words = bill([("a", {}), ("[", {**gone, "layer": "["})])
+    far = word("division", 450.0, 600.0, line=9, **gone)
+    page = PageWords("graded", (*words, far), 20.0, tracked=True, matched=page.matched)
+    para = node("a [", (0, 0, 100, 20))
+    doc = doc_of(para)
+    run(doc, page)
+    [fact] = [f for f in doc.pages[0].facts if f.code == "tracked-change-unplaced"]
+    assert fact.data["region_boxes"] == list(far.bbox)
+
+
+def test_a_deletion_after_a_closed_passage_is_not_part_of_it():
+    """Sol on #150: a passage ends at its "]". A struck word after it, with no point of its own,
+    is not placed at that passage's point."""
+    gone = {"grade": Grade.UNREAD, "struck": True}
+    page, words = bill([("a", {}), ("[x]", {**gone, "layer": "[]"})],
+                   [("division", gone)])
+    para = node("a []", (0, 0, 300, 20))
+    doc = doc_of(para)
+    run(doc, page)
+    assert [m.start for m in para.marks] == [3]
+    [fact] = [f for f in doc.pages[0].facts if f.code == "tracked-change-unplaced"]
+    assert fact.data["region_boxes"] == list(words[2].bbox)
+
+
+def test_a_second_reading_inside_a_struck_word_is_part_of_its_passage():
+    """Legislation p24 (#150): Tesseract read a struck line twice, once as one word across it
+    whose "]" closes the passage, and again word by word inside that box. The words inside it
+    are the same ink: they are placed with the passage, not left unplaced."""
+    gone = {"grade": Grade.UNREAD, "struck": True}
+    page, words = bill([("a", {}), ("[x", {**gone, "layer": "["})],
+                       [("fundedthrough]", {**gone, "layer": "]"})])
+    inner = word("through]", 60.0, 30.0, line=1, **gone)
+    page = PageWords("graded", (*words, inner), 20.0, tracked=True, matched=page.matched)
+    para = node("a [", (0, 0, 100, 20))
+    doc = doc_of(para)
+    run(doc, page)
+    assert not [f for f in doc.pages[0].facts if f.code == "tracked-change-unplaced"]

@@ -319,3 +319,18 @@ def test_a_word_read_of_a_struck_passage_ocr_could_not_read_is_not_printed():
     assert [w.layer_text for w in words[:3]] == ["funding", "through", "appropriations."]
     assert [w.grade for w in words[3:7]] == [Grade.UNREAD] * 4
     assert words[5].layer_text == ""
+
+
+def test_a_readable_word_ending_in_a_bracket_beside_a_deletion_keeps_its_letters():
+    """Sol on #150: only a lone "]" a strike ends at is measured into the deletion. "law]",
+    set close after a struck "[former]", holds letters before its bracket: it is read and
+    printed, not struck."""
+    image, boxes, base, draw = page(["court", "[former]"], {"[former]": "strike", "court": "under"})
+    x, y = boxes["[former]"][2] + 6, 60
+    boxes["law]"] = draw.textbbox((x, y), "law]", font=font())
+    draw.text((x, y), "law]", fill=0, font=font())
+    raw = raw_words(boxes, base, {"law]": 90})
+    words, tracked = track_changes(grade_words(raw, image), raw, image)
+    assert tracked
+    law = words[2]
+    assert (law.struck, law.grade, law.layer_text) == (False, Grade.READ, "law]")
