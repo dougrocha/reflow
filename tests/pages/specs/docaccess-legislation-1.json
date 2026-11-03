@@ -10,6 +10,6 @@
     {"toc_lacks": ["el", "B o frrr", "King", "rker"], "why": "The signatures OCR reads as words."},
     {"toc_lacks": ["—JohnSon", "JohnSon"], "why": "What OCR kept of a mostly unreadable line (a signature, a struck-out passage) is no heading (#83)."},
     {"xfail_without_ocr": "Without an OCR runner, the page is not rasterized by OCR, so the page scan sees another page.", "unread_figures": {"min": 1}},
-    {"xfail": "The page scan merges the nine signatures into two pen regions, each too large for a signature (#152).", "signature_items": 9}
+    {"xfail_without_ocr": "Without an OCR runner, the page is not read.", "why": "Each signature sits on its own ruling, so the page scan splits the overlapping pen along them (#152).", "signature_items": 9}
   ]
 }
