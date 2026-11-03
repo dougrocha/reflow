@@ -44,6 +44,18 @@ describe("DecisionsStore", () => {
     await s.refresh();
     expect(s.get().status).toBe("error");
   });
+  test("a new publication generation reads the list again; the first sighting and a repeat do not", async () => {
+    const { f, calls } = fake();
+    const s = new DecisionsStore("fw9", f);
+    await s.refresh();
+    s.noteGeneration(3);
+    s.noteGeneration(3);
+    expect(calls.length).toBe(1);
+    s.noteGeneration(4);
+    s.noteGeneration(4);
+    await s.refresh();
+    expect(calls.length).toBe(2);
+  });
   test("subscribers hear every change", async () => {
     const { f } = fake();
     const s = new DecisionsStore("fw9", f);

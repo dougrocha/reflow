@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { itemFor, reviewNodeIds, suggestionText } from "./review";
+import { itemFor, itemUrl, reviewNodeIds, suggestionText } from "./review";
 
 describe("suggestionText", () => {
   test.each([
@@ -19,6 +19,10 @@ describe("reviewNodeIds", () => {
   test("a group lists its members", () => {
     expect(reviewNodeIds({ ...base, id: "n-1", role: "p", group: { nodeIds: ["n-1", "n-2"] } })).toEqual(["n-1", "n-2"]);
   });
+  test("a page item and a document item have no node either: their ids are synthetic", () => {
+    expect(reviewNodeIds({ ...base, id: "page:5", role: "page" })).toEqual([]);
+    expect(reviewNodeIds({ ...base, id: "doc-1", role: "doc", page: null })).toEqual([]);
+  });
   test("an orphaned decision has a box and no node", () => {
     expect(reviewNodeIds({ ...base, id: "decision:abc", role: "decision" })).toEqual([]);
   });
@@ -35,5 +39,21 @@ describe("itemById", () => {
     expect(itemFor(items, "n-2")?.id).toBe("n-1");
     expect(itemFor(items, "nope")).toBeNull();
     expect(itemFor(items, undefined)).toBeNull();
+  });
+});
+
+describe("itemFor with document items that share one id", () => {
+  const base = { severity: "warning" as const, page: null, confidence: 1, source: "human", needs: null, text: "", bbox: null, pageSize: null };
+  const items = [
+    { ...base, id: "doc", role: "doc", warn: "title-suspect" },
+    { ...base, id: "doc", role: "doc", warn: "decisions-other-pdf" },
+  ];
+  test("the warn code tells them apart", () => {
+    expect(itemFor(items, "doc", "decisions-other-pdf")?.warn).toBe("decisions-other-pdf");
+    expect(itemFor(items, "doc")?.warn).toBe("title-suspect");
+  });
+  test("a link names the code for a document item only", () => {
+    expect(itemUrl("fw9", items[1]!)).toBe("/inspect/fw9?item=doc&warn=decisions-other-pdf");
+    expect(itemUrl("fw9", { ...base, id: "n-1", role: "p", page: 2, warn: null })).toBe("/inspect/fw9?page=2&item=n-1");
   });
 });

@@ -62,14 +62,17 @@ export function reviewBoxes(item: ReviewItem): number[][] {
 
 /** Every block represented by this queue item, including its first block. */
 export function reviewNodeIds(item: ReviewItem): string[] {
-  if (item.role === "decision") return []; // an orphaned decision: a page and a box, no node
+  // A decision's orphan, a page item (`page:N`) and a document item carry a page and maybe a box, and no node:
+  // their ids are not node ids.
+  if (item.role === "decision" || item.role === "page" || item.role === "doc") return [];
   return item.group?.nodeIds ?? [item.id];
 }
 
 /** The item a deep link names: by its own id (a node-less item has no node), or by one of its nodes. */
-export function itemFor(items: ReviewItem[], id: string | null | undefined): ReviewItem | null {
+export function itemFor(items: ReviewItem[], id: string | null | undefined, warn?: string | null): ReviewItem | null {
   if (!id) return null;
-  return items.find((i) => i.id === id) ?? items.find((i) => reviewNodeIds(i).includes(id)) ?? null;
+  // Document items all carry the document's id, so `warn` (the finding's code) picks one of them.
+  return (warn ? items.find((i) => i.id === id && i.warn === warn) : undefined) ?? items.find((i) => i.id === id) ?? items.find((i) => reviewNodeIds(i).includes(id)) ?? null;
 }
 
 // The type of problem an item reports. The dashboard groups items by it, and the inspector
@@ -103,6 +106,12 @@ export function inspectUrl({ slug, page, item }: { slug: string; page?: number |
   if (item) query.set("item", item);
   const search = query.toString();
   return `/inspect/${slug}${search ? `?${search}` : ""}`;
+}
+
+/** The inspector link of one queue item: a document item also names its code, since its id is the document's. */
+export function itemUrl(slug: string, item: ReviewItem): string {
+  const url = inspectUrl({ slug, page: item.page, item: item.id });
+  return item.role === "doc" && item.warn ? `${url}${url.includes("?") ? "&" : "?"}warn=${encodeURIComponent(item.warn)}` : url;
 }
 
 /** The viewer's link to one page of a document. */

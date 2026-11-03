@@ -125,6 +125,22 @@ export function pendingFor(item: ReviewItem, decisions: DecisionView[]): Decisio
   });
 }
 
+/** Whether a pending decision is about this suggestion: only that suggestion's controls are done. */
+export function isSettled(waiting: DecisionView[], s: OcrSuggestion): boolean {
+  return waiting.some((w) => aboutSuggestion(w, s));
+}
+
+/** Whether one of the pending decisions is an alt text. */
+export function hasAltDecision(waiting: DecisionView[]): boolean {
+  return waiting.some((w) => w.kind === "alt");
+}
+
+/** The warnings of the item that are still open to dismiss: none a pending dismissal names. */
+export function openFindings(item: ReviewItem, waiting: DecisionView[]): ReviewFinding[] {
+  const done = new Set(waiting.flatMap((w) => (w.kind === "dismiss" ? w.findings : [])));
+  return dismissible(item).filter((f) => !done.has(f.id));
+}
+
 /** The id of the decision a node's `reviewed-*` fact records, or null. */
 export function decisionOfFact(fact: { code: string; data?: Record<string, unknown> }): string | null {
   if (!["reviewed-correction", "reviewed-kept", "reviewed-alt"].includes(fact.code)) return null;
@@ -151,7 +167,9 @@ export const bodies = {
   accept: (rev: string, item: string, suggestion: string, supersedes?: string): Body => ({ rev, item, choice: "accept", suggestion, ...(supersedes ? { supersedes } : {}) }),
   keep: (rev: string, item: string, suggestion: string, supersedes?: string): Body => ({ rev, item, choice: "keep", suggestion, ...(supersedes ? { supersedes } : {}) }),
   other: (rev: string, item: string, suggestion: string, now: string, supersedes?: string): Body => ({ rev, item, choice: "other", suggestion, now, ...(supersedes ? { supersedes } : {}) }),
-  alt: (rev: string, item: string, alt: { text: string; decorative: boolean }, supersedes?: string): Body => ({ rev, item, choice: "alt", alt, ...(supersedes ? { supersedes } : {}) }),
+  /** `node`: the block being looked at, so the server can refuse a figure the item does not name. */
+  alt: (rev: string, item: string, alt: { text: string; decorative: boolean }, supersedes?: string, node?: string): Body =>
+    ({ rev, item, choice: "alt", alt, ...(supersedes ? { supersedes } : {}), ...(node ? { node } : {}) }),
   dismiss: (rev: string, item: string, findings: string[]): Body =>
     ({ rev, item, choice: "dismiss", ...(findings.length === 1 ? { finding: findings[0] } : { findings }) }),
   undo: (of: string): Body => ({ choice: "undo", of }),

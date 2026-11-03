@@ -10,7 +10,7 @@ import { RenderedFrom } from "@/components/builds/rendered-from";
 import { SAMPLE_DOCS, docBase, pdfHref } from "@/docs";
 import { pageImageSet } from "@/reflow/core";
 import { readDocument, readPage, shownTitle } from "@/lib/docs-data";
-import { inspectUrl, issueType, itemFor, orderedItems, reviewNodeIds, suggestionText, viewerUrl } from "@/lib/review";
+import { inspectUrl, issueType, itemFor, itemUrl, orderedItems, reviewNodeIds, suggestionText, viewerUrl } from "@/lib/review";
 import { pageText, parsePage } from "@/lib/pages";
 
 export function generateStaticParams() {
@@ -68,7 +68,7 @@ async function Inspector({
   // the item's page is shown.
   const itemId = firstParam(query.item);
   const ordered = orderedItems(data.review ?? []);
-  const selectedItem = itemFor(ordered, itemId);
+  const selectedItem = itemFor(ordered, itemId, firstParam(query.warn));
   const pageCount = data.pages;
   const requested = Math.min(pageCount, Math.max(1, parsePage(firstParam(query.page)) ?? selectedItem?.page ?? 1));
 
@@ -82,8 +82,10 @@ async function Inspector({
   const images = data.images;
   const labelOf = (n: number) => data.labels[n - 1] ?? null;
 
-  const hrefOf = (i: (typeof ordered)[number]) => inspectUrl({ slug, page: i.page, item: i.id });
+  const hrefOf = (i: (typeof ordered)[number]) => itemUrl(slug, i);
   const pageItems = ordered.filter((i) => i.page === requested);
+  // A document item (the language, decisions made on another PDF) has no page: it is selected wherever the page is.
+  if (selectedItem && selectedItem.page === null && !pageItems.includes(selectedItem)) pageItems.push(selectedItem);
   const index = selectedItem ? ordered.indexOf(selectedItem) : -1;
   const review: ReviewBar = {
     total: ordered.length,

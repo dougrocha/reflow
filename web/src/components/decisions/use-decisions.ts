@@ -22,13 +22,17 @@ const NONE: DecisionView[] = [];
 /** A document's decisions, shared by every component on the page that calls it. Nothing is read
  *  until the builds are on (`useBuilds()` is not null): with them off the routes do not exist. */
 export function useDecisions(slug: string): UseDecisions {
-  const enabled = useBuilds() !== null;
+  const builds = useBuilds();
+  const enabled = builds !== null;
+  const generation = builds?.data?.published?.[slug];
   const store = storeFor(slug);
   const state = useSyncExternalStore(store.subscribe, store.get, () => IDLE);
   const idle = state.status === "idle";
   useEffect(() => {
     if (enabled && idle) void store.refresh();
   }, [enabled, idle, store]);
+  // A build published this document: the same tab's list is read again, with no reload.
+  useEffect(() => { store.noteGeneration(generation); }, [store, generation]);
   // Another tab or the command line may have written: read again when this tab comes back.
   useEffect(() => {
     if (!enabled) return;

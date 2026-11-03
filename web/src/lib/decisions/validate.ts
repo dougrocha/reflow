@@ -19,7 +19,7 @@ export type TextTarget =
   | { type: "suggestion"; rev: string; item: string; suggestion: string; supersedes: string | null }
   | { type: "applied"; supersedes: string };
 export type AltTarget =
-  | { type: "figure"; rev: string; item: string; supersedes: string | null }
+  | { type: "figure"; rev: string; item: string; supersedes: string | null; node: string | null }
   | { type: "applied"; supersedes: string };
 
 export type Request =
@@ -77,7 +77,7 @@ export function parseRequest(body: Obj): { ok: true; request: Request } | Confli
     case "keep":
     case "other":
     case "alt": {
-      const extra = only(body, "choice", "rev", "item", "supersedes", ...(choice === "other" ? ["now"] : []), ...(choice === "alt" ? ["alt"] : []),
+      const extra = only(body, "choice", "rev", "item", "supersedes", ...(choice === "other" ? ["now"] : []), ...(choice === "alt" ? ["alt", "node"] : []),
         ...(choice === "accept" || choice === "keep" || choice === "other" ? ["suggestion"] : []));
       if (extra) return extra;
       const supersedes = optional("supersedes");
@@ -88,7 +88,10 @@ export function parseRequest(body: Obj): { ok: true; request: Request } | Confli
         if (isConflict(rev)) return rev;
         if (isConflict(item)) return item;
         if (choice === "alt") {
-          target = { type: "figure", rev, item, supersedes };
+          // `node`: the block the reviewer is looking at, when it is not known to be the item's own.
+          const node = "node" in body ? text(body, "node") : null;
+          if (isConflict(node)) return node;
+          target = { type: "figure", rev, item, supersedes, node };
         } else {
           const suggestion = text(body, "suggestion");
           if (isConflict(suggestion)) return suggestion;
@@ -247,6 +250,8 @@ function altRecord(ctx: BuildContext, r: Extract<Request, { choice: "alt" }>): B
   const f = found(ctx, t.rev, t.item);
   if (isConflict(f)) return f;
   if (!f.item.anchor || f.item.anchor.crop_sha === "") return conflict(409, STALE, true);
+  // A grouped item names its first figure only (its id and anchor): never write for another member.
+  if (t.node !== null && t.node !== f.item.id) return conflict(409, "This item covers several figures and names only the first. Open that figure to write its alt text.");
   if (t.supersedes !== null) {
     const old = earlier(ctx, t.supersedes, ["alt"]);
     if (isConflict(old)) return old;

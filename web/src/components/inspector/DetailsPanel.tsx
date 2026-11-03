@@ -161,7 +161,7 @@ export function DetailsPanel({
         <div id={bodyId} hidden={collapsed} className="min-h-0 flex-1 overflow-y-auto">
           <div ref={contentRef} className="space-y-4 p-4">
             <IssueBox issue={issue} issueSeverity={issueSeverity} suggestions={suggestions} />
-            {decide ? <DecisionPanel slug={decide.slug} rev={decide.rev} item={item} labels={{ [item.warn ?? ""]: item.label ?? "" }}
+            {decide ? <DecisionPanel slug={decide.slug} rev={decide.rev} item={item} nodeId={null} labels={{ [item.warn ?? ""]: item.label ?? "" }}
               supersedes={decide.supersedes} redecide={decide.redecide} /> : null}
           </div>
         </div>
@@ -224,7 +224,7 @@ function NodeBody({
       <IssueBox issue={issue} issueSeverity={issueSeverity} suggestions={suggestions} />
 
       {decide && item ? (
-        <DecisionPanel slug={decide.slug} rev={decide.rev} item={item} labels={Object.fromEntries(node.facts.map((f) => [f.code, f.label]))}
+        <DecisionPanel slug={decide.slug} rev={decide.rev} item={item} nodeId={node.id} labels={Object.fromEntries(node.facts.map((f) => [f.code, f.label]))}
           supersedes={decide.supersedes} redecide={decide.redecide} />
       ) : null}
       {decide ? <DecidedNode slug={decide.slug} facts={node.facts} /> : null}

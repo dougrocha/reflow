@@ -29,6 +29,16 @@ export class DecisionsStore {
     for (const l of this.listeners) l();
   }
 
+  private generation: number | undefined;
+  /** The document's published generation, as the builds poll reports it. A change means a build
+   *  published: the list (applied, undone) is read again. The first sighting only records it. */
+  noteGeneration = (generation: number | undefined): void => {
+    if (generation === undefined) return;
+    const was = this.generation;
+    this.generation = generation;
+    if (was !== undefined && was !== generation && this.state.status !== "idle") void this.refresh();
+  };
+
   /** Read the list again. Concurrent calls share one request. */
   refresh = (): Promise<void> => {
     if (this.inflight) return this.inflight;
