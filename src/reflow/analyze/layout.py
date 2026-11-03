@@ -76,16 +76,10 @@ from reflow.analyze.rhythm import Rhythm, snap_ocr_sizes
 from reflow.extract import SOFT_HYPHEN, Line, PageContent
 from reflow.extract.scan import visible_ocr
 from reflow.ingest.ocr_trust import PEN_UNREAD
-from reflow.extract.tables import (
-    TableData,
-    aligned_tables,
-    chart_grid,
-    merge_tables,
-    page_frame,
-    recase_cells,
-    repair_ruled,
-    unheld_lines,
-)
+from reflow.extract.tables.aligned import aligned_tables
+from reflow.extract.tables.cells import TableData
+from reflow.extract.tables.repair import merge_tables, recase_cells, repair_ruled, unheld_lines
+from reflow.extract.tables.ruled import chart_grid, page_frame
 from reflow.analyze.calendar import annotate, find_calendars
 from reflow.leaders import parse_contents_entry
 from reflow.model import BBox, Fact, Mark, Node, Role, Source, make_id
@@ -237,7 +231,7 @@ def analyze(pages: list[PageContent],
             executor: Executor | None = None, jobs: int = 1,
             on_planning: Callable[[], None] | None = None) -> list[Node]:
     """Turn extracted pages into content nodes in reading order (artifacts included).
-    `tables` (from reflow.extract.tables) replaces the text inside each table's box.
+    `tables` (from reflow.extract.tables.ruled) replaces the text inside each table's box.
     If `info` is given, it's filled with the body size, the heading-style → level map,
     and per-page signals (reading-order split, figures, tables, blocks, short blocks)
     for callers that route hard pages elsewhere (reflow.analyze.hybrid). If `trace` is

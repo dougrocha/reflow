@@ -32,7 +32,7 @@ from reflow.analyze.constants import (
 from reflow.analyze.context import PageContext
 from reflow.analyze.rhythm import Rhythm, line_gap
 from reflow.extract import Line
-from reflow.extract.tables import NUMBER
+from reflow.extract.tables.cells import NUMBER
 from reflow.model import Node, Role
 
 
