@@ -1,0 +1,108 @@
+"""Applying a reviewer's decisions to a conversion without converting it again (#105).
+
+`rerender(out, store)` replays the store on the model the conversion in `out` saved, and
+publishes the result in its place, through the same `convert` a full build runs: the saved model
+is restored (reflow.saved), the store replayed on it (pipeline.redecide) and the site rendered.
+It runs only when the model a full conversion would build now is the one saved: the same code,
+tools, options and PDF. Else it raises `CannotRerender` before writing anything, and the caller
+converts in full. `out` is as it was after any failure (output.staged)."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import tempfile
+from pathlib import Path
+
+from reflow import saved, stagecache
+from reflow.convert import Summary, convert
+from reflow.names import DOCUMENT_JSON, ORIGINAL_PDF
+from reflow.run import Options, Progress
+
+REASONS = ("pdf", "options", "code", "tools", "record", "model")
+
+
+class NoConversion(Exception):
+    """`out` holds no conversion this command can read (exit 2)."""
+
+
+class CannotRerender(Exception):
+    """The saved model is not the one a full conversion would build (exit 4): `reason` is one of
+    REASONS, `detail` says what moved."""
+
+    def __init__(self, reason: str, detail: str) -> None:
+        super().__init__(f"{reason}: {detail}")
+        self.reason, self.detail = reason, detail
+
+
+def _options(recorded: dict, store: Path, cache: Path) -> dict:
+    """The keyword options of the recorded conversion, with this store and stage root."""
+    kwargs = dict(recorded)
+    if kwargs.pop("password", False):
+        raise CannotRerender("options", "the conversion needed a password")
+    kwargs.update(decisions=store, stage_cache=cache)
+    try:
+        Options(**kwargs)
+    except (TypeError, ValueError) as e:
+        raise CannotRerender("options", f"the recorded options are not the converter's ({e})")
+    return kwargs
+
+
+def _refusal(record: dict, kwargs: dict, pdf: Path) -> CannotRerender | None:
+    """What differs between the recorded model and the one a conversion would build now."""
+    if stagecache.source_hash(pdf) != record["source"]["sha256"]:
+        return CannotRerender("pdf", f"{ORIGINAL_PDF} is not the PDF that was converted")
+    now = saved.identify(pdf, Options(**kwargs))
+    if now.model is None:
+        return CannotRerender("options", "; ".join(now.unprovable))
+    if now.model == record["model"]["key"]:
+        return None
+    before = record["model"].get("inputs") or {}
+    for reason, name in (("options", "options"), ("code", "code"), ("tools", "tools"),
+                         ("tools", "ocr")):
+        if before.get(name) != now.inputs[name]:
+            what = {"options": "the options", "code": "the converter's code",
+                    "tools": "the tools' versions" if name == "tools" else "the OCR data"}[name]
+            return CannotRerender(reason, f"{what} changed since the conversion")
+    return CannotRerender("model", "the saved model's key is not the one a conversion makes now")
+
+
+def rerender(out: Path, store: Path, *, stage_cache: Path | None = None, jobs: int = 1,
+             on_progress: Progress | None = None) -> Summary:
+    """Replay `store` on the conversion in `out`. Raises NoConversion, CannotRerender,
+    ValueError (the store is not a readable file, or `out` holds foreign files)."""
+    out, store = Path(out), Path(store)
+    if not store.is_file() or not os.access(store, os.R_OK):
+        raise ValueError(f"{store} is not a readable file")
+    record = saved.read_record(out)
+    original = out / ORIGINAL_PDF
+    if record is None or not (out / DOCUMENT_JSON).is_file() or not original.is_file():
+        raise NoConversion(f"{out} holds no conversion with a {saved.BUILD_JSON}, "
+                           f"{DOCUMENT_JSON} and {ORIGINAL_PDF}")
+    try:
+        recorded, name = record["options"], Path(record["source"]["name"]).name
+        record["model"]["key"], record["source"]["sha256"]
+    except (KeyError, TypeError):
+        raise CannotRerender("record", f"the {saved.BUILD_JSON} was written before rerender "
+                             "recorded the conversion's options")
+    if not isinstance(recorded, dict) or not name:
+        raise CannotRerender("record", f"the {saved.BUILD_JSON} holds no options")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix=f".{out.name}.rerender-", dir=out.parent))
+    try:
+        pdf = work / "source" / name      # the conversion's own file name is part of its identity
+        pdf.parent.mkdir()
+        try:
+            os.link(original, pdf)
+        except OSError:
+            shutil.copyfile(original, pdf)
+        cache = stage_cache or work / "cache"
+        kwargs = _options(recorded, store, cache)
+        if (refusal := _refusal(record, kwargs, pdf)) is not None:
+            raise refusal
+        try:
+            return convert(pdf, out, jobs=jobs, on_progress=on_progress, must_reuse=True, **kwargs)
+        except saved.NotReusable as e:
+            raise CannotRerender("model", e.reason) from e
+    finally:
+        shutil.rmtree(work, ignore_errors=True)

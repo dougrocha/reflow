@@ -76,6 +76,18 @@ class Identity:
     model: str | None
     render: str | None
     unprovable: tuple[str, ...] = ()
+    # What the model key hashes, by name, so a refusal can say which one moved (rerender):
+    # code, tools, options (the model's part) and ocr.
+    inputs: dict[str, object] = dataclasses.field(default_factory=dict, compare=False)
+
+
+class NotReusable(Exception):
+    """A conversion that required a saved model (convert(must_reuse=True)) found none it could
+    prove. Raised before anything is written; `reason` names what differs."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
 
 
 def identify(pdf: Path, opts: Options) -> Identity:
@@ -90,14 +102,16 @@ def identify(pdf: Path, opts: Options) -> Identity:
         ocr = f"{runner.name}:{data}"
     if why:
         return Identity(source, None, None, tuple(why))
-    model = stagecache.stage_key(stagecache.STAGES[KIND], *source,
-                                 options_part(opts, render=False), ocr)
+    model_options = options_part(opts, render=False)
+    model = stagecache.stage_key(stagecache.STAGES[KIND], *source, model_options, ocr)
+    inputs = {"code": stagecache.code_hash(stagecache.STAGES[KIND]),
+              "tools": stagecache.tool_versions(), "options": model_options, "ocr": ocr}
     from reflow.provenance import dependency_versions
     h = hashlib.sha256(model.encode())
     h.update(stagecache.code_hash(RENDER_ENTRIES).encode())
     h.update(json.dumps([options_part(opts, render=True), dependency_versions()],
                         sort_keys=True).encode())
-    return Identity(source, model, h.hexdigest()[:20])
+    return Identity(source, model, h.hexdigest()[:20], inputs=inputs)
 
 
 def digest(folder: Path) -> str:
@@ -118,11 +132,25 @@ def digest(folder: Path) -> str:
     return h.hexdigest()
 
 
-def _record(identity: Identity, model_digest: str) -> str:
+def _record(identity: Identity, model_digest: str, opts: Options) -> str:
+    """BUILD_JSON. `inputs` and `options` are for reflow rerender: what the model key hashed,
+    and the conversion's options (a record without them can't be rerendered)."""
+    from reflow.provenance import options_record
     return json.dumps({"schema": SCHEMA,
                        "source": {"name": identity.source[0], "sha256": identity.source[1]},
-                       "model": {"key": identity.model, "digest": model_digest},
-                       "render": {"key": identity.render}}, indent=1, sort_keys=True) + "\n"
+                       "model": {"key": identity.model, "digest": model_digest,
+                                 "inputs": identity.inputs},
+                       "render": {"key": identity.render},
+                       "options": options_record(opts)}, indent=1, sort_keys=True) + "\n"
+
+
+def read_record(folder: Path) -> dict | None:
+    """folder/BUILD_JSON as a dict, or None when it is absent, unreadable or not this schema."""
+    try:
+        value = json.loads((folder / BUILD_JSON).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return value if isinstance(value, dict) and value.get("schema") == SCHEMA else None
 
 
 def _recorded(folder: Path) -> tuple[str, str] | None:
@@ -285,7 +313,7 @@ class Reuse:
                 self.identity, model=None, render=None,
                 unprovable=(f"OCR failed on pages {sorted(model.facts.ocr.failed)}",))
             return
-        (run.stage / BUILD_JSON).write_text(_record(self.identity, digest(run.stage)),
+        (run.stage / BUILD_JSON).write_text(_record(self.identity, digest(run.stage), self.opts),
                                             encoding="utf-8")
         entry = self._entry()
         if self.origin == "built" and entry is not None:
