@@ -15,7 +15,7 @@ const lines = async (slug = "fw9") => (await readFile(storePath(root, slug), "ut
 describe("append", () => {
   test("the first write creates the header, then the record", async () => {
     const rec = correct();
-    expect(await append("fw9", rec, root)).toBe(rec);
+    expect(await append("fw9", rec, root)).toEqual([rec]);
     const [header, record, end] = await lines();
     expect(JSON.parse(header!)).toMatchObject({ v: 1, kind: "store", slug: "fw9" });
     expect(JSON.parse(header!).id).toMatch(/^[0-9a-f]{16}$/);

@@ -14,7 +14,7 @@ import { MAX_LINE, NO_HEADER, toWire, VERSION, type Snapshot, type StoreRecord }
 /** A reason to answer a request with, from a `decide` callback that refuses. */
 export type Refused = { refused: string; status: 404 | 409 };
 
-export const isRefused = (x: StoreRecord | Refused): x is Refused => "refused" in x;
+export const isRefused = (x: StoreRecord | StoreRecord[] | Refused): x is Refused => !Array.isArray(x) && "refused" in x;
 
 const { O_APPEND, O_CREAT, O_EXCL, O_NOFOLLOW, O_RDONLY, O_WRONLY } = constants;
 
@@ -83,7 +83,7 @@ async function ensureHeader(path: string, slug: string): Promise<void> {
 }
 
 /**
- * Append one record, durably, and answer only after `fsync`. Under the store folder's own lock:
+ * Append one record (or the several of one request, in one write), durably, and answer only after `fsync`. Under the store folder's own lock:
  * create the header if the file is missing; if the last byte is not `\n`, a writer died mid-line,
  * so write one `\n` first; write the record line with one `write` on an `O_APPEND | O_NOFOLLOW`
  * descriptor; `fsync`; close.
@@ -94,9 +94,9 @@ async function ensureHeader(path: string, slug: string): Promise<void> {
  */
 export async function append(
   slug: string,
-  next: StoreRecord | ((current: Snapshot) => StoreRecord | Refused),
+  next: StoreRecord | StoreRecord[] | ((current: Snapshot) => StoreRecord | StoreRecord[] | Refused),
   root: string = dataRoot(),
-): Promise<StoreRecord | Refused> {
+): Promise<StoreRecord[] | Refused> {
   const path = storePath(root, slug);
   return transaction(decisionsDir(root), async () => {
     const before = parseSnapshot(await readBytes(path));
@@ -105,11 +105,12 @@ export async function append(
     }
     const chosen = typeof next === "function" ? next(before) : next;
     if (isRefused(chosen)) return chosen;
-    const data = line(toWire(chosen)); // too long: before anything is written
+    const records = Array.isArray(chosen) ? chosen : [chosen];
+    const data = Buffer.concat(records.map((r) => line(toWire(r)))); // too long: before anything is written
     await ensureHeader(path, slug);
     const bytes = await readBytes(path);
     const repair = bytes.length > 0 && bytes[bytes.length - 1] !== 0x0a ? Buffer.from("\n") : Buffer.alloc(0);
     await writeAll(path, O_WRONLY | O_APPEND, Buffer.concat([repair, data]));
-    return chosen;
+    return records;
   });
 }
