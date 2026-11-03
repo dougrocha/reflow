@@ -4,6 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { join } from "node:path";
 import { provenanceSpec, pythonCmd, reflowEnv, repo, samplePdf, specFile } from "../../../scripts/freshness";
 import { append } from "../decisions/store";
+import type { Keep } from "../decisions/types";
 import { buildsDir } from "./paths";
 import { listJobs } from "./record";
 import { BuildStore } from "./store";
@@ -39,7 +40,7 @@ test("a job id that is not for the slug asked for is refused", async () => {
   const other = await store().enqueue("resnet", "ui");
   const r = await run(["fw9"], { REFLOW_BUILD_JOB: other.job.id });
   expect(r.code).toBe(2);
-  expect(r.err).toContain("is not a job for fw9");
+  expect(r.err).toContain("is not a build job for fw9");
 }, 30_000);
 
 test("a job that already ended is not run again", async () => {
@@ -145,3 +146,73 @@ test("a build with no store still makes the store folder and publishes an empty 
   expect(existsSync(join(root, ".reflow", ".decisions"))).toBe(true);
   expect(JSON.parse(readFileSync(join(root, "docs", "fw9", "decisions.json"), "utf8")).store.id).toBeNull();
 }, 240_000);
+
+// --rerender: the decisions are replayed on the model the last build saved (reflow rerender), not
+// converted again; the audit is carried; a model that cannot be proved sends the job to a full build.
+
+const cached = () => ({ ...noOptions, REFLOW_PAGE_CHECKS_CACHE: join(root, "stage-cache") });
+const orphan: Keep = {
+  kind: "keep", id: "m2k9x4q1-00000001", at: "2026-11-02T10:00:00Z", pdf: "a1".repeat(32), supersedes: null,
+  anchor: { page: 1, bbox: [72, 100, 300, 112], text_sha: "0123456789abcdef", crop_sha: "", hint: "n-1" },
+  range: { was: "8011O", before: "CO ", after: "", rule: "zip-digit" },
+};
+const ledger = () => JSON.parse(readFileSync(join(root, "docs", "fw9", "decisions.json"), "utf8"));
+const auditFile = () => join(root, ".reflow", "fw9", "audit.json");
+
+test("--rerender replays the store on the saved model, carries the audit and records a rerender job", async () => {
+  const first = await run(["--stage-cache", "fw9"], cached());
+  expect(first.code).toBe(0);
+  expect(ledger().store.id).toBeNull();
+  writeFileSync(auditFile(), '{"carried": "marker"}'); // a new audit would replace it
+  await append("fw9", orphan, join(root, ".reflow"));
+  const r = await run(["--stage-cache", "--rerender", "fw9"], cached());
+  expect(r.code).toBe(0);
+  expect(r.out).toContain("== rerender fw9");
+  expect(r.out).not.toContain("running a full build");
+  expect(ledger().store).toMatchObject({ lines: 2, error: null });
+  expect(readFileSync(auditFile(), "utf8")).toBe('{"carried": "marker"}');
+  const jobs = await listJobs(buildsDir(join(root, ".reflow")));
+  expect(jobs.map((j) => [j.kind, j.state]).sort()).toEqual([["build", "done"], ["rerender", "done"]]);
+}, 480_000);
+
+test("--rerender on a conversion the converter changed says so and runs a full build", async () => {
+  expect((await run(["--stage-cache", "fw9"], cached())).code).toBe(0);
+  const file = join(root, ".reflow", "fw9", "build.json");
+  const record = JSON.parse(readFileSync(file, "utf8"));
+  record.model.key = "0".repeat(64);
+  record.model.inputs.code = "0".repeat(64); // as if the converter's code had changed since
+  writeFileSync(file, JSON.stringify(record));
+  writeFileSync(auditFile(), '{"carried": "marker"}');
+  await append("fw9", orphan, join(root, ".reflow"));
+  const r = await run(["--stage-cache", "--rerender", "fw9"], cached());
+  expect(r.code).toBe(0);
+  expect(r.out).toContain("The converter changed; running a full build");
+  expect(ledger().store).toMatchObject({ lines: 2, error: null }); // the full build applied them too
+  expect(readFileSync(auditFile(), "utf8")).not.toContain("marker"); // and audited again
+  const jobs = await listJobs(buildsDir(join(root, ".reflow")));
+  expect(jobs.filter((j) => j.kind === "rerender").map((j) => j.state)).toEqual(["done"]);
+}, 480_000);
+
+test("--rerender on a conversion with no saved model runs a full build", async () => {
+  expect((await run(["fw9"], noOptions)).code).toBe(0); // no stage cache: no build.json
+  await append("fw9", orphan, join(root, ".reflow"));
+  const r = await run(["--rerender", "fw9"], noOptions);
+  expect(r.code).toBe(0);
+  expect(r.out).toContain("running a full build");
+  expect(ledger().store).toMatchObject({ lines: 2, error: null });
+}, 480_000);
+
+test("--rerender takes one slug, and not --check or --stale", async () => {
+  for (const args of [["--rerender"], ["--rerender", "fw9", "resnet"], ["--rerender", "--stale", "fw9"]]) {
+    expect((await run(args, noOptions)).code).toBe(2);
+  }
+}, 30_000);
+
+test("a build job id is refused by a --rerender run, and a rerender job id by a build", async () => {
+  const s = store();
+  const { job } = await s.enqueue("fw9", "ui", { kind: "rerender" });
+  const r = await run(["fw9"], { REFLOW_BUILD_JOB: job.id });
+  expect(r.code).toBe(2);
+  const { job: other } = await s.enqueue("resnet", "ui");
+  expect((await run(["--rerender", "resnet"], { REFLOW_BUILD_JOB: other.id })).code).toBe(2);
+}, 30_000);
