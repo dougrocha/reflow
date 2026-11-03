@@ -13,6 +13,7 @@ from reflow.ingest.ocr_trust import Grade
 from reflow.model import Document, Fact, Node, PageInfo, Role, Source
 from reflow.render import html as render
 from reflow.render.passages import passages
+from reflow.render.site import render_html
 
 
 def word(text, box, grade=Grade.READ, kept=True):
@@ -176,7 +177,7 @@ def test_the_note_follows_the_page_label(tmp_path):
         node("Read by OCR", (72, 100, 300, 112), source=Source.OCR, ocr="graded")])),
         pages=[PageInfo(1, 612, 792, facts=[Fact("ocr-page", Source.OCR, "", {})])],
         meta={"lang": "en"})
-    render.render_html(doc, "T", tmp_path)
+    render_html(doc, "T", tmp_path)
     chunk = (tmp_path / "chunks/0001.html").read_text()
     label = chunk.index('class="pg-label"')
     note = chunk.index('class="ocr-note"')

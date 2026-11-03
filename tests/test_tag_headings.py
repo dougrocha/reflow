@@ -4,7 +4,7 @@ from reflow.analyze import evidence
 from reflow.extract.claims import Claim, PageClaims
 from reflow.extract.tags import Bookmark
 from reflow.model import Document, Node, Role
-from reflow.render.html import toc_entries
+from reflow.render.toc import toc_entries
 
 
 class FakeTags:

@@ -20,7 +20,9 @@ from jsonschema import Draft202012Validator
 
 from reflow.analyze.sections import nest_sections
 from reflow.model import Document, Node, PageInfo, Role
-from reflow.render import html as render
+from reflow.render import chunks as render_chunks
+from reflow.render.manifest import _decode_size, _encode_size, page_text_sizes
+from reflow.render.site import render_html
 
 ROOT = Path(__file__).resolve().parent.parent
 SCHEMA = ROOT / "schema" / "manifest.schema.json"
@@ -48,8 +50,8 @@ def publish(out: Path, monkeypatch) -> dict:
     """Render a four-page document that uses every part of the manifest the viewer reads: a page
     of another size, printed labels with an offset and one that breaks it, several chunks, a
     form field, page images at two widths and a version digest. Returns the contract."""
-    monkeypatch.setattr(render, "MIN_BYTES", 10)
-    monkeypatch.setattr(render, "FIRST_TARGET_BYTES", 10)
+    monkeypatch.setattr(render_chunks, "MIN_BYTES", 10)
+    monkeypatch.setattr(render_chunks, "FIRST_TARGET_BYTES", 10)
     nodes = [
         Node(Role.H2, page=1, text="Overview", bbox=(72, 72, 300, 90)),
         Node(Role.P, page=1, text="The report covers one year.", bbox=(72, 100, 500, 130)),
@@ -64,17 +66,17 @@ def publish(out: Path, monkeypatch) -> dict:
     doc = Document(root=Node(Role.DOC, children=nest_sections(nodes)),
                    pages=[PageInfo(n, *sizes[n]) for n in sizes], meta={"lang": "en-US"})
     labels = {1: "i", 2: "1", 3: "2", 4: "3"}
-    render.render_html(doc, "Contract sample", out, labels=labels, version="0123456789ab",
+    render_html(doc, "Contract sample", out, labels=labels, version="0123456789ab",
                        page_widths=(800, 1600))
     manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
 
     chunk_of = {n: c["href"] for c in manifest["chunks"] for n in range(c["first"], c["last"] + 1)}
-    text = render.page_text_sizes(doc)
+    text = page_text_sizes(doc)
     pages = [{
         "number": p.number, "label": labels[p.number], "width": p.width, "height": p.height,
         "image": f"pages/{p.number:04d}.webp", "chunk": chunk_of[p.number],
         "text": dict(zip(("chars", "blocks", "lines"),
-                         (render._decode_size(render._encode_size(c)) for c in text[p.number]))),
+                         (_decode_size(_encode_size(c)) for c in text[p.number]))),
     } for p in doc.pages]
 
     anchors = Anchors()
