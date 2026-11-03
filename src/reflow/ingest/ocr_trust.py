@@ -44,7 +44,7 @@ from typing import Literal
 from PIL import Image, ImageChops
 
 # Bump when the grading changes what a sidecar means: an older sidecar then reads as stale.
-POLICY_VERSION = 2
+POLICY_VERSION = 3
 SIDECAR_NAME = "ocr-words.json"
 
 # The grading policy (grade_words), set from the grade report over fixtures captured through
@@ -56,12 +56,17 @@ PEN_UNREAD = 0.5      # a doubtful word whose dark pixels are this chromatic is 
 SCRIPT_HEIGHT = 1.5   # a doubtful word this many times the page's read height is script: unread
 STRAY_CHARS = 3       # a read word this short...
 STRAY_LINE = 0.6      # ...in a line whose words are this share unread is a stray of the script
+BOLD_STROKE = 1.5     # a word whose stroke weight is this many times the page's READ median is bold
+SAME_STROKE = 1.15    # ...and of a neighbour's weight when within this factor of it
 
 # Pen colour (pen_share): a pixel darker than DARK is ink; one whose RGB channels spread by at
 # least CHROMA is chromatic. The same values as the page scan's (extract.scan), which imports
 # pen_share from here.
 DARK = 180
 CHROMA = 40
+# Stroke weight (stroke_weight): a pixel with more than STROKE_INK ink (0 paper, 1 black) is in a
+# stroke. The page scan (extract.scan) measures its lines' weight with it too.
+STROKE_INK = 0.25
 
 Mode = Literal["redo", "force"]
 
@@ -275,11 +280,21 @@ def _core(text: str) -> str:
 _JOINERS = re.compile(r"(?<=[^\W\d_])['’-](?=[^\W\d_])")
 
 
+_ADDRESS = re.compile(r"(?:https?://|www\.)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"
+                      r"(?:/[\w./-]*)?", re.I)
+
+
 def _plausible(text: str) -> bool:
     """Letters only or digits only, once the punctuation around it is set aside. An apostrophe
-    or a hyphen between letters is part of a word ("owner's", "e-mail")."""
+    or a hyphen between letters is part of a word ("owner's", "e-mail"). A web address, from
+    "www." or its scheme on, is plausible too (#148)."""
     core = _JOINERS.sub("", _core(text))
-    return bool(core) and (core.isalpha() or core.isdigit())
+    return bool(core) and (core.isalpha() or core.isdigit() or bool(_ADDRESS.fullmatch(core)))
+
+
+def _letters(text: str) -> bool:
+    """Letters only, once the punctuation around it is set aside (as `_plausible`)."""
+    return _JOINERS.sub("", _core(text)).isalpha()
 
 
 def _height(box: tuple[int, int, int, int]) -> int:
@@ -299,6 +314,17 @@ def grade_words(raw: Sequence[RawWord], image: Image.Image | None) -> list[Word]
          large type ("Carmel Area Wastewater District", a map's "CHAMBERLIN AVENUE").
       4. a READ word of at most STRAY_CHARS characters in a line whose words are at least
          STRAY_LINE UNREAD: UNREAD (stray confident letters of handwriting).
+      5. a word rule 3 left UNREAD (conf >= UNREAD_CONF) is DOUBT when it is bold print
+         beside bold print OCR read well (the "What's" of the heading "What's New", #148): a
+         word next to it in its line, no further off than the taller of the two, is READ, all
+         letters and of its colour (both pen >= PEN_UNREAD or neither), and both stroke weights
+         (stroke_weight) are at least BOLD_STROKE times the page's median READ word and within
+         SAME_STROKE of each other. A pen keeps one weight, so a weight that matches its
+         neighbour's does not tell print from writing; a bold one beside confident letters
+         does. Not figures: Tesseract reads handwritten ones confidently (a ledger's "000,").
+
+    Rule 2's shape test lets a web address through ("www.irs.gov/FormW9"): it is print, never
+    the letters or digits alone that the test asks of a word (#148).
 
     `tall` is the word's height over the page's median READ height (1.0 when nothing is READ).
     No dictionary, no language list and no exception for capitals."""
@@ -337,7 +363,67 @@ def grade_words(raw: Sequence[RawWord], image: Image.Image | None) -> list[Word]
         for i in members:
             if words[i].grade is Grade.READ and len(_core(words[i].text) or words[i].text) <= STRAY_CHARS:
                 words[i] = replace(words[i], grade=Grade.UNREAD)
+    if image is not None:
+        _keep_print(words, by_line, image.convert("L"))
     return [replace(w, layer_text="" if w.grade is Grade.UNREAD else w.text) for w in words]
+
+
+def _keep_print(words: list[Word], by_line: dict[int, list[int]], grey: Image.Image) -> None:
+    """Rule 5 of grade_words, in place."""
+    strokes: dict[int, float | None] = {}
+
+    def stroke(i: int) -> float | None:
+        if i not in strokes:
+            strokes[i] = stroke_weight(grey, words[i].box)
+        return strokes[i]
+
+    def coloured(w: Word) -> bool:
+        return (w.pen or 0.0) >= PEN_UNREAD
+
+    candidates = {i for i, w in enumerate(words) if w.grade is Grade.UNREAD
+                  and UNREAD_CONF <= w.conf < READ_CONF and _plausible(w.text)}
+    if not candidates:
+        return
+    read = [x for x in (stroke(i) for i, w in enumerate(words) if w.grade is Grade.READ) if x]
+    if not read:
+        return
+    bold = BOLD_STROKE * statistics.median(read)
+    for members in by_line.values():
+        row = sorted(members, key=lambda i: words[i].box[0])
+        for k, i in enumerate(row):
+            w = words[i]
+            if i not in candidates or (stroke(i) or 0.0) < bold:
+                continue
+            for j in row[max(0, k - 1):k] + row[k + 1:k + 2]:
+                n = words[j]
+                if (n.grade is Grade.READ and _letters(n.text) and coloured(n) == coloured(w)
+                        and max(n.box[0] - w.box[2], w.box[0] - n.box[2])
+                        <= max(_height(w.box), _height(n.box))
+                        and (stroke(j) or 0.0) >= bold
+                        and 1 / SAME_STROKE <= stroke(i) / stroke(j) <= SAME_STROKE):
+                    words[i] = replace(w, grade=Grade.DOUBT)
+                    break
+
+
+def stroke_weight(grey: Image.Image, box: Sequence[float]) -> float | None:
+    """The stroke weight of the ink in `box` (pixels of the grey image `grey`): the median weight
+    of its horizontal runs of ink pixels, a run weighing its summed ink, so a sub-pixel stroke
+    width. It separates bold from regular type where the share of dark pixels does not. None
+    when the box holds no ink."""
+    x0, top, x1, bottom = _crop(box, grey.size)
+    width = x1 - x0
+    if width <= 0 or bottom <= top:
+        return None
+    data = grey.crop((x0, top, x1, bottom)).tobytes()
+    cut = int(255 * (1 - STROKE_INK))   # grey at or below this is ink
+    flags = data.translate(bytes(1 if v <= cut else 0 for v in range(256)))
+    runs = []
+    for y in range(bottom - top):
+        row = slice(y * width, (y + 1) * width)
+        for run in re.finditer(b"\x01+", flags[row]):
+            a, b = row.start + run.start(), row.start + run.end()
+            runs.append((b - a) - sum(data[a:b]) / 255)
+    return statistics.median(runs) if runs else None
 
 
 def _masks(image: Image.Image) -> tuple[Image.Image, Image.Image] | None:
