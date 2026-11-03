@@ -396,3 +396,15 @@ def test_jobs_2_with_a_decisions_file_publishes_what_jobs_1_publishes(tmp_path):
     one, two = tree(tmp_path / "one"), tree(tmp_path / "two")
     assert one.keys() == two.keys()
     assert [k for k in one if one[k] != two[k] and k != "working.pdf"] == []
+
+
+def test_a_manifest_with_a_ledger_validates_against_the_published_schema(tmp_path):
+    from jsonschema import Draft202012Validator
+    schema = json.loads((Path(__file__).parent.parent / "schema" / "manifest.schema.json")
+                        .read_text())
+    pdf = spanish_pdf(tmp_path / "a.pdf")
+    out = tmp_path / "out"
+    convert(pdf, out, page_images=False, decisions=tmp_path / "missing.jsonl")
+    manifest = json.loads((out / "manifest.json").read_text())
+    assert manifest["reviewed"] == {"corrections": 0, "alts": 0, "dismissed": 0, "orphaned": 0}
+    assert list(Draft202012Validator(schema).iter_errors(manifest)) == []

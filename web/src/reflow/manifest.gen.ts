@@ -14,6 +14,13 @@ export type PublishedManifest = {
   /** The language of a right-to-left document's left-to-right blocks, when they read clearly as one language. */
   ltrLang?: string;
   pageCount: number;
+  /** What a reviewer's decisions did to this build (analyze.decisions, docs/review-decisions.md). Present only when the conversion was given a decisions file; decisions.json lists each one. */
+  reviewed?: {
+    corrections: number;
+    alts: number;
+    dismissed: number;
+    orphaned: number;
+  };
   /** The most common page size in points, [width, height]; pages list the pages that differ. */
   pageSize: Size;
   /** A page's printed label is its number plus this offset, unless pages gives its label. */
@@ -122,6 +129,35 @@ export const MANIFEST_SCHEMA: Schema = {
     "pageCount": {
       "type": "integer",
       "minimum": 0
+    },
+    "reviewed": {
+      "description": "What a reviewer's decisions did to this build (analyze.decisions, docs/review-decisions.md). Present only when the conversion was given a decisions file; decisions.json lists each one.",
+      "type": "object",
+      "required": [
+        "corrections",
+        "alts",
+        "dismissed",
+        "orphaned"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "corrections": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "alts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dismissed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "orphaned": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
     },
     "pageSize": {
       "description": "The most common page size in points, [width, height]; pages list the pages that differ.",
