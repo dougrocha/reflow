@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { suggestionText } from "./review";
+import { itemFor, reviewNodeIds, suggestionText } from "./review";
 
 describe("suggestionText", () => {
   test.each([
@@ -8,5 +8,32 @@ describe("suggestionText", () => {
     [{ was: "x", now: "y", rule: "new-rule" }, "OCR read ‘x’ · suggested ‘y’ (new-rule)"],
   ])("%p", (s, text) => {
     expect(suggestionText({ ...s, bbox: null })).toBe(text);
+  });
+});
+
+describe("reviewNodeIds", () => {
+  const base = { severity: "warning" as const, page: 1, confidence: 1, source: "human", needs: null, warn: null, text: "", bbox: null, pageSize: null };
+  test("a node item is its own node", () => {
+    expect(reviewNodeIds({ ...base, id: "n-1", role: "p" })).toEqual(["n-1"]);
+  });
+  test("a group lists its members", () => {
+    expect(reviewNodeIds({ ...base, id: "n-1", role: "p", group: { nodeIds: ["n-1", "n-2"] } })).toEqual(["n-1", "n-2"]);
+  });
+  test("an orphaned decision has a box and no node", () => {
+    expect(reviewNodeIds({ ...base, id: "decision:abc", role: "decision" })).toEqual([]);
+  });
+});
+
+describe("itemById", () => {
+  const base = { severity: "warning" as const, page: 1, confidence: 1, source: "human", needs: null, warn: null, text: "", bbox: null, pageSize: null };
+  const items = [
+    { ...base, id: "decision:abc", role: "decision" },
+    { ...base, id: "n-1", role: "p", group: { nodeIds: ["n-1", "n-2"] } },
+  ];
+  test("finds an item by its id, or by one of its nodes", () => {
+    expect(itemFor(items, "decision:abc")?.id).toBe("decision:abc");
+    expect(itemFor(items, "n-2")?.id).toBe("n-1");
+    expect(itemFor(items, "nope")).toBeNull();
+    expect(itemFor(items, undefined)).toBeNull();
   });
 });

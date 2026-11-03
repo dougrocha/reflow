@@ -5,6 +5,7 @@ import { ChevronsDownUp, ChevronsUpDown, Info } from "lucide-react";
 import { SeverityBadge } from "@/components/app/severity-badge";
 import { Button } from "@/components/ui/button";
 import { styleFor, type InspectNode } from "@/lib/inspect";
+import type { ReviewItem } from "@/lib/review";
 import { cn } from "@/lib/utils";
 
 // An attribute's label: "table_rows" → "Table rows".
@@ -74,6 +75,7 @@ function Fields({ fields, depth = 0 }: { fields: Record<string, unknown>; depth?
 // is the one row that stays when the body is collapsed. On phones it is a tab, never collapsible.
 export function DetailsPanel({
   node,
+  item,
   issue,
   issueSeverity,
   suggestions,
@@ -83,6 +85,8 @@ export function DetailsPanel({
   contentRef,
 }: {
   node: InspectNode | null;
+  /** The review item selected when it has no node (an orphaned decision): its words and box are all there is. */
+  item: ReviewItem | null;
   /** The review item this node is, as "Error: Figure missing alt text", or null. */
   issue: string | null;
   issueSeverity: "error" | "warning" | null;
@@ -110,6 +114,12 @@ export function DetailsPanel({
             </span>
             {issueSeverity ? <SeverityBadge severity={issueSeverity} className="shrink-0" /> : null}
           </>
+        ) : item ? (
+          <>
+            <h2 id={headingId} className="max-w-[60%] shrink-0 truncate type-label font-semibold">{item.label ?? "Review issue"}</h2>
+            <span className="min-w-0 shrink truncate type-small text-muted-foreground">· no block, only a box on the page</span>
+            {issueSeverity ? <SeverityBadge severity={issueSeverity} className="shrink-0" /> : null}
+          </>
         ) : collapsible ? (
           <>
             <h2 id={headingId} className="sr-only">Details</h2>
@@ -121,7 +131,7 @@ export function DetailsPanel({
         ) : (
           <h2 id={headingId} className="type-label font-semibold">Details</h2>
         )}
-        {collapsible && node ? (
+        {collapsible && (node || item) ? (
           <Button
             variant="ghost"
             size="icon"
@@ -140,12 +150,42 @@ export function DetailsPanel({
         <div id={bodyId} hidden={collapsed} className="min-h-0 flex-1 overflow-y-auto">
           <NodeBody node={node} issue={issue} issueSeverity={issueSeverity} suggestions={suggestions} contentRef={contentRef} />
         </div>
+      ) : item ? (
+        <div id={bodyId} hidden={collapsed} className="min-h-0 flex-1 overflow-y-auto">
+          <div ref={contentRef} className="space-y-4 p-4">
+            <IssueBox issue={issue} issueSeverity={issueSeverity} suggestions={suggestions} />
+          </div>
+        </div>
       ) : !collapsible ? (
         <div className="flex flex-1 items-center justify-center p-6 text-center text-muted-foreground">
           Select a box on the page or a block in the transcript.
         </div>
       ) : null}
     </section>
+  );
+}
+
+function IssueBox({ issue, issueSeverity, suggestions }: {
+  issue: string | null;
+  issueSeverity: "error" | "warning" | null;
+  suggestions: { text: string }[];
+}) {
+  if (!issue) return null;
+  return (
+    <div
+      className={cn(
+        "rounded-lg border p-3 type-small",
+        issueSeverity === "error"
+          ? "border-severity-error/40 bg-severity-error-subtle"
+          : "border-severity-warning/40 bg-severity-warning-subtle",
+      )}
+    >
+      <p className="font-medium">Review issue</p>
+      <p>{issue}</p>
+      {suggestions.map((s, i) => (
+        <p key={`${i}-${s.text}`}>{s.text}</p>
+      ))}
+    </div>
   );
 }
 
@@ -168,22 +208,7 @@ function NodeBody({
 
   return (
     <div ref={contentRef} className="space-y-4 p-4">
-      {issue ? (
-        <div
-          className={cn(
-            "rounded-lg border p-3 type-small",
-            issueSeverity === "error"
-              ? "border-severity-error/40 bg-severity-error-subtle"
-              : "border-severity-warning/40 bg-severity-warning-subtle",
-          )}
-        >
-          <p className="font-medium">Review issue</p>
-          <p>{issue}</p>
-          {suggestions.map((s, i) => (
-            <p key={`${i}-${s.text}`}>{s.text}</p>
-          ))}
-        </div>
-      ) : null}
+      <IssueBox issue={issue} issueSeverity={issueSeverity} suggestions={suggestions} />
 
       {node.text ? (
         <p className="whitespace-pre-wrap break-words leading-relaxed">{node.text}</p>
