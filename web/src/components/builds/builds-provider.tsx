@@ -208,6 +208,7 @@ export function BuildsProvider({ children }: { children: ReactNode }) {
     data, now, error, pending, focusJob,
     clearFocusJob: () => setFocusJob(null),
     rebuild: (slug) => run(slug, () => post("/api/builds", { slug }), "none"),
+    applyDecisions: (slug) => run(slug, () => post("/api/builds", { slug, kind: "rerender" }), "none"),
     cancel: (id) => run(id, () => post(`/api/builds/${id}/cancel`), "same"),
     retry: (id) => run(id, () => post(`/api/builds/${id}/retry`), "result"),
   } : null, [on, data, now, error, pending, focusJob, run]);
