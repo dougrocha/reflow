@@ -96,7 +96,7 @@ def _picture_scan(box, lines):
 
 def test_picture_scan_keeps_its_ruled_table_and_its_picture():
     from reflow.extract import Line, PageContent
-    from reflow.extract.tables import TableData
+    from reflow.extract.tables.cells import TableData
 
     box = (0, 0, 612, 792)
     line = Line(1, (72, 80, 350, 90), "A scan with text, a table and a photograph.",

@@ -294,7 +294,8 @@ ALLOWED = {
         "reflow/extract/__init__.py", "reflow/extract/forms.py", "reflow/extract/grid.py",
         "reflow/extract/ocrwords.py", "reflow/extract/pagecontent.py",
         "reflow/extract/parallel.py", "reflow/extract/rulings.py", "reflow/extract/scan.py",
-        "reflow/extract/tables.py", "reflow/extract/weights.py",
+        "reflow/extract/tables/__init__.py", "reflow/extract/tables/cells.py",
+        "reflow/extract/tables/ruled.py", "reflow/extract/weights.py",
         "reflow/ingest/__init__.py", "reflow/ingest/classify.py", "reflow/ingest/ocr_trust.py",
     },
     "pages": {

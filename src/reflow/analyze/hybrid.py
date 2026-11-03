@@ -38,7 +38,7 @@ from reflow.analyze.headings import fix_heading_levels
 from reflow.analyze.layout import analyze, caption_for
 from reflow.analyze.table_evidence import compare, node_text
 from reflow.extract import PageContent
-from reflow.extract.tables import TableData
+from reflow.extract.tables.cells import TableData
 from reflow.model import Node, PageInfo, PageKind, Role, Source, join_inline
 
 # Routing rules (see the module docstring).

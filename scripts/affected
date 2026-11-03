@@ -203,7 +203,9 @@ FEATURES = [
     Feature("the review queue", ("src/reflow/analyze/review.py", "src/reflow/analyze/confidence.py"),
             ("review_has", "review_lacks", "max_review_items", "signature_items", "title_suspect"), seconds=40.4),
     Feature("the title", ("src/reflow/analyze/title.py",), ("doc_title", "title_suspect"), seconds=41.3),
-    Feature("tables", ("src/reflow/extract/tables.py", "src/reflow/extract/grid.py",
+    Feature("tables", (*(f"src/reflow/extract/tables/{m}.py" for m in
+                         ("__init__", "cells", "rows", "scanned", "aligned", "repair", "ruled")),
+                       "src/reflow/extract/grid.py",
                        "src/reflow/analyze/row_headers.py", "src/reflow/analyze/table_evidence.py"),
             ("table", "tables"), seconds=36.5),
     Feature("lists", ("src/reflow/analyze/lists.py",), ("list_items", "nested_list"), seconds=25.3),
