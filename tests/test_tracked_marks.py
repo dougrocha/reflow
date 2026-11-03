@@ -262,15 +262,18 @@ def test_a_passage_of_struck_lines_is_one_deletion_at_its_bracket():
     assert boxes == [list(w.bbox) for w in words[1:]] and counts["struck-word-unread"] == 6
 
 
-@pytest.mark.parametrize("x, top", [(450.0, 0.0), (450.0, 30.0), (450.0, 600.0)],
-                         ids=["same-row-other-column", "next-row-other-column", "rows-below"])
-def test_a_struck_word_far_from_a_passage_is_not_part_of_it(x, top):
+@pytest.mark.parametrize("x, top, line", [(450.0, 0.0, 9), (450.0, 30.0, 9), (450.0, 30.0, 1),
+                                          (450.0, 600.0, 9)],
+                         ids=["same-row-other-column", "next-row-other-column",
+                              "next-tesseract-line-other-column", "rows-below"])
+def test_a_struck_word_far_from_a_passage_is_not_part_of_it(x, top, line):
     """Sol on #150: a struck passage runs on along its line, past a few lost words, and down to
     the next line in its column. An unread struck word across a gutter on its row, on the next
-    row in another column, or rows below, belongs to no deletion and stays unplaced."""
+    row in another column (on Tesseract's next line too: its counter runs across the page), or
+    rows below, belongs to no deletion and stays unplaced."""
     gone = {"grade": Grade.UNREAD, "struck": True}
     page, words = bill([("a", {}), ("[", {**gone, "layer": "["})])
-    far = word("division", x, top, line=9, **gone)   # its own Tesseract line
+    far = word("division", x, top, line=line, **gone)
     page = PageWords("graded", (*words, far), 20.0, tracked=True, matched=page.matched)
     para = node("a [", (0, 0, 100, 20))
     doc = doc_of(para)
@@ -329,11 +332,11 @@ def test_a_measured_closing_bracket_closes_its_passage():
 
 def test_a_passage_wraps_to_the_start_of_its_next_line():
     """Sol on #150: a passage opened at the end of a short line runs on at the left margin of
-    Tesseract's next line, left of its node's box."""
+    Tesseract's next line, left of its node's box: that line runs under the one above."""
     gone = {"grade": Grade.UNREAD, "struck": True}
     opener = [word("a", 200.0), word("[x", 220.0, **gone, layer="[")]
-    more = word("more", 0.0, 30.0, line=1, **gone)
-    page = PageWords("graded", (*opener, more), 20.0, tracked=True, matched=frozenset({0, 1}))
+    more = [word("more", 0.0, 30.0, line=1, **gone), word("words", 210.0, 30.0, line=1, **gone)]
+    page = PageWords("graded", (*opener, *more), 20.0, tracked=True, matched=frozenset({0, 1}))
     para = node("a [", (200, 0, 260, 20))
     doc = doc_of(para)
     run(doc, page)

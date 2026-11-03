@@ -303,13 +303,26 @@ def _within(before: GradedWord, word: GradedWord) -> bool:
     return b1 < a3 and b3 > a1 and a0 - 1 <= b0 and b2 <= a2 + 1
 
 
-def _continues(before: GradedWord | None, word: GradedWord) -> bool:
+Spans = dict[int, tuple[float, float]]   # Tesseract's line → how far across the page it runs
+
+
+def _spans(page: PageWords) -> Spans:
+    """Each Tesseract line's extent across the page, from all its words, read or not."""
+    out: Spans = {}
+    for w in page.words:
+        x0, x1 = out.get(w.ocr_line, (w.bbox[0], w.bbox[2]))
+        out[w.ocr_line] = (min(x0, w.bbox[0]), max(x1, w.bbox[2]))
+    return out
+
+
+def _continues(before: GradedWord | None, word: GradedWord, spans: Spans) -> bool:
     """Whether struck `word` goes on the passage whose last struck word is `before`: `word`
     lies inside `before`'s box (`_within`), or `before` does not close the passage with its "]"
     (`closes`, the measured bracket OCR misreads) and `word` follows it on its Tesseract line,
     past the words OCR lost, or starts Tesseract's next line, the line below it (a bill is
-    double-spaced: legislation p24's lines are two word heights apart). Tesseract's lines stop
-    at a column's edge and run down one column before the next, so neither crosses a gutter."""
+    double-spaced: legislation p24's lines are two word heights apart) and across the same
+    stretch of the page (`spans`): a line of the column beside it does not overlap it.
+    Tesseract's lines stop at a column's edge."""
     if before is None:
         return False
     if _within(before, word):
@@ -319,8 +332,11 @@ def _continues(before: GradedWord | None, word: GradedWord) -> bool:
     (a0, a1, a2, a3), (b0, b1, b2, b3) = before.bbox, word.bbox
     if word.ocr_line == before.ocr_line:
         return b1 < a3 and b3 > a1 and b0 >= a2 - 1
+    above, below = spans.get(before.ocr_line), spans.get(word.ocr_line)
     return (word.ocr_line == before.ocr_line + 1
-            and 0 <= b1 - a3 <= LINE_REACH * max(a3 - a1, b3 - b1))
+            and 0 <= b1 - a3 <= LINE_REACH * max(a3 - a1, b3 - b1)
+            and above is not None and below is not None
+            and min(above[1], below[1]) > max(above[0], below[0]))
 
 
 def _follow(before: GradedWord | None, word: GradedWord) -> GradedWord:
@@ -400,6 +416,7 @@ def _owners(nodes: list[Node], page: PageWords) -> dict[int, list[GradedWord]]:
     runs on, along its line and down to the next (`_continues`), to the next printed word or
     its "]": their node (#150)."""
     owned: dict[int, list[GradedWord]] = {}
+    spans = _spans(page)
     passage: Node | None = None   # the node of the struck words just before, in page order
     before: GradedWord | None = None   # the last struck word of that passage
     for i, w in enumerate(page.words):
@@ -410,7 +427,7 @@ def _owners(nodes: list[Node], page: PageWords) -> dict[int, list[GradedWord]]:
         around = sorted((n for n in nodes if _inside(w, n.bbox)), key=lambda n: geometry.area(n.bbox))
         owner = next((n for n in around if _holds(n, w)), around[0] if around else None)
         if owner is None and page.tracked and w.struck:
-            if passage is not None and _continues(before, w):
+            if passage is not None and _continues(before, w, spans):
                 owner = passage
         elif i not in page.matched and w.layer_text:
             continue   # kept in the layer but bound to no line of it: its own place is unknown
@@ -517,7 +534,7 @@ def _runs(text: str, pieces: list[tuple[int, int]], kind: str) -> list[Mark]:
     return marks
 
 
-def _tracked_marks(node: Node, words: list[GradedWord]
+def _tracked_marks(node: Node, words: list[GradedWord], spans: Spans
                    ) -> tuple[list[Mark], list[GradedWord], list[GradedWord]]:
     """The `ins`, `del` and `del-unread` marks of a node on a tracked-change page, from the
     words it owns; the struck words it does not print, each a `del-unread` point; and every
@@ -561,7 +578,7 @@ def _tracked_marks(node: Node, words: list[GradedWord]
                     point = span[1]
             if point is not None:
                 marks.append(Mark(point, point, "del-unread", ""))
-            joined = point is None and passage is not None and _continues(before, w)
+            joined = point is None and passage is not None and _continues(before, w, spans)
             if joined:
                 point = passage
             if point is not None:
@@ -647,6 +664,7 @@ def flag_ocr_marks(doc: Document, evidence: OcrEvidence) -> dict[str, int]:
     owned = {key: words for number, members in graded.items()
              for key, words in _owners(members, evidence.words[number]).items()}
     placed: set[int] = set()
+    spans = {number: _spans(evidence.words[number]) for number in graded}
     for node in nodes:
         node.attrs.pop("ocr_remnant", None)
         node.attrs.pop("ocr_struck", None)
@@ -658,7 +676,7 @@ def flag_ocr_marks(doc: Document, evidence: OcrEvidence) -> dict[str, int]:
             if kept and sum(w.struck for w in kept) * 2 >= len(kept):
                 node.attrs["ocr_struck"] = True
             if evidence.words[node.page].tracked:
-                tracked, unread, done = _tracked_marks(node, words)
+                tracked, unread, done = _tracked_marks(node, words, spans[node.page])
                 node.marks = sorted([*node.marks, *tracked], key=mark_order)
                 placed.update(id(w) for w in done)
                 for w in unread:
