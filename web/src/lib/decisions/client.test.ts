@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ReviewItem } from "../review";
 import {
-  actionsOf, bodies, decidedWords, decisionOfFact, describeDecision, dismissible, hasError, orphanId, pendingFor, pendingLine, SAVED, send, statusWords,
+  actionsOf, bodies, changesNextBuild, decidedWords, decisionOfFact, describeDecision, dismissible, hasError, orphanId, pendingFor, pendingLine, SAVED, send, statusWords,
 } from "./client";
 import type { DecisionView } from "./status";
 
@@ -21,6 +21,12 @@ describe("pendingLine", () => {
     expect(pendingLine(0)).toBeNull();
     expect(pendingLine(1)).toBe("1 decision will apply at the next build");
     expect(pendingLine(3)).toBe("3 decisions will apply at the next build");
+  });
+});
+
+describe("changesNextBuild", () => {
+  test("counts the decisions that change the next build, not the lines", () => {
+    expect(changesNextBuild([correct(), correct({ status: "undone", pending: false }), correct({ status: "applied", pending: false })])).toBe(1);
   });
 });
 

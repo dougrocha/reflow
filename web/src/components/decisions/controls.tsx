@@ -122,11 +122,14 @@ export function AltForm({ initial, decorativeInitial = false, busy, onSave, onCa
 /** What Change needs to know about an earlier decision. */
 export type Handle =
   | { id: string; kind: "correct" | "keep"; was: string }
-  | { id: string; kind: "alt"; text: string; decorative: boolean };
+  | { id: string; kind: "alt"; text: string; decorative: boolean }
+  | { id: string; kind: "dismiss" };
 
 /** Change and Undo for a decision that is in the store (an applied one has no queue item). */
-export function ChangeControls({ handle, canChange, post }: {
+export function ChangeControls({ handle, canChange, post, label }: {
   handle: Handle; canChange: boolean; post: (body: Body) => Promise<Sent>;
+  /** What the decision is, for the accessible names of its buttons ("Undo: Corrected ‘a’ to ‘b’"). */
+  label?: string;
 }) {
   const { busy, outcome, run } = useAction(post);
   const [changing, setChanging] = useState(false);
@@ -135,7 +138,7 @@ export function ChangeControls({ handle, canChange, post }: {
   const close = () => { setChanging(false); queueMicrotask(() => trigger.current?.focus()); };
   return (
     <div className="flex flex-col gap-2">
-      {changing ? (
+      {changing && handle.kind !== "dismiss" ? (
         handle.kind === "alt" ? (
           <AltForm initial={handle.text} decorativeInitial={handle.decorative} busy={busy} onCancel={close}
             onSave={(alt) => void done(bodies.changeAlt(handle.id, alt))} />
@@ -150,9 +153,9 @@ export function ChangeControls({ handle, canChange, post }: {
       ) : (
         <div className="flex flex-wrap gap-2">
           {canChange ? (
-            <Button ref={trigger} type="button" variant="outline" size="sm" onClick={() => setChanging(true)}>Change</Button>
+            <Button ref={trigger} type="button" variant="outline" size="sm" aria-label={label ? `Change: ${label}` : undefined} onClick={() => setChanging(true)}>Change</Button>
           ) : null}
-          <ActionButton busy={busy} onClick={() => void run(bodies.undo(handle.id))}>Undo</ActionButton>
+          <ActionButton busy={busy} aria-label={label ? `Undo: ${label}` : undefined} onClick={() => void run(bodies.undo(handle.id))}>Undo</ActionButton>
         </div>
       )}
       <Announcer outcome={outcome} />

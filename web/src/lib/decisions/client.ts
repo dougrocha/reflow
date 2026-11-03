@@ -24,6 +24,11 @@ export type DecisionsAnswer = {
 
 // -- sentences -------------------------------------------------------------------------------------
 
+/** How many of the listed decisions change the next build (the server's `pending` counts lines, an undo included). */
+export function changesNextBuild(decisions: DecisionView[]): number {
+  return decisions.filter((d) => d.pending).length;
+}
+
 /** "3 decisions will apply at the next build", or null for none. */
 export function pendingLine(n: number): string | null {
   if (n <= 0) return null;

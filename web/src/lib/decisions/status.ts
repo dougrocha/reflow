@@ -77,7 +77,9 @@ export function decisionViews(snapshot: Snapshot, ledger: Ledger | null): { deci
       : entryWaiting || !ledger ? null : settled(rec, ledger);
     const status: Status = verdict?.status ?? "pending";
     const common = (page: number | null, bbox: Box | null): Common => ({
-      id: rec.id, at: rec.at, status, pending: status === "pending" || waitingIds.has(rec.id),
+      // An undone decision changes the next build only when the build has it: one whose own line
+      // was never built and was undone since cancels out.
+      id: rec.id, at: rec.at, status, pending: status === "undone" ? !entryWaiting && waitingIds.has(rec.id) : status === "pending" || waitingIds.has(rec.id),
       supersedes: "supersedes" in rec ? rec.supersedes : null, page: page ?? verdict?.page ?? null, bbox, reason: verdict?.reason ?? null,
     });
     switch (rec.kind) {

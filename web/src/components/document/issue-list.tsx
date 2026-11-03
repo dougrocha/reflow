@@ -10,6 +10,7 @@ import { groupByType, inspectUrl, suggestionText, type ReviewItem } from "@/lib/
 import { pageText } from "@/lib/pages";
 import { cn } from "@/lib/utils";
 import type { PageImages } from "@/lib/docs-data";
+import { DecidedBadge } from "@/components/builds/controls";
 import { PagePreviewDialog } from "./page-preview-dialog";
 
 export function IssueList({ slug, title, items, images }: { slug: string; title: string; items: ReviewItem[]; images: PageImages }) {
@@ -40,6 +41,7 @@ export function IssueList({ slug, title, items, images }: { slug: string; title:
                       <span className="type-small text-muted-foreground">
                         · {item.role} · {Math.round(item.confidence * 100)}% confidence
                       </span>
+                      <DecidedBadge slug={slug} item={item} />
                     </p>
                     {excerpt ? <p className="line-clamp-2 type-small text-muted-foreground">{excerpt}</p> : null}
                     {item.suggestions?.map((s, i) => (
