@@ -30,6 +30,7 @@ from reflow.names import (
     PAGES_DIR,
     TOC_JSON,
 )
+from reflow.run import PAGES_CARRIED
 from reflow.render.pages import render_pages, widths_for
 from reflow.render.passages import write_passages
 from reflow.render.sidecars import write_page_layouts
@@ -108,7 +109,7 @@ def page_widths(run: Run, page_count: int) -> tuple[int, ...]:
 def start_page_images(run: Run) -> None:
     """Start the page images on the run's pool, if it has one; `publish` collects them. They
     need only the working PDF, so the pool renders them while the parent does its serial passes."""
-    if not run.options.page_images or run.workers.pool is None:
+    if not run.options.page_images or run.workers.pool is None or run.cache.get(PAGES_CARRIED):
         return
     from reflow.render.pages import start_page_images as start
     widths = page_widths(run, len(run.doc.pages))
@@ -120,7 +121,8 @@ def start_page_images(run: Run) -> None:
 def publish(run: Run, model: Model) -> SiteStats:
     """Write every file the renderer derives from the finished `model` into run.stage, in one
     place (the model's own files, names.MODEL_NAMES, are already there: pipeline.Model.write):
-      1. page images when options.page_images (on the run's workers)
+      1. page images when options.page_images (on the run's workers); none are rendered when
+         saved.Reuse.restore carried the previous output's, which a render could not change
       2. LAYOUT_DIR/NNNN.json, the per-page sidecars, and DECISIONS_LEDGER when the model has one
       3. the site: index.html, chunks/, toc.json, manifest.json, assets/, with the version
          (manifest.json["v"], see `stamp_version`) stamped in once it is all written
@@ -129,7 +131,7 @@ def publish(run: Run, model: Model) -> SiteStats:
     doc, stage = model.doc, run.stage
     with run.step("publish"):
         widths = page_widths(run, len(doc.pages))
-        if run.options.page_images:
+        if run.options.page_images and not run.cache.get(PAGES_CARRIED):
             done = 0
 
             def page_done(k: int) -> None:

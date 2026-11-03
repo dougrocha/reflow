@@ -35,12 +35,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from reflow import cachedir, stagecache
+from reflow import cachedir, pipeline, stagecache
 from reflow.ingest.load import publish_original
 from reflow.ingest.ocr import LANGS_DEFAULT, make_runner
-from reflow.names import BUILD_JSON, MODEL_NAMES, ORIGINAL_PDF, WORKING_PDF
+from reflow.names import BUILD_JSON, MODEL_NAMES, ORIGINAL_PDF, PAGES_DIR, WORKING_PDF
 from reflow.pipeline import Model
-from reflow.run import RENDER, Options, Progress, Run, Workers
+from reflow.render.pages import page_filename, widths_for
+from reflow.run import PAGES_CARRIED, RENDER, Options, Progress, Run, Workers
 
 SCHEMA = 1                        # of BUILD_JSON
 KIND = "model"                    # the stage root's folder of saved models
@@ -225,7 +226,35 @@ class Reuse:
         run = Run(pdf=self.pdf, stage=stage, options=self.opts, workers=workers, progress=report,
                   doc=model.doc, working=stage / WORKING_PDF, ocr=model.facts.ocr,
                   seconds={"restore": round(time.monotonic() - start, 2)})
-        return run, model
+        carried = origin == "previous output" and self._carry_pages(stage, len(model.doc.pages))
+        if carried:
+            run.cache[PAGES_CARRIED] = True
+        return run, pipeline.redecide(run, model)
+
+    def _carry_pages(self, stage: Path, count: int) -> bool:
+        """Clone the previous output's page images into `stage` when they can't differ from a
+        render: its render key is this run's (the model, so the working copy and the page count;
+        the render settings; the renderer's code and packages), and its pages/ holds exactly the
+        files this run would write. Else False, and the images are rendered as for any run."""
+        src = self.out_dir / PAGES_DIR
+        try:
+            value = json.loads((self.out_dir / BUILD_JSON).read_text(encoding="utf-8"))
+            same = value["render"]["key"] == self.identity.render     # type: ignore[union-attr]
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
+        if not (same and self.opts.page_images and src.is_dir()):
+            return False
+        widths = widths_for(self.opts.page_widths, count, self.opts.srcset_max_pages)
+        want = {page_filename(n, None if w == widths[0] else w)
+                for n in range(1, count + 1) for w in widths}
+        if {p.name for p in src.iterdir()} != want:
+            return False
+        try:
+            clone(src, stage / PAGES_DIR)
+        except OSError:
+            shutil.rmtree(stage / PAGES_DIR, ignore_errors=True)
+            return False
+        return True
 
     def _matches(self, folder: Path) -> bool:
         recorded = _recorded(folder)
