@@ -293,3 +293,59 @@ describe("adopt and the job kind", () => {
     expect((await store.adopt(job.id, "fw9", ref, "rerender"))?.kind).toBe("rerender");
   });
 });
+
+describe("a rerender and a build of one slug (one active job per slug)", () => {
+  test("a rerender asked for while a build is queued or running returns that build", async () => {
+    const build = await store.enqueue("fw9", "ui");
+    const queued = await store.enqueue("fw9", "ui", { kind: "rerender" });
+    expect(queued).toEqual({ job: build.job, created: false });
+    const ref = procs.add(901);
+    await store.update(build.job.id, { state: "running", pid: ref.pid, pidStart: ref.start });
+    const running = await store.enqueue("fw9", "cli", { kind: "rerender" });
+    expect(running.created).toBe(false);
+    expect(running.job).toMatchObject({ id: build.job.id, kind: "build" });
+    expect(await listJobs(dir)).toHaveLength(1);
+  });
+
+  test("a build asked for while a rerender is queued turns it into a build: same job, same place", async () => {
+    const rerender = await store.enqueue("fw9", "ui", { kind: "rerender" });
+    expect(rerender.job.kind).toBe("rerender");
+    const build = await store.enqueue("fw9", "ui");
+    expect(build.created).toBe(false);
+    expect(build.job).toMatchObject({ id: rerender.job.id, kind: "build", state: "queued", enqueuedAt: rerender.job.enqueuedAt });
+    expect((await store.get(rerender.job.id))?.kind).toBe("build");
+    expect(await listJobs(dir)).toHaveLength(1);
+  });
+
+  test("a build asked for while a rerender runs returns the running rerender, unchanged", async () => {
+    const rerender = await store.enqueue("fw9", "ui", { kind: "rerender" });
+    const ref = procs.add(902);
+    await store.update(rerender.job.id, { state: "running", pid: ref.pid, pidStart: ref.start });
+    const build = await store.enqueue("fw9", "ui");
+    expect(build.created).toBe(false);
+    expect(build.job).toMatchObject({ id: rerender.job.id, kind: "rerender", state: "running" });
+    expect((await store.get(rerender.job.id))?.kind).toBe("rerender");
+  });
+
+  test("a command-line rerender already started is never turned into a build", async () => {
+    const rerender = await store.enqueue("fw9", "cli", { kind: "rerender" });
+    const ref = procs.add(777);
+    await store.update(rerender.job.id, { pid: ref.pid, pidStart: ref.start });
+    expect((await store.enqueue("fw9", "ui")).job.kind).toBe("rerender");
+  });
+
+  test("a rerender and a build asked for at once make one job", async () => {
+    const results = await Promise.all([
+      store.enqueue("fw9", "ui", { kind: "rerender" }), store.enqueue("fw9", "ui"), store.enqueue("fw9", "ui", { kind: "rerender" }),
+    ]);
+    expect(results.filter((r) => r.created)).toHaveLength(1);
+    expect(await listJobs(dir)).toHaveLength(1);
+  });
+
+  test("after the job ends, a new request starts a new job of the kind asked for", async () => {
+    const first = await store.enqueue("fw9", "ui", { kind: "rerender" });
+    await store.finish(first.job.id, "done");
+    const next = await store.enqueue("fw9", "ui");
+    expect(next).toMatchObject({ created: true, job: { kind: "build" } });
+  });
+});

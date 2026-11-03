@@ -135,7 +135,17 @@ export class BuildStore {
     return transaction(this.dir, async () => {
       const id = await this.claimHolder(slug);
       const holder = id ? await this.get(id) : null;
-      if (holder && await this.holds(holder)) return { job: holder, created: false };
+      if (holder && await this.holds(holder)) {
+        // One active job per slug. A rerender asked for while a build is active is that build, which
+        // applies the decisions too. A build asked for while a page's rerender is still queued turns
+        // it into a build (the job keeps its id and its place); while the rerender runs, it is returned.
+        if ((fields.kind ?? "build") === "build" && holder.kind === "rerender" && holder.who === "ui" && holder.state === "queued") {
+          const turned: JobRecord = { ...holder, kind: "build" };
+          await writeJob(this.dir, turned);
+          return { job: turned, created: false };
+        }
+        return { job: holder, created: false };
+      }
       const job = newJob(slug, who, this.now(), fields);
       await mkdir(join(this.dir, "claims"), { recursive: true });
       // The claim is published first. A crash before the job write leaves a stale claim;

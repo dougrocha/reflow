@@ -8,6 +8,31 @@ const NOW = 10_000_000;
 const job = (slug: string, fields: Partial<JobRecord> = {}, at = 1) => newJob(slug, "ui", at, fields);
 const data = (over: Partial<BuildsData> = {}): BuildsData => ({ concurrency: 1, active: [], recent: [], built: {}, published: {}, ...over });
 
+describe("a rerender job says it is applying decisions", () => {
+  const rerender = (fields: Partial<JobRecord> = {}) => job("fw9", { kind: "rerender", ...fields });
+  test("running, failed, cancelled and interrupted", () => {
+    expect(statusView(data({ active: [rerender({ state: "running", stage: "Rendering" })] }), "fw9", NOW))
+      .toMatchObject({ tone: "running", text: "Applying decisions: Rendering" });
+    expect(statusView(data({ active: [rerender({ state: "running" })] }), "fw9", NOW).text).toBe("Applying decisions");
+    const ended = (state: JobRecord["state"], error: string | null = null) => data({ recent: [rerender({ state, finishedAt: NOW, error })] });
+    expect(statusView(ended("failed", "bad"), "fw9", NOW).text).toBe("Applying decisions failed: bad");
+    expect(statusView(ended("cancelled"), "fw9", NOW).text).toBe("Applying decisions cancelled");
+    expect(statusView(ended("interrupted"), "fw9", NOW).text).toBe("Applying decisions interrupted");
+  });
+
+  test("announcements name it", () => {
+    const seen = new Map<string, string>();
+    const queued = rerender();
+    announcements(seen, data({ active: [queued] }), true);
+    expect(announcements(seen, data({ active: [{ ...queued, state: "running" }] }), false)).toEqual(["fw9: applying decisions."]);
+    expect(announcements(seen, data({ recent: [{ ...queued, state: "done", finishedAt: Date.now() }] }), false)).toEqual(["fw9: decisions applied."]);
+  });
+
+  test("a build still reads as Building", () => {
+    expect(statusView(data({ active: [job("fw9", { state: "running" })] }), "fw9", NOW).text).toBe("Building");
+  });
+});
+
 describe("status of a document", () => {
   test("never built, and built some time ago", () => {
     expect(statusView(data(), "fw9", NOW)).toMatchObject({ tone: "unbuilt", text: "Not built" });

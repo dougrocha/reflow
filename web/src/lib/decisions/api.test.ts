@@ -3,8 +3,10 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { GET, POST } from "@/app/api/decisions/[slug]/route";
 import { GET as ENABLED } from "@/app/api/builds/enabled/route";
-import type { BuildStore } from "../builds/store";
-import type { Runner } from "../builds/runner";
+import { listJobs } from "../builds/record";
+import { Runner } from "../builds/runner";
+import { BuildStore } from "../builds/store";
+import { FakeProcs, fakeSpawn } from "../builds/testkit";
 import { makeBuilds, setBuildsForTests } from "../builds/system";
 import { append, readStore } from "./store";
 import { storePath } from "./paths";
@@ -139,6 +141,19 @@ describe("slugs", () => {
       expect(await p.text()).toBe("");
     }
     expect(await dataExists()).toBe(false);
+  });
+});
+
+describe("a decision starts nothing", () => {
+  test("recording one leaves the build record empty: no job, no claim, no publication", async () => {
+    const builds = new BuildStore({ dir: join(dir, "builds") });
+    setBuildsForTests(makeBuilds({
+      store: Object.assign(builds, { publications: publications({}) }), runner: new Runner(builds, { concurrency: 1, spawn: fakeSpawn(new FakeProcs()).spawn }),
+      docsRoot: docs, slugs: () => ["fw9", "resnet", "p17"], revalidate: async () => {},
+    }));
+    expect((await post(accept)).status).toBe(201);
+    expect(await listJobs(builds.dir)).toEqual([]);
+    expect(await readdir(dir)).not.toContain("builds");
   });
 });
 
