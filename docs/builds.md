@@ -96,14 +96,14 @@ conversion saved, without converting again. The page labels it "Applying decisio
   protocol: the job and claim, the publications, the provenance record. It sets `audit.json` aside
   in memory and removes it as a publication (`reflow rerender` refuses a folder with foreign
   files), runs `reflow rerender <data>/<slug> --decisions <data>/.decisions/<slug>.jsonl
-  --progress-json` (with `--stage-cache` when the script has it), publishes the public names, and
+  --source <sample PDF> [--engine E] [--alt-text P] --progress-json` (with `--stage-cache`
+  when the script has it), publishes the public names, and
   writes the saved audit back as a publication. The PDF is the one the audit was made from, so it
   is not run again.
 - **Fallback to a full build.** Every build passes the decisions store, so every build records a
   `build.json` that its own output can be rerendered from, with or without the stage cache. When
   there is no saved model (a document built before this, or by hand without a store) or
-  `reflow rerender` exits 4 (the converter,
-  tools, options or PDF changed), the job's stage says "No saved model; running a full build" or
+  `reflow rerender` exits 4 (the converter, tools, OCR data, options or sample PDF changed), the job's stage says "No saved model; running a full build" or
   "The converter changed; running a full build", and the normal build runs for the slug, which
   applies the decisions too.
 - **Queue.** `POST /api/builds {slug, kind: "rerender"}` (any other kind is 400). Retry keeps the

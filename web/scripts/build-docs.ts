@@ -29,7 +29,8 @@
 //   --rerender     apply the slug's recorded decisions to its built document without converting it
 //                  again (`reflow rerender`, docs/review-decisions.md), as a job of kind "rerender".
 //                  The source audit is carried over. When the saved model cannot be proved (none
-//                  saved, or the converter, tools, options or PDF changed), a full build runs.
+//                  saved, or the converter, tools, options, OCR data or sample PDF changed), a full
+//                  build runs.
 //
 // Provenance (docs/provenance.md): before a conversion starts, the inputs a rebuild reads (this
 // checkout's converter source, the PDF, the options, the dependency versions) are read; once the
@@ -358,10 +359,13 @@ async function convert() {
   if (rerendering) {
     const j = jobs[0];
     if (!existsSync(join(j.out, "build.json"))) {
-      // Only a conversion made with the stage cache saves its model (docs/review-decisions.md).
+      // A conversion from before builds recorded their model (docs/review-decisions.md).
       await say(j, "No saved model; running a full build");
     } else {
-      const args = [...reflowCmd, "rerender", j.out, "--decisions", join(decisions, `${j.doc.slug}.jsonl`)];
+      // --source and the build's options: a sample PDF or an option that changed since the
+      // conversion makes it exit 4, and the full build below runs.
+      const args = [...reflowCmd, "rerender", j.out, "--decisions", join(decisions, `${j.doc.slug}.jsonl`),
+        "--source", j.src, ...convertArgs(options)];
       if (stageCache) args.push("--stage-cache", stageRoot());
       args.push("--progress-json");
       console.log(`\n== rerender ${j.doc.slug}`);
