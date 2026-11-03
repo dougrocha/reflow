@@ -56,6 +56,7 @@ class GradedWord:
     ocr_line: int = 0           # Tesseract's line on the page (Word.line)
     remnant: bool = False       # kept on a line whose words OCR mostly could not read (REMNANT)
     under: tuple[int, int] | None = None   # Word.under: the characters of `text` underlined
+    closes: bool = False        # Word.closes: the measured "]" a struck passage ends at
 
 
 @dataclass(frozen=True)
@@ -196,7 +197,8 @@ def bind_words(grade: PageGrade, page: pdfium.PdfPage,
               if lines is not None and i in matched else None)
         words.append(GradedWord(box, w.text, w.layer_text, w.conf, w.grade, w.pen, w.tall,
                                 w.struck, w.underlined, at, w.line,
-                                w.grade is not Grade.UNREAD and w.line in remnant, w.under))
+                                w.grade is not Grade.UNREAD and w.line in remnant, w.under,
+                                w.closes))
     reads = [b[3] - b[1] for w, b in placed if w.grade is Grade.READ]
     out = PageWords(status, tuple(words), round(statistics.median(reads), 2) if reads else None,
                     tuple(unmatched), grade.tracked, frozenset(matched))

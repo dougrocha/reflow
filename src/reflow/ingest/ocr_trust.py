@@ -41,10 +41,10 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Literal
 
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageDraw
 
 # Bump when the grading changes what a sidecar means: an older sidecar then reads as stale.
-POLICY_VERSION = 3
+POLICY_VERSION = 4
 SIDECAR_NAME = "ocr-words.json"
 
 # The grading policy (grade_words), set from the grade report over fixtures captured through
@@ -103,6 +103,7 @@ class Word:
     # The characters [i, j) of `text` a line runs under when it is not all of them (the comma
     # before an insertion); None otherwise.
     under: tuple[int, int] | None = None
+    closes: bool = False             # the measured "]" a struck passage ends at (#150)
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -117,7 +118,8 @@ class Word:
                    tall=float(d["tall"]), struck=bool(d.get("struck", False)),
                    underlined=bool(d.get("underlined", False)),
                    layer_text=str(d.get("layer_text", "")), line=int(d.get("line", 0)),
-                   under=None if d.get("under") is None else tuple(int(v) for v in d["under"]))
+                   under=None if d.get("under") is None else tuple(int(v) for v in d["under"]),
+                   closes=bool(d.get("closes", False)))
 
 
 @dataclass(frozen=True)
@@ -547,11 +549,15 @@ def _confined(a: int, b: int, row: Sequence[tuple[int, int, int, int]], slack: f
     return min(box[0] for box in row) - slack <= a and b <= max(box[2] for box in row) + slack
 
 
-def _lettered(ink: Image.Image, a: int, b: int, top: int, h: int) -> bool:
-    """Whether both ends of a band [a, b) whose top is row `top` lie under letters: in the half
-    word height inside each end, LETTERED of the columns hold ink above it. A rule through a
-    table row ends in blank space or at a thin border."""
-    def at(x0: int, x1: int) -> bool:
+def _ends(ink: Image.Image, a: int, b: int, top: int, h: int,
+          row: Sequence[tuple[int, int, int, int]], slack: float) -> bool:
+    """Whether each end of a band [a, b) whose top is row `top` lies within the words of its
+    line (`row`, give or take `slack`) or under letters: in the half word height inside the
+    end, LETTERED of the columns hold ink above it. Each end on its own: Tesseract can lose the
+    first letters of a struck line (legislation p24's "additional", #150), and a struck passage
+    can end at a full stop, with nothing above it. A rule through a table row ends in blank
+    space or at a thin border."""
+    def lettered(x0: int, x1: int) -> bool:
         x0, x1 = max(0, x0), min(ink.width, x1)
         if x1 - x0 < 2:
             return False
@@ -559,7 +565,8 @@ def _lettered(ink: Image.Image, a: int, b: int, top: int, h: int) -> bool:
         above = above.resize((x1 - x0, 1), Image.BOX)
         return sum(v > 0 for v in above.tobytes()) >= LETTERED * (x1 - x0)
     half = round(0.5 * h)
-    return at(a, a + half) and at(b - half, b)
+    return ((min(box[0] for box in row) - slack <= a or lettered(a, a + half))
+            and (b <= max(box[2] for box in row) + slack or lettered(b - half, b)))
 
 
 def struck(ink: Image.Image, box: tuple[int, int, int, int],
@@ -575,7 +582,7 @@ def _strike(ink: Image.Image, box: tuple[int, int, int, int],
     STRIKE_THICK of it thick, at least STRIKE_RATIO times as dark as its median row, unbroken
     under STRIKE_SPAN of its width between any brackets at its ends and STRIKE_LONG read
     heights (`read`, the page's median READ height), with letters above and below it, and
-    ending within the words of its line (`row`, their boxes) or under letters. Returns the
+    each end within the words of its line (`row`, their boxes) or under letters (`_ends`). Returns the
     strike's box: its run, which may reach on through the next struck words, and its rows."""
     x0, y0, x1, y1 = box
     w, h = x1 - x0, y1 - y0
@@ -605,9 +612,8 @@ def _strike(ink: Image.Image, box: tuple[int, int, int, int],
         w = (right[0] if right else x1) - (left[2] if left else x0)
         # Tesseract can lose words of a struck passage, so the line's words may not reach
         # the ends of its strike; letters at both ends do.
-        if inside >= STRIKE_SPAN * w and inside >= STRIKE_LONG * read and (
-                _confined(run[0], run[1], [box, *row], REACH * h)
-                or _lettered(ink, run[0], run[1], y0 + a, h)):
+        if (inside >= STRIKE_SPAN * w and inside >= STRIKE_LONG * read
+                and _ends(ink, run[0], run[1], y0 + a, h, [box, *row], REACH * h)):
             return run[0], y0 + a, run[1], y0 + b
     return None
 
@@ -698,6 +704,21 @@ def _bracket(cell: Image.Image) -> tuple[int, int] | None:
     return s0, reach + 1
 
 
+def _bare(ink: Image.Image, box: tuple[int, int, int, int],
+          bracket: tuple[int, int, int, int], strike: tuple[int, int, int, int]) -> bool:
+    """Whether the word in `box` holds no letters left of its measured `bracket`: no ink in the
+    upper middle of its height but the `strike` that runs into it ("law]" keeps "law"). The
+    bracket's own arms run left along its top and bottom, and the full stop of a struck
+    sentence (legislation p24's "legislation.]") sits on the baseline, below its letters."""
+    if bracket[0] - 1 <= box[0]:
+        return True
+    h = box[3] - box[1]
+    top = box[1] + round(0.2 * h)
+    left = ink.crop((box[0], top, bracket[0] - 1, box[1] + round(0.55 * h)))
+    ImageDraw.Draw(left).rectangle((0, strike[1] - top - 1, left.width, strike[3] - top + 1), fill=0)
+    return left.getbbox() is None
+
+
 def bracket_ends(ink: Image.Image, box: tuple[int, int, int, int]
                  ) -> tuple[tuple[int, int, int, int] | None, tuple[int, int, int, int] | None]:
     """The boxes of a "[" at the word's left end and a "]" at its right, each None when the
@@ -743,8 +764,9 @@ def track_changes(words: Sequence[Word], raw: Sequence[RawWord], image: Image.Im
     one underline, all on this page (no count is pooled across pages, so an excerpt decides as
     the whole document does). On a tracked page a struck word below READ_CONF is never
     printed, whatever its grade: it is UNREAD, and its text layer holds only the brackets
-    measured at its ends ("[]", "[", "]" or nothing). Elsewhere the flags stay and nothing
-    changes."""
+    measured at its ends ("[]", "[", "]" or nothing). So is every word of a strike whose words
+    are mostly below READ_CONF, and the "]" a strike ends at, struck with it and kept out of the
+    layer. Elsewhere the flags stay and nothing changes."""
     ink = ink_mask(image)
     reads = [_height(w.box) for w in words if w.grade is Grade.READ]
     read = statistics.median(reads) if reads else 0.0
@@ -758,13 +780,17 @@ def track_changes(words: Sequence[Word], raw: Sequence[RawWord], image: Image.Im
     for w, strike in zip(words, strikes):
         if strike is not None:
             by_line.setdefault(w.line, []).append(strike)
+    runs: list[tuple[int, int, int, int] | None] = []   # the strike through each word
     for w, r, strike in zip(words, raw, strikes):
         row = rows[w.line]
         # A sliver Tesseract cut from a struck passage ("]", "|") is too short to measure; it is
         # struck when it lies inside the strike of a word of its line.
-        hit = strike is not None or any(
-            a - 2 <= w.box[0] and w.box[2] <= c + 2 and w.box[1] <= b and d <= w.box[3]
-            for a, b, c, d in by_line.get(w.line, ()))
+        hit = strike if strike is not None else next(
+            ((a, b, c, d) for a, b, c, d in by_line.get(w.line, ())
+             if a - 2 <= w.box[0] and w.box[2] <= c + 2 and w.box[1] <= b and d <= w.box[3]),
+            None)
+        runs.append(hit)
+        hit = hit is not None
         run = (underline(ink, w.box, row, r.base, read, len(w.text))
                if w.grade is not Grade.UNREAD else None)
         whole = run is not None and run[1] - run[0] >= UNDER_SPAN * (w.box[2] - w.box[0])
@@ -776,11 +802,40 @@ def track_changes(words: Sequence[Word], raw: Sequence[RawWord], image: Image.Im
     tracked = (any(all(brackets[i]) for i in struck_words) or len(struck_words) >= 2) and any(
         w.underlined or w.under for w in out)
     if tracked:
+        # The words one strike runs through (their strikes overlap on their line) are one
+        # deletion: when OCR could not read most of them, the few it read (legislation p24's
+        # "1,") are no reading of it (#150).
+        group: dict[int, int] = {}
+        last: tuple[int, int, int] | None = None   # line, group, and how far its strikes run
+        for i in sorted(struck_words, key=lambda i: (out[i].line, runs[i][0])):
+            if last is not None and last[0] == out[i].line and runs[i][0] <= last[2]:
+                group[i] = last[1]
+                last = (last[0], last[1], max(last[2], runs[i][2]))
+            else:
+                group[i] = i
+                last = (out[i].line, i, runs[i][2])
+        lost: dict[int, list[bool]] = {}
         for i in struck_words:
-            if out[i].conf < READ_CONF:
+            lost.setdefault(group[i], []).append(out[i].conf < READ_CONF)
+        unread = {g for g, below in lost.items() if sum(below) * 2 > len(below)}
+        for i in struck_words:
+            if out[i].conf < READ_CONF or group[i] in unread:
                 left, right = brackets[i]
                 out[i] = replace(out[i], grade=Grade.UNREAD,
                                  layer_text=("[" if left else "") + ("]" if right else ""))
+        # The lone "]" that closes a struck passage, where a strike of its line ends, is measured,
+        # not read (legislation p24 reads it "R" and "|"): it belongs to the deletion, as the
+        # brackets of a struck "[$36]" do, and it closes the passage (`closes`). Alone on its line
+        # it keeps no text: the layer would set a lone "]" above its box, where no line binds it
+        # (#150).
+        for i, w in enumerate(out):
+            h = _height(w.box)
+            right = None if w.struck else bracket_ends(ink, w.box)[1]
+            ends = next((s for s in by_line.get(w.line, ()) if right is not None
+                         and w.box[0] - REACH * h <= s[2] <= (w.box[0] + w.box[2]) / 2
+                         and s[1] < w.box[3] and s[3] > w.box[1]), None)
+            if ends is not None and _bare(ink, w.box, right, ends):
+                out[i] = replace(w, struck=True, grade=Grade.UNREAD, layer_text="", closes=True)
     return out, tracked
 
 
