@@ -6,7 +6,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { useDecisions } from "@/components/decisions/use-decisions";
 import { ActionButton, AltForm, Announcer, ChangeControls, ReadingForm, useAction, type Handle } from "@/components/decisions/controls";
 import {
-  bodies, decidedWords, decisionOfFact, dismissible, ERRORS_NOT_DISMISSED, hasError, orphanId, pendingFor,
+  bodies, decidedWords, decisionOfFact, ERRORS_NOT_DISMISSED, hasAltDecision, hasError, isSettled, openFindings, orphanId, pendingFor,
 } from "@/lib/decisions/client";
 import type { DecisionView } from "@/lib/decisions/status";
 import type { InspectFact } from "@/lib/inspect";
@@ -18,11 +18,13 @@ import { suggestionText, type OcrSuggestion, type ReviewItem } from "@/lib/revie
 
 export type Redecide = { label: string; href: string };
 
-export function DecisionPanel({ slug, rev, item, labels, supersedes, redecide }: {
+export function DecisionPanel({ slug, rev, item, nodeId, labels, supersedes, redecide }: {
   slug: string;
   /** The manifest `v` of the build this page shows. */
   rev: string | null;
   item: ReviewItem;
+  /** The block selected on the page (null when the item has none). */
+  nodeId: string | null;
   /** The review label of each finding code, from the node's facts. */
   labels: Record<string, string>;
   /** An orphaned decision this choice replaces (`?supersedes=` in the link Re-decide makes). */
@@ -38,9 +40,11 @@ export function DecisionPanel({ slug, rev, item, labels, supersedes, redecide }:
   const orphan = orphanId(item);
   const sugs = (item.suggestions ?? []).filter((s) => s.id && s.anchor);
   const figure = item.role === "figure" && !!item.anchor;
-  const warnings = dismissible(item);
+  const open = openFindings(item, waiting);
   const byCode = new Map<string, string[]>();
-  for (const f of warnings) byCode.set(f.code, [...(byCode.get(f.code) ?? []), f.id]);
+  // A grouped item's id and anchor are its first block's. Another member's alt text is not written here.
+  const member = !!item.group && nodeId !== null && nodeId !== item.id;
+  for (const f of open) byCode.set(f.code, [...(byCode.get(f.code) ?? []), f.id]);
   const previous = supersedes ? d.decisions.find((x) => x.id === supersedes) : undefined;
 
   return (
@@ -68,11 +72,13 @@ export function DecisionPanel({ slug, rev, item, labels, supersedes, redecide }:
 
       {sugs.map((s) => (
         <Suggestion key={s.id} slug={slug} rev={rev} item={item} s={s} busy={busy} run={run} supersedes={supersedes}
-          settled={waiting.length > 0} />
+          settled={isSettled(waiting, s)} />
       ))}
 
-      {figure && waiting.length === 0 ? (
-        <AltForm initial="" busy={busy} onSave={(alt) => void run(bodies.alt(rev, item.id, alt, supersedes ?? undefined))}
+      {figure && member ? (
+        <p>This item groups {item.group!.nodeIds.length} figures and names only the first. To write alt text, open the first one; it is not offered here so it cannot land on another figure.</p>
+      ) : figure && !hasAltDecision(waiting) ? (
+        <AltForm initial="" busy={busy} onSave={(alt) => void run(bodies.alt(rev, item.id, alt, supersedes ?? undefined, nodeId ?? undefined))}
           extra={(set) => previous?.kind === "alt" && !previous.decorative ? (
             <div className="flex flex-col gap-1">
               <p className="type-caption text-muted-foreground">The previous alt text was: “{previous.text}”</p>

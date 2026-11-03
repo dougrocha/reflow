@@ -162,6 +162,15 @@ describe("buildRecords: alt text", () => {
     expect(records(build(body({ text: "", decorative: true }), p))[0]).toMatchObject({ kind: "alt", text: "", decorative: true });
   });
 
+  test("a figure other than the one the item names (a group member) is a 409 and writes nothing", async () => {
+    const p = await published([figureItem({ group: { nodeIds: ["2:ffeeddccbbaa", "2:000000000002"] } })]);
+    const a = { text: "A map", decorative: false };
+    expect(records(build({ ...body(a), node: "2:ffeeddccbbaa" }, p))[0]).toMatchObject({ kind: "alt" });
+    expect(records(build(body(a), p))[0]).toMatchObject({ kind: "alt" });
+    expect(build({ ...body(a), node: "2:000000000002" }, p)).toMatchObject({ ok: false, status: 409 });
+    expect(parseRequest({ ...body(a), node: 5 })).toMatchObject({ ok: false, status: 400 });
+  });
+
   test("limits are 400; an item that is not a figure is a 409", async () => {
     const p = await published([figureItem(), ocrItem()]);
     for (const a of [{ text: "a".repeat(1001), decorative: false }, { text: "a\nb", decorative: false }, { text: "", decorative: false }, { text: "   ", decorative: false }, { text: "x", decorative: true }]) {

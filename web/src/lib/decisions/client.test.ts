@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ReviewItem } from "../review";
 import {
-  actionsOf, bodies, changesNextBuild, decidedWords, decisionOfFact, describeDecision, dismissible, hasError, orphanId, pendingFor, pendingLine, SAVED, send, statusWords,
+  actionsOf, bodies, hasAltDecision, isSettled, openFindings, changesNextBuild, decidedWords, decisionOfFact, describeDecision, dismissible, hasError, orphanId, pendingFor, pendingLine, SAVED, send, statusWords,
 } from "./client";
 import type { DecisionView } from "./status";
 
@@ -53,6 +53,26 @@ describe("pendingFor", () => {
   });
 });
 
+describe("what is still open on an item with a pending decision", () => {
+  const two = item({ suggestions: [sug, { ...sug, was: "Ge neral", now: "General", rule: "split-word", id: "other-id", before: "x", after: "y" }] });
+  test("one suggestion's decision settles only that suggestion", () => {
+    const w = pendingFor(two, [correct()]);
+    expect(isSettled(w, two.suggestions![0]!)).toBe(true);
+    expect(isSettled(w, two.suggestions![1]!)).toBe(false);
+  });
+  test("a dismissed finding leaves the item's other warnings to dismiss", () => {
+    const d = { ...common, kind: "dismiss", findings: ["f2"] } as DecisionView;
+    expect(openFindings(item(), pendingFor(item(), [d])).map((f) => f.id)).toEqual(["f1"]);
+    expect(openFindings(item(), []).map((f) => f.id)).toEqual(["f1", "f2"]);
+  });
+  test("an alt decision is its own state", () => {
+    const fig = { ...anchor, text_sha: "", crop_sha: "fedcba9876543210" };
+    const d = { ...common, kind: "alt", text: "A map", decorative: false, anchor: fig } as DecisionView;
+    expect(hasAltDecision(pendingFor(item({ role: "figure", anchor: fig, suggestions: undefined }), [d]))).toBe(true);
+    expect(hasAltDecision(pendingFor(item(), [correct()]))).toBe(false);
+  });
+});
+
 describe("findings", () => {
   test("warnings can be dismissed, errors and decision warnings cannot", () => {
     const it = item({ findings: [
@@ -99,6 +119,7 @@ describe("bodies", () => {
     expect(bodies.accept("r", "n-1", "s")).toEqual({ rev: "r", item: "n-1", choice: "accept", suggestion: "s" });
     expect(bodies.alt("r", "n-1", { text: "x", decorative: false }, "o")).toEqual({ rev: "r", item: "n-1", choice: "alt", alt: { text: "x", decorative: false }, supersedes: "o" });
     expect(bodies.undo("d")).toEqual({ choice: "undo", of: "d" });
+    expect(bodies.alt("r", "n-1", { text: "x", decorative: false }, undefined, "n-1")).toMatchObject({ node: "n-1" });
     expect(bodies.changeOther("d", "x")).toEqual({ choice: "other", supersedes: "d", now: "x" });
   });
 });
