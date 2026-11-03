@@ -446,7 +446,7 @@ def outline_toc(doc: Document, bookmarks: list) -> int:
     bookmark's page (case, spacing and dashes folded: _outline_key). When at least OUTLINE_MATCH_SHARE of at least
     OUTLINE_MIN bookmarks do, each matched heading gets attrs["outline"] = {"title", "level"}
     (the bookmark's title and its depth, 1 at the top) and the root attrs["toc"] = "bookmarks";
-    render.html.toc_entries then lists exactly those headings. Otherwise nothing is marked and
+    render.toc.toc_entries then lists exactly those headings. Otherwise nothing is marked and
     the contents lists the headings. Returns the number matched."""
     headings: dict[int, list[Node]] = {}
     for node in doc.root.children:
