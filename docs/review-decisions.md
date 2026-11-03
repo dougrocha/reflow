@@ -69,7 +69,7 @@ Every record but the header carries `v`, `id`, `at`, `pdf` and `kind`:
 - **Parsed once, at the boundary.** `decisions.parse_record` turns a JSON object into one typed
   record (`Correct`, `Keep`, `AltText`, `Dismiss`, `Undo`, `Reattach`, `ProposalVerdict`) or
   refuses it. A record with an unknown `v` or `kind` is `unsupported` (kept in the store, listed,
-  never applied). A known kind with a wrong field is `invalid`. `now` must be one line with no
+  never applied). A known kind with a wrong field is `invalid`. `now` must be one non-empty line with no
   control or bidi character, at most 200 characters and at most four times the length of `was`,
   else `invalid-now` when it is matched. Nothing past the parser sees raw JSON.
 
@@ -132,6 +132,9 @@ it was before the pass changed anything. Tiers run in order:
 - The node id is never a shortcut: a node whose id is the `hint` gets no preference.
 - **Range location.** `before + was + after` must occur exactly once in the raw `node.text`.
   Else `range-missing`. Text is normalized only to compare hashes, never to locate a range.
+- **Only a flagged span.** The located range must be exactly a `doubt` mark of the node, a span
+  reflow itself flagged (an OCR suggestion, or a doubtful OCR word). Anything else, a wider range
+  included, is `not-flagged`.
 - **Satisfied.** If the range is not found but `before + now + after` occurs exactly once in one
   node that passes the box test of the exact or moved tier (hash aside), the converter already
   reads the word right: `satisfied`, nothing changes. If both readings occur, `ambiguous`.
@@ -240,7 +243,7 @@ enrich.describe → flag_empty → confidence.apply → decisions.apply → revi
 ## When a decision no longer matches
 
 Never applied, never deleted, always visible. The reasons are `other-pdf`, `no-node`,
-`ambiguous`, `range-missing`, `conflict`, `not-ocr`, `invalid-now`, `figure-changed` and
+`ambiguous`, `range-missing`, `not-flagged`, `conflict`, `not-ocr`, `invalid-now`, `figure-changed` and
 `refused-error`. An orphaned correction, keep or alt becomes its own review item
 (`decision:<id>`, role `decision`, the anchor's page and box, no node), because the page is
 uncertain again. A dismissal whose finding is gone is listed `stale`, not queued. Orphans never
