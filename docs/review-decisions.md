@@ -370,6 +370,22 @@ layout 0.2 s, figures 0.5 s, publish 0.1 s, 5.6 s in all); `reflow rerender` wit
 store took 2.1 s, of which the stages are restore 0.02 s, decisions 0.03 s, review 0.03 s and
 publish 0.07 s. What is left is starting Python and loading the converter.
 
+### From the web app (#105)
+
+The document's Decisions section has an *Apply decisions* button beside *Rebuild*, shown only when
+builds are on and a decision is waiting. It queues a `rerender` job (`POST /api/builds {slug,
+kind: "rerender"}`, [builds.md](builds.md#a-job-is-a-build-or-a-rerender)), which runs
+`bun scripts/build-docs.ts --rerender <slug>`: `reflow rerender` on the document's store, then the
+public files and the carried audit are published. Nothing else starts one: recording a decision
+never does. When the saved model cannot be proved (no `build.json`, because a page build does not
+use the stage cache; or exit 4), the job runs a full build, which applies the store too. The
+browser check ran on a scratch data root: a conversion of `da-scanned-budget-handwriting` with
+`--stage-cache` took 7.8 s wall (6.96 s as a job); accepting ‘80110’ on page 5 and pressing *Apply
+decisions* gave a job labelled "Applying decisions" that took 1.7 s with no OCR (the converter's
+own stages: restore 0.01 s, decisions 0.0 s, review 0.01 s, publish 0.03 s), and
+`/view/da-scanned-budget-handwriting?page=5` then showed `.reviewed-fix` `80110` with
+`data-was="8011O"`.
+
 ## Changes from the plan in #103
 
 Main moved after #103 was planned. #104 and #105 follow these:

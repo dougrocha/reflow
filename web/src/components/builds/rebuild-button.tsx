@@ -21,7 +21,7 @@ export function RebuildButton({ slug, title, size, built = true }: {
   const running = job?.state === "running";
   const busy = queued || running || builds.pending.has(slug);
   const verb = built ? "Rebuild" : "Build";
-  const label = running ? "Building…" : queued ? "Queued" : builds.pending.has(slug) ? "Starting…" : verb;
+  const label = running ? (job.kind === "rerender" ? "Applying…" : "Building…") : queued ? "Queued" : builds.pending.has(slug) ? "Starting…" : verb;
   return (
     <Button
       type="button"

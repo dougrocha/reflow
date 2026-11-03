@@ -85,6 +85,35 @@ converter that survives its killed script therefore still keeps the document. Th
 the claim before dispatch. Before the script adopts a job, it checks the claim, the state, the
 pid, and the start time. A duplicate script exits before it can start a converter.
 
+## A job is a build or a rerender
+
+`JobRecord.kind` is `"build"` or `"rerender"`. A record without a kind is a build; any other value
+makes the record unreadable (`parseJob`). A **rerender** applies the document's recorded decisions
+(`.decisions/<slug>.jsonl`, [review-decisions.md](review-decisions.md)) to the model its last
+conversion saved, without converting again. The page labels it "Applying decisions".
+
+- **Command.** `bun scripts/build-docs.ts --rerender <slug>` (one document). It follows the build
+  protocol: the job and claim, the publications, the provenance record. It sets `audit.json` aside
+  in memory and removes it as a publication (`reflow rerender` refuses a folder with foreign
+  files), runs `reflow rerender <data>/<slug> --decisions <data>/.decisions/<slug>.jsonl
+  --progress-json` (with `--stage-cache` when the script has it), publishes the public names, and
+  writes the saved audit back as a publication. The PDF is the one the audit was made from, so it
+  is not run again.
+- **Fallback to a full build.** When there is no saved model (only a conversion made with the stage
+  cache writes `build.json`; a page build does not pass it, so such a document needs one
+  `bun run docs:build --stage-cache <slug>` first) or `reflow rerender` exits 4 (the converter,
+  tools, options or PDF changed), the job's stage says "No saved model; running a full build" or
+  "The converter changed; running a full build", and the normal build runs for the slug, which
+  applies the decisions too.
+- **Queue.** `POST /api/builds {slug, kind: "rerender"}` (any other kind is 400). Retry keeps the
+  kind. One job per slug as before: a rerender asked for while a build is queued or running returns
+  that build, which applies the decisions as well; a build asked for while a page's rerender is
+  queued turns that job into a build (same id and place); while a rerender runs, it is returned.
+  The runner passes `--rerender` for a rerender job. A script adopts only a job of its own kind.
+- **Only on request.** A rerender starts from the *Apply decisions* button (shown beside *Rebuild*
+  in the document's Decisions section when decisions are waiting) or the command. Recording a
+  decision never starts a job.
+
 ## The runner starts page builds inside the Next server
 
 `web/src/lib/builds/runner.ts` runs the queue of `ui` jobs inside the Next server. One instance
@@ -147,7 +176,7 @@ Every route is under `/api/builds` and answers JSON with `Cache-Control: no-stor
 | --- | --- |
 | `GET /api/builds/enabled` | `{enabled: boolean}`, with 200 whether builds are on or off. It reads only the gate. |
 | `GET /api/builds` | `{concurrency, active, recent, built, published}`. `active` is the running jobs, then the queued jobs in order. `recent` is the 20 newest finished jobs. `built` is the mtime of `public/docs/<slug>/manifest.json`. `published` is each document's publication generation. It takes an optional `?behind=<slug>:<generation>,...`. See [A stuck page reports itself](#a-stuck-page-reports-itself). |
-| `POST /api/builds` `{slug}` | 202 `{job, created: true}`. 200 `{job, created: false}` when the slug is already queued or running. |
+| `POST /api/builds` `{slug, kind?}` | 202 `{job, created: true}`. 200 `{job, created: false}` when the slug is already queued or running. `kind` may only be `"rerender"` (see [A job is a build or a rerender](#a-job-is-a-build-or-a-rerender)); another value is 400. |
 | `POST /api/builds/<id>/cancel` | 200 `{job}`. 404 for an unknown job. 409 when the job has already finished. |
 | `POST /api/builds/<id>/retry` | 202 or 200 as for `POST /api/builds`. 404 for an unknown job. 409 when the job is not failed, interrupted, or cancelled. |
 
