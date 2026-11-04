@@ -908,3 +908,22 @@ def test_a_section_title_wrapped_onto_the_next_row_is_one_heading():
     blocks = join_wrapped_headings([top, tail, body], 11.0)
     assert [b.text for b in blocks][0] == "Sec. 25A.0041. RULES RELATED TO JURISDICTIONAL DETERMINATION."
     assert heading(blocks, body=11.0) == (10.0, False)
+
+
+def test_a_scans_jittered_heading_sizes_are_no_hierarchy():
+    """naca's headings once #154 refuses its garbled heads: 17 headings in 11 styles, most used
+    once and within a measuring error of another (15.6, 15.7 and 15.8 points). Ranking each on
+    its own nested its sections five deep. Sizes set by a font are exact: a short notice's few
+    one-off styles still rank, and so do a document's distinct one-off sizes."""
+    from collections import Counter
+
+    from reflow.analyze.headings import heading_levels
+    naca = Counter({(20.6, False): 1, (20.3, False): 1, (19.7, True): 1, (15.8, True): 1,
+                    (15.7, True): 1, (15.6, False): 1, (14.4, True): 1, (12.5, True): 1,
+                    (12.4, False): 2, (10.0, False): 6, (9.8, True): 1})
+    assert set(heading_levels(naca).values()) <= {2, 3}
+    leaflet = Counter({(24.0, True): 1, (18.0, True): 1, (16.0, True): 1, (14.0, True): 1,
+                       (12.0, True): 3, (11.0, True): 1})       # distinct one-off sizes: each ranks
+    assert len(set(heading_levels(leaflet).values())) == 5
+    notice = Counter({(24.0, True): 1, (14.1, False): 1, (14.0, True): 1, (11.0, True): 2})
+    assert len(set(heading_levels(notice).values())) == 3     # few styles: a notice, each ranks
