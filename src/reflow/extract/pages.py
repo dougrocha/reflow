@@ -13,7 +13,7 @@ from reflow.extract.fonts import _GlyphNames
 from reflow.extract.forms import Widget
 from reflow.extract.images import Icon, page_images_and_icons
 from reflow.extract.lines import Line
-from reflow.extract.ocrwords import PageWords, bind_words
+from reflow.extract.ocrwords import PageWords, bind_words, unreadable_layer
 from reflow.extract.scan import PageScan
 from reflow.extract.text import page_lines
 from reflow.ingest.ocr_trust import read_sidecar
@@ -60,8 +60,10 @@ def extract_pages(path: Path, first: int = 1, last: int | None = None) -> Iterat
             try:
                 width, height = page.get_size()
                 images, icons = page_images_and_icons(page)
-                lines = page_lines(page, i + 1, glyphs)
-                words = bind_words(grades[i + 1], page, lines) if i + 1 in grades else None
+                grade = grades.get(i + 1)
+                # None: a kept layer its grades no longer match, which bind_words calls misaligned
+                lines = page_lines(page, i + 1, glyphs, unreadable_layer(grade, page) or ())
+                words = bind_words(grade, page, lines) if grade is not None else None
                 drawings, fills = page_drawings_and_fills(page)
                 rulings = [d.bbox for d in drawings if d.only_rules]
                 scan = scan_page(page, lines, words, images, rulings)

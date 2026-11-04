@@ -2,6 +2,7 @@
 objects' kinds, and the figure rule (PageScan.pictures_for) decided from its stored values."""
 
 import random
+from dataclasses import replace
 
 import pytest
 from PIL import Image, ImageDraw
@@ -338,6 +339,21 @@ def test_omitted_word_clusters_apart_are_two_regions_and_close_ones_one(gap, reg
     scrawl(image, second.bbox)
     result = scan_image(image, [], PageWords("graded", (first, second), 12.0), [PAGE], [])
     assert len(result.pen) == regions
+
+
+def test_a_kept_layer_word_nothing_confirms_masks_its_ink_only_when_its_text_is_reliable():
+    # docaccess-permit p2: the file's own OCR layer reads handwriting as "s,1.._,..,,1,1", and
+    # Tesseract does not confirm it (#147). Like an ungraded line, it explains its ink only when
+    # its text is mostly letters and digits; junk leaves the script pen.
+    junk = replace(graded((300, 196, 420, 240), "s,1.._,..,,1", Grade.DOUBT), unconfirmed=True)
+    row = ocr_line((300, 196, 420, 240), junk.text, (junk,))
+    image = page()
+    scrawl(image, junk.bbox)
+    [pen] = scan_image(image, [row], PageWords("graded", (junk,), 12.0), [PAGE], []).pen
+    assert geometry_inside(pen.bbox, (288, 184, 432, 248))
+    word = replace(junk, text="Matthews", layer_text="Matthews")
+    row = ocr_line(word.bbox, word.text, (word,))
+    assert scan_image(image, [row], PageWords("graded", (word,), 12.0), [PAGE], []).pen == ()
 
 
 def test_a_misaligned_page_keeps_the_line_mask():

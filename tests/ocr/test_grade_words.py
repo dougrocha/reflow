@@ -138,3 +138,101 @@ def test_print_with_a_confident_neighbour_of_its_stroke_is_doubtful_not_unread()
     assert whats.grade is Grade.DOUBT          # the bold heading: "New" is as bold (#148)
     url = _one(words, "www.rs.gov/FormW9.")
     assert url.conf < 60 and url.grade is Grade.DOUBT   # the URL in a line of its print
+
+
+def test_a_kept_layer_word_is_read_where_tesseract_reads_it_alike_confidently_and_doubtful_elsewhere():
+    from PIL import Image
+
+    from reflow.ingest.ocr_trust import grade_layer
+    image = Image.new("RGB", (400, 100), "white")
+    read = grade_words([_raw("Unit", 16, (10, 10, 50, 30), 1), _raw("budget", 92, (60, 10, 120, 30), 1),
+                        _raw("$215,711;", 0, (130, 10, 175, 30), 1), _raw("and", 95, (178, 10, 192, 30), 1),
+                        _raw("Length______", 0, (200, 10, 290, 30), 2)], image)
+    layer = [("Unit", (10, 10, 50, 30)),             # Tesseract agrees, unsure: doubtful, not 16
+             ("budget", (61, 11, 119, 29)),
+             ("$215,711; and", (130, 10, 192, 30)),  # two words under it: doubtful, not 0
+             ("Length", (200, 10, 240, 30)),         # read otherwise: doubtful, not 0
+             ("6'17", (300, 60, 340, 80))]           # Tesseract read nothing there: doubtful
+    words = grade_layer(layer, read, image)
+    assert [w.text for w in words] == [t for t, _ in layer]
+    assert [w.conf for w in words] == [READ_CONF - 1, 92, READ_CONF - 1, READ_CONF - 1, READ_CONF - 1]
+    assert [w.grade for w in words] == [Grade.DOUBT, Grade.READ, Grade.DOUBT, Grade.DOUBT,
+                                        Grade.DOUBT]
+    assert words[1].line == 1 and words[4].line not in {w.line for w in read}
+    assert [w.unconfirmed for w in words] == [True, False, True, True, True]
+
+
+
+def test_a_tall_kept_layer_word_tesseract_reads_alike_is_print_not_writing():
+    # docaccess-budget p5: "County of Jefferson", set larger than the body, which Tesseract reads
+    # alike at 78 and 73. Two readings that agree on its letters are print, whatever its height;
+    # a reading that differs ("Secretaﬂr" under the signature read "UtaScore") is not (#147).
+    from PIL import Image
+
+    from reflow.ingest.ocr_trust import grade_layer
+    image = Image.new("RGB", (600, 200), "white")
+    body = [_raw(t, 92, (10 + 60 * i, 10, 60 + 60 * i, 30), 1)
+            for i, t in enumerate(("the", "above", "named", "notary"))]
+    read = grade_words([*body, _raw("County", 78, (10, 60, 90, 90), 2),
+                        _raw("Jefferson!", 73, (100, 60, 220, 90), 2),
+                        _raw("LEVY2", 70, (230, 60, 290, 90), 2),      # p11: one letter off
+                        _raw("Secretafr", 53, (300, 60, 420, 90), 3)], image)
+    layer = [(w.text, w.box) for w in body] + [
+        ("County", (10, 60, 90, 90)), ("Jefferson", (100, 60, 220, 90)),
+        ("LEVY?", (230, 60, 290, 90)), ("UtaScore", (300, 60, 420, 90))]
+    words = grade_layer(layer, read, image)
+    assert [w.grade for w in words[4:]] == [Grade.DOUBT, Grade.DOUBT, Grade.DOUBT, Grade.UNREAD]
+    # Kept by agreement alone, a tall word is doubtful in its own right (Sol's re-check): it is
+    # marked and reviewed, not left to the lexical gate, which a handwritten name would pass.
+    assert [w.unconfirmed for w in words[4:7]] == [False, False, False]
+
+def test_pen_colour_says_nothing_on_a_page_whose_type_is_tinted_too():
+    from PIL import Image, ImageDraw
+    image = Image.new("RGB", (300, 60), (230, 190, 150))     # brown paper
+    draw = ImageDraw.Draw(image)
+    for x in (10, 110):
+        draw.rectangle((x, 10, x + 80, 30), fill=(120, 60, 20))   # type, tinted by the cast
+    draw.rectangle((210, 10, 290, 30), fill=(20, 40, 160))        # blue ink
+    raw = [_raw("printed", 92, (10, 10, 90, 30), 0), _raw("words", 91, (110, 10, 190, 30), 0),
+           _raw("Tirne", 70, (210, 10, 290, 30), 1)]
+    words = grade_words(raw, image)
+    assert words[0].pen >= 0.5 and words[2].pen >= 0.5
+    assert words[2].grade is Grade.DOUBT              # pen would make it unread on black type
+    black = image.copy()
+    ImageDraw.Draw(black).rectangle((10, 10, 190, 30), fill=(0, 0, 0))
+    assert grade_words(raw, black)[2].grade is Grade.UNREAD
+
+
+def test_a_title_word_tesseract_missed_takes_the_line_of_the_word_after_it():
+    # Sol's review of #147: a title's first word, read by no Tesseract word, started a line of its
+    # own, so its height alone made it unread, though the confirmed word beside it is as tall.
+    from PIL import Image
+
+    from reflow.ingest.ocr_trust import grade_layer
+    image = Image.new("RGB", (600, 200), "white")
+    body = [_raw(t, 92, (10 + 60 * i, 100, 60 + 60 * i, 120), 2)
+            for i, t in enumerate(("the", "body", "text", "here"))]
+    read = grade_words([_raw("TITLE", 92, (130, 10, 230, 50), 1), *body], image)
+    layer = [("FIRST", (10, 10, 120, 50)), ("TITLE", (130, 10, 230, 50))] + [
+        (w.text, w.box) for w in body]
+    words = grade_layer(layer, read, image)
+    assert words[0].line == words[1].line == 1
+    assert [w.grade for w in words[:2]] == [Grade.DOUBT, Grade.READ]
+
+
+def test_a_run_of_kept_layer_words_tesseract_read_nothing_of_is_one_line():
+    from PIL import Image
+
+    from reflow.ingest.ocr_trust import grade_layer
+    image = Image.new("RGB", (600, 200), "white")
+    read = grade_words([_raw("body", 92, (10, 100, 60, 120), 4)], image)
+    words = grade_layer([("AERO.", (10, 10, 90, 40)), ("ASTRO.", (100, 10, 190, 40)),
+                         ("body", (10, 100, 60, 120))], read, image)
+    assert words[0].line == words[1].line != words[2].line == 4
+
+
+def test_readings_alike_but_for_one_letter_or_their_symbols():
+    from reflow.ingest.ocr_trust import _alike
+    assert _alike("LEVY?", "LEVY2") and _alike("body)}", "body)B")
+    assert _alike('Expenses"', "Expenses\u2122") and _alike("ﬂow", "flow")
+    assert not _alike("40", "4") and not _alike("UtaScore", "Secretafr") and not _alike("~", "~")

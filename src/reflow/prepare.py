@@ -86,7 +86,7 @@ def prepare(pdf: Path, stage: Path, options: Options, workers: Workers, *,
     start = time.monotonic()
     with workers.pdfium:
         plan = needs_ocr(doc, working)
-    if plan.pages and runner is not None:
+    if (plan.pages or plan.keep) and runner is not None:
         report("Recognizing text", 0, None)
     result = ocr_pages(working, plan, runner)
     record(doc, result)

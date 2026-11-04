@@ -35,7 +35,7 @@ from typing import Literal, Protocol
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
-from reflow.pdfobjects import iter_objects, to_top_left
+from reflow.pdfobjects import iter_objects, layer_words, to_top_left
 import reflow.ingest.ocr_trust as ocr_trust
 from reflow.model import BBox, Document, Fact, PageKind, Source
 
@@ -79,6 +79,9 @@ class OcrPage:
 @dataclass(frozen=True)
 class OcrPlan:
     pages: dict[int, OcrPage] = field(default_factory=dict)   # 1-based page number
+    # The pages whose own OCR layer is kept (a readable invisible layer, see needs_ocr): read
+    # again only to grade that layer's words (ocr_trust.grade_layer, #147), never printed.
+    keep: tuple[int, ...] = ()
 
     def by_mode(self) -> dict[str, list[int]]:
         """{"force": [...], "redo": [...]} in MODE_ORDER, empty modes omitted."""
@@ -88,15 +91,18 @@ class OcrPlan:
 
     def key(self) -> tuple:
         """What the runner's output depends on, for the stage cache (not the band boxes)."""
-        return tuple(sorted((n, p.reason, p.mode) for n, p in self.pages.items()))
+        return (tuple(sorted((n, p.reason, p.mode) for n, p in self.pages.items()))
+                + tuple((n, "kept-layer", "keep") for n in self.keep))
 
 
 class Runner(Protocol):
     """Runs OCR on the plan's pages of `src`, each in its mode, and writes the result to `dst`
-    (same page count, new text layer on those pages). `evidence` is an empty directory of this
-    conversion that the engine writes word evidence into: a runner whose `grades` is True writes
-    one `<page>.json` per plan page (ocr_trust.PageGrade), and `ocr_pages` holds it to that. A
-    runner without the attribute grades nothing. Raises OcrUnavailable when it can't run at all."""
+    (same page count, new text layer on those pages; a copy of `src` when the plan has none).
+    `evidence` is an empty directory of this conversion that the engine writes word evidence
+    into: a runner whose `grades` is True writes one `<page>.json` per plan page
+    (ocr_trust.PageGrade), and a redo one per `plan.keep` page from a reading it does not write
+    to `dst`; `ocr_pages` holds it to that. A runner without the attribute grades nothing and
+    reads no `plan.keep` page. Raises OcrUnavailable when it can't run at all."""
     name: str
 
     def run(self, src: Path, dst: Path, plan: OcrPlan, langs: tuple[str, ...],
@@ -150,9 +156,11 @@ def needs_ocr(doc: Document, working: Path) -> OcrPlan:
     MIXED pages are those with text over images covering >= 90% of the page. A readable
     invisible layer (render mode 3, someone else's OCR) is kept, as it was before the plan:
     Tesseract reads the NACA report's small capitals, the chemistry worksheet's "Ionic" and the
-    permit's title worse than the layers those files carry."""
+    permit's title worse than the layers those files carry. Its page is in `keep`: read again
+    only to grade the layer's words (#147)."""
     pages: dict[int, OcrPage] = {p.number: OcrPage("no-text", "redo")
                                  for p in doc.pages if p.kind is PageKind.SCANNED}
+    keep: list[int] = []
     mixed = [p.number for p in doc.pages if p.kind is PageKind.MIXED]
     sparse = [p.number for p in doc.pages
               if p.char_count < 20 and p.kind in (PageKind.BORN_DIGITAL, PageKind.EMPTY)]
@@ -166,11 +174,13 @@ def needs_ocr(doc: Document, working: Path) -> OcrPlan:
                              else _mixed(page, bands=not doc.meta.get("has_struct_tree")))
                 finally:
                     page.close()
-                if found is not None:
+                if found == KEPT:
+                    keep.append(number)
+                elif found is not None:
                     pages[number] = found
         finally:
             pdf.close()
-    return OcrPlan(dict(sorted(pages.items())))
+    return OcrPlan(dict(sorted(pages.items())), tuple(keep))
 
 
 def _outlined(page: pdfium.PdfPage) -> OcrPage | None:
@@ -179,10 +189,13 @@ def _outlined(page: pdfium.PdfPage) -> OcrPage | None:
     return OcrPage("outlined-text", "force") if segments >= OUTLINE_SEGMENTS else None
 
 
-def _mixed(page: pdfium.PdfPage, *, bands: bool) -> OcrPage | None:
+KEPT = "kept"   # _mixed: a readable invisible layer, which is kept and graded
+
+
+def _mixed(page: pdfium.PdfPage, *, bands: bool) -> OcrPage | str | None:
     """The reason of a MIXED page, read from its characters (pdfium's text page also holds the
-    characters of nested form XObjects), or None: its text is readable and explains its image,
-    or it is a readable invisible layer, which is kept. `bands`: look for textless bands."""
+    characters of nested form XObjects); KEPT, a readable invisible layer, which is kept; or
+    None: its text is readable and explains its image. `bands`: look for textless bands."""
     textpage = page.get_textpage()
     try:
         text = textpage.get_text_range()
@@ -200,7 +213,9 @@ def _mixed(page: pdfium.PdfPage, *, bands: bool) -> OcrPage | None:
         textpage.close()
     if _letter_share(text) < MIN_LETTER_SHARE:
         return OcrPage("unreadable-text", "force" if visible >= FORCE_MIN_VISIBLE else "redo")
-    if invisible or not bands:
+    if invisible:
+        return KEPT
+    if not bands:
         return None
     found = _textless_bands(page, [to_top_left(page, box) for box in boxes])
     return OcrPage("textless-band", "redo", found) if found else None
@@ -257,12 +272,16 @@ def ocr_pages(working: Path, plan: OcrPlan, runner: Runner | None,
     extra or of the wrong mode fails the run likewise, and `failed[0]` names the page. Only then
     is the PDF replaced and the sidecar written beside it (ocr_trust.write_sidecar), PDF first:
     the sidecar records that PDF's hash, so a crash between the two leaves a stale sidecar, never
-    a wrong one. The temp directory is removed either way."""
+    a wrong one. The temp directory is removed either way.
+
+    The plan's `keep` pages keep their own OCR layer and are not replaced (#147): the runner reads
+    them only for their evidence, and their grades become the layer's (`_kept`, mode "keep"), so
+    extraction can leave the layer's unreadable words out as it does reflow's own."""
     result = OcrResult(plan=plan)
     if runner is None:
         return result
     result.runner = runner.name
-    if not plan.pages:
+    if not plan.pages and not (plan.keep and getattr(runner, "grades", False)):
         return result
     tmp = working.with_suffix(".ocr.tmp")
     evidence = Path(tempfile.mkdtemp(prefix="reflow-ocr-"))
@@ -270,8 +289,11 @@ def ocr_pages(working: Path, plan: OcrPlan, runner: Runner | None,
     try:
         runner.run(working, tmp, plan, langs, evidence)
         grades = _evidence(evidence, plan) if getattr(runner, "grades", False) else None
-        os.replace(tmp, working)
-        result.done = sorted(plan.pages)
+        if grades is not None and plan.keep:
+            grades = [_kept(working, g) if g.page in plan.keep else g for g in grades]
+        if plan.pages:
+            os.replace(tmp, working)
+            result.done = sorted(plan.pages)
         if grades is not None:
             ocr_trust.write_sidecar(working, grades)
             result.graded = True
@@ -298,19 +320,42 @@ def _evidence(evidence: Path, plan: OcrPlan) -> list[ocr_trust.PageGrade]:
         if not (path.suffix == ".json" and path.stem.isdigit()):
             raise OcrEvidenceError(f"unexpected evidence file {path.name}")
         n = int(path.stem)
-        if n not in plan.pages:
+        if n not in plan.pages and n not in plan.keep:
             raise OcrEvidenceError(f"page {n}: word grades for a page that was not planned")
         try:
             grade = ocr_trust.read_evidence(path)
         except Exception as error:   # noqa: BLE001 - any malformed file fails the run
             raise OcrEvidenceError(f"page {n}: unreadable word grades ({error})") from error
-        if grade.page != n or grade.mode != plan.pages[n].mode:
+        planned = plan.pages[n].mode if n in plan.pages else "redo"
+        if grade.page != n or grade.mode != planned:
             raise OcrEvidenceError(f"page {n}: word grades of page {grade.page} in {grade.mode} "
-                                   f"mode, planned {plan.pages[n].mode}")
+                                   f"mode, planned {planned}")
         found[n] = grade
-    if missing := sorted(set(plan.pages) - set(found)):
+    if missing := sorted((set(plan.pages) | set(plan.keep)) - set(found)):
         raise OcrEvidenceError(f"page {missing[0]}: no word grades")
     return [found[n] for n in sorted(found)]
+
+
+def _kept(working: Path, read: ocr_trust.PageGrade) -> ocr_trust.PageGrade:
+    """The grades of a kept layer's words (ocr_trust.grade_layer), from Tesseract's reading of
+    the page (`read`), over the page rendered at that reading's size."""
+    pdf = pdfium.PdfDocument(working)
+    try:
+        page = pdf[read.page - 1]
+        try:
+            _, _, width, height = to_top_left(page, page.get_cropbox())
+            sx, sy = read.image_px[0] / width, read.image_px[1] / height
+            layer = [(text, (round(b[0] * sx), round(b[1] * sy), round(b[2] * sx),
+                             round(b[3] * sy))) for text, b in layer_words(page)]
+            image = page.render(scale=sx).to_pil().convert("RGB")
+        finally:
+            page.close()
+    finally:
+        pdf.close()
+    if image.size != read.image_px:
+        image = image.resize(read.image_px)
+    words = ocr_trust.grade_layer(layer, read.words, image)
+    return ocr_trust.PageGrade(read.page, "keep", read.image_px, tuple(words))
 
 
 def record(doc: Document, result: OcrResult) -> None:
@@ -374,7 +419,8 @@ class OcrmypdfRunner:
     Python API when importable, else the binary on PATH. With both modes, the force pass writes
     dst.with_suffix(".force.tmp") and the redo pass reads it. The plugin (ingest.ocr_trust)
     grades every word, writes the grades to `evidence` and leaves the unreadable words out of
-    the text layer."""
+    the text layer. The plan's `keep` pages get a redo pass of their own, with the drop off, into
+    a file that is then deleted: only their evidence is kept."""
     name = "ocrmypdf"
     grades = True
     PLUGIN = Path(ocr_trust.__file__)
@@ -394,6 +440,7 @@ class OcrmypdfRunner:
             raise OcrUnavailable("neither the ocrmypdf module nor the binary is installed")
         passes = list(plan.by_mode().items())
         middle = dst.with_suffix(".force.tmp")
+        thrown = dst.with_suffix(".keep.tmp")
         try:
             current = src
             for i, (mode, pages) in enumerate(passes):
@@ -401,18 +448,24 @@ class OcrmypdfRunner:
                 self._pass(module, binary, current, out, mode, _page_ranges(pages),
                            "+".join(langs), evidence)
                 current = out
+            if not passes:
+                shutil.copyfile(src, dst)
+            if plan.keep:   # graded only: the layer the file carries stays
+                self._pass(module, binary, src, thrown, "redo", _page_ranges(list(plan.keep)),
+                           "+".join(langs), evidence, drop=False)
         finally:
             middle.unlink(missing_ok=True)
+            thrown.unlink(missing_ok=True)
 
     @staticmethod
     def _pass(module, binary: str | None, src: Path, dst: Path, mode: str, spec: str,
-              language: str, evidence: Path) -> None:
+              language: str, evidence: Path, drop: bool = True) -> None:
         if module is not None:
             try:
                 module.ocr(src, dst, pages=spec, **{f"{mode}_ocr": True}, pdf_renderer="fpdf2",
                            output_type="pdf", language=language, progress_bar=False,
                            plugins=[OcrmypdfRunner.PLUGIN], reflow_evidence=str(evidence),
-                           reflow_drop="on")
+                           reflow_drop="on" if drop else "off")
             except Exception as error:
                 if type(error).__name__ == "MissingDependencyError":  # no tesseract
                     raise OcrUnavailable(str(error)) from error
@@ -420,7 +473,8 @@ class OcrmypdfRunner:
             return
         command = [binary, "--pages", spec, f"--{mode}-ocr", "--pdf-renderer", "fpdf2",
                    "--output-type", "pdf", "-l", language, "--plugin", str(OcrmypdfRunner.PLUGIN),
-                   "--reflow-evidence", str(evidence), "--reflow-drop", "on", str(src), str(dst)]
+                   "--reflow-evidence", str(evidence), "--reflow-drop", "on" if drop else "off",
+                   str(src), str(dst)]
         try:
             subprocess.run(command, check=True, capture_output=True, text=True)
         except subprocess.CalledProcessError as error:

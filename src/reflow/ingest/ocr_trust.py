@@ -34,6 +34,7 @@ import os
 import re
 import statistics
 import tempfile
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, replace
 from enum import StrEnum
@@ -44,7 +45,7 @@ from typing import Literal
 from PIL import Image, ImageChops, ImageDraw
 
 # Bump when the grading changes what a sidecar means: an older sidecar then reads as stale.
-POLICY_VERSION = 4
+POLICY_VERSION = 5
 SIDECAR_NAME = "ocr-words.json"
 
 # The grading policy (grade_words), set from the grade report over fixtures captured through
@@ -68,7 +69,9 @@ CHROMA = 40
 # stroke. The page scan (extract.scan) measures its lines' weight with it too.
 STROKE_INK = 0.25
 
-Mode = Literal["redo", "force"]
+# redo and force: reflow's own OCR of the page. keep: the page's own OCR layer, which reflow keeps
+# and grades by a redo reading it throws away (grade_layer, #147).
+Mode = Literal["redo", "force", "keep"]
 
 
 class Grade(StrEnum):
@@ -86,6 +89,9 @@ class RawWord:
     line: int                        # index of its ocr_line in the page, in hOCR order
     id: str = ""                     # the hOCR element id, which clean_hocr removes by
     base: int | None = None          # its line's baseline under the word's centre, image pixels
+    # A kept layer's word that Tesseract reads alike, letter for letter (grade_layer): two
+    # readings agree, so its height is no sign of writing.
+    agreed: bool = False
 
 
 @dataclass(frozen=True)
@@ -104,6 +110,9 @@ class Word:
     # before an insertion); None otherwise.
     under: tuple[int, int] | None = None
     closes: bool = False             # the measured "]" a struck passage ends at (#150)
+    # A word of a page's own OCR layer that Tesseract did not read alike with confidence
+    # (grade_layer): its doubt is that nothing confirms it, not that an OCR was unsure.
+    unconfirmed: bool = False
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -119,7 +128,8 @@ class Word:
                    underlined=bool(d.get("underlined", False)),
                    layer_text=str(d.get("layer_text", "")), line=int(d.get("line", 0)),
                    under=None if d.get("under") is None else tuple(int(v) for v in d["under"]),
-                   closes=bool(d.get("closes", False)))
+                   closes=bool(d.get("closes", False)),
+                   unconfirmed=bool(d.get("unconfirmed", False)))
 
 
 @dataclass(frozen=True)
@@ -127,6 +137,7 @@ class PageGrade:
     page: int                        # 1-based page of the input PDF, from OCRmyPDF's file name
     mode: Mode
     image_px: tuple[int, int]        # the OCR image's size, which the boxes are in
+    # keep: the words are the page's own layer's, in its order (grade_layer); else Tesseract's
     words: tuple[Word, ...]
     tracked: bool = False            # a tracked-change page (`track_changes`), from its words alone
 
@@ -137,7 +148,7 @@ class PageGrade:
     @classmethod
     def from_dict(cls, d: dict) -> PageGrade:
         mode = d["mode"]
-        if mode not in ("redo", "force"):
+        if mode not in ("redo", "force", "keep"):
             raise ValueError(f"unknown OCR mode {mode!r}")
         width, height = (int(v) for v in d["image_px"])
         return cls(int(d["page"]), mode, (width, height),
@@ -329,8 +340,16 @@ def grade_words(raw: Sequence[RawWord], image: Image.Image | None) -> list[Word]
     the letters or digits alone that the test asks of a word (#148).
 
     `tall` is the word's height over the page's median READ height (1.0 when nothing is READ).
-    No dictionary, no language list and no exception for capitals."""
+    No dictionary, no language list and no exception for capitals.
+
+    Pen colour tells ink from black type, so it counts only on a page whose type is black: where
+    the median pen of the words rule 1 reads (longer than STRAY_CHARS) is PEN_UNREAD or more, the
+    scan's colour cast tints the type as much as any ink (naca's covers, on brown paper), and
+    pen says nothing there, as on a grey scan (#147). Each word still records its pen."""
     pens = pen_shares(image, [w.box for w in raw]) if image is not None else [None] * len(raw)
+    typed = [pen for w, pen in zip(raw, pens) if pen is not None and w.conf >= READ_CONF
+             and len(_core(w.text) or w.text) > STRAY_CHARS]
+    cast = bool(typed) and statistics.median(typed) >= PEN_UNREAD
     read = [_height(w.box) for w in raw if w.conf >= READ_CONF]
     ref = statistics.median(read) if read else None
     talls = [round(_height(w.box) / ref, 3) if ref else 1.0 for w in raw]
@@ -348,8 +367,8 @@ def grade_words(raw: Sequence[RawWord], image: Image.Image | None) -> list[Word]
             grade = Grade.READ
         elif w.conf < UNREAD_CONF or (w.conf < SHAPE_CONF and not _plausible(w.text)):
             grade = Grade.UNREAD
-        elif ((pen is not None and pen >= PEN_UNREAD and not coloured)
-              or (tall >= SCRIPT_HEIGHT and not large)):
+        elif ((pen is not None and pen >= PEN_UNREAD and not coloured and not cast)
+              or (tall >= SCRIPT_HEIGHT and not large and not w.agreed)):
             grade = Grade.UNREAD
         else:
             grade = Grade.DOUBT
@@ -426,6 +445,102 @@ def stroke_weight(grey: Image.Image, box: Sequence[float]) -> float | None:
             a, b = row.start + run.start(), row.start + run.end()
             runs.append((b - a) - sum(data[a:b]) / 255)
     return statistics.median(runs) if runs else None
+
+
+LAYER_SHARE = 0.5     # a layer word and an OCR word are one when they share this much of the smaller
+ALIKE_CHARS = 4       # see _alike: shorter words must agree exactly
+
+
+def _same_text(a: str, b: str) -> bool:
+    return "".join(unicodedata.normalize("NFKC", a).split()) == \
+        "".join(unicodedata.normalize("NFKC", b).split())
+
+
+def _shared(a: Sequence[float], b: Sequence[float]) -> float:
+    """The share of the smaller of two boxes that lies in both."""
+    w, h = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+    smaller = min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]))
+    return w * h / smaller if w > 0 and h > 0 and smaller > 0 else 0.0
+
+
+def grade_layer(layer: Sequence[tuple[str, tuple[int, int, int, int]]], read: Sequence[Word],
+                image: Image.Image) -> list[Word]:
+    """The grades of the words of a page's own OCR layer, which reflow keeps (#147), in layer
+    order. `layer` is its words with their boxes in pixels of `image`; `read` is Tesseract's
+    reading of that image, which is not printed. The layer holds no confidence. Where Tesseract
+    read the same text in its place (one word sharing LAYER_SHARE of the smaller box) with
+    confidence (READ_CONF), the word takes Tesseract's. Any other word is READ_CONF - 1,
+    doubtful, never unread by confidence alone: Tesseract is unsure of it, read it otherwise, or
+    read nothing there, and its confidence says nothing of a reading it did not make (it reads
+    naca's leader-dotted "Length" at 0 and its "Unit" at 16, the budget's "$215,711; and" at 0).
+    Agreement alone proves nothing: the layer may be another Tesseract's ("*Key*", handwritten,
+    is "AKey" to both). Such a word is `unconfirmed`: a doubtful one is not navigation by its
+    grade but by the lexical gate, as the layer was before it had grades (text_quality.ocr_gate).
+    grade_words then grades them like reflow's own OCR, so pen colour and height decide which
+    doubtful words are writing; height not where Tesseract reads the word's letters alike with
+    some confidence (SHAPE_CONF, `agreed`, `_alike`): two such readings are print set large (the
+    budget's "County of Jefferson", at 78 and 73), and writing they agree on is still told by
+    its pen ("AKey" is purple). A tall word kept so is not `unconfirmed` but doubtful: on a grey
+    scan nothing tells a handwritten name read alike from print, so it is marked and reviewed.
+    Each word takes the line of the Tesseract word it overlaps most;
+    a word over none takes the line of the layer word beside it, before it or else after it,
+    when the two share a line's height (`_same_line`), so the line's printed words still speak
+    for it (a title's first word Tesseract missed), and starts a line of its own otherwise."""
+    raw: list[RawWord] = []
+    confirmed: list[bool] = []
+    found: list[int | None] = []
+    for text, box in layer:
+        hits = [(share, w) for w in read if (share := _shared(box, w.box)) >= LAYER_SHARE]
+        best = max(hits, key=lambda h: h[0])[1] if hits else None
+        agree = len(hits) == 1 and _same_text(text, best.text)
+        found.append(None if best is None else best.line)
+        confirmed.append(agree and best.conf >= READ_CONF)
+        alike = len(hits) == 1 and best.conf >= SHAPE_CONF and _alike(text, best.text)
+        raw.append(RawWord(box, text, best.conf if confirmed[-1] else READ_CONF - 1, 0,
+                           agreed=alike))
+    lines = max_read = max((w.line for w in read), default=0)
+    for i in range(len(raw)):          # rightward: a word over none takes its left neighbour's
+        if found[i] is None and i and found[i - 1] is not None \
+                and _same_line(raw[i - 1].box, raw[i].box):
+            found[i] = found[i - 1]
+    for i in reversed(range(len(raw))):   # then its right neighbour's: a line's first word
+        if found[i] is None and i + 1 < len(raw) and found[i + 1] is not None \
+                and _same_line(raw[i].box, raw[i + 1].box):
+            found[i] = found[i + 1]
+    for i, line in enumerate(found):    # the rest start lines, a run of them on one line one
+        if line is None:
+            if i and found[i - 1] > max_read and _same_line(raw[i - 1].box, raw[i].box):
+                found[i] = found[i - 1]
+            else:
+                lines += 1
+                found[i] = lines
+        raw[i] = replace(raw[i], line=found[i])
+    # A tall word kept by agreement alone is doubtful in its own right: marked and reviewed.
+    return [w if sure or (r.agreed and w.tall >= SCRIPT_HEIGHT) else replace(w, unconfirmed=True)
+            for w, r, sure in zip(grade_words(raw, image), raw, confirmed)]
+
+
+def _alike(a: str, b: str) -> bool:
+    """Two readings of one word that agree on its letters and digits, but for one of them when
+    both have at least ALIKE_CHARS ("LEVY?" and "LEVY2", "body)}" and "body)B")."""
+    # Symbols go before NFKC, which spells some as letters ("Expenses\u2122" is "ExpensesTM").
+    x, y = (unicodedata.normalize("NFKC", "".join(c for c in t if c.isalnum())) for t in (a, b))
+    if not x or not y:
+        return False
+    if x == y:
+        return True
+    if min(len(x), len(y)) < ALIKE_CHARS or abs(len(x) - len(y)) > 1:
+        return False
+    if len(x) > len(y):
+        x, y = y, x
+    i = next((k for k in range(len(x)) if x[k] != y[k]), len(x))
+    return x[i + (len(x) == len(y)):] == y[i + 1:]
+
+
+def _same_line(a: Sequence[float], b: Sequence[float]) -> bool:
+    """Whether box `b` follows `a` on its line: to its right, overlapping half the shorter height."""
+    overlap = min(a[3], b[3]) - max(a[1], b[1])
+    return b[0] >= a[0] and overlap >= 0.5 * min(a[3] - a[1], b[3] - b[1])
 
 
 def _masks(image: Image.Image) -> tuple[Image.Image, Image.Image] | None:
