@@ -74,13 +74,15 @@ const words = (s: string) => s.split(/\s+/).filter(Boolean);
 const bare = (w: string) => w.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
 
 /** The words of `text`, each marked when it is not in the reference's text at that place (a word
- *  diff: the longest common subsequence) and when the PDF's text has no such word. With no reference
+ *  diff: the longest common subsequence) and when the PDF's text has no such word, and the
+ *  reference's words that `text` leaves out. With no reference
  *  nothing is "changed"; with no PDF words (a scan) nothing is "not in the PDF". */
-export function diffWords(text: string, reference: string | null, pdfWords: Set<string> | null): Word[] {
+export function diffWords(text: string, reference: string | null, pdfWords: Set<string> | null): { words: Word[]; removed: string[] } {
   const mine = words(text);
   const kept = new Array<boolean>(mine.length).fill(reference === null);
+  const theirs = reference === null ? [] : words(reference);
+  const theirsKept = new Array<boolean>(theirs.length).fill(false);
   if (reference !== null) {
-    const theirs = words(reference);
     const n = mine.length, m = theirs.length;
     // lcs[i][j]: the common subsequence of mine[i:] and theirs[j:].
     const lcs = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
@@ -90,16 +92,19 @@ export function diffWords(text: string, reference: string | null, pdfWords: Set<
       }
     }
     for (let i = 0, j = 0; i < n && j < m;) {
-      if (mine[i] === theirs[j]) { kept[i] = true; i++; j++; }
+      if (mine[i] === theirs[j]) { kept[i] = true; theirsKept[j] = true; i++; j++; }
       else if (lcs[i + 1][j] >= lcs[i][j + 1]) i++;
       else j++;
     }
   }
-  return mine.map((w, i) => ({
-    text: w,
-    changed: !kept[i],
-    notInPdf: pdfWords !== null && pdfWords.size > 0 && bare(w) !== "" && !pdfWords.has(bare(w)),
-  }));
+  return {
+    words: mine.map((w, i) => ({
+      text: w,
+      changed: !kept[i],
+      notInPdf: pdfWords !== null && pdfWords.size > 0 && bare(w) !== "" && !pdfWords.has(bare(w)),
+    })),
+    removed: theirs.filter((_, j) => !theirsKept[j]),
+  };
 }
 
 /** The words of the PDF's own text on the page (its text lines), as diffWords compares them. */
@@ -112,6 +117,8 @@ export type BlockDiff = {
   /** The reference column's block at the same place, or null (this column alone has it). */
   match: Block | null;
   words: Word[];
+  /** The reference block's words this one leaves out. */
+  removed: string[];
   roleChanged: boolean;
   labelChanged: boolean;
   altChanged: boolean;
@@ -124,13 +131,13 @@ export type BlockDiff = {
 export function diffColumn(blocks: Block[], reference: Block[] | null, pdfWords: Set<string> | null): BlockDiff[] {
   return blocks.map((block) => {
     const match = reference ? matchOf(block, reference) : null;
-    const w = diffWords(block.text, reference ? (match?.text ?? "") : null, pdfWords);
+    const { words: w, removed } = diffWords(block.text, reference ? (match?.text ?? "") : null, pdfWords);
     const roleChanged = !!match && match.role !== block.role;
     const labelChanged = !!match && (match.label ?? "") !== (block.label ?? "");
     const altChanged = !!match && (match.alt ?? "") !== (block.alt ?? "");
     const shapeChanged = !!match && (match.shape ?? "") !== (block.shape ?? "");
-    const differs = reference !== null && (!match || roleChanged || labelChanged || altChanged || shapeChanged || w.some((x) => x.changed));
-    return { block, match, words: w, roleChanged, labelChanged, altChanged, shapeChanged, differs };
+    const differs = reference !== null && (!match || roleChanged || labelChanged || altChanged || shapeChanged || removed.length > 0 || w.some((x) => x.changed));
+    return { block, match, words: w, removed, roleChanged, labelChanged, altChanged, shapeChanged, differs };
   });
 }
 
@@ -204,4 +211,20 @@ export function moveCol(cols: string[], name: string, index: number): string[] {
   const rest = cols.filter((c) => c !== name);
   rest.splice(Math.max(0, Math.min(index, rest.length)), 0, name);
   return rest;
+}
+
+/** The sidecars cut a block's text at this many characters (TEXT_LIMIT in reflow/render/sidecars.py). */
+export const SIDECAR_TEXT_LIMIT = 200;
+
+/** The texts longer than SIDECAR_TEXT_LIMIT of a tree's nodes on `page`, by id. */
+export function fullTextsOf(tree: unknown, page: number): Record<string, string> {
+  const out: Record<string, string> = {};
+  const walk = (v: unknown): void => {
+    if (!v || typeof v !== "object") return;
+    const n = v as { id?: unknown; page?: unknown; text?: unknown };
+    if (typeof n.id === "string" && n.page === page && typeof n.text === "string" && n.text.length > SIDECAR_TEXT_LIMIT) out[n.id] = n.text;
+    for (const x of Array.isArray(v) ? v : Object.values(v)) walk(x);
+  };
+  walk(tree);
+  return out;
 }

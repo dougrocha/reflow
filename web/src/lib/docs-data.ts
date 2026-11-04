@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { fullTextsOf } from "@/lib/compare";
 import { join } from "node:path";
 import { cacheTag } from "next/cache";
 import { isVariantKey } from "@/pipelines";
@@ -185,4 +186,12 @@ export async function readPage(slug: string, page: number): Promise<PageData> {
     };
   }
   return { slug, generation, sidecar, trace };
+}
+
+/** The full text of each block on a page, by id, from the document's tree (document.json): for the
+ *  blocks whose sidecar text was cut at SIDECAR_TEXT_LIMIT. {} when there is no tree. */
+export async function readFullTexts(slug: string, page: number): Promise<Record<string, string>> {
+  "use cache";
+  cacheTag(docTag(slug));
+  return fullTextsOf(await json(readFile(join(DATA_ROOT, slug, "document.json"), "utf8")), page);
 }
