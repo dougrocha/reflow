@@ -23,6 +23,9 @@ reflow = "reflow.cli:app"
 docling = [
     "docling>=2.134.0",
 ]
+anthropic = [
+    "anthropic>=2.4.0",
+]
 
 [build-system]
 requires = ["uv_build>=0.12.23,<0.13.0"]
