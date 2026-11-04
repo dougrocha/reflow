@@ -86,19 +86,28 @@ seed() {
   if busy; then echo "busy $slug"; return; fi
   parts+=(".reflow/.provenance/$slug.json")   # the record goes with the conversion it describes
   [[ -e "$hw/$pdf" ]] || parts+=("$pdf")
-  local staged=()
+  local staged=() dests=()
   for part in "${parts[@]}"; do
     [[ -e "$mw/$part" ]] || continue
-    local tmp; tmp="$(dirname "$hw/$part")/.seed-$(basename "$part")"
+    # Staged under this seed's own name: the default and its variants share the PDF copy and are
+    # seeded at the same time.
+    local tmp; tmp="$(dirname "$hw/$part")/.seed-$BASHPID-$(basename "$part")"
     rm -rf "$tmp"
     if ! cp -r --reflink="$mode" "$mw/$part" "$tmp"; then
       rm -rf "$tmp" "${staged[@]}"; echo "failed $slug"; return
     fi
-    staged+=("$tmp")
+    staged+=("$tmp"); dests+=("$hw/$part")
   done
   # main started rebuilding it while we copied: the copy may mix two builds
   if busy; then rm -rf "${staged[@]}"; echo "busy $slug"; return; fi
-  for tmp in "${staged[@]}"; do mv -T "$tmp" "$(dirname "$tmp")/$(basename "$tmp" | cut -c7-)"; done
+  local i
+  for i in "${!staged[@]}"; do
+    if [[ ${dests[$i]} == "$hw/$pdf" ]]; then
+      mv -n -T "${staged[$i]}" "${dests[$i]}"; rm -f "${staged[$i]}"   # another seed may have put it there
+    else
+      mv -T "${staged[$i]}" "${dests[$i]}"
+    fi
+  done
   echo "seeded $slug"
 }
 export -f seed
