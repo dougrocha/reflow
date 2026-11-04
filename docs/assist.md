@@ -117,8 +117,11 @@ To run the model on your machine with Ollama, the default provider:
 
 To use the Anthropic API instead:
 
-1. Install the package with `paru -S python-anthropic`.
-2. Set `ANTHROPIC_API_KEY`.
+1. Install the package into the venv with `uv sync --extra anthropic`. A sync removes every extra
+   it isn't given, so name all the ones you use: `uv sync --extra docling --extra anthropic`.
+2. Set `ANTHROPIC_API_KEY`. To keep it out of your shell, put `ANTHROPIC_API_KEY=...` in the
+   checkout's gitignored `.env`, and run the command as `env (cat .env) reflow convert ...` in fish
+   (`env $(cat .env) ...` in bash).
 3. Add `--assist-provider anthropic` to `reflow convert`. The default model is `claude-haiku-5-5`.
 
 If a form holds personal data, read
