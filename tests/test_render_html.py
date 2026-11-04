@@ -8,8 +8,14 @@ import pytest
 from reflow.analyze.sections import nest_sections
 from reflow.analyze.review import queue
 from reflow.model import MARK_RANK, Document, Mark, Node, PageInfo, Role, Span, mark_order
+from reflow.render import chunks as render_chunks
+from reflow.render import site as render_site
 from reflow.render import html as render
-from reflow.render.html import render_html, linkify
+from reflow.render.chunks import Chunk, resolve_links
+from reflow.render.manifest import TEXT_SIZE_BASE, _decode_size, _encode_size, make_manifest
+from reflow.render.toc import nest_toc, toc_entries
+from reflow.render.links import linkify
+from reflow.render.site import render_html
 
 
 def doc_with(nodes, pages=2):
@@ -79,8 +85,8 @@ def test_english_slash_heading_and_unconfirmed_translation_are_untagged(tmp_path
 
 
 def test_chunks_split_at_sections_and_stay_valid_pages(tmp_path, monkeypatch):
-    monkeypatch.setattr(render, "MIN_BYTES", 10)
-    monkeypatch.setattr(render, "FIRST_TARGET_BYTES", 10)
+    monkeypatch.setattr(render_chunks, "MIN_BYTES", 10)
+    monkeypatch.setattr(render_chunks, "FIRST_TARGET_BYTES", 10)
     doc = doc_with([Node(Role.H2, page=1, text="One"), Node(Role.P, page=1, text="a"),
                     Node(Role.H2, page=2, text="Two"), Node(Role.P, page=2, text="b")])
     summary, index = write(tmp_path, doc)
@@ -240,7 +246,7 @@ def test_a_decorative_figure_with_no_image_file_stays_silent(tmp_path):
 
 def test_a_page_link_with_no_chunk_is_never_an_empty_href():
     with pytest.raises(ValueError, match="page 9"):
-        render.resolve_links('<a href="\x00p9\x00">page 9</a>', {})
+        resolve_links('<a href="\x00p9\x00">page 9</a>', {})
 
 
 def test_figure_captions_keep_their_marks(tmp_path):
@@ -254,7 +260,7 @@ def test_figure_captions_keep_their_marks(tmp_path):
 
 def test_tables_render_with_caption_header_scope_and_colspan(tmp_path):
     from reflow.analyze.layout import table_node
-    from reflow.extract.tables import TableData
+    from reflow.extract.tables.cells import TableData
     t = table_node(TableData(1, (0, 0, 10, 10), [["Year", "Revenue"], ["Total", None]]))
     t.children.insert(0, Node(Role.CAPTION, page=1, text="Table 1. Revenue"))
     _, index = write(tmp_path, doc_with([t], pages=1))
@@ -394,14 +400,14 @@ def test_manifest_lists_pages_chunks_and_contents(tmp_path):
 def test_manifest_carries_version_digest_when_given():
     doc = doc_with([Node(Role.P, page=1, text="x")], pages=1)
     digest = hashlib.sha256(doc.to_json(indent=None).encode()).hexdigest()[:12]
-    m = render.make_manifest(doc, "T", "en", False, [], [], {}, True, version=digest)
+    m = make_manifest(doc, "T", "en", False, [], [], {}, True, version=digest)
     assert m["v"] == digest
-    assert render.make_manifest(doc, "T", "en", False, [], [], {}, True)["v"] == 2
+    assert make_manifest(doc, "T", "en", False, [], [], {}, True)["v"] == 2
 
 
 def test_standalone_assets_and_chunk_slots_carry_version(tmp_path, monkeypatch):
-    monkeypatch.setattr(render, "MIN_BYTES", 10)
-    monkeypatch.setattr(render, "FIRST_TARGET_BYTES", 10)
+    monkeypatch.setattr(render_chunks, "MIN_BYTES", 10)
+    monkeypatch.setattr(render_chunks, "FIRST_TARGET_BYTES", 10)
     figure = Node(Role.FIGURE, page=2, bbox=(0, 0, 10, 10))
     doc = doc_with([Node(Role.H2, page=1, text="One"),
                     Node(Role.H2, page=2, text="Two"), figure])
@@ -445,12 +451,12 @@ def test_manifest_gives_each_page_its_transcript_size(tmp_path):
     ], pages=4)
     render_html(doc, "Annual Report", tmp_path)
     m = json.loads((tmp_path / "manifest.json").read_text())
-    decoded = [[render._decode_size(k) for k in page] for page in m["text"]]
+    decoded = [[_decode_size(k) for k in page] for page in m["text"]]
     assert decoded == [[18, 3, 4], [3, 2, 2], [7, 2, 2], [0, 0, 0]]
 
 
 def test_manifest_holds_top_level_contents_only_when_large(tmp_path, monkeypatch):
-    monkeypatch.setattr(render, "TOC_MAX_INLINE", 3)
+    monkeypatch.setattr(render_site, "TOC_MAX_INLINE", 3)
     nodes = [Node(Role.H2, page=1, text="Section")] + [
         Node(Role.H3, page=1, text=f"Provider {i}") for i in range(5)]
     write(tmp_path, doc_with(nodes, pages=1))
@@ -708,9 +714,9 @@ def test_a_charts_folded_labels_stay_readable_text(tmp_path):
 
 def test_manifest_lists_the_image_widths_written():
     doc = doc_with([Node(Role.P, page=1, text="x")], pages=1)
-    m = render.make_manifest(doc, "T", "en", False, [], [], {}, True, page_widths=(800, 1200))
+    m = make_manifest(doc, "T", "en", False, [], [], {}, True, page_widths=(800, 1200))
     assert m["imageWidths"] == [800, 1200]
-    assert "imageWidths" not in render.make_manifest(doc, "T", "en", False, [], [], {}, False)
+    assert "imageWidths" not in make_manifest(doc, "T", "en", False, [], [], {}, False)
 
 
 def _long_pages(count, per_page=8):
@@ -722,8 +728,8 @@ def _long_pages(count, per_page=8):
 
 
 def test_the_first_chunk_is_capped_and_the_shell_inlines_the_first_section(tmp_path, monkeypatch):
-    monkeypatch.setattr(render, "FIRST_TARGET_BYTES", 4_000)
-    monkeypatch.setattr(render, "MIN_BYTES", 10_000)
+    monkeypatch.setattr(render_chunks, "FIRST_TARGET_BYTES", 4_000)
+    monkeypatch.setattr(render_chunks, "MIN_BYTES", 10_000)
     nodes = _long_pages(8) + [Node(Role.H2, page=9, text="Two"), Node(Role.P, page=9, text="b")]
     summary, index = write(tmp_path, doc_with(nodes, pages=9))
     manifest = json.loads((tmp_path / "manifest.json").read_text())
@@ -742,8 +748,8 @@ def test_the_first_chunk_is_capped_and_the_shell_inlines_the_first_section(tmp_p
 
 
 def test_a_first_section_on_page_one_is_the_first_chunk_and_the_inlined_section(tmp_path, monkeypatch):
-    monkeypatch.setattr(render, "MIN_BYTES", 10)
-    monkeypatch.setattr(render, "FIRST_TARGET_BYTES", 4_000)
+    monkeypatch.setattr(render_chunks, "MIN_BYTES", 10)
+    monkeypatch.setattr(render_chunks, "FIRST_TARGET_BYTES", 4_000)
     # Page 1 alone is over the cap, so chunk 1 is page 1; page 2 opens the next section.
     nodes = _long_pages(1, per_page=60) + [Node(Role.H2, page=2, text="Two"),
                                            Node(Role.P, page=2, text="b")]
@@ -760,9 +766,9 @@ def test_a_first_section_on_page_one_is_the_first_chunk_and_the_inlined_section(
 
 
 def test_a_cover_page_chunk_has_no_label_and_no_empty_parentheses(tmp_path, monkeypatch):
-    monkeypatch.setattr(render, "FIRST_TARGET_BYTES", 10)
-    monkeypatch.setattr(render, "MIN_BYTES", 10 ** 9)  # the shell never stops at a section
-    monkeypatch.setattr(render, "TARGET_BYTES", 1)  # ...but takes only the first chunk
+    monkeypatch.setattr(render_chunks, "FIRST_TARGET_BYTES", 10)
+    monkeypatch.setattr(render_chunks, "MIN_BYTES", 10 ** 9)  # the shell never stops at a section
+    monkeypatch.setattr(render_chunks, "TARGET_BYTES", 1)  # ...but takes only the first chunk
     nodes = [Node(Role.P, page=1, text="Cover"), Node(Role.H2, page=2, text="Intro"),
              Node(Role.P, page=2, text="b")]
     _, index = write(tmp_path, doc_with(nodes, pages=2))
@@ -776,20 +782,20 @@ def test_a_cover_page_chunk_has_no_label_and_no_empty_parentheses(tmp_path, monk
 def test_manifest_text_sizes_are_within_about_five_percent_of_the_counts():
     worst = 0.0
     for n in list(range(0, 5000)) + [10 ** 5, 10 ** 6, 3 * 10 ** 7]:
-        back = render._decode_size(render._encode_size(n))
+        back = _decode_size(_encode_size(n))
         if n >= 30:
             worst = max(worst, abs(back - n) / n)
         else:
             assert abs(back - n) <= 1  # small counts are off by at most one
     assert worst <= 0.053  # 4.9% from the scale, plus integer rounding near 30
-    assert render._decode_size(render._encode_size(1499)) in range(1425, 1575)
-    assert render._encode_size(0) == 0
+    assert _decode_size(_encode_size(1499)) in range(1425, 1575)
+    assert _encode_size(0) == 0
 
 
 def test_manifest_marks_the_size_encoding(tmp_path):
     _, _ = write(tmp_path, doc_with([Node(Role.P, page=1, text="Cover")], pages=1))
     manifest = json.loads((tmp_path / "manifest.json").read_text())
-    assert manifest["textBase"] == render.TEXT_SIZE_BASE
+    assert manifest["textBase"] == TEXT_SIZE_BASE
     assert len(manifest["text"]) == 1
 
 
@@ -835,17 +841,17 @@ def test_junk_pdf_field_names_fall_back_to_a_generic_name(tmp_path, name, kind, 
 def test_the_contents_nest_by_section_not_by_heading_level():
     doc = doc_with([Node(Role.H2, page=1, text="A"), Node(Role.H4, page=1, text="Deep"),
                     Node(Role.H3, page=1, text="B"), Node(Role.H2, page=1, text="C")], pages=1)
-    chunk = render.Chunk(1)
+    chunk = Chunk(1)
     chunk.pages.append(1)
-    tree = render.nest_toc(render.toc_entries(doc, [chunk]))
+    tree = nest_toc(toc_entries(doc, [chunk]))
     assert [(e["text"], [c["text"] for c in e["children"]]) for e in tree] == [
         ("A", ["Deep", "B"]), ("C", [])]
 
 
 def contents_of(nodes, pages=1):
-    chunk = render.Chunk(1)
+    chunk = Chunk(1)
     chunk.pages.extend(range(1, pages + 1))
-    return render.nest_toc(render.toc_entries(doc_with(nodes, pages=pages), [chunk]))
+    return nest_toc(toc_entries(doc_with(nodes, pages=pages), [chunk]))
 
 
 def test_a_heading_that_repeats_the_one_before_it_adds_no_contents_entry():
@@ -1194,7 +1200,29 @@ def test_a_form_bar_heading_is_rendered_in_its_cell_and_listed_in_the_contents()
         pages = [1]
         href = "chunks/0001.html"
 
-    assert [(e["text"], e["level"]) for e in render.toc_entries(doc, [Chunk()])] == [
+    assert [(e["text"], e["level"]) for e in toc_entries(doc, [Chunk()])] == [
         ("PATIENT INFORMATION", 2)]
     html = render.NodeRenderer({}, {}, {}).render(table)
     assert f'<td><h2 id="{render.anchor(bar)}"' in html and "PATIENT INFORMATION</h2></td>" in html
+
+
+def test_a_fix_renders_as_a_reviewed_span_that_keeps_ocrs_reading():
+    text = "Englewood, CO 80110"
+    node = _marked(text, _m(text, "80110", "fix", alt="8011O"))
+    assert str(render.inline(node)) == (
+        'Englewood, CO <span class="reviewed-fix" data-was="8011O" '
+        'title="Corrected by a reviewer. OCR read: 8011O">80110</span>')
+
+
+def test_a_fix_nests_outside_a_doubt_and_inside_em():
+    text = "see word now"
+    fix = _m(text, "word", "fix", alt="wurd")
+    em = _m(text, "word", "em")
+    html = str(render.inline(_marked(text, fix, em)))
+    assert html.index("<em>") < html.index('class="reviewed-fix"')
+
+
+def test_the_shared_stylesheet_underlines_a_reviewed_fix_dotted():
+    css = SHARED_SHEET.read_text()
+    rule = css[css.index(".reflow-transcript .reviewed-fix"):].split("}", 1)[0]
+    assert "underline dotted" in rule

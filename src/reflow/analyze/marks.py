@@ -1,5 +1,5 @@
 """Inline marks: where bold and italic words come from (the layer itself is in the model:
-Mark, Node.set_text, join_inline and Node.check_inline).
+Mark, Node.set_text, Node.join_inline and Node.check_inline).
 
 `marks_for` reads a block's style runs (extract.StyleRun) and raised runs (extract.Line.sup)
 and returns the `strong`, `em` and `sup` marks of its node. A mark only ever says a word *is*
@@ -12,7 +12,7 @@ from __future__ import annotations
 import unicodedata
 from collections.abc import Sequence
 
-from reflow.extract import SOFT_HYPHEN, Line
+from reflow.extract.lines import SOFT_HYPHEN, Line
 from reflow.model import Mark, Node, mark_order
 
 # (bold, italic, symbol, raised) of one character

@@ -44,14 +44,18 @@ class Passage:
     """Lead-in sentence or table caption, at most LEAD_CHARS, "" if none."""
     doubt: tuple[tuple[int, int], ...] = ()
     """[start, end) ranges of `text` that OCR is unsure of (doubt marks, #83)."""
+    fixed: tuple[tuple[int, int, str], ...] = ()
+    """[start, end, was) of each word in `text` a reviewer corrected, with what OCR read."""
 
     def to_line(self) -> str:
         """One JSON line, keys id n b k t h c in that order, then u when there are doubtful
-        words; ensure_ascii=False, no spaces."""
+        words, then f when a reviewer corrected words; ensure_ascii=False, no spaces."""
         line: dict[str, object] = {"id": self.id, "n": self.page, "b": list(self.bbox),
                                    "k": self.kind, "t": self.text, "h": self.trail, "c": self.lead}
         if self.doubt:
             line["u"] = [list(r) for r in self.doubt]
+        if self.fixed:
+            line["f"] = [list(r) for r in self.fixed]
         return json.dumps(line, ensure_ascii=False, separators=(",", ":"))
 
 
@@ -109,8 +113,10 @@ def _text_passage(node: Node, kind: PassageKind, trail: str, lead: str) -> Itera
         cut = len(full) - len(full.lstrip())
         doubt = tuple((m.start - cut, m.end - cut) for m in node.marks
                       if m.kind == "doubt" and m.start >= cut and m.end - cut <= len(text))
+        fixed = tuple((m.start - cut, m.end - cut, m.alt) for m in node.marks
+                      if m.kind == "fix" and m.start >= cut and m.end - cut <= len(text))
         yield Passage(node.id, node.page, node.bbox, kind, text, trail,
-                      lead if kind == "li" else "", doubt)
+                      lead if kind == "li" else "", doubt, fixed)
 
 
 def _figure_passage(node: Node, trail: str) -> Iterator[Passage]:

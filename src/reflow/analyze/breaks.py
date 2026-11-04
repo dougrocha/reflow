@@ -37,7 +37,7 @@ from reflow.analyze.headings import underlined
 from reflow.analyze.lists import continuable, index_items, list_items
 from reflow.analyze.rhythm import Rhythm, line_gap
 from reflow.analyze.worksheets import worksheet_rows
-from reflow.extract import Line
+from reflow.extract.lines import Line
 from reflow.model import BBox
 from reflow.leaders import is_contents_entry
 

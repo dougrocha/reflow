@@ -29,7 +29,7 @@ from reflow.model import BBox
 if TYPE_CHECKING:
     import pypdfium2 as pdfium
 
-    from reflow.extract import Line
+    from reflow.extract.lines import Line
 
 MATCH_IOU = 0.5      # a kept word and its text-layer word overlap at least this much across
 MIN_MATCHED = 0.9    # a page whose kept words match less than this share is misaligned
@@ -53,6 +53,7 @@ class GradedWord:
     ocr_line: int = 0           # Tesseract's line on the page (Word.line)
     remnant: bool = False       # kept on a line whose words OCR mostly could not read (REMNANT)
     under: tuple[int, int] | None = None   # Word.under: the characters of `text` underlined
+    closes: bool = False        # Word.closes: the measured "]" a struck passage ends at
     unconfirmed: bool = False   # Word.unconfirmed: a kept layer's word no reading confirms
 
 
@@ -164,7 +165,7 @@ def bind_words(grade: PageGrade, page: pdfium.PdfPage,
         words.append(GradedWord(box, w.text, w.layer_text, w.conf, w.grade, w.pen, w.tall,
                                 w.struck, w.underlined, at, w.line,
                                 w.grade is not Grade.UNREAD and w.line in remnant, w.under,
-                                w.unconfirmed))
+                                w.closes, w.unconfirmed))
     reads = [b[3] - b[1] for w, b in placed if w.grade is Grade.READ]
     out = PageWords(status, tuple(words), round(statistics.median(reads), 2) if reads else None,
                     tuple(unmatched), grade.tracked, frozenset(matched))

@@ -19,7 +19,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
-from reflow.extract import PageContent
+from reflow.extract.pages import PageContent
 from reflow.model import Document, Mark, Role, Source, mark_order
 
 WORD = re.compile(r"[^\W\d_]+")

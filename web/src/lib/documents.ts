@@ -1,7 +1,7 @@
 // Server only: what the lists show of each document, from its one cached read (docs-data.ts).
 import { SAMPLE_DOCS, docBase, pdfHref } from "@/docs";
 import { readDocument, type DocumentData } from "@/lib/docs-data";
-import { groupByType, inspectUrl, orderedItems, type ReviewItem } from "@/lib/review";
+import { groupByType, itemUrl, orderedItems, type ReviewItem } from "@/lib/review";
 
 export type DocumentSummary = {
   slug: string;
@@ -44,7 +44,7 @@ export function summarize(data: DocumentData): DocumentSummary {
     items,
     errors,
     warnings: list.length - errors,
-    firstIssueHref: first ? inspectUrl({ slug: doc.slug, page: first.page, item: first.id }) : null,
+    firstIssueHref: first ? itemUrl(doc.slug, first) : null,
     topIssue: groups[0] ? { type: groups[0][0], count: groups[0][1].length } : null,
   };
 }

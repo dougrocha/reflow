@@ -293,6 +293,58 @@ def _inside(word: GradedWord, box: BBox) -> bool:
     return box[0] <= cx <= box[2] and box[1] <= cy <= box[3]
 
 
+LINE_REACH = 2.5   # how far below a struck line, in word heights, the passage's next line starts
+
+
+def _within(before: GradedWord, word: GradedWord) -> bool:
+    """Whether `word` lies inside `before`'s box on its line: Tesseract's second reading of the
+    same ink (legislation p24 reads a struck line as one word and again word by word)."""
+    (a0, a1, a2, a3), (b0, b1, b2, b3) = before.bbox, word.bbox
+    return b1 < a3 and b3 > a1 and a0 - 1 <= b0 and b2 <= a2 + 1
+
+
+Spans = dict[int, tuple[float, float]]   # Tesseract's line → how far across the page it runs
+
+
+def _spans(page: PageWords) -> Spans:
+    """Each Tesseract line's extent across the page, from all its words, read or not."""
+    out: Spans = {}
+    for w in page.words:
+        x0, x1 = out.get(w.ocr_line, (w.bbox[0], w.bbox[2]))
+        out[w.ocr_line] = (min(x0, w.bbox[0]), max(x1, w.bbox[2]))
+    return out
+
+
+def _continues(before: GradedWord | None, word: GradedWord, spans: Spans) -> bool:
+    """Whether struck `word` goes on the passage whose last struck word is `before`: `word`
+    lies inside `before`'s box (`_within`), or `before` does not close the passage with its "]"
+    (`closes`, the measured bracket OCR misreads) and `word` follows it on its Tesseract line,
+    past the words OCR lost, or starts Tesseract's next line, the line below it (a bill is
+    double-spaced: legislation p24's lines are two word heights apart) and across the same
+    stretch of the page (`spans`): a line of the column beside it does not overlap it.
+    Tesseract's lines stop at a column's edge."""
+    if before is None:
+        return False
+    if _within(before, word):
+        return True
+    if before.closes or before.layer_text.endswith("]"):
+        return False
+    (a0, a1, a2, a3), (b0, b1, b2, b3) = before.bbox, word.bbox
+    if word.ocr_line == before.ocr_line:
+        return b1 < a3 and b3 > a1 and b0 >= a2 - 1
+    above, below = spans.get(before.ocr_line), spans.get(word.ocr_line)
+    return (word.ocr_line == before.ocr_line + 1
+            and 0 <= b1 - a3 <= LINE_REACH * max(a3 - a1, b3 - b1)
+            and above is not None and below is not None
+            and min(above[1], below[1]) > max(above[0], below[0]))
+
+
+def _follow(before: GradedWord | None, word: GradedWord) -> GradedWord:
+    """The last struck word of a passage after `word`: a second reading inside `before` leaves
+    `before`, and its closing "]", in place."""
+    return before if before is not None and _within(before, word) else word
+
+
 def _centred(word: BBox, box: BBox) -> bool:
     x, y = (word[0] + word[2]) / 2, (word[1] + word[3]) / 2
     return box[0] <= x <= box[2] and box[1] <= y <= box[3]
@@ -363,13 +415,30 @@ def _owners(nodes: list[Node], page: PageWords) -> dict[int, list[GradedWord]]:
     """id(node) → the words it owns, in page order: the words kept in the text layer and, on a
     tracked-change page, the struck words left out of it. A word belongs to one node: of the
     nodes whose box holds its centre, the smallest that prints it, else the smallest (where it
-    is then lost). Boxes of OCR blocks overlap on a busy page, so a box alone does not say."""
+    is then lost). Boxes of OCR blocks overlap on a busy page, so a box alone does not say.
+    On a tracked-change page a struck word in no node's box (a struck line no word of which is
+    printed, or its closing "]") belongs to the passage the struck words before it open, which
+    runs on, along its line and down to the next (`_continues`), to the next printed word or
+    its "]": their node (#150)."""
     owned: dict[int, list[GradedWord]] = {}
+    spans = _spans(page)
+    passage: Node | None = None   # the node of the struck words just before, in page order
+    before: GradedWord | None = None   # the last struck word of that passage
     for i, w in enumerate(page.words):
-        if not (i in page.matched or (page.tracked and w.struck and not w.layer_text)):
+        if not w.struck and w.layer_text:   # a printed word ends the passage
+            passage = None
+        if not (i in page.matched or (page.tracked and w.struck)):
             continue
         around = sorted((n for n in nodes if _inside(w, n.bbox)), key=lambda n: geometry.area(n.bbox))
         owner = next((n for n in around if _holds(n, w)), around[0] if around else None)
+        if owner is None and page.tracked and w.struck:
+            if passage is not None and _continues(before, w, spans):
+                owner = passage
+        elif i not in page.matched and w.layer_text:
+            continue   # kept in the layer but bound to no line of it: its own place is unknown
+        if w.struck:
+            before = _follow(before, w) if owner is not None and owner is passage else w
+            passage = owner
         if owner is not None:
             owned.setdefault(id(owner), []).append(w)
     return owned
@@ -470,14 +539,17 @@ def _runs(text: str, pieces: list[tuple[int, int]], kind: str) -> list[Mark]:
     return marks
 
 
-def _tracked_marks(node: Node, words: list[GradedWord]
+def _tracked_marks(node: Node, words: list[GradedWord], spans: Spans
                    ) -> tuple[list[Mark], list[GradedWord], list[GradedWord]]:
     """The `ins`, `del` and `del-unread` marks of a node on a tracked-change page, from the
     words it owns; the struck words it does not print, each a `del-unread` point; and every
     word it placed a mark for.
 
     A struck word whose layer keeps its brackets is a point between them; one with no brackets
-    a point at its right-hand neighbour in its row (else after its left-hand one)."""
+    a point at its right-hand neighbour in its row (else after its left-hand one). A struck word
+    with neither (a line of a struck passage no word of which is printed, or its lone "]") is
+    the point of the struck word before it, when it goes on that word's passage (`_continues`):
+    a passage of struck lines is one deletion (#150)."""
     text = node.text or ""
     order = _reading(words)
     at = _align(text, order)
@@ -486,7 +558,11 @@ def _tracked_marks(node: Node, words: list[GradedWord]
     marks: list[Mark] = []
     unread: list[GradedWord] = []
     placed: list[GradedWord] = []
+    passage: int | None = None   # the point of the struck word just before, in reading order
+    before: GradedWord | None = None   # that struck word
     for k, w in enumerate(order):
+        if not w.struck:
+            passage = before = None
         printed = bool(w.layer_text) and w.grade is not Grade.UNREAD
         if w.struck and not printed:
             point = None
@@ -507,8 +583,13 @@ def _tracked_marks(node: Node, words: list[GradedWord]
                     point = span[1]
             if point is not None:
                 marks.append(Mark(point, point, "del-unread", ""))
+            joined = point is None and passage is not None and _continues(before, w, spans)
+            if joined:
+                point = passage
+            if point is not None:
                 unread.append(w)
                 placed.append(w)
+            passage, before = point, (_follow(before, w) if joined else w)
             continue
         if not (w.struck or w.underlined or w.under) or k not in at:
             continue
@@ -590,6 +671,7 @@ def flag_ocr_marks(doc: Document, evidence: OcrEvidence) -> dict[str, int]:
     owned = {key: words for number, members in graded.items()
              for key, words in _owners(members, evidence.words[number]).items()}
     placed: set[int] = set()
+    spans = {number: _spans(evidence.words[number]) for number in graded}
     for node in nodes:
         node.attrs.pop("ocr_remnant", None)
         node.attrs.pop("ocr_struck", None)
@@ -604,7 +686,7 @@ def flag_ocr_marks(doc: Document, evidence: OcrEvidence) -> dict[str, int]:
             if kept and sum(w.struck for w in kept) * 2 >= len(kept):
                 node.attrs["ocr_struck"] = True
             if evidence.words[node.page].tracked:
-                tracked, unread, done = _tracked_marks(node, words)
+                tracked, unread, done = _tracked_marks(node, words, spans[node.page])
                 node.marks = sorted([*node.marks, *tracked], key=mark_order)
                 placed.update(id(w) for w in done)
                 for w in unread:

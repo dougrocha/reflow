@@ -25,9 +25,9 @@ from reflow.analyze.blocks import wrap_offsets
 from reflow.analyze.columns import xy_cut
 from reflow.analyze.context import PageContext
 from reflow.analyze.lists import merge_list_markers
-from reflow.extract import PageContent
+from reflow.extract.pages import PageContent
 from reflow.extract.parallel import chunk_ranges
-from reflow.extract.tables import TableData
+from reflow.extract.tables.cells import TableData
 
 MIN_PAGES = 6   # shorter documents are planned in this process: nothing to gain from a hand-off
 

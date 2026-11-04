@@ -54,8 +54,9 @@ from PIL import Image, ImageDraw
 from reflow.analyze import label_assist as la
 from reflow.analyze import scan_rules
 from reflow.analyze.scan_rules import DOUBT_TEXT, Candidate, Doubt, Shape
-from reflow.extract import Line, PageContent
 from reflow.extract.forms import FF_COMB, FF_MULTILINE, Detection, Widget
+from reflow.extract.lines import Line
+from reflow.extract.pages import PageContent
 from reflow.ingest.classify import OCR_LAYER_MIN_COVERAGE, SCANNED_MIN_COVERAGE
 from reflow.model import BBox, Fact, PageInfo, Source
 

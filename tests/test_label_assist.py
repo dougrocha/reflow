@@ -15,7 +15,7 @@ from reflow.analyze.review import queue
 from reflow.analyze.vision import ProviderError, ProviderUnavailable
 from reflow.convert import convert
 from reflow.model import Document, Fact, Node, PageInfo, Role, Source
-from reflow.render.html import render_html
+from reflow.render.site import render_html
 from reflow.run import Options
 
 SAMPLES = Path(__file__).parent.parent / "samples"
@@ -165,7 +165,7 @@ def test_answers_are_cached_by_pdf_page_question_model_and_prompt_version(tmp_pa
     changed.meta["sha256"] = "different"
     assert run(changed, None, tmp_path, model="fake-model")["skipped"] == 1
     moved, _ = build()
-    moved.root.children[0].text = "Given name"
+    moved.root.children[0].set_text("Given name")
     assert run(moved, None, tmp_path, model="fake-model")["skipped"] == 1
     q = la.questions(build()[0])[0]
     keys = {la.cache_key("abc", q, "m"), la.cache_key("abc", q, "n")}

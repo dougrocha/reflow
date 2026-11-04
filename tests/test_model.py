@@ -3,7 +3,7 @@ import json
 import pytest
 
 from reflow.model import (Document, Mark, Node, PageInfo, PageKind, Role, Source, Span,
-                          join_inline, make_id)
+                          make_id)
 
 
 def test_id_is_stable_across_float_noise():
@@ -165,11 +165,11 @@ def test_join_inline_shifts_the_second_part():
     a = Node(Role.P, text="Prior Authorization", marks=[Mark(0, 5, "strong", "Prior")],
              spans=[Span(6, 19, "link", "#p2")])
     b = Node(Role.P, text="Request", marks=[Mark(0, 7, "em", "Request")])
-    text, spans, marks = join_inline([a, b])
-    assert text == "Prior Authorization Request"
-    assert spans == [Span(6, 19, "link", "#p2")]
-    assert marks == [Mark(0, 5, "strong", "Prior"), Mark(20, 27, "em", "Request")]
-    assert all(text[m.start:m.end] == m.text for m in marks)
+    a.join_inline([a, b])
+    assert a.text == "Prior Authorization Request"
+    assert a.spans == [Span(6, 19, "link", "#p2")]
+    assert a.marks == [Mark(0, 5, "strong", "Prior"), Mark(20, 27, "em", "Request")]
+    assert all(a.text[m.start:m.end] == m.text for m in a.marks)
 
 
 def test_tracked_change_marks_round_trip():
@@ -226,3 +226,43 @@ def test_a_bad_mark_in_a_document_fails_its_load():
     d["root"]["children"][0]["marks"] = [[0, 3, "em", "xyz"]]
     with pytest.raises(ValueError, match="not the text"):
         Document.from_dict(d)
+
+
+# -- the fix mark: a reviewer's correction (#103) ----------------------------------------------
+
+
+def test_a_fix_mark_needs_its_reading_and_a_doubt_may_have_one():
+    with pytest.raises(ValueError):
+        Mark(0, 3, "fix", "abc")
+    with pytest.raises(ValueError):
+        Mark(0, 3, "strong", "abc", alt="x")
+    fix = Mark(0, 5, "fix", "80110", alt="8011O")
+    assert fix.to_dict() == [0, 5, "fix", "80110", "8011O"]
+    assert Mark.from_dict(fix.to_dict()) == fix
+
+
+def test_a_fix_nests_inside_em_and_outside_doubt_and_sup_stays_last():
+    from reflow.model import MARK_RANK, SEMANTIC_MARKS
+    assert (MARK_RANK["strong"] < MARK_RANK["em"] < MARK_RANK["fix"] < MARK_RANK["doubt"]
+            < MARK_RANK["sup"])
+    assert "fix" in SEMANTIC_MARKS
+
+
+def test_set_text_keeps_a_fix_while_its_text_is_unchanged():
+    text = "General rules"
+    node = Node(Role.P, page=1, text=text, marks=[Mark(0, 7, "fix", "General", alt="Ge neral")])
+    node.set_text("The General rules")
+    assert node.marks == [Mark(4, 11, "fix", "General", alt="Ge neral")]
+    assert node.facts == []
+
+
+def test_set_text_drops_a_changed_fix_with_a_fact_and_never_clears_its_alt():
+    text = "General rules"
+    node = Node(Role.P, page=1, text=text, marks=[Mark(0, 7, "fix", "General", alt="Ge neral")])
+    node.set_text("Genxral rules")
+    assert node.marks == []
+    assert [(f.code, f.data["kind"]) for f in node.facts] == [("ocr-mark-lost", "fix")]
+    # an alt equal to the new text does not make the mark vanish quietly either
+    other = Node(Role.P, page=1, text="a b", marks=[Mark(0, 1, "fix", "a", alt="b")])
+    other.set_text("b b")
+    assert other.marks == [] and other.facts[0].data["kind"] == "fix"

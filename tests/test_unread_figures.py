@@ -12,7 +12,8 @@ from PIL import Image, ImageDraw
 from conftest import make_pdf
 from reflow.analyze.layout import analyze
 from reflow.analyze.review import queue
-from reflow.extract import Line, extract_pages
+from reflow.extract.lines import Line
+from reflow.extract.pages import extract_pages
 from reflow.extract.ocrwords import GradedWord, PageWords
 from reflow.extract.scan import scan_page
 from reflow.ingest.pages import ingest

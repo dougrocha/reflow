@@ -11,8 +11,11 @@ from pikepdf import Dictionary, Name
 
 from reflow.analyze.figures import figure_boxes, in_columns
 from reflow.analyze.layout import analyze
-from reflow.extract import Drawing, Line, PageContent, SubPath, chart_marks, extract_pages
-from reflow.extract.tables import TableData, chart_grid, find_tables
+from reflow.extract.drawings import Drawing, SubPath, chart_marks
+from reflow.extract.lines import Line
+from reflow.extract.pages import PageContent, extract_pages
+from reflow.extract.tables.cells import TableData
+from reflow.extract.tables.ruled import chart_grid, find_tables
 from reflow.model import Role
 
 H = 792.0  # LETTER height: PDF y is measured from the bottom

@@ -10,9 +10,10 @@ from conftest import make_pdf
 from formpdf import make_form_pdf
 from reflow.analyze.forms import plan_forms
 from reflow.convert import convert
-from reflow.extract import Line, PageContent
+from reflow.extract.lines import Line
+from reflow.extract.pages import PageContent
 from reflow.extract.forms import FF_COMB, Detection, Widget
-from reflow.extract.tables import TableData
+from reflow.extract.tables.cells import TableData
 from reflow.model import Role, Source
 
 

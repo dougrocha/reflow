@@ -11,7 +11,7 @@ import pytest
 
 from corpus import source
 from reflow.analyze.calendar import find_calendars
-from reflow.extract import extract_pages
+from reflow.extract.pages import extract_pages
 
 pytestmark = pytest.mark.pages
 

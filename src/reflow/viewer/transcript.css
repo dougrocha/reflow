@@ -112,6 +112,12 @@
   text-decoration: underline dotted var(--rt-doubt-thickness);
   text-underline-offset: var(--rt-doubt-offset); cursor: help;
 }
+/* A word a reviewer corrected: the same dotted underline, so the page shows it was changed. It
+   stays in print, where the tooltip does not. */
+.reflow-transcript .reviewed-fix {
+  text-decoration: underline dotted var(--rt-doubt-thickness);
+  text-underline-offset: var(--rt-doubt-offset); cursor: help;
+}
 /* A tracked change on a scanned bill: inserted words underlined, deleted ones struck, and a
    struck word OCR could not read a struck ellipsis that holds no text (render.html._UNREAD). */
 .reflow-transcript ins { text-decoration: underline; }
@@ -187,8 +193,9 @@
   max-inline-size: var(--rt-measure);
 }
 .reflow-transcript .ruled-box > :last-child { margin-block-end: 0; }
-/* That OCR read the page (render.html.ocr_note). */
-.reflow-transcript .ocr-note {
+/* That OCR read the page (render.html.ocr_note), and that a reviewer corrected words on it
+   (render.html.review_note). */
+.reflow-transcript :is(.ocr-note, .review-note) {
   color: var(--rt-muted); font-size: var(--rt-small);
   border-inline-start: 4px solid var(--rt-rule); padding-inline-start: .75rem;
 }

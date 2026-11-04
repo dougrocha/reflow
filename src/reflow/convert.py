@@ -106,6 +106,7 @@ class Summary:
     structure_assist: dict[str, int | str] = field(default_factory=dict)   # meta["structure_assist"]
     scan_fields: dict[str, int | str] = field(default_factory=dict)   # meta["scan_fields"]
     page_vision: dict[str, int] = field(default_factory=dict)   # page_vision.run_pass's counts
+    decisions: dict[str, int] = field(default_factory=dict)   # applied, dismissed, orphaned; {} without a decisions file
     seconds: dict[str, float] = field(default_factory=dict)
     gpu_wait: dict[str, float] = field(default_factory=dict)   # of seconds, waiting for the GPU lease
     device: str = ""               # the device models ran on; "" when no model ran
@@ -144,13 +145,23 @@ class Summary:
             label_assist=dict(doc.meta.get("label_assist", {})),
             structure_assist=dict(doc.meta.get("structure_assist", {})),
             scan_fields=dict(doc.meta.get("scan_fields", {})),
-            page_vision=dict(known.page_vision),
+            page_vision=dict(known.page_vision), decisions=_decisions_counts(doc),
             seconds=dict(run.seconds), gpu_wait=dict(run.gpu_wait),
             srcset_cutoff=(run.options.srcset_max_pages
                            if run.options.page_images
                            and len(output.page_widths(run, len(doc.pages))) < len(run.options.page_widths)
                            else None),
             base_width=run.options.page_widths[0], model=reused, **device_report(run.options))
+
+
+def _decisions_counts(doc) -> dict[str, int]:
+    """How many of a reviewer's decisions applied, were dismissed or no longer match, from the
+    ledger (analyze.decisions); empty when the conversion was given no decisions file."""
+    ledger = (doc.meta.get("decisions") or {}).get("ledger")
+    if ledger is None:
+        return {}
+    return {"applied": len(ledger["applied"]), "dismissed": len(ledger["dismissed"]),
+            "orphaned": len(ledger["orphaned"])}
 
 
 class _PoolHolder:
@@ -206,9 +217,18 @@ def _convert_in_process(pdf: Path, out_dir: Path, jobs: int, options: dict) -> D
         return DocResult(pdf, out_dir, error=e)
 
 
+def _options_of(options: dict, decisions_dir: Path | None, out_dir: Path) -> dict:
+    """The options of one document: with a decisions directory, its store is
+    <directory>/<output folder name>.jsonl (a missing file is an empty store)."""
+    if decisions_dir is None:
+        return options
+    return {**options, "decisions": Path(decisions_dir) / f"{out_dir.name}.jsonl"}
+
+
 def _convert_many_isolated(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_docs: int,
                            big_pages: int, lease: budget.Lease | None, on_start, on_done,
-                           options: dict) -> list[DocResult]:
+                           options: dict, decisions_dir: Path | None = None
+                           ) -> list[DocResult]:
     """convert_many with every document in its own process. The serial steps (layout, review,
     publishing) are plain Python, so documents on threads of one process take turns on the GIL;
     separate processes run them side by side. A document of more than `big_pages` pages also
@@ -246,8 +266,8 @@ def _convert_many_isolated(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_
                 if on_start:
                     on_start(i)
                 try:
-                    running[pool.submit(_convert_in_process, pdf, out_dir, page_jobs, options)] = \
-                        (i, slots)
+                    running[pool.submit(_convert_in_process, pdf, out_dir, page_jobs,
+                                        _options_of(options, decisions_dir, out_dir))] = (i, slots)
                 except BrokenProcessPool as e:   # a worker crashed: this one fails as it would have
                     if lease:
                         lease.give(slots)
@@ -276,7 +296,7 @@ def convert_many(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_docs: int 
                  on_start: Callable[[int], None] | None = None,
                  on_done: Callable[[int, DocResult], None] | None = None,
                  on_progress: Callable[[int, str, int, int | None], None] | None = None,
-                 **options) -> list[DocResult]:
+                 decisions_dir: Path | None = None, **options) -> list[DocResult]:
     """Convert several (pdf, out_dir) pairs, up to `max_docs` at a time, on ONE process pool.
 
     The pool has `jobs` worker processes (spawn); every running document submits its page
@@ -292,11 +312,15 @@ def convert_many(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_docs: int 
     `isolate=True` instead gives every document a process of its own, `max_docs` at a time
     (documents over `big_pages` pages also get `jobs` page workers; no shared pool, and
     `on_progress` is not called). Output is the same. With a `lease` (reflow.budget) the
-    documents and their page workers start only within it."""
+    documents and their page workers start only within it.
+
+    `decisions_dir` gives each document the decisions file <decisions_dir>/<output folder
+    name>.jsonl (reflow.analyze.decisions); a document with no file there reads an empty store."""
     if isolate and options.get("engine", "heuristic") == "heuristic" \
             and options.get("alt_text", "none") == "none":
         return _convert_many_isolated(docs, jobs=jobs, max_docs=max_docs, big_pages=big_pages,
-                                      lease=lease, on_start=on_start, on_done=on_done, options=options)
+                                      lease=lease, on_start=on_start, on_done=on_done, options=options,
+                                      decisions_dir=decisions_dir)
     results: list[DocResult | None] = [None] * len(docs)
     if options.get("engine", "heuristic") != "heuristic" or options.get("alt_text", "none") != "none":
         max_docs = 1  # models in the parent (GPU memory, pdfium) are not made for two at once
@@ -310,7 +334,7 @@ def convert_many(docs: Sequence[tuple[Path, Path]], *, jobs: int, max_docs: int 
         try:
             progress = (lambda *a: on_progress(i, *a)) if on_progress else None
             summary = convert(pdf, out_dir, jobs=jobs, executor=pool, on_progress=progress,
-                              **options)
+                              **_options_of(options, decisions_dir, out_dir))
             result = DocResult(pdf, out_dir, summary=summary)
         except Exception as e:  # noqa: BLE001 - reported per document
             if isinstance(e, BrokenProcessPool) and holder:

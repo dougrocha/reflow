@@ -291,19 +291,21 @@ ALLOWED = {
         "reflow/__init__.py", "reflow/model.py", "reflow/pdfobjects.py", "reflow/leaders.py",
         "reflow/cachedir.py", "reflow/stagecache.py",
         "reflow/geometry.py", "reflow/text_quality.py",
-        "reflow/extract/__init__.py", "reflow/extract/forms.py", "reflow/extract/grid.py",
-        "reflow/extract/ocrwords.py", "reflow/extract/pagecontent.py",
-        "reflow/extract/parallel.py", "reflow/extract/rulings.py", "reflow/extract/scan.py",
-        "reflow/extract/tables.py", "reflow/extract/weights.py",
+        "reflow/extract/__init__.py", "reflow/extract/chars.py", "reflow/extract/drawings.py",
+        "reflow/extract/fonts.py", "reflow/extract/forms.py", "reflow/extract/grid.py",
+        "reflow/extract/images.py", "reflow/extract/lines.py", "reflow/extract/ocrwords.py",
+        "reflow/extract/pagecontent.py", "reflow/extract/pages.py", "reflow/extract/parallel.py",
+        "reflow/extract/rtl.py", "reflow/extract/rulings.py", "reflow/extract/scan.py",
+        "reflow/extract/tables/__init__.py", "reflow/extract/tables/cells.py",
+        "reflow/extract/tables/ruled.py", "reflow/extract/text.py", "reflow/extract/weights.py",
         "reflow/ingest/__init__.py", "reflow/ingest/classify.py", "reflow/ingest/ocr_trust.py",
     },
+    # The pdfplumber parse reads none of the text extractor (#139 emptied extract/__init__.py).
     "pages": {
-        "reflow/__init__.py", "reflow/model.py", "reflow/pdfobjects.py", "reflow/leaders.py",
-        "reflow/cachedir.py", "reflow/stagecache.py",
-        "reflow/geometry.py", "reflow/text_quality.py",
-        "reflow/extract/__init__.py", "reflow/extract/forms.py", "reflow/extract/ocrwords.py",
-        "reflow/extract/pagecontent.py", "reflow/extract/scan.py", "reflow/extract/weights.py",
-        "reflow/ingest/__init__.py", "reflow/ingest/classify.py", "reflow/ingest/ocr_trust.py",
+        "reflow/__init__.py", "reflow/model.py", "reflow/cachedir.py", "reflow/stagecache.py",
+        "reflow/geometry.py",
+        "reflow/extract/__init__.py", "reflow/extract/pagecontent.py", "reflow/extract/weights.py",
+        "reflow/ingest/__init__.py", "reflow/ingest/ocr_trust.py",
     },
 }
 
@@ -345,6 +347,10 @@ def test_an_analysis_or_rendering_edit_keeps_every_stage_s_key(tmp_path):
     after = {k: code_hash(stagecache.STAGES[k], copy) for k in READING}
     assert after["ingest"] == before["ingest"] and after["ocr"] == before["ocr"]
     assert after["extract"] != before["extract"] and after["pages"] != before["pages"]
+    with (copy / "reflow/extract/text.py").open("a") as f:
+        f.write("\n# edited\n")
+    edited = {k: code_hash(stagecache.STAGES[k], copy) for k in READING}
+    assert edited["extract"] != after["extract"] and edited["pages"] == after["pages"]
 
 
 # The model stage (#184): the model's key holds every pass and none of the renderer.

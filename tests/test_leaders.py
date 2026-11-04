@@ -4,10 +4,11 @@ import re
 
 from reflow.analyze.breaks import break_reason
 from reflow.analyze.layout import analyze
-from reflow.extract import Line, PageContent
+from reflow.extract.lines import Line
+from reflow.extract.pages import PageContent
 from reflow.leaders import normalize_document, normalize_text, parse_contents_entry
 from reflow.model import Document, Node, PageInfo, Role
-from reflow.render.html import render_html
+from reflow.render.site import render_html
 
 FFFD = "�"
 
@@ -112,7 +113,7 @@ def test_contents_entries_render_title_then_linked_page_number(tmp_path):
 
 
 def test_page_links_point_at_the_chunk_that_holds_the_page(tmp_path):
-    from reflow.render.html import Chunk, resolve_links
+    from reflow.render.chunks import Chunk, resolve_links
 
     own, other = Chunk(1, pages=[1]), Chunk(2, pages=[5])
     chunk_of_page = {1: own, 5: other}

@@ -37,7 +37,7 @@ from reflow.model import BBox
 if TYPE_CHECKING:
     from PIL.Image import Image
 
-    from reflow.extract import Line
+    from reflow.extract.lines import Line
 
 SCALE = 150 / 72   # px per point the page is read at: 150 dpi, a scan's usual resolution
 

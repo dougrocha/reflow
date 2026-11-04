@@ -4,7 +4,8 @@ the stray space pdfium reports inside a ligature's advance."""
 import pikepdf
 from pikepdf import Dictionary, Name
 
-from reflow.extract import LIGATURE_CODEPOINTS, extract_pages, ligature_letters
+from reflow.extract.fonts import LIGATURE_CODEPOINTS, ligature_letters
+from reflow.extract.pages import extract_pages
 
 # Codes in the test font: 1 is a ligature, 2 and 3 are letters, 32 is a space.
 WIDTHS = [680, 500, 500] + [0] * 28 + [278]

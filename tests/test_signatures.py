@@ -1,6 +1,6 @@
 """signature_label (#85): a pen region is a signature by the short line or ruling it sits on."""
 from reflow.analyze.figures import SignatureMatch, signature_label
-from reflow.extract import Line
+from reflow.extract.lines import Line
 from reflow.extract.ocrwords import GradedWord
 from reflow.ingest.ocr_trust import Grade
 
@@ -58,6 +58,47 @@ def test_a_line_in_another_column_is_no_role():
 def test_two_lines_at_nearly_the_same_gap_are_ambiguous():
     lines = [_line((310, 250, 350, 260), "Approved"), _line((360, 252, 410, 262), "Rejected")]
     assert signature_label(REGION, lines, [], WIDTH) is None
+
+
+def test_a_signature_line_decides_between_two_lines_at_the_same_gap():
+    # legislation p1: "On the part of the House" under Meyer's line, OCR read in two pieces.
+    lines = [_line((300, 244, 336, 256), "On the"), _line((366, 244, 420, 256), "of the House")]
+    ruling = (300.0, 240.0, 500.0, 241.0)
+    assert signature_label(REGION, lines, [ruling], WIDTH) == SignatureMatch(None, None)
+
+
+def _remnant(bbox, text):
+    line = _line(bbox, text)
+    return Line(1, bbox, text, 10.0, False, False, "GlyphLessFont", ocr=True,
+                grades=tuple(GradedWord(w.bbox, w.text, w.text, 90, Grade.READ, None, 1.0,
+                                        remnant=True) for w in line.grades))
+
+
+def test_an_ocr_remnant_of_writing_is_neither_print_on_the_row_nor_a_role():
+    # legislation p1: the "h" OCR kept of a handwritten "Leach" lies on Meyer's row.
+    ruling = (300.0, 240.0, 500.0, 241.0)
+    beside = _remnant((330, 204, 337, 219), "h")
+    under = _remnant((310, 246, 380, 260), "—JohnSon")
+    assert signature_label(REGION, [beside], [ruling], WIDTH) == SignatureMatch(None, None)
+    assert signature_label(REGION, [under], [ruling], WIDTH) == SignatureMatch(None, None)
+
+
+def test_a_remnant_beside_a_struck_passage_is_print_on_the_row():
+    # legislation p37: OCR left out the struck words of "county"'s line, so "county" is a
+    # remnant, but of a struck passage, not of writing: print beside the region.
+    county = _remnant((432, 204, 474, 218), "county")
+    struck = GradedWord((300, 204, 420, 218), "extent—practicable", "", 30, Grade.UNREAD, None,
+                        1.0, struck=True)
+    ruling = (300.0, 240.0, 500.0, 241.0)
+    assert signature_label(REGION, [county], [ruling], WIDTH, [struck, *county.grades]) is None
+
+
+def test_writing_that_stops_above_an_empty_signature_line_is_no_signature():
+    # legislation p1: "Dyson", written under its own line, ends 28 pt above Johnson's.
+    ruling = (300.0, 268.0, 500.0, 269.0)
+    johnson = _line((310, 270, 380, 282), "Johnson")
+    assert signature_label(REGION, [johnson], [ruling], WIDTH) is None
+    assert signature_label(REGION, [], [ruling], WIDTH) is None
 
 
 def test_initials_beside_a_paragraph_are_no_signature():

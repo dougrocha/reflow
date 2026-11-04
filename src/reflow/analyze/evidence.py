@@ -42,7 +42,7 @@ from reflow.extract.claims import Claim, PageClaims, Witness
 from reflow.extract.links import LinkWitness
 from reflow.extract.pagecontent import reader_for
 from reflow.extract.tags import BookmarkWitness, TagWitness, read_bookmarks, shared_tags
-from reflow.model import BBox, Document, Fact, Node, Role, Source, join_inline
+from reflow.model import BBox, Document, Fact, Node, Role, Source
 
 if TYPE_CHECKING:
     from reflow.analyze.engine import Backbone
@@ -141,7 +141,7 @@ def promote_title(nodes: list[Node], choice: title.TitleChoice) -> Node | None:
         # The heading takes the lead's text, spans and marks, then the joined title (a no-op
         # unless whitespace was normalized). It traces to both printed lines.
         joined = " ".join((n.text or "").strip() for n in choice.nodes)
-        node.text, node.spans, node.marks = join_inline([lead, node])
+        node.join_inline([lead, node])
         node.set_text(joined)
         merge_ocr(node, [lead, node])
         node.facts += lead.facts
@@ -423,7 +423,7 @@ def _join(parts: list[Node]) -> None:
     first = parts[0]
     kept = [p for p in parts if p.text]
     text = " ".join(" ".join(p.text.split()) for p in kept)
-    first.text, first.spans, first.marks = join_inline(kept)
+    first.join_inline(kept)
     first.set_text(text)
     merge_ocr(first, parts)
     first.bbox = geometry.union([p.bbox for p in parts])
@@ -446,7 +446,7 @@ def outline_toc(doc: Document, bookmarks: list) -> int:
     bookmark's page (case, spacing and dashes folded: _outline_key). When at least OUTLINE_MATCH_SHARE of at least
     OUTLINE_MIN bookmarks do, each matched heading gets attrs["outline"] = {"title", "level"}
     (the bookmark's title and its depth, 1 at the top) and the root attrs["toc"] = "bookmarks";
-    render.html.toc_entries then lists exactly those headings. Otherwise nothing is marked and
+    render.toc.toc_entries then lists exactly those headings. Otherwise nothing is marked and
     the contents lists the headings. Returns the number matched."""
     headings: dict[int, list[Node]] = {}
     for node in doc.root.children:

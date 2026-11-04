@@ -205,7 +205,8 @@ def _unread_crop(node: Node, p: Proposal) -> None:
     why = [f"figure: a reviewer accepted the AI page check's reading as "
            f"{p.word.replace('_', ' ')}, and {p.doubt or 'a rule doubts its OCR'}"]
     node.role = Role.FIGURE
-    node.text, node.spans, node.marks, node.children = None, [], [], []
+    node.spans, node.marks, node.children = [], [], []
+    node.set_text(None)
     node.attrs = {"unread": True, "kind": kind, "alt": alt, "handwritten": pen,
                   "ocr_guess": guess, "why": why}
     node.confidence, node.source = CONF_FIGURE_NO_ALT, Source.HEURISTIC

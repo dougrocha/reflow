@@ -11,7 +11,7 @@ from pikepdf import Dictionary, Name
 from conftest import make_text_pdf
 from reflow.analyze.layout import analyze
 from reflow.analyze.review import queue
-from reflow.extract import extract_pages
+from reflow.extract.pages import extract_pages
 from reflow.extract.scan import InkRegion, PageScan, ScannedObject
 from reflow.model import Document, Node, PageInfo, Role, Source
 
@@ -95,8 +95,9 @@ def _picture_scan(box, lines):
 
 
 def test_picture_scan_keeps_its_ruled_table_and_its_picture():
-    from reflow.extract import Line, PageContent
-    from reflow.extract.tables import TableData
+    from reflow.extract.lines import Line
+    from reflow.extract.pages import PageContent
+    from reflow.extract.tables.cells import TableData
 
     box = (0, 0, 612, 792)
     line = Line(1, (72, 80, 350, 90), "A scan with text, a table and a photograph.",
@@ -111,7 +112,8 @@ def test_picture_scan_keeps_its_ruled_table_and_its_picture():
 
 
 def test_picture_scan_keeps_its_aligned_table():
-    from reflow.extract import Line, PageContent
+    from reflow.extract.lines import Line
+    from reflow.extract.pages import PageContent
 
     box = (0, 0, 612, 792)
     lines = [Line(1, (72, 80, 350, 90), "A scan with text, a table and a photograph.",

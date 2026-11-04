@@ -1,0 +1,469 @@
+"""Characters → lines: where a line or a word starts, raised marks, style runs, and the lines
+of a page (page_lines)."""
+
+from __future__ import annotations
+
+import math
+import re
+import unicodedata
+from collections import Counter
+from collections.abc import Callable, Collection
+from functools import lru_cache
+from statistics import median
+
+import pypdfium2 as pdfium
+
+from reflow.extract.chars import _Char, _chars
+from reflow.extract.fonts import _GlyphNames
+from reflow.extract.lines import Line, StyleRun
+from reflow.extract.rtl import _logical_joined_arabic, _logical_rtl_runs, _normalize_presentation
+from reflow.leaders import REPLACEMENT, normalize_text
+
+# Characters further apart than this many font sizes start a new segment, so text
+# side by side in columns or table cells isn't glued into one line.
+SEGMENT_GAP = 1.5
+
+
+# Characters on each side of a gap that are sampled for the run's letter spacing.
+TRACK_WINDOW = 4
+
+
+# A gap, in font sizes, between two runs on one line that is a word space (see _run_break_is_space).
+RUN_SPACE = 0.15
+
+
+# On a line whose runs break inside words SPLIT_RUNS times or more, the gap that is a word space
+# (see _settle_gap_spaces).
+SPLIT_RUNS = 2
+
+
+SPLIT_RUN_SPACE = 0.25
+
+
+# A character overlapping the current line vertically by less than this fraction of
+# its height starts a new line, even when pdfium didn't insert a line break.
+MIN_LINE_OVERLAP = 0.3
+
+
+# An OCR layer lists a scanned table's cells in the order it read them, so the text can jump
+# back across the page, and it spells the cell rules as runs of underscores. A jump back of
+# more than OCR_BACKSTEP font sizes starts another line, and so does a run of at least
+# OCR_RULE_RUN underscores: both mark the end of a cell. Only a jump back onto the line's start
+# (or to another baseline) counts, and only a gap of OCR_CELL_GAP font sizes after the rule, so
+# OCR ordering noise and a form blank in a sentence ("Name: ____ on file") stay one line.
+OCR_BACKSTEP = 3.0
+
+
+OCR_RULE_RUN = 3
+
+
+OCR_CELL_GAP = 1.0
+
+
+# Glyphs drawn smaller than this (points, after the text matrix) are invisible: no viewer
+# shows them. Generators leave such hidden copies behind (p17 repeats its publication numbers
+# at 0.01 pt in white). Dropped only where the page has visible text, see _visible_chars.
+INVISIBLE_SIZE = 0.5
+
+
+# Glyphs that mark a note when they are set small and raised (see _ends_marker).
+FOOTNOTE_MARKS = frozenset("0123456789*†‡")
+
+
+SUP_SYMBOLS = frozenset("§¶")
+
+
+# A superscript is set at most this share of the line's size and sits above the others'
+# baseline by more than SUP_RAISE of that size.
+SUP_SIZE = 0.8
+
+
+SUP_RAISE = 0.2
+
+
+# Font families (the name after the subset prefix, spaces and hyphens removed) whose letters
+# are pictures: check boxes, bullets, arrows. A run in one is never emphasis.
+SYMBOL_FONTS = ("wingdings", "webdings", "zapfdingbats", "symbol")
+
+
+def _tracking(chars: list[_Char | None], i: int) -> float:
+    """The run's own letter spacing (tracking, the PDF Tc operator) near chars[i]: the median
+    gap between neighbouring characters of the same text object on the same line, leaving out
+    the gap being judged. Tracking is set per show operator, so gaps between separate text
+    objects (a row of separately placed tick labels) never count. Untracked text is near zero."""
+    here = chars[i]
+    prev = chars[i - 1] if i else None
+    if here is None or prev is None or prev.run is None or prev.run != here.run:
+        return 0.0  # the gap being judged crosses text objects: no run to take spacing from
+    gaps = []
+    for k in range(max(1, i - TRACK_WINDOW), min(len(chars), i + TRACK_WINDOW + 1)):
+        a, b = chars[k - 1], chars[k]
+        if k == i or a is None or b is None or a.rotated or b.rotated:
+            continue
+        if a.run != here.run or b.run != here.run:
+            continue
+        if min(a.bottom, b.bottom) - max(a.top, b.top) <= 0:
+            continue  # not on the same line
+        gap = b.x0 - a.x1
+        if gap >= -0.5 * max(a.size, b.size, 1.0):
+            gaps.append(gap)
+    return max(median(gaps), 0.0) if gaps else 0.0
+
+
+def _run_break_is_space(prev: _Char, c: _Char) -> bool:
+    """Whether two characters on one line, drawn by different text objects (runs), are
+    separated by a word space. A run starts at its own position, so a space the author typed
+    can fall between two runs of differing style (a bold or tracked label), and the gap is then
+    the space alone. Within one run the gap is set by the font and tracking, and the gap
+    between runs has no tracking, so a gap of RUN_SPACE font sizes or more is a space.
+    Invisible OCR runs have approximate boxes that can leave such gaps inside a word;
+    preserve their text layer's spacing instead. A smaller, vertically shifted run is a
+    superscript or subscript attached to its neighbour, not another word. Infer word spaces
+    only between letters, numbers or combining marks, not punctuation, leaders or operators."""
+    if prev.run is None or c.run is None or prev.run == c.run or prev.rotated or c.rotated:
+        return False
+    if prev.invisible or c.invisible:
+        return False
+    size = max(c.size, prev.size, 1.0)
+    if min(c.size, prev.size) <= 0.8 * size and abs(c.bottom - prev.bottom) > 0.15 * size:
+        return False
+    if any(unicodedata.category(ch)[0] not in "LMN" for ch in (prev.ch[-1], c.ch[0])):
+        return False
+    return c.x0 - prev.x1 > RUN_SPACE * size
+
+
+def _settle_gap_spaces(line: list[_Char]) -> None:
+    """Withdraw the word spaces _run_break_is_space inferred (_Char.gap_space) on a line set glyph
+    by glyph, where pdfium, which places the glyphs by their advances, saw none:
+    some run's boxes are even shares of its width (_Char.spread), or runs break inside words at
+    least SPLIT_RUNS times (one letter touching the next, from another text object). The gaps
+    between runs there carry the letter spacing and the error of the boxes, so only a gap of
+    SPLIT_RUN_SPACE font sizes is a space ("POL ICY HOL DER" and "Infor mation" are one word)."""
+    def gap(a: _Char, b: _Char) -> float:
+        return (b.x0 - a.x1) / max(a.size, b.size, 1.0)
+
+    pairs = list(zip(line, line[1:]))
+    if not any(b.gap_space for _, b in pairs):
+        return
+    spread = any(c.spread for c in line)
+    splits = sum(1 for a, b in pairs
+                 if a.run != b.run and not b.space_before and a.ch[-1:].isalnum()
+                 and b.ch[:1].isalnum() and gap(a, b) <= RUN_SPACE)
+    if not spread and splits < SPLIT_RUNS:
+        return
+    for a, b in pairs:
+        if b.gap_space and gap(a, b) <= SPLIT_RUN_SPACE:
+            b.space_before = b.gap_space = False
+
+
+def _ocr_cell_break(cur: list[_Char], c: _Char) -> bool:
+    """Whether OCR text `c` begins another cell, not the line `cur`: the text went back
+    left by several font sizes, or the line has just drawn a rule of underscores and `c` is
+    not part of it. Scanned tables are the only place both happen."""
+    prev = cur[-1]
+    if c.rotated or prev.rotated:
+        return False
+    size = max(c.size, prev.size, 1.0)
+    if (c.x0 < prev.x1 - OCR_BACKSTEP * size
+            and sum(ch.ch.isalnum() for ch in cur) >= OCR_RULE_RUN):
+        # Back to the line's start, or onto another baseline: a new cell. A jump back that
+        # lands inside the line on the same baseline is OCR ordering noise.
+        shifted = abs((c.top + c.bottom) - (prev.top + prev.bottom)) > 0.6 * size
+        if shifted or c.x0 <= min(ch.x0 for ch in cur) + size:
+            return True  # a stray mark ahead of the text is not a cell
+    if (c.ch.strip("_") and prev.ch == "_" and len(cur) >= OCR_RULE_RUN
+            and c.x0 - prev.x1 > OCR_CELL_GAP * size):
+        return all(ch.ch == "_" for ch in cur[-OCR_RULE_RUN:])
+    return False
+
+
+def _starts_new_line(cur: list[_Char], c: _Char, tracking: float | Callable[[], float] = 0.0,
+                     extent: tuple[float, float] | None = None) -> bool:
+    """Whether `c` starts a new line after the characters `cur`. `tracking` is the run's
+    letter spacing, or a function that reads it (only a gap wider than untracked text allows
+    needs it). `extent` is the (top, bottom) of `cur`, when the caller keeps it as it goes."""
+    prev = cur[-1]
+    if prev.invisible and c.invisible and _ocr_cell_break(cur, c):
+        return True
+    if (c.run != prev.run and c.run is not None and prev.run is not None
+            and c.size >= 2.5 * prev.size and c.x0 < prev.x0 - c.size):
+        return True
+    # Tracking widens every gap by Tc, and a word gap by about twice that, so the limit
+    # grows with the run's spacing instead of staying at a fixed fraction of the font size.
+    limit = SEGMENT_GAP * max(c.size, prev.size, 1.0)
+    gap = c.x0 - prev.x1
+    if gap > limit:  # tracking is never negative: a gap within `limit` is within any limit
+        if callable(tracking):
+            tracking = tracking()
+        if gap > limit + 2 * tracking:
+            return True
+    if extent is None:
+        extent = (min(ch.top for ch in cur), max(ch.bottom for ch in cur))
+    top, bottom = extent
+    overlap = min(bottom, c.bottom) - max(top, c.top)
+    return overlap < MIN_LINE_OVERLAP * max(c.bottom - c.top, 0.1)
+
+
+MATH_BEFORE_SUP = "=+-\u2212\u00d7\u00f7*/^)]}"  # a raised letter right after these is an exponent
+
+
+def _raised_runs(chars: list[_Char], starts: list[int], size: float) -> tuple[tuple[int, int], ...]:
+    """Offsets in the line text of runs of footnote-marker glyphs set small and raised: at most
+    SUP_SIZE of the line's size, with their bottom above the baseline of the line's other glyphs
+    by more than SUP_RAISE of that size. A line made only of small glyphs has no baseline to
+    compare with, so it has none."""
+    normal = [c.bottom for c in chars if c.size > SUP_SIZE * size]
+    if not normal:
+        return ()
+    baseline = median(normal)
+    runs: list[tuple[int, int]] = []
+    for i, c in enumerate(chars):
+        if (c.size <= SUP_SIZE * size and c.bottom < baseline - SUP_RAISE * size
+                and (c.ch in FOOTNOTE_MARKS or c.ch in SUP_SYMBOLS or c.ch.isalpha())):
+            end = starts[i] + len(c.ch)
+            if runs and runs[-1][1] == starts[i] and not c.space_before:
+                runs[-1] = (runs[-1][0], end)
+            else:
+                runs.append((starts[i], end))
+    return tuple(r for r in runs if not _glued_letters(chars, starts, r))
+
+
+def _glued_letters(chars: list[_Char], starts: list[int], run: tuple[int, int]) -> bool:
+    """Whether a raised run of letters is not a note marker: an ordinal suffix (1st, 2nd, 3rd,
+    4th) or a letter set against a digit or a math sign (an exponent: 10n, x=2a)."""
+    first = next(i for i, st in enumerate(starts) if st == run[0])
+    if not chars[first].ch.isalpha():
+        return False
+    if first == 0 or chars[first].space_before:
+        return False
+    prev = chars[first - 1].ch
+    return prev.isdigit() or prev in MATH_BEFORE_SUP
+
+
+@lru_cache(maxsize=None)
+def _symbol_font(font: str) -> bool:
+    family = re.sub(r"[^a-z0-9]", "", font.rpartition("+")[2].lower())
+    return family.startswith(SYMBOL_FONTS)
+
+
+def _style_runs(chars: list[_Char], starts: list[int], end: int) -> tuple[StyleRun, ...]:
+    """The maximal runs of one (bold, italic, symbol-font) style in a line's text. A space takes
+    the style of the character before it. A line of one style has no runs, unless that style
+    is a symbol font's."""
+    runs: list[StyleRun] = []
+    for c, start in zip(chars, starts):
+        style = (c.bold, c.italic, _symbol_font(c.font))
+        if runs and style == runs[-1][2:]:
+            continue
+        if runs:
+            runs[-1] = runs[-1]._replace(end=start)
+        runs.append(StyleRun(start if runs else 0, end, *style))
+    return tuple(runs) if len(runs) > 1 or runs[0].symbol else ()
+
+
+LEGACY_FONT = re.compile(r"navajo", re.IGNORECASE)
+
+
+def _unicode_errors(text: str, chars: list[_Char]) -> int:
+    """How many characters of a line cannot be trusted. pdfium flags the glyphs it could not
+    map (`unicode_error`), but it also hands back a bare U+FFFD for a lost vowel sign or mark
+    without flagging it, so a U+FFFD that is not part of a dot leader counts too. Every
+    character set in a legacy-encoded font (one named for Navajo: its letters sit on digits and
+    brackets) counts: its text layer is wrong by construction."""
+    flagged = sum(c.unicode_error for c in chars if c.ch != REPLACEMENT)
+    lost = max(sum(c.unicode_error for c in chars if c.ch == REPLACEMENT),
+               normalize_text(text)[2])
+    legacy = sum(1 for c in chars if LEGACY_FONT.search(c.font) and not c.ch.isspace())
+    return flagged + lost + legacy
+
+
+def _make_line(page: int, chars: list[_Char]) -> Line:
+    parts, starts, at = [], [], 0
+    for i, c in enumerate(chars):
+        lead = " " if c.space_before and i else ""
+        starts.append(at + len(lead))
+        parts.append(lead + c.ch)
+        at += len(lead) + len(c.ch)
+    text = "".join(parts)
+    weights = Counter()
+    for c in chars:
+        weights[c.size] += 1
+    # Nearly all bold, so a run-in bold lead-in ("Note. The rest...") is not a bold line.
+    bold = sum(c.bold for c in chars) / len(chars) >= 0.9
+    italic = sum(c.italic for c in chars) / len(chars) >= 0.6
+    return Line(
+        runs=_style_runs(chars, starts, len(text)),
+        page=page,
+        bbox=(round(min(c.x0 for c in chars), 2), round(min(c.top for c in chars), 2),
+              round(max(c.x1 for c in chars), 2), round(max(c.bottom for c in chars), 2)),
+        text=text,
+        size=weights.most_common(1)[0][0],
+        sup=_raised_runs(chars, starts, weights.most_common(1)[0][0]),
+        bold=bold,
+        italic=italic,
+        font=Counter(c.font for c in chars).most_common(1)[0][0],
+        unicode_errors=_unicode_errors(text, chars),
+        rotated=chars[0].rotated,
+        turn=_turn(chars[0].angle) if chars[0].rotated else 0,
+        angle=chars[0].angle,
+        ink=round(median(c.ink for c in chars), 3),
+        ocr=any(c.invisible for c in chars),
+    )
+
+
+def _turn(angle: float) -> int:
+    """Reading direction of rotated text from its baseline angle: 1 upward (about 90°), -1
+    downward (about 270°), 2 upside down (about 180°), 0 for any other angle."""
+    if math.pi / 4 < angle < 3 * math.pi / 4:
+        return 1
+    if 5 * math.pi / 4 < angle < 7 * math.pi / 4:
+        return -1
+    if 3 * math.pi / 4 <= angle <= 5 * math.pi / 4:
+        return 2
+    return 0
+
+
+def _starts_rotated_line(cur: list[_Char], c: _Char) -> bool:
+    """Whether a rotated character starts a new row of rotated text. Rotated text runs along its
+    baseline, so rows are side by side: a character starts a row when it lies outside the
+    row's columns, or when it sits beyond the row's end along the baseline (another run)."""
+    lo, hi = min(ch.x0 for ch in cur), max(ch.x1 for ch in cur)
+    if min(hi, c.x1) - max(lo, c.x0) < MIN_LINE_OVERLAP * max(c.x1 - c.x0, 0.1):
+        return True
+    prev = cur[-1]
+    dx, dy = math.cos(c.angle), -math.sin(c.angle)  # reading direction in top-left coordinates
+    pcx, pcy = (prev.x0 + prev.x1) / 2, (prev.top + prev.bottom) / 2
+    ccx, ccy = (c.x0 + c.x1) / 2, (c.top + c.bottom) / 2
+    extent = lambda ch: abs(dx) * (ch.x1 - ch.x0) + abs(dy) * (ch.bottom - ch.top)  # noqa: E731
+    gap = (ccx - pcx) * dx + (ccy - pcy) * dy - (extent(prev) + extent(c)) / 2
+    return gap > SEGMENT_GAP * max(c.size, prev.size, 1.0)
+
+
+def _ends_marker(prev: _Char, c: _Char) -> bool:
+    """Whether `c` starts the text that a footnote marker `prev` precedes: a digit or symbol set
+    small and raised, right before a letter set larger ("4Deeper": the 6 pt "4" of a note sits
+    above the 8 pt line). Only the space between them is at stake; the marker stays where it is."""
+    return (prev.ch in FOOTNOTE_MARKS and c.ch.isalpha() and not prev.rotated and not c.rotated
+            and prev.size <= 0.8 * c.size and prev.bottom < c.bottom - 0.15 * c.size)
+
+
+def _visible_chars(chars: list[_Char | None]) -> list[_Char | None]:
+    """Drop the glyphs no reader can see: tiny ones (see INVISIBLE_SIZE). Invisible text is
+    removed only when the page also has visible text, so a page whose only text is tiny stays
+    as it is. Text in render mode 3 (invisible, as in a scan's OCR layer) is never dropped:
+    on a scanned page the OCR layer is the only text there is."""
+    if not any(c is not None and c.size >= INVISIBLE_SIZE for c in chars):
+        return chars
+    return [c for c in chars if c is None or c.size >= INVISIBLE_SIZE]
+
+
+# An "f" at least this much wider than the same font's usual "f" is a ligature glyph (fi, fl)
+# whose text mapping kept only the "f". Measured: 5.0pt against 3.6pt at 9pt.
+WIDE_F = 1.25
+
+
+# Samples of the usual width needed before a wider "f" counts as evidence.
+WIDE_F_MIN_USUAL = 4
+
+
+def _wide_f(chars: list[_Char | None]) -> set[int]:
+    """ids of the "f" characters drawn wider than their font's usual "f" at that size."""
+    widths: dict[tuple[str, float], Counter] = {}
+    for c in chars:
+        if c is not None and c.ch == "f" and not c.rotated:
+            widths.setdefault((c.font, round(c.size, 1)), Counter())[round(c.x1 - c.x0, 1)] += 1
+    usual = {}
+    for key, seen in widths.items():
+        width, count = seen.most_common(1)[0]
+        if count >= WIDE_F_MIN_USUAL and count >= 0.5 * sum(seen.values()):
+            usual[key] = width
+    return {id(c) for c in chars
+            if c is not None and c.ch == "f" and (c.font, round(c.size, 1)) in usual
+            and c.x1 - c.x0 >= WIDE_F * usual[(c.font, round(c.size, 1))]}
+
+
+def _dropped_ligature_words(line: list[_Char], wide: set[int]) -> tuple[str, ...]:
+    """The lowercase words of `line` with a wide "f" not followed by the "i" or "f" an
+    intact ligature would show. An "l" shows an intact fl only in the "f"'s own box: pdfium
+    reads the glyph as two characters in one box, while a lost "i" leaves the next letter
+    in a box of its own ("flled" for "filled")."""
+    found: list[str] = []
+    word: list[_Char] = []
+
+    def intact(i: int) -> bool:
+        nxt = word[i + 1] if i + 1 < len(word) else None
+        return nxt is not None and (nxt.ch in "if" or (
+            nxt.ch == "l" and abs(nxt.x0 - word[i].x0) < 0.5 and abs(nxt.x1 - word[i].x1) < 0.5))
+
+    def end() -> None:
+        text = "".join(c.ch for c in word)
+        if (any(id(c) in wide for c in word) and text.isalpha() and text.islower()
+                and text not in found
+                and not any(id(c) in wide and intact(i) for i, c in enumerate(word))):
+            found.append(text)
+        word.clear()
+
+    for c in line:
+        if c.space_before:
+            end()
+        word.append(c)
+    end()
+    return tuple(found)
+
+
+def page_lines(page: pdfium.PdfPage, number: int, glyphs: _GlyphNames | None = None,
+               omit: Collection[int] = frozenset()) -> list[Line]:
+    """The page's lines. `omit`: the textpage indices of the characters of the words of the
+    page's own OCR layer that its grades leave out (unreadable_layer): they are not read, as
+    reflow's own OCR never writes such a word into its layer (#147)."""
+    lines: list[Line] = []
+    cur: list[_Char] = []
+    top = bottom = 0.0  # the vertical extent of `cur`, kept as characters join it
+    broke = False  # pdfium inserted a line break since the last char
+
+    def flush() -> None:
+        nonlocal cur
+        if cur:
+            _settle_gap_spaces(cur)
+            line = _make_line(number, cur)
+            if wide:
+                line.ligature_words = _dropped_ligature_words(cur, wide)
+            lines.append(line)
+            cur = []
+
+    chars = _visible_chars(list(_chars(page, glyphs, number)))
+    if omit:
+        chars = [c for c in chars if c is None or c.index not in omit]
+    _logical_joined_arabic(chars)
+    _logical_rtl_runs(chars)
+    for c in chars:
+        if c is not None:
+            c.ch = _normalize_presentation(c.ch)  # after the reorder: NFKC of U+FEFB is "لا"
+    wide = _wide_f(chars)
+    for i, c in enumerate(chars):
+        if c is None:
+            broke = True
+            continue
+        if cur and c.rotated != cur[0].rotated:
+            flush()
+        elif cur and c.rotated:
+            if _starts_rotated_line(cur, c):
+                flush()  # rotated text: a row is a column of its own, see _starts_rotated_line
+        elif cur and _starts_new_line(cur, c, lambda i=i: _tracking(chars, i), (top, bottom)):
+            flush()
+        elif cur and broke and c.x0 < cur[-1].x1 - 0.5:
+            flush()  # a real break: the text went back left
+        elif cur and broke:
+            c.space_before = True  # pdfium broke the line mid-row (e.g. after a superscript)
+        if cur and _ends_marker(cur[-1], c):
+            c.space_before = True
+        if cur and not c.space_before and not c.inked_gap and _run_break_is_space(cur[-1], c):
+            c.space_before = c.gap_space = True  # a word space between two runs of differing style
+        broke = False
+        if cur:
+            top, bottom = min(top, c.top), max(bottom, c.bottom)
+        else:
+            top, bottom = c.top, c.bottom
+        cur.append(c)
+    flush()
+    return lines

@@ -10,8 +10,9 @@ from prosepage import PROSE_EDGES, font, list_page, prose_page
 from reflow.analyze import scan_rules as sr
 from reflow.analyze.forms import plan_forms
 from reflow.analyze.scan_rules import Doubt, Shape
-from reflow.extract import Line, PageContent
 from reflow.extract.forms import FF_COMB, Detection, Widget
+from reflow.extract.lines import Line
+from reflow.extract.pages import PageContent
 from reflow.model import Role
 
 S = sr.SCALE

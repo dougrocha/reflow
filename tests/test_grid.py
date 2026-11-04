@@ -8,7 +8,7 @@ from hypothesis import strategies as st
 from pdfplumber.table import TableFinder, edges_to_intersections, intersections_to_cells
 
 from reflow.extract.grid import RuledFinder, cells_of
-from reflow.extract.tables import _extract
+from reflow.extract.tables.ruled import _extract
 
 SAMPLES = Path(__file__).resolve().parent.parent / "samples"
 
