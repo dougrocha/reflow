@@ -521,7 +521,8 @@ def grade_layer(layer: Sequence[tuple[str, tuple[int, int, int, int]]], read: Se
 def _alike(a: str, b: str) -> bool:
     """Two readings of one word that agree on its letters and digits, but for one of them when
     both have at least ALIKE_CHARS ("LEVY?" and "LEVY2", "body)}" and "body)B")."""
-    x, y = ("".join(c for c in unicodedata.normalize("NFKC", t) if c.isalnum()) for t in (a, b))
+    # Symbols go before NFKC, which spells some as letters ("Expenses\u2122" is "ExpensesTM").
+    x, y = (unicodedata.normalize("NFKC", "".join(c for c in t if c.isalnum())) for t in (a, b))
     if not x or not y:
         return False
     if x == y:
