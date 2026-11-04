@@ -242,3 +242,20 @@ def test_an_omitted_word_a_crop_shows_leaves_the_page_error_and_one_outside_stay
     flag_ocr_marks(doc, evidence({1: words}))
     [omitted] = [f for f in doc.pages[0].facts if f.code == "ocr-words-omitted"]
     assert omitted.data["count"] == 2
+
+
+def test_a_heading_of_kept_layer_words_nothing_confirms_goes_through_the_lexical_gate():
+    # Sol's review of #147: a kept layer's unconfirmed words get no doubt mark, so a heading made
+    # of them ("El B o") passed node_gate on any engine that hands the tree nodes. Its text is
+    # judged as an ungraded layer's was; a heading of real words keeps its role.
+    from dataclasses import replace
+    junk = node("El B o", (0, 0, 300, 20), Role.H2, Source.DOCLING)
+    fine = node("Operating Budget", (0, 40, 300, 60), Role.H2, Source.DOCLING)
+    words = page_words(*(replace(word(t, (40 * i, 0, 40 * i + 30, 20), Grade.DOUBT), unconfirmed=True)
+                         for i, t in enumerate(("El", "B", "o"))),
+                       *(replace(word(t, (100 * i, 40, 100 * i + 90, 60), Grade.DOUBT), unconfirmed=True)
+                         for i, t in enumerate(("Operating", "Budget"))))
+    doc = doc_of(junk, fine)
+    flag_ocr_marks(doc, evidence({1: words}))
+    assert junk.role == Role.P and junk.attrs["ocr_unconfirmed"] is True and not junk.marks
+    assert fine.role == Role.H2

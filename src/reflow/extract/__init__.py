@@ -1637,7 +1637,10 @@ def extract_pages(path: Path, first: int = 1, last: int | None = None) -> Iterat
                 width, height = page.get_size()
                 images, icons = page_images_and_icons(page)
                 grade = grades.get(i + 1)
-                lines = page_lines(page, i + 1, glyphs, unreadable_layer(grade, page))
+                omit = unreadable_layer(grade, page)
+                if omit is None:            # a kept layer its grades no longer match: ungraded
+                    grade, omit = None, frozenset()
+                lines = page_lines(page, i + 1, glyphs, omit)
                 words = bind_words(grade, page, lines) if grade is not None else None
                 drawings, fills = page_drawings_and_fills(page)
                 rulings = [d.bbox for d in drawings if d.only_rules]
