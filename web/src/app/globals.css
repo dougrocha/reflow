@@ -249,3 +249,29 @@ html, body { margin: 0; }
     scroll-behavior: auto !important;
   }
 }
+
+/* The inspector's docked panels (DockLayout): dockview in the app's colours. */
+.dockview-theme-light.reflow-dock {
+  --dv-group-view-background-color: var(--background);
+  --dv-tabs-and-actions-container-background-color: var(--muted);
+  --dv-tabs-and-actions-container-height: 2.5rem;
+  --dv-tabs-and-actions-container-font-size: inherit;
+  --dv-activegroup-visiblepanel-tab-background-color: var(--background);
+  --dv-activegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--background);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-activegroup-visiblepanel-tab-color: var(--foreground);
+  --dv-activegroup-hiddenpanel-tab-color: var(--muted-foreground);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--foreground);
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--muted-foreground);
+  --dv-tab-divider-color: var(--border);
+  --dv-separator-border: var(--border);
+  --dv-paneview-header-border-color: var(--border);
+  --dv-sash-color: var(--border);
+  --dv-active-sash-color: var(--ring);
+  /* Sky (Tailwind's sky-500 and sky-600): the drop target stands out from the near-black primary. */
+  --dv-drag-over-background-color: oklch(68.5% 0.169 237.323 / 0.22);
+  --dv-drag-over-border-color: oklch(58.8% 0.158 241.966);
+  --dv-drag-over-border: 2px solid oklch(58.8% 0.158 241.966);
+  --dv-edge-dock-indicator-color: oklch(58.8% 0.158 241.966);
+}
