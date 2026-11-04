@@ -290,3 +290,23 @@ def test_a_build_through_the_stage_cache_records_its_working_copy_and_stays_curr
     assert verdict["status"] == "current" and "stage cache" in verdict["reasons"][0]
     _main("record", {**spec, "before": before}, tmp_path)   # rebuilt without it
     assert "stage_cache" not in json.loads(record_path(data, "a").read_text())
+
+
+def test_a_document_s_own_options_go_over_the_spec_s_and_changing_them_makes_it_stale(tmp_path):
+    """docs:build's variants (SampleDoc.options): a document with options of its own is recorded
+    with them, and is stale once they change."""
+    pdf = tmp_path / "a.pdf"
+    pdf.write_bytes(b"%PDF-1.7")
+    data = tmp_path / ".reflow"
+    doc = {"slug": "a", "pdf": str(pdf), "data": str(data / "a"), "record": str(record_path(data, "a")),
+           "options": {"engine": "docling", "ocr": "none"}}
+    spec = {"src": str(provenance.PACKAGE_DIR), "options": {"engine": "hybrid"}, "docs": [doc]}
+    before = _main("snapshot", spec, tmp_path)
+    assert before["a"]["options"]["engine"] == "docling" and before["a"]["options"]["ocr"] == "none"
+    (data / "a").mkdir(parents=True)
+    (data / "a" / "manifest.json").write_text(json.dumps({"v": VERSION}))
+    _main("record", {**spec, "before": before}, tmp_path)
+    assert _main("check", spec, tmp_path)[0]["status"] == "current"
+    moved = {**spec, "docs": [{**doc, "options": {"engine": "docling"}}]}
+    [verdict] = _main("check", moved, tmp_path)
+    assert verdict["status"] == "stale" and "ocr none -> auto" in verdict["reasons"][0]
