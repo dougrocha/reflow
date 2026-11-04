@@ -229,3 +229,10 @@ def test_a_run_of_kept_layer_words_tesseract_read_nothing_of_is_one_line():
     words = grade_layer([("AERO.", (10, 10, 90, 40)), ("ASTRO.", (100, 10, 190, 40)),
                          ("body", (10, 100, 60, 120))], read, image)
     assert words[0].line == words[1].line != words[2].line == 4
+
+
+def test_readings_alike_but_for_one_letter_or_their_symbols():
+    from reflow.ingest.ocr_trust import _alike
+    assert _alike("LEVY?", "LEVY2") and _alike("body)}", "body)B")
+    assert _alike('Expenses"', "Expenses\u2122") and _alike("ﬂow", "flow")
+    assert not _alike("40", "4") and not _alike("UtaScore", "Secretafr") and not _alike("~", "~")
