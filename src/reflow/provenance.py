@@ -368,7 +368,8 @@ def check(doc: Published, now: dict[str, Any] | None) -> Verdict:
 USAGE = """usage: python -m reflow.provenance check|snapshot|record SPEC
 
 SPEC is a JSON file: {"src": <the reflow package a rebuild here runs>, "options": {<reflow.run.Options
-keywords>}, "docs": [{"slug", "pdf", "data", "record", "site"?, "pdfCopy"?}], "before"?: {...},
+keywords>}, "docs": [{"slug", "pdf", "data", "record", "site"?, "pdfCopy"?, "options"?: {<the
+document's own keywords, over the spec's>}}], "before"?: {...},
 "stageCache"?: true when the build read the PDFs through the stage cache}
   check     prints [{"slug", "status", "reasons"}], one verdict per document
   snapshot  prints {slug: inputs} of the documents whose PDF is here: the start of a build
@@ -390,12 +391,13 @@ def run(command: str, spec: dict) -> Any:
     if expected and Path(expected).resolve() != PACKAGE_DIR:
         raise SystemExit(f"provenance: this Python imports reflow from {PACKAGE_DIR}, not "
                          f"{expected}; put that checkout's src first on PYTHONPATH")
-    options = Options(**spec.get("options", {}))
+    shared = spec.get("options", {})
+    options = {d["slug"]: Options(**{**shared, **d.get("options", {})}) for d in spec["docs"]}
     docs = _published(spec)
     env = environment()
 
     def now(doc: Published) -> dict[str, Any] | None:
-        return inputs(doc.pdf, options, env) if doc.pdf.is_file() else None
+        return inputs(doc.pdf, options[doc.slug], env) if doc.pdf.is_file() else None
 
     if command == "check":
         return [check(doc, now(doc)).to_json() for doc in docs]

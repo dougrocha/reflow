@@ -5,10 +5,10 @@
 // See docs/provenance.md.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
-import { SAMPLE_DOCS } from "../src/docs";
+import { SAMPLE_DOCS, type ConvertOptions, type SampleDoc } from "../src/docs";
 
 export const web = resolve(import.meta.dir, "..");
 export const repo = resolve(web, "..");
@@ -30,21 +30,55 @@ export function reflowEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessE
   return { ...env, PYTHONPATH: [join(repo, "src"), env.PYTHONPATH].filter(Boolean).join(delimiter) };
 }
 
-/** The reflow.run.Options keywords docs:build converts with: REFLOW_ENGINE and REFLOW_ALT_TEXT
- *  when set, else the defaults of `reflow convert-many`, which are Options' own. */
-export function buildOptions(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
-  const options: Record<string, string> = {};
+/** The reflow.run.Options keywords docs:build converts every document with: REFLOW_ENGINE and
+ *  REFLOW_ALT_TEXT when set, else the defaults of `reflow convert-many`, which are Options' own. */
+export function buildOptions(env: NodeJS.ProcessEnv = process.env): ConvertOptions {
+  const options: ConvertOptions = {};
   if (env.REFLOW_ENGINE) options.engine = env.REFLOW_ENGINE;
   if (env.REFLOW_ALT_TEXT) options.alt_text = env.REFLOW_ALT_TEXT;
   return options;
 }
 
-/** `buildOptions` as `reflow convert-many` flags. */
-export function convertArgs(options: Record<string, string>): string[] {
+/** The options one document converts with: the build's, then its own (SampleDoc.options). */
+export function docOptions(doc: SampleDoc, shared: ConvertOptions = buildOptions()): ConvertOptions {
+  return { ...shared, ...doc.options };
+}
+
+const VALUE_FLAGS = [
+  ["engine", "--engine"], ["ocr", "--ocr"], ["alt_text", "--alt-text"], ["alt_text_model", "--alt-text-model"],
+  ["assist_provider", "--assist-provider"], ["assist_model", "--assist-model"],
+] as const;
+const SWITCHES = [
+  ["assist_labels", "--assist-labels"], ["assist_structure", "--assist-structure"],
+  ["assist_scan_fields", "--assist-scan-fields"], ["assist_page_vision", "--assist-page-vision"],
+] as const;
+
+/** Options as `reflow convert-many` flags. */
+export function convertArgs(options: ConvertOptions): string[] {
   const args: string[] = [];
-  if (options.engine) args.push("--engine", options.engine);
-  if (options.alt_text) args.push("--alt-text", options.alt_text);
+  for (const [key, flag] of VALUE_FLAGS) if (options[key]) args.push(flag, options[key]);
+  for (const [key, flag] of SWITCHES) if (options[key]) args.push(flag);
   return args;
+}
+
+/** Whether a conversion with these options asks the Anthropic API, so needs ANTHROPIC_API_KEY. */
+export function usesAnthropic(options: ConvertOptions): boolean {
+  const assists = options.assist_labels || options.assist_structure || options.assist_scan_fields;
+  return options.alt_text === "anthropic" || (options.assist_provider === "anthropic" && !!assists);
+}
+
+/** ANTHROPIC_API_KEY from this checkout's .env, else the main checkout's (both gitignored), for
+ *  the convert process of a document that uses anthropic, and nothing else. Undefined when none. */
+export function anthropicKey(): string | undefined {
+  for (const dir of [repo, mainRepo]) {
+    const path = join(dir, ".env");
+    if (!existsSync(path)) continue;
+    for (const line of readFileSync(path, "utf8").split("\n")) {
+      const m = line.match(/^\s*(?:export\s+)?ANTHROPIC_API_KEY\s*=\s*(.*?)\s*$/);
+      if (m) return m[1].replace(/^(['"])(.*)\1$/, "$2") || undefined;
+    }
+  }
+  return undefined;
 }
 
 /** The page-check harness's stage cache (STAGE_ROOT in tests/pages/corpus.py), in the main
@@ -70,7 +104,7 @@ export function recordPath(data: string, slug: string): string {
 }
 
 /** The SPEC of `python -m reflow.provenance` for these slugs. */
-export function provenanceSpec(slugs: string[], roots: Roots, options: Record<string, string>, extra: object = {}) {
+export function provenanceSpec(slugs: string[], roots: Roots, options: ConvertOptions, extra: object = {}) {
   const docs = slugs.map((slug) => {
     const doc = SAMPLE_DOCS.find((d) => d.slug === slug);
     if (!doc) throw new Error(`unknown slug: ${slug}`);
@@ -78,6 +112,7 @@ export function provenanceSpec(slugs: string[], roots: Roots, options: Record<st
       slug, pdf: samplePdf(doc.source), data: join(roots.data, slug), record: recordPath(roots.data, slug),
       ...(roots.site ? { site: join(roots.site, slug) } : {}),
       ...(roots.pdfs ? { pdfCopy: join(roots.pdfs, `${slug}.pdf`) } : {}),
+      ...(doc.options ? { options: doc.options } : {}),
     };
   });
   return { src: join(repo, "src", "reflow"), options, docs, ...extra };
@@ -93,7 +128,7 @@ export function specFile(spec: object): { path: string; done: () => void } {
 
 /** The verdict of each slug, read only: it takes no claim and writes nothing. A slug with a build
  *  queued or running says so too. Throws when the check cannot run. */
-export function checkFreshness(slugs: string[], roots: Roots, options: Record<string, string> = buildOptions()): Verdict[] {
+export function checkFreshness(slugs: string[], roots: Roots, options: ConvertOptions = buildOptions()): Verdict[] {
   if (slugs.length === 0) return [];
   const spec = specFile(provenanceSpec(slugs, roots, options));
   try {

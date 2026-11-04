@@ -38,7 +38,11 @@
 // tied to its conversion by the manifest's "v". --check and --stale compare those records.
 //
 // Env: REFLOW_ENGINE (heuristic | docling | hybrid) and REFLOW_ALT_TEXT are passed to
-// `reflow convert-many` when set; otherwise the CLI defaults apply.
+// `reflow convert-many` when set; otherwise the CLI defaults apply. A document's own options
+// (SampleDoc.options in src/docs.ts) go over them: the documents that share options convert in one
+// `reflow convert-many`, one set after another. ANTHROPIC_API_KEY is read from the gitignored .env
+// (this checkout's, else the main checkout's) and given only to the converter of a set that asks
+// the Anthropic API.
 //
 // Every build is also written to the shared build record (DATA_ROOT/.builds/, docs/builds.md), so
 // the web app shows it: one job per slug, with the stage and its progress. A slug that already has
@@ -57,7 +61,7 @@ import { realProcs } from "../src/lib/builds/proc";
 import { writeAtomic, type JobKind, type JobRecord } from "../src/lib/builds/record";
 import { BuildStore } from "../src/lib/builds/store";
 import {
-  buildOptions, checkFreshness, convertArgs, formatVerdicts, provenanceSpec, pythonCmd, reflowCmd, reflowEnv, repo,
+  anthropicKey, buildOptions, checkFreshness, convertArgs, docOptions, formatVerdicts, usesAnthropic, provenanceSpec, pythonCmd, reflowCmd, reflowEnv, repo,
   samplePdf, specFile, stageRoot, summarizeVerdicts, web, type Roots,
 } from "./freshness";
 
@@ -263,15 +267,16 @@ function fail(j: (typeof jobs)[number], why = "The conversion failed; the previo
 let stopping = false;
 const workers = new Map<number, { start: number; exited: Promise<number> }>();
 const launches = new Set<Promise<unknown>>();
-function worker(args: string[], slugs: string[]) {
-  const launch = launchWorker(args, slugs);
+function worker(args: string[], slugs: string[], extraEnv: Record<string, string> = {}) {
+  const launch = launchWorker(args, slugs, extraEnv);
   launches.add(launch);
   void launch.finally(() => launches.delete(launch)).catch(() => {});
   return launch;
 }
-async function launchWorker(args: string[], slugs: string[]) {
+async function launchWorker(args: string[], slugs: string[], extraEnv: Record<string, string>) {
   if (stopping) throw new Error("The build is stopping.");
-  const proc = Bun.spawn(["python3", processHelper(), "worker", JSON.stringify(args)], { cwd: repo, env: reflowEnv(), stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+  const env = reflowEnv({ ...process.env, ...extraEnv });
+  const proc = Bun.spawn(["python3", processHelper(), "worker", JSON.stringify(args)], { cwd: repo, env, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
   const start = await realProcs.start(proc.pid);
   if (start === null) { proc.stdin.end(); throw new Error("Could not identify the build worker."); }
   workers.set(proc.pid, { start, exited: proc.exited });
@@ -358,14 +363,19 @@ async function convert() {
   let rerendered = false;
   if (rerendering) {
     const j = jobs[0];
+    const own = docOptions(j.doc, options);
     if (!existsSync(join(j.out, "build.json"))) {
       // A conversion from before builds recorded their model (docs/review-decisions.md).
       await say(j, "No saved model; running a full build");
+    } else if (Object.keys(own).some((k) => k !== "engine" && k !== "alt_text")) {
+      // `reflow rerender --source` checks only the engine and the alt text against the recorded
+      // conversion, so a document with options of its own could replay ones it no longer has.
+      await say(j, "The document has options of its own; running a full build");
     } else {
       // --source and the build's options: a sample PDF or an option that changed since the
       // conversion makes it exit 4, and the full build below runs.
       const args = [...reflowCmd, "rerender", j.out, "--decisions", join(decisions, `${j.doc.slug}.jsonl`),
-        "--source", j.src, ...convertArgs(options)];
+        "--source", j.src, ...convertArgs(own)];
       if (stageCache) args.push("--stage-cache", stageRoot());
       args.push("--progress-json");
       console.log(`\n== rerender ${j.doc.slug}`);
@@ -375,13 +385,30 @@ async function convert() {
     }
   }
   if (!rerendered) {
-    const args = [...reflowCmd, "convert-many"];
-    for (const j of jobs) args.push(j.src, j.out);
-    args.push("--max-docs", String(parallel), ...convertArgs(options), "--decisions-dir", decisions);
-    if (stageCache) args.push("--stage-cache", stageRoot());
-    args.push("--progress-json"); // the web app's progress; the lines are not printed
-    console.log(`\n== ${jobs.map((j) => j.doc.slug).join(", ")} (${parallel} at a time)`);
-    await runConverter(args, false);
+    // One converter per set of options, one set after another.
+    const sets = new Map<string, typeof jobs>();
+    for (const j of jobs) {
+      const key = JSON.stringify(convertArgs(docOptions(j.doc, options)));
+      sets.set(key, [...(sets.get(key) ?? []), j]);
+    }
+    for (const set of sets.values()) {
+      if (stopping) break;
+      const own = docOptions(set[0].doc, options);
+      const args = [...reflowCmd, "convert-many"];
+      for (const j of set) args.push(j.src, j.out);
+      args.push("--max-docs", String(parallel), ...convertArgs(own), "--decisions-dir", decisions);
+      if (stageCache) args.push("--stage-cache", stageRoot());
+      args.push("--progress-json"); // the web app's progress; the lines are not printed
+      const extraEnv: Record<string, string> = {};
+      if (usesAnthropic(own)) {
+        const key = anthropicKey();
+        if (key) extraEnv.ANTHROPIC_API_KEY = key;
+        else console.error("!! no ANTHROPIC_API_KEY in .env; the documents that ask the Anthropic API will fail");
+      }
+      const flags = convertArgs(own).join(" ");
+      console.log(`\n== ${set.map((j) => j.doc.slug).join(", ")} (${parallel} at a time${flags ? `; ${flags}` : ""})`);
+      await runConverter(args, false, set, extraEnv);
+    }
   }
 
   if (stopping) await forever();
@@ -435,8 +462,8 @@ async function say(j: (typeof jobs)[number], stage: string, why?: string) {
  *  record only. Returns null, or, for a rerender that answers `CannotRerender` (exit 4: the saved
  *  model is not the one a full build would make), the reason: nothing is failed or published then,
  *  and the caller runs the full build. */
-async function runConverter(args: string[], rerender: boolean): Promise<string | null> {
-  const proc = await worker(args, jobs.map((j) => j.doc.slug));
+async function runConverter(args: string[], rerender: boolean, set = jobs, extraEnv: Record<string, string> = {}): Promise<string | null> {
+  const proc = await worker(args, set.map((j) => j.doc.slug), extraEnv);
   let refusal: string | null = null;
   const decoder = new TextDecoder();
   let buffer = "";
@@ -502,7 +529,7 @@ async function runConverter(args: string[], rerender: boolean): Promise<string |
   await Promise.all(publishing);
   if (refusal !== null) return refusal;
   // A document that never reported (the process died) counts as failed.
-  for (const j of jobs) if (!settled.has(j.out)) fail(j, "The converter ended without reporting this document.");
+  for (const j of set) if (!settled.has(j.out)) fail(j, "The converter ended without reporting this document.");
   return null;
 }
 
