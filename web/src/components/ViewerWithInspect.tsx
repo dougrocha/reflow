@@ -7,12 +7,15 @@ import { DocumentViewer } from "@/reflow/react/DocumentViewer";
 import { WorkspaceHeader } from "@/components/app/workspace-header";
 import { inspectUrl, viewerUrl } from "@/lib/review";
 import type { BuildInfo } from "@/lib/build-info";
+import type { VariantTab } from "@/components/app/variant-tabs";
 
 // The /view page: the workspace header (whose view switch follows the page being read) and the viewer.
-export function ViewerWithInspect({ slug, title, base, initialPage, askReady, build }: {
+export function ViewerWithInspect({ slug, title, base, initialPage, askReady, build, variants }: {
   slug: string; title: string; base: string; initialPage?: number;
   /** How the transcript was made (the header's panel). */
   build: BuildInfo | null;
+  /** The document's built variants, for the tab strip. */
+  variants: VariantTab[];
   /** The document can answer questions (askReady on the server): the viewer then gets the Ask button. */
   askReady?: boolean;
 }) {
@@ -33,6 +36,8 @@ export function ViewerWithInspect({ slug, title, base, initialPage, askReady, bu
         viewHref={viewerUrl({ slug, page: current })}
         inspectHref={inspectUrl({ slug, page: current })}
         build={build}
+        variants={variants}
+        page={current}
       />
       <main id="main" tabIndex={-1} className="flex min-h-0 flex-1 flex-col focus:outline-none">
         <DocumentViewer base={base} documentTitle={title} initialPage={initialPage} onPageChange={setCurrent}

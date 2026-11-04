@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { connection } from "next/server";
@@ -15,7 +16,7 @@ import {
 // be built. GET /api/variants/<slug>. Building is local only: without the builds gate the answer
 // lists only the built variants, and no pipelines to build.
 
-export type VariantState = "built" | "queued" | "running" | "failed" | "not built";
+export type VariantState = "built" | "stale" | "queued" | "running" | "failed" | "not built";
 
 export type VariantView = {
   name: string;
@@ -23,6 +24,8 @@ export type VariantView = {
   where: Pipeline["where"];
   key: string;
   state: VariantState;
+  /** What the pipeline turns on, for the dropdown: "Docling layout", "Labels, headings, scanned fields, alt text". */
+  steps: string[];
   /** The variant's latest job while it is queued or running, or the one that failed. */
   job: Pick<JobRecord, "id" | "state" | "stage" | "done" | "total" | "error"> | null;
 };
@@ -91,14 +94,49 @@ export function variantViews(slug: string, built: Set<string>, jobs: JobRecord[]
     const state: VariantState = pending ? pending.state as "queued" | "running" : built.has(key) ? "built" : failed ? "failed" : "not built";
     const shown = pending ?? failed;
     return {
-      name: p.name, label: p.label, where: p.where, key, state,
+      name: p.name, label: p.label, where: p.where, key, state, steps: pipelineSteps(p),
       job: shown ? { id: shown.id, state: shown.state, stage: shown.stage, done: shown.done, total: shown.total, error: shown.error } : null,
     };
   }).filter((v) => offer || v.state !== "not built")
     .sort((a, b) => Number(b.name === DEFAULT_PIPELINE) - Number(a.name === DEFAULT_PIPELINE));
 }
 
-/** GET /api/variants/<slug>. */
+/** What a pipeline turns on, in words. */
+export function pipelineSteps(p: Pipeline): string[] {
+  const o = p.options;
+  const steps = [o.engine === "docling" ? "Docling layout" : o.engine === "hybrid" ? "Hybrid layout (heuristics with Docling)" : "Reflow heuristics"];
+  const asked = [o.assist_labels && "field labels", o.assist_structure && "headings", o.assist_scan_fields && "scanned-form fields"].filter(Boolean);
+  if (asked.length) steps.push(`${o.assist_model ?? "the default model"} picks ${asked.join(", ")}`);
+  if (o.alt_text && o.alt_text !== "none") steps.push(`${o.alt_text_model ?? o.alt_text} drafts alt text`);
+  return steps;
+}
+
+/** The keys among `keys` that `docs:build --check` calls stale (their converter, PDF, options or
+ *  dependencies changed since their build). Its other verdicts are not "stale": a variant a model
+ *  answered for is never provably current, and that is not a reason to rebuild it. */
+export function staleKeys(keys: string[], webDir = process.cwd(), bun = process.env.REFLOW_BUILDS_BUN || "bun"): Promise<Set<string>> {
+  if (keys.length === 0) return Promise.resolve(new Set());
+  return new Promise((resolve) => {
+    const proc = spawn(bun, ["scripts/build-docs.ts", "--check", ...keys], { cwd: webDir, stdio: ["ignore", "pipe", "ignore"] });
+    let out = "";
+    proc.stdout.on("data", (chunk) => (out += chunk));
+    proc.on("error", () => resolve(new Set()));
+    proc.on("close", () => {
+      const stale = new Set<string>();
+      for (const m of out.matchAll(/^(\S+)\s+stale$/gm)) if (keys.includes(m[1])) stale.add(m[1]);
+      resolve(stale);
+    });
+  });
+}
+
+/** The built variants of a document, for its tab strip: the default first. */
+export async function builtVariants(slug: string, docsRoot = join(process.cwd(), "public", "docs")): Promise<{ name: string; label: string; key: string }[]> {
+  const built = await builtKeys(docsRoot, slug);
+  return variantViews(slug, built, [], false).map(({ name, label, key }) => ({ name, label, key }));
+}
+
+/** GET /api/variants/<slug>; with ?fresh=1, built variants that are stale say so (it runs the
+ *  provenance check, about a second). */
 export async function getVariants(req: Request, slug: string): Promise<Response> {
   try {
     await connection();
@@ -120,6 +158,11 @@ export async function getVariants(req: Request, slug: string): Promise<Response>
     jobs = [...active, ...recent].filter((j) => j.slug === slug || j.slug.startsWith(slug + KEY_SEPARATOR));
     models = await ollamaModels();
   }
-  const answer: VariantsAnswer = { slug, builds, variants: variantViews(slug, built, jobs, builds, models) };
+  const variants = variantViews(slug, built, jobs, builds, models);
+  if (new URL(req.url).searchParams.get("fresh") === "1") {
+    const stale = await staleKeys(variants.filter((v) => v.state === "built").map((v) => v.key));
+    for (const v of variants) if (stale.has(v.key)) v.state = "stale";
+  }
+  const answer: VariantsAnswer = { slug, builds, variants };
   return json(answer);
 }
