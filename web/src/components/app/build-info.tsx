@@ -25,16 +25,13 @@ const Model = ({ model, provider }: { model: string; provider: string }) => (
   <><code className="type-mono break-all">{model}</code> <span className="text-muted-foreground">({providerLabel(provider)})</span></>
 );
 
-/** The panel's content: what made the transcript, from its build record. */
+const OLD_BUILD = "This document was built before builds recorded how they were made. Build it again to see the engine, OCR and models.";
+
+/** The panel's content: what made the transcript, from its build record. Outside a popover too
+ *  (the compare screen's column headers). */
 export function BuildInfoDetails({ build, slug }: { build: BuildInfo | null; slug: string }) {
   const variant = variantOf(slug)?.pipeline.label;
-  if (!build) {
-    return (
-      <PopoverDescription>
-        This document was built before builds recorded how they were made. Build it again to see the engine, OCR and models.
-      </PopoverDescription>
-    );
-  }
+  if (!build) return <p className="text-sm">{OLD_BUILD}</p>;
   return (
     <dl className="space-y-2 text-sm" data-testid="build-info">
       {variant ? <Row term="Variant">{variant}</Row> : null}
@@ -83,7 +80,7 @@ export function BuildInfoButton({ build, slug }: { build: BuildInfo | null; slug
       </PopoverTrigger>
       <PopoverContent align="end" className="w-[min(26rem,calc(100vw-1rem))] space-y-3">
         <PopoverTitle>How this transcript was made</PopoverTitle>
-        <BuildInfoDetails build={build} slug={slug} />
+        {build ? <BuildInfoDetails build={build} slug={slug} /> : <PopoverDescription>{OLD_BUILD}</PopoverDescription>}
       </PopoverContent>
     </Popover>
   );

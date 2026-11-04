@@ -52,7 +52,7 @@ describe("document pages", () => {
   });
 
   test("the matcher is narrow: one segment under three routes and /builds, never the published files or the static pages", () => {
-    expect(config.matcher).toEqual(["/builds", "/builds/:path*", "/docs/:slug", "/view/:slug", "/inspect/:slug"]);
+    expect(config.matcher).toEqual(["/builds", "/builds/:path*", "/docs/:slug", "/docs/:slug/compare", "/view/:slug", "/inspect/:slug"]);
   });
 
   test("a known page passes as it came, whatever the gate: nothing is added to the request", () => {
@@ -76,5 +76,11 @@ describe("variant pages (#262)", () => {
     expect(rewritten("/view/fw9~nope")).toBe(true);
     expect(rewritten("/view/fw9~default")).toBe(true);
     expect(rewritten("/inspect/nope~haiku")).toBe(true);
+  });
+
+  test("the compare screen is one per document", () => {
+    expect(passes("/docs/fw9/compare")).toBe(true);
+    expect(rewritten("/docs/nope/compare")).toBe(true);
+    expect(rewritten("/docs/fw9~haiku/compare")).toBe(true);
   });
 });
