@@ -334,15 +334,17 @@ def _mask(size: tuple[int, int], lines: Sequence[Line], rulings: Sequence[BBox],
     """255 over the text and the vector rules, padded (see LINE_PAD). On a page whose OCR words
     bound (#83: graded or partial), an OCR line they grade is masked by the boxes of the words
     the text layer kept, so script beside print on one line stays ink, and a word OCR left out
-    (`words.omitted`) masks nothing: its ink is pen (#84). Any other line, live text or OCR
-    left ungraded, masks its box when its text is reliable."""
+    (`words.omitted`) masks nothing: its ink is pen (#84). A word of a kept OCR layer that no
+    reading confirms (#147), like any other line, live text or OCR left ungraded, masks its box
+    only when its text is reliable."""
     mask = Image.new("L", size, 0)
     draw = ImageDraw.Draw(mask)
     by_word = words is not None and words.status != "misaligned"
     boxes = [line.bbox for line in lines
              if _reliable(line.text) and not (by_word and line.ocr and line.grades is not None)]
     if by_word:
-        boxes += [w.bbox for w in words.words if w.grade is not Grade.UNREAD]
+        boxes += [w.bbox for w in words.words if w.grade is not Grade.UNREAD
+                  and (_reliable(w.text) or not w.unconfirmed)]
     for x0, top, x1, bottom in boxes:
         pad = max(2.0, LINE_PAD * (bottom - top))
         draw.rectangle((x0 - pad, top - pad, x1 + pad, bottom + pad), fill=255)

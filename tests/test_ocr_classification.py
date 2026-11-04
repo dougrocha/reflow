@@ -200,3 +200,17 @@ def test_a_line_mostly_struck_through_is_no_heading_on_any_page():
     node = next(n for parent in nodes for n in parent.walk()
                 if n.bbox and n.bbox[1] == 100 and n.text)
     assert node.role == Role.P
+
+
+def test_a_kept_layers_unconfirmed_words_send_their_line_to_the_lexical_gate():
+    from dataclasses import replace
+    words = graded("BUILDING PERMIT APPLICATIONS", Grade.READ, Grade.READ, Grade.DOUBT)
+    kept = line(100, "BUILDING PERMIT APPLICATIONS", size=40)
+    kept.grades = words[:2] + (replace(words[2], unconfirmed=True),)
+    assert ocr_gate([kept]) is None                       # it reads as words: navigation (#147)
+    junk = line(100, "El B o", size=40)
+    junk.grades = tuple(replace(w, grade=Grade.DOUBT, unconfirmed=True) for w in graded("El B o"))
+    assert ocr_gate([junk]) == "fragmentary OCR text"
+    unsure = line(100, "BUILDING PERMIT APPLICATIONS", size=40)
+    unsure.grades = words                                 # Tesseract unsure of its own reading
+    assert ocr_gate([unsure]) == "OCR is unsure of the word ‘APPLICATIONS’"

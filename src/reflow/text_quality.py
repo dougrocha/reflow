@@ -89,7 +89,9 @@ def ocr_gate(lines: Iterable[Any]) -> str | None:
     passes. The one rule for "may this OCR text be a heading":
       * OCR text that starts in lowercase fails (`lowercase_start_reason`, on the first line);
       * a graded line (`grades` a tuple) fails when at least half its words are struck through
-        (`struck_text`), on a word graded doubtful, and on a word left alone
+        (`struck_text`), on a word graded doubtful (but a kept layer's word that is doubtful
+        only because no reading confirms it, `unconfirmed`, sends its line to the lexical gate
+        instead, #147), and on a word left alone
         on its OCR line when OCR could not read most of that line (`GradedWord.remnant`: the
         confident letters of a scrawl, the word before a struck-out passage), and passes
         otherwise: its words were read confidently, whatever their spelling;
@@ -105,11 +107,15 @@ def ocr_gate(lines: Iterable[Any]) -> str | None:
         if grades is None:
             reason = ocr_text_reason(line.text, getattr(line, "unicode_errors", 0))
         else:
-            word = next((w.text for w in grades if w.grade == "doubt"), None)
+            word = next((w.text for w in grades if w.grade == "doubt"
+                         and not getattr(w, "unconfirmed", False)), None)
+            unconfirmed = any(w.grade == "doubt" and getattr(w, "unconfirmed", False)
+                              for w in grades)
             reason = (STRUCK_REASON if grades and struck_text(grades)
                       else doubt_reason(word) if word is not None
                       else REMNANT_REASON if any(getattr(w, "remnant", False) for w in grades)
-                      else None)
+                      else ocr_text_reason(line.text, getattr(line, "unicode_errors", 0))
+                      if unconfirmed else None)
         if reason:
             return reason
     return None

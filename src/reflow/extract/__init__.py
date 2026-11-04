@@ -15,7 +15,7 @@ import re
 import struct
 import unicodedata
 from collections import Counter
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
@@ -27,7 +27,7 @@ import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
 from reflow.extract.forms import Widget
-from reflow.extract.ocrwords import GradedWord, PageWords, bind_words
+from reflow.extract.ocrwords import GradedWord, PageWords, bind_words, unreadable_layer
 from reflow.extract.scan import PageScan
 from reflow.ingest.ocr_trust import read_sidecar
 from reflow.pdfobjects import (displayed, displayed_angle, iter_objects, iter_placed, to_top_left,
@@ -246,6 +246,7 @@ class _Char:
     angle: float = 0.0  # the baseline's direction in [0, 2π), counter-clockwise from the x axis
     ink: float = 1.0  # the glyphs' darkness on white (see _ink)
     invisible: bool = False  # render mode 3, usually an OCR text layer
+    index: int = -1  # the textpage index of the character pdfium gave
     # pdfium put this letter at the same origin as the letter before it in its run: it spread
     # the run's width evenly over its letters, so the box is a share, not where the glyph is.
     spread: bool = False
@@ -812,7 +813,7 @@ def _chars(page: pdfium.PdfPage, glyphs: _GlyphNames | None = None,
                     size=info.size, bold=info.bold, italic=info.italic, font=info.font,
                     space_before=space, unicode_error=unicode_error and letters is None,
                     rotated=info.rotated, run=run, angle=info.angle, ink=info.ink,
-                    invisible=info.invisible, spread=spread, inked_gap=inked_gap,
+                    invisible=info.invisible, spread=spread, inked_gap=inked_gap, index=i,
                 )
                 inked_gap = False
                 space = False
@@ -1216,7 +1217,11 @@ def _dropped_ligature_words(line: list[_Char], wide: set[int]) -> tuple[str, ...
     return tuple(found)
 
 
-def page_lines(page: pdfium.PdfPage, number: int, glyphs: _GlyphNames | None = None) -> list[Line]:
+def page_lines(page: pdfium.PdfPage, number: int, glyphs: _GlyphNames | None = None,
+               omit: Collection[int] = frozenset()) -> list[Line]:
+    """The page's lines. `omit`: the textpage indices of the characters of the words of the
+    page's own OCR layer that its grades leave out (unreadable_layer): they are not read, as
+    reflow's own OCR never writes such a word into its layer (#147)."""
     lines: list[Line] = []
     cur: list[_Char] = []
     top = bottom = 0.0  # the vertical extent of `cur`, kept as characters join it
@@ -1233,6 +1238,8 @@ def page_lines(page: pdfium.PdfPage, number: int, glyphs: _GlyphNames | None = N
             cur = []
 
     chars = _visible_chars(list(_chars(page, glyphs, number)))
+    if omit:
+        chars = [c for c in chars if c is None or c.index not in omit]
     _logical_joined_arabic(chars)
     _logical_rtl_runs(chars)
     for c in chars:
@@ -1629,8 +1636,9 @@ def extract_pages(path: Path, first: int = 1, last: int | None = None) -> Iterat
             try:
                 width, height = page.get_size()
                 images, icons = page_images_and_icons(page)
-                lines = page_lines(page, i + 1, glyphs)
-                words = bind_words(grades[i + 1], page, lines) if i + 1 in grades else None
+                grade = grades.get(i + 1)
+                lines = page_lines(page, i + 1, glyphs, unreadable_layer(grade, page))
+                words = bind_words(grade, page, lines) if grade is not None else None
                 drawings, fills = page_drawings_and_fills(page)
                 rulings = [d.bbox for d in drawings if d.only_rules]
                 scan = scan_page(page, lines, words, images, rulings)
