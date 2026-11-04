@@ -3,18 +3,20 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { AlertTriangle, Check, ChevronDown, CircleDashed, Cloud, LoaderCircle, Plus, RefreshCw } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, CircleDashed, Cloud, Columns3, LoaderCircle, Plus, RefreshCw } from "lucide-react";
 import { useBuilds } from "@/components/builds/context";
 import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button-variants";
 import {
   Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { COLUMN_DRAG, compareColsFrom, compareUrl } from "@/lib/compare";
 import type { VariantState, VariantView, VariantsAnswer } from "@/lib/variants";
 import { cn } from "@/lib/utils";
-import { variantOf } from "@/pipelines";
+import { variantKey, variantOf } from "@/pipelines";
 
 export type VariantTab = { name: string; label: string; key: string };
 
@@ -60,6 +62,8 @@ export function VariantTabs({ slug, active, built, view, page }: {
   const [menu, setMenu] = useState<VariantsAnswer | null>(null);
   const [loading, setLoading] = useState(false);
   const [confirm, setConfirm] = useState<VariantView | null>(null);
+  // A tab being dragged: dropping it on the side opens the compare screen with it.
+  const [dragging, setDragging] = useState<string | null>(null);
 
   // Tabs: the built ones, then those being built (from the builds poll), then the one shown.
   const tabs = new Map(built.map((t) => [t.key, t]));
@@ -84,6 +88,11 @@ export function VariantTabs({ slug, active, built, view, page }: {
     if (job) return job.state === "running" ? "running" : "queued";
     return built.some((t) => t.key === key) || published[key] ? null : "not built";
   };
+
+  const builtNames = built.map((t) => t.name);
+  const variantKeyOf = (name: string) => variantKey(slug, name);
+  const activeName = variantOf(active)?.pipeline.name ?? "default";
+  const compareHref = compareUrl(slug, compareColsFrom(activeName, builtNames), page);
 
   async function load() {
     setLoading(true);
@@ -119,6 +128,9 @@ export function VariantTabs({ slug, active, built, view, page }: {
                 <Link
                   prefetch={false}
                   href={hrefOf(t.key, view, page)}
+                  draggable={builtNames.includes(t.name)}
+                  onDragStart={(e) => { e.dataTransfer.setData(COLUMN_DRAG, t.name); setDragging(t.name); }}
+                  onDragEnd={() => setDragging(null)}
                   aria-current={current ? "page" : undefined}
                   data-variant-tab={t.name}
                   className={cn(
@@ -135,6 +147,28 @@ export function VariantTabs({ slug, active, built, view, page }: {
           })}
         </ul>
       </nav>
+      {builtNames.length > 1 ? (
+        <Link prefetch={false} href={compareHref} data-compare-link className={buttonVariants({ variant: "ghost", size: "sm" })}>
+          <Columns3 aria-hidden="true" />
+          <span className="max-sm:hidden">Compare</span>
+        </Link>
+      ) : null}
+      {dragging ? (
+        <div
+          data-compare-drop
+          onDragOver={(e) => { if (e.dataTransfer.types.includes(COLUMN_DRAG)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; } }}
+          onDrop={(e) => {
+            const name = e.dataTransfer.getData(COLUMN_DRAG);
+            setDragging(null);
+            if (!name) return;
+            e.preventDefault();
+            router.push(compareUrl(slug, [...new Set([activeName, name])].filter((n) => builtNames.includes(n)), page));
+          }}
+          className="fixed inset-y-0 right-0 z-50 flex w-1/3 items-center justify-center border-l-4 border-dashed border-primary bg-primary/10 p-6 text-center type-small font-medium backdrop-blur-sm"
+        >
+          Drop here to compare {tabs.get(variantKeyOf(dragging))?.label ?? dragging} side by side
+        </div>
+      ) : null}
       <DropdownMenu onOpenChange={(open) => { if (open) void load(); }}>
         <DropdownMenuTrigger render={<Button variant="ghost" size="sm" aria-label="Build or open a variant" />}>
           <Plus aria-hidden="true" />
