@@ -179,3 +179,53 @@ def test_dental_services_header_is_found_when_its_labels_go_unread():
     # With the labels read, the same page routes nothing there.
     regions, _ = fr.route_page(1, (612, 792), fr.Origin.OCR, sr.survey(image, [], 1), texts)
     assert not any(r.bbox[1] < 340 < r.bbox[3] for r in regions)
+
+
+def test_rows_a_rule_parts_are_two_regions():
+    page = Page()
+    walls = (20, 220, 420, 590)
+    page.hline(20, 590, 300)
+    page.hline(20, 590, 315)
+    page.hline(20, 590, 330)
+    for x in walls:
+        page.vline(x, 300, 330)
+    for y in (304, 319):
+        for x in (30, 230):
+            page.word(x, y, 6, h=7)
+            page.word(x + 25, y, 5, h=7)
+    regions, _ = fr.route_page(1, (612, 792), fr.Origin.OCR, page.survey(), [])
+    assert [(r.task, r.columns, r.inked) for r in regions] == [(fr.Task.FIELDS, 3, 2)] * 2
+    assert regions[0].bbox[1] < 300 < regions[0].bbox[3] < regions[1].bbox[3] and regions[1].bbox[1] > 312
+
+
+def _doc_with(nodes):
+    info = PageInfo(1, 612, 792, kind=PageKind.SCANNED)
+    info.facts.append(Fact("ocr-page", Source.OCR, "text recognized by ocrmypdf"))
+    return Document(Node(Role.DOC, children=nodes), [info])
+
+
+def _read(page):
+    return lambda number: fr.PageRead((612, 792), [], page.image)
+
+
+def test_an_unread_figure_is_not_a_picture_to_mask():
+    page = Page()
+    for y in (500, 508):
+        page.word(100, y, 6)
+        page.word(125, y, 5)
+    box = (95.0, 495.0, 150.0, 515.0)
+    unread = Node(Role.FIGURE, page=1, bbox=box, attrs={"unread": True})
+    assert len(fr.route(_doc_with([unread]), _read(page)).regions) == 1
+    picture = Node(Role.FIGURE, page=1, bbox=box)
+    assert fr.route(_doc_with([picture]), _read(page)).regions == ()
+
+
+def test_the_document_budget_goes_to_the_most_unread_ink():
+    page = Page()
+    page.word(100, 100, 8)             # 8 glyphs, higher on the page
+    page.word(100, 400, 8)
+    page.word(130, 400, 8)             # 16 glyphs, lower
+    routing = fr.route(_doc_with([]), _read(page), max_regions=1)
+    [region] = routing.regions
+    assert region.unread == 16 and region.bbox[1] > 390
+    assert [s.reason for s in routing.skipped] == ["budget"]
