@@ -29,8 +29,9 @@ These tools are optional:
 ## Install
 
 ```sh
-uv sync                  # core converter and dev tools
-uv sync --extra docling  # optional ML layout engine (docling) and local alt text, large download
+uv sync                    # core converter and dev tools
+uv sync --extra docling    # optional ML layout engine (docling) and local alt text, large download
+uv sync --extra anthropic  # optional Anthropic API provider for the AI assist (docs/assist.md)
 ```
 
 ## Convert a PDF
