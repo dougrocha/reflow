@@ -47,11 +47,16 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
+from reflow.analyze import form_regions as fr
 from reflow.analyze import label_assist as la
 from reflow.analyze.form_regions import Region, Task
 from reflow.analyze.vision import OllamaVision, ProviderError, ProviderUnavailable, VisionImage
+from reflow.model import Document, Fact, Source
+
+if TYPE_CHECKING:
+    from reflow.run import Run
 
 PROMPT_VERSION = 1
 DEFAULT_MODEL = "qwen3-vl:8b"
@@ -432,6 +437,108 @@ def repair(regions: tuple[Region, ...] | list[Region], reader: RegionReader | No
     return outcomes, stats
 
 
+# -- the pass ---------------------------------------------------------------------------------
+
+SCALE = 2.0   # crop pixels per point: the dental header pilot's resolution
+
+
+def _crop(pdf, region: Region) -> bytes:
+    import io
+
+    page = pdf[region.page - 1]
+    try:
+        image = page.render(scale=SCALE).to_pil()
+    finally:
+        page.close()
+    buf = io.BytesIO()
+    image.crop(tuple(round(v * SCALE) for v in region.bbox)).save(buf, "PNG")
+    return buf.getvalue()
+
+
+def _shown(outcome: Outcome) -> str:
+    if outcome.reading is None:
+        return ""
+    texts = [f"{f.id}. {f.label}" if f.id else f.label for f in outcome.reading.fields]
+    return "; ".join(texts or outcome.reading.lines)
+
+
+def flag(doc: Document, outcomes: list[Outcome], model: str) -> None:
+    """One review item per region read: a checked proposal to compare with the page, or a gap
+    left unread. Facts only; no node and no text changes."""
+    pages = {p.number: p for p in doc.pages}
+    for o in outcomes:
+        r = o.region
+        data = {"proposal": o.id, "box": [round(v, 1) for v in r.bbox], "task": r.task.value,
+                "model": model}
+        if o.status is Status.PROPOSED:
+            pages[r.page].facts.append(Fact(
+                "form-repair-proposal", Source.ASSIST,
+                f"OCR left text unread here; {model} read it as: {_shown(o)}"[:600]
+                + ". Check it against the page.", data))
+        else:
+            pages[r.page].facts.append(Fact(
+                "form-repair-unresolved", Source.ASSIST,
+                "OCR left text unread here, and no AI reading passed its checks"
+                + (f" ({', '.join(p.value for p in o.problems)})" if o.problems else "")
+                + ". Check the original page.", data))
+
+
+def run_pass(run: Run, reader: RegionReader | None) -> dict[str, int]:
+    """The pipeline pass (after structure and the other assists, before review): route, read,
+    check, flag, and write PROPOSALS_JSON. Returns the counts. The document's text and
+    structure are those of a run without the pass."""
+    import pypdfium2 as pdfium
+
+    from reflow.names import ASSIST_CACHE, FORM_REPAIR_JSON
+
+    opts = run.options
+    model = opts.assist_form_repair_model
+    pdf = None
+
+    def read(number: int) -> fr.PageRead:
+        with run.workers.pdfium:
+            return fr.read_page(run.working, number)
+
+    def image_for(region: Region) -> bytes:
+        nonlocal pdf
+        with run.workers.pdfium:
+            pdf = pdf or pdfium.PdfDocument(run.working)
+            return _crop(pdf, region)
+
+    with run.step("form_repair", "AI form repair"):
+        routing = fr.route(run.doc, read)
+        try:
+            outcomes, stats = repair(routing.regions, reader, run.stage / ASSIST_CACHE,
+                                     sha=str(run.doc.meta.get("sha256", "")), model=model,
+                                     image_for=image_for,
+                                     max_calls=opts.assist_form_repair_max_calls)
+        finally:
+            if pdf is not None:
+                with run.workers.pdfium:
+                    pdf.close()
+        flag(run.doc, outcomes, model)
+    skipped: dict[str, int] = {}
+    for skip in routing.skipped:
+        skipped[skip.reason] = skipped.get(skip.reason, 0) + 1
+    stats = {**stats, **{f"pages_{k}" if k == "native-text" else f"regions_{k}": v
+                         for k, v in skipped.items()}}
+    stats = {k.replace("-", "_"): v for k, v in stats.items()}
+    record = {"model": model, "prompt_version": PROMPT_VERSION, "stats": stats,
+              "regions": [o.to_dict() for o in outcomes],
+              "skipped": [{"page": s.page, "reason": s.reason,
+                           "bbox": [round(v, 1) for v in s.bbox] if s.bbox else None}
+                          for s in routing.skipped]}
+    run.doc.meta["form_repair"] = {"model": model, **stats}
+    (run.stage / FORM_REPAIR_JSON).write_text(json.dumps(record, ensure_ascii=False, indent=1),
+                                            encoding="utf-8")
+    return stats
+
+
+def make_reader(model: str | None = None) -> RegionReader:
+    return OllamaRegionReader(model or DEFAULT_MODEL)
+
+
 __all__ = ["DEFAULT_MAX_CALLS", "DEFAULT_MODEL", "Field", "OllamaRegionReader", "Outcome",
+           "flag", "make_reader", "run_pass",
            "Problem", "Reading", "Rejected", "RegionReader", "Status", "Widget", "cache_key",
            "check", "parse", "prompt_for", "repair"]
