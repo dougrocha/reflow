@@ -82,6 +82,9 @@ export function variantOf(key: string): Variant | null {
 
 export const isVariantKey = (key: string) => variantOf(key) !== null;
 
+/** Where a variant's published files are served: /docs/<key>/. */
+export const variantBase = (key: string) => `/docs/${key}/`;
+
 /** "Dental Claim Form (Haiku)" for a variant's key; the title alone for the default; null for no variant. */
 export function variantTitle(key: string): string | null {
   const v = variantOf(key);

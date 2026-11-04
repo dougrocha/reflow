@@ -4,6 +4,7 @@ import { cacheTag } from "next/cache";
 import { isVariantKey } from "@/pipelines";
 import { normalizeManifest } from "@/reflow/core";
 import type { ReviewItem } from "@/lib/review";
+import { parseBuildInfo, type BuildInfo } from "@/lib/build-info";
 import { buildsDir, dataRoot } from "@/lib/builds/paths";
 import { readPublications } from "@/lib/builds/record";
 import type { InspectFact, InspectNode, InspectTrace, PageSidecar } from "@/lib/inspect";
@@ -91,6 +92,9 @@ export type DocumentData = Stamp & {
   review: ReviewItem[] | null;
   /** The source-PDF audit (`reflow audit --json`, written by docs:build), or null when it was not run. */
   audit: AuditReport | null;
+  /** How the transcript was made (public/docs/<slug>/build-info.json, written by docs:build), or
+   *  null for a build from before it was published. */
+  build: BuildInfo | null;
 };
 
 /** The JSON in a file being read, or null when it is missing or not JSON. */
@@ -102,10 +106,11 @@ export async function readDocument(slug: string): Promise<DocumentData> {
   "use cache";
   cacheTag(docTag(slug));
   const generation = await generationOf(docSlug(slug));
-  const [manifest, rawReview, audit] = await Promise.all([
+  const [manifest, rawReview, audit, build] = await Promise.all([
     json(readFile(join(DOCS_ROOT, slug, "manifest.json"), "utf8")),
     json(readFile(join(DOCS_ROOT, slug, "review.json"), "utf8")),
     json(readFile(join(DATA_ROOT, slug, "audit.json"), "utf8")),
+    json(readFile(join(DOCS_ROOT, slug, "build-info.json"), "utf8")),
   ]);
   let pages: number | null = null;
   let title: string | null = null;
@@ -127,7 +132,7 @@ export async function readDocument(slug: string): Promise<DocumentData> {
         pageLabel: item.page ? (labels[item.page - 1] ?? null) : null,
       }))
     : null;
-  return { slug, generation, pages, title, labels, images, review, audit: audit as AuditReport | null };
+  return { slug, generation, pages, title, labels, images, review, audit: audit as AuditReport | null, build: parseBuildInfo(build) };
 }
 
 /** The title the workspace shows for a document: the one reflow published, else the catalogue's

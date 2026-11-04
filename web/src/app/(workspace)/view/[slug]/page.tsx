@@ -5,7 +5,8 @@ import { WorkspaceHeader } from "@/components/app/workspace-header";
 import { WorkspaceSkeleton } from "@/components/app/workspace-skeleton";
 import { NotConvertedNotice } from "@/components/app/not-converted";
 import { RenderedFrom } from "@/components/builds/rendered-from";
-import { SAMPLE_DOCS, docBase, pdfHref } from "@/docs";
+import { SAMPLE_DOCS, pdfHref } from "@/docs";
+import { variantBase, variantOf } from "@/pipelines";
 import { askReady } from "@/lib/ask";
 import { readDocument, shownTitle } from "@/lib/docs-data";
 import { parsePage } from "@/lib/pages";
@@ -17,7 +18,7 @@ export function generateStaticParams() {
 
 export async function generateMetadata(props: PageProps<"/view/[slug]">) {
   const { slug } = await props.params;
-  const doc = SAMPLE_DOCS.find((d) => d.slug === slug);
+  const doc = variantOf(slug)?.doc;
   if (!doc) return { title: "Document not found" };
   return { title: `${shownTitle(await readDocument(slug), doc)}: transcript` };
 }
@@ -36,7 +37,7 @@ async function Viewer({ params, searchParams }: {
 }) {
   const { slug } = await params;
   const { page } = await searchParams;
-  const doc = SAMPLE_DOCS.find((d) => d.slug === slug);
+  const doc = variantOf(slug)?.doc;
   if (!doc) notFound();
 
   const data = await readDocument(slug);
@@ -58,8 +59,8 @@ async function Viewer({ params, searchParams }: {
   return (
     <>
       <RenderedFrom reads={[data]} />
-      <ViewerWithInspect key={data.images.version ?? "unversioned"} slug={slug} title={shownTitle(data, doc)} base={docBase(doc)} initialPage={parsePage(page) ?? undefined}
-                        askReady={await askReady(slug)} />
+      <ViewerWithInspect key={data.images.version ?? "unversioned"} slug={slug} title={shownTitle(data, doc)} base={variantBase(slug)} initialPage={parsePage(page) ?? undefined}
+                        askReady={await askReady(slug)} build={data.build} />
     </>
   );
 }
