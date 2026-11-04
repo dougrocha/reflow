@@ -1074,7 +1074,30 @@ def _inside(a: BBox, b: BBox, share: float = 0.8) -> bool:
 def propose(image: Image, lines: Sequence[Line], page: int) -> list[Candidate]:
     """Every candidate on one page, in (top, x0) order. `image` is the page in mode "L" at
     SCALE px per point."""
+    return _propose(_Page(image, lines), page)
+
+
+@dataclass(frozen=True)
+class Survey:
+    """What the rules read on one page, for the region pass (analyze.form_regions): the solid
+    rules, each piece of ink no bigger than a letter, and the candidates. Boxes in points."""
+    horizontal: tuple[BBox, ...]
+    vertical: tuple[BBox, ...]
+    glyphs: tuple[BBox, ...]
+    candidates: tuple[Candidate, ...]
+
+
+def survey(image: Image, lines: Sequence[Line], page: int) -> Survey:
+    """`propose`, and the rules and glyphs it read the page by. `image` as for `propose`."""
     scan = _Page(image, lines)
+    return Survey(tuple((r.lo, r.a, r.hi, r.b) for r in scan.h),
+                  tuple((r.a, r.lo, r.b, r.hi) for r in scan.v),
+                  tuple((g.x0 / SCALE, g.y0 / SCALE, g.x1 / SCALE, g.y1 / SCALE)
+                        for g in scan.glyphs),
+                  tuple(_propose(scan, page)))
+
+
+def _propose(scan: _Page, page: int) -> list[Candidate]:
     boxes = scan.boxes()
     found, used = _squares_and_combs(scan, boxes, page)
     found += _circles(scan, page)
