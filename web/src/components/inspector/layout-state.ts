@@ -6,42 +6,21 @@ const OLD_PANELS_KEY = "reflow:inspect-panels"; // the three-column layout, befo
 
 export type InspectorLayout = {
   v: 2;
-  /** Shown panels, in PANEL_ORDER; never empty. */
+  /** Shown panels, in PANEL_ORDER; never empty. Where they sit on a desktop is the dock's own
+   *  saved layout (DockLayout). */
   visible: PanelId[];
-  /** Horizontal split in percent: the page column and the side column (details over transcript). */
-  columns: { page: number; side: number };
-  /** Details' share of the side column in percent, once the user has dragged it; null = fit to content. */
-  detailsSize: number | null;
-  /** The user collapsed Details to its header row. */
-  detailsCollapsed: boolean;
 };
 
-export const DEFAULT_LAYOUT: InspectorLayout = {
-  v: 2,
-  visible: ["page", "transcript", "details"],
-  columns: { page: 62, side: 38 },
-  detailsSize: null,
-  detailsCollapsed: false,
-};
+export const DEFAULT_LAYOUT: InspectorLayout = { v: 2, visible: ["page", "transcript", "details"] };
 
-const pct = (v: unknown): v is number => typeof v === "number" && v > 0 && v < 100;
-
+/** A stored layout's shown panels. Sizes stored before the dock (#262) are ignored. */
 export function validLayout(raw: unknown): InspectorLayout | null {
   if (typeof raw !== "object" || raw === null) return null;
   const r = raw as Record<string, unknown>;
   if (r.v !== 2) return null;
   const stored = Array.isArray(r.visible) ? r.visible : [];
   const visible = PANEL_ORDER.filter((p) => stored.includes(p));
-  if (visible.length === 0) return null;
-  const c = (r.columns ?? {}) as Record<string, unknown>;
-  const columns = pct(c.page) && pct(c.side) ? { page: c.page, side: c.side } : DEFAULT_LAYOUT.columns;
-  return {
-    v: 2,
-    visible,
-    columns,
-    detailsSize: pct(r.detailsSize) ? r.detailsSize : null,
-    detailsCollapsed: r.detailsCollapsed === true,
-  };
+  return visible.length ? { v: 2, visible } : null;
 }
 
 /**
