@@ -156,6 +156,18 @@ AssistPageVisionUnreadOpt = Annotated[bool, typer.Option(
         "proposal it changes nothing until you accept it; the text stays in the PDF's layer.")]
 AssistPageVisionModelOpt = Annotated[str, typer.Option(
     "--assist-page-vision-model", help="The Ollama model --assist-page-vision asks.")]
+AssistFormRepairOpt = Annotated[bool, typer.Option(
+    "--assist-form-repair", help="Off by default. Where OCR left a form's text unread (a row "
+        "of field labels, lines of small print), a local vision model (Ollama) reads just that "
+        "region, and its reading is checked against the page: field numbers, cells, letters "
+        "and controls. A reading that passes is a review item beside the OCR text; nothing in "
+        "the transcript changes. Born-digital pages are never read. Sends one PNG crop per "
+        "region to the local server. See docs/assist.md.")]
+AssistFormRepairMaxCallsOpt = Annotated[int, typer.Option(
+    "--assist-form-repair-max-calls", min=0,
+    help="Most uncached model calls per document by --assist-form-repair, rereads included.")]
+AssistFormRepairModelOpt = Annotated[str, typer.Option(
+    "--assist-form-repair-model", help="The Ollama model --assist-form-repair asks.")]
 ScanFieldsOpt = Annotated[bool, typer.Option(
     "--scan-fields", help="Off by default. Find the form fields of a scanned form that has no "
         "fillable fields: rules read the page image (underlines, blank cells, digit boxes, "
@@ -314,6 +326,12 @@ def report(summary: Summary, out_dir: Path, console: Console, err: Console) -> N
                       f"rejected, {a['skipped']} skipped); {a['proposals']} heading proposals: "
                       f"{a['applied']} applied, {a['rejected']} rejected, {a['stale']} stale"
                       f"{waiting}")
+    if s.form_repair:
+        a = s.form_repair
+        console.print(f"AI form repair ({a['model']}): {a['regions']} unread regions, "
+                      f"{a['proposed']} readings for review, {a['unresolved']} unresolved, "
+                      f"{a['skipped']} skipped; {a['calls']} calls, {a['cached']} from cache, "
+                      f"{a['failed']} failed (see review.json)")
     r = s.review
     if r["errors"] or r["warnings"]:
         errors = f"[red]{r['errors']} errors[/red]" if r["errors"] else "0 errors"
@@ -357,6 +375,9 @@ def convert(
     assist_page_vision_max_pages: AssistPageVisionMaxPagesOpt = 100,
     assist_page_vision_model: AssistPageVisionModelOpt = "qwen3-vl:8b",
     assist_page_vision_unread: AssistPageVisionUnreadOpt = False,
+    assist_form_repair: AssistFormRepairOpt = False,
+    assist_form_repair_max_calls: AssistFormRepairMaxCallsOpt = 24,
+    assist_form_repair_model: AssistFormRepairModelOpt = "qwen3-vl:8b",
     ocr: OcrOpt = "auto",
     allow_restricted: AllowRestrictedOpt = False,
     decisions: DecisionsOpt = None,
@@ -392,6 +413,9 @@ def convert(
                                   assist_page_vision_max_pages=assist_page_vision_max_pages,
                                   assist_page_vision_model=assist_page_vision_model,
                                   assist_page_vision_unread=assist_page_vision_unread,
+                                  assist_form_repair=assist_form_repair,
+                                  assist_form_repair_max_calls=assist_form_repair_max_calls,
+                                  assist_form_repair_model=assist_form_repair_model,
                                   allow_restricted=allow_restricted, stage_cache=stage_cache,
                                   decisions=decisions, jobs=jobs,
                                   on_progress=update)

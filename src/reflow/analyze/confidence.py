@@ -163,6 +163,11 @@ CODES: dict[str, CodeSpec] = {
     # page vision's complexity flags (analyze.page_vision, #219): one item per page, and dense
     # tables on more than a third of the pages as one document item. They route a page to a
     # reviewer and change nothing, so they weigh nothing.
+    # opt-in form repair (analyze.form_repair, #253): review items only, no text changes
+    "form-repair-proposal": CodeSpec("AI form repair: text OCR missed, read by the AI", 0.0,
+                                     "warning", "page"),
+    "form-repair-unresolved": CodeSpec("Text OCR missed, which the AI could not read", 0.0,
+                                       "warning", "page"),
     "vision-complexity": CodeSpec("AI page check: a complex page to check against the PDF",
                                   0.0, "warning", "page"),
     "vision-dense-tables": CodeSpec("AI page check: dense tables on many pages", 0.0,

@@ -117,6 +117,12 @@ class Options:
     # Also propose unread crops (#221): an OCR paragraph the model calls handwriting, noise or a
     # figure label, and that a rule already doubts. Each still waits for a reviewer's accept.
     assist_page_vision_unread: bool = False
+    # Opt-in form repair (analyze.form_repair, #253): where OCR left a form's text unread, a
+    # local vision model (Ollama) reads just that region; its checked reading waits for review
+    # and never changes the text.
+    assist_form_repair: bool = False
+    assist_form_repair_max_calls: int = 24          # uncached calls per document, rereads included
+    assist_form_repair_model: str = "qwen3-vl:8b"
     ocr: str = "auto"                  # ingest.ocr.OCR_MODES; prepare acts on it from U18b
     allow_restricted: bool = False     # prepare acts on it from U18b
     chunk_pages: int | None = CHUNK_PAGES
@@ -168,6 +174,10 @@ class Options:
             raise ValueError("assist_page_vision_max_pages must be >= 0")
         if not self.assist_page_vision_model.strip():
             raise ValueError("assist_page_vision_model must not be blank")
+        if self.assist_form_repair_max_calls < 0:
+            raise ValueError("assist_form_repair_max_calls must be >= 0")
+        if not self.assist_form_repair_model.strip():
+            raise ValueError("assist_form_repair_model must not be blank")
         if self.engine not in ENGINES:
             raise ValueError(f"unknown engine: {self.engine!r} (use {', '.join(ENGINES)})")
         if self.detect_scan_fields and self.engine == "docling":

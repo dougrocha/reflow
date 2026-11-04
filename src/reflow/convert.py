@@ -111,6 +111,7 @@ class Summary:
     structure_assist: dict[str, int | str] = field(default_factory=dict)   # meta["structure_assist"]
     scan_fields: dict[str, int | str] = field(default_factory=dict)   # meta["scan_fields"]
     page_vision: dict[str, int] = field(default_factory=dict)   # page_vision.run_pass's counts
+    form_repair: dict[str, int | str] = field(default_factory=dict)   # meta["form_repair"]
     decisions: dict[str, int] = field(default_factory=dict)   # applied, dismissed, orphaned; {} without a decisions file
     seconds: dict[str, float] = field(default_factory=dict)
     gpu_wait: dict[str, float] = field(default_factory=dict)   # of seconds, waiting for the GPU lease
@@ -150,6 +151,7 @@ class Summary:
             label_assist=dict(doc.meta.get("label_assist", {})),
             structure_assist=dict(doc.meta.get("structure_assist", {})),
             scan_fields=dict(doc.meta.get("scan_fields", {})),
+            form_repair=dict(doc.meta.get("form_repair", {})),
             page_vision=dict(known.page_vision), decisions=_decisions_counts(doc),
             seconds=dict(run.seconds), gpu_wait=dict(run.gpu_wait),
             srcset_cutoff=(run.options.srcset_max_pages
