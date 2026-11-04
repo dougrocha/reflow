@@ -45,7 +45,7 @@ from typing import Literal
 from PIL import Image, ImageChops, ImageDraw
 
 # Bump when the grading changes what a sidecar means: an older sidecar then reads as stale.
-POLICY_VERSION = 6
+POLICY_VERSION = 7
 SIDECAR_NAME = "ocr-words.json"
 
 # The grading policy (grade_words), set from the grade report over fixtures captured through
@@ -113,6 +113,9 @@ class Word:
     # A word of a page's own OCR layer that Tesseract did not read alike with confidence
     # (grade_layer): its doubt is that nothing confirms it, not that an OCR was unsure.
     unconfirmed: bool = False
+    # A word of a page's own OCR layer that the one Tesseract word under it reads otherwise with
+    # confidence (grade_layer, #154): doubtful in its own right, but not a sign of a heading's type.
+    contradicted: bool = False
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -129,7 +132,8 @@ class Word:
                    layer_text=str(d.get("layer_text", "")), line=int(d.get("line", 0)),
                    under=None if d.get("under") is None else tuple(int(v) for v in d["under"]),
                    closes=bool(d.get("closes", False)),
-                   unconfirmed=bool(d.get("unconfirmed", False)))
+                   unconfirmed=bool(d.get("unconfirmed", False)),
+                   contradicted=bool(d.get("contradicted", False)))
 
 
 @dataclass(frozen=True)
@@ -523,8 +527,8 @@ def grade_layer(layer: Sequence[tuple[str, tuple[int, int, int, int]]], read: Se
         raw[i] = replace(raw[i], line=found[i])
     # A word a sure reading contradicts, or a tall one kept by agreement alone, is doubtful in its
     # own right: marked and reviewed.
-    return [w if sure or against or (r.agreed and w.tall >= SCRIPT_HEIGHT)
-            else replace(w, unconfirmed=True)
+    return [w if sure or (r.agreed and w.tall >= SCRIPT_HEIGHT)
+            else replace(w, contradicted=True) if against else replace(w, unconfirmed=True)
             for w, r, sure, against in zip(grade_words(raw, image), raw, confirmed, contradicted)]
 
 
