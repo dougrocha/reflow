@@ -80,8 +80,8 @@ export function answersLine(step: BuildStep): string | null {
 }
 
 export function altTextLine(alt: NonNullable<BuildInfo["altText"]>): string {
-  const cached = alt.cached ? `, ${alt.cached} from the previous build` : "";
-  return `${plural(alt.described, "figure")} described${cached}`;
+  const cached = alt.cached ? ` (${alt.cached} from the previous build)` : "";
+  return `${plural(alt.described + alt.cached, "figure")} described${cached}`;
 }
 
 /** "8d36858b7fb8+edits" */

@@ -35,7 +35,7 @@ describe("build info", () => {
   });
 
   test("alt text and the converter commit", () => {
-    expect(altTextLine({ provider: "anthropic", model: "claude-haiku-5-5", described: 3, cached: 1 })).toBe("3 figures described, 1 from the previous build");
+    expect(altTextLine({ provider: "anthropic", model: "claude-haiku-5-5", described: 3, cached: 1 })).toBe("4 figures described (1 from the previous build)");
     expect(commitLabel({ commit: "8d36858b7fb8", edits: true })).toBe("8d36858b7fb8+edits");
     expect(commitLabel({ commit: "8d36858b7fb8", edits: false })).toBe("8d36858b7fb8");
   });

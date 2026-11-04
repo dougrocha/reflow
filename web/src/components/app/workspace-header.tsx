@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ArrowLeft, FileText } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { overviewUrl } from "@/lib/review";
+import { variantOf } from "@/pipelines";
 import type { BuildInfo } from "@/lib/build-info";
 import { BuildInfoButton } from "./build-info";
 import { ViewSwitch, type WorkspaceView } from "./view-switch";
@@ -21,11 +22,13 @@ export function WorkspaceHeader({
   /** Right-hand controls (Help, More…). */
   children?: ReactNode;
 }) {
+  // A variant's overview is its document's (/docs takes no variant keys).
+  const doc = variantOf(slug)?.doc.slug ?? slug;
   const suffix = current === "view" ? ": accessible transcript" : ": inspector";
   return (
     <header className="flex h-12 shrink-0 items-center gap-2 border-b bg-background px-2 sm:px-3">
       {/* Phones: back to the overview. */}
-      <Link prefetch={false} href={overviewUrl(slug)} aria-label={`Back to ${title} overview`}
+      <Link prefetch={false} href={overviewUrl(doc)} aria-label={`Back to ${title} overview`}
             className={buttonVariants({ variant: "ghost", size: "icon-lg", className: "md:hidden" })}>
         <ArrowLeft aria-hidden="true" />
       </Link>
@@ -41,7 +44,7 @@ export function WorkspaceHeader({
         </ol>
       </nav>
       <h1 className="relative min-w-0 flex-1 truncate type-label font-semibold" title={title}>
-        <Link prefetch={false} href={overviewUrl(slug)} className="hidden text-foreground hover:underline md:inline">{title}</Link>
+        <Link prefetch={false} href={overviewUrl(doc)} className="hidden text-foreground hover:underline md:inline">{title}</Link>
         <span className="md:hidden">{title}</span>
         <span className="sr-only">{suffix}</span>
       </h1>
