@@ -11,6 +11,7 @@ import { BuildProgress } from "./build-status";
 import { useBuilds } from "./context";
 import type { JobRecord } from "@/lib/builds/record";
 import { doing, formatAgo, formatDuration, progressOf, queuePosition } from "@/lib/builds/view";
+import { variantTitle } from "@/pipelines";
 
 const WHO = { ui: "Started on this page", cli: "Started from the command line" } as const;
 const END: Record<string, string> = { done: "Built", failed: "Failed", cancelled: "Cancelled", interrupted: "Interrupted" };
@@ -95,7 +96,7 @@ export function BuildsView({ titles }: { titles: Record<string, string> }) {
   if (!builds) return <p className="type-small text-muted-foreground">Checking builds…</p>;
   const { data, error } = builds;
   if (!data) return <p className="type-small text-muted-foreground">{error ? `${error} Retrying automatically…` : "Checking builds…"}</p>;
-  const title = (slug: string) => titles[slug] ?? slug;
+  const title = (slug: string) => titles[slug] ?? variantTitle(slug) ?? slug;
   return (
     <div className="flex flex-col gap-10">
       {error ? <p className="type-small text-destructive">{error}</p> : null}

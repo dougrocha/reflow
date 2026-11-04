@@ -2,3 +2,4 @@
 
 export { ask, startAskOllama, statusOf } from "./ask";
 export { askReady } from "./corpus";
+export { ollamaHost } from "./config";

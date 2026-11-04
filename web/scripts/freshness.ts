@@ -8,7 +8,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
-import { SAMPLE_DOCS, type ConvertOptions, type SampleDoc } from "../src/docs";
+import type { ConvertOptions } from "../src/docs";
+import { variantOf, variantOptions } from "../src/pipelines";
 
 export const web = resolve(import.meta.dir, "..");
 export const repo = resolve(web, "..");
@@ -42,8 +43,19 @@ export function buildOptions(env: NodeJS.ProcessEnv = process.env): ConvertOptio
   return options;
 }
 
-/** The options one document converts with: the build's, then its own (SampleDoc.options). */
-export function docOptions(doc: SampleDoc, shared: ConvertOptions = buildOptions()): ConvertOptions {
+/** One build docs:build can make: a variant of a sample (src/pipelines.ts). `slug` is its storage
+ *  key (the sample's slug for the default variant), `base` the sample's slug, whose PDF it reads
+ *  and whose PDF copy it shares, and `options` its own (the sample's, then its pipeline's). */
+export type BuildDoc = { slug: string; base: string; source: string; options: ConvertOptions };
+
+/** The build of a variant key, or null when it names no variant of a sample. */
+export function buildDocOf(key: string): BuildDoc | null {
+  const v = variantOf(key);
+  return v ? { slug: key, base: v.doc.slug, source: v.doc.source, options: variantOptions(v) } : null;
+}
+
+/** The options one build converts with: docs:build's, then its own. */
+export function docOptions(doc: { options?: ConvertOptions }, shared: ConvertOptions = buildOptions()): ConvertOptions {
   return { ...shared, ...doc.options };
 }
 
@@ -109,13 +121,13 @@ export function recordPath(data: string, slug: string): string {
 /** The SPEC of `python -m reflow.provenance` for these slugs. */
 export function provenanceSpec(slugs: string[], roots: Roots, options: ConvertOptions, extra: object = {}) {
   const docs = slugs.map((slug) => {
-    const doc = SAMPLE_DOCS.find((d) => d.slug === slug);
+    const doc = buildDocOf(slug);
     if (!doc) throw new Error(`unknown slug: ${slug}`);
     return {
       slug, pdf: samplePdf(doc.source), data: join(roots.data, slug), record: recordPath(roots.data, slug),
       ...(roots.site ? { site: join(roots.site, slug) } : {}),
-      ...(roots.pdfs ? { pdfCopy: join(roots.pdfs, `${slug}.pdf`) } : {}),
-      ...(doc.options ? { options: doc.options } : {}),
+      ...(roots.pdfs ? { pdfCopy: join(roots.pdfs, `${doc.base}.pdf`) } : {}),
+      ...(Object.keys(doc.options).length ? { options: doc.options } : {}),
     };
   });
   return { src: join(repo, "src", "reflow"), options, docs, ...extra };
