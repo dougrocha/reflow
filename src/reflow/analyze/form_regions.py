@@ -190,12 +190,14 @@ class _Gap:
     line_height: float
 
 
-def _ruled_apart(a: BBox, b: BBox, rules: Sequence[BBox]) -> bool:
-    """A horizontal rule runs between the two lines, under both: they are in different rows."""
-    top, bottom = sorted((a, b), key=lambda x: x[1])
-    lo, hi = max(a[0], b[0]), min(a[2], b[2])
-    return any(top[3] - 0.5 <= _mid(r, 1) <= bottom[1] + 0.5 and r[0] <= hi and r[2] >= lo
-               for r in rules)
+def _band(line: BBox, rules: Sequence[BBox]) -> tuple[float | None, float | None]:
+    """The nearest horizontal rules over and under the line that reach over its extent: which
+    ruled row it is in. Lines of different rows are never one gap, nor joined through ink
+    outside the rules."""
+    near = [r for r in rules if r[0] <= line[2] and r[2] >= line[0]]
+    over = max((_mid(r, 1) for r in near if _mid(r, 1) <= line[1] + 0.5), default=None)
+    under = min((_mid(r, 1) for r in near if _mid(r, 1) >= line[3] - 0.5), default=None)
+    return over, under
 
 
 def gaps(glyphs: Sequence[BBox], texts: Sequence[Text], pictures: Sequence[BBox] = (),
@@ -210,8 +212,8 @@ def gaps(glyphs: Sequence[BBox], texts: Sequence[Text], pictures: Sequence[BBox]
     lines = [g for g in _groups(unread, _same_line) if len(g) >= 2]
     boxes = {_union(line): line for line in lines}
     out = []
-    for group in _groups(list(boxes), lambda a, b: _same_gap(a, b)
-                         and not _ruled_apart(a, b, rules)):
+    bands = {b: _band(b, rules) for b in boxes}
+    for group in _groups(list(boxes), lambda a, b: bands[a] == bands[b] and _same_gap(a, b)):
         count = sum(len(boxes[b]) for b in group)
         if count < MIN_GLYPHS or max(len(boxes[b]) for b in group) < MIN_LINE:
             continue
