@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { InspectNode } from "@/lib/inspect";
-import { blocksOf, compareColsFrom, compareUrl, diffColumn, diffWords, matchOf, moveCol, parseCols, pdfWordsOf, summarize } from "./compare";
+import { blocksOf, compareColsFrom, fullTextsOf, compareUrl, diffColumn, diffWords, matchOf, moveCol, parseCols, pdfWordsOf, summarize } from "./compare";
 
 const node = (id: string, role: string, bbox: number[], text = "", attrs: Record<string, unknown> = {}) =>
   ({ id, role, bbox, text, attrs, source: "heuristic", confidence: 1, facts: [] }) as InspectNode;
@@ -31,15 +31,23 @@ describe("the compare screen (#262)", () => {
   });
 
   test("a word diff marks only the words the reference does not have there", () => {
-    const w = diffWords("Gather both receipts now", "Gather both your receipts", null);
+    const { words: w, removed } = diffWords("Gather both receipts now", "Gather both your receipts", null);
     expect(w.filter((x) => x.changed).map((x) => x.text)).toEqual(["now"]);
-    expect(diffWords("same text", null, null).some((x) => x.changed)).toBe(false);
+    expect(removed).toEqual(["your"]);
+    expect(diffWords("same text", null, null).words.some((x) => x.changed)).toBe(false);
+  });
+
+  test("a block that only leaves words out differs", () => {
+    const ref = blocksOf([node("a", "p", [0, 0, 100, 20], "Gather both your receipts")]);
+    const [d] = diffColumn(blocksOf([node("b", "p", [0, 0, 100, 20], "Gather both receipts")]), ref, null);
+    expect([d.differs, d.removed]).toEqual([true, ["your"]]);
+    expect(summarize([d], ref).differ).toBe(1);
   });
 
   test("words the PDF's text does not have are marked, ignoring case and punctuation; a scan marks none", () => {
     const pdf = pdfWordsOf([{ text: "Step 1. Gather both" }]);
-    expect(diffWords("STEP 1: gather Bothe", null, pdf).filter((x) => x.notInPdf).map((x) => x.text)).toEqual(["Bothe"]);
-    expect(diffWords("anything", null, new Set()).some((x) => x.notInPdf)).toBe(false);
+    expect(diffWords("STEP 1: gather Bothe", null, pdf).words.filter((x) => x.notInPdf).map((x) => x.text)).toEqual(["Bothe"]);
+    expect(diffWords("anything", null, new Set()).words.some((x) => x.notInPdf)).toBe(false);
   });
 
   test("a column against the reference: role, label and alt changes, and what it misses", () => {
@@ -68,5 +76,14 @@ describe("the compare screen (#262)", () => {
     expect(moveCol(["a", "b", "c"], "c", 0)).toEqual(["c", "a", "b"]);
     expect(compareColsFrom("haiku", ["default", "docling", "haiku"])).toEqual(["default", "haiku"]);
     expect(compareColsFrom("default", ["default", "docling", "haiku"])).toEqual(["default", "docling"]);
+  });
+
+  test("a block's whole text replaces the sidecar's, cut at 200 characters, so a late difference counts", () => {
+    const long = `${"word ".repeat(50)}end`;
+    const tree = { root: { children: [{ id: "a", page: 1, text: long }, { id: "b", page: 1, text: "short" }, { id: "c", page: 2, text: long }] } };
+    expect(fullTextsOf(tree, 1)).toEqual({ a: long });
+    const ref = blocksOf([node("a", "p", [0, 0, 100, 20], long)]);
+    const [d] = diffColumn(blocksOf([node("a", "p", [0, 0, 100, 20], long.replace(/end$/, "finish"))]), ref, null);
+    expect([d.differs, d.removed]).toEqual([true, ["end"]]);
   });
 });

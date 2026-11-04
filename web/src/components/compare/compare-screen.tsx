@@ -330,6 +330,11 @@ function BlockView({ diff, referenceLabel, lit, onHover }: {
         </p>
       ) : null}
       {diff.words.length ? <p className={cn("type-small", heading && "font-semibold")}><Words words={diff.words} /></p> : null}
+      {diff.removed.length ? (
+        <p className="type-caption text-muted-foreground">
+          Leaves out from {referenceLabel}: <del className="rounded-sm bg-amber-200/70 text-foreground dark:bg-amber-500/30">{diff.removed.join(" ")}</del>
+        </p>
+      ) : null}
     </div>
   );
 }

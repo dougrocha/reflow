@@ -5,8 +5,8 @@ import { WorkspaceSkeleton } from "@/components/app/workspace-skeleton";
 import { RenderedFrom } from "@/components/builds/rendered-from";
 import { SAMPLE_DOCS } from "@/docs";
 import { DEFAULT_PIPELINE, variantBase, variantKey } from "@/pipelines";
-import { blocksOf, parseCols } from "@/lib/compare";
-import { readDocument, readPage, shownTitle } from "@/lib/docs-data";
+import { SIDECAR_TEXT_LIMIT, blocksOf, parseCols } from "@/lib/compare";
+import { readDocument, readFullTexts, readPage, shownTitle } from "@/lib/docs-data";
 import { parsePage } from "@/lib/pages";
 import { builtVariants } from "@/lib/variants";
 import { pageImageSet } from "@/reflow/core";
@@ -59,15 +59,18 @@ async function Compare({ params, searchParams }: {
     ...names.map(async (name) => {
       const key = variantKey(slug, name);
       const [data, pageData] = await Promise.all([readDocument(key), readPage(key, page)]);
-      return { name, key, data, pageData };
+      // A block's sidecar text is cut; compare its whole text.
+      const cut = pageData.sidecar?.nodes.some((n) => (n.text?.length ?? 0) >= SIDECAR_TEXT_LIMIT);
+      const full = cut ? await readFullTexts(key, page) : {};
+      return { name, key, data, pageData, full };
     }),
   ]);
-  const columns: CompareColumn[] = reads.map(({ name, key, data, pageData }) => ({
+  const columns: CompareColumn[] = reads.map(({ name, key, data, pageData, full }) => ({
     name,
     key,
     label: built.find((b) => b.name === name)!.label,
     build: data.build,
-    blocks: pageData.sidecar ? blocksOf(pageData.sidecar.nodes) : null,
+    blocks: pageData.sidecar ? blocksOf(pageData.sidecar.nodes.map((n) => (full[n.id] ? { ...n, text: full[n.id] } : n))) : null,
   }));
   const base = variantBase(originalKey);
 
