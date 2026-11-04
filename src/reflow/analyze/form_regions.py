@@ -190,10 +190,18 @@ class _Gap:
     line_height: float
 
 
-def gaps(glyphs: Sequence[BBox], texts: Sequence[Text], pictures: Sequence[BBox] = ()
-         ) -> list[_Gap]:
+def _ruled_apart(a: BBox, b: BBox, rules: Sequence[BBox]) -> bool:
+    """A horizontal rule runs between the two lines, under both: they are in different rows."""
+    top, bottom = sorted((a, b), key=lambda x: x[1])
+    lo, hi = max(a[0], b[0]), min(a[2], b[2])
+    return any(top[3] - 0.5 <= _mid(r, 1) <= bottom[1] + 0.5 and r[0] <= hi and r[2] >= lo
+               for r in rules)
+
+
+def gaps(glyphs: Sequence[BBox], texts: Sequence[Text], pictures: Sequence[BBox] = (),
+         rules: Sequence[BBox] = ()) -> list[_Gap]:
     """The unread ink: glyphs no text and no picture covers, grouped into lines and the lines
-    into gaps."""
+    into gaps; lines a horizontal rule parts are never one gap."""
     masks = [Text((p[0] - PICTURE_PAD, p[1] - PICTURE_PAD, p[2] + PICTURE_PAD,
                    p[3] + PICTURE_PAD), "") for p in pictures]
     unread = [g for g in glyphs if MIN_GLYPH <= g[3] - g[1] <= MAX_GLYPH
@@ -202,7 +210,8 @@ def gaps(glyphs: Sequence[BBox], texts: Sequence[Text], pictures: Sequence[BBox]
     lines = [g for g in _groups(unread, _same_line) if len(g) >= 2]
     boxes = {_union(line): line for line in lines}
     out = []
-    for group in _groups(list(boxes), _same_gap):
+    for group in _groups(list(boxes), lambda a, b: _same_gap(a, b)
+                         and not _ruled_apart(a, b, rules)):
         count = sum(len(boxes[b]) for b in group)
         if count < MIN_GLYPHS or max(len(boxes[b]) for b in group) < MIN_LINE:
             continue
@@ -328,7 +337,7 @@ def route_page(number: int, size: tuple[float, float], source: Origin,
     skips: list[Skip] = []
     rows: dict[tuple[int, int], list[tuple[_Gap, BBox]]] = {}
     plain: list[tuple[BBox, _Gap]] = []
-    for gap in gaps(survey.glyphs, texts, pictures):
+    for gap in gaps(survey.glyphs, texts, pictures, survey.horizontal):
         if (cell := _cell(gap, survey)) is not None:
             rows.setdefault((round(cell[1]), round(cell[3])), []).append((gap, cell))
         else:
@@ -423,7 +432,9 @@ def route(doc: Document, read: Callable[[int], PageRead],
     sizes = {p.number: p.width * p.height for p in doc.pages}
     pictures: dict[int, list[BBox]] = {}
     for n in doc.root.walk():
+        # An unread figure is text OCR doubted (layout._figure_node): its ink is what is sought.
         if n.role in (Role.FIGURE, Role.ARTIFACT) and n.page and n.bbox and \
+                not n.attrs.get("unread") and \
                 (n.bbox[2] - n.bbox[0]) * (n.bbox[3] - n.bbox[1]) < MAX_PICTURE * sizes[n.page]:
             pictures.setdefault(n.page, []).append(n.bbox)
     regions: list[Region] = []
@@ -438,11 +449,11 @@ def route(doc: Document, read: Callable[[int], PageRead],
                                   scan_rules.survey(page.image, [], info.number), page.texts,
                                   pictures.get(info.number, ()))
         skipped += skips
-        for region in found:
-            if len(regions) < max_regions:
-                regions.append(region)
-            else:
-                skipped.append(Skip(info.number, "budget", region.bbox))
+        regions += found
+    # The document's budget goes to the gaps with the most unread ink, wherever they are.
+    ranked = sorted(regions, key=lambda r: -r.unread)
+    skipped += [Skip(r.page, "budget", r.bbox) for r in ranked[max_regions:]]
+    regions = sorted(ranked[:max_regions], key=lambda r: (r.page, r.bbox[1], r.bbox[0]))
     return Routing(tuple(regions), tuple(skipped))
 
 
