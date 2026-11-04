@@ -126,6 +126,10 @@ class Options:
     # With stage_cache: render from a saved model whose identity is proved (reflow.saved); False
     # builds the model again, and keeps it (the page-check harness's timing runs).
     reuse_model: bool = field(default=True, compare=False, repr=False)
+    # A reviewer's decisions (analyze.decisions, docs/review-decisions.md): the JSONL store the
+    # converter reads once. A missing file is an empty store; compare=False keeps it out of the
+    # options record, and provenance.uncovered makes a model built with it unprovable.
+    decisions: Path | None = field(default=None, compare=False)
 
     @property
     def assist_model_id(self) -> str:
@@ -140,6 +144,11 @@ class Options:
             raise ValueError("alt_text_model must not be blank")
         if self.alt_text_model is not None and self.alt_text == "none":
             raise ValueError("--alt-text-model needs --alt-text local, ollama or anthropic")
+        if self.decisions is not None:
+            path = Path(self.decisions)
+            if path.exists() and not path.is_file():
+                raise ValueError(f"the decisions path {path} is not a file")
+            object.__setattr__(self, "decisions", path)
         if self.assist not in ("none", "local"):
             raise ValueError(f"unknown assist provider: {self.assist!r} (use none or local)")
         if self.assist_labels_max_calls < 0:

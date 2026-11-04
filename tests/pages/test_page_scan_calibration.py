@@ -19,7 +19,7 @@ import pytest
 
 from corpus import Corpus
 from reflow import geometry
-from reflow.extract import extract_pages
+from reflow.extract.pages import extract_pages
 from reflow.extract.scan import PageScan, scan_page
 
 pytestmark = pytest.mark.pages

@@ -27,6 +27,12 @@ Under `bun run dev`, you can also rebuild a document from the `/builds` page. Se
 [docs/builds.md](../docs/builds.md). If no Ollama is running, the dev server starts its own
 Ollama for "Ask a question". See [docs/ask.md](../docs/ask.md).
 
+With the builds on (the dev server, or `REFLOW_BUILDS=1`), the inspector and the document page also
+record review decisions: accept, keep or correct an OCR reading, write alt text, dismiss a warning,
+undo and change. The dev server listens on `127.0.0.1` only, because those writes are not
+authenticated. A decision takes effect at the next build. See
+[docs/review-decisions.md](../docs/review-decisions.md#recording-decisions-from-the-web).
+
 The [top-level README](../README.md#web-app) lists the other scripts and checks.
 
 ## Source layout
@@ -45,5 +51,9 @@ The [top-level README](../README.md#web-app) lists the other scripts and checks.
 - `src/lib/ask/` holds the retrieval, the model providers, the quote checks, and the Ollama
   supervisor.
 - `src/lib/builds/` holds the shared build record, the runner, and the gate.
+- `src/lib/decisions/` holds the decision store, its fold, the write checks, the `/api/decisions`
+  handlers, and the browser's side (`client.ts`, `client-store.ts`). `src/components/decisions/`
+  holds the shared `useDecisions(slug)` hook and the form pieces; the panel is
+  `components/inspector/DecisionPanel.tsx` and the list is `components/document/decisions-list.tsx`.
 - `scripts/` holds `build-docs.ts` (`docs:build`), `a11y-check.ts` (`a11y`), the Ask
   checks, and `crossing/` (`check:crossing`, the check to rerun after a Next upgrade).

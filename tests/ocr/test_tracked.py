@@ -9,7 +9,7 @@ import pytest
 from PIL import Image, ImageDraw, ImageFont
 
 from ocrfixtures import PRIVATE
-from reflow.extract import extract_pages
+from reflow.extract.pages import extract_pages
 from reflow.extract.ocrwords import bind_words
 from reflow.ingest.ocr_trust import (READ_CONF, Grade, PageGrade, Word, bracket_ends, clean_hocr,
                                      grade_words, ink_mask, parse_hocr, read_evidence, struck,
@@ -278,3 +278,59 @@ def test_the_three_struck_or_of_legislation_p5_keep_only_their_brackets():
     # court". The comma of "court," at line 12 is not underlined.
     assert under == ["court", "a", "a", "a", ",", "or", "the", "business", "court",
                      ",", ",", "or", "business", "court", ",", "or", "business", "court"]
+
+
+
+def _passage(words, struck, confs, cut=None):
+    """A tracked page of one line whose words `struck` one strike runs through, ending at the
+    last one's full stop; "court" after them is underlined. `cut` {word: pixels} trims the left
+    of a word's box, as Tesseract loses a struck word's first letters."""
+    image, boxes, base, draw = page([*words, "court"], {"court": "under"}, size=(3200, 240))
+    draw.rectangle((boxes[struck[0]][0] + 3, base - 20, boxes[struck[-1]][2] - 2, base - 16),
+                   fill=0)
+    for word, pixels in (cut or {}).items():
+        x0, y0, x1, y1 = boxes[word]
+        boxes[word] = (x0 + pixels, y0, x1, y1)
+    raw = raw_words(boxes, base, confs)
+    return track_changes(grade_words(raw, image), raw, image)
+
+
+def test_a_struck_line_whose_first_letters_ocr_lost_is_struck_to_its_full_stop():
+    """Legislation p24 (#150): Tesseract lost "ad" of a struck "additional", so the strike
+    begins before the line's first box, and it ends at a full stop, with no letter above it.
+    Each end passes on its own: under letters at the left, within the words at the right."""
+    words, tracked = _passage(["additional", "legislative", "appropriations.", "]"],
+                              ["additional", "legislative", "appropriations."],
+                              {"additional": 30, "legislative": 30, "appropriations.": 30, "]": 60},
+                              cut={"additional": 80})
+    assert tracked
+    assert [w.struck for w in words] == [True, True, True, True, False]
+    # The "]" the strike ends at is measured, not read: it belongs to the deletion.
+    assert (words[3].grade, words[3].layer_text) == (Grade.UNREAD, "")
+
+
+def test_a_word_read_of_a_struck_passage_ocr_could_not_read_is_not_printed():
+    """Legislation p24 (#150): of one strike's words OCR read "1," alone. The words one strike
+    runs through are one deletion: "1," is unread with the rest."""
+    words, tracked = _passage(["funding", "through", "appropriations.", "[The", "division", "1,",
+                               "2026"], ["[The", "division", "1,", "2026"],
+                              {"[The": 30, "division": 30, "1,": 92, "2026": 30})
+    assert tracked
+    assert [w.layer_text for w in words[:3]] == ["funding", "through", "appropriations."]
+    assert [w.grade for w in words[3:7]] == [Grade.UNREAD] * 4
+    assert words[5].layer_text == ""
+
+
+def test_a_readable_word_ending_in_a_bracket_beside_a_deletion_keeps_its_letters():
+    """Sol on #150: only a lone "]" a strike ends at is measured into the deletion. "law]",
+    set close after a struck "[former]", holds letters before its bracket: it is read and
+    printed, not struck."""
+    image, boxes, base, draw = page(["court", "[former]"], {"[former]": "strike", "court": "under"})
+    x, y = boxes["[former]"][2] + 6, 60
+    boxes["law]"] = draw.textbbox((x, y), "law]", font=font())
+    draw.text((x, y), "law]", fill=0, font=font())
+    raw = raw_words(boxes, base, {"law]": 90})
+    words, tracked = track_changes(grade_words(raw, image), raw, image)
+    assert tracked
+    law = words[2]
+    assert (law.struck, law.grade, law.layer_text) == (False, Grade.READ, "law]")

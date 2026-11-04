@@ -258,7 +258,8 @@ def test_joined_title_keeps_the_marks_spans_facts_and_box_of_both_lines():
 # --- The page's own title (#97) ----------------------------------------------------------------
 
 from reflow.analyze.title import clean_meta, cover_candidates  # noqa: E402
-from reflow.extract import Line, PageContent  # noqa: E402
+from reflow.extract.lines import Line
+from reflow.extract.pages import PageContent
 
 
 def line(text, top, size, *, page=1, x0=100.0, x1=500.0, ocr=False, errors=0):
@@ -635,7 +636,7 @@ def test_controls_keep_their_titles():
     from pathlib import Path
 
     from reflow.analyze.layout import analyze
-    from reflow.extract import extract_pages
+    from reflow.extract.pages import extract_pages
 
     pdf = Path(__file__).resolve().parents[1] / "samples/docaccess/03-assessment-appeal-application.pdf"
     if not pdf.exists():   # a worktree: the main checkout holds the gitignored samples

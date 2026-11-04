@@ -8,7 +8,7 @@ from dataclasses import replace
 from statistics import median
 
 from reflow.analyze.constants import ALIGN_TOL, WORKSHEET_SUB_START
-from reflow.extract import Line
+from reflow.extract.lines import Line
 
 
 # A worksheet's line numbers: bare numbers down the left margin, each starting a line item whose

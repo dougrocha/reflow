@@ -1,6 +1,6 @@
 """Sections: nest the flat reading order under its headings, once (phase-next U21; #59).
 
-Contents nesting (render.html.toc_entries), chunking (render.html.opens_top_section) and "Show on
+Contents nesting (render.toc.toc_entries), chunking (render.chunks.opens_top_section) and "Show on
 page" (the page sidecar's `sections`, render.sidecars) all read the SECTION nodes.
 
 Shape: a SECTION has role SECTION, page None, bbox None, text None, attrs {"level": n};

@@ -1,7 +1,9 @@
 """A chart's figure box covers its axis text; the pieces of one picture are one figure."""
 
 from reflow.analyze.figures import figure_boxes, figure_groups
-from reflow.extract import Drawing, Line, PageContent
+from reflow.extract.drawings import Drawing
+from reflow.extract.lines import Line
+from reflow.extract.pages import PageContent
 
 
 def _label(text, x0, top, x1, bottom, rotated=False):

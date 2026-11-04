@@ -1,5 +1,7 @@
 from reflow.analyze.layout import analyze
-from reflow.extract import Drawing, Line, PageContent
+from reflow.extract.drawings import Drawing
+from reflow.extract.lines import Line
+from reflow.extract.pages import PageContent
 from reflow.model import Node, Role
 from reflow.render.html import NodeRenderer
 

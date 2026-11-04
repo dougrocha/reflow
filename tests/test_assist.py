@@ -16,7 +16,7 @@ from reflow.cli import app
 from reflow.convert import convert
 from reflow.ingest.pages import ingest
 from reflow.model import Document, Fact, Node, PageInfo, Role, Source
-from reflow.render.html import render_html
+from reflow.render.site import render_html
 from test_ocr import FakeRunner
 
 

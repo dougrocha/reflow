@@ -8,7 +8,7 @@ from datetime import date
 from reflow.analyze.calendar import (KeyEntry, annotate, day_status, find_calendars,
                                      read_dated_list, read_key)
 from reflow.analyze.layout import table_node
-from reflow.extract import Fill
+from reflow.extract.drawings import Fill
 from calendarpage import PITCH, ROW, _line, month_lines
 
 def test_the_title_loses_its_letter_spacing():

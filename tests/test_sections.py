@@ -8,8 +8,10 @@ import re
 from reflow.analyze import sections
 from reflow.analyze.sections import heading_of, nest_sections, section_of, section_region
 from reflow.model import Document, Node, PageInfo, Role
+from reflow.render import chunks as render_chunks
 from reflow.render import html as render
 from reflow.render.sidecars import page_sidecar
+from reflow.render.site import render_html
 
 
 def n(role, page=1, text="", bbox=None):
@@ -92,7 +94,7 @@ def doc_of(nodes, pages):
 
 
 def convert(tmp_path, doc):
-    render.render_html(doc, "T", tmp_path, has_page_images=False)
+    render_html(doc, "T", tmp_path, has_page_images=False)
     return (tmp_path / "index.html").read_text(), json.loads((tmp_path / "toc.json").read_text())
 
 
@@ -118,18 +120,18 @@ def test_the_first_chunk_barely_grows_with_sections(tmp_path):
     a, b = tmp_path / "a", tmp_path / "b"
     a.mkdir()
     b.mkdir()
-    render.render_html(flat, "T", a, has_page_images=False)
-    render.render_html(nested, "T", b, has_page_images=False)
+    render_html(flat, "T", a, has_page_images=False)
+    render_html(nested, "T", b, has_page_images=False)
     grow = len((b / "chunks/0001.html").read_text()) - len((a / "chunks/0001.html").read_text())
     assert 0 < grow < 100  # one <section aria-labelledby="..."> wrapper per section
 
 
 def test_chunks_split_where_a_top_level_section_starts(tmp_path, monkeypatch):
-    monkeypatch.setattr(render, "MIN_BYTES", 10)
-    monkeypatch.setattr(render, "FIRST_TARGET_BYTES", 10)
+    monkeypatch.setattr(render_chunks, "MIN_BYTES", 10)
+    monkeypatch.setattr(render_chunks, "FIRST_TARGET_BYTES", 10)
     nodes = [n(Role.H2, text="One"), n(Role.P, text="a"), n(Role.H3, page=2, text="Sub"),
              n(Role.H2, page=3, text="Two"), n(Role.P, page=3, text="b")]
-    render.render_html(doc_of(nodes, 3), "T", tmp_path, has_page_images=False)
+    render_html(doc_of(nodes, 3), "T", tmp_path, has_page_images=False)
     manifest = json.loads((tmp_path / "manifest.json").read_text())
     assert [(c["first"], c["last"]) for c in manifest["chunks"]] == [(1, 1), (2, 2), (3, 3)]
     assert manifest["chunks"][2]["heading"] == "Two"

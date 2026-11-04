@@ -46,6 +46,7 @@ import { dirname, join, resolve } from "node:path";
 import { SAMPLE_DOCS } from "../src/docs";
 import { processHelper } from "../src/lib/builds/lock";
 import { buildsDir } from "../src/lib/builds/paths";
+import { decisionsDir } from "../src/lib/decisions/paths";
 import { realProcs } from "../src/lib/builds/proc";
 import { writeAtomic, type JobRecord } from "../src/lib/builds/record";
 import { BuildStore } from "../src/lib/builds/store";
@@ -332,9 +333,14 @@ async function convert() {
   }
   // What the conversions read, from before they start: the record of each one is written from it.
   const before = await provenance("snapshot", jobs.map((j) => j.doc.slug));
+  // Every build replays the reviewer's decisions: the store is <data>/.decisions/<slug>.jsonl, which
+  // convert-many reads as <dir>/<output folder name>.jsonl. A missing file is an empty store. The
+  // web app writes the stores (src/lib/decisions); the converter only reads them.
+  const decisions = decisionsDir(data);
+  await mkdir(decisions, { recursive: true });
   const args = [...reflowCmd, "convert-many"];
   for (const j of jobs) args.push(j.src, j.out);
-  args.push("--max-docs", String(parallel), ...convertArgs(options));
+  args.push("--max-docs", String(parallel), ...convertArgs(options), "--decisions-dir", decisions);
   if (stageCache) args.push("--stage-cache", stageRoot());
   args.push("--progress-json"); // the web app's progress; the lines are not printed
   console.log(`\n== ${jobs.map((j) => j.doc.slug).join(", ")} (${parallel} at a time)`);

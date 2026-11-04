@@ -3,7 +3,7 @@ from pathlib import Path
 
 from conftest import make_pdf
 from reflow.convert import convert, convert_many
-from reflow.extract import extract_pages
+from reflow.extract.pages import extract_pages
 from reflow.extract.parallel import chunk_ranges, extract_chunk, extract_document
 from reflow.extract.weights import page_weights, weighted_chunks
 

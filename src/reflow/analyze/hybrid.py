@@ -37,9 +37,9 @@ from reflow.analyze.constants import HEADING_ROLES, SPLIT_SOFT, TERMINAL
 from reflow.analyze.headings import fix_heading_levels
 from reflow.analyze.layout import analyze, caption_for
 from reflow.analyze.table_evidence import compare, node_text
-from reflow.extract import PageContent
-from reflow.extract.tables import TableData
-from reflow.model import Node, PageInfo, PageKind, Role, Source, join_inline
+from reflow.extract.pages import PageContent
+from reflow.extract.tables.cells import TableData
+from reflow.model import Node, PageInfo, PageKind, Role, Source
 
 # Routing rules (see the module docstring).
 ROUTE_SOFT_SPLIT = True
@@ -305,10 +305,10 @@ def _joined(a: Node, b: Node, pages: list[int]) -> Node:
     """`a` and `b` as one paragraph: a's id, page and bbox; the text joined by join_lines,
     which applies the hyphen rule (and join_wrapped for the spacing)."""
     why = [*a.attrs.get("why", []), "joined with the paragraph that continues on the next page"]
-    text, spans, marks = join_inline([a, b])
-    node = Node(Role.P, id=a.id, page=a.page, bbox=a.bbox, text=text, spans=spans, marks=marks,
+    node = Node(Role.P, id=a.id, page=a.page, bbox=a.bbox,
                 attrs={**a.attrs, "pages": pages, "why": why}, confidence=a.confidence,
                 source=a.source, facts=list(a.facts))
+    node.join_inline([a, b])
     node.set_text(join_lines([a.text, b.text]))
     return node
 

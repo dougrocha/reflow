@@ -1,21 +1,23 @@
 from dataclasses import replace
 
-from reflow.extract import Drawing, Line
-from reflow.extract.tables import (
-    _SANS,
-    TableData,
-    _is_entry_box,
-    _layout_gutter,
-    _ruled_header_rows,
+from reflow.extract.drawings import Drawing
+from reflow.extract.lines import Line
+from reflow.extract.tables.aligned import _layout_gutter, aligned_tables
+from reflow.extract.tables.cells import TableData
+from reflow.extract.tables.repair import (
     adopt_unheld,
-    aligned_tables,
-    chart_grid,
-    find_tables,
     merge_tables,
-    page_frame,
     recase_cells,
     repair_ruled,
     unheld_lines,
+)
+from reflow.extract.tables.rows import _SANS
+from reflow.extract.tables.ruled import (
+    _is_entry_box,
+    _ruled_header_rows,
+    chart_grid,
+    find_tables,
+    page_frame,
 )
 from reflow.model import Role
 
@@ -335,7 +337,7 @@ def test_running_text_that_starts_with_a_number_is_not_a_row_code():
     lines = [_text(40.0, 100.0 + 10 * i, f"1992 and beyond line {i}", size=7.0)
              for i in range(3)]
     lines += [_text(40.0, 130.0, "Object Classification", size=7.0)]
-    from reflow.extract.tables import _split_codes
+    from reflow.extract.tables.rows import _split_codes
     split = _split_codes(lines)
     assert [l.text for l in split] == [l.text for l in lines]
 
@@ -346,7 +348,8 @@ def test_resnet_architecture_table_keeps_all_four_columns():
     # vertical rules) covers the middle of it; the aligned table covers the whole grid and
     # replaces the ruled one. Lost columns here mean the aligned lines were withheld.
     from reflow.analyze.layout import analyze
-    from reflow.extract import Drawing, PageContent
+    from reflow.extract.drawings import Drawing
+    from reflow.extract.pages import PageContent
     from reflow.model import Role
     # (x0, x1, top, text), size 9
     cells = [(82.17, 138.95, 635.30, "output map size"), (155.29, 180.39, 634.70, "32×32"),
@@ -1018,14 +1021,15 @@ def test_an_abbreviation_after_a_rule_is_its_own_cell_in_a_grid_only():
 
 
 def test_a_page_of_scattered_ocr_text_tries_only_a_few_stub_columns():
-    from reflow.extract.tables import MAX_GRID_STUBS, _stub_columns, _cell
+    from reflow.extract.tables.cells import _cell
+    from reflow.extract.tables.scanned import MAX_GRID_STUBS, _stub_columns
     lines = [_ocr(10 + 20 * c, 20 + 12 * r, f"w{c}{r}") for c in range(40) for r in range(4)]
     cells = [_cell(l) for l in lines]
     assert len(_stub_columns(cells)) <= MAX_GRID_STUBS
 
 
 def test_zapf_dingbats_letters_read_as_the_marks_they_draw():
-    from reflow.extract import _symbol_box
+    from reflow.extract.chars import _symbol_box
     assert _symbol_box("ZTYYXD+ZapfDingbatsITC", "l") == "●"
     assert _symbol_box("ZapfDingbats", "4") == "✔"
     assert _symbol_box("Helvetica", "l") is None

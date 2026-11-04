@@ -12,8 +12,9 @@ from dataclasses import dataclass, field
 from reflow.analyze.blocks import Block
 from reflow.analyze.figures import FigureCandidate
 from reflow.analyze.forms import FormPlan
-from reflow.extract import Line, PageContent
-from reflow.extract.tables import TableData
+from reflow.extract.lines import Line
+from reflow.extract.pages import PageContent
+from reflow.extract.tables.cells import TableData
 from reflow.model import BBox
 
 

@@ -6,7 +6,8 @@ from types import SimpleNamespace
 from reflow.analyze import structure
 from reflow.analyze.engine import Backbone
 from reflow.analyze.ocr_words import document_lexicon, flag, suggestions
-from reflow.extract import Line, PageContent
+from reflow.extract.lines import Line
+from reflow.extract.pages import PageContent
 from reflow.model import Document, Mark, Node, PageInfo, Role, Source
 from reflow.render import html as render
 

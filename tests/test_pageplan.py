@@ -10,7 +10,7 @@ import pytest
 from reflow.analyze import pageplan
 from reflow.analyze.blocks import Block
 from reflow.convert import convert
-from reflow.extract import Line
+from reflow.extract.lines import Line
 from reflow.ingest import pages as ingest_pages
 
 SAMPLES = Path(__file__).parent.parent / "samples"

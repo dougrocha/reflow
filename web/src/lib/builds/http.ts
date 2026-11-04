@@ -32,13 +32,16 @@ export function crossSite(req: Request): string | null {
 
 const MAX_BODY_BYTES = 1000;
 
-/** The JSON object in a POST body, or an error sentence. The body is read as it streams in and
- *  dropped once it passes the cap, as the ask route does. */
-export async function readJsonObject(req: Request): Promise<{ body: Record<string, unknown> } | { error: string }> {
+/** The JSON object in a POST body, or an error sentence with the status to answer (400, or 413 for a
+ *  body over the cap). The body is read as it streams in and dropped once it passes the cap, as the
+ *  ask route does. The builds routes keep the 1,000 bytes; the decisions routes pass their own. */
+export async function readJsonObject(
+  req: Request, cap: number = MAX_BODY_BYTES,
+): Promise<{ body: Record<string, unknown> } | { error: string; status: 400 | 413 }> {
   if (!/^application\/json\s*(;|$)/i.test(req.headers.get("content-type") ?? "")) {
-    return { error: "Send application/json." };
+    return { error: "Send application/json.", status: 400 };
   }
-  if (Number(req.headers.get("content-length")) > MAX_BODY_BYTES) return { error: "The request is too big." };
+  if (Number(req.headers.get("content-length")) > cap) return { error: "The request is too big.", status: 413 };
   const chunks: Uint8Array[] = [];
   let size = 0;
   if (req.body) {
@@ -47,9 +50,9 @@ export async function readJsonObject(req: Request): Promise<{ body: Record<strin
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > MAX_BODY_BYTES) {
+      if (size > cap) {
         await reader.cancel();
-        return { error: "The request is too big." };
+        return { error: "The request is too big.", status: 413 };
       }
       chunks.push(value);
     }
@@ -64,5 +67,5 @@ export async function readJsonObject(req: Request): Promise<{ body: Record<strin
     const body = JSON.parse(new TextDecoder().decode(bytes));
     if (typeof body === "object" && body !== null && !Array.isArray(body)) return { body };
   } catch { /* fall through */ }
-  return { error: "The body must be a JSON object." };
+  return { error: "The body must be a JSON object.", status: 400 };
 }

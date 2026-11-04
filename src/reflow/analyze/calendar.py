@@ -30,8 +30,9 @@ from datetime import date, timedelta
 
 from reflow import geometry
 from reflow.analyze.blocks import join_lines
-from reflow.extract import Fill, Line
-from reflow.extract.tables import TableData
+from reflow.extract.drawings import Fill
+from reflow.extract.lines import Line
+from reflow.extract.tables.cells import TableData
 from reflow.model import BBox
 
 MONTHS = ("JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST",

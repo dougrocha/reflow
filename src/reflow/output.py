@@ -8,6 +8,7 @@ of an earlier document stays reachable beside the new one."""
 from __future__ import annotations
 
 import hashlib
+import json
 import shutil
 import uuid
 from collections.abc import Iterator
@@ -20,6 +21,7 @@ from reflow.names import (
     ASSETS_DIR,
     CARRIED,
     CHUNKS_DIR,
+    DECISIONS_LEDGER,
     FIGURES_DIR,
     INDEX_HTML,
     MANIFEST_JSON,
@@ -28,10 +30,10 @@ from reflow.names import (
     PAGES_DIR,
     TOC_JSON,
 )
-from reflow.render.html import render_html
 from reflow.render.pages import render_pages, widths_for
 from reflow.render.passages import write_passages
 from reflow.render.sidecars import write_page_layouts
+from reflow.render.site import render_html
 
 if TYPE_CHECKING:
     from reflow.pipeline import Model
@@ -119,7 +121,7 @@ def publish(run: Run, model: Model) -> SiteStats:
     """Write every file the renderer derives from the finished `model` into run.stage, in one
     place (the model's own files, names.MODEL_NAMES, are already there: pipeline.Model.write):
       1. page images when options.page_images (on the run's workers)
-      2. LAYOUT_DIR/NNNN.json, the per-page sidecars
+      2. LAYOUT_DIR/NNNN.json, the per-page sidecars, and DECISIONS_LEDGER when the model has one
       3. the site: index.html, chunks/, toc.json, manifest.json, assets/, with the version
          (manifest.json["v"], see `stamp_version`) stamped in once it is all written
       4. PASSAGES_JSONL, whose header carries the same version
@@ -143,6 +145,9 @@ def publish(run: Run, model: Model) -> SiteStats:
                              extra_widths=widths[1:], on_done=page_done,
                              executor=run.workers.pool, workers=run.workers.jobs)
         write_page_layouts(doc, stage)
+        if (ledger := (doc.meta.get("decisions") or {}).get("ledger")) is not None:
+            (stage / DECISIONS_LEDGER).write_text(
+                json.dumps(ledger, ensure_ascii=False, indent=1), encoding="utf-8")
         run.progress("Writing HTML", 0, None)
         site = render_html(doc, doc.root.attrs["title"], stage, figures=model.figures,
                            labels={p.number: p.label for p in doc.pages},

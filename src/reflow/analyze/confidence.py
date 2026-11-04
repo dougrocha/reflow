@@ -177,6 +177,18 @@ CODES: dict[str, CodeSpec] = {
     "suggested-alt": CodeSpec("Suggested alt text to check", 0.0, "warning"),
     "suggested-description": CodeSpec("Suggested description to check", 0.0, "warning"),
     "suggested-alt-uncertain": CodeSpec("Uncertain suggested alt text", -0.2, "warning"),
+    # a reviewer's decisions (analyze.decisions, #103): what they settled is already reviewed,
+    # so it weighs nothing and is no review item; a decision that no longer matches the page,
+    # or a store that could not be read, is a warning
+    "reviewed-correction": CodeSpec("Word corrected by a reviewer", 0.0, None),
+    "reviewed-kept": CodeSpec("OCR reading confirmed by a reviewer", 0.0, None),
+    "reviewed-alt": CodeSpec("Alt text written by a reviewer", 0.0, None),
+    "decision-orphaned": CodeSpec("A reviewer's decision no longer matches the page", 0.0,
+                                  "warning", "doc"),
+    "decisions-other-pdf": CodeSpec("Decisions were made on another PDF and were not applied",
+                                    0.0, "warning", "doc"),
+    "decisions-unreadable": CodeSpec("Part of the decisions file could not be read", 0.0,
+                                     "warning", "doc"),
     # language (analyze.language)
     "language-missing": CodeSpec("Document language not set", 0.0, "warning", "doc"),
     "language-mismatch": CodeSpec("Document language contradicts the text", 0.0,

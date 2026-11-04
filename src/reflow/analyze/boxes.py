@@ -28,7 +28,8 @@ from dataclasses import dataclass
 from typing import Literal
 
 from reflow import geometry
-from reflow.extract import SOFT_HYPHEN, Line, PageContent
+from reflow.extract.lines import SOFT_HYPHEN, Line
+from reflow.extract.pages import PageContent
 from reflow.model import BBox, Node, Role, Source
 
 HEADINGS = {Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6}
