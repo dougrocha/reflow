@@ -700,6 +700,58 @@ rejected no answer. 3 pages with more than 90 blocks (NACA 1, EPA 2) were not as
 count is a floor for those documents. Two runs over the budget's 11 asked pages gave the same 5
 eligible paragraphs.
 
+## Form repair reads what OCR left unread, for review
+
+`--assist-form-repair` (off by default, issue #253) finds the places on an OCR'd page where
+OCR left printed text unread, and asks a local vision model to read only that region. On a scan
+of the ADA dental claim form, Tesseract reads fields 1 to 23 and the services grid but none of
+the ten labels in the grid's header (24 to 31, with 29a and 29b). The pass finds that header
+from the page and `qwen3-vl:8b` reads all ten labels from a crop of it. It runs only through
+Ollama on this machine (`--assist-form-repair-model`, default `qwen3-vl:8b`), and makes at most
+`--assist-form-repair-max-calls` uncached calls per document (default 24, rereads included).
+
+- **Only OCR text is repaired.** A page is looked at only when OCR read it in this conversion,
+  part of its image went unread, or it holds a kept OCR layer. Born-digital text is the PDF's
+  own: such a page is never rendered or sent, so a born-digital document makes no call.
+- **A region comes from the page's evidence** (`analyze/form_regions.py`). Unread ink is a
+  glyph-sized piece of ink that no text in the PDF's text layer covers and no picture holds.
+  Unread glyphs that line up are a gap. A gap in a ruled cell becomes the whole ruled row, rule
+  to rule and as far as both rules run, so no cell or label is cut. Any other gap is lines of
+  text, padded by half a line. Each region records why it was chosen, the text already read in
+  it, the cells and the cells with ink, the field numbers missing from the page's run (23, then
+  32: 24 to 31 are missing), and the checkbox squares, answer circles and comb boxes the
+  scan-field rules found in it. A region taller than a third of the page is a whole form and is
+  not read. At most six regions a page and 24 a document.
+- **The answer is typed.** A ruled row is asked for `{"fields": [{"id", "label", "widget"}]}`:
+  the printed field number (`29a`, or empty), the printed words, and one of `none`, `text`,
+  `code_boxes`, `checkbox`, `radio`, `signature` or `unknown`. There is no slot for a value, so
+  a blank is never filled in. Lines of text are asked for `{"lines": [...]}`. Any other key or
+  type rejects the answer.
+- **The answer is checked against the page** (`analyze/form_repair.py`). It is rejected when a
+  field number repeats, runs out of order, or can't be there (neither read in the region nor
+  missing from the page's run, nor a sub-field of one of those), when a number the text layer
+  read in the region is dropped, when it has fewer fields than the row has cells with ink (the
+  dental header's ten inked cells are its ten labels), when it has far fewer letters than the
+  unread ink or far more than the page holds there, or when it repeats itself. A checkbox or
+  radio where the rules found no square or circle becomes `unknown`, and is called code boxes
+  read as checkboxes where they found comb boxes.
+- **One targeted reread.** A rejected region is read once more, told which check failed. A
+  timeout or the token limit counts as an attempt. If the second reading fails too, the region
+  is unresolved. An unavailable Ollama stops the pass and leaves every region unread; the
+  conversion goes on.
+- **Nothing changes the transcript.** A reading that passes is a `form-repair-proposal` review
+  item on its page, with the reading in its words. A region no reading passed is a
+  `form-repair-unresolved` item. The document's text and structure are those of a conversion
+  without the flag, byte for byte. Every region, its evidence, each attempt with its problems
+  and seconds, and what was skipped go to `form-repair-proposals.json` beside the conversion.
+- **Cache.** Each attempt's raw reply is cached by the PDF's hash, the page, the region's box,
+  task and evidence, the model and the prompt version in the carried `ai-assist-cache.json`. A
+  rerun replays it and makes no call.
+
+What leaves the machine: nothing, unless `OLLAMA_HOST` points elsewhere. Per region the local
+server gets one PNG crop of the region at 144 dpi and the task's fixed prompt; a reread also
+gets the names of the checks the last reading failed.
+
 ## Local models compared on the same 48 questions
 
 `scripts/bench_assist_models.py` asks every question of the label and structure evals directly

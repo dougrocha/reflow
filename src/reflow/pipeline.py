@@ -24,6 +24,7 @@ from reflow.analyze import (
     label_assist,
     order_evidence,
     page_integrity,
+    form_repair,
     page_vision,
     prefetch,
     review,
@@ -198,6 +199,8 @@ def finish(run: Run, backbone: Backbone, providers: Providers) -> Model:
     vision: dict[str, int] = {}
     if opts.assist_page_vision:                 # opt-in, local: proposals; applies only the accepted
         vision = page_vision.run_pass(run, providers.vision())
+    if opts.assist_form_repair:                 # opt-in, local: readings for review; no text changes
+        form_repair.run_pass(run, form_repair.make_reader(opts.assist_form_repair_model))
     with run.step("scan_noisy"):
         page_integrity.flag_scan_noisy(run.doc, backbone.pages)   # assist sends these whole
     if providers.transcriber is not None:

@@ -152,6 +152,9 @@ def uncovered(options: Options) -> list[str]:
         out.append(f"{what} proposed by ollama ({options.assist_page_vision_model}) "
                    "and accepted by a reviewer, with the assist cache and the decisions carried "
                    "over from the previous output")
+    if options.assist_form_repair:
+        out.append(f"form text OCR left unread, read by ollama ({options.assist_form_repair_model})"
+                   " for review, with the assist cache carried over from the previous output")
     return out
 
 

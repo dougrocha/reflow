@@ -191,3 +191,83 @@ def test_the_ollama_payload_is_local_typed_and_bounded():
                                   "num_ctx": rp.NUM_CTX}
     assert payload["messages"][-1]["role"] == "assistant"   # the empty think block for qwen3-vl
     assert reader.vision.url().startswith("http://localhost:11434")
+
+
+# -- the pass, end to end ---------------------------------------------------------------------
+
+def _dental():
+    from test_form_regions import DENTAL
+    return DENTAL
+
+
+@pytest.fixture(scope="module")
+def scanned_dental(tmp_path_factory):
+    """Page 1 of the dental claim form as a 200 dpi image-only PDF: OCR reads it, and leaves
+    the services header (fields 24 to 31) unread."""
+    import shutil
+
+    import pypdfium2 as pdfium
+    if shutil.which("ocrmypdf") is None or not _dental().exists():
+        pytest.skip("needs ocrmypdf and the gitignored dental claim form sample")
+    pdf = pdfium.PdfDocument(_dental())
+    try:
+        image = pdf[0].render(scale=200 / 72).to_pil().convert("L")
+    finally:
+        pdf.close()
+    path = tmp_path_factory.mktemp("scan") / "dental-p1.pdf"
+    image.save(path, "PDF", resolution=200)
+    return path
+
+
+class Header(Fake):
+    """Reads every ruled row as the services header, as qwen3-vl:8b read it on the scan, and
+    any line of text as nothing: the other regions fail their checks."""
+
+    def read(self, task, prompt, image):
+        self.calls.append((task, prompt))
+        return fields_reply() if task is Task.FIELDS else json.dumps({"lines": []})
+
+
+def _text(out):
+    from reflow.analyze.proposals import text_digest
+    from reflow.model import Document
+    return text_digest(Document.from_dict(json.loads((out / "document.json").read_text())))
+
+
+def test_the_pass_reads_the_scans_header_for_review_and_changes_no_text(scanned_dental,
+                                                                         tmp_path, monkeypatch):
+    from reflow.convert import convert
+
+    reader = Header()
+    monkeypatch.setattr(rp, "make_reader", lambda model=None: reader)
+    off, on = tmp_path / "off", tmp_path / "on"
+    convert(scanned_dental, off, page_images=False)
+    summary = convert(scanned_dental, on, page_images=False, assist_form_repair=True)
+    assert _text(on) == _text(off)                 # the transcript is the baseline's
+    record = json.loads((on / "form-repair-proposals.json").read_text())
+    header = next(r for r in record["regions"] if r["task"] == "fields"
+                  and r["bbox"][1] < 340 < r["bbox"][3])
+    assert header["status"] == "proposed"
+    assert [f["id"] for f in header["fields"]] == [i for i, _ in HEADER]
+    review = json.loads((on / "review.json").read_text())
+    assert "form-repair-proposal" in json.dumps(review)
+    assert summary.form_repair["proposed"] >= 1 and summary.form_repair["calls"] == len(reader.calls)
+    # The next conversion replays every reading from the carried cache: no call.
+    again = Fake()
+    monkeypatch.setattr(rp, "make_reader", lambda model=None: again)
+    summary = convert(scanned_dental, on, page_images=False, assist_form_repair=True)
+    assert again.calls == [] and summary.form_repair["calls"] == 0
+    replayed = json.loads((on / "form-repair-proposals.json").read_text())["regions"]
+    assert [(r["id"], r["status"], r.get("fields")) for r in replayed] == \
+        [(r["id"], r["status"], r.get("fields")) for r in record["regions"]]
+
+
+@pytest.mark.skipif(not _dental().exists(), reason="the dental claim form sample is gitignored")
+def test_born_digital_text_makes_no_call(tmp_path, monkeypatch):
+    from reflow.convert import convert
+
+    reader = Fake()
+    monkeypatch.setattr(rp, "make_reader", lambda model=None: reader)
+    summary = convert(_dental(), tmp_path / "out", page_images=False, assist_form_repair=True)
+    assert reader.calls == [] and summary.form_repair["regions"] == 0
+    assert summary.form_repair["pages_native_text"] == 2
