@@ -68,6 +68,13 @@ export function VariantTabs({ slug, active, built, view, page }: {
     const v = variantOf(job.slug);
     if (v && v.doc.slug === slug && !tabs.has(job.slug)) tabs.set(job.slug, { name: v.pipeline.name, label: v.pipeline.label, key: job.slug });
   }
+  // A variant published since this page rendered (a sibling's build finished while another tab
+  // was open): the poll's publications have it before the page's built list does.
+  const published = builds?.data?.published ?? {};
+  for (const key of Object.keys(published)) {
+    const v = published[key] ? variantOf(key) : null;
+    if (v && v.doc.slug === slug && !tabs.has(key)) tabs.set(key, { name: v.pipeline.name, label: v.pipeline.label, key });
+  }
   const shown = variantOf(active);
   if (shown && !tabs.has(active)) tabs.set(active, { name: shown.pipeline.name, label: shown.pipeline.label, key: active });
   // One document with no other variant, on a server that cannot build: no strip.
@@ -75,7 +82,7 @@ export function VariantTabs({ slug, active, built, view, page }: {
   const stateOf = (key: string): VariantState | null => {
     const job = jobs.find((j) => j.slug === key);
     if (job) return job.state === "running" ? "running" : "queued";
-    return built.some((t) => t.key === key) ? null : "not built";
+    return built.some((t) => t.key === key) || published[key] ? null : "not built";
   };
 
   async function load() {
