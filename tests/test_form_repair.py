@@ -67,6 +67,7 @@ def test_the_header_keeps_all_ten_labels_with_29a_and_29b(tmp_path):
     (HEADER[:7] + HEADER[8:], rp.Problem.INCOMPLETE),                 # 29b dropped
     (HEADER[:3], rp.Problem.INCOMPLETE),                               # a collapsed row
     (HEADER + [("29a", "Diag. Pointer")], rp.Problem.DUPLICATE_ID),
+    ([(i, "Procedure Date") for i, _ in HEADER], rp.Problem.REPEATED),   # one label, ten numbers
     ([("24", "Procedure Date"), ("26", "Tooth System"), ("25", "Area of Oral Cavity")]
      + HEADER[4:], rp.Problem.OUT_OF_ORDER),
     (HEADER + [("32", "Other Fee(s)")], rp.Problem.INVENTED_ID),       # 32 is read elsewhere
@@ -141,6 +142,14 @@ def test_repeated_failure_leaves_the_region_unresolved_after_two_calls(tmp_path)
     assert outcome.status is rp.Status.UNRESOLVED and outcome.reading is None
     assert outcome.problems == (rp.Problem.PROVIDER,)
     assert stats == {**stats, "calls": 2, "failed": 1, "rejected": 1, "unresolved": 1}
+
+
+def test_a_failed_call_then_a_good_reread_replays_without_a_call(tmp_path):
+    run([header_region()], Fake(ProviderError("timed out"), fields_reply()), tmp_path)
+    again = Fake()
+    [outcome], stats = run([header_region()], again, tmp_path)
+    assert again.calls == [] and stats["calls"] == 0 and stats["cached"] == 2
+    assert outcome.status is rp.Status.PROPOSED
 
 
 def test_an_unavailable_provider_stops_asking_and_skips_the_rest(tmp_path):
