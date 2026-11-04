@@ -8,6 +8,12 @@
 //   bun scripts/build-docs.ts --stale [slug ...]
 //   bun scripts/build-docs.ts --stage-cache [--stale] [slug ...]
 //   bun scripts/build-docs.ts --rerender <slug>
+//   bun scripts/build-docs.ts --variant <pipeline> <slug> ...
+//
+// A slug names a document's default build. A document's other variants (src/pipelines.ts: docling,
+// hybrid, haiku, sonnet, opus, ollama-<model>) are named <slug>~<pipeline>, or with --variant, and
+// stored under that key (.reflow/<slug>~<pipeline>/, public/docs/<slug>~<pipeline>/); they share
+// the document's PDF copy. Without slugs, every document's default build is meant.
 //
 // All documents go through ONE `reflow convert-many` process: up to N (default 2) are converted
 // at once on a single shared worker pool, so the machine is used without oversubscribing it.
@@ -55,6 +61,7 @@ import { existsSync } from "node:fs";
 import { copyFile, cp, mkdir, rename, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { SAMPLE_DOCS } from "../src/docs";
+import { variantKey } from "../src/pipelines";
 import { processHelper } from "../src/lib/builds/lock";
 import { buildsDir } from "../src/lib/builds/paths";
 import { decisionsDir } from "../src/lib/decisions/paths";
@@ -62,7 +69,7 @@ import { realProcs } from "../src/lib/builds/proc";
 import { writeAtomic, type JobKind, type JobRecord } from "../src/lib/builds/record";
 import { BuildStore } from "../src/lib/builds/store";
 import {
-  anthropicKey, buildOptions, checkFreshness, convertArgs, docOptions, formatVerdicts, usesAnthropic, provenanceSpec, pythonCmd, reflowCmd, reflowEnv, repo,
+  anthropicKey, buildDocOf, buildOptions, checkFreshness, convertArgs, docOptions, formatVerdicts, usesAnthropic, provenanceSpec, pythonCmd, reflowCmd, reflowEnv, repo,
   samplePdf, specFile, stageRoot, summarizeVerdicts, web, type Roots,
 } from "./freshness";
 
@@ -76,6 +83,7 @@ let staleOnly = false;
 let summary = false;
 let stageCache = false;
 let rerendering = false;
+let variant: string | undefined;
 const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
@@ -85,6 +93,7 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === "--summary") summary = true;
   else if (a === "--stage-cache") stageCache = true;
   else if (a === "--rerender") rerendering = true;
+  else if (a === "--variant") variant = argv[++i];
   else if (a === "--out") outRoot = argv[++i];
   else if (a === "--data") dataRoot = argv[++i];
   else if (a === "--pdfs") pdfsRoot = argv[++i];
@@ -155,13 +164,20 @@ async function audit(pdf: string, dest: string, slug: string) {
   await writeAtomic(dest, out); // a page that reads it meanwhile gets the old report or the new one
 }
 
-const only = new Set(slugs);
-const unknown = slugs.filter((s) => !SAMPLE_DOCS.some((d) => d.slug === s));
+// A slug names a sample's default build, or (`<slug>~<pipeline>`, src/pipelines.ts) another
+// variant of it; --variant <pipeline> names that variant of every slug given.
+if (variant !== undefined && slugs.length === 0) {
+  console.error("--variant needs the slugs of the documents to build it for");
+  process.exit(2);
+}
+const keys = variant === undefined ? slugs : slugs.map((s) => variantKey(s, variant));
+const only = new Set(keys);
+const unknown = keys.filter((s) => buildDocOf(s) === null);
 if (unknown.length) {
   console.error(`unknown slug: ${unknown.join(", ")}`);
   process.exit(2);
 }
-let wanted = SAMPLE_DOCS.filter((d) => only.size === 0 || only.has(d.slug));
+let wanted = (only.size ? [...only] : SAMPLE_DOCS.map((d) => d.slug)).map((k) => buildDocOf(k)!);
 
 // --check and --stale: compare each document with what a rebuild here would use. Read only.
 const MANY = 12;
@@ -338,7 +354,7 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
 // not a crash, so it waits for the signal handler, which finishes the records and exits.
 let names: string[] = [];
 async function convert() {
-  for (const j of jobs) await copyFile(j.src, join(pdfsDir, `${j.doc.slug}.pdf`));
+  for (const j of jobs) await copyFile(j.src, join(pdfsDir, `${j.doc.base}.pdf`)); // a variant shares its sample's copy
   names = await publicNames();
   // A conversion refuses an output folder that holds files it did not write; audit.json is
   // written after it, so clear the old one first. The document page shows it, so its removal is a
