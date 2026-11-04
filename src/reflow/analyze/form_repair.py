@@ -33,7 +33,7 @@ provider error (a timeout, the token limit, a reply that is not JSON) counts as 
 An unavailable provider stops the pass; every region left is unresolved, and the baseline
 stands.
 
-Cache: each attempt's raw reply is cached by (PDF sha256, page, region box, task, the
+Cache: each attempt's raw reply, or its provider error, is cached by (PDF sha256, page, region box, task, the
 region's evidence, model, PROMPT_VERSION, attempt) in the carried assist cache, so a replay
 makes no call and reaches the same verdict.
 """
@@ -224,7 +224,7 @@ def check(region: Region, reading: Reading) -> tuple[Reading, list[Problem]]:
     if letters < MIN_LETTER_SHARE * region.unread:
         problems.append(Problem.INCOMPLETE)
     seen: dict[str, int] = {}
-    for t in texts:
+    for t in [f.label for f in reading.fields] or texts:   # a label repeats whatever its number
         seen[t.casefold()] = seen.get(t.casefold(), 0) + 1
     if any(n > MAX_REPEATS for n in seen.values()) or any(len(f.label) > MAX_LABEL
                                                           for f in reading.fields):
@@ -368,6 +368,13 @@ def repair(regions: tuple[Region, ...] | list[Region], reader: RegionReader | No
                 key = cache_key(sha, region, model, attempt)
                 entry = cache.get(key)
                 record: dict = {"attempt": attempt}
+                if isinstance(entry, dict) and isinstance(entry.get("error"), str):
+                    stats["cached"] += 1   # a failed call, replayed as it failed
+                    problems = [Problem.PROVIDER]
+                    record.update(cached=True, problems=[Problem.PROVIDER.value],
+                                  error=entry["error"])
+                    attempts.append(record)
+                    continue
                 if isinstance(entry, dict) and isinstance(entry.get("reply"), str):
                     raw, record["cached"] = entry["reply"], True
                     stats["cached"] += 1
@@ -396,6 +403,9 @@ def repair(regions: tuple[Region, ...] | list[Region], reader: RegionReader | No
                         record.update(problems=[Problem.PROVIDER.value], error=str(e)[:200],
                                       seconds=round(clock() - start, 2))
                         attempts.append(record)
+                        cache[key] = {"kind": "form-repair", "error": record["error"],
+                                      "model": model, "prompt_version": PROMPT_VERSION,
+                                      "page": region.page}
                         continue
                     record["seconds"] = round(clock() - start, 2)
                     cache[key] = {"kind": "form-repair", "reply": raw, "model": model,
