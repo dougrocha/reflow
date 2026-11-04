@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { HAIKU_CANDIDATES, HAIKU_OPTIONS, SAMPLE_DOCS } from "../../docs";
-import { buildOptions, convertArgs, docOptions, provenanceSpec, samplePdf, usesAnthropic } from "../../../scripts/freshness";
+import { buildOptions, convertArgs, docOptions, provenanceSpec, reflowEnv, samplePdf, usesAnthropic } from "../../../scripts/freshness";
 
 describe("per-document convert options (#261)", () => {
   test("every candidate has a -haiku variant of the same PDF with the Haiku options", () => {
@@ -36,6 +36,12 @@ describe("per-document convert options (#261)", () => {
     expect(usesAnthropic({ assist_provider: "anthropic" })).toBe(false); // no assist asked
     expect(usesAnthropic({ alt_text: "anthropic" })).toBe(true);
     expect(usesAnthropic({ assist_provider: "anthropic", assist_labels: true })).toBe(true);
+  });
+
+  test("no reflow process inherits ANTHROPIC_API_KEY, which Bun loads from .env", () => {
+    const env = reflowEnv({ ANTHROPIC_API_KEY: "sk-test", PATH: "/bin" } as unknown as NodeJS.ProcessEnv);
+    expect("ANTHROPIC_API_KEY" in env).toBe(false);
+    expect(env.PATH).toBe("/bin");
   });
 
   test("the provenance spec carries a document's own options", () => {

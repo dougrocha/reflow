@@ -25,9 +25,12 @@ export const pythonCmd = existsSync(join(venvBin, "python"))
   ? [join(venvBin, "python")]
   : ["uv", "run", "--frozen", "--project", repo, "python"];
 /** The environment every reflow process of this checkout runs with: its own src first, so a
- *  worktree converts (and checks against) its own converter, not the venv's install of main's. */
+ *  worktree converts (and checks against) its own converter, not the venv's install of main's.
+ *  Never ANTHROPIC_API_KEY, which Bun and Next load from .env: only the converter of a document
+ *  that asks the Anthropic API gets it (anthropicKey, in build-docs.ts). */
 export function reflowEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  return { ...env, PYTHONPATH: [join(repo, "src"), env.PYTHONPATH].filter(Boolean).join(delimiter) };
+  const { ANTHROPIC_API_KEY: _, ...rest } = env;
+  return { ...rest, PYTHONPATH: [join(repo, "src"), env.PYTHONPATH].filter(Boolean).join(delimiter) } as NodeJS.ProcessEnv;
 }
 
 /** The reflow.run.Options keywords docs:build converts every document with: REFLOW_ENGINE and
