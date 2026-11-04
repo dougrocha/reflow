@@ -193,6 +193,18 @@ test("--rerender on a conversion the converter changed says so and runs a full b
   expect(jobs.filter((j) => j.kind === "rerender").map((j) => j.state)).toEqual(["done"]);
 }, 480_000);
 
+test("--rerender of a document whose options changed since its build runs a full build", async () => {
+  expect((await run(["fw9"], noOptions)).code).toBe(0);
+  const file = join(root, ".reflow", ".provenance", "fw9.json");
+  const record = JSON.parse(readFileSync(file, "utf8"));
+  record.options.ocr = "none"; // as if built with an option the sample no longer has
+  writeFileSync(file, JSON.stringify(record));
+  const r = await run(["--rerender", "fw9"], noOptions);
+  expect(r.code).toBe(0);
+  expect(r.out).toContain("not only the engine and alt text; running a full build");
+  expect(r.out).not.toContain("== rerender fw9");
+}, 480_000);
+
 test("--rerender on a conversion with no saved model runs a full build", async () => {
   expect((await run(["fw9"], noOptions)).code).toBe(0);
   rmSync(join(root, ".reflow", "fw9", "build.json")); // as if built before builds recorded one

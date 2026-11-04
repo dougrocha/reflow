@@ -275,7 +275,7 @@ function worker(args: string[], slugs: string[], extraEnv: Record<string, string
 }
 async function launchWorker(args: string[], slugs: string[], extraEnv: Record<string, string>) {
   if (stopping) throw new Error("The build is stopping.");
-  const env = reflowEnv({ ...process.env, ...extraEnv });
+  const env = { ...reflowEnv(), ...extraEnv };
   const proc = Bun.spawn(["python3", processHelper(), "worker", JSON.stringify(args)], { cwd: repo, env, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
   const start = await realProcs.start(proc.pid);
   if (start === null) { proc.stdin.end(); throw new Error("Could not identify the build worker."); }
@@ -367,10 +367,11 @@ async function convert() {
     if (!existsSync(join(j.out, "build.json"))) {
       // A conversion from before builds recorded their model (docs/review-decisions.md).
       await say(j, "No saved model; running a full build");
-    } else if (Object.keys(own).some((k) => k !== "engine" && k !== "alt_text")) {
+    } else if (Object.keys(own).some((k) => k !== "engine" && k !== "alt_text") || optionsMoved(j.doc.slug)) {
       // `reflow rerender --source` checks only the engine and the alt text against the recorded
-      // conversion, so a document with options of its own could replay ones it no longer has.
-      await say(j, "The document has options of its own; running a full build");
+      // conversion, and replays the rest of its options: a document with options of its own, or
+      // whose options changed since its build, gets a full build instead.
+      await say(j, "The document's options are not only the engine and alt text; running a full build");
     } else {
       // --source and the build's options: a sample PDF or an option that changed since the
       // conversion makes it exit 4, and the full build below runs.
@@ -447,6 +448,15 @@ async function convert() {
     const r = (written as Record<string, { changed?: string[]; error?: string }> | null)?.[slug];
     if (!r || r.error) console.error(`!! ${slug}: no provenance recorded${r?.error ? `: ${r.error}` : ""}`);
     else if (r.changed?.length) console.error(`!! ${slug}: its ${r.changed.join(", ")} changed during the build; it reads as unverifiable`);
+  }
+}
+
+/** Whether the slug's provenance record names other options than a build here would use. */
+function optionsMoved(slug: string): boolean {
+  try {
+    return checkFreshness([slug], roots, options)[0]?.reasons.some((r) => r.startsWith("the conversion options differ")) ?? false;
+  } catch {
+    return true; // cannot tell: the full build is the safe one
   }
 }
 
