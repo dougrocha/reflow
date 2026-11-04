@@ -169,6 +169,21 @@ def test_convert_many_accepts_ocr(tmp_path):
     assert (out / "review.json").exists()
 
 
+def test_convert_many_passes_the_assist_options_to_every_document(tmp_path, monkeypatch):
+    """docs:build's variants (#261) convert through convert-many with the assists on."""
+    import reflow.cli as cli
+    seen = {}
+    monkeypatch.setattr(cli, "convert_many", lambda docs, **kw: seen.update(kw) or [])
+    pdf = make_pdf(tmp_path / "form.pdf", ["form"])
+    result = runner.invoke(app, ["convert-many", str(pdf), str(tmp_path / "out"), "--jobs", "1",
+                                 "--assist-labels", "--assist-structure", "--assist-scan-fields",
+                                 "--assist-provider", "anthropic", "--assist-model", "claude-haiku-5-5"])
+    assert result.exit_code == 0, result.output
+    assert seen["assist_labels"] and seen["assist_structure"] and seen["assist_scan_fields"]
+    assert not seen["assist_page_vision"]
+    assert (seen["assist_provider"], seen["assist_model"]) == ("anthropic", "claude-haiku-5-5")
+
+
 def _stdout_lines(result):
     return result.stdout.splitlines()
 

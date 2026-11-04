@@ -551,6 +551,13 @@ def convert_many_cmd(
     alt_text: AltTextOpt = "none",
     alt_text_model: AltTextModelOpt = None,
     assist: AssistOpt = "none",
+    assist_labels: AssistLabelsOpt = False,
+    assist_structure: AssistStructureOpt = False,
+    scan_fields: ScanFieldsOpt = False,
+    assist_scan_fields: AssistScanFieldsOpt = False,
+    assist_page_vision: AssistPageVisionOpt = False,
+    assist_provider: AssistProviderOpt = DEFAULT_ASSIST_PROVIDER,
+    assist_model: AssistModelOpt = None,
     ocr: OcrOpt = "auto",
     decisions_dir: DecisionsDirOpt = None,
     stage_cache: StageCacheOpt = None,
@@ -618,6 +625,10 @@ def convert_many_cmd(
                                page_images=page_images, page_widths=parse_widths(page_widths),
                                srcset_max_pages=srcset_max_pages, engine=engine, device=device,
                                alt_text=alt_text, alt_text_model=alt_text_model, assist=assist,
+                               assist_labels=assist_labels, assist_structure=assist_structure,
+                               scan_fields=scan_fields, assist_scan_fields=assist_scan_fields,
+                               assist_page_vision=assist_page_vision,
+                               assist_provider=assist_provider, assist_model=assist_model,
                                ocr=ocr, stage_cache=stage_cache, decisions_dir=decisions_dir)
     failed = sum(not r.ok for r in results)
     if failed:
