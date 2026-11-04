@@ -126,7 +126,8 @@ def bind_words(grade: PageGrade, page: pdfium.PdfPage,
     """The page's graded words in page points, validated against its text layer. With `lines`
     (the page's extracted lines), each kept word is assigned the OCR line holding it, and each
     OCR line's `grades` is set in place: its words, () when it holds none, None when the page is
-    misaligned or the line overlaps an unmatched word. With None (an engine that reads no lines),
+    misaligned or the line overlaps an unmatched word. A kept layer's grades (mode "keep") whose
+    words no longer read as the layer's do (`unreadable_layer` None) are misaligned. With None (an engine that reads no lines),
     only the words and the status are returned."""
     _, _, width, height = to_top_left(page, page.get_cropbox())
     sx, sy = width / grade.image_px[0], height / grade.image_px[1]
@@ -146,7 +147,8 @@ def bind_words(grade: PageGrade, page: pdfium.PdfPage,
             matched.add(i)
         else:
             unmatched.append(box)
-    status: PageStatus = ("misaligned" if kept and len(matched) < MIN_MATCHED * kept
+    status: PageStatus = ("misaligned" if (kept and len(matched) < MIN_MATCHED * kept)
+                          or unreadable_layer(grade, page) is None
                           else "partial" if unmatched else "graded")
     # A line whose words with a letter or digit were at least REMNANT dropped: what it kept is
     # what was left of a scrawl or a struck-out passage (text_quality.ocr_gate).
@@ -183,7 +185,7 @@ def unreadable_layer(grade: PageGrade | None, page: pdfium.PdfPage) -> frozenset
     read them, so the kept layer prints what reflow's own OCR would. The grades are of
     `layer_words` in order, so a word is its characters, never a box that a neighbour's letters
     may lie in. Empty for any other page. None for a layer that no longer reads as its grades
-    do: they are not its grades, and the page is read as ungraded (extract_pages)."""
+    do: they are not its grades, nothing is left out, and bind_words calls the page misaligned."""
     if grade is None or grade.mode != "keep":
         return frozenset()
     layer = layer_word_chars(page)

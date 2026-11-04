@@ -446,6 +446,7 @@ def stroke_weight(grey: Image.Image, box: Sequence[float]) -> float | None:
 
 
 LAYER_SHARE = 0.5     # a layer word and an OCR word are one when they share this much of the smaller
+ALIKE_CHARS = 4       # see _alike: shorter words must agree exactly
 
 
 def _same_text(a: str, b: str) -> bool:
@@ -475,9 +476,11 @@ def grade_layer(layer: Sequence[tuple[str, tuple[int, int, int, int]]], read: Se
     grade but by the lexical gate, as the layer was before it had grades (text_quality.ocr_gate).
     grade_words then grades them like reflow's own OCR, so pen colour and height decide which
     doubtful words are writing; height not where Tesseract reads the word's letters alike with
-    some confidence (SHAPE_CONF, `agreed`): two such readings are print set large (the budget's
-    "County of Jefferson", at 78 and 73), and writing they agree on is still told by its pen
-    ("AKey" is purple). Each word takes the line of the Tesseract word it overlaps most;
+    some confidence (SHAPE_CONF, `agreed`, `_alike`): two such readings are print set large (the
+    budget's "County of Jefferson", at 78 and 73), and writing they agree on is still told by
+    its pen ("AKey" is purple). A tall word kept so is not `unconfirmed` but doubtful: on a grey
+    scan nothing tells a handwritten name read alike from print, so it is marked and reviewed.
+    Each word takes the line of the Tesseract word it overlaps most;
     a word over none takes the line of the layer word beside it, before it or else after it,
     when the two share a line's height (`_same_line`), so the line's printed words still speak
     for it (a title's first word Tesseract missed), and starts a line of its own otherwise."""
@@ -490,11 +493,10 @@ def grade_layer(layer: Sequence[tuple[str, tuple[int, int, int, int]]], read: Se
         agree = len(hits) == 1 and _same_text(text, best.text)
         found.append(None if best is None else best.line)
         confirmed.append(agree and best.conf >= READ_CONF)
-        alike = (len(hits) == 1 and best.conf >= SHAPE_CONF
-                 and _same_text(_core(text) or text, _core(best.text) or best.text))
+        alike = len(hits) == 1 and best.conf >= SHAPE_CONF and _alike(text, best.text)
         raw.append(RawWord(box, text, best.conf if confirmed[-1] else READ_CONF - 1, 0,
                            agreed=alike))
-    lines = max((w.line for w in read), default=0)
+    lines = max_read = max((w.line for w in read), default=0)
     for i in range(len(raw)):          # rightward: a word over none takes its left neighbour's
         if found[i] is None and i and found[i - 1] is not None \
                 and _same_line(raw[i - 1].box, raw[i].box):
@@ -503,13 +505,33 @@ def grade_layer(layer: Sequence[tuple[str, tuple[int, int, int, int]]], read: Se
         if found[i] is None and i + 1 < len(raw) and found[i + 1] is not None \
                 and _same_line(raw[i].box, raw[i + 1].box):
             found[i] = found[i + 1]
-    for i, line in enumerate(found):
+    for i, line in enumerate(found):    # the rest start lines, a run of them on one line one
         if line is None:
-            lines += 1
-            found[i] = lines
+            if i and found[i - 1] > max_read and _same_line(raw[i - 1].box, raw[i].box):
+                found[i] = found[i - 1]
+            else:
+                lines += 1
+                found[i] = lines
         raw[i] = replace(raw[i], line=found[i])
-    return [w if sure else replace(w, unconfirmed=True)
-            for w, sure in zip(grade_words(raw, image), confirmed)]
+    # A tall word kept by agreement alone is doubtful in its own right: marked and reviewed.
+    return [w if sure or (r.agreed and w.tall >= SCRIPT_HEIGHT) else replace(w, unconfirmed=True)
+            for w, r, sure in zip(grade_words(raw, image), raw, confirmed)]
+
+
+def _alike(a: str, b: str) -> bool:
+    """Two readings of one word that agree on its letters and digits, but for one of them when
+    both have at least ALIKE_CHARS ("LEVY?" and "LEVY2", "body)}" and "body)B")."""
+    x, y = ("".join(c for c in unicodedata.normalize("NFKC", t) if c.isalnum()) for t in (a, b))
+    if not x or not y:
+        return False
+    if x == y:
+        return True
+    if min(len(x), len(y)) < ALIKE_CHARS or abs(len(x) - len(y)) > 1:
+        return False
+    if len(x) > len(y):
+        x, y = y, x
+    i = next((k for k in range(len(x)) if x[k] != y[k]), len(x))
+    return x[i + (len(x) == len(y)):] == y[i + 1:]
 
 
 def _same_line(a: Sequence[float], b: Sequence[float]) -> bool:
