@@ -76,7 +76,7 @@ seed() {
   # A variant (<slug>~<pipeline>) shares its document's PDF copy, which is copied when it is not here.
   local parts=("public/docs/$slug" ".reflow/$slug") part have=0 any=0 pdf="public/pdfs/${slug%%~*}.pdf"
   for part in "${parts[@]}"; do [[ -e "$hw/$part" ]] && have=1; [[ -e "$mw/$part" ]] && any=1; done
-  [[ $slug == *~* ]] || { [[ -e "$hw/$pdf" ]] && have=1; [[ -e "$mw/$pdf" ]] && any=1; }
+  [[ $slug == *~* || ! -e "$mw/$pdf" ]] || any=1   # "here" counts only its own parts: a variant may have copied the PDF
   if [[ $have == 1 ]]; then echo "kept $slug"; return; fi
   if [[ $any == 0 ]]; then echo "missing $slug"; return; fi
   busy() {
