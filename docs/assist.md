@@ -749,6 +749,9 @@ Ollama on this machine (`--assist-form-repair-model`, default `qwen3-vl:8b`), an
   task and evidence, the model and the prompt version in the carried `ai-assist-cache.json`. A
   rerun replays it and makes no call.
 
+`scripts/eval_form_repair.py` compares region reads with whole-page reads on the same model;
+the numbers are in `docs/research/2026-11-form-repair.md`.
+
 What leaves the machine: nothing, unless `OLLAMA_HOST` points elsewhere. Per region the local
 server gets one PNG crop of the region at 144 dpi and the task's fixed prompt; a reread also
 gets the names of the checks the last reading failed.
