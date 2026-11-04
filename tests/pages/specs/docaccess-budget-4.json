@@ -6,14 +6,15 @@
     {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "contains": ["DEER CREEK VILLAS METROPOLITAN DISTRICT"]},
     {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "contains": ["ATTEST:", "Signature Page to 2025 Budget Resolution"]},
     {"xfail": "The page keeps the file's own OCR layer (#82: a fresh reading of the replaced layers on naca, chem-math and the permit was worse), which has no 'Signed by:'.", "contains": ["Signed by:"]},
-    {"xfail": "The page keeps the file's own OCR layer (#82), which reads the Secretary signature as 'UtaScore 40'; its words are not graded (#147).", "no_text": ["UtaScore", "Diwiw", "Sara"]},
+    {"xfail_without_ocr": "Without an OCR runner, the kept layer is not graded.", "no_text": ["UtaScore", "Diwiw", "Sara"], "why": "#82 keeps the file's own OCR layer; its reading of the Secretary signature, 'UtaScore 40', is graded unread and left out (#147)."},
     {"xfail": "reflow does not OCR this page: #82 keeps the file's own OCR layer, which has no word grades.", "review_has": ["ocr-doubtful", "ocr-words-omitted"]},
     {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "alt_has": ["^Signature, not transcribed\\.$"]},
     {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "review_has": ["unread-signature"]},
-    {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "review_lacks": ["alt-missing", "unread-text", "unread-handwriting", "handwriting-like-ink"]},
+    {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "review_lacks": ["alt-missing", "unread-handwriting", "handwriting-like-ink"]},
+    {"xfail": "The Secretary signature, found since #147 grades the kept layer, is two pen regions a tile apart: the right one is a signature, the left one writing OCR could not read.", "review_lacks": ["unread-text"]},
     {"xfail_without_ocr": "Without an OCR runner, the scanned page converts with no text.", "figure_order": ["DEER CREEK VILLAS METROPOLITAN DISTRICT", "<figure kind=signature>", "President", "Signature Page to 2025 Budget Resolution"]},
-    {"xfail": "The Secretary signature is hidden by the kept OCR layer's 'UtaScore 40', which masks its ink (#147).", "unread_figures": 2},
-    {"xfail": "The Secretary signature is hidden by the kept OCR layer's 'UtaScore 40', which masks its ink (#147).", "signature_items": 2},
+    {"xfail": "The Secretary signature, found since #147 grades the kept layer, is two pen regions a tile apart, so the page has three unread figures.", "unread_figures": 2},
+    {"xfail_without_ocr": "Without an OCR runner, the kept layer is not graded.", "signature_items": 2, "why": "The Secretary signature is no longer masked by the kept layer's 'UtaScore 40' (#147)."},
     {"xfail": "The page keeps the file's own OCR layer (#82, #147): no 'Signed by:', and no Secretary signature.", "figure_order": ["Signed by:", "<figure kind=signature>", "President", "ATTEST:", "<figure kind=signature>"]}
   ]
 }

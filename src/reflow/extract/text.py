@@ -7,7 +7,7 @@ import math
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from functools import lru_cache
 from statistics import median
 
@@ -411,7 +411,11 @@ def _dropped_ligature_words(line: list[_Char], wide: set[int]) -> tuple[str, ...
     return tuple(found)
 
 
-def page_lines(page: pdfium.PdfPage, number: int, glyphs: _GlyphNames | None = None) -> list[Line]:
+def page_lines(page: pdfium.PdfPage, number: int, glyphs: _GlyphNames | None = None,
+               omit: Collection[int] = frozenset()) -> list[Line]:
+    """The page's lines. `omit`: the textpage indices of the characters of the words of the
+    page's own OCR layer that its grades leave out (unreadable_layer): they are not read, as
+    reflow's own OCR never writes such a word into its layer (#147)."""
     lines: list[Line] = []
     cur: list[_Char] = []
     top = bottom = 0.0  # the vertical extent of `cur`, kept as characters join it
@@ -428,6 +432,8 @@ def page_lines(page: pdfium.PdfPage, number: int, glyphs: _GlyphNames | None = N
             cur = []
 
     chars = _visible_chars(list(_chars(page, glyphs, number)))
+    if omit:
+        chars = [c for c in chars if c is None or c.index not in omit]
     _logical_joined_arabic(chars)
     _logical_rtl_runs(chars)
     for c in chars:

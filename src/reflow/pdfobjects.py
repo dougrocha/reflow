@@ -13,6 +13,9 @@ from collections.abc import Iterator
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
+INVISIBLE = 3   # PDF text render mode 3: an OCR text layer
+SOFT_BREAK = "\x02"   # pdfium's mark of a word hyphenated over a line end
+
 # (x0, bottom, x1, top) in PDF page space: bottom-left origin, not yet cropped.
 type RawBox = tuple[float, float, float, float]
 
@@ -91,3 +94,49 @@ def to_top_left(page: pdfium.PdfPage, box: RawBox) -> tuple[float, float, float,
     turned = displayed((x0 - left, top_edge - y1, x1 - left, top_edge - y0),
                        right - left, top_edge - bottom, page.get_rotation())
     return tuple(round(v, 2) for v in turned)
+
+
+def layer_words(page: pdfium.PdfPage) -> list[tuple[str, tuple[float, float, float, float]]]:
+    """The words of the page's invisible text (render mode 3), each with the union of its
+    characters' loose boxes in top-left displayed points (layer_word_chars)."""
+    return [(text, box) for text, box, _ in layer_word_chars(page)]
+
+
+def layer_word_chars(page: pdfium.PdfPage
+                     ) -> list[tuple[str, tuple[float, float, float, float], tuple[int, ...]]]:
+    """`layer_words`, each with the textpage indices of its characters. A word ends at
+    whitespace, at a break pdfium inserted, and at the end of a line it is hyphenated over
+    (pdfium's "\x02"): each part is a word of its own line, so its box never spans two lines."""
+    textpage = page.get_textpage()
+    words: list[tuple[str, tuple[float, float, float, float], tuple[int, ...]]] = []
+    chars: list[str] = []
+    indices: list[int] = []
+    box: list[float] | None = None
+
+    def flush() -> None:
+        nonlocal box
+        if chars and box is not None:
+            words.append(("".join(chars), to_top_left(page, tuple(box)), tuple(indices)))
+        chars.clear()
+        indices.clear()
+        box = None
+
+    try:
+        for i in range(textpage.count_chars()):
+            obj = pdfium_c.FPDFText_GetTextObject(textpage.raw, i)
+            ch = chr(pdfium_c.FPDFText_GetUnicode(textpage.raw, i))
+            if ch == SOFT_BREAK:
+                flush()
+                continue
+            if not obj or ch.isspace() or pdfium_c.FPDFTextObj_GetTextRenderMode(obj) != INVISIBLE:
+                flush()
+                continue
+            x0, y0, x1, y1 = textpage.get_charbox(i, loose=True)
+            box = [x0, y0, x1, y1] if box is None else [min(box[0], x0), min(box[1], y0),
+                                                        max(box[2], x1), max(box[3], y1)]
+            chars.append(ch)
+            indices.append(i)
+        flush()
+    finally:
+        textpage.close()
+    return words

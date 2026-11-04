@@ -356,12 +356,14 @@ def _overlaps(a: BBox, b: BBox) -> bool:
 
 def _find(text: str, word: str, start: int, taken: set[int] = frozenset()) -> int:
     """The offset of `word` as a whole token in `text` from `start`, not at a `taken` offset, or
-    -1."""
+    -1. A word that ends in a hyphen may run on into the next: it ended its line, and the lines
+    are joined ("C.14L-" and "61" read back as "C.14L-61")."""
     at = text.find(word, start)
+    run_on = word.endswith(("-", "\u00ad"))
     while at >= 0:
         end = at + len(word)
         if (at not in taken and (at == 0 or not text[at - 1].isalnum())
-                and (end == len(text) or not text[end].isalnum())):
+                and (end == len(text) or run_on or not text[end].isalnum())):
             return at
         at = text.find(word, at + 1)
     return -1
@@ -382,7 +384,9 @@ def _holds(node: Node, word: GradedWord) -> bool:
 def _doubt_marks(node: Node, words: list[GradedWord]) -> tuple[list[Mark], list[str]]:
     """Doubt marks for the node's graded words, aligned to its text in reading order: every
     word kept in the layer advances through the text, so a repeated word is marked where it
-    stands. A word of the node's printed marker is not in its text and gets no mark. A doubtful
+    stands. A word of the node's printed marker is not in its text and gets no mark, nor does a
+    kept layer's word that is doubtful only as `unconfirmed` (#147): OCR was not unsure of it,
+    and the lexical gate judges its line (text_quality.ocr_gate). A doubtful
     word the node does not print (an edit took it) is returned as lost, unless it has no letter
     or digit: extraction folds and drops stray quotes and bars, and nothing of it is shown."""
     text = node.text or ""
@@ -391,17 +395,18 @@ def _doubt_marks(node: Node, words: list[GradedWord]) -> tuple[list[Mark], list[
     taken: set[int] = set()
     for word in words:
         printed = _printed(word)
+        doubt = word.grade is Grade.DOUBT and not word.unconfirmed
         at = _find(text, printed, cursor, taken)
-        if at < 0 and word.grade is Grade.DOUBT:
+        if at < 0 and doubt:
             at = _find(text, printed, 0, taken)
         if at < 0:
-            if (word.grade is Grade.DOUBT and _find(marker, printed, 0) < 0
+            if (doubt and _find(marker, printed, 0) < 0
                     and any(c.isalnum() for c in printed)):
                 lost.append(word.text)
             continue
         cursor = at + len(printed)
         taken.add(at)
-        if word.grade is Grade.DOUBT:
+        if doubt:
             marks.append(Mark(at, at + len(printed), "doubt", printed))
     return marks, lost
 
@@ -624,7 +629,9 @@ def flag_ocr_marks(doc: Document, evidence: OcrEvidence) -> dict[str, int]:
 
       * `attrs["ocr"]` on every OCR-origin node (`ocr_origin`): "graded" when its page's grades
         bound and none failed to match inside its box, else "ungraded"; and `attrs["ocr_remnant"]`
-        when it holds a word left alone on a mostly unreadable OCR line (GradedWord.remnant);
+        when it holds a word left alone on a mostly unreadable OCR line (GradedWord.remnant), and
+        `attrs["ocr_unconfirmed"]` when it holds a kept layer's doubtful word that no reading
+        confirms (GradedWord.unconfirmed, #147), which takes no mark: node_gate reads its text;
       * a `doubt` mark on each word graded doubtful inside the node's box, with one
         "ocr-doubtful" fact per node; a doubtful word the text does not hold is named in an
         "ocr-mark-lost" fact instead of being dropped;
@@ -668,11 +675,14 @@ def flag_ocr_marks(doc: Document, evidence: OcrEvidence) -> dict[str, int]:
     for node in nodes:
         node.attrs.pop("ocr_remnant", None)
         node.attrs.pop("ocr_struck", None)
+        node.attrs.pop("ocr_unconfirmed", None)
         if node.attrs["ocr"] == "graded":
             words = owned.get(id(node), [])
             if any(w.remnant for w in words):
                 node.attrs["ocr_remnant"] = True
             kept = [w for w in words if w.layer_text]
+            if any(w.unconfirmed and w.grade is Grade.DOUBT for w in kept):
+                node.attrs["ocr_unconfirmed"] = True
             if kept and sum(w.struck for w in kept) * 2 >= len(kept):
                 node.attrs["ocr_struck"] = True
             if evidence.words[node.page].tracked:

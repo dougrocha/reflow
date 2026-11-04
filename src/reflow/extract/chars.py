@@ -44,6 +44,7 @@ class _Char:
     angle: float = 0.0  # the baseline's direction in [0, 2π), counter-clockwise from the x axis
     ink: float = 1.0  # the glyphs' darkness on white (see _ink)
     invisible: bool = False  # render mode 3, usually an OCR text layer
+    index: int = -1  # the textpage index of the character pdfium gave
     # pdfium put this letter at the same origin as the letter before it in its run: it spread
     # the run's width evenly over its letters, so the box is a share, not where the glyph is.
     spread: bool = False
@@ -275,7 +276,7 @@ def _chars(page: pdfium.PdfPage, glyphs: _GlyphNames | None = None,
                     size=info.size, bold=info.bold, italic=info.italic, font=info.font,
                     space_before=space, unicode_error=unicode_error and letters is None,
                     rotated=info.rotated, run=run, angle=info.angle, ink=info.ink,
-                    invisible=info.invisible, spread=spread, inked_gap=inked_gap,
+                    invisible=info.invisible, spread=spread, inked_gap=inked_gap, index=i,
                 )
                 inked_gap = False
                 space = False

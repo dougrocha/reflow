@@ -3,7 +3,7 @@
   "page": 2,
   "description": "NACA Report page 2 (scanned symbols table): section titles in order. Its unit table is a known limit.",
   "assertions": [
-    {"min_recall": 98.5},
+    {"min_recall": 97.0, "why": "The reference is the file's own OCR layer. #147 grades it, and its readings of the stacked fractions and their symbols ('q~', 'ODO=~', 'w') stand taller than a line, so they are unread crops sent to review, not text: about 1.2 points of the layer's words."},
     {"no_text": ["�"]},
     {"contains_in_order": ["AERONAUTIC SYMBOLS", "1. FUNDAMENTAL AND DERIVED UNITS", "2. GENERAL SYMBOLS", "Standard acceleration of gravity=9.80665", "3. AERODYNAMIC SYMBOLS"]},
     {"contains": ["Weight=mg", "Mass=", "Kinematic viscosity", "Aspect ratio"]},
