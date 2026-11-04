@@ -908,6 +908,7 @@ FREQUENT_STYLE = 0.002
 # maricopa, 12 in pima) moved every smaller style down a level in one directory and not the other.
 FREQUENT_USES = 10
 MIN_HEADINGS_FOR_FILTER = 20  # short documents: every style counts
+JITTER = 0.3  # points: two sizes this close are one size measured twice (see heading_levels)
 
 
 RARE_LARGER_MAX_STYLES = 4  # see heading_levels: a form or short notice, not a noisy scan or a book
@@ -920,7 +921,16 @@ def heading_levels(styles: Counter) -> dict[tuple[float, bool], int]:
     Frequent styles are ranked larger first, bold before regular at the same size;
     rare styles take the level of the frequent style closest in size."""
     total = sum(styles.values())
-    short = total < MIN_HEADINGS_FOR_FILTER
+    # A scan's heading sizes are measured, not set: it has many styles (more than a form or a
+    # short notice, RARE_LARGER_MAX_STYLES), most used once, and most of those within JITTER of
+    # another (naca's 15.6, 15.7 and 15.8 points). They are no hierarchy, so only its frequent
+    # styles rank, however few its headings (#154).
+    once = [st for st, n in styles.items() if n == 1]
+    jittered = [st for st in once
+                if any(other != st and abs(other[0] - st[0]) <= JITTER for other in styles)]
+    measured = (len(styles) > RARE_LARGER_MAX_STYLES and len(once) * 2 > len(styles)
+                and len(jittered) * 2 > len(once))
+    short = total < MIN_HEADINGS_FOR_FILTER and not measured
     min_uses = 1 if short else max(2, min(FREQUENT_STYLE * total, FREQUENT_USES))
     # In a short document the largest style, used once, is a display line (a form number such as
     # "W-4"), not a section style. It takes the level nearest its size instead of a level of its own,
