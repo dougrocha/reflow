@@ -2,7 +2,7 @@ import { mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
   cancelRequested, compareQueue, isActive, isFinished, listJobs, markCancel, newJob, prune, readJob, readPublications,
-  SLUG_RE, writeAtomic, writeJob, type JobRecord, type JobState, type Publications, type Who,
+  SLUG_RE, writeAtomic, writeJob, type JobKind, type JobRecord, type JobState, type Publications, type Who,
 } from "./record";
 import { transaction } from "./lock";
 import { realProcs, type Procs, type ProcRef } from "./proc";
@@ -135,7 +135,17 @@ export class BuildStore {
     return transaction(this.dir, async () => {
       const id = await this.claimHolder(slug);
       const holder = id ? await this.get(id) : null;
-      if (holder && await this.holds(holder)) return { job: holder, created: false };
+      if (holder && await this.holds(holder)) {
+        // One active job per slug. A rerender asked for while a build is active is that build, which
+        // applies the decisions too. A build asked for while a page's rerender is still queued turns
+        // it into a build (the job keeps its id and its place); while the rerender runs, it is returned.
+        if ((fields.kind ?? "build") === "build" && holder.kind === "rerender" && holder.who === "ui" && holder.state === "queued") {
+          const turned: JobRecord = { ...holder, kind: "build" };
+          await writeJob(this.dir, turned);
+          return { job: turned, created: false };
+        }
+        return { job: holder, created: false };
+      }
       const job = newJob(slug, who, this.now(), fields);
       await mkdir(join(this.dir, "claims"), { recursive: true });
       // The claim is published first. A crash before the job write leaves a stale claim;
@@ -150,7 +160,7 @@ export class BuildStore {
   private async change(id: string, patch: Partial<JobRecord>): Promise<JobRecord | null> {
     const job = await this.get(id);
     if (!job || isFinished(job)) return job;
-    const next: JobRecord = { ...job, ...patch, id: job.id, slug: job.slug, who: job.who };
+    const next: JobRecord = { ...job, ...patch, id: job.id, slug: job.slug, who: job.who, kind: job.kind };
     if (isFinished(next)) {
       if (await this.childAlive(job)) return job;
       if (next.finishedAt === null) next.finishedAt = this.now();
@@ -203,10 +213,10 @@ export class BuildStore {
   }
 
   /** Only the dispatched process may adopt, once, while it still owns the slug. */
-  adopt(id: string, slug: string, ref: ProcRef): Promise<JobRecord | null> {
+  adopt(id: string, slug: string, ref: ProcRef, kind: JobKind = "build"): Promise<JobRecord | null> {
     return transaction(this.dir, async () => {
       const job = await this.get(id);
-      if (!job || job.who !== "ui" || job.state !== "running" || job.slug !== slug
+      if (!job || job.who !== "ui" || job.state !== "running" || job.slug !== slug || job.kind !== kind
         || job.pid !== ref.pid || job.pidStart !== ref.start || await this.claimHolder(slug) !== id
         || await this.cancelRequested(id)) return null;
       return job;

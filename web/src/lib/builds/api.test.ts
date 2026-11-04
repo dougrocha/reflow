@@ -157,6 +157,37 @@ describe("the routes", () => {
     expect(fake.children).toHaveLength(1);
   });
 
+  test("POST {kind: \"rerender\"} makes a rerender job; any other kind is 400 and makes none", async () => {
+    for (const kind of ["build", "rebuild", "", null, 1]) {
+      expect((await post({ slug: "fw9", kind })).status).toBe(400);
+    }
+    expect((await store.snapshot()).active).toEqual([]);
+    const r = await post({ slug: "fw9", kind: "rerender" });
+    expect(r.status).toBe(202);
+    expect((await r.json()).job).toMatchObject({ slug: "fw9", kind: "rerender" });
+    expect(fake.children[0].job.kind).toBe("rerender");
+    expect((await post({ slug: "resnet" })).status).toBe(202);
+    expect((await store.snapshot()).active.map((j) => j.kind)).toEqual(["rerender", "build"]);
+  });
+
+  test("a rerender asked for while the build is queued returns the build; a build while a rerender is queued makes it a build", async () => {
+    await post({ slug: "fw9" }); // takes the one slot
+    const queuedBuild = await (await post({ slug: "resnet" })).json();
+    expect(await (await post({ slug: "resnet", kind: "rerender" })).json()).toMatchObject({ created: false, job: { id: queuedBuild.job.id, kind: "build" } });
+    const queuedRerender = await (await post({ slug: "p17", kind: "rerender" })).json();
+    const turned = await (await post({ slug: "p17" })).json();
+    expect(turned).toMatchObject({ created: false, job: { id: queuedRerender.job.id, kind: "build" } });
+  });
+
+  test("retry keeps the kind of the job it retries", async () => {
+    const { job } = await (await post({ slug: "fw9", kind: "rerender" })).json();
+    fake.children[0].exit(1);
+    await store.finish(job.id, "failed", "boom");
+    const again = await idCall(RETRY, "retry", job.id);
+    expect(again.status).toBe(202);
+    expect((await again.json()).job).toMatchObject({ slug: "fw9", kind: "rerender" });
+  });
+
   test("GET lists the queue in order, the history, the concurrency and the built times", async () => {
     await post({ slug: "fw9" });
     await post({ slug: "resnet" });

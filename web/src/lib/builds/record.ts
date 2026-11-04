@@ -9,11 +9,16 @@ import { join } from "node:path";
 export const JOB_STATES = ["queued", "running", "done", "failed", "cancelled", "interrupted"] as const;
 export type JobState = (typeof JOB_STATES)[number];
 export type Who = "ui" | "cli";
+/** What a job does: a full build, or applying the recorded decisions to the saved model (`reflow rerender`). */
+export const JOB_KINDS = ["build", "rerender"] as const;
+export type JobKind = (typeof JOB_KINDS)[number];
 
 export type JobRecord = {
   id: string;
   slug: string;
   who: Who;
+  /** A record written before kinds existed has none and is a build. */
+  kind: JobKind;
   state: JobState;
   /** The stage reflow is in ("Rendering page images"), or null. */
   stage: string | null;
@@ -55,7 +60,7 @@ export function newJobId(now = Date.now()): string {
 
 export function newJob(slug: string, who: Who, now: number, fields: Partial<JobRecord> = {}): JobRecord {
   return {
-    id: newJobId(now), slug, who, state: "queued", stage: null, done: null, total: null,
+    id: newJobId(now), slug, who, kind: "build", state: "queued", stage: null, done: null, total: null,
     enqueuedAt: now, startedAt: null, finishedAt: null, error: null, pid: null, pidStart: null,
     runnerPid: null, runnerStart: null, childPid: null, childStart: null, ...fields,
   };
@@ -76,10 +81,12 @@ export function parseJob(raw: unknown): JobRecord | null {
   if (!isJobId(r.id) || typeof r.slug !== "string" || !SLUG_RE.test(r.slug)) return null;
   if (r.who !== "ui" && r.who !== "cli") return null;
   if (!JOB_STATES.includes(r.state as JobState)) return null;
+  const kind = r.kind === undefined ? "build" : JOB_KINDS.find((k) => k === r.kind);
+  if (kind === undefined) return null;
   const enqueuedAt = num(r.enqueuedAt);
   if (enqueuedAt === null) return null;
   return {
-    id: r.id, slug: r.slug, who: r.who, state: r.state as JobState,
+    id: r.id, slug: r.slug, who: r.who, kind, state: r.state as JobState,
     stage: str(r.stage), done: num(r.done), total: num(r.total), enqueuedAt,
     startedAt: num(r.startedAt), finishedAt: num(r.finishedAt), error: str(r.error),
     pid: num(r.pid), pidStart: num(r.pidStart), runnerPid: num(r.runnerPid), runnerStart: num(r.runnerStart),

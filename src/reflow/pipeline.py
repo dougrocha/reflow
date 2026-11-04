@@ -11,7 +11,7 @@ the saved model back with `Model.read` instead."""
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from reflow.analyze import (
@@ -108,12 +108,16 @@ class Model:
     figures: Figures          # node id -> (crop name under FIGURES_DIR, width, height)
     facts: ModelFacts
 
-    def write(self, folder: Path, trace: dict) -> None:
-        """DOCUMENT_JSON, REVIEW_JSON, TRACE_DIR/NNNN.json from the engine's `trace` (when it
-        kept one), and MODEL_JSON, into `folder`. The figure crops are already there."""
+    def write_document(self, folder: Path) -> None:
+        """DOCUMENT_JSON and REVIEW_JSON: the two files a reviewer's decisions change."""
         (folder / DOCUMENT_JSON).write_text(self.body, encoding="utf-8")
         (folder / REVIEW_JSON).write_text(json.dumps(self.items, ensure_ascii=False, indent=1),
                                           encoding="utf-8")
+
+    def write(self, folder: Path, trace: dict) -> None:
+        """DOCUMENT_JSON, REVIEW_JSON, TRACE_DIR/NNNN.json from the engine's `trace` (when it
+        kept one), and MODEL_JSON, into `folder`. The figure crops are already there."""
+        self.write_document(folder)
         if trace:
             (folder / TRACE_DIR).mkdir()
             for number, page_trace in trace.get("pages", {}).items():
@@ -132,6 +136,34 @@ class Model:
         items = json.loads((folder / REVIEW_JSON).read_text(encoding="utf-8"))
         figures, facts = _facts_from((folder / MODEL_JSON).read_text(encoding="utf-8"))
         return cls(doc, body, items, figures, facts)
+
+
+def decide(run: Run) -> list[ReviewItem]:
+    """The tail of the model that a reviewer's decisions change, and the one place it is written:
+    undo what a saved build applied (a model with no decisions is left as it is), then, when the
+    run has a decisions file, score the model from the converter's own state and apply the
+    store, then build the review queue. `finish` runs it on a fresh model; `redecide` runs it on
+    a saved one, so a full build and a replay cannot drift."""
+    decisions.revert(run.doc)
+    if (snapshot := decisions.snapshot_of(run)) is not None:   # a reviewer's decisions file
+        with run.step("decisions"):
+            confidence.apply(run.doc)       # scored from the converter's own state, before any decision
+            decisions.apply(run, snapshot)
+    with run.step("review"):
+        return review.queue(run.doc)        # confidence.apply, then the review items
+
+
+def redecide(run: Run, model: Model) -> Model:
+    """A saved `model` (read back by `Model.read` into run.stage) with this run's decisions in
+    place of the ones it was saved with: `decide` on its Document, then DOCUMENT_JSON and
+    REVIEW_JSON again. Nothing to do, and nothing written, when the run has no decisions file
+    and the saved model holds none: it is then the model `finish` would make."""
+    if run.options.decisions is None and "decisions" not in run.doc.meta:
+        return model
+    items = decide(run)
+    replayed = replace(model, body=run.doc.to_json(indent=None), items=items)
+    replayed.write_document(run.stage)
+    return replayed
 
 
 def read_pages(run: Run, providers: Providers) -> Backbone:
@@ -176,12 +208,7 @@ def finish(run: Run, backbone: Backbone, providers: Providers) -> Model:
     _close(providers.alt)
     with run.step("empty_pages"), run.workers.pdfium:
         page_integrity.flag_empty(run.doc, run.working)
-    if (snapshot := decisions.snapshot_of(run)) is not None:   # a reviewer's decisions file
-        with run.step("decisions"):
-            confidence.apply(run.doc)       # scored from the converter's own state, before any decision
-            decisions.apply(run, snapshot)
-    with run.step("review"):
-        items = review.queue(run.doc)       # confidence.apply, then the review items
+    items = decide(run)                     # a reviewer's decisions, then the review queue
     facts = ModelFacts(
         ocr=run.ocr, alt_text={"provider": described.provider, **described.stats},
         alt_text_errors=list(described.errors),
