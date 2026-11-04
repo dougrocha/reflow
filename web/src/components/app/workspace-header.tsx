@@ -3,16 +3,21 @@ import Link from "next/link";
 import { ArrowLeft, FileText } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { overviewUrl } from "@/lib/review";
+import type { BuildInfo } from "@/lib/build-info";
+import { BuildInfoButton } from "./build-info";
 import { ViewSwitch, type WorkspaceView } from "./view-switch";
 
 export function WorkspaceHeader({
-  slug, title, current, viewHref, inspectHref, children,
+  slug, title, current, viewHref, inspectHref, build, children,
 }: {
   slug: string;
   title: string;
   current: WorkspaceView;
   viewHref: string;
   inspectHref: string;
+  /** How the transcript was made (null: a build from before it was recorded); undefined for a
+   *  document with no transcript, which gets no button. */
+  build?: BuildInfo | null;
   /** Right-hand controls (Help, More…). */
   children?: ReactNode;
 }) {
@@ -41,6 +46,7 @@ export function WorkspaceHeader({
         <span className="sr-only">{suffix}</span>
       </h1>
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
+        {build !== undefined ? <BuildInfoButton build={build} slug={slug} /> : null}
         <ViewSwitch current={current} viewHref={viewHref} inspectHref={inspectHref} />
         {children}
       </div>

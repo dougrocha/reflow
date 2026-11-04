@@ -33,6 +33,11 @@ inputs, not the same bytes: OCR is not reproducible run to run. A conversion tha
 figure descriptions or assist answers is never current: the answers, and the caches carried over
 from the previous output, are not inputs a record can pin down (`uncovered`).
 
+`build_info` is the public part of a build, for the reader ("How this transcript was made"): the
+engine, the OCR, each AI step with its provider, resolved model and answers, the alt text, the
+reviewer's decisions applied, and the converter commit and build time. Never a path, a key or the
+record itself. docs:build publishes it as BUILD_INFO beside the document.
+
 Run as `python -m reflow.provenance check|snapshot|record SPEC`; see `main`.
 """
 
@@ -47,6 +52,7 @@ import subprocess
 import sys
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -60,6 +66,7 @@ RECORD_DIR = ".provenance"   # in DATA_ROOT; a slug never starts with a dot
 # renderer escapes text through markupsafe (jinja2's autoescape).
 EXTRA_PACKAGES = ("markupsafe",)
 STATUSES = ("current", "unverifiable", "stale", "missing")   # least to most severe
+BUILD_INFO = "build-info.json"   # build_info, published in the site's copy of a document only
 
 
 def source_identity(package: Path = PACKAGE_DIR) -> tuple[str, dict[str, str]]:
@@ -363,6 +370,90 @@ def check(doc: Published, now: dict[str, Any] | None) -> Verdict:
                    "options and dependency versions" + (f" (at {built})" if built else "") + cached)
 
 
+def _document_meta(path: Path) -> dict[str, Any]:
+    """The "meta" of a document.json, read from its start: the whole file can be over 100 MB, and
+    "meta" comes before the pages. {} when it cannot be read."""
+    decoder, text = json.JSONDecoder(), ""
+    try:
+        with path.open(encoding="utf-8") as f:
+            while chunk := f.read(1 << 20):
+                text += chunk
+                at = text.find('"meta": ')
+                if at < 0:
+                    continue
+                try:
+                    meta = decoder.raw_decode(text, at + len('"meta": '))[0]
+                except ValueError:
+                    continue
+                return meta if isinstance(meta, dict) else {}
+    except OSError:
+        pass
+    return {}
+
+
+def _alt_text_model(provider: str, model: str | None) -> str:
+    from reflow.analyze.enrich import ALT_OLLAMA_MODEL, LOCAL_MODEL
+    from reflow.providers import ANTHROPIC_MODEL
+    return model or {"local": LOCAL_MODEL, "ollama": ALT_OLLAMA_MODEL, "anthropic": ANTHROPIC_MODEL}[provider]
+
+
+# (document.json meta key, what the step decides, its option, its cap's option)
+ASSIST_STEPS = (("label_assist", "Form-field labels", "assist_labels", "assist_labels_max_calls"),
+                ("structure_assist", "Headings", "assist_structure", "assist_structure_max_calls"),
+                ("scan_fields", "Scanned-form fields", "assist_scan_fields", "assist_scan_fields_max_calls"))
+
+
+def build_info(record: dict[str, Any], data: Path, *, built: datetime | None = None) -> dict[str, Any]:
+    """The public facts of the build `record` describes, whose conversion is in `data`: the
+    engine, the pages OCR ran on, each AI step with its provider, resolved model, the answers it
+    gave and the questions it was sent against the cap, the alt text, the reviewer's decisions
+    applied, and the converter commit ("+edits" when its tree was dirty) and the build time."""
+    from reflow.names import DECISIONS_LEDGER, DOCUMENT_JSON, MODEL_JSON
+    from reflow.providers import resolve_model
+    opts = record["options"]
+    model = read_json(data / MODEL_JSON) or {}
+    meta = _document_meta(data / DOCUMENT_JSON)
+    ocr = model.get("ocr") if isinstance(model.get("ocr"), dict) else {}
+    steps: list[dict[str, Any]] = []
+    if opts.get("assist") == "local":
+        steps.append({"step": "Transcription", "provider": "local",
+                      "model": _alt_text_model("local", None)})
+    for key, what, flag, cap in ASSIST_STEPS:
+        if not opts.get(flag):
+            continue
+        stats = meta.get(key) if isinstance(meta.get(key), dict) else {}
+        steps.append({"step": what, "provider": opts["assist_provider"],
+                      "model": stats.get("model") or resolve_model(opts["assist_provider"],
+                                                                   opts.get("assist_model")),
+                      "answers": stats.get("asked", 0), "sent": stats.get("calls", 0),
+                      "cap": opts[cap], "unasked": stats.get("skipped", 0)})
+    if opts.get("assist_page_vision"):
+        steps.append({"step": "Page vision", "provider": "ollama",
+                      "model": opts["assist_page_vision_model"],
+                      "cap": opts["assist_page_vision_max_pages"]})
+    alt = None
+    if opts.get("alt_text", "none") != "none":
+        stats = model.get("alt_text") if isinstance(model.get("alt_text"), dict) else {}
+        alt = {"provider": opts["alt_text"],
+               "model": _alt_text_model(opts["alt_text"], opts.get("alt_text_model")),
+               "described": stats.get("described", 0), "cached": stats.get("cached", 0)}
+    ledger = read_json(data / DECISIONS_LEDGER)
+    applied = ledger.get("applied") if isinstance(ledger, dict) else None
+    git = record["source"].get("git")
+    return {
+        "schema": 1,
+        "engine": opts["engine"],
+        "ocr": {"mode": opts.get("ocr", "auto"), "runner": ocr.get("runner"),
+                "pages": sorted(ocr.get("done") or [])},
+        "ai": steps,
+        "altText": alt,
+        "decisionsApplied": len(applied) if isinstance(applied, list) else 0,
+        "converter": ({"commit": git["commit"][:12], "edits": bool(git.get("uncommitted"))}
+                      if git else None),
+        "built": (built or datetime.now(UTC)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+
+
 # ---- python -m reflow.provenance ------------------------------------------------------------
 
 USAGE = """usage: python -m reflow.provenance check|snapshot|record SPEC
@@ -374,7 +465,8 @@ document's own keywords, over the spec's>}}], "before"?: {...},
   check     prints [{"slug", "status", "reasons"}], one verdict per document
   snapshot  prints {slug: inputs} of the documents whose PDF is here: the start of a build
   record    writes each document's record from SPEC's "before" (a snapshot) and the inputs now,
-            tied to its conversion's manifest "v"; prints {slug: {"written", "changed"} or {"error"}}
+            tied to its conversion's manifest "v"; prints {slug: {"written", "changed", "info"}
+            or {"error"}}, where "info" is its build_info, for docs:build to publish
 """
 
 
@@ -416,7 +508,8 @@ def run(command: str, spec: dict) -> Any:
                      if spec.get("stageCache") else None)
             made = make_record(before, now(doc), version, stage_cache=cache)
             write_record(doc.record, made)
-            out[doc.slug] = {"written": True, "changed": made.get("changed_during_build", [])}
+            out[doc.slug] = {"written": True, "changed": made.get("changed_during_build", []),
+                             "info": build_info(made, doc.data)}
         return out
     raise SystemExit(USAGE)
 
