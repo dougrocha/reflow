@@ -229,3 +229,16 @@ def test_the_document_budget_goes_to_the_most_unread_ink():
     [region] = routing.regions
     assert region.unread == 16 and region.bbox[1] > 390
     assert [s.reason for s in routing.skipped] == ["budget"]
+
+
+def test_ink_beside_a_table_does_not_join_its_rows():
+    page = Page()
+    for y in (300, 315, 330):
+        page.hline(20, 420, y)
+    for x in (20, 220, 420):
+        page.vline(x, 300, 330)
+    for y in (304, 319):
+        page.word(385, y, 8, h=7)
+    page.word(424, 311, 8, h=7)     # text just right of the table, level with both rows
+    regions, _ = fr.route_page(1, (612, 792), fr.Origin.OCR, page.survey(), [])
+    assert sorted(r.task for r in regions) == [fr.Task.FIELDS, fr.Task.FIELDS, fr.Task.TEXT]
