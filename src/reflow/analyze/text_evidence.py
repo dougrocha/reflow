@@ -548,7 +548,9 @@ def flag_ocr_marks(doc: Document, evidence: OcrEvidence) -> dict[str, int]:
 
       * `attrs["ocr"]` on every OCR-origin node (`ocr_origin`): "graded" when its page's grades
         bound and none failed to match inside its box, else "ungraded"; and `attrs["ocr_remnant"]`
-        when it holds a word left alone on a mostly unreadable OCR line (GradedWord.remnant);
+        when it holds a word left alone on a mostly unreadable OCR line (GradedWord.remnant), and
+        `attrs["ocr_unconfirmed"]` when it holds a kept layer's doubtful word that no reading
+        confirms (GradedWord.unconfirmed, #147), which takes no mark: node_gate reads its text;
       * a `doubt` mark on each word graded doubtful inside the node's box, with one
         "ocr-doubtful" fact per node; a doubtful word the text does not hold is named in an
         "ocr-mark-lost" fact instead of being dropped;
@@ -591,11 +593,14 @@ def flag_ocr_marks(doc: Document, evidence: OcrEvidence) -> dict[str, int]:
     for node in nodes:
         node.attrs.pop("ocr_remnant", None)
         node.attrs.pop("ocr_struck", None)
+        node.attrs.pop("ocr_unconfirmed", None)
         if node.attrs["ocr"] == "graded":
             words = owned.get(id(node), [])
             if any(w.remnant for w in words):
                 node.attrs["ocr_remnant"] = True
             kept = [w for w in words if w.layer_text]
+            if any(w.unconfirmed and w.grade is Grade.DOUBT for w in kept):
+                node.attrs["ocr_unconfirmed"] = True
             if kept and sum(w.struck for w in kept) * 2 >= len(kept):
                 node.attrs["ocr_struck"] = True
             if evidence.words[node.page].tracked:

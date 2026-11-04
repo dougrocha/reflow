@@ -130,7 +130,9 @@ def node_gate(node: Any) -> str | None:
          text_evidence.flag_ocr_marks writes), or words at least half struck through
          (`attrs["ocr_struck"]`, likewise);
       4. else an OCR node whose words were not graded (`attrs["ocr"] == "ungraded"`, which
-         flag_ocr_marks writes; or a Source.OCR node it has not seen): `ocr_text_reason`;
+         flag_ocr_marks writes; or a Source.OCR node it has not seen), or that holds a kept
+         layer's doubtful word no reading confirms (`attrs["ocr_unconfirmed"]`, #147):
+         `ocr_text_reason`;
       5. else None: born-digital, or OCR with every word graded and none doubtful."""
     mark = next((m for m in node.marks if m.kind == "doubt"), None)
     if mark is not None:
@@ -144,6 +146,6 @@ def node_gate(node: Any) -> str | None:
         return REMNANT_REASON
     if node.attrs.get("ocr_struck"):
         return STRUCK_REASON
-    if ocr == "ungraded" or ocr is None:
+    if ocr == "ungraded" or ocr is None or node.attrs.get("ocr_unconfirmed"):
         return ocr_text_reason(node.text or "", int(node.attrs.get("unicode_errors", 0) or 0))
     return None

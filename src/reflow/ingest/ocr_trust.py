@@ -89,6 +89,9 @@ class RawWord:
     line: int                        # index of its ocr_line in the page, in hOCR order
     id: str = ""                     # the hOCR element id, which clean_hocr removes by
     base: int | None = None          # its line's baseline under the word's centre, image pixels
+    # A kept layer's word that Tesseract reads alike, letter for letter (grade_layer): two
+    # readings agree, so its height is no sign of writing.
+    agreed: bool = False
 
 
 @dataclass(frozen=True)
@@ -363,7 +366,7 @@ def grade_words(raw: Sequence[RawWord], image: Image.Image | None) -> list[Word]
         elif w.conf < UNREAD_CONF or (w.conf < SHAPE_CONF and not _plausible(w.text)):
             grade = Grade.UNREAD
         elif ((pen is not None and pen >= PEN_UNREAD and not coloured and not cast)
-              or (tall >= SCRIPT_HEIGHT and not large)):
+              or (tall >= SCRIPT_HEIGHT and not large and not w.agreed)):
             grade = Grade.UNREAD
         else:
             grade = Grade.DOUBT
@@ -471,26 +474,40 @@ def grade_layer(layer: Sequence[tuple[str, tuple[int, int, int, int]]], read: Se
     is "AKey" to both). Such a word is `unconfirmed`: a doubtful one is not navigation by its
     grade but by the lexical gate, as the layer was before it had grades (text_quality.ocr_gate).
     grade_words then grades them like reflow's own OCR, so pen colour and height decide which
-    doubtful words are writing. Each word takes the line of the Tesseract word it overlaps most;
-    a word over none takes the line of the layer word before it when the two share a line's
-    height (`_same_line`), so the line's printed words still speak for it, and starts a line of
-    its own otherwise."""
+    doubtful words are writing; height not where Tesseract reads the word's letters alike with
+    some confidence (SHAPE_CONF, `agreed`): two such readings are print set large (the budget's
+    "County of Jefferson", at 78 and 73), and writing they agree on is still told by its pen
+    ("AKey" is purple). Each word takes the line of the Tesseract word it overlaps most;
+    a word over none takes the line of the layer word beside it, before it or else after it,
+    when the two share a line's height (`_same_line`), so the line's printed words still speak
+    for it (a title's first word Tesseract missed), and starts a line of its own otherwise."""
     raw: list[RawWord] = []
     confirmed: list[bool] = []
-    lines = max((w.line for w in read), default=0)
+    found: list[int | None] = []
     for text, box in layer:
         hits = [(share, w) for w in read if (share := _shared(box, w.box)) >= LAYER_SHARE]
         best = max(hits, key=lambda h: h[0])[1] if hits else None
         agree = len(hits) == 1 and _same_text(text, best.text)
-        if best is not None:
-            line = best.line
-        elif raw and _same_line(raw[-1].box, box):
-            line = raw[-1].line
-        else:
-            lines += 1
-            line = lines
+        found.append(None if best is None else best.line)
         confirmed.append(agree and best.conf >= READ_CONF)
-        raw.append(RawWord(box, text, best.conf if confirmed[-1] else READ_CONF - 1, line))
+        alike = (len(hits) == 1 and best.conf >= SHAPE_CONF
+                 and _same_text(_core(text) or text, _core(best.text) or best.text))
+        raw.append(RawWord(box, text, best.conf if confirmed[-1] else READ_CONF - 1, 0,
+                           agreed=alike))
+    lines = max((w.line for w in read), default=0)
+    for i in range(len(raw)):          # rightward: a word over none takes its left neighbour's
+        if found[i] is None and i and found[i - 1] is not None \
+                and _same_line(raw[i - 1].box, raw[i].box):
+            found[i] = found[i - 1]
+    for i in reversed(range(len(raw))):   # then its right neighbour's: a line's first word
+        if found[i] is None and i + 1 < len(raw) and found[i + 1] is not None \
+                and _same_line(raw[i].box, raw[i + 1].box):
+            found[i] = found[i + 1]
+    for i, line in enumerate(found):
+        if line is None:
+            lines += 1
+            found[i] = lines
+        raw[i] = replace(raw[i], line=found[i])
     return [w if sure else replace(w, unconfirmed=True)
             for w, sure in zip(grade_words(raw, image), confirmed)]
 

@@ -177,17 +177,18 @@ def bind_words(grade: PageGrade, page: pdfium.PdfPage,
     return out
 
 
-def unreadable_layer(grade: PageGrade | None, page: pdfium.PdfPage) -> frozenset[int]:
+def unreadable_layer(grade: PageGrade | None, page: pdfium.PdfPage) -> frozenset[int] | None:
     """The textpage indices of the characters of the words of the page's own OCR layer that its
     grades leave out (a "keep" grade, ingest.ocr_trust.grade_layer, #147): extraction does not
     read them, so the kept layer prints what reflow's own OCR would. The grades are of
     `layer_words` in order, so a word is its characters, never a box that a neighbour's letters
-    may lie in. Empty for any other page, and for a layer that no longer reads as graded."""
+    may lie in. Empty for any other page. None for a layer that no longer reads as its grades
+    do: they are not its grades, and the page is read as ungraded (extract_pages)."""
     if grade is None or grade.mode != "keep":
         return frozenset()
     layer = layer_word_chars(page)
     if [text for text, _, _ in layer] != [w.text for w in grade.words]:
-        return frozenset()
+        return None
     return frozenset(i for (_, _, chars), w in zip(layer, grade.words) if w.grade is Grade.UNREAD
                      for i in chars)
 

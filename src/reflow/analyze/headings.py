@@ -919,12 +919,7 @@ def heading_levels(styles: Counter) -> dict[tuple[float, bool], int]:
     Frequent styles are ranked larger first, bold before regular at the same size;
     rare styles take the level of the frequent style closest in size."""
     total = sum(styles.values())
-    # A noisy scan's headings jitter in size, so most of its styles are used once (naca's
-    # 15.8, 15.7 and 15.6 points): they are no hierarchy, and only its frequent styles rank,
-    # however few its headings. A form or short notice has few styles (#147).
-    noisy = (len(styles) > RARE_LARGER_MAX_STYLES
-             and sum(n == 1 for n in styles.values()) * 2 > len(styles))
-    short = total < MIN_HEADINGS_FOR_FILTER and not noisy
+    short = total < MIN_HEADINGS_FOR_FILTER
     min_uses = 1 if short else max(2, min(FREQUENT_STYLE * total, FREQUENT_USES))
     # In a short document the largest style, used once, is a display line (a form number such as
     # "W-4"), not a section style. It takes the level nearest its size instead of a level of its own,
