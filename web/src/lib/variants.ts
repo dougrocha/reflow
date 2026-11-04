@@ -1,0 +1,125 @@
+import { readdir, stat } from "node:fs/promises";
+import { join } from "node:path";
+import { connection } from "next/server";
+import { SAMPLE_DOCS } from "@/docs";
+import { ollamaHost } from "@/lib/ask";
+import { buildsEnabled } from "@/lib/builds/gate";
+import { crossSite, fail, json, notFound } from "@/lib/builds/http";
+import type { JobRecord } from "@/lib/builds/record";
+import { getBuilds } from "@/lib/builds/system";
+import {
+  DEFAULT_PIPELINE, KEY_SEPARATOR, PIPELINES, ollamaPipeline, variantKey, variantKeysIn, variantOf, type Pipeline,
+} from "@/pipelines";
+
+// A document's variants (src/pipelines.ts): which pipelines are built for it, being built, or can
+// be built. GET /api/variants/<slug>. Building is local only: without the builds gate the answer
+// lists only the built variants, and no pipelines to build.
+
+export type VariantState = "built" | "queued" | "running" | "failed" | "not built";
+
+export type VariantView = {
+  name: string;
+  label: string;
+  where: Pipeline["where"];
+  key: string;
+  state: VariantState;
+  /** The variant's latest job while it is queued or running, or the one that failed. */
+  job: Pick<JobRecord, "id" | "state" | "stage" | "done" | "total" | "error"> | null;
+};
+
+export type VariantsAnswer = {
+  slug: string;
+  /** Whether this server builds (the builds gate): only then are unbuilt pipelines listed. */
+  builds: boolean;
+  variants: VariantView[];
+};
+
+/** The local Ollama server's models that can see images (`/api/tags`, then each one's capabilities
+ *  from `/api/show`): the assist steps and the alt text send page crops. [] when it does not answer
+ *  quickly. */
+export async function ollamaModels(env: NodeJS.ProcessEnv = process.env, timeoutMs = 1500): Promise<string[]> {
+  const host = ollamaHost(env.OLLAMA_HOST);
+  try {
+    const r = await fetch(`${host}/api/tags`, { signal: AbortSignal.timeout(timeoutMs) });
+    if (!r.ok) return [];
+    const body = (await r.json()) as { models?: { name?: unknown }[] };
+    const names = (body.models ?? []).map((m) => m.name).filter((n): n is string => typeof n === "string");
+    const seeing = await Promise.all(names.map(async (model) => {
+      const shown = await fetch(`${host}/api/show`, { method: "POST", body: JSON.stringify({ model }), signal: AbortSignal.timeout(timeoutMs) });
+      const caps = shown.ok ? ((await shown.json()) as { capabilities?: unknown }).capabilities : null;
+      return Array.isArray(caps) && caps.includes("vision") ? model : null;
+    }));
+    return seeing.filter((m): m is string => m !== null).sort();
+  } catch {
+    return [];
+  }
+}
+
+/** The keys of the variants of `slug` published in `docsRoot`, the default's included when built. */
+async function builtKeys(docsRoot: string, slug: string): Promise<Set<string>> {
+  const names = await readdir(docsRoot).catch(() => [] as string[]);
+  const keys = [slug, ...variantKeysIn(names.filter((n) => n.startsWith(slug + KEY_SEPARATOR)))];
+  const built = await Promise.all(keys.map((k) => stat(join(docsRoot, k, "manifest.json")).then(() => k, () => null)));
+  return new Set(built.filter((k): k is string => k !== null));
+}
+
+/** The view of every variant of `slug`: the built ones, the ones in the builds queue, and (with
+ *  `offer`) every pipeline it could be built with, `models` naming the Ollama ones. */
+export function variantViews(slug: string, built: Set<string>, jobs: JobRecord[], offer: boolean, models: string[] = []): VariantView[] {
+  const pipelines = new Map<string, Pipeline>();
+  const add = (p: Pipeline | null) => { if (p && !pipelines.has(p.name)) pipelines.set(p.name, p); };
+  const known = (key: string) => {
+    const v = variantOf(key);
+    if (v && v.doc.slug === slug) add(v.pipeline);
+  };
+  for (const key of built) known(key);
+  for (const job of jobs) known(job.slug);
+  if (offer) {
+    PIPELINES.forEach(add);
+    models.forEach((m) => add(ollamaPipeline(m)));
+  }
+  const latest = new Map<string, JobRecord>(); // the newest job of each key
+  for (const job of jobs) {
+    const was = latest.get(job.slug);
+    if (!was || job.enqueuedAt > was.enqueuedAt) latest.set(job.slug, job);
+  }
+  return [...pipelines.values()].map((p) => {
+    const key = variantKey(slug, p.name);
+    const job = latest.get(key);
+    const pending = job && (job.state === "queued" || job.state === "running") ? job : null;
+    const failed = !pending && job?.state === "failed" && !built.has(key) ? job : null;
+    const state: VariantState = pending ? pending.state as "queued" | "running" : built.has(key) ? "built" : failed ? "failed" : "not built";
+    const shown = pending ?? failed;
+    return {
+      name: p.name, label: p.label, where: p.where, key, state,
+      job: shown ? { id: shown.id, state: shown.state, stage: shown.stage, done: shown.done, total: shown.total, error: shown.error } : null,
+    };
+  }).filter((v) => offer || v.state !== "not built")
+    .sort((a, b) => Number(b.name === DEFAULT_PIPELINE) - Number(a.name === DEFAULT_PIPELINE));
+}
+
+/** GET /api/variants/<slug>. */
+export async function getVariants(req: Request, slug: string): Promise<Response> {
+  try {
+    await connection();
+  } catch (e) {
+    if (!(e instanceof Error && e.message.includes("outside a request scope"))) throw e;
+  }
+  if (!SAMPLE_DOCS.some((d) => d.slug === slug)) return notFound();
+  const refused = crossSite(req);
+  if (refused) return fail(403, refused);
+  const docsRoot = join(process.cwd(), "public", "docs");
+  const built = await builtKeys(docsRoot, slug);
+  const builds = buildsEnabled();
+  let jobs: JobRecord[] = [];
+  let models: string[] = [];
+  if (builds) {
+    const b = getBuilds();
+    await b.runner.pump();
+    const { active, recent } = await b.store.snapshot(200);
+    jobs = [...active, ...recent].filter((j) => j.slug === slug || j.slug.startsWith(slug + KEY_SEPARATOR));
+    models = await ollamaModels();
+  }
+  const answer: VariantsAnswer = { slug, builds, variants: variantViews(slug, built, jobs, builds, models) };
+  return json(answer);
+}

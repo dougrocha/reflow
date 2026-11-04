@@ -12,7 +12,7 @@ here="$(git rev-parse --show-toplevel)"
 main="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
 if [[ "$here" == "$main" ]]; then echo "worktree-setup: this is the main checkout; run it in a worktree" >&2; exit 2; fi
 for slug in "$@"; do
-  [[ "$slug" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "worktree-setup: not a document slug: $slug" >&2; exit 2; }
+  [[ "$slug" =~ ^[a-z0-9][a-z0-9-]*(~[a-z0-9][a-z0-9._-]*)?$ ]] || { echo "worktree-setup: not a document slug: $slug" >&2; exit 2; }
 done
 local_dir="$here/.worktree"   # gitignored: this worktree's ports, PIDs and logs
 mkdir -p "$local_dir"
@@ -61,7 +61,7 @@ rm -f "$probe"
 if [[ $# -gt 0 ]]; then
   slugs=("$@")
 elif [[ $reflink == 1 ]]; then
-  mapfile -t slugs < <(fd -I -td -d1 '^[a-z0-9][a-z0-9-]*$' "$mw/public/docs" "$mw/.reflow" -x basename | sort -u)
+  mapfile -t slugs < <(fd -I -td -d1 '^[a-z0-9][a-z0-9-]*(~[a-z0-9][a-z0-9._-]*)?$' "$mw/public/docs" "$mw/.reflow" -x basename | sort -u)
 else
   slugs=()
   echo "reflinks don't work between $main and $here, so no documents were seeded."
@@ -73,8 +73,10 @@ mode=always; [[ $reflink == 1 ]] || mode=never
 # worktree has all of a document or none of it. Prints seeded|kept|busy|missing <slug>.
 seed() {
   local slug="$1" mw="$2" hw="$3" mode="$4"
-  local parts=("public/docs/$slug" "public/pdfs/$slug.pdf" ".reflow/$slug") part have=0 any=0
+  # A variant (<slug>~<pipeline>) shares its document's PDF copy, which is copied when it is not here.
+  local parts=("public/docs/$slug" ".reflow/$slug") part have=0 any=0 pdf="public/pdfs/${slug%%~*}.pdf"
   for part in "${parts[@]}"; do [[ -e "$hw/$part" ]] && have=1; [[ -e "$mw/$part" ]] && any=1; done
+  [[ $slug == *~* || ! -e "$mw/$pdf" ]] || any=1   # "here" counts only its own parts: a variant may have copied the PDF
   if [[ $have == 1 ]]; then echo "kept $slug"; return; fi
   if [[ $any == 0 ]]; then echo "missing $slug"; return; fi
   busy() {
@@ -83,19 +85,29 @@ seed() {
   }
   if busy; then echo "busy $slug"; return; fi
   parts+=(".reflow/.provenance/$slug.json")   # the record goes with the conversion it describes
-  local staged=()
+  [[ -e "$hw/$pdf" ]] || parts+=("$pdf")
+  local staged=() dests=()
   for part in "${parts[@]}"; do
     [[ -e "$mw/$part" ]] || continue
-    local tmp; tmp="$(dirname "$hw/$part")/.seed-$(basename "$part")"
+    # Staged under this seed's own name: the default and its variants share the PDF copy and are
+    # seeded at the same time.
+    local tmp; tmp="$(dirname "$hw/$part")/.seed-$BASHPID-$(basename "$part")"
     rm -rf "$tmp"
     if ! cp -r --reflink="$mode" "$mw/$part" "$tmp"; then
       rm -rf "$tmp" "${staged[@]}"; echo "failed $slug"; return
     fi
-    staged+=("$tmp")
+    staged+=("$tmp"); dests+=("$hw/$part")
   done
   # main started rebuilding it while we copied: the copy may mix two builds
   if busy; then rm -rf "${staged[@]}"; echo "busy $slug"; return; fi
-  for tmp in "${staged[@]}"; do mv -T "$tmp" "$(dirname "$tmp")/$(basename "$tmp" | cut -c7-)"; done
+  local i
+  for i in "${!staged[@]}"; do
+    if [[ ${dests[$i]} == "$hw/$pdf" ]]; then
+      mv -n -T "${staged[$i]}" "${dests[$i]}"; rm -f "${staged[$i]}"   # another seed may have put it there
+    else
+      mv -T "${staged[$i]}" "${dests[$i]}"
+    fi
+  done
   echo "seeded $slug"
 }
 export -f seed
@@ -116,7 +128,7 @@ echo "documents: ${seeded:-0} seeded from main, ${kept:-0} already here"
 # when its provenance record matches this worktree's converter source, PDF, options and dependency
 # versions. One without a record (built before records were kept) is unverifiable, never current.
 # Only the samples web/src/docs.ts lists: a leftover folder of a removed sample is not checked.
-mapfile -t present < <(comm -12 <(fd -I -td -d1 '^[a-z0-9][a-z0-9-]*$' "$hw/.reflow" -x basename | sort -u) \
+mapfile -t present < <(comm -12 <(fd -I -td -d1 '^[a-z0-9][a-z0-9-]*(~[a-z0-9][a-z0-9._-]*)?$' "$hw/.reflow" -x basename | sort -u) \
   <(rg -o 'slug: "([a-z0-9-]+)"' -r '$1' "$hw/src/docs.ts" | sort -u))
 if [[ ${#present[@]} -gt 0 ]]; then
   echo "document freshness against this worktree:"

@@ -49,7 +49,8 @@ export const isActive = (job: Pick<JobRecord, "state">): boolean => !isFinished(
 
 /** A slug is checked against the document list by the caller; this is the last guard before it is
  *  used in a file name, so it can never hold a separator or a dot. */
-export const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,79}$/;
+/** A build's key: a document's slug, or `<slug>~<pipeline>` for another variant of it (src/pipelines.ts). */
+export const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,79}(~[a-z0-9][a-z0-9._-]{0,79})?$/;
 const ID_RE = /^[a-z0-9]{6,12}-[0-9a-f]{8}$/;
 export const isJobId = (id: unknown): id is string => typeof id === "string" && ID_RE.test(id);
 

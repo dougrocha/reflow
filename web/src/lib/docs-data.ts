@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { cacheTag } from "next/cache";
-import { SAMPLE_DOCS } from "@/docs";
+import { isVariantKey } from "@/pipelines";
 import { normalizeManifest } from "@/reflow/core";
 import type { ReviewItem } from "@/lib/review";
 import { buildsDir, dataRoot } from "@/lib/builds/paths";
@@ -35,7 +35,7 @@ import type { InspectFact, InspectNode, InspectTrace, PageSidecar } from "@/lib/
 //    and the source audit (audit.json). document.json is never read here: the largest is
 //    over 100 MB, and the server used to hold every parsed one.
 //
-// Every read names its file literally, and the slug is checked against SAMPLE_DOCS first. The
+// Every read names its file literally, and the slug is checked first (a sample's, or a variant's key). The
 // bundler traces the files a server module reads: with literal file names it traces just those
 // files, not the whole of either root.
 
@@ -45,9 +45,10 @@ export const DATA_ROOT = dataRoot();
 /** The cache tag of everything read from one document. */
 export const docTag = (slug: string) => `doc:${slug}`;
 
-/** The slug, if it is one of the sample documents; throws otherwise. */
+/** The slug, if it is one of the sample documents or the key of a variant of one (src/pipelines.ts);
+ *  throws otherwise. */
 export function docSlug(slug: string): string {
-  if (!SAMPLE_DOCS.some((d) => d.slug === slug)) throw new Error(`unknown document: ${slug}`);
+  if (!isVariantKey(slug)) throw new Error(`unknown document: ${slug}`);
   return slug;
 }
 
