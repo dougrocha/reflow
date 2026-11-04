@@ -824,6 +824,32 @@ def test_a_heavy_ocr_line_with_a_doubtful_word_is_not_a_heading():
     assert heading([head, Block(PARAGRAPH)]) is None
 
 
+def test_a_heavy_line_its_text_refuses_keeps_its_ink_cue_for_review_and_its_rank():
+    # #154: naca's bold head "APPARATU A D PROCEDUR E", which a sure reading contradicts, may not
+    # be navigation, but the reviewer must still be told it looks like a heading (refused_ink).
+    # A size heading the gate refuses still ranks its style: the levels follow the type, not how
+    # well OCR read it.
+    from reflow.analyze.headings import ranked_style, refused_ink
+    from reflow.extract.ocrwords import GradedWord
+    doubt = GradedWord((72, 100, 140, 110), "APPARATU", "APPARATU", 79, "doubt", None, 1.0,
+                       contradicted=True)
+    head = Block([scanned(100, "APPARATU A D PROCEDUR E", 2.1, grades=(doubt,))])
+    assert heading([head, Block(PARAGRAPH)]) is None
+    assert refused_ink(head, 10.0).stroke == 2.1
+    clean = Block([scanned(100, "Conditions Affecting Current Financial Position", 2.12)])
+    assert refused_ink(clean, 10.0) is None          # its cue makes it a heading instead
+    big = Block([scanned(60, "REPORT O. 914- N\"'-TIONAL", 1.0, grades=(doubt,))])
+    big.lines[0].size = 16.0
+    blocks = [big, Block(PARAGRAPH)]
+    assert heading_decision(big, 10.0, blocks)[0] is None
+    assert ranked_style(big, 10.0, blocks) == (16.0, False)
+    # Tesseract's own doubt is still a reason a style may not rank (a fragment, a remnant).
+    unsure = GradedWord((72, 60, 140, 76), "rker", "rker", 50, "doubt", None, 1.0)
+    fragment = Block([scanned(60, "rker", 1.0, grades=(unsure,))])
+    fragment.lines[0].size = 16.0
+    assert ranked_style(fragment, 10.0, [fragment, Block(PARAGRAPH)]) is None
+
+
 def test_a_born_digital_line_is_judged_as_before():
     head = Block([line(100, "Conditions Affecting Current Financial Position")])
     assert head.first.stroke is None

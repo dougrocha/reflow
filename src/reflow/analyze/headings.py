@@ -507,9 +507,10 @@ def _is_centred_caps(block: Block, body: float, blocks: list[Block], ruled: Sequ
     return abs((block.bbox[0] + block.bbox[2]) - (x0 + x1)) / 2 <= CENTRE_TOL
 
 
-def ocr_noise(block: Block) -> str | None:
-    """Why the block's OCR text may not be a heading (text_quality.ocr_gate)."""
-    return ocr_gate(block.lines)
+def ocr_noise(block: Block, ranking: bool = False) -> str | None:
+    """Why the block's OCR text may not be a heading (text_quality.ocr_gate), or with `ranking`,
+    why its style may not rank (ranked_style)."""
+    return ocr_gate(block.lines, ranking)
 
 
 @dataclass(frozen=True)
@@ -568,17 +569,17 @@ def underlined(line: Line) -> bool:
     return covered >= UNDERLINE_COVER * (line.x1 - line.x0)
 
 
-def ink_cue(block: Block, body: float) -> InkCue | None:
+def ink_cue(block: Block, body: float, gate: bool = True) -> InkCue | None:
     """The page-image cue of a one-line, all-OCR block that the size rule does not already make a
     heading: its stroke weight is at least STROKE_HEADING, or it is underlined. Only blocks of at
     least INK_MIN_LETTERS letters that do not end in a sentence's punctuation or a colon (a bold
-    lead-in to a list or a value), and whose text ocr_gate trusts. The heading rule tries it after
-    every rule that reads the text (from_ink)."""
+    lead-in to a list or a value), and, with `gate`, whose text ocr_gate trusts. The heading rule
+    tries it after every rule that reads the text (from_ink); refused_ink tries it without."""
     if len(block.lines) != 1 or not block.first.ocr or _size_heading(block, body):
         return None
     text = block.text.strip()
     if (sum(c.isalpha() for c in text) < INK_MIN_LETTERS or text.endswith((".", ",", ";", ":"))
-            or ocr_gate(block.lines) is not None):
+            or (gate and ocr_gate(block.lines) is not None)):
         return None
     stroke, under = block.first.stroke, underlined(block.first)
     heavy = stroke is not None and stroke >= STROKE_HEADING
@@ -595,6 +596,19 @@ def from_ink(block: Block, body: float, why: str) -> InkCue | None:
     the text already shows keeps its level and its confidence."""
     cue = ink_cue(block, body)
     return cue if cue is not None and cue.why == why else None
+
+
+def refused_ink(block: Block, body: float) -> InkCue | None:
+    """The ink cue of a line whose OCR text ocr_gate refuses as a heading: it looks like a heading
+    on the page image, but its text may not be navigation, so it stays a paragraph and its cue
+    goes to review ("heading-from-ink"), which asks the reviewer to read the heading (#154)."""
+    if ocr_gate(block.lines) is None:
+        return None
+    cue = ink_cue(block, body, gate=False)
+    # The heavy stroke of type, not an underline: on a tracked-change page an underline marks an
+    # inserted passage ("technologies; and"), which its fragment of a sentence would not be.
+    return cue if cue is not None and cue.stroke is not None and cue.stroke >= STROKE_HEADING \
+        else None
 
 
 def set_apart(block: Block, body: float) -> str | None:
@@ -618,6 +632,17 @@ def ranks(block: Block, body: float, why: str) -> bool:
     return why != SECTION_TITLE_WHY and from_ink(block, body, why) is None
 
 
+def ranked_style(block: Block, body: float, blocks: list[Block], ruled: Sequence[BBox] = (),
+                 fields: Sequence[BBox] = ()) -> tuple[float, bool] | None:
+    """The style the block's type ranks in heading_levels, or None (see ranks). A word that a sure
+    reading contradicts (#154) keeps its text out of navigation, not its style out of the ranking:
+    the gate judges it as the unconfirmed word it was before (ocr_gate's `ranking`), so naca's
+    garbled running heads still rank and its levels stay where they were."""
+    style, why = _heading_style(block, body, blocks, ruled, fragments=True, fields=fields,
+                                ranking=True)
+    return style if style and ranks(block, body, why) else None
+
+
 def demote(node: Node, reason: str) -> None:
     """Make a heading a paragraph because its text may not be navigation; the reason goes in its
     `why`, as the heading rule writes a refused candidate's."""
@@ -628,12 +653,14 @@ def demote(node: Node, reason: str) -> None:
 
 
 def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequence[BBox],
-                   fragments: bool, fields: Sequence[BBox] = ()) -> tuple[tuple[float, bool] | None, str]:
-    """The heading decision without its sentence check when `fragments` is False. The
+                   fragments: bool, fields: Sequence[BBox] = (),
+                   ranking: bool = False) -> tuple[tuple[float, bool] | None, str]:
+    """The heading decision without its sentence check when `fragments` is False, and with the
+    OCR text gate's `ranking` rule when `ranking` is True (ranked_style). The
     checks that need the blocks around the candidate are made here, so a candidate that a
     wrapped-heading join would complete is judged in the same context."""
     text = block.text
-    if reason := ocr_noise(block):
+    if reason := ocr_noise(block, ranking):
         return None, reason
     if block.label is not None:
         return None, "a worksheet line number: a list item, not a heading"
