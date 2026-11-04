@@ -271,3 +271,19 @@ def test_born_digital_text_makes_no_call(tmp_path, monkeypatch):
     summary = convert(_dental(), tmp_path / "out", page_images=False, assist_form_repair=True)
     assert reader.calls == [] and summary.form_repair["regions"] == 0
     assert summary.form_repair["pages_native_text"] == 2
+
+
+def test_one_page_item_shows_every_region_proposed_or_not(tmp_path):
+    from reflow.analyze import review
+    from reflow.model import Document, Node, PageInfo, Role
+
+    regions = [header_region(bbox=(12.0, 100.0, 601.0, 125.0)), header_region()]
+    outcomes, _ = run(regions, Fake("not json", "still not json", fields_reply()), tmp_path)
+    assert [o.status for o in outcomes] == [rp.Status.UNRESOLVED, rp.Status.PROPOSED]
+    doc = Document(Node(Role.DOC), [PageInfo(1, 612, 792)])
+    rp.flag(doc, outcomes, "fake")
+    [item] = [i for i in review.queue(doc) if i["role"] == "page"]
+    assert "region 1 no reading passed its checks (malformed)" in item["text"]
+    assert "region 2 read as: 24. Procedure Date (MM/DD/CCYY);" in item["text"]
+    assert "29a. Diag. Pointer; 29b. Qty." in item["text"]
+    assert item["boxes"] == [[12.0, 100.0, 601.0, 125.0], [12.0, 325.0, 601.0, 350.0]]
