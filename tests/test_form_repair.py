@@ -287,3 +287,18 @@ def test_one_page_item_shows_every_region_proposed_or_not(tmp_path):
     assert "region 2 read as: 24. Procedure Date (MM/DD/CCYY);" in item["text"]
     assert "29a. Diag. Pointer; 29b. Qty." in item["text"]
     assert item["boxes"] == [[12.0, 100.0, 601.0, 125.0], [12.0, 325.0, 601.0, 350.0]]
+
+
+def test_the_page_item_keeps_every_reading_whole_up_to_the_page_budget(tmp_path):
+    from reflow.analyze import form_regions as fr
+    from reflow.analyze import review
+    from reflow.model import Document, Node, PageInfo, Role
+
+    regions = [header_region(bbox=(12.0, 40.0 + 100 * i, 601.0, 65.0 + 100 * i))
+               for i in range(fr.MAX_PER_PAGE)]
+    outcomes, _ = run(regions, Fake(*[fields_reply()] * fr.MAX_PER_PAGE), tmp_path)
+    doc = Document(Node(Role.DOC), [PageInfo(1, 612, 792)])
+    rp.flag(doc, outcomes, "fake")
+    [item] = [i for i in review.queue(doc) if i["role"] == "page"]
+    assert item["text"].count("29b. Qty.") == fr.MAX_PER_PAGE
+    assert item["text"].endswith("31. Fee. Check them against the page.")

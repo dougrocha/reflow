@@ -484,7 +484,7 @@ def flag(doc: Document, outcomes: list[Outcome], model: str) -> None:
         pages[number].facts.append(Fact(
             "form-repair-proposal" if proposed else "form-repair-unresolved", Source.ASSIST,
             f"OCR left text unread in {len(found)} region(s) of this page, which {model} "
-            f"read for review. {said}"[:1200] + ". Check them against the page.",
+            f"read for review. {said}. Check them against the page.",
             {"model": model, "proposals": [o.id for o in found],
              "region_boxes": [round(v, 1) for o in found for v in o.region.bbox]}))
 
