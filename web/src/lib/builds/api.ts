@@ -6,6 +6,7 @@ import { crossSite, fail, json, notFound, readJsonObject } from "./http";
 import { isFinished, isJobId, type JobKind, type JobRecord } from "./record";
 import { getBuilds, type Builds } from "./system";
 import { parseBehind } from "./view";
+import { isVariantKey } from "../../pipelines";
 
 // The /api/builds routes, as functions of a Request. The route files are one line each. Every
 // handler but the probe first checks the gate (404 when off), then that the request is from this site.
@@ -73,7 +74,8 @@ export function listBuilds(req: Request): Promise<Response> {
 }
 
 async function enqueueSlug(b: Builds, slug: string, kind: JobKind = "build"): Promise<Response> {
-  if (!b.slugs().includes(slug)) return fail(400, "That is not a document.");
+  // A document, or a variant of one: also one not built yet (src/pipelines.ts).
+  if (!b.slugs().includes(slug) && !isVariantKey(slug)) return fail(400, "That is not a document.");
   const { job, created } = await b.runner.enqueue(slug, kind);
   return json({ job, created }, created ? 202 : 200);
 }
