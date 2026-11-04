@@ -462,25 +462,31 @@ def _shown(outcome: Outcome) -> str:
     return "; ".join(texts or outcome.reading.lines)
 
 
+def _said(outcome: Outcome) -> str:
+    if outcome.status is Status.PROPOSED:
+        return f"read as: {_shown(outcome)}"
+    why = f" ({', '.join(p.value for p in outcome.problems)})" if outcome.problems else ""
+    return f"no reading passed its checks{why}"
+
+
 def flag(doc: Document, outcomes: list[Outcome], model: str) -> None:
-    """One review item per region read: a checked proposal to compare with the page, or a gap
-    left unread. Facts only; no node and no text changes."""
+    """One review fact per page with regions read, since the review queue makes one item of a
+    page's facts and shows one text: `form-repair-proposal` when a reading passed, else
+    `form-repair-unresolved`. Its text gives every region's outcome in page order and its
+    targets every region's box. Facts only; no node and no text changes."""
     pages = {p.number: p for p in doc.pages}
+    by_page: dict[int, list[Outcome]] = {}
     for o in outcomes:
-        r = o.region
-        data = {"proposal": o.id, "box": [round(v, 1) for v in r.bbox], "task": r.task.value,
-                "model": model}
-        if o.status is Status.PROPOSED:
-            pages[r.page].facts.append(Fact(
-                "form-repair-proposal", Source.ASSIST,
-                f"OCR left text unread here; {model} read it as: {_shown(o)}"[:600]
-                + ". Check it against the page.", data))
-        else:
-            pages[r.page].facts.append(Fact(
-                "form-repair-unresolved", Source.ASSIST,
-                "OCR left text unread here, and no AI reading passed its checks"
-                + (f" ({', '.join(p.value for p in o.problems)})" if o.problems else "")
-                + ". Check the original page.", data))
+        by_page.setdefault(o.region.page, []).append(o)
+    for number, found in by_page.items():
+        proposed = any(o.status is Status.PROPOSED for o in found)
+        said = "; ".join(f"region {i} {_said(o)}" for i, o in enumerate(found, 1))
+        pages[number].facts.append(Fact(
+            "form-repair-proposal" if proposed else "form-repair-unresolved", Source.ASSIST,
+            f"OCR left text unread in {len(found)} region(s) of this page, which {model} "
+            f"read for review. {said}"[:1200] + ". Check them against the page.",
+            {"model": model, "proposals": [o.id for o in found],
+             "region_boxes": [round(v, 1) for o in found for v in o.region.bbox]}))
 
 
 def run_pass(run: Run, reader: RegionReader | None) -> dict[str, int]:

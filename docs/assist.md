@@ -739,9 +739,10 @@ Ollama on this machine (`--assist-form-repair-model`, default `qwen3-vl:8b`), an
   timeout or the token limit counts as an attempt. If the second reading fails too, the region
   is unresolved. An unavailable Ollama stops the pass and leaves every region unread; the
   conversion goes on.
-- **Nothing changes the transcript.** A reading that passes is a `form-repair-proposal` review
-  item on its page, with the reading in its words. A region no reading passed is a
-  `form-repair-unresolved` item. The document's text and structure are those of a conversion
+- **Nothing changes the transcript.** Each page with regions read gets one review item that
+  lists every region in page order, with its reading or the checks every reading failed, and
+  points at every region's box. It is `form-repair-proposal` when a reading passed, else
+  `form-repair-unresolved`. The document's text and structure are those of a conversion
   without the flag, byte for byte. Every region, its evidence, each attempt with its problems
   and seconds, and what was skipped go to `form-repair-proposals.json` beside the conversion.
 - **Cache.** Each attempt's raw reply is cached by the PDF's hash, the page, the region's box,
