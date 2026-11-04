@@ -11,6 +11,7 @@ import { SAMPLE_DOCS, pdfHref } from "@/docs";
 import { variantBase, variantOf } from "@/pipelines";
 import { pageImageSet } from "@/reflow/core";
 import { readDocument, readPage, shownTitle } from "@/lib/docs-data";
+import { builtVariants } from "@/lib/variants";
 import { inspectUrl, issueType, itemFor, itemUrl, orderedItems, reviewNodeIds, suggestionText, viewerUrl } from "@/lib/review";
 import { pageText, parsePage } from "@/lib/pages";
 
@@ -49,12 +50,13 @@ async function Inspector({
   const doc = variantOf(slug)?.doc;
   if (!doc) notFound();
 
-  const data = await readDocument(slug);
+  const [data, variants] = await Promise.all([readDocument(slug), builtVariants(doc.slug)]);
   if (!data.pages) {
+    const asked = parsePage(firstParam(query.page));
     return (
       <>
         <RenderedFrom reads={[data]} />
-        <WorkspaceHeader slug={slug} title={doc.title} current="inspect" viewHref={viewerUrl({ slug })} inspectHref={inspectUrl({ slug })} />
+        <WorkspaceHeader slug={slug} title={doc.title} current="inspect" viewHref={viewerUrl({ slug, page: asked })} inspectHref={inspectUrl({ slug, page: asked })} variants={variants} page={asked} />
         <main id="main" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto p-4 focus:outline-none sm:p-8">
           <div className="mx-auto max-w-2xl">
             <h2 className="sr-only">Not converted yet</h2>
@@ -125,6 +127,7 @@ async function Inspector({
       <InspectorWorkspace
         key={images.version ?? "unversioned"}
         build={data.build}
+        variants={variants}
         slug={slug}
         title={shownTitle(data, doc)}
         base={variantBase(slug)}
