@@ -55,6 +55,7 @@ class GradedWord:
     under: tuple[int, int] | None = None   # Word.under: the characters of `text` underlined
     closes: bool = False        # Word.closes: the measured "]" a struck passage ends at
     unconfirmed: bool = False   # Word.unconfirmed: a kept layer's word no reading confirms
+    contradicted: bool = False  # Word.contradicted: a kept layer's word a sure reading contradicts
 
 
 @dataclass(frozen=True)
@@ -165,7 +166,7 @@ def bind_words(grade: PageGrade, page: pdfium.PdfPage,
         words.append(GradedWord(box, w.text, w.layer_text, w.conf, w.grade, w.pen, w.tall,
                                 w.struck, w.underlined, at, w.line,
                                 w.grade is not Grade.UNREAD and w.line in remnant, w.under,
-                                w.closes, w.unconfirmed))
+                                w.closes, w.unconfirmed, w.contradicted))
     reads = [b[3] - b[1] for w, b in placed if w.grade is Grade.READ]
     out = PageWords(status, tuple(words), round(statistics.median(reads), 2) if reads else None,
                     tuple(unmatched), grade.tracked, frozenset(matched))

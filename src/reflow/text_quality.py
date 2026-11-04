@@ -83,7 +83,7 @@ def struck_text(words: Sequence[Any]) -> bool:
     return sum(bool(getattr(w, "struck", False)) for w in words) * 2 >= len(words) > 0
 
 
-def ocr_gate(lines: Iterable[Any]) -> str | None:
+def ocr_gate(lines: Iterable[Any], ranking: bool = False) -> str | None:
     """Why OCR text may not be navigation or a title, the first reason over the lines in order
     (anything with `.ocr`, `.text`, `.unicode_errors` and `.grades`), None when every line
     passes. The one rule for "may this OCR text be a heading":
@@ -97,7 +97,10 @@ def ocr_gate(lines: Iterable[Any]) -> str | None:
         otherwise: its words were read confidently, whatever their spelling;
       * an ungraded OCR line (no grades: --ocr none, someone else's layer, lost grades) goes
         through the lexical gate, `ocr_text_reason`;
-      * a born-digital line always passes."""
+      * a born-digital line always passes.
+    With `ranking` (headings.ranked_style: may this heading's type rank its style), a kept
+    layer's word doubtful because a sure reading contradicts it (`contradicted`, #154) counts as
+    unconfirmed: the contradiction keeps it out of navigation, not its style out of the ranking."""
     for i, line in enumerate(lines):
         if not getattr(line, "ocr", False):
             continue
@@ -107,10 +110,11 @@ def ocr_gate(lines: Iterable[Any]) -> str | None:
         if grades is None:
             reason = ocr_text_reason(line.text, getattr(line, "unicode_errors", 0))
         else:
-            word = next((w.text for w in grades if w.grade == "doubt"
-                         and not getattr(w, "unconfirmed", False)), None)
-            unconfirmed = any(w.grade == "doubt" and getattr(w, "unconfirmed", False)
-                              for w in grades)
+            def unsure(w: Any) -> bool:
+                return getattr(w, "unconfirmed", False) or (
+                    ranking and getattr(w, "contradicted", False))
+            word = next((w.text for w in grades if w.grade == "doubt" and not unsure(w)), None)
+            unconfirmed = any(w.grade == "doubt" and unsure(w) for w in grades)
             reason = (STRUCK_REASON if grades and struck_text(grades)
                       else doubt_reason(word) if word is not None
                       else REMNANT_REASON if any(getattr(w, "remnant", False) for w in grades)

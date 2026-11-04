@@ -507,9 +507,10 @@ def _is_centred_caps(block: Block, body: float, blocks: list[Block], ruled: Sequ
     return abs((block.bbox[0] + block.bbox[2]) - (x0 + x1)) / 2 <= CENTRE_TOL
 
 
-def ocr_noise(block: Block) -> str | None:
-    """Why the block's OCR text may not be a heading (text_quality.ocr_gate)."""
-    return ocr_gate(block.lines)
+def ocr_noise(block: Block, ranking: bool = False) -> str | None:
+    """Why the block's OCR text may not be a heading (text_quality.ocr_gate), or with `ranking`,
+    why its style may not rank (ranked_style)."""
+    return ocr_gate(block.lines, ranking)
 
 
 @dataclass(frozen=True)
@@ -603,7 +604,11 @@ def refused_ink(block: Block, body: float) -> InkCue | None:
     goes to review ("heading-from-ink"), which asks the reviewer to read the heading (#154)."""
     if ocr_gate(block.lines) is None:
         return None
-    return ink_cue(block, body, gate=False)
+    cue = ink_cue(block, body, gate=False)
+    # The heavy stroke of type, not an underline: on a tracked-change page an underline marks an
+    # inserted passage ("technologies; and"), which its fragment of a sentence would not be.
+    return cue if cue is not None and cue.stroke is not None and cue.stroke >= STROKE_HEADING \
+        else None
 
 
 def set_apart(block: Block, body: float) -> str | None:
@@ -629,12 +634,12 @@ def ranks(block: Block, body: float, why: str) -> bool:
 
 def ranked_style(block: Block, body: float, blocks: list[Block], ruled: Sequence[BBox] = (),
                  fields: Sequence[BBox] = ()) -> tuple[float, bool] | None:
-    """The style the block's type ranks in heading_levels, or None (see ranks). Its OCR text is
-    not read for it: the gate keeps unreliable text out of navigation, not a style out of the
-    ranking, so a document's levels do not move as its OCR's grading does (naca's garbled heads,
-    refused since #154, are still headings by their type)."""
+    """The style the block's type ranks in heading_levels, or None (see ranks). A word that a sure
+    reading contradicts (#154) keeps its text out of navigation, not its style out of the ranking:
+    the gate judges it as the unconfirmed word it was before (ocr_gate's `ranking`), so naca's
+    garbled running heads still rank and its levels stay where they were."""
     style, why = _heading_style(block, body, blocks, ruled, fragments=True, fields=fields,
-                                gate=False)
+                                ranking=True)
     return style if style and ranks(block, body, why) else None
 
 
@@ -649,13 +654,13 @@ def demote(node: Node, reason: str) -> None:
 
 def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequence[BBox],
                    fragments: bool, fields: Sequence[BBox] = (),
-                   gate: bool = True) -> tuple[tuple[float, bool] | None, str]:
-    """The heading decision without its sentence check when `fragments` is False, and without
-    the OCR text gate when `gate` is False (ranked_style). The
+                   ranking: bool = False) -> tuple[tuple[float, bool] | None, str]:
+    """The heading decision without its sentence check when `fragments` is False, and with the
+    OCR text gate's `ranking` rule when `ranking` is True (ranked_style). The
     checks that need the blocks around the candidate are made here, so a candidate that a
     wrapped-heading join would complete is judged in the same context."""
     text = block.text
-    if gate and (reason := ocr_noise(block)):
+    if reason := ocr_noise(block, ranking):
         return None, reason
     if block.label is not None:
         return None, "a worksheet line number: a list item, not a heading"

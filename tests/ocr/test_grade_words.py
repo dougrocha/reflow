@@ -254,3 +254,4 @@ def test_a_kept_layer_word_a_confident_reading_contradicts_is_doubtful_in_its_ow
     words = grade_layer(layer, read, image)
     assert [w.grade for w in words] == [Grade.DOUBT] * 5
     assert [w.unconfirmed for w in words] == [False, False, False, True, True]
+    assert [w.contradicted for w in words] == [True, True, True, False, False]

@@ -831,7 +831,8 @@ def test_a_heavy_line_its_text_refuses_keeps_its_ink_cue_for_review_and_its_rank
     # well OCR read it.
     from reflow.analyze.headings import ranked_style, refused_ink
     from reflow.extract.ocrwords import GradedWord
-    doubt = GradedWord((72, 100, 140, 110), "APPARATU", "APPARATU", 79, "doubt", None, 1.0)
+    doubt = GradedWord((72, 100, 140, 110), "APPARATU", "APPARATU", 79, "doubt", None, 1.0,
+                       contradicted=True)
     head = Block([scanned(100, "APPARATU A D PROCEDUR E", 2.1, grades=(doubt,))])
     assert heading([head, Block(PARAGRAPH)]) is None
     assert refused_ink(head, 10.0).stroke == 2.1
@@ -842,6 +843,11 @@ def test_a_heavy_line_its_text_refuses_keeps_its_ink_cue_for_review_and_its_rank
     blocks = [big, Block(PARAGRAPH)]
     assert heading_decision(big, 10.0, blocks)[0] is None
     assert ranked_style(big, 10.0, blocks) == (16.0, False)
+    # Tesseract's own doubt is still a reason a style may not rank (a fragment, a remnant).
+    unsure = GradedWord((72, 60, 140, 76), "rker", "rker", 50, "doubt", None, 1.0)
+    fragment = Block([scanned(60, "rker", 1.0, grades=(unsure,))])
+    fragment.lines[0].size = 16.0
+    assert ranked_style(fragment, 10.0, [fragment, Block(PARAGRAPH)]) is None
 
 
 def test_a_born_digital_line_is_judged_as_before():
