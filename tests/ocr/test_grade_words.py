@@ -236,3 +236,22 @@ def test_readings_alike_but_for_one_letter_or_their_symbols():
     assert _alike("LEVY?", "LEVY2") and _alike("body)}", "body)B")
     assert _alike('Expenses"', "Expenses\u2122") and _alike("ﬂow", "flow")
     assert not _alike("40", "4") and not _alike("UtaScore", "Secretafr") and not _alike("~", "~")
+
+
+def test_a_kept_layer_word_a_confident_reading_contradicts_is_doubtful_in_its_own_right():
+    # #154: naca's layer splits its bold head "APPARATUS AND PROCEDURE" as "APPARATU A D
+    # PROCEDUR E", which Tesseract reads right at 92 and 91. Two readings that differ, one of them
+    # sure, make the word uncertain: marked and reviewed, never navigation. Where Tesseract is
+    # unsure too, or read nothing, nothing contradicts the layer, and it stays unconfirmed.
+    from PIL import Image
+
+    from reflow.ingest.ocr_trust import grade_layer
+    image = Image.new("RGB", (600, 100), "white")
+    read = grade_words([_raw("APPARATUS", 92, (10, 10, 120, 30), 1), _raw("AND", 91, (130, 10, 170, 30), 1),
+                        _raw("Unit", 16, (200, 10, 240, 30), 1)], image)
+    layer = [("APPARATU", (10, 10, 112, 30)), ("A", (130, 10, 142, 30)), ("D", (156, 10, 170, 30)),
+             ("Uuit", (200, 10, 240, 30)), ("6'17", (300, 10, 340, 30))]
+    words = grade_layer(layer, read, image)
+    assert [w.grade for w in words] == [Grade.DOUBT] * 5
+    assert [w.unconfirmed for w in words] == [False, False, False, True, True]
+    assert [w.contradicted for w in words] == [True, True, True, False, False]

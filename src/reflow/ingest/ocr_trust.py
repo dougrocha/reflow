@@ -45,7 +45,7 @@ from typing import Literal
 from PIL import Image, ImageChops, ImageDraw
 
 # Bump when the grading changes what a sidecar means: an older sidecar then reads as stale.
-POLICY_VERSION = 5
+POLICY_VERSION = 7
 SIDECAR_NAME = "ocr-words.json"
 
 # The grading policy (grade_words), set from the grade report over fixtures captured through
@@ -113,6 +113,9 @@ class Word:
     # A word of a page's own OCR layer that Tesseract did not read alike with confidence
     # (grade_layer): its doubt is that nothing confirms it, not that an OCR was unsure.
     unconfirmed: bool = False
+    # A word of a page's own OCR layer that the one Tesseract word under it reads otherwise with
+    # confidence (grade_layer, #154): doubtful in its own right, but not a sign of a heading's type.
+    contradicted: bool = False
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -129,7 +132,8 @@ class Word:
                    layer_text=str(d.get("layer_text", "")), line=int(d.get("line", 0)),
                    under=None if d.get("under") is None else tuple(int(v) for v in d["under"]),
                    closes=bool(d.get("closes", False)),
-                   unconfirmed=bool(d.get("unconfirmed", False)))
+                   unconfirmed=bool(d.get("unconfirmed", False)),
+                   contradicted=bool(d.get("contradicted", False)))
 
 
 @dataclass(frozen=True)
@@ -476,6 +480,10 @@ def grade_layer(layer: Sequence[tuple[str, tuple[int, int, int, int]]], read: Se
     Agreement alone proves nothing: the layer may be another Tesseract's ("*Key*", handwritten,
     is "AKey" to both). Such a word is `unconfirmed`: a doubtful one is not navigation by its
     grade but by the lexical gate, as the layer was before it had grades (text_quality.ocr_gate).
+    But where the one Tesseract word under it reads otherwise with confidence, the two readings
+    contradict each other and one is sure, so the word is doubtful in its own right, marked and
+    reviewed, never navigation: naca's layer splits its bold head "APPARATUS AND PROCEDURE",
+    which Tesseract reads at 92 and 91, as "APPARATU A D PROCEDUR E" (#154).
     grade_words then grades them like reflow's own OCR, so pen colour and height decide which
     doubtful words are writing; height not where Tesseract reads the word's letters alike with
     some confidence (SHAPE_CONF, `agreed`, `_alike`): two such readings are print set large (the
@@ -488,6 +496,7 @@ def grade_layer(layer: Sequence[tuple[str, tuple[int, int, int, int]]], read: Se
     for it (a title's first word Tesseract missed), and starts a line of its own otherwise."""
     raw: list[RawWord] = []
     confirmed: list[bool] = []
+    contradicted: list[bool] = []
     found: list[int | None] = []
     for text, box in layer:
         hits = [(share, w) for w in read if (share := _shared(box, w.box)) >= LAYER_SHARE]
@@ -495,6 +504,7 @@ def grade_layer(layer: Sequence[tuple[str, tuple[int, int, int, int]]], read: Se
         agree = len(hits) == 1 and _same_text(text, best.text)
         found.append(None if best is None else best.line)
         confirmed.append(agree and best.conf >= READ_CONF)
+        contradicted.append(len(hits) == 1 and best.conf >= READ_CONF and not agree)
         alike = len(hits) == 1 and best.conf >= SHAPE_CONF and _alike(text, best.text)
         raw.append(RawWord(box, text, best.conf if confirmed[-1] else READ_CONF - 1, 0,
                            agreed=alike))
@@ -515,9 +525,11 @@ def grade_layer(layer: Sequence[tuple[str, tuple[int, int, int, int]]], read: Se
                 lines += 1
                 found[i] = lines
         raw[i] = replace(raw[i], line=found[i])
-    # A tall word kept by agreement alone is doubtful in its own right: marked and reviewed.
-    return [w if sure or (r.agreed and w.tall >= SCRIPT_HEIGHT) else replace(w, unconfirmed=True)
-            for w, r, sure in zip(grade_words(raw, image), raw, confirmed)]
+    # A word a sure reading contradicts, or a tall one kept by agreement alone, is doubtful in its
+    # own right: marked and reviewed.
+    return [w if sure or (r.agreed and w.tall >= SCRIPT_HEIGHT)
+            else replace(w, contradicted=True) if against else replace(w, unconfirmed=True)
+            for w, r, sure, against in zip(grade_words(raw, image), raw, confirmed, contradicted)]
 
 
 def _alike(a: str, b: str) -> bool:
