@@ -59,7 +59,8 @@ from reflow.analyze.headings import (
     is_section_heading,
     join_wrapped_headings,
     page_body,
-    ranks,
+    ranked_style,
+    refused_ink,
     set_apart,
     style_level,
 )
@@ -366,10 +367,9 @@ def _plan_page(page: PageContent, doc: _Document, page_tables: list[TableData],
     ctx = PageContext(page, blocks, figures, page_tables, columns, form,
                       plan, {id(l) for l in held}, turned, held)
     _record(ctx, content, doc, chart_grids, [g.to_trace() for g in calendars], unheld, info, trace)
-    # Only a heading its type makes ranks its style (headings.ranks).
+    # Only a heading its type makes ranks its style (headings.ranked_style), whatever its OCR text.
     for b in blocks:
-        style, why = heading_decision(b, body, blocks, form, [w.bbox for w in page.widgets])
-        if style and ranks(b, body, why):
+        if style := ranked_style(b, body, blocks, form, [w.bbox for w in page.widgets]):
             doc.styles[style] += 1
     return ctx
 
@@ -590,6 +590,11 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
     else:
         role, conf = Role.P, CONF_PARAGRAPH
         why.append(f"paragraph: not a heading ({heading_why})")
+        if (cue := refused_ink(block, body)) is not None:   # a heading by its ink, not its text
+            facts.append(Fact("heading-from-ink", Source.OCR,
+                              f"{cue.why}, but its OCR text may not be a heading: a paragraph",
+                              {"stroke": None if cue.stroke is None else round(cue.stroke, 2),
+                               "underlined": cue.underlined}))
     if columns:
         conf = min(conf, CONF_COLUMNS)
     attrs: dict = {"italic": True} if all(l.italic for l in block.lines) else {}

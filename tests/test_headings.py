@@ -824,6 +824,26 @@ def test_a_heavy_ocr_line_with_a_doubtful_word_is_not_a_heading():
     assert heading([head, Block(PARAGRAPH)]) is None
 
 
+def test_a_heavy_line_its_text_refuses_keeps_its_ink_cue_for_review_and_its_rank():
+    # #154: naca's bold head "APPARATU A D PROCEDUR E", which a sure reading contradicts, may not
+    # be navigation, but the reviewer must still be told it looks like a heading (refused_ink).
+    # A size heading the gate refuses still ranks its style: the levels follow the type, not how
+    # well OCR read it.
+    from reflow.analyze.headings import ranked_style, refused_ink
+    from reflow.extract.ocrwords import GradedWord
+    doubt = GradedWord((72, 100, 140, 110), "APPARATU", "APPARATU", 79, "doubt", None, 1.0)
+    head = Block([scanned(100, "APPARATU A D PROCEDUR E", 2.1, grades=(doubt,))])
+    assert heading([head, Block(PARAGRAPH)]) is None
+    assert refused_ink(head, 10.0).stroke == 2.1
+    clean = Block([scanned(100, "Conditions Affecting Current Financial Position", 2.12)])
+    assert refused_ink(clean, 10.0) is None          # its cue makes it a heading instead
+    big = Block([scanned(60, "REPORT O. 914- N\"'-TIONAL", 1.0, grades=(doubt,))])
+    big.lines[0].size = 16.0
+    blocks = [big, Block(PARAGRAPH)]
+    assert heading_decision(big, 10.0, blocks)[0] is None
+    assert ranked_style(big, 10.0, blocks) == (16.0, False)
+
+
 def test_a_born_digital_line_is_judged_as_before():
     head = Block([line(100, "Conditions Affecting Current Financial Position")])
     assert head.first.stroke is None
@@ -908,22 +928,3 @@ def test_a_section_title_wrapped_onto_the_next_row_is_one_heading():
     blocks = join_wrapped_headings([top, tail, body], 11.0)
     assert [b.text for b in blocks][0] == "Sec. 25A.0041. RULES RELATED TO JURISDICTIONAL DETERMINATION."
     assert heading(blocks, body=11.0) == (10.0, False)
-
-
-def test_a_scans_jittered_heading_sizes_are_no_hierarchy():
-    """naca's headings once #154 refuses its garbled heads: 17 headings in 11 styles, most used
-    once and within a measuring error of another (15.6, 15.7 and 15.8 points). Ranking each on
-    its own nested its sections five deep. Sizes set by a font are exact: a short notice's few
-    one-off styles still rank, and so do a document's distinct one-off sizes."""
-    from collections import Counter
-
-    from reflow.analyze.headings import heading_levels
-    naca = Counter({(20.6, False): 1, (20.3, False): 1, (19.7, True): 1, (15.8, True): 1,
-                    (15.7, True): 1, (15.6, False): 1, (14.4, True): 1, (12.5, True): 1,
-                    (12.4, False): 2, (10.0, False): 6, (9.8, True): 1})
-    assert set(heading_levels(naca).values()) <= {2, 3}
-    leaflet = Counter({(24.0, True): 1, (18.0, True): 1, (16.0, True): 1, (14.0, True): 1,
-                       (12.0, True): 3, (11.0, True): 1})       # distinct one-off sizes: each ranks
-    assert len(set(heading_levels(leaflet).values())) == 5
-    notice = Counter({(24.0, True): 1, (14.1, False): 1, (14.0, True): 1, (11.0, True): 2})
-    assert len(set(heading_levels(notice).values())) == 3     # few styles: a notice, each ranks

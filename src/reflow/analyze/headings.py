@@ -568,17 +568,17 @@ def underlined(line: Line) -> bool:
     return covered >= UNDERLINE_COVER * (line.x1 - line.x0)
 
 
-def ink_cue(block: Block, body: float) -> InkCue | None:
+def ink_cue(block: Block, body: float, gate: bool = True) -> InkCue | None:
     """The page-image cue of a one-line, all-OCR block that the size rule does not already make a
     heading: its stroke weight is at least STROKE_HEADING, or it is underlined. Only blocks of at
     least INK_MIN_LETTERS letters that do not end in a sentence's punctuation or a colon (a bold
-    lead-in to a list or a value), and whose text ocr_gate trusts. The heading rule tries it after
-    every rule that reads the text (from_ink)."""
+    lead-in to a list or a value), and, with `gate`, whose text ocr_gate trusts. The heading rule
+    tries it after every rule that reads the text (from_ink); refused_ink tries it without."""
     if len(block.lines) != 1 or not block.first.ocr or _size_heading(block, body):
         return None
     text = block.text.strip()
     if (sum(c.isalpha() for c in text) < INK_MIN_LETTERS or text.endswith((".", ",", ";", ":"))
-            or ocr_gate(block.lines) is not None):
+            or (gate and ocr_gate(block.lines) is not None)):
         return None
     stroke, under = block.first.stroke, underlined(block.first)
     heavy = stroke is not None and stroke >= STROKE_HEADING
@@ -595,6 +595,15 @@ def from_ink(block: Block, body: float, why: str) -> InkCue | None:
     the text already shows keeps its level and its confidence."""
     cue = ink_cue(block, body)
     return cue if cue is not None and cue.why == why else None
+
+
+def refused_ink(block: Block, body: float) -> InkCue | None:
+    """The ink cue of a line whose OCR text ocr_gate refuses as a heading: it looks like a heading
+    on the page image, but its text may not be navigation, so it stays a paragraph and its cue
+    goes to review ("heading-from-ink"), which asks the reviewer to read the heading (#154)."""
+    if ocr_gate(block.lines) is None:
+        return None
+    return ink_cue(block, body, gate=False)
 
 
 def set_apart(block: Block, body: float) -> str | None:
@@ -618,6 +627,17 @@ def ranks(block: Block, body: float, why: str) -> bool:
     return why != SECTION_TITLE_WHY and from_ink(block, body, why) is None
 
 
+def ranked_style(block: Block, body: float, blocks: list[Block], ruled: Sequence[BBox] = (),
+                 fields: Sequence[BBox] = ()) -> tuple[float, bool] | None:
+    """The style the block's type ranks in heading_levels, or None (see ranks). Its OCR text is
+    not read for it: the gate keeps unreliable text out of navigation, not a style out of the
+    ranking, so a document's levels do not move as its OCR's grading does (naca's garbled heads,
+    refused since #154, are still headings by their type)."""
+    style, why = _heading_style(block, body, blocks, ruled, fragments=True, fields=fields,
+                                gate=False)
+    return style if style and ranks(block, body, why) else None
+
+
 def demote(node: Node, reason: str) -> None:
     """Make a heading a paragraph because its text may not be navigation; the reason goes in its
     `why`, as the heading rule writes a refused candidate's."""
@@ -628,12 +648,14 @@ def demote(node: Node, reason: str) -> None:
 
 
 def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequence[BBox],
-                   fragments: bool, fields: Sequence[BBox] = ()) -> tuple[tuple[float, bool] | None, str]:
-    """The heading decision without its sentence check when `fragments` is False. The
+                   fragments: bool, fields: Sequence[BBox] = (),
+                   gate: bool = True) -> tuple[tuple[float, bool] | None, str]:
+    """The heading decision without its sentence check when `fragments` is False, and without
+    the OCR text gate when `gate` is False (ranked_style). The
     checks that need the blocks around the candidate are made here, so a candidate that a
     wrapped-heading join would complete is judged in the same context."""
     text = block.text
-    if reason := ocr_noise(block):
+    if gate and (reason := ocr_noise(block)):
         return None, reason
     if block.label is not None:
         return None, "a worksheet line number: a list item, not a heading"
@@ -908,7 +930,6 @@ FREQUENT_STYLE = 0.002
 # maricopa, 12 in pima) moved every smaller style down a level in one directory and not the other.
 FREQUENT_USES = 10
 MIN_HEADINGS_FOR_FILTER = 20  # short documents: every style counts
-JITTER = 0.3  # points: two sizes this close are one size measured twice (see heading_levels)
 
 
 RARE_LARGER_MAX_STYLES = 4  # see heading_levels: a form or short notice, not a noisy scan or a book
@@ -921,16 +942,7 @@ def heading_levels(styles: Counter) -> dict[tuple[float, bool], int]:
     Frequent styles are ranked larger first, bold before regular at the same size;
     rare styles take the level of the frequent style closest in size."""
     total = sum(styles.values())
-    # A scan's heading sizes are measured, not set: it has many styles (more than a form or a
-    # short notice, RARE_LARGER_MAX_STYLES), most used once, and most of those within JITTER of
-    # another (naca's 15.6, 15.7 and 15.8 points). They are no hierarchy, so only its frequent
-    # styles rank, however few its headings (#154).
-    once = [st for st, n in styles.items() if n == 1]
-    jittered = [st for st in once
-                if any(other != st and abs(other[0] - st[0]) <= JITTER for other in styles)]
-    measured = (len(styles) > RARE_LARGER_MAX_STYLES and len(once) * 2 > len(styles)
-                and len(jittered) * 2 > len(once))
-    short = total < MIN_HEADINGS_FOR_FILTER and not measured
+    short = total < MIN_HEADINGS_FOR_FILTER
     min_uses = 1 if short else max(2, min(FREQUENT_STYLE * total, FREQUENT_USES))
     # In a short document the largest style, used once, is a display line (a form number such as
     # "W-4"), not a section style. It takes the level nearest its size instead of a level of its own,
