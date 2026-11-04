@@ -52,12 +52,15 @@ export function dockAsTab(panel: IDockviewPanel, with_: IDockviewPanel): void {
 /** A panel's tab: its title (the drag handle) and a menu that moves it from the keyboard. */
 function Tab({ api, containerApi }: IDockviewPanelHeaderProps) {
   const id = api.id as PanelId;
+  // The targets and which panels share a group are read when the menu opens: the tab does not
+  // re-render when another panel moves.
+  const [, reread] = useState(0);
   const panel = containerApi.getPanel(id);
   const others = PANEL_ORDER.filter((o) => o !== id && containerApi.getPanel(o));
   return (
     <div className="flex h-full items-center gap-1 pr-1 pl-3 type-small" data-dock-tab={id}>
       <span>{PANEL_LABELS[id]}</span>
-      <DropdownMenu>
+      <DropdownMenu onOpenChange={(open) => { if (open) reread((n) => n + 1); }}>
         <DropdownMenuTrigger
           render={<Button variant="ghost" size="icon-xs" aria-label={`Move the ${PANEL_LABELS[id]} panel`} onPointerDown={(e) => e.stopPropagation()} />}
         >
