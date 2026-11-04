@@ -1,7 +1,7 @@
 import { spawn as nodeSpawn } from "node:child_process";
 import { closeSync, mkdirSync, openSync } from "node:fs";
 import { join } from "node:path";
-import { isFinished, logFile, type JobRecord } from "./record";
+import { isFinished, logFile, type JobKind, type JobRecord } from "./record";
 import { BuildStore, type EnqueueResult } from "./store";
 
 // The runner: takes the page's queued jobs and runs them, `concurrency` at a time, as
@@ -57,8 +57,8 @@ export class Runner {
   }
 
   /** Add a job for the page. A slug already queued or running gets its existing job back. */
-  async enqueue(slug: string): Promise<EnqueueResult> {
-    const result = await this.store.enqueue(slug, "ui");
+  async enqueue(slug: string, kind: JobKind = "build"): Promise<EnqueueResult> {
+    const result = await this.store.enqueue(slug, "ui", { kind });
     if (result.created) await this.pump();
     return result;
   }
@@ -99,6 +99,11 @@ export class Runner {
   }
 }
 
+/** The arguments of `nice` for a job: `-n 19 <bun> scripts/build-docs.ts [--rerender] <slug>`. */
+export function buildArgs(job: JobRecord, bun: string): string[] {
+  return ["-n", "19", bun, "scripts/build-docs.ts", ...(job.kind === "rerender" ? ["--rerender"] : []), job.slug];
+}
+
 /** The real spawn: `nice -n 19 <bun> scripts/build-docs.ts <slug>` in `web/`, output to the job's log file. */
 export function nodeSpawnBuild(opts: { webDir: string; buildsDir: string; env?: NodeJS.ProcessEnv }): Spawn {
   return (job) => {
@@ -107,7 +112,7 @@ export function nodeSpawnBuild(opts: { webDir: string; buildsDir: string; env?: 
     const env = opts.env ?? process.env;
     const bun = env.REFLOW_BUILDS_BUN || "bun";
     try {
-      const proc = nodeSpawn("nice", ["-n", "19", bun, "scripts/build-docs.ts", job.slug], {
+      const proc = nodeSpawn("nice", buildArgs(job, bun), {
         cwd: opts.webDir,
         env: { ...env, REFLOW_BUILD_JOB: job.id },
         stdio: ["ignore", log, log],

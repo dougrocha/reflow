@@ -72,11 +72,10 @@ def test_the_decisions_file_is_not_part_of_the_options_that_name_the_output(tmp_
     assert Options(decisions=tmp_path / "a.jsonl") == Options()
 
 
-def test_a_conversion_with_decisions_is_never_saved_or_reused(tmp_path):
+def test_a_decisions_file_does_not_make_a_conversion_unprovable(tmp_path):
+    """A saved model is a base: the store is replayed on it (tests/test_rerender.py)."""
     opts = Options(decisions=tmp_path / "a.jsonl")
-    assert "a reviewer's decisions file" in provenance.uncovered(opts)
-    assert "a reviewer's decisions file" in " ".join(saved.unprovable(opts))
-    assert not provenance.uncovered(Options())
+    assert not provenance.uncovered(opts) and not saved.unprovable(opts)
 
 
 def test_a_bad_path_fails_the_command_before_any_work(tmp_path):
@@ -395,7 +394,8 @@ def test_jobs_2_with_a_decisions_file_publishes_what_jobs_1_publishes(tmp_path):
     assert len(ledger["dismissed"]) == 1 and len(ledger["orphaned"]) == 1
     one, two = tree(tmp_path / "one"), tree(tmp_path / "two")
     assert one.keys() == two.keys()
-    assert [k for k in one if one[k] != two[k] and k != "working.pdf"] == []
+    # working.pdf's /ID is fresh on every run, and build.json holds the model's digest with it
+    assert [k for k in one if one[k] != two[k] and k not in ("working.pdf", "build.json")] == []
 
 
 def test_a_manifest_with_a_ledger_validates_against_the_published_schema(tmp_path):

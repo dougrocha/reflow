@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { Runner, type RunnerOptions } from "./runner";
+import { newJob } from "./record";
+import { buildArgs, Runner, type RunnerOptions } from "./runner";
 import { BuildStore } from "./store";
 import { FakeProcs, fakeSpawn, removeDir, tempDir, tick } from "./testkit";
 
@@ -172,5 +173,20 @@ describe("the runner", () => {
     const running = runner(store, { concurrency: 1, spawn: fake.spawn });
     await running.enqueue("fw9");
     expect(fake.children).toHaveLength(1);
+  });
+});
+
+describe("the build program's command line", () => {
+  const job = (kind: "build" | "rerender") => newJob("fw9", "ui", 1, { kind });
+  test("--rerender for a rerender job and for no other", () => {
+    expect(buildArgs(job("build"), "bun")).toEqual(["-n", "19", "bun", "scripts/build-docs.ts", "fw9"]);
+    expect(buildArgs(job("rerender"), "bun")).toEqual(["-n", "19", "bun", "scripts/build-docs.ts", "--rerender", "fw9"]);
+  });
+
+  test("the runner starts a rerender job the same way as a build and keeps its kind", async () => {
+    const fake = fakeSpawn(procs);
+    const running = runner(newStore(), { concurrency: 1, spawn: fake.spawn });
+    await running.enqueue("fw9", "rerender");
+    expect(fake.children[0].job.kind).toBe("rerender");
   });
 });

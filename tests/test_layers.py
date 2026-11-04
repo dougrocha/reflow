@@ -22,7 +22,7 @@ LAYERS = (
     # later unit), then the renderer and the published site.
     "analyze", "pipeline", "viewer", "render", "output",
     # The saved model and its provenance, and the entry points.
-    "provenance", "saved", "convert", "cli",
+    "provenance", "saved", "convert", "rerender", "cli",
 )
 
 

@@ -187,7 +187,19 @@ export function formatDuration(ms: number): string {
   return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`;
 }
 
-const STOPPED: Record<string, string> = { cancelled: "Build cancelled", interrupted: "Build interrupted" };
+/** What the job does, for the status line: "Building", or "Applying decisions" for a rerender. */
+export const doing = (job: Pick<JobRecord, "kind">) => job.kind === "rerender" ? "Applying decisions" : "Building";
+const noun = (job: Pick<JobRecord, "kind">) => job.kind === "rerender" ? "Applying decisions" : "Build";
+/** The Apply decisions button: busy while any job of the document is active or being asked for, and
+ *  then its label says what is going on (a build applies the decisions too). */
+export function applyDecisionsView(data: BuildsData, slug: string, asking: boolean): { busy: boolean; label: string } {
+  const job = data.active.find((j) => j.slug === slug);
+  if (job?.state === "running") return { busy: true, label: job.kind === "rerender" ? "Applying…" : "Building…" };
+  if (job) return { busy: true, label: "Queued" };
+  return asking ? { busy: true, label: "Starting…" } : { busy: false, label: "Apply decisions" };
+}
+
+const STOPPED: Record<string, string> = { cancelled: "cancelled", interrupted: "interrupted" };
 
 /** The status line of one document. */
 export function statusView(data: BuildsData, slug: string, now: number): StatusView {
@@ -199,23 +211,23 @@ export function statusView(data: BuildsData, slug: string, now: number): StatusV
     return { ...base, tone: "queued", text: place && place > 1 ? `Queued, number ${place}` : "Queued, next" };
   }
   if (job?.state === "running") {
-    return { ...base, tone: "running", text: `Building${job.stage ? `: ${job.stage}` : ""}`, progress: progressOf(job) };
+    return { ...base, tone: "running", text: `${doing(job)}${job.stage ? `: ${job.stage}` : ""}`, progress: progressOf(job) };
   }
   // A failed, cancelled or interrupted build is shown until the document is built again.
   if (job && job.state !== "done" && (job.finishedAt ?? 0) >= (builtAt ?? 0)) {
-    if (job.state === "failed") return { ...base, tone: "failed", text: `Build failed${job.error ? `: ${job.error}` : ""}` };
-    return { ...base, tone: "stopped", text: STOPPED[job.state] ?? "Build stopped" };
+    if (job.state === "failed") return { ...base, tone: "failed", text: `${noun(job)} failed${job.error ? `: ${job.error}` : ""}` };
+    return { ...base, tone: "stopped", text: `${noun(job)} ${STOPPED[job.state] ?? "stopped"}` };
   }
   if (builtAt !== null) return { ...base, tone: "built", text: `Built ${formatAgo(builtAt, now)}` };
   return { ...base, tone: "unbuilt", text: "Not built" };
 }
 
-const SAID: Record<string, string> = {
-  queued: "queued",
-  running: "building",
-  done: "built",
-  cancelled: "build cancelled",
-  interrupted: "build interrupted",
+const SAID: Record<JobRecord["kind"], Record<string, string>> = {
+  build: { queued: "queued", running: "building", done: "built", cancelled: "build cancelled", interrupted: "build interrupted" },
+  rerender: {
+    queued: "queued to apply decisions", running: "applying decisions", done: "decisions applied",
+    cancelled: "applying decisions cancelled", interrupted: "applying decisions interrupted",
+  },
 };
 
 /**
@@ -230,7 +242,7 @@ export function announcements(seen: Map<string, string>, data: BuildsData, first
     seen.set(job.id, job.state);
     if (first || before === job.state) continue;
     if (before === undefined && job.state !== "queued" && job.state !== "running" && !isRecent(job)) continue;
-    out.push(job.state === "failed" ? `${job.slug}: build failed.${job.error ? ` ${job.error}` : ""}` : `${job.slug}: ${SAID[job.state]}.`);
+    out.push(job.state === "failed" ? `${job.slug}: ${job.kind === "rerender" ? "applying decisions failed" : "build failed"}.${job.error ? ` ${job.error}` : ""}` : `${job.slug}: ${SAID[job.kind][job.state]}.`);
   }
   return out;
 }

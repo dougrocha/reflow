@@ -35,7 +35,8 @@ def default_jobs() -> int:
 def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | None = None,
             on_progress: Progress | None = None,
             label_provider: label_assist.LabelProvider | None = None,
-            page_vision_provider: page_vision.PageProvider | None = None, **options) -> Summary:
+            page_vision_provider: page_vision.PageProvider | None = None,
+            must_reuse: bool = False, **options) -> Summary:
     """Convert `pdf` into `out_dir`; returns what was produced.
 
     `options` are the fields of reflow.run.Options. `jobs` > 1 runs the page work (text,
@@ -47,7 +48,9 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
     Raises ValueError (bad option, foreign files in out_dir), ProviderUnavailable,
     pikepdf.PasswordError / PdfError. Nothing is written before the checks.
     `label_provider` replaces the provider (`assist_provider`) of `assist_labels`, `assist_structure` and `assist_scan_fields` (tests).
-    `page_vision_provider` replaces the local Ollama model of `assist_page_vision` (tests)."""
+    `page_vision_provider` replaces the local Ollama model of `assist_page_vision` (tests).
+    `must_reuse` (reflow rerender) never builds the model: with no saved model to prove it raises
+    saved.NotReusable before anything runs, and the output is left as it was."""
     opts = Options(**options)                       # ValueError before any work
     providers = pipeline.Providers.make(opts, label_provider, page_vision_provider)
     output.check_replaceable(out_dir)
@@ -55,6 +58,8 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
 
     with output.staged(out_dir) as stage, workers_for(executor, jobs) as workers:
         restored = reuse.restore(stage, workers, on_progress)   # the saved model, proved, or None
+        if restored is None and must_reuse:
+            raise saved.NotReusable("the saved model was not found or does not match its record")
         run = restored[0] if restored else prepare(pdf, stage, opts, workers, progress=on_progress)
         try:
             if restored:

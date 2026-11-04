@@ -98,3 +98,10 @@ describe("the job record", () => {
     expect(await readdir(join(dir, "jobs"))).toEqual(["b.json.1.aa.tmp"]);
   });
 });
+
+test("a record without a kind is a build; a record with another kind is rejected", () => {
+  const base = { id: "0abcdefgh-0123abcd", slug: "fw9", who: "ui", state: "queued", enqueuedAt: 1 };
+  expect(parseJob(base)?.kind).toBe("build");
+  expect(parseJob({ ...base, kind: "rerender" })?.kind).toBe("rerender");
+  for (const kind of ["rebuild", "", null, 3]) expect(parseJob({ ...base, kind })).toBeNull();
+});

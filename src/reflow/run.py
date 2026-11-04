@@ -51,6 +51,7 @@ LARGE_WIDTH_MAX_PAGES = 300
 # so it is in the render key and not the model key (reflow.saved). An unmarked field is a model
 # option, the safe side: changing it builds the model again.
 RENDER = "render"
+PAGES_CARRIED = "pages_carried"   # run.cache key: the stage holds the previous output's page images (reflow.saved)
 
 ENGINES = ("heuristic", "docling", "hybrid")   # analyze.engine asserts its dispatch table matches
 DEVICES = ("auto", "cuda", "mps", "cpu")       # docling_layout.make_converter accepts all four
@@ -127,8 +128,9 @@ class Options:
     # builds the model again, and keeps it (the page-check harness's timing runs).
     reuse_model: bool = field(default=True, compare=False, repr=False)
     # A reviewer's decisions (analyze.decisions, docs/review-decisions.md): the JSONL store the
-    # converter reads once. A missing file is an empty store; compare=False keeps it out of the
-    # options record, and provenance.uncovered makes a model built with it unprovable.
+    # converter reads once. A missing file is an empty store. compare=False keeps it out of the
+    # options record and the model key: a saved model is a base, and reflow.saved replays the
+    # store on it (pipeline.redecide).
     decisions: Path | None = field(default=None, compare=False)
 
     @property

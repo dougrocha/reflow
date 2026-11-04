@@ -35,12 +35,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from reflow import cachedir, stagecache
+from reflow import cachedir, pipeline, stagecache
 from reflow.ingest.load import publish_original
 from reflow.ingest.ocr import LANGS_DEFAULT, make_runner
-from reflow.names import BUILD_JSON, MODEL_NAMES, ORIGINAL_PDF, WORKING_PDF
+from reflow.names import BUILD_JSON, MODEL_NAMES, ORIGINAL_PDF, PAGES_DIR, WORKING_PDF
 from reflow.pipeline import Model
-from reflow.run import RENDER, Options, Progress, Run, Workers
+from reflow.render.pages import page_filename, widths_for
+from reflow.run import PAGES_CARRIED, RENDER, Options, Progress, Run, Workers
 
 SCHEMA = 1                        # of BUILD_JSON
 KIND = "model"                    # the stage root's folder of saved models
@@ -75,6 +76,18 @@ class Identity:
     model: str | None
     render: str | None
     unprovable: tuple[str, ...] = ()
+    # What the model key hashes, by name, so a refusal can say which one moved (rerender):
+    # code, tools, options (the model's part) and ocr.
+    inputs: dict[str, object] = dataclasses.field(default_factory=dict, compare=False)
+
+
+class NotReusable(Exception):
+    """A conversion that required a saved model (convert(must_reuse=True)) found none it could
+    prove. Raised before anything is written; `reason` names what differs."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
 
 
 def identify(pdf: Path, opts: Options) -> Identity:
@@ -89,14 +102,16 @@ def identify(pdf: Path, opts: Options) -> Identity:
         ocr = f"{runner.name}:{data}"
     if why:
         return Identity(source, None, None, tuple(why))
-    model = stagecache.stage_key(stagecache.STAGES[KIND], *source,
-                                 options_part(opts, render=False), ocr)
+    model_options = options_part(opts, render=False)
+    model = stagecache.stage_key(stagecache.STAGES[KIND], *source, model_options, ocr)
+    inputs = {"code": stagecache.code_hash(stagecache.STAGES[KIND]),
+              "tools": stagecache.tool_versions(), "options": model_options, "ocr": ocr}
     from reflow.provenance import dependency_versions
     h = hashlib.sha256(model.encode())
     h.update(stagecache.code_hash(RENDER_ENTRIES).encode())
     h.update(json.dumps([options_part(opts, render=True), dependency_versions()],
                         sort_keys=True).encode())
-    return Identity(source, model, h.hexdigest()[:20])
+    return Identity(source, model, h.hexdigest()[:20], inputs=inputs)
 
 
 def digest(folder: Path) -> str:
@@ -117,11 +132,25 @@ def digest(folder: Path) -> str:
     return h.hexdigest()
 
 
-def _record(identity: Identity, model_digest: str) -> str:
+def _record(identity: Identity, model_digest: str, opts: Options) -> str:
+    """BUILD_JSON. `inputs` and `options` are for reflow rerender: what the model key hashed,
+    and the conversion's options (a record without them can't be rerendered)."""
+    from reflow.provenance import options_record
     return json.dumps({"schema": SCHEMA,
                        "source": {"name": identity.source[0], "sha256": identity.source[1]},
-                       "model": {"key": identity.model, "digest": model_digest},
-                       "render": {"key": identity.render}}, indent=1, sort_keys=True) + "\n"
+                       "model": {"key": identity.model, "digest": model_digest,
+                                 "inputs": identity.inputs},
+                       "render": {"key": identity.render},
+                       "options": options_record(opts)}, indent=1, sort_keys=True) + "\n"
+
+
+def read_record(folder: Path) -> dict | None:
+    """folder/BUILD_JSON as a dict, or None when it is absent, unreadable or not this schema."""
+    try:
+        value = json.loads((folder / BUILD_JSON).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return value if isinstance(value, dict) and value.get("schema") == SCHEMA else None
 
 
 def _recorded(folder: Path) -> tuple[str, str] | None:
@@ -181,7 +210,10 @@ class Reuse:
 
     @classmethod
     def open(cls, pdf: Path, out_dir: Path, opts: Options) -> Reuse:
-        return cls(pdf, out_dir, opts, identify(pdf, opts) if opts.stage_cache else None)
+        # A conversion with a decisions file records its identity even without the stage cache, so
+        # its own output can be rerendered when only the store changes (Apply decisions, #105).
+        keyed = opts.stage_cache is not None or opts.decisions is not None
+        return cls(pdf, out_dir, opts, identify(pdf, opts) if keyed else None)
 
     @property
     def note(self) -> str:
@@ -190,7 +222,9 @@ class Reuse:
             return ""
         if self.identity.model is None:
             return "built, not kept: " + "; ".join(self.identity.unprovable)
-        return self.origin if self.origin != "built" else "built, kept"
+        if self.origin != "built":
+            return self.origin
+        return "built, kept" if self._entry() is not None else "built"   # kept in the stage root
 
     def _entry(self) -> Path | None:
         if self.identity is None or self.identity.model is None or self.opts.stage_cache is None:
@@ -225,7 +259,35 @@ class Reuse:
         run = Run(pdf=self.pdf, stage=stage, options=self.opts, workers=workers, progress=report,
                   doc=model.doc, working=stage / WORKING_PDF, ocr=model.facts.ocr,
                   seconds={"restore": round(time.monotonic() - start, 2)})
-        return run, model
+        carried = origin == "previous output" and self._carry_pages(stage, len(model.doc.pages))
+        if carried:
+            run.cache[PAGES_CARRIED] = True
+        return run, pipeline.redecide(run, model)
+
+    def _carry_pages(self, stage: Path, count: int) -> bool:
+        """Clone the previous output's page images into `stage` when they can't differ from a
+        render: its render key is this run's (the model, so the working copy and the page count;
+        the render settings; the renderer's code and packages), and its pages/ holds exactly the
+        files this run would write. Else False, and the images are rendered as for any run."""
+        src = self.out_dir / PAGES_DIR
+        try:
+            value = json.loads((self.out_dir / BUILD_JSON).read_text(encoding="utf-8"))
+            same = value["render"]["key"] == self.identity.render     # type: ignore[union-attr]
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
+        if not (same and self.opts.page_images and src.is_dir()):
+            return False
+        widths = widths_for(self.opts.page_widths, count, self.opts.srcset_max_pages)
+        want = {page_filename(n, None if w == widths[0] else w)
+                for n in range(1, count + 1) for w in widths}
+        if {p.name for p in src.iterdir()} != want:
+            return False
+        try:
+            clone(src, stage / PAGES_DIR)
+        except OSError:
+            shutil.rmtree(stage / PAGES_DIR, ignore_errors=True)
+            return False
+        return True
 
     def _matches(self, folder: Path) -> bool:
         recorded = _recorded(folder)
@@ -256,7 +318,7 @@ class Reuse:
                 self.identity, model=None, render=None,
                 unprovable=(f"OCR failed on pages {sorted(model.facts.ocr.failed)}",))
             return
-        (run.stage / BUILD_JSON).write_text(_record(self.identity, digest(run.stage)),
+        (run.stage / BUILD_JSON).write_text(_record(self.identity, digest(run.stage), self.opts),
                                             encoding="utf-8")
         entry = self._entry()
         if self.origin == "built" and entry is not None:
