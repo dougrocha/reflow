@@ -374,7 +374,7 @@ async function convert() {
       // --source and the build's options: a sample PDF or an option that changed since the
       // conversion makes it exit 4, and the full build below runs.
       const args = [...reflowCmd, "rerender", j.out, "--decisions", join(decisions, `${j.doc.slug}.jsonl`),
-        "--source", j.src, ...convertArgs(own)];
+        "--source", j.src, ...convertArgs({ engine: own.engine, alt_text: own.alt_text })]; // all it takes; optionsMoved checked the rest
       if (stageCache) args.push("--stage-cache", stageRoot());
       args.push("--progress-json");
       console.log(`\n== rerender ${j.doc.slug}`);
