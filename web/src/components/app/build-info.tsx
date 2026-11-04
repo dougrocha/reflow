@@ -1,0 +1,90 @@
+"use client";
+
+import type { ReactNode } from "react";
+import { Cpu } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverDescription, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
+import {
+  altTextLine, answersLine, commitLabel, engineLabel, ocrLine, providerLabel, usedAi, type BuildInfo,
+} from "@/lib/build-info";
+import { variantOf } from "@/pipelines";
+
+/** "2026-11-04 20:14 UTC": the same on the server and in the browser. */
+const builtAt = (iso: string) => `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
+
+function Row({ term, children }: { term: string; children: ReactNode }) {
+  return (
+    <div className="grid grid-cols-[7.5rem_1fr] gap-x-3 gap-y-0.5">
+      <dt className="text-muted-foreground">{term}</dt>
+      <dd className="min-w-0">{children}</dd>
+    </div>
+  );
+}
+
+const Model = ({ model, provider }: { model: string; provider: string }) => (
+  <><code className="type-mono break-all">{model}</code> <span className="text-muted-foreground">({providerLabel(provider)})</span></>
+);
+
+/** The panel's content: what made the transcript, from its build record. */
+export function BuildInfoDetails({ build, slug }: { build: BuildInfo | null; slug: string }) {
+  const variant = variantOf(slug)?.pipeline.label;
+  if (!build) {
+    return (
+      <PopoverDescription>
+        This document was built before builds recorded how they were made. Build it again to see the engine, OCR and models.
+      </PopoverDescription>
+    );
+  }
+  return (
+    <dl className="space-y-2 text-sm" data-testid="build-info">
+      {variant ? <Row term="Variant">{variant}</Row> : null}
+      <Row term="Layout">{engineLabel(build.engine)}</Row>
+      <Row term="OCR">{ocrLine(build.ocr)}</Row>
+      <Row term="AI">
+        {usedAi(build) ? (
+          build.ai.length ? (
+            <ul className="space-y-1.5">
+              {build.ai.map((s) => (
+                <li key={s.step}>
+                  <span className="font-medium">{s.step}:</span> <Model model={s.model} provider={s.provider} />
+                  {answersLine(s) ? <div className="type-caption text-muted-foreground">{answersLine(s)}</div> : null}
+                </li>
+              ))}
+            </ul>
+          ) : "Only for alt text"
+        ) : "None. No AI model took part in this transcript."}
+      </Row>
+      <Row term="Alt text">
+        {build.altText ? (
+          <>
+            <Model model={build.altText.model} provider={build.altText.provider} />
+            <div className="type-caption text-muted-foreground">{altTextLine(build.altText)}</div>
+          </>
+        ) : "None drafted: figures without alt text go to review"}
+      </Row>
+      <Row term="Review">
+        {build.decisionsApplied ? `${build.decisionsApplied} reviewer decision${build.decisionsApplied === 1 ? "" : "s"} applied` : "No reviewer decisions applied"}
+      </Row>
+      <Row term="Converter">
+        {build.converter ? <code className="type-mono">{commitLabel(build.converter)}</code> : "Unknown commit"}
+        <div className="type-caption text-muted-foreground">Built {builtAt(build.built)}</div>
+      </Row>
+    </dl>
+  );
+}
+
+/** The header button that opens "How this transcript was made", in the viewer and the inspector. */
+export function BuildInfoButton({ build, slug }: { build: BuildInfo | null; slug: string }) {
+  return (
+    <Popover>
+      <PopoverTrigger render={<Button variant="outline" size="lg" aria-label="How this transcript was made" />}>
+        <Cpu aria-hidden="true" />
+        <span className="max-lg:hidden">How it was made</span>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-[min(26rem,calc(100vw-1rem))] space-y-3">
+        <PopoverTitle>How this transcript was made</PopoverTitle>
+        <BuildInfoDetails build={build} slug={slug} />
+      </PopoverContent>
+    </Popover>
+  );
+}

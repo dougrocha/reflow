@@ -66,3 +66,15 @@ describe("document pages", () => {
     }
   });
 });
+
+describe("variant pages (#262)", () => {
+  test("the viewer and the inspector take a variant's key; the overview is one per document", () => {
+    expect(passes("/view/fw9~haiku")).toBe(true);
+    expect(passes("/inspect/fw9~ollama-gemma4_e4b")).toBe(true);
+    expect(passes("/view/fw9%7Ehaiku")).toBe(true);
+    expect(rewritten("/docs/fw9~haiku")).toBe(true);
+    expect(rewritten("/view/fw9~nope")).toBe(true);
+    expect(rewritten("/view/fw9~default")).toBe(true);
+    expect(rewritten("/inspect/nope~haiku")).toBe(true);
+  });
+});

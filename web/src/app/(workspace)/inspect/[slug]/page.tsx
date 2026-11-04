@@ -7,7 +7,8 @@ import { WorkspaceHeader } from "@/components/app/workspace-header";
 import { WorkspaceSkeleton } from "@/components/app/workspace-skeleton";
 import { NotConvertedNotice } from "@/components/app/not-converted";
 import { RenderedFrom } from "@/components/builds/rendered-from";
-import { SAMPLE_DOCS, docBase, pdfHref } from "@/docs";
+import { SAMPLE_DOCS, pdfHref } from "@/docs";
+import { variantBase, variantOf } from "@/pipelines";
 import { pageImageSet } from "@/reflow/core";
 import { readDocument, readPage, shownTitle } from "@/lib/docs-data";
 import { inspectUrl, issueType, itemFor, itemUrl, orderedItems, reviewNodeIds, suggestionText, viewerUrl } from "@/lib/review";
@@ -23,7 +24,7 @@ function firstParam(value: string | string[] | undefined): string | undefined {
 
 export async function generateMetadata(props: PageProps<"/inspect/[slug]">): Promise<Metadata> {
   const { slug } = await props.params;
-  const doc = SAMPLE_DOCS.find((d) => d.slug === slug);
+  const doc = variantOf(slug)?.doc;
   return doc ? { title: `${shownTitle(await readDocument(slug), doc)}: inspector` } : {};
 }
 
@@ -45,7 +46,7 @@ async function Inspector({
 }) {
   const { slug } = await params;
   const query = await searchParams;
-  const doc = SAMPLE_DOCS.find((d) => d.slug === slug);
+  const doc = variantOf(slug)?.doc;
   if (!doc) notFound();
 
   const data = await readDocument(slug);
@@ -123,15 +124,16 @@ async function Inspector({
       <RenderedFrom reads={[data, pageData]} />
       <InspectorWorkspace
         key={images.version ?? "unversioned"}
+        build={data.build}
         slug={slug}
         title={shownTitle(data, doc)}
-        base={docBase(doc)}
+        base={variantBase(slug)}
         page={requested}
         pageCount={pageCount}
         pageText={pageText(requested, labelOf(requested))}
         width={layout.width}
         height={layout.height}
-        image={pageImageSet(docBase(doc), `pages/${String(requested).padStart(4, "0")}.webp`, images.widths, images.version)}
+        image={pageImageSet(variantBase(slug), `pages/${String(requested).padStart(4, "0")}.webp`, images.widths, images.version)}
         nodes={layout.nodes}
         trace={pageData.trace}
         selectedId={itemId && layout.nodes.some((n) => n.id === itemId) ? itemId : null}

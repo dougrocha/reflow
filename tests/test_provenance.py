@@ -261,7 +261,7 @@ def test_the_command_line_snapshots_records_and_checks(tmp_path):
     (data / "a").mkdir(parents=True)
     (data / "a" / "manifest.json").write_text(json.dumps({"v": VERSION}))
     written = _main("record", {**spec, "before": before}, tmp_path)
-    assert written["a"] == {"written": True, "changed": []}
+    assert (written["a"]["written"], written["a"]["changed"]) == (True, [])
     assert "error" in written["b"]
     verdicts = _main("check", spec, tmp_path)
     assert [(v["slug"], v["status"]) for v in verdicts] == [("a", "current"), ("b", "missing")]
@@ -310,3 +310,55 @@ def test_a_document_s_own_options_go_over_the_spec_s_and_changing_them_makes_it_
     moved = {**spec, "docs": [{**doc, "options": {"engine": "docling"}}]}
     [verdict] = _main("check", moved, tmp_path)
     assert verdict["status"] == "stale" and "ocr none -> auto" in verdict["reasons"][0]
+
+
+def test_build_info_is_the_public_part_of_a_build(tmp_path):
+    """What the viewer shows ("How this transcript was made"): resolved models, answers against
+    the cap, OCR pages, decisions applied, commit and time; never a path or the record."""
+    from datetime import UTC, datetime
+    data = tmp_path / "doc"
+    data.mkdir()
+    (data / "model.json").write_text(json.dumps({
+        "alt_text": {"provider": "anthropic", "described": 3, "cached": 1},
+        "ocr": {"runner": "ocrmypdf", "done": [3, 1, 2]}}))
+    meta = {"label_assist": {"model": "claude-haiku-5-5", "asked": 4, "calls": 3, "skipped": 0},
+            "structure_assist": {"model": "claude-haiku-5-5", "asked": 2, "calls": 2, "skipped": 1}}
+    (data / "document.json").write_text(json.dumps({"schema": 1, "meta": meta, "pages": [], "root": {}}))
+    (data / "decisions.json").write_text(json.dumps({"applied": [{"id": "a"}, {"id": "b"}]}))
+    opts = provenance.options_record(Options(
+        alt_text="anthropic", assist_labels=True, assist_structure=True, assist_provider="anthropic"))
+    record = {"options": opts, "source": {"git": {"commit": "8d36858b7fb8aaaa", "uncommitted": ["x"]}}}
+    info = provenance.build_info(record, data, built=datetime(2026, 11, 4, 20, 14, tzinfo=UTC))
+    assert info["engine"] == "heuristic"
+    assert info["ocr"] == {"mode": "auto", "runner": "ocrmypdf", "pages": [1, 2, 3]}
+    assert info["ai"] == [
+        {"step": "Form-field labels", "provider": "anthropic", "model": "claude-haiku-5-5",
+         "answers": 4, "sent": 3, "cap": 25, "unasked": 0},
+        {"step": "Headings", "provider": "anthropic", "model": "claude-haiku-5-5",
+         "answers": 2, "sent": 2, "cap": 25, "unasked": 1}]
+    # No model asked for: the provider's default, by name.
+    assert info["altText"] == {"provider": "anthropic", "model": "claude-haiku-5-5", "described": 3, "cached": 1}
+    assert info["decisionsApplied"] == 2
+    assert info["converter"] == {"commit": "8d36858b7fb8", "edits": True}
+    assert info["built"] == "2026-11-04T20:14:00Z"
+    assert str(tmp_path) not in json.dumps(info)
+
+
+def test_build_info_of_a_build_with_no_ai_says_so(tmp_path):
+    record = {"options": provenance.options_record(Options()), "source": {"git": None}}
+    info = provenance.build_info(record, tmp_path)   # no model.json, document.json or ledger
+    assert info["ai"] == [] and info["altText"] is None
+    assert info["ocr"]["pages"] == [] and info["decisionsApplied"] == 0 and info["converter"] is None
+
+
+def test_record_returns_each_document_s_build_info(tmp_path):
+    pdf = tmp_path / "a.pdf"
+    pdf.write_bytes(b"%PDF-1.7")
+    data = tmp_path / ".reflow"
+    docs = [{"slug": "a", "pdf": str(pdf), "data": str(data / "a"), "record": str(record_path(data, "a"))}]
+    spec = {"src": str(provenance.PACKAGE_DIR), "options": {}, "docs": docs}
+    before = _main("snapshot", spec, tmp_path)
+    (data / "a").mkdir(parents=True)
+    (data / "a" / "manifest.json").write_text(json.dumps({"v": VERSION}))
+    written = _main("record", {**spec, "before": before}, tmp_path)
+    assert written["a"]["info"]["engine"] == "heuristic" and written["a"]["info"]["ai"] == []
