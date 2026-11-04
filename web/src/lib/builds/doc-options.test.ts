@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { HAIKU_CANDIDATES, HAIKU_OPTIONS, SAMPLE_DOCS } from "../../docs";
+import { HAIKU_CANDIDATES, HAIKU_OPTIONS, SAMPLE_DOCS, variantsOf } from "../../docs";
 import { buildOptions, convertArgs, docOptions, provenanceSpec, reflowEnv, samplePdf, usesAnthropic } from "../../../scripts/freshness";
 
 describe("per-document convert options (#261)", () => {
@@ -13,8 +13,11 @@ describe("per-document convert options (#261)", () => {
       expect(variant?.source).toBe(base!.source);
       expect(variant?.options).toEqual(HAIKU_OPTIONS);
       expect(existsSync(samplePdf(base!.source))).toBe(true);
+      expect(variantsOf(variant!).map((d) => [d.slug, d.variant])).toEqual([[slug, undefined], [`${slug}-haiku`, "haiku"]]);
     }
     expect(new Set(SAMPLE_DOCS.map((d) => d.slug)).size).toBe(SAMPLE_DOCS.length);
+    const defaults = SAMPLE_DOCS.filter((d) => !d.variant);
+    expect(new Set(defaults.map((d) => d.source)).size).toBe(defaults.length); // a PDF has one default
   });
 
   test("a document's options go over the build's, and become convert-many flags", () => {

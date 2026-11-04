@@ -17,7 +17,12 @@ export type ConvertOptions = {
   assist_model?: string;
 };
 
-export type SampleDoc = { slug: string; source: string; title: string; description: string; options?: ConvertOptions };
+/** A sample. A variant (`variant` set) is another transcript of the same `source` with options of
+ *  its own: the PDF and the short name key it, and its slug is the default's plus `-<variant>`. */
+export type SampleDoc = {
+  slug: string; source: string; title: string; description: string;
+  variant?: string; options?: ConvertOptions;
+};
 
 /** Haiku through the Anthropic API (the owner's key, in the main checkout's .env): every form
  *  assist and the alt text. */
@@ -234,7 +239,7 @@ const BASE_DOCS: SampleDoc[] = [
 
 /** A variant of a sample: its own slug, the same PDF. */
 const haiku = (d: SampleDoc): SampleDoc => ({
-  ...d, slug: `${d.slug}-haiku`, title: `${d.title} (Haiku)`,
+  ...d, slug: `${d.slug}-haiku`, variant: "haiku", title: `${d.title} (Haiku)`,
   description: `${d.description}; built with Claude Haiku for alt text and the form assists`, options: HAIKU_OPTIONS,
 });
 
@@ -246,6 +251,10 @@ export const SAMPLE_DOCS: SampleDoc[] = [
     return haiku(doc);
   }),
 ];
+
+/** Every transcript of the document's PDF: the default first, then its variants. */
+export const variantsOf = (d: SampleDoc): SampleDoc[] =>
+  SAMPLE_DOCS.filter((o) => o.source === d.source).sort((a, b) => Number(!!a.variant) - Number(!!b.variant));
 
 export const pdfHref = (d: SampleDoc) => `/pdfs/${d.slug}.pdf`;
 export const docBase = (d: SampleDoc) => `/docs/${d.slug}/`;

@@ -50,6 +50,7 @@
 // builds of one document never run at once. The web app starts this script with REFLOW_BUILD_JOB=<id>
 // for a build it queued; that job is then updated instead of a new one made.
 
+import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { copyFile, cp, mkdir, rename, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
@@ -367,11 +368,8 @@ async function convert() {
     if (!existsSync(join(j.out, "build.json"))) {
       // A conversion from before builds recorded their model (docs/review-decisions.md).
       await say(j, "No saved model; running a full build");
-    } else if (Object.keys(own).some((k) => k !== "engine" && k !== "alt_text") || optionsMoved(j.doc.slug)) {
-      // `reflow rerender --source` checks only the engine and the alt text against the recorded
-      // conversion, and replays the rest of its options: a document with options of its own, or
-      // whose options changed since its build, gets a full build instead.
-      await say(j, "The document's options are not only the engine and alt text; running a full build");
+    } else if (optionsMoved(j)) {
+      await say(j, "The options changed since the build; running a full build");
     } else {
       // --source and the build's options: a sample PDF or an option that changed since the
       // conversion makes it exit 4, and the full build below runs.
@@ -451,13 +449,18 @@ async function convert() {
   }
 }
 
-/** Whether the slug's provenance record names other options than a build here would use. */
-function optionsMoved(slug: string): boolean {
-  try {
-    return checkFreshness([slug], roots, options)[0]?.reasons.some((r) => r.startsWith("the conversion options differ")) ?? false;
-  } catch {
-    return true; // cannot tell: the full build is the safe one
-  }
+/** Whether the conversion's build.json records other options than a build here would use. `reflow
+ *  rerender --source` checks only the engine and the alt text, and replays the rest as recorded. */
+function optionsMoved(j: (typeof jobs)[number]): boolean {
+  const script = "import json, sys\n"
+    + "from reflow.provenance import options_record\n"
+    + "from reflow.run import Options\n"
+    + "want = options_record(Options(**json.loads(sys.argv[1])))\n"
+    + "got = json.load(open(sys.argv[2], encoding='utf-8'))['options']\n"
+    + "print(json.dumps(want != got))";
+  const r = spawnSync(pythonCmd[0], [...pythonCmd.slice(1), "-c", script, JSON.stringify(docOptions(j.doc, options)), join(j.out, "build.json")],
+    { cwd: repo, env: reflowEnv(), encoding: "utf8" });
+  return r.status !== 0 || r.stdout.trim() !== "false"; // cannot tell: the full build is the safe one
 }
 
 /** Say what the job is doing in its stage, and in the log. */
