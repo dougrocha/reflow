@@ -209,7 +209,9 @@ def gaps(glyphs: Sequence[BBox], texts: Sequence[Text], pictures: Sequence[BBox]
     unread = [g for g in glyphs if MIN_GLYPH <= g[3] - g[1] <= MAX_GLYPH
               and g[2] - g[0] <= MAX_GLYPH and not _covered(g, texts)
               and not _covered(g, masks)]
-    lines = [g for g in _groups(unread, _same_line) if len(g) >= 2]
+    rows = {g: _band(g, rules) for g in unread}
+    lines = [g for g in _groups(unread, lambda a, b: rows[a] == rows[b] and _same_line(a, b))
+             if len(g) >= 2]
     boxes = {_union(line): line for line in lines}
     out = []
     bands = {b: _band(b, rules) for b in boxes}
