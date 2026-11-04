@@ -9,6 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { PageImageSet } from "@/reflow/core";
 import { usePersisted } from "@/lib/storage";
+import type { BuildInfo } from "@/lib/build-info";
 import { inspectUrl } from "@/lib/review";
 import { styleFor, type InspectNode, type InspectTrace, type ReviewBar } from "@/lib/inspect";
 import { PagePanel, type Zoom } from "./PagePanel";
@@ -72,10 +73,12 @@ export type WorkspaceProps = {
   rev: string | null;
   /** `?supersedes=`: the orphaned decision a choice made here replaces. */
   supersedes: string | null;
+  /** How the transcript was made (the header's panel). */
+  build: BuildInfo | null;
 };
 
 export function InspectorWorkspace(props: WorkspaceProps) {
-  const { slug, title, base, page, pageCount, pageText, width, height, image, nodes, trace, selectedId, review, pagesWithIssues, prevPageHref, nextPageHref, viewerHref, rev, supersedes } = props;
+  const { slug, title, base, page, pageCount, pageText, width, height, image, nodes, trace, selectedId, review, pagesWithIssues, prevPageHref, nextPageHref, viewerHref, rev, supersedes, build } = props;
   const router = useRouter();
 
   const [layout, setLayout] = usePersisted(LAYOUT_KEY, DEFAULT_LAYOUT, validLayout);
@@ -320,7 +323,7 @@ export function InspectorWorkspace(props: WorkspaceProps) {
 
   return (
     <TooltipProvider>
-      <WorkspaceHeader slug={slug} title={title} current="inspect" viewHref={viewerHref} inspectHref={inspectUrl({ slug, page })}>
+      <WorkspaceHeader slug={slug} title={title} current="inspect" viewHref={viewerHref} inspectHref={inspectUrl({ slug, page })} build={build}>
         <Help />
         <MoreMenu
           className="md:hidden"

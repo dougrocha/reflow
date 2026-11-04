@@ -41,7 +41,9 @@
 // Provenance (docs/provenance.md): before a conversion starts, the inputs a rebuild reads (this
 // checkout's converter source, the PDF, the options, the dependency versions) are read; once the
 // documents are published and audited, each converted one gets DATA_ROOT/.provenance/<slug>.json,
-// tied to its conversion by the manifest's "v". --check and --stale compare those records.
+// tied to its conversion by the manifest's "v". --check and --stale compare those records. Its
+// public part (build_info: engine, OCR, AI steps and models, decisions, commit, time) is published
+// as public/docs/<slug>/build-info.json, which the viewer and the inspector show.
 //
 // Env: REFLOW_ENGINE (heuristic | docling | hybrid) and REFLOW_ALT_TEXT are passed to
 // `reflow convert-many` when set; otherwise the CLI defaults apply. A document's own options
@@ -459,9 +461,14 @@ async function convert() {
   if (stopping || !before || converted.length === 0) return;
   const written = await provenance("record", converted, { before, ...(stageCache ? { stageCache: true } : {}) });
   for (const slug of converted) {
-    const r = (written as Record<string, { changed?: string[]; error?: string }> | null)?.[slug];
+    const r = (written as Record<string, { changed?: string[]; error?: string; info?: object }> | null)?.[slug];
     if (!r || r.error) console.error(`!! ${slug}: no provenance recorded${r?.error ? `: ${r.error}` : ""}`);
     else if (r.changed?.length) console.error(`!! ${slug}: its ${r.changed.join(", ")} changed during the build; it reads as unverifiable`);
+    // "How this transcript was made" (reflow.provenance.build_info): public facts only, in the
+    // site's copy, published like the rest of the document so the pages read it at once.
+    const info = r?.info;
+    const site = jobs.find((j) => j.doc.slug === slug)?.site;
+    if (info && site) await published(slug, () => writeAtomic(join(site, "build-info.json"), JSON.stringify(info, null, 1) + "\n"));
   }
 }
 
