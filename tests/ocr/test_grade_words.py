@@ -175,13 +175,16 @@ def test_a_tall_kept_layer_word_tesseract_reads_alike_is_print_not_writing():
             for i, t in enumerate(("the", "above", "named", "notary"))]
     read = grade_words([*body, _raw("County", 78, (10, 60, 90, 90), 2),
                         _raw("Jefferson!", 73, (100, 60, 220, 90), 2),
+                        _raw("LEVY2", 70, (230, 60, 290, 90), 2),      # p11: one letter off
                         _raw("Secretafr", 53, (300, 60, 420, 90), 3)], image)
     layer = [(w.text, w.box) for w in body] + [
         ("County", (10, 60, 90, 90)), ("Jefferson", (100, 60, 220, 90)),
-        ("UtaScore", (300, 60, 420, 90))]
+        ("LEVY?", (230, 60, 290, 90)), ("UtaScore", (300, 60, 420, 90))]
     words = grade_layer(layer, read, image)
-    assert [w.grade for w in words[4:]] == [Grade.DOUBT, Grade.DOUBT, Grade.UNREAD]
-    assert all(w.unconfirmed for w in words[4:])
+    assert [w.grade for w in words[4:]] == [Grade.DOUBT, Grade.DOUBT, Grade.DOUBT, Grade.UNREAD]
+    # Kept by agreement alone, a tall word is doubtful in its own right (Sol's re-check): it is
+    # marked and reviewed, not left to the lexical gate, which a handwritten name would pass.
+    assert [w.unconfirmed for w in words[4:7]] == [False, False, False]
 
 def test_pen_colour_says_nothing_on_a_page_whose_type_is_tinted_too():
     from PIL import Image, ImageDraw
@@ -215,3 +218,14 @@ def test_a_title_word_tesseract_missed_takes_the_line_of_the_word_after_it():
     words = grade_layer(layer, read, image)
     assert words[0].line == words[1].line == 1
     assert [w.grade for w in words[:2]] == [Grade.DOUBT, Grade.READ]
+
+
+def test_a_run_of_kept_layer_words_tesseract_read_nothing_of_is_one_line():
+    from PIL import Image
+
+    from reflow.ingest.ocr_trust import grade_layer
+    image = Image.new("RGB", (600, 200), "white")
+    read = grade_words([_raw("body", 92, (10, 100, 60, 120), 4)], image)
+    words = grade_layer([("AERO.", (10, 10, 90, 40)), ("ASTRO.", (100, 10, 190, 40)),
+                         ("body", (10, 100, 60, 120))], read, image)
+    assert words[0].line == words[1].line != words[2].line == 4

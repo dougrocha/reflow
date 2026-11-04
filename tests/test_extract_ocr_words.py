@@ -210,7 +210,8 @@ def test_a_word_left_on_a_mostly_dropped_line_is_a_remnant(tmp_path):
 def test_a_kept_layers_unread_word_is_not_read_and_a_layer_its_grades_miss_is_ungraded(tmp_path):
     # #147: a kept OCR layer's grades are of its words in order; extraction leaves out the
     # characters of the ones graded unread. Grades that no longer read as the layer does (Sol's
-    # review) are not its grades: the page reads as ungraded, not as graded with none.
+    # review) are not its grades: the page is misaligned, which every engine's binding reports
+    # (bind_words) and review warns of, not graded with none.
     from dataclasses import replace
     pdf = invisible_pdf(tmp_path / "k.pdf", [WORDS])
     lines = _pair(pdf, WORDS)
@@ -225,4 +226,6 @@ def test_a_kept_layers_unread_word_is_not_read_and_a_layer_its_grades_miss_is_un
                                   (base.words[0], replace(unread, text="repart"), base.words[2]))])
     page = next(extract_pages(pdf, 1, 1))
     assert [l.text for l in page.lines] == ["Committee", "report", "Signature"]
-    assert page.words is None and all(l.grades is None for l in page.lines)
+    assert page.words.status == "misaligned" and all(l.grades is None for l in page.lines)
+    with pdfium.PdfDocument(str(pdf)) as doc:
+        assert bind_words(read_sidecar(pdf).pages[1], doc[0], None).status == "misaligned"
