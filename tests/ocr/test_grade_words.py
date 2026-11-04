@@ -138,3 +138,42 @@ def test_print_with_a_confident_neighbour_of_its_stroke_is_doubtful_not_unread()
     assert whats.grade is Grade.DOUBT          # the bold heading: "New" is as bold (#148)
     url = _one(words, "www.rs.gov/FormW9.")
     assert url.conf < 60 and url.grade is Grade.DOUBT   # the URL in a line of its print
+
+
+def test_a_kept_layer_word_is_read_where_tesseract_reads_it_alike_confidently_and_doubtful_elsewhere():
+    from PIL import Image
+
+    from reflow.ingest.ocr_trust import grade_layer
+    image = Image.new("RGB", (400, 100), "white")
+    read = grade_words([_raw("Unit", 16, (10, 10, 50, 30), 1), _raw("budget", 92, (60, 10, 120, 30), 1),
+                        _raw("$215,711;", 0, (130, 10, 175, 30), 1), _raw("and", 95, (178, 10, 192, 30), 1),
+                        _raw("Length______", 0, (200, 10, 290, 30), 2)], image)
+    layer = [("Unit", (10, 10, 50, 30)),             # Tesseract agrees, unsure: doubtful, not 16
+             ("budget", (61, 11, 119, 29)),
+             ("$215,711; and", (130, 10, 192, 30)),  # two words under it: doubtful, not 0
+             ("Length", (200, 10, 240, 30)),         # read otherwise: doubtful, not 0
+             ("6'17", (300, 60, 340, 80))]           # Tesseract read nothing there: doubtful
+    words = grade_layer(layer, read, image)
+    assert [w.text for w in words] == [t for t, _ in layer]
+    assert [w.conf for w in words] == [READ_CONF - 1, 92, READ_CONF - 1, READ_CONF - 1, READ_CONF - 1]
+    assert [w.grade for w in words] == [Grade.DOUBT, Grade.READ, Grade.DOUBT, Grade.DOUBT,
+                                        Grade.DOUBT]
+    assert words[1].line == 1 and words[4].line not in {w.line for w in read}
+    assert [w.unconfirmed for w in words] == [True, False, True, True, True]
+
+
+def test_pen_colour_says_nothing_on_a_page_whose_type_is_tinted_too():
+    from PIL import Image, ImageDraw
+    image = Image.new("RGB", (300, 60), (230, 190, 150))     # brown paper
+    draw = ImageDraw.Draw(image)
+    for x in (10, 110):
+        draw.rectangle((x, 10, x + 80, 30), fill=(120, 60, 20))   # type, tinted by the cast
+    draw.rectangle((210, 10, 290, 30), fill=(20, 40, 160))        # blue ink
+    raw = [_raw("printed", 92, (10, 10, 90, 30), 0), _raw("words", 91, (110, 10, 190, 30), 0),
+           _raw("Tirne", 70, (210, 10, 290, 30), 1)]
+    words = grade_words(raw, image)
+    assert words[0].pen >= 0.5 and words[2].pen >= 0.5
+    assert words[2].grade is Grade.DOUBT              # pen would make it unread on black type
+    black = image.copy()
+    ImageDraw.Draw(black).rectangle((10, 10, 190, 30), fill=(0, 0, 0))
+    assert grade_words(raw, black)[2].grade is Grade.UNREAD

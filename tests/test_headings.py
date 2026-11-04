@@ -908,3 +908,17 @@ def test_a_section_title_wrapped_onto_the_next_row_is_one_heading():
     blocks = join_wrapped_headings([top, tail, body], 11.0)
     assert [b.text for b in blocks][0] == "Sec. 25A.0041. RULES RELATED TO JURISDICTIONAL DETERMINATION."
     assert heading(blocks, body=11.0) == (10.0, False)
+
+
+def test_a_noisy_scans_one_off_heading_sizes_are_no_hierarchy():
+    """naca's headings once #147 grades its kept layer: 17 headings in 11 styles, 10 used once.
+    Ranking each size on its own nested its sections five deep (15.8, 15.7, 15.6 points)."""
+    from collections import Counter
+
+    from reflow.analyze.headings import heading_levels
+    styles = Counter({(20.6, False): 1, (20.3, False): 1, (19.7, True): 1, (15.8, True): 1,
+                      (15.7, True): 1, (15.6, False): 1, (14.4, True): 1, (12.5, True): 1,
+                      (12.4, False): 1, (10.0, False): 6, (9.8, True): 1})
+    assert set(heading_levels(styles).values()) == {2}
+    form = Counter({(14.0, True): 2, (12.0, True): 5, (10.0, True): 3})   # few styles: each ranks
+    assert heading_levels(form) == {(14.0, True): 2, (12.0, True): 3, (10.0, True): 4}

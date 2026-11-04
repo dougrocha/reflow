@@ -651,9 +651,13 @@ def page_facts(run, n):
 def test_prepare_runs_force_then_redo_on_the_force_output(monkeypatch, tmp_path, planned):
     module = StampingModule()
     run, _ = prepare_with(monkeypatch, tmp_path, planned, module)
-    ((src1, dst1, mode1, pages1), (src2, dst2, mode2, pages2)) = module.calls
+    ((src1, dst1, mode1, pages1), (src2, dst2, mode2, pages2),
+     (src3, dst3, mode3, pages3)) = module.calls
     assert (mode1, pages1, mode2, pages2) == ("force", "1", "redo", "2,4")
     assert src2 == dst1 and dst1.suffix == ".tmp" and not dst1.exists()
+    # Page 3's own layer is kept: a pass of its own reads it for its grades only (#147).
+    assert (mode3, pages3, dst3.suffix) == ("redo", "3", ".tmp") and not dst3.exists()
+    assert run.ocr.plan.keep == (3,)
     assert "force words" in page_text(run.working, 1)
     assert "redo words" in page_text(run.working, 2)
     assert run.ocr.done == [1, 2, 4] and run.ocr.failed == {}

@@ -22,9 +22,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
-import pypdfium2.raw as pdfium_c
-
-from reflow.pdfobjects import to_top_left
+from reflow.pdfobjects import layer_word_chars, layer_words, to_top_left
 from reflow.ingest.ocr_trust import Grade, PageGrade, SidecarRead
 from reflow.model import BBox
 
@@ -35,7 +33,6 @@ if TYPE_CHECKING:
 
 MATCH_IOU = 0.5      # a kept word and its text-layer word overlap at least this much across
 MIN_MATCHED = 0.9    # a page whose kept words match less than this share is misaligned
-INVISIBLE = 3        # PDF text render mode 3: OCR's text layer
 REMNANT = 0.5        # a line that lost this share of its words keeps only a remnant
 
 PageStatus = Literal["graded", "partial", "misaligned"]
@@ -56,6 +53,7 @@ class GradedWord:
     ocr_line: int = 0           # Tesseract's line on the page (Word.line)
     remnant: bool = False       # kept on a line whose words OCR mostly could not read (REMNANT)
     under: tuple[int, int] | None = None   # Word.under: the characters of `text` underlined
+    unconfirmed: bool = False   # Word.unconfirmed: a kept layer's word no reading confirms
 
 
 @dataclass(frozen=True)
@@ -92,39 +90,6 @@ def same_place(word: BBox, layer: BBox) -> bool:
     across = min(word[3], layer[3]) - max(word[1], layer[1])
     shorter = min(word[3] - word[1], layer[3] - layer[1])
     return union > 0 and inter / union >= MATCH_IOU and across >= 0.5 * shorter > 0
-
-
-def layer_words(page: pdfium.PdfPage) -> list[tuple[str, BBox]]:
-    """The words of the page's invisible text (render mode 3), each with the union of its
-    characters' loose boxes in top-left displayed points. A word ends at whitespace and at a
-    break pdfium inserted."""
-    textpage = page.get_textpage()
-    words: list[tuple[str, BBox]] = []
-    chars: list[str] = []
-    box: list[float] | None = None
-
-    def flush() -> None:
-        nonlocal box
-        if chars and box is not None:
-            words.append(("".join(chars), to_top_left(page, tuple(box))))
-        chars.clear()
-        box = None
-
-    try:
-        for i in range(textpage.count_chars()):
-            obj = pdfium_c.FPDFText_GetTextObject(textpage.raw, i)
-            ch = chr(pdfium_c.FPDFText_GetUnicode(textpage.raw, i))
-            if not obj or ch.isspace() or pdfium_c.FPDFTextObj_GetTextRenderMode(obj) != INVISIBLE:
-                flush()
-                continue
-            x0, y0, x1, y1 = textpage.get_charbox(i, loose=True)
-            box = [x0, y0, x1, y1] if box is None else [min(box[0], x0), min(box[1], y0),
-                                                        max(box[2], x1), max(box[3], y1)]
-            chars.append(ch)
-        flush()
-    finally:
-        textpage.close()
-    return words
 
 
 def invisible_boxes(page: pdfium.PdfPage) -> list[BBox]:
@@ -196,7 +161,8 @@ def bind_words(grade: PageGrade, page: pdfium.PdfPage,
               if lines is not None and i in matched else None)
         words.append(GradedWord(box, w.text, w.layer_text, w.conf, w.grade, w.pen, w.tall,
                                 w.struck, w.underlined, at, w.line,
-                                w.grade is not Grade.UNREAD and w.line in remnant, w.under))
+                                w.grade is not Grade.UNREAD and w.line in remnant, w.under,
+                                w.unconfirmed))
     reads = [b[3] - b[1] for w, b in placed if w.grade is Grade.READ]
     out = PageWords(status, tuple(words), round(statistics.median(reads), 2) if reads else None,
                     tuple(unmatched), grade.tracked, frozenset(matched))
@@ -209,6 +175,21 @@ def bind_words(grade: PageGrade, page: pdfium.PdfPage,
             else:
                 line.grades = tuple(w for w in words if w.line == i)
     return out
+
+
+def unreadable_layer(grade: PageGrade | None, page: pdfium.PdfPage) -> frozenset[int]:
+    """The textpage indices of the characters of the words of the page's own OCR layer that its
+    grades leave out (a "keep" grade, ingest.ocr_trust.grade_layer, #147): extraction does not
+    read them, so the kept layer prints what reflow's own OCR would. The grades are of
+    `layer_words` in order, so a word is its characters, never a box that a neighbour's letters
+    may lie in. Empty for any other page, and for a layer that no longer reads as graded."""
+    if grade is None or grade.mode != "keep":
+        return frozenset()
+    layer = layer_word_chars(page)
+    if [text for text, _, _ in layer] != [w.text for w in grade.words]:
+        return frozenset()
+    return frozenset(i for (_, _, chars), w in zip(layer, grade.words) if w.grade is Grade.UNREAD
+                     for i in chars)
 
 
 def missing_grades(read: SidecarRead, expected: Collection[int]) -> dict[int, str]:
