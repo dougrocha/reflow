@@ -15,7 +15,7 @@ import pytest
 
 from corpus import DOCUMENTS, Corpus, load_specs
 from reflow.analyze.constants import HEADING_ROLES
-from reflow.model import Document, Role, Source
+from reflow.model import ACCENTS, Document, Role, Source
 
 pytestmark = pytest.mark.pages
 
@@ -71,8 +71,9 @@ def test_no_mark_is_lost_stale_or_on_a_heading(corpus: Corpus, slug: str) -> Non
             assert node.role in MARKED_ROLES or (
                 node.role in HEADING_ROLES and mark.kind in HEADING_MARKS), (
                 f"{slug}: {mark.kind} mark on a {node.role} node")
-            # A doubt (#99) and a tracked change (#86) are readings of OCR text only.
-            assert mark.kind in ("strong", "em", "sup") or (
+            # A doubt (#99) and a tracked change (#86) are readings of OCR text only; emphasis,
+            # raised text and a printed colour (#281) are the page's own.
+            assert mark.kind in ("strong", "em", "sup", *ACCENTS) or (
                 mark.kind in ("doubt", "ins", "del", "del-unread") and node.source == Source.OCR), (
                 f"{slug}: {mark.kind} mark on a {node.source} node")
 

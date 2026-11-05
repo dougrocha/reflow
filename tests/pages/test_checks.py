@@ -496,6 +496,50 @@ def test_emphasis_check_rejects_text_that_is_not_the_whole_element(want, message
         run_check(Assertion("emphasis", [want]), parse_html(EMPHASIS_HTML), lambda: "")
 
 
+ACCENT_HTML = ('<p><strong>FEE: <span class="ink-red">$65.75</span></strong> per parcel, '
+               '<span class="ink-green">see below</span>.</p>')
+
+
+def test_emphasis_check_matches_the_text_of_an_accent_span():
+    run_check(Assertion("emphasis", [{"text": "$65.75", "kind": "red"},
+                                     {"text": "see below", "kind": "green"}]),
+              parse_html(ACCENT_HTML), lambda: "")
+
+
+@pytest.mark.parametrize("want, message", [
+    ({"text": "$65.75", "kind": "green"}, "no green span with the text '\\$65.75'"),
+    ({"text": "FEE: $65.75", "kind": "red"}, "no red span with the text 'FEE: \\$65.75'"),
+])
+def test_emphasis_check_rejects_the_wrong_accent_or_a_longer_text(want, message):
+    with pytest.raises(CheckFailed, match=message):
+        run_check(Assertion("emphasis", [want]), parse_html(ACCENT_HTML), lambda: "")
+
+
+FILLED_HTML = ('<aside class="filled-box" aria-label="REMEMBER"><p class="note">REMEMBER</p>'
+               '<p>Out-of-network claims must be submitted within a year.</p></aside>'
+               '<section class="filled-box" role="group" aria-label="Tip"><p>Tip</p><p>Two.</p></section>'
+               '<section class="ruled-box" role="group" aria-label="Ruled"><p>One</p><p>Two</p></section>')
+
+
+def test_ruled_box_check_finds_a_filled_aside_and_a_filled_group():
+    pg = parse_html(FILLED_HTML)
+    run_check(Assertion("ruled_box", {"name": "REMEMBER", "filled": True, "tag": "aside",
+                                      "texts": ["REMEMBER", "Out-of-network claims"]}),
+              pg, lambda: "")
+    run_check(Assertion("ruled_box", {"name": "Tip", "filled": True, "texts": ["Tip", "Two."]}),
+              pg, lambda: "")
+
+
+@pytest.mark.parametrize("spec, message", [
+    ({"name": "REMEMBER", "texts": ["REMEMBER"]}, "no ruled section box named 'REMEMBER'"),
+    ({"name": "REMEMBER", "filled": True, "texts": ["REMEMBER"]}, "no filled section box"),
+    ({"name": "Ruled", "filled": True, "texts": ["One"]}, "no filled section box named 'Ruled'"),
+])
+def test_ruled_box_check_tells_a_filled_box_from_a_ruled_one(spec, message):
+    with pytest.raises(CheckFailed, match=message):
+        run_check(Assertion("ruled_box", spec), parse_html(FILLED_HTML), lambda: "")
+
+
 SUP_HTML = ('<p>Visits 42.2 million times each year.<sup>1</sup></p>'
             '<p>won competitions<sup><a role="doc-noteref" href="#n-1">2</a></sup> here</p>'
             '<p>Struggle in an emergency.3</p>')

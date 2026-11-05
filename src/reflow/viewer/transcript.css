@@ -55,6 +55,20 @@
   --rt-legal-indent: 1.6rem;
   --rt-box-border: 1px solid var(--rt-muted);  /* a ruled box of text */
   --rt-box-pad: .75em 1em;
+  /* A callout the page tints (#281): a light band of the text colour, so the text keeps its
+     contrast in either theme. The PDF's own colour is never set behind text. */
+  --rt-fill-bg: color-mix(in srgb, var(--rt-fg) 6%, var(--rt-bg));
+  /* The accents a run printed in a colour is shown in (analyze.marks): each at least 4.5:1 on
+     the page and on the tints above, in the light theme and in the dark one. Colour is never the
+     only signal; the run keeps any bold it has. */
+  --rt-ink-red: #b42318;
+  --rt-ink-green: #067647;
+}
+@media (prefers-color-scheme: dark) {
+  .reflow-transcript {
+    --rt-ink-red: #f97066;
+    --rt-ink-green: #47cd89;
+  }
 }
 
 .reflow-transcript { font-size: var(--rt-size); line-height: var(--rt-leading); }
@@ -211,6 +225,15 @@
   max-inline-size: var(--rt-measure);
 }
 .reflow-transcript .ruled-box > :last-child { margin-block-end: 0; }
+/* A box the page tints (render.html._box): its blocks on a light band, no frame. */
+.reflow-transcript .filled-box {
+  background: var(--rt-fill-bg); border-radius: var(--rt-note-radius); padding: var(--rt-box-pad);
+  margin-block: var(--rt-gap); max-inline-size: var(--rt-measure);
+}
+.reflow-transcript .filled-box > :first-child { margin-block-start: 0; }
+.reflow-transcript .filled-box > :last-child { margin-block-end: 0; }
+.reflow-transcript .ink-red { color: var(--rt-ink-red); }
+.reflow-transcript .ink-green { color: var(--rt-ink-green); }
 /* That OCR read the page (render.html.ocr_note), and that a reviewer corrected words on it
    (render.html.review_note). */
 .reflow-transcript :is(.ocr-note, .review-note) {
