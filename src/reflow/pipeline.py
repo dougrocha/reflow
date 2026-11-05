@@ -18,6 +18,7 @@ from reflow.analyze import (
     assist,
     confidence,
     decisions,
+    direct,
     engine,
     enrich,
     evidence,
@@ -54,10 +55,12 @@ class Providers:
     options: Options
     label: label_assist.LabelProvider | None = None
     page_vision: page_vision.PageProvider | None = None
+    direct: direct.Reader | None = None       # replaces the direct engine's model (tests)
 
     @classmethod
     def make(cls, opts: Options, label: label_assist.LabelProvider | None = None,
-             page_vision: page_vision.PageProvider | None = None) -> Providers:
+             page_vision: page_vision.PageProvider | None = None,
+             direct: direct.Reader | None = None) -> Providers:
         transcriber = make_provider("local", device=opts.device) if opts.assist == "local" else None
         model = {"model": opts.alt_text_model} if opts.alt_text_model else {}
         if opts.alt_text == "local" and transcriber is not None and not model:
@@ -66,7 +69,7 @@ class Providers:
             alt = make_provider("local", device=opts.device, **model)
         else:
             alt = make_provider(opts.alt_text, **model)
-        return cls(transcriber, alt, opts, label, page_vision)
+        return cls(transcriber, alt, opts, label, page_vision, direct)
 
     def ask(self) -> label_assist.LabelProvider:
         return self.label or label_assist.make_provider(self.options.assist_provider,
@@ -170,7 +173,8 @@ def redecide(run: Run, model: Model) -> Model:
 def read_pages(run: Run, providers: Providers) -> Backbone:
     """The engine (root.children; lines, tables, trace, routing; the scan-field pass asks its
     model), then the OCR word grades onto the tree, before the title (#83)."""
-    backbone = engine.build(run, providers.ask() if run.options.assist_scan_fields else None)
+    backbone = engine.build(run, providers.ask() if run.options.assist_scan_fields else None,
+                            providers.direct)
     # Every pass runs in a timed step, so the stage seconds add up to the run (#183).
     with run.step("ocr_marks"):
         text_evidence.flag_ocr_marks(run.doc, text_evidence.ocr_evidence(run, backbone.pages))

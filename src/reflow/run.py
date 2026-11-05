@@ -53,7 +53,7 @@ LARGE_WIDTH_MAX_PAGES = 300
 RENDER = "render"
 PAGES_CARRIED = "pages_carried"   # run.cache key: the stage holds the previous output's page images (reflow.saved)
 
-ENGINES = ("heuristic", "docling", "hybrid")   # analyze.engine asserts its dispatch table matches
+ENGINES = ("heuristic", "docling", "hybrid", "direct")   # analyze.engine asserts its dispatch table matches
 DEVICES = ("auto", "cuda", "mps", "cpu")       # docling_layout.make_converter accepts all four
 
 
@@ -123,6 +123,14 @@ class Options:
     assist_form_repair: bool = False
     assist_form_repair_max_calls: int = 24          # uncached calls per document, rereads included
     assist_form_repair_model: str = "qwen3-vl:8b"
+    # The prompt-only pipeline (--engine direct, analyze.direct, #276): the model that reads each
+    # page (a Claude model on the Anthropic API, else one on the local Ollama server), the most a
+    # run may spend on uncached pages, the requests in flight, and the shared answer cache (None:
+    # direct.default_cache). The cap and the jobs change no answer, so they are in no key.
+    direct_model: str = "claude-haiku-5-5"
+    direct_max_dollars: float = field(default=5.0, compare=False)
+    direct_jobs: int = field(default=4, compare=False)
+    direct_cache: Path | None = field(default=None, compare=False, repr=False)
     ocr: str = "auto"                  # ingest.ocr.OCR_MODES; prepare acts on it from U18b
     allow_restricted: bool = False     # prepare acts on it from U18b
     chunk_pages: int | None = CHUNK_PAGES
@@ -183,6 +191,15 @@ class Options:
         if self.detect_scan_fields and self.engine == "docling":
             raise ValueError("--scan-fields and --assist-scan-fields need page text and "
                              "lines, which --engine docling does not produce; use heuristic or hybrid.")
+        if not self.direct_model.strip():
+            raise ValueError("direct_model must not be blank")
+        if self.direct_max_dollars < 0:
+            raise ValueError("direct_max_dollars must be >= 0")
+        if self.direct_jobs < 1:
+            raise ValueError("direct_jobs must be >= 1")
+        if self.engine == "direct" and self.detect_scan_fields:
+            raise ValueError("--scan-fields and --assist-scan-fields read page lines, which "
+                             "--engine direct does not produce")
         if self.device not in DEVICES:
             raise ValueError(f"unknown device: {self.device!r} (use {', '.join(DEVICES)})")
         if self.ocr not in OCR_MODES:
@@ -203,7 +220,7 @@ class Options:
 
     @property
     def uses_model(self) -> bool:
-        return self.engine != "heuristic" or "local" in (self.alt_text, self.assist)
+        return self.engine not in ("heuristic", "direct") or "local" in (self.alt_text, self.assist)
 
 
 @dataclass(frozen=True)

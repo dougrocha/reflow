@@ -106,7 +106,8 @@ def inspect(
 PageImagesOpt = Annotated[bool, typer.Option(help="Render page images for \"view original\".")]
 EngineOpt = Annotated[str, typer.Option(
     help=f"Layout engine: {', '.join(ENGINES)}. docling needs the docling extra (ML models); "
-         "hybrid runs the heuristics, with docling on hard pages.")]
+         "hybrid runs the heuristics, with docling on hard pages; direct has a model transcribe "
+         "each page (--direct-model, docs/direct.md).")]
 DeviceOpt = Annotated[str, typer.Option(help=f"Device for docling and local models: {', '.join(DEVICES)}. "
          "auto picks cuda, then mps, else cpu.")]
 AltTextOpt = Annotated[str, typer.Option(
@@ -168,6 +169,16 @@ AssistFormRepairMaxCallsOpt = Annotated[int, typer.Option(
     help="Most uncached model calls per document by --assist-form-repair, rereads included.")]
 AssistFormRepairModelOpt = Annotated[str, typer.Option(
     "--assist-form-repair-model", help="The Ollama model --assist-form-repair asks.")]
+DirectModelOpt = Annotated[str, typer.Option(
+    "--direct-model", help="With --engine direct: the model that transcribes each page. A Claude "
+        "model (claude-haiku-5-5, the default, claude-sonnet-5-5, claude-opus-5-5) runs on the "
+        "Anthropic API with your ANTHROPIC_API_KEY: each uncached page's picture and text layer "
+        "leave the machine. Any other name is a model on the local Ollama server, such as "
+        "glm-ocr. See docs/direct.md.")]
+DirectMaxDollarsOpt = Annotated[float, typer.Option(
+    "--direct-max-dollars", min=0,
+    help="With --engine direct: the most a run spends on uncached pages. At the cap it stops, "
+         "keeps the pages it finished and flags the rest.")]
 ScanFieldsOpt = Annotated[bool, typer.Option(
     "--scan-fields", help="Off by default. Find the form fields of a scanned form that has no "
         "fillable fields: rules read the page image (underlines, blank cells, digit boxes, "
@@ -326,6 +337,14 @@ def report(summary: Summary, out_dir: Path, console: Console, err: Console) -> N
                       f"rejected, {a['skipped']} skipped); {a['proposals']} heading proposals: "
                       f"{a['applied']} applied, {a['rejected']} rejected, {a['stale']} stale"
                       f"{waiting}")
+    if s.direct:
+        a = s.direct
+        unread = f", {len(a['unread'])} left unread" if a["unread"] else ""
+        stop = " (stopped at the spending cap)" if a["stopped"] else ""
+        console.print(f"Direct transcription ({a['model']}): {a['read']} pages read, "
+                      f"{a['cached']} from cache{unread}{stop}; {a['tokens_in']} tokens in, "
+                      f"{a['tokens_out']} out, ${a['usd']:.4f} for these pages, "
+                      f"${a['spent']:.4f} spent this run")
     if s.form_repair:
         a = s.form_repair
         console.print(f"AI form repair ({a['model']}): {a['regions']} unread regions, "
@@ -378,6 +397,8 @@ def convert(
     assist_form_repair: AssistFormRepairOpt = False,
     assist_form_repair_max_calls: AssistFormRepairMaxCallsOpt = 24,
     assist_form_repair_model: AssistFormRepairModelOpt = "qwen3-vl:8b",
+    direct_model: DirectModelOpt = "claude-haiku-5-5",
+    direct_max_dollars: DirectMaxDollarsOpt = 5.0,
     ocr: OcrOpt = "auto",
     allow_restricted: AllowRestrictedOpt = False,
     decisions: DecisionsOpt = None,
@@ -416,6 +437,7 @@ def convert(
                                   assist_form_repair=assist_form_repair,
                                   assist_form_repair_max_calls=assist_form_repair_max_calls,
                                   assist_form_repair_model=assist_form_repair_model,
+                                  direct_model=direct_model, direct_max_dollars=direct_max_dollars,
                                   allow_restricted=allow_restricted, stage_cache=stage_cache,
                                   decisions=decisions, jobs=jobs,
                                   on_progress=update)
@@ -582,6 +604,8 @@ def convert_many_cmd(
     assist_page_vision: AssistPageVisionOpt = False,
     assist_provider: AssistProviderOpt = DEFAULT_ASSIST_PROVIDER,
     assist_model: AssistModelOpt = None,
+    direct_model: DirectModelOpt = "claude-haiku-5-5",
+    direct_max_dollars: DirectMaxDollarsOpt = 5.0,
     ocr: OcrOpt = "auto",
     decisions_dir: DecisionsDirOpt = None,
     stage_cache: StageCacheOpt = None,
@@ -653,6 +677,7 @@ def convert_many_cmd(
                                scan_fields=scan_fields, assist_scan_fields=assist_scan_fields,
                                assist_page_vision=assist_page_vision,
                                assist_provider=assist_provider, assist_model=assist_model,
+                               direct_model=direct_model, direct_max_dollars=direct_max_dollars,
                                ocr=ocr, stage_cache=stage_cache, decisions_dir=decisions_dir)
     failed = sum(not r.ok for r in results)
     if failed:
