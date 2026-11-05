@@ -49,6 +49,8 @@ from reflow.model import BBox
 # Three or more underscores, or three or more groups of them set apart by spaces.
 RUN = re.compile(r"(?<!_)(?:_+[ \t]+){2,}_+(?!_)|_{3,}")
 SHORT_RUN = 6               # a run this short inside a word is an identifier, not a blank
+OPEN_QUOTES = ('"', "'", "\u201c", "\u2018")
+CLOSE_QUOTES = ('"', "'", "\u201d", "\u2019")
 MAX_TAIL = 4                # words after a run, up to the next one, that a caption or a unit may have
 MAX_SENTENCE_WORDS = 30     # a line of more words than this (besides the runs) is a paragraph
 WIDE = 0.8                  # a lone run this share of the page wide is a rule, not a blank
@@ -86,7 +88,9 @@ def _runs(line: Line) -> list[re.Match[str]]:
     for m in RUN.finditer(text):
         inside = (m.start() > 0 and text[m.start() - 1].isalnum()
                   and m.end() < len(text) and text[m.end()].isalnum())
-        if not (inside and len(m.group()) < SHORT_RUN):
+        quoted = (text[:m.start()].rstrip().endswith(OPEN_QUOTES)
+                  and text[m.end():].lstrip().startswith(CLOSE_QUOTES))
+        if not (inside and len(m.group()) < SHORT_RUN) and not quoted:   # "Enter "____" when ..."
             found.append(m)
     return found
 
@@ -99,7 +103,15 @@ def _captioning(line: Line, runs: Sequence[re.Match[str]]) -> list[re.Match[str]
     kept = []
     for i, m in enumerate(runs):
         tail = line.text[m.end():runs[i + 1].start() if i + 1 < len(runs) else len(line.text)]
-        if len(tail.split()) <= MAX_TAIL or tail.rstrip().endswith((":", "?")):
+        head = line.text[runs[i - 1].end() if i else 0:m.start()].rstrip()
+        # A sentence that runs on through the blank ("I ____ agree."): the words before it end
+        # in a word, not a caption's colon, and the words after it go on in lower case or end
+        # the sentence. A unit after a caption ("Weight: ____ grams") is not one.
+        words = tail.split()
+        if (head and head[-1].isalnum() and words and not tail.rstrip().endswith((":", "?"))
+                and (words[0][0].islower() or tail.rstrip().endswith((".", "!", ";", ",")))):
+            continue
+        if len(words) <= MAX_TAIL or tail.rstrip().endswith((":", "?")):
             kept.append(m)
     return kept
 

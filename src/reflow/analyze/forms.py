@@ -53,6 +53,7 @@ OPTION_ROOM = 3.0  # an inline option label needs at least this much room (pt) b
 MAX_CELL_LABEL = 100  # a cell's text is a label up to this long; more is a paragraph
 MAX_LEFT_LABEL = 80  # a longer line to the left is a sentence about the row, not a label
 ROW_TOLERANCE = 3.0  # boxes whose tops differ by less than this (pt) are on one row
+SAME_LINE_GAP = 15.0  # text ending at most this far left of a field on its row is the rest of its line
 MAX_LEFT_QUESTION = 240  # but a question (or a "label:") on the group's own row may run this long
 BELOW_GAP = 14  # a caption printed under its field sits this close (pt)
 BELOW_OVERLAP = 3  # the caption may start this far inside the field box (a rule drawn as the box edge)
@@ -618,7 +619,7 @@ class _Planner:
     def claim(self, w: Widget) -> Claim | None:
         if w.kind in ("checkbox", "radio"):
             found = self._right(w)
-        elif w.detected is not None and w.detected.source == "text":
+        elif (w.detected is not None and w.detected.source == "text") or w.on_blank:
             # A blank printed in underscores follows its caption on the row ("Name: ______"):
             # the line above is the previous row's caption, not this one's.
             found = self._left(w) or self._above(w)
@@ -1004,7 +1005,13 @@ class _Planner:
             attrs["label"] = "none"
         if w.detected is not None:
             attrs["detected"] = w.detected.source
-        node = Node(Role.FIELD, page=w.page, bbox=w.bbox, text=text, attrs=attrs)
+        box = w.bbox
+        if label is not None and bound and label.how == "left" and (w.on_blank or (
+                w.detected is not None and w.detected.source == "text")):
+            # A printed fill-in line ("Reason for C/Sect: ____") is its caption and its blank:
+            # place_flow then finds the text printed above the caption as above the field.
+            box = (min(box[0], *(l.x0 for l in label.lines)), box[1], box[2], box[3])
+        node = Node(Role.FIELD, page=w.page, bbox=box, text=text, attrs=attrs)
         if w.detected is not None and w.detected.source == "assist":
             d = w.detected
             extra = {} if d.confidence is None else {"confidence": round(d.confidence, 3)}
@@ -1153,6 +1160,10 @@ def place_flow(nodes: list[Node], items: Sequence[Node], anchored: Sequence[Node
             below = [i for i in in_column if nodes[i].bbox[1] >= item.bbox[1]]
             # Controls already placed above (or on the row of) this one come before it.
             above += [nodes.index(n) for n in placed if n.bbox[1] <= item.bbox[1] + 4]
+            # The rest of the field's own printed line, just left of it ("Induction of Labor?
+            # Yes" before "No Reason for induction ____"), comes first.
+            above += [i for i, n in enumerate(nodes) if n.bbox and abs(n.bbox[1] - item.bbox[1]) < 4
+                      and 0 <= item.bbox[0] - n.bbox[2] <= LEFT_GAP]
             above.sort()
             at = above[-1] + 1 if above else below[0] if below else len(nodes)
         if at and any(nodes[at - 1] is f for f in anchored):
