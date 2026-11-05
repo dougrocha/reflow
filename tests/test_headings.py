@@ -585,6 +585,27 @@ def test_a_title_case_word_is_not_a_callout_label():
     assert heading([tip, text], body=8.0) == (9.2, True)
 
 
+@pytest.mark.parametrize("text", [
+    "LINE 11", "LINE 1a LINE 2", "LINE33", "J. LI N E 24a", "LINE 25 LINE 28 LINE 33",
+    "Insured\u2019s name (LINE 4)", "ID number (LINE 1a)"])
+def test_the_label_of_a_line_of_a_form_is_text_not_a_heading(text):
+    # az-claim-form-instruction-booklet p3 and p4 (#281): the red "LINE 11" labels beside the
+    # picture of a claim form and in the list under it, bold and set large, as OCR reads them
+    label = Block([line(100, text, size=14.0, bold=True)])
+    body = Block([line(130, "Your diagnosis, found on the statement from your provider.", size=10.0)])
+    assert heading([label, body]) is None
+    assert "label of a line of a form" in heading_decision(label, 10.0, [label, body])[1]
+
+
+@pytest.mark.parametrize("text", [
+    "Line 7 Standard Deduction", "LINEN CARE", "LINE OF CREDIT", "Your Provider and Diagnosis Information"])
+def test_a_heading_that_only_starts_like_a_line_label_stays_a_heading(text):
+    # the label is LINE and a number, in capitals: "Line 7" names a section of a tax guide
+    head = Block([line(100, text, size=14.0, bold=True)])
+    body = Block([line(130, "Your diagnosis, found on the statement from your provider.", size=10.0)])
+    assert heading([head, body]) == (14.0, True)
+
+
 def test_a_bold_label_over_a_column_of_numbers_is_not_a_heading():
     # p17 p94 Useful Items: "Publication" in bold at body size, over the publication number "501"
     label = Block([line(100, "Publication", size=8.0, bold=True, width=43)])
