@@ -643,7 +643,10 @@ def _table(page: int, run: list[_Row], rules: Sequence[BBox], width: float = 0.0
         return None  # figures with no label above them: not a table of figures
     bbox = (round(min(b[0] for b in boxes), 2), round(min(b[1] for b in boxes), 2),
             round(max(b[2] for b in boxes), 2), round(max(b[3] for b in boxes), 2))
-    framed = any(geometry.overlap(bbox, r) >= 0.5 * geometry.area(bbox) for r in rules)
+    # A backdrop that bleeds off both edges of the page (a tinted panel, with the dividers drawn
+    # on it merged into one drawing) frames no table.
+    framed = any(geometry.overlap(bbox, r) >= 0.5 * geometry.area(bbox) for r in rules
+                 if not (width and r[0] < 0 and r[2] > width))
     if not numeric and not framed:
         return None  # words in columns with no rules around them: a directory, not a table
     return TableData(page, bbox, grid, method="aligned", header_rows=header_rows, cells=boxes,

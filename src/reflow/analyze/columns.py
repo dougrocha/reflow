@@ -237,17 +237,36 @@ def xy_cut(lines: list[Line], line_height: float, ruled: Sequence[BBox] = ()
         out, split = [], SPLIT_NONE
         edges = [g[0] for g in bands] + [float("inf")]
         start = float("-inf")
+        parts: list[list[Line]] = []
         for edge in edges:
-            part = [l for l in lines if start <= l.top and l.bottom <= edge + 0.01]
+            parts.append([l for l in lines if start <= l.top and l.bottom <= edge + 0.01])
+            start = edge
+        for part in _join_column_bands(parts):
             ordered, s = xy_cut(part, line_height, ruled)
             out += ordered
             split = max(split, s)
-            start = edge
         return out, split
     soft = _soft_gutter(lines, ruled)
     if soft:
         return _split_around_spanning(lines, soft, line_height, ruled), SPLIT_SOFT
     return sorted(lines, key=lambda l: (round(l.top), l.x0)), SPLIT_NONE
+
+
+def _join_column_bands(parts: list[list[Line]]) -> list[list[Line]]:
+    """Bands that no line crosses between them, and that together have a clean gutter, are one
+    stretch of columns: a row of headings over a row of text cards, in a page whose other lines
+    run across the gutter, reads one column at a time, not all the headings and then all the
+    text."""
+    groups: list[list[Line]] = []
+    for part in parts:
+        if groups and len(groups[-1]) > 1 and len(part) > 1:
+            joined = groups[-1] + part
+            if _column_gutter(joined, empty_gaps([(l.x0, l.x1) for l in joined],
+                                                 min_gutter(joined))):
+                groups[-1] = joined
+                continue
+        groups.append(part)
+    return groups
 
 
 def _soft_gutter(lines: list[Line], ruled: Sequence[BBox] = ()) -> tuple[float, float] | None:
