@@ -874,3 +874,25 @@ def test_a_dollar_sign_that_ends_a_line_stays_with_it(tmp_path):
     # A form's "3(a) $" is the line number and the blank's sign: nothing follows to take the sign.
     [line] = lines_of(tmp_path, [(100, 100, 10, "3(a)"), (130, 100, 10, "$")])
     assert line.text == "3(a) $"
+
+
+def test_figures_drawn_out_of_order_are_lines_of_their_own_with_their_tails_joined(tmp_path):
+    # A spreadsheet export draws a row's second figure before its first, and the last digit of a
+    # figure after the next cell's objects (audit p75: "6,634,958. 6,854,060.0", "$ 14,215,31 9").
+    [first] = lines_of(tmp_path, [(100, 100, 10, "6,854,060.")])
+    lines = lines_of(tmp_path, [(200, 100, 10, "6,634,958."), (100, 100, 10, "6,854,060."),
+                                (first.x1, 100, 10, "0"), (300, 100, 10, "2,966,949.")])
+    assert sorted((round(l.x0), l.text) for l in lines) == [
+        (100, "6,854,060.0"), (200, "6,634,958."), (300, "2,966,949.")]
+
+
+def test_a_digit_after_the_next_cells_figure_joins_the_figure_it_ends(tmp_path):
+    [first] = lines_of(tmp_path, [(100, 100, 10, "14,215,31")])
+    lines = lines_of(tmp_path, [(100, 100, 10, "14,215,31"), (200, 100, 10, "9,641,176"),
+                                (first.x1 + 0.1, 100, 10, "9")])
+    assert sorted(l.text for l in lines) == ["14,215,319", "9,641,176"]
+
+
+def test_a_number_in_a_sentence_is_not_split(tmp_path):
+    [line] = lines_of(tmp_path, [(100, 100, 10, "Costs 1,000 and 250 apply")])
+    assert line.text == "Costs 1,000 and 250 apply"

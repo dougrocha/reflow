@@ -47,6 +47,11 @@ def _ruled_header_rows(rows: list[list[str | None]]) -> int:
 CHART_GRID_MARKS = {"dots": 10, "wedges": 3}
 
 
+# A form's ruled grid has circles for its choices and a logo's curves: dots and wedges too. Its
+# cells hold labels and no figure at all, where a chart's own table holds its values.
+MIN_LABEL_CELLS = 20
+
+
 MIN_COLOURED = 10  # saturated-colour rules and fills in a sparse grid: a chart's colour
 
 
@@ -88,7 +93,8 @@ def chart_grid(table: TableData, drawings: Sequence[Drawing]) -> str | None:
     """Why a ruled table is a chart's gridlines rather than a table, or None. Two kinds of
     evidence make it a chart's (EVIDENCE r4b1 section 4; each is checked on the corpus):
     - a drawing with dots or wedges (chart marks, see CHART_GRID_MARKS) around it: a chart's
-      own small table of values (census pp 23 and 27: their cells are not sparse);
+      own small table of values (census pp 23 and 27: their cells are not sparse). A grid of
+      labels with no figure in it is a form's, its choice circles the dots (MIN_LABEL_CELLS);
     - a sparse grid (fill below MIN_FILL, the test the aligned tables pass) with coloured
       rules and fills inside it: a coloured chart whose labels sit outside the grid (census
       pp 13, 19, 20, 22 and 25). A sparse worksheet in black and white is kept (Pub 17 p33:
@@ -104,7 +110,8 @@ def chart_grid(table: TableData, drawings: Sequence[Drawing]) -> str | None:
     area = geometry.area(table.bbox)
     marks = [m for d in drawings if area and geometry.overlap(table.bbox, d.bbox) >= 0.9 * area
              for m in d.marks if m[0] in CHART_GRID_MARKS and m[1] >= CHART_GRID_MARKS[m[0]]]
-    if marks:
+    labels = [c for c in cells if c and c.strip()]
+    if marks and not (len(labels) >= MIN_LABEL_CELLS and not any(map(_looks_numeric, labels))):
         return f"gridlines inside a chart ({', '.join(f'{n} {k}' for k, n in marks)})"
     if sparse and table.coloured >= MIN_COLOURED:
         return (f"gridlines of a chart: {round(100 * fill)}% of its cells hold text, "
