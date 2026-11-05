@@ -704,7 +704,9 @@ def _field_group(spec, pg, pdf_text):
                 names = {n.attrs.get("name") for n in inputs}
                 if len(names) != 1 or None in names:
                     _fail(f"group {spec['legend']!r}: its radios have the names {sorted(map(str, names))}, expected one")
-                if any(not n.attrs.get("data-pdf-field") for n in inputs):
+                # A radio drawn on a page with no form (data-field-source="drawn") has no PDF field.
+                if any(not n.attrs.get("data-pdf-field") and n.attrs.get("data-field-source") != "drawn"
+                       for n in inputs):
                     _fail(f"group {spec['legend']!r}: a radio does not name its PDF field")
         return
     _fail(f"no fieldset with legend {spec['legend']!r}")

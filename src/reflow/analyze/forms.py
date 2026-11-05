@@ -49,6 +49,9 @@ MAX_LABEL_LINES = 3
 GROUP_STEP = 14.0  # stacked checkboxes: the next one starts at most this far below
 LEGEND_GAP = 18.0
 LEGEND_OVERLAP = 2.0  # a box this little inside the legend line's height (a trailing box glyph, a field above) is not beside it
+DRAWN_ROW_BLANK = 48.0  # pt: drawn boxes with more blank than this between them are not one row
+TITLE_REACH = 24.0  # pt: a heading this near a column of boxes is over it
+COLUMN_MIN = 3  # drawn boxes stacked in a column that make it a list of options, not a row's boxes
 GROUP_ROW_GAP = 24.0  # × box width: same-row checkboxes group when no further apart than this
 OPTION_ROOM = 3.0  # an inline option label needs at least this much room (pt) beside its box
 MAX_CELL_LABEL = 100  # a cell's text is a label up to this long; more is a paragraph
@@ -391,12 +394,17 @@ def _opposite(a: Node, b: Node) -> bool:
     return "not" in wa and "not" not in wb and [w for w in wa if w != "not"] == wb and len(wb) >= 2
 
 
+def _drawn(w: Widget) -> bool:
+    """A box or an oval drawn on a page that has no form (analyze.drawn_boxes)."""
+    return w.detected is not None and w.detected.source == "drawn"
+
+
 def _plain(g: _Group) -> bool:
     """A group of checkboxes (not a PDF's own radio group, nor one found on a scan). The text
     box of an option's blank ("OTHER: ____", see _inline_blanks) is part of its option."""
     return not g.node.attrs.get("radio") and all(
         k.attrs.get("kind") == "text"
-        or k.attrs.get("kind") == "checkbox" and not k.attrs.get("detected")
+        or k.attrs.get("kind") == "checkbox" and k.attrs.get("detected") in (None, "drawn")
         for k in g.node.children)
 
 
@@ -582,6 +590,8 @@ class _Planner:
     def _right(self, w: Widget) -> Claim | None:
         if w.index in self.option_labels:
             return self.option_labels[w.index]
+        if _drawn(w) and w.kind == "radio" and not self._word_right(w) and (claim := self._above(w)):
+            return claim   # an ellipse under its caption ("MALE FEMALE" over two of them)
         cands = [l for l in self.lines if self._free(l) and self._row(w, l)
                  and -1 <= l.x0 - w.bbox[2] <= RIGHT_GAP]
         if cands:
@@ -638,7 +648,15 @@ class _Planner:
     def _belongs_to_next(self, w: Widget, line: Line, free: bool = True) -> bool:
         """The row prints its label first ("Finished this grade ... [ ] Did not finish ... [ ]"):
         `w` has words on its left, and the line on its right is followed by another checkbox."""
-        return bool(self._left_candidates(w, free)) and any(
+        left = self._left_candidates(w, free)
+        if not left:
+            return False
+        if w.detected is not None and w.detected.source == "drawn" \
+                and w.bbox[0] - max(l.x1 for l in left) > line.x0 - w.bbox[2]:
+            # A drawn box has its own label tight to its right, nearer than the words left of
+            # it: "Type of Appeal [ ] Denied Claim [ ] Cost Share", not "Yes [ ] No [ ]".
+            return False
+        return any(
             v is not w and v.kind in ("checkbox", "radio") and self._row(v, line)
             and 0 <= v.bbox[0] - line.x1 <= LEFT_GAP for v in self.widgets)
 
@@ -778,26 +796,72 @@ class _Planner:
             if len(members) > 1:
                 out.append(members)
                 used.update(m.index for m in members)
-        boxes = [w for w in self.widgets if w.kind == "checkbox" and w.index not in used]
+        # A PDF's radios with no name are not grouped, but the ovals drawn on a page are, as boxes are.
+        boxes = [w for w in self.widgets if w.index not in used
+                 and (w.kind == "checkbox" or w.kind == "radio" and _drawn(w))]
         while boxes:
             members = [boxes.pop(0)]
             for member in members:
                 for w in list(boxes):
+                    if w.kind != member.kind:
+                        continue
                     left, right = sorted((w, member), key=lambda v: v.bbox[0])
                     same_row = (abs(_centre(w.bbox)[1] - _centre(member.bbox)[1]) <= 3
                                 and self.place[w.index] == self.place[member.index]
                                 and right.bbox[0] - left.bbox[2]
-                                <= GROUP_ROW_GAP * max(left.bbox[2] - left.bbox[0], 1))
+                                <= GROUP_ROW_GAP * max(left.bbox[2] - left.bbox[0], 1)
+                                and not self._columns_apart(left, right))
                     upper, lower = sorted((w, member), key=lambda v: v.bbox[1])
                     stacked = (abs(w.bbox[0] - member.bbox[0]) <= 3
-                               and 0 <= lower.bbox[1] - upper.bbox[3] <= GROUP_STEP
-                               and not self._in_boxes_apart(w, member))
+                               and -1 <= lower.bbox[1] - upper.bbox[3] <= GROUP_STEP
+                               and not self._in_boxes_apart(w, member)
+                               and not self._title_between(upper, lower))
                     if same_row or stacked:
                         members.append(w)
                         boxes.remove(w)
             if len(members) > 1:
                 out.append(sorted(members, key=lambda w: (w.bbox[1], w.bbox[0], w.index)))
         return [_row_order(members) for members in out]
+
+    def _title_between(self, upper: Widget, lower: Widget) -> bool:
+        """A line of words in the gap between two stacked drawn boxes: a heading for the list
+        below ("DENTAL COVERAGE" over its options), so the lists are two groups."""
+        return _drawn(upper) and _drawn(lower) and any(
+            not l.rotated and upper.bbox[3] - 1 <= l.top and l.bottom <= lower.bbox[1] + 1
+            and l.x0 < lower.bbox[2] + TITLE_REACH and l.x1 > lower.bbox[0] - TITLE_REACH
+            and any(c.isalpha() for c in l.text) for l in self.lines)
+
+    def _columns_apart(self, left: Widget, right: Widget) -> bool:
+        """Two drawn boxes on a row are not one row of choices when each heads a column of them
+        (an option list in one column, another beside it), or when the blank between the words
+        after the left box and the right box is wider than a row leaves (DRAWN_ROW_BLANK)."""
+        if not (_drawn(left) and _drawn(right)):
+            return False
+        if left.kind == right.kind == "radio" and self._word_right(left) != self._word_right(right):
+            return True   # ellipses named by the words beside them, and ellipses under their captions
+        between = [l.x1 for l in self.lines if self._row(left, l) and l.x0 >= left.bbox[2] - 1
+                   and l.x1 <= right.bbox[0] + 1]
+        return (right.bbox[0] - max(between, default=left.bbox[2]) > DRAWN_ROW_BLANK
+                or self._in_column(left) and self._in_column(right))
+
+    def _word_right(self, w: Widget) -> bool:
+        """Whether words of a line stand on the box's row, just right of it."""
+        return any(self._row(w, l) and -1 <= l.x0 - w.bbox[2] <= RIGHT_GAP
+                   and any(c.isalpha() for c in l.text) for l in self.lines)
+
+    def _in_column(self, w: Widget) -> bool:
+        """Whether `w` is one of at least COLUMN_MIN drawn boxes of its kind stacked in one
+        column, each starting at most GROUP_STEP below the one above."""
+        column = sorted((v for v in self.widgets if v.kind == w.kind and _drawn(v)
+                         and abs(v.bbox[0] - w.bbox[0]) <= 3), key=lambda v: v.bbox[1])
+        run: list[Widget] = []
+        for v in column:
+            if run and not -1 <= v.bbox[1] - run[-1].bbox[3] <= GROUP_STEP:
+                if w in run:
+                    break
+                run = []
+            run.append(v)
+        return w in run and len(run) >= COLUMN_MIN
 
     def legend(self, members: list[Widget]) -> Claim | None:
         top = min(m.bbox[1] for m in members)
@@ -897,8 +961,11 @@ class _Planner:
         be ticked already beyond one (a radio group holds a single choice)."""
         kids = g.node.children
         names = [k.attrs.get("name") for k in kids]
+        # Each radio fills its own PDF field, so the boxes need distinct names; a form with no
+        # fields of its own has none, and its group is the only thing that binds the radios.
+        drawn = all(k.attrs.get("detected") == "drawn" for k in kids)
         if (not _plain(g) or any(k.attrs.get("kind") == "text" for k in kids)
-                or len(kids) < 2 or not all(names) or len(set(names)) != len(names)
+                or len(kids) < 2 or not drawn and (not all(names) or len(set(names)) != len(names))
                 or sum(1 for k in kids if k.attrs.get("checked")) > 1):
             return
         answers = _answers(*kids) if len(kids) == 2 else None

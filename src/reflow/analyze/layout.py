@@ -48,6 +48,7 @@ from reflow.analyze.figures import (
     size_text,
 )
 from reflow.analyze import form_grid
+from reflow.analyze.drawn_lines import split_drawn_lines
 from reflow.analyze.forms import (
     FormPlan,
     apply_cuts,
@@ -373,6 +374,9 @@ def _plan_page(page: PageContent, doc: _Document, page_tables: list[TableData],
         kept, lines = apply_cuts(kept, walls), apply_cuts(lines, walls)
     grids: list[form_grid.FormGrid] = []
     if page.widgets:
+        # The words a drawn box's text layer ran together around it, cut at the box.
+        drawn = split_drawn_lines(page, kept)
+        kept, lines = apply_cuts(kept, drawn), apply_cuts(lines, drawn)
         cuts = split_captions(page, kept)  # captions joined across neighbouring cells
         cuts |= split_option_rows(page, kept)  # a question run into its Yes / No boxes
         # A question run into the last option's label, and a caption run into the blank line its box
