@@ -90,3 +90,23 @@ def test_section_headings_over_lists_of_entries_are_left_as_they_are():
              entry("Advance Appropriations", "1247", 230), entry("Index", "1255", 245)]
     assert fold_contents(nodes) is nodes
     assert [n.role for n in nodes[:2]] == [Role.H2, Role.H3]
+
+
+def test_a_group_label_above_the_first_entry_heads_the_entries_under_it():
+    nodes = [para("Financial Statements:", 100),
+             entry("Statement of Net Position", "21", 120, x=68.0),
+             entry("Statement of Activities", "22", 134, x=68.0),
+             para("Notes:", 150),
+             entry("Note 1", "30", 170, x=68.0), entry("Note 2", "31", 184, x=68.0)]
+    (lst,) = fold_contents(nodes)
+    assert texts(lst) == [
+        ("Financial Statements:", "", [[("Statement of Net Position", "21", []),
+                                        ("Statement of Activities", "22", [])]]),
+        ("Notes:", "", [[("Note 1", "30", []), ("Note 2", "31", [])]])]
+
+
+def test_a_sentence_above_the_entries_stays_a_paragraph():
+    nodes = [para("See the notes.", 100),
+             *(entry(f"Entry {i}", str(i), 120 + 14 * i, x=68.0) for i in range(4))]
+    out = fold_contents(nodes)
+    assert out[0].role == Role.P and out[0].text == "See the notes."

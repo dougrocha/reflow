@@ -25,6 +25,7 @@ from reflow.model import Node, Role
 
 MIN_ENTRIES = 4         # entries a page needs to be a contents page
 MAX_LABEL_WORDS = 20    # a longer line is prose, not a title or a label: the page is not folded
+LABEL_WORDS = 8         # a group label above the first entry is this short
 INDENT = 3.0            # points: an item set this far right of the one above is its child
 HEADINGS = frozenset(HEADING_ROLES[1:])  # the title (h1) is not a section of the contents
 FOLDABLE = HEADINGS | {Role.P, Role.LI}
@@ -50,6 +51,14 @@ def _column_label(node: Node, left: float, right: float, size: float) -> bool:
     return (node.role in HEADINGS | {Role.P} and bool(node.text) and len(node.text.split()) <= 2
             and node.bbox is not None and node.bbox[0] > (left + right) / 2
             and node.bbox[2] >= right - 3 * size)
+
+
+def _leading_label(node: Node, below: Node) -> bool:
+    """A group label just above the entries ("Financial Statements:"): a short paragraph, no
+    sentence, set left of the item under it, which it names."""
+    text = (node.text or "").strip()
+    return (node.role == Role.P and _entry(node) is None and 0 < len(text.split()) <= LABEL_WORDS
+            and not text.endswith(".") and _x(node) + INDENT < _x(below))
 
 
 def _style(node: Node) -> tuple[float | None, bool]:
@@ -83,6 +92,8 @@ def fold_contents(nodes: list[Node]) -> list[Node]:
                 above, left, right, size):
             start -= 1
         elif above.role == Role.LI and not above.attrs.get("index_letter"):
+            start -= 1
+        elif _leading_label(above, nodes[start]) and not _column_label(above, left, right, size):
             start -= 1
         else:
             break
