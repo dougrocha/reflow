@@ -21,6 +21,9 @@ from reflow.extract.tables.cells import (
     _Row,
 )
 
+CURRENCY_SIGNS = frozenset("$€£¥")
+
+
 MIN_MERGED_FIGURES = 3  # a line of this many figures only is a row read as one line
 
 
@@ -73,6 +76,41 @@ def _split_codes(lines: list[Line]) -> list[Line]:
 FLAG = re.compile(r"^[A-Z]{1,2}$")
 
 
+def _figures_of(words: list[str]) -> list[str]:
+    """The words of a line, a currency sign standing alone joined to the figure after it."""
+    out: list[str] = []
+    for word in words:
+        if out and out[-1] in CURRENCY_SIGNS:
+            out[-1] += " " + word
+        else:
+            out.append(word)
+    return out
+
+
+SIGN_REACH = 5.0  # font sizes: a currency sign stands this far before its figure, at most
+
+
+def _join_signs(lines: list[Line]) -> list[Line]:
+    """A currency sign that is a line of its own joins the figure to its right on the same
+    baseline ("$" ... "8,426,474"): a spreadsheet sets the sign at the left edge of the cell and
+    the figure at its right, with a gap that grows with the cell's width. Another line between
+    them, or a gap wider than SIGN_REACH, leaves the sign alone."""
+    signs = [l for l in lines if l.text.strip() in CURRENCY_SIGNS and not l.rotated]
+    if not signs:
+        return lines
+    taken: dict[int, Line] = {}
+    for sign in signs:
+        row = [l for l in lines if l is not sign and not l.rotated and l.x1 > sign.x0
+               and min(sign.bottom, l.bottom) - max(sign.top, l.top) > 0.5 * sign.height]
+        beyond = sorted((l for l in row if l.x0 >= sign.x1 - 0.5), key=lambda l: l.x0)
+        nearest = beyond[0] if beyond else None
+        if (nearest is not None and NUMBER.match(nearest.text.strip())
+                and nearest.x0 - sign.x1 <= SIGN_REACH * sign.size and id(nearest) not in taken):
+            taken[id(nearest)] = sign
+    joined = {id(sign) for sign in taken.values()}
+    return [taken[id(l)].joined(l) if id(l) in taken else l for l in lines if id(l) not in joined]
+
+
 def _split_merged(lines: list[Line], minimum: int = MIN_MERGED_FIGURES,
                   flags: bool = False) -> list[Line]:
     """A line that holds a row's figures only ("5,131.6 6,126.9 5,362.2"), or a checklist's marks
@@ -80,7 +118,7 @@ def _split_merged(lines: list[Line], minimum: int = MIN_MERGED_FIGURES,
     its characters; the gaps between them share what is left of the line's width."""
     out: list[Line] = []
     for line in lines:
-        words = line.text.split()
+        words = _figures_of(line.text.split())
         marks = len(words) >= 2 and all(w in CELL_MARKS for w in words)  # "● ● ●"
         if not marks and (len(words) < minimum or line.rotated or not all(
                 NUMBER.match(w) or (flags and FLAG.match(w)) for w in words)
