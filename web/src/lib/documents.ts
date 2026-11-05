@@ -1,5 +1,5 @@
 // Server only: what the lists show of each document, from its one cached read (docs-data.ts).
-import { SAMPLE_DOCS, docBase, pdfHref } from "@/docs";
+import { SAMPLE_DOCS, docBase, pdfHref, type Collection } from "@/docs";
 import { readDocument, type DocumentData } from "@/lib/docs-data";
 import { groupByType, itemUrl, orderedItems, type ReviewItem } from "@/lib/review";
 
@@ -10,6 +10,8 @@ export type DocumentSummary = {
   generation: number;
   title: string;
   description: string;
+  /** The home page section it is listed in. */
+  collection: Collection;
   pdfHref: string;
   /** Reflow output directory, e.g. "/docs/resnet/". */
   base: string;
@@ -38,6 +40,7 @@ export function summarize(data: DocumentData): DocumentSummary {
     generation: data.generation,
     title: doc.title,
     description: doc.description,
+    collection: doc.collection,
     pdfHref: pdfHref(doc),
     base: docBase(doc),
     pages: data.pages,
