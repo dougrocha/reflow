@@ -157,3 +157,12 @@ def test_a_conversion_polishes_each_page_and_records_what_it_cost(tmp_path):
     again = convert(REPO / "samples" / "fw9.pdf", tmp_path / "again", polish=True,
                     polish_reader=FakePolish(), direct_cache=tmp_path / "cache", page_images=False)
     assert again.polish["cached"] == meta["read"] and again.polish["spent"] == 0
+
+
+def test_a_header_row_drops_the_row_scope_the_rules_gave_its_first_cell():
+    t = table()
+    first = t.children[0].children[0]
+    first.role, first.attrs["scope"] = Role.TH, "row"
+    new, counts = polish.polish_page([t], edits({"op": "table_header", "block": "b1"}), "m")
+    assert counts["applied"] == 1
+    assert all(c.role == Role.TH and "scope" not in c.attrs for c in new[0].children[0].children)

@@ -268,11 +268,11 @@ def apply_edit(blocks: list[Node], ids: dict[str, Node], edit: Edit, model: str)
     elif op == "table_header":
         table = one(edit.block, (Role.TABLE,))
         rows = [c for c in table.children if c.role == Role.TR]
-        if not rows or all(c.role == Role.TH for c in rows[0].children):
+        if not rows or all(c.role == Role.TH and "scope" not in c.attrs for c in rows[0].children):
             raise Rejected("no first row to make a header")
-        for cell in rows[0].children:
-            if cell.role == Role.TD:
-                cell.role = Role.TH
+        for cell in rows[0].children:   # a row header the rules found becomes a column header
+            cell.role = Role.TH
+            cell.attrs.pop("scope", None)
         _draft(table, "table header row: AI polish", model)
     elif op == "move":
         node = one(edit.block)
