@@ -94,6 +94,14 @@ const JUMP_MARK_MS = 1800;
 const READ_AHEAD_DELAY_MS = 2000;
 
 
+/** Whether the transcript's first heading, on page 1, already reads as the title: then the large
+ *  title above it would only say it twice. */
+function opensWithTitle(toc: { text: string; page: number }[], title: string): boolean {
+  const same = (s: string) => s.replace(/\s+/g, " ").trim().toLocaleLowerCase();
+  const first = toc[0];
+  return !!first && first.page === 1 && same(first.text) === same(title);
+}
+
 export function DocumentViewer({ base, onClose, titleId, documentTitle, initialPage, onPageChange, pageSourceUrl, askUrl }: Props) {
   const doc = useReflowDocument(base);
   const { manifest, error, pages, chunkStates, ensurePage, retryChunk, readChunk, loadAll, mode, setMode } = doc;
@@ -938,7 +946,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
           {!manifest && <p aria-busy="true" className="p-8 text-muted-foreground">Loading document…</p>}
           {/* The title, set large at the head of the transcript (#281) as the standalone HTML sets
               its h1. The page's h1 is the header's, so this copy is hidden from screen readers. */}
-          {manifest && mode !== "original" ? (
+          {manifest && mode !== "original" && !opensWithTitle(manifest.toc, documentTitle || manifest.title) ? (
             <p aria-hidden="true" lang={manifest.lang} dir={manifest.dir} data-doc-title
                className="mx-auto -mb-4 w-full max-w-[48rem] text-[1.5rem] leading-tight sm:text-[1.875rem] font-bold text-balance">
               {documentTitle || manifest.title}
