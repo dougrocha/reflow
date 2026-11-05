@@ -830,6 +830,7 @@ def _attach_tables(nodes: list[Node], tables: list[TableData],
     """Place each table at its caption ("Table 3. ..."), else in reading order by position:
     after the last block above it in its column, else before the first block below it."""
     previous: Node | None = None  # the month grid placed last, while the tables are months
+    placed: list[tuple[Node, BBox]] = []  # the tables placed so far, with their boxes
     for ti, t in enumerate(tables):
         node = table_node(t, {(i, j): f for (k, i, j), f in (fields or {}).items() if k == ti})
         if t.method == "calendar" and previous is not None:
@@ -857,7 +858,14 @@ def _attach_tables(nodes: list[Node], tables: list[TableData],
                             for n in nodes[above[-1] + 1:below[0]]):
                 above = []
             at = above[-1] + 1 if above else below[0] if below else len(nodes)
+            # Tables side by side hang from the same block: each goes after the ones to its
+            # left that are already placed there, so the columns read left to right.
+            while at < len(nodes) and any(nodes[at] is p and b[2] <= t.bbox[0] + 1
+                                          and b[1] < t.bbox[3] and b[3] > t.bbox[1]
+                                          for p, b in placed):
+                at += 1
         nodes.insert(at, node)
+        placed.append((node, t.bbox))
         previous = node if t.method == "calendar" else None
     return nodes
 
