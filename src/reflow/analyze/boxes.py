@@ -13,7 +13,7 @@ A box is drawn one of three ways, the first two read from the page's rules:
     box with no rule round it. It is a box only when it is clearly smaller than the page, no
     other fill of the page repeats its colour and width (a table's stripes), and it holds the
     same text as any other box: no table, figure, form field or heading, MIN_LINES lines or
-    more, and at most FILL_BLOCKS blocks, none of them a running "(continued)" banner (a
+    more, with FILL_BLOCKS blocks, none of them a running "(continued)" banner (a
     directory tints its page banners). A rounded or irregular fill is not read as a box.
 
 A candidate becomes a group only when it holds nothing but text: no table, figure, form field or
@@ -59,7 +59,7 @@ BAND_MIN = 18.0          # pt: the least room between a band's rules: two lines 
 BAND_MAX = 0.35          # of the page height: a pair further apart is a header and a footer rule
 PAGE_SHARE = 0.5         # of the page area: a frame this big is the page's border
 FILL_PAGE_SHARE = 0.25   # of the page area: a tinted rectangle this big is a backdrop
-FILL_BLOCKS = 6          # a tinted box holds a few blocks: more is a panel or a page's backdrop
+FILL_BLOCKS = (2, 6)     # a tinted box holds a group of blocks: one is a banner or a label, more a panel
 FILL_STRIPES = 3         # fills of one colour and width this many times are stripes, not callouts
 MIN_LINES = 2            # a single line in a box is a label or a field, not a group
 WORD = re.compile(r"[^\W\d_]{2}")  # a box of text holds words, not only figures
@@ -163,7 +163,7 @@ def _group(nodes: list[Node], box: Candidate, page: PageContent, lines: Sequence
     inner = [i for i in flow if nodes[i].bbox and _centre_in(rect, nodes[i].bbox)]
     held = [l for l in lines if _centre_in(rect, l.bbox)]
     if (not inner or len(held) < MIN_LINES or not any(WORD.search(l.text) for l in held)
-            or (box.shape == "fill" and (len(inner) > FILL_BLOCKS
+            or (box.shape == "fill" and (not FILL_BLOCKS[0] <= len(inner) <= FILL_BLOCKS[1]
                                          or any(nodes[i].attrs.get("context") for i in inner)))):
         return nodes, False
     # Only text: no table, figure or control over it, no heading in it, and no drawing or ink

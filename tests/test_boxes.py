@@ -204,3 +204,9 @@ def test_a_tinted_continued_banner_is_no_box():
     nodes = analyze([_tinted(lines, drawing, [_fill(drawing.bbox)])])
     assert not any(n.role == Role.BOX for n in nodes)
     assert any(n.attrs.get("context") for n in nodes)
+
+
+def test_a_tinted_paragraph_alone_is_a_banner_not_a_callout():
+    lines = [_line(425, 180, "PSYCHOLOGY, ADULT, ADOLESCENT", 12, True), _line(425, 194, "AND CHILD", 12, True)]
+    drawing = Drawing((416, 170, 568, 215), 1, 0, fills=1)
+    assert not any(n.role == Role.BOX for n in analyze([_tinted(lines, drawing, [_fill(drawing.bbox)])]))
