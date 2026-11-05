@@ -107,3 +107,19 @@ def test_the_assist_tally_counts_each_request_and_refuses_one_past_the_cap(monke
     tally.on = False
     client.ask_json("s", "p", image, {})          # not counted, not capped
     assert tally.dollars == pytest.approx(0.2)
+
+
+def test_a_failed_assist_request_counts_the_most_it_could_cost(monkeypatch):
+    import pytest
+    from reflow.analyze import direct, vision
+
+    def refused(self, system, prompt, image, schema, max_tokens=2048):
+        raise vision.ProviderError("model stopped: refusal")
+    monkeypatch.setattr(vision.AnthropicVision, "ask_json", refused)
+    tally = ev.Tally()
+    tally.cap, tally.on = 1.0, True
+    client = vision.AnthropicVision("claude-haiku-5-5", client=object())
+    with pytest.raises(vision.ProviderError):
+        client.ask_json("s", "p", vision.VisionImage(b"x", "image/png"), {})
+    assert tally.dollars == pytest.approx(direct.dollars("claude-haiku-5-5", direct.FIXED_INPUT_TOKENS + 2, 2048))
+    assert tally.reserved == 0
