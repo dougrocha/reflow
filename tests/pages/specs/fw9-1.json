@@ -1,7 +1,7 @@
 {
   "doc": "fw9",
   "page": 1,
-  "description": "Form W-9 page 1: form fields, Part I/II headings, the certification list and the signature row.",
+  "description": "Form W-9 page 1: form fields, Part I/II headings, the certification list and the signature row. The SSN boxes take a digit keypad and no autofill token (#281); a box that asks for city, state and ZIP at once, and a payee code, get neither.",
   "assertions": [
     {"min_recall": 96.5},
     {"no_text": ["�"]},
@@ -25,6 +25,11 @@
     {"contains_in_order": ["Name of entity/individual.", "Business name/disregarded entity name", "Individual/sole proprietor", "Address (number, street, and apt. or suite no.)", "City, state, and ZIP code", "Signature of", "U.S. person", "General Instructions"]},
     {"same_block": [["Certification instructions.", "You must cross out item 2 above"]]},
     {"contains_in_order": ["Signature of", "U.S. person", "Date", "General Instructions"]},
-    {"not_heading": ["Here", "or", "Sign"]}
+    {"not_heading": ["Here", "or", "Sign"]},
+    {"input_attrs": [
+      {"label": "Social security number", "type": "text", "inputmode": "numeric", "autocomplete": "off"},
+      {"label": "6 City, state, and ZIP code", "type": "text", "inputmode": null, "autocomplete": "off"},
+      {"label": "Exempt payee code (if any)", "inputmode": null, "autocomplete": "off"}
+    ]}
   ]
 }
