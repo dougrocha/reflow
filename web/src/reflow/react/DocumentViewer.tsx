@@ -94,13 +94,11 @@ const JUMP_MARK_MS = 1800;
 const READ_AHEAD_DELAY_MS = 2000;
 
 
-/** Whether the large title should be left out: page 1 already opens with the title (a title the
- *  converter found on the page, which render.html sets as p.title and no contents entry lists, or
- *  a first heading that reads the same), or the title is only the file name. */
+/** Whether page 1 already opens with the title: a title the converter found on the page
+ *  (render.html sets it as p.title, which no contents entry lists), or a first heading that reads
+ *  the same. The large title above it would only say it twice. */
 export function opensWithTitle(toc: { text: string; page: number }[], firstPage: string, title: string): boolean {
   if (/<p [^>]*class="title[ "]/.test(firstPage)) return true;
-  // A file name ("claim-form-instruction-booklet"), the converter's last resort, is no title to set large.
-  if (/^[\w.]+(?:[-_][\w.]+)+$/.test(title.trim())) return true;
   const same = (s: string) => s.replace(/\s+/g, " ").trim().toLocaleLowerCase();
   const first = toc[0];
   return !!first && first.page === 1 && same(first.text) === same(title);
@@ -950,7 +948,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
           {!manifest && <p aria-busy="true" className="p-8 text-muted-foreground">Loading document…</p>}
           {/* The title, set large at the head of the transcript (#281) as the standalone HTML sets
               its h1. The page's h1 is the header's, so this copy is hidden from screen readers. */}
-          {manifest && mode !== "original" && pages[1] !== undefined && !opensWithTitle(manifest.toc, pages[1], documentTitle || manifest.title) ? (
+          {manifest && mode !== "original" && !manifest.titleFromFileName && pages[1] !== undefined && !opensWithTitle(manifest.toc, pages[1], documentTitle || manifest.title) ? (
             <p aria-hidden="true" lang={manifest.lang} dir={manifest.dir} data-doc-title
                className="mx-auto -mb-4 w-full max-w-[48rem] text-[1.5rem] leading-tight sm:text-[1.875rem] font-bold text-balance">
               {documentTitle || manifest.title}
