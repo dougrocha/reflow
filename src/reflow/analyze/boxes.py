@@ -111,20 +111,24 @@ def candidates(page: PageContent) -> list[Candidate]:
 def _rectangle(fill: Fill) -> bool:
     """Whether every point of the fill's outline is a corner of its box."""
     x0, y0, x1, y1 = fill.bbox
-    return all(min(abs(x - x0), abs(x - x1)) <= 0.5 and min(abs(y - y0), abs(y - y1)) <= 0.5
-               for x, y in fill.points)
+    return bool(fill.points) and all(min(abs(x - x0), abs(x - x1)) <= 0.5
+                                     and min(abs(y - y0), abs(y - y1)) <= 0.5 for x, y in fill.points)
+
+
+def _same(a: BBox, b: BBox) -> bool:
+    return all(abs(p - q) <= EDGE_SLACK for p, q in zip(a, b))
 
 
 def _fills(page: PageContent, area: float) -> list[Candidate]:
     """The page's tinted boxes: filled rectangles (Fill.shape "box") smaller than PAGE_SHARE of
-    the page that no other fill repeats (stripes). The rules that draw one are the drawings
-    inside it: the text of a page drawn as glyph outlines is part of its fill's drawing."""
+    the page that no other fill repeats (stripes). The rule that draws one is the drawing of the
+    fill itself (the text of a page drawn as glyph outlines is part of that drawing); any other
+    drawing inside it is a picture, which `_group` refuses."""
     boxes = [f for f in page.fills if f.shape == "box" and _rectangle(f)
              and f.bbox[2] - f.bbox[0] >= FRAME_MIN[0] and f.bbox[3] - f.bbox[1] >= FRAME_MIN[1]
              and geometry.area(f.bbox) < FILL_PAGE_SHARE * area]
     shapes = Counter((f.rgb, round(f.bbox[0]), round(f.bbox[2])) for f in boxes)
-    return [Candidate(f.bbox, "fill", tuple(d.bbox for d in page.drawings
-                                            if geometry.inside(d.bbox, f.bbox, EDGE_SLACK)) or (f.bbox,))
+    return [Candidate(f.bbox, "fill", tuple(d.bbox for d in page.drawings if _same(d.bbox, f.bbox)) or (f.bbox,))
             for f in sorted(boxes, key=lambda f: (f.bbox[1], f.bbox[0]))
             if shapes[(f.rgb, round(f.bbox[0]), round(f.bbox[2]))] < FILL_STRIPES]
 
