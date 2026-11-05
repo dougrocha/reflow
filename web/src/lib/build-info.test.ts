@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
   answersLine, altTextLine, commitLabel, directCostLine, directPagesLine, dollarsLabel, engineLabel, ocrLine, pageRanges,
-  parseBuildInfo, secondsLabel, usedAi, type BuildInfo, type DirectRun,
+  parseBuildInfo, perThousandLabel, perThousandPages, polishCostLine, polishLine, secondsLabel, usedAi, type BuildInfo,
+  type DirectRun, type PolishRun,
 } from "./build-info";
 
 const none: BuildInfo = {
@@ -54,6 +55,22 @@ describe("build info", () => {
     expect(directCostLine({ ...run, cached: 0, dollars: 0, spent: 0.002 })).toBe(
       "33,021 tokens in, 15,289 out; $0 to transcribe, $0.0020 spent by this build; 15.7 s of model time");
     expect([dollarsLabel(0), dollarsLabel(1.234), secondsLabel(125)]).toEqual(["$0", "$1.23", "2 min 5 s"]);
+  });
+
+  test("a model run's headline is its cost per 1,000 pages, the document's exact cost small (#280)", () => {
+    const run: DirectRun = {
+      model: "claude-haiku-5-5", provider: "anthropic", pages: 64, cached: 64, unread: [], tokensIn: 400000, tokensOut: 80000,
+      dollars: 0.08, seconds: 340, spent: 0, stopped: false, perPage: [],
+    };
+    expect(perThousandPages(run)).toBeCloseTo(1.25);
+    expect(perThousandLabel(run)).toBe("about $1.25 per 1,000 pages");
+    expect(perThousandLabel({ ...run, dollars: 0.004 })).toBe("about $0.063 per 1,000 pages");
+    expect(perThousandLabel({ ...run, dollars: 0 })).toBe("$0 per 1,000 pages");
+    expect(perThousandLabel({ ...run, pages: 0 })).toBe("$0 per 1,000 pages");
+    const polish: PolishRun = { ...run, pages: 4, cached: 1, dollars: 0.0012, spent: 0.0009, applied: 7, rejected: 2 };
+    expect(usedAi({ ...none, polish })).toBe(true);
+    expect(polishLine(polish)).toBe("4 pages read, 1 from the cache; 7 edits applied, 2 rejected by the checks");
+    expect(polishCostLine(polish)).toBe("400,000 tokens in, 80,000 out; $0.0012 for this document, $0.0009 spent by this build; 5 min 40 s of model time");
   });
 
   test("alt text and the converter commit", () => {

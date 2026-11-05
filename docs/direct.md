@@ -30,6 +30,23 @@ figures with alt text and a box, footnotes in `aside`, running headers and foote
 and `footer`, form fields as `label` with `input`, `select` or `fieldset`, and `strong`, `em`,
 `sup` and `a`.
 
+### Prompt variants
+
+`--direct-prompt` picks one of four variants of the prompt (`PROMPTS` in `direct.py`, #280). Each
+is the base rules with one addition:
+
+| `--direct-prompt` | adds | its id |
+| --- | --- | --- |
+| `base` (the default) | nothing: the prompt #276 measured | `html-1` |
+| `complete` | transcribe every entry (every row, item and index entry), never abbreviate, sample or summarize | `html-complete-1` |
+| `forms` | stricter form rules: one control per place to fill in, a label holds only its caption, a fieldset for every question with choices and every titled group of fields | `html-forms-1` |
+| `example` | a short example of the HTML wanted, with a heading, a list, a table and a fieldset | `html-example-1` |
+
+The id is in the answer cache's key and in `meta.direct.prompt`, and `direct_prompt` is in the
+provenance record's options. The base keeps #276's id, so the answers cached then are still used.
+On the site, `<slug>~direct-haiku-complete`, `~direct-haiku-forms` and `~direct-haiku-example` are
+Haiku with each variant. glm-ocr has its own task prompt and ignores the variant.
+
 **A Claude model sends each uncached page off the machine**: its picture and its text layer.
 `glm-ocr` and other Ollama models send nothing unless `OLLAMA_HOST` points elsewhere.
 
@@ -76,7 +93,10 @@ node keeps its first page and lists every page in `attrs.pages`.
 `document.json` records the run in `meta.direct`: the model, provider and prompt, and for each
 page its tokens in and out, dollars and seconds (a cached page keeps the numbers of the request
 that made it), with the totals, the pages left unread and why, and what this run spent.
-`reflow convert` prints the totals.
+`reflow convert` prints the totals. "How this transcript was made" shows the run's cost **per
+1,000 pages** as its headline ("about $1.25 per 1,000 pages": its dollars divided by its pages,
+times 1,000), and the document's exact cost and tokens in small text below it. The eval table
+gives the same figure.
 
 The page checks, the fast suite and the web tests never call a model: their direct tests use a
 fake reader.
@@ -88,8 +108,15 @@ fake reader.
 pipeline (`default`) on the same pages is the baseline. Each document is cut to an excerpt of its
 chosen pages, as the quick page checks cut one. Every assertion passes or fails, its `xfail` mark
 ignored, and a heading's level is not checked. The checks are grouped by what they test (`FAMILIES`
-in the script; "other" holds the rest). Seconds are model time per page, which for `default` is the
-whole conversion's. Dollars use the price table above.
+in the script; "other" holds the rest). Seconds are model time per page for a direct row, and the
+whole conversion's wall time per page for the others. Dollars use the price table above, as
+dollars per 1,000 pages.
+
+Besides `default` and a direct model, a row can be `assist:<model>` (the heuristics with every
+assist step and the alt text on that model: the site's "Haiku" variant), `polish:<model>` (the
+heuristics, then `--polish`, docs/polish.md) or `<model>/<prompt>` (a direct model with a prompt
+variant). An assist row counts the requests it sends, so give it a fresh `--out` (the default
+temporary folder is).
 
 ```sh
 env $(cat .env) .venv/bin/python scripts/eval_direct.py --sample 64 \
@@ -105,19 +132,21 @@ keeps the conversions.
 
 Every model, on the same 64 specs spread evenly over the suite (`--sample 64`: 403 checks on 49
 documents). No page was left unread. Sonnet and Opus ran on the sample only, because all 184 pages
-would cost Opus about $9.40, past the $5 cap.
+would cost Opus about $9.40, past the $5 cap. The last column was dollars for the sample when the
+table was first written (Haiku $0.08, Sonnet $1.63, Opus $3.28); it now gives them per 1,000
+pages, as the site does.
 
-| model | text | headings | blocks | tables | lists | forms | figures | other | all | s/page | dollars |
+| model | text | headings | blocks | tables | lists | forms | figures | other | all | s/page | $/1,000 pages |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | default | 95% | 88% | 79% | 88% | 89% | 92% | 100% | 89% | 91% | 1.2 | — |
-| claude-haiku-5-5 | 72% | 68% | 76% | 71% | 58% | 31% | 71% | 44% | 65% | 5.3 | $0.08 |
-| claude-sonnet-5-5 | 74% | 71% | 76% | 88% | 63% | 38% | 71% | 44% | 68% | 9.8 | $1.63 |
-| claude-opus-5-5 | 75% | 73% | 76% | 82% | 74% | 38% | 76% | 34% | 68% | 13.1 | $3.28 |
+| claude-haiku-5-5 | 72% | 68% | 76% | 71% | 58% | 31% | 71% | 44% | 65% | 5.3 | $1.27 |
+| claude-sonnet-5-5 | 74% | 71% | 76% | 88% | 63% | 38% | 71% | 44% | 68% | 9.8 | $25 |
+| claude-opus-5-5 | 75% | 73% | 76% | 82% | 74% | 38% | 76% | 34% | 68% | 13.1 | $51 |
 | glm-ocr | 62% | 21% | 65% | 38% | 26% | 15% | 33% | 33% | 42% | 3.1 | $0 |
 | checks | 127 | 94 | 34 | 34 | 19 | 13 | 21 | 61 | 403 | | |
 
 On all 184 spec pages (1117 checks on 72 documents), `default` passes 92% and Haiku 68%, for
-$0.24.
+$0.24 (about $1.30 per 1,000 pages).
 
 What the numbers say:
 
@@ -134,3 +163,45 @@ What the numbers say:
   yet" alt. They count as failures for every model, and they make up most of "other".
 - Opus is the most even of the models, but not better overall than Sonnet, at twice the price and
   1.3 times the time.
+
+### Haiku experiments (measured 2026-11-04, #280)
+
+Every way to make a transcript with Haiku (claude-haiku-5-5), on the same 64-spec sample as the
+table above (403 checks on 49 documents, 64 pages). No page was left unread. The rows:
+`default` is reflow's heuristics; `assist` is the heuristics with every assist step and the alt
+text on Haiku (the site's "Haiku" variant); `polish` is the heuristics, then the polish pass
+(docs/polish.md, the site's "Heuristics + Haiku polish"); the last four are Haiku direct with
+each prompt variant (`base` is the direct row above, from the cache). Seconds per page are model
+time for a direct row and the conversion's wall time for the others.
+
+| row | text | headings | blocks | tables | lists | forms | figures | other | all | s/page | $/1,000 pages |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| default | 95% | 88% | 79% | 88% | 89% | 92% | 100% | 89% | 91% | 1.3 | — |
+| assist (Haiku) | 95% | 88% | 79% | 88% | 89% | 77% | 95% | 89% | 90% | 4.3 | $0.37 |
+| polish (Haiku) | 94% | 83% | 79% | 88% | 89% | 92% | 100% | 89% | 89% | 4.3 | $0.62 |
+| direct, base | 72% | 68% | 76% | 71% | 58% | 31% | 71% | 44% | 65% | 5.3 | $1.27 |
+| direct, complete | 74% | 65% | 71% | 76% | 63% | 31% | 71% | 34% | 64% | 5.2 | $1.26 |
+| direct, forms | 70% | 64% | 76% | 76% | 63% | 38% | 67% | 34% | 63% | 5.3 | $1.31 |
+| direct, example | 74% | 63% | 79% | 79% | 68% | 15% | 67% | 34% | 64% | 5.5 | $1.33 |
+| checks | 127 | 94 | 34 | 34 | 19 | 13 | 21 | 61 | 403 | | |
+
+The whole run spent $0.31: assist $0.023, polish $0.040, and about $0.08 for each new prompt
+variant (the base answers came from the cache).
+
+What the numbers say:
+
+- **No prompt variant wins overall**, so `base` stays the default. Each one helps where it aims
+  and loses elsewhere: `complete` lifts text and tables but loses blocks and "other"; `forms`
+  lifts forms from 31% to 38% (still far under the rules' 92%) and loses text; `example` has the
+  best blocks, tables and lists of the four but drops forms to 15%.
+- **The polish pass does not beat the rules.** On the 64 pages Haiku proposed 148 edits
+  (47 heading levels, 44 headings to paragraphs, 20 moves; no list, table or group edit): the
+  checks rejected 37 and applied 111. They fix three of `default`'s failures (a missed heading,
+  a heading that is body text, and a page that should have none) and cause nine new ones: seven
+  real headings demoted (NACA titles, the index letters of p17-138), one body line promoted, and
+  one move that put a line out of order. Headings fall from 88% to 83%, text from 95% to 94%,
+  and the rest is unchanged. The "AI-drafted, not reviewed" badge on each edited node is text in
+  the page too: on docaccess-directory-2 it now sits inside a checked line.
+- **The assist steps cost the least** ($0.37 per 1,000 pages) and change only forms and figures:
+  they lose 2 of the 13 form checks and 1 of the 21 figure checks.
+- Every Haiku row costs between $0.37 and $1.33 per 1,000 pages.

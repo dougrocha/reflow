@@ -147,7 +147,10 @@ def uncovered(options: Options) -> list[str]:
                    f"({options.assist_model or 'its default model'}), and the assist cache "
                    "carried over from the previous output")
     if options.engine == "direct":
-        out.append(f"page transcripts written by {options.direct_model}, and the shared cache "
+        out.append(f"page transcripts written by {options.direct_model} (prompt "
+                   f"{options.direct_prompt}), and the shared cache of its answers")
+    if options.polish:
+        out.append(f"structural edits proposed by {options.polish_model}, and the shared cache "
                    "of its answers")
     if options.assist_page_vision:
         what = ("heading changes and unread crops" if options.assist_page_vision_unread
@@ -409,18 +412,20 @@ ASSIST_STEPS = (("label_assist", "Form-field labels", "assist_labels", "assist_l
                 ("scan_fields", "Scanned-form fields", "assist_scan_fields", "assist_scan_fields_max_calls"))
 
 
-def direct_run(data: Path) -> dict[str, Any] | None:
-    """What a direct conversion (--engine direct, analyze.direct) in `data` read and cost: its
-    model and provider, the pages it read (from the cache too) and left unread, and the tokens,
-    dollars and seconds per page and in all; None for any other engine. A cached page keeps the
-    numbers of the request that made it, so this is what the transcript cost to make."""
+def model_run(data: Path, key: str = "direct") -> dict[str, Any] | None:
+    """What the page-by-page model run `key` of the conversion in `data` read and cost: "direct"
+    (--engine direct, analyze.direct) or "polish" (--polish, analyze.polish). Its model, provider
+    and prompt, the pages it read (from the cache too) and left unread, and the tokens, dollars
+    and seconds per page and in all; a polish run adds the edits applied and rejected. None when
+    the conversion has no such run. A cached page keeps the numbers of the request that made it,
+    so this is what the run cost to make."""
     from reflow.names import DOCUMENT_JSON
-    meta = _document_meta(data / DOCUMENT_JSON).get("direct")
+    meta = _document_meta(data / DOCUMENT_JSON).get(key)
     if not isinstance(meta, dict):
         return None
     pages = meta.get("pages") if isinstance(meta.get("pages"), dict) else {}
-    return {
-        "model": meta.get("model"), "provider": meta.get("provider"),
+    out = {
+        "model": meta.get("model"), "provider": meta.get("provider"), "prompt": meta.get("prompt"),
         "pages": len(pages), "cached": meta.get("cached", 0),
         "unread": sorted(int(n) for n in (meta.get("unread") or {})),
         "tokensIn": meta.get("tokens_in", 0), "tokensOut": meta.get("tokens_out", 0),
@@ -431,6 +436,9 @@ def direct_run(data: Path) -> dict[str, Any] | None:
                      "cached": bool(p.get("cached"))}
                     for n, p in sorted(pages.items(), key=lambda kv: int(kv[0]))],
     }
+    if key == "polish":
+        out.update(applied=meta.get("applied", 0), rejected=meta.get("rejected", 0))
+    return out
 
 
 def build_info(record: dict[str, Any], data: Path, *, built: datetime | None = None) -> dict[str, Any]:
@@ -482,8 +490,9 @@ def build_info(record: dict[str, Any], data: Path, *, built: datetime | None = N
                       if git else None),
         "built": (built or datetime.now(UTC)).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
-    if (direct := direct_run(data)) is not None:
-        info["direct"] = direct
+    for key in ("direct", "polish"):
+        if (made := model_run(data, key)) is not None:
+            info[key] = made
     return info
 
 
@@ -540,8 +549,9 @@ def run(command: str, spec: dict) -> Any:
             cache = ({"working": file_sha256(doc.data / "working.pdf")}
                      if spec.get("stageCache") else None)
             made = make_record(before, now(doc), version, stage_cache=cache)
-            if (direct := direct_run(doc.data)) is not None:
-                made["direct"] = direct   # what the transcript cost, per page and in all
+            for key in ("direct", "polish"):   # what the model run cost, per page and in all
+                if (ran := model_run(doc.data, key)) is not None:
+                    made[key] = ran
             write_record(doc.record, made)
             out[doc.slug] = {"written": True, "changed": made.get("changed_during_build", []),
                              "info": build_info(made, doc.data)}

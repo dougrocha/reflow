@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverDescription, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import {
   altTextLine, answersLine, commitLabel, directCostLine, directPagesLine, dollarsLabel, engineLabel, ocrLine,
-  providerLabel, secondsLabel, usedAi, type BuildInfo, type DirectRun,
+  perThousandLabel, polishCostLine, polishLine, providerLabel, secondsLabel, usedAi, type BuildInfo, type DirectRun,
+  type PolishRun,
 } from "@/lib/build-info";
 import { variantOf } from "@/pipelines";
 
@@ -26,40 +27,66 @@ const Model = ({ model, provider }: { model: string; provider: string }) => (
   <><code className="type-mono break-all">{model}</code> <span className="text-muted-foreground">({providerLabel(provider)})</span></>
 );
 
-/** A direct build's model, what it read, and what each page cost to make. */
+/** What each page of a model run cost to make. */
+function PerPage({ run }: { run: DirectRun }) {
+  if (!run.perPage.length) return null;
+  return (
+    <details className="type-caption mt-1">
+      <summary className="cursor-pointer text-muted-foreground">Per page</summary>
+      <table className="mt-1 w-full tabular-nums">
+        <thead>
+          <tr className="text-left text-muted-foreground">
+            <th scope="col" className="font-normal">Page</th>
+            <th scope="col" className="font-normal">Tokens in</th>
+            <th scope="col" className="font-normal">Out</th>
+            <th scope="col" className="font-normal">Cost</th>
+            <th scope="col" className="font-normal">Time</th>
+          </tr>
+        </thead>
+        <tbody>
+          {run.perPage.map((p) => (
+            <tr key={p.page}>
+              <th scope="row" className="font-normal">{p.page}{p.cached ? " (cached)" : ""}</th>
+              <td>{p.tokensIn.toLocaleString("en-US")}</td>
+              <td>{p.tokensOut.toLocaleString("en-US")}</td>
+              <td>{dollarsLabel(p.dollars)}</td>
+              <td>{secondsLabel(p.seconds)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </details>
+  );
+}
+
+/** A model run's headline cost: per 1,000 pages, the figure the eval table uses too (#280). */
+const PerThousand = ({ run }: { run: DirectRun }) => (
+  <div className="font-medium" data-testid="per-thousand">{perThousandLabel(run)}</div>
+);
+
+/** A direct build's model, what it read, and what it cost: per 1,000 pages first, this document's
+ *  exact cost in small text. */
 function DirectDetails({ run }: { run: DirectRun }) {
   return (
     <>
       <Model model={run.model} provider={run.provider} />
+      <PerThousand run={run} />
       <div className="type-caption text-muted-foreground">{directPagesLine(run)}</div>
       <div className="type-caption text-muted-foreground" data-testid="direct-cost">{directCostLine(run)}</div>
-      {run.perPage.length ? (
-        <details className="type-caption mt-1">
-          <summary className="cursor-pointer text-muted-foreground">Per page</summary>
-          <table className="mt-1 w-full tabular-nums">
-            <thead>
-              <tr className="text-left text-muted-foreground">
-                <th scope="col" className="font-normal">Page</th>
-                <th scope="col" className="font-normal">Tokens in</th>
-                <th scope="col" className="font-normal">Out</th>
-                <th scope="col" className="font-normal">Cost</th>
-                <th scope="col" className="font-normal">Time</th>
-              </tr>
-            </thead>
-            <tbody>
-              {run.perPage.map((p) => (
-                <tr key={p.page}>
-                  <th scope="row" className="font-normal">{p.page}{p.cached ? " (cached)" : ""}</th>
-                  <td>{p.tokensIn.toLocaleString("en-US")}</td>
-                  <td>{p.tokensOut.toLocaleString("en-US")}</td>
-                  <td>{dollarsLabel(p.dollars)}</td>
-                  <td>{secondsLabel(p.seconds)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </details>
-      ) : null}
+      <PerPage run={run} />
+    </>
+  );
+}
+
+/** A polish run's model, its edits, and what it cost. */
+function PolishDetails({ run }: { run: PolishRun }) {
+  return (
+    <>
+      <Model model={run.model} provider={run.provider} />
+      <PerThousand run={run} />
+      <div className="type-caption text-muted-foreground">{polishLine(run)}</div>
+      <div className="type-caption text-muted-foreground" data-testid="polish-cost">{polishCostLine(run)}</div>
+      <PerPage run={run} />
     </>
   );
 }
@@ -77,6 +104,7 @@ export function BuildInfoDetails({ build, slug }: { build: BuildInfo | null; slu
       <Row term="Layout">{engineLabel(build.engine)}</Row>
       <Row term="OCR">{build.engine === "direct" ? "None: the model reads each page's picture" : ocrLine(build.ocr)}</Row>
       {build.direct ? <Row term="Transcription"><DirectDetails run={build.direct} /></Row> : null}
+      {build.polish ? <Row term="Polish"><PolishDetails run={build.polish} /></Row> : null}
       <Row term="AI">
         {usedAi(build) ? (
           build.ai.length ? (
@@ -88,7 +116,7 @@ export function BuildInfoDetails({ build, slug }: { build: BuildInfo | null; slu
                 </li>
               ))}
             </ul>
-          ) : build.direct ? "The transcription above" : "Only for alt text"
+          ) : build.direct ? "The transcription above" : build.polish ? "The polish above" : "Only for alt text"
         ) : "None. No AI model took part in this transcript."}
       </Row>
       <Row term="Alt text">

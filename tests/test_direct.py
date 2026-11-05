@@ -435,3 +435,37 @@ def test_a_field_inside_emphasis_or_with_a_select_keeps_its_label():
                         '<p><label>State <select><option>AZ</option></select></label></p>')
     assert [(n.role, n.text, n.attrs.get("kind")) for n in nodes] == [
         (Role.FIELD, "Name", "text"), (Role.FIELD, "State", "combo")]
+
+
+# ---------------------------------------------------------------------------- prompt variants (#280)
+
+def test_each_prompt_variant_has_its_own_id_and_the_base_keeps_276s():
+    assert direct.prompt_id("base") == "html-1"     # the answers #276 cached stay valid
+    ids = {direct.prompt_id(v) for v in direct.PROMPTS}
+    assert len(ids) == len(direct.PROMPTS)
+    for variant, prompt in direct.PROMPTS.items():
+        assert prompt.startswith(direct.RULES) and prompt.endswith(direct.DATA_NOTE)
+        reader = direct.make_reader("claude-haiku-5-5", variant)
+        assert (reader.prompt, reader.system) == (direct.prompt_id(variant), prompt)
+    assert direct.PROMPTS["base"] == direct.SYSTEM_PROMPT
+    other = direct.OllamaReader("qwen3-vl:8b", variant="forms").payload(page(1))
+    assert other["messages"][0]["content"] == direct.PROMPTS["forms"]
+    assert direct.OllamaReader("glm-ocr", variant="forms").prompt == "glm-ocr-1"
+
+
+def test_the_prompt_variant_is_an_option_in_the_record():
+    from reflow.provenance import options_record, uncovered
+    assert options_record(Options(engine="direct", direct_prompt="complete"))["direct_prompt"] == "complete"
+    assert any("prompt forms" in why for why in uncovered(Options(engine="direct", direct_prompt="forms")))
+    with pytest.raises(ValueError):
+        Options(direct_prompt="other")
+
+
+def test_a_conversion_records_its_prompt(tmp_path):
+    from reflow.convert import convert
+    reader = PageReader()
+    reader.prompt = direct.prompt_id("forms")
+    summary = convert(REPO / "samples" / "fw9.pdf", tmp_path / "out", engine="direct",
+                      direct_reader=reader, direct_cache=tmp_path / "cache", page_images=False,
+                      direct_prompt="forms")
+    assert summary.direct["prompt"] == "html-forms-1"

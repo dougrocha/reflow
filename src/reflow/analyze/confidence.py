@@ -63,6 +63,8 @@ CODES: dict[str, CodeSpec] = {
                                  "warning", "page"),
     "direct-repaired": CodeSpec("Markup the model wrote outside the allowed elements was "
                                 "removed", 0.0, None, "page"),
+    # heuristics + AI polish (analyze.polish, #280): what the edit was; ai-drafted is the warning
+    "ai-polished": CodeSpec("Structure changed by AI polish", 0.0, None),
     "ocr-page": CodeSpec("Text recognized by OCR", -0.25, None, "page"),
     "ocr-image-text": CodeSpec("Text recovered from an image", 0.0, "warning"),
     "ocr-doc": CodeSpec("Document has image-only pages", 0.0, "error", "doc"),

@@ -10,10 +10,22 @@ excerpt ranks fonts over its own pages). An assertion passes or fails; its `xfai
 ignored, so `default` is scored on its known defects too. A page a model left unread fails all
 of its checks.
 
-The table gives, per model, the pass rate of each family of checks (FAMILIES) and in all, the
-model seconds per page, and the dollars for all the pages (Anthropic list prices; cached pages
-count what their request cost when it was made). `default`'s seconds are its conversion's wall
-time per page.
+A row (`--models`) is one way to make the transcript (#280):
+
+- `default`: reflow's heuristics;
+- `assist:<model>`: the heuristics with every assist step and the alt text on a Claude model (the
+  site's "haiku" variant);
+- `polish:<model>`: the heuristics, then the polish pass (reflow.analyze.polish) on that model;
+- `<model>` or `<model>/<prompt>`: --engine direct with that model and prompt variant
+  (reflow.analyze.direct.PROMPTS; "base" when none is named).
+
+The table gives, per row, the pass rate of each family of checks (FAMILIES) and in all, the
+seconds per page, and the dollars per 1,000 pages: the row's dollars for the sample's pages,
+divided by its pages and scaled to 1,000 (Anthropic list prices; a cached direct or polish page
+counts what its request cost when it was made). A direct row's seconds are model seconds; the
+other rows' are their conversion's wall time per page. An assist row counts the tokens of the
+requests it sends, so it needs a fresh output folder (the default, a temporary one) to count
+them all.
 
 Requests: first every page of every excerpt is read through the shared answer cache
 (reflow.analyze.direct), `--jobs` at a time for a Claude model, under one spending cap for the
@@ -21,7 +33,8 @@ whole run (`--max-dollars`, default 5). Then each excerpt is converted with a ca
 page comes from the cache. Run again, and the cached answers cost nothing: the table is rebuilt
 for free. A Claude model needs ANTHROPIC_API_KEY in this process only:
 
-    env $(cat .env) .venv/bin/python scripts/eval_direct.py --models claude-haiku-5-5 --sample 48
+    env $(cat .env) .venv/bin/python scripts/eval_direct.py --sample 64 --models default \
+        assist:claude-haiku-5-5 polish:claude-haiku-5-5 claude-haiku-5-5 claude-haiku-5-5/forms
     .venv/bin/python scripts/eval_direct.py --models default glm-ocr --sample 48
 
 `--sample N` keeps N specs spread evenly over the sorted spec ids (the same N specs each run);
@@ -48,7 +61,7 @@ sys.path.insert(0, str(REPO / "tests" / "pages"))
 from checks import CheckFailed, run_check  # noqa: E402
 from corpus import Corpus, DocOutput, PageSpec, load_specs, source, source_text  # noqa: E402
 
-from reflow.analyze import direct  # noqa: E402
+from reflow.analyze import direct, vision  # noqa: E402
 from reflow.convert import convert  # noqa: E402
 
 BASELINE = "default"
@@ -69,6 +82,76 @@ FAMILIES: dict[str, tuple[str, ...]] = {
 }
 FAMILY_OF = {kind: fam for fam, kinds in FAMILIES.items() for kind in kinds}
 COLUMNS = (*FAMILIES, "other")
+
+
+@dataclass(frozen=True)
+class Row:
+    """One way to make the transcript: `kind` is "default", "assist", "polish" or "direct"."""
+    name: str
+    kind: str
+    model: str = ""
+    prompt: str = direct.DEFAULT_PROMPT
+
+    @classmethod
+    def parse(cls, name: str) -> Row:
+        if name == BASELINE:
+            return cls(name, BASELINE)
+        for kind in ("assist", "polish"):
+            if name.startswith(f"{kind}:"):
+                return cls(name, kind, name.split(":", 1)[1])
+        model, _, prompt = name.partition("/")
+        if prompt and prompt not in direct.PROMPTS:
+            raise SystemExit(f"unknown prompt variant {prompt!r} (use {', '.join(direct.PROMPTS)})")
+        return cls(name, "direct", model, prompt or direct.DEFAULT_PROMPT)
+
+    def options(self) -> dict:
+        """The convert options of a non-direct row."""
+        if self.kind == "assist":
+            return {"alt_text": "anthropic", "alt_text_model": self.model, "assist_labels": True,
+                    "assist_structure": True, "assist_scan_fields": True,
+                    "assist_provider": "anthropic", "assist_model": self.model}
+        if self.kind == "polish":
+            return {"polish": True, "polish_model": self.model}
+        return {}
+
+
+class Tally:
+    """The dollars of every AnthropicVision request this process sends (the assist steps and the
+    alt text) while `on`, under a cap: a request starts only while the dollars spent, plus the
+    most each request in flight and this one can cost, stay within `cap` (as direct.Spend). A
+    request past it fails as a provider error, which the assist steps count and go on without. A
+    request that fails is counted at the most it could cost, since its bill is not known."""
+
+    def __init__(self) -> None:
+        self.dollars = 0.0
+        self.reserved = 0.0
+        self.cap = 0.0
+        self.on = False
+        self._lock = threading.Lock()
+        original = vision.AnthropicVision.ask_json
+        tally = self
+
+        def ask_json(self, system, prompt, image, schema, max_tokens=2048):
+            if not tally.on:
+                return original(self, system, prompt, image, schema, max_tokens)
+            most = direct.dollars(self.model, direct.FIXED_INPUT_TOKENS
+                                  + len((system + prompt).encode()), max_tokens)
+            with tally._lock:
+                if tally.dollars + tally.reserved + most > tally.cap:
+                    raise vision.ProviderError("the eval run reached its spending cap")
+                tally.reserved += most
+            cost = most   # a failed request (a refusal) may be billed: count the most it could cost
+            try:
+                reply = original(self, system, prompt, image, schema, max_tokens)
+                stats = self.last_stats or {}
+                cost = direct.dollars(self.model, int(stats.get("input_tokens") or 0),
+                                      int(stats.get("output_tokens") or 0))
+                return reply
+            finally:
+                with tally._lock:
+                    tally.reserved -= most
+                    tally.dollars += cost
+        vision.AnthropicVision.ask_json = ask_json
 
 
 def family(kind: str) -> str:
@@ -181,45 +264,68 @@ def read_all(docs, reader: direct.Reader, cache: direct.Cache, spend: direct.Spe
             s.close()
 
 
-def run_model(model: str, specs: list[PageSpec], docs, root: Path, args) -> Score:
-    score = Score(model)
-    out_root = root / "out" / model
+def run_model(name: str, specs: list[PageSpec], docs, root: Path, args,
+              tally: Tally | None = None) -> Score:
+    row = Row.parse(name)
+    score = Score(name)
+    out_root = root / "out" / name.replace("/", "-").replace(":", "-")
     reader = None
-    if model != BASELINE:
-        reader = direct.make_reader(model)
+    if row.kind == "direct":
+        reader = direct.make_reader(row.model, row.prompt)
         cache = direct.Cache(args.cache or direct.default_cache())
-        spend = direct.Spend(model, args.max_dollars)
+        spend = direct.Spend(row.model, args.max_dollars)
         read_all(docs, reader, cache, spend, args.jobs)
         score.spent, score.stopped = spend.spent, spend.stopped
+    if tally is not None:
+        tally.dollars, tally.cap, tally.on = 0.0, args.max_dollars, row.kind == "assist"
     outputs: dict[str, DocOutput | None] = {}
     unread: set[tuple[str, int]] = set()   # (document, source page)
     wall = 0.0
     for slug, (pdf, pages) in docs.items():
         out = out_root / slug
+        spent = score.spent + (tally.dollars if tally and tally.on else 0.0)
+        if row.kind in ("assist", "polish") and spent >= args.max_dollars:
+            print(f"  {name} {slug}: not converted, the run reached its ${args.max_dollars} cap",
+                  file=sys.stderr)
+            score.stopped = True
+            outputs[slug] = None
+            continue
         t0 = time.monotonic()
         try:
-            if reader is None:
-                convert(pdf, out)
+            if reader is not None:
+                convert(pdf, out, direct_reader=reader, engine="direct", direct_model=row.model,
+                        direct_prompt=row.prompt, direct_max_dollars=0, direct_cache=args.cache)
+            elif row.kind == "polish":
+                convert(pdf, out, direct_cache=args.cache,
+                        polish_max_dollars=args.max_dollars - score.spent, **row.options())
             else:
-                convert(pdf, out, direct_reader=reader, engine="direct", direct_model=model,
-                        direct_max_dollars=0, direct_cache=args.cache)
+                convert(pdf, out, **row.options())
         except Exception as e:  # a failed conversion fails its pages' checks
-            print(f"  {model} {slug}: conversion failed: {e}", file=sys.stderr)
+            print(f"  {name} {slug}: conversion failed: {e}", file=sys.stderr)
             outputs[slug] = None
             continue
         wall += time.monotonic() - t0
         doc = DocOutput(slug, out, pages)
         outputs[slug] = doc
         score.pages += len(pages)
+        meta = doc.document().get("meta", {})
         if reader is not None:
-            meta = doc.document().get("meta", {}).get("direct", {})
-            score.unread += len(meta.get("unread", {}))
+            run = meta.get("direct", {})
+            score.unread += len(run.get("unread", {}))
             source_of = {n: p for p, n in pages.items()}
-            unread |= {(slug, source_of[int(n)]) for n in meta.get("unread", {})}
-            score.seconds += sum(p["s"] for p in meta.get("pages", {}).values())
-            score.dollars += sum(p["usd"] for p in meta.get("pages", {}).values())
+            unread |= {(slug, source_of[int(n)]) for n in run.get("unread", {})}
+            score.seconds += sum(p["s"] for p in run.get("pages", {}).values())
+            score.dollars += sum(p["usd"] for p in run.get("pages", {}).values())
+        elif row.kind == "polish":
+            run = meta.get("polish", {})
+            score.dollars += sum(p["usd"] for p in run.get("pages", {}).values())
+            score.spent += float(run.get("spent", 0.0))
+            score.stopped |= bool(run.get("stopped"))
     if reader is None:
         score.seconds = wall
+    if tally is not None and tally.on:
+        score.dollars = score.spent = tally.dollars
+        tally.on = False
     for spec in specs:
         score_page(score, spec, outputs.get(spec.doc), (spec.doc, spec.page) in unread)
     return score
@@ -229,14 +335,23 @@ def money(d: float) -> str:
     return f"${d:.4f}" if d < 1 else f"${d:.2f}"
 
 
+def per_thousand(s: Score) -> str:
+    """The row's dollars per 1,000 pages, as the site's "How this transcript was made" gives it:
+    two places, or two significant digits under 10 cents."""
+    if s.model == BASELINE:
+        return "—"
+    n = s.dollars / s.pages * 1000 if s.pages else 0.0
+    return "$0" if n == 0 else f"${n:.2f}" if n >= 0.1 else f"${n:.2g}"
+
+
 def table(scores: list[Score]) -> str:
-    head = ["model", *COLUMNS, "all", "s/page", "dollars"]
+    head = ["model", *COLUMNS, "all", "s/page", "$/1,000 pages"]
     rows = [head, ["---"] * len(head)]
     for s in scores:
         fam = s.by_family()
         cells = [s.model] + [("—" if fam[c] is None else f"{fam[c]:.0f}%") for c in (*COLUMNS, "all")]
         per_page = s.seconds / s.pages if s.pages else 0.0
-        cells += [f"{per_page:.1f}", "—" if s.model == BASELINE else money(s.dollars)]
+        cells += [f"{per_page:.1f}", per_thousand(s)]
         rows.append(cells)
     counts = scores[0].total if scores else {}
     rows.append(["checks", *[str(sum(counts[k] for k in counts if family(k) == c)) for c in COLUMNS],
@@ -246,7 +361,8 @@ def table(scores: list[Score]) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--models", nargs="+", default=[BASELINE, direct.DEFAULT_MODEL])
+    ap.add_argument("--models", nargs="+", default=[BASELINE, direct.DEFAULT_MODEL],
+                    help="the rows: default, assist:<model>, polish:<model>, <model>[/<prompt>]")
     ap.add_argument("--sample", type=int, default=None, help="score N specs spread evenly")
     ap.add_argument("--only", default=None, help="keep the spec ids that contain this")
     ap.add_argument("--max-dollars", type=float, default=direct.DEFAULT_MAX_DOLLARS,
@@ -263,18 +379,22 @@ def main(argv: list[str] | None = None) -> int:
     specs = sample(load_specs(args.only), args.sample)
     print(f"{len(specs)} spec pages, {sum(len(s.assertions) for s in specs)} checks, "
           f"{len({s.doc for s in specs})} documents", file=sys.stderr)
+    for name in args.models:
+        Row.parse(name)   # a bad row name stops the run before any request
+    tally = Tally() if any(Row.parse(m).kind == "assist" for m in args.models) else None
     scores = []
     with tempfile.TemporaryDirectory(prefix="eval-direct-") as tmp:
         root = args.out or Path(tmp)
         docs = excerpts(specs, root / "pdf")
         for model in args.models:
             print(f"{model}:", file=sys.stderr, flush=True)
-            s = run_model(model, specs, docs, root, args)
+            s = run_model(model, specs, docs, root, args, tally)
             print(f"  {s.pages} pages, {s.unread} unread, spent ${s.spent:.4f}"
                   + (" (stopped at the cap)" if s.stopped else ""), file=sys.stderr)
             scores.append(s)
             if args.failures:
-                path = args.failures.with_name(f"{args.failures.name}.{model}.txt")
+                safe = model.replace("/", "-").replace(":", "-")
+                path = args.failures.with_name(f"{args.failures.name}.{safe}.txt")
                 path.write_text("".join(f + "\n" for f in s.failures), encoding="utf-8")
     print(table(scores))
     if args.json:

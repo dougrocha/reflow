@@ -128,9 +128,10 @@ AREAS = [
     Area("Docling and hybrid engines (opt-in)", ("src/reflow/analyze/docling_layout.py",
                                                  "src/reflow/analyze/hybrid.py"), ("unit",),
          ("tests/pages/test_docling_order.py",)),
-    Area("Transcription, vision and page vision (opt-in)", (
+    Area("Transcription, vision, page vision and polish (opt-in)", (
         "src/reflow/analyze/assist.py", "src/reflow/analyze/vision.py",
-        "src/reflow/analyze/page_vision.py", "src/reflow/analyze/proposals.py"), ("unit",)),
+        "src/reflow/analyze/page_vision.py", "src/reflow/analyze/proposals.py",
+        "src/reflow/analyze/polish.py"), ("unit",)),
     Area("CLI, audit, worker budget, caches, provenance", (
         "src/reflow/cli.py", "src/reflow/checks/**", "src/reflow/budget.py",
         "src/reflow/cachedir.py", "src/reflow/provenance.py"), ("unit",)),
