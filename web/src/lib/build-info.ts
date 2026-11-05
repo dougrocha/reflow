@@ -15,6 +15,24 @@ export type BuildStep = {
   unasked?: number;
 };
 
+/** A direct build's model run (--engine direct, reflow.provenance.direct_run): a cached page keeps
+ *  the tokens, dollars and seconds of the request that made it. */
+export type DirectRun = {
+  model: string;
+  provider: string;
+  pages: number;
+  cached: number;
+  unread: number[];
+  tokensIn: number;
+  tokensOut: number;
+  dollars: number;
+  seconds: number;
+  /** Dollars this build spent (cached pages cost nothing), and whether it stopped at its cap. */
+  spent: number;
+  stopped: boolean;
+  perPage: { page: number; tokensIn: number; tokensOut: number; dollars: number; seconds: number; cached: boolean }[];
+};
+
 export type BuildInfo = {
   schema: 1;
   engine: string;
@@ -25,6 +43,7 @@ export type BuildInfo = {
   converter: { commit: string; edits: boolean } | null;
   /** ISO time, UTC. */
   built: string;
+  direct?: DirectRun;
 };
 
 /** The record, when it is one this app can show; null otherwise. */
@@ -39,6 +58,7 @@ const ENGINES: Record<string, string> = {
   heuristic: "Reflow heuristics",
   docling: "Docling (local ML layout model)",
   hybrid: "Hybrid: reflow heuristics with Docling",
+  direct: "Direct: a model transcribes each page, with no reflow rules",
 };
 const PROVIDERS: Record<string, string> = {
   anthropic: "Anthropic API",
@@ -84,8 +104,32 @@ export function altTextLine(alt: NonNullable<BuildInfo["altText"]>): string {
   return `${plural(alt.described + alt.cached, "figure")} described${cached}`;
 }
 
+/** "$0.0109", "$1.24", "$0": small sums keep four places. */
+export const dollarsLabel = (n: number) => (n === 0 ? "$0" : n < 1 ? `$${n.toFixed(4)}` : `$${n.toFixed(2)}`);
+
+/** "16 s", "2 min 5 s" */
+export function secondsLabel(s: number): string {
+  if (s < 60) return `${Math.round(s * 10) / 10} s`;
+  const m = Math.floor(s / 60);
+  return `${m} min ${Math.round(s - m * 60)} s`;
+}
+
+/** "6 pages transcribed, 2 from the cache; 1 page left unread (4) at the spending cap" */
+export function directPagesLine(d: DirectRun): string {
+  const parts = [`${plural(d.pages, "page")} transcribed${d.cached ? `, ${d.cached} from the cache` : ""}`];
+  if (d.unread.length) parts.push(`${plural(d.unread.length, "page")} left unread (${pageRanges(d.unread)})${d.stopped ? " at the spending cap" : ""}`);
+  return parts.join("; ");
+}
+
+/** "33,021 tokens in, 15,289 out; $0.0109 to transcribe, $0.007 spent by this build; 15.7 s of
+ *  model time": a cached page keeps what its request cost, but this build paid nothing for it, and
+ *  a billed request that gave no page (a refusal) adds to what the build spent only. */
+export const directCostLine = (d: DirectRun) =>
+  `${d.tokensIn.toLocaleString("en-US")} tokens in, ${d.tokensOut.toLocaleString("en-US")} out; ${dollarsLabel(d.dollars)} to transcribe` +
+  `${d.cached || Math.abs(d.spent - d.dollars) > 1e-9 ? `, ${dollarsLabel(d.spent)} spent by this build` : ""}; ${secondsLabel(d.seconds)} of model time`;
+
 /** "8d36858b7fb8+edits" */
 export const commitLabel = (c: NonNullable<BuildInfo["converter"]>) => `${c.commit}${c.edits ? "+edits" : ""}`;
 
 /** Whether any model took part: an AI step or alt text. */
-export const usedAi = (info: BuildInfo) => info.ai.length > 0 || info.altText !== null;
+export const usedAi = (info: BuildInfo) => info.ai.length > 0 || info.altText !== null || !!info.direct;

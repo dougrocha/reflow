@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { answersLine, altTextLine, commitLabel, ocrLine, pageRanges, parseBuildInfo, usedAi, type BuildInfo } from "./build-info";
+import {
+  answersLine, altTextLine, commitLabel, directCostLine, directPagesLine, dollarsLabel, engineLabel, ocrLine, pageRanges,
+  parseBuildInfo, secondsLabel, usedAi, type BuildInfo, type DirectRun,
+} from "./build-info";
 
 const none: BuildInfo = {
   schema: 1, engine: "heuristic", ocr: { mode: "auto", runner: "ocrmypdf", pages: [] }, ai: [], altText: null,
@@ -32,6 +35,25 @@ describe("build info", () => {
     expect(answersLine(step)).toBe("4 answers; 3 questions sent of a cap of 25");
     expect(answersLine({ ...step, answers: 1, sent: 1, cap: 1, unasked: 2 })).toBe("1 answer; 1 question sent of a cap of 1; 2 left unasked at the cap");
     expect(answersLine({ step: "Page vision", provider: "ollama", model: "qwen3-vl:8b", cap: 100 })).toBe("Up to 100 pages");
+  });
+
+  test("a direct build gives its model's pages, tokens, dollars and seconds (#276)", () => {
+    const run: DirectRun = {
+      model: "claude-haiku-5-5", provider: "anthropic", pages: 6, cached: 2, unread: [], tokensIn: 33021, tokensOut: 15289,
+      dollars: 0.0109, seconds: 15.66, spent: 0.007, stopped: false,
+      perPage: [{ page: 1, tokensIn: 5500, tokensOut: 2500, dollars: 0.0018, seconds: 2.6, cached: true }],
+    };
+    expect(usedAi({ ...none, engine: "direct", direct: run })).toBe(true);
+    expect(engineLabel("direct")).toContain("a model transcribes each page");
+    expect(directPagesLine(run)).toBe("6 pages transcribed, 2 from the cache");
+    expect(directPagesLine({ ...run, unread: [4, 5, 6], stopped: true })).toBe(
+      "6 pages transcribed, 2 from the cache; 3 pages left unread (4-6) at the spending cap");
+    expect(directCostLine(run)).toBe(
+      "33,021 tokens in, 15,289 out; $0.0109 to transcribe, $0.0070 spent by this build; 15.7 s of model time");
+    expect(directCostLine({ ...run, cached: 0, spent: 0.0109 })).toBe("33,021 tokens in, 15,289 out; $0.0109 to transcribe; 15.7 s of model time");
+    expect(directCostLine({ ...run, cached: 0, dollars: 0, spent: 0.002 })).toBe(
+      "33,021 tokens in, 15,289 out; $0 to transcribe, $0.0020 spent by this build; 15.7 s of model time");
+    expect([dollarsLabel(0), dollarsLabel(1.234), secondsLabel(125)]).toEqual(["$0", "$1.23", "2 min 5 s"]);
   });
 
   test("alt text and the converter commit", () => {

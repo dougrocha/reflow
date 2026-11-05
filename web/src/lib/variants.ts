@@ -104,6 +104,7 @@ export function variantViews(slug: string, built: Set<string>, jobs: JobRecord[]
 /** What a pipeline turns on, in words. */
 export function pipelineSteps(p: Pipeline): string[] {
   const o = p.options;
+  if (o.engine === "direct") return [`${o.direct_model ?? "claude-haiku-5-5"} transcribes every page, with no reflow rules`];
   const steps = [o.engine === "docling" ? "Docling layout" : o.engine === "hybrid" ? "Hybrid layout (heuristics with Docling)" : "Reflow heuristics"];
   const asked = [o.assist_labels && "field labels", o.assist_structure && "headings", o.assist_scan_fields && "scanned-form fields"].filter(Boolean);
   if (asked.length) steps.push(`${o.assist_model ?? "the default model"} picks ${asked.join(", ")}`);
