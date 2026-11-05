@@ -1,7 +1,7 @@
 {
   "doc": "docaccess-assessment-appeal",
   "page": 1,
-  "description": "Assessment appeal application page 1: numbered form sections 1-4 are headings; the mailing address, fee and pay-to lines are not; the Wingdings check box is not a letter P. The bold-caps sub-labels in section 3 are h3 under their h2 section; PROPERTY TYPE is also the legend of its check-box group. The Mail to / Fee / Pay to panel, between two thick rules, is one framed group named by its first line, before section 1 (#170).",
+  "description": "Assessment appeal application page 1: numbered form sections 1-4 are headings; the mailing address, fee and pay-to lines are not; the Wingdings check box is not a letter P. The bold-caps sub-labels in section 3 are h3 under their h2 section; PROPERTY TYPE is also the legend of its check-box group. The Mail to / Fee / Pay to panel, between two thick rules, is one framed group named by its first line, before section 1 (#170). The Yes / No boxes of section 3 are one group whose legend is the question printed after them; each label holds only its own word (#281).",
   "assertions": [
     {
       "doc_title": "ASSESSMENT APPEAL APPLICATION"
@@ -122,6 +122,20 @@
           "BUSINESS PERSONAL PROPERTY/FIXTURES"
         ]
       }
+    },
+    {
+      "field_group": {
+        "legend": "Is this property a single-family dwelling that is occupied as the principal place of residence by the owner?",
+        "options": [
+          "Yes",
+          "No"
+        ]
+      }
+    },
+    {
+      "no_text": [
+        "No Is this property"
+      ]
     },
     {
       "ruled_box": {
