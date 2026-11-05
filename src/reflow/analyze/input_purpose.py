@@ -12,7 +12,8 @@ is not:
   heading is about someone else (an employer, an agent, a physician, a spouse...), the token is
   left out. The `type` and `inputmode` stay: they say what the answer looks like, not whose it is.
 - `type` is set only for email and telephone numbers. Never `date` or `number`: they change
-  the value format, and the filled PDF must get what the reader typed.
+  the value format, and the filled PDF must get what the reader typed. A date gets no
+  `inputmode` either: a numeric keypad (iOS) has no "/" to type "10/12/2024" with.
 - A telephone box narrower than a whole number is one part of it (an area code or the local
   digits): it gets no `autocomplete`, as the full number would not fit.
 """
@@ -69,7 +70,7 @@ _RULES: list[tuple[re.Pattern[str], InputPurpose]] = [(re.compile(f"^(?:{pattern
     (r"(?:(?:your|my|full|legal) )+name",
      InputPurpose(None, "name", None)),
     (rf"(?:{_Q} )*(?:date of birth|dob|birth date|birthdate|birthday|birth day)(?: mm dd yyyy| mm dd yy)?",
-     InputPurpose(None, "bday", "numeric")),
+     InputPurpose(None, "bday", None)),
     (rf"(?:{_Q} )*(?:ssn|social security(?: number| no)?|ssn itin|ssn or itin|itin|ein|tin|"
      r"taxpayer identification number|employer identification number)(?: number| no)?",
      InputPurpose(None, None, "numeric")),
@@ -78,7 +79,6 @@ _RULES: list[tuple[re.Pattern[str], InputPurpose]] = [(re.compile(f"^(?:{pattern
     (r"(?:(?:total|dollar|payment) )*amount(?: paid| due| owed)?",
      InputPurpose(None, None, "decimal")),
 ]]
-_DATE = InputPurpose(None, None, "numeric")  # any other label of at most 6 words with "date" in it
 _FAX = re.compile(r"\bfax\b")
 _AREA_CODE = re.compile(r"\barea code\b")
 _WHOLE_NUMBER_PT = 80  # a telephone box at least this wide holds a whole number
@@ -109,8 +109,6 @@ def _match(label: str) -> InputPurpose | None:
     for pattern, purpose in _RULES:
         if pattern.match(words):
             return purpose
-    if len(words.split()) <= 6 and "date" in words.split():
-        return _DATE
     return None
 
 
