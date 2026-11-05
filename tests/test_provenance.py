@@ -344,6 +344,32 @@ def test_build_info_is_the_public_part_of_a_build(tmp_path):
     assert str(tmp_path) not in json.dumps(info)
 
 
+def test_a_direct_build_records_what_its_transcript_cost(tmp_path):
+    """--engine direct (#276): the model, the pages read and left unread, and the tokens, dollars
+    and seconds per page and in all, in build_info and in the record docs:build writes."""
+    data = tmp_path / "doc"
+    data.mkdir()
+    meta = {"direct": {"model": "claude-haiku-5-5", "provider": "anthropic", "cached": 1,
+                       "pages": {"2": {"in": 10, "out": 5, "usd": 0.002, "s": 1.5, "cached": True},
+                                 "1": {"in": 20, "out": 7, "usd": 0.003, "s": 2.0, "cached": False}},
+                       "unread": {"3": "the run reached its spending cap"}, "tokens_in": 30,
+                       "tokens_out": 12, "usd": 0.005, "seconds": 3.5, "spent": 0.003,
+                       "stopped": True}}
+    (data / "document.json").write_text(json.dumps({"schema": 1, "meta": meta, "pages": [], "root": {}}))
+    record = {"options": provenance.options_record(Options(engine="direct")), "source": {"git": None}}
+    direct = provenance.build_info(record, data)["direct"]
+    assert direct == {
+        "model": "claude-haiku-5-5", "provider": "anthropic", "pages": 2, "cached": 1, "unread": [3],
+        "tokensIn": 30, "tokensOut": 12, "dollars": 0.005, "seconds": 3.5, "spent": 0.003,
+        "stopped": True,
+        "perPage": [{"page": 1, "tokensIn": 20, "tokensOut": 7, "dollars": 0.003, "seconds": 2.0,
+                     "cached": False},
+                    {"page": 2, "tokensIn": 10, "tokensOut": 5, "dollars": 0.002, "seconds": 1.5,
+                     "cached": True}]}
+    assert "direct" not in provenance.build_info(record, tmp_path)
+    assert any("claude-haiku-5-5" in why for why in provenance.uncovered(Options(engine="direct")))
+
+
 def test_build_info_of_a_build_with_no_ai_says_so(tmp_path):
     record = {"options": provenance.options_record(Options()), "source": {"git": None}}
     info = provenance.build_info(record, tmp_path)   # no model.json, document.json or ledger

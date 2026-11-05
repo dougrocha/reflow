@@ -62,6 +62,7 @@ export function docOptions(doc: { options?: ConvertOptions }, shared: ConvertOpt
 const VALUE_FLAGS = [
   ["engine", "--engine"], ["ocr", "--ocr"], ["alt_text", "--alt-text"], ["alt_text_model", "--alt-text-model"],
   ["assist_provider", "--assist-provider"], ["assist_model", "--assist-model"],
+  ["direct_model", "--direct-model"],
 ] as const;
 const SWITCHES = [
   ["assist_labels", "--assist-labels"], ["assist_structure", "--assist-structure"],
@@ -79,7 +80,8 @@ export function convertArgs(options: ConvertOptions): string[] {
 /** Whether a conversion with these options asks the Anthropic API, so needs ANTHROPIC_API_KEY. */
 export function usesAnthropic(options: ConvertOptions): boolean {
   const assists = options.assist_labels || options.assist_structure || options.assist_scan_fields;
-  return options.alt_text === "anthropic" || (options.assist_provider === "anthropic" && !!assists);
+  const direct = options.engine === "direct" && (options.direct_model ?? "claude-haiku-5-5").startsWith("claude-");
+  return direct || options.alt_text === "anthropic" || (options.assist_provider === "anthropic" && !!assists);
 }
 
 /** ANTHROPIC_API_KEY from this checkout's .env, else the main checkout's (both gitignored), for

@@ -66,6 +66,16 @@ describe("per-variant convert options (#261)", () => {
     expect(usesAnthropic({ assist_provider: "anthropic" })).toBe(false); // no assist asked
     expect(usesAnthropic({ alt_text: "anthropic" })).toBe(true);
     expect(usesAnthropic({ assist_provider: "anthropic", assist_labels: true })).toBe(true);
+    expect(usesAnthropic({ engine: "direct" })).toBe(true); // Haiku by default
+    expect(usesAnthropic({ engine: "direct", direct_model: "glm-ocr" })).toBe(false);
+  });
+
+  test("a direct variant has a model transcribe every page (#276)", () => {
+    const v = variantOf("fw9~direct-opus")!;
+    expect(variantOptions(v)).toEqual({ engine: "direct", direct_model: "claude-opus-5-5" });
+    expect(convertArgs(variantOptions(v))).toEqual(["--engine", "direct", "--direct-model", "claude-opus-5-5"]);
+    expect(pipelineOf("direct-glm-ocr")?.where).toBe("local");
+    for (const name of ["direct-haiku", "direct-sonnet", "direct-opus"]) expect(pipelineOf(name)?.where).toBe("api");
   });
 
   test("no reflow process inherits ANTHROPIC_API_KEY, which Bun loads from .env", () => {

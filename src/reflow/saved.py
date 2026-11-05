@@ -54,7 +54,9 @@ def unprovable(opts: Options) -> list[str]:
     """Why a model built with `opts` can't be pinned down by a key, or [] when it can."""
     from reflow.provenance import uncovered
     out = list(uncovered(opts))
-    if opts.engine != "heuristic":
+    if opts.engine == "direct":
+        out.append("--engine direct: a model's answers are in no key")
+    elif opts.engine != "heuristic":
         out.append(f"--engine {opts.engine}: Docling's model weights are in no key")
     if opts.password:
         out.append("a password is never part of a key")
