@@ -1,7 +1,7 @@
 {
   "doc": "docaccess-assessment-appeal",
   "page": 1,
-  "description": "Assessment appeal application page 1: numbered form sections 1-4 are headings; the mailing address, fee and pay-to lines are not; the Wingdings check box is not a letter P. The bold-caps sub-labels in section 3 are h3 under their h2 section; PROPERTY TYPE is also the legend of its check-box group. The Mail to / Fee / Pay to panel, between two thick rules, is one framed group named by its first line, before section 1 (#170). The Yes / No boxes of section 3 are one group whose legend is the question printed after them; each label holds only its own word (#281).",
+  "description": "Assessment appeal application page 1: numbered form sections 1-4 are headings; the mailing address, fee and pay-to lines are not; the Wingdings check box is not a letter P. The bold-caps sub-labels in section 3 are h3 under their h2 section; PROPERTY TYPE is also the legend of its check-box group. The Mail to / Fee / Pay to panel, between two thick rules, is one framed group named by its first line, before section 1 (#170). The Yes / No boxes of section 3 are one group whose legend is the question printed after them; each label holds only its own word (#281). The 11 boxes of PROPERTY TYPE, printed in three columns under its heading, are one group (#281). The text boxes of sections 1 and 2 are each a group named by the section heading (hidden legend; the heading is in view), and no fieldset has an empty legend. The Yes / No boxes are radios of one group, each still its own PDF field. The group follows its PROPERTY TYPE heading: the boxes of its second column, a point higher than the first's, don't lift it above the heading.",
   "assertions": [
     {
       "doc_title": "ASSESSMENT APPEAL APPLICATION"
@@ -119,7 +119,14 @@
           "SINGLE-FAMILY / CONDOMINIUM / TOWNHOUSE / DUPLEX",
           "MULTI-FAMILY/APARTMENTS: NO. OF UNITS ______",
           "COMMERCIAL/INDUSTRIAL",
-          "BUSINESS PERSONAL PROPERTY/FIXTURES"
+          "BUSINESS PERSONAL PROPERTY/FIXTURES",
+          "AGRICULTURAL",
+          "POSSESSORY INTEREST",
+          "MANUFACTURED HOME",
+          "VACANT LAND",
+          "WATER CRAFT",
+          "AIRCRAFT",
+          "OTHER: _______________________________________________________"
         ]
       }
     },
@@ -129,7 +136,8 @@
         "options": [
           "Yes",
           "No"
-        ]
+        ],
+        "type": "radio"
       }
     },
     {
@@ -170,6 +178,55 @@
     {
       "review_lacks": [
         "ruled-box-doubt"
+      ]
+    },
+    {
+      "fieldsets_named": true
+    },
+    {
+      "field_group": {
+        "legend": "1. APPLICANT INFORMATION - PLEASE PRINT",
+        "type": "text",
+        "options": [
+          "NAME OF APPLICANT (LAST, FIRST, MIDDLE INITIAL), BUSINESS, OR TRUST NAME",
+          "EMAIL ADDRESS",
+          "MAILING ADDRESS OF APPLICANT (STREET ADDRESS OR P. O. BOX)",
+          "CITY",
+          "STATE",
+          "ZIP CODE",
+          "DAYTIME TELEPHONE",
+          "ALTERNATE TELEPHONE",
+          "FAX TELEPHONE"
+        ]
+      }
+    },
+    {
+      "field_group": {
+        "legend": "2. CONTACT INFORMATION - AGENT, ATTORNEY, OR RELATIVE OF APPLICANT if applicable - (REPRESENTATION IS OPTIONAL)",
+        "type": "text",
+        "options": [
+          "NAME OF AGENT, ATTORNEY, OR RELATIVE (LAST, FIRST, MIDDLE INITIAL)",
+          "EMAIL ADDRESS",
+          "COMPANY NAME",
+          "CONTACT PERSON IF OTHER THAN ABOVE (LAST, FIRST, MIDDLE INTITAL)",
+          "MAILING ADDRESS (STREET ADDRESS OR P. O. BOX)",
+          "CITY",
+          "STATE",
+          "ZIP CODE",
+          "DAYTIME TELEPHONE",
+          "ALTERNATE TELEPHONE",
+          "FAX TELEPHONE"
+        ]
+      }
+    },
+    {
+      "contains_in_order": [
+        "DOING BUSINESS AS",
+        "PROPERTY TYPE",
+        "PROPERTY TYPE",
+        "SINGLE-FAMILY",
+        "AIRCRAFT",
+        "A. VALUE ON ROLL"
       ]
     }
   ]

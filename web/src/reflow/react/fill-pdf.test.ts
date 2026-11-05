@@ -61,6 +61,41 @@ describe("fillPdf", () => {
     expect(out.getForm().getCheckBox("pick").acroField.dict.get(PDFName.of("V"))?.toString()).toBe("/Maybe");
   });
 
+  test("radios that are checkbox fields of their own fill each field: the chosen one ticked, the other cleared", async () => {
+    const src = await formPdf((form, page) => {
+      const yes = form.createCheckBox("Yes");
+      yes.addToPage(page, { x: 10, y: 10, width: 12, height: 12 });
+      yes.check(); // the PDF has Yes ticked already
+      form.createCheckBox("No").addToPage(page, { x: 10, y: 40, width: 12, height: 12 });
+    });
+    const fills: FieldFill[] = [
+      { id: "f1-1", field: "Yes", kind: "radio", exportValue: "On", checked: false },
+      { id: "f1-2", field: "No", kind: "radio", exportValue: "On", checked: true },
+    ];
+    const report = await fillPdf(src, fills);
+    expect(report.skipped).toEqual([]);
+    expect(report.filled).toBe(2);
+    const form = (await PDFDocument.load(report.bytes)).getForm();
+    expect(form.getCheckBox("Yes").isChecked()).toBe(false);
+    expect(form.getCheckBox("No").isChecked()).toBe(true);
+  });
+
+  test("a real radio group takes its ticked member and ignores the unticked ones", async () => {
+    const src = await formPdf((form, page) => {
+      const group = form.createRadioGroup("plan");
+      group.addOptionToPage("gold", page, { x: 10, y: 10, width: 12, height: 12 });
+      group.addOptionToPage("silver", page, { x: 10, y: 40, width: 12, height: 12 });
+    });
+    const fills: FieldFill[] = [
+      { id: "f1-1", field: "plan", kind: "radio", exportValue: "gold", checked: false },
+      { id: "f1-2", field: "plan", kind: "radio", exportValue: "silver", checked: true },
+    ];
+    const report = await fillPdf(src, fills);
+    expect(report.skipped).toEqual([]);
+    expect(report.filled).toBe(1);
+    expect((await PDFDocument.load(report.bytes)).getForm().getRadioGroup("plan").getSelected()).toBe("silver");
+  });
+
   test("an XFA layer is noticed and dropped", async () => {
     const src = await formPdf((form, page, doc) => {
       form.createTextField("a").addToPage(page, { x: 10, y: 10, width: 100, height: 20 });

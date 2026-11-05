@@ -1,7 +1,7 @@
 {
   "doc": "az-psych-pa-form",
   "page": 1,
-  "description": "Form labels on a row of fields are not headings (#159).",
+  "description": "Form labels on a row of fields are not headings (#159). The Y / N boxes printed after \"Other Health Insurance:\" are a pair of radios named by it, apart from the plan boxes on their row, and no fieldset has an empty legend (#281).",
   "assertions": [
     {
       "not_heading": [
@@ -14,6 +14,19 @@
       "toc_on_page": [
         "Required Documentation for each request."
       ]
+    },
+    {
+      "fieldsets_named": true
+    },
+    {
+      "field_group": {
+        "legend": "Other Health Insurance:",
+        "type": "radio",
+        "options": [
+          "Y",
+          "N"
+        ]
+      }
     }
   ]
 }

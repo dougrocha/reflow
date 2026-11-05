@@ -243,6 +243,9 @@
   margin-block: var(--rt-fieldset-margin); margin-inline: 0; padding: var(--rt-fieldset-pad);
 }
 .reflow-transcript fieldset.fields > legend { padding: var(--rt-legend-pad); font-weight: 600; }
+/* The text boxes under a section heading, grouped for assistive technology and named by that
+   heading (its legend is sr-only): no frame, so the section reads as it is printed. */
+.reflow-transcript fieldset.field-section { border: 0; border-radius: 0; margin: 0; padding: 0; min-width: 0; }
 .reflow-transcript td:is(:has(.field), :has(fieldset.fields)) { min-width: 7rem; }
 .reflow-transcript .field-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .25rem .5rem; }
 .reflow-transcript .field-row > .field { min-width: 0; max-width: 100%; flex: 0 1 auto; }

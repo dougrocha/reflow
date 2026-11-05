@@ -324,7 +324,8 @@ class NodeRenderer:
                     f'{self._lang_dir(node.text or "", node.page)} '
                     f'{node_attrs(node)}>{text}{status(node)}</h{n}>')
         if role == Role.SECTION:
-            return self.section(heading_of(node), self._cell_fields(node.children))
+            heading = heading_of(node)
+            return self.section(heading, self.section_items(heading, node.children, self._cell_fields))
         if role == Role.LIST:
             return self._list(node)
         if role == Role.FIGURE:
@@ -587,10 +588,43 @@ class NodeRenderer:
     def _group(self, node: Node) -> str:
         """Related controls under a question: a fieldset whose legend is the question (hidden
         from sight when the question is printed elsewhere and only names the group)."""
-        legend = (f"<legend>{_cased(node.text, self._display(node.text, LABEL_MAX_WORDS))}</legend>" if node.text else
-                  f'<legend class="sr-only">{escape(node.attrs.get("aria", ""))}</legend>')
         kids = "".join(self.render(c) for c in node.children)
+        name = node.text or node.attrs.get("aria")
+        if not name:
+            # A fieldset with an empty legend is announced as an unnamed group: leave the
+            # controls loose until something names them (the review queue still flags it).
+            return kids
+        legend = (f"<legend>{_cased(node.text, self._display(node.text, LABEL_MAX_WORDS))}</legend>" if node.text else
+                  f'<legend class="sr-only">{escape(name)}</legend>')
         return f'<fieldset class="fields" {node_attrs(node)}>{legend}{kids}</fieldset>'
+
+    def section_items(self, heading: Node | None, items: list, html_of) -> str:
+        """The items of a section, in HTML. The text boxes that follow a heading, from the first
+        to the last before any other control (a group, a table or a lone check box), are one
+        fieldset named by that heading, when there are two or more (the legend is hidden from
+        sight: the heading is on the page right above). Text between them stays inside it."""
+        text = " ".join((heading.text or "").split()) if heading is not None else ""
+
+        def role(item) -> Role | None:
+            return item.role if isinstance(item, Node) else None
+
+        def box(item) -> bool:
+            return role(item) == Role.FIELD and item.attrs.get("kind") in ("text", "combo", "list")
+
+        start = next((i for i, item in enumerate(items)
+                      if not isinstance(item, Node) or item.role in (Role.FIELD, Role.GROUP, Role.BOX, Role.TABLE)),
+                     len(items))
+        end, count, i = start, 0, start
+        while i < len(items) and (box(items[i]) or (role(items[i]) is not None and role(items[i]) not in
+                                                    (Role.FIELD, Role.GROUP, Role.BOX, Role.TABLE, Role.SECTION))):
+            if box(items[i]):
+                count, end = count + 1, i + 1
+            i += 1
+        if not text or count < 2 or start >= len(items) or not box(items[start]):
+            return html_of(items)
+        return (html_of(items[:start])
+                + f'<fieldset class="fields field-section"><legend class="sr-only">{escape(text)}</legend>'
+                + html_of(items[start:end]) + "</fieldset>" + html_of(items[end:]))
 
     def _box(self, node: Node) -> str:
         """A ruled box of text (analyze.boxes): its blocks in one framed group, named by its

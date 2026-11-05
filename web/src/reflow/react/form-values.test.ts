@@ -4,7 +4,7 @@
 // markup, and the filled PDF) was checked in headless Chromium.
 
 import { describe, expect, test } from "bun:test";
-import { radioKey, setMarkup, typedFor, type MarkupControl, type TypedValues } from "./form-values";
+import { radioKey, recordRadio, setMarkup, typedFor, type MarkupControl, type TypedValues } from "./form-values";
 
 function fake(kind: MarkupControl["kind"], optionValues: string[] = []) {
   const attrs = new Map<string, string>();
@@ -73,5 +73,34 @@ describe("typedFor", () => {
     expect(typedFor(radio("f1-3", "choice"), values)).toEqual({ checked: false });
     expect(typedFor(radio("f2-7", "choice"), values)).toEqual({ checked: true });
     expect(typedFor(radio("f2-8", "other"), values)).toBeUndefined();
+  });
+});
+
+describe("recordRadio", () => {
+  // A Yes / No pair: each radio is a PDF checkbox field of its own, so each has its own key.
+  const yes = { id: "f1-1", field: "Yes" };
+  const no = { id: "f1-2", field: "No" };
+  const pair = (yesOn: boolean) => [{ ...yes, checked: yesOn }, { ...no, checked: !yesOn }];
+  const radio = (id: string, field: string) =>
+    ({ id, getAttribute: (n: string) => ({ "data-pdf-field": field, type: "radio" })[n] ?? null }) as unknown as Element;
+
+  test("choosing the other of two radios that are fields of their own clears the first", () => {
+    const values: TypedValues = new Map();
+    recordRadio(values, yes, pair(true));
+    recordRadio(values, no, pair(false));
+    expect(typedFor(radio(yes.id, "Yes"), values)).toEqual({ checked: false });
+    expect(typedFor(radio(no.id, "No"), values)).toEqual({ checked: true });
+    recordRadio(values, yes, pair(true)); // and back again
+    expect(typedFor(radio(yes.id, "Yes"), values)).toEqual({ checked: true });
+    expect(typedFor(radio(no.id, "No"), values)).toEqual({ checked: false });
+  });
+
+  test("radios that share one PDF field keep one latest choice for it", () => {
+    const values: TypedValues = new Map();
+    const group = (on: string) => ["a", "b", "c"].map((k) => ({ id: `f1-${k}`, field: "choice", checked: k === on }));
+    recordRadio(values, { id: "f1-a", field: "choice" }, group("a"));
+    recordRadio(values, { id: "f1-c", field: "choice" }, group("c"));
+    expect(typedFor(radio("f1-a", "choice"), values)).toEqual({ checked: false });
+    expect(typedFor(radio("f1-c", "choice"), values)).toEqual({ checked: true });
   });
 });
