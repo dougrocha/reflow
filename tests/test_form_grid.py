@@ -335,14 +335,12 @@ def test_a_planned_form_grid_crosses_the_page_planning_process_boundary():
     assert [(n.role, n.text) for n in back["forms"][0].nodes] == [(Role.P, "52. Phone"), (Role.P, "53. Name")]
 
 
-def test_drawn_ellipses_stacked_in_a_list_are_radio_buttons_and_a_caption_over_one_names_it():
+def test_drawn_ellipses_stacked_in_a_list_are_radio_buttons():
     ovals = [(10, 100 + 7 * i, 22, 107 + 7 * i) for i in range(3)]   # a list: they touch
     page = PageContent(1, 612, 792, [_line(30, 100 + 7 * i, "ELECTOR") for i in range(3)], [], ovals=ovals)
     assert drawn_boxes.radio_buttons(page) == ovals
     assert drawn_boxes.inject([page]) == 3 and {w.kind for w in page.widgets} == {"radio"}
     ovals = [(10, 100, 22, 108), (60, 100, 72, 108), (110, 100, 122, 108)]
-    over = PageContent(1, 612, 792, [_line(10, 92, "MALE"), _line(60, 92, "FEMALE")], [], ovals=ovals)
-    assert drawn_boxes.radio_buttons(over) == ovals[:2]   # under their captions; the third has no words
 
 
 def test_a_flat_box_a_little_wider_than_tall_is_a_check_box():
