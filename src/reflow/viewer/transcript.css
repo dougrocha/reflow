@@ -179,7 +179,7 @@
 /* Header cells sit on a band, with a heavier rule under the header row; a row's own header stays
    bold on the page's background. */
 .reflow-transcript :is(thead th, th[scope="col"], th[scope="colgroup"]) { background: var(--rt-head-bg); }
-.reflow-transcript thead tr:last-child > * { border-block-end: 2px solid var(--rt-fg); }
+.reflow-transcript thead { border-block-end: 2px solid var(--rt-fg); }
 /* A form's section bar (#163) is a heading in its cell: set as the bar, not as a page heading. */
 .reflow-transcript :is(th, td) > :is(h2, h3, h4, h5, h6) { font-size: 1em; margin: 0; }
 
