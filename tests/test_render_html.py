@@ -1300,7 +1300,7 @@ def test_an_accent_mark_is_a_named_span_and_nests_inside_bold():
 def test_an_accent_is_left_off_a_link_and_the_text_stays():
     node = Node(Role.P, text="Visit www.example.gov or call 480-827-5780 now",
                 spans=[Span(6, 21, "link", "https://www.example.gov")],
-                marks=[Mark(6, 21, "blue", "www.example.gov"), Mark(30, 42, "blue", "480-827-5780")])
+                marks=[Mark(6, 21, "red", "www.example.gov"), Mark(30, 42, "red", "480-827-5780")])
     html = strip_nodes(render.NodeRenderer({}, {}).render(node))
-    assert "ink-blue" not in html
+    assert "ink-red" not in html
     assert ">www.example.gov</a>" in html and ">480-827-5780</a>" in html

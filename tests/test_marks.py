@@ -268,18 +268,18 @@ def test_a_short_coloured_run_is_an_accent_mark():
 
 def test_each_accent_gets_its_own_mark_and_a_mark_keeps_its_bold():
     text = "Call now or write to us"
-    bold_blue = Line(1, (72.0, 100, 200, 110), text, 10.0, False, False, "F",
-                     runs=(StyleRun(0, 4, True, False, False, "blue"), StyleRun(4, 12, False, False),
+    bold_red = Line(1, (72.0, 100, 200, 110), text, 10.0, False, False, "F",
+                     runs=(StyleRun(0, 4, True, False, False, "red"), StyleRun(4, 12, False, False),
                            StyleRun(12, 23, False, False, False, "green")))
-    marks, _ = marks_for(text, [bold_blue])
-    assert sorted(words(text, marks)) == [("blue", "Call"), ("green", "write to us"),
+    marks, _ = marks_for(text, [bold_red])
+    assert sorted(words(text, marks)) == [("green", "write to us"), ("red", "Call"),
                                           ("strong", "Call")]
 
 
 def test_a_block_wholly_or_mostly_in_a_colour_has_no_accent_mark():
-    whole = "Every word of this paragraph is set in blue."
+    whole = "Every word of this paragraph is set in red."
     assert marks_for(whole, [coloured(whole, (0, len(whole), "blue"))])[0] == []
-    mostly = "Read the blue part of this line carefully now"
+    mostly = "Read the red part of this line carefully now"
     assert marks_for(mostly, [coloured(mostly, (9, 45, "blue"))])[0] == []
 
 
@@ -297,12 +297,12 @@ def test_a_symbol_run_is_never_coloured_text():
     assert marks == []
 
 
-def test_accents_are_saturated_reds_greens_and_blues_only():
+def test_accents_are_saturated_reds_and_greens_only():
     assert accent_of(255, 0, 0) == "red"
-    assert accent_of(0, 154, 218) == "blue"       # a brand cyan reads as blue
     assert accent_of(0, 128, 0) == "green"
     for plain in [(0, 0, 0), (27, 27, 27), (128, 128, 128), (0, 45, 98),      # text, grey, navy
-                  (255, 200, 200), (255, 128, 0), (255, 255, 0), (160, 32, 240)]:  # pastel, orange, yellow, violet
+                  (255, 200, 200), (255, 128, 0), (255, 255, 0), (160, 32, 240),
+                  (0, 154, 218), (11, 87, 208), (0, 0, 255)]:  # pastel, orange, yellow, violet, blues
         assert accent_of(*plain) == "", plain
 
 

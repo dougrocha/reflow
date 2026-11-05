@@ -497,17 +497,17 @@ def test_emphasis_check_rejects_text_that_is_not_the_whole_element(want, message
 
 
 ACCENT_HTML = ('<p><strong>FEE: <span class="ink-red">$65.75</span></strong> per parcel, '
-               '<span class="ink-blue">see below</span>.</p>')
+               '<span class="ink-green">see below</span>.</p>')
 
 
 def test_emphasis_check_matches_the_text_of_an_accent_span():
     run_check(Assertion("emphasis", [{"text": "$65.75", "kind": "red"},
-                                     {"text": "see below", "kind": "blue"}]),
+                                     {"text": "see below", "kind": "green"}]),
               parse_html(ACCENT_HTML), lambda: "")
 
 
 @pytest.mark.parametrize("want, message", [
-    ({"text": "$65.75", "kind": "blue"}, "no blue span with the text '\\$65.75'"),
+    ({"text": "$65.75", "kind": "green"}, "no green span with the text '\\$65.75'"),
     ({"text": "FEE: $65.75", "kind": "red"}, "no red span with the text 'FEE: \\$65.75'"),
 ])
 def test_emphasis_check_rejects_the_wrong_accent_or_a_longer_text(want, message):

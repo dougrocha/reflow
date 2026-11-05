@@ -590,15 +590,15 @@ def _links(values, pg, pdf_text):
 
 
 def _emphasis(values, pg, pdf_text):
-    """Each entry `{"text": ..., "kind": "strong" | "em" | "red" | "green" | "blue"}` names
+    """Each entry `{"text": ..., "kind": "strong" | "em" | "red" | "green"}` names
     emphasis the page prints: some <strong> (or <em>) element, or a span of the named accent
     colour (`ink-red`), whose text, normalised, is exactly `text`. One entry may be given
     without the list."""
     for want in [values] if isinstance(values, dict) else values:
         kind = want["kind"]
-        accent = kind in ("red", "green", "blue")
+        accent = kind in ("red", "green")
         if kind not in ("strong", "em") and not accent:
-            raise ValueError(f"emphasis kind must be strong, em, red, green or blue: {kind!r}")
+            raise ValueError(f"emphasis kind must be strong, em, red or green: {kind!r}")
         text = norm(want["text"])
         found = ([n for n in pg.find_all("span") if n.has_class(f"ink-{kind}")] if accent
                  else pg.find_all(kind))

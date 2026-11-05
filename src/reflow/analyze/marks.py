@@ -2,7 +2,7 @@
 Mark, Node.set_text, Node.join_inline and Node.check_inline).
 
 `marks_for` reads a block's style runs (extract.StyleRun) and raised runs (extract.Line.sup)
-and returns the `strong`, `em`, `sup` and accent (`red`, `green`, `blue`) marks of its node. A
+and returns the `strong`, `em`, `sup` and accent (`red`, `green`) marks of its node. A
 mark only ever says a word *is* bold, italic, raised or coloured, against a regular baseline: a
 regular word is never marked, whatever the majority.
 """

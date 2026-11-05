@@ -195,3 +195,12 @@ def test_a_filled_box_renders_as_an_aside_when_it_opens_with_a_note_else_a_group
                  children=[kids[1], kids[1]])
     assert NodeRenderer({}, {1: "1"}).render(plain).startswith(
         '<section class="filled-box" role="group" aria-label="REMEMBER" data-node="')
+
+
+def test_a_tinted_continued_banner_is_no_box():
+    """A directory tints the "(continued)" banner at the top of each page: furniture, not a callout."""
+    lines = [_line(425, 180, "ORTHOPEDIC (continued)", 12, True), _line(425, 200, "Maricopa County")]
+    drawing = Drawing((416, 170, 568, 230), 1, 0, fills=1)
+    nodes = analyze([_tinted(lines, drawing, [_fill(drawing.bbox)])])
+    assert not any(n.role == Role.BOX for n in nodes)
+    assert any(n.attrs.get("context") for n in nodes)
