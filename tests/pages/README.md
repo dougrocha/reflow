@@ -92,6 +92,8 @@ The table lists every check kind.
 | `ruled_box` | `{"name": "MAIL TO: ...", "texts": [...]}`: a framed group (`section.ruled-box`, role `group`) whose accessible name is `name` (`null` for none) starts with the first text and holds them all in order. With `"filled": true` it is the tinted callout (`.filled-box`) instead, an `aside` when `"tag": "aside"`. |
 | `labelled_once` | Each text is the label of exactly one control and is on the page exactly once. |
 | `control_names` | Each text is the accessible name of at least one control (`aria-label`, else its bound label). |
+| `control_order` | The texts are the accessible names of controls in this order (other controls may come between them). |
+| `labels_in_names` | `true`: every control with both a bound label and an `aria-label` has the label's words in its name, or the name's in the label. |
 | `no_control_names` | No control is named any of the texts. |
 | `field_rows` | Each entry lists the names of the controls that share one row, in order. |
 | `alt_has` | Each pattern matches the alt of at least one `<img>` on the page: a substring, or a regular expression when it starts with `^`. It fails on a page with no `<img>`. |
