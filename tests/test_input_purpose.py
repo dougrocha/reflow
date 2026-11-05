@@ -122,3 +122,16 @@ def test_a_fax_number_never_gets_a_token_and_never_a_date_type():
     # A date gets no inputmode either: a numeric keypad (iOS) has no "/" for "10/12/2024".
     assert input_purpose("Date") is None
     assert input_purpose("Date of birth").inputmode is None
+
+
+def test_a_hint_in_parentheses_still_names_whose_data_it_is():
+    assert input_purpose("Email (spouse)").autocomplete is None
+    assert input_purpose("Email", tooltip="Email (agent)").autocomplete is None
+    assert input_purpose("Email", context=["Contact information (physician)"]).autocomplete is None
+    assert input_purpose("Phone", tooltip="Phone (area code)", width=25) == InputPurpose("tel", "tel-area-code", "numeric")
+
+
+def test_a_numbered_line_of_an_address_gets_no_token():
+    assert input_purpose("Address line 1") is None
+    assert input_purpose("Address line 2") is None
+    assert input_purpose("Mailing address").autocomplete == "street-address"
