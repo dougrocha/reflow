@@ -808,7 +808,7 @@ def test_a_caption_under_a_box_that_reads_as_its_tooltip_is_not_the_next_boxes()
 
 
 def test_a_tooltip_another_box_repeats_gives_way_to_the_printed_caption():
-    lines = [_line("Date of Birth", (306, 551, 366, 565))]
+    lines = [_line("Member ID", (36, 551, 89, 565)), _line("Date of Birth", (306, 551, 366, 565))]
     widgets = [Widget(1, 0, "text", (36, 525, 297, 548), name="id", tooltip="Member ID"),
                Widget(1, 1, "text", (308, 524, 350, 548), name="mm", tooltip="Member ID")]
     mm = next(n for n in _plan(widgets, lines).flow if n.attrs["name"] == "mm")
