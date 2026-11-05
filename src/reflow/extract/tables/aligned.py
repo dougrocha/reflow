@@ -38,6 +38,7 @@ from reflow.extract.tables.rows import (
     CAPTION,
     NEIGHBOUR_GAP,
     _merge_centred_values,
+    _join_signs,
     _merge_stacked,
     _split_codes,
     _split_glued,
@@ -120,9 +121,11 @@ YEAR_LABEL = re.compile(r"^(19|20)\d{2}\s+(actual|est\.?|enacted)$", re.I)  # "2
 CODE_CELL = re.compile(r"^(?!(?:19|20)\d{2}$)\d{4,6}$")  # a budget line code (not a year)
 
 
-def _layout_gutter(lines: Sequence[Line], width: float) -> tuple[float, float] | None:
+def _layout_gutter(lines: Sequence[Line], width: float,
+                   rules: Sequence[BBox] = ()) -> tuple[float, float] | None:
     """The gap between the page's two layout columns: a central strip that (almost) no line
-    crosses, with lines on both sides. A table never spans it."""
+    crosses, with lines on both sides. A table never spans it, but a ruled table's own column
+    gap can look like one: `rules` (the boxes of the page's ruling strokes) tell them apart."""
     if not lines or width <= 0:
         return None
     n = int(width) + 2
@@ -157,11 +160,37 @@ def _layout_gutter(lines: Sequence[Line], width: float) -> tuple[float, float] |
             if sum(_marks_only(l.text) for l in right) > 0.5 * len(right):
                 continue  # marks beside labels ("● ● ●"): a checklist's columns, not the page's
             lo_f, hi_f = max(left_ends), min(right_starts)
+            if _ruled_rows_cross(lines, (lo_f + hi_f) / 2, rules):
+                continue  # the gap between a ruled table's stub column and its other columns
             mid = (lo_f + hi_f) / 2
             if hi_f - lo_f >= MIN_LAYOUT_GUTTER - GUTTER_ROUNDING and abs(mid - width / 2) <= CENTRAL * width:
                 if best is None or abs(mid - width / 2) < abs((best[0] + best[1]) / 2 - width / 2):
                     best = (lo_f, hi_f)  # the gap nearest the middle of the page
     return best
+
+
+def _ruled_rows_cross(lines: Sequence[Line], mid: float, rules: Sequence[BBox]) -> bool:
+    """Whether a ruled table's rows cross `mid`: inside the box of some rules, at least
+    MIN_TABLE_ROWS rows of MIN_ROW_SEGMENTS or more lines on one baseline have lines on both
+    sides of it, and they hold at least half of the box's lines. The rules frame a table whose
+    columns lie either side of the gap, so the gap is a column gap, not a layout gutter."""
+    for box in rules:
+        inside = [l for l in lines if geometry.inside(l.bbox, box, slack=2)]
+        rows: list[list[Line]] = []
+        for l in sorted(inside, key=lambda l: (l.top + l.bottom, l.x0)):
+            for row in rows:
+                ref = row[0]
+                if abs((l.top + l.bottom) - (ref.top + ref.bottom)) / 2 <= ROW_OVERLAP * max(
+                        l.height, ref.height):
+                    row.append(l)
+                    break
+            else:
+                rows.append([l])
+        across = [row for row in rows if len(row) >= MIN_ROW_SEGMENTS
+                  and any(l.x1 <= mid for l in row) and any(l.x0 >= mid for l in row)]
+        if len(across) >= MIN_TABLE_ROWS and sum(map(len, across)) >= len(inside) / 2:
+            return True
+    return False
 
 
 def _marks_only(text: str) -> bool:
@@ -181,13 +210,14 @@ def _crosses_centre(line: Line, width: float) -> bool:
     return line.x0 <= width * (0.5 - CENTRAL) and line.x1 >= width * (0.5 + CENTRAL)
 
 
-def _layout_regions(lines: list[Line], width: float) -> list[list[Line]]:
+def _layout_regions(lines: list[Line], width: float, rules: Sequence[BBox] = ()
+                    ) -> list[list[Line]]:
     """The layout columns of the page. A page-wide gutter splits it in two. Without one, a
     full-width line with no line beside it (a caption, a full-width paragraph line) ends a
     band of the page, and each band is split at the gutter found within it, if it has one.
     Full-width table rows have cells beside them, so they stay in their band; where a band
     is split, a row goes to the side its left edge is on, with its labels."""
-    gutter = _layout_gutter(lines, width)
+    gutter = _layout_gutter(lines, width, rules)
     if gutter is not None:
         return _split_at(lines, gutter)
     full = [l for l in lines if _crosses_centre(l, width)]
@@ -207,7 +237,7 @@ def _layout_regions(lines: list[Line], width: float) -> list[list[Line]]:
     # The layout columns are the same down the page: the band with most lines sets the
     # gutter, and a band whose gutter lies elsewhere is one column (a gap between a table's
     # stub labels and its figures, ResNet Table 9: the table rows are all the band holds).
-    gutters = {k: _layout_gutter(band, width) for k, band in bands.items()}
+    gutters = {k: _layout_gutter(band, width, rules) for k, band in bands.items()}
     found = [k for k, g in gutters.items() if g is not None]
     page_mid = None
     if found:
@@ -247,7 +277,7 @@ def aligned_tables(page: int, lines: Sequence[Line], width: float = 0.0,
     usable = [l for l in lines if l.text.strip() and not l.rotated]
     tables, held = ocr_grid_tables(page, usable)
     usable = [l for l in usable if id(l) not in held]  # the grid's lines are not read twice
-    for region in _layout_regions(usable, width):
+    for region in _layout_regions(usable, width, rules):
         tables += _region_tables(page, region, rules, width)
     return tables
 
@@ -257,7 +287,7 @@ YEAR = re.compile(r"^(19|20)\d{2}$")
 
 def _region_tables(page: int, lines: list[Line], rules: Sequence[BBox], width: float = 0.0
                    ) -> list[TableData]:
-    lines = [l for l in _split_codes(_split_merged(lines))
+    lines = [l for l in _split_codes(_split_merged(_join_signs(lines)))
              if not is_contents_entry(l.text)]  # TOC lines: prose
     cells = [c for c in (_cell(l) for l in lines) if c is not None]
     rows = _merge_centred_values(_split_glued(_merge_stacked(_rows(cells))))

@@ -16,8 +16,11 @@ from reflow.model import BBox
 LEADER_TAIL = re.compile(r"(?:\s*[.·…_�]){3,}\s*$")
 
 
-# A cell that is a number: 1,234 / –426 / (12) / 8.43† / 9% / $1,000, or a dash for "none".
-NUMBER = re.compile(r"^[(\[]?[-–—−+]?\$?\d[\d,]*(?:\.\d+)?%?[)\]]?[*†‡§]?\d?$|^[-–—−]$")
+# A cell that is a number: 1,234 / –426 / (12) / 8.43† / 9% / $1,000 / $ (1,000), or a dash for
+# "none". A soft hyphen (U+00AD) is the minus sign of some exports. A currency sign may stand
+# apart from its figure ("$ 8,426,474").
+NUMBER = re.compile(r"^(?:\$\s?)?[(\[]?[-–—−\xad+]?\$?\d[\d,]*(?:\.\d+)?%?[)\]]?[*†‡§]?\d?$"
+                    r"|^(?:\$\s?)?[-–—−\xad]$")
 
 
 # A value with a note in brackets: "7.54 (7.72±0.16)". The value is what lines up.
@@ -138,7 +141,7 @@ def _ink(text: str) -> float:
 def _cell(line: Line) -> _Cell | None:
     text = " ".join(line.text.split())
     stripped = LEADER_TAIL.sub("", text).strip()
-    if not stripped or not any(ch.isalnum() or ch in "–—−-" or ch in CELL_MARKS
+    if not stripped or not any(ch.isalnum() or ch in "–—−-\xad" or ch in CELL_MARKS
                                for ch in stripped):
         return None
     x0, x1 = line.x0, line.x1

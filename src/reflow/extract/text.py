@@ -177,6 +177,42 @@ def _ocr_cell_break(cur: list[_Char], c: _Char) -> bool:
     return False
 
 
+def _currency_slot(cur: list[_Char], c: _Char) -> int | None:
+    """Where in the line `cur` a currency sign `c` belongs, when it was drawn after the figures
+    it stands before. A spreadsheet export draws a cell's "$" as a text object of its own, after
+    the figure of the cell on its left, so the stream reads "8,426,474 $" for "$ 8,426,474".
+    The sign lies wholly left of the characters drawn just before it, on the same baseline: it
+    goes before them, in the order it is printed in. Any other character keeps the stream's
+    order, which the author may have meant (right-to-left text, overprinted marks)."""
+    prev = cur[-1]
+    if (unicodedata.category(c.ch[:1]) != "Sc" or c.rotated or prev.rotated or c.invisible
+            or prev.invisible or c.run is None or prev.run is None or c.run == prev.run
+            or c.x1 > prev.x0):
+        return None
+    at = len(cur)
+    while at and cur[at - 1].x0 >= c.x1 - 0.5:
+        at -= 1
+    return at
+
+
+# A currency sign set this many font sizes after a figure, by another text object, is the sign of
+# the next cell, not a sign after this figure ("124,544 $ 106,865": the $ stands before 106,865).
+SIGN_GAP = 0.4
+
+
+def _is_next_cells_sign(prev: _Char, c: _Char, nxt: _Char | None) -> bool:
+    """Whether the currency sign `c` stands before the figure `nxt` that is drawn after it, not
+    after the figure `prev`: spreadsheet exports draw each cell's "$" as an object of its own,
+    in the cell's left edge, and it can come just after the figure of the cell to its left. A
+    sign that ends the line ("3(a) $", the blank of a form) is no cell's sign."""
+    return (unicodedata.category(c.ch[:1]) == "Sc" and prev.ch[-1:].isdigit()
+            and nxt is not None and (nxt.ch[:1].isdigit() or nxt.ch[:1] in "(-–−\xad")
+            and nxt.x0 > c.x1
+            and not (c.rotated or prev.rotated or c.invisible or prev.invisible)
+            and c.run is not None and prev.run is not None and c.run != prev.run
+            and c.x0 - prev.x1 > SIGN_GAP * max(c.size, prev.size, 1.0))
+
+
 def _starts_new_line(cur: list[_Char], c: _Char, tracking: float | Callable[[], float] = 0.0,
                      extent: tuple[float, float] | None = None) -> bool:
     """Whether `c` starts a new line after the characters `cur`. `tracking` is the run's
@@ -451,6 +487,8 @@ def page_lines(page: pdfium.PdfPage, number: int, glyphs: _GlyphNames | None = N
                 flush()  # rotated text: a row is a column of its own, see _starts_rotated_line
         elif cur and _starts_new_line(cur, c, lambda i=i: _tracking(chars, i), (top, bottom)):
             flush()
+        elif cur and _is_next_cells_sign(cur[-1], c, chars[i + 1] if i + 1 < len(chars) else None):
+            flush()  # the sign of the next cell of a table row, see _is_next_cells_sign
         elif cur and broke and c.x0 < cur[-1].x1 - 0.5:
             flush()  # a real break: the text went back left
         elif cur and broke:
@@ -464,6 +502,7 @@ def page_lines(page: pdfium.PdfPage, number: int, glyphs: _GlyphNames | None = N
             top, bottom = min(top, c.top), max(bottom, c.bottom)
         else:
             top, bottom = c.top, c.bottom
-        cur.append(c)
+        slot = _currency_slot(cur, c) if cur else None
+        cur.insert(len(cur) if slot is None else slot, c)
     flush()
     return lines

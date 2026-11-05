@@ -838,3 +838,26 @@ def test_a_glyph_given_to_actual_text_leaves_no_space_inside_its_word(tmp_path):
 
 def test_a_word_gap_after_an_actual_text_span_stays(tmp_path):
     assert _actual_text_heading(tmp_path, b"102.5") == "Atreat MENT"
+
+
+def test_a_currency_sign_drawn_after_its_figure_is_read_before_it(tmp_path):
+    # A spreadsheet export draws each cell's "$" as an object of its own, after the figure on its
+    # left, though it prints left of its own figure (audit p24: "8,426,474 $" for "$ 8,426,474").
+    lines = lines_of(tmp_path, [(100, 100, 10, "8,426,474"), (86, 100, 10, "$"),
+                                (200, 100, 10, "7,346,459"), (186, 100, 10, "$")])
+    assert [l.text for l in lines] == ["$ 8,426,474", "$ 7,346,459"]
+    assert 85 < lines[0].x0 < 88 and lines[0].x1 < 150
+
+
+def test_a_currency_sign_ahead_of_the_next_figure_is_not_the_figure_before_it(tmp_path):
+    # "124,544" is followed by the "$" of the next cell: the sign is a segment of its own, to be
+    # joined to the figure on its right (see _join_signs), not glued to the figure it follows.
+    lines = lines_of(tmp_path, [(100, 100, 10, "124,544"), (150, 100, 10, "$"),
+                                (200, 100, 10, "106,865")])
+    assert [l.text for l in lines] == ["124,544", "$", "106,865"]
+
+
+def test_a_dollar_sign_that_ends_a_line_stays_with_it(tmp_path):
+    # A form's "3(a) $" is the line number and the blank's sign: nothing follows to take the sign.
+    [line] = lines_of(tmp_path, [(100, 100, 10, "3(a)"), (130, 100, 10, "$")])
+    assert line.text == "3(a) $"
