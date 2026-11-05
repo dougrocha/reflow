@@ -467,20 +467,29 @@ def shares_column(a: Line, b: Line) -> bool:
     return min(a.x1, b.x1) - max(a.x0, b.x0) > 0
 
 
-def wraps_entry(prev: Line, line: Line) -> bool:
+def wraps_entry(prev: Line, line: Line, lines: Sequence[Line] | None = None) -> bool:
     """Whether the contents entry `line` (a title, its dot leader and a page label) is the rest of
     the title above it: `prev` has no page label of its own and is not a finished line, and
     `line` sits at its hanging indent just under it, in the same column. The title of a long
     index entry wraps onto a leader line ("Nonproliferation, Antiterrorism, Demining, and Related"
-    / "    Programs ....777"), where the leader keeps the wrapped word from moving up."""
+    / "    Programs ....777"), where the leader keeps the wrapped word from moving up.
+
+    On a contents page (`lines`, the page's lines, are given) the indented entry under a line
+    with no page label may be a group and its first entry instead ("Governmental Fund Financial
+    Statements" / "    Balance Sheet ....26"): the title goes on only when `prev` stops where a
+    phrase cannot ("... Balance Sheet" / "to the Government-Wide ...", "... Expenditures, and" /
+    "Changes in ...") or runs to the edge of its column."""
     if not is_contents_entry(line.text) or is_contents_entry(prev.text):
         return False
     if DOT_LEADER.search(prev.text) or INDEX_REFERENCE.search(prev.text) \
             or prev.text.rstrip().endswith(TERMINAL):
         return False
     gap = line.top - prev.bottom
-    return (HANGING_MIN * prev.size < line.x0 - prev.x0 <= 3 * prev.size
-            and -prev.height < gap <= 0.5 * prev.size and shares_column(prev, line))
+    if not (HANGING_MIN * prev.size < line.x0 - prev.x0 <= 3 * prev.size
+            and -prev.height < gap <= 0.5 * prev.size and shares_column(prev, line)):
+        return False
+    return (lines is None or line.text.strip()[:1].islower() or ends_mid_phrase(prev.text)
+            or line_fills(prev, lines))
 
 
 WRAP_CONNECTIVES = frozenset({"AND", "OR", "OF", "THE", "FOR", "TO", "IN", "ON", "BY", "WITH",
