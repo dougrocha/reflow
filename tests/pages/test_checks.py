@@ -1113,3 +1113,9 @@ def test_field_group_of_text_type_takes_email_and_tel_boxes_for_text_boxes():
     _run("field_group", spec, html)
     with pytest.raises(CheckFailed, match="type"):
         _run("field_group", {**spec, "type": "radio"}, html)
+
+
+def test_no_blank_runs_rejects_a_blank_left_as_underscores():
+    _run("no_blank_runs", True, "<p>Name: </p><p>snake__case and a dash \u2014\u2014</p>")
+    with pytest.raises(CheckFailed, match="1 blank lines left as underscores"):
+        _run("no_blank_runs", True, "<p>Mother\u2019s Name:_______________ </p>")
