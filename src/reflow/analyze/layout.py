@@ -91,6 +91,7 @@ from reflow.extract.scan import visible_ocr
 from reflow.ingest.ocr_trust import PEN_UNREAD
 from reflow.extract.tables.aligned import aligned_tables
 from reflow.extract.tables.cells import TableData
+from reflow.extract.tables.records import split_records
 from reflow.extract.tables.repair import (
     merge_tables,
     recase_cells,
@@ -328,7 +329,7 @@ def _plan_page(page: PageContent, doc: _Document, page_tables: list[TableData],
         if why is None:
             frame = page_frame(t, page.width, page.height, page.lines)
             if frame is None:
-                ruled.append(t)
+                ruled += split_records(t) if not page.widgets else [t]
             else:  # the page's border: its text returns to the flow, and it is no chart
                 chart_grids.append({"bbox": list(t.bbox), "why": frame})
         else:

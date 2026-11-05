@@ -36,6 +36,7 @@ from reflow.extract.tables.cells import (
 )
 from reflow.extract.tables.rows import (
     CAPTION,
+    CURRENCY_SIGNS,
     NEIGHBOUR_GAP,
     _merge_centred_values,
     _join_signs,
@@ -159,6 +160,9 @@ def _layout_gutter(lines: Sequence[Line], width: float,
             right = [l for l in lines if l.x0 >= hi - 0.5]
             if sum(_marks_only(l.text) for l in right) > 0.5 * len(right):
                 continue  # marks beside labels ("● ● ●"): a checklist's columns, not the page's
+            if (not any(l.ocr for l in right)
+                    and sum(_figures_only(l.text) for l in right) > FIGURE_SIDE * len(right)):
+                continue  # figures and years only: more columns of one table, not a layout column
             lo_f, hi_f = max(left_ends), min(right_starts)
             if _ruled_rows_cross(lines, (lo_f + hi_f) / 2, rules):
                 continue  # the gap between a ruled table's stub column and its other columns
@@ -191,6 +195,19 @@ def _ruled_rows_cross(lines: Sequence[Line], mid: float, rules: Sequence[BBox]) 
         if len(across) >= MIN_TABLE_ROWS and sum(map(len, across)) >= len(inside) / 2:
             return True
     return False
+
+
+# Share of a side's lines that are bare figures: it holds no words of its own. A scan's lines are
+# read by OCR, whose columns the scanned-grid reader sets (see tables.scanned): they keep the gutter.
+FIGURE_SIDE = 0.8
+
+
+def _figures_only(text: str) -> bool:
+    """Whether a line is a figure ("1,234", "$ 5", "(12)"), a lone currency sign or a heading of
+    the year columns ("FY 2023")."""
+    words = text.split()
+    return bool(words) and all(NUMBER.match(w) or w in CURRENCY_SIGNS or w in ("FY", "FY.")
+                               for w in words)
 
 
 def _marks_only(text: str) -> bool:
