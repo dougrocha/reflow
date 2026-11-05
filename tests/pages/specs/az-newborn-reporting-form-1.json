@@ -1,7 +1,7 @@
 {
   "doc": "az-newborn-reporting-form",
   "page": 1,
-  "description": "Newborn reporting form, a text layer with no AcroForm: every blank printed as a run of underscores is a text input named by the caption before it, several to a line (\"Mother’s Name:____ DOB:____\"), and no underscores stay in the text. The comb of the AHCCCS ID (\"A __ __ __ __\") is one input. Every caption stays on the page once (#281, F7). A blank's field follows the rest of its own printed line and the lines above its caption: \"Type of Delivery\" comes before the \"Reason for C/Sect\" box. Separate rows of the form read one at a time: the NICU Admit row is not cut into columns with the Well/Sick row above it (#281). (Not yet: \"Induction of Labor? Yes\" before the \"Reason for induction\" box on the same printed line, which extraction splits at the gap after \"Yes\"; #281 follow-up.)",
+  "description": "Newborn reporting form, a text layer with no AcroForm: every blank printed as a run of underscores is a text input named by the caption before it, several to a line (\"Mother’s Name:____ DOB:____\"), and no underscores stay in the text. The comb of the AHCCCS ID (\"A __ __ __ __\") is one input. Every caption stays on the page once (#281, F7). A blank's field follows the rest of its own printed line and the lines above its caption: \"Type of Delivery\" comes before the \"Reason for C/Sect\" box. Separate rows of the form read one at a time: the NICU Admit row is not cut into columns with the Well/Sick row above it (#281). The check boxes the page draws are inputs with their own words as labels, and each question names its group: \"Induction of Labor? Yes [ ] No [ ] Reason for induction\" is a Yes / No pair of radios (the \"No\" box lies inside the printed line \"No Reason for induction\", which is cut at it), \"Type of Delivery:\" holds VAG, VBAC and C/SECT, and the Tubal Ligation and NICU Admit questions are Yes / No radios (#281).",
   "assertions": [
     {
       "min_recall": 90
@@ -12,7 +12,8 @@
     {
       "fields": {
         "text": 21,
-        "checkbox": 14
+        "checkbox": 9,
+        "radio": 6
       }
     },
     {
@@ -49,11 +50,68 @@
       ]
     },
     {
+      "field_group": {
+        "legend": "Induction of Labor?",
+        "type": "radio",
+        "options": [
+          "Yes",
+          "No"
+        ]
+      }
+    },
+    {
+      "field_group": {
+        "legend": "Type of Delivery:",
+        "type": "checkbox",
+        "options": [
+          "VAG",
+          "VBAC",
+          "C/SECT"
+        ]
+      }
+    },
+    {
+      "field_group": {
+        "legend": "Tubal Ligation at Delivery?",
+        "type": "radio",
+        "options": [
+          "Yes",
+          "No"
+        ]
+      }
+    },
+    {
+      "field_group": {
+        "legend": "NICU Admit?",
+        "type": "radio",
+        "options": [
+          "Yes",
+          "No"
+        ]
+      }
+    },
+    {
+      "labelled_once": [
+        "Auto Assigned",
+        "HCA Mom",
+        "Reason for induction"
+      ]
+    },
+    {
+      "field_labels": {
+        "Well": 1,
+        "Sick": 1,
+        "Male": 1,
+        "Female": 1
+      }
+    },
+    {
       "contains_in_order": [
         "Well",
         "Sick",
         "If Sick, Diagnosis:",
-        "NICU Admit? Yes",
+        "NICU Admit?",
+        "Yes",
         "No",
         "Hospital Transferred to:"
       ]
