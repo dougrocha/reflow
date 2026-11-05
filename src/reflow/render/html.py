@@ -21,6 +21,7 @@ from reflow.analyze.sections import heading_of
 from reflow.model import MARK_RANK, Mark, Node, PageInfo, Role, Source, Span, figure_role
 from reflow.render.alt import figure_alt
 from reflow.render.annotations import SEPARATOR, annotations
+from reflow.render.casing import LABEL_MAX_WORDS, RUN_MAX_WORDS, Casing
 from reflow.render.links import _anchor_tags, attribute, auto_links, linkify, ref_id
 
 HEADINGS = {Role.H1: 1, Role.H2: 2, Role.H3: 3, Role.H4: 4, Role.H5: 5, Role.H6: 6}
@@ -129,14 +130,15 @@ class _Element:
 
 
 def _emit(text: str, spans: list[Span], marks: list[Mark], lo: int, hi: int, page: int | None,
-          auto: bool) -> Markup:
+          auto: bool, display: str | None = None) -> Markup:
     """text[lo:hi] as HTML: spans (an offset range over the whole text) as anchors, marks as
     their elements, and, when `auto`, the URLs, emails and phones of the stretches no span
     covers as links. The elements nest by rank, outermost first (anchor, ins/del, strong, em,
     doubt, sup); where a higher-ranked element starts or ends inside a lower-ranked one, the lower
     is closed and re-opened, so the HTML is always well nested. An anchor is outermost, so it
     is never split. A sup inside a note reference is left out (the reference is already
-    raised). The spans and marks fit the text: Node.check_inline holds them to it."""
+    raised). The spans and marks fit the text: Node.check_inline holds them to it. `display`,
+    the text in sentence case (render.casing), sets each stretch it changes as _cased does."""
     elements: list[_Element] = []
     free: list[tuple[int, int]] = []        # the stretches of [lo, hi) that no span covers
     raised: list[tuple[int, int]] = []      # the note references, set as <sup> already
@@ -186,9 +188,17 @@ def _emit(text: str, spans: list[Span], marks: list[Mark], lo: int, hi: int, pag
             out.append(_UNREAD * points[here])
         if there is not None:
             settle([e for e in elements if e.start <= here and there <= e.end])
-            out.append(str(escape(text[here:there])))
+            out.append(str(_cased(text[here:there], display[here:there] if display else None)))
     settle([])
     return Markup("".join(out))
+
+
+def _cased(text: str, shown: str | None) -> Markup:
+    """`text` as printed, with the form to show in its place when that differs (render.casing):
+    the stylesheet draws `data-sc` and keeps the printed words for screen readers and copying."""
+    if not shown or shown == text:
+        return escape(text)
+    return Markup(f'<span class="sc" {attribute("data-sc", shown)}><span>{escape(text)}</span></span>')
 
 
 def inline(node: Node, *, auto: bool = True) -> Markup:
@@ -233,7 +243,7 @@ class NodeRenderer:
                  ltr_lang: str | None = None, second_lang: str | None = None,
                  doc_lang: str = "en", version: str = "",
                  page_langs: dict[int, str] | None = None,
-                 headings: dict[str, str] | None = None):
+                 headings: dict[str, str] | None = None, casing: Casing | None = None):
         self.figures = figures  # node id → (filename, width, height)
         self.headings = headings or {}  # figure id → the heading before it (render.alt)
         self.labels = labels
@@ -244,6 +254,10 @@ class NodeRenderer:
         self.doc_lang = doc_lang
         self.page_langs = page_langs or {}  # page number → the language a whole page is in
         self.version_query = f"?v={version}" if version else ""
+        self.casing = casing  # the display case of runs printed in capitals (render.casing)
+
+    def _display(self, text: str | None, max_words: int) -> str | None:
+        return self.casing.display(text or "", max_words) if self.casing else None
 
     def _lang_dir(self, text: str, page: int | None = None) -> str:
         """The block's direction and language when they differ from the document's."""
@@ -295,6 +309,10 @@ class NodeRenderer:
         if role in HEADINGS:
             text = (inline(node, auto=False) if node.spans or node.marks
                     else self._heading_text(node.text or ""))
+            shown = self._display(node.text, LABEL_MAX_WORDS)
+            if shown and " / " not in (node.text or ""):   # a bilingual heading keeps its lang span
+                full = node.text or ""
+                text = _emit(full, node.spans, node.marks, 0, len(full), node.page, False, shown)
             caps = _in_capitals(node.text or "")
             if role == Role.H1:
                 return (f'<p {attribute("class", "title caps" if caps else "title")}'
@@ -334,7 +352,10 @@ class NodeRenderer:
                     f'{node_attrs(node)}>{inline(node, auto=False)}</p>')
         # Linkify paragraphs but not headings
         lines = node.attrs.get("lines")
-        text = self._lines(node, lines) if lines else inline(node)
+        shown = None if lines else self._display(node.text, RUN_MAX_WORDS)
+        text = (self._lines(node, lines) if lines else
+                _emit(node.text or "", node.spans, node.marks, 0, len(node.text or ""), node.page, True, shown)
+                if shown else inline(node))
         classes = " ".join(name for name, on in (("i", node.attrs.get("italic")),
                                                  ("lead", _bold_lead_in(node))) if on)
         css = f" {attribute('class', classes)}" if classes else ""
@@ -558,7 +579,7 @@ class NodeRenderer:
                 control = f'<input type="password" {joined}{maxlen}{size} autocomplete="off">'
             else:
                 control = (f"""<input type="text" {joined}{maxlen}{size} autocomplete="off" {attribute('value', a.get('value', ''))}>""")
-        label = (f"<label {attribute('for', fid)}{self._lang_dir(node.text or '', node.page)}>{escape(node.text)}</label>" if node.text else "")
+        label = (f"<label {attribute('for', fid)}{self._lang_dir(node.text or '', node.page)}>{_cased(node.text, self._display(node.text, LABEL_MAX_WORDS))}</label>" if node.text else "")
         check = kind in ("checkbox", "radio")
         css = "field field-check" if check else "field"
         return f"<div {attribute('class', css)}>{(control + label if check else label + control)}</div>"
@@ -566,7 +587,7 @@ class NodeRenderer:
     def _group(self, node: Node) -> str:
         """Related controls under a question: a fieldset whose legend is the question (hidden
         from sight when the question is printed elsewhere and only names the group)."""
-        legend = (f"<legend>{escape(node.text)}</legend>" if node.text else
+        legend = (f"<legend>{_cased(node.text, self._display(node.text, LABEL_MAX_WORDS))}</legend>" if node.text else
                   f'<legend class="sr-only">{escape(node.attrs.get("aria", ""))}</legend>')
         kids = "".join(self.render(c) for c in node.children)
         return f'<fieldset class="fields" {node_attrs(node)}>{legend}{kids}</fieldset>'
