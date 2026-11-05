@@ -184,6 +184,8 @@ DOCUMENTS = {
         "samples/azblue/site/pediatric-nicu-case-management-referral-form.pdf",
     "az-standardappealpacket": "samples/azblue/site/standardappealpacket.pdf",
     "az-cobra-application": "samples/azblue/site/cobra-application.pdf",
+    # Reading order of columns and cards (#281).
+    "az-tier-1a-rx-list": "samples/azblue/site/tier-1a-rx-list.pdf",
 }
 
 
