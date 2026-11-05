@@ -2,9 +2,9 @@
 Mark, Node.set_text, Node.join_inline and Node.check_inline).
 
 `marks_for` reads a block's style runs (extract.StyleRun) and raised runs (extract.Line.sup)
-and returns the `strong`, `em` and `sup` marks of its node. A mark only ever says a word *is*
-bold, italic or raised, against a regular baseline: a regular word is never marked, whatever
-the majority.
+and returns the `strong`, `em`, `sup` and accent (`red`, `green`, `blue`) marks of its node. A
+mark only ever says a word *is* bold, italic, raised or coloured, against a regular baseline: a
+regular word is never marked, whatever the majority.
 """
 
 from __future__ import annotations
@@ -13,10 +13,16 @@ import unicodedata
 from collections.abc import Sequence
 
 from reflow.extract.lines import SOFT_HYPHEN, Line
-from reflow.model import Mark, Node, mark_order
+from reflow.model import ACCENTS, Mark, Node, mark_order
 
-# (bold, italic, symbol, raised) of one character
-type Style = tuple[bool, bool, bool, bool]
+# (bold, italic, symbol, raised, accent) of one character
+type Style = tuple[bool, bool, bool, bool, str]
+
+# A colour is emphasis only as a short stretch of a block that is mostly in the text colour: at
+# most ACCENT_RUN characters at a time, and no more than ACCENT_SHARE of the block's letters and
+# digits. A heading or paragraph set wholly in a colour is that colour's style, not stress in it.
+ACCENT_RUN = 40
+ACCENT_SHARE = 0.5
 
 
 def _fold(text: str, strict: bool) -> tuple[str, list[int]]:
@@ -42,11 +48,12 @@ def _styles(line: Line) -> list[Style]:
     n = len(line.text)
     raised = {i for start, end in line.sup for i in range(start, end)}
     if not line.runs or line.runs[-1].end != n:
-        return [(line.bold, line.italic, False, i in raised) for i in range(n)]
+        return [(line.bold, line.italic, False, i in raised, "") for i in range(n)]
     out: list[Style] = []
     for run in line.runs:
-        out += [(run.bold, run.italic, run.symbol, i in raised) for i in range(len(out), run.end)]
-    return out + [(line.bold, line.italic, False, i in raised) for i in range(len(out), n)]
+        out += [(run.bold, run.italic, run.symbol, i in raised, run.accent)
+                for i in range(len(out), run.end)]
+    return out + [(line.bold, line.italic, False, i in raised, "") for i in range(len(out), n)]
 
 
 def _source(lines: Sequence[Line], strict: bool) -> tuple[str, list[Style]]:
@@ -128,6 +135,7 @@ def marks_for(text: str, lines: Sequence[Line]) -> tuple[list[Mark], bool]:
                  for ch, st in zip(text, style)]
         marks += _runs_of(flags, text, kind)
     marks += _runs_of(raised, text, "sup")
+    marks += _accent_marks(text, style)
     letters = [st for ch, st in zip(text, style) if st is not None and ch.isalnum() and not st[2]]
     whole_italic = bool(letters) and all(st[1] for st in letters)
     if whole_italic:
@@ -135,11 +143,27 @@ def marks_for(text: str, lines: Sequence[Line]) -> tuple[list[Mark], bool]:
     return sorted(marks, key=mark_order), whole_italic
 
 
+def _accent_marks(text: str, style: Sequence[Style | None]) -> list[Mark]:
+    """The accent marks of a block: each colour that is a short stretch of it (see ACCENT_RUN
+    and ACCENT_SHARE). Spaces between two coloured characters stay inside the run; a symbol
+    font's glyphs (a check box) are never coloured text."""
+    letters = [st for ch, st in zip(text, style) if st is not None and ch.isalnum() and not st[2]]
+    marks: list[Mark] = []
+    for accent in ACCENTS:
+        shown = sum(1 for st in letters if st[4] == accent)
+        if not shown or shown > ACCENT_SHARE * len(letters):
+            continue
+        flags = [None if ch.isspace() or st is None else bool(not st[2] and st[4] == accent)
+                 for ch, st in zip(text, style)]
+        marks += [m for m in _runs_of(flags, text, accent) if m.end - m.start <= ACCENT_RUN]
+    return marks
+
+
 def _punctuation(ch: str) -> bool:
     return unicodedata.category(ch)[0] == "P" or unicodedata.category(ch) == "Sc"
 
 
 def drop_emphasis(node: Node) -> None:
-    """Take the strong and em marks off a node that became a heading: a heading's style is its
-    level, so emphasis inside it would only repeat it. OCR marks stay."""
-    node.marks = [m for m in node.marks if m.kind not in ("strong", "em")]
+    """Take the strong, em and accent marks off a node that became a heading: a heading's style
+    is its level, so emphasis inside it would only repeat it. OCR marks stay."""
+    node.marks = [m for m in node.marks if m.kind not in ("strong", "em", *ACCENTS)]

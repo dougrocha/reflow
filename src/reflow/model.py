@@ -144,13 +144,16 @@ class Span:
 # annotation is a Mark, so a bold word inside a link, or a doubtful word inside an insertion,
 # nests. "fix" is a word a reviewer corrected (docs/review-decisions.md): its `alt` is what OCR
 # read. "sup" is a run the PDF sets small and raised (extract.Line.sup) that no note claimed.
-MARK_KINDS = ("strong", "em", "ins", "del", "del-unread", "doubt", "fix", "sup")
+# "red", "green" and "blue" are a short run the PDF prints in that colour (analyze.marks): the
+# named accent, never the PDF's own value, so the viewer can keep its contrast in either theme.
+ACCENTS = ("red", "green", "blue")
+MARK_KINDS = ("strong", "em", "ins", "del", "del-unread", "doubt", "fix", "sup", *ACCENTS)
 # Marks that carry a reading of the page and are never dropped silently: losing one adds an
 # "ocr-mark-lost" fact. A lost strong or em is only cosmetic.
 SEMANTIC_MARKS = frozenset({"ins", "del", "del-unread", "doubt", "fix"})
 # Nesting order for marks that start at the same place: the outermost kind first.
 MARK_RANK = {"ins": 0, "del": 0, "del-unread": 0, "strong": 1, "em": 2, "fix": 3, "doubt": 4,
-             "sup": 5}
+             "sup": 5, "red": 6, "green": 6, "blue": 6}
 
 
 def mark_order(mark: Mark) -> tuple[int, int, int]:

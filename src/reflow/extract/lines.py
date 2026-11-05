@@ -13,12 +13,15 @@ SOFT_HYPHEN = "­"
 
 class StyleRun(NamedTuple):
     """A maximal run of one style: offsets into Line.text. `symbol` is set for a run drawn in
-    a symbol font (Wingdings, ZapfDingbats, Symbol): a check box or bullet, never emphasis."""
+    a symbol font (Wingdings, ZapfDingbats, Symbol): a check box or bullet, never emphasis.
+    `accent` is the named colour ("red", "green", "blue") the run is printed in, or "" for the
+    text colour (see extract.chars.accent_of)."""
     start: int
     end: int
     bold: bool
     italic: bool
     symbol: bool = False
+    accent: str = ""
 
 
 @dataclass
