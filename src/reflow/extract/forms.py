@@ -45,10 +45,11 @@ KINDS = {
 @dataclass(frozen=True)
 class Detection:
     """How a widget that is not in the PDF came to be: read from the image of a scanned page
-    (analyze.scan_fields). `source` is "rules" for a candidate the rules were sure of and
-    "assist" for one the model accepted."""
-    source: Literal["rules", "assist"]
-    shape: str                          # analyze.scan_rules.Shape
+    (analyze.scan_fields), or made from a printed blank line of a text layer (analyze.blanks).
+    `source` is "rules" for a candidate the rules were sure of, "assist" for one the model
+    accepted and "text" for a run of underscores."""
+    source: Literal["rules", "assist", "text"]
+    shape: str                          # analyze.scan_rules.Shape, or "underscores"
     doubts: tuple[str, ...] = ()        # analyze.scan_rules.Doubt values, sorted
     model: str = ""                     # assist only
     confidence: float | None = None     # a decision model's, when it gave one
@@ -70,6 +71,7 @@ class Widget:
     export: str = ""  # a checkbox's or radio's "on" value
     maxlen: int | None = None
     detected: Detection | None = None  # set on the widgets scan_fields makes; None for AcroForm ones
+    on_blank: bool = False  # a text box that sits on a blank printed in underscores (analyze.blanks)
 
     @property
     def multiline(self) -> bool: return bool(self.flags & FF_MULTILINE)
