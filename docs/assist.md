@@ -24,6 +24,9 @@ to check.
 
 `--alt-text` drafts alt text for figures. [Figure alt text](#figure-alt-text) below covers it.
 
+`--engine direct` has a model transcribe every page itself, with none of the rules.
+[docs/direct.md](direct.md) covers it.
+
 ## Figure alt text
 
 `--alt-text` is off by default (`none`). Then every figure without alt text is listed in
