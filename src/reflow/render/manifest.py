@@ -113,9 +113,12 @@ def make_manifest(doc: Document, title: str, lang: str, rtl: bool, chunks: list[
         if overrides:
             pages[str(p.number)] = overrides
 
+    origin = next((f.data.get("origin") for f in doc.root.facts if f.code == "title"), None)
     return {
         "v": version or 2,
         "title": title,
+        # The converter found no title and fell back to the file name (analyze.title).
+        **({"titleFromFileName": True} if origin == "filename" else {}),
         "lang": lang,
         "dir": "rtl" if rtl else "ltr",  # the text direction of the whole document
         "pageCount": len(doc.pages),

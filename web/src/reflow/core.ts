@@ -31,7 +31,7 @@ export type ManifestPage = {
 export type TocEntry = TocItem & { id: string };
 
 export type Manifest = Pick<PublishedManifest, "title" | "lang" | "dir" | "ltrLang" | "pageCount" |
-  "fillable" | "chunks" | "inlineChunks" | "tocComplete" | "imageWidths"> & {
+  "fillable" | "chunks" | "inlineChunks" | "tocComplete" | "imageWidths" | "titleFromFileName"> & {
   /** The original PDF, relative to the document base. */
   original: string | null;
   pages: ManifestPage[];
@@ -121,6 +121,7 @@ export function normalizeManifest(raw: unknown): Manifest {
     inlineChunks: m.inlineChunks,
     fillable: m.fillable,
     tocComplete: m.tocComplete,
+    titleFromFileName: m.titleFromFileName,
     // "v" is the format number (2) unless the converter wrote a digest of the output into it.
     version: typeof m.v === "string" ? m.v : undefined,
     toc: m.toc.map((e) => ({ ...e, id: e.href.split("#")[1] ?? "" })),

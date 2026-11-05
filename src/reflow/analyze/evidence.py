@@ -97,6 +97,8 @@ def witness(run: Run, backbone: Backbone) -> FusionReport | None:
     choice = title.choose_title(doc.root.children, doc.meta.get("title"), first, run.pdf.stem,
                                 backbone.pages or ())
     promote_title(doc.root.children, choice)
+    if title.demote_title_page(doc.root.children, choice):
+        fix_heading_levels(doc.root.children)
     doc.root.attrs["title"] = choice.text
     doc.root.attrs["title_evidence"] = choice.evidence()
     links = LinkWitness.open(run.working, reader=reader_for(run),

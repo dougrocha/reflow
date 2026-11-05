@@ -390,7 +390,7 @@ class NodeRenderer:
         ref = node.attrs.get("page_ref", "")
         target = self.page_of_label.get(ref)
         number = f"<a {attribute('href', '\x00p', target, '\x00')}>{escape(ref)}</a>" if target else escape(ref)
-        return f'<li {node_attrs(node)}>{escape(node.text or "")} {number}{nested}</li>'
+        return f'<li {node_attrs(node)}>{escape(node.text or "")}{" " + number if ref else ""}{nested}</li>'
 
     def _list(self, node: Node) -> str:
         if not node.attrs.get("ordered"):

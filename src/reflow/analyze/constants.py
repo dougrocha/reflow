@@ -37,8 +37,8 @@ CAPTION_BLOCK = re.compile(r"^(figure|fig\.|chart|exhibit|image|table)\s+[A-Z]{0
                            r"(-[0-9]+|-[A-Z])?[a-z]?\s*[.:]", re.I)  # also "Table A-1.", "Table ES-1:", "Figure 4-A."
 
 BULLET_GLYPHS = "•◦▪▫●○■□‣⁃➢✓◆❖➔⇨"  # unambiguous bullets: a list on their own
-# A callout's label on its own line ("TIP", "CAUTION:"): it names the note that follows
-CALLOUT_LABEL = re.compile(r"^(TIP|CAUTION|NOTE|WARNING|IMPORTANT)\s*:?$")
+# A callout's label on its own line ("TIP", "CAUTION:", "REMEMBER"): it names the note that follows
+CALLOUT_LABEL = re.compile(r"^(TIP|CAUTION|NOTE|WARNING|IMPORTANT|REMEMBER|REMINDER)\s*:?$")
 
 # A wrapped line of a list item sits right of its marker by this many font sizes or more
 # (the hanging indent). A line at or left of the marker, with no marker, ends the item.

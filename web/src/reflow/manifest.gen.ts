@@ -7,6 +7,8 @@ export type PublishedManifest = {
   /** The digest of the published output (reflow.output.stamp_version), which the viewer appends to asset URLs; the format number 2 when the converter wrote no digest. */
   v: string | number;
   title: string;
+  /** Present when the converter found no title in the document and the title is the PDF's file name (analyze.title); the viewer then does not set it as a heading. */
+  titleFromFileName?: true;
   /** BCP 47 language of the document. */
   lang: string;
   /** Text direction of the whole document. */
@@ -110,6 +112,10 @@ export const MANIFEST_SCHEMA: Schema = {
     },
     "title": {
       "type": "string"
+    },
+    "titleFromFileName": {
+      "description": "Present when the converter found no title in the document and the title is the PDF's file name (analyze.title); the viewer then does not set it as a heading.",
+      "const": true
     },
     "lang": {
       "description": "BCP 47 language of the document.",

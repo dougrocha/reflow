@@ -330,6 +330,32 @@ def test_cover_joining_ends_when_a_small_kicker_sits_over_a_much_larger_title():
     assert cover.text == "A SMALL KICKER THE LARGE TITLE"
 
 
+def test_cover_leaves_a_label_in_the_corner_out_of_the_title():
+    # az-accident-insurance-flyer: "EMPLOYER" is set at the right edge, over the end of the
+    # headline's first line, and shares no edge or centre with it.
+    p = page(1, [line("EMPLOYER", 97, 17, x0=503, x1=582),
+                 line("How accident", 104, 47, x0=35, x1=289),
+                 line("insurance can help enhance", 145, 47, x0=35, x1=548), *body()])
+    cover, = cover_candidates([p])
+    assert cover.text == "How accident insurance can help enhance"
+
+
+@pytest.mark.parametrize("label", ["REMEMBER", "NOTE", "TIP:", "REMINDER"])
+def test_a_callout_label_is_never_the_title(label):
+    # az-claim-form-instruction-booklet: "REMEMBER" over a tinted box on page 2.
+    choice = choose_title([heading(label, 16.4, page=2, role=Role.H1)], None, None, "booklet")
+    assert (choice.text, choice.origin) == ("booklet", "filename")
+    (loser, reason), = [r for r in choice.rejected if r[0].origin == "heading"]
+    assert "callout label" in reason
+
+
+def test_a_heading_far_past_the_first_is_not_a_title_candidate():
+    nodes = [heading("LINE 1a", 12, page=3), heading("QUESTIONS?", 30, page=8)]
+    choice = choose_title(nodes, None, None, "booklet")
+    assert all(c.text != "QUESTIONS?" for c, _ in choice.rejected)
+    assert choice.text != "QUESTIONS?"
+
+
 def test_cover_keeps_the_subtitle_out_of_the_title():
     p = page(1, [line("Annual Comprehensive Financial Report", 100, 30),
                  line("For the Fiscal Year Ended June 30, 2023", 138, 24), *body()])
@@ -648,3 +674,39 @@ def test_controls_keep_their_titles():
     pages = list(extract_pages(pdf, 1, 2))
     choice = choose_title(analyze(pages), None, None, pdf.stem, pages)
     assert choice.text == "ASSESSMENT APPEAL APPLICATION"
+
+
+def test_a_title_page_behind_the_cover_that_repeats_the_title_has_no_headings():
+    # da-financial-audit-comprehensive p2: the title, the district and the year in plain capitals.
+    from reflow.analyze.title import demote_title_page
+    nodes = [heading("Annual Comprehensive Financial Report", 30, page=1),
+             heading("SAN MATEO COUNTY MOSQUITO", 14, page=2, role=Role.H3),
+             heading("ANNUAL COMPREHENSIVE FINANCIAL REPORT", 14, page=2, role=Role.H3),
+             paragraph("BRIAN WEBER", page=2),
+             heading("Introduction", 14, page=3)]
+    from reflow.analyze.title import TitleChoice, TitleLine
+    choice = TitleChoice("Annual Comprehensive Financial Report", "cover", 0.55,
+                         lines=(TitleLine(1, None, "Annual Comprehensive Financial Report", False),))
+    assert demote_title_page(nodes, choice) is True
+    assert [n.role for n in nodes] == [Role.H2, Role.P, Role.P, Role.P, Role.H2]
+
+
+def test_a_second_page_with_prose_keeps_its_headings():
+    from reflow.analyze.title import TitleChoice, TitleLine, demote_title_page
+    prose = paragraph(" ".join(["word"] * 40), page=2)
+    nodes = [heading("Annual Report", 30, page=1),
+             heading("ANNUAL REPORT", 14, page=2, role=Role.H3), prose]
+    choice = TitleChoice("Annual Report", "cover", 0.55,
+                         lines=(TitleLine(1, None, "Annual Report", False),))
+    assert demote_title_page(nodes, choice) is False
+    assert nodes[1].role == Role.H3
+
+
+def test_the_heading_on_the_covers_page_is_the_h1_when_the_title_is_printed_again_inside():
+    # da-financial-audit-comprehensive: the cover's title is also a running head on page 3.
+    nodes = [heading("Annual Comprehensive Financial Report", 30, page=1),
+             heading("Annual Comprehensive Financial Report", 12, page=3)]
+    p = page(1, [line("Annual Comprehensive Financial Report", 100, 30), *body()])
+    choice = choose_title(nodes, None, None, "report", [p])
+    assert choice.origin == "cover"
+    assert choice.nodes == (nodes[0],)
