@@ -14,7 +14,11 @@ The rules, all from geometry because few forms say more than a tooltip:
   is taken out of the flow, a table cell's text is cut by the exact label (or the whole plan
   for that label is dropped). A label left in its cell (text left of a field, the text beside
   a lone checkbox) stays as text, and the control takes it as its accessible name.
-Text is never removed unless it is found whole, so every printed character appears once.
+- A caption printed over its own blank line ("DATE: ______") labels the box on the blank, and
+  the underscores the box replaces are left out. A question printed after a group's options
+  ("□ Yes □ No Is this ...?") is the group's legend, not part of the last option's label.
+Text is never removed unless it is found whole, so every printed character appears once (but
+for the underscores a box replaces).
 """
 
 from __future__ import annotations
@@ -58,6 +62,9 @@ SENTENCE_END = (".", ":", "?", "!")
 OPTION_MARKER = re.compile(r"[\uf000-\uf8ff•◦▪▫●○■□‣⁃➢✓◆❖➔⇨]")
 # The printed boxes of a form: a symbol font draws each one as a character, under the widget.
 BOX_GLYPHS = re.compile(r"[■□▪▫☐☑☒]")
+BLANK_TAIL = re.compile(r"\s*_{3,}\s*$")  # the blank line a field is printed over ("DATE: ______")
+QUESTION_GAP = 6.0  # a group's question printed after its options starts at most this far past the last label (pt)
+MIN_QUESTION_WORDS = 3
 LEADER_TAIL = re.compile(r"(?:\s*\.){3,}\s*$|(?:\s+\.){2,}\s*$")  # dots that lead the eye from a question to its boxes
 
 
@@ -205,6 +212,70 @@ def split_option_rows(page: PageContent, lines: Sequence[Line]) -> dict[int, lis
         cuts[id(line)] = [replace(head, bbox=(line.x0, line.top, edge, line.bottom)),
                           replace(line.cut(len(parts[0]), len(line.text), strip=True),
                                   bbox=(edge, line.top, line.x1, line.bottom))]
+    return cuts
+
+
+def split_blank_lines(page: PageContent, lines: Sequence[Line]) -> dict[int, list[Line]]:
+    """A caption printed with the blank line that its text box sits on ("*DATE OF NOTICE: ______"):
+    cut into the caption, which labels the box, and the underscores, which the box replaces and
+    which are left out. A line is cut only when it ends in a run of underscores, has words before
+    it, and exactly one text box on its row lies over that run. The underscores' position is
+    estimated from the character count, as in split_captions; the caption ends no later than the
+    box begins. An option's label is never cut: a line right of a check box or radio, or one that
+    starts with a box glyph ("□ Other (please add) ______"). Returns {id(line): [caption]}."""
+    fields = [w for w in page.widgets if w.kind in ("text", "combo") and not w.comb]
+    boxes = [w for w in page.widgets if w.kind in ("checkbox", "radio")]
+    cuts: dict[int, list[Line]] = {}
+    for line in lines:
+        blank = BLANK_TAIL.search(line.text)
+        if (blank is None or line.rotated or line.x1 <= line.x0
+                or sum(c.isalnum() for c in line.text[:blank.start()]) < 2
+                or OPTION_MARKER.match(line.text.lstrip())
+                or any(-1 <= line.x0 - b.bbox[2] <= RIGHT_GAP
+                       and b.bbox[1] - 3 <= (line.top + line.bottom) / 2 <= b.bbox[3] + 3
+                       for b in boxes)):
+            continue
+        per_char = (line.x1 - line.x0) / max(len(line.text), 1)
+        start = line.x0 + blank.start() * per_char
+        over = [w for w in fields if line.top - 3 <= (w.bbox[1] + w.bbox[3]) / 2 <= line.bottom + 3
+                and start - 2 * per_char <= _centre(w.bbox)[0] <= line.x1 + 2]
+        if len(over) != 1:
+            continue
+        edge = min(start, over[0].bbox[0])
+        cuts[id(line)] = [replace(line.cut(0, blank.start(), strip=True),
+                                  bbox=(line.x0, line.top, edge, line.bottom))]
+    return cuts
+
+
+def split_option_questions(page: PageContent, lines: Sequence[Line]) -> dict[int, list[Line]]:
+    """A box's label printed with the question that all the options answer ("No Is this property
+    ...?", after a "Yes" and a "No" box): cut into the label, which is the box's own word, and the
+    question, which becomes the legend of the group (see _Planner.legend). A line is cut only when
+    it starts with the tooltip of the box just left of it and the rest is a question: a sentence
+    of at least MIN_QUESTION_WORDS words that starts with a capital and ends in "?". The cut is
+    estimated from the character count. Returns {id(line): [label, question]}."""
+    boxes = [w for w in page.widgets if w.kind in ("checkbox", "radio") and norm(w.tooltip)]
+    cuts: dict[int, list[Line]] = {}
+    for line in lines:
+        if line.rotated or line.x1 <= line.x0:
+            continue
+        for w in boxes:
+            if not (-1 <= line.x0 - w.bbox[2] <= RIGHT_GAP
+                    and w.bbox[1] - 3 <= (line.top + line.bottom) / 2 <= w.bbox[3] + 3):
+                continue
+            words = norm(w.tooltip).split()
+            head = re.match(r"\s*" + r"\s+".join(map(re.escape, words)) + r"\s+(?=\S)", line.text,
+                            re.I)
+            question = line.text[head.end():] if head else ""
+            if (head and question.rstrip().endswith("?") and question[:1].isupper()
+                    and len(question.split()) >= MIN_QUESTION_WORDS):
+                per_char = (line.x1 - line.x0) / len(line.text)
+                edge = line.x0 + head.end() * per_char
+                cuts[id(line)] = [
+                    replace(line.cut(0, head.end(), strip=True), bbox=(line.x0, line.top, edge, line.bottom)),
+                    replace(line.cut(head.end(), len(line.text), strip=True),
+                            bbox=(edge, line.top, line.x1, line.bottom))]
+                break
     return cuts
 
 
@@ -635,6 +706,8 @@ class _Planner:
         # A same-row question beats prose above; a sentence fragment to the left does not.
         if (claim := self._left(first, MAX_LEFT_QUESTION)) and claim.text.rstrip().endswith(("?", ":")):
             return claim
+        if claim := self._question_after(members, top):
+            return claim
         cands = [l for l in self.lines if self._free(l) and l.bottom <= top + 2
                  and top - l.bottom <= LEGEND_GAP and l.x0 <= left + 24 and l.x1 > left
                  and not any(v.bbox[1] < l.bottom - LEGEND_OVERLAP and v.bbox[3] > l.top + LEGEND_OVERLAP
@@ -650,6 +723,21 @@ class _Planner:
                 stack.insert(0, max(above, key=lambda l: l.bottom))
             return Claim(stack, "legend")
         return self._left(first)
+
+    def _question_after(self, members: list[Widget], top: float) -> Claim | None:
+        """The question printed after the last label of the group's top row ("□ Yes □ No Is this
+        ...?"), where split_option_questions cut it off the label of the last box."""
+        row = [w for w in members if w.bbox[1] <= top + ROW_TOLERANCE]
+        last = max(row, key=lambda w: w.bbox[2])
+        for label in self.lines:
+            if id(label) not in self.taken or not self._row(last, label) \
+                    or not -1 <= label.x0 - last.bbox[2] <= RIGHT_GAP:
+                continue
+            for l in self.lines:
+                if (self._free(l) and self._row(last, l) and 0 <= l.x0 - label.x1 <= QUESTION_GAP
+                        and norm(l.text).endswith("?")):
+                    return Claim([l], "legend")
+        return None
 
     def cell_header(self, w: Widget) -> str:
         """Read the original header or row label even after printed labels were consumed."""

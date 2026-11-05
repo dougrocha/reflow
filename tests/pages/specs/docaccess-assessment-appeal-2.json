@@ -1,7 +1,7 @@
 {
   "doc": "docaccess-assessment-appeal",
   "page": 2,
-  "description": "Assessment appeal application page 2: sections 5-8 and Certification are headings at the level of sections 1-4.",
+  "description": "Assessment appeal application page 2: sections 5-8 and Certification are headings at the level of sections 1-4. In section 5 each DATE OF NOTICE and ROLL YEAR box is a field labelled by the caption printed before its blank line, and the blank line is not left beside it as underscores (#281).",
   "assertions": [
     {
       "min_recall": 90
@@ -56,6 +56,24 @@
     {
       "not_heading": [
         "*Must attach copy of notice or bill, where applicable"
+      ]
+    },
+    {
+      "field_labels": {
+        "*DATE OF NOTICE:": 2,
+        "**ROLL YEAR:": 2
+      }
+    },
+    {
+      "control_names": [
+        "DATE OF NOTICE",
+        "ROLL YEAR"
+      ]
+    },
+    {
+      "no_text": [
+        "NOTICE: ____",
+        "YEAR: ____"
       ]
     }
   ]
