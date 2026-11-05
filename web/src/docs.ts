@@ -26,9 +26,27 @@ export type ConvertOptions = {
 
 /** A sample: one document of the site, whatever its variants (src/pipelines.ts). `options` are its
  *  own convert options, under every pipeline's. */
-export type SampleDoc = { slug: string; source: string; title: string; description: string; options?: ConvertOptions };
+export type SampleDoc = {
+  slug: string; source: string; title: string; description: string; options?: ConvertOptions;
+  /** The home page section the document is listed in, from its source folder (collectionOf). */
+  collection: Collection;
+};
 
-export const SAMPLE_DOCS: SampleDoc[] = [
+/** The home page's sections, in the order it lists them. */
+export const COLLECTIONS = [
+  { id: "azblue", name: "AZBlue" },
+  { id: "docaccess", name: "DocAccess" },
+  { id: "other", name: "Other" },
+] as const;
+export type Collection = (typeof COLLECTIONS)[number]["id"];
+
+/** The collection of a `source` path: its top folder under samples/ when that names one, else "other". */
+export function collectionOf(source: string): Collection {
+  const folder = source.split("/")[0];
+  return folder === "azblue" || folder === "docaccess" ? folder : "other";
+}
+
+const ENTRIES: Omit<SampleDoc, "collection">[] = [
   { slug: "resnet", source: "resnet.pdf", title: "Deep Residual Learning for Image Recognition",
     description: "Two-column research paper with charts, diagrams and tables" },
   { slug: "fw9", source: "fw9.pdf", title: "Form W-9: Request for Taxpayer Identification Number",
@@ -225,6 +243,8 @@ export const SAMPLE_DOCS: SampleDoc[] = [
   { slug: "az-remittance-advice-medical", source: "azblue/site/remittance-advice-medical.pdf", title: "Medical remittance advice",
     description: "azblue.com: 1-page remittance advice" },
 ];
+
+export const SAMPLE_DOCS: SampleDoc[] = ENTRIES.map((d) => ({ ...d, collection: collectionOf(d.source) }));
 
 export const pdfHref = (d: SampleDoc) => `/pdfs/${d.slug}.pdf`;
 export const docBase = (d: SampleDoc) => `/docs/${d.slug}/`;

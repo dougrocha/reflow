@@ -1,9 +1,10 @@
 import { PageHeader } from "@/components/app/page-header";
 import { RenderedFrom } from "@/components/builds/rendered-from";
-import { DocumentsTable } from "@/components/DocumentsTable";
+import { DocumentsTable, type DocumentSection } from "@/components/DocumentsTable";
 import { sortDocuments, type DocumentRow } from "@/components/documents-sort";
 import { HashRedirect } from "@/components/home/hash-redirect";
-import { documentSummaries } from "@/lib/documents";
+import { COLLECTIONS } from "@/docs";
+import { documentSummaries, type DocumentSummary } from "@/lib/documents";
 import { viewerUrl } from "@/lib/review";
 
 export const metadata = { title: "Documents" };
@@ -14,7 +15,7 @@ const DEFAULT_SORT = null;
 
 export default async function Home() {
   const docs = await documentSummaries();
-  const rows: DocumentRow[] = sortDocuments(docs.map((d) => ({
+  const row = (d: DocumentSummary): DocumentRow => ({
     slug: d.slug,
     title: d.title,
     description: d.description,
@@ -25,7 +26,13 @@ export default async function Home() {
     errors: d.errors,
     warnings: d.warnings,
     inspectHref: d.firstIssueHref ?? `/inspect/${d.slug}`,
-  })), DEFAULT_SORT);
+  });
+  // One section per collection, in COLLECTIONS order; each in the sample list's order.
+  const sections: DocumentSection[] = COLLECTIONS.map((c) => ({
+    id: c.id,
+    name: c.name,
+    rows: sortDocuments(docs.filter((d) => d.collection === c.id).map(row), DEFAULT_SORT),
+  }));
 
   return (
     <>
@@ -37,7 +44,7 @@ export default async function Home() {
         lead="Public documents, listed the way a city or agency site lists them. Select a title to read its accessible transcript."
       />
       {/* With builds on (a dev server, or REFLOW_BUILDS=1) the table also shows each build and has Rebuild. */}
-      <DocumentsTable rows={rows} />
+      <DocumentsTable sections={sections} />
     </>
   );
 }
