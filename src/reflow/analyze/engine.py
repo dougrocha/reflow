@@ -108,7 +108,8 @@ def _docling(run: Run, provider: LabelProvider | None) -> tuple[list[Node], Back
 def _direct(run: Run, provider: LabelProvider | None,
             reader: DirectReader | None = None) -> tuple[list[Node], Backbone]:
     from reflow.analyze import direct
-    nodes = direct.transcribe(run, reader or direct.make_reader(run.options.direct_model))
+    nodes = direct.transcribe(run, reader or direct.make_reader(run.options.direct_model,
+                                                                      run.options.direct_prompt))
     return nodes, Backbone(None, {}, {}, None)
 
 

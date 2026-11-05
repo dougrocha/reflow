@@ -17,6 +17,11 @@ export type ConvertOptions = {
   assist_model?: string;
   /** With engine "direct": the model that transcribes each page (docs/direct.md). */
   direct_model?: string;
+  /** With engine "direct": the prompt variant (base, complete, forms, example; #280). */
+  direct_prompt?: string;
+  /** After the heuristics, a Claude model proposes structural edits (docs/polish.md, #280). */
+  polish?: boolean;
+  polish_model?: string;
 };
 
 /** A sample: one document of the site, whatever its variants (src/pipelines.ts). `options` are its

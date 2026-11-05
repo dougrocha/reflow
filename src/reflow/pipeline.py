@@ -27,6 +27,7 @@ from reflow.analyze import (
     page_integrity,
     form_repair,
     page_vision,
+    polish,
     prefetch,
     review,
     structure,
@@ -56,11 +57,13 @@ class Providers:
     label: label_assist.LabelProvider | None = None
     page_vision: page_vision.PageProvider | None = None
     direct: direct.Reader | None = None       # replaces the direct engine's model (tests)
+    polish: direct.Reader | None = None       # replaces the polish model (tests)
 
     @classmethod
     def make(cls, opts: Options, label: label_assist.LabelProvider | None = None,
              page_vision: page_vision.PageProvider | None = None,
-             direct: direct.Reader | None = None) -> Providers:
+             direct: direct.Reader | None = None,
+             polish: direct.Reader | None = None) -> Providers:
         transcriber = make_provider("local", device=opts.device) if opts.assist == "local" else None
         model = {"model": opts.alt_text_model} if opts.alt_text_model else {}
         if opts.alt_text == "local" and transcriber is not None and not model:
@@ -69,7 +72,7 @@ class Providers:
             alt = make_provider("local", device=opts.device, **model)
         else:
             alt = make_provider(opts.alt_text, **model)
-        return cls(transcriber, alt, opts, label, page_vision, direct)
+        return cls(transcriber, alt, opts, label, page_vision, direct, polish)
 
     def ask(self) -> label_assist.LabelProvider:
         return self.label or label_assist.make_provider(self.options.assist_provider,
@@ -205,6 +208,8 @@ def finish(run: Run, backbone: Backbone, providers: Providers) -> Model:
         vision = page_vision.run_pass(run, providers.vision())
     if opts.assist_form_repair:                 # opt-in, local: readings for review; no text changes
         form_repair.run_pass(run, form_repair.make_reader(opts.assist_form_repair_model))
+    if opts.polish:                             # opt-in, remote: structural edits, text unchanged
+        polish.run_pass(run, providers.polish)
     with run.step("scan_noisy"):
         page_integrity.flag_scan_noisy(run.doc, backbone.pages)   # assist sends these whole
     if providers.transcriber is not None:

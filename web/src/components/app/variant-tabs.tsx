@@ -219,6 +219,17 @@ export function VariantTabs({ slug, active, built, view, page }: {
                 build with the same model are reused at no cost.
               </p>
             </div>
+          ) : confirm && pipelineOf(confirm.name)?.options.polish ? (
+            <div className="space-y-2 type-small">
+              <p className="font-medium">What leaves this machine</p>
+              <ul className="list-disc space-y-1 pl-5">
+                <li>A picture of every page, and reflow&apos;s transcript of it, for the model to propose structural edits.</li>
+              </ul>
+              <p>
+                <span className="font-medium">Cost:</span> one request per page, capped at $5 for the build. Pages from an earlier
+                build with the same model and transcript are reused at no cost.
+              </p>
+            </div>
           ) : (
           <div className="space-y-2 type-small">
             <p className="font-medium">What leaves this machine</p>

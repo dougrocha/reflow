@@ -30,6 +30,23 @@ figures with alt text and a box, footnotes in `aside`, running headers and foote
 and `footer`, form fields as `label` with `input`, `select` or `fieldset`, and `strong`, `em`,
 `sup` and `a`.
 
+### Prompt variants
+
+`--direct-prompt` picks one of four variants of the prompt (`PROMPTS` in `direct.py`, #280). Each
+is the base rules with one addition:
+
+| `--direct-prompt` | adds | its id |
+| --- | --- | --- |
+| `base` (the default) | nothing: the prompt #276 measured | `html-1` |
+| `complete` | transcribe every entry (every row, item and index entry), never abbreviate, sample or summarize | `html-complete-1` |
+| `forms` | stricter form rules: one control per place to fill in, a label holds only its caption, a fieldset for every question with choices and every titled group of fields | `html-forms-1` |
+| `example` | a short example of the HTML wanted, with a heading, a list, a table and a fieldset | `html-example-1` |
+
+The id is in the answer cache's key and in `meta.direct.prompt`, and `direct_prompt` is in the
+provenance record's options. The base keeps #276's id, so the answers cached then are still used.
+On the site, `<slug>~direct-haiku-complete`, `~direct-haiku-forms` and `~direct-haiku-example` are
+Haiku with each variant. glm-ocr has its own task prompt and ignores the variant.
+
 **A Claude model sends each uncached page off the machine**: its picture and its text layer.
 `glm-ocr` and other Ollama models send nothing unless `OLLAMA_HOST` points elsewhere.
 
@@ -76,7 +93,10 @@ node keeps its first page and lists every page in `attrs.pages`.
 `document.json` records the run in `meta.direct`: the model, provider and prompt, and for each
 page its tokens in and out, dollars and seconds (a cached page keeps the numbers of the request
 that made it), with the totals, the pages left unread and why, and what this run spent.
-`reflow convert` prints the totals.
+`reflow convert` prints the totals. "How this transcript was made" shows the run's cost **per
+1,000 pages** as its headline ("about $1.25 per 1,000 pages": its dollars divided by its pages,
+times 1,000), and the document's exact cost and tokens in small text below it. The eval table
+gives the same figure.
 
 The page checks, the fast suite and the web tests never call a model: their direct tests use a
 fake reader.
@@ -88,8 +108,15 @@ fake reader.
 pipeline (`default`) on the same pages is the baseline. Each document is cut to an excerpt of its
 chosen pages, as the quick page checks cut one. Every assertion passes or fails, its `xfail` mark
 ignored, and a heading's level is not checked. The checks are grouped by what they test (`FAMILIES`
-in the script; "other" holds the rest). Seconds are model time per page, which for `default` is the
-whole conversion's. Dollars use the price table above.
+in the script; "other" holds the rest). Seconds are model time per page for a direct row, and the
+whole conversion's wall time per page for the others. Dollars use the price table above, as
+dollars per 1,000 pages.
+
+Besides `default` and a direct model, a row can be `assist:<model>` (the heuristics with every
+assist step and the alt text on that model: the site's "Haiku" variant), `polish:<model>` (the
+heuristics, then `--polish`, docs/polish.md) or `<model>/<prompt>` (a direct model with a prompt
+variant). An assist row counts the requests it sends, so give it a fresh `--out` (the default
+temporary folder is).
 
 ```sh
 env $(cat .env) .venv/bin/python scripts/eval_direct.py --sample 64 \
