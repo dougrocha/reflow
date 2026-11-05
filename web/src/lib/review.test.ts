@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { itemFor, itemUrl, reviewNodeIds, suggestionText } from "./review";
+import { groupByType, itemFor, itemUrl, orderedItems, reviewNodeIds, suggestionText, type ReviewItem } from "./review";
 
 describe("suggestionText", () => {
   test.each([
@@ -55,5 +55,36 @@ describe("itemFor with document items that share one id", () => {
   test("a link names the code for a document item only", () => {
     expect(itemUrl("fw9", items[1]!)).toBe("/inspect/fw9?item=doc&warn=decisions-other-pdf");
     expect(itemUrl("fw9", { ...base, id: "n-1", role: "p", page: 2, warn: null })).toBe("/inspect/fw9?page=2&item=n-1");
+  });
+});
+
+// review.json for a low-confidence node on page 2 and a clean warning on page 1 (tests/test_review.py):
+// page 2 first, then page 1, then a second low-confidence node on page 3.
+const LINK = "Link to a page this document does not have, shown as plain text";
+const LOW = "Low-confidence structure";
+const walkBase = { severity: "warning" as const, role: "p", source: "heuristic", needs: null, bbox: null, pageSize: null };
+const walk: ReviewItem[] = [
+  { ...walkBase, id: "n-2", page: 2, confidence: 0.2, warn: "low-confidence", label: LOW, text: "weak" },
+  { ...walkBase, id: "n-1", page: 1, confidence: 0.9, warn: "link-unresolved", label: LINK, text: "link" },
+  { ...walkBase, id: "n-3", page: 3, confidence: 0.3, warn: "low-confidence", label: LOW, text: "shaky" },
+];
+
+describe("orderedItems", () => {
+  test("is review.json's order, not regrouped by type", () => {
+    expect(orderedItems(walk).map((i) => i.id)).toEqual(["n-2", "n-1", "n-3"]);
+  });
+});
+
+describe("groupByType", () => {
+  test("puts the largest group first, each group in walk order", () => {
+    const [weak, link, shaky] = walk;
+    expect(groupByType([link!, weak!, shaky!]).map(([type, group]) => [type, group.map((i) => i.id)])).toEqual([
+      [LOW, ["n-2", "n-3"]],
+      [LINK, ["n-1"]],
+    ]);
+  });
+  test("keeps groups of equal size in first-seen order", () => {
+    const [, link, shaky] = walk;
+    expect(groupByType([link!, shaky!]).map(([type]) => type)).toEqual([LINK, LOW]);
   });
 });
