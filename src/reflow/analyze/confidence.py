@@ -57,6 +57,12 @@ CODES: dict[str, CodeSpec] = {
                                        "warning", "page"),
     "empty-transcript": CodeSpec("Non-blank page has an empty transcript", 0.0, "error", "page"),
     "ocr-missing": CodeSpec("Image-only page without OCR", 0.0, "error", "page"),
+    # the prompt-only pipeline (analyze.direct, #276)
+    "direct-unread": CodeSpec("The model did not transcribe this page", 0.0, "error", "page"),
+    "direct-truncated": CodeSpec("The model's transcript of this page stops early", 0.0,
+                                 "warning", "page"),
+    "direct-repaired": CodeSpec("Markup the model wrote outside the allowed elements was "
+                                "removed", 0.0, None, "page"),
     "ocr-page": CodeSpec("Text recognized by OCR", -0.25, None, "page"),
     "ocr-image-text": CodeSpec("Text recovered from an image", 0.0, "warning"),
     "ocr-doc": CodeSpec("Document has image-only pages", 0.0, "error", "doc"),

@@ -1,8 +1,9 @@
 """The engine pass: run the layout engine named in the options and put its tree under root.
 
-Three engines produce `root.children`: heuristic (pypdfium2 text + pdfplumber tables +
-reflow.analyze.layout), docling (ML models over the whole document) and hybrid (heuristic,
-with Docling on the pages the router calls hard). What each one needs and yields besides the
+Four engines produce `root.children`: heuristic (pypdfium2 text + pdfplumber tables +
+reflow.analyze.layout), docling (ML models over the whole document), hybrid (heuristic,
+with Docling on the pages the router calls hard) and direct (a model transcribes each page,
+analyze.direct). What each one needs and yields besides the
 tree is the `Backbone`. The one invariant every engine must meet is applied here: no U+FFFD in
 the tree's text (reflow.leaders.normalize_document)."""
 
@@ -25,6 +26,7 @@ from reflow.run import ENGINES, Run
 
 if TYPE_CHECKING:
     from reflow.analyze.hybrid import Routing
+    from reflow.analyze.direct import Reader as DirectReader
     from reflow.analyze.label_assist import LabelProvider
 
 
@@ -103,6 +105,13 @@ def _docling(run: Run, provider: LabelProvider | None) -> tuple[list[Node], Back
     return nodes, Backbone(None, {}, {}, None)
 
 
+def _direct(run: Run, provider: LabelProvider | None,
+            reader: DirectReader | None = None) -> tuple[list[Node], Backbone]:
+    from reflow.analyze import direct
+    nodes = direct.transcribe(run, reader or direct.make_reader(run.options.direct_model))
+    return nodes, Backbone(None, {}, {}, None)
+
+
 def _hybrid(run: Run, provider: LabelProvider | None) -> tuple[list[Node], Backbone]:
     from reflow.analyze.hybrid import analyze_hybrid
     pages, tables = _extract(run, provider)
@@ -113,18 +122,22 @@ def _hybrid(run: Run, provider: LabelProvider | None) -> tuple[list[Node], Backb
 
 
 _BUILDERS: dict[str, Callable[[Run, LabelProvider | None], tuple[list[Node], Backbone]]] = {
-    "heuristic": _heuristic, "docling": _docling, "hybrid": _hybrid,
+    "heuristic": _heuristic, "docling": _docling, "hybrid": _hybrid, "direct": _direct,
 }
 if set(_BUILDERS) != set(ENGINES):
     raise RuntimeError("run.ENGINES and engine._BUILDERS disagree")
 
 
-def build(run: Run, provider: LabelProvider | None = None) -> Backbone:
+def build(run: Run, provider: LabelProvider | None = None,
+          reader: DirectReader | None = None) -> Backbone:
     """Run the engine named in run.options, set run.doc.root.children, and apply the one text
     invariant every engine must meet: no U+FFFD in the tree (its counts stay on the nodes as
     `unicode_errors`, which confidence.apply reads as unicode-errors facts). `provider` is the
     model the scan-field pass asks (--assist-scan-fields); None replays the cache only."""
-    nodes, backbone = _BUILDERS[run.options.engine](run, provider)
+    if run.options.engine == "direct":
+        nodes, backbone = _direct(run, provider, reader)
+    else:
+        nodes, backbone = _BUILDERS[run.options.engine](run, provider)
     run.doc.root.children = nodes
     normalize_document(run.doc)
     return backbone
