@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from reflow import budget, output, pipeline, saved
-from reflow.analyze import label_assist, page_vision, prefetch, review
+from reflow.analyze import direct, label_assist, page_vision, prefetch, review
 from reflow.extract.parallel import make_pool
 from reflow.ingest.ocr import OcrResult
 from reflow.prepare import prepare
@@ -36,6 +36,7 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
             on_progress: Progress | None = None,
             label_provider: label_assist.LabelProvider | None = None,
             page_vision_provider: page_vision.PageProvider | None = None,
+            direct_reader: direct.Reader | None = None,
             must_reuse: bool = False, **options) -> Summary:
     """Convert `pdf` into `out_dir`; returns what was produced.
 
@@ -49,10 +50,11 @@ def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | Non
     pikepdf.PasswordError / PdfError. Nothing is written before the checks.
     `label_provider` replaces the provider (`assist_provider`) of `assist_labels`, `assist_structure` and `assist_scan_fields` (tests).
     `page_vision_provider` replaces the local Ollama model of `assist_page_vision` (tests).
+    `direct_reader` replaces the model of `engine="direct"` (tests).
     `must_reuse` (reflow rerender) never builds the model: with no saved model to prove it raises
     saved.NotReusable before anything runs, and the output is left as it was."""
     opts = Options(**options)                       # ValueError before any work
-    providers = pipeline.Providers.make(opts, label_provider, page_vision_provider)
+    providers = pipeline.Providers.make(opts, label_provider, page_vision_provider, direct_reader)
     output.check_replaceable(out_dir)
     reuse = saved.Reuse.open(pdf, out_dir, opts)     # reads only; inert without the stage cache
 
@@ -112,6 +114,7 @@ class Summary:
     scan_fields: dict[str, int | str] = field(default_factory=dict)   # meta["scan_fields"]
     page_vision: dict[str, int] = field(default_factory=dict)   # page_vision.run_pass's counts
     form_repair: dict[str, int | str] = field(default_factory=dict)   # meta["form_repair"]
+    direct: dict = field(default_factory=dict)   # meta["direct"]: the direct engine's model, pages, tokens, dollars
     decisions: dict[str, int] = field(default_factory=dict)   # applied, dismissed, orphaned; {} without a decisions file
     seconds: dict[str, float] = field(default_factory=dict)
     gpu_wait: dict[str, float] = field(default_factory=dict)   # of seconds, waiting for the GPU lease
@@ -152,6 +155,7 @@ class Summary:
             structure_assist=dict(doc.meta.get("structure_assist", {})),
             scan_fields=dict(doc.meta.get("scan_fields", {})),
             form_repair=dict(doc.meta.get("form_repair", {})),
+            direct=dict(doc.meta.get("direct", {})),
             page_vision=dict(known.page_vision), decisions=_decisions_counts(doc),
             seconds=dict(run.seconds), gpu_wait=dict(run.gpu_wait),
             srcset_cutoff=(run.options.srcset_max_pages

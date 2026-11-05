@@ -14,7 +14,7 @@ import pypdfium2 as pdfium
 
 from reflow.ingest.classify import page_info
 from reflow.ingest.load import publish_original, restricted_action
-from reflow.ingest.ocr import make_runner, needs_ocr, ocr_pages, record
+from reflow.ingest.ocr import OcrPlan, make_runner, needs_ocr, ocr_pages, record
 from reflow.ingest.pages import read_source
 from reflow import stagecache
 from reflow.model import Document, Fact, Source
@@ -50,7 +50,9 @@ def prepare(pdf: Path, stage: Path, options: Options, workers: Workers, *,
                  the copy the engine reads (the ocr-page fact keeps the history)    (#41)
     Invariant: after prepare returns, nothing writes `working` again."""
     report: Progress = progress or (lambda *_: None)
-    runner = make_runner(options.ocr)
+    # The direct engine's model reads every page's picture itself: no OCR, and no OCR facts.
+    direct = options.engine == "direct"
+    runner = None if direct else make_runner(options.ocr)
     if runner is not None and options.stage_cache is not None:
         runner = stagecache.CachedRunner(runner, options.stage_cache, pdf)
     start = time.monotonic()
@@ -85,7 +87,7 @@ def prepare(pdf: Path, stage: Path, options: Options, workers: Workers, *,
 
     start = time.monotonic()
     with workers.pdfium:
-        plan = needs_ocr(doc, working)
+        plan = OcrPlan() if direct else needs_ocr(doc, working)
     if (plan.pages or plan.keep) and runner is not None:
         report("Recognizing text", 0, None)
     result = ocr_pages(working, plan, runner)
