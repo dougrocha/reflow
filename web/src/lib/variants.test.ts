@@ -23,7 +23,8 @@ describe("a document's variants", () => {
     const state = Object.fromEntries(views.map((v) => [v.name, v.state]));
     expect(state).toEqual({
       default: "built", haiku: "built", docling: "running", sonnet: "failed", opus: "queued",
-      hybrid: "not built", "ollama-gemma4_e4b": "not built",
+      hybrid: "not built", "ollama-gemma4_e4b": "not built", "direct-haiku": "not built",
+      "direct-sonnet": "not built", "direct-opus": "not built", "direct-glm-ocr": "not built",
     });
     expect(views[0].name).toBe("default");
     expect(views.find((v) => v.name === "sonnet")?.job?.error).toBe("boom");

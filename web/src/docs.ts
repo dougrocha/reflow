@@ -15,6 +15,8 @@ export type ConvertOptions = {
   assist_page_vision?: boolean;
   assist_provider?: string;
   assist_model?: string;
+  /** With engine "direct": the model that transcribes each page (docs/direct.md). */
+  direct_model?: string;
 };
 
 /** A sample: one document of the site, whatever its variants (src/pipelines.ts). `options` are its

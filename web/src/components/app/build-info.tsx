@@ -5,7 +5,8 @@ import { Cpu } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverDescription, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import {
-  altTextLine, answersLine, commitLabel, engineLabel, ocrLine, providerLabel, usedAi, type BuildInfo,
+  altTextLine, answersLine, commitLabel, directCostLine, directPagesLine, dollarsLabel, engineLabel, ocrLine,
+  providerLabel, secondsLabel, usedAi, type BuildInfo, type DirectRun,
 } from "@/lib/build-info";
 import { variantOf } from "@/pipelines";
 
@@ -25,6 +26,44 @@ const Model = ({ model, provider }: { model: string; provider: string }) => (
   <><code className="type-mono break-all">{model}</code> <span className="text-muted-foreground">({providerLabel(provider)})</span></>
 );
 
+/** A direct build's model, what it read, and what each page cost to make. */
+function DirectDetails({ run }: { run: DirectRun }) {
+  return (
+    <>
+      <Model model={run.model} provider={run.provider} />
+      <div className="type-caption text-muted-foreground">{directPagesLine(run)}</div>
+      <div className="type-caption text-muted-foreground" data-testid="direct-cost">{directCostLine(run)}</div>
+      {run.perPage.length ? (
+        <details className="type-caption mt-1">
+          <summary className="cursor-pointer text-muted-foreground">Per page</summary>
+          <table className="mt-1 w-full tabular-nums">
+            <thead>
+              <tr className="text-left text-muted-foreground">
+                <th scope="col" className="font-normal">Page</th>
+                <th scope="col" className="font-normal">Tokens in</th>
+                <th scope="col" className="font-normal">Out</th>
+                <th scope="col" className="font-normal">Cost</th>
+                <th scope="col" className="font-normal">Time</th>
+              </tr>
+            </thead>
+            <tbody>
+              {run.perPage.map((p) => (
+                <tr key={p.page}>
+                  <th scope="row" className="font-normal">{p.page}{p.cached ? " (cached)" : ""}</th>
+                  <td>{p.tokensIn.toLocaleString("en-US")}</td>
+                  <td>{p.tokensOut.toLocaleString("en-US")}</td>
+                  <td>{dollarsLabel(p.dollars)}</td>
+                  <td>{secondsLabel(p.seconds)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
+      ) : null}
+    </>
+  );
+}
+
 const OLD_BUILD = "This document was built before builds recorded how they were made. Build it again to see the engine, OCR and models.";
 
 /** The panel's content: what made the transcript, from its build record. Outside a popover too
@@ -36,7 +75,8 @@ export function BuildInfoDetails({ build, slug }: { build: BuildInfo | null; slu
     <dl className="space-y-2 text-sm" data-testid="build-info">
       {variant ? <Row term="Variant">{variant}</Row> : null}
       <Row term="Layout">{engineLabel(build.engine)}</Row>
-      <Row term="OCR">{ocrLine(build.ocr)}</Row>
+      <Row term="OCR">{build.engine === "direct" ? "None: the model reads each page's picture" : ocrLine(build.ocr)}</Row>
+      {build.direct ? <Row term="Transcription"><DirectDetails run={build.direct} /></Row> : null}
       <Row term="AI">
         {usedAi(build) ? (
           build.ai.length ? (
@@ -48,7 +88,7 @@ export function BuildInfoDetails({ build, slug }: { build: BuildInfo | null; slu
                 </li>
               ))}
             </ul>
-          ) : "Only for alt text"
+          ) : build.direct ? "The transcription above" : "Only for alt text"
         ) : "None. No AI model took part in this transcript."}
       </Row>
       <Row term="Alt text">
