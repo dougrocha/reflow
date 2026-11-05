@@ -590,17 +590,22 @@ def _links(values, pg, pdf_text):
 
 
 def _emphasis(values, pg, pdf_text):
-    """Each entry `{"text": ..., "kind": "strong" | "em"}` names emphasis the page prints: some
-    <strong> (or <em>) element whose text, normalised, is exactly `text`. One entry may be
-    given without the list."""
+    """Each entry `{"text": ..., "kind": "strong" | "em" | "red" | "green" | "blue"}` names
+    emphasis the page prints: some <strong> (or <em>) element, or a span of the named accent
+    colour (`ink-red`), whose text, normalised, is exactly `text`. One entry may be given
+    without the list."""
     for want in [values] if isinstance(values, dict) else values:
         kind = want["kind"]
-        if kind not in ("strong", "em"):
-            raise ValueError(f"emphasis kind must be 'strong' or 'em': {kind!r}")
+        accent = kind in ("red", "green", "blue")
+        if kind not in ("strong", "em") and not accent:
+            raise ValueError(f"emphasis kind must be strong, em, red, green or blue: {kind!r}")
         text = norm(want["text"])
-        seen = [norm(text_of(n, _is_label)) for n in pg.find_all(kind)]
+        found = ([n for n in pg.find_all("span") if n.has_class(f"ink-{kind}")] if accent
+                 else pg.find_all(kind))
+        seen = [norm(text_of(n, _is_label)) for n in found]
         if text not in seen:
-            _fail(f"no <{kind}> with the text {text!r}" + (f" (the page has {seen[:5]})" if seen else ""))
+            _fail(f"no {'<' + kind + '>' if not accent else kind + ' span'} with the text {text!r}"
+                  + (f" (the page has {seen[:5]})" if seen else ""))
 
 
 def _raised(n: Node, pieces: list[str]) -> None:
@@ -710,15 +715,19 @@ def _fieldsets_named(value, pg, pdf_text):
 
 def _ruled_box(spec, pg, pdf_text):
     """A framed group (section.ruled-box, role group) named `name` (aria-label; null for none)
-    holds the `texts`, in order, and nothing before the first of them."""
+    holds the `texts`, in order, and nothing before the first of them. With `"filled": true`
+    the box is a tinted callout (.filled-box) instead: an <aside> when `"tag": "aside"`, else a
+    group."""
     name = spec.get("name")
-    for box in pg.find_all("section"):
-        if not box.has_class("ruled-box"):
+    filled = spec.get("filled", False)
+    tag = spec.get("tag", "section")
+    for box in pg.find_all(tag):
+        if not box.has_class("filled-box" if filled else "ruled-box"):
             continue
         label = box.attrs.get("aria-label")
         if (norm(label) if label is not None else None) != (norm(name) if name else None):
             continue
-        if box.attrs.get("role") != "group":
+        if tag == "section" and box.attrs.get("role") != "group":
             _fail(f"box {name!r} is not a group")
         text, pos = text_of(box), 0
         for s in spec["texts"]:
@@ -727,7 +736,7 @@ def _ruled_box(spec, pg, pdf_text):
                 _fail(f"box {name!r} holds {text!r}, not {s!r} in its place")
             pos = i + len(norm(s))
         return
-    _fail(f"no ruled box named {name!r}")
+    _fail(f"no {'filled' if filled else 'ruled'} {tag} box named {name!r}")
 
 
 def _labelled_once(values, pg, pdf_text):
