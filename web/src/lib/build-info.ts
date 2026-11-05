@@ -20,6 +20,8 @@ export type BuildStep = {
 export type DirectRun = {
   model: string;
   provider: string;
+  /** The prompt's id, in the answer cache's key ("html-1", "html-forms-1"; #280). Older builds have none. */
+  prompt?: string | null;
   pages: number;
   cached: number;
   unread: number[];
@@ -33,6 +35,10 @@ export type DirectRun = {
   perPage: { page: number; tokensIn: number; tokensOut: number; dollars: number; seconds: number; cached: boolean }[];
 };
 
+/** A polish run (--polish, reflow.provenance.model_run "polish", #280): the same numbers, and the
+ *  edits it applied and the ones its checks rejected. */
+export type PolishRun = DirectRun & { applied: number; rejected: number };
+
 export type BuildInfo = {
   schema: 1;
   engine: string;
@@ -44,6 +50,7 @@ export type BuildInfo = {
   /** ISO time, UTC. */
   built: string;
   direct?: DirectRun;
+  polish?: PolishRun;
 };
 
 /** The record, when it is one this app can show; null otherwise. */
@@ -107,6 +114,18 @@ export function altTextLine(alt: NonNullable<BuildInfo["altText"]>): string {
 /** "$0.0109", "$1.24", "$0": small sums keep four places. */
 export const dollarsLabel = (n: number) => (n === 0 ? "$0" : n < 1 ? `$${n.toFixed(4)}` : `$${n.toFixed(2)}`);
 
+/** A run's dollars per 1,000 pages: what it paid for its pages (a cached page counts what its
+ *  request cost), scaled to 1,000. 0 for a run that read no page. */
+export const perThousandPages = (d: DirectRun) => (d.pages ? (d.dollars / d.pages) * 1000 : 0);
+
+/** "about $1.30 per 1,000 pages": the headline cost of a model run (#280). Under 10 cents keeps two
+ *  significant digits, so a cheap run never reads as $0.00. */
+export function perThousandLabel(d: DirectRun): string {
+  const n = perThousandPages(d);
+  if (n === 0) return "$0 per 1,000 pages";
+  return `about $${n >= 0.1 ? n.toFixed(2) : n.toPrecision(2)} per 1,000 pages`;
+}
+
 /** "16 s", "2 min 5 s" */
 export function secondsLabel(s: number): string {
   if (s < 60) return `${Math.round(s * 10) / 10} s`;
@@ -132,4 +151,16 @@ export const directCostLine = (d: DirectRun) =>
 export const commitLabel = (c: NonNullable<BuildInfo["converter"]>) => `${c.commit}${c.edits ? "+edits" : ""}`;
 
 /** Whether any model took part: an AI step or alt text. */
-export const usedAi = (info: BuildInfo) => info.ai.length > 0 || info.altText !== null || !!info.direct;
+export const usedAi = (info: BuildInfo) => info.ai.length > 0 || info.altText !== null || !!info.direct || !!info.polish;
+
+/** "4 pages read, 1 from the cache; 7 edits applied, 2 rejected by the checks" */
+export function polishLine(p: PolishRun): string {
+  const parts = [`${plural(p.pages, "page")} read${p.cached ? `, ${p.cached} from the cache` : ""}`];
+  if (p.unread.length) parts.push(`${plural(p.unread.length, "page")} left unpolished (${pageRanges(p.unread)})${p.stopped ? " at the spending cap" : ""}`);
+  parts.push(`${plural(p.applied, "edit")} applied${p.rejected ? `, ${p.rejected} rejected by the checks` : ""}`);
+  return parts.join("; ");
+}
+
+/** "33,021 tokens in, 15,289 out; $0.0109 for this document, $0.007 spent by this build; 15.7 s
+ *  of model time": the exact numbers under a polish run's headline. */
+export const polishCostLine = (d: DirectRun) => directCostLine(d).replace(" to transcribe", " for this document");

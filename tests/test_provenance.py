@@ -359,7 +359,7 @@ def test_a_direct_build_records_what_its_transcript_cost(tmp_path):
     record = {"options": provenance.options_record(Options(engine="direct")), "source": {"git": None}}
     direct = provenance.build_info(record, data)["direct"]
     assert direct == {
-        "model": "claude-haiku-5-5", "provider": "anthropic", "pages": 2, "cached": 1, "unread": [3],
+        "model": "claude-haiku-5-5", "provider": "anthropic", "prompt": None, "pages": 2, "cached": 1, "unread": [3],
         "tokensIn": 30, "tokensOut": 12, "dollars": 0.005, "seconds": 3.5, "spent": 0.003,
         "stopped": True,
         "perPage": [{"page": 1, "tokensIn": 20, "tokensOut": 7, "dollars": 0.003, "seconds": 2.0,

@@ -62,11 +62,12 @@ export function docOptions(doc: { options?: ConvertOptions }, shared: ConvertOpt
 const VALUE_FLAGS = [
   ["engine", "--engine"], ["ocr", "--ocr"], ["alt_text", "--alt-text"], ["alt_text_model", "--alt-text-model"],
   ["assist_provider", "--assist-provider"], ["assist_model", "--assist-model"],
-  ["direct_model", "--direct-model"],
+  ["direct_model", "--direct-model"], ["direct_prompt", "--direct-prompt"], ["polish_model", "--polish-model"],
 ] as const;
 const SWITCHES = [
   ["assist_labels", "--assist-labels"], ["assist_structure", "--assist-structure"],
   ["assist_scan_fields", "--assist-scan-fields"], ["assist_page_vision", "--assist-page-vision"],
+  ["polish", "--polish"],
 ] as const;
 
 /** Options as `reflow convert-many` flags. */
@@ -81,7 +82,7 @@ export function convertArgs(options: ConvertOptions): string[] {
 export function usesAnthropic(options: ConvertOptions): boolean {
   const assists = options.assist_labels || options.assist_structure || options.assist_scan_fields;
   const direct = options.engine === "direct" && (options.direct_model ?? "claude-haiku-5-5").startsWith("claude-");
-  return direct || options.alt_text === "anthropic" || (options.assist_provider === "anthropic" && !!assists);
+  return direct || !!options.polish || options.alt_text === "anthropic" || (options.assist_provider === "anthropic" && !!assists);
 }
 
 /** ANTHROPIC_API_KEY from this checkout's .env, else the main checkout's (both gitignored), for

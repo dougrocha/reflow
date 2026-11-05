@@ -58,6 +58,8 @@ def unprovable(opts: Options) -> list[str]:
         out.append("--engine direct: a model's answers are in no key")
     elif opts.engine != "heuristic":
         out.append(f"--engine {opts.engine}: Docling's model weights are in no key")
+    if opts.polish:
+        out.append("--polish: a model's edits are in no key")
     if opts.password:
         out.append("a password is never part of a key")
     return out

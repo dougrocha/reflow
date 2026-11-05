@@ -53,7 +53,8 @@ LARGE_WIDTH_MAX_PAGES = 300
 RENDER = "render"
 PAGES_CARRIED = "pages_carried"   # run.cache key: the stage holds the previous output's page images (reflow.saved)
 
-ENGINES = ("heuristic", "docling", "hybrid", "direct")   # analyze.engine asserts its dispatch table matches
+ENGINES = ("heuristic", "docling", "hybrid", "direct")
+DIRECT_PROMPTS = ("base", "complete", "forms", "example")   # analyze.direct.PROMPTS asserts it matches   # analyze.engine asserts its dispatch table matches
 DEVICES = ("auto", "cuda", "mps", "cpu")       # docling_layout.make_converter accepts all four
 
 
@@ -128,9 +129,16 @@ class Options:
     # run may spend on uncached pages, the requests in flight, and the shared answer cache (None:
     # direct.default_cache). The cap and the jobs change no answer, so they are in no key.
     direct_model: str = "claude-haiku-5-5"
+    direct_prompt: str = "base"        # DIRECT_PROMPTS: the prompt variant (#280)
     direct_max_dollars: float = field(default=5.0, compare=False)
     direct_jobs: int = field(default=4, compare=False)
     direct_cache: Path | None = field(default=None, compare=False, repr=False)
+    # Heuristics + AI polish (analyze.polish, #280): after the rules, a Claude model proposes
+    # structural edits to each page's nodes, checked against the page's text. Shares the direct
+    # engine's answer cache and jobs; its cap is its own.
+    polish: bool = False
+    polish_model: str = "claude-haiku-5-5"
+    polish_max_dollars: float = field(default=5.0, compare=False)
     ocr: str = "auto"                  # ingest.ocr.OCR_MODES; prepare acts on it from U18b
     allow_restricted: bool = False     # prepare acts on it from U18b
     chunk_pages: int | None = CHUNK_PAGES
@@ -193,8 +201,18 @@ class Options:
                              "lines, which --engine docling does not produce; use heuristic or hybrid.")
         if not self.direct_model.strip():
             raise ValueError("direct_model must not be blank")
+        if self.direct_prompt not in DIRECT_PROMPTS:
+            raise ValueError(f"unknown direct prompt: {self.direct_prompt!r} "
+                             f"(use {', '.join(DIRECT_PROMPTS)})")
         if self.direct_max_dollars < 0:
             raise ValueError("direct_max_dollars must be >= 0")
+        if not self.polish_model.startswith("claude-"):
+            raise ValueError("--polish-model must be a Claude model (claude-haiku-5-5, ...)")
+        if self.polish_max_dollars < 0:
+            raise ValueError("polish_max_dollars must be >= 0")
+        if self.polish and self.engine == "direct":
+            raise ValueError("--polish edits the nodes reflow's rules make; --engine direct has "
+                             "a model write them")
         if self.direct_jobs < 1:
             raise ValueError("direct_jobs must be >= 1")
         if self.engine == "direct" and self.detect_scan_fields:
