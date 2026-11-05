@@ -181,6 +181,13 @@ def test_a_tinted_rectangle_with_a_picture_or_a_rounded_shape_is_no_box():
     assert not any(n.role == Role.BOX for n in analyze([page]))
     rounded = Fill(drawing.bbox, TINT, "mark", 1)
     assert not any(n.role == Role.BOX for n in analyze([_tinted(lines, drawing, [rounded])]))
+    # An icon wholly inside the tint is a picture too, not a rule of the box.
+    page = _tinted(lines, drawing, [_fill(drawing.bbox)])
+    page.drawings.append(Drawing((540, 230, 560, 250), 1, 0, strokes=1, outlines=1))
+    assert not any(n.role == Role.BOX for n in analyze([page]))
+    # A curved fill has no corner points to check: it is not a plain rectangle.
+    oval = Fill(drawing.bbox, TINT, "box", 1)
+    assert not any(n.role == Role.BOX for n in analyze([_tinted(lines, drawing, [oval])]))
 
 
 def test_a_filled_box_renders_as_an_aside_when_it_opens_with_a_note_else_a_group():
