@@ -79,3 +79,14 @@ def test_an_index_page_with_letter_headings_is_left_alone():
     nodes = [entry("Alpha", "1", 100), entry("Beta", "2", 120), letter,
              entry("Gamma", "3", 160), entry("Delta", "4", 180)]
     assert fold_contents(nodes) is nodes
+
+
+def test_section_headings_over_lists_of_entries_are_left_as_they_are():
+    # budget-appendix p5: "Detailed Budget Estimates by Agency:" over its entries.
+    nodes = [para("TABLE OF CONTENTS", 90, role=Role.H2),
+             para("Detailed Budget Estimates by Agency:", 120, role=Role.H3),
+             entry("Legislative Branch", "13", 150), entry("Judicial Branch", "47", 165),
+             para("Other Materials:", 200, role=Role.H3),
+             entry("Advance Appropriations", "1247", 230), entry("Index", "1255", 245)]
+    assert fold_contents(nodes) is nodes
+    assert [n.role for n in nodes[:2]] == [Role.H2, Role.H3]
