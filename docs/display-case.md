@@ -53,4 +53,6 @@ Fallbacks:
 - A find hit or a jump target inside a run shows the printed words, because those are what it
   matched.
 
-The table of contents, the document title and `toc.json` keep the printed text.
+The table of contents, `toc.json` and the document's name (in the manifest, the page's `<title>`
+and the viewer's header) keep the printed text. The title printed on the first page is a heading
+like any other, so it shows in sentence case.
