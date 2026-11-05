@@ -24,6 +24,7 @@ from reflow.analyze.constants import (
     INDEX_REFERENCE,
     PAGE_REFERENCE,
     TERMINAL,
+    is_form_line_label,
 )
 from reflow.text_quality import ocr_gate
 from reflow.extract.lines import Line
@@ -711,6 +712,8 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
         return None, "a number alone (a folio, a form number or a logo numeral)"
     if CALLOUT_LABEL.match(text.strip()):
         return None, "a callout label (TIP, CAUTION...): a note, not a heading"
+    if is_form_line_label(text):
+        return None, "the label of a line of a form (LINE 11): text that points at the line, not a heading"
     if fragments and (why := _is_fragment(block, blocks)) is not None:
         display_title = (block.bold and 1 < len(block.lines) <= 3
                          and block.size >= 2 * body and len(text) <= HEADING_MAX_CHARS)
