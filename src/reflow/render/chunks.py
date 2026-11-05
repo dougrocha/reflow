@@ -12,6 +12,7 @@ from reflow.analyze.sections import heading_of
 from reflow.model import Document, Node, Role
 from reflow.render.html import (
     BLANK_FORM_NOTE,
+    DRAWN_FORM_NOTE,
     FORM_NOTE,
     HEADINGS,
     SCAN_FORM_NOTE,
@@ -119,7 +120,8 @@ def make_chunks(doc: Document, r: NodeRenderer, has_images: bool) -> list[Chunk]
     note = ""
     if fields:
         sources = {n.attrs["detected"] for n in fields if n.attrs.get("detected")}
-        note = (SCAN_FORM_NOTE if sources - {"text"} else BLANK_FORM_NOTE if sources else FORM_NOTE)
+        note = (SCAN_FORM_NOTE if sources - {"text", "drawn"} else DRAWN_FORM_NOTE if "drawn" in sources
+                else BLANK_FORM_NOTE if sources else FORM_NOTE)
     infos = {p.number: p for p in doc.pages}
     for number, items in by_page.items():
         opens_section = opens_top_section(items)

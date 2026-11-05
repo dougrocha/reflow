@@ -30,6 +30,9 @@ class PageContent:
     drawings: list[Drawing] = field(default_factory=list)
     icons: list[Icon] = field(default_factory=list)  # images ≤ ICON_MAX_SIDE, with keys
     widgets: list[Widget] = field(default_factory=list)  # fillable form fields (extract.forms)
+    # The page's small drawn squares (extract.drawings.is_square): the check boxes of a form with
+    # no AcroForm (analyze.drawn_boxes turns the ones that have labels into widgets).
+    squares: list[BBox] = field(default_factory=list)
     # What one look at the page's pixels found (extract.scan): its image objects' kinds, and its
     # pictures, pen ink and rules. Nothing is rendered for a page with little image.
     scan: PageScan = field(default_factory=PageScan)
@@ -64,13 +67,14 @@ def extract_pages(path: Path, first: int = 1, last: int | None = None) -> Iterat
                 # None: a kept layer its grades no longer match, which bind_words calls misaligned
                 lines = page_lines(page, i + 1, glyphs, unreadable_layer(grade, page) or ())
                 words = bind_words(grade, page, lines) if grade is not None else None
-                drawings, fills = page_drawings_and_fills(page)
+                squares: list[BBox] = []
+                drawings, fills = page_drawings_and_fills(page, squares=squares)
                 rulings = [d.bbox for d in drawings if d.only_rules]
                 scan = scan_page(page, lines, words, images, rulings)
                 for line, stroke in zip(lines, scan.strokes):
                     line.stroke = stroke
                 yield PageContent(i + 1, width, height, lines, images, drawings, icons,
-                                  scan=scan, fills=fills, words=words)
+                                  scan=scan, fills=fills, words=words, squares=squares)
             finally:
                 page.close()
     finally:

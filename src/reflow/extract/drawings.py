@@ -249,16 +249,40 @@ def _fills(subs: Sequence[SubPath], rgb: tuple[int, int, int], order: int) -> li
             for s in areas if FILL_MIN_WIDTH <= s.box[2] - s.box[0] <= FILL_MAX_WIDTH]
 
 
+# A drawn square that may be a check box: this wide, at most SQUARE_SKEW off square.
+SQUARE_MIN = 5.0
+SQUARE_MAX = 16.0
+SQUARE_SKEW = 1.5
+
+
+def is_square(box: BBox, obj: pdfium.PdfObject, fill_mode: int) -> bool:
+    """Whether a path's box is a small square that is empty: SQUARE_MIN to SQUARE_MAX points a
+    side, at most SQUARE_SKEW off square, and either not filled or filled in a light colour. The
+    caller checks that the path is one rectangle. A check box, or a bullet."""
+    w, h = box[2] - box[0], box[3] - box[1]
+    if not (SQUARE_MIN <= w <= SQUARE_MAX and SQUARE_MIN <= h <= SQUARE_MAX and abs(w - h) <= SQUARE_SKEW):
+        return False
+    if fill_mode:
+        r, g, b, a = (ctypes.c_uint() for _ in range(4))
+        pdfium_c.FPDFPageObj_GetFillColor(obj.raw, r, g, b, a)
+        if a.value and min(r.value, g.value, b.value) < FILL_WHITE:
+            return False
+    return True
+
+
 def page_drawings(page: pdfium.PdfPage, max_paths: int = 5000) -> list[Drawing]:
     return page_drawings_and_fills(page, max_paths)[0]
 
 
-def page_drawings_and_fills(page: pdfium.PdfPage, max_paths: int = 5000
+def page_drawings_and_fills(page: pdfium.PdfPage, max_paths: int = 5000,
+                            squares: list[BBox] | None = None
                             ) -> tuple[list[Drawing], list[Fill]]:
     """Cluster the page's vector drawing operations, and keep its coloured fills in paint order.
 
     Boxes within MERGE_GAP points of each other are merged. Pages with more than
-    `max_paths` paths are clustered from the first `max_paths` only, to bound the cost.
+    `max_paths` paths are clustered from the first `max_paths` only, to bound the cost. With a
+    `squares` list, the boxes of the page's drawn squares (see is_square) are added to it, which
+    the clusters hide: a form's check boxes sit inside the one cluster that its rules make.
     """
     # [x0, top, x1, bottom, paths, rules, fills, strokes, outlines, members]: members are the
     # (path object, matrix to the page) pairs whose subpaths give the cluster's chart marks.
@@ -278,6 +302,9 @@ def page_drawings_and_fills(page: pdfium.PdfPage, max_paths: int = 5000
         fill_mode, stroke = ctypes.c_int(), ctypes.c_int()
         pdfium_c.FPDFPath_GetDrawMode(obj.raw, ctypes.byref(fill_mode), ctypes.byref(stroke))
         is_stroke = stroke.value != 0
+        if (squares is not None and is_stroke and is_square((x0, top, x1, bottom), obj, fill_mode.value)
+                and [s.kind for s in _subpaths(obj, matrix, to_top)] == ["rect"]):
+            squares.append((round(x0, 2), round(top, 2), round(x1, 2), round(bottom, 2)))
         # A single straight segment (move + line) is a rule however wide its stroke: the box
         # includes the stroke width, so a 5 pt separator line looks like a 10 pt tall shape.
         straight = is_stroke and pdfium_c.FPDFPath_CountSegments(obj.raw) <= 2

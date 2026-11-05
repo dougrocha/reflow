@@ -11,7 +11,8 @@
     },
     {
       "fields": {
-        "text": 21
+        "text": 21,
+        "checkbox": 14
       }
     },
     {

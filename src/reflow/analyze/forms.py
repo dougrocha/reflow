@@ -44,6 +44,7 @@ LEFT_GAP = 36.0  # a label left of a field ends at most this far from it
 RIGHT_GAP = 24.0  # a checkbox's label starts at most this far right of it
 CHECK_LEFT_REACH = 160.0  # a scan-detected checkbox's label ends at most this far left of it (leader dots between)
 STACK_GAP = 3.0  # lines this close, left-aligned, are one label
+HANG = 16.0  # in a form grid's box, the second line of a caption may be indented this far (pt)
 MAX_LABEL_LINES = 3
 GROUP_STEP = 14.0  # stacked checkboxes: the next one starts at most this far below
 LEGEND_GAP = 18.0
@@ -291,6 +292,11 @@ def split_option_questions(page: PageContent, lines: Sequence[Line]) -> dict[int
     return cuts
 
 
+def _row_probe(box: Widget) -> Line:
+    """A line standing where the widget is, to ask whether another widget's row holds it."""
+    return Line(box.page, box.bbox, "", box.bbox[3] - box.bbox[1], False, False, "")
+
+
 def _centre(b: BBox) -> tuple[float, float]:
     return (b[0] + b[2]) / 2, (b[1] + b[3]) / 2
 
@@ -414,9 +420,9 @@ class _Planner:
                        for t in tables]
         self.label_rows = [[list(row) for row in t.rows] for t in tables]
         self.widgets = sorted(page.widgets, key=lambda w: (w.bbox[1], w.bbox[0], w.index))
+        self.place = {w.index: self._place(w) for w in self.widgets}
         self.option_labels = self._option_labels()
         self.taken: set[int] = set()  # id() of lines already claimed
-        self.place = {w.index: self._place(w) for w in self.widgets}
 
     def _option_labels(self) -> dict[int, Claim]:
         """Split one text run of checkbox markers and labels across its same-row controls."""
@@ -504,7 +510,8 @@ class _Planner:
         while len(stack) < MAX_LABEL_LINES:
             up = [l for l in self.lines if self._free(l) and l not in stack
                   and 0 <= stack[0].top - l.bottom <= STACK_GAP
-                  and abs(l.x0 - stack[0].x0) <= 3 and l.x1 <= x1 + 60
+                  and abs(l.x0 - stack[0].x0) <= (HANG if self._in_form_grid(w) else 3)
+                  and l.x1 <= x1 + 60
                   and l.bold == stack[0].bold and abs(l.size - stack[0].size) <= 0.5
                   and not self._near_other_widget(w, l)]
             if not up:
@@ -514,7 +521,27 @@ class _Planner:
 
     def _row(self, w: Widget, line: Line) -> bool:
         cy = (line.top + line.bottom) / 2
-        return w.bbox[1] - 3 <= cy <= w.bbox[3] + 3
+        return w.bbox[1] - 3 <= cy <= w.bbox[3] + 3 and self._walled(w, line)
+
+    def _in_form_grid(self, w: Widget) -> bool:
+        cell = self.place.get(w.index)
+        return cell is not None and self.tables[cell[0]].method == "form-grid"
+
+    def _in_boxes_apart(self, a: Widget, b: Widget) -> bool:
+        """Whether two controls are in different boxes of a form grid: their choices are not one
+        group, however close they stand."""
+        ca, cb = self.place.get(a.index), self.place.get(b.index)
+        return (ca != cb and ca is not None and cb is not None
+                and self.tables[ca[0]].method == "form-grid" and self.tables[cb[0]].method == "form-grid")
+
+    def _walled(self, w: Widget, line: Line) -> bool:
+        """Whether the line is in the box of the form grid that the control is in (a form grid
+        is ruled into boxes, each holding a caption and its choices, so a label is never in the
+        next box). Anywhere else a line is on the control's row wherever it is."""
+        cell = self.place.get(w.index)
+        if cell is None or self.tables[cell[0]].method != "form-grid":
+            return True
+        return _cell_at(self.tables, _centre(line.bbox)) == cell
 
     def _left(self, w: Widget, longest: int = MAX_LEFT_LABEL) -> Claim | None:
         cands = [l for l in self.lines if self._free(l) and self._row(w, l)
@@ -559,7 +586,7 @@ class _Planner:
                  and -1 <= l.x0 - w.bbox[2] <= RIGHT_GAP]
         if cands:
             line = min(cands, key=lambda l: l.x0)
-            if (w.detected is None or not self._belongs_to_next(w, line)) \
+            if (w.detected is None or not (self._belongs_to_next(w, line) or self._takes_left(w))) \
                     and (claim := self._right_claim(w, line)):
                 return claim
         return self._left_label(w) if w.detected is not None else None
@@ -593,15 +620,30 @@ class _Planner:
         end = marks[last].start() if last < len(marks) else len(line.text)
         return Claim([line], "right", norm(line.text[start:end]))
 
-    def _belongs_to_next(self, w: Widget, line: Line) -> bool:
+    def _takes_left(self, w: Widget) -> bool:
+        """The row prints each label before its box ("Dental? [ ] Medical? [ ] (note)"), and `w` is
+        the last box, with a note after it: the words between the box before it and `w` are its
+        label, not the note."""
+        for p in self.widgets:
+            if (p is w or p.detected is None or p.kind not in ("checkbox", "radio")
+                    or p.bbox[2] > w.bbox[0] + 1 or not self._row(w, _row_probe(p))):
+                continue
+            between = [l for l in self.lines if self._free(l) and self._row(w, l)
+                       and l.x0 >= p.bbox[2] - 1 and l.x1 <= w.bbox[0] + 1
+                       and w.bbox[0] - l.x1 <= LEFT_GAP]
+            if any(self._belongs_to_next(p, l, free=False) for l in between):
+                return True
+        return False
+
+    def _belongs_to_next(self, w: Widget, line: Line, free: bool = True) -> bool:
         """The row prints its label first ("Finished this grade ... [ ] Did not finish ... [ ]"):
         `w` has words on its left, and the line on its right is followed by another checkbox."""
-        return bool(self._left_candidates(w)) and any(
+        return bool(self._left_candidates(w, free)) and any(
             v is not w and v.kind in ("checkbox", "radio") and self._row(v, line)
             and 0 <= v.bbox[0] - line.x1 <= LEFT_GAP for v in self.widgets)
 
-    def _left_candidates(self, w: Widget) -> list[Line]:
-        return [l for l in self.lines if self._free(l) and self._row(w, l)
+    def _left_candidates(self, w: Widget, free: bool = True) -> list[Line]:
+        return [l for l in self.lines if (self._free(l) or not free) and self._row(w, l)
                 and l.x1 <= w.bbox[0] + 1 and w.bbox[0] - l.x1 <= CHECK_LEFT_REACH
                 and sum(c.isalnum() for c in l.text) >= 2
                 and not any(v is not w and v.bbox[2] <= w.bbox[0] and v.bbox[2] > l.x1
@@ -748,7 +790,8 @@ class _Planner:
                                 <= GROUP_ROW_GAP * max(left.bbox[2] - left.bbox[0], 1))
                     upper, lower = sorted((w, member), key=lambda v: v.bbox[1])
                     stacked = (abs(w.bbox[0] - member.bbox[0]) <= 3
-                               and 0 <= lower.bbox[1] - upper.bbox[3] <= GROUP_STEP)
+                               and 0 <= lower.bbox[1] - upper.bbox[3] <= GROUP_STEP
+                               and not self._in_boxes_apart(w, member))
                     if same_row or stacked:
                         members.append(w)
                         boxes.remove(w)
@@ -768,6 +811,7 @@ class _Planner:
             return claim
         cands = [l for l in self.lines if self._free(l) and l.bottom <= top + 2
                  and top - l.bottom <= LEGEND_GAP and l.x0 <= left + 24 and l.x1 > left
+                 and self._walled(first, l)
                  and not any(v.bbox[1] < l.bottom - LEGEND_OVERLAP and v.bbox[3] > l.top + LEGEND_OVERLAP
                              and v.bbox[0] < l.x1 and v.bbox[2] > l.x0 for v in self.widgets)]
         if cands:
@@ -947,6 +991,9 @@ class _Planner:
         if claim.how == "cell":
             ti, i, j = widget_cell
             self.tables[ti].rows[i][j] = ""
+            if self.tables[ti].method == "form-grid":   # the box's lines are in the flow: they are the label
+                self.consumed_now.update(id(l) for l in self.lines if id(l) in self.flow_ids
+                                         and _cell_at(self.tables, _centre(l.bbox)) == widget_cell)
             return True
         flow = [id(l) in self.flow_ids for l in claim.lines]
         if all(flow):
@@ -1083,6 +1130,8 @@ class _Planner:
             elif claim is not None and claim.how in ("left", "right") \
                     and self.place[w.index] is None:
                 bound = self.consume(claim, None)
+            elif claim is not None and self._in_form_grid(w):
+                bound = self.consume(claim, self.place[w.index])   # its lines are in the flow
             singles.append((self.node(w, claim, bound), w))
         singles = self._inline_blanks(singles, pending, option_claims)
         entries: list[_Group] = []
