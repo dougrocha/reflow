@@ -67,6 +67,7 @@ The table lists every check kind.
 | `footnotes` | The page has this many `doc-footnote` asides. |
 | `noterefs` | The page has this many `doc-noteref` links. Each one points at a footnote on the page whose backlink points back. |
 | `no_text` | None of the strings is on the page. Use it for `�`, letter-spaced junk and dropped words. |
+| `no_blank_runs` | No run of three or more underscores is on the page: every printed blank became a field. |
 | `same_block` | Each pair is in one paragraph, list item, table cell or table row. |
 | `separate_blocks` | Each pair is not in one block, for example two index entries that were merged. |
 | `same_entry` | A heading that holds the name is followed, before the next heading, by the text. This is a directory entry, with a name and then its address. |

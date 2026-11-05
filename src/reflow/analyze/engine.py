@@ -42,13 +42,16 @@ class Backbone:
 
 def _extract(run: Run, provider: LabelProvider | None = None
              ) -> tuple[list[PageContent], dict[int, list[TableData]]]:
-    """The pages of the document, with the form fields the scanned ones show when asked for
-    (analyze.scan_fields). The pass runs after the stage cache was read or written, so the cache
-    never holds a synthetic widget and stays valid for every option."""
+    """The pages of the document, with the fields that the printed blanks of its text layer make
+    (analyze.blanks) and, when asked for, those the scanned pages show (analyze.scan_fields).
+    The passes run after the stage cache was read or written, so the cache never holds a
+    synthetic widget and stays valid for every option."""
     pages, tables = _read_pages(run)
     if run.options.detect_scan_fields:
         from reflow.analyze import scan_fields
         scan_fields.run_pass(run, pages, provider)
+    from reflow.analyze import blanks
+    blanks.run_pass(pages, tables)
     return pages, tables
 
 

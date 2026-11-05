@@ -554,8 +554,8 @@ class NodeRenderer:
             attrs.append(attribute('aria-label', name))
         if a.get("label") == "assist":
             attrs.append('data-label-source="assist"')   # an AI answer, not a rule's
-        if a.get("detected"):
-            attrs.append('data-field-source="scan"')   # found on a scanned page, not in the PDF
+        if a.get("detected"):   # not in the PDF: found on a scanned page, or made from a printed blank
+            attrs.append('data-field-source="blank"' if a["detected"] == "text" else 'data-field-source="scan"')
         tip = a.get("tooltip")
         if tip and tip != name:
             attrs.append(attribute('title', tip))
@@ -764,6 +764,13 @@ SCAN_FORM_NOTE = ('<p class="form-note" role="note">The fields in this document 
                   'Typing is for reading along: what you type stays in your browser and is not '
                   'sent anywhere. You can download or print the transcript with what you typed '
                   'from the contents.</p>')
+
+
+BLANK_FORM_NOTE = ('<p class="form-note" role="note">Some fields in this document were made from the '
+                   'blank lines printed on the page, so they are not in the PDF itself. Typing is '
+                   'for reading along: what you type stays in your browser and is not sent '
+                   'anywhere. You can download or print the transcript with what you typed from '
+                   'the contents.</p>')
 
 
 def ocr_note(page: PageInfo, has_ocr_text: bool) -> str:

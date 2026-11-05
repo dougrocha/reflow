@@ -178,6 +178,11 @@ DOCUMENTS = {
     "az-sbc-p7950": "samples/azblue/site/sbc-2026-p7950.pdf",
     "az-stigma-media-kit": "samples/azblue/site/stigma-free-az-media-kit.pdf",
     "az-ms-dental-claim-form": "samples/azblue/site/ms-dental-claim-form.pdf",
+    # Forms whose blanks are printed as underscores (#281, F7).
+    "az-newborn-reporting-form": "samples/azblue/site/newborn-reporting-form.pdf",
+    "az-pediatric-nicu-case-management-referral-form":
+        "samples/azblue/site/pediatric-nicu-case-management-referral-form.pdf",
+    "az-standardappealpacket": "samples/azblue/site/standardappealpacket.pdf",
 }
 
 

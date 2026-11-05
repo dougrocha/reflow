@@ -53,6 +53,7 @@ OPTION_ROOM = 3.0  # an inline option label needs at least this much room (pt) b
 MAX_CELL_LABEL = 100  # a cell's text is a label up to this long; more is a paragraph
 MAX_LEFT_LABEL = 80  # a longer line to the left is a sentence about the row, not a label
 ROW_TOLERANCE = 3.0  # boxes whose tops differ by less than this (pt) are on one row
+SAME_LINE_GAP = 15.0  # text ending at most this far left of a field on its row is the rest of its line
 MAX_LEFT_QUESTION = 240  # but a question (or a "label:") on the group's own row may run this long
 BELOW_GAP = 14  # a caption printed under its field sits this close (pt)
 BELOW_OVERLAP = 3  # the caption may start this far inside the field box (a rule drawn as the box edge)
@@ -65,6 +66,7 @@ LINE_NUMBER = re.compile(r"\d{1,3}[a-z]?(?:\s*\$)?")
 # A list marker that starts an entry ("a Qualified tips"): one lower-case letter, then a capital.
 LIST_MARKER = re.compile(r"[a-z]\s+[A-Z0-9$(\u201c\"]")
 SENTENCE_END = (".", ":", "?", "!")
+CONNECTORS = ("or", "and", "and/or")  # a word between two fields, not a caption
 OPTION_MARKER = re.compile(r"[\uf000-\uf8ff•◦▪▫●○■□‣⁃➢✓◆❖➔⇨]")
 # The printed boxes of a form: a symbol font draws each one as a character, under the widget.
 BOX_GLYPHS = re.compile(r"[■□▪▫☐☑☒]")
@@ -384,9 +386,12 @@ def _opposite(a: Node, b: Node) -> bool:
 
 
 def _plain(g: _Group) -> bool:
-    """A group of checkboxes (not a PDF's own radio group, nor one found on a scan)."""
+    """A group of checkboxes (not a PDF's own radio group, nor one found on a scan). The text
+    box of an option's blank ("OTHER: ____", see _inline_blanks) is part of its option."""
     return not g.node.attrs.get("radio") and all(
-        k.attrs.get("kind") == "checkbox" and not k.attrs.get("detected") for k in g.node.children)
+        k.attrs.get("kind") == "text"
+        or k.attrs.get("kind") == "checkbox" and not k.attrs.get("detected")
+        for k in g.node.children)
 
 
 @dataclass
@@ -475,7 +480,7 @@ class _Planner:
     def _free(self, line: Line) -> bool:
         text = norm(line.text).lower()
         return (id(line) not in self.taken and not line.rotated
-                and text not in ("", "or", "and", "and/or"))  # a connector between fields
+                and text not in ("", *CONNECTORS))
 
     def _above(self, w: Widget) -> Claim | None:
         x0, top, x1, _ = w.bbox
@@ -614,6 +619,10 @@ class _Planner:
     def claim(self, w: Widget) -> Claim | None:
         if w.kind in ("checkbox", "radio"):
             found = self._right(w)
+        elif (w.detected is not None and w.detected.source == "text") or w.on_blank:
+            # A blank printed in underscores follows its caption on the row ("Name: ______"):
+            # the line above is the previous row's caption, not this one's.
+            found = self._left(w) or self._above(w)
         else:
             found = self._above(w) or self._left(w)
         if found:
@@ -646,6 +655,7 @@ class _Planner:
                   and line.x1 <= w.bbox[0] + 1
                   and w.bbox[0] - line.x1 <= LEFT_GAP * (2 if id(line) in self.taken else 1)
                   and any(c.isalpha() for c in line.text)
+                  and norm(line.text).lower() not in CONNECTORS
                   and _cell_at(self.tables, _centre(line.bbox)) == self.place[w.index]
                   and not any(v is not w and v.bbox[2] <= w.bbox[0]
                               and v.bbox[2] > line.x1 and self._row(v, line)
@@ -664,10 +674,16 @@ class _Planner:
                  and len(norm(line.text)) <= MAX_LEFT_LABEL
                  and _cell_at(self.tables, _centre(line.bbox)) == self.place[w.index]
                  and not self._near_other_widget(w, line)
-                 and not self._starts_below(w, line)]
+                 and (self._hugs(w, line) or not self._starts_below(w, line))]
         if below:
             return Claim([min(below, key=lambda line: line.top)], "nearby")
         return None
+
+    def _hugs(self, w: Widget, line: Line) -> bool:
+        """A caption printed right under the rule of a blank made from underscores, whatever
+        else starts under it: each rule of a stack of blanks has its own caption."""
+        return (w.detected is not None and w.detected.source == "text"
+                and line.top - w.bbox[3] <= BELOW_OVERLAP)
 
     def _run_label(self, w: Widget) -> Claim | None:
         """The second and later boxes of one row of text boxes (month / day / year) are named
@@ -837,7 +853,8 @@ class _Planner:
         be ticked already beyond one (a radio group holds a single choice)."""
         kids = g.node.children
         names = [k.attrs.get("name") for k in kids]
-        if (not _plain(g) or len(kids) < 2 or not all(names) or len(set(names)) != len(names)
+        if (not _plain(g) or any(k.attrs.get("kind") == "text" for k in kids)
+                or len(kids) < 2 or not all(names) or len(set(names)) != len(names)
                 or sum(1 for k in kids if k.attrs.get("checked")) > 1):
             return
         answers = _answers(*kids) if len(kids) == 2 else None
@@ -988,7 +1005,13 @@ class _Planner:
             attrs["label"] = "none"
         if w.detected is not None:
             attrs["detected"] = w.detected.source
-        node = Node(Role.FIELD, page=w.page, bbox=w.bbox, text=text, attrs=attrs)
+        box = w.bbox
+        if label is not None and bound and label.how == "left" and (w.on_blank or (
+                w.detected is not None and w.detected.source == "text")):
+            # A printed fill-in line ("Reason for C/Sect: ____") is its caption and its blank:
+            # place_flow then finds the text printed above the caption as above the field.
+            box = (min(box[0], *(l.x0 for l in label.lines)), box[1], box[2], box[3])
+        node = Node(Role.FIELD, page=w.page, bbox=box, text=text, attrs=attrs)
         if w.detected is not None and w.detected.source == "assist":
             d = w.detected
             extra = {} if d.confidence is None else {"confidence": round(d.confidence, 3)}
@@ -999,6 +1022,33 @@ class _Planner:
             node.fact("label-missing", Source.HEURISTIC, "no tooltip, printed label or cell header")
         return node
 
+    def _inline_blanks(self, singles: list[tuple[Node, Widget]],
+                       pending: list[tuple[list[Widget], list[Node]]],
+                       option_claims: dict[int, Claim]) -> list[tuple[Node, Widget]]:
+        """A text box printed at the end of an option's label ("OTHER: ____", "NO. OF UNITS
+        ____") belongs to that option: it goes into the group right after the option's box and
+        is named by the option's text. Returns the singles that stay."""
+        kid_of = {k.attrs.get("fid"): kids for _, kids in pending for k in kids}
+        boxes = {w.index: w for w in self.widgets if w.index in option_claims}
+        stay: list[tuple[Node, Widget]] = []
+        for node, w in singles:
+            owner = next((i for i, c in option_claims.items()
+                          if w.kind == "text" and (w.on_blank or w.detected) and not w.comb
+                          and len(c.lines) == 1
+                          and c.how == "right" and c.text.strip()
+                          and self._row(w, c.lines[0]) and w.bbox[0] >= boxes[i].bbox[2]
+                          and 0 <= w.bbox[0] - c.lines[0].x1 <= LEFT_GAP
+                          and f"f{self.page.number}-{i}" in kid_of), None)
+            if owner is None:
+                stay.append((node, w))
+                continue
+            kids = kid_of[f"f{self.page.number}-{owner}"]
+            at = next(n for n, k in enumerate(kids) if k.attrs.get("fid") == f"f{self.page.number}-{owner}")
+            if node.text is None:
+                node.attrs["aria"], node.attrs["label"] = option_claims[owner].text[:MAX_ARIA], "printed-nearby"
+            kids.insert(at + 1, node)
+        return stay
+
     def plan(self) -> FormPlan:
         self.consumed_now: set[int] = set()
         result = FormPlan(self.tables)
@@ -1006,12 +1056,14 @@ class _Planner:
         pending: list[tuple[list[Widget], list[Node]]] = []
         # Groups' option labels first (the text right of each box), so no single field takes
         # them; their legends are claimed after the single fields have taken their labels.
+        option_claims: dict[int, Claim] = {}
         for members in self.groups():
             kids = []
             for m in members:
                 claim = self._right(m)
                 if claim:
                     self.taken.update(id(l) for l in claim.lines)
+                    option_claims[m.index] = claim
                 bound = bool(claim) and self.consume(claim, self.place[m.index])
                 kids.append(self.node(m, claim, bound))
             pending.extend(self._carve_yes_no(members, kids))
@@ -1032,6 +1084,7 @@ class _Planner:
                     and self.place[w.index] is None:
                 bound = self.consume(claim, None)
             singles.append((self.node(w, claim, bound), w))
+        singles = self._inline_blanks(singles, pending, option_claims)
         entries: list[_Group] = []
         for members, kids in pending:
             legend = self.legend(members)
