@@ -45,11 +45,13 @@ KINDS = {
 @dataclass(frozen=True)
 class Detection:
     """How a widget that is not in the PDF came to be: read from the image of a scanned page
-    (analyze.scan_fields), or made from a printed blank line of a text layer (analyze.blanks).
-    `source` is "rules" for a candidate the rules were sure of, "assist" for one the model
-    accepted and "text" for a run of underscores."""
-    source: Literal["rules", "assist", "text"]
-    shape: str                          # analyze.scan_rules.Shape, or "underscores"
+    (analyze.scan_fields), from a printed blank of a text layer (analyze.blanks), or from a square
+    a born-digital form draws (analyze.drawn_boxes). `source` is "rules" for a candidate the rules
+    were sure of, "assist" for one the model accepted, "text" for a run of underscores and
+    "drawn" for a drawn square.
+    """
+    source: Literal["rules", "assist", "text", "drawn"]
+    shape: str                          # analyze.scan_rules.Shape, "underscores" or "square"
     doubts: tuple[str, ...] = ()        # analyze.scan_rules.Doubt values, sorted
     model: str = ""                     # assist only
     confidence: float | None = None     # a decision model's, when it gave one

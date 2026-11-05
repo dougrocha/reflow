@@ -42,7 +42,8 @@ class Backbone:
 
 def _extract(run: Run, provider: LabelProvider | None = None
              ) -> tuple[list[PageContent], dict[int, list[TableData]]]:
-    """The pages of the document, with the fields that the printed blanks of its text layer make
+    """The pages of the document, with the check boxes a form with no fields draws as squares
+    (analyze.drawn_boxes), the fields that the printed blanks of its text layer make
     (analyze.blanks) and, when asked for, those the scanned pages show (analyze.scan_fields).
     The passes run after the stage cache was read or written, so the cache never holds a
     synthetic widget and stays valid for every option."""
@@ -50,6 +51,10 @@ def _extract(run: Run, provider: LabelProvider | None = None
     if run.options.detect_scan_fields:
         from reflow.analyze import scan_fields
         scan_fields.run_pass(run, pages, provider)
+    # The check boxes a form with no AcroForm draws as squares (analyze.drawn_boxes), before the blanks:
+    # a blank that a box labels is the box's own.
+    from reflow.analyze import drawn_boxes
+    drawn_boxes.inject(pages)
     from reflow.analyze import blanks
     blanks.run_pass(pages, tables)
     return pages, tables

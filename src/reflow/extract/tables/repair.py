@@ -250,6 +250,42 @@ def recase_cells(table: TableData, lines: Sequence[Line]) -> TableData:
                    why=(table.why or "ruled table") + "; cell words take the text lines' case")
 
 
+def _letters(text: str) -> str:
+    """The letters and digits of a text in order, casefolded: spaces, hyphens and soft hyphens
+    do not tell one reading of a cell from another."""
+    return "".join(ch for ch in text.casefold() if ch.isalnum())
+
+
+def unscramble_cells(table: TableData, lines: Sequence[Line]) -> TableData:
+    """A ruled table whose cells read in the order of the page's own text lines. The cells' reader
+    (pdfplumber) puts characters whose tops are within 3 pt on one line and sorts them by x, so
+    two lines set close together in a small type ("52. Phone" over "Number", with "( ) -" between
+    them) come out mixed, character by character ("5 2 . P N h u o m n b e e r ( ) -"). A cell
+    changes only when the text lines whose middles lie in it have the same letters and digits,
+    each as many times, as the cell, in another order: the lines say the same text, read right."""
+    if not table.grid:
+        return table
+    rows = [list(r) for r in table.rows]
+    changed = False
+    for i, (boxes, row) in enumerate(zip(table.grid, table.rows)):
+        for j, (box, text) in enumerate(zip(boxes, row)):
+            if box is None or not text or len(text) < 4:
+                continue
+            held = sorted((l for l in lines if box[0] <= (l.x0 + l.x1) / 2 <= box[2]
+                           and box[1] <= (l.top + l.bottom) / 2 <= box[3]),
+                          key=lambda l: (round(l.top), l.x0))
+            if len(held) < 2:
+                continue
+            read = " ".join(" ".join(l.text.split()) for l in held)
+            if _letters(read) != _letters(text) and _alnum(read) == _alnum(text):
+                rows[i][j] = read
+                changed = True
+    if not changed:
+        return table
+    return replace(table, rows=rows,
+                   why=(table.why or "ruled table") + "; cell text in the text lines' order")
+
+
 def unheld_lines(table: TableData, lines: Sequence[Line]) -> list[Line]:
     """The text lines inside a ruled table's box (by the middle of their height) that none of
     its cells holds: the grid's

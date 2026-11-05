@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from reflow.analyze.blocks import Block
 from reflow.analyze.figures import FigureCandidate
 from reflow.analyze.forms import FormPlan
+from reflow.analyze.form_grid import FormGrid
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
 from reflow.extract.tables.cells import TableData
@@ -30,3 +31,4 @@ class PageContext:
     guarded: set[int] = field(default_factory=set)  # id() of lines the table text-loss guard kept
     label_turned: set[int] = field(default_factory=set)  # id() of rotated lines figures keep as labels
     guarded_lines: list[Line] = field(default_factory=list)  # the lines `guarded` holds, so they can cross a process boundary
+    forms: list[FormGrid] = field(default_factory=list)  # ruled grids read as forms, not tables (analyze.form_grid)

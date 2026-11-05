@@ -560,8 +560,8 @@ class NodeRenderer:
             attrs.append(attribute('aria-label', name))
         if a.get("label") == "assist":
             attrs.append('data-label-source="assist"')   # an AI answer, not a rule's
-        if a.get("detected"):   # not in the PDF: found on a scanned page, or made from a printed blank
-            attrs.append('data-field-source="blank"' if a["detected"] == "text" else 'data-field-source="scan"')
+        if a.get("detected"):   # not in the PDF: found on a scanned page, drawn on the page, or made from a printed blank
+            attrs.append(attribute('data-field-source', {"text": "blank", "drawn": "drawn"}.get(a["detected"], "scan")))
         tip = a.get("tooltip")
         if tip and tip != name:
             attrs.append(attribute('title', tip))
@@ -769,6 +769,13 @@ FORM_NOTE = ('<p class="form-note" role="note">This document has fillable fields
              'here for reading and typing along: what you type stays in your '
              'browser and is not sent anywhere. You can download or print it from the '
              'contents.</p>')
+
+
+DRAWN_FORM_NOTE = ('<p class="form-note" role="note">This form draws its check boxes on the page and '
+                   'has no fillable fields of its own, so the check boxes here were found by reading '
+                   'the page and some may be missing or in the wrong place. Typing is for reading '
+                   'along: what you type stays in your browser and is not sent anywhere. You can '
+                   'download or print the transcript with what you typed from the contents.</p>')
 
 
 SCAN_FORM_NOTE = ('<p class="form-note" role="note">The fields in this document were found by '
