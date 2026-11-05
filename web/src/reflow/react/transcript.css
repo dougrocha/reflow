@@ -61,6 +61,13 @@
   .reflow-transcript > [hidden]:first-child + *,
   .reflow-transcript > section:first-child > [hidden]:first-child + *,
   .reflow-transcript > section:first-child > section:first-child > [hidden]:first-child + * { @apply mt-0; }
+  /* The title the converter found on page 1 (render.html sets it as p.title): the viewer's header
+     shows the title small, so the transcript sets it at the size of a title (#281). The standalone
+     and downloaded HTML have their own h1 above it and leave it plain. */
+  .reflow-transcript p.title {
+    font-size: var(--rt-h1); font-weight: 700; line-height: var(--rt-heading-leading);
+    margin-block: 0 var(--rt-heading-below); text-wrap: balance;
+  }
   /* A note with no marker (role NOTE); the standalone HTML leaves it plain. */
   .reflow-transcript .note { @apply text-[0.92rem] text-muted-foreground; }
   .reflow-transcript .field-check label { @apply text-base; }
