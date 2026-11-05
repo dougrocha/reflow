@@ -16,7 +16,7 @@ import {
 import { COLUMN_DRAG, compareColsFrom, compareUrl } from "@/lib/compare";
 import type { VariantState, VariantView, VariantsAnswer } from "@/lib/variants";
 import { cn } from "@/lib/utils";
-import { variantKey, variantOf } from "@/pipelines";
+import { pipelineOf, variantKey, variantOf } from "@/pipelines";
 
 export type VariantTab = { name: string; label: string; key: string };
 
@@ -208,6 +208,18 @@ export function VariantTabs({ slug, active, built, view, page }: {
             <DialogTitle>Build with {confirm?.label} through the Anthropic API?</DialogTitle>
             <DialogDescription>This run sends parts of the document to Anthropic, billed to the ANTHROPIC_API_KEY in the server&apos;s .env.</DialogDescription>
           </DialogHeader>
+          {confirm && pipelineOf(confirm.name)?.options.engine === "direct" ? (
+            <div className="space-y-2 type-small">
+              <p className="font-medium">What leaves this machine</p>
+              <ul className="list-disc space-y-1 pl-5">
+                <li>A picture of every page, and the text the PDF holds for it, for the model to transcribe.</li>
+              </ul>
+              <p>
+                <span className="font-medium">Cost:</span> one request per page, capped at $5 for the build. Pages from an earlier
+                build with the same model are reused at no cost.
+              </p>
+            </div>
+          ) : (
           <div className="space-y-2 type-small">
             <p className="font-medium">What leaves this machine</p>
             <ul className="list-disc space-y-1 pl-5">
@@ -219,6 +231,7 @@ export function VariantTabs({ slug, active, built, view, page }: {
               headings and scanned-form fields), plus one per figure. Answers from an earlier build of this variant are reused.
             </p>
           </div>
+          )}
           <DialogFooter>
             <DialogClose render={<Button variant="outline" />}>Cancel</DialogClose>
             <Button onClick={() => confirm && void start(confirm)} data-confirm-build>Build</Button>

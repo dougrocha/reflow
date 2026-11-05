@@ -26,6 +26,9 @@ const anthropic = (model: string): ConvertOptions => ({
   assist_provider: "anthropic", assist_model: model,
 });
 
+/** A model transcribes every page itself, with none of reflow's rules (#276, docs/direct.md). */
+const direct = (model: string): ConvertOptions => ({ engine: "direct", direct_model: model });
+
 /** The pipelines every document offers. Ollama ones are made per model (ollamaPipeline). */
 export const PIPELINES: Pipeline[] = [
   { name: DEFAULT_PIPELINE, label: "Default", where: "local", options: {} },
@@ -34,6 +37,10 @@ export const PIPELINES: Pipeline[] = [
   { name: "haiku", label: "Haiku", where: "api", options: anthropic("claude-haiku-5-5") },
   { name: "sonnet", label: "Sonnet", where: "api", options: anthropic("claude-sonnet-5-5") },
   { name: "opus", label: "Opus", where: "api", options: anthropic("claude-opus-5-5") },
+  { name: "direct-haiku", label: "Haiku, direct", where: "api", options: direct("claude-haiku-5-5") },
+  { name: "direct-sonnet", label: "Sonnet, direct", where: "api", options: direct("claude-sonnet-5-5") },
+  { name: "direct-opus", label: "Opus, direct", where: "api", options: direct("claude-opus-5-5") },
+  { name: "direct-glm-ocr", label: "GLM-OCR, direct", where: "local", options: direct("glm-ocr") },
 ];
 
 const OLLAMA = "ollama-";

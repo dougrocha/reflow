@@ -146,6 +146,9 @@ def uncovered(options: Options) -> list[str]:
         out.append(f"{', '.join(asked)} chosen by {options.assist_provider} "
                    f"({options.assist_model or 'its default model'}), and the assist cache "
                    "carried over from the previous output")
+    if options.engine == "direct":
+        out.append(f"page transcripts written by {options.direct_model}, and the shared cache "
+                   "of its answers")
     if options.assist_page_vision:
         what = ("heading changes and unread crops" if options.assist_page_vision_unread
                 else "heading changes")
@@ -406,6 +409,30 @@ ASSIST_STEPS = (("label_assist", "Form-field labels", "assist_labels", "assist_l
                 ("scan_fields", "Scanned-form fields", "assist_scan_fields", "assist_scan_fields_max_calls"))
 
 
+def direct_run(data: Path) -> dict[str, Any] | None:
+    """What a direct conversion (--engine direct, analyze.direct) in `data` read and cost: its
+    model and provider, the pages it read (from the cache too) and left unread, and the tokens,
+    dollars and seconds per page and in all; None for any other engine. A cached page keeps the
+    numbers of the request that made it, so this is what the transcript cost to make."""
+    from reflow.names import DOCUMENT_JSON
+    meta = _document_meta(data / DOCUMENT_JSON).get("direct")
+    if not isinstance(meta, dict):
+        return None
+    pages = meta.get("pages") if isinstance(meta.get("pages"), dict) else {}
+    return {
+        "model": meta.get("model"), "provider": meta.get("provider"),
+        "pages": len(pages), "cached": meta.get("cached", 0),
+        "unread": sorted(int(n) for n in (meta.get("unread") or {})),
+        "tokensIn": meta.get("tokens_in", 0), "tokensOut": meta.get("tokens_out", 0),
+        "dollars": meta.get("usd", 0.0), "seconds": meta.get("seconds", 0.0),
+        "spent": meta.get("spent", 0.0), "stopped": bool(meta.get("stopped")),
+        "perPage": [{"page": int(n), "tokensIn": p.get("in", 0), "tokensOut": p.get("out", 0),
+                     "dollars": p.get("usd", 0.0), "seconds": p.get("s", 0.0),
+                     "cached": bool(p.get("cached"))}
+                    for n, p in sorted(pages.items(), key=lambda kv: int(kv[0]))],
+    }
+
+
 def build_info(record: dict[str, Any], data: Path, *, built: datetime | None = None) -> dict[str, Any]:
     """The public facts of the build `record` describes, whose conversion is in `data`: the
     engine, the pages OCR ran on, each AI step with its provider, resolved model, the answers it
@@ -443,7 +470,7 @@ def build_info(record: dict[str, Any], data: Path, *, built: datetime | None = N
     ledger = read_json(data / DECISIONS_LEDGER)
     applied = ledger.get("applied") if isinstance(ledger, dict) else None
     git = record["source"].get("git")
-    return {
+    info = {
         "schema": 1,
         "engine": opts["engine"],
         "ocr": {"mode": opts.get("ocr", "auto"), "runner": ocr.get("runner"),
@@ -455,6 +482,9 @@ def build_info(record: dict[str, Any], data: Path, *, built: datetime | None = N
                       if git else None),
         "built": (built or datetime.now(UTC)).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
+    if (direct := direct_run(data)) is not None:
+        info["direct"] = direct
+    return info
 
 
 # ---- python -m reflow.provenance ------------------------------------------------------------
@@ -510,6 +540,8 @@ def run(command: str, spec: dict) -> Any:
             cache = ({"working": file_sha256(doc.data / "working.pdf")}
                      if spec.get("stageCache") else None)
             made = make_record(before, now(doc), version, stage_cache=cache)
+            if (direct := direct_run(doc.data)) is not None:
+                made["direct"] = direct   # what the transcript cost, per page and in all
             write_record(doc.record, made)
             out[doc.slug] = {"written": True, "changed": made.get("changed_during_build", []),
                              "info": build_info(made, doc.data)}
