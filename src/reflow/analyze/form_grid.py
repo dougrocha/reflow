@@ -98,11 +98,39 @@ def _band(row: Sequence[BBox | None]) -> tuple[float, float] | None:
     return (min(b[1] for b in have), max(b[3] for b in have)) if have else None
 
 
+def _alternating(edges: list[list[tuple[float, float]]], bands: list[tuple[float, float] | None]
+                 ) -> tuple[int, int] | None:
+    """The longest run of rows that repeat in pairs: every row has the columns and the height of
+    the row two below it, and at least MIN_BAND_ROWS pairs. A record of services whose lines each
+    have a merged subrow (the shaded supplemental line of a claim's box 24) alternates a tall row
+    of three cells with a short one of two."""
+    n = len(edges)
+
+    def alike(a: int, b: int) -> bool:
+        if not (bands[a] and bands[b]) or not _same_edges(edges[a], edges[b]):
+            return False
+        height = bands[a][1] - bands[a][0]
+        return abs((bands[b][1] - bands[b][0]) - height) <= HEIGHT_TOL * height
+
+    best: tuple[int, int] | None = None
+    i = 0
+    while i < n - 2:
+        k = i
+        while k + 2 < n and alike(k, k + 2):
+            k += 1
+        if k > i and k + 2 - i >= 2 * MIN_BAND_ROWS and (best is None or k + 1 - i > best[1] - best[0]):
+            best = (i, k + 1)
+        i = k + 1 if k > i else i + 1
+    return best
+
+
 def _find_band(t: TableData) -> tuple[int, int, int] | None:
     """The rows of the grid's repeated band: (first header row, first body row, last row), or
     None. The body is the longest run of rows with one set of columns and one height, and at
     least MIN_BAND_COLUMNS of them; the header rows over it have its columns, or columns made of
-    its columns, and text."""
+    its columns, and text. Failing that, rows that repeat in pairs (see `_alternating`) are the
+    body of a table whose one header row over them has MIN_BAND_COLUMNS cells with text, across
+    the body's width, and may cut it finer than the body's own columns."""
     n = len(t.grid)
     edges = [_edges(row) for row in t.grid]
     bands = [_band(row) for row in t.grid]
@@ -119,7 +147,7 @@ def _find_band(t: TableData) -> tuple[int, int, int] | None:
             best = (i, j)
         i = j + 1
     if best is None:
-        return None
+        return _find_alternating_band(t, edges, bands)
     first, last = best
     columns = {round(x, 1) for lo, hi in edges[first] for x in (lo, hi)}
     head = first
@@ -132,6 +160,22 @@ def _find_band(t: TableData) -> tuple[int, int, int] | None:
         else:
             break
     return head, first, last
+
+
+def _find_alternating_band(t: TableData, edges: list[list[tuple[float, float]]],
+                           bands: list[tuple[float, float] | None]) -> tuple[int, int, int] | None:
+    run = _alternating(edges, bands)
+    if run is None or run[0] == 0:
+        return None
+    first, last = run
+    head = first - 1
+    texts = [(t.rows[head][j] or "").strip() for j, b in enumerate(t.grid[head]) if b is not None]
+    across = geometry.union(b for i in range(first, last + 1) for b in t.grid[i] if b is not None)
+    top = _span(range(head, head + 1), t)
+    if (len(edges[head]) >= MIN_BAND_COLUMNS and len([x for x in texts if x]) >= HEADER_SHARE * len(edges[head])
+            and across and top and abs(top[0] - across[0]) <= EDGE_TOL and abs(top[2] - across[2]) <= EDGE_TOL):
+        return head, first, last
+    return None
 
 
 def _span(rows: range, t: TableData) -> BBox | None:

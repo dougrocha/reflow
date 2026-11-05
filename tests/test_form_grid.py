@@ -151,6 +151,42 @@ def test_the_repeated_band_has_its_unused_columns_dropped():
     assert compact_rows == [["a", "b"], ["c", "d"]] and compact_grid[0][1] == (5, 0, 10, 5)
 
 
+def _services_with_subrows(subrows: bool = True) -> tuple[TableData, list[Line]]:
+    """The form of `_form_page`, its band a header row of five columns over six lines, each a
+    row of three merged cells with a shorter row of two (the shaded NPI line) under it."""
+    table, lines = _form_page()
+    grid = [row for row in table.grid[:5]]
+    texts = [row for row in table.rows[:5]]
+    top = grid[-1][0][3]
+    cols = [(10, 40), (40, 80), (80, 120), (120, 160), (160, 190)]
+    grid.append([(x0, top, x1, top + 20) for x0, x1 in cols])
+    heads = ["24. Date", "25. Area", "26. Tooth", "27. Number", "28. Surface"]
+    texts.append(heads)
+    lines += [_line(x0 + 2, top + 2, head) for (x0, _), head in zip(cols, heads)]
+    top += 20
+    for _ in range(6):
+        grid.append([(10, top, 120, top + 24), None, None, (120, top, 160, top + 12), (160, top, 190, top + 12)])
+        texts.append(["", None, None, "", ""])
+        grid.append([None, None, None, (120, top + 12, 160, top + 24), (160, top + 12, 190, top + 24)])
+        texts.append([None, None, None, "NPI", ""])
+        top += 24
+    return _grid(grid, texts), lines
+
+
+def test_service_lines_with_merged_subrows_stay_a_table_under_their_header():
+    table, lines = _services_with_subrows()
+    kept, regions = form_grid.split([table], lines)
+    assert len(kept) == 1 and len(kept[0].rows) == 13 and kept[0].header_rows == 1
+    assert len(regions) == 1 and regions[0].bbox[3] == table.grid[4][0][3]
+
+
+def test_rows_that_alternate_with_no_header_over_them_are_no_band_and_the_grid_is_left_alone():
+    table, lines = _services_with_subrows()
+    table = TableData(table.page, table.bbox, table.rows[:5] + table.rows[6:], grid=table.grid[:5] + table.grid[6:])
+    kept, regions = form_grid.split([table], lines)
+    assert kept == [table] and regions == []
+
+
 # -- drawn check boxes -----------------------------------------------------------------------
 
 

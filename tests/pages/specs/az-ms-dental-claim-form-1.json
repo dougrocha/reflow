@@ -4,6 +4,8 @@
   "description": "ADA dental claim form: the ruled grid of the page is read as a form, not as one table (#281): each section bar is a heading, and the Contents lists them in the form's printed numbering (#163). Its 203 fields all render (#164).",
   "assertions": [
     {"fields": {"text": 145, "checkbox": 58}},
+    {"tables": 1},
+    {"table": {"rows": 11, "cols": 11, "cells": ["24. Procedure Date (MM/DD/CCYY)", "27. Tooth Number(s) or Letter(s)", "29. Procedure Code", "31. Fee"]}},
     {
       "heading": {
         "text": "OTHER COVERAGE (Mark applicable box and complete items 5-11. If none, leave blank.)"
