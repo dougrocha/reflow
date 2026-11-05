@@ -228,6 +228,38 @@ def _right_to_left(ch: str) -> bool:
     return unicodedata.bidirectional(ch[:1]) in ("R", "AL", "AN")
 
 
+# A spreadsheet export draws a table row's figures as text objects in no left-to-right order: the
+# second cell's before the first's, and the last digit of a figure after the next cell's. The
+# figures go on lines of their own (see _jumps_back_in_a_figure), and a stray tail of digits is
+# joined to the figure it abuts (see _join_figure_tails).
+FIGURE_END = frozenset("0123456789.,%)")
+FIGURE_START = frozenset("0123456789(-\u2013\u2212\xad")
+FIGURE_TAIL = 3  # a figure's tail is at most this many characters
+TAIL_GAP = 0.5   # points: a tail starts this close to the figure's end, or is no tail of it
+
+
+def _jumps_back_in_a_figure(prev: _Char, c: _Char) -> bool:
+    """Whether `c`, the start of a figure drawn by another text object, lies wholly left of the
+    end of the figure `prev` ends: the objects were drawn out of order, so the text before
+    and after the jump are cells of their own, not one line read right to left. A currency sign
+    is placed by _currency_slot."""
+    return (c.run is not None and prev.run is not None and c.run != prev.run
+            and prev.ch[-1:] in FIGURE_END and c.ch[:1] in FIGURE_START
+            and not (c.rotated or prev.rotated or c.invisible or prev.invisible)
+            and c.x1 <= prev.x0)
+
+
+def _is_tail_of(host: list[_Char], tail: list[_Char]) -> bool:
+    """Whether the characters `tail` are the end of the figure that `host` ends: a few digits or
+    marks on the same baseline, starting where the figure stops."""
+    end, first = host[-1], tail[0]
+    return (len(tail) <= FIGURE_TAIL and all(c.ch in FIGURE_END for c in tail)
+            and end.ch[-1:] in FIGURE_END and not (end.rotated or first.rotated)
+            and abs(first.x0 - end.x1) <= TAIL_GAP
+            and min(end.bottom, first.bottom) - max(end.top, first.top)
+            > 0.5 * max(first.bottom - first.top, 0.1))
+
+
 def _starts_new_line(cur: list[_Char], c: _Char, tracking: float | Callable[[], float] = 0.0,
                      extent: tuple[float, float] | None = None) -> bool:
     """Whether `c` starts a new line after the characters `cur`. `tracking` is the run's
@@ -477,19 +509,16 @@ def page_lines(page: pdfium.PdfPage, number: int, glyphs: _GlyphNames | None = N
     """The page's lines. `omit`: the textpage indices of the characters of the words of the
     page's own OCR layer that its grades leave out (unreadable_layer): they are not read, as
     reflow's own OCR never writes such a word into its layer (#147)."""
-    lines: list[Line] = []
+    made: list[list[_Char]] = []  # the characters of each line, in order
     cur: list[_Char] = []
     top = bottom = 0.0  # the vertical extent of `cur`, kept as characters join it
     broke = False  # pdfium inserted a line break since the last char
+    moved = False  # the last character went before others of the line (see _currency_slot)
 
     def flush() -> None:
         nonlocal cur
         if cur:
-            _settle_gap_spaces(cur)
-            line = _make_line(number, cur)
-            if wide:
-                line.ligature_words = _dropped_ligature_words(cur, wide)
-            lines.append(line)
+            made.append(cur)
             cur = []
 
     chars = _visible_chars(list(_chars(page, glyphs, number)))
@@ -514,6 +543,8 @@ def page_lines(page: pdfium.PdfPage, number: int, glyphs: _GlyphNames | None = N
             flush()
         elif cur and _is_next_cells_sign(cur[-1], c, chars[i + 1] if i + 1 < len(chars) else None):
             flush()  # the sign of the next cell of a table row, see _is_next_cells_sign
+        elif cur and _jumps_back_in_a_figure(cur[-1], c):
+            flush()  # a cell drawn before the one on its left, see _jumps_back_in_a_figure
         elif cur and broke and c.x0 < cur[-1].x1 - 0.5:
             flush()  # a real break: the text went back left
         elif cur and broke:
@@ -527,7 +558,35 @@ def page_lines(page: pdfium.PdfPage, number: int, glyphs: _GlyphNames | None = N
             top, bottom = min(top, c.top), max(bottom, c.bottom)
         else:
             top, bottom = c.top, c.bottom
+        if moved and cur and abs(c.x0 - cur[-1].x1) <= TAIL_GAP:
+            c.space_before = False  # it follows the figure by its place, not the sign it came after
         slot = _currency_slot(cur, c) if cur else None
+        moved = slot is not None and slot < len(cur)
         cur.insert(len(cur) if slot is None else slot, c)
     flush()
+    lines: list[Line] = []
+    for chars_of in _join_figure_tails(made):
+        _settle_gap_spaces(chars_of)
+        line = _make_line(number, chars_of)
+        if wide:
+            line.ligature_words = _dropped_ligature_words(chars_of, wide)
+        lines.append(line)
     return lines
+
+
+TAIL_LOOKBACK = 8  # lines: the figure a tail ends was drawn at most this many lines before it
+
+
+def _join_figure_tails(made: list[list[_Char]]) -> list[list[_Char]]:
+    """The lines' characters with each stray tail of digits joined to the figure it continues
+    (see _jumps_back_in_a_figure): the text object that ends a figure came after the next
+    cell's objects, so a line of its own starts where the figure stops."""
+    out: list[list[_Char]] = []
+    for chars_of in made:
+        host = next((h for h in reversed(out[-TAIL_LOOKBACK:]) if _is_tail_of(h, chars_of)), None)
+        if host is None:
+            out.append(chars_of)
+        else:
+            chars_of[0].space_before = False
+            host.extend(chars_of)
+    return out

@@ -4,6 +4,7 @@ from reflow.extract.drawings import Drawing
 from reflow.extract.lines import Line
 from reflow.extract.tables.aligned import _layout_gutter, aligned_tables
 from reflow.extract.tables.cells import TableData
+from reflow.extract.tables.records import split_records
 from reflow.extract.tables.repair import (
     adopt_unheld,
     merge_tables,
@@ -1108,16 +1109,18 @@ def test_a_table_smaller_than_the_page_is_not_its_frame():
 
 
 def _ruled_figures(top=100.0, rows=8):
-    """A table of labels and three columns of figures: its label column ends at x=250 and the
-    figures start at x=290, so a gap of 40 pt lies near the middle of the page."""
+    """A table of labels, two columns of figures and a column of words: its label column ends at
+    x=250 and the other columns start at x=290, so a gap of 40 pt lies near the middle of the
+    page."""
     lines = [_line_at(76.0, top, "Item", x1=100.0)]
-    lines += [_text(0, top, h, size=9.0, right=r) for h, r in zip(("2023", "2022", "Change"),
+    lines += [_text(0, top, h, size=9.0, right=r) for h, r in zip(("2023", "2022", "Generated"),
                                                                    (330.0, 400.0, 470.0))]
     for i in range(rows):
         y = top + 15 * (i + 1)
         lines.append(_line_at(76.0, y, f"Account number {i + 1}", x1=250.0))
         lines += [_text(0, y, f"{1000 * (i + 1) + k:,}", size=9.0, right=r)
-                  for k, r in enumerate((330.0, 400.0, 470.0))]
+                  for k, r in enumerate((330.0, 400.0))]
+        lines.append(_text(0, y, "Auto", size=9.0, right=470.0))
     return lines
 
 
@@ -1130,7 +1133,7 @@ def test_the_gap_inside_a_ruled_table_is_no_layout_gutter():
     assert _layout_gutter(lines, PAGE_WIDTH, frame) is None
     [table] = aligned_tables(1, lines, PAGE_WIDTH, frame)
     assert [len(r) for r in table.rows] == [4] * 9
-    assert table.rows[1] == ["Account number 1", "1,000", "1,001", "1,002"]
+    assert table.rows[1] == ["Account number 1", "1,000", "1,001", "Auto"]
 
 
 def test_rules_that_frame_no_rows_leave_the_gap_a_layout_gutter():
@@ -1152,3 +1155,80 @@ def test_a_currency_sign_with_a_cell_between_or_far_from_a_figure_stays_alone():
     far = [_line_at(100.0, 100.0, "$", x1=105.7), _line_at(300.0, 100.0, "1,000", x1=330.0)]
     assert [l.text for l in _join_signs(between)] == ["$", "total", "1,000"]
     assert [l.text for l in _join_signs(far)] == ["$", "1,000"]
+
+
+def _year_columns(width=792.0, top=100.0, rows=6, years=10):
+    """A table of labels (x 52 to 167) and ten columns of figures with a gap of 13 pt between
+    each: one of the gaps lies at the middle of a landscape page."""
+    rights = [261.0 + 53 * k for k in range(years)]
+    lines = [_text(0, top, f"FY {2023 - k}", size=8.0, right=r) for k, r in enumerate(rights)]
+    for i in range(rows):
+        y = top + 12 * (i + 1)
+        lines.append(_line_at(52.0, y, f"Account number {i + 1}", x1=167.0))
+        lines += [_text(0, y, f"{1000 * (i + 1) + k:,}", size=8.0, right=r)
+                  for k, r in enumerate(rights)]
+    return lines
+
+
+def test_a_side_of_figures_only_is_more_columns_of_the_table_not_a_layout_column():
+    # Audit pp 75 and 76: ten years of figures across a landscape page. The gap between two of
+    # the year columns lies at the middle of the page, and the figures on its right have no
+    # words: no layout column holds only figures.
+    lines = _year_columns()
+    assert _layout_gutter(lines, 792.0) is None
+    [table] = aligned_tables(1, lines, 792.0)
+    assert [len(r) for r in table.rows][1:] == [11] * 6
+    assert table.rows[1][0] == "Account number 1" and table.rows[1][10].endswith("1,009")
+
+
+def test_a_side_of_words_beside_a_table_is_still_a_layout_column():
+    lines = _year_columns(years=4)
+    lines += [_line_at(480.0, 100.0 + 12 * i, f"Notes on the account number {i + 1}", x1=700.0)
+              for i in range(8)]
+    assert _layout_gutter(lines, 792.0) is not None
+
+
+def _dependents(extra=()):
+    """A ruled grid: a banner row, then a record of two bands (labels over a blank row each)
+    printed three times, then a closing row."""
+    first, second = ["LAST NAME", "FIRST NAME", "M.I."], ["SOCIAL SECURITY NUMBER", "RELATIONSHIP", None]
+    rows = [["Complete the following for all dependents.", None, None]]
+    for _ in range(3):
+        rows += [first, ["", "", ""], second, ["", "", ""]]
+    rows += [["Signature", None, None], *extra]
+    grid = [[(10.0, 20.0 * i, 110.0 * (j + 1), 20.0 * i + 18.0) for j in range(3)]
+            for i in range(len(rows))]
+    return TableData(1, (10.0, 0.0, 330.0, 20.0 * len(rows)), rows, grid=grid)
+
+
+def test_a_record_printed_over_and_over_is_one_table_with_a_column_for_each_label():
+    banner, record, closing = split_records(_dependents())
+    assert banner.rows == [["Complete the following for all dependents.", None, None]]
+    assert record.rows == [["LAST NAME", "FIRST NAME", "M.I.", "SOCIAL SECURITY NUMBER",
+                            "RELATIONSHIP"]] + [[""] * 5] * 3
+    assert record.bbox == (10.0, 20.0, 330.0, 258.0) and record.grid == []
+    assert closing.rows == [["Signature", None, None]]
+
+
+def test_a_grid_whose_blocks_differ_is_not_a_record():
+    table = _dependents()
+    table.rows[5] = ["LAST NAME", "FIRST NAME", "SUFFIX"]
+    assert split_records(table) == [table]
+
+
+def test_rows_of_figures_that_repeat_are_not_a_record():
+    rows = [["Total", "1"], ["", ""], ["Total", "1"], ["", ""]]
+    grid = [[(0.0, 10.0 * i, 10.0, 10.0 * i + 8), (10.0, 10.0 * i, 20.0, 10.0 * i + 8)] for i in range(4)]
+    table = TableData(1, (0.0, 0.0, 20.0, 40.0), rows, grid=grid)
+    assert split_records(table) == [table]
+
+
+def test_a_form_grid_of_labels_with_choice_circles_is_no_chart():
+    # Cobra p1: 25 choice circles and a logo make "dots" and "wedges" around a grid of labels.
+    rows = [[f"LABEL {i}", f"OTHER {i}"] for i in range(12)]
+    table = TableData(1, (0.0, 0.0, 100.0, 100.0), rows, method="ruled")
+    marked = Drawing((0.0, 0.0, 100.0, 100.0), 30, 20, marks=(("dots", 25), ("wedges", 3)))
+    assert chart_grid(table, [marked]) is None
+    figures = TableData(1, (0.0, 0.0, 100.0, 100.0), [[str(i), str(i * 2)] for i in range(12)],
+                        method="ruled")
+    assert chart_grid(figures, [marked]).startswith("gridlines inside a chart")
