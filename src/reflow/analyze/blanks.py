@@ -18,7 +18,7 @@ A run is a fill-in line when
   analyze.forms.split_blank_lines' business);
 - its line is a form line, not a paragraph (MAX_SENTENCE_WORDS words besides the runs), and it
   is not a rule across the page (a line of nothing but underscores, WIDE of the page wide,
-  that no caption leads).
+  that no caption leads), nor a short dash alone (MIN_LONE wide) in a column of a listing.
 
 The line is cut at each run: the pieces with words are the captions that label the fields, and
 the underscores the fields replace leave the text. Every printed word stays. Blank-only lines
@@ -49,6 +49,7 @@ RUN = re.compile(r"(?<!_)(?:_+[ \t]+){2,}_+(?!_)|_{3,}")
 SHORT_RUN = 6               # a run this short inside a word is an identifier, not a blank
 MAX_SENTENCE_WORDS = 30     # a line of more words than this (besides the runs) is a paragraph
 WIDE = 0.8                  # a lone run this share of the page wide is a rule, not a blank
+MIN_LONE = 60.0             # a line of nothing but blank is a place to write at least this wide (points)
 CONTINUES = 3.0             # × line height: a blank-only line this near under a blank continues it
 RIGHT_EDGE = 12.0           # points: the lines of one answer area end this near each other
 DETECTION = Detection("text", "underscores")
@@ -190,6 +191,9 @@ def detect(page: PageContent, tables: Sequence[TableData]) -> int:
                 rules.pop(id(top), None)
                 previous = (line, top)
                 continue
+        if _blank_only(line, blanks) and line.x1 - line.x0 < MIN_LONE:
+            previous = None
+            continue   # a short dash in a column of a table of listings, not a line to write on
         pieces, made = _cut(page, line, blanks, first + len(fields))
         cuts[id(line)] = pieces
         fields.extend(made)
