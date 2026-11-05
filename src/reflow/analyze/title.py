@@ -33,6 +33,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from reflow.analyze.constants import CALLOUT_LABEL
 from reflow.analyze.headings import is_numbered_heading, is_section_heading
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
@@ -86,6 +87,7 @@ SECTION_NUMBER = re.compile(r"(?:section\s+)?\d{1,2}(?:[.)]\s*|\s)(?=\S)", re.IG
 # The cover: pages whose lines can print the title, how big and how high a display title is,
 # and how close the lines of one title sit.
 COVER_PAGES = (1, 2)
+HEADING_REACH = 2          # pages past the first heading a title candidate may sit
 COVER_TOP = 0.4            # share of the page height the title starts in
 DISPLAY_RATIO = 1.3        # display size over body size
 TOUCH = 0.5                # lines of one title: gap at most this × the title's size
@@ -308,7 +310,8 @@ def tangled_lines(page: PageContent, body: float) -> list[tuple[Line, Line]]:
 
 def _display_title(page: PageContent, body: float) -> tuple[list[Line], Line | None] | None:
     """The page's largest line of at least DISPLAY_RATIO × body in its top COVER_TOP that passes the
-    line checks, with the touching lines of its title (a kicker above it of display size, the lines
+    line checks, with the touching lines of its title (a kicker above it of display size that shares
+    an edge or the centre with it, so a label set in the corner beside the title stays out; the lines
     below it that `_continues` accepts) and the smaller line below it, which is not joined."""
     lines = [l for l in page.lines if not l.rotated and l.text.strip()]
     display = DISPLAY_RATIO * body
@@ -320,7 +323,8 @@ def _display_title(page: PageContent, body: float) -> tuple[list[Line], Line | N
     reach = TOUCH * main.size
     joined = [main]
     while above := [l for l in lines if l not in joined and l.size >= display
-                    and -OVERLAP * main.size <= _gap(l, joined[0]) <= reach]:
+                    and -OVERLAP * main.size <= _gap(l, joined[0]) <= reach
+                    and _aligned(l, joined[0])]:
         joined.insert(0, max(above, key=lambda l: l.bbox[3]))
     while below := [l for l in lines
                     if l not in joined and _continues(joined[-1], l, main, display)]:
@@ -445,7 +449,11 @@ def candidates(nodes: list[Node], meta_title: str | None, bookmark_title: str | 
         out.append(_heading_candidate(top, "heading", lead))
         if lead is not None:   # the heading alone, for when the lead may not be part of a title
             out.append(_heading_candidate(top, "heading"))
-        out.extend(_heading_candidate(n, "heading") for n in headings if n is not top)
+        # The other headings stand in when the top one is refused, but only those within
+        # HEADING_REACH pages of it: a heading of page 8 ("QUESTIONS?") is a section's, not
+        # the document's title.
+        out.extend(_heading_candidate(n, "heading") for n in headings
+                   if n is not top and (n.page or 0) <= (first_page or 0) + HEADING_REACH)
 
     out.append(Candidate((filename or "").strip(), "filename"))
     return out
@@ -464,6 +472,8 @@ def _text_reason(text: str, unicode_errors: int, ocr: bool) -> str | None:
             return "OCR fragment has fewer than 3 letters"
         if reason := ocr_noise_reason(text):
             return reason
+    if CALLOUT_LABEL.match(text):
+        return "a callout label (REMEMBER, NOTE...), not a title"
     chars = [ch for ch in text if not ch.isspace() and ch not in TITLE_PUNCTUATION]
     if not chars:
         return "no letters"

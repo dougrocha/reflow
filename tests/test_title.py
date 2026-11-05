@@ -330,6 +330,32 @@ def test_cover_joining_ends_when_a_small_kicker_sits_over_a_much_larger_title():
     assert cover.text == "A SMALL KICKER THE LARGE TITLE"
 
 
+def test_cover_leaves_a_label_in_the_corner_out_of_the_title():
+    # az-accident-insurance-flyer: "EMPLOYER" is set at the right edge, over the end of the
+    # headline's first line, and shares no edge or centre with it.
+    p = page(1, [line("EMPLOYER", 97, 17, x0=503, x1=582),
+                 line("How accident", 104, 47, x0=35, x1=289),
+                 line("insurance can help enhance", 145, 47, x0=35, x1=548), *body()])
+    cover, = cover_candidates([p])
+    assert cover.text == "How accident insurance can help enhance"
+
+
+@pytest.mark.parametrize("label", ["REMEMBER", "NOTE", "TIP:", "REMINDER"])
+def test_a_callout_label_is_never_the_title(label):
+    # az-claim-form-instruction-booklet: "REMEMBER" over a tinted box on page 2.
+    choice = choose_title([heading(label, 16.4, page=2, role=Role.H1)], None, None, "booklet")
+    assert (choice.text, choice.origin) == ("booklet", "filename")
+    (loser, reason), = [r for r in choice.rejected if r[0].origin == "heading"]
+    assert "callout label" in reason
+
+
+def test_a_heading_far_past_the_first_is_not_a_title_candidate():
+    nodes = [heading("LINE 1a", 12, page=3), heading("QUESTIONS?", 30, page=8)]
+    choice = choose_title(nodes, None, None, "booklet")
+    assert all(c.text != "QUESTIONS?" for c, _ in choice.rejected)
+    assert choice.text != "QUESTIONS?"
+
+
 def test_cover_keeps_the_subtitle_out_of_the_title():
     p = page(1, [line("Annual Comprehensive Financial Report", 100, 30),
                  line("For the Fiscal Year Ended June 30, 2023", 138, 24), *body()])
