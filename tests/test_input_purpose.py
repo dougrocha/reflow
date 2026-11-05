@@ -30,16 +30,13 @@ TEL = InputPurpose("tel", "tel", "tel")
     ("Last Name", InputPurpose(None, "family-name", None)),
     ("Surname", InputPurpose(None, "family-name", None)),
     ("Full name", InputPurpose(None, "name", None)),
-    ("Date of birth", InputPurpose(None, "bday", "numeric")),
-    ("DOB (MM/DD/YYYY)", InputPurpose(None, "bday", "numeric")),
-    ("Date of Birth MM/DD/YYYY", InputPurpose(None, "bday", "numeric")),
+    ("Date of birth", InputPurpose(None, "bday", None)),
+    ("DOB (MM/DD/YYYY)", InputPurpose(None, "bday", None)),
+    ("Date of Birth MM/DD/YYYY", InputPurpose(None, "bday", None)),
     ("Social security number", InputPurpose(None, None, "numeric")),
     ("SSN", InputPurpose(None, None, "numeric")),
     ("NPI", InputPurpose(None, None, "numeric")),
     ("Amount", InputPurpose(None, None, "decimal")),
-    ("Date", InputPurpose(None, None, "numeric")),
-    ("Date of service", InputPurpose(None, None, "numeric")),
-    ("Effective date:", InputPurpose(None, None, "numeric")),
 ])
 def test_a_label_names_what_the_box_asks_for(label, want):
     assert input_purpose(label) == want
@@ -119,6 +116,9 @@ def test_a_box_for_part_of_a_telephone_number_gets_no_whole_number_token():
 
 def test_a_fax_number_never_gets_a_token_and_never_a_date_type():
     assert input_purpose("Fax", width=200) == InputPurpose("tel", None, "tel")
-    for label in ("Date", "Date of birth", "Date signed", "ZIP", "SSN"):
+    for label in ("Date of birth", "ZIP", "SSN"):
         got = input_purpose(label)
         assert got.type is None, label
+    # A date gets no inputmode either: a numeric keypad (iOS) has no "/" for "10/12/2024".
+    assert input_purpose("Date") is None
+    assert input_purpose("Date of birth").inputmode is None

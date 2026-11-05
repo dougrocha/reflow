@@ -35,8 +35,8 @@
         {"label": "Phone:", "nth": 0, "type": "tel", "inputmode": "tel", "autocomplete": "off"},
         {"label": "Email:", "nth": 2, "type": "email", "autocomplete": "off"},
         {"label": "NPI:", "type": "text", "inputmode": "numeric", "autocomplete": "off"},
-        {"label": "DOB:", "type": "text", "inputmode": "numeric", "autocomplete": "off"},
-        {"label": "Date of Admission:", "type": "text", "inputmode": "numeric", "autocomplete": "off"},
+        {"label": "DOB:", "type": "text", "inputmode": null, "autocomplete": "off"},
+        {"label": "Date of Admission:", "type": "text", "inputmode": null, "autocomplete": "off"},
         {"label": "Member ID/AHCCCS ID:", "type": "text", "inputmode": null, "autocomplete": "off"}
       ]
     }
