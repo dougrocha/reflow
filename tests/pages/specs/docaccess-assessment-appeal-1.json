@@ -117,7 +117,7 @@
         "legend": "PROPERTY TYPE",
         "options": [
           "SINGLE-FAMILY / CONDOMINIUM / TOWNHOUSE / DUPLEX",
-          "MULTI-FAMILY/APARTMENTS: NO. OF UNITS ______",
+          "MULTI-FAMILY/APARTMENTS: NO. OF UNITS",
           "COMMERCIAL/INDUSTRIAL",
           "BUSINESS PERSONAL PROPERTY/FIXTURES",
           "AGRICULTURAL",
@@ -126,7 +126,7 @@
           "VACANT LAND",
           "WATER CRAFT",
           "AIRCRAFT",
-          "OTHER: _______________________________________________________"
+          "OTHER:"
         ]
       }
     },

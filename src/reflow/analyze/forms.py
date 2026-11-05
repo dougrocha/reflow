@@ -65,6 +65,7 @@ LINE_NUMBER = re.compile(r"\d{1,3}[a-z]?(?:\s*\$)?")
 # A list marker that starts an entry ("a Qualified tips"): one lower-case letter, then a capital.
 LIST_MARKER = re.compile(r"[a-z]\s+[A-Z0-9$(\u201c\"]")
 SENTENCE_END = (".", ":", "?", "!")
+CONNECTORS = ("or", "and", "and/or")  # a word between two fields, not a caption
 OPTION_MARKER = re.compile(r"[\uf000-\uf8ff•◦▪▫●○■□‣⁃➢✓◆❖➔⇨]")
 # The printed boxes of a form: a symbol font draws each one as a character, under the widget.
 BOX_GLYPHS = re.compile(r"[■□▪▫☐☑☒]")
@@ -475,7 +476,7 @@ class _Planner:
     def _free(self, line: Line) -> bool:
         text = norm(line.text).lower()
         return (id(line) not in self.taken and not line.rotated
-                and text not in ("", "or", "and", "and/or"))  # a connector between fields
+                and text not in ("", *CONNECTORS))
 
     def _above(self, w: Widget) -> Claim | None:
         x0, top, x1, _ = w.bbox
@@ -650,6 +651,7 @@ class _Planner:
                   and line.x1 <= w.bbox[0] + 1
                   and w.bbox[0] - line.x1 <= LEFT_GAP * (2 if id(line) in self.taken else 1)
                   and any(c.isalpha() for c in line.text)
+                  and norm(line.text).lower() not in CONNECTORS
                   and _cell_at(self.tables, _centre(line.bbox)) == self.place[w.index]
                   and not any(v is not w and v.bbox[2] <= w.bbox[0]
                               and v.bbox[2] > line.x1 and self._row(v, line)
@@ -668,10 +670,16 @@ class _Planner:
                  and len(norm(line.text)) <= MAX_LEFT_LABEL
                  and _cell_at(self.tables, _centre(line.bbox)) == self.place[w.index]
                  and not self._near_other_widget(w, line)
-                 and not self._starts_below(w, line)]
+                 and (self._hugs(w, line) or not self._starts_below(w, line))]
         if below:
             return Claim([min(below, key=lambda line: line.top)], "nearby")
         return None
+
+    def _hugs(self, w: Widget, line: Line) -> bool:
+        """A caption printed right under the rule of a blank made from underscores, whatever
+        else starts under it: each rule of a stack of blanks has its own caption."""
+        return (w.detected is not None and w.detected.source == "text"
+                and line.top - w.bbox[3] <= BELOW_OVERLAP)
 
     def _run_label(self, w: Widget) -> Claim | None:
         """The second and later boxes of one row of text boxes (month / day / year) are named
