@@ -39,6 +39,21 @@ CAPTION_BLOCK = re.compile(r"^(figure|fig\.|chart|exhibit|image|table)\s+[A-Z]{0
 BULLET_GLYPHS = "•◦▪▫●○■□‣⁃➢✓◆❖➔⇨"  # unambiguous bullets: a list on their own
 # A callout's label on its own line ("TIP", "CAUTION:", "REMEMBER"): it names the note that follows
 CALLOUT_LABEL = re.compile(r"^(TIP|CAUTION|NOTE|WARNING|IMPORTANT|REMEMBER|REMINDER)\s*:?$")
+# The label of a line of a form, set in capitals beside its picture or in the list that explains
+# it ("LINE 11", "LINE 24a LINE 24d", "Insured's name (LINE 4)"). It points at a line of the
+# form: text, never a heading. Matched on the text without its spaces, since OCR runs these
+# together ("LINE33") or splits them ("J. LI N E 24a": a stray column letter and its full stop
+# may lead). Capitals only: "Line 7" is how a tax guide names a heading for the line's rules.
+FORM_LINE_LABEL = re.compile(r"(?:[A-Z]\.)?(?:LINE\d{1,2}[a-z]?)+")
+FORM_LINE_REFERENCE = re.compile(r"[^()]{1,40}\(LINE\s*\d{1,2}[a-z]?\)")
+
+
+def is_form_line_label(text: str) -> bool:
+    """Whether the text only names a line of a form: "LINE 1a LINE 2", "LINE33", or a short
+    caption that ends in the line it points at ("ID number (LINE 1a)")."""
+    compact = "".join(text.split())
+    return (FORM_LINE_LABEL.fullmatch(compact) is not None
+            or FORM_LINE_REFERENCE.fullmatch(text.strip()) is not None)
 
 # A wrapped line of a list item sits right of its marker by this many font sizes or more
 # (the hanging indent). A line at or left of the marker, with no marker, ends the item.
