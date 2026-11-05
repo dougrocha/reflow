@@ -4,7 +4,8 @@ A contents page mixes what the line reader finds in four shapes: entries (a titl
 and a page label), the headings that name its sections ("FINANCIAL SECTION"), group labels that
 carry no page ("Basic Financial Statements:") and entries that wrap onto a second line. Left
 alone they publish as headings, paragraphs, bullet lists and a few paragraphs that still hold
-their leaders. `fold_contents` takes a page that holds at least MIN_ENTRIES entries and sets the
+their leaders. `fold_contents` takes a page that holds at least MIN_ENTRIES entries, and that is
+more than section headings over lists of entries (which read well as they are), and sets the
 run from its first entry to its last, with the section headings and bullets directly above it, as
 one list: every entry keeps its words and its page label (the leader is not a word), every label
 is an item of its own with the entries under it, and a page's own column label ("Page", set
@@ -85,6 +86,10 @@ def fold_contents(nodes: list[Node]) -> list[Node]:
             start -= 1
         else:
             break
+    # A page that is already section headings over lists of entries reads well as it is.
+    if all(n.role in HEADINGS or (n.role == Role.LI and n.attrs.get("contents")
+                                  and n.attrs.get("page_ref")) for n in nodes[start:last + 1]):
+        return nodes
     for n in nodes[:start]:
         if _column_label(n, left, right, size) and n.role in HEADINGS:
             demote(n, "the column label of a contents page: it names the page numbers")
