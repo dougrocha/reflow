@@ -1020,3 +1020,50 @@ def test_a_session_that_only_collects_the_page_checks_never_prunes(monkeypatch):
             str(Path(test_mark_layer.__file__))]
     assert pytest.main(args) == 0
     assert calls == []
+
+
+def _radio(i: int, name: str = "g1-1", field: str | None = "F") -> str:
+    pdf = f' data-pdf-field="{field}{i}"' if field else ""
+    return f'<div class="field field-check"><input type="radio" name="{name}" id="f1-{i}"{pdf}><label for="f1-{i}">Opt {i}</label></div>'
+
+
+def _group(inner: str, legend: str = "Pick one:") -> str:
+    return f'<fieldset class="fields"><legend>{legend}</legend>{inner}</fieldset>'
+
+
+def test_field_group_type_wants_every_control_to_be_of_that_type():
+    spec = {"legend": "Pick one:", "options": ["Opt 1", "Opt 2"], "type": "radio"}
+    _run("field_group", spec, _group(_radio(1) + _radio(2)))
+    boxes = _group(_radio(1).replace("radio", "checkbox") + _radio(2).replace("radio", "checkbox"))
+    with pytest.raises(CheckFailed, match=r"type \['checkbox'\]"):
+        _run("field_group", spec, boxes)
+    _run("field_group", {**spec, "type": "checkbox"}, boxes)
+
+
+def test_field_group_radios_must_share_a_name_and_name_their_pdf_field():
+    spec = {"legend": "Pick one:", "options": ["Opt 1", "Opt 2"], "type": "radio"}
+    with pytest.raises(CheckFailed, match="expected one"):
+        _run("field_group", spec, _group(_radio(1) + _radio(2, name="g1-2")))
+    with pytest.raises(CheckFailed, match="PDF field"):
+        _run("field_group", spec, _group(_radio(1) + _radio(2, field=None)))
+
+
+def test_field_group_without_a_type_is_unchanged():
+    _run("field_group", {"legend": "Pick one:", "options": ["Opt 1"]}, _group(_radio(1)))
+
+
+def test_fieldsets_named_rejects_an_empty_legend():
+    _run("fieldsets_named", True, "<h2>Plan</h2>" + _group(_radio(1), legend="Plan"))
+    with pytest.raises(CheckFailed, match="no legend words"):
+        _run("fieldsets_named", True, _group(_radio(1), legend=""))
+    with pytest.raises(CheckFailed, match="no legend words"):
+        _run("fieldsets_named", True, '<fieldset><legend class="sr-only"></legend></fieldset>')
+
+
+def test_fieldsets_named_wants_a_hidden_legend_printed_in_view_too():
+    hidden = '<fieldset><legend class="sr-only">PROPERTY TYPE</legend><input type="checkbox" id="a"></fieldset>'
+    _run("fieldsets_named", True, "<h3>PROPERTY TYPE</h3>" + hidden)
+    with pytest.raises(CheckFailed, match="not printed anywhere else"):
+        _run("fieldsets_named", True, hidden)
+    # A visible legend needs no second copy.
+    _run("fieldsets_named", True, _group(_radio(1)))
