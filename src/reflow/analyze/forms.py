@@ -385,9 +385,12 @@ def _opposite(a: Node, b: Node) -> bool:
 
 
 def _plain(g: _Group) -> bool:
-    """A group of checkboxes (not a PDF's own radio group, nor one found on a scan)."""
+    """A group of checkboxes (not a PDF's own radio group, nor one found on a scan). The text
+    box of an option's blank ("OTHER: ____", see _inline_blanks) is part of its option."""
     return not g.node.attrs.get("radio") and all(
-        k.attrs.get("kind") == "checkbox" and not k.attrs.get("detected") for k in g.node.children)
+        k.attrs.get("kind") == "text"
+        or k.attrs.get("kind") == "checkbox" and not k.attrs.get("detected")
+        for k in g.node.children)
 
 
 @dataclass
@@ -849,7 +852,8 @@ class _Planner:
         be ticked already beyond one (a radio group holds a single choice)."""
         kids = g.node.children
         names = [k.attrs.get("name") for k in kids]
-        if (not _plain(g) or len(kids) < 2 or not all(names) or len(set(names)) != len(names)
+        if (not _plain(g) or any(k.attrs.get("kind") == "text" for k in kids)
+                or len(kids) < 2 or not all(names) or len(set(names)) != len(names)
                 or sum(1 for k in kids if k.attrs.get("checked")) > 1):
             return
         answers = _answers(*kids) if len(kids) == 2 else None
