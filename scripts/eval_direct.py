@@ -119,7 +119,8 @@ class Tally:
     """The dollars of every AnthropicVision request this process sends (the assist steps and the
     alt text) while `on`, under a cap: a request starts only while the dollars spent, plus the
     most each request in flight and this one can cost, stay within `cap` (as direct.Spend). A
-    request past it fails as a provider error, which the assist steps count and go on without."""
+    request past it fails as a provider error, which the assist steps count and go on without. A
+    request that fails is counted at the most it could cost, since its bill is not known."""
 
     def __init__(self) -> None:
         self.dollars = 0.0
@@ -139,7 +140,7 @@ class Tally:
                 if tally.dollars + tally.reserved + most > tally.cap:
                     raise vision.ProviderError("the eval run reached its spending cap")
                 tally.reserved += most
-            cost = 0.0
+            cost = most   # a failed request (a refusal) may be billed: count the most it could cost
             try:
                 reply = original(self, system, prompt, image, schema, max_tokens)
                 stats = self.last_stats or {}
