@@ -118,7 +118,7 @@ def _mark_tags(mark: Mark) -> tuple[str, str]:
                     f'{attribute("title", _DOUBT, ". The document suggests: ", alt)}>'), "</span>"
         return f"""<span class="ocr-doubt" {attribute('title', _DOUBT)}>""", "</span>"
     if mark.kind in ACCENTS:   # a short run the PDF prints in a colour: a named accent (transcript.css)
-        return f'<span class="ink-{mark.kind}">', "</span>"
+        return f'<span {attribute("class", "ink-", mark.kind)}>', "</span>"
     return f"<{mark.kind}>", f"</{mark.kind}>"
 
 
