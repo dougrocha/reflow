@@ -257,6 +257,8 @@ SQUARE_SKEW = 1.5
 BOX_RATIO = 1.5
 # A radio button a form draws as an ellipse: this many times wider than tall at most.
 OVAL_RATIO = 2.2
+# A curve ending this near (points) where it began is a closed outline.
+OVAL_CLOSE = 0.5
 
 
 def is_square(box: BBox, obj: pdfium.PdfObject, fill_mode: int) -> bool:
@@ -273,12 +275,27 @@ def is_square(box: BBox, obj: pdfium.PdfObject, fill_mode: int) -> bool:
 
 def is_oval(box: BBox, obj: pdfium.PdfObject, fill_mode: int) -> bool:
     """Whether a path's box is a small empty ellipse or circle: a radio button drawn as a curve.
-    The caller checks that the path is one curve."""
+    The caller checks that the path is one curve, and that it is closed."""
     w, h = box[2] - box[0], box[3] - box[1]
     if not (SQUARE_MIN <= w <= SQUARE_MAX and SQUARE_MIN <= h <= SQUARE_MAX
             and 1 - SQUARE_SKEW / h <= w / h <= OVAL_RATIO):
         return False
     return _light(obj, fill_mode)
+
+
+def _closed_curve(obj: pdfium.PdfObject) -> bool:
+    """Whether a path's last point is where it began: an ellipse's outline closes on itself, and
+    a C-shaped stroke beside some text (a bracket, a swoosh) does not."""
+    n = pdfium_c.FPDFPath_CountSegments(obj.raw)
+    if n < 2:
+        return False
+    ends = []
+    for i in (0, n - 1):
+        x, y = ctypes.c_float(), ctypes.c_float()
+        pdfium_c.FPDFPathSegment_GetPoint(pdfium_c.FPDFPath_GetPathSegment(obj.raw, i),
+                                          ctypes.byref(x), ctypes.byref(y))
+        ends.append((x.value, y.value))
+    return abs(ends[0][0] - ends[1][0]) <= OVAL_CLOSE and abs(ends[0][1] - ends[1][1]) <= OVAL_CLOSE
 
 
 def _light(obj: pdfium.PdfObject, fill_mode: int) -> bool:
@@ -328,7 +345,8 @@ def page_drawings_and_fills(page: pdfium.PdfPage, max_paths: int = 5000,
                 and [s.kind for s in _subpaths(obj, matrix, to_top)] == ["rect"]):
             squares.append((round(x0, 2), round(top, 2), round(x1, 2), round(bottom, 2)))
         elif (ovals is not None and is_stroke and is_oval((x0, top, x1, bottom), obj, fill_mode.value)
-                and [s.kind for s in _subpaths(obj, matrix, to_top)] == ["curve"]):
+                and [s.kind for s in _subpaths(obj, matrix, to_top)] == ["curve"]
+                and _closed_curve(obj)):
             ovals.append((round(x0, 2), round(top, 2), round(x1, 2), round(bottom, 2)))
         # A single straight segment (move + line) is a rule however wide its stroke: the box
         # includes the stroke width, so a 5 pt separator line looks like a 10 pt tall shape.

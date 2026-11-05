@@ -662,3 +662,24 @@ def test_a_born_digital_page_with_a_photo_makes_no_unread_figure():
     page = _scanned_page([live], [_object(SCAN_PAGE, "text", 0.05)],
                          [_pen((300.0, 200.0, 420.0, 240.0))])
     assert figure_boxes(page, page.lines, 10.0) == []
+
+
+def _circle(cx, cy, r, closed=True):
+    """A stroked circle of four Béziers about (cx, cy) with the page's top-down y; an open one
+    stops after three quarters."""
+    k = 0.5523 * r
+    y = H - cy
+    parts = [f"{cx + r} {y} m",
+             f"{cx + r} {y + k} {cx + k} {y + r} {cx} {y + r} c",
+             f"{cx - k} {y + r} {cx - r} {y + k} {cx - r} {y} c",
+             f"{cx - r} {y - k} {cx - k} {y - r} {cx} {y - r} c"]
+    if closed:
+        parts.append(f"{cx + k} {y - r} {cx + r} {y - k} {cx + r} {y} c")
+    return "0 G " + " ".join(parts) + " S"
+
+
+def test_a_closed_drawn_circle_is_an_oval_and_an_open_curve_is_not(tmp_path):
+    page = _pdf_page(tmp_path, [_circle(30, 100, 5), _circle(30, 130, 5, closed=False),
+                                              _text(45, 95, "Yes")])
+    (oval,) = page.ovals   # the open one, three quarters of a circle, is left out
+    assert abs((oval[1] + oval[3]) / 2 - 100) < 1
