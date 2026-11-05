@@ -183,6 +183,7 @@ DOCUMENTS = {
     "az-pediatric-nicu-case-management-referral-form":
         "samples/azblue/site/pediatric-nicu-case-management-referral-form.pdf",
     "az-standardappealpacket": "samples/azblue/site/standardappealpacket.pdf",
+    "az-cobra-application": "samples/azblue/site/cobra-application.pdf",
 }
 
 
