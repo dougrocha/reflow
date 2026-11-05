@@ -40,6 +40,7 @@ from reflow.extract.tables.cells import TableData
 from reflow.model import BBox, Node, Role, Source
 
 ABOVE_GAP = 14.0  # a label above a field ends at most this far over it (points)
+DRAWN_LABEL_GAP = 4.0  # pt: text this near the right of a drawn box is its own label
 LEFT_GAP = 36.0  # a label left of a field ends at most this far from it
 RIGHT_GAP = 24.0  # a checkbox's label starts at most this far right of it
 CHECK_LEFT_REACH = 160.0  # a scan-detected checkbox's label ends at most this far left of it (leader dots between)
@@ -650,9 +651,11 @@ class _Planner:
         if not left:
             return False
         if w.detected is not None and w.detected.source == "drawn" \
+                and line.x0 - w.bbox[2] <= DRAWN_LABEL_GAP \
                 and w.bbox[0] - max(l.x1 for l in left) > line.x0 - w.bbox[2]:
             # A drawn box has its own label tight to its right, nearer than the words left of
-            # it: "Type of Appeal [ ] Denied Claim [ ] Cost Share", not "Yes [ ] No [ ]".
+            # it: "Type of Appeal [ ] Denied Claim [ ] Cost Share", not "Yes [ ] No [ ]". Text
+            # farther off is a label printed before the next box: "Dental? [ ] Medical? [ ]".
             return False
         return any(
             v is not w and v.kind in ("checkbox", "radio") and self._row(v, line)

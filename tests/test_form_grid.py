@@ -294,13 +294,26 @@ def test_a_row_that_prints_each_label_before_its_box_names_the_last_box_by_the_w
     # "Dental? [] Medical? [] (note)": the note after the last box is not its label
     box = (10.0, 10.0, 300.0, 30.0)
     lines = [_line(12, 14, "4. Dental?"), _line(80, 14, "Medical?"), _line(140, 14, "(If both, complete 5-11.)")]
-    widgets = [_drawn(0, 46, 12), _drawn(1, 108, 12)]   # each box tight to the label before it
+    widgets = [_drawn(0, 60, 12), _drawn(1, 120, 12)]
     page = PageContent(1, 612, 792, lines, [], widgets=widgets)
     region = form_grid.Region(1, box, [box], lines)
     plan = plan_forms(page, lines, lines, [form_grid.as_table(region)])
     [group] = [n for nodes in plan.cells.values() for n in nodes if n.role == Role.GROUP]
     assert [k.text for k in group.children] == ["4. Dental?", "Medical?"]
     assert id(lines[2]) not in plan.consumed
+
+
+def test_a_drawn_box_takes_the_words_tight_to_its_right_over_the_label_a_little_farther_left():
+    # "Type of Appeal [] Denied Claim [] Cost Share": each box's own label touches it
+    box = (10.0, 10.0, 300.0, 30.0)
+    lines = [_line(12, 14, "Type of Appeal"), _line(72, 14, "Denied Claim"), _line(124, 14, "Cost Share")]
+    widgets = [_drawn(0, 60, 12), _drawn(1, 112, 12)]
+    page = PageContent(1, 612, 792, lines, [], widgets=widgets)
+    region = form_grid.Region(1, box, [box], lines)
+    plan = plan_forms(page, lines, lines, [form_grid.as_table(region)])
+    [group] = [n for nodes in plan.cells.values() for n in nodes if n.role == Role.GROUP]
+    assert [k.text for k in group.children] == ["Denied Claim", "Cost Share"]
+    assert id(lines[0]) in plan.consumed   # the question is the legend, not a box's label
 
 
 def test_a_cell_the_cells_reader_mixed_is_read_again_from_the_lines():
