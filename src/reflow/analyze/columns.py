@@ -256,17 +256,31 @@ def _join_column_bands(parts: list[list[Line]]) -> list[list[Line]]:
     """Bands that no line crosses between them, and that together have a clean gutter, are one
     stretch of columns: a row of headings over a row of text cards, in a page whose other lines
     run across the gutter, reads one column at a time, not all the headings and then all the
-    text."""
+    text. Separate rows of a form are not (a "Well Sick If Sick" row over a "NICU Admit? Yes No"
+    row, or "Phone # Fax #" blocks of a request form): its rows read one at a time, a question
+    beside its answers. One band of the pair must hold a paragraph, lines set close above each
+    other as a card's text or a two-line heading."""
     groups: list[list[Line]] = []
+    prev: list[Line] = []
     for part in parts:
-        if groups and len(groups[-1]) > 1 and len(part) > 1:
+        if (groups and len(groups[-1]) > 1 and len(part) > 1
+                and (_has_paragraph(prev) or _has_paragraph(part))):
             joined = groups[-1] + part
             if _column_gutter(joined, empty_gaps([(l.x0, l.x1) for l in joined],
                                                  min_gutter(joined))):
                 groups[-1] = joined
+                prev = part
                 continue
         groups.append(part)
+        prev = part
     return groups
+
+
+def _has_paragraph(lines: list[Line]) -> bool:
+    """Whether two of these lines sit close above each other in one column, as the lines of a
+    paragraph do (a form's rows have more space between them: FORM_ROW_GAP)."""
+    return any(0 <= _gap(b, a) <= FORM_ROW_GAP * a.size and a.x0 < b.x1 and b.x0 < a.x1
+               for a in lines for b in lines if b.top > a.top)
 
 
 def _soft_gutter(lines: list[Line], ruled: Sequence[BBox] = ()) -> tuple[float, float] | None:
