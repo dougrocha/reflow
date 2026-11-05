@@ -230,3 +230,41 @@ def test_an_underlined_insertion_that_carries_its_sentence_on_stays_in_its_parag
     assert break_reason(inserted, under("the supreme court; or")) is None
     assert break_reason(ends, under("The clerk shall file it.")) is None
     assert break_reason(heading, under("We have multiple challenges")) == "underlined line ends"
+
+
+def at(top, text, x0, x1, *, bold=False):
+    return Line(page=1, bbox=(x0, top, x1, top + 10), text=text, size=8.5, bold=bold,
+                italic=False, font="Helvetica")
+
+
+def test_a_column_label_over_a_line_that_ends_before_it_begins_is_a_block_of_its_own():
+    # da-financial-audit-comprehensive p3: "Page", set over the page numbers at the right edge,
+    # was joined to the section title under it ("Page INTRODUCTORY SECTION").
+    label = at(100, "Page", 540, 574, bold=True)
+    section = at(111, "INTRODUCTORY SECTION", 50, 169, bold=True)
+
+    assert break_reason(label, section) == (
+        "the line above sits wholly to the right of this one (a column label)")
+
+
+def test_a_wrapped_line_that_shares_a_column_with_the_one_above_stays_in_the_block():
+    first = at(100, "The title of the section goes on", 50, 250)
+    second = at(111, "and wraps here", 50, 130)
+
+    assert break_reason(first, second) is None
+
+
+def test_a_group_over_its_first_entry_on_a_contents_page_is_two_blocks():
+    # da-financial-audit-comprehensive p3: "Governmental Fund Financial Statements" over the
+    # indented "Balance Sheet ........ 26". A title that wraps stops where a phrase cannot, or
+    # the next line goes on in lowercase.
+    leader = "." * 60
+    page = [at(100, "Governmental Fund Financial Statements", 77, 280),
+            at(111, "Balance Sheet" + leader + " 26", 86, 561)]
+    assert break_reason(page[0], page[1], page_lines=page) == "contents entry"
+    page = [at(100, "Reconciliation of the Governmental Funds Balance Sheet", 86, 361),
+            at(111, "to the Government-Wide Statement of Net Position" + leader + " 27", 95, 561)]
+    assert break_reason(page[0], page[1], page_lines=page) is None
+    page = [at(100, "Reconciliation of the Funds Statement of Revenues, Expenditures, and", 86, 480),
+            at(111, "Changes in Fund Balances" + leader + " 29", 95, 561)]
+    assert break_reason(page[0], page[1], page_lines=page) is None
