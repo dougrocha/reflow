@@ -40,6 +40,8 @@
   --rt-note-radius: 0;               /* the form note */
   --rt-caption-pad: .4rem;
   --rt-cell-pad: .3rem .6rem;
+  /* A table's header cells (#281): a light band of the text colour, so it holds in either theme. */
+  --rt-head-bg: color-mix(in srgb, var(--rt-fg) 8%, var(--rt-bg));
   --rt-doubt-offset: .25em;
   --rt-doubt-thickness: 2px;
   --rt-field-margin: .25rem .6rem;
@@ -174,6 +176,10 @@
   border: 1px solid var(--rt-rule); padding: var(--rt-cell-pad); text-align: start; vertical-align: top;
 }
 .reflow-transcript th { font-weight: 600; }
+/* Header cells sit on a band, with a heavier rule under the header row; a row's own header stays
+   bold on the page's background. */
+.reflow-transcript :is(thead th, th[scope="col"], th[scope="colgroup"]) { background: var(--rt-head-bg); }
+.reflow-transcript thead { border-block-end: 2px solid var(--rt-fg); }
 /* A form's section bar (#163) is a heading in its cell: set as the bar, not as a page heading. */
 .reflow-transcript :is(th, td) > :is(h2, h3, h4, h5, h6) { font-size: 1em; margin: 0; }
 
@@ -201,14 +207,16 @@
 }
 
 /* Form fields (fillable PDF forms): real controls, for reading and typing along. Nothing is
-   submitted. The width follows the printed box (--w, in points), never wider than its cell. */
+   submitted. The width follows the printed box (--w, in points), never wider than its cell. A
+   field's label is set in the text colour and weight (#281), so it reads before its box. */
 .reflow-transcript .field { margin-block: var(--rt-field-margin); margin-inline: 0; }
 .reflow-transcript .field label {
-  display: block; font-size: var(--rt-label-size); color: var(--rt-muted); margin-block-end: var(--rt-label-gap);
+  display: block; font-size: var(--rt-label-size); font-weight: 600; color: var(--rt-fg);
+  margin-block-end: var(--rt-label-gap);
 }
 .reflow-transcript .field-check { display: flex; align-items: baseline; gap: .5rem; }
 .reflow-transcript .field-check label {
-  display: inline; font-size: 1rem; color: var(--rt-fg); margin: 0; overflow-wrap: anywhere;
+  display: inline; font-size: 1rem; font-weight: 400; color: var(--rt-fg); margin: 0; overflow-wrap: anywhere;
 }
 .reflow-transcript .field input[type="text"], .reflow-transcript .field select,
 .reflow-transcript .field textarea {
