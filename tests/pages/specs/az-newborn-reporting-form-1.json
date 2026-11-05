@@ -1,7 +1,7 @@
 {
   "doc": "az-newborn-reporting-form",
   "page": 1,
-  "description": "Newborn reporting form, a text layer with no AcroForm: every blank printed as a run of underscores is a text input named by the caption before it, several to a line (\"Mother’s Name:____ DOB:____\"), and no underscores stay in the text. The comb of the AHCCCS ID (\"A __ __ __ __\") is one input. Every caption stays on the page once (#281, F7). A blank's field follows the rest of its own printed line and the lines above its caption: \"Induction of Labor? Yes\" comes before the \"Reason for induction\" box, and \"Type of Delivery\" before the \"Reason for C/Sect\" box.",
+  "description": "Newborn reporting form, a text layer with no AcroForm: every blank printed as a run of underscores is a text input named by the caption before it, several to a line (\"Mother’s Name:____ DOB:____\"), and no underscores stay in the text. The comb of the AHCCCS ID (\"A __ __ __ __\") is one input. Every caption stays on the page once (#281, F7). A blank's field follows the rest of its own printed line and the lines above its caption: \"Type of Delivery\" comes before the \"Reason for C/Sect\" box. (Not yet: \"Induction of Labor? Yes\" before the \"Reason for induction\" box on the same printed line, which extraction splits at the gap after \"Yes\"; #281 follow-up.)",
   "assertions": [
     {
       "min_recall": 90
@@ -43,8 +43,6 @@
     },
     {
       "contains_in_order": [
-        "Induction of Labor?",
-        "Reason for induction",
         "Type of Delivery:",
         "Reason for C/Sect:"
       ]

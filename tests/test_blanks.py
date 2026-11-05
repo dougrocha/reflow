@@ -138,3 +138,16 @@ def test_a_blank_in_quotation_marks_is_a_placeholder_not_a_field():
     from reflow.analyze.blanks import _runs
     for text in ('Enter "____" when unknown.', "Use “____” for missing values."):
         assert _runs(line(text)) == [], text
+
+
+
+def test_a_right_column_field_stays_in_its_column():
+    """Two columns read one after the other: a field at the top of the right column goes after
+    the whole left column, not after the left column's line on its row."""
+    from reflow.analyze.forms import place_flow
+    from reflow.model import Node, Role
+    first, last = (Node(Role.P, page=1, bbox=b, text=t) for b, t in
+                   (((40, 100, 300, 111), "left first"), ((40, 200, 300, 211), "left last")))
+    below = Node(Role.P, page=1, bbox=(320, 150, 580, 161), text="right below")
+    right = Node(Role.FIELD, page=1, bbox=(320, 100, 580, 111), attrs={"kind": "text"})
+    assert place_flow([first, last, below], [right]) == [first, last, right, below]
