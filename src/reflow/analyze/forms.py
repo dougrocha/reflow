@@ -797,7 +797,7 @@ class _Planner:
         """A Y / N (Yes / No) pair printed on a row with other options ("Pathways  Health Choice
         Y  N") is a group of its own: the question to the pair's left names it. The rest stay a
         group when two or more remain."""
-        if len(members) > 2:
+        if len(members) > 2 and all(m.kind == "checkbox" and m.detected is None for m in members):
             for i in range(len(members) - 1):
                 a, b = members[i], members[i + 1]
                 if (_answers(kids[i], kids[i + 1]) in YES_NO
@@ -822,7 +822,10 @@ class _Planner:
             first, second = sorted((host, g), key=lambda e: e.node.bbox[0] if side else e.node.bbox[1])
             host.node.children = first.node.children + second.node.children
             host.members = first.members + second.members
-            host.node.bbox = (min(host.node.bbox[0], g.node.bbox[0]), min(host.node.bbox[1], g.node.bbox[1]),
+            # The top stays the host's: the named part sits under its title, and the group is
+            # placed in the flow by its top (place_flow), so a box a point higher in the next
+            # column must not lift it above that title.
+            host.node.bbox = (min(host.node.bbox[0], g.node.bbox[0]), host.node.bbox[1],
                               max(host.node.bbox[2], g.node.bbox[2]), max(host.node.bbox[3], g.node.bbox[3]))
             entries.remove(g)
         return entries
