@@ -1188,3 +1188,23 @@ def test_no_blank_runs_rejects_a_blank_left_as_underscores():
     _run("no_blank_runs", True, "<p>Name: </p><p>snake__case and a dash \u2014\u2014</p>")
     with pytest.raises(CheckFailed, match="1 blank lines left as underscores"):
         _run("no_blank_runs", True, "<p>Mother\u2019s Name:_______________ </p>")
+
+
+def _controls(*controls: str) -> object:
+    return parse_html("".join(controls))
+
+
+def test_control_order_finds_the_names_in_document_order():
+    pg = _controls('<input id="a" aria-label="First">', '<label for="b">Second</label><input id="b">',
+                   '<input id="c" aria-label="Third">')
+    run_check(Assertion("control_order", ["First", "Second", "Third"]), pg, lambda: "", None, None, 1)
+    with pytest.raises(CheckFailed):
+        run_check(Assertion("control_order", ["Third", "First"]), pg, lambda: "", None, None, 1)
+
+
+def test_labels_in_names_fails_a_box_that_took_its_neighbours_caption():
+    ok = _controls('<label for="a">Last Name</label><input id="a" aria-label="Last Name">')
+    run_check(Assertion("labels_in_names", True), ok, lambda: "", None, None, 1)
+    bad = _controls('<label for="a">Member ID</label><input id="a" aria-label="First Name">')
+    with pytest.raises(CheckFailed):
+        run_check(Assertion("labels_in_names", True), bad, lambda: "", None, None, 1)
