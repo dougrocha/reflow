@@ -71,8 +71,20 @@
 .reflow-transcript :where(h4) { font-size: var(--rt-h4); font-weight: 600; }
 .reflow-transcript :where(h5) { font-size: var(--rt-h5); font-weight: 600; }
 .reflow-transcript :where(h6) { font-size: var(--rt-h6); font-weight: 600; }
-/* A heading printed in capitals (render.html._in_capitals): spaced a little, never recased. */
+/* A heading printed in capitals (render.html._in_capitals): spaced a little. */
 .reflow-transcript .caps { letter-spacing: var(--rt-tracking); }
+/* A run printed in capitals, shown in sentence case (render.casing, docs/display-case.md): the
+   printed words stay in the DOM at no size, for screen readers, copying and the download, and
+   the sentence-case form in data-sc is drawn in their place with an empty alternative, so a
+   screen reader does not read it as well. A browser without that syntax shows the capitals. A
+   find hit or a jump inside the run shows the printed words, which is what it matched. */
+@supports (content: "x" / "") {
+  .reflow-transcript .sc > span { font-size: 0; }
+  .reflow-transcript .sc::before { content: attr(data-sc) / ""; }
+  .reflow-transcript .caps:has(.sc) { letter-spacing: normal; }
+  .reflow-transcript .sc:has(mark, [data-jump])::before { content: none; }
+  .reflow-transcript .sc:has(mark, [data-jump]) > span { font-size: inherit; }
+}
 
 .reflow-transcript :where(p, ul, ol) { margin-block: 0 var(--rt-flow); margin-inline: 0; }
 .reflow-transcript :where(p, li, h1, h2, h3, h4, h5, h6, figcaption) { max-inline-size: var(--rt-measure); }

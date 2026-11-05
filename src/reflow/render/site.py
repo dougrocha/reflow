@@ -28,6 +28,7 @@ from reflow.analyze.language import (
 )
 from reflow.model import Document, Role
 from reflow.render.alt import figure_headings
+from reflow.render.casing import Casing
 from reflow.render.chunks import inline_count, make_chunks, resolve_links
 from reflow.render.html import NodeRenderer
 from reflow.render.manifest import make_manifest
@@ -60,7 +61,8 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
     r = NodeRenderer(figures or {}, labels, page_of_label, rtl_document=rtl, ltr_lang=ltr_lang,
                      second_lang=second_lang, doc_lang=lang, version=version,
                      page_langs=({} if rtl else page_languages(doc, lang)),
-                     headings=figure_headings(doc))
+                     headings=figure_headings(doc),
+                     casing=Casing(n.text or "" for n in doc.root.walk()))
     chunks = make_chunks(doc, r, has_page_images)
     chunk_of_page = {number: chunk for chunk in chunks for number in chunk.pages}
     inlined = inline_count(chunks)
