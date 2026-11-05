@@ -11,6 +11,7 @@ from markupsafe import escape
 from reflow.analyze.sections import heading_of
 from reflow.model import Document, Node, Role
 from reflow.render.html import (
+    BLANK_FORM_NOTE,
     FORM_NOTE,
     HEADINGS,
     SCAN_FORM_NOTE,
@@ -117,7 +118,8 @@ def make_chunks(doc: Document, r: NodeRenderer, has_images: bool) -> list[Chunk]
     fields = [n for n in doc.root.walk() if n.role == Role.FIELD]
     note = ""
     if fields:
-        note = SCAN_FORM_NOTE if any(n.attrs.get("detected") for n in fields) else FORM_NOTE
+        sources = {n.attrs["detected"] for n in fields if n.attrs.get("detected")}
+        note = (SCAN_FORM_NOTE if sources - {"text"} else BLANK_FORM_NOTE if sources else FORM_NOTE)
     infos = {p.number: p for p in doc.pages}
     for number, items in by_page.items():
         opens_section = opens_top_section(items)

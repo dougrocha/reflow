@@ -614,6 +614,10 @@ class _Planner:
     def claim(self, w: Widget) -> Claim | None:
         if w.kind in ("checkbox", "radio"):
             found = self._right(w)
+        elif w.detected is not None and w.detected.source == "text":
+            # A blank printed in underscores follows its caption on the row ("Name: ______"):
+            # the line above is the previous row's caption, not this one's.
+            found = self._left(w) or self._above(w)
         else:
             found = self._above(w) or self._left(w)
         if found:
@@ -999,6 +1003,33 @@ class _Planner:
             node.fact("label-missing", Source.HEURISTIC, "no tooltip, printed label or cell header")
         return node
 
+    def _inline_blanks(self, singles: list[tuple[Node, Widget]],
+                       pending: list[tuple[list[Widget], list[Node]]],
+                       option_claims: dict[int, Claim]) -> list[tuple[Node, Widget]]:
+        """A text box printed at the end of an option's label ("OTHER: ____", "NO. OF UNITS
+        ____") belongs to that option: it goes into the group right after the option's box and
+        is named by the option's text. Returns the singles that stay."""
+        kid_of = {k.attrs.get("fid"): kids for _, kids in pending for k in kids}
+        boxes = {w.index: w for w in self.widgets if w.index in option_claims}
+        stay: list[tuple[Node, Widget]] = []
+        for node, w in singles:
+            owner = next((i for i, c in option_claims.items()
+                          if w.kind == "text" and (w.on_blank or w.detected) and not w.comb
+                          and len(c.lines) == 1
+                          and c.how == "right" and c.text.strip()
+                          and self._row(w, c.lines[0]) and w.bbox[0] >= boxes[i].bbox[2]
+                          and 0 <= w.bbox[0] - c.lines[0].x1 <= LEFT_GAP
+                          and f"f{self.page.number}-{i}" in kid_of), None)
+            if owner is None:
+                stay.append((node, w))
+                continue
+            kids = kid_of[f"f{self.page.number}-{owner}"]
+            at = next(n for n, k in enumerate(kids) if k.attrs.get("fid") == f"f{self.page.number}-{owner}")
+            if node.text is None:
+                node.attrs["aria"], node.attrs["label"] = option_claims[owner].text[:MAX_ARIA], "printed-nearby"
+            kids.insert(at + 1, node)
+        return stay
+
     def plan(self) -> FormPlan:
         self.consumed_now: set[int] = set()
         result = FormPlan(self.tables)
@@ -1006,12 +1037,14 @@ class _Planner:
         pending: list[tuple[list[Widget], list[Node]]] = []
         # Groups' option labels first (the text right of each box), so no single field takes
         # them; their legends are claimed after the single fields have taken their labels.
+        option_claims: dict[int, Claim] = {}
         for members in self.groups():
             kids = []
             for m in members:
                 claim = self._right(m)
                 if claim:
                     self.taken.update(id(l) for l in claim.lines)
+                    option_claims[m.index] = claim
                 bound = bool(claim) and self.consume(claim, self.place[m.index])
                 kids.append(self.node(m, claim, bound))
             pending.extend(self._carve_yes_no(members, kids))
@@ -1032,6 +1065,7 @@ class _Planner:
                     and self.place[w.index] is None:
                 bound = self.consume(claim, None)
             singles.append((self.node(w, claim, bound), w))
+        singles = self._inline_blanks(singles, pending, option_claims)
         entries: list[_Group] = []
         for members, kids in pending:
             legend = self.legend(members)
