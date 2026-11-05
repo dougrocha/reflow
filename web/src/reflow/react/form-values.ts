@@ -29,20 +29,40 @@ export function readControl(el: Control): Typed {
 }
 
 /**
+ * A ticked radio and the radios of its group (same `name`). Ticking one unticks the others
+ * without an event of their own, so the whole group is recorded. Radios of one PDF field (a
+ * real radio group) share one latest choice under `radioKey`. Radios that each stand for a PDF
+ * checkbox field of their own (the converter makes these from Yes / No and "check only one"
+ * boxes) have a key per field, so a choice recorded for a member that is no longer ticked is
+ * dropped, or `typedFor` would tick it again.
+ */
+export function recordRadio(
+  values: TypedValues,
+  chosen: { id: string; field: string | null },
+  group: { id: string; field: string | null; checked: boolean }[],
+): void {
+  for (const r of group) {
+    values.set(r.id, { checked: r.checked });
+    if (r.field && r.field !== chosen.field) values.delete(radioKey(r.field));
+  }
+  if (chosen.field) values.set(radioKey(chosen.field), { text: chosen.id }); // the latest choice wins
+}
+
+/**
  * Record what an input or change event reports. Ticking a radio unticks the others of its
  * group without an event of their own, so a radio records its whole group.
  */
 export function record(values: TypedValues, el: Element): void {
   if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) || !el.id) return;
   if (el instanceof HTMLInputElement && el.type === "radio") {
-    const field = el.getAttribute("data-pdf-field");
-    if (field) values.set(radioKey(field), { text: el.id }); // the latest choice wins
-  }
-  if (el instanceof HTMLInputElement && el.type === "radio" && el.name) {
     const scope = el.closest("[data-transcript]") ?? document;
-    for (const r of scope.querySelectorAll<HTMLInputElement>('input[type="radio"][id]')) {
-      if (r.name === el.name) values.set(r.id, readControl(r));
-    }
+    const group = el.name
+      ? Array.from(scope.querySelectorAll<HTMLInputElement>('input[type="radio"][id]'))
+          .filter((r) => r.name === el.name)
+          .map((r) => ({ id: r.id, field: r.getAttribute("data-pdf-field"), checked: r.checked }))
+      : [];
+    recordRadio(values, { id: el.id, field: el.getAttribute("data-pdf-field") }, group);
+    if (!el.name) values.set(el.id, readControl(el));
     return;
   }
   values.set(el.id, readControl(el));

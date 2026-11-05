@@ -655,7 +655,9 @@ def _fields(spec, pg, pdf_text):
 
 def _field_group(spec, pg, pdf_text):
     """A fieldset whose legend is `legend` holds checkboxes/radios labelled `options`, in order,
-    each label bound with for= to a control inside the fieldset."""
+    each label bound with for= to a control inside the fieldset. With `type` ("radio",
+    "checkbox", "text"), every control in it is of that type; radios must also share one name
+    (one group to a keyboard and a screen reader) and each name a PDF field to fill."""
     for fs in pg.find_all("fieldset"):
         legend = next((n for n in fs.find_all("legend")), None)
         if legend is None or text_of(legend) != norm(spec["legend"]):
@@ -667,8 +669,33 @@ def _field_group(spec, pg, pdf_text):
             _fail(f"group {spec['legend']!r} has options {got}")
         if any(l.attrs.get("for") not in ids for l in labels):
             _fail(f"group {spec['legend']!r}: a label is not bound to a control inside it")
+        if "type" in spec:
+            inputs = fs.find_all("input")
+            types = sorted({n.attrs.get("type", "text") for n in inputs})
+            if types != [spec["type"]]:
+                _fail(f"group {spec['legend']!r} holds controls of type {types}, expected {spec['type']!r}")
+            if spec["type"] == "radio":
+                names = {n.attrs.get("name") for n in inputs}
+                if len(names) != 1 or None in names:
+                    _fail(f"group {spec['legend']!r}: its radios have the names {sorted(map(str, names))}, expected one")
+                if any(not n.attrs.get("data-pdf-field") for n in inputs):
+                    _fail(f"group {spec['legend']!r}: a radio does not name its PDF field")
         return
     _fail(f"no fieldset with legend {spec['legend']!r}")
+
+
+def _fieldsets_named(value, pg, pdf_text):
+    """Every fieldset has a legend with words in it: an empty legend is announced as an unnamed
+    group. A legend hidden from sight (sr-only) names a group that the page names in view as
+    well, so its words must be printed again outside it (the heading right above the group)."""
+    text = page_text(pg)
+    for fs in pg.find_all("fieldset"):
+        legend = next((n for n in fs.find_all("legend")), None)
+        name = text_of(legend) if legend is not None else ""
+        if not name:
+            _fail("a fieldset has no legend words")
+        if legend.has_class("sr-only") and text.count(name) < 2:
+            _fail(f"the hidden legend {name!r} is not printed anywhere else on the page")
 
 
 def _ruled_box(spec, pg, pdf_text):
@@ -1143,6 +1170,7 @@ CHECKS: dict[str, Callable] = {
     "unread_figures": _unread_figures,
     "fields": _fields,
     "field_group": _field_group,
+    "fieldsets_named": _fieldsets_named,
     "ruled_box": _ruled_box,
     "labelled_once": _labelled_once,
     "field_labels": _field_labels,

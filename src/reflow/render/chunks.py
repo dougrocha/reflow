@@ -69,7 +69,7 @@ def _items_html(items: list[Node | Slice], r: NodeRenderer) -> str:
     def one(item: Node | Slice) -> str:
         if isinstance(item, Slice):
             heading = item.items[0] if item.items[0] is heading_of(item.section) else None
-            return r.section(heading, _items_html(item.items, r))
+            return r.section(heading, r.section_items(heading, item.items, lambda items: _items_html(items, r)))
         return r.render(item)
 
     return r._cell_fields(items, one)

@@ -5,7 +5,11 @@
   "assertions": [
     {"min_recall": 96.5},
     {"no_text": ["�"]},
-    {"fields": {"text": 15, "checkbox": 8}},
+    {"fields": {"text": 15, "checkbox": 1, "radio": 7}},
+    {"field_group": {"legend": "3a Check the appropriate box for federal tax classification of the entity/individual whose name is entered on line 1. Check only one of the following seven boxes.", "type": "radio", "options": [
+      "Individual/sole proprietor", "C corporation", "S corporation", "Partnership", "Trust/estate",
+      "LLC. Enter the tax classification (C = C corporation, S = S corporation, P = Partnership)", "Other (see instructions)"
+    ]}},
     {"heading": {"text": "Request for Taxpayer Identification Number and Certification", "levels": [2, 2]}},
     {"heading": {"text": "Part I Taxpayer Identification Number (TIN)", "levels": [3, 3]}},
     {"heading": {"text": "Part II Certification", "levels": [3, 3]}},

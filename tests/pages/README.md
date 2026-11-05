@@ -85,7 +85,8 @@ The table lists every check kind.
 | `list_items` | A `ul` (or an `ol` when `"ordered"` is set) holds the items, in order (exact item text). |
 | `nested_list` | The list item that starts with `parent` has a nested list that holds `items` in order. |
 | `fields` | The page has exactly these controls: `{"text": n, "select": n, "checkbox": n, "radio": n}`. Kinds left out must be absent. |
-| `field_group` | A fieldset whose legend is `legend` holds checkboxes or radios labelled `options`, in order. Each label is bound to a control inside the fieldset. |
+| `field_group` | A fieldset whose legend is `legend` holds checkboxes, radios or text boxes labelled `options`, in order. Each label is bound to a control inside the fieldset. With `type` (`radio`, `checkbox` or `text`) every control in it is of that type; radios also share one `name` and each has a `data-pdf-field`. |
+| `fieldsets_named` | `true`: every fieldset has a legend with words in it. A legend hidden from sight (`sr-only`) must have its words printed elsewhere on the page too (the heading right above the group). |
 | `ruled_box` | `{"name": "MAIL TO: ...", "texts": [...]}`: a framed group (`section.ruled-box`, role `group`) whose accessible name is `name` (`null` for none) starts with the first text and holds them all in order. |
 | `labelled_once` | Each text is the label of exactly one control and is on the page exactly once. |
 | `control_names` | Each text is the accessible name of at least one control (`aria-label`, else its bound label). |
