@@ -635,7 +635,7 @@ def _controls(pg: Node) -> dict[str, int]:
             kind = n.attrs.get("type", "text")
             if kind in counts:
                 counts[kind] += 1
-            elif kind == "text":
+            elif kind in ("email", "tel"):   # typed text boxes (#281)
                 counts["text"] += 1
         elif n.tag == "textarea":
             counts["text"] += 1
@@ -671,7 +671,9 @@ def _field_group(spec, pg, pdf_text):
             _fail(f"group {spec['legend']!r}: a label is not bound to a control inside it")
         if "type" in spec:
             inputs = fs.find_all("input")
-            types = sorted({n.attrs.get("type", "text") for n in inputs})
+            # An email or telephone box is a text box with a typed keyboard (#281).
+            types = sorted({"text" if n.attrs.get("type", "text") in ("email", "tel") else n.attrs.get("type", "text")
+                            for n in inputs})
             if types != [spec["type"]]:
                 _fail(f"group {spec['legend']!r} holds controls of type {types}, expected {spec['type']!r}")
             if spec["type"] == "radio":
@@ -743,6 +745,28 @@ def _field_labels(spec, pg, pdf_text):
         got = [l for l in pg.find_all("label") if text_of(l) == want and l.attrs.get("for") in ids]
         if len(got) != int(n):
             _fail(f"{len(got)} labels {text!r} bound to a control, expected {n}")
+
+
+def _input_attrs(entries, pg, pdf_text):
+    """Each entry names a text box by its printed label (`label`, and `nth` when several carry
+    it, counting from 0 in reading order) and gives the attributes it must have: `type`,
+    `inputmode`, `autocomplete`. A value of null means the attribute is absent. `type` is
+    "text" when it is not written. The attributes are the box's own, so a box that fills a PDF
+    field with what the reader typed keeps no `type="date"` (#281)."""
+    boxes = {n.attrs.get("id"): n for n in pg.walk() if n.tag == "input"}
+    for entry in entries:
+        want = norm(entry["label"])
+        labels = [l for l in pg.find_all("label") if text_of(l) == want and l.attrs.get("for") in boxes]
+        nth = int(entry.get("nth", 0))
+        if nth >= len(labels):
+            _fail(f"{entry['label']!r}: {len(labels)} labels bound to an input, wanted number {nth}")
+        box = boxes[labels[nth].attrs["for"]]
+        for name in ("type", "inputmode", "autocomplete"):
+            if name not in entry:
+                continue
+            got = box.attrs.get(name, "text" if name == "type" else None)
+            if got != entry[name]:
+                _fail(f"{entry['label']!r} #{nth}: {name} is {got!r}, expected {entry[name]!r}")
 
 
 def _control_name(n: Node, pg: Node) -> str:
@@ -1169,6 +1193,7 @@ CHECKS: dict[str, Callable] = {
     "figures": _figures,
     "unread_figures": _unread_figures,
     "fields": _fields,
+    "input_attrs": _input_attrs,
     "field_group": _field_group,
     "fieldsets_named": _fieldsets_named,
     "ruled_box": _ruled_box,

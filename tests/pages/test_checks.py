@@ -1067,3 +1067,49 @@ def test_fieldsets_named_wants_a_hidden_legend_printed_in_view_too():
         _run("fieldsets_named", True, hidden)
     # A visible legend needs no second copy.
     _run("fieldsets_named", True, _group(_radio(1)))
+
+
+def _box(i: int, label: str, **attrs: str) -> str:
+    written = "".join(f' {k}="{v}"' for k, v in attrs.items())
+    return f'<div class="field"><label for="f1-{i}">{label}</label><input id="f1-{i}"{written}></div>'
+
+
+def test_input_attrs_reads_the_attributes_of_the_box_with_a_label():
+    html = (_box(1, "EMAIL", type="email", inputmode="email", autocomplete="email")
+            + _box(2, "EMAIL", type="email", inputmode="email", autocomplete="off")
+            + _box(3, "NOTES", autocomplete="off"))
+    _run("input_attrs", [{"label": "EMAIL", "type": "email", "inputmode": "email", "autocomplete": "email"},
+                         {"label": "EMAIL", "nth": 1, "autocomplete": "off"},
+                         {"label": "NOTES", "type": "text", "inputmode": None}], html)
+
+
+def test_input_attrs_fails_on_a_wrong_missing_or_extra_attribute():
+    html = _box(1, "EMAIL", type="email", autocomplete="email")
+    with pytest.raises(CheckFailed, match="autocomplete is 'email', expected 'off'"):
+        _run("input_attrs", [{"label": "EMAIL", "autocomplete": "off"}], html)
+    with pytest.raises(CheckFailed, match="inputmode is None, expected 'email'"):
+        _run("input_attrs", [{"label": "EMAIL", "inputmode": "email"}], html)
+    with pytest.raises(CheckFailed, match="type is 'email', expected 'text'"):
+        _run("input_attrs", [{"label": "EMAIL", "type": "text"}], html)
+    with pytest.raises(CheckFailed, match="inputmode is 'numeric', expected None"):
+        _run("input_attrs", [{"label": "ZIP", "inputmode": None}], _box(1, "ZIP", inputmode="numeric"))
+    with pytest.raises(CheckFailed, match="1 labels bound to an input, wanted number 1"):
+        _run("input_attrs", [{"label": "EMAIL", "nth": 1, "type": "email"}], html)
+    with pytest.raises(CheckFailed, match="0 labels"):
+        _run("input_attrs", [{"label": "FAX", "type": "tel"}], html)
+
+
+def test_fields_counts_email_and_tel_boxes_as_text():
+    html = _box(1, "EMAIL", type="email") + _box(2, "PHONE", type="tel") + _box(3, "NOTES", type="text")
+    _run("fields", {"text": 3}, html)
+    with pytest.raises(CheckFailed, match="controls"):
+        _run("fields", {"text": 2}, html)
+
+
+def test_field_group_of_text_type_takes_email_and_tel_boxes_for_text_boxes():
+    html = ('<fieldset class="fields"><legend>Contact</legend>' + _box(1, "EMAIL", type="email")
+            + _box(2, "PHONE", type="tel") + _box(3, "NOTES", type="text") + "</fieldset>")
+    spec = {"legend": "Contact", "options": ["EMAIL", "PHONE", "NOTES"], "type": "text"}
+    _run("field_group", spec, html)
+    with pytest.raises(CheckFailed, match="type"):
+        _run("field_group", {**spec, "type": "radio"}, html)
