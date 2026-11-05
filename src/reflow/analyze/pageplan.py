@@ -136,7 +136,7 @@ def plan_chunk(pages: list[PageContent], tables: dict[int, list[TableData]], bod
         ctx = _plan_page(page, doc, tables.get(page.number, []), None, trace)
         turned = [refs[i][2] for i in ctx.label_turned]
         planned.append((ctx.blocks, ctx.figures, ctx.tables, ctx.columns, ctx.form, ctx.plan,
-                        ctx.guarded_lines, turned, doc.styles))
+                        ctx.guarded_lines, turned, doc.styles, ctx.forms))
     answer = {
         "planned": planned,
         "trace": trace.get("pages", {}) if trace is not None else {},
@@ -171,11 +171,11 @@ def plan_pages(pages: list[PageContent], tables: dict[int, list[TableData]], doc
             answer = _loads(future.result(), chunk)
             by_number = {p.number: p for p in chunk}
             for page, (blocks, figures, page_tables, columns, form, plan,
-                       guarded_lines, turned, styles) in zip(chunk, answer["planned"]):
+                       guarded_lines, turned, styles, forms) in zip(chunk, answer["planned"]):
                 contexts.append(PageContext(
                     page, blocks, figures, page_tables, columns, form, plan,
                     {id(l) for l in guarded_lines}, {id(page.lines[i]) for i in turned},
-                    guarded_lines))
+                    guarded_lines, forms))
                 doc.styles.update(styles)
             line = lambda k: by_number[k[0]].lines[k[1]]  # noqa: E731
             doc.marks.update({id(line(k)): v for k, v in answer["marks"].items()})

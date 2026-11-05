@@ -47,7 +47,9 @@ from reflow.analyze.figures import (
     rotated_labels,
     size_text,
 )
+from reflow.analyze import form_grid
 from reflow.analyze.forms import (
+    FormPlan,
     apply_cuts,
     place_flow,
     plan_forms,
@@ -89,7 +91,13 @@ from reflow.extract.scan import visible_ocr
 from reflow.ingest.ocr_trust import PEN_UNREAD
 from reflow.extract.tables.aligned import aligned_tables
 from reflow.extract.tables.cells import TableData
-from reflow.extract.tables.repair import merge_tables, recase_cells, repair_ruled, unheld_lines
+from reflow.extract.tables.repair import (
+    merge_tables,
+    recase_cells,
+    repair_ruled,
+    unheld_lines,
+    unscramble_cells,
+)
 from reflow.extract.tables.ruled import chart_grid, page_frame
 from reflow.analyze.calendar import annotate, find_calendars
 from reflow.leaders import parse_contents_entry
@@ -338,7 +346,12 @@ def _plan_page(page: PageContent, doc: _Document, page_tables: list[TableData],
              and id(l) not in held
              and not any(geometry.inside(l.bbox, t.bbox, slack=2) for t in ruled)]
     figures, turned = _find_figures(page, lines, doc, ruled, grids, [t.bbox for t in cal_tables])
-    page_tables, kept = _find_tables(page, doc, ruled, figures, held)
+    # A grid that is a form layout is read as a form: its repeated band stays a table, and its
+    # lines leave the table finders (see analyze.form_grid).
+    ruled, regions = form_grid.split(ruled, [l for l in upright if id(l) not in held])
+    region_lines = [l for l in upright if id(l) not in held
+                    and any(geometry.inside(geometry.core(l.bbox), r.bbox, slack=1.5) for r in regions)]
+    page_tables, kept = _find_tables(page, doc, ruled, figures, held | {id(l) for l in region_lines})
     page_tables += cal_tables
     # The text-loss guard: a line inside a table's box that no cell holds stays in the
     # text flow, so it can't vanish from the page.
@@ -349,6 +362,15 @@ def _plan_page(page: PageContent, doc: _Document, page_tables: list[TableData],
     # Form fields: each is bound to its printed label, placed in its table cell or in the
     # flow, and the labels they take leave the text (see analyze.forms).
     plan = None
+    if regions:   # the form regions' lines join the others for the planner, in page order
+        in_play = {id(l) for l in kept} | {id(l) for l in region_lines}
+        in_flow = {id(l) for l in lines} | {id(l) for l in region_lines}
+        kept = [l for l in page.lines if id(l) in in_play]
+        lines = [l for l in page.lines if id(l) in in_flow]
+        # Two boxes' words that the text layer ran into one line are cut at the wall between them.
+        walls = form_grid.wall_cuts(regions, kept)
+        kept, lines = apply_cuts(kept, walls), apply_cuts(lines, walls)
+    grids: list[form_grid.FormGrid] = []
     if page.widgets:
         cuts = split_captions(page, kept)  # captions joined across neighbouring cells
         cuts |= split_option_rows(page, kept)  # a question run into its Yes / No boxes
@@ -356,9 +378,25 @@ def _plan_page(page: PageContent, doc: _Document, page_tables: list[TableData],
         # replaces; a line another rule already cut keeps that cut.
         cuts = split_option_questions(page, kept) | split_blank_lines(page, kept) | cuts
         kept, lines = apply_cuts(kept, cuts), apply_cuts(lines, cuts)
-        plan = plan_forms(page, kept, lines, page_tables)
-        page_tables = plan.tables
+        # A form region's boxes go to the planner as a grid of their own, and its section bars stay
+        # out of the labels it takes.
+        for region in regions:
+            region.lines = [l for l in kept if geometry.inside(geometry.core(l.bbox), region.bbox, slack=1.5)]
+        bars = {id(l) for region in regions for l in form_grid.bars(region)}
+        walls = [form_grid.as_table(region) for region in regions]
+        plan = plan_forms(page, [l for l in kept if id(l) not in bars],
+                          [l for l in lines if id(l) not in bars], page_tables + walls)
+        page_tables = plan.tables[:len(page_tables)]
         lines = [l for l in lines if id(l) not in plan.consumed]
+        grids = _read_forms(regions, kept, plan, len(page_tables))
+    elif regions:
+        for region in regions:
+            region.lines = [l for l in kept if geometry.inside(geometry.core(l.bbox), region.bbox, slack=1.5)]
+        grids = _read_forms(regions, kept, None, len(page_tables))
+    if grids:
+        inside = lambda l: any(geometry.inside(geometry.core(l.bbox), r.bbox, slack=1.5) for r in regions)  # noqa: E731
+        kept = [l for l in kept if not inside(l)]
+        lines = [l for l in lines if not inside(l)]
     mark_section_bars(page_tables, plan.cells if plan else {},
                       [l for l in kept if not plan or id(l) not in plan.consumed])
     content = [l for l in lines if not _leaves_flow(l, page, figures)]
@@ -370,20 +408,34 @@ def _plan_page(page: PageContent, doc: _Document, page_tables: list[TableData],
     blocks = split_banners(blocks, ruled_boxes, ordered)
     # Ruled boxes that are not tables: the form areas that labels may sit in (see heading_decision).
     form = [d.bbox for d in page.drawings if d.rules >= MIN_RULED_RULES
-            and not any(geometry.overlap(d.bbox, t.bbox) > 0 for t in page_tables)]
+            and not any(geometry.overlap(d.bbox, t.bbox) > 0 for t in page_tables)
+            and not any(geometry.overlap(d.bbox, g.bbox) > 0 for g in grids)]
     body = page_body(blocks, doc.body)
     blocks = join_wrapped_headings(blocks, body, form)
     for b in blocks:  # a notice in the bottom margin is not the heading of what follows on the next page
         b.foot = len(b.lines) == 1 and b.bbox[3] > FOOT_MARGIN * page.height
     held = [l for l in kept if id(l) in unheld]
     ctx = PageContext(page, blocks, figures, page_tables, columns, form,
-                      plan, {id(l) for l in held}, turned, held)
+                      plan, {id(l) for l in held}, turned, held, grids)
     _record(ctx, content, doc, chart_grids, [g.to_trace() for g in calendars], unheld, info, trace)
     # Only a heading its type makes ranks its style (headings.ranked_style), whatever its OCR text.
     for b in blocks:
         if style := ranked_style(b, body, blocks, form, [w.bbox for w in page.widgets]):
             doc.styles[style] += 1
     return ctx
+
+
+def _read_forms(regions: list[form_grid.Region], kept: list[Line], plan: FormPlan | None,
+                first: int) -> list[form_grid.FormGrid]:
+    """Each form region as its nodes (see analyze.form_grid): its text lines, and the fields and
+    fieldsets the form planner placed in its boxes (the planner's tables from `first` on)."""
+    grids = []
+    for k, region in enumerate(regions, first):
+        mine = [n for (t, i, j), nodes in sorted(plan.cells.items()) if t == k for n in nodes] if plan else []
+        grids.append(form_grid.build(region, plan.consumed if plan else set(), mine))
+    if plan:
+        plan.cells = {at: nodes for at, nodes in plan.cells.items() if at[0] < first}
+    return grids
 
 
 def _covered(figure: BBox, tables: Sequence[TableData]) -> bool:
@@ -471,8 +523,8 @@ def _find_tables(page: PageContent, doc: _Document, ruled: list[TableData],
             and id(l) not in held]
     # A ruled table whose cells lost lines gets them back where it can (see repair_ruled), and
     # its cell words take the case the text layer gives them (see recase_cells).
-    page_tables = [recase_cells(repair_ruled(t, kept, glyphs), kept) if t.method == "ruled" else t
-                   for t in page_tables]
+    page_tables = [unscramble_cells(recase_cells(repair_ruled(t, kept, glyphs), kept), kept)
+                   if t.method == "ruled" else t for t in page_tables]
     return page_tables, kept
 
 
@@ -528,6 +580,7 @@ def _page_nodes(ctx: PageContext, doc: _Document, levels: dict) -> list[Node]:
               for n in node.walk()} if any(line.ocr for line in page.lines) else set())
     owners = {id(line): node for b, node in zip(blocks, page_nodes) for line in b.lines}
     page_nodes = _attach_tables(page_nodes, ctx.tables, plan.cells if plan else None)
+    page_nodes = _attach_forms(page_nodes, ctx.forms)
     for node in (n for top in page_nodes for n in top.walk()):
         if (node.text or node.role == Role.TABLE) and node.bbox and id(node) not in drawn and any(
                 geometry.inside(node.bbox, region, slack=6) for region in page.scan.text_images):
@@ -805,6 +858,19 @@ def _attach_tables(nodes: list[Node], tables: list[TableData],
             at = above[-1] + 1 if above else below[0] if below else len(nodes)
         nodes.insert(at, node)
         previous = node if t.method == "calendar" else None
+    return nodes
+
+
+def _attach_forms(nodes: list[Node], grids: list[form_grid.FormGrid]) -> list[Node]:
+    """Place each form grid's nodes, together, where a table would go: after the last block above
+    it in its column, else before the first block below it."""
+    for grid in sorted(grids, key=lambda g: (g.bbox[1], g.bbox[0])):
+        in_column = [i for i, n in enumerate(nodes) if n.bbox
+                     and min(n.bbox[2], grid.bbox[2]) > max(n.bbox[0], grid.bbox[0])]
+        above = [i for i in in_column if nodes[i].bbox[3] <= grid.bbox[1] + 1]
+        below = [i for i in in_column if nodes[i].bbox[1] >= grid.bbox[1]]
+        at = above[-1] + 1 if above else below[0] if below else len(nodes)
+        nodes[at:at] = grid.nodes
     return nodes
 
 

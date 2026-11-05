@@ -40,6 +40,15 @@ SPLIT_RUNS = 2
 SPLIT_RUN_SPACE = 0.25
 
 
+# A character that starts this many font sizes left of the line's first character, and whose top
+# is this share of its height off the character before it, starts a new line (see
+# _starts_new_line).
+BACKSTEP = 1.0
+
+
+BACKSTEP_RISE = 0.25
+
+
 # A character overlapping the current line vertically by less than this fraction of
 # its height starts a new line, even when pdfium didn't insert a line break.
 MIN_LINE_OVERLAP = 0.3
@@ -213,6 +222,12 @@ def _is_next_cells_sign(prev: _Char, c: _Char, nxt: _Char | None) -> bool:
             and c.x0 - prev.x1 > SIGN_GAP * max(c.size, prev.size, 1.0))
 
 
+def _right_to_left(ch: str) -> bool:
+    """Whether the character reads right to left (Hebrew, Arabic): its line runs backwards, and its
+    marks sit above and below it."""
+    return unicodedata.bidirectional(ch[:1]) in ("R", "AL", "AN")
+
+
 def _starts_new_line(cur: list[_Char], c: _Char, tracking: float | Callable[[], float] = 0.0,
                      extent: tuple[float, float] | None = None) -> bool:
     """Whether `c` starts a new line after the characters `cur`. `tracking` is the run's
@@ -223,6 +238,16 @@ def _starts_new_line(cur: list[_Char], c: _Char, tracking: float | Callable[[], 
         return True
     if (c.run != prev.run and c.run is not None and prev.run is not None
             and c.size >= 2.5 * prev.size and c.x0 < prev.x0 - c.size):
+        return True
+    # Text that restarts left of the line's own start, and lower or higher than the character
+    # before it, is not the line's continuation: pdfium lists the text objects of a ruled form's
+    # boxes in the order they were drawn, and "Fee(s)" at the right edge of one box, set a few
+    # points above the baseline of the next, is followed by the numbers "1 2 3" at the left edge
+    # of another. Text restarted on the same baseline is left alone (fake-bold text, drawn twice,
+    # a title drawn after its subtitle): OCR layers and RTL runs list their words that way.
+    if (c.x0 < cur[0].x0 - BACKSTEP * max(c.size, prev.size, 1.0) and not c.invisible and not prev.invisible
+            and abs(c.top - prev.top) >= BACKSTEP_RISE * max(c.bottom - c.top, 0.1)
+            and not (_right_to_left(c.ch) or _right_to_left(prev.ch))):
         return True
     # Tracking widens every gap by Tc, and a word gap by about twice that, so the limit
     # grows with the run's spacing instead of staying at a fixed fraction of the font size.
