@@ -111,6 +111,19 @@ def test_visible_text_is_not_split_by_underscores_or_backsteps():
                                 _ocr_chars("T", 134, invisible=False)[0])
 
 
+def test_visible_text_that_restarts_left_of_the_line_and_off_its_baseline_starts_a_new_line():
+    # a ruled form's boxes: "Fee(s)" at the right edge of one box, then "1 2 3" at the left of another
+    cell = _ocr_chars("Fee(s)", 500, invisible=False)
+    assert _starts_new_line(cell, _ocr_chars("1", 30, top=104.4, invisible=False)[0])
+    # on the same baseline it stays one line (text drawn twice, or out of order)
+    assert not _starts_new_line(cell, _ocr_chars("1", 30, invisible=False)[0])
+    # a little left of the line's start is not a restart
+    assert not _starts_new_line(cell, _ocr_chars("1", 495, top=104.4, invisible=False)[0])
+    # right-to-left text runs backwards, and its marks sit above and below the letters
+    arabic = _ocr_chars("\u0645\u0631\u062d\u0628\u0627", 500, invisible=False)
+    assert not _starts_new_line(arabic, _ocr_chars("\u0628", 30, top=104.4, invisible=False)[0])
+
+
 def test_lines_at_different_heights_split(tmp_path):
     lines = lines_of(tmp_path, [(72, 100, 10, "first"), (72, 114, 10, "second")])
     assert [l.text for l in lines] == ["first", "second"]
