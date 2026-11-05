@@ -116,24 +116,40 @@ class Row:
 
 
 class Tally:
-    """The tokens and dollars of every AnthropicVision request this process sends (the assist
-    steps and the alt text), counted while `on`."""
+    """The dollars of every AnthropicVision request this process sends (the assist steps and the
+    alt text) while `on`, under a cap: a request starts only while the dollars spent, plus the
+    most each request in flight and this one can cost, stay within `cap` (as direct.Spend). A
+    request past it fails as a provider error, which the assist steps count and go on without."""
 
     def __init__(self) -> None:
         self.dollars = 0.0
+        self.reserved = 0.0
+        self.cap = 0.0
         self.on = False
         self._lock = threading.Lock()
         original = vision.AnthropicVision.ask_json
         tally = self
 
-        def ask_json(self, *args, **kwargs):
-            reply = original(self, *args, **kwargs)
-            if tally.on:
+        def ask_json(self, system, prompt, image, schema, max_tokens=2048):
+            if not tally.on:
+                return original(self, system, prompt, image, schema, max_tokens)
+            most = direct.dollars(self.model, direct.FIXED_INPUT_TOKENS
+                                  + len((system + prompt).encode()), max_tokens)
+            with tally._lock:
+                if tally.dollars + tally.reserved + most > tally.cap:
+                    raise vision.ProviderError("the eval run reached its spending cap")
+                tally.reserved += most
+            cost = 0.0
+            try:
+                reply = original(self, system, prompt, image, schema, max_tokens)
                 stats = self.last_stats or {}
+                cost = direct.dollars(self.model, int(stats.get("input_tokens") or 0),
+                                      int(stats.get("output_tokens") or 0))
+                return reply
+            finally:
                 with tally._lock:
-                    tally.dollars += direct.dollars(self.model, int(stats.get("input_tokens") or 0),
-                                                    int(stats.get("output_tokens") or 0))
-            return reply
+                    tally.reserved -= most
+                    tally.dollars += cost
         vision.AnthropicVision.ask_json = ask_json
 
 
@@ -260,7 +276,7 @@ def run_model(name: str, specs: list[PageSpec], docs, root: Path, args,
         read_all(docs, reader, cache, spend, args.jobs)
         score.spent, score.stopped = spend.spent, spend.stopped
     if tally is not None:
-        tally.dollars, tally.on = 0.0, row.kind == "assist"
+        tally.dollars, tally.cap, tally.on = 0.0, args.max_dollars, row.kind == "assist"
     outputs: dict[str, DocOutput | None] = {}
     unread: set[tuple[str, int]] = set()   # (document, source page)
     wall = 0.0

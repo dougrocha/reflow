@@ -85,3 +85,25 @@ def test_a_row_names_its_pipeline_model_and_prompt():
     import pytest
     with pytest.raises(SystemExit):
         ev.Row.parse("claude-haiku-5-5/nope")
+
+
+def test_the_assist_tally_counts_each_request_and_refuses_one_past_the_cap(monkeypatch):
+    import pytest
+    from reflow.analyze import vision
+
+    def fake(self, system, prompt, image, schema, max_tokens=2048):
+        self.last_stats = {"input_tokens": 1_000_000, "output_tokens": 0}   # $0.10 on Haiku
+        return vision.Reply("{}", False)
+    monkeypatch.setattr(vision.AnthropicVision, "ask_json", fake)
+    tally = ev.Tally()
+    tally.cap, tally.on = 0.201, True   # room for two tally.cap, tally.on = 0.25, True.10 answers, not a third request
+    client = vision.AnthropicVision("claude-haiku-5-5", client=object())
+    image = vision.VisionImage(b"x", "image/png")
+    client.ask_json("s", "p", image, {})
+    client.ask_json("s", "p", image, {})
+    assert tally.dollars == pytest.approx(0.2) and tally.reserved == 0
+    with pytest.raises(vision.ProviderError):
+        client.ask_json("s", "p", image, {})
+    tally.on = False
+    client.ask_json("s", "p", image, {})          # not counted, not capped
+    assert tally.dollars == pytest.approx(0.2)
