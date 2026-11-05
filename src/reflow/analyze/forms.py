@@ -39,6 +39,8 @@ from reflow.extract.pages import PageContent
 from reflow.extract.tables.cells import TableData
 from reflow.model import BBox, Node, Role, Source
 
+HEADINGS = frozenset({Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6})
+
 ABOVE_GAP = 14.0  # a label above a field ends at most this far over it (points)
 DRAWN_LABEL_GAP = 4.0  # pt: text this near the right of a drawn box is its own label
 LEFT_GAP = 36.0  # a label left of a field ends at most this far from it
@@ -50,7 +52,7 @@ MAX_LABEL_LINES = 3
 HINT = re.compile(r"\(.*\)")  # a hint printed under a caption: "(N.º de Medicare)"
 CAPTION_REACH = 10.0  # the caption of a hint ends at most this far over it (pt)
 LABEL_BEFORE_GAP = 12.0  # a label printed before its box ends at most this far left of it
-PLACE_SLACK = 3.0  # a text line ends at most this far inside a control's top and is still above it (its line box is taller than its ink)
+PLACE_SLACK = 3.0  # a heading ends at most this far inside a control's top and is still above it (its line box is taller than its ink)
 CHART_CAPTION_REACH = 30.0  # the caption of a chart of numbered boxes ends at most this far over its first row
 GROUP_STEP = 14.0  # stacked checkboxes: the next one starts at most this far below
 LEGEND_GAP = 18.0
@@ -910,6 +912,8 @@ class _Planner:
             # A caption printed under the run's first box that has one ("Date of Birth" under the
             # month of a month / day / year row) names the boxes after it.
             for k in range(at - 1, first - 1, -1):
+                if _tooltip(row[k].tooltip) != _tooltip(w.tooltip) or not _tooltip(w.tooltip):
+                    continue   # only a run whose boxes repeat one tooltip: the caption is the run's name
                 under = [l for l in self.lines if not l.rotated and self._under(row[k], l)
                          and any(c.isalpha() for c in l.text) and len(norm(l.text)) <= MAX_LEFT_LABEL
                          and _cell_at(self.tables, _centre(l.bbox)) == cell and not self._near_other_widget(row[k], l)]
@@ -1303,14 +1307,18 @@ class _Planner:
     def _generic_tooltip(self, w: Widget, tooltip: str, label: Claim | None) -> bool:
         """A text box whose tooltip another, differently named text box repeats ("Member ID" on
         the month, day and year of a date of birth) and that a printed caption names otherwise:
-        the author's tooltip is not this box's name, the caption is."""
+        the author's tooltip is not this box's name, the caption is. The repeat must be the box
+        the tooltip names: the caption printed under it reads the same."""
         if label is None or w.kind not in ("text", "combo") or label.how != "nearby":
             return False
         text = norm(re.sub(r"\s\d+/\d+$", "", label.text)).lower()
         if not text or text == tooltip.lower() or text in tooltip.lower():
             return False
+        # ...and the tooltip is the printed caption of that other box, which it was written for.
         return any(v is not w and v.kind in ("text", "combo") and v.name != w.name
-                   and _tooltip(v.tooltip).lower() == tooltip.lower() for v in self.widgets)
+                   and _tooltip(v.tooltip).lower() == tooltip.lower()
+                   and any(norm(l.text).lower() == tooltip.lower() and self._under(v, l) for l in self.lines)
+                   for v in self.widgets)
 
     @staticmethod
     def _covers(w: Widget, line: Line, box: Widget) -> bool:
@@ -1459,7 +1467,8 @@ def place_flow(nodes: list[Node], items: Sequence[Node], anchored: Sequence[Node
         else:
             in_column = [i for i, n in enumerate(nodes) if n.bbox
                          and min(n.bbox[2], item.bbox[2]) > max(n.bbox[0], item.bbox[0])]
-            above = [i for i in in_column if nodes[i].bbox[3] <= item.bbox[1] + PLACE_SLACK]
+            above = [i for i in in_column if nodes[i].bbox[3] <= item.bbox[1] + (
+                PLACE_SLACK if nodes[i].role in HEADINGS else 1)]
             below = [i for i in in_column if nodes[i].bbox[1] >= item.bbox[1]]
             # Controls already placed above (or on the row of) this one come before it.
             above += [nodes.index(n) for n in placed if n.bbox[1] <= item.bbox[1] + 4]
