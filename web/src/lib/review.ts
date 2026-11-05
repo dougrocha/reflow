@@ -75,8 +75,7 @@ export function itemFor(items: ReviewItem[], id: string | null | undefined, warn
   return (warn ? items.find((i) => i.id === id && i.warn === warn) : undefined) ?? items.find((i) => i.id === id) ?? items.find((i) => reviewNodeIds(i).includes(id)) ?? null;
 }
 
-// The type of problem an item reports. The dashboard groups items by it, and the inspector
-// walks them in the same order.
+// The type of problem an item reports. The catalogue groups items by it.
 export function issueType(item: ReviewItem): string {
   if (item.label) return item.label;
   if (item.needs === "alt") return "Figure missing alt text";
@@ -85,18 +84,21 @@ export function issueType(item: ReviewItem): string {
   return "Low-confidence structure";
 }
 
+/** The catalogue's grouping: by type, the largest group first (ties in first-seen order), each
+ *  group's items in walk order. */
 export function groupByType(items: ReviewItem[]): [string, ReviewItem[]][] {
   const groups = new Map<string, ReviewItem[]>();
   for (const item of items) {
     const type = issueType(item);
     groups.set(type, [...(groups.get(type) ?? []), item]);
   }
-  return [...groups];
+  return [...groups].sort((a, b) => b[1].length - a[1].length);
 }
 
-/** The items in the order the dashboard shows them: grouped by type, groups in first-seen order. */
+/** The review walk: review.json's order, document items first, then the least trustworthy page
+ *  first (reflow's review.items). The inspector and the first-issue link follow it. */
 export function orderedItems(items: ReviewItem[]): ReviewItem[] {
-  return groupByType(items).flatMap(([, group]) => group);
+  return items;
 }
 
 /** The inspector's deep link: a page of one document, optionally with one item selected. */

@@ -109,7 +109,7 @@ def test_artifacts_are_skipped_and_a_clean_document_has_no_items():
     assert queue(doc) == []
 
 
-def test_order_is_document_items_then_each_page_with_its_nodes():
+def test_order_is_document_items_then_each_page_with_its_nodes_worst_page_first():
     p1 = Node(Role.FIGURE, page=1, attrs={"needs": "alt"})
     p2a = Node(Role.TABLE, page=2, attrs={"warn": "table-collapsed"})
     p2b = Node(Role.P, page=2, text="weak", confidence=0.1)
@@ -117,7 +117,79 @@ def test_order_is_document_items_then_each_page_with_its_nodes():
                 p2=[Fact("order-disagreement", Source.DOCLING)])
     doc.root.fact("title-suspect", Source.HEURISTIC)
     ids = [i["id"] for i in queue(doc)]
-    assert ids == [doc.root.id, doc.root.id, p1.id, "page:2", p2a.id, p2b.id]
+    assert ids == [doc.root.id, doc.root.id, "page:2", p2a.id, p2b.id, p1.id]
+
+
+def pages_of(doc: Document) -> list[int]:
+    """The pages of the queue's paged items, in walk order, each once."""
+    return list(dict.fromkeys(i["page"] for i in queue(doc) if i["page"] is not None))
+
+
+def test_a_low_confidence_page_comes_before_a_clean_warning():
+    """A warning that does not lower its node's confidence, and no page fact, on page 1; a
+    low-confidence node on page 2. The reviewer opens page 2 first."""
+    clean = Node(Role.P, page=1, text="link", confidence=0.9,
+                 facts=[Fact("link-unresolved", Source.HEURISTIC)])
+    weak = Node(Role.P, page=2, text="weak", confidence=0.2)
+    assert [i["id"] for i in queue(build(clean, weak))] == [weak.id, clean.id]
+
+
+def test_a_page_error_comes_first_then_a_page_warning():
+    weakest = Node(Role.P, page=1, text="weakest", confidence=0.05)
+    doc = build(weakest, pages=3, p2=[Fact("scan-noisy", Source.OCR)],
+                p3=[Fact("scan-noisy", Source.OCR), Fact("ocr-missing", Source.OCR)])
+    assert [i["id"] for i in queue(doc)] == ["page:3", "page:2", weakest.id]
+
+
+def test_among_pages_with_a_warning_the_lowest_node_score_comes_first():
+    """A page with no nodes counts as fully trusted."""
+    weak = Node(Role.P, page=2, text="weak", confidence=0.6)
+    doc = build(weak, p1=[Fact("scan-noisy", Source.OCR)], p2=[Fact("scan-noisy", Source.OCR)])
+    assert [i["id"] for i in queue(doc)] == ["page:2", "page:1"]
+
+
+def test_the_lowest_node_score_counts_nodes_that_make_no_item():
+    shaky = Node(Role.TABLE, page=1, text="below 0.55", confidence=0.5)
+    lower = Node(Role.P, page=2, text="above 0.4, no item", confidence=0.45)
+    fig = Node(Role.FIGURE, page=2, attrs={"needs": "alt"}, confidence=0.9)
+    assert pages_of(build(shaky, lower, fig)) == [2, 1]
+
+
+def test_at_the_same_lowest_score_the_larger_share_of_doubtful_nodes_comes_first():
+    one_of_three = [Node(Role.P, page=1, text="weak", confidence=0.2),
+                    Node(Role.TABLE, page=1, text="fine"), Node(Role.P, page=1, text="fine")]
+    two_of_three = [Node(Role.P, page=2, text="weak", confidence=0.2),
+                    Node(Role.H2, page=2, text="weak", confidence=0.3),
+                    Node(Role.P, page=2, text="fine")]
+    assert pages_of(build(*one_of_three, *two_of_three)) == [2, 1]
+
+
+def test_equally_trusted_pages_keep_page_order():
+    nodes = [Node(Role.P, page=n, text="weak", confidence=0.2) for n in (2, 1, 3)]
+    assert pages_of(build(*nodes, pages=3)) == [1, 2, 3]
+
+
+def test_a_dismissed_page_fact_does_not_rank_its_page():
+    doc = build(Node(Role.P, page=1, text="shaky", confidence=0.3),
+                Node(Role.P, page=2, text="weak", confidence=0.1),
+                p1=[Fact("scan-noisy", Source.OCR)])
+    page_item = queue(doc)[0]
+    assert page_item["id"] == "page:1"
+    doc.meta["decisions"] = {"dismissed": [f["id"] for f in page_item["findings"]]}
+    assert pages_of(doc) == [2, 1]
+
+
+def test_the_walk_is_read_from_the_model_and_stores_nothing():
+    """A stored trust fact would be scored again, so a read leaves the model as it was, and the
+    reloaded document (document.json) gives the same walk."""
+    doc = build(Node(Role.P, page=1, text="link", confidence=0.9,
+                     facts=[Fact("link-unresolved", Source.HEURISTIC)]),
+                Node(Role.P, page=2, text="weak", confidence=0.2),
+                p1=[Fact("scan-noisy", Source.OCR)])
+    first = queue(doc)
+    model = doc.to_dict()
+    assert review.items(doc) == first and doc.to_dict() == model
+    assert review.items(Document.from_dict(model)) == first
 
 
 def test_items_demands_apply_first():
@@ -302,7 +374,7 @@ def test_a_collapsed_group_holds_every_member_s_targets():
 def test_a_fact_without_boxes_has_no_targets_and_the_old_bbox():
     fig = Node(Role.FIGURE, page=1, bbox=(10.0, 20.0, 110.0, 220.0), attrs={"needs": "alt"})
     doc = build(fig, p2=[Fact("ocr-missing", Source.OCR)])
-    node_item, page_item = published(doc)   # page 1, then page 2
+    page_item, node_item = published(doc)   # page 2's error page item, then page 1
     assert (node_item["targets"], node_item["bbox"]) == ([], [10.0, 20.0, 110.0, 220.0])
     assert (page_item["targets"], page_item["boxes"], page_item["bbox"]) == ([], [], None)
 
