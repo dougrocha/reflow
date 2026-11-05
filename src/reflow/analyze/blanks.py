@@ -14,9 +14,11 @@ A run is a fill-in line when
   inside it (`snake___case`);
 - its line is upright, is not OCR text (a scan's text layer is analyze.scan_fields' business)
   and is not inside a table (a table's rules and cells are the table's);
-- no AcroForm widget lies on it (the PDF's own box is that blank's field; a caption over it is
-  analyze.forms.split_blank_lines' business);
-- its line is a form line, not a paragraph (MAX_SENTENCE_WORDS words besides the runs), and it
+- no widget lies on it but one text box (a check box, a comb or two boxes on a run leave it
+  alone); that box, the PDF's own, is that blank's field: no new field is made, the run is cut
+  all the same so that the caption labels the box;
+- its line is a form line, not a paragraph (MAX_SENTENCE_WORDS words besides the runs), the text
+  after it is a caption or a unit, not the rest of a sentence (`_captioning`), and it
   is not a rule across the page (a line of nothing but underscores, WIDE of the page wide,
   that no caption leads), nor a short dash alone (MIN_LONE wide) in a column of a listing.
 
@@ -47,8 +49,10 @@ from reflow.model import BBox
 # Three or more underscores, or three or more groups of them set apart by spaces.
 RUN = re.compile(r"(?<!_)(?:_+[ \t]+){2,}_+(?!_)|_{3,}")
 SHORT_RUN = 6               # a run this short inside a word is an identifier, not a blank
+MAX_TAIL = 4                # words after a run, up to the next one, that a caption or a unit may have
 MAX_SENTENCE_WORDS = 30     # a line of more words than this (besides the runs) is a paragraph
 WIDE = 0.8                  # a lone run this share of the page wide is a rule, not a blank
+MAX_HEIGHT = 2.5            # × the font size: a taller line is a scrap of garbled glyphs, not a form line
 MIN_LONE = 60.0             # a line of nothing but blank is a place to write at least this wide (points)
 CONTINUES = 3.0             # × line height: a blank-only line this near under a blank continues it
 RIGHT_EDGE = 12.0           # points: the lines of one answer area end this near each other
@@ -87,6 +91,19 @@ def _runs(line: Line) -> list[re.Match[str]]:
     return found
 
 
+def _captioning(line: Line, runs: Sequence[re.Match[str]]) -> list[re.Match[str]]:
+    """The runs whose text after them is a caption or nothing: a few words ("grams"), or words
+    that end in a colon or a question mark, up to the next run. A blank in the middle of a
+    sentence ("I ____ being first duly sworn on oath ...") is a sentence's gap, not a form
+    line, and stays text."""
+    kept = []
+    for i, m in enumerate(runs):
+        tail = line.text[m.end():runs[i + 1].start() if i + 1 < len(runs) else len(line.text)]
+        if len(tail.split()) <= MAX_TAIL or tail.rstrip().endswith((":", "?")):
+            kept.append(m)
+    return kept
+
+
 def _words(line: Line, runs: Sequence[re.Match[str]]) -> int:
     text = line.text
     for m in reversed(runs):
@@ -114,7 +131,13 @@ def _inside(line: Line, tables: Sequence[TableData]) -> bool:
 
 
 def _eligible(line: Line, tables: Sequence[TableData]) -> bool:
-    return (not line.ocr and not line.rotated and line.x1 > line.x0 and "_" in line.text
+    """An upright, readable form line: not OCR, not junk glyphs (U+FFFD, a line far taller than
+    its type), not in a table, and not a placeholder in a quotation ("“... between ____ and ____")."""
+    text = line.text
+    return (not line.ocr and not line.rotated and line.x1 > line.x0 and "_" in text
+            and not line.unicode_errors and "\ufffd" not in text
+            and line.bottom - line.top <= MAX_HEIGHT * max(line.size, 6.0)
+            and text.count("\u201c") <= text.count("\u201d") and text.count('"') % 2 == 0
             and not _inside(line, tables))
 
 
@@ -161,7 +184,8 @@ def detect(page: PageContent, tables: Sequence[TableData]) -> int:
     """Give the page a text field for each blank it prints in underscores. Mutates
     `page.widgets` and `page.lines`; returns the number of fields made."""
     candidates = [(l, _runs(l)) for l in page.lines if _eligible(l, tables)]
-    candidates = [(l, r) for l, r in candidates if r and _words(l, r) <= MAX_SENTENCE_WORDS]
+    candidates = [(l, _captioning(l, r)) for l, r in candidates if r and _words(l, r) <= MAX_SENTENCE_WORDS]
+    candidates = [(l, r) for l, r in candidates if r]
     if not candidates:
         return 0
     existing = list(page.widgets)
@@ -179,7 +203,7 @@ def detect(page: PageContent, tables: Sequence[TableData]) -> int:
             continue
         if _blank_only(line, blanks) and blanks[0][1] is None:
             if (previous is not None
-                    and 0 <= line.top - previous[0].bottom <= CONTINUES * (line.bottom - line.top)
+                    and -2.0 <= line.top - previous[0].bottom <= CONTINUES * (line.bottom - line.top)
                     and abs(line.x1 - previous[1].bbox[2]) <= RIGHT_EDGE
                     and not any(previous[0].bottom < o.top and o.bottom < line.top
                                 and o.x0 < line.x1 and o.x1 > line.x0 for o in page.lines)):
