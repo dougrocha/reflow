@@ -405,6 +405,14 @@ def test_manifest_carries_version_digest_when_given():
     assert make_manifest(doc, "T", "en", False, [], [], {}, True)["v"] == 2
 
 
+def test_manifest_says_when_the_title_is_the_file_name():
+    from reflow.model import Fact, Source
+    doc = doc_with([Node(Role.P, page=1, text="x")], pages=1)
+    assert "titleFromFileName" not in make_manifest(doc, "T", "en", False, [], [], {}, True)
+    doc.root.facts.append(Fact("title", Source.HEURISTIC, "from the filename", {"origin": "filename"}))
+    assert make_manifest(doc, "claim-form", "en", False, [], [], {}, True)["titleFromFileName"] is True
+
+
 def test_standalone_assets_and_chunk_slots_carry_version(tmp_path, monkeypatch):
     monkeypatch.setattr(render_chunks, "MIN_BYTES", 10)
     monkeypatch.setattr(render_chunks, "FIRST_TARGET_BYTES", 10)

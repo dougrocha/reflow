@@ -33,7 +33,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from reflow.analyze.headings import is_numbered_heading, is_section_heading
+from reflow.analyze.constants import CALLOUT_LABEL
+from reflow.analyze.headings import demote, is_numbered_heading, is_section_heading
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
 from reflow.model import BBox, Fact, Node, Role, Source
@@ -86,6 +87,7 @@ SECTION_NUMBER = re.compile(r"(?:section\s+)?\d{1,2}(?:[.)]\s*|\s)(?=\S)", re.IG
 # The cover: pages whose lines can print the title, how big and how high a display title is,
 # and how close the lines of one title sit.
 COVER_PAGES = (1, 2)
+HEADING_REACH = 2          # pages past the first heading a title candidate may sit
 COVER_TOP = 0.4            # share of the page height the title starts in
 DISPLAY_RATIO = 1.3        # display size over body size
 TOUCH = 0.5                # lines of one title: gap at most this × the title's size
@@ -308,7 +310,8 @@ def tangled_lines(page: PageContent, body: float) -> list[tuple[Line, Line]]:
 
 def _display_title(page: PageContent, body: float) -> tuple[list[Line], Line | None] | None:
     """The page's largest line of at least DISPLAY_RATIO × body in its top COVER_TOP that passes the
-    line checks, with the touching lines of its title (a kicker above it of display size, the lines
+    line checks, with the touching lines of its title (a kicker above it of display size that shares
+    an edge or the centre with it, so a label set in the corner beside the title stays out; the lines
     below it that `_continues` accepts) and the smaller line below it, which is not joined."""
     lines = [l for l in page.lines if not l.rotated and l.text.strip()]
     display = DISPLAY_RATIO * body
@@ -320,7 +323,8 @@ def _display_title(page: PageContent, body: float) -> tuple[list[Line], Line | N
     reach = TOUCH * main.size
     joined = [main]
     while above := [l for l in lines if l not in joined and l.size >= display
-                    and -OVERLAP * main.size <= _gap(l, joined[0]) <= reach]:
+                    and -OVERLAP * main.size <= _gap(l, joined[0]) <= reach
+                    and _aligned(l, joined[0])]:
         joined.insert(0, max(above, key=lambda l: l.bbox[3]))
     while below := [l for l in lines
                     if l not in joined and _continues(joined[-1], l, main, display)]:
@@ -445,7 +449,11 @@ def candidates(nodes: list[Node], meta_title: str | None, bookmark_title: str | 
         out.append(_heading_candidate(top, "heading", lead))
         if lead is not None:   # the heading alone, for when the lead may not be part of a title
             out.append(_heading_candidate(top, "heading"))
-        out.extend(_heading_candidate(n, "heading") for n in headings if n is not top)
+        # The other headings stand in when the top one is refused, but only those within
+        # HEADING_REACH pages of it: a heading of page 8 ("QUESTIONS?") is a section's, not
+        # the document's title.
+        out.extend(_heading_candidate(n, "heading") for n in headings
+                   if n is not top and (n.page or 0) <= (first_page or 0) + HEADING_REACH)
 
     out.append(Candidate((filename or "").strip(), "filename"))
     return out
@@ -464,6 +472,8 @@ def _text_reason(text: str, unicode_errors: int, ocr: bool) -> str | None:
             return "OCR fragment has fewer than 3 letters"
         if reason := ocr_noise_reason(text):
             return reason
+    if CALLOUT_LABEL.match(text):
+        return "a callout label (REMEMBER, NOTE...), not a title"
     chars = [ch for ch in text if not ch.isspace() and ch not in TITLE_PUNCTUATION]
     if not chars:
         return "no letters"
@@ -551,6 +561,35 @@ def _same_line(a: TitleLine, b: TitleLine) -> bool:
 
 def _norm(text: str) -> str:
     return " ".join(text.split())
+
+
+TITLE_PAGE_WORDS = 12   # the longest text block a title page prints: names and dates, no prose
+
+
+def demote_title_page(nodes: list[Node], choice: TitleChoice) -> bool:
+    """Make the headings of a title page paragraphs when the page repeats the cover's title. A
+    report prints its title on a picture cover and again, in plain capitals with the date and
+    the names that sign it, on the page behind ("SAN MATEO COUNTY MOSQUITO ... DISTRICT" / "ANNUAL
+    COMPREHENSIVE FINANCIAL REPORT" / "FOR FISCAL YEAR ENDED JUNE 30, 2023"): those lines are the
+    cover again, not sections, and the outline lists the title once. Only a cover page behind the
+    title's own, whose text is all short blocks; the headings keep their words as paragraphs.
+    True when any changed (the levels beneath need to be set again)."""
+    pages = set(choice.pages)
+    if not pages:
+        return False
+    words = _plain_words(choice.text)
+    changed = False
+    for number in COVER_PAGES:
+        if number <= min(pages) or number in pages:
+            continue
+        on_page = [n for n in nodes if n.page == number and n.text and n.role != Role.ARTIFACT]
+        heads = [n for n in on_page if n.role in HEADING_ROLES and n.role != Role.H1]
+        if (any(_plain_words(n.text) == words for n in heads)
+                and all(len(n.text.split()) <= TITLE_PAGE_WORDS for n in on_page)):
+            for n in heads:
+                demote(n, "a title page: it repeats the cover's title, it opens no section")
+            changed = True
+    return changed
 
 
 def choose_title(nodes: list[Node], meta_title: str | None, bookmark_title: str | None,
@@ -650,6 +689,10 @@ def choose_title(nodes: list[Node], meta_title: str | None, bookmark_title: str 
     if winner.origin == "cover":
         twins = [c for c in cands if c.origin in ("heading", "docling") and c.nodes
                  and _norm(c.text) == _norm(winner.text)]
+        # The title's own words are printed again further in (a running head, a contents page):
+        # the heading on the cover's page is the one.
+        pages = {line.page for line in winner.lines}
+        twins = [c for c in twins if c.page in pages] if len(twins) > 1 else twins
         holder = twins[0] if len(twins) == 1 else Candidate("", "cover")
     return TitleChoice(text=winner.text, origin=winner.origin, score=best_score,
                        lead=holder.lead, facts=facts, rejected=rejected, lines=winner.lines,

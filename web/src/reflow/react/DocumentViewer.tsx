@@ -948,7 +948,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
           {!manifest && <p aria-busy="true" className="p-8 text-muted-foreground">Loading document…</p>}
           {/* The title, set large at the head of the transcript (#281) as the standalone HTML sets
               its h1. The page's h1 is the header's, so this copy is hidden from screen readers. */}
-          {manifest && mode !== "original" && pages[1] !== undefined && !opensWithTitle(manifest.toc, pages[1], documentTitle || manifest.title) ? (
+          {manifest && mode !== "original" && !manifest.titleFromFileName && pages[1] !== undefined && !opensWithTitle(manifest.toc, pages[1], documentTitle || manifest.title) ? (
             <p aria-hidden="true" lang={manifest.lang} dir={manifest.dir} data-doc-title
                className="mx-auto -mb-4 w-full max-w-[48rem] text-[1.5rem] leading-tight sm:text-[1.875rem] font-bold text-balance">
               {documentTitle || manifest.title}

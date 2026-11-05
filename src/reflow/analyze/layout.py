@@ -21,6 +21,7 @@ from reflow.analyze import pageplan
 from reflow.analyze.artifacts import artifact_reasons
 from reflow.analyze.blocks import Block, address_lines, set_lines, wrap_offsets
 from reflow.analyze.boxes import group_boxes
+from reflow.analyze.contents import fold_contents
 from reflow.analyze.breaks import attach_continued, link_pages, make_blocks, split_banners
 from reflow.analyze.columns import empty_gaps, min_gutter, xy_cut
 from reflow.analyze.constants import (
@@ -538,6 +539,7 @@ def _page_nodes(ctx: PageContext, doc: _Document, levels: dict) -> list[Node]:
         page_nodes = place_flow(page_nodes, plan.flow, anchored)
     held = doc.artifacts | ctx.label_turned
     page_nodes = _place_rotated(page_nodes, _rotated_nodes(page, held))
+    page_nodes = fold_contents(page_nodes)
     return nodes + group_boxes(merge_context(group_lists(page_nodes)), page, doc.artifacts)
 
 
