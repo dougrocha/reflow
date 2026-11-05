@@ -17,6 +17,12 @@ The rules, all from geometry because few forms say more than a tooltip:
 - A caption printed over its own blank line ("DATE: ______") labels the box on the blank, and
   the underscores the box replaces are left out. A question printed after a group's options
   ("□ Yes □ No Is this ...?") is the group's legend, not part of the last option's label.
+- A group's checkboxes become radios where the form says only one can be chosen: a Yes / No (or
+  Y / N, or "Are requested" / "Are not requested") pair, or a group under a printed "Check only
+  one". Each radio still names its own PDF checkbox field (the viewer fills each from its own
+  box), so only boxes that are separate fields qualify. A Y / N pair that shares a row with
+  other options is its own group. A group with no legend of its own that sits under the same
+  section title as another group is part of that group; a group nothing names has no fieldset.
 Text is never removed unless it is found whole, so every printed character appears once (but
 for the underscores a box replaces).
 """
@@ -65,6 +71,10 @@ BOX_GLYPHS = re.compile(r"[■□▪▫☐☑☒]")
 BLANK_TAIL = re.compile(r"\s*_{3,}\s*$")  # the blank line a field is printed over ("DATE: ______")
 QUESTION_GAP = 6.0  # a group's question printed after its options starts at most this far past the last label (pt)
 MIN_QUESTION_WORDS = 3
+# A printed instruction that the choices are exclusive ("Check only one."), and its reach above the group.
+CHOOSE_ONE = re.compile(r"\b(?:check|select|mark|tick|choose)\s+(?:only\s+)?(?:one|1)\b(?!\s+(?:or|and|\+)\b)", re.I)
+CHOOSE_ONE_REACH = 36.0
+YES_NO = (("yes", "no"), ("y", "n"))
 LEADER_TAIL = re.compile(r"(?:\s*\.){3,}\s*$|(?:\s+\.){2,}\s*$")  # dots that lead the eye from a question to its boxes
 
 
@@ -354,6 +364,38 @@ def _is_section_title(line: Line) -> bool:
     text = line.text.strip()
     return line.bold and (bool(re.match(r"^(?:section\s+)?\d{1,2}\.\s+\S", text, re.I))
                           or (text.isupper() and len(text.split()) >= 2 and len(text) <= 60))
+
+
+def _words(text: str | None) -> list[str]:
+    return re.sub(r"[^\w\s]", " ", (text or "").lower()).split()
+
+
+def _answers(*kids: Node) -> tuple[str, ...]:
+    """The words of the options' printed labels, one string each ("yes", "no")."""
+    return tuple(" ".join(_words(k.text)) for k in kids)
+
+
+def _opposite(a: Node, b: Node) -> bool:
+    """One label is the other with a "not" put in ("Are requested", "Are not requested")."""
+    wa, wb = _words(a.text), _words(b.text)
+    if "not" in wb:
+        wa, wb = wb, wa
+    return "not" in wa and "not" not in wb and [w for w in wa if w != "not"] == wb and len(wb) >= 2
+
+
+def _plain(g: _Group) -> bool:
+    """A group of checkboxes (not a PDF's own radio group, nor one found on a scan)."""
+    return not g.node.attrs.get("radio") and all(
+        k.attrs.get("kind") == "checkbox" and not k.attrs.get("detected") for k in g.node.children)
+
+
+@dataclass
+class _Group:
+    """A group of controls on its way to a Node: what names it, for _merge_unnamed."""
+    node: Node
+    members: list[Widget]
+    title: set[int]  # id() of the section title lines that name it (its legend), if they do
+    under: Line | None  # the section title above a group with no legend of its own
 
 
 class _Planner:
@@ -739,6 +781,85 @@ class _Planner:
                     return Claim([l], "legend")
         return None
 
+    def _title_above(self, top: float) -> Line | None:
+        """The nearest section title above `top`."""
+        titles = [l for l in self.lines if not l.rotated and l.bottom <= top + 2 and _is_section_title(l)]
+        return max(titles, key=lambda l: l.bottom, default=None)
+
+    @staticmethod
+    def _as_radio_group(attrs: dict, kids: list[Node], name: str) -> None:
+        attrs["radio"], attrs["name"] = True, name
+        for kid in kids:
+            kid.attrs["group"] = name
+
+    def _carve_yes_no(self, members: list[Widget],
+                      kids: list[Node]) -> list[tuple[list[Widget], list[Node]]]:
+        """A Y / N (Yes / No) pair printed on a row with other options ("Pathways  Health Choice
+        Y  N") is a group of its own: the question to the pair's left names it. The rest stay a
+        group when two or more remain."""
+        if len(members) > 2:
+            for i in range(len(members) - 1):
+                a, b = members[i], members[i + 1]
+                if (_answers(kids[i], kids[i + 1]) in YES_NO
+                        and abs(a.bbox[1] - b.bbox[1]) <= ROW_TOLERANCE and a.bbox[0] < b.bbox[0]
+                        and len(members) - 2 >= 2):
+                    return [(members[:i] + members[i + 2:], kids[:i] + kids[i + 2:]),
+                            (members[i:i + 2], kids[i:i + 2])]
+        return [(members, kids)]
+
+    def _merge_unnamed(self, entries: list[_Group]) -> list[_Group]:
+        """A checkbox group nothing names, under a section title that already names another
+        group ("PROPERTY TYPE": its boxes print in three columns), is one more part of that group:
+        two fieldsets with one legend would read as two questions."""
+        for g in list(entries):
+            if g.under is None or g.node.attrs.get("label") != "none" or not _plain(g):
+                continue
+            host = next((h for h in entries if h is not g and id(g.under) in h.title and _plain(h)), None)
+            if host is None:
+                continue
+            # Side by side (columns of one list): left first; otherwise the upper one.
+            side = abs(host.node.bbox[1] - g.node.bbox[1]) <= 2 * ROW_TOLERANCE
+            first, second = sorted((host, g), key=lambda e: e.node.bbox[0] if side else e.node.bbox[1])
+            host.node.children = first.node.children + second.node.children
+            host.members = first.members + second.members
+            host.node.bbox = (min(host.node.bbox[0], g.node.bbox[0]), min(host.node.bbox[1], g.node.bbox[1]),
+                              max(host.node.bbox[2], g.node.bbox[2]), max(host.node.bbox[3], g.node.bbox[3]))
+            entries.remove(g)
+        return entries
+
+    def _exclusive_choice(self, g: _Group) -> None:
+        """Turn a group's checkboxes into radios where the form says only one can be chosen:
+        a Yes / No pair, or a printed "Check only one" in its legend or just above it. Only boxes
+        that are separate PDF fields qualify (each radio then fills its own field) and none may
+        be ticked already beyond one (a radio group holds a single choice)."""
+        kids = g.node.children
+        names = [k.attrs.get("name") for k in kids]
+        if (not _plain(g) or len(kids) < 2 or not all(names) or len(set(names)) != len(names)
+                or sum(1 for k in kids if k.attrs.get("checked")) > 1):
+            return
+        answers = _answers(*kids) if len(kids) == 2 else None
+        legend = g.node.text or g.node.attrs.get("aria") or ""
+        if not (answers in YES_NO or (len(kids) == 2 and _opposite(*kids))
+                or CHOOSE_ONE.search(legend) or self._choose_one_above(g)):
+            return
+        for kid in kids:
+            kid.attrs["kind"] = "radio"
+        self._as_radio_group(g.node.attrs, kids, f"g{self.page.number}-{g.members[0].index}")
+
+    def _choose_one_above(self, g: _Group) -> bool:
+        """A "Check only one" printed just above the group (or beside the title over it) that no
+        other control sits under."""
+        left, top, right, _ = g.node.bbox
+        mine = {m.index for m in g.members}
+        for l in self.lines:
+            if (l.rotated or not CHOOSE_ONE.search(l.text) or l.bottom > top + 2
+                    or top - l.bottom > CHOOSE_ONE_REACH or l.x1 < left or l.x0 > right):
+                continue
+            if not any(w.index not in mine and w.bbox[1] >= l.bottom - 2 and w.bbox[3] <= top + 2
+                       and w.bbox[0] < right and w.bbox[2] > left for w in self.widgets):
+                return True
+        return False
+
     def cell_header(self, w: Widget) -> str:
         """Read the original header or row label even after printed labels were consumed."""
         cell = self.place[w.index]
@@ -890,7 +1011,7 @@ class _Planner:
                     self.taken.update(id(l) for l in claim.lines)
                 bound = bool(claim) and self.consume(claim, self.place[m.index])
                 kids.append(self.node(m, claim, bound))
-            pending.append((members, kids))
+            pending.extend(self._carve_yes_no(members, kids))
             member_ids.update(m.index for m in members)
         singles = []
         per_cell: dict[tuple[int, int, int], int] = {}
@@ -908,7 +1029,7 @@ class _Planner:
                     and self.place[w.index] is None:
                 bound = self.consume(claim, None)
             singles.append((self.node(w, claim, bound), w))
-        group_nodes: list[tuple[Node, list[Widget]]] = []
+        entries: list[_Group] = []
         for members, kids in pending:
             legend = self.legend(members)
             is_radio = members[0].kind == "radio"
@@ -928,15 +1049,19 @@ class _Planner:
             box = (min(m.bbox[0] for m in members), min(m.bbox[1] for m in members),
                    max(m.bbox[2] for m in members), max(m.bbox[3] for m in members))
             if is_radio:
-                attrs["name"] = f"g{self.page.number}-{members[0].index}"
-                for kid in kids:
-                    kid.attrs["group"] = attrs["name"]
+                self._as_radio_group(attrs, kids, f"g{self.page.number}-{members[0].index}")
             node = Node(Role.GROUP, page=self.page.number, bbox=box, text=text,
                         attrs=attrs, children=kids)
             if legend is None:
                 node.fact("label-missing", Source.HEURISTIC,
                           "no tooltip, printed label or cell header")
-            group_nodes.append((node, members))
+            title = {id(l) for l in legend.lines} if titled else set()
+            entries.append(_Group(node, list(members), title,
+                                  self._title_above(box[1]) if legend is None else None))
+        entries = self._merge_unnamed(entries)
+        for g in entries:
+            self._exclusive_choice(g)
+        group_nodes = [(g.node, g.members) for g in entries]
         for node, w in singles + group_nodes:
             members = w if isinstance(w, list) else [w]
             cell = self.place[members[0].index]
