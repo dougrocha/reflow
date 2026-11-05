@@ -94,6 +94,16 @@ const JUMP_MARK_MS = 1800;
 const READ_AHEAD_DELAY_MS = 2000;
 
 
+/** Whether page 1 already opens with the title: a title the converter found on the page
+ *  (render.html sets it as p.title, which no contents entry lists), or a first heading that reads
+ *  the same. The large title above it would only say it twice. */
+export function opensWithTitle(toc: { text: string; page: number }[], firstPage: string, title: string): boolean {
+  if (/<p [^>]*class="title[ "]/.test(firstPage)) return true;
+  const same = (s: string) => s.replace(/\s+/g, " ").trim().toLocaleLowerCase();
+  const first = toc[0];
+  return !!first && first.page === 1 && same(first.text) === same(title);
+}
+
 export function DocumentViewer({ base, onClose, titleId, documentTitle, initialPage, onPageChange, pageSourceUrl, askUrl }: Props) {
   const doc = useReflowDocument(base);
   const { manifest, error, pages, chunkStates, ensurePage, retryChunk, readChunk, loadAll, mode, setMode } = doc;
@@ -936,6 +946,14 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
              onInput={onTyped} onChange={onTyped}
              className={`relative flex min-h-0 flex-col overflow-y-auto pt-4 pb-16 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset lg:px-8 ${mode === "original" ? "gap-6 bg-muted/40 px-2 sm:px-4" : "gap-10 px-4 sm:px-6"}`}>
           {!manifest && <p aria-busy="true" className="p-8 text-muted-foreground">Loading document…</p>}
+          {/* The title, set large at the head of the transcript (#281) as the standalone HTML sets
+              its h1. The page's h1 is the header's, so this copy is hidden from screen readers. */}
+          {manifest && mode !== "original" && pages[1] !== undefined && !opensWithTitle(manifest.toc, pages[1], documentTitle || manifest.title) ? (
+            <p aria-hidden="true" lang={manifest.lang} dir={manifest.dir} data-doc-title
+               className="mx-auto -mb-4 w-full max-w-[48rem] text-[1.5rem] leading-tight sm:text-[1.875rem] font-bold text-balance">
+              {documentTitle || manifest.title}
+            </p>
+          ) : null}
           {manifest?.pages.map((p) => {
             const chunk = chunkFor(manifest, p.number);
             return (
