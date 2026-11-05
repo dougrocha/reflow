@@ -39,6 +39,8 @@ from reflow.extract.pages import PageContent
 from reflow.extract.tables.cells import TableData
 from reflow.model import BBox, Node, Role, Source
 
+HEADINGS = frozenset({Role.H1, Role.H2, Role.H3, Role.H4, Role.H5, Role.H6})
+
 ABOVE_GAP = 14.0  # a label above a field ends at most this far over it (points)
 DRAWN_LABEL_GAP = 4.0  # pt: text this near the right of a drawn box is its own label
 LEFT_GAP = 36.0  # a label left of a field ends at most this far from it
@@ -47,6 +49,11 @@ CHECK_LEFT_REACH = 160.0  # a scan-detected checkbox's label ends at most this f
 STACK_GAP = 3.0  # lines this close, left-aligned, are one label
 HANG = 16.0  # in a form grid's box, the second line of a caption may be indented this far (pt)
 MAX_LABEL_LINES = 3
+HINT = re.compile(r"\(.*\)")  # a hint printed under a caption: "(N.º de Medicare)"
+CAPTION_REACH = 10.0  # the caption of a hint ends at most this far over it (pt)
+LABEL_BEFORE_GAP = 12.0  # a label printed before its box ends at most this far left of it
+PLACE_SLACK = 3.0  # a heading ends at most this far inside a control's top and is still above it (its line box is taller than its ink)
+CHART_CAPTION_REACH = 30.0  # the caption of a chart of numbered boxes ends at most this far over its first row
 GROUP_STEP = 14.0  # stacked checkboxes: the next one starts at most this far below
 LEGEND_GAP = 18.0
 LEGEND_OVERLAP = 2.0  # a box this little inside the legend line's height (a trailing box glyph, a field above) is not beside it
@@ -61,6 +68,7 @@ ROW_TOLERANCE = 3.0  # boxes whose tops differ by less than this (pt) are on one
 SAME_LINE_GAP = 15.0  # text ending at most this far left of a field on its row is the rest of its line
 MAX_LEFT_QUESTION = 240  # but a question (or a "label:") on the group's own row may run this long
 BELOW_GAP = 14  # a caption printed under its field sits this close (pt)
+BELOW_SPAN = 60.0  # a caption under a field starts within it and runs at most this far past it (one caption over a row of boxes)
 BELOW_OVERLAP = 3  # the caption may start this far inside the field box (a rule drawn as the box edge)
 MAX_ARIA = 160  # a tooltip longer than this is a paragraph, not a name
 ENTRY_GAP = 6.0  # a wrapped entry's lines are at most this far apart
@@ -72,6 +80,7 @@ LINE_NUMBER = re.compile(r"\d{1,3}[a-z]?(?:\s*\$)?")
 LIST_MARKER = re.compile(r"[a-z]\s+[A-Z0-9$(\u201c\"]")
 SENTENCE_END = (".", ":", "?", "!")
 CONNECTORS = ("or", "and", "and/or")  # a word between two fields, not a caption
+NUMERAL_ROW = re.compile(r"\d{1,3}(?:\s+\d{1,3}){2,}")  # a chart's numbers, one over each of its boxes (teeth 1 2 3 ...)
 OPTION_MARKER = re.compile(r"[\uf000-\uf8ff•◦▪▫●○■□‣⁃➢✓◆❖➔⇨]")
 # The printed boxes of a form: a symbol font draws each one as a character, under the widget.
 BOX_GLYPHS = re.compile(r"[■□▪▫☐☑☒]")
@@ -96,6 +105,7 @@ class Claim:
     how: str  # "above", "left", "right", "legend", or "cell" (a table cell's whole text)
     whole: str | None = None  # exact text for a cell or one inline option label
     part: int | None = None  # an inline option label: its index among the line's marker-split parts
+    shared: bool = False  # a legend that another group already took: this one only names itself by it
 
     @property
     def text(self) -> str:
@@ -173,6 +183,17 @@ def _labels_first(parts: list[str]) -> bool:
     """A run that prints each label before its box ("Yes □ No □"): every text but the last has
     words, and nothing follows the last box."""
     return all(part.strip() for part in parts[:-1]) and not parts[-1].strip()
+
+
+def _rows(widgets: list[Widget]) -> list[list[Widget]]:
+    """The widgets as rows (tops within ROW_TOLERANCE), each left to right."""
+    rows, pending = [], sorted(widgets, key=lambda w: (w.bbox[1], w.bbox[0], w.index))
+    while pending:
+        top = pending[0].bbox[1]
+        row = [w for w in pending if w.bbox[1] <= top + ROW_TOLERANCE]
+        rows.append(sorted(row, key=lambda w: (w.bbox[0], w.index)))
+        pending = pending[len(row):]
+    return rows
 
 
 def _row_order(widgets: list[Widget]) -> list[Widget]:
@@ -431,6 +452,9 @@ class _Planner:
         self.widgets = sorted(page.widgets, key=lambda w: (w.bbox[1], w.bbox[0], w.index))
         self.place = {w.index: self._place(w) for w in self.widgets}
         self.option_labels = self._option_labels()
+        for found in (self._labels_before_boxes(), self._captioned_hints()):
+            for index, claim in found.items():
+                self.option_labels.setdefault(index, claim)
         self.taken: set[int] = set()  # id() of lines already claimed
 
     def _option_labels(self) -> dict[int, Claim]:
@@ -439,6 +463,7 @@ class _Planner:
         for line in self.lines:
             parts = OPTION_MARKER.split(line.text)
             if len(parts) <= 1:
+                labels.update(self._numeral_labels(line))
                 continue
             # "□ Yes □ No" prints each label after its marker; a scan's "Yes □ No □" before it.
             labels_first = _labels_first(parts)
@@ -470,6 +495,95 @@ class _Planner:
                 labels[widget.index] = Claim([line], "right", norm(label), first + k)
         return labels
 
+    def _labels_before_boxes(self) -> dict[int, Claim]:
+        """A row of check boxes that prints each label before its box ("M ■ F ■", "Spouse ■
+        Child ■ Other ■"): the last box has no label on its right, and every box has words
+        ending just left of it. Each box is named by the words left of it, with the line
+        printed under them in the same column ("La misma" over "persona"). A row whose
+        last box has a label on its right prints its labels after its boxes."""
+        labels: dict[int, Claim] = {}
+        for row in self._box_rows():
+            if len(row) < 2:
+                continue
+            last = row[-1]
+            if last.index in self.option_labels:
+                continue  # its "■ No" starts inside the box, so the row prints labels after boxes
+            if any(not l.rotated and self._row(last, l) and -1 <= l.x0 - last.bbox[2] <= RIGHT_GAP
+                   and any(c.isalnum() for c in l.text) for l in self.lines):
+                continue
+            found: list[Claim] = []
+            for k, w in enumerate(row):
+                floor = row[k - 1].bbox[2] - 1 if k else float("-inf")
+                cands = [l for l in self.lines if not l.rotated and self._row(w, l) and l.x0 >= floor
+                         and l.x1 <= w.bbox[0] + 1 and w.bbox[0] - l.x1 <= LABEL_BEFORE_GAP
+                         and any(c.isalnum() for c in l.text)]
+                if not cands:
+                    break
+                line = max(cands, key=lambda l: l.x1)
+                stack = [line]
+                under = [l for l in self.lines if not l.rotated and l is not line
+                         and -ROW_TOLERANCE <= l.top - line.bottom <= STACK_GAP and abs(l.x0 - line.x0) <= 3
+                         and any(c.isalnum() for c in l.text) and floor <= l.x0 and l.x1 <= w.bbox[0] + 1]
+                if under:
+                    stack.append(min(under, key=lambda l: l.top))
+                found.append(Claim(stack, "right"))
+            if len(found) == len(row):
+                for k, (w, claim) in enumerate(zip(row, found)):
+                    labels[w.index] = claim
+        return labels
+
+    def _captioned_hints(self) -> dict[int, Claim]:
+        """A row of check boxes whose labels are each a caption over a hint in parentheses, the
+        hint on the box's own row ("MEDICARE" over "(N.º de Medicare)"): each box is named by the
+        caption lines over its hint in its column and the hint. The text layer reads the hint
+        alone as the line right of the box; the caption is the label's first words."""
+        labels: dict[int, Claim] = {}
+        for row in self._box_rows():
+            for k, w in enumerate(row):
+                right = row[k + 1].bbox[0] if k + 1 < len(row) else float("inf")
+                hints = [l for l in self.lines if not l.rotated and self._row(w, l)
+                         and -1 <= l.x0 - w.bbox[2] <= RIGHT_GAP and HINT.fullmatch(norm(l.text))]
+                if not hints:
+                    continue
+                hint = min(hints, key=lambda l: l.x0)
+                over = [l for l in self.lines if not l.rotated and l is not hint
+                        and w.bbox[0] - 1 <= l.x0 < min(hint.x1, right) and l.x0 < right
+                        and 0 <= hint.top - l.bottom <= CAPTION_REACH and any(c.isalpha() for c in l.text)]
+                if not over:
+                    continue
+                stack = [max(over, key=lambda l: l.bottom)]
+                while len(stack) < MAX_LABEL_LINES:
+                    up = [l for l in self.lines if not l.rotated and l not in stack and l is not hint
+                          and abs(l.x0 - stack[0].x0) <= 3 and -ROW_TOLERANCE <= stack[0].top - l.bottom <= STACK_GAP
+                          and l.x0 < right and any(c.isalpha() for c in l.text)]
+                    if not up:
+                        break
+                    stack.insert(0, max(up, key=lambda l: l.bottom))
+                labels[w.index] = Claim([*stack, hint], "right")
+        return labels
+
+    def _box_rows(self) -> list[list[Widget]]:
+        """The page's real check boxes and radios as rows, left to right; each box of a ruled
+        form holds a row of its own."""
+        boxes = [w for w in self.widgets if w.kind in ("checkbox", "radio") and w.detected is None]
+        return [[w for w in whole if self.place[w.index] == place]
+                for whole in _rows(boxes) for place in {self.place[w.index] for w in whole}]
+
+    def _numeral_labels(self, line: Line) -> dict[int, Claim]:
+        """A row of numbers with a check box over each ("1 2 3 ... 16", the missing-teeth chart):
+        the k-th box from the left is named by the k-th number, when the row holds as many boxes
+        as numbers. Each box has its own number, not the whole row."""
+        text = norm(line.text)
+        if line.rotated or not NUMERAL_ROW.fullmatch(text):
+            return {}
+        row = sorted((w for w in self.widgets if w.kind in ("checkbox", "radio") and self._row(w, line)
+                      and line.x0 - ROW_TOLERANCE <= _centre(w.bbox)[0] <= line.x1 + ROW_TOLERANCE),
+                     key=lambda w: w.bbox[0])
+        numbers = text.split()
+        if len(row) != len(numbers):
+            return {}
+        return {w.index: Claim([line], "right", number, k) for k, (w, number) in enumerate(zip(row, numbers))}
+
     def _place(self, w: Widget) -> tuple[int, int, int] | None:
         return _cell_at(self.tables, _centre(w.bbox))
 
@@ -490,6 +604,7 @@ class _Planner:
         height = max(line.bottom - line.top, 1)
         return any(v is not w and v.bbox[1] >= line.top
                    and v.bbox[1] - line.bottom <= height and _overlaps_x(v.bbox, line.bbox)
+                   and not self._caption_of_field_above(v, line)
                    for v in self.widgets)
 
     def _free(self, line: Line) -> bool:
@@ -509,7 +624,7 @@ class _Planner:
                 continue
             if l.x0 < x0 - 6 or l.x0 >= x1 or l.x1 > x1 + 60:
                 continue
-            if self._near_other_widget(w, l):
+            if self._near_other_widget(w, l) or self._caption_of_field_above(w, l):
                 continue
             if best is None or l.bottom > best.bottom:
                 best = l
@@ -527,6 +642,24 @@ class _Planner:
                 break
             stack.insert(0, max(up, key=lambda l: l.bottom))
         return Claim(stack, "above")
+
+    def _under(self, v: Widget, line: Line) -> bool:
+        """The line is printed under the text box `v`, right under its rule, starting within it."""
+        return (v.kind in ("text", "combo", "list") and -BELOW_OVERLAP <= line.top - v.bbox[3] <= BELOW_GAP
+                and v.bbox[0] - 6 <= line.x0 < v.bbox[2])
+
+    def _caption_of_field_above(self, w: Widget, line: Line) -> bool:
+        """The line over `w` is the caption of the text box over the line, not of `w`: a form
+        that prints every caption under its rule (box, caption, box, caption) sets the caption of
+        one row right over the next row's box. The tooltips tell: the line reads as the tooltip
+        of a box it is under, or `w`'s own tooltip reads as a line under `w`."""
+        text = norm(line.text).lower()
+        tip = norm(w.tooltip).lower()
+        if tip and text != tip and any(
+                norm(l.text).lower() == tip and self._under(w, l) for l in self.lines):
+            return True
+        return any(v is not w and norm(v.tooltip).lower() == text and self._under(v, line)
+                   for v in self.widgets)
 
     def _row(self, w: Widget, line: Line) -> bool:
         cy = (line.top + line.bottom) / 2
@@ -729,7 +862,7 @@ class _Planner:
         # line just below, starting within the field's width.
         below = [line for line in self.lines if not line.rotated
                  and -BELOW_OVERLAP <= line.top - w.bbox[3] <= BELOW_GAP
-                 and w.bbox[0] - 6 <= line.x0 and line.x1 <= w.bbox[2] + 6
+                 and self._under(w, line) and line.x1 <= w.bbox[2] + BELOW_SPAN
                  and w.kind in ("text", "combo", "list")
                  and any(c.isalpha() for c in line.text)
                  and len(norm(line.text)) <= MAX_LEFT_LABEL
@@ -777,6 +910,18 @@ class _Planner:
                   and line.x1 <= head.bbox[0] + 1 and head.bbox[0] - line.x1 <= reach
                   and any(c.isalpha() for c in line.text)
                   and _cell_at(self.tables, _centre(line.bbox)) == cell]
+        if not beside and not boxes and not any(self._under(w, l) and any(c.isalpha() for c in l.text) for l in self.lines):
+            # A caption printed under the run's first box that has one ("Date of Birth" under the
+            # month of a month / day / year row) names the boxes after it.
+            for k in range(at - 1, first - 1, -1):
+                if _tooltip(row[k].tooltip) != _tooltip(w.tooltip) or not _tooltip(w.tooltip):
+                    continue   # only a run whose boxes repeat one tooltip: the caption is the run's name
+                under = [l for l in self.lines if not l.rotated and self._under(row[k], l)
+                         and any(c.isalpha() for c in l.text) and len(norm(l.text)) <= MAX_LEFT_LABEL
+                         and _cell_at(self.tables, _centre(l.bbox)) == cell and not self._near_other_widget(row[k], l)]
+                if under:
+                    caption = norm(min(under, key=lambda l: l.top).text)
+                    return Claim([], "nearby", f"{caption} {at - k + 1}/{last - k + 1}")
         if not beside:
             return None
         caption = norm(max(beside, key=lambda line: line.x1).text)
@@ -857,16 +1002,45 @@ class _Planner:
             run.append(v)
         return w in run and len(run) >= COLUMN_MIN
 
+    def _chart_legend(self, members: list[Widget]) -> Claim | None:
+        """The caption of a chart of numbered boxes ("33. Missing Teeth Information ..."): the
+        nearest line of words over the group, whichever box of a ruled form it is printed in.
+        Each row of the chart names itself by the caption, but only the first takes it out of the
+        text (the second one's legend is `shared`)."""
+        if not all((c := self.option_labels.get(m.index)) is not None and NUMERAL_ROW.fullmatch(norm(c.lines[0].text))
+                   for m in members):
+            return None
+        top, left = min(m.bbox[1] for m in members), min(m.bbox[0] for m in members)
+        cands = [l for l in self.lines if not l.rotated and l.bottom <= top + 2 and top - l.bottom <= CHART_CAPTION_REACH
+                 and l.x0 <= left + 24 and l.x1 > left and not NUMERAL_ROW.fullmatch(norm(l.text))
+                 and sum(c.isalpha() for c in l.text) >= 3]
+        if not cands:
+            return None
+        line = max(cands, key=lambda l: l.bottom)
+        return Claim([line], "legend", shared=True)
+
     def legend(self, members: list[Widget]) -> Claim | None:
+        if chart := self._chart_legend(members):
+            return chart
         top = min(m.bbox[1] for m in members)
         left = min(m.bbox[0] for m in members)
+        # Columns of one group start at different heights: the question is over the first
+        # column, whichever column rises higher.
+        column = min(m.bbox[1] for m in members if m.bbox[0] <= left + 24)
+        if column > top + ROW_TOLERANCE and (claim := self._legend_over(members, column, left, same_row=False)):
+            return claim
+        return self._legend_over(members, top, left) or self._left(
+            min((w for w in members if w.bbox[1] <= top + ROW_TOLERANCE), key=lambda w: w.bbox[0]))
+
+    def _legend_over(self, members: list[Widget], top: float, left: float, same_row: bool = True) -> Claim | None:
         # The leftmost box of the top row: boxes a point or two apart in height are one row.
         first = min((w for w in members if w.bbox[1] <= top + ROW_TOLERANCE), key=lambda w: w.bbox[0])
         # A same-row question beats prose above; a sentence fragment to the left does not.
-        if (claim := self._left(first, MAX_LEFT_QUESTION)) and claim.text.rstrip().endswith(("?", ":")):
-            return claim
-        if claim := self._question_after(members, top):
-            return claim
+        if same_row:
+            if (claim := self._left(first, MAX_LEFT_QUESTION)) and claim.text.rstrip().endswith(("?", ":")):
+                return claim
+            if claim := self._question_after(members, top):
+                return claim
         cands = [l for l in self.lines if self._free(l) and l.bottom <= top + 2
                  and top - l.bottom <= LEGEND_GAP and l.x0 <= left + 24 and l.x1 > left
                  and self._walled(first, l)
@@ -882,7 +1056,7 @@ class _Planner:
                     break
                 stack.insert(0, max(above, key=lambda l: l.bottom))
             return Claim(stack, "legend")
-        return self._left(first)
+        return None
 
     def _question_after(self, members: list[Widget], top: float) -> Claim | None:
         """The question printed after the last label of the group's top row ("□ Yes □ No Is this
@@ -1101,6 +1275,8 @@ class _Planner:
             attrs["label"] = "printed"
         elif caption:
             attrs["aria"], attrs["label"] = caption, "printed-nearby"
+        elif tooltip and self._generic_tooltip(w, tooltip, label):
+            attrs["aria"], attrs["label"] = label.text[:MAX_ARIA], "printed-nearby"
         elif tooltip:
             attrs["aria"], attrs["label"] = tooltip[:MAX_ARIA], "tooltip"
         elif text:
@@ -1130,6 +1306,29 @@ class _Planner:
             node.fact("label-missing", Source.HEURISTIC, "no tooltip, printed label or cell header")
         return node
 
+    def _generic_tooltip(self, w: Widget, tooltip: str, label: Claim | None) -> bool:
+        """A text box whose tooltip another, differently named text box repeats ("Member ID" on
+        the month, day and year of a date of birth) and that a printed caption names otherwise:
+        the author's tooltip is not this box's name, the caption is. The repeat must be the box
+        the tooltip names: the caption printed under it reads the same."""
+        if label is None or w.kind not in ("text", "combo") or label.how != "nearby":
+            return False
+        text = norm(re.sub(r"\s\d+/\d+$", "", label.text)).lower()
+        if not text or text == tooltip.lower() or text in tooltip.lower():
+            return False
+        # ...and the tooltip is the printed caption of that other box, which it was written for.
+        return any(v is not w and v.kind in ("text", "combo") and v.name != w.name
+                   and _tooltip(v.tooltip).lower() == tooltip.lower()
+                   and any(norm(l.text).lower() == tooltip.lower() and self._under(v, l) for l in self.lines)
+                   for v in self.widgets)
+
+    @staticmethod
+    def _covers(w: Widget, line: Line, box: Widget) -> bool:
+        """The text box `w` is drawn over the label `line` of the check box `box` beside it."""
+        return (w.bbox[0] - 1 <= line.x0 < line.x1 <= w.bbox[2] + 1
+                and line.top < w.bbox[3] and line.bottom > w.bbox[1] - ROW_TOLERANCE
+                and abs(_centre(line.bbox)[1] - _centre(box.bbox)[1]) <= max(box.bbox[3] - box.bbox[1], 10))
+
     def _inline_blanks(self, singles: list[tuple[Node, Widget]],
                        pending: list[tuple[list[Widget], list[Node]]],
                        option_claims: dict[int, Claim]) -> list[tuple[Node, Widget]]:
@@ -1141,11 +1340,15 @@ class _Planner:
         stay: list[tuple[Node, Widget]] = []
         for node, w in singles:
             owner = next((i for i, c in option_claims.items()
-                          if w.kind == "text" and (w.on_blank or w.detected) and not w.comb
+                          if w.kind == "text" and not w.comb
                           and len(c.lines) == 1
                           and c.how == "right" and c.text.strip()
-                          and self._row(w, c.lines[0]) and w.bbox[0] >= boxes[i].bbox[2]
-                          and 0 <= w.bbox[0] - c.lines[0].x1 <= LEFT_GAP
+                          and w.bbox[0] >= boxes[i].bbox[2]
+                          and ((w.on_blank or w.detected) and self._row(w, c.lines[0])
+                               and 0 <= w.bbox[0] - c.lines[0].x1 <= LEFT_GAP
+                               # a box drawn over its option's own label ("Other:"), the text's
+                               # line box a point or two above the box's top
+                               or self._covers(w, c.lines[0], boxes[i]))
                           and f"f{self.page.number}-{i}" in kid_of), None)
             if owner is None:
                 stay.append((node, w))
@@ -1201,7 +1404,7 @@ class _Planner:
             is_radio = members[0].kind == "radio"
             # A section title above the box names the group for assistive technology, but stays
             # in the page as the heading it is.
-            titled = legend is not None and all(_is_section_title(l) for l in legend.lines)
+            titled = legend is not None and (legend.shared or all(_is_section_title(l) for l in legend.lines))
             if legend is not None and not titled:
                 self.taken.update(id(l) for l in legend.lines)
             text = None
@@ -1266,7 +1469,8 @@ def place_flow(nodes: list[Node], items: Sequence[Node], anchored: Sequence[Node
         else:
             in_column = [i for i, n in enumerate(nodes) if n.bbox
                          and min(n.bbox[2], item.bbox[2]) > max(n.bbox[0], item.bbox[0])]
-            above = [i for i in in_column if nodes[i].bbox[3] <= item.bbox[1] + 1]
+            above = [i for i in in_column if nodes[i].bbox[3] <= item.bbox[1] + (
+                PLACE_SLACK if nodes[i].role in HEADINGS else 1)]
             below = [i for i in in_column if nodes[i].bbox[1] >= item.bbox[1]]
             # Controls already placed above (or on the row of) this one come before it.
             above += [nodes.index(n) for n in placed if n.bbox[1] <= item.bbox[1] + 4]

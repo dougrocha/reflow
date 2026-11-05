@@ -754,3 +754,74 @@ def test_header_rows_end_above_every_span_that_crosses_them():
                       grid=[[(0, 0, 100, 20), (100, 0, 200, 10)],
                             [None, (100, 10, 200, 30)], [(0, 20, 100, 30), None]])
     assert table_node(table).attrs["header_rows"] == 0
+
+
+def _names(plan):
+    """The printed label (or aria name) of every check box the plan placed, in order."""
+    boxes = [k for n in plan.flow for k in ([n] if n.role == Role.FIELD else n.children)]
+    return [k.text or k.attrs.get("aria") for k in boxes]
+
+
+def test_a_row_of_numbers_names_the_boxes_over_it_one_number_each():
+    """The missing-teeth chart: a number printed over each of 16 boxes (#281)."""
+    line = _line(" ".join(str(n) for n in range(1, 5)), (28, 100, 108, 108))
+    boxes = [Widget(1, k, "checkbox", (23 + 25 * k, 98, 36 + 25 * k, 110), name=str(31 + k)) for k in range(4)]
+    assert _names(_plan(boxes, [line])) == ["1", "2", "3", "4"]
+
+
+def test_a_numbered_row_with_a_different_number_of_boxes_is_left_alone():
+    line = _line("1 2 3 4", (28, 100, 108, 108))
+    boxes = [Widget(1, k, "checkbox", (23 + 25 * k, 98, 36 + 25 * k, 110), name=str(31 + k)) for k in range(3)]
+    assert _names(_plan(boxes, [line])) != ["1", "2", "3"]
+
+
+def test_labels_printed_before_their_boxes_name_the_box_that_follows_them():
+    """"M ■ F ■": the last box has nothing right of it, so each label is the words left of its box."""
+    lines = [_line("M", (310, 100, 318, 110)), _line("F", (340, 100, 347, 110))]
+    boxes = [Widget(1, 0, "checkbox", (320, 100, 330, 110), name="a"),
+             Widget(1, 1, "checkbox", (350, 100, 360, 110), name="b")]
+    assert _names(_plan(boxes, lines)) == ["M", "F"]
+
+
+def test_a_label_printed_after_each_box_is_not_read_as_printed_before():
+    lines = [_line("Yes", (333, 100, 350, 110)), _line("No", (373, 100, 385, 110))]
+    boxes = [Widget(1, 0, "checkbox", (320, 100, 330, 110), name="a"),
+             Widget(1, 1, "checkbox", (360, 100, 370, 110), name="b")]
+    assert _names(_plan(boxes, lines)) == ["Yes", "No"]
+
+
+def test_a_hint_under_a_caption_names_the_box_with_both():
+    lines = [_line("MEDICARE", (33, 96, 70, 104)), _line("(N.º de Medicare)", (33, 111, 70, 118)),
+             _line("MEDICAID", (85, 96, 115, 104)), _line("(N.º de Medicaid)", (85, 111, 121, 118))]
+    boxes = [Widget(1, 0, "checkbox", (20, 107, 30, 117), name="a"),
+             Widget(1, 1, "checkbox", (72, 107, 82, 117), name="b")]
+    assert _names(_plan(boxes, lines)) == ["MEDICARE (N.º de Medicare)", "MEDICAID (N.º de Medicaid)"]
+
+
+def test_a_caption_under_a_box_that_reads_as_its_tooltip_is_not_the_next_boxes():
+    """Captions printed under their rules sit right over the next row's box (#281)."""
+    lines = [_line("Member ID", (36, 551, 89, 565)), _line("First Name", (36, 591, 89, 606))]
+    widgets = [Widget(1, 0, "text", (36, 525, 297, 548), name="id", tooltip="Member ID"),
+               Widget(1, 1, "text", (36, 566, 297, 589), name="first", tooltip="First Name")]
+    first = _plan(widgets, lines).flow[1]
+    assert first.text != "Member ID" and first.attrs["aria"] == "First Name"
+
+
+def test_a_tooltip_another_box_repeats_gives_way_to_the_printed_caption():
+    lines = [_line("Member ID", (36, 551, 89, 565)), _line("Date of Birth", (306, 551, 366, 565))]
+    widgets = [Widget(1, 0, "text", (36, 525, 297, 548), name="id", tooltip="Member ID"),
+               Widget(1, 1, "text", (308, 524, 350, 548), name="mm", tooltip="Member ID")]
+    mm = next(n for n in _plan(widgets, lines).flow if n.attrs["name"] == "mm")
+    assert mm.attrs["aria"] == "Date of Birth"
+
+
+def test_a_text_box_drawn_over_its_options_label_follows_that_option():
+    """"■ Other:" with the box drawn over the word: the box is the option's blank (#281)."""
+    lines = [_line("Other:", (464, 443, 486, 453)), _line("< 34 Weeks", (375, 455, 417, 466))]
+    boxes = [Widget(1, 0, "checkbox", (448, 443, 460, 454), name="a1"),
+             Widget(1, 1, "checkbox", (448, 460, 460, 471), name="a2"),
+             Widget(1, 2, "text", (461, 452, 559, 474), name="other")]
+    plan = _plan(boxes, lines)
+    [group] = [n for n in plan.flow if n.role == Role.GROUP]
+    assert [k.attrs["kind"] for k in group.children] == ["checkbox", "text", "checkbox"]
+    assert group.children[1].attrs["aria"] == "Other:"

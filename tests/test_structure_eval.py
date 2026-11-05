@@ -60,12 +60,17 @@ def test_convert_is_off_by_default_and_replays_the_cache_when_on(tmp_path):
     (out / "ai-assist-cache.json").write_text(ev.CACHE.read_text())
 
     class Refuse:
+        """Replays the cache. The three section headings it does not hold were taken as the
+        label of the first box under them before each box took its own caption (#281), so the
+        committed answers predate them."""
         cache_id = ev.label_assist.REFERENCE_MODEL
+        NEW = {"Member Information", "Information about your plan", "Information about your request"}
 
-        def choose(self, *a):
-            raise AssertionError("a replayed answer must not call the provider")
+        def choose(self, question, *a):
+            assert question.text in self.NEW, "a replayed answer must not call the provider"
+            return "heading"
 
     on = convert(PDF, out, page_images=False, assist_structure=True,
                   assist_provider="anthropic", label_provider=Refuse())
-    assert on.structure_assist["calls"] == 0 and on.structure_assist["accepted"] > 0
+    assert on.structure_assist["calls"] == len(Refuse.NEW) and on.structure_assist["accepted"] > 0
     assert on.facts["structure-assisted"] == on.structure_assist["accepted"]
