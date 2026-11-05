@@ -17,7 +17,7 @@ export type DocumentSummary = {
   base: string;
   /** Page count, or null when the document has not been converted. */
   pages: number | null;
-  /** Review items in walk order (grouped by type), or null when not converted. */
+  /** Review items in walk order (least trustworthy page first), or null when not converted. */
   items: ReviewItem[] | null;
   errors: number;
   warnings: number;
@@ -34,7 +34,7 @@ export function summarize(data: DocumentData): DocumentSummary {
   const list = items ?? [];
   const errors = list.filter((i) => i.severity === "error").length;
   const first = list[0];
-  const groups = groupByType(list).sort((a, b) => b[1].length - a[1].length);
+  const groups = groupByType(list);
   return {
     slug: doc.slug,
     generation: data.generation,

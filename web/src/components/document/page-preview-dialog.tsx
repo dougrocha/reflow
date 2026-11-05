@@ -27,7 +27,7 @@ export function PagePreviewDialog({
 }: {
   slug: string;
   title: string;
-  /** The items in walk order (grouped by type). Previous and Next move through all of them. */
+  /** The items in walk order (least trustworthy page first). Previous and Next move through all of them. */
   items: ReviewItem[];
   index: number;
   /** Widths and digest of the page images, from the manifest. */

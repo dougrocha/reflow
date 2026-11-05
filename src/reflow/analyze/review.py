@@ -7,6 +7,11 @@ An item is produced for:
     by its worst fact, whose targets are the boxes of all of them;
   * every document fact with a severity (role "doc", the root's id).
 
+The order is the review walk: document items first, then the pages least trustworthy first (a
+page with an error page item, then one with a warning page item, then the lowest node score on
+the page, the larger share of its nodes below their threshold, and the page number), each page's
+own item before its nodes' items in document order.
+
 The item shape is review.json's, kept compatible with web/src/lib/review.ts, plus `label`
 and `reasons` so the web no longer maps codes to labels itself:
 
@@ -63,6 +68,8 @@ ReviewTarget = dict[str, Any]   # {"code": str, "box": [x0, top, x1, bottom]}, p
 NEEDS_NAMES = {"alt-missing": "alt", "label-missing": "label", "ocr-missing": "ocr",
                "title-suspect": "title", "extract-forbidden": "extract"}
 LOW_CONFIDENCE = "low-confidence"
+# A page's place in the walk by its own item: errors, then warnings, then pages without one.
+PAGE_RANK = {"error": 0, "warning": 1}
 # The errors of unread figures, grouped per page and code (_collapse).
 UNREAD_LABELS = {CODES[code].label for code in ("unread-handwriting", "unread-text")}
 
@@ -78,6 +85,18 @@ def _worst(facts: list[Fact]) -> Fact | None:
             if _severity(fact) == wanted:
                 return fact
     return None
+
+
+def _trust(page: int, severity: str | None,
+           scores: list[tuple[float, bool]]) -> tuple[int, float, float, int]:
+    """Where a page sorts in the walk, least trustworthy first: the severity of its own item
+    (error, warning, none), the lowest score of its nodes (1.0 without nodes), the larger share
+    of its nodes below their role's threshold, then the page number. `scores` holds (score,
+    below) per non-artifact node. Read from the ledger each time and never stored: a stored
+    fact would be added to the scores again (confidence.score)."""
+    lowest = min((value for value, _ in scores), default=1.0)
+    doubtful = sum(below for _, below in scores) / len(scores) if scores else 0.0
+    return PAGE_RANK.get(severity or "", len(PAGE_RANK)), lowest, -doubtful, page
 
 
 def dismissed_of(doc: Document) -> frozenset[str]:
@@ -142,8 +161,8 @@ def queue(doc: Document) -> list[ReviewItem]:
 
 def items(doc: Document) -> list[ReviewItem]:
     """Every review item of the document: document items first, then, page by page, the
-    page's own item followed by its nodes' items in document order. Requires
-    confidence.apply to have run (every node has a "prior" fact); raises RuntimeError
+    page's own item followed by its nodes' items in document order, the pages least trustworthy
+    first (`_trust`). Requires confidence.apply to have run (every node has a "prior" fact); raises RuntimeError
     otherwise, so the two can't drift apart."""
     sizes = {p.number: [p.width, p.height] for p in doc.pages}
     dismissed = dismissed_of(doc)
@@ -177,6 +196,7 @@ def items(doc: Document) -> list[ReviewItem]:
                                   "id": language_id}]})
 
     paged: list[tuple[int, int, ReviewItem]] = []   # (page, 0 page item / 1 node, item)
+    page_severity: dict[int, str] = {}               # page -> its own item's severity
     for page in doc.pages:
         severe = [f for f in _live(page_scope(page.number), page.facts, dismissed) if _severity(f)]
         if severe:
@@ -186,8 +206,10 @@ def items(doc: Document) -> list[ReviewItem]:
             item["needs"], item["warn"] = _compat(severe)
             item["reasons"] = [CODES[f.code].label for f in severe]
             paged.append((page.number, 0, item))
+            page_severity[page.number] = item["severity"]
 
     current = 0
+    scored: dict[int, list[tuple[float, bool]]] = {}   # page -> (score, below) of each node
     page_facts = {p.number: p.facts for p in doc.pages}
     for node in doc.root.walk():
         if node is doc.root or node.role == Role.ARTIFACT:
@@ -197,6 +219,7 @@ def items(doc: Document) -> list[ReviewItem]:
         if not any(f.code == "prior" for f in node.facts):
             raise RuntimeError(f"node {node.id} has no prior fact: run confidence.apply first")
         result = score(node.facts, confidence.page_facts_of(node, page_facts.get(node.page, ())))
+        scored.setdefault(current, []).append((result.value, result.below(node.role)))
         scope = node_scope(node)
         live = _live(scope, node.facts, dismissed)
         worst = _worst(live)
@@ -207,7 +230,9 @@ def items(doc: Document) -> list[ReviewItem]:
             continue
         paged.append((current, 1, item_for(node, sizes.get(node.page), worst,
                                            list(result.reasons), live)))
-    paged.sort(key=lambda entry: entry[:2])   # stable: nodes keep document order
+    trust = {page: _trust(page, page_severity.get(page), scored.get(page, []))
+             for page in {entry[0] for entry in paged}}
+    paged.sort(key=lambda entry: (trust[entry[0]], entry[1]))   # stable: nodes keep document order
     return out + _collapse([item for _, _, item in paged])
 
 

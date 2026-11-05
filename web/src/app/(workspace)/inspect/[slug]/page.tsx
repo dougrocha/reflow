@@ -67,8 +67,9 @@ async function Inspector({
     );
   }
 
-  // The review walk: the same order as the dashboard. ?item= selects one item; without ?page=,
-  // the item's page is shown.
+  // The review walk: review.json's order, the least trustworthy page first, the order the
+  // dashboard's first-issue link opens. ?item= selects one item; without ?page=, the item's page
+  // is shown.
   const itemId = firstParam(query.item);
   const ordered = orderedItems(data.review ?? []);
   const selectedItem = itemFor(ordered, itemId, firstParam(query.warn));
