@@ -94,10 +94,16 @@
       "labelled_once": [
         "Auto Assigned",
         "HCA Mom",
-        "Well",
-        "Sick",
         "Reason for induction"
       ]
+    },
+    {
+      "field_labels": {
+        "Well": 1,
+        "Sick": 1,
+        "Male": 1,
+        "Female": 1
+      }
     },
     {
       "contains_in_order": [

@@ -330,7 +330,7 @@ def _plan_page(page: PageContent, doc: _Document, page_tables: list[TableData],
         if why is None:
             frame = page_frame(t, page.width, page.height, page.lines)
             if frame is None:
-                ruled += split_records(t) if not page.widgets else [t]
+                ruled += split_records(t) if not any(w.detected is None or w.detected.source != "drawn" for w in page.widgets) else [t]
             else:  # the page's border: its text returns to the flow, and it is no chart
                 chart_grids.append({"bbox": list(t.bbox), "why": frame})
         else:

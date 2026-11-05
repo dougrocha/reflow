@@ -590,8 +590,6 @@ class _Planner:
     def _right(self, w: Widget) -> Claim | None:
         if w.index in self.option_labels:
             return self.option_labels[w.index]
-        if _drawn(w) and w.kind == "radio" and not self._word_right(w) and (claim := self._above(w)):
-            return claim   # an ellipse under its caption ("MALE FEMALE" over two of them)
         cands = [l for l in self.lines if self._free(l) and self._row(w, l)
                  and -1 <= l.x0 - w.bbox[2] <= RIGHT_GAP]
         if cands:
@@ -837,17 +835,10 @@ class _Planner:
         after the left box and the right box is wider than a row leaves (DRAWN_ROW_BLANK)."""
         if not (_drawn(left) and _drawn(right)):
             return False
-        if left.kind == right.kind == "radio" and self._word_right(left) != self._word_right(right):
-            return True   # ellipses named by the words beside them, and ellipses under their captions
         between = [l.x1 for l in self.lines if self._row(left, l) and l.x0 >= left.bbox[2] - 1
                    and l.x1 <= right.bbox[0] + 1]
         return (right.bbox[0] - max(between, default=left.bbox[2]) > DRAWN_ROW_BLANK
                 or self._in_column(left) and self._in_column(right))
-
-    def _word_right(self, w: Widget) -> bool:
-        """Whether words of a line stand on the box's row, just right of it."""
-        return any(self._row(w, l) and -1 <= l.x0 - w.bbox[2] <= RIGHT_GAP
-                   and any(c.isalpha() for c in l.text) for l in self.lines)
 
     def _in_column(self, w: Widget) -> bool:
         """Whether `w` is one of at least COLUMN_MIN drawn boxes of its kind stacked in one

@@ -1,14 +1,12 @@
 """Text lines cut where the boxes drawn on a form stand (analyze.drawn_boxes).
 
 A form that draws its own check boxes and radio buttons prints the words of a choice around
-them, and the text layer joins words across a box as it joins them across a gap. Three cuts give
+them, and the text layer joins words across a box as it joins them across a gap. Two cuts give
 each box the words that are its own:
 
 - a line with a box inside it ("No [ ] Reason for induction ____") is cut at the box;
 - a line that ends at a box, and has a question before the words of the first option ("Induction
   of Labor? Yes [ ] No [ ]"), is cut into the question and the option;
-- a caption line over radio buttons ("MALE FEMALE MARRIED" over three ellipses) is cut into one
-  caption for each button.
 
 The positions of words in a line are estimated from the character count, as in
 analyze.forms.split_captions, so a cut is made only where it falls on a space and near the box.
@@ -27,9 +25,6 @@ from reflow.extract.pages import PageContent
 CUT_SLACK = 12.0     # pt: a cut between words lies at most this far from the box it is cut for
 ENDS_AT_BOX = 8.0    # pt: a line ends at most this far left of the box that its last words label
 OPTION_WORDS = 3     # words: the longest option label cut off the end of a question
-CAPTION_GAP = 8.0    # pt: a caption lies at most this far over the radio button it names
-CAPTION_SLACK = 10.0  # pt: a caption word starts this near its button's left edge (estimated from the character count)
-LABEL_REACH = 28.0   # pt: a button with words at most this far right of it is named by them
 QUESTION = re.compile(r"^(?P<head>.*\w.*[?:])\s+(?P<tail>[^?:\s][^?:]*)$")
 
 
@@ -89,53 +84,16 @@ def _split_question(line: Line, boxes: Sequence[Widget]) -> list[Line]:
     return [_part(line, 0, head_end), _part(line, found.start("tail"), len(line.text))]
 
 
-def _split_captions(line: Line, buttons: Sequence[Widget]) -> list[Line]:
-    """A caption line over radio buttons, cut into the words over each."""
-    words = list(re.finditer(r"\S+", line.text))
-    if line.x1 <= line.x0 or len(words) < 2:
-        return [line]
-    under = sorted((b for b in buttons if 0 <= b.bbox[1] - line.bottom <= CAPTION_GAP
-                    and line.x0 - CAPTION_SLACK <= b.bbox[0] < line.x1), key=lambda b: b.bbox[0])
-    if not under:
-        return [line]
-    per = (line.x1 - line.x0) / len(line.text)
-    starts: list[int] = []
-    for b in under:
-        near = min(((abs(line.x0 + m.start() * per - b.bbox[0]), m.start()) for m in words
-                    if not starts or m.start() > starts[-1]), default=None)
-        if near is None or near[0] > CAPTION_SLACK:
-            return [line]
-        starts.append(near[1])
-    # The words over the last button run on to the end of the line when several buttons share it,
-    # and are the one word over it otherwise ("FEMALE" of "FEMALE RELATIONSHIP").
-    ends = starts[1:] + [len(line.text) if len(under) > 1 else next(
-        (m.end() for m in words if m.start() == starts[0]), len(line.text))]
-    parts = []
-    for box, a, b in zip(under, starts, ends):
-        part = _part(line, a, b)   # the words over a button start at its left edge
-        parts.append(replace(part, bbox=(box.bbox[0], part.top, max(part.x1, box.bbox[2]), part.bottom)))
-    if starts[0] > 0:
-        parts.insert(0, _part(line, 0, starts[0]))
-    if ends[-1] < len(line.text):
-        parts.append(_part(line, ends[-1], len(line.text)))
-    return parts
-
-
 def split_drawn_lines(page: PageContent, lines: Sequence[Line]) -> dict[int, list[Line]]:
     """The lines to cut around the page's drawn boxes. Returns {id(line): parts}."""
     boxes = _drawn(page)
     if not boxes:
         return {}
-    # The buttons that no words beside them name: the caption over them does.
-    buttons = [b for b in boxes if b.kind == "radio" and not any(
-        not l.rotated and _on_row(b, l) and any(c.isalpha() for c in l.text)
-        and -1 <= l.x0 - b.bbox[2] <= LABEL_REACH for l in lines)]
     cuts: dict[int, list[Line]] = {}
     for line in lines:
         if line.rotated or line.x1 <= line.x0:
             continue
         parts = [p for part in _split_inside(line, boxes) for p in _split_question(part, boxes)]
-        parts = [p for part in parts for p in _split_captions(part, buttons)]
         if len(parts) > 1:
             cuts[id(line)] = parts
     return cuts

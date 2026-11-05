@@ -1,7 +1,7 @@
 {
   "doc": "az-cobra-application",
   "page": 1,
-  "description": "COBRA application, page 1: the form's ruled grid holds 25 choice circles and a logo's curves, which read as the dots and wedges of a chart, so the whole form came out as one picture with its text in a list. A grid of labels with no figure in it is a form's: it stays tables. The dependents block, which the form prints three times (labels over blank cells), is one table with a column for each label and a row for each dependent, not three repeats of its labels (#281). Its choice circles are radio buttons named by their own words, whether right of the circle or in a caption over it (\"MALE FEMALE MARRIED SINGLE DIVORCED\" over five circles), grouped under their headings (#281).",
+  "description": "COBRA application, page 1: the form's ruled grid holds 25 choice circles and a logo's curves, which read as the dots and wedges of a chart, so the whole form came out as one picture with its text in a list. A grid of labels with no figure in it is a form's: it stays tables. The dependents block, which the form prints three times (labels over blank cells), is one table with a column for each label and a row for each dependent, not three repeats of its labels (#281). Its choice circles with words right of them are radio buttons named by those words, grouped under their headings: the coverage lists, the event list and the eligibility status are separate groups (#281). The circles under the captions MALE FEMALE MARRIED SINGLE DIVORCED, and the dependents' MALE and FEMALE, are not yet found: the caption is a table cell, and the cell reader would have to give each circle its own word (#281 follow-up).",
   "assertions": [
     {
       "min_recall": 90
@@ -42,8 +42,7 @@
     },
     {
       "fields": {
-        "radio": 30,
-        "text": 0
+        "radio": 19
       }
     },
     {
@@ -94,15 +93,6 @@
           "DEPENDENT CHILD OF FORMER EMPLOYEE",
           "FORMER SPOUSE"
         ]
-      }
-    },
-    {
-      "field_labels": {
-        "MALE": 4,
-        "FEMALE": 4,
-        "MARRIED": 1,
-        "SINGLE": 1,
-        "DIVORCED": 1
       }
     }
   ]
