@@ -51,7 +51,8 @@ PARAGRAPH_GAP = 5.0
 
 def break_reason(prev: Line, line: Line, starts: bool | None = None,
                  text_x: float | None = None, item: bool = False,
-                 rhythm: Rhythm | None = None) -> str | None:
+                 rhythm: Rhythm | None = None,
+                 page_lines: Sequence[Line] | None = None) -> str | None:
     """Why `line` starts a new block after `prev`, or None if it continues the block.
     `starts` says whether the line begins with a list marker (make_blocks decides that
     with the line before it; by default the marker alone decides). `text_x` is the x where
@@ -59,11 +60,16 @@ def break_reason(prev: Line, line: Line, starts: bool | None = None,
     item's hanging indent, not the first-line indent of a new paragraph. `item` says prev's
     block opens with a marker: a lowercase line set directly under it carries its sentence on
     (its x is checked later, see leaves_item). `rhythm` is the page's leading on a scan: a line
-    set at it is directly under `prev`, with no gap (see rhythm.line_gap)."""
-    if is_contents_entry(line.text) and not wraps_entry(prev, line):
+    set at it is directly under `prev`, with no gap (see rhythm.line_gap). `page_lines` are the
+    page's lines, on a contents page (see wraps_entry)."""
+    if is_contents_entry(line.text) and not wraps_entry(prev, line, page_lines):
         return "contents entry"
     if is_contents_entry(prev.text):
         return "after a contents entry"
+    if prev.x0 >= line.x1:
+        # A column label ("Page" at the right edge of a contents page) over a line that ends
+        # before it begins: the two share no column, so neither carries the other on.
+        return "the line above sits wholly to the right of this one (a column label)"
     if ends_hyphenated(prev.text) and not shares_column(prev, line):
         # "afford-" at the end of a column is not "afford" + the next column's "rural".
         return "a hyphenated line ends and the next line is in another column"
@@ -115,7 +121,7 @@ def break_reason(prev: Line, line: Line, starts: bool | None = None,
     if (not hanging and not carried and not centered_caps
             and line.top >= prev.top + 0.5 * prev.height
             and indent > limit
-            and not wraps_entry(prev, line)):
+            and not wraps_entry(prev, line, page_lines)):
         return "first-line indent"
     if starts is None:
         starts = LIST_MARKER.match(line.text) is not None
@@ -177,7 +183,8 @@ def make_blocks(lines: list[Line], counts: Counter[tuple[int, float]] | None = N
             # A bare number ("519.") with no words after it continues the sentence above it.
             starts = marker is not None and bool(line.text.strip()[len(marker.text):].strip())
             reason = break_reason(head.lines[-1], line, starts=starts,
-                                  text_x=text_x, item=head.marker is not None, rhythm=rhythm)
+                                  text_x=text_x, item=head.marker is not None, rhythm=rhythm,
+                                  page_lines=None if index else lines)
             if reason is None and head.row:
                 reason = "ends the worksheet row"
             if index and reason in ("first-line indent", "bold changes") \

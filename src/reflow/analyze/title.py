@@ -34,7 +34,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from reflow.analyze.constants import CALLOUT_LABEL
-from reflow.analyze.headings import is_numbered_heading, is_section_heading
+from reflow.analyze.headings import demote, is_numbered_heading, is_section_heading
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
 from reflow.model import BBox, Fact, Node, Role, Source
@@ -563,6 +563,35 @@ def _norm(text: str) -> str:
     return " ".join(text.split())
 
 
+TITLE_PAGE_WORDS = 12   # the longest text block a title page prints: names and dates, no prose
+
+
+def demote_title_page(nodes: list[Node], choice: TitleChoice) -> bool:
+    """Make the headings of a title page paragraphs when the page repeats the cover's title. A
+    report prints its title on a picture cover and again, in plain capitals with the date and
+    the names that sign it, on the page behind ("SAN MATEO COUNTY MOSQUITO ... DISTRICT" / "ANNUAL
+    COMPREHENSIVE FINANCIAL REPORT" / "FOR FISCAL YEAR ENDED JUNE 30, 2023"): those lines are the
+    cover again, not sections, and the outline lists the title once. Only a cover page behind the
+    title's own, whose text is all short blocks; the headings keep their words as paragraphs.
+    True when any changed (the levels beneath need to be set again)."""
+    pages = set(choice.pages)
+    if not pages:
+        return False
+    words = _plain_words(choice.text)
+    changed = False
+    for number in COVER_PAGES:
+        if number <= min(pages) or number in pages:
+            continue
+        on_page = [n for n in nodes if n.page == number and n.text and n.role != Role.ARTIFACT]
+        heads = [n for n in on_page if n.role in HEADING_ROLES and n.role != Role.H1]
+        if (any(_plain_words(n.text) == words for n in heads)
+                and all(len(n.text.split()) <= TITLE_PAGE_WORDS for n in on_page)):
+            for n in heads:
+                demote(n, "a title page: it repeats the cover's title, it opens no section")
+            changed = True
+    return changed
+
+
 def choose_title(nodes: list[Node], meta_title: str | None, bookmark_title: str | None,
                  filename: str, pages: Sequence[PageContent] = ()) -> TitleChoice:
     """The title to publish and the facts explaining it. The filename fallback always
@@ -660,6 +689,10 @@ def choose_title(nodes: list[Node], meta_title: str | None, bookmark_title: str 
     if winner.origin == "cover":
         twins = [c for c in cands if c.origin in ("heading", "docling") and c.nodes
                  and _norm(c.text) == _norm(winner.text)]
+        # The title's own words are printed again further in (a running head, a contents page):
+        # the heading on the cover's page is the one.
+        pages = {line.page for line in winner.lines}
+        twins = [c for c in twins if c.page in pages] if len(twins) > 1 else twins
         holder = twins[0] if len(twins) == 1 else Candidate("", "cover")
     return TitleChoice(text=winner.text, origin=winner.origin, score=best_score,
                        lead=holder.lead, facts=facts, rejected=rejected, lines=winner.lines,
