@@ -1,8 +1,9 @@
 {
   "doc": "az-medical-claim-es",
   "page": 1,
-  "description": "Spanish claim form: fields are named by their printed Spanish captions.",
+  "description": "Spanish claim form: fields are named by their printed Spanish captions. The ruled grid of the whole page is a form layout, not one table twenty columns wide and clipped on the right (#281).",
   "assertions": [
+    {"max_table_cols": 12},
     {
       "labelled_once": [
         "2. NOMBRE DEL PACIENTE (apellido, primer nombre, inicial del segundo nombre)"

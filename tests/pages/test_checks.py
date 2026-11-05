@@ -215,6 +215,31 @@ def test_cell_contains_does_not_relax_whole_cell_or_shape_requirements():
         _table({**spec, "rows": 2}, html)
 
 
+def _wide(columns: int) -> str:
+    return "<table>" + "".join(f"<tr>{'<td>x</td>' * columns}</tr>" for _ in range(2)) + "</table>"
+
+
+def test_max_table_cols_fails_a_table_wider_than_the_limit():
+    pg = parse_html(_wide(12) + _wide(30))
+    with pytest.raises(CheckFailed, match="table 2 is 30 columns wide, at most 12 expected"):
+        CHECKS["max_table_cols"](12, pg, lambda: "")
+    CHECKS["max_table_cols"](30, pg, lambda: "")
+
+
+def test_max_table_cols_counts_colspan_and_rowspan():
+    spanning = ("<table><tr><th colspan='20'>one cell</th></tr>"
+                "<tr><td>a</td><td>b</td></tr></table>")
+    with pytest.raises(CheckFailed, match="20 columns wide"):
+        CHECKS["max_table_cols"](12, parse_html(spanning), lambda: "")
+    down = ("<table><tr><td rowspan='2'>a</td><td>b</td></tr>"
+            "<tr><td>c</td></tr></table>")
+    CHECKS["max_table_cols"](2, parse_html(down), lambda: "")
+
+
+def test_max_table_cols_passes_a_page_with_no_table():
+    CHECKS["max_table_cols"](1, parse_html("<p>no table</p>"), lambda: "")
+
+
 def test_exact_counts_colspan_in_the_row_width():
     html = ("<table><tr><th colspan='2'>Method</th></tr>"
             "<tr><td>a</td><td>b</td></tr></table>")
