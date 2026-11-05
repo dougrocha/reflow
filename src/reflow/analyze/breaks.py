@@ -66,9 +66,12 @@ def break_reason(prev: Line, line: Line, starts: bool | None = None,
         return "contents entry"
     if is_contents_entry(prev.text):
         return "after a contents entry"
-    if prev.x0 >= line.x1:
+    if (prev.x0 >= line.x1 and line.top >= prev.bottom - 0.25 * prev.height
+            and not (prev.ocr or line.ocr)):
         # A column label ("Page" at the right edge of a contents page) over a line that ends
-        # before it begins: the two share no column, so neither carries the other on.
+        # before it begins: the two share no column, so neither carries the other on. Lines
+        # side by side on one row are the line reader's to join, and the boxes of OCR lines are
+        # too loose to say (the lines of a scanned form).
         return "the line above sits wholly to the right of this one (a column label)"
     if ends_hyphenated(prev.text) and not shares_column(prev, line):
         # "afford-" at the end of a column is not "afford" + the next column's "rural".

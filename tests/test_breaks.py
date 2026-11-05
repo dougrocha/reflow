@@ -268,3 +268,14 @@ def test_a_group_over_its_first_entry_on_a_contents_page_is_two_blocks():
     page = [at(100, "Reconciliation of the Funds Statement of Revenues, Expenditures, and", 86, 480),
             at(111, "Changes in Fund Balances" + leader + " 29", 95, 561)]
     assert break_reason(page[0], page[1], page_lines=page) is None
+
+
+def test_ocr_lines_and_lines_on_one_row_are_not_split_by_the_column_label_rule():
+    label = at(100, "Page", 540, 574, bold=True)
+    side = at(100, "SECTION", 50, 169, bold=True)             # the same row: the reader joins them
+    assert break_reason(label, side) != (
+        "the line above sits wholly to the right of this one (a column label)")
+    scanned = at(111, "INTRODUCTORY SECTION", 50, 169, bold=True)
+    scanned.ocr = True
+    assert break_reason(label, scanned) != (
+        "the line above sits wholly to the right of this one (a column label)")
