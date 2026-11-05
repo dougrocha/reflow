@@ -357,9 +357,14 @@ class Converter:
                 continue
             words = [c for c in child.children if isinstance(c, str) or c.tag not in ("ul", "ol")]
             marker = f"{start + len(items)}." if ordered else ""
-            item = self.text_node(Role.LI, self.gather(words), **({"marker": marker} if marker else {}))
+            item = self.text_node(Role.LI, self.gather(words, marks=("cell",)),
+                                  **({"marker": marker} if marker else {}))
             if item is None:
                 item = self.node(Role.LI, "", **({"marker": marker} if marker else {}))
+            # An item's controls are its children, as a cell's are (Converter.table).
+            item.children = [f for f in (self.field(x) for x in _walk(child, stop={"label", "ul", "ol"})
+                                         if x.tag in (*CONTROLS, "label"))
+                             if f is not None and f.role == Role.FIELD]
             for sub in _elements(child.children):
                 if sub.tag in ("ul", "ol") and (nested := self.list(sub)) is not None:
                     item.children.append(nested)

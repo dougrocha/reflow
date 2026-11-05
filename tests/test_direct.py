@@ -140,6 +140,18 @@ def test_a_control_in_a_table_cell_is_its_child_not_its_text():
     assert [(c.role, c.text) for c in cell.children] == [(Role.FIELD, "LLC")]
 
 
+def test_a_control_in_a_list_item_is_its_child_and_is_rendered():
+    """The W-4's "Enter the amount here 3(a) $ <input>" items lost their controls (#276 eval)."""
+    from reflow.render.html import NodeRenderer
+    (lst,), _ = nodes_of('<ol><li>Multiply by $2,200 <label>3(a) $ <input type="text"></label>'
+                         '<ul><li>Sub</li></ul></li><li>Plain</li></ol>')
+    item = lst.children[0]
+    assert item.text == "Multiply by $2,200"
+    assert [(c.role, c.text) for c in item.children] == [(Role.FIELD, "3(a) $"), (Role.LIST, None)]
+    html = str(NodeRenderer({}, {}).render(lst))
+    assert html.count("<input") == 1 and html.count("<li") == 3
+
+
 def test_headers_footers_and_asides():
     nodes, _ = nodes_of("<header>Form W-9</header><p>Body</p><aside>1 A note</aside>"
                         "<footer>Page 2</footer>")

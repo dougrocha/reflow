@@ -80,3 +80,57 @@ that made it), with the totals, the pages left unread and why, and what this run
 
 The page checks, the fast suite and the web tests never call a model: their direct tests use a
 fake reader.
+
+## Scored eval
+
+`scripts/eval_direct.py` has each model transcribe the spec pages of the page-check suite
+(`tests/pages/specs`), then scores the transcripts with the suite's own checks. Reflow's heuristic
+pipeline (`default`) on the same pages is the baseline. Each document is cut to an excerpt of its
+chosen pages, as the quick page checks cut one. Every assertion passes or fails, its `xfail` mark
+ignored, and a heading's level is not checked. The checks are grouped by what they test (`FAMILIES`
+in the script; "other" holds the rest). Seconds are model time per page, which for `default` is the
+whole conversion's. Dollars use the price table above.
+
+```sh
+env $(cat .env) .venv/bin/python scripts/eval_direct.py --sample 64 \
+    --models default claude-haiku-5-5 claude-sonnet-5-5 claude-opus-5-5 glm-ocr
+```
+
+The pages are read first, through the shared answer cache, under one spending cap for each model's
+run (`--max-dollars`, default 5). Then each excerpt is converted from the cache. A second run costs
+nothing and rebuilds the same table. `--failures PATH` writes each failed check, and `--out DIR`
+keeps the conversions.
+
+### First results (measured 2026-11-04)
+
+Every model, on the same 64 specs spread evenly over the suite (`--sample 64`: 403 checks on 49
+documents). No page was left unread. Sonnet and Opus ran on the sample only, because all 184 pages
+would cost Opus about $9.40, past the $5 cap.
+
+| model | text | headings | blocks | tables | lists | forms | figures | other | all | s/page | dollars |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| default | 95% | 88% | 79% | 88% | 89% | 92% | 100% | 89% | 91% | 1.2 | — |
+| claude-haiku-5-5 | 72% | 68% | 76% | 71% | 58% | 31% | 71% | 44% | 65% | 5.3 | $0.08 |
+| claude-sonnet-5-5 | 74% | 71% | 76% | 88% | 63% | 38% | 71% | 44% | 68% | 9.8 | $1.63 |
+| claude-opus-5-5 | 75% | 73% | 76% | 82% | 74% | 38% | 76% | 34% | 68% | 13.1 | $3.28 |
+| glm-ocr | 62% | 21% | 65% | 38% | 26% | 15% | 33% | 33% | 42% | 3.1 | $0 |
+| checks | 127 | 94 | 34 | 34 | 19 | 13 | 21 | 61 | 403 | | |
+
+On all 184 spec pages (1117 checks on 72 documents), `default` passes 92% and Haiku 68%, for
+$0.24.
+
+What the numbers say:
+
+- **Reflow's rules lead on every family.** The gap is widest on forms. Each model writes fewer
+  controls than the PDF's AcroForm holds (fw9 page 1: 6 of 15 text fields), and none of them put
+  a question's choices in a `fieldset`, though the prompt asks for it.
+- **The models skip words.** Text checks fail mostly on word recall. A dense index page came back
+  from Haiku as one header row (`p17-138`: 0.6% recall), although the prompt says to transcribe
+  every word and never to summarize. glm-ocr reads the picture alone and writes markdown, so it
+  has no headings to rank and no form fields.
+- **Some checks test reflow's own conventions**, which the direct element set cannot express:
+  `lang` on a block in another language, `ins` and `del` in legislation, links to a page of the
+  document, the review queue, calendar day statuses, signature figures and the "no description
+  yet" alt. They count as failures for every model, and they make up most of "other".
+- Opus is the most even of the models, but not better overall than Sonnet, at twice the price and
+  1.3 times the time.

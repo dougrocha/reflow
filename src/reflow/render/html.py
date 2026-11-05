@@ -378,6 +378,9 @@ class NodeRenderer:
         # An item may hold a nested list: its sub-entries, or lettered sub-items. In a legal
         # list (see _list) the item shows its printed label as text, so "(ii)" stays "(ii)".
         nested = "".join(self._list(c) for c in node.children if c.role == Role.LIST)
+        # Its controls (a direct transcript's "Enter the amount here <input>", #276).
+        fields = [c for c in node.children if c.role in (Role.FIELD, Role.GROUP)]
+        nested = (self._cell_fields(fields) if fields else "") + nested
         if not node.attrs.get("contents"):
             shown = (f'<span class="marker">{escape(node.attrs.get("marker", ""))}</span> '
                      if label and node.attrs.get("marker") else "")
