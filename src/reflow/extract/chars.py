@@ -326,7 +326,7 @@ def _ink(obj) -> float:
 # dark blues and browns that set body text) is no accent. The renderer shows an accent as one of
 # a few theme-safe colours, never as the PDF's own value (see transcript.css, .ink-*).
 ACCENT_SATURATION = 0.6
-ACCENT_BRIGHTNESS = 0.55
+ACCENT_BRIGHTNESS = 0.5
 ACCENT_HUES = (("red", -25.0, 20.0), ("green", 85.0, 165.0), ("blue", 195.0, 260.0))
 
 

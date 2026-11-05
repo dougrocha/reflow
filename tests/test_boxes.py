@@ -1,5 +1,5 @@
 from reflow.analyze.layout import analyze
-from reflow.extract.drawings import Drawing
+from reflow.extract.drawings import Drawing, Fill
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
 from reflow.model import Node, Role
@@ -122,3 +122,76 @@ def test_band_from_the_scan_rules_of_a_scanned_page():
     page.scan = scan
     box = next(n for n in analyze([page]) if n.role == Role.BOX)
     assert box.attrs["shape"] == "band" and box.attrs["name"] == "MAIL TO: APPEALS BOARD CLERK"
+
+
+TINT = (209, 234, 247)
+
+
+def _fill(box, rgb=TINT):
+    x0, y0, x1, y1 = box
+    return Fill(box, rgb, "box", 1, ((x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)))
+
+
+def _callout():
+    """A label over a sentence of two lines, on a tinted rectangle at the page's right."""
+    lines = [_line(425, 180, "REMEMBER", 14, True), _line(425, 200, "Claims must be sent"),
+             _line(425, 213, "within one year.")]
+    return lines, Drawing((416, 170, 568, 260), 1, 0, fills=1)
+
+
+def _tinted(lines, drawing, fills, body=()):
+    page = _page(lines, [drawing], body)
+    page.fills = fills
+    return page
+
+
+def test_text_on_a_tinted_rectangle_becomes_one_filled_box():
+    lines, drawing = _callout()
+    nodes = _flow(analyze([_tinted(lines, drawing, [_fill(drawing.bbox)])]))
+    box = next(n for n in nodes if n.role == Role.BOX)
+    assert box.attrs["shape"] == "fill" and box.attrs["name"] == "REMEMBER"
+    assert box.bbox == drawing.bbox
+    assert " ".join(c.text for c in box.children).split() == \
+        "REMEMBER Claims must be sent within one year.".split()
+
+
+def test_a_tinted_rectangle_drawn_as_glyph_outlines_is_one_box_all_the_same():
+    """A page whose text is outlines: the fill and the letters on it are one drawing."""
+    lines, _ = _callout()
+    drawing = Drawing((416, 170, 568, 260), 40, 0, fills=40)
+    nodes = _flow(analyze([_tinted(lines, drawing, [_fill(drawing.bbox)])]))
+    assert any(n.role == Role.BOX and n.attrs["shape"] == "fill" for n in nodes)
+
+
+def test_stripes_a_backdrop_and_a_one_line_tint_are_no_box():
+    lines, drawing = _callout()
+    stripes = [_fill((416, y, 568, y + 20)) for y in (170, 210, 250)]
+    assert not any(n.role == Role.BOX for n in analyze([_tinted(lines, drawing, stripes)]))
+    backdrop = _fill((0, 0, 612, 792))
+    assert not any(n.role == Role.BOX for n in analyze([_tinted(lines, drawing, [backdrop])]))
+    one = _tinted(lines[:1], Drawing((416, 170, 568, 200), 1, 0, fills=1), [_fill((416, 170, 568, 200))])
+    assert not any(n.role == Role.BOX for n in analyze([one]))
+
+
+def test_a_tinted_rectangle_with_a_picture_or_a_rounded_shape_is_no_box():
+    lines, drawing = _callout()
+    icon = Drawing((540, 185, 600, 205), 1, 0, strokes=1, outlines=1)
+    page = _tinted(lines, drawing, [_fill(drawing.bbox)])
+    page.drawings.append(icon)
+    assert not any(n.role == Role.BOX for n in analyze([page]))
+    rounded = Fill(drawing.bbox, TINT, "mark", 1)
+    assert not any(n.role == Role.BOX for n in analyze([_tinted(lines, drawing, [rounded])]))
+
+
+def test_a_filled_box_renders_as_an_aside_when_it_opens_with_a_note_else_a_group():
+    kids = [Node(Role.NOTE, page=1, bbox=(425, 180, 480, 194), text="REMEMBER"),
+            Node(Role.P, page=1, bbox=(425, 200, 540, 226), text="Claims must be sent.")]
+    attrs = {"shape": "fill", "name": "REMEMBER"}
+    box = Node(Role.BOX, page=1, bbox=(416, 170, 568, 260), attrs=attrs, children=kids)
+    html = NodeRenderer({}, {1: "1"}).render(box)
+    assert html.startswith('<aside class="filled-box" aria-label="REMEMBER" data-node="')
+    assert html.endswith("</aside>")
+    plain = Node(Role.BOX, page=1, bbox=(416, 170, 568, 260), attrs=attrs,
+                 children=[kids[1], kids[1]])
+    assert NodeRenderer({}, {1: "1"}).render(plain).startswith(
+        '<section class="filled-box" role="group" aria-label="REMEMBER" data-node="')
