@@ -25,6 +25,12 @@ import { sortDocuments, type DocumentRow, type DocumentSort, type SortColumn } f
 
 export type { DocumentRow } from "./documents-sort";
 
+/** One section of the list: a collection (docs.ts) and its rows, in the server's order. */
+export type DocumentSection = { id: string; name: string; rows: DocumentRow[] };
+
+/** The id of a section's heading, the target of the jump links. */
+const sectionAnchor = (id: string) => `collection-${id}`;
+
 // Column-specific cell and header classes.
 const HEAD_BASE = "h-11 px-3 first:pl-4 last:pr-4 type-label text-muted-foreground";
 const CELL_BASE = "px-3 py-3 align-top first:pl-4 last:pr-4";
@@ -104,8 +110,9 @@ function RowActions({ row, size }: { row: DocumentRow; size?: "lg" }) {
   );
 }
 
-/** The documents list: `rows` arrive in the server's order; the filter and sort are local. */
-export function DocumentsTable({ rows }: { rows: DocumentRow[] }) {
+/** The documents list, in sections: rows arrive in the server's order; one filter and sort,
+ *  local, apply to every section. */
+export function DocumentsTable({ sections }: { sections: DocumentSection[] }) {
   // Set when the server has builds on (a BuildsProvider above): then each row shows its build
   // status and a Rebuild button, in place of the command that builds it.
   const builds = useBuilds();
@@ -115,13 +122,23 @@ export function DocumentsTable({ rows }: { rows: DocumentRow[] }) {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<DocumentSort>(null);
 
-  const filtered = useMemo(() => {
+  const total = sections.reduce((n, section) => n + section.rows.length, 0);
+  const filtering = query.trim() !== "";
+  const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter((row) => `${row.title} ${row.description}`.toLowerCase().includes(q));
-  }, [rows, query]);
-  const bodyRows = useMemo(() => sortDocuments(filtered, sort), [filtered, sort]);
-  const empty = bodyRows.length === 0;
+    return sections.map((section) => ({
+      ...section,
+      body: sortDocuments(
+        q ? section.rows.filter((row) => `${row.title} ${row.description}`.toLowerCase().includes(q)) : section.rows,
+        sort,
+      ),
+    }));
+  }, [sections, query, sort]);
+  const matches = shown.reduce((n, section) => n + section.body.length, 0);
+  // While filtering, a section with no matches is left out, from the list and from the jump links.
+  const visible = shown.filter((section) => !filtering || section.body.length > 0);
+  const count = (section: (typeof shown)[number]) =>
+    filtering ? `${section.body.length} of ${section.rows.length}` : `${section.rows.length}`;
 
   const emptyFilter = (
     <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed p-8 text-center">
@@ -174,104 +191,117 @@ export function DocumentsTable({ rows }: { rows: DocumentRow[] }) {
         </div>
         <div className="flex items-center gap-3">
           <p aria-live="polite" className="type-small text-muted-foreground">
-            {filtered.length === rows.length
-              ? `${rows.length} documents`
-              : `${filtered.length} of ${rows.length} documents`}
+            {filtering ? `${matches} of ${total} documents` : `${total} documents`}
           </p>
           <BuildsLink />
         </div>
       </div>
 
-      {/* Phones: cards. The same rows, filter and sort as the table. */}
-      {empty ? (
-        <div className="md:hidden">{emptyFilter}</div>
+      {visible.length > 0 ? (
+        <nav aria-label="Jump to section">
+          <ul role="list" className="flex flex-wrap gap-x-4 gap-y-2 type-small">
+            {visible.map((section) => (
+              <li key={section.id}>
+                <a
+                  href={`#${sectionAnchor(section.id)}`}
+                  className="text-link underline decoration-link/40 underline-offset-4 hover:decoration-link"
+                >
+                  {section.name} ({count(section)})
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
       ) : (
-        <ul role="list" className="grid gap-3 md:hidden">
-          {bodyRows.map((row) => (
-            <li key={row.slug}>
-              <DocumentCard
-                doc={row}
-                titleHref={row.href}
-                headingLevel={2}
-                footer={builds ? <BuildStatus slug={row.slug} /> : row.pages ? undefined : <BuildCommand slug={row.slug} className="self-start" />}
-                actions={<RowActions row={row} size="lg" />}
-              />
-            </li>
-          ))}
-        </ul>
+        emptyFilter
       )}
 
-      {/* md and up: the table. */}
-      <div className="hidden overflow-hidden rounded-xl ring-1 ring-foreground/10 md:block">
-        <Table>
-          <TableCaption className="sr-only">
-            Public documents, with page counts, review issues and links to the overview and inspector
-          </TableCaption>
-          <TableHeader>
-            <TableRow>
-              <TableHead className={HEAD_BASE}>Document</TableHead>
-              <SortHeader column="pages" sort={sort} onSort={setSort} label="Pages" className="text-right" />
-              <TableHead className={cn(HEAD_BASE, "hidden lg:table-cell")}>Status</TableHead>
-              <SortHeader column="issues" sort={sort} onSort={setSort} label="Issues" />
-              <TableHead className={cn(HEAD_BASE, "text-right")}>
-                <span className="sr-only">Actions</span>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {empty ? (
-              <TableRow>
-                <TableCell colSpan={5} className="whitespace-normal p-4">
-                  {emptyFilter}
-                </TableCell>
-              </TableRow>
-            ) : (
-              bodyRows.map((row) => (
-                <TableRow key={row.slug}>
-                  <TableCell className={cn(CELL_BASE, "min-w-64 whitespace-normal")}>
-                    <Link
-                      href={row.href}
-                      className="type-body font-medium text-link underline decoration-link/40 underline-offset-4 hover:decoration-link"
-                    >
-                      {row.title}
-                    </Link>
-                    <p className="mt-1 type-small text-muted-foreground">{row.description}</p>
-                    {builds ? <BuildStatus slug={row.slug} className="mt-2 lg:hidden" /> : null}
-                  </TableCell>
-                  <TableCell className={cn(CELL_BASE, "text-right tabular-nums")}>
-                    {row.pages?.toLocaleString("en-US") ?? "—"}
-                  </TableCell>
-                  <TableCell className={cn(CELL_BASE, "hidden lg:table-cell")}>
-                    {row.pages ? (
-                      <div className="flex flex-col items-start gap-1.5">
-                        <StatusBadge converted />
-                        {builds ? <BuildStatus slug={row.slug} /> : null}
-                      </div>
-                    ) : (
-                      <div className="flex flex-col items-start gap-1.5">
-                        <StatusBadge converted={false} />
-                        {builds ? <BuildStatus slug={row.slug} /> : <BuildCommand slug={row.slug} className="text-foreground" />}
-                      </div>
-                    )}
-                  </TableCell>
-                  <TableCell className={cn(CELL_BASE, "whitespace-normal")}>
-                    {row.pages ? (
-                      <IssueCounts errors={row.errors} warnings={row.warnings} href={`/docs/${row.slug}#issues`} />
-                    ) : (
-                      <span className="text-muted-foreground">—</span>
-                    )}
-                  </TableCell>
-                  <TableCell className={cn(CELL_BASE, "whitespace-normal text-right")}>
-                    <div className="flex flex-wrap justify-end gap-2">
-                      <RowActions row={row} />
-                    </div>
-                  </TableCell>
+      {visible.map((section) => (
+        <section key={section.id} aria-labelledby={sectionAnchor(section.id)} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3">
+          <h2 id={sectionAnchor(section.id)} className="mt-4 scroll-mt-20 type-h2">
+            {section.name} ({count(section)})
+          </h2>
+
+          {/* Phones: cards. The same rows, filter and sort as the table. */}
+          <ul role="list" className="grid gap-3 md:hidden">
+            {section.body.map((row) => (
+              <li key={row.slug}>
+                <DocumentCard
+                  doc={row}
+                  titleHref={row.href}
+                  headingLevel={3}
+                  footer={builds ? <BuildStatus slug={row.slug} /> : row.pages ? undefined : <BuildCommand slug={row.slug} className="self-start" />}
+                  actions={<RowActions row={row} size="lg" />}
+                />
+              </li>
+            ))}
+          </ul>
+
+          {/* md and up: the table. */}
+          <div className="hidden overflow-hidden rounded-xl ring-1 ring-foreground/10 md:block">
+            <Table>
+              <TableCaption className="sr-only">
+                {section.name} documents, with page counts, review issues and links to the overview and inspector
+              </TableCaption>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className={HEAD_BASE}>Document</TableHead>
+                  <SortHeader column="pages" sort={sort} onSort={setSort} label="Pages" className="text-right" />
+                  <TableHead className={cn(HEAD_BASE, "hidden lg:table-cell")}>Status</TableHead>
+                  <SortHeader column="issues" sort={sort} onSort={setSort} label="Issues" />
+                  <TableHead className={cn(HEAD_BASE, "text-right")}>
+                    <span className="sr-only">Actions</span>
+                  </TableHead>
                 </TableRow>
-              ))
-            )}
-          </TableBody>
-        </Table>
-      </div>
+              </TableHeader>
+              <TableBody>
+                {section.body.map((row) => (
+                  <TableRow key={row.slug}>
+                    <TableCell className={cn(CELL_BASE, "min-w-64 whitespace-normal")}>
+                      <Link
+                        href={row.href}
+                        className="type-body font-medium text-link underline decoration-link/40 underline-offset-4 hover:decoration-link"
+                      >
+                        {row.title}
+                      </Link>
+                      <p className="mt-1 type-small text-muted-foreground">{row.description}</p>
+                      {builds ? <BuildStatus slug={row.slug} className="mt-2 lg:hidden" /> : null}
+                    </TableCell>
+                    <TableCell className={cn(CELL_BASE, "text-right tabular-nums")}>
+                      {row.pages?.toLocaleString("en-US") ?? "—"}
+                    </TableCell>
+                    <TableCell className={cn(CELL_BASE, "hidden lg:table-cell")}>
+                      {row.pages ? (
+                        <div className="flex flex-col items-start gap-1.5">
+                          <StatusBadge converted />
+                          {builds ? <BuildStatus slug={row.slug} /> : null}
+                        </div>
+                      ) : (
+                        <div className="flex flex-col items-start gap-1.5">
+                          <StatusBadge converted={false} />
+                          {builds ? <BuildStatus slug={row.slug} /> : <BuildCommand slug={row.slug} className="text-foreground" />}
+                        </div>
+                      )}
+                    </TableCell>
+                    <TableCell className={cn(CELL_BASE, "whitespace-normal")}>
+                      {row.pages ? (
+                        <IssueCounts errors={row.errors} warnings={row.warnings} href={`/docs/${row.slug}#issues`} />
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
+                    <TableCell className={cn(CELL_BASE, "whitespace-normal text-right")}>
+                      <div className="flex flex-wrap justify-end gap-2">
+                        <RowActions row={row} />
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </section>
+      ))}
     </div>
   );
 }
