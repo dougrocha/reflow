@@ -294,7 +294,7 @@ def test_a_row_that_prints_each_label_before_its_box_names_the_last_box_by_the_w
     # "Dental? [] Medical? [] (note)": the note after the last box is not its label
     box = (10.0, 10.0, 300.0, 30.0)
     lines = [_line(12, 14, "4. Dental?"), _line(80, 14, "Medical?"), _line(140, 14, "(If both, complete 5-11.)")]
-    widgets = [_drawn(0, 60, 12), _drawn(1, 120, 12)]
+    widgets = [_drawn(0, 46, 12), _drawn(1, 108, 12)]   # each box tight to the label before it
     page = PageContent(1, 612, 792, lines, [], widgets=widgets)
     region = form_grid.Region(1, box, [box], lines)
     plan = plan_forms(page, lines, lines, [form_grid.as_table(region)])
@@ -333,3 +333,30 @@ def test_a_planned_form_grid_crosses_the_page_planning_process_boundary():
     grid = form_grid.build(form_grid.Region(1, box, [box], lines), set(), [])
     back = pageplan._loads(pageplan._dumps({"forms": [grid]}, pageplan._refs([page])), [page])
     assert [(n.role, n.text) for n in back["forms"][0].nodes] == [(Role.P, "52. Phone"), (Role.P, "53. Name")]
+
+
+def test_drawn_ellipses_stacked_in_a_list_are_radio_buttons_and_a_caption_over_one_names_it():
+    ovals = [(10, 100 + 7 * i, 22, 107 + 7 * i) for i in range(3)]   # a list: they touch
+    page = PageContent(1, 612, 792, [_line(30, 100 + 7 * i, "ELECTOR") for i in range(3)], [], ovals=ovals)
+    assert drawn_boxes.radio_buttons(page) == ovals
+    assert drawn_boxes.inject([page]) == 3 and {w.kind for w in page.widgets} == {"radio"}
+    ovals = [(10, 100, 22, 108), (60, 100, 72, 108), (110, 100, 122, 108)]
+    over = PageContent(1, 612, 792, [_line(10, 92, "MALE"), _line(60, 92, "FEMALE")], [], ovals=ovals)
+    assert drawn_boxes.radio_buttons(over) == ovals[:2]   # under their captions; the third has no words
+
+
+def test_a_flat_box_a_little_wider_than_tall_is_a_check_box():
+    flat = [(10.0, 100.0, 26.0, 111.8), (60.0, 100.0, 76.0, 111.8)]
+    page = _page([_line(28, 102, "Denied Claim"), _line(78, 102, "Cost Share")], flat)
+    assert drawn_boxes.check_boxes(page) == flat
+
+
+def test_a_box_inside_a_line_and_a_question_run_into_its_first_option_are_cut_out():
+    from reflow.analyze.drawn_lines import split_drawn_lines
+    # "Induction of Labor? Yes [ ] No [ ] Reason": the second box stands inside the line "No Reason"
+    q, tail = _line(10, 100, "Induction of Labor? Yes"), _line(100, 100, "No Reason")
+    boxes = [_drawn(0, 80, 100), _drawn(1, 109, 100)]
+    page = PageContent(1, 612, 792, [q, tail], [], widgets=boxes)
+    cuts = split_drawn_lines(page, [q, tail])
+    assert [p.text for p in cuts[id(q)]] == ["Induction of Labor?", "Yes"]
+    assert [p.text for p in cuts[id(tail)]] == ["No", "Reason"]
