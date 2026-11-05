@@ -411,6 +411,29 @@ def _is_column_label(block: Block, blocks: list[Block]) -> bool:
     return False
 
 
+SIDE_LABEL_WORDS = 3   # a side label is a word or three
+SIDE_LABEL_SCALE = 2.0  # and the title it sits beside is at least this much larger
+
+
+def _is_side_label(block: Block, blocks: list[Block]) -> bool:
+    """A short label set in the corner beside a title at least SIDE_LABEL_SCALE times its size,
+    on the same rows and clear of the title's lines: the kicker of a flyer ("EMPLOYER ACCIDENT
+    INSURANCE" at the right edge of the lines of "How accident insurance can help ..."). It
+    labels the page, it does not open a section, bold or not. Compared line by line: the title's
+    box reaches under the label where its longest line runs on."""
+    if len(block.text.split()) > SIDE_LABEL_WORDS:
+        return False
+    top, bottom = block.bbox[1], block.bbox[3]
+    for other in blocks:
+        if other is block or other.size < SIDE_LABEL_SCALE * block.size:
+            continue
+        for line in other.lines:
+            if (min(bottom, line.bottom) - max(top, line.top) > 0.5 * (bottom - top)
+                    and (line.x1 <= block.bbox[0] or line.x0 >= block.bbox[2])):
+                return True
+    return False
+
+
 def _is_checklist_label(block: Block, body: float, blocks: list[Block]) -> bool:
     """A short bold label at body size with a bare number a few lines above or below it, in the
     same column: the column header of a checklist ("Publication" over "501") or its last label
@@ -710,6 +733,8 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
         return None, "a short label inside a ruled form area"
     if _is_column_label(block, blocks):
         return None, "a lone column header beside a larger heading"
+    if _is_side_label(block, blocks):
+        return None, "a short label set beside a much larger title: a kicker, not a section"
     if _is_row_label(block, blocks, fields):
         return None, "a label that ends in a colon with text beside it on its row: form data"
     if fields and REQUIRED_MARK.search(text):

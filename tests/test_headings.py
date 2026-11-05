@@ -418,6 +418,27 @@ def test_a_lone_column_header_beside_a_larger_heading_is_not_a_heading():
     assert heading([title], body=8.0) == (13.0, True)
 
 
+def test_a_bold_kicker_in_the_corner_beside_a_much_larger_title_is_not_a_heading():
+    # az-accident-insurance-flyer p1: "EMPLOYER" at the right edge, on the rows of the headline's
+    # first line, which is 2.8 times its size; the headline's box reaches under it.
+    def at(text, box, size):
+        return Line(page=1, bbox=box, text=text, size=size, bold=True, italic=False,
+                    font="Helvetica")
+
+    kicker = Block([at("EMPLOYER", (503.2, 96.9, 581.9, 114.0), 14.0)])
+    title = Block([at("How accident", (35.5, 103.9, 288.5, 151.4), 39.0),
+                   at("insurance can help enhance", (35.5, 144.9, 548.2, 192.4), 39.0)])
+    assert heading([title, kicker], body=10.0, index=1) is None
+    assert heading([title, kicker], body=10.0) == (39.0, True)
+
+
+def test_a_short_bold_heading_beside_a_title_under_twice_its_size_is_still_a_heading():
+    side = Block([line(97, "Eligibility", size=14.0, bold=True, x0=503.0, width=79.0)])
+    title = Block([line(97, "How accident insurance helps", size=20.0, bold=True, x0=35.0,
+                        width=300.0)])
+    assert heading([title, side], body=10.0, index=1) == (14.0, True)
+
+
 def test_a_two_word_heading_away_from_any_form_or_title_is_still_a_heading():
     body = Block([line(100, "Who Must File", size=12.0, bold=True)])
     assert heading([body], body=8.0) == (12.0, True)
