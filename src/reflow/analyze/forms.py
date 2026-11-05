@@ -1160,10 +1160,6 @@ def place_flow(nodes: list[Node], items: Sequence[Node], anchored: Sequence[Node
             below = [i for i in in_column if nodes[i].bbox[1] >= item.bbox[1]]
             # Controls already placed above (or on the row of) this one come before it.
             above += [nodes.index(n) for n in placed if n.bbox[1] <= item.bbox[1] + 4]
-            # The rest of the field's own printed line, just left of it ("Induction of Labor?
-            # Yes" before "No Reason for induction ____"), comes first.
-            above += [i for i, n in enumerate(nodes) if n.bbox and abs(n.bbox[1] - item.bbox[1]) < 4
-                      and 0 <= item.bbox[0] - n.bbox[2] <= LEFT_GAP]
             above.sort()
             at = above[-1] + 1 if above else below[0] if below else len(nodes)
         if at and any(nodes[at - 1] is f for f in anchored):
