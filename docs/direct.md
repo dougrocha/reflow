@@ -196,10 +196,12 @@ What the numbers say:
   best blocks, tables and lists of the four but drops forms to 15%.
 - **The polish pass does not beat the rules.** On the 64 pages Haiku proposed 148 edits
   (47 heading levels, 44 headings to paragraphs, 20 moves; no list, table or group edit): the
-  checks rejected 37 and applied 111. They fix three of `default`'s failures (two headings and a
-  "no headings" page) and break eight more, mostly by demoting real headings (NACA titles, the
-  index letters of p17-138), and once the "AI-drafted, not reviewed" badge lands inside a
-  checked line of text. Headings fall from 88% to 83%, and the rest is unchanged.
-- **The assist steps cost the least** ($0.37 per 1,000 pages) and leave everything but forms and
-  figures as the rules made them; on forms they lose 2 of 13 checks to a label Haiku chose.
+  checks rejected 37 and applied 111. They fix three of `default`'s failures (a missed heading,
+  a heading that is body text, and a page that should have none) and cause nine new ones: seven
+  real headings demoted (NACA titles, the index letters of p17-138), one body line promoted, and
+  one move that put a line out of order. Headings fall from 88% to 83%, text from 95% to 94%,
+  and the rest is unchanged. The "AI-drafted, not reviewed" badge on each edited node is text in
+  the page too: on docaccess-directory-2 it now sits inside a checked line.
+- **The assist steps cost the least** ($0.37 per 1,000 pages) and change only forms and figures:
+  they lose 2 of the 13 form checks and 1 of the 21 figure checks.
 - Every Haiku row costs between $0.37 and $1.33 per 1,000 pages.
