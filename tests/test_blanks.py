@@ -54,7 +54,7 @@ def test_spaced_groups_are_one_field_the_comb_of_an_id():
     assert texts(p) == ["AHCCCS ID: A"]
 
 
-def test_a_paragraph_with_underscores_is_not_a_form_line():
+def test_a_paragraph_with_underscores_is_not_a_formline():
     prose = " ".join(["word"] * 40) + " ______"
     p = page(line(prose, x1=580.0))
     assert blanks.detect(p, []) == 0 and texts(p) == [prose]
@@ -123,3 +123,18 @@ def test_a_converted_form_has_inputs_named_by_captions_and_no_pdf_field_to_fill(
         assert f">{caption}</label>" in html
     assert BLANK_FORM_NOTE in html and FORM_NOTE not in html and SCAN_FORM_NOTE not in html
     assert "data-pdf-field" not in html
+
+
+def test_a_blank_a_sentence_runs_on_through_stays_text():
+    from reflow.analyze.blanks import _captioning, _runs
+    for text in ("I ____ agree.", "I ____ agree to the terms", "We ____ hereby swear."):
+        ln = line(text)
+        assert _captioning(ln, _runs(ln)) == [], text
+    ln = line("Birth Weight: ______ grams Gestational Age: ______")
+    assert len(_captioning(ln, _runs(ln))) == 2
+
+
+def test_a_blank_in_quotation_marks_is_a_placeholder_not_a_field():
+    from reflow.analyze.blanks import _runs
+    for text in ('Enter "____" when unknown.', "Use “____” for missing values."):
+        assert _runs(line(text)) == [], text
