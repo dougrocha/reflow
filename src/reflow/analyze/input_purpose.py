@@ -61,7 +61,7 @@ _RULES: list[tuple[re.Pattern[str], InputPurpose]] = [(re.compile(f"^(?:{pattern
      InputPurpose(None, "address-level2", None)),
     (rf"(?:{_Q} )*(?:state|province|state province|state or province)",
      InputPurpose(None, "address-level1", None)),
-    (rf"(?:{_Q} |{_ADDRESS_Q} )*address(?: line)?",
+    (rf"(?:{_Q} |{_ADDRESS_Q} )*address",  # not "Address line 1": a line of it
      InputPurpose(None, "street-address", None)),
     (rf"(?:{_Q} )*(?:first|given)(?: name)?",
      InputPurpose(None, "given-name", None)),
@@ -93,10 +93,15 @@ def _normal(text: str) -> str:
     return " ".join(re.sub(r"[^a-z]+", " ", text).split())
 
 
+def _all_words(text: str) -> str:
+    """Lower case words, with the parenthetical hints kept ("Email (spouse)", "(area code)")."""
+    return " ".join(re.sub(r"[^a-z]+", " ", text.lower()).split())
+
+
 def _words(*texts: str | None) -> set[str]:
     out: set[str] = set()
     for text in texts:
-        for word in _normal(text or "").split():
+        for word in _all_words(text or "").split():
             out.add(word)
             out.add(word.removesuffix("s"))
     return out
@@ -129,7 +134,7 @@ def input_purpose(label: str | None, tooltip: str | None = None, aria: str | Non
         if again is not None and again != found:
             return None
     if found.type == "tel":
-        every = " ".join(_normal(t) for t in texts)
+        every = " ".join(_all_words(t) for t in texts)
         if _FAX.search(every):
             found = InputPurpose("tel", None, "tel")
         elif _AREA_CODE.search(every):
