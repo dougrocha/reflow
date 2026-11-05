@@ -25,6 +25,8 @@ describe("a document's variants", () => {
       default: "built", haiku: "built", docling: "running", sonnet: "failed", opus: "queued",
       hybrid: "not built", "ollama-gemma4_e4b": "not built", "direct-haiku": "not built",
       "direct-sonnet": "not built", "direct-opus": "not built", "direct-glm-ocr": "not built",
+      "polish-haiku": "not built", "direct-haiku-complete": "not built", "direct-haiku-forms": "not built",
+      "direct-haiku-example": "not built",
     });
     expect(views[0].name).toBe("default");
     expect(views.find((v) => v.name === "sonnet")?.job?.error).toBe("boom");

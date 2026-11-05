@@ -27,7 +27,8 @@ const anthropic = (model: string): ConvertOptions => ({
 });
 
 /** A model transcribes every page itself, with none of reflow's rules (#276, docs/direct.md). */
-const direct = (model: string): ConvertOptions => ({ engine: "direct", direct_model: model });
+const direct = (model: string, prompt?: string): ConvertOptions =>
+  ({ engine: "direct", direct_model: model, ...(prompt ? { direct_prompt: prompt } : {}) });
 
 /** The pipelines every document offers. Ollama ones are made per model (ollamaPipeline). */
 export const PIPELINES: Pipeline[] = [
@@ -41,6 +42,11 @@ export const PIPELINES: Pipeline[] = [
   { name: "direct-sonnet", label: "Sonnet, direct", where: "api", options: direct("claude-sonnet-5-5") },
   { name: "direct-opus", label: "Opus, direct", where: "api", options: direct("claude-opus-5-5") },
   { name: "direct-glm-ocr", label: "GLM-OCR, direct", where: "local", options: direct("glm-ocr") },
+  // #280: the heuristics with a Haiku polish pass, and Haiku direct with each prompt variant.
+  { name: "polish-haiku", label: "Heuristics + Haiku polish", where: "api", options: { polish: true, polish_model: "claude-haiku-5-5" } },
+  { name: "direct-haiku-complete", label: "Haiku, direct (every entry)", where: "api", options: direct("claude-haiku-5-5", "complete") },
+  { name: "direct-haiku-forms", label: "Haiku, direct (form rules)", where: "api", options: direct("claude-haiku-5-5", "forms") },
+  { name: "direct-haiku-example", label: "Haiku, direct (example)", where: "api", options: direct("claude-haiku-5-5", "example") },
 ];
 
 const OLLAMA = "ollama-";

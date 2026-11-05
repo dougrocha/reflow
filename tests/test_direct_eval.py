@@ -61,6 +61,27 @@ def test_the_table_has_a_row_per_model_and_the_check_counts():
         s.add("contains", ok)
         s.add("table", True)
     rows = ev.table([a, b]).splitlines()
+    assert rows[0].endswith("| s/page | $/1,000 pages |")
     assert rows[2] == "| default | 100% | — | — | 100% | — | — | — | — | 100% | 0.5 | — |"
-    assert rows[3] == "| claude-haiku-5-5 | 0% | — | — | 100% | — | — | — | — | 50% | 5.0 | $0.0036 |"
+    assert rows[3] == "| claude-haiku-5-5 | 0% | — | — | 100% | — | — | — | — | 50% | 5.0 | $1.80 |"
     assert rows[4] == "| checks | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 2 |  |  |"
+
+
+def test_the_dollars_per_1000_pages_keep_two_digits_when_small():
+    assert ev.per_thousand(ev.Score("polish:claude-haiku-5-5", pages=64, dollars=0.004)) == "$0.062"
+    assert ev.per_thousand(ev.Score("glm-ocr", pages=64)) == "$0"
+    assert ev.per_thousand(ev.Score("default", pages=64)) == "—"
+
+
+def test_a_row_names_its_pipeline_model_and_prompt():
+    assert ev.Row.parse("default").kind == "default"
+    assist = ev.Row.parse("assist:claude-haiku-5-5")
+    assert (assist.kind, assist.model) == ("assist", "claude-haiku-5-5")
+    assert assist.options()["assist_provider"] == "anthropic" and assist.options()["alt_text"] == "anthropic"
+    assert ev.Row.parse("polish:claude-haiku-5-5").options() == {"polish": True, "polish_model": "claude-haiku-5-5"}
+    forms = ev.Row.parse("claude-haiku-5-5/forms")
+    assert (forms.kind, forms.model, forms.prompt) == ("direct", "claude-haiku-5-5", "forms")
+    assert ev.Row.parse("claude-haiku-5-5").prompt == "base"
+    import pytest
+    with pytest.raises(SystemExit):
+        ev.Row.parse("claude-haiku-5-5/nope")

@@ -175,6 +175,21 @@ DirectModelOpt = Annotated[str, typer.Option(
         "Anthropic API with your ANTHROPIC_API_KEY: each uncached page's picture and text layer "
         "leave the machine. Any other name is a model on the local Ollama server, such as "
         "glm-ocr. See docs/direct.md.")]
+DirectPromptOpt = Annotated[str, typer.Option(
+    "--direct-prompt", help="With --engine direct: the prompt variant (docs/direct.md). base (the "
+        "default); complete: transcribe every entry, never summarize; forms: stricter form "
+        "rules; example: a short example of the HTML wanted.")]
+PolishOpt = Annotated[bool, typer.Option(
+    "--polish", help="Off by default. After reflow's own pipeline, a model sees each page's "
+        "picture and its transcript and proposes structural edits (heading levels, lists, table "
+        "headers, reading order, form groups). An edit that would change the page's text is "
+        "rejected; each applied one is marked AI-drafted. Sends each uncached page's picture and "
+        "transcript to the Anthropic API. See docs/polish.md.")]
+PolishModelOpt = Annotated[str, typer.Option(
+    "--polish-model", help="With --polish: the Claude model that proposes the edits.")]
+PolishMaxDollarsOpt = Annotated[float, typer.Option(
+    "--polish-max-dollars", min=0,
+    help="With --polish: the most a run spends on uncached pages; the rest stay unpolished.")]
 DirectMaxDollarsOpt = Annotated[float, typer.Option(
     "--direct-max-dollars", min=0,
     help="With --engine direct: the most a run spends on uncached pages. At the cap it stops, "
@@ -345,6 +360,12 @@ def report(summary: Summary, out_dir: Path, console: Console, err: Console) -> N
                       f"{a['cached']} from cache{unread}{stop}; {a['tokens_in']} tokens in, "
                       f"{a['tokens_out']} out, ${a['usd']:.4f} for these pages, "
                       f"${a['spent']:.4f} spent this run")
+    if s.polish:
+        a = s.polish
+        unread = f", {len(a['unread'])} left unread" if a["unread"] else ""
+        console.print(f"AI polish ({a['model']}): {a['read']} pages read, {a['cached']} from "
+                      f"cache{unread}; {a['applied']} edits applied, {a['rejected']} rejected; "
+                      f"${a['usd']:.4f} for these pages, ${a['spent']:.4f} spent this run")
     if s.form_repair:
         a = s.form_repair
         console.print(f"AI form repair ({a['model']}): {a['regions']} unread regions, "
@@ -399,6 +420,10 @@ def convert(
     assist_form_repair_model: AssistFormRepairModelOpt = "qwen3-vl:8b",
     direct_model: DirectModelOpt = "claude-haiku-5-5",
     direct_max_dollars: DirectMaxDollarsOpt = 5.0,
+    direct_prompt: DirectPromptOpt = "base",
+    polish: PolishOpt = False,
+    polish_model: PolishModelOpt = "claude-haiku-5-5",
+    polish_max_dollars: PolishMaxDollarsOpt = 5.0,
     ocr: OcrOpt = "auto",
     allow_restricted: AllowRestrictedOpt = False,
     decisions: DecisionsOpt = None,
@@ -438,6 +463,8 @@ def convert(
                                   assist_form_repair_max_calls=assist_form_repair_max_calls,
                                   assist_form_repair_model=assist_form_repair_model,
                                   direct_model=direct_model, direct_max_dollars=direct_max_dollars,
+                                  direct_prompt=direct_prompt, polish=polish,
+                                  polish_model=polish_model, polish_max_dollars=polish_max_dollars,
                                   allow_restricted=allow_restricted, stage_cache=stage_cache,
                                   decisions=decisions, jobs=jobs,
                                   on_progress=update)
@@ -606,6 +633,10 @@ def convert_many_cmd(
     assist_model: AssistModelOpt = None,
     direct_model: DirectModelOpt = "claude-haiku-5-5",
     direct_max_dollars: DirectMaxDollarsOpt = 5.0,
+    direct_prompt: DirectPromptOpt = "base",
+    polish: PolishOpt = False,
+    polish_model: PolishModelOpt = "claude-haiku-5-5",
+    polish_max_dollars: PolishMaxDollarsOpt = 5.0,
     ocr: OcrOpt = "auto",
     decisions_dir: DecisionsDirOpt = None,
     stage_cache: StageCacheOpt = None,
@@ -678,6 +709,8 @@ def convert_many_cmd(
                                assist_page_vision=assist_page_vision,
                                assist_provider=assist_provider, assist_model=assist_model,
                                direct_model=direct_model, direct_max_dollars=direct_max_dollars,
+                               direct_prompt=direct_prompt, polish=polish,
+                               polish_model=polish_model, polish_max_dollars=polish_max_dollars,
                                ocr=ocr, stage_cache=stage_cache, decisions_dir=decisions_dir)
     failed = sum(not r.ok for r in results)
     if failed:

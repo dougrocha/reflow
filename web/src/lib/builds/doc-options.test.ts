@@ -78,6 +78,16 @@ describe("per-variant convert options (#261)", () => {
     for (const name of ["direct-haiku", "direct-sonnet", "direct-opus"]) expect(pipelineOf(name)?.where).toBe("api");
   });
 
+  test("Haiku polish and each Haiku prompt variant are variants (#280)", () => {
+    const polish = variantOptions(variantOf("fw9~polish-haiku")!);
+    expect(polish).toEqual({ polish: true, polish_model: "claude-haiku-5-5" });
+    expect(convertArgs(polish)).toEqual(["--polish-model", "claude-haiku-5-5", "--polish"]);
+    expect(usesAnthropic(polish)).toBe(true);
+    const forms = variantOptions(variantOf("fw9~direct-haiku-forms")!);
+    expect(convertArgs(forms)).toEqual(["--engine", "direct", "--direct-model", "claude-haiku-5-5", "--direct-prompt", "forms"]);
+    for (const name of ["direct-haiku-complete", "direct-haiku-example"]) expect(pipelineOf(name)?.options.direct_prompt).toBeTruthy();
+  });
+
   test("no reflow process inherits ANTHROPIC_API_KEY, which Bun loads from .env", () => {
     const env = reflowEnv({ ANTHROPIC_API_KEY: "sk-test", PATH: "/bin" } as unknown as NodeJS.ProcessEnv);
     expect("ANTHROPIC_API_KEY" in env).toBe(false);
