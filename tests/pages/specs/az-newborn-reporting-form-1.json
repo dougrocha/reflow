@@ -1,0 +1,45 @@
+{
+  "doc": "az-newborn-reporting-form",
+  "page": 1,
+  "description": "Newborn reporting form, a text layer with no AcroForm: every blank printed as a run of underscores is a text input named by the caption before it, several to a line (\"Mother’s Name:____ DOB:____\"), and no underscores stay in the text. The comb of the AHCCCS ID (\"A __ __ __ __\") is one input. Every caption stays on the page once (#281, F7).",
+  "assertions": [
+    {
+      "min_recall": 90
+    },
+    {
+      "no_blank_runs": true
+    },
+    {
+      "fields": {
+        "text": 21
+      }
+    },
+    {
+      "field_labels": {
+        "Facility:": 1,
+        "Facility Provider ID #": 1,
+        "Facility Contact Person:": 1,
+        "Facility Phone Number:": 1,
+        "Facility Fax Number:": 1,
+        "Mother’s Name:": 1,
+        "DOB:": 2,
+        "Mother’s AHCCCS ID: A": 1,
+        "Reason for C/Sect:": 1,
+        "Prenatal Medical Complications:": 1,
+        "Newborn’s Name:": 1,
+        "AHCCCS ID:": 1,
+        "Medical Record Number": 1,
+        "Birth Weight:": 1,
+        "If Sick, Diagnosis:": 1,
+        "Hospital Transferred to:": 1,
+        "Date:": 1
+      }
+    },
+    {
+      "labelled_once": [
+        "Mother’s Name:",
+        "Hospital Transferred to:"
+      ]
+    }
+  ]
+}

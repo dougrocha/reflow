@@ -1,0 +1,37 @@
+{
+  "doc": "az-pediatric-nicu-case-management-referral-form",
+  "page": 1,
+  "description": "NICU referral form with an AcroForm box on each blank: a line with two or three blanks (\"Member Name: ____ Date of Birth: ____\") is cut into one caption per box, so each box is labelled by the caption on its left and the 17 underscore runs leave the text. Before, only the last box of a line was labelled, with the whole line, underscores and all (#281, F7).",
+  "assertions": [
+    {
+      "min_recall": 90
+    },
+    {
+      "no_blank_runs": true
+    },
+    {
+      "fields": {
+        "text": 22,
+        "checkbox": 22,
+        "radio": 2
+      }
+    },
+    {
+      "field_labels": {
+        "Member Name:": 1,
+        "Date of Birth:": 1,
+        "ID Number:": 1,
+        "Phone:": 3,
+        "Address:": 1,
+        "City:": 2,
+        "Zip:": 2,
+        "PCP:": 1,
+        "PCP Phone:": 1,
+        "PCP Address:": 1,
+        "(HC) Person Referring:": 1,
+        "Date:": 1,
+        "Who called HC about this referral?": 1
+      }
+    }
+  ]
+}

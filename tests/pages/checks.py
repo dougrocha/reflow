@@ -242,6 +242,14 @@ def _no_text(values, pg, pdf_text):
             _fail(f"forbidden text {s!r} at: ...{t[max(0, i - 40):i + len(s) + 40]}...")
 
 
+def _no_blank_runs(value, pg, pdf_text):
+    """No run of three or more underscores is left on the page: each printed blank is a field
+    (or a control's own box), not text. `value` is true."""
+    runs = re.findall(r"_{3,}", page_text(pg))
+    if value and runs:
+        _fail(f"{len(runs)} blank lines left as underscores, e.g. {runs[0][:12]!r}")
+
+
 def _same_block(pairs, pg, pdf_text):
     blocks = [n for n in pg.walk() if n.tag in BLOCK or n.tag == "tr"]
     for a, b in pairs:
@@ -1177,6 +1185,7 @@ CHECKS: dict[str, Callable] = {
     "contains": _contains,
     "contains_in_order": _contains_in_order,
     "no_text": _no_text,
+    "no_blank_runs": _no_blank_runs,
     "same_block": _same_block,
     "same_item": _same_item,
     "separate_blocks": _separate_blocks,
