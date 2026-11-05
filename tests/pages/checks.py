@@ -490,6 +490,17 @@ def _table(spec, pg, pdf_text):
     _fail(msg)
 
 
+def _max_table_cols(value, pg, pdf_text):
+    """No table is wider than `value` logical columns (colspan and rowspan counted). A printed
+    form that is ruled into boxes can come out as one table of its whole page, thirty columns
+    across, wider than the page and clipped on the right: its boxes are not columns, and no real
+    table of a form's page (a record of services, ten columns) comes near that."""
+    for i, t in enumerate(pg.find_all("table")):
+        widest = max((max(row, default=-1) + 1 for row in _logical_rows(t.find_all("tr"))), default=0)
+        if widest > int(value):
+            _fail(f"table {i + 1} is {widest} columns wide, at most {value} expected")
+
+
 def _list_items(spec, pg, pdf_text):
     items = [norm(s) for s in spec["items"]]
     want = spec.get("ordered")
@@ -1206,6 +1217,7 @@ CHECKS: dict[str, Callable] = {
     "max_headings": _max_headings,
     "max_blocks": _max_blocks,
     "table": _table,
+    "max_table_cols": _max_table_cols,
     "list_items": _list_items,
     "nested_list": _nested_list,
     "figures": _figures,
