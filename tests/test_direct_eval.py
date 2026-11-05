@@ -1,0 +1,66 @@
+"""scripts/eval_direct.py (#276): the spec sample, the scoring by check family, and the table."""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "tests" / "pages"))
+_spec = importlib.util.spec_from_file_location("eval_direct", REPO / "scripts" / "eval_direct.py")
+ev = sys.modules["eval_direct"] = importlib.util.module_from_spec(_spec)  # for its dataclasses
+_spec.loader.exec_module(ev)
+
+from checks import Assertion  # noqa: E402
+from corpus import PageSpec  # noqa: E402
+
+
+def spec(i: int, checks=("contains",)) -> PageSpec:
+    return PageSpec(f"doc-{i:03d}", "fw9", 1, "",
+                    [Assertion(check=c, value=["x"], index=k) for k, c in enumerate(checks)])
+
+
+def test_a_sample_is_spread_evenly_and_the_same_each_run():
+    specs = [spec(i) for i in range(10)]
+    assert [s.id for s in ev.sample(specs, 4)] == ["doc-000", "doc-002", "doc-005", "doc-007"]
+    assert ev.sample(specs, None) == specs and ev.sample(specs, 50) == specs
+
+
+def test_a_page_with_no_output_fails_every_check():
+    score = ev.Score("m")
+    ev.score_page(score, spec(0, ("contains", "heading", "calendar_month")), None)
+    assert dict(score.total) == {"contains": 1, "heading": 1, "calendar_month": 1}
+    assert sum(score.passed.values()) == 0
+    fam = score.by_family()
+    assert (fam["text"], fam["headings"], fam["other"], fam["all"], fam["tables"]) == (0, 0, 0, 0, None)
+
+
+def test_a_page_the_model_left_unread_fails_even_its_negative_checks():
+    class Doc:   # an unread page still has its (empty) page wrapper
+        def page(self, number):
+            from checks import parse_html
+            return parse_html('<div class="pg" data-page="1"></div>')
+
+        def shell(self):
+            return None
+
+        def pdf_text(self, number):
+            return ""
+    score = ev.Score("m")
+    ev.score_page(score, spec(0, ("no_text",)), Doc())
+    assert score.passed["no_text"] == 1
+    ev.score_page(score, spec(0, ("no_text",)), Doc(), unread=True)
+    assert (score.passed["no_text"], score.total["no_text"]) == (1, 2)
+
+
+def test_the_table_has_a_row_per_model_and_the_check_counts():
+    a, b = ev.Score("default", pages=2, seconds=1.0), ev.Score("claude-haiku-5-5", pages=2,
+                                                             seconds=10.0, dollars=0.0036)
+    for s, ok in ((a, True), (b, False)):
+        s.add("contains", ok)
+        s.add("table", True)
+    rows = ev.table([a, b]).splitlines()
+    assert rows[2] == "| default | 100% | — | — | 100% | — | — | — | — | 100% | 0.5 | — |"
+    assert rows[3] == "| claude-haiku-5-5 | 0% | — | — | 100% | — | — | — | — | 50% | 5.0 | $0.0036 |"
+    assert rows[4] == "| checks | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 2 |  |  |"
