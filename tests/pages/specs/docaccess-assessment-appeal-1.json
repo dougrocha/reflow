@@ -328,6 +328,15 @@
         "text": "$65.75",
         "kind": "red"
       }
+    },
+    {
+      "control_order": [
+        "Daytime Telephone Area Code", "Daytime Telephone", "Alternate Telephone Area Code",
+        "Alternate Telephone", "FAX TELEPHONE AREA CODE", "FAX TELEPHONE",
+        "NAME OF AGENT, ATTORNEY, OR RELATIVE (LAST, FIRST, MIDDLE INITIAL)", "Daytime Telephone Area Code 2",
+        "Daytime Telephone 2", "Alternate Telephone Area Code 2", "Alternate Telephone 2",
+        "Fax Telephone Area Code 2", "Fax Telephone 2"
+      ]
     }
   ]
 }

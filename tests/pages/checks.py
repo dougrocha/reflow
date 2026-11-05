@@ -814,6 +814,38 @@ def _control_names(values, pg, pdf_text):
             _fail(f"no control is named {s!r}")
 
 
+def _control_order(values, pg, pdf_text):
+    """These texts are the accessible names of controls in this order (other controls may come
+    between them). A name is looked up in document order, so a control that took its neighbour's
+    label, or a row of boxes that share one name, fails."""
+    names = [_control_name(n, pg) for n in pg.walk() if n.tag in ("input", "select", "textarea")]
+    at = 0
+    for s in values:
+        want = norm(s)
+        try:
+            at = names.index(want, at) + 1
+        except ValueError:
+            _fail(f"no control named {s!r} after the one before it (names in order: {names[:60]})")
+
+
+def _labels_in_names(value, pg, pdf_text):
+    """A control's printed label is in its accessible name (WCAG 2.5.3): where a control has both a
+    bound label and an aria-label, the label's words are the name's, or the name's the label's.
+    A label printed for the box above or below it fails."""
+    if not value:
+        return
+    for n in pg.walk():
+        if n.tag not in ("input", "select", "textarea") or not n.attrs.get("aria-label"):
+            continue
+        label = next((text_of(l) for l in pg.find_all("label") if l.attrs.get("for") == n.attrs.get("id")), "")
+        # A two-line box's "[1]", "[2]" and a trailing colon or full stop are not words.
+        def words(t: str) -> str:
+            return re.sub(r"\s*\[\d+\]$", "", norm(t).lower()).rstrip(":. ")
+        name = words(n.attrs["aria-label"])
+        if label and words(label) not in name and name not in words(label):
+            _fail(f"the control named {name!r} is labelled {label!r}")
+
+
 def _no_control_names(values, pg, pdf_text):
     """No control is named any of these texts (an English tooltip or field name, say)."""
     names = {_control_name(n, pg) for n in pg.walk() if n.tag in ("input", "select", "textarea")}
@@ -1232,6 +1264,8 @@ CHECKS: dict[str, Callable] = {
     "labelled_once": _labelled_once,
     "field_labels": _field_labels,
     "control_names": _control_names,
+    "control_order": _control_order,
+    "labels_in_names": _labels_in_names,
     "no_control_names": _no_control_names,
     "field_rows": _field_rows,
     "no_empty_field_cells": _no_empty_field_cells,
