@@ -506,6 +506,8 @@ class _Planner:
             if len(row) < 2:
                 continue
             last = row[-1]
+            if last.index in self.option_labels:
+                continue  # its "■ No" starts inside the box, so the row prints labels after boxes
             if any(not l.rotated and self._row(last, l) and -1 <= l.x0 - last.bbox[2] <= RIGHT_GAP
                    and any(c.isalnum() for c in l.text) for l in self.lines):
                 continue

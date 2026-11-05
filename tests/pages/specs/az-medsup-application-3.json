@@ -29,6 +29,15 @@
     },
     {
       "field_group": {
+        "legend": "Do you currently have Blue Cross Blue Shield of Arizona coverage?",
+        "options": [
+          "Yes",
+          "No"
+        ]
+      }
+    },
+    {
+      "field_group": {
         "legend": "Gender",
         "options": [
           "M",
