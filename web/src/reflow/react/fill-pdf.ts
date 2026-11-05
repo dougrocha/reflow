@@ -35,8 +35,10 @@ export class FillError extends Error {}
 /**
  * Pair each typed control with its PDF field, reading the data-pdf-* attributes from the
  * transcript's HTML (every page, so pages never scrolled to are covered). Only controls the
- * reader touched are returned: every other field keeps whatever the PDF already holds. A radio
- * counts only when ticked, because unticking one is the other choice being ticked.
+ * reader touched are returned: every other field keeps whatever the PDF already holds. Radios
+ * of a group are all returned, ticked or not: where each radio is a checkbox field of its own
+ * (a Yes / No pair), the unticked one must be cleared in the PDF; where they share one radio
+ * field, fillPdf takes the ticked one and ignores the rest.
  */
 export function collectFills(pageHtml: Iterable<string>, values: TypedValues): FieldFill[] {
   const fills: FieldFill[] = [];
@@ -50,7 +52,6 @@ export function collectFills(pageHtml: Iterable<string>, values: TypedValues): F
       const type = (el.getAttribute("type") ?? "text").toLowerCase();
       if (type === "password") continue;
       const kind = el.tagName === "SELECT" ? "select" : type === "checkbox" || type === "radio" ? type : "text";
-      if (kind === "radio" && !t.checked) continue;
       fills.push({ id: el.id, field, kind, exportValue: el.getAttribute("data-pdf-value") ?? undefined, ...t });
     }
   }
@@ -91,10 +92,11 @@ export async function fillPdf(source: ArrayBuffer, fills: FieldFill[]): Promise<
   const needRedraw = () => form.acroForm.dict.set(PDFName.of("NeedAppearances"), PDFBool.True);
 
   // Checkboxes that share a field (several widgets) are decided together: the export values
-  // ticked for it, in order.
+  // ticked for it, in order. A radio is read the same way when its PDF field turns out to be a
+  // checkbox (the converter makes radios of Yes / No boxes, each a field of its own).
   const ticked = new Map<string, string[]>();
   for (const f of fills) {
-    if (f.kind !== "checkbox") continue;
+    if (f.kind !== "checkbox" && f.kind !== "radio") continue;
     const list = ticked.get(f.field) ?? [];
     if (f.checked && f.exportValue) list.push(f.exportValue);
     if (f.checked && !f.exportValue) list.push("");
@@ -110,7 +112,7 @@ export async function fillPdf(source: ArrayBuffer, fills: FieldFill[]): Promise<
     const field = form.getFieldMaybe(f.field);
     try {
       if (!field) throw new Error("missing");
-      if (f.kind === "checkbox" && field instanceof PDFCheckBox) {
+      if ((f.kind === "checkbox" || f.kind === "radio") && field instanceof PDFCheckBox) {
         if (done.has(f.field)) continue;
         done.add(f.field);
         const want = ticked.get(f.field)?.at(-1);
@@ -125,6 +127,7 @@ export async function fillPdf(source: ArrayBuffer, fills: FieldFill[]): Promise<
           for (const w of widgets) w.setAppearanceState(w.getOnValue()?.decodeText() === want ? on : PDFName.of("Off"));
         }
       } else if (f.kind === "radio" && field instanceof PDFRadioGroup) {
+        if (!f.checked) continue; // the choice is the ticked member; the others need nothing
         if (!f.exportValue) throw new Error("no export value");
         field.select(f.exportValue);
       } else if (f.kind === "select" && (field instanceof PDFDropdown || field instanceof PDFOptionList)) {
