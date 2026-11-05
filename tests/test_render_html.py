@@ -1234,3 +1234,57 @@ def test_the_shared_stylesheet_underlines_a_reviewed_fix_dotted():
     css = SHARED_SHEET.read_text()
     rule = css[css.index(".reflow-transcript .reviewed-fix"):].split("}", 1)[0]
     assert "underline dotted" in rule
+
+
+def _input_of(html, fid):
+    return re.search(rf'<input [^>]*id="{fid}"[^>]*>', html).group(0)
+
+
+def test_a_text_box_gets_its_type_inputmode_and_autofill_token_from_its_label(tmp_path):
+    fields = [("Email address", "email", {}), ("Daytime Telephone", "tel", {"width": 120}),
+              ("ZIP CODE", "text", {}), ("Notes", "text", {})]
+    doc = doc_with([Node(Role.FIELD, page=1, text=label, attrs={"kind": "text", "fid": f"f1-{i}", **extra})
+                    for i, (label, _, extra) in enumerate(fields)])
+    html = write(tmp_path, doc)[1] + (tmp_path / "chunks/0001.html").read_text()
+    email, tel, zip_code, notes = (_input_of(html, f"f1-{i}") for i in range(4))
+    assert 'type="email"' in email and 'autocomplete="email"' in email and 'inputmode="email"' in email
+    assert 'type="tel"' in tel and 'autocomplete="tel"' in tel
+    assert 'type="text"' in zip_code and 'autocomplete="postal-code"' in zip_code and 'inputmode="numeric"' in zip_code
+    assert 'type="text"' in notes and 'autocomplete="off"' in notes and "inputmode" not in notes
+    assert 'type="date"' not in html
+
+
+def test_a_text_box_under_a_heading_about_someone_else_gets_no_autofill_token(tmp_path):
+    def section(title, fid):
+        return Node(Role.SECTION, page=1, children=[
+            Node(Role.H2, page=1, text=title),
+            Node(Role.FIELD, page=1, text="Email address", attrs={"kind": "text", "fid": fid})])
+    doc = doc_with([section("1. Applicant information", "f1-0"), section("2. Contact: agent or attorney", "f1-1")])
+    html = write(tmp_path, doc)[1] + (tmp_path / "chunks/0001.html").read_text()
+    own, agent = _input_of(html, "f1-0"), _input_of(html, "f1-1")
+    assert 'autocomplete="email"' in own
+    assert 'autocomplete="off"' in agent and 'type="email"' in agent
+
+
+def test_a_password_box_keeps_type_password_and_no_token(tmp_path):
+    out = field_html(tmp_path, password=True, text="Email")
+    assert 'type="password"' in out and 'autocomplete="off"' in out and "inputmode" not in out
+
+
+def test_a_text_box_after_the_label_of_someone_else_gets_no_autofill_token(tmp_path):
+    """A flat form with no headings: the Phone and Email printed after "Attending Physician"
+    are the physician's, and so is every box after it in that place."""
+    labels = ["Email", "Attending Physician:", "Phone", "Email"]
+    doc = doc_with([Node(Role.FIELD, page=1, text=label, attrs={"kind": "text", "fid": f"f1-{i}"})
+                    for i, label in enumerate(labels)])
+    html = write(tmp_path, doc)[1] + (tmp_path / "chunks/0001.html").read_text()
+    assert 'autocomplete="email"' in _input_of(html, "f1-0")
+    assert 'autocomplete="off"' in _input_of(html, "f1-2") and 'type="tel"' in _input_of(html, "f1-2")
+    assert 'autocomplete="off"' in _input_of(html, "f1-3") and 'type="email"' in _input_of(html, "f1-3")
+
+
+def test_a_fieldset_named_for_someone_else_withholds_the_token_from_its_boxes(tmp_path):
+    group = Node(Role.GROUP, page=1, text="Spouse", children=[
+        Node(Role.FIELD, page=1, text="Email", attrs={"kind": "text", "fid": "f1-0"})])
+    html = write(tmp_path, doc_with([group]))[1] + (tmp_path / "chunks/0001.html").read_text()
+    assert 'autocomplete="off"' in _input_of(html, "f1-0")

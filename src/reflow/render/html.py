@@ -17,6 +17,7 @@ from reflow.analyze.language import (
     is_ltr_text,
     is_rtl_text,
 )
+from reflow.analyze.input_purpose import input_purpose
 from reflow.analyze.sections import heading_of
 from reflow.model import MARK_RANK, Mark, Node, PageInfo, Role, Source, Span, figure_role
 from reflow.render.alt import figure_alt
@@ -255,6 +256,11 @@ class NodeRenderer:
         self.page_langs = page_langs or {}  # page number → the language a whole page is in
         self.version_query = f"?v={version}" if version else ""
         self.casing = casing  # the display case of runs printed in capitals (render.casing)
+        # What is known of the place a field is in, outermost first: the document, then each
+        # section and group being rendered with its heading, and the labels of the fields
+        # already written there. It tells the field whose data is asked (analyze.input_purpose).
+        self._context: list[list[str]] = [[]]
+        self._section_context: dict[str, list[str]] = {}  # section id → its level, kept across pages
 
     def _display(self, text: str | None, max_words: int) -> str | None:
         return self.casing.display(text or "", max_words) if self.casing else None
@@ -325,7 +331,7 @@ class NodeRenderer:
                     f'{node_attrs(node)}>{text}{status(node)}</h{n}>')
         if role == Role.SECTION:
             heading = heading_of(node)
-            return self.section(heading, self.section_items(heading, node.children, self._cell_fields))
+            return self.section(heading, self.section_items(heading, node.children, self._cell_fields, node))
         if role == Role.LIST:
             return self._list(node)
         if role == Role.FIGURE:
@@ -579,7 +585,17 @@ class NodeRenderer:
             if a.get("password"):  # the stored value is never published, so no value attribute
                 control = f'<input type="password" {joined}{maxlen}{size} autocomplete="off">'
             else:
-                control = (f"""<input type="text" {joined}{maxlen}{size} autocomplete="off" {attribute('value', a.get('value', ''))}>""")
+                # What the box asks for (analyze.input_purpose): type, inputmode and the
+                # autofill token for the reader's own data. Anything else stays autocomplete="off".
+                purpose = input_purpose(node.text, a.get("tooltip"), a.get("aria"), width=a.get("width"),
+                                        context=[text for level in self._context for text in level])
+                kind_attrs = [attribute("type", (purpose and purpose.type) or "text")]
+                if purpose and purpose.inputmode:
+                    kind_attrs.append(attribute("inputmode", purpose.inputmode))
+                kind_attrs.append(attribute("autocomplete", (purpose and purpose.autocomplete) or "off"))
+                control = (f"<input {kind_attrs[0]} {joined}{maxlen}{size} {' '.join(kind_attrs[1:])} "
+                           f"{attribute('value', a.get('value', ''))}>")
+        self._context[-1].extend(t for t in (node.text, a.get("aria"), a.get("tooltip")) if t)
         label = (f"<label {attribute('for', fid)}{self._lang_dir(node.text or '', node.page)}>{_cased(node.text, self._display(node.text, LABEL_MAX_WORDS))}</label>" if node.text else "")
         check = kind in ("checkbox", "radio")
         css = "field field-check" if check else "field"
@@ -588,8 +604,12 @@ class NodeRenderer:
     def _group(self, node: Node) -> str:
         """Related controls under a question: a fieldset whose legend is the question (hidden
         from sight when the question is printed elsewhere and only names the group)."""
-        kids = "".join(self.render(c) for c in node.children)
         name = node.text or node.attrs.get("aria")
+        self._context.append([name] if name else [])
+        try:
+            kids = "".join(self.render(c) for c in node.children)
+        finally:
+            self._context.pop()
         if not name:
             # A fieldset with an empty legend is announced as an unnamed group: leave the
             # controls loose until something names them (the review queue still flags it).
@@ -598,7 +618,21 @@ class NodeRenderer:
                   f'<legend class="sr-only">{escape(name)}</legend>')
         return f'<fieldset class="fields" {node_attrs(node)}>{legend}{kids}</fieldset>'
 
-    def section_items(self, heading: Node | None, items: list, html_of) -> str:
+    def section_items(self, heading: Node | None, items: list, html_of, owner: Node | None = None) -> str:
+        """The items of a section, in HTML, with the section's heading (`owner`'s, for the part
+        that continues from an earlier page) known to the fields in it: a field under "Agent"
+        is not asked of the reader (render.html NodeRenderer._field)."""
+        named = heading if heading is not None else heading_of(owner) if owner is not None else None
+        level = self._section_context.setdefault(owner.id, []) if owner is not None else []
+        if named is not None and named.text and named.text not in level:
+            level.insert(0, named.text)
+        self._context.append(level)
+        try:
+            return self._section_items(heading, items, html_of)
+        finally:
+            self._context.pop()
+
+    def _section_items(self, heading: Node | None, items: list, html_of) -> str:
         """The items of a section, in HTML. The text boxes that follow a heading, from the first
         to the last before any other control (a group, a table or a lone check box), are one
         fieldset named by that heading, when there are two or more (the legend is hidden from

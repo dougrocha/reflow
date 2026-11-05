@@ -230,7 +230,7 @@
 .reflow-transcript .field-check label {
   display: inline; font-size: 1rem; font-weight: 400; color: var(--rt-fg); margin: 0; overflow-wrap: anywhere;
 }
-.reflow-transcript .field input[type="text"], .reflow-transcript .field select,
+.reflow-transcript .field input:is([type="text"], [type="email"], [type="tel"]), .reflow-transcript .field select,
 .reflow-transcript .field textarea {
   box-sizing: border-box; width: min(100%, max(var(--w, 12rem), 6rem)); max-width: 100%;
   min-height: 2rem; padding: var(--rt-input-pad); font: inherit; color: var(--rt-fg);
@@ -250,7 +250,7 @@
 .reflow-transcript .field-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .25rem .5rem; }
 .reflow-transcript .field-row > .field { min-width: 0; max-width: 100%; flex: 0 1 auto; }
 .reflow-transcript .field-row .field label { overflow-wrap: break-word; }
-.reflow-transcript .field-row .field input[type="text"] { width: max(var(--w, 5rem), 2.5rem); min-width: 2.5rem; }
+.reflow-transcript .field-row .field input:is([type="text"], [type="email"], [type="tel"]) { width: max(var(--w, 5rem), 2.5rem); min-width: 2.5rem; }
 .reflow-transcript td :is(.field, fieldset.fields) { margin-block: var(--rt-cell-field-margin); }
 
 @media print {
