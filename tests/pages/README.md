@@ -62,7 +62,7 @@ The table lists every check kind.
 | `shell_contains` | Each snippet is in the document shell, which the page checks cannot see. The shell is the header with the title, and the pages of the first chunk. |
 | `contains_in_order` | The snippets are on the page, each after the previous one, in reading order. |
 | `links` | Each entry is a link on the page: an `<a>` with that `text` whose `href` is the given `href`, that goes to `page` N, or (with `"internal": true`) that goes to any page of the document. Use `internal` for p17 and other long documents. A `--quick` excerpt renumbers the pages it keeps, so a page number holds only in the full run. |
-| `emphasis` | Each entry `{"text": "...", "kind": "strong"}` (or `"em"`, `"red"`, `"green"`, `"blue"`) is emphasis on the page: some `<strong>` (or `<em>`, or `<span class="ink-red">`) element whose text, normalized, equals `text`. |
+| `emphasis` | Each entry `{"text": "...", "kind": "strong"}` (or `"em"`, `"red"`, `"green"`) is emphasis on the page: some `<strong>` (or `<em>`, or `<span class="ink-red">`) element whose text, normalized, equals `text`. |
 | `superscripts` | Each entry `{"text": "1", "after": "each year."}` is a superscript on the page: a `<sup>` with that `text`, right after the words `after` in the same block. A `<sup>` around a note reference counts. |
 | `footnotes` | The page has this many `doc-footnote` asides. |
 | `noterefs` | The page has this many `doc-noteref` links. Each one points at a footnote on the page whose backlink points back. |

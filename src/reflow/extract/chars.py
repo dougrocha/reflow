@@ -322,16 +322,18 @@ def _ink(obj) -> float:
 
 # A fill colour is an accent only when it is clearly a colour: saturated (the gap between its
 # brightest and dimmest channel over the brightest) and bright enough not to be a near-black navy,
-# and of a hue that reads as red, green or blue. Everything else (black, greys, pastels, the
-# dark blues and browns that set body text) is no accent. The renderer shows an accent as one of
+# and of a hue that reads as red or green. Everything else is no accent: black, greys, pastels,
+# the dark blues and browns that set body text, and every blue, which a page prints as its links
+# and its brand colour far more often than as stress (the sample documents' blue is all of
+# those). The renderer shows an accent as one of
 # a few theme-safe colours, never as the PDF's own value (see transcript.css, .ink-*).
 ACCENT_SATURATION = 0.6
 ACCENT_BRIGHTNESS = 0.5
-ACCENT_HUES = (("red", -25.0, 20.0), ("green", 85.0, 165.0), ("blue", 195.0, 260.0))
+ACCENT_HUES = (("red", -25.0, 20.0), ("green", 85.0, 165.0))
 
 
 def accent_of(r: int, g: int, b: int) -> str:
-    """The accent ("red", "green" or "blue") a fill colour shows as, or "" for none."""
+    """The accent ("red" or "green") a fill colour shows as, or "" for none."""
     top, low = max(r, g, b), min(r, g, b)
     if top / 255 < ACCENT_BRIGHTNESS or (top - low) / top < ACCENT_SATURATION:
         return ""

@@ -45,11 +45,11 @@ def _themes() -> dict[str, dict[str, str]]:
 
 def test_there_is_one_theme_safe_value_per_accent_in_each_theme():
     themes = _themes()
-    assert set(themes["light"]) == set(themes["dark"]) == {"red", "green", "blue"}
+    assert set(themes["light"]) == set(themes["dark"]) == {"red", "green"}
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
-@pytest.mark.parametrize("accent", ["red", "green", "blue"])
+@pytest.mark.parametrize("accent", ["red", "green"])
 def test_an_accent_holds_aa_on_the_page_and_on_a_callout_tint(theme, accent):
     colour = _hex(_themes()[theme][accent])
     for fg, bg in PAGES[theme]:

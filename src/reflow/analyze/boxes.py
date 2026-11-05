@@ -13,7 +13,8 @@ A box is drawn one of three ways, the first two read from the page's rules:
     box with no rule round it. It is a box only when it is clearly smaller than the page, no
     other fill of the page repeats its colour and width (a table's stripes), and it holds the
     same text as any other box: no table, figure, form field or heading, MIN_LINES lines or
-    more, and at most FILL_BLOCKS blocks. A rounded or irregular fill is not read as a box.
+    more, and at most FILL_BLOCKS blocks, none of them a running "(continued)" banner (a
+    directory tints its page banners). A rounded or irregular fill is not read as a box.
 
 A candidate becomes a group only when it holds nothing but text: no table, figure, form field or
 other drawing in it, no heading (a heading stays in the outline), and at least MIN_LINES lines with a word in them. It
@@ -162,7 +163,8 @@ def _group(nodes: list[Node], box: Candidate, page: PageContent, lines: Sequence
     inner = [i for i in flow if nodes[i].bbox and _centre_in(rect, nodes[i].bbox)]
     held = [l for l in lines if _centre_in(rect, l.bbox)]
     if (not inner or len(held) < MIN_LINES or not any(WORD.search(l.text) for l in held)
-            or (box.shape == "fill" and len(inner) > FILL_BLOCKS)):
+            or (box.shape == "fill" and (len(inner) > FILL_BLOCKS
+                                         or any(nodes[i].attrs.get("context") for i in inner)))):
         return nodes, False
     # Only text: no table, figure or control over it, no heading in it, and no drawing or ink
     # the scan found in it but its own rules (a grid, an underline to write on, a checkbox).
