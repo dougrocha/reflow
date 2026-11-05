@@ -62,7 +62,7 @@ The table lists every check kind.
 | `shell_contains` | Each snippet is in the document shell, which the page checks cannot see. The shell is the header with the title, and the pages of the first chunk. |
 | `contains_in_order` | The snippets are on the page, each after the previous one, in reading order. |
 | `links` | Each entry is a link on the page: an `<a>` with that `text` whose `href` is the given `href`, that goes to `page` N, or (with `"internal": true`) that goes to any page of the document. Use `internal` for p17 and other long documents. A `--quick` excerpt renumbers the pages it keeps, so a page number holds only in the full run. |
-| `emphasis` | Each entry `{"text": "...", "kind": "strong"}` (or `"em"`) is emphasis on the page: some `<strong>` (or `<em>`) element whose text, normalized, equals `text`. |
+| `emphasis` | Each entry `{"text": "...", "kind": "strong"}` (or `"em"`, `"red"`, `"green"`) is emphasis on the page: some `<strong>` (or `<em>`, or `<span class="ink-red">`) element whose text, normalized, equals `text`. |
 | `superscripts` | Each entry `{"text": "1", "after": "each year."}` is a superscript on the page: a `<sup>` with that `text`, right after the words `after` in the same block. A `<sup>` around a note reference counts. |
 | `footnotes` | The page has this many `doc-footnote` asides. |
 | `noterefs` | The page has this many `doc-noteref` links. Each one points at a footnote on the page whose backlink points back. |
@@ -88,7 +88,7 @@ The table lists every check kind.
 | `fields` | The page has exactly these controls: `{"text": n, "select": n, "checkbox": n, "radio": n}`. Kinds left out must be absent. |
 | `field_group` | A fieldset whose legend is `legend` holds checkboxes, radios or text boxes labelled `options`, in order. Each label is bound to a control inside the fieldset. With `type` (`radio`, `checkbox` or `text`) every control in it is of that type; radios also share one `name` and each has a `data-pdf-field`. |
 | `fieldsets_named` | `true`: every fieldset has a legend with words in it. A legend hidden from sight (`sr-only`) must have its words printed elsewhere on the page too (the heading right above the group). |
-| `ruled_box` | `{"name": "MAIL TO: ...", "texts": [...]}`: a framed group (`section.ruled-box`, role `group`) whose accessible name is `name` (`null` for none) starts with the first text and holds them all in order. |
+| `ruled_box` | `{"name": "MAIL TO: ...", "texts": [...]}`: a framed group (`section.ruled-box`, role `group`) whose accessible name is `name` (`null` for none) starts with the first text and holds them all in order. With `"filled": true` it is the tinted callout (`.filled-box`) instead, an `aside` when `"tag": "aside"`. |
 | `labelled_once` | Each text is the label of exactly one control and is on the page exactly once. |
 | `control_names` | Each text is the accessible name of at least one control (`aria-label`, else its bound label). |
 | `no_control_names` | No control is named any of the texts. |

@@ -2,13 +2,19 @@
 "Fee / Pay to" panel, a "Key points" group) is published as one group, not as loose paragraphs
 (#170).
 
-A box is drawn one of two ways, and both are read from the page's rules:
+A box is drawn one of three ways, the first two read from the page's rules:
   * a frame: one drawing of at most FRAME_PATHS stroked paths and no fill (a rectangle, or its
     four sides), FRAME_MIN wide and high;
   * a band: the only two horizontal rules of their span (within SPAN_TOL) on the page, one above
     the other, at least BAND_WIDTH wide. A span ruled three times or more is a table's rules or a
     column's separators, not a box, and a top rule with text sitting on it is an underline. On a born-digital page the rules are its vector drawings;
-    on a scanned page they are the page scan's rule regions (extract.scan, #81).
+    on a scanned page they are the page scan's rule regions (extract.scan, #81);
+  * a fill: a tinted rectangle behind the text (a callout), which the page paints as a filled
+    box with no rule round it. It is a box only when it is clearly smaller than the page, no
+    other fill of the page repeats its colour and width (a table's stripes), and it holds the
+    same text as any other box: no table, figure, form field or heading, MIN_LINES lines or
+    more, with FILL_BLOCKS blocks, none of them a running "(continued)" banner (a
+    directory tints its page banners). A rounded or irregular fill is not read as a box.
 
 A candidate becomes a group only when it holds nothing but text: no table, figure, form field or
 other drawing in it, no heading (a heading stays in the outline), and at least MIN_LINES lines with a word in them. It
@@ -23,11 +29,13 @@ reading order. Its `name` attribute is the box's first line as printed.
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
 from reflow import geometry
+from reflow.extract.drawings import Fill
 from reflow.extract.lines import SOFT_HYPHEN, Line
 from reflow.extract.pages import PageContent
 from reflow.model import BBox, Node, Role, Source
@@ -50,6 +58,9 @@ SCAN_GRID = 8.0
 BAND_MIN = 18.0          # pt: the least room between a band's rules: two lines of text
 BAND_MAX = 0.35          # of the page height: a pair further apart is a header and a footer rule
 PAGE_SHARE = 0.5         # of the page area: a frame this big is the page's border
+FILL_PAGE_SHARE = 0.25   # of the page area: a tinted rectangle this big is a backdrop
+FILL_BLOCKS = (2, 6)     # a tinted box holds a group of blocks: one is a banner or a label, more a panel
+FILL_STRIPES = 3         # fills of one colour and width this many times are stripes, not callouts
 MIN_LINES = 2            # a single line in a box is a label or a field, not a group
 WORD = re.compile(r"[^\W\d_]{2}")  # a box of text holds words, not only figures
 EDGE_SLACK = 2.0         # pt: a line or block may overhang the box this much
@@ -60,7 +71,7 @@ UNDERLINE_GAP = 3.0      # pt: a line that starts above a rule and ends this clo
 @dataclass(frozen=True)
 class Candidate:
     bbox: BBox
-    shape: Literal["frame", "band"]
+    shape: Literal["frame", "band", "fill"]
     rules: tuple[BBox, ...]   # the drawings (or scan rules) that draw it
 
 
@@ -94,7 +105,32 @@ def candidates(page: PageContent) -> list[Candidate]:
             continue
         bands.append(Candidate((min(top[0], low[0]), top[1], max(top[2], low[2]), low[3]),
                                "band", (top, low)))
-    return frames + bands
+    return frames + bands + _fills(page, area)
+
+
+def _rectangle(fill: Fill) -> bool:
+    """Whether every point of the fill's outline is a corner of its box."""
+    x0, y0, x1, y1 = fill.bbox
+    return bool(fill.points) and all(min(abs(x - x0), abs(x - x1)) <= 0.5
+                                     and min(abs(y - y0), abs(y - y1)) <= 0.5 for x, y in fill.points)
+
+
+def _same(a: BBox, b: BBox) -> bool:
+    return all(abs(p - q) <= EDGE_SLACK for p, q in zip(a, b))
+
+
+def _fills(page: PageContent, area: float) -> list[Candidate]:
+    """The page's tinted boxes: filled rectangles (Fill.shape "box") smaller than PAGE_SHARE of
+    the page that no other fill repeats (stripes). The rule that draws one is the drawing of the
+    fill itself (the text of a page drawn as glyph outlines is part of that drawing); any other
+    drawing inside it is a picture, which `_group` refuses."""
+    boxes = [f for f in page.fills if f.shape == "box" and _rectangle(f)
+             and f.bbox[2] - f.bbox[0] >= FRAME_MIN[0] and f.bbox[3] - f.bbox[1] >= FRAME_MIN[1]
+             and geometry.area(f.bbox) < FILL_PAGE_SHARE * area]
+    shapes = Counter((f.rgb, round(f.bbox[0]), round(f.bbox[2])) for f in boxes)
+    return [Candidate(f.bbox, "fill", tuple(d.bbox for d in page.drawings if _same(d.bbox, f.bbox)) or (f.bbox,))
+            for f in sorted(boxes, key=lambda f: (f.bbox[1], f.bbox[0]))
+            if shapes[(f.rgb, round(f.bbox[0]), round(f.bbox[2]))] < FILL_STRIPES]
 
 
 def _centre_in(box: BBox, inner: BBox) -> bool:
@@ -130,7 +166,9 @@ def _group(nodes: list[Node], box: Candidate, page: PageContent, lines: Sequence
     flow = [i for i, n in enumerate(nodes) if n.role != Role.ARTIFACT]
     inner = [i for i in flow if nodes[i].bbox and _centre_in(rect, nodes[i].bbox)]
     held = [l for l in lines if _centre_in(rect, l.bbox)]
-    if not inner or len(held) < MIN_LINES or not any(WORD.search(l.text) for l in held):
+    if (not inner or len(held) < MIN_LINES or not any(WORD.search(l.text) for l in held)
+            or (box.shape == "fill" and (not FILL_BLOCKS[0] <= len(inner) <= FILL_BLOCKS[1]
+                                         or any(nodes[i].attrs.get("context") for i in inner)))):
         return nodes, False
     # Only text: no table, figure or control over it, no heading in it, and no drawing or ink
     # the scan found in it but its own rules (a grid, an underline to write on, a checkbox).
@@ -151,6 +189,8 @@ def _group(nodes: list[Node], box: Candidate, page: PageContent, lines: Sequence
     elif inner != flow[flow.index(inner[0]):flow.index(inner[0]) + len(inner)]:
         doubt = "the reading order puts text from outside the box among its lines"
     if doubt:
+        if box.shape == "fill":   # a tint is no rule to dispute: leave the blocks, ask no one
+            return nodes, False
         first.fact("ruled-box-doubt", Source.HEURISTIC,
                    f"A ruled {box.shape} around this text was not published as a group: {doubt}",
                    bbox=[round(v, 2) for v in rect])
@@ -159,7 +199,8 @@ def _group(nodes: list[Node], box: Candidate, page: PageContent, lines: Sequence
     name = opening.text.replace(SOFT_HYPHEN, "").strip()
     group = Node(Role.BOX, page=page.number, bbox=rect,
                  attrs={"shape": box.shape, **({"name": name} if name else {}),
-                        "why": [f"ruled {box.shape}: its rules enclose only text"]},
+                        "why": ["tinted fill: it is painted behind only text" if box.shape == "fill"
+                                else f"ruled {box.shape}: its rules enclose only text"]},
                  children=[nodes[i] for i in inner],
                  confidence=min(nodes[i].confidence for i in inner), source=first.source)
     at = inner[0]

@@ -1288,3 +1288,19 @@ def test_a_fieldset_named_for_someone_else_withholds_the_token_from_its_boxes(tm
         Node(Role.FIELD, page=1, text="Email", attrs={"kind": "text", "fid": "f1-0"})])
     html = write(tmp_path, doc_with([group]))[1] + (tmp_path / "chunks/0001.html").read_text()
     assert 'autocomplete="off"' in _input_of(html, "f1-0")
+
+
+def test_an_accent_mark_is_a_named_span_and_nests_inside_bold():
+    node = Node(Role.P, text="FEE: $65.75 per parcel",
+                marks=[Mark(0, 11, "strong", "FEE: $65.75"), Mark(5, 11, "red", "$65.75")])
+    assert strip_nodes(render.NodeRenderer({}, {}).render(node)) == \
+        '<p><strong>FEE: <span class="ink-red">$65.75</span></strong> per parcel</p>'
+
+
+def test_an_accent_is_left_off_a_link_and_the_text_stays():
+    node = Node(Role.P, text="Visit www.example.gov or call 480-827-5780 now",
+                spans=[Span(6, 21, "link", "https://www.example.gov")],
+                marks=[Mark(6, 21, "red", "www.example.gov"), Mark(30, 42, "red", "480-827-5780")])
+    html = strip_nodes(render.NodeRenderer({}, {}).render(node))
+    assert "ink-red" not in html
+    assert ">www.example.gov</a>" in html and ">480-827-5780</a>" in html

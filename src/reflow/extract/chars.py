@@ -43,6 +43,7 @@ class _Char:
     run: int | None  # the text object (one show operator) this character belongs to
     angle: float = 0.0  # the baseline's direction in [0, 2π), counter-clockwise from the x axis
     ink: float = 1.0  # the glyphs' darkness on white (see _ink)
+    accent: str = ""  # the named accent the fill colour is, or "" (see _accent)
     invisible: bool = False  # render mode 3, usually an OCR text layer
     index: int = -1  # the textpage index of the character pdfium gave
     # pdfium put this letter at the same origin as the letter before it in its run: it spread
@@ -87,6 +88,7 @@ class _Run(NamedTuple):
     size: float
     ink: float
     invisible: bool
+    accent: str = ""
 
 
 ZAPF = {"3": "\u2713", "4": "\u2714", "7": "\u2717", "8": "\u2718", "l": "\u25cf",
@@ -162,7 +164,8 @@ def _chars(page: pdfium.PdfPage, glyphs: _GlyphNames | None = None,
         angle = displayed_angle(_char_angle(textpage, i, matrix), rotation)
         return _Run(font, bold, italic, angle, min(angle, 2 * math.pi - angle) > 0.05,
                     _font_size(textpage, i, matrix), _ink(obj) if obj else 1.0,
-                    bool(obj) and pdfium_c.FPDFTextObj_GetTextRenderMode(obj) == 3)
+                    bool(obj) and pdfium_c.FPDFTextObj_GetTextRenderMode(obj) == 3,
+                    _accent(obj) if obj else "")
 
     inks: list[tuple[int, BBox]] | None = None  # (address, box) of each drawn text object
 
@@ -275,7 +278,7 @@ def _chars(page: pdfium.PdfPage, glyphs: _GlyphNames | None = None,
                     ch=piece, x0=box[0], top=box[1], x1=box[2], bottom=box[3],
                     size=info.size, bold=info.bold, italic=info.italic, font=info.font,
                     space_before=space, unicode_error=unicode_error and letters is None,
-                    rotated=info.rotated, run=run, angle=info.angle, ink=info.ink,
+                    rotated=info.rotated, run=run, angle=info.angle, ink=info.ink, accent=info.accent,
                     invisible=info.invisible, spread=spread, inked_gap=inked_gap, index=i,
                 )
                 inked_gap = False
@@ -315,6 +318,44 @@ def _ink(obj) -> float:
         return 1.0
     lightness = (0.2126 * r.value + 0.7152 * g.value + 0.0722 * b.value) / 255
     return round(a.value / 255 * (1 - lightness), 3)
+
+
+# A fill colour is an accent only when it is clearly a colour: saturated (the gap between its
+# brightest and dimmest channel over the brightest) and bright enough not to be a near-black navy,
+# and of a hue that reads as red or green. Everything else is no accent: black, greys, pastels,
+# the dark blues and browns that set body text, and every blue, which a page prints as its links
+# and its brand colour far more often than as stress (the sample documents' blue is all of
+# those). The renderer shows an accent as one of
+# a few theme-safe colours, never as the PDF's own value (see transcript.css, .ink-*).
+ACCENT_SATURATION = 0.6
+ACCENT_BRIGHTNESS = 0.5
+ACCENT_HUES = (("red", -25.0, 20.0), ("green", 85.0, 165.0))
+
+
+def accent_of(r: int, g: int, b: int) -> str:
+    """The accent ("red" or "green") a fill colour shows as, or "" for none."""
+    top, low = max(r, g, b), min(r, g, b)
+    if top / 255 < ACCENT_BRIGHTNESS or (top - low) / top < ACCENT_SATURATION:
+        return ""
+    span = top - low
+    if top == r:
+        hue = 60 * (((g - b) / span) % 6)
+    elif top == g:
+        hue = 60 * ((b - r) / span + 2)
+    else:
+        hue = 60 * ((r - g) / span + 4)
+    hue = hue - 360 if hue > 335 else hue
+    return next((name for name, a, z in ACCENT_HUES if a <= hue <= z), "")
+
+
+def _accent(obj) -> str:
+    """The accent of a text object's fill colour; "" for an invisible (OCR) text layer."""
+    if pdfium_c.FPDFTextObj_GetTextRenderMode(obj) == 3:
+        return ""
+    r, g, b, a = (ctypes.c_uint() for _ in range(4))
+    if not pdfium_c.FPDFPageObj_GetFillColor(obj, r, g, b, a) or a.value < 255:
+        return ""
+    return accent_of(r.value, g.value, b.value)
 
 
 def _char_angle(textpage, i: int, matrix) -> float:

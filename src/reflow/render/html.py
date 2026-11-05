@@ -19,7 +19,7 @@ from reflow.analyze.language import (
 )
 from reflow.analyze.input_purpose import input_purpose
 from reflow.analyze.sections import heading_of
-from reflow.model import MARK_RANK, Mark, Node, PageInfo, Role, Source, Span, figure_role
+from reflow.model import ACCENTS, MARK_RANK, Mark, Node, PageInfo, Role, Source, Span, figure_role
 from reflow.render.alt import figure_alt
 from reflow.render.annotations import SEPARATOR, annotations
 from reflow.render.casing import LABEL_MAX_WORDS, RUN_MAX_WORDS, Casing
@@ -117,6 +117,8 @@ def _mark_tags(mark: Mark) -> tuple[str, str]:
             return (f'<span class="ocr-doubt" {attribute("data-alt", alt)} '
                     f'{attribute("title", _DOUBT, ". The document suggests: ", alt)}>'), "</span>"
         return f"""<span class="ocr-doubt" {attribute('title', _DOUBT)}>""", "</span>"
+    if mark.kind in ACCENTS:   # a short run the PDF prints in a colour: a named accent (transcript.css)
+        return f'<span {attribute("class", "ink-", mark.kind)}>', "</span>"
     return f"<{mark.kind}>", f"</{mark.kind}>"
 
 
@@ -169,6 +171,10 @@ def _emit(text: str, spans: list[Span], marks: list[Mark], lo: int, hi: int, pag
         start, end = max(mark.start, lo), min(mark.end, hi)
         if start < end:
             elements.append(_Element(start, end, MARK_RANK[mark.kind] + 1, *_mark_tags(mark)))
+    # A link is set in the link colour; an accent inside one would fight it.
+    anchors = [e for e in elements if e.rank == _ANCHOR_RANK]
+    elements = [e for e in elements if e.rank != MARK_RANK["red"] + 1
+                or not any(e.start < a.end and a.start < e.end for a in anchors)]
     elements.sort(key=lambda e: (e.rank, e.start, -e.end))
     cuts = sorted({lo, hi, *points, *(p for e in elements for p in (e.start, e.end))})
     out: list[str] = []
@@ -662,10 +668,16 @@ class NodeRenderer:
 
     def _box(self, node: Node) -> str:
         """A ruled box of text (analyze.boxes): its blocks in one framed group, named by its
-        first line as printed."""
+        first line as printed. A box the page tints rather than rules is a callout: an aside when
+        it opens with a note, else a group like the framed one."""
         name = node.attrs.get("name")
         label = f" {attribute('aria-label', name)}" if name else ""
         kids = self._cell_fields(node.children)
+        if node.attrs.get("shape") == "fill":
+            if node.children[0].role == Role.NOTE:
+                return f'<aside class="filled-box"{label} {node_attrs(node)}>{kids}</aside>'
+            return (f'<section class="filled-box" role="group"{label} '
+                    f'{node_attrs(node)}>{kids}</section>')
         return f'<section class="ruled-box" role="group"{label} {node_attrs(node)}>{kids}</section>'
 
     def _figure(self, node: Node) -> str:

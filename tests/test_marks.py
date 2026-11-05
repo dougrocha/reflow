@@ -1,9 +1,10 @@
 """marks_for: bold and italic words of a block, as marks on the block's text."""
 
 from reflow.analyze.blocks import Block, join_lines
-from reflow.analyze.marks import marks_for
+from reflow.analyze.marks import drop_emphasis, marks_for
+from reflow.extract.chars import accent_of
 from reflow.extract.lines import SOFT_HYPHEN, Line, StyleRun
-from reflow.model import Mark, Role
+from reflow.model import Mark, Node, Role
 
 REGULAR, BOLD, ITALIC, BOTH = (False, False), (True, False), (False, True), (True, True)
 
@@ -242,3 +243,72 @@ def test_a_line_with_no_raised_runs_has_no_sup():
     marks, _ = marks_for(text, [raised(text)])
     assert marks == []
 
+
+
+def coloured(text, *runs):
+    """A line of `text` with an accent over each (start, end, accent) run, as the extractor
+    records one: every stretch between them is the text colour."""
+    at, parts = 0, []
+    for start, end, accent in runs:
+        if at < start:
+            parts.append(StyleRun(at, start, False, False))
+        parts.append(StyleRun(start, end, False, False, False, accent))
+        at = end
+    if at < len(text):
+        parts.append(StyleRun(at, len(text), False, False))
+    return Line(1, (72.0, 100, 72.0 + 5 * len(text), 110), text, 10.0, False, False, "F",
+                runs=tuple(parts))
+
+
+def test_a_short_coloured_run_is_an_accent_mark():
+    text = "FEE: $65.75 PER APPLICATION/PARCEL"
+    marks, _ = marks_for(text, [coloured(text, (5, 11, "red"))])
+    assert words(text, marks) == [("red", "$65.75")]
+
+
+def test_each_accent_gets_its_own_mark_and_a_mark_keeps_its_bold():
+    text = "Call now or write to us"
+    bold_red = Line(1, (72.0, 100, 200, 110), text, 10.0, False, False, "F",
+                     runs=(StyleRun(0, 4, True, False, False, "red"), StyleRun(4, 12, False, False),
+                           StyleRun(12, 23, False, False, False, "green")))
+    marks, _ = marks_for(text, [bold_red])
+    assert sorted(words(text, marks)) == [("green", "write to us"), ("red", "Call"),
+                                          ("strong", "Call")]
+
+
+def test_a_block_wholly_or_mostly_in_a_colour_has_no_accent_mark():
+    whole = "Every word of this paragraph is set in red."
+    assert marks_for(whole, [coloured(whole, (0, len(whole), "blue"))])[0] == []
+    mostly = "Read the red part of this line carefully now"
+    assert marks_for(mostly, [coloured(mostly, (9, 45, "blue"))])[0] == []
+
+
+def test_a_long_coloured_run_is_no_accent_mark():
+    text = "x " * 3 + "a long coloured sentence that runs past the limit of forty characters " + "tail " * 30
+    start = 6
+    end = start + 70
+    assert marks_for(text, [coloured(text, (start, end, "red"))])[0] == []
+
+
+def test_a_symbol_run_is_never_coloured_text():
+    text = "o Yes please, tick one"
+    marks, _ = marks_for(text, [Line(1, (72.0, 100, 200, 110), text, 10.0, False, False, "F", runs=(
+        StyleRun(0, 1, False, False, True, "red"), StyleRun(1, len(text), False, False)))])
+    assert marks == []
+
+
+def test_accents_are_saturated_reds_and_greens_only():
+    assert accent_of(255, 0, 0) == "red"
+    assert accent_of(0, 128, 0) == "green"
+    for plain in [(0, 0, 0), (27, 27, 27), (128, 128, 128), (0, 45, 98),      # text, grey, navy
+                  (255, 200, 200), (255, 128, 0), (255, 255, 0), (160, 32, 240),
+                  (0, 154, 218), (11, 87, 208), (0, 0, 255)]:  # pastel, orange, yellow, violet, blues
+        assert accent_of(*plain) == "", plain
+
+
+def test_a_block_that_became_a_heading_loses_its_accent_marks():
+    node = Node(Role.H2, text="Fee $65.75", marks=[Mark(4, 10, "red", "$65.75"),
+                                                     Mark(0, 3, "strong", "Fee"),
+                                                     Mark(4, 10, "doubt", "$65.75")])
+    drop_emphasis(node)
+    assert [m.kind for m in node.marks] == ["doubt"]

@@ -283,18 +283,18 @@ def _symbol_font(font: str) -> bool:
 
 
 def _style_runs(chars: list[_Char], starts: list[int], end: int) -> tuple[StyleRun, ...]:
-    """The maximal runs of one (bold, italic, symbol-font) style in a line's text. A space takes
-    the style of the character before it. A line of one style has no runs, unless that style
-    is a symbol font's."""
+    """The maximal runs of one (bold, italic, symbol-font, accent) style in a line's text. A
+    space takes the style of the character before it. A line of one style has no runs, unless
+    that style is a symbol font's or an accent."""
     runs: list[StyleRun] = []
     for c, start in zip(chars, starts):
-        style = (c.bold, c.italic, _symbol_font(c.font))
+        style = (c.bold, c.italic, _symbol_font(c.font), c.accent)
         if runs and style == runs[-1][2:]:
             continue
         if runs:
             runs[-1] = runs[-1]._replace(end=start)
         runs.append(StyleRun(start if runs else 0, end, *style))
-    return tuple(runs) if len(runs) > 1 or runs[0].symbol else ()
+    return tuple(runs) if len(runs) > 1 or runs[0].symbol or runs[0].accent else ()
 
 
 LEGACY_FONT = re.compile(r"navajo", re.IGNORECASE)
