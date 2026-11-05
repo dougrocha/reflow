@@ -11,7 +11,7 @@ from reflow.extract.tables.repair import (
     repair_ruled,
     unheld_lines,
 )
-from reflow.extract.tables.rows import _SANS
+from reflow.extract.tables.rows import _SANS, _join_signs
 from reflow.extract.tables.ruled import (
     _is_entry_box,
     _ruled_header_rows,
@@ -1105,3 +1105,50 @@ def test_a_full_page_form_with_text_in_many_cells_is_a_table():
 def test_a_table_smaller_than_the_page_is_not_its_frame():
     table = TableData(1, (0.0, 0.0, 600.0, 400.0), [["x"]], grid=[[(0.0, 0.0, 600.0, 400.0)]])
     assert page_frame(table, 600.0, 800.0, [_boxed(50, 20, 90, 28)]) is None
+
+
+def _ruled_figures(top=100.0, rows=8):
+    """A table of labels and three columns of figures: its label column ends at x=250 and the
+    figures start at x=290, so a gap of 40 pt lies near the middle of the page."""
+    lines = [_line_at(76.0, top, "Item", x1=100.0)]
+    lines += [_text(0, top, h, size=9.0, right=r) for h, r in zip(("2023", "2022", "Change"),
+                                                                   (330.0, 400.0, 470.0))]
+    for i in range(rows):
+        y = top + 15 * (i + 1)
+        lines.append(_line_at(76.0, y, f"Account number {i + 1}", x1=250.0))
+        lines += [_text(0, y, f"{1000 * (i + 1) + k:,}", size=9.0, right=r)
+                  for k, r in enumerate((330.0, 400.0, 470.0))]
+    return lines
+
+
+def test_the_gap_inside_a_ruled_table_is_no_layout_gutter():
+    # Audit p24 and the RFP's report table: the label column and the figures lie either side of
+    # the middle of the page. The rules frame the table, so its rows cross the gap.
+    lines = _ruled_figures()
+    frame = [(70.0, 95.0, 480.0, 235.0)]
+    assert _layout_gutter(lines, PAGE_WIDTH) is not None
+    assert _layout_gutter(lines, PAGE_WIDTH, frame) is None
+    [table] = aligned_tables(1, lines, PAGE_WIDTH, frame)
+    assert [len(r) for r in table.rows] == [4] * 9
+    assert table.rows[1] == ["Account number 1", "1,000", "1,001", "1,002"]
+
+
+def test_rules_that_frame_no_rows_leave_the_gap_a_layout_gutter():
+    # A rule under a heading is not a frame: no rows of the page lie inside it.
+    assert _layout_gutter(_ruled_figures(), PAGE_WIDTH, [(70.0, 80.0, 480.0, 82.0)]) is not None
+
+
+def test_a_lone_currency_sign_joins_the_figure_on_its_right():
+    lines = [_line_at(273.2, 100.0, "$", x1=278.9), _line_at(299.4, 100.0, "124,544", x1=334.4),
+             _line_at(345.2, 100.0, "$", x1=350.9), _line_at(371.5, 100.0, "106,865", x1=406.4)]
+    out = _join_signs(lines)
+    assert [(l.text, l.x0, l.x1) for l in out] == [("$ 124,544", 273.2, 334.4),
+                                                    ("$ 106,865", 345.2, 406.4)]
+
+
+def test_a_currency_sign_with_a_cell_between_or_far_from_a_figure_stays_alone():
+    between = [_line_at(100.0, 100.0, "$", x1=105.7), _line_at(120.0, 100.0, "total", x1=150.0),
+               _line_at(170.0, 100.0, "1,000", x1=200.0)]
+    far = [_line_at(100.0, 100.0, "$", x1=105.7), _line_at(300.0, 100.0, "1,000", x1=330.0)]
+    assert [l.text for l in _join_signs(between)] == ["$", "total", "1,000"]
+    assert [l.text for l in _join_signs(far)] == ["$", "1,000"]
