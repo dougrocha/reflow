@@ -68,7 +68,7 @@ import { SAMPLE_DOCS } from "../src/docs";
 import { variantKey } from "../src/pipelines";
 import { CANNOT_RERENDER, parseLine } from "../src/lib/builds/lines";
 import { processHelper } from "../src/lib/builds/lock";
-import { buildsDir, decisionsDir } from "../src/lib/paths";
+import { buildsDir, dataRoot, decisionsDir, docsRoot, pdfsRoot } from "../src/lib/paths";
 import { realProcs } from "../src/lib/builds/proc";
 import { writeAtomic, type JobKind, type JobRecord } from "../src/lib/builds/record";
 import { BuildStore } from "../src/lib/builds/store";
@@ -78,9 +78,9 @@ import {
 } from "./freshness";
 
 let parallel = 4; // measured: 4 builds about 6% faster than 2, for about 0.5 GB more memory
-let outRoot = process.env.REFLOW_DOCS_OUT ?? join(web, "public/docs");
-let dataRoot: string | undefined = process.env.REFLOW_DATA_ROOT;
-let pdfsRoot: string | undefined = process.env.REFLOW_PDFS_OUT;
+let outRoot = process.env.REFLOW_DOCS_OUT ?? docsRoot(web);
+let dataFlag: string | undefined;
+let pdfsFlag: string | undefined = process.env.REFLOW_PDFS_OUT;
 const slugs: string[] = [];
 let checkOnly = false;
 let staleOnly = false;
@@ -101,8 +101,8 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === "--rerender") rerendering = true;
   else if (a === "--variant") variant = argv[++i];
   else if (a === "--out") outRoot = argv[++i];
-  else if (a === "--data") dataRoot = argv[++i];
-  else if (a === "--pdfs") pdfsRoot = argv[++i];
+  else if (a === "--data") dataFlag = argv[++i];
+  else if (a === "--pdfs") pdfsFlag = argv[++i];
   else if (a.startsWith("--")) {
     console.error(`unknown option ${a}`);
     process.exit(2);
@@ -123,10 +123,11 @@ if (rerendering && (slugs.length !== 1 || checkOnly || staleOnly)) {
 const kind: JobKind = rerendering ? "rerender" : "build";
 outRoot = resolve(outRoot);
 // With a custom output root the PDF copies go next to it, never into the real public/pdfs.
-const customOut = outRoot !== resolve(join(web, "public/docs"));
-const pdfsDir = resolve(pdfsRoot ?? (customOut ? join(dirname(outRoot), "pdfs") : join(web, "public/pdfs")));
+const customOut = outRoot !== resolve(docsRoot(web));
+const pdfsDir = resolve(pdfsFlag ?? (customOut ? join(dirname(outRoot), "pdfs") : pdfsRoot(web)));
 // DATA_ROOT holds what is not served; a custom --out gets its own, never the real web/.reflow.
-const data = resolve(dataRoot ?? (customOut ? join(dirname(outRoot), ".reflow") : join(web, ".reflow")));
+const siblingData = customOut && !process.env.REFLOW_DATA_ROOT ? join(dirname(outRoot), ".reflow") : undefined;
+const data = resolve(dataFlag ?? siblingData ?? dataRoot(process.env, web));
 
 const roots: Roots = { data, site: outRoot, pdfs: pdfsDir };
 const options = buildOptions();

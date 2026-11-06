@@ -12,6 +12,9 @@ export const publicRoot = (cwd = process.cwd()): string => join(cwd, "public");
 /** public/docs: the published documents, one folder per key (src/pipelines.ts). */
 export const docsRoot = (cwd = process.cwd()): string => join(publicRoot(cwd), "docs");
 
+/** public/pdfs: one `<slug>.pdf` per document, what the test page links to. */
+export const pdfsRoot = (cwd = process.cwd()): string => join(publicRoot(cwd), "pdfs");
+
 /** DATA_ROOT: where whole conversions go (gitignored, never served). */
 export function dataRoot(env: Record<string, string | undefined> = process.env, cwd = process.cwd()): string {
   return env.REFLOW_DATA_ROOT ?? join(cwd, ".reflow");

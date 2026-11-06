@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import type { ConvertOptions } from "../src/docs";
 import { mainCheckout, samplePath } from "./lib/checkout";
+import { buildsDir, claimsDir } from "../src/lib/paths";
 import { variantOf, variantOptions } from "../src/pipelines";
 
 export const web = resolve(import.meta.dir, "..");
@@ -154,7 +155,7 @@ export function checkFreshness(slugs: string[], roots: Roots, options: ConvertOp
     if (r.status !== 0) throw new Error(`the freshness check failed: ${(r.stderr || r.error?.message || "").trim()}`);
     const verdicts = JSON.parse(r.stdout) as Verdict[];
     for (const v of verdicts) {
-      if (existsSync(join(roots.data, ".builds", "claims", `${v.slug}.json`))) v.reasons.push("a build of it is queued or running");
+      if (existsSync(join(claimsDir(buildsDir(roots.data)), `${v.slug}.json`))) v.reasons.push("a build of it is queued or running");
     }
     return verdicts;
   } finally {

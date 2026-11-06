@@ -7,7 +7,8 @@
 // `next-router-state-tree` and `x-nextjs-cache`.
 import { closeSync, constants, existsSync, openSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { join } from "node:path";
+import { auditPath } from "../../src/lib/published";
+import { buildsDir, publicationsFile } from "../../src/lib/paths";
 import type { Page } from "playwright";
 import type { Scratch } from "./scratch";
 import { HarnessError, type Result } from "./verdict";
@@ -23,7 +24,7 @@ const AUDIT = /crossing fixture audit (\d+)/;
 export function generation(s: Scratch, slug = "fw9"): number {
   const g = (() => {
     try {
-      return JSON.parse(readFileSync(join(s.data, ".builds/publications.json"), "utf8"))[slug]?.generation;
+      return JSON.parse(readFileSync(publicationsFile(buildsDir(s.data)), "utf8"))[slug]?.generation;
     } catch {
       return undefined;
     }
@@ -35,7 +36,7 @@ export function generation(s: Scratch, slug = "fw9"): number {
 /** The audit number the files on disk hold now: what a page read now would show. */
 export function truth(s: Scratch, slug = "fw9"): number {
   try {
-    const n = JSON.parse(readFileSync(join(s.data, slug, "audit.json"), "utf8")).findings[0].title.match(AUDIT)?.[1];
+    const n = JSON.parse(readFileSync(auditPath(s.data, slug), "utf8")).findings[0].title.match(AUDIT)?.[1];
     if (n !== undefined) return Number(n);
   } catch { /* below */ }
   throw new HarnessError(`could not read the fixture audit number of ${slug} from the data root`);

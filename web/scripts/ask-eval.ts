@@ -43,8 +43,10 @@
 // surface stays as small as it was; the model mode uses only the public ask().
 
 import { readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { ask } from "@/lib/ask";
+import { dataRoot } from "@/lib/paths";
+import { passagesPath } from "@/lib/published";
 // eslint-disable-next-line no-restricted-imports -- the eval needs corpus.retrieve and parseCorpus, which the public surface lacks
 import { loadCorpus, parseCorpus } from "@/lib/ask/corpus";
 // eslint-disable-next-line no-restricted-imports -- the eval compares retrievers, which the public surface does not expose
@@ -82,12 +84,12 @@ const retrieve = retrieverFor(retrieverConfig, { log: (l) => console.error(`[ret
 const retrieverName = retrieverConfig.mode === "bm25" ? "bm25" : `${retrieverConfig.mode} ${retrieverConfig.model}`;
 
 const allowStale = argv.includes("--allow-stale");
-const dataRoot = resolve(process.env.REFLOW_DATA_ROOT ?? join(process.cwd(), ".reflow"));
+const data = resolve(dataRoot());
 
 /** The passage texts of each node of a document, for checking what a citation points at. */
 function nodeTexts(slug: string): Map<string, string[]> {
   const out = new Map<string, string[]>();
-  const lines = readFileSync(join(dataRoot, slug, "passages.jsonl"), "utf8").split("\n").filter(Boolean);
+  const lines = readFileSync(passagesPath(data, slug), "utf8").split("\n").filter(Boolean);
   for (const line of lines.slice(1)) {
     const p = JSON.parse(line) as { id: string; t: string };
     const node = p.id.split("#")[0];
@@ -109,7 +111,7 @@ async function retrievalMode(): Promise<number> {
   for (const g of answerable) {
     const corpus = await loadCorpus(g.slug);
     if (!corpus) {
-      console.error(`${g.slug}: no passages.jsonl in ${dataRoot}; run bun run docs:build ${g.slug}`);
+      console.error(`${g.slug}: no passages.jsonl in ${data}; run bun run docs:build ${g.slug}`);
       return 2;
     }
     const q0 = performance.now();
@@ -180,7 +182,7 @@ async function modelMode(): Promise<number> {
   for (const g of questions) {
     const corpus = await loadCorpus(g.slug);
     if (!corpus) {
-      console.error(`${g.slug}: no passages.jsonl in ${dataRoot}; run bun run docs:build ${g.slug}`);
+      console.error(`${g.slug}: no passages.jsonl in ${data}; run bun run docs:build ${g.slug}`);
       return 2;
     }
     if (!texts.has(g.slug)) texts.set(g.slug, nodeTexts(g.slug));
@@ -233,7 +235,7 @@ async function modelMode(): Promise<number> {
 /** Build the corpus of one document three times and report size, passages, build time, heap and
  *  the time of a question. Bun's heap, not Node's: the server's own memory is in docs/ask.md. */
 async function benchMode(slug: string): Promise<number> {
-  const path = join(dataRoot, slug, "passages.jsonl");
+  const path = passagesPath(data, slug);
   const text = readFileSync(path, "utf8");
   const mb = (n: number) => `${(n / 1048576).toFixed(1)} MB`;
   console.log(`${slug}: ${mb(Buffer.byteLength(text))} on disk, ${text.split("\n").length - 2} passages`);
@@ -314,7 +316,7 @@ async function benchEmbeddings(slug: string, text: string): Promise<void> {
 function freshEnough(): boolean {
   const slugs = [...new Set(questions.map((q) => q.slug))];
   try {
-    freshness = checkFreshness(slugs, { data: dataRoot });
+    freshness = checkFreshness(slugs, { data });
   } catch (e) {
     const why = `the freshness check could not run: ${e instanceof Error ? e.message : String(e)}`;
     freshness = slugs.map((slug) => ({ slug, status: "unverifiable", reasons: [why] }));
