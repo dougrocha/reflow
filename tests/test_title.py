@@ -88,7 +88,7 @@ def test_no_usable_candidate_falls_back_to_the_filename_with_a_fact():
 
 
 def test_choose_title_does_not_touch_the_nodes():
-    """The chooser is pure: promoting the winner to H1 is evidence.witness' job (U18c)."""
+    """The chooser is pure: promoting the winner to H1 is evidence.witness' job."""
     nodes = [heading("Quarterly Results", 18.0), heading("Scope", 12.0, role=Role.H3)]
     choice = choose_title(nodes, None, None, "report-2024")
     assert choice.origin == "heading"
@@ -102,7 +102,6 @@ def test_bookmark_on_page_one_beats_a_smaller_heading():
 
 
 def test_title_punctuation_does_not_count_against_the_letter_share():
-    from reflow.analyze.title import Candidate, score
     form = Candidate(text="Form W-9 (Rev. March 2024)", origin="meta")
     assert score(form, [])[1] is None
     garbage = Candidate(text="6'17 #i 5", origin="heading")
@@ -256,7 +255,7 @@ def test_joined_title_keeps_the_marks_spans_facts_and_box_of_both_lines():
     assert top.bbox == (72.0, 40.0, 500.0, 96.0)
     assert lead not in nodes
 
-# --- The page's own title (#97) ----------------------------------------------------------------
+# --- The page's own title ----------------------------------------------------------------
 
 from reflow.analyze.title import clean_meta, cover_candidates  # noqa: E402
 from reflow.extract.lines import Line
