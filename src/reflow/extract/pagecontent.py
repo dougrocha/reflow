@@ -76,10 +76,7 @@ class PlumberPage:
         `page.chars` and `page.objects` build a dict of some 25 attributes for every object, and
         that is more than half of the cost of a page; this takes the five numbers it uses from the
         pdfminer objects, with pdfplumber's own arithmetic (Page.process_object), so the values
-        are the same bit for bit. The words are pdfplumber's, grouped from the same chars.
-        Falls back to the dicts when pdfplumber lays the page out in text boxes (laparams)."""
-        if page.pdf.laparams is not None:
-            return cls._from_objects(page, words)
+        are the same bit for bit. The words are pdfplumber's, grouped from the same chars."""
         height, (mb_x0, mb_top) = page.height, page.mediabox[:2]
         shifted = mb_x0 != 0
         chars: dict[int, list[tuple]] = defaultdict(list)
@@ -115,31 +112,14 @@ class PlumberPage:
                  if plain is not None else None)
         return cls(total, dict(chars), dict(graphics), found)
 
-    @classmethod
-    def _from_objects(cls, page, words: bool) -> PlumberPage:
-        chars: dict[int, list[tuple]] = defaultdict(list)
-        graphics: dict[int, list[BBox]] = defaultdict(list)
-        for char in page.chars:
-            if char.get("mcid") is not None:
-                chars[char["mcid"]].append((char["text"], char["x0"], char["top"],
-                                            char["x1"], char["bottom"], char["size"] or 0.0))
-        for kind in GRAPHIC_KINDS:
-            for obj in page.objects.get(kind, ()):
-                if obj.get("mcid") is not None:
-                    graphics[obj["mcid"]].append(
-                        (obj["x0"], obj["top"], obj["x1"], obj["bottom"]))
-        found = ([(w["text"], w["x0"], w["x1"], w["top"], w["bottom"])
-                  for w in page.extract_words(keep_blank_chars=False)] if words else None)
-        return cls(len(page.chars), dict(chars), dict(graphics), found)
-
     def summary(self, mcids: list[int]) -> tuple[BBox | None, str]:
         """The box and text of the content under these MCIDs (chars first, graphics when
         there are no chars). Chains of single-child wrappers share their MCIDs: memoized.
 
         An element's chars are those of its descendants, so a char would be read once for every
         level of the tree above it. The page's chars are read once into `_pieces` (one per MCID)
-        and an element joins the pieces of its MCIDs. The result is the same as `_join` of the
-        chars in order and the union of their boxes."""
+        and an element joins the pieces of its MCIDs. The result is the text of the chars in
+        order and the union of their boxes."""
         key = tuple(mcids)
         found = self._memo.get(key)
         if found is None:
@@ -199,11 +179,6 @@ def _piece(chars: list[tuple]) -> _Piece:
             bottom = cbottom
         prev = char
     return _Piece("".join(out), first, prev, (x0, top, x1, bottom))
-
-
-def _join(chars: list[tuple]) -> str:
-    """The chars in content order as text, spaced by _spaced, whitespace collapsed."""
-    return " ".join(_piece(chars).raw.split()) if chars else ""
 
 
 def read_pages(pdf: Path, numbers: list[int], words: WordsOf = False) -> dict[int, PlumberPage]:
