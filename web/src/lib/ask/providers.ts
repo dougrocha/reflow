@@ -37,10 +37,10 @@ export function excerpt(text: string, max = 200): string {
   );
 }
 
-export const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
+const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
 /** The `anthropic-version` header value. 2026-10-21 is the current version (it removes the sampling
  *  parameters, which this module never sends). */
-export const ANTHROPIC_VERSION = "2026-10-21";
+const ANTHROPIC_VERSION = "2026-10-21";
 /** Room for adaptive thinking tokens plus a reply of a few hundred tokens. */
 const ANTHROPIC_MAX_TOKENS = 4096;
 

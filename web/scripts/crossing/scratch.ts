@@ -32,10 +32,10 @@ export type Scratch = {
   checkout: string;
 };
 
-export type Phase = "build" | "serve" | "cli" | "browser";
+type Phase = "build" | "serve" | "cli" | "browser";
 
 /** Ports the check never uses: the owner's dev server, Ollama, and the shared services. */
-export const FORBIDDEN_PORTS = [3000, 11434, 11999];
+const FORBIDDEN_PORTS = [3000, 11434, 11999];
 /** The default candidates (3447 is the owner's production server, 3457 ask:ollama, 3417 the Ask docs). */
 export const PORTS = Array.from({ length: 19 }, (_, i) => 3481 + i);
 
