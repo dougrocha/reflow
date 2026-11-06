@@ -156,7 +156,7 @@ class Summary:
             seconds=dict(run.seconds), gpu_wait=dict(run.gpu_wait),
             srcset_cutoff=(run.options.srcset_max_pages
                            if run.options.page_images
-                           and len(output.page_widths(run, len(doc.pages))) < len(run.options.page_widths)
+                           and len(run.options.written_widths(len(doc.pages))) < len(run.options.page_widths)
                            else None),
             base_width=run.options.page_widths[0], model=reused, **device_report(run.options))
 

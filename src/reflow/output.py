@@ -26,7 +26,7 @@ from reflow.names import (
     PAGES_DIR,
     VERSIONED,
 )
-from reflow.render.pages import render_pages, widths_for
+from reflow.render.pages import render_pages
 from reflow.render.passages import write_passages
 from reflow.render.sidecars import write_page_layouts
 from reflow.render.site import render_html
@@ -95,19 +95,13 @@ class SiteStats:
     largest_chunk_bytes: int
 
 
-def page_widths(run: Run, page_count: int) -> tuple[int, ...]:
-    """The page image widths this run writes: options.page_widths, less the large ones for a
-    document past options.srcset_max_pages."""
-    return widths_for(run.options.page_widths, page_count, run.options.srcset_max_pages)
-
-
 def start_page_images(run: Run) -> None:
     """Start the page images on the run's pool, if it has one; `publish` collects them. They
     need only the working PDF, so the pool renders them while the parent does its serial passes."""
     if not run.options.page_images or run.workers.pool is None or run.state.pages_carried:
         return
     from reflow.render.pages import start_page_images as start
-    widths = page_widths(run, len(run.doc.pages))
+    widths = run.options.written_widths(len(run.doc.pages))
     run.state.page_images = start(
         run.working, run.stage / PAGES_DIR, len(run.doc.pages), run.workers.pool,
         width=widths[0], extra_widths=widths[1:], workers=run.workers.jobs)
@@ -125,7 +119,7 @@ def publish(run: Run, model: Model) -> SiteStats:
     The swap into out_dir stays in `staged`."""
     doc, stage = model.doc, run.stage
     with run.step("publish"):
-        widths = page_widths(run, len(doc.pages))
+        widths = run.options.written_widths(len(doc.pages))
         if run.options.page_images and not run.state.pages_carried:
             done = 0
 

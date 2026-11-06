@@ -21,7 +21,7 @@ from reflow.device import DEVICES, resolve_device
 from reflow.extract.parallel import CHUNK_PAGES, make_pool
 from reflow.ingest.ocr import OCR_MODES, OcrResult
 from reflow.model import Document
-from reflow.pageimages import LARGE_WIDTH_MAX_PAGES, PAGE_WIDTHS
+from reflow.pageimages import LARGE_WIDTH_MAX_PAGES, PAGE_WIDTHS, widths_for
 from reflow.providers import (
     ALT_TEXT_MODELS,
     ALT_TEXT_PROVIDERS,
@@ -455,6 +455,11 @@ class Options:
         object.__setattr__(self, "device_requested", self.device)
         if self.uses_model:
             object.__setattr__(self, "device", resolve_device(self.device))
+
+    def written_widths(self, page_count: int) -> tuple[int, ...]:
+        """The page image widths a document of `page_count` pages gets: `page_widths`, less the
+        large ones past `srcset_max_pages`."""
+        return widths_for(self.page_widths, page_count, self.srcset_max_pages)
 
     @property
     def detect_scan_fields(self) -> bool:
