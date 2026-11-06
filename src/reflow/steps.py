@@ -17,7 +17,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from reflow.providers import ALT_TEXT_MODELS
+from reflow.providers import ALT_TEXT_MODELS, resolve_model
 
 type Record = Mapping[str, Any]
 
@@ -37,7 +37,6 @@ def _asked(what: str, cap: str) -> Callable[[Record, Mapping[str, Any]], dict[st
     """The build_info entry of a step that puts questions to the assist model: its stats count the
     answers (fresh or cached), the questions sent and the ones the cap left unasked."""
     def info(opts: Record, stats: Mapping[str, Any]) -> dict[str, Any]:
-        from reflow.providers import resolve_model
         provider = opts["assist_provider"]
         return {"step": what, "provider": provider,
                 "model": stats.get("model") or resolve_model(provider, opts.get("assist_model")),
