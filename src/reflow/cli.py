@@ -8,8 +8,9 @@ import sys
 import threading
 import time
 import typing
+from contextlib import contextmanager
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Annotated
 
@@ -75,6 +76,48 @@ PasswordOpt = Annotated[str, typer.Option(
          "An explicit value is visible in the process list.")]
 
 
+@contextmanager
+def _pdf_errors(pdf: Path) -> Iterator[None]:
+    """Turn the errors of opening `pdf` into a message and an exit code: 2 for a password it
+    needs, 1 for a file that is not a PDF or cannot be repaired."""
+    try:
+        yield
+    except pikepdf.PasswordError:
+        err.print(f"[red]{pdf} is encrypted; pass --password.[/red]")
+        raise typer.Exit(2)
+    except pikepdf.PdfError as e:
+        err.print(f"[red]Could not open {pdf}: {e}[/red]")
+        raise typer.Exit(1)
+
+
+class JsonProgress:
+    """`--progress-json`: a conversion's progress as JSON lines on stdout, throttled to about
+    four a second per output folder, plus the first of every stage and the one that reaches its
+    total. Called from the threads of convert-many."""
+
+    def __init__(self) -> None:
+        self._last: dict[Path, tuple[str, int, float]] = {}
+        self._lock = threading.Lock()
+
+    def __call__(self, out_dir: Path, stage: str, done: int, total: int | None) -> None:
+        now = time.monotonic()
+        with self._lock:
+            prev = self._last.get(out_dir)
+            finished = total is not None and done >= total
+            if prev and prev[0] == stage and (prev[1] == done or (not finished and now - prev[2] < 0.25)):
+                return
+            self._last[out_dir] = (stage, done, now)
+            print(json.dumps({"event": "progress", "out": str(out_dir), "stage": stage,
+                              "done": done, "total": total}), flush=True)
+
+
+def _ok_detail(summary: Summary) -> str:
+    """The details of a document's `ok` line (convert-many, rerender --progress-json)."""
+    return (f"{page_count_text(summary.pages)}, {summary.figures} figures, "
+            f"{summary.tables} tables, {sum(summary.seconds.values()):.0f}s"
+            + (f", model: {summary.model}" if summary.model else ""))
+
+
 @app.command(cls=PasswordCommand)
 def inspect(
     pdf: Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)],
@@ -83,18 +126,11 @@ def inspect(
     output: Annotated[Path | None, typer.Option("-o", "--output", help="Write JSON to a file.")] = None,
 ) -> None:
     """Read a PDF's metadata and classify each page."""
-    try:
-        with Progress(console=err, transient=True) as progress:
-            task = progress.add_task("Reading pages", total=None)
-            doc = ingest(pdf, password,
-                         on_page=lambda done, total: progress.update(task, completed=done,
-                                                                     total=total))
-    except pikepdf.PasswordError:
-        err.print(f"[red]{pdf} is encrypted; pass --password.[/red]")
-        raise typer.Exit(2)
-    except pikepdf.PdfError as e:
-        err.print(f"[red]Could not open {pdf}: {e}[/red]")
-        raise typer.Exit(1)
+    with _pdf_errors(pdf), Progress(console=err, transient=True) as progress:
+        task = progress.add_task("Reading pages", total=None)
+        doc = ingest(pdf, password,
+                     on_page=lambda done, total: progress.update(task, completed=done,
+                                                                 total=total))
 
     if output:
         output.write_text(doc.to_json(), encoding="utf-8")
@@ -319,30 +355,25 @@ def convert(
     **options,
 ) -> None:
     """Convert a PDF into an accessible HTML site in the output directory."""
-    try:
-        with Progress(console=err, transient=True) as progress, budget.lease() as lease:
-            jobs = lease.pool(jobs)   # within the machine's worker budget
-            tasks: dict[str, int] = {}
+    with _pdf_errors(pdf):
+        try:
+            with Progress(console=err, transient=True) as progress, budget.lease() as lease:
+                jobs = lease.pool(jobs)   # within the machine's worker budget
+                tasks: dict[str, int] = {}
 
-            def update(stage: str, done: int, total: int | None) -> None:
-                if stage not in tasks:
-                    tasks[stage] = progress.add_task(stage, total=total)
-                progress.update(tasks[stage], completed=done, total=total)
+                def update(stage: str, done: int, total: int | None) -> None:
+                    if stage not in tasks:
+                        tasks[stage] = progress.add_task(stage, total=total)
+                    progress.update(tasks[stage], completed=done, total=total)
 
-            summary = run_convert(pdf, output, password=password, jobs=jobs, on_progress=update,
-                                  **_convert_options(options))
-    except RestrictedPdf as e:
-        err.print(f"[red]{e}[/red]")
-        raise typer.Exit(3)
-    except (ProviderUnavailable, OcrUnavailable, ValueError) as e:
-        err.print(f"[red]{e}[/red]")
-        raise typer.Exit(2)
-    except pikepdf.PasswordError:
-        err.print(f"[red]{pdf} is encrypted; pass --password.[/red]")
-        raise typer.Exit(2)
-    except pikepdf.PdfError as e:
-        err.print(f"[red]Could not open {pdf}: {e}[/red]")
-        raise typer.Exit(1)
+                summary = run_convert(pdf, output, password=password, jobs=jobs, on_progress=update,
+                                      **_convert_options(options))
+        except RestrictedPdf as e:
+            err.print(f"[red]{e}[/red]")
+            raise typer.Exit(3)
+        except (ProviderUnavailable, OcrUnavailable, ValueError) as e:
+            err.print(f"[red]{e}[/red]")
+            raise typer.Exit(2)
     report(summary, output, Console(), err)
 
 
@@ -374,23 +405,15 @@ def rerender(
     versions, options and PDF. Else it changes nothing and exits 4, naming what moved.
     Exits 2 when OUT_DIR holds no conversion or the decisions file is not readable."""
     from reflow.rerender import CannotRerender, NoConversion, rerender as replay
-    last: dict[str, tuple[str, int, float]] = {}
+    emit = JsonProgress()
 
     def say(*parts: str) -> None:
         if progress_json:
             print(*parts, sep="\t", flush=True)
 
     def on_progress(stage: str, done: int, total: int | None) -> None:
-        if not progress_json:
-            return
-        now = time.monotonic()
-        prev = last.get("p")
-        finished = total is not None and done >= total
-        if prev and prev[0] == stage and (prev[1] == done or (not finished and now - prev[2] < 0.25)):
-            return
-        last["p"] = (stage, done, now)
-        print(json.dumps({"event": "progress", "out": str(out_dir), "stage": stage,
-                          "done": done, "total": total}), flush=True)
+        if progress_json:
+            emit(out_dir, stage, done, total)
 
     say("start", str(out_dir), out_dir.name)
     try:
@@ -410,9 +433,7 @@ def rerender(
     except Exception as e:  # noqa: BLE001 - reported on the progress channel, then raised
         say("FAILED", str(out_dir), f"{type(e).__name__}: {e}")
         raise
-    say("ok", str(out_dir), f"{page_count_text(summary.pages)}, {summary.figures} figures, "
-        f"{summary.tables} tables, {sum(summary.seconds.values()):.0f}s"
-        + (f", model: {summary.model}" if summary.model else ""))
+    say("ok", str(out_dir), _ok_detail(summary))
     report(summary, out_dir, Console(), err)
 
 
@@ -504,7 +525,7 @@ def convert_many_cmd(
             raise typer.Exit(2)
     lock = threading.Lock()
     stages: dict[int, str] = {}
-    last_json: dict[int, tuple[str, int, float]] = {}  # document -> (stage, done, time printed)
+    emit = JsonProgress()
 
     def say(*parts: str) -> None:
         with lock:
@@ -516,27 +537,11 @@ def convert_many_cmd(
             with lock:
                 print(f"  {docs[i][1].name}: {stage}", file=sys.stderr, flush=True)
         if progress_json:
-            emit_progress(i, stage, done, total)
-
-    def emit_progress(i: int, stage: str, done: int, total: int | None) -> None:
-        now = time.monotonic()
-        with lock:
-            prev = last_json.get(i)
-            last = total is not None and done >= total
-            if prev and prev[0] == stage and not last and now - prev[2] < 0.25:
-                return
-            if prev and prev[0] == stage and prev[1] == done:
-                return
-            last_json[i] = (stage, done, now)
-            print(json.dumps({"event": "progress", "out": str(docs[i][1]), "stage": stage,
-                              "done": done, "total": total}), flush=True)
+            emit(docs[i][1], stage, done, total)
 
     def on_done(i: int, r: DocResult) -> None:
         if r.ok:
-            s = r.summary
-            say("ok", str(r.out_dir), f"{page_count_text(s.pages)}, {s.figures} figures, "
-                f"{s.tables} tables, {sum(s.seconds.values()):.0f}s"
-                + (f", model: {s.model}" if s.model else ""))
+            say("ok", str(r.out_dir), _ok_detail(r.summary))
         else:
             say("FAILED", str(r.out_dir), f"{type(r.error).__name__}: {r.error}")
 
