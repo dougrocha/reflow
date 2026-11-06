@@ -31,8 +31,9 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { chromium, type Browser, type Page } from "playwright";
+import type { Page } from "playwright";
 import { checkFreshness, formatVerdicts, type Verdict } from "./freshness";
+import { launchChromium } from "./lib/browser";
 import { mainCheckout } from "./lib/checkout";
 
 type Doc = {
@@ -92,11 +93,6 @@ function shotName(slug: string, view: (typeof VIEWS)[number], width: Width): str
   return `${slug}--${view}-${width}.png`;
 }
 
-async function launch(): Promise<Browser> {
-  const executablePath = process.env.CHROME_PATH ?? (existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined);
-  return chromium.launch({ executablePath });
-}
-
 /** Wait until the page's fonts and the images in view have loaded, so a shot is not half drawn.
  *  An image that is not drawn (in a `hidden` figure, #169) never loads lazily, so it is skipped. */
 async function settle(page: Page) {
@@ -123,7 +119,7 @@ async function capture(base: string, label: string, docs: Doc[], freshness?: Ver
   const out = join(ROOT, label);
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
-  const browser = await launch();
+  const browser = await launchChromium();
   const errors: string[] = [];
   try {
     for (const doc of docs) {
@@ -286,7 +282,7 @@ async function compare(before: { label: string; dir: string }, after: { label: s
   const out = join(ROOT, "compare", `${before.label}-vs-${after.label}`);
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
-  const browser = await launch();
+  const browser = await launchChromium();
   const made: string[] = [];
   try {
     const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
