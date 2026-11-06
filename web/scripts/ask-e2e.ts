@@ -16,18 +16,20 @@
 // --out (default /tmp/reflow-ask-e2e/<time>) and DOM assertions, prints PASS or FAIL for each,
 // and exits 1 if any failed. Chromium: $CHROME_PATH, else /usr/bin/chromium, else Playwright's own.
 
-import { existsSync, readFileSync } from "node:fs";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { join, resolve } from "node:path";
 import type { Browser, BrowserContext, Page } from "playwright";
 import AxeBuilder from "@axe-core/playwright";
+import { dataRoot } from "../src/lib/paths";
+import { passagesPath, readSidecar } from "../src/lib/published";
 import { boxPercent } from "../src/lib/source-region";
 import { launchChromium, TRANSCRIPT_READY } from "./lib/browser";
+import { waitFor } from "./lib/net";
 import type { AskResult } from "../src/lib/ask-contract";
 
 const web = resolve(import.meta.dir, "..");
-const dataRoot = resolve(process.env.REFLOW_DATA_ROOT ?? join(web, ".reflow"));
+const data = resolve(dataRoot(process.env, web));
 
 // ---- arguments ------------------------------------------------------------------------------
 
@@ -58,18 +60,6 @@ function startFake(): Bun.Subprocess {
   });
   started.push(p);
   return p;
-}
-
-async function waitFor(url: string, ms = 30_000): Promise<void> {
-  const until = Date.now() + ms;
-  while (Date.now() < until) {
-    try {
-      const r = await fetch(url);
-      if (r.status < 500) return;
-    } catch { /* not up yet */ }
-    await Bun.sleep(200);
-  }
-  throw new Error(`${url} did not come up`);
 }
 
 function stop(p: Bun.Subprocess): void {
@@ -225,7 +215,7 @@ function passageOf(slug: string, id: string): Passage | undefined {
   let m = passageCache.get(slug);
   if (!m) {
     m = new Map();
-    const lines = readFileSync(join(dataRoot, slug, "passages.jsonl"), "utf8").split("\n").filter(Boolean);
+    const lines = readFileSync(passagesPath(data, slug), "utf8").split("\n").filter(Boolean);
     for (const line of lines.slice(1)) {
       const p = JSON.parse(line) as Passage;
       m.set(p.id, p);
@@ -235,12 +225,10 @@ function passageOf(slug: string, id: string): Passage | undefined {
   return m.get(id);
 }
 
-function layoutNode(slug: string, page: number, node: string): { bbox: number[]; w: number; h: number; role: string } | undefined {
-  const file = join(dataRoot, slug, "layout", `${String(page).padStart(4, "0")}.json`);
-  if (!existsSync(file)) return undefined;
-  const d = JSON.parse(readFileSync(file, "utf8")) as { w: number; h: number; nodes: { id: string; bbox: number[]; role: string }[] };
-  const n = d.nodes.find((x) => x.id === node);
-  return n ? { bbox: n.bbox, w: d.w, h: d.h, role: n.role } : undefined;
+async function layoutNode(slug: string, page: number, node: string): Promise<{ bbox: number[]; w: number; h: number; role: string } | undefined> {
+  const d = (await readSidecar(data, slug, page)) as { w: number; h: number; nodes: { id: string; bbox: number[]; role: string }[] } | null;
+  const n = d?.nodes.find((x) => x.id === node);
+  return d && n ? { bbox: n.bbox, w: d.w, h: d.h, role: n.role } : undefined;
 }
 
 type Overlay = { page: number; active: boolean; left: string; top: string; width: string; height: string };
@@ -341,7 +329,7 @@ async function main(): Promise<void> {
     check((await page.locator("button[aria-label='Original pages']").getAttribute("aria-pressed")) === "true", "the view is Original pages");
     const list = await overlays(page);
     check(list.length === 1 && list[0].page === ev.page && list[0].active, `one active overlay on page ${ev.page} (got ${JSON.stringify(list)})`);
-    const node = layoutNode("resnet", ev.page, ev.node);
+    const node = await layoutNode("resnet", ev.page, ev.node);
     check(!!node, `the layout sidecar of page ${ev.page} has node ${ev.node}`);
     if (node && list[0]) {
       const want = boxPercent(node.bbox, node.w, node.h);
@@ -466,7 +454,7 @@ async function main(): Promise<void> {
     check(result.kind === "answer", `answer (got ${result.kind})`);
     if (result.kind !== "answer") return;
     const ev = result.evidence[0];
-    const node = layoutNode("resnet", ev.page, ev.node);
+    const node = await layoutNode("resnet", ev.page, ev.node);
     note(`evidence node ${ev.node} role ${node?.role ?? "?"}, quote ${JSON.stringify(ev.quote)}`);
     check(node?.role === "table", `the evidence node is a table in the layout (role ${node?.role})`);
     check(/\d/.test(ev.quote) && ev.quote.includes("|"), "the quote is a table row with cells");

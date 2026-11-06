@@ -11,12 +11,6 @@ export const pdfHref = (slug: string): string => `/pdfs/${slug}.pdf`;
 /** Where a variant's published files are served: /docs/<key>/. */
 export const docBase = (key: string): string => `/docs/${key}/`;
 
-/** A page's file name stem in a document's published and working folders: 0007. */
-export const pageStem = (page: number): string => String(page).padStart(4, "0");
-
-/** A page image, relative to the document's base. */
-export const pageImagePath = (page: number): string => `pages/${pageStem(page)}.webp`;
-
 export function viewerUrl({ slug, page }: { slug: string; page?: number | null }): string {
   return page ? `/view/${slug}?page=${page}` : `/view/${slug}`;
 }
