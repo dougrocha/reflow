@@ -1476,8 +1476,8 @@ def _read_grids(regions: list[form_grid.Region], kept: list[Line], plan: FormPla
     return grids
 
 
-def plan_page(page: PageContent, regions: list[form_grid.Region], region_lines: list[Line],
-              kept: list[Line], lines: list[Line], tables: list[TableData]) -> PageForms:
+def plan_page_forms(page: PageContent, regions: list[form_grid.Region], region_lines: list[Line],
+                    kept: list[Line], lines: list[Line], tables: list[TableData]) -> PageForms:
     """Form fields and form grids of one page. `regions` are the form-layout grids found among the
     page's ruled tables and `region_lines` the lines inside them; `kept` are the lines still in
     play after the tables, `lines` those left in the flow. Region lines join both for the

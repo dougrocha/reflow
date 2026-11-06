@@ -687,9 +687,10 @@ def figure_node(fig: FigureCandidate, page: int) -> Node:
     """A figure's node: one that needs alt text, or an unread figure (fig.unread) whose alt is
     reflow's note and whose review error is its code (UNREAD_KINDS)."""
     why = [f"figure: {fig.why}"]
+    node = Node(Role.FIGURE, page=page, bbox=fig.bbox, confidence=CONF_FIGURE_NO_ALT)
     if fig.unread is None:
-        return Node(Role.FIGURE, page=page, bbox=fig.bbox, confidence=CONF_FIGURE_NO_ALT,
-                    attrs={"needs": "alt", "why": why})
+        node.attrs = {"needs": "alt", "why": why}
+        return node
     pen = fig.unread.pen_share is not None and fig.unread.pen_share >= PEN_UNREAD
     kind, alt, code = UNREAD_KINDS[pen]
     if fig.unread.kind == "signature":
@@ -697,12 +698,20 @@ def figure_node(fig: FigureCandidate, page: int) -> Node:
         role = fig.unread.role
         kind, pen, code = "signature", True, "unread-signature"
         alt = f"Signature above “{role}”, not transcribed." if role else "Signature, not transcribed."
-    node = Node(Role.FIGURE, page=page, bbox=fig.bbox, confidence=CONF_FIGURE_NO_ALT,
-                attrs={"unread": True, "kind": kind, "alt": alt, "handwritten": pen,
-                       "ocr_guess": fig.unread.ocr_guess, "why": why})
-    # The box makes the crop a review target, so a page's grouped item draws every crop.
-    node.fact(code, Source.HEURISTIC, f"{alt} Check the original page.", box=list(fig.bbox))
+    make_unread(node, kind, alt, code, pen, fig.unread.ocr_guess, why)
     return node
+
+
+def make_unread(node: Node, kind: str, alt: str, code: str, pen: bool, ocr_guess: str,
+                why: list[str]) -> None:
+    """Make `node` an unread figure: its attrs, review code and fact. The box makes the crop a
+    review target, so a page's grouped item draws every crop. The node keeps its id, page and
+    box; any facts it had were about text no longer shown."""
+    node.attrs = {"unread": True, "kind": kind, "alt": alt, "handwritten": pen,
+                  "ocr_guess": ocr_guess, "why": why}
+    node.confidence, node.source = CONF_FIGURE_NO_ALT, Source.HEURISTIC
+    node.facts = []
+    node.fact(code, Source.HEURISTIC, f"{alt} Check the original page.", box=list(node.bbox or ()))
 
 
 def label_node(line: Line, page: int) -> Node:

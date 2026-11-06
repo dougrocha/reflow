@@ -35,9 +35,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import NewType
 
-from reflow.analyze.constants import CONF_FIGURE_NO_ALT
 from reflow.analyze.decisions import Verdict
-from reflow.analyze.figures import UNREAD_KINDS
+from reflow.analyze.figures import UNREAD_KINDS, make_unread
 from reflow.analyze.headings import fix_heading_levels
 from reflow.analyze.sections import nest_sections
 from reflow.model import Document, Node, Role, SUBHEADING_ROLES, Source
@@ -191,13 +190,7 @@ def _unread_crop(node: Node, p: Proposal) -> None:
     node.role = Role.FIGURE
     node.spans, node.marks, node.children = [], [], []
     node.set_text(None)
-    node.attrs = {"unread": True, "kind": kind, "alt": alt, "handwritten": pen,
-                  "ocr_guess": guess, "why": why}
-    node.confidence, node.source = CONF_FIGURE_NO_ALT, Source.HEURISTIC
-    # The old facts were about the text, which is no longer shown; the crop is a review target.
-    node.facts = []
-    node.fact(code, Source.HEURISTIC, f"{alt} Check the original page.",
-              box=list(node.bbox or ()))
+    make_unread(node, kind, alt, code, pen, guess, why)
 
 
 def apply(doc: Document, accepted: Accepted, seen: TextDigest | None = None) -> Status:
