@@ -16,6 +16,7 @@ from reflow.ingest.classify import page_info
 from reflow.identity import file_sha256
 from reflow.ingest.load import normalize, open_pdf, read_meta
 from reflow.model import Document, Node, PageInfo, Role
+from reflow.pool import submit_runs
 
 PARALLEL_MIN_PAGES = 24   # shorter documents are read here: a hand-off costs more than it saves
 
@@ -108,17 +109,10 @@ def _read_pages_on(executor: Executor, jobs: int, path: Path, password: str, tot
     # About four runs per worker (not reflow.extract.parallel.chunk_ranges: the stage cache keys
     # this module on the code it imports, and ingest must not pull in the analysis).
     size = max(1, -(-total // (max(jobs, 1) * 4)))
-    futures = []
-    try:
-        futures = [executor.submit(read_page_infos, path, password, a, min(a + size - 1, total))
-                   for a in range(1, total + 1, size)]
-        pages: list[PageInfo] = []
-        for future in futures:
-            pages.extend(future.result())
-            if on_page:
-                on_page(len(pages), total)
-        return pages
-    except BaseException:
-        for f in futures:
-            f.cancel()
-        raise
+    calls = [(path, password, a, min(a + size - 1, total)) for a in range(1, total + 1, size)]
+    pages: list[PageInfo] = []
+    for run in submit_runs(executor, read_page_infos, calls):
+        pages.extend(run)
+        if on_page:
+            on_page(len(pages), total)
+    return pages

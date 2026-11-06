@@ -8,6 +8,7 @@ import hashlib
 import math
 import re
 import struct
+from functools import lru_cache
 from pathlib import Path
 
 import pikepdf
@@ -72,7 +73,7 @@ def drawn_lean(matrix) -> float:
     return math.degrees(math.atan2(along, across))
 
 
-class _FontCache:
+class FontCache:
     """Style per font object. FPDFText_GetFontInfo and FPDFText_GetFontWeight are per-char
     FFI calls, and the base name is shared by different font objects ("Arial" can be a
     regular subset and a bold one), so the cache is keyed by the font handle."""
@@ -102,7 +103,7 @@ class _FontCache:
     def lookup(self, textpage, i: int, matrix, obj=None) -> tuple[str, bool, bool]:
         """(name, bold, italic) for the character at index i, whose text object is `obj`
         (looked up when not given). Everything here belongs to the text object, not to the
-        character: `_chars` calls it once per object."""
+        character: `read_chars` calls it once per object."""
         pdfium_c.FPDFText_GetFontInfo(textpage, i, self.buf, len(self.buf),
                                       ctypes.byref(self.flags))
         if obj is None:
@@ -156,7 +157,7 @@ def ligature_letters(glyph: str) -> str | None:
     return LIGATURE_GLYPHS.get(glyph.split(".", 1)[0])
 
 
-class _GlyphNames:
+class GlyphNames:
     """Glyph names for characters pdfium cannot map to Unicode.
 
     pdfium reports such a character with its raw code in the font, and a simple font's
@@ -205,6 +206,13 @@ class _GlyphNames:
         names = {d.get(code) for d in self._page_fonts(number).get(key, [])}
         glyph = names.pop() if len(names) == 1 else None
         return ligature_letters(glyph) if glyph else None
+
+
+@lru_cache(maxsize=None)
+def font_family(font: str) -> str:
+    """A font's name without its subset prefix, lower-cased, keeping only letters and digits:
+    "ABCDEF+ZapfDingbats-ITC" is "zapfdingbatsitc"."""
+    return re.sub(r"[^a-z0-9]", "", font.rpartition("+")[2].lower())
 
 
 def _name_key(base_font: str) -> str:

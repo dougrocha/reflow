@@ -15,8 +15,7 @@ from reflow.analyze.constants import BODY_SIZE_SLACK, HEADING_SCALE
 from reflow.analyze.rhythm import ocr_page
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
-from reflow.extract.tables.cells import NUMBER
-from reflow.extract.tables.rows import CODE_START
+from reflow.patterns import CODE_START, NUMBER
 
 
 # Running headers/footers live in the outer MARGIN fraction of the page height; on a scan, of

@@ -6,7 +6,7 @@ from __future__ import annotations
 import unicodedata
 from functools import lru_cache
 
-from reflow.extract.chars import _Char, _same_box
+from reflow.extract.chars import Char, same_box
 from reflow.model import BBox
 
 # A gap, in font sizes, between two right-to-left letters of one run that is a word space (see
@@ -37,11 +37,11 @@ def _is_arabic(text: str) -> bool:
         ch.isalpha() and any(lo <= ord(ch) <= hi for lo, hi in ARABIC_BLOCKS) for ch in text)
 
 
-def _char_box(c: _Char) -> BBox:
+def _char_box(c: Char) -> BBox:
     return (c.x0, c.top, c.x1, c.bottom)
 
 
-def _logical_joined_arabic(chars: list[_Char | None]) -> None:
+def _logical_joined_arabic(chars: list[Char | None]) -> None:
     """Put Arabic letters that share one glyph box into logical order, in place.
 
     A joined or ligated Arabic glyph (lam-alef, or a letter with its neighbour in one glyph)
@@ -60,7 +60,7 @@ def _logical_joined_arabic(chars: list[_Char | None]) -> None:
             continue
         j = i + 1
         while (j < len(chars) and chars[j] is not None and _is_arabic(chars[j].ch)
-               and _same_box(_char_box(chars[j]), _char_box(first))):
+               and same_box(_char_box(chars[j]), _char_box(first))):
             j += 1
         group = chars[i:j]
         texts = [c.ch for c in group if c is not None]
@@ -82,11 +82,11 @@ _RTL_RUN = _RTL_STRONG | {"NSM", "CS", "ON", "ES", "ET"}
 _RTL_ATTACHED = frozenset({"NSM", "CS", "ON"})  # marks and punctuation
 
 
-def _centre_x(c: _Char) -> float:
+def _centre_x(c: Char) -> float:
     return (c.x0 + c.x1) / 2
 
 
-def _logical_rtl_runs(chars: list[_Char | None]) -> None:
+def _logical_rtl_runs(chars: list[Char | None]) -> None:
     """Put the letters of each right-to-left text object into logical order, in place.
 
     pdfium reverses a text object whose text is right to left, which is right when the PDF
@@ -116,7 +116,7 @@ def _logical_rtl_runs(chars: list[_Char | None]) -> None:
                 and not first.rotated):
             letters = sorted((c for c, k in zip(run, classes) if k != "NSM"), key=_centre_x,
                              reverse=True)
-            marks: dict[int, list[_Char]] = {}  # letter → the marks on it, in pdfium's order
+            marks: dict[int, list[Char]] = {}  # letter → the marks on it, in pdfium's order
             for c, k in zip(run, classes):
                 if k == "NSM":  # on the letter whose centre is nearest
                     base = min(letters, key=lambda b: abs(_centre_x(b) - _centre_x(c)))

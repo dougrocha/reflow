@@ -1,6 +1,6 @@
 """A printed form ruled into boxes is read as a form, not as one table (#281): the grid finder's
 form layout (analyze.form_grid), the check boxes a form draws (analyze.drawn_boxes, extract.drawings)
-and what the planner (analyze.forms) and the table repair (extract.tables.repair) do for them.
+and what the planner (analyze.forms) and the table repair (analyze.tables.repair) do for them.
 Synthetic pages: boxes, lines and widgets at set positions."""
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from reflow.extract.forms import Detection, Widget
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
 from reflow.extract.tables.cells import TableData
-from reflow.extract.tables.repair import unscramble_cells
+from reflow.analyze.tables.repair import unscramble_cells
 from reflow.model import Role
 
 SIZE = 6.0

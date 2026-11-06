@@ -20,8 +20,9 @@ from concurrent.futures import Executor, ProcessPoolExecutor
 from pathlib import Path
 
 from reflow.extract.forms import read_widgets
-from reflow.extract.pagecontent import PageContent as PlumberPage
+from reflow.extract.pagecontent import PlumberPage
 from reflow.extract.pages import PageContent, extract_pages
+from reflow.pool import submit_runs
 from reflow.extract.rulings import ruled_pages
 from reflow.extract.tables.cells import TableData
 from reflow.extract.tables.ruled import candidate_pages, find_tables
@@ -100,25 +101,16 @@ def extract_document(path: Path, page_count: int, *, jobs: int = 1,
 
     own = executor is None
     pool = executor or make_pool(min(jobs, len(ranges)))
-    futures = []
     try:
-        futures = [None] * len(ranges)
-        for k in order:
-            futures[k] = pool.submit(extract_chunk, path, *ranges[k])
         pages: list[PageContent] = []
         tables: dict[int, list[TableData]] = {}
-        for future in futures:  # in page order, whatever order the chunks were submitted in
-            chunk_pages, chunk_tables = future.result()
+        for chunk_pages, chunk_tables in submit_runs(
+                pool, extract_chunk, [(path, *r) for r in ranges], order=order):
             pages.extend(chunk_pages)
             tables.update(chunk_tables)
             if on_pages:
                 on_pages(len(chunk_pages))
         return pages, tables
-    except BaseException:
-        for f in futures:
-            if f is not None:
-                f.cancel()
-        raise
     finally:
         if own:
             pool.shutdown(wait=True, cancel_futures=True)

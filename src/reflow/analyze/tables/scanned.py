@@ -18,7 +18,8 @@ from collections.abc import Iterable, Sequence
 from dataclasses import replace
 
 from reflow.extract.lines import SOFT_HYPHEN, Line
-from reflow.extract.tables.cells import LEFT_TOL, TableData, _Cell, _cell, _ink
+from reflow.analyze.tables.cells import LEFT_TOL, Cell, ink, read_cell
+from reflow.extract.tables.cells import TableData
 
 MAX_CELL_WORDS = 8  # average words in a label cell of an unruled table: more is running text
 
@@ -97,13 +98,13 @@ def ocr_grid_tables(page: int, lines: Sequence[Line]) -> tuple[list[TableData], 
         pieces = _cut_rule_tail(l) if l.ocr and not l.rotated else [l]
         origin.update({id(p): id(l) for p in pieces})
         work += pieces
-    cells = [c for l in work if l.ocr and not l.rotated and (c := _cell(l)) is not None
+    cells = [c for l in work if l.ocr and not l.rotated and (c := read_cell(l)) is not None
              and any(ch.isalnum() for ch in c.text)]
     if len(cells) < MIN_GRID_ROWS * MIN_GRID_COLS:
         return [], set()
     tables: list[TableData] = []
     held: set[int] = set()
-    for stubs in _stub_columns(cells):
+    for stubs in stub_columns(cells):
         free = [c for c in cells if id(c.line) not in held]
         stubs = [s for s in stubs if id(s.line) not in held]
         if len(stubs) < MIN_GRID_ROWS:
@@ -128,15 +129,15 @@ def _cut_rule_tail(line: Line) -> list[Line]:
     if run is None or run[0].count("_") < 3:
         return [line]
     text = line.text.strip()
-    x = line.x0 + (line.x1 - line.x0) * _ink(m[1] + " ") / max(_ink(text), 1e-6)
+    x = line.x0 + (line.x1 - line.x0) * ink(m[1] + " ") / max(ink(text), 1e-6)
     return [replace(line, bbox=(line.x0, line.top, round(x, 2), line.bottom), text=m[1]),
             replace(line, bbox=(round(x, 2), line.top, line.x1, line.bottom), text=m[2])]
 
 
-def _stub_columns(cells: list[_Cell]) -> list[list[_Cell]]:
+def stub_columns(cells: list[Cell]) -> list[list[Cell]]:
     """Groups of text cells on one left edge, at least MIN_GRID_ROWS of them, left to right."""
     text = sorted((c for c in cells if not c.numeric), key=lambda c: c.x0)
-    groups: list[list[_Cell]] = []
+    groups: list[list[Cell]] = []
     for c in text:
         if groups and c.x0 - groups[-1][-1].x0 <= LEFT_TOL:
             groups[-1].append(c)
@@ -148,7 +149,7 @@ def _stub_columns(cells: list[_Cell]) -> list[list[_Cell]]:
             for g in sorted(big[:MAX_GRID_STUBS], key=lambda g: g[0].x0)]
 
 
-def _joined(cells: Iterable[_Cell]) -> str:
+def _joined(cells: Iterable[Cell]) -> str:
     """The text of cells read top to bottom, a word cut at a line end ("Abbrevia-" over "tion")
     mended, leader fragments dropped."""
     text = ""
@@ -163,7 +164,7 @@ def _joined(cells: Iterable[_Cell]) -> str:
     return text
 
 
-def _trim_stubs(stubs: list[_Cell]) -> list[_Cell]:
+def _trim_stubs(stubs: list[Cell]) -> list[Cell]:
     """A title or a note on the stub's left edge, far above or below the labels (more than
     GRID_FAR_ROWS times their usual pitch, and several lines), is not one of them."""
     stubs = list(stubs)
@@ -180,7 +181,7 @@ def _trim_stubs(stubs: list[_Cell]) -> list[_Cell]:
     return stubs
 
 
-def _ocr_grid(page: int, stubs: list[_Cell], cells: list[_Cell], lines: Sequence[Line]
+def _ocr_grid(page: int, stubs: list[Cell], cells: list[Cell], lines: Sequence[Line]
               ) -> tuple[TableData, set[int]] | None:
     stubs = _trim_stubs(stubs)
     if len(stubs) > MAX_GRID_ROWS:
@@ -200,7 +201,7 @@ def _ocr_grid(page: int, stubs: list[_Cell], cells: list[_Cell], lines: Sequence
         return None
     # The columns right of the stub: cells on one left edge, in a fair share of the rows.
     body.sort(key=lambda c: c.x0)
-    groups: list[list[_Cell]] = []
+    groups: list[list[Cell]] = []
     for c in body:
         if groups and c.x0 - groups[-1][-1].x0 <= GRID_COLUMN_TOL:
             groups[-1].append(c)
@@ -218,10 +219,10 @@ def _ocr_grid(page: int, stubs: list[_Cell], cells: list[_Cell], lines: Sequence
     def column_of(x0: float) -> int:  # the last column that starts at or left of the cell
         return max(0, bisect.bisect(starts, x0 + GRID_COLUMN_TOL) - 1)
 
-    grid: list[list[list[_Cell]]] = [[[] for _ in spans] for _ in stubs]
+    grid: list[list[list[Cell]]] = [[[] for _ in spans] for _ in stubs]
     for i, s in enumerate(stubs):
         grid[i][0].append(s)
-    by_column: list[list[_Cell]] = [[] for _ in spans]
+    by_column: list[list[Cell]] = [[] for _ in spans]
     for c in body:
         by_column[column_of(c.x0)].append(c)
     if by_column[0]:
@@ -268,8 +269,8 @@ def _ocr_grid(page: int, stubs: list[_Cell], cells: list[_Cell], lines: Sequence
                       header_rows=len(header_rows), cells=boxes, why=why), used)
 
 
-def _place_column(cells: list[_Cell], stubs: list[_Cell], reach: float
-                  ) -> list[tuple[_Cell, int]] | None:
+def _place_column(cells: list[Cell], stubs: list[Cell], reach: float
+                  ) -> list[tuple[Cell, int]] | None:
     """The row of each cell of one column, in order down the column, each within `reach` of
     its row's label. Skew moves a cell off its row's baseline, so the nearest label is not
     always its row; the order down the column is the surer guide. Rows never run backwards
@@ -311,9 +312,9 @@ def _place_column(cells: list[_Cell], stubs: list[_Cell], reach: float
     return list(zip(cells, rows))
 
 
-def _grid_header(cells: list[_Cell], grid: list[list[list[_Cell]]],
+def _grid_header(cells: list[Cell], grid: list[list[list[Cell]]],
                  spans: list[tuple[float, float]], left: float, height: float
-                 ) -> tuple[list[list[str | None]], list[_Cell]] | None:
+                 ) -> tuple[list[list[str | None]], list[Cell]] | None:
     """The header lines above the first row, as header rows: lines that touch or nearly touch
     in a chain upward from the first row, each short and over the columns. Lines are cut into
     rows where a clear band lies between them; a line of a row that is not the last spans from
@@ -330,7 +331,7 @@ def _grid_header(cells: list[_Cell], grid: list[list[list[_Cell]]],
                     and c.cx >= left and c.x0 <= right
                     and any(c.x1 >= lo - LEFT_TOL and c.x0 <= hi for lo, hi in reach)),
                    key=lambda c: -c.bottom)
-    chain: list[_Cell] = []
+    chain: list[Cell] = []
     top = first
     for c in above:
         limit = GRID_BODY_GAP if not chain else GRID_HEADER_GAP
@@ -344,7 +345,7 @@ def _grid_header(cells: list[_Cell], grid: list[list[list[_Cell]]],
     if not chain:
         return None
     chain.sort(key=lambda c: (c.top, c.x0))
-    bands: list[list[_Cell]] = []
+    bands: list[list[Cell]] = []
     reach = 0.0
     for c in chain:
         if bands and c.top - reach < GRID_ROW_SPLIT * c.height:
@@ -354,7 +355,7 @@ def _grid_header(cells: list[_Cell], grid: list[list[list[_Cell]]],
             bands.append([c])
             reach = c.bottom
 
-    def column_at(c: _Cell) -> int:
+    def column_at(c: Cell) -> int:
         def gap(k: int) -> float:
             lo, hi = spans[k]
             return max(lo - c.cx, c.cx - hi, 0.0)
@@ -363,7 +364,7 @@ def _grid_header(cells: list[_Cell], grid: list[list[list[_Cell]]],
     out: list[list[str | None]] = []
     for n, band in enumerate(bands):
         row: list[str | None] = [""] * len(spans)
-        by: dict[int, list[_Cell]] = {}
+        by: dict[int, list[Cell]] = {}
         for c in band:
             by.setdefault(column_at(c), []).append(c)
         ks = sorted(by)
