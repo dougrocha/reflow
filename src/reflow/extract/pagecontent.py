@@ -23,7 +23,7 @@ import pdfplumber
 from pdfminer.layout import LTContainer
 from pdfplumber.utils import extract_words, resolve_all
 
-from reflow import geometry
+from reflow import geometry, identity
 from reflow.extract.weights import weighted_chunks
 from reflow.model import BBox
 
@@ -307,7 +307,7 @@ class PageReader:
         from reflow import stagecache
         root, source = self.stage
         kind = "pages-words" if words else "pages"
-        parts = (stagecache.working_hash(self.pdf), tuple(numbers), words)
+        parts = (identity.file_sha256(self.pdf), tuple(numbers), words)
         found, _ = stagecache.cached(
             root, kind, stagecache.STAGES["pages"], source,
             lambda: dict(read_contents(self.pdf, numbers, self.jobs, self.executor, words,

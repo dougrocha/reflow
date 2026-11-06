@@ -13,8 +13,8 @@ A record holds:
     nothing.
   * pdf: the source PDF's sha256 and size.
   * options: every field of reflow.run.Options that can change the output.
-  * dependencies: stagecache.tool_versions() (Python, the parser, OCR and model packages, the OCR
-    programs: the list both caches key on), plus EXTRA_PACKAGES.
+  * dependencies: identity.dependency_versions() (Python, the parser, OCR and model packages, the
+    OCR programs: the list both caches key on, and the renderer's packages).
   * output: the "v" of the conversion's manifest.json (reflow.output.stamp_version). It ties the
     record to the one build it describes, so a conversion replaced without a new record (by an
     older docs:build, or a plain `reflow convert`) no longer matches it.
@@ -45,7 +45,6 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
-import importlib.metadata
 import json
 import os
 import subprocess
@@ -56,6 +55,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from reflow import identity
 from reflow.names import MANIFEST_JSON, WORKING_PDF
 
 if TYPE_CHECKING:
@@ -64,9 +64,6 @@ if TYPE_CHECKING:
 SCHEMA = 1
 PACKAGE_DIR = Path(__file__).resolve().parent   # the reflow package this process runs
 RECORD_DIR = ".provenance"   # in DATA_ROOT; a slug never starts with a dot
-# Installed packages the conversion's output depends on that tool_versions() leaves out. The
-# renderer escapes text through markupsafe (jinja2's autoescape).
-EXTRA_PACKAGES = ("markupsafe",)
 STATUSES = ("current", "unverifiable", "stale", "missing")   # least to most severe
 BUILD_INFO = "build-info.json"   # build_info, published in the site's copy of a document only
 
@@ -100,18 +97,6 @@ def git_state(package: Path = PACKAGE_DIR) -> dict | None:
     except (OSError, subprocess.SubprocessError):
         return None
     return {"commit": commit, "uncommitted": [line[3:] for line in status.splitlines()]}
-
-
-def dependency_versions() -> dict[str, str]:
-    """{name: version} of stagecache.tool_versions() and EXTRA_PACKAGES."""
-    from reflow.stagecache import tool_versions
-    out = dict(part.split("=", 1) for part in tool_versions().split(";"))
-    for name in EXTRA_PACKAGES:
-        try:
-            out[name] = importlib.metadata.version(name)
-        except importlib.metadata.PackageNotFoundError:
-            out[name] = "absent"
-    return out
 
 
 def options_record(options: Options) -> dict[str, Any]:
@@ -170,14 +155,13 @@ def environment(package: Path = PACKAGE_DIR) -> dict[str, Any]:
     """The inputs every document of a build shares: the source and the dependencies."""
     digest, files = source_identity(package)
     return {"source": {"digest": digest, "files": files, "git": git_state(package)},
-            "dependencies": dependency_versions()}
+            "dependencies": identity.dependency_versions()}
 
 
 def inputs(pdf: Path, options: Options, env: dict[str, Any]) -> dict[str, Any]:
     """What a conversion of `pdf` with `options` reads, given the shared `env` (`environment`)."""
-    from reflow.stagecache import source_hash
     return {"schema": SCHEMA, **env,
-            "pdf": {"sha256": source_hash(pdf), "bytes": pdf.stat().st_size},
+            "pdf": {"sha256": identity.file_sha256(pdf), "bytes": pdf.stat().st_size},
             "options": options_record(options), "uncovered": uncovered(options)}
 
 
@@ -238,10 +222,9 @@ def output_version(out_dir: Path) -> str | None:
     return v if isinstance(v, str) else None
 
 
-def file_sha256(path: Path) -> str | None:
-    from reflow.stagecache import source_hash
+def _sha256_or_none(path: Path) -> str | None:
     try:
-        return source_hash(path)
+        return identity.file_sha256(path)
     except OSError:
         return None
 
@@ -353,7 +336,7 @@ def check(doc: Published, now: dict[str, Any] | None) -> Verdict:
     unsure: list[str] = []
     if doc.site is not None and output_version(doc.site) != version:
         stale.append("the published copy is not this conversion (a publish that did not finish)")
-    if doc.pdf_copy is not None and file_sha256(doc.pdf_copy) != record["pdf"]["sha256"]:
+    if doc.pdf_copy is not None and _sha256_or_none(doc.pdf_copy) != record["pdf"]["sha256"]:
         stale.append(f"public/pdfs/{doc.pdf_copy.name} is not the PDF that was converted")
     if now is None:
         unsure.append(f"the source PDF is not here to compare ({doc.pdf})")
@@ -547,7 +530,7 @@ def run(command: str, spec: dict) -> Any:
                 out[doc.slug] = {"error": "no snapshot from the start of the build"
                                  if before is None else "no converted manifest with a digest"}
                 continue
-            cache = ({"working": file_sha256(doc.data / WORKING_PDF)}
+            cache = ({"working": _sha256_or_none(doc.data / WORKING_PDF)}
                      if spec.get("stageCache") else None)
             made = make_record(before, now(doc), version, stage_cache=cache)
             for key in ("direct", "polish"):   # what the model run cost, per page and in all

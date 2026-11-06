@@ -27,7 +27,7 @@ and every parent package, whose `__init__` runs first and whose imports are foll
 package `__init__` files the stages reach import little for that reason (reflow.ingest's imports
 nothing). An import the walk can't resolve, or a computed one, raises ClosureError: a key that
 might miss code is never made. The non-Python files beside the closure are in the hash too
-(`resources`), and so are the installed packages and OCR tools (`tool_versions`). The build a
+(`resources`), and so are the installed packages and OCR tools (`identity.tool_versions`). The build a
 stage is given must be code in its closure (`_check_build`): a lambda written at the call site
 would put code outside the key. tests/test_stagecache_keys.py pins each stage's closure to an
 allow-list.
@@ -42,18 +42,15 @@ from __future__ import annotations
 
 import ast
 import hashlib
-import importlib.metadata
 import os
 import pickle
 import shutil
 import inspect
-import subprocess
-import sys
 from contextlib import nullcontext
 from functools import lru_cache, partial
 from pathlib import Path
 
-from reflow import cachedir
+from reflow import cachedir, identity
 from reflow.names import WORKING_PDF
 
 PACKAGE_ROOT = Path(__file__).resolve().parent.parent   # the directory holding reflow/
@@ -271,59 +268,15 @@ def _check_build(entries: tuple[str, ...], build) -> None:
                            "but is not in its key; build with a function the stage's modules define")
 
 
-@lru_cache(maxsize=None)
-def _file_hash(path: str, size: int, mtime: int) -> str:
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
-
-
-def source_hash(pdf: Path) -> str:
-    """The sha256 of a file's bytes, read again only when its size or mtime changes."""
-    st = pdf.stat()
-    return _file_hash(str(pdf.resolve()), st.st_size, st.st_mtime_ns)
-
-
-# The installed packages a conversion runs. A cached stage or a cached conversion made with
-# other versions is stale. The page-check harness (tests/pages/corpus.py) keys on these too.
-CONVERSION_PACKAGES = ("pypdfium2", "pikepdf", "pillow", "pdfplumber", "pdfminer.six", "jinja2",
-                       "ocrmypdf", "docling", "docling-core", "docling-parse", "docling-ibm-models",
-                       "torch", "transformers")
-# OCR runs these programs when the ocrmypdf module is not installed, and tesseract either way.
-OCR_PROGRAMS = ("ocrmypdf", "tesseract")
-
-
-@lru_cache(maxsize=None)
-def _program_version(name: str) -> str:
-    if shutil.which(name) is None:
-        return "absent"
-    try:
-        done = subprocess.run([name, "--version"], capture_output=True, text=True, timeout=30)
-    except (OSError, subprocess.SubprocessError):
-        return "unknown"
-    text = (done.stdout or done.stderr).strip()
-    return text.splitlines()[0] if text else "unknown"
-
-
-def tool_versions() -> str:
-    """The Python version, the installed CONVERSION_PACKAGES and the OCR programs on PATH."""
-    out = [f"python={sys.version_info[0]}.{sys.version_info[1]}.{sys.version_info[2]}"]
-    for name in CONVERSION_PACKAGES:
-        try:
-            out.append(f"{name}={importlib.metadata.version(name)}")
-        except importlib.metadata.PackageNotFoundError:
-            out.append(f"{name}=absent")
-    out.extend(f"{name}-program={_program_version(name)}" for name in OCR_PROGRAMS)
-    return ";".join(out)
-
-
 def stage_key(entries: tuple[str, ...], *parts: object, root: Path = PACKAGE_ROOT) -> str:
     h = hashlib.sha256(code_hash(entries, root).encode())
-    h.update(tool_versions().encode())
+    h.update(identity.tool_key().encode())
     h.update(repr(parts).encode())
     return h.hexdigest()[:20]
 
 
 def _entry(root: Path, kind: str, pdf: Path, key: str) -> Path:
-    return root / kind / source_hash(pdf)[:16] / key
+    return root / kind / identity.file_sha256(pdf)[:16] / key
 
 
 _MISS = object()
@@ -470,7 +423,7 @@ class CachedRunner:
             return
         _check_build(OCR_ENTRIES, self.inner.run)
         key = stage_key(OCR_ENTRIES, self.inner.name, plan.key(), tuple(langs), data,
-                        source_hash(src))
+                        identity.file_sha256(src))
 
         def read(entry: Path) -> None:
             if not (entry / "evidence").is_dir() or not _readable_pdf(entry / WORKING_PDF):
@@ -499,20 +452,14 @@ def _pickled_entry(root: Path, kind: str, entries: tuple[str, ...], pdf: Path,
     return _entry(root, kind, pdf, stage_key(entries, *parts))
 
 
-def working_hash(working: Path) -> str:
-    """What keys a stage that parses the working copy: the sha256 of its bytes once OCR is
-    done. A conversion never writes `working` after reflow.prepare returns, and its staging
-    folder's name is its own (output.staged), so the hash `source_hash` remembers for the path
-    is never another conversion's."""
-    return source_hash(working)
-
-
 def _extract_parts(working: Path) -> tuple[str, str]:
     """What extraction reads: the working copy, and the OCR word grades kept beside it
-    (extract_pages reads them through ingest.ocr_trust.read_sidecar)."""
+    (extract_pages reads them through ingest.ocr_trust.read_sidecar). A conversion never writes
+    `working` after reflow.prepare returns, and its staging folder's name is its own
+    (output.staged), so the hash remembered for the path is never another conversion's."""
     from reflow.ingest.ocr_trust import sidecar_path
     sidecar = sidecar_path(working)
-    return working_hash(working), source_hash(sidecar) if sidecar.is_file() else "no grades"
+    return identity.file_sha256(working), identity.file_sha256(sidecar) if sidecar.is_file() else "no grades"
 
 
 def _extract_entry(root: Path, pdf: Path, working: Path) -> Path:
@@ -553,8 +500,3 @@ def cached_extract(root: Path, pdf: Path, working: Path, build):
     """(pages and tables, hit) for this source PDF's working copy and the extraction code.
     `build` is extract_document with its arguments bound."""
     return cached(root, "extract", EXTRACT_ENTRIES, pdf, build, *_extract_parts(working))
-
-
-def evict(root: Path, *, budget: int, max_age: float, dry_run: bool | None = None):
-    """Evict stage entries (`root/<stage>/<pdf>/<key>`) by size and age: see cachedir.evict."""
-    return cachedir.evict(root, 3, budget=budget, max_age=max_age, dry_run=dry_run)

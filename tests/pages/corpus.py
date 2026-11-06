@@ -34,7 +34,7 @@ import pypdfium2 as pdfium
 from reflow import budget, cachedir
 from reflow.ingest.ocr import make_runner
 from reflow.provenance import source_identity
-from reflow.stagecache import tool_versions
+from reflow.identity import tool_key
 
 from checks import Assertion, Node, parse_html
 
@@ -400,7 +400,7 @@ class Corpus:
 
     def _key(self, slug: str) -> str:
         h = hashlib.sha256(code_hash().encode())
-        h.update(tool_versions().encode())
+        h.update(tool_key().encode())
         h.update(source(slug).read_bytes())
         h.update(b"ocr" if make_runner("auto") is not None else b"no-ocr")
         if pages := self._pages.get(slug):

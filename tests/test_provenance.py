@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from reflow import output, provenance
+from reflow import identity, output, provenance
 from reflow.provenance import Published, check, environment, inputs, make_record, record_path
 from reflow.pageimages import LARGE_WIDTH_MAX_PAGES
 from reflow.run import Options
@@ -169,8 +169,8 @@ def test_a_changed_pdf_options_or_dependency_makes_it_stale(tmp_path, monkeypatc
     assert d.verdict(Options(engine="hybrid", device="cpu")).status == "stale"
     reasons = d.verdict(Options(srcset_max_pages=10)).reasons
     assert reasons == (f"the conversion options differ: srcset_max_pages {LARGE_WIDTH_MAX_PAGES} -> 10",)
-    real = provenance.dependency_versions()
-    monkeypatch.setattr(provenance, "dependency_versions", lambda: {**real, "pdfplumber": "0.0.1"})
+    real = identity.dependency_versions()
+    monkeypatch.setattr(identity, "dependency_versions", lambda: {**real, "pdfplumber": "0.0.1"})
     v = d.verdict()
     assert v.status == "stale" and "pdfplumber" in v.reasons[0] and "0.0.1" in v.reasons[0]
     monkeypatch.undo()

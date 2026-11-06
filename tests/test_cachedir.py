@@ -213,11 +213,11 @@ def test_stage_eviction_walks_stage_pdf_key(tmp_path):
     root, pdf = tmp_path / "cache", _pdf(tmp_path / "a.pdf")
     stagecache.save(root, "pages", ENTRIES, pdf, "v", "part")
     entry = stagecache._pickled_entry(root, "pages", ENTRIES, pdf, ("part",))
-    report = stagecache.evict(root, budget=0, max_age=86400, dry_run=False)
+    report = cachedir.evict(root, 3, budget=0, max_age=86400, dry_run=False)
     assert report.removed == [] and entry.exists()   # used just now: kept over the budget
     old = time.time() - cachedir.MIN_IDLE - 60
     os.utime(entry, (old, old))
-    report = stagecache.evict(root, budget=0, max_age=86400, dry_run=False)
+    report = cachedir.evict(root, 3, budget=0, max_age=86400, dry_run=False)
     assert [r.path for r in report.removed] == [entry] and not entry.exists()
 
 

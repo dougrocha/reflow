@@ -15,7 +15,7 @@ must make that stage miss, the stages it reads from hit, and the output still ma
 run of the same code.
 
 Hits and misses are read off the root's layout (<stage kind>/<source>/<entry>, as
-stagecache.evict walks it), never off a key. Before a run every entry is marked and backdated
+cachedir.evict(root, 3) walks it), never off a key. Before a run every entry is marked and backdated
 (`arm`). A read touches its entry (stagecache._try_read), so a marked entry whose mtime moved was
 a hit. An entry without the mark was written by the run, new or in an old one's place: a miss.
 The private root is the only one written; the shared caches in .pytest_cache are never read or
