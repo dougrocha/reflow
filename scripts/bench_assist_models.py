@@ -29,9 +29,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
-import threading
 import time
-import urllib.request
 from collections import defaultdict
 from pathlib import Path
 
@@ -433,7 +431,7 @@ def print_summary(summary: dict, rows: list[dict], items_by_id: dict) -> None:
     print("\nmodel | runs | labels/51 | structure/36 | run-median latency s (median, range) | p95 s |"
           " cold first request s (median, range) | peak VRAM above idle MiB | failed (timeout/http/malformed)"
           " | rejected | Wh/q gross, net | $/1000q gross | nondeterministic questions")
-    for model in summary:
+    for model, s in summary.items():
         pr = s["pr"]
         meds = s["run_medians"]
         gross = statistics.median(p["wh_per_question_gross"] for p in pr)
@@ -453,7 +451,7 @@ def print_summary(summary: dict, rows: list[dict], items_by_id: dict) -> None:
     print("\nrules only:", {k: v for k, v in list(summary.values())[0]["scores"][0].items()
                             if k.endswith("_rules") or k.endswith("_total")})
     print("\nrequests: server POSTs vs client requests per run (must match)")
-    for model in summary:
+    for model, s in summary.items():
         print(f"  {model}: " + ", ".join(f"{p['server_posts']}/{p['client_posts']}" for p in s["pr"]))
     print("\nlimiter (chat models, mean over timed questions): prompt eval vs generation")
     by_model = defaultdict(lambda: defaultdict(list))
@@ -475,7 +473,7 @@ def print_summary(summary: dict, rows: list[dict], items_by_id: dict) -> None:
         print(f"  {model}: wall {mean(d['wall']):.3f}s; prompt eval {pe:.3f}s ({mean(d['pt']):.0f} tokens);"
               f" generation {ev:.3f}s ({mean(d['ot']):.1f} tokens)")
     print("\nnondeterminism (questions whose answers differ across runs):")
-    for model in summary:
+    for model, s in summary.items():
         print(f"  {model}: re-asked {s['repeat_n']} sampled questions right after the pass, "
               f"{len(s['repeat_diffs'])} answered differently; across passes {len(s['differing'])} differ " + "; ".join(
             f"{qid} -> {sorted(set(map(str, s['answers'][qid])))}" for qid in s["differing"][:6]))
