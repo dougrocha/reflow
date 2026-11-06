@@ -37,9 +37,11 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "src"))
+sys.path.insert(0, str(REPO / "tests/pages"))
 
 from reflow import stagecache   # noqa: E402  (standard library, reflow.cachedir and reflow.names only)
 from reflow.checkout import main_checkout   # noqa: E402
+from checks import assertion_kind   # noqa: E402  (tests/pages/checks.py: the standard library only)
 
 SKILL = ".claude/skills/verify-parallel-conversion/SKILL.md"
 CHECKS_PY = "tests/pages/checks.py"
@@ -151,7 +153,8 @@ AREAS = [
     Area("A page spec", (f"{SPEC_DIR}/*.json",), how="spec"),
     Area("A page-check function", (CHECKS_PY,), files=("tests/pages/test_checks.py",),
          how="check-fn"),
-    Area("Page-check harness", ("tests/pages/corpus.py", "tests/pages/test_pages.py",
+    Area("Page-check harness", ("tests/pages/corpus.py", "tests/pages/specs.py",
+                                "tests/pages/test_pages.py",
                                 "tests/conftest.py", "tests/pages/fixtures/**"), ("unit", "pages")),
     Area("A test file", ("tests/**/test_*.py",), how="test-file"),
     Area("Label-assist eval and its data", ("scripts/eval_label_assist.py", "tests/label_assist/**"),
@@ -353,7 +356,7 @@ def load_specs(ch: Change) -> list[Spec]:
         data = json.loads(ch.read(path) or "{}")
         kinds, ocr = set(), False
         for a in data.get("assertions", []):
-            kind = next(k for k in a if k not in ("xfail", "xfail_without_ocr", "why"))
+            kind = assertion_kind(a)
             kinds.add(kind)
             ocr |= "xfail_without_ocr" in a or (kind == "min_recall" and isinstance(a[kind], dict))
         out.append(Spec(Path(path).stem, data.get("doc", ""), frozenset(kinds), ocr))

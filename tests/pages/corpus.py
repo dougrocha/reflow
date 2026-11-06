@@ -36,10 +36,9 @@ from reflow.ingest.ocr import make_runner
 from reflow.provenance import source_identity
 from reflow.stagecache import tool_versions
 
-from checks import Assertion, Node, parse_html
+from checks import Node, parse_html
 
 REPO = Path(__file__).resolve().parents[2]
-SPEC_DIR = Path(__file__).resolve().parent / "specs"
 
 
 MAIN = checkout.main_checkout(REPO)
@@ -86,7 +85,8 @@ def converted_whole(slug: str) -> bool:
     with pikepdf.open(source(slug)) as pdf:
         return len(pdf.pages) <= QUICK_FULL_PAGES
 
-# Slugs match web/src/docs.ts, so a page check can be looked up on the test page.
+# The documents the page checks convert. The site lists most of them too, mostly under the same
+# slug: tests/test_sample_docs.py states where the two lists differ.
 DOCUMENTS = {
     "resnet": "samples/resnet.pdf",
     "fw9": "samples/fw9.pdf",
@@ -176,50 +176,6 @@ DOCUMENTS = {
     # Reading order of columns and cards (#281).
     "az-tier-1a-rx-list": "samples/azblue/site/tier-1a-rx-list.pdf",
 }
-
-
-@dataclass
-class PageSpec:
-    id: str  # e.g. "fw9-1"; the file is tests/pages/specs/<id>.json
-    doc: str
-    page: int
-    description: str
-    assertions: list[Assertion]
-
-
-def load_specs(only: str | None = None) -> list[PageSpec]:
-    """All page specs, sorted; `only` keeps the ids that contain the substring."""
-    specs = []
-    has_ocr = make_runner("auto") is not None
-    for path in sorted(SPEC_DIR.glob("*.json")):
-        data = json.loads(path.read_text(encoding="utf-8"))
-        spec_id = path.stem
-        if only and only not in spec_id:
-            continue
-        doc, page = data["doc"], int(data["page"])
-        if doc not in DOCUMENTS:
-            raise ValueError(f"{path.name}: unknown doc {doc!r}")
-        asserts = []
-        for i, raw in enumerate(data["assertions"]):
-            check = next(k for k in raw if k not in ("xfail", "xfail_without_ocr", "why"))
-            if check == "min_recall" and isinstance(raw[check], dict):
-                value = raw[check]
-                if type(value["floor"]) not in (int, float):
-                    raise ValueError(f"{path.name}: min_recall floor must be a number")
-                ref = value["reference"]
-                if ref["doc"] not in DOCUMENTS:
-                    raise ValueError(f"{path.name}: unknown reference doc {ref['doc']!r}")
-                if type(ref["page"]) is not int or ref["page"] < 1:
-                    raise ValueError(f"{path.name}: reference page must be a positive integer")
-            xfail = raw.get("xfail") or (raw.get("xfail_without_ocr") if not has_ocr else None)
-            asserts.append(Assertion(check=check, value=raw[check], xfail=xfail,
-                                     why=raw.get("why"), index=i, spec_id=spec_id))
-        checks = {a.check for a in asserts}
-        if "alt_not" in checks and not checks & {"figures", "min_figures"}:
-            # A page that lost every picture has no alt to match: it would pass alt_not.
-            raise ValueError(f"{path.name}: alt_not needs a figures or min_figures check")
-        specs.append(PageSpec(spec_id, doc, page, data.get("description", ""), asserts))
-    return specs
 
 
 def source_text(slug: str, page: int) -> str:

@@ -13,7 +13,7 @@ ev = sys.modules["eval_direct"] = importlib.util.module_from_spec(_spec)  # for 
 _spec.loader.exec_module(ev)
 
 from checks import Assertion  # noqa: E402
-from corpus import PageSpec  # noqa: E402
+from specs import PageSpec  # noqa: E402
 
 
 def spec(i: int, checks=("contains",)) -> PageSpec:
@@ -38,6 +38,8 @@ def test_a_page_with_no_output_fails_every_check():
 
 def test_a_page_the_model_left_unread_fails_even_its_negative_checks():
     class Doc:   # an unread page still has its (empty) page wrapper
+        page_map = {1: 1}   # the eval converts excerpts
+
         def page(self, number):
             from checks import parse_html
             return parse_html('<div class="pg" data-page="1"></div>')
