@@ -65,8 +65,6 @@ if TYPE_CHECKING:
 
 SCHEMA = 1
 PACKAGE_DIR = Path(__file__).resolve().parent   # the reflow package this process runs
-RECORD_DIR = ".provenance"   # in DATA_ROOT; a slug never starts with a dot
-STATUSES = ("current", "unverifiable", "stale", "missing")   # least to most severe
 BUILD_INFO = "build-info.json"   # build_info, published in the site's copy of a document only
 
 
@@ -177,10 +175,6 @@ def make_record(before: dict[str, Any], after: dict[str, Any] | None, version: s
     return record
 
 
-def record_path(data_root: Path, slug: str) -> Path:
-    return data_root / RECORD_DIR / f"{slug}.json"
-
-
 def write_record(path: Path, record: dict[str, Any]) -> None:
     """Write `record` under a name of this writer's own, then rename it in, so a reader sees the
     old record or the new one."""
@@ -232,7 +226,7 @@ class Published:
 @dataclass(frozen=True)
 class Verdict:
     slug: str
-    status: str          # one of STATUSES
+    status: str          # current, unverifiable, stale or missing (web/scripts/freshness.ts)
     reasons: tuple[str, ...]
 
     def to_json(self) -> dict[str, Any]:
