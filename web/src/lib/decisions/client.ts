@@ -1,3 +1,4 @@
+import { fetchJson, type Answer } from "../fetch-json";
 import type { ReviewFinding, ReviewItem, OcrSuggestion } from "../review";
 import type { DecisionView } from "./status";
 import type { Anchor } from "./types";
@@ -47,7 +48,6 @@ const REASONS: Record<string, string> = {
   "refused-error": "an error cannot be dismissed",
 };
 
-/** What a decision says, in words. */
 export function describeDecision(d: DecisionView): string {
   switch (d.kind) {
     case "correct": return `Corrected ‘${d.was}’ to ‘${d.now}’`;
@@ -129,7 +129,6 @@ export function isSettled(waiting: DecisionView[], s: OcrSuggestion): boolean {
   return waiting.some((w) => aboutSuggestion(w, s));
 }
 
-/** Whether one of the pending decisions is an alt text. */
 export function hasAltDecision(waiting: DecisionView[]): boolean {
   return waiting.some((w) => w.kind === "alt");
 }
@@ -184,18 +183,13 @@ export type Sent =
 
 /** Send one choice and say what happened in the sentence the reader hears. */
 export async function send(slug: string, body: Body, doFetch: typeof fetch = fetch): Promise<Sent> {
-  let res: Response;
+  let res: Answer;
   try {
-    res = await doFetch(`/api/decisions/${slug}`, {
-      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), cache: "no-store",
-    });
+    res = await fetchJson(`/api/decisions/${slug}`, { body }, doFetch);
   } catch {
     return { ok: false, message: "The decision could not be sent. Check that the server is running, then try again.", reload: false };
   }
-  let answer: Record<string, unknown> = {};
-  try {
-    answer = (await res.json()) as Record<string, unknown>;
-  } catch { /* an empty or non-JSON answer: the status says enough */ }
+  const answer = res.body;
   if (res.status === 201 && typeof answer.decision === "string") {
     return { ok: true, message: SAVED, decision: answer.decision, pending: typeof answer.pending === "number" ? answer.pending : 0 };
   }

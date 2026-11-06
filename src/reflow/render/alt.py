@@ -35,9 +35,9 @@ def same_words(a: str, b: str) -> bool:
 def figure_alt(node: Node, page_label: str, heading: str | None = None) -> Alt:
     """One figure's alt, from its one stored slot and its provenance, in this order:
 
-    1. a reviewer's alt (#103): "" when they marked it decorative, else their text, with the
+    1. a reviewer's alt: "" when they marked it decorative, else their text, with the
        caption rule of 5;
-    2. an unread figure (#84, #85): reflow's own note, never sent to a model;
+    2. an unread figure: reflow's own note, never sent to a model;
     3. an AI draft: everything the model gave is AI, a decorative answer and the kind too;
        a distinct drafted alt shows even on a captioned figure, and the badge labels it;
     4. decorative (the tags, or the figure pass's evidence): "";

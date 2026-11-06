@@ -12,7 +12,7 @@ import { pageImageSet } from "@/reflow/core";
 import { readDocument, readPage, shownTitle } from "@/lib/docs-data";
 import { builtVariants } from "@/lib/variants/built";
 import { issueType, itemFor, reviewNodeIds, suggestionText } from "@/lib/review";
-import { pageText, parsePage } from "@/lib/pages";
+import { clampPage, pageText, parsePage } from "@/lib/pages";
 import { docBase, inspectUrl, itemUrl, pageImagePath, viewerUrl } from "@/lib/urls";
 
 export function generateStaticParams() {
@@ -51,7 +51,7 @@ async function Inspector({
   if (!doc) notFound();
 
   const [data, variants] = await Promise.all([readDocument(slug), builtVariants(doc.slug)]);
-  if (!data.pages) return <NotConvertedWorkspace data={data} slug={slug} doc={doc} current="inspect" page={parsePage(firstParam(query.page))} variants={variants} />;
+  if (!data.pages) return <NotConvertedWorkspace data={data} slug={slug} doc={doc} current="inspect" page={parsePage(query.page)} variants={variants} />;
 
   // The review walk: review.json's order, the least trustworthy page first, the order the
   // dashboard's first-issue link opens. ?item= selects one item; without ?page=, the item's page
@@ -60,7 +60,7 @@ async function Inspector({
   const ordered = data.review ?? [];
   const selectedItem = itemFor(ordered, itemId, firstParam(query.warn));
   const pageCount = data.pages;
-  const requested = Math.min(pageCount, Math.max(1, parsePage(firstParam(query.page)) ?? selectedItem?.page ?? 1));
+  const requested = clampPage(parsePage(query.page) ?? selectedItem?.page ?? 1, pageCount);
 
   // Every node on the page that has a box, from its layout sidecar (.reflow/<slug>/layout/NNNN.json,
   // a few KB): what reflow decided, the role, which engine made it, its confidence, its attributes

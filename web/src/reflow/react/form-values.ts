@@ -21,7 +21,6 @@ export const radioKey = (field: string) => `radio:${field}`;
 const isToggle = (el: Element): el is HTMLInputElement =>
   el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio");
 
-/** Read a control's live state. */
 function readControl(el: Control): Typed {
   if (el instanceof HTMLSelectElement) return { selected: Array.from(el.selectedOptions, (o) => o.value) };
   if (isToggle(el)) return { checked: el.checked };

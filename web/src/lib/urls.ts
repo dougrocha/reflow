@@ -3,7 +3,6 @@ import type { ReviewItem } from "@/lib/review";
 // The URLs of the site's pages and of a document's published files. `key` is a document's storage
 // key: its slug, or `<slug>~<pipeline>` for a variant (src/pipelines.ts).
 
-/** The document overview page. */
 export const overviewUrl = (slug: string): string => `/docs/${slug}`;
 
 /** The PDF a document was converted from. */
@@ -18,7 +17,6 @@ export const pageStem = (page: number): string => String(page).padStart(4, "0");
 /** A page image, relative to the document's base. */
 export const pageImagePath = (page: number): string => `pages/${pageStem(page)}.webp`;
 
-/** The viewer's link to one page of a document. */
 export function viewerUrl({ slug, page }: { slug: string; page?: number | null }): string {
   return page ? `/view/${slug}?page=${page}` : `/view/${slug}`;
 }

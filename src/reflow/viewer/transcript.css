@@ -11,7 +11,7 @@
   --rt-muted: var(--muted);
   --rt-rule: var(--rule);
   --rt-bar: var(--focus);            /* the bar at the start of a form note */
-  /* Type and rhythm (#167): body text, then each heading as a size relative to it. Spacing is
+  /* Type and rhythm: body text, then each heading as a size relative to it. Spacing is
      in em, so it follows the size of the text it spaces. */
   --rt-size: 1.0625rem;
   --rt-leading: 1.55;
@@ -40,7 +40,7 @@
   --rt-note-radius: 0;               /* the form note */
   --rt-caption-pad: .4rem;
   --rt-cell-pad: .3rem .6rem;
-  /* A table's header cells (#281): a light band of the text colour, so it holds in either theme. */
+  /* A table's header cells: a light band of the text colour, so it holds in either theme. */
   --rt-head-bg: color-mix(in srgb, var(--rt-fg) 8%, var(--rt-bg));
   --rt-doubt-offset: .25em;
   --rt-doubt-thickness: 2px;
@@ -55,7 +55,7 @@
   --rt-legal-indent: 1.6rem;
   --rt-box-border: 1px solid var(--rt-muted);  /* a ruled box of text */
   --rt-box-pad: .75em 1em;
-  /* A callout the page tints (#281): a light band of the text colour, so the text keeps its
+  /* A callout the page tints: a light band of the text colour, so the text keeps its
      contrast in either theme. The PDF's own colour is never set behind text. */
   --rt-fill-bg: color-mix(in srgb, var(--rt-fg) 6%, var(--rt-bg));
   /* The accents a run printed in a colour is shown in (analyze.marks): each at least 4.5:1 on
@@ -128,7 +128,7 @@
 /* A footnote: a note with its marker and backlinks (render.html._footnote). */
 .reflow-transcript .footnote { font-size: .9rem; color: var(--rt-muted); margin: .25rem 0; }
 .reflow-transcript .footnote a[role="doc-backlink"] { margin-inline-end: .35em; }
-/* A raised marker, a note reference's or one no note claims (#166): raised without opening
+/* A raised marker, a note reference's or one no note claims: raised without opening
    the gap above its line. */
 .reflow-transcript sup { line-height: 0; }
 
@@ -152,7 +152,7 @@
 .reflow-transcript del { text-decoration: line-through; }
 .reflow-transcript .unread-word > span::before { content: "\22EF"; }
 
-/* A figure is shown as its role in the model says (render.html._figure, data-figure, #169). */
+/* A figure is shown as its role in the model says (render.html._figure, data-figure). */
 .reflow-transcript figure { margin-block: var(--rt-gap); margin-inline: 0; }
 .reflow-transcript figcaption { margin-block-start: .5em; line-height: var(--rt-caption-leading); }
 .reflow-transcript figure img { max-width: 100%; height: auto; background: #fff; border-radius: var(--rt-radius); }
@@ -172,7 +172,7 @@
 .reflow-transcript figure:is([data-figure="logo"], [data-figure="icon"]) > :is(figcaption, details) {
   flex-basis: 100%; margin: 0;
 }
-/* Writing no text transcribes (#84): the crop at its size in a dashed frame that fits it, with
+/* Writing no text transcribes: the crop at its size in a dashed frame that fits it, with
    reflow's note under it. */
 .reflow-transcript figure.unread {
   inline-size: fit-content; max-inline-size: 100%; box-sizing: border-box;
@@ -182,7 +182,7 @@
   color: var(--rt-muted); font-size: var(--rt-small); line-height: var(--rt-caption-leading);
   margin-block: .35em 0;
 }
-/* A figure with no image file (#144): a quiet note in a dashed frame, with the alt it would have. */
+/* A figure with no image file: a quiet note in a dashed frame, with the alt it would have. */
 .reflow-transcript .figure-alt {
   inline-size: fit-content; max-inline-size: 100%; box-sizing: border-box;
   border: 1px dashed var(--rt-muted); border-radius: var(--rt-radius); padding: var(--rt-chip-pad); margin: 0;
@@ -206,7 +206,7 @@
    bold on the page's background. */
 .reflow-transcript :is(thead th, th[scope="col"], th[scope="colgroup"]) { background: var(--rt-head-bg); }
 .reflow-transcript thead { border-block-end: 2px solid var(--rt-fg); }
-/* A form's section bar (#163) is a heading in its cell: set as the bar, not as a page heading. */
+/* A form's section bar is a heading in its cell: set as the bar, not as a page heading. */
 .reflow-transcript :is(th, td) > :is(h2, h3, h4, h5, h6) { font-size: 1em; margin: 0; }
 
 /* A legal list shows each printed label ("(a)", "(ii)") as text; nested runs indent under it. */
@@ -243,7 +243,7 @@
 
 /* Form fields (fillable PDF forms): real controls, for reading and typing along. Nothing is
    submitted. The width follows the printed box (--w, in points), never wider than its cell. A
-   field's label is set in the text colour and weight (#281), so it reads before its box. */
+   field's label is set in the text colour and weight, so it reads before its box. */
 .reflow-transcript .field { margin-block: var(--rt-field-margin); margin-inline: 0; }
 .reflow-transcript .field label {
   display: block; font-size: var(--rt-label-size); font-weight: 600; color: var(--rt-fg);

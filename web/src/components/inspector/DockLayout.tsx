@@ -14,7 +14,7 @@ import {
 import { readStored, removeStored, writeStored } from "@/lib/storage";
 import { PANEL_LABELS, PANEL_ORDER, type PanelId } from "./panels";
 
-// The inspector's panels on a desktop, docked (#262): drag a panel's tab to a side of another panel,
+// The inspector's panels on a desktop, docked: drag a panel's tab to a side of another panel,
 // or onto its tabs to share its place; the menu on each tab does the same from the keyboard. The
 // layout is saved in the browser, and Reset layout goes back to the default: Page on the left,
 // Details above Transcript on the right.

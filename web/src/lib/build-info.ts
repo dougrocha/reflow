@@ -22,7 +22,7 @@ type BuildStep = {
 export type DirectRun = {
   model: string;
   provider: string;
-  /** The prompt's id, in the answer cache's key ("html-1", "html-forms-1"; #280). Older builds have none. */
+  /** The prompt's id, in the answer cache's key ("html-1", "html-forms-1"). Older builds have none. */
   prompt?: string | null;
   pages: number;
   cached: number;
@@ -37,7 +37,7 @@ export type DirectRun = {
   perPage: { page: number; tokensIn: number; tokensOut: number; dollars: number; seconds: number; cached: boolean }[];
 };
 
-/** A polish run (--polish, reflow.provenance.model_run "polish", #280): the same numbers, and the
+/** A polish run (--polish, reflow.provenance.model_run "polish"): the same numbers, and the
  *  edits it applied and the ones its checks rejected. */
 export type PolishRun = DirectRun & { applied: number; rejected: number };
 
@@ -118,7 +118,7 @@ export const dollarsLabel = (n: number) => (n === 0 ? "$0" : n < 1 ? `$${n.toFix
  *  request cost), scaled to 1,000. 0 for a run that read no page. */
 export const perThousandPages = (d: DirectRun) => (d.pages ? (d.dollars / d.pages) * 1000 : 0);
 
-/** "about $1.30 per 1,000 pages": the headline cost of a model run (#280). Under 10 cents keeps two
+/** "about $1.30 per 1,000 pages": the headline cost of a model run. Under 10 cents keeps two
  *  significant digits, so a cheap run never reads as $0.00. */
 export function perThousandLabel(d: DirectRun): string {
   const n = perThousandPages(d);

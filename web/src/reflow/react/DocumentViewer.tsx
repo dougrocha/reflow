@@ -6,7 +6,7 @@ import { BookOpenText, FileText, Keyboard, ListTree, X } from "lucide-react";
 import { chunkFor, resolve, type Manifest } from "../core";
 import { useReflowDocument, type ViewMode } from "./useReflowDocument";
 import { Button } from "@/components/ui/native-button";
-import { pageText } from "@/lib/pages";
+import { clampPage, pageText } from "@/lib/pages";
 import type { AnswerResult, Evidence } from "@/lib/ask-contract";
 import { sectionRegion, type PageSource, type SourceRegion } from "@/lib/source-region";
 import { ViewModeToggle } from "./ViewModeToggle";
@@ -321,7 +321,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
   const goTo = useCallback(async (page: number, anchor?: string, label?: string) => {
     // A TOC entry with a bad page number (NaN, 1.5) is not a jump, so it starts no status.
     if (!manifest || !Number.isInteger(page)) return;
-    const target = Math.min(Math.max(page, 1), manifest.pageCount);
+    const target = clampPage(page, manifest.pageCount);
     say(`Going to page ${target}…`);
     try {
       await ensurePage(target);
@@ -946,7 +946,7 @@ export function DocumentViewer({ base, onClose, titleId, documentTitle, initialP
              onInput={onTyped} onChange={onTyped}
              className={`relative flex min-h-0 flex-col overflow-y-auto pt-4 pb-16 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset lg:px-8 ${mode === "original" ? "gap-6 bg-muted/40 px-2 sm:px-4" : "gap-10 px-4 sm:px-6"}`}>
           {!manifest && <p aria-busy="true" className="p-8 text-muted-foreground">Loading document…</p>}
-          {/* The title, set large at the head of the transcript (#281) as the standalone HTML sets
+          {/* The title, set large at the head of the transcript as the standalone HTML sets
               its h1. The page's h1 is the header's, so this copy is hidden from screen readers. */}
           {manifest && mode !== "original" && !manifest.titleFromFileName && pages[1] !== undefined && !opensWithTitle(manifest, documentTitle || manifest.title) ? (
             <p aria-hidden="true" lang={manifest.lang} dir={manifest.dir} data-doc-title

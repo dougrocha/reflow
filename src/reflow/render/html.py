@@ -274,10 +274,10 @@ class NodeRenderer:
         self.page_langs = page_langs or {}  # page number → the language a whole page is in
         self.version_query = f"?v={version}" if version else ""
         self.casing = casing  # the display case of runs printed in capitals (render.casing)
+        self.title_pages: set[int | None] = set()  # the pages a title (an H1) was rendered on
         # What is known of the place a field is in, outermost first: the document, then each
         # section and group being rendered with its heading, and the labels of the fields
         # already written there. It tells the field whose data is asked (analyze.input_purpose).
-        self.title_pages: set[int | None] = set()  # the pages a title (an H1) was rendered on
         self._context: list[list[str]] = [[]]
         self._section_context: dict[str, list[str]] = {}  # section id → its level, kept across pages
 
@@ -426,7 +426,7 @@ class NodeRenderer:
         # An item may hold a nested list: its sub-entries, or lettered sub-items. In a legal
         # list (see _list) the item shows its printed label as text, so "(ii)" stays "(ii)".
         nested = "".join(self._list(c) for c in node.children if c.role == Role.LIST)
-        # Its controls (a direct transcript's "Enter the amount here <input>", #276).
+        # Its controls (a direct transcript's "Enter the amount here <input>").
         fields = [c for c in node.children if c.role in (Role.FIELD, Role.GROUP)]
         nested = (self.cell_fields(fields) if fields else "") + nested
         if not node.attrs.get("contents"):
@@ -688,7 +688,7 @@ class NodeRenderer:
         return f'<section class="ruled-box" role="group"{label} {node_attrs(node)}>{kids}</section>'
 
     def _figure(self, node: Node) -> str:
-        """A figure shown as its role in the model says (model.figure_role, #169): a
+        """A figure shown as its role in the model says (model.figure_role): a
         picture at the size it is printed, a logo or an icon as a compact chip with its
         description, and decorative art out of sight. Its role is in `data-figure`."""
         caption = next((c for c in node.children if c.role == Role.CAPTION), None)
@@ -725,7 +725,7 @@ class NodeRenderer:
         cap = f"<figcaption>{inline(caption)}</figcaption>" if caption else ""
         unread = ""
         if node.attrs.get("unread"):
-            # Writing no text transcribes (#84): reflow's note, which Find skips; never OCR's guess.
+            # Writing no text transcribes: reflow's note, which Find skips; never OCR's guess.
             unread = f""" class="unread" {attribute('data-kind', node.attrs.get('kind'))}"""
             img += UNREAD_NOTE
         desc = node.attrs.get("description")
