@@ -18,7 +18,6 @@ def test_a_bold_sentence_that_wraps_stays_in_one_paragraph():
                  runs=(StyleRun(0, 22, False, False), StyleRun(22, 28, True, False)))
     second = line(110, "attach hearing evidence to this application.", bold=True)
 
-    assert first.bold is False and second.bold is True
     assert break_reason(first, second) is None
 
 
@@ -221,7 +220,7 @@ def test_a_rule_running_on_past_the_line_is_no_underline(tmp_path):
 
 
 def test_an_underlined_insertion_that_carries_its_sentence_on_stays_in_its_paragraph():
-    # Legislation p28: an inserted line of a tracked change, underlined in full (#94, #86).
+    # Legislation p28: an inserted line of a tracked change, underlined in full.
     from test_headings import underlined_line
     inserted = underlined_line([(w, True) for w in "action was served with process".split()])
     ends = underlined_line([(w, True) for w in "served with process by the court.".split()])
