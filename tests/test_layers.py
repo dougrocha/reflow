@@ -49,7 +49,7 @@ def backward_imports(root: Path = stagecache.PACKAGE_ROOT) -> list[str]:
     rank = {unit: i for i, unit in enumerate(LAYERS)}
     found = []
     for module, path in sorted(modules.items()):
-        must, may = stagecache._imports(path, module)
+        must, may = stagecache.module_imports(path, module)
         for target in sorted({_resolve(t, modules) for t in must | may}):
             if rank[_unit(target)] > rank[_unit(module)]:
                 found.append(f"{module} imports {target}")
@@ -87,7 +87,7 @@ def import_cycles(root: Path = stagecache.PACKAGE_ROOT) -> list[set[str]]:
     modules = _modules(root)
     graph = {}
     for module, path in modules.items():
-        must, may = stagecache._imports(path, module)
+        must, may = stagecache.module_imports(path, module)
         graph[module] = {_resolve(t, modules) for t in must | may} - {module}
     index: dict[str, int] = {}
     low: dict[str, int] = {}

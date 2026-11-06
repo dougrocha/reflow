@@ -181,7 +181,7 @@ def _resource_read(func: ast.expr, reads: set[str]) -> bool:
     return False
 
 
-def _imports(path: Path, module: str) -> tuple[frozenset[str], frozenset[str]]:
+def module_imports(path: Path, module: str) -> tuple[frozenset[str], frozenset[str]]:
     """`_parsed_imports` of the file's bytes, parsed once per content."""
     return _parsed_imports(path.read_bytes(), module, path.name == "__init__.py")
 
@@ -205,7 +205,7 @@ def closure(entries: tuple[str, ...], root: Path = PACKAGE_ROOT) -> list[Path]:
         seen[path] = None
         parts = module.split(".")
         todo.extend((".".join(parts[:i]), True) for i in range(1, len(parts)))
-        must, may = _imports(path, module)
+        must, may = module_imports(path, module)
         todo.extend((m, True) for m in must)
         todo.extend((m, False) for m in may)
     return sorted(seen)
