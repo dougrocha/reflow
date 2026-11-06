@@ -1,15 +1,13 @@
-import { readFile } from "node:fs/promises";
 import { fullTextsOf } from "@/lib/compare";
-import { join } from "node:path";
 import { cacheTag } from "next/cache";
 import { isVariantKey } from "@/pipelines";
 import { normalizeManifest } from "@/reflow/core";
 import type { ReviewItem } from "@/lib/review";
 import { parseBuildInfo, type BuildInfo } from "@/lib/build-info";
 import { buildsDir, dataRoot, docsRoot } from "@/lib/paths";
+import { readAudit, readBuildInfo, readManifest, readReview, readSidecar, readTrace, readTree } from "@/lib/published";
 import { readPublications } from "@/lib/builds/record";
 import type { InspectFact, InspectNode, InspectTrace, PageSidecar } from "@/lib/inspect";
-import { pageStem } from "@/lib/urls";
 
 // Reads of the converted documents. There are two, and each is one cache entry ("use cache")
 // tagged `doc:<slug>` (docTag):
@@ -31,16 +29,14 @@ import { pageStem } from "@/lib/urls";
 // than 15 minutes after it was read, in the background). A restart does not clear it: Next keeps
 // prerendered and regenerated pages on disk.
 //
-// Two roots:
+// Two roots (the files are named in published.ts):
 //  - DOCS_ROOT (public/docs/<slug>/): what a reader of the site may fetch (reflow's PUBLIC_NAMES).
 //  - DATA_ROOT (.reflow/<slug>/, gitignored): the whole conversion, including the files that are
-//    not served: the per-page layout sidecars (layout/NNNN.json), the traces (trace/NNNN.json)
-//    and the source audit (audit.json). document.json is never read here: the largest is
-//    over 100 MB, and the server used to hold every parsed one.
+//    not served: the per-page layout sidecars, the traces and the source audit. document.json is
+//    read only by readFullTexts, for the text of one page's blocks, and never kept parsed: the
+//    largest is over 100 MB.
 //
-// Every read names its file literally, and the slug is checked first (a sample's, or a variant's key). The
-// bundler traces the files a server module reads: with literal file names it traces just those
-// files, not the whole of either root.
+// The slug is checked first (a sample's, or a variant's key).
 
 export const DOCS_ROOT = docsRoot();
 export const DATA_ROOT = dataRoot();
@@ -54,8 +50,6 @@ export function docSlug(slug: string): string {
   if (!isVariantKey(slug)) throw new Error(`unknown document: ${slug}`);
   return slug;
 }
-
-const pageFile = (page: number) => `${pageStem(page)}.json`;
 
 /** The document's publication generation now; 0 before its first publication is complete. */
 async function generationOf(slug: string): Promise<number> {
@@ -99,9 +93,6 @@ export type DocumentData = Stamp & {
   build: BuildInfo | null;
 };
 
-/** The JSON in a file being read, or null when it is missing or not JSON. */
-const json = (text: Promise<string>): Promise<unknown> => text.then(JSON.parse).catch(() => null);
-
 /** One document as the pages show it, stamped (see the top of this file). Throws for a slug that is
  *  not a sample document. */
 export async function readDocument(slug: string): Promise<DocumentData> {
@@ -109,10 +100,7 @@ export async function readDocument(slug: string): Promise<DocumentData> {
   cacheTag(docTag(slug));
   const generation = await generationOf(docSlug(slug));
   const [manifest, rawReview, audit, build] = await Promise.all([
-    json(readFile(join(DOCS_ROOT, slug, "manifest.json"), "utf8")),
-    json(readFile(join(DOCS_ROOT, slug, "review.json"), "utf8")),
-    json(readFile(join(DATA_ROOT, slug, "audit.json"), "utf8")),
-    json(readFile(join(DOCS_ROOT, slug, "build-info.json"), "utf8")),
+    readManifest(DOCS_ROOT, slug), readReview(DOCS_ROOT, slug), readAudit(DATA_ROOT, slug), readBuildInfo(DOCS_ROOT, slug),
   ]);
   let pages: number | null = null;
   let title: string | null = null;
@@ -167,10 +155,8 @@ export async function readPage(slug: string, page: number): Promise<PageData> {
   "use cache";
   cacheTag(docTag(slug));
   const generation = await generationOf(docSlug(slug));
-  const [raw, trace] = await Promise.all([
-    json(readFile(join(DATA_ROOT, slug, "layout", pageFile(page)), "utf8")) as Promise<RawSidecar | null>,
-    json(readFile(join(DATA_ROOT, slug, "trace", pageFile(page)), "utf8")) as Promise<InspectTrace | null>,
-  ]);
+  const [raw, trace] = (await Promise.all([readSidecar(DATA_ROOT, slug, page), readTrace(DATA_ROOT, slug, page)])) as
+    [RawSidecar | null, InspectTrace | null];
   let sidecar: PageSidecar | null = null;
   if (raw) {
     const labels = raw.labels ?? {};
@@ -194,5 +180,5 @@ export async function readPage(slug: string, page: number): Promise<PageData> {
 export async function readFullTexts(slug: string, page: number): Promise<Record<string, string>> {
   "use cache";
   cacheTag(docTag(slug));
-  return fullTextsOf(await json(readFile(join(DATA_ROOT, slug, "document.json"), "utf8")), page);
+  return fullTextsOf(await readTree(DATA_ROOT, slug), page);
 }
