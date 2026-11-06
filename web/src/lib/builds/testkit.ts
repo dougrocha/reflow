@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Procs, ProcRef } from "./proc";
 import type { Child, Spawn } from "./runner";
-import type { JobRecord } from "./record";
+import type { JobRecord } from "./view";
 
 // Fakes for the build tests: processes that are numbers in a map, and a spawn that starts nothing.
 

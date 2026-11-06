@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { pipelineOf } from "@/pipelines";
-import type { JobRecord } from "@/lib/builds/record";
+import type { JobRecord } from "@/lib/builds/view";
 import { pipelineSteps, variantViews } from "./view";
 
 const job = (slug: string, state: JobRecord["state"], enqueuedAt: number, error: string | null = null) =>

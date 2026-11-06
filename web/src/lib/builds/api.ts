@@ -1,9 +1,9 @@
 import { builtAt } from "../published";
 import { buildsEnabled } from "./gate";
 import { crossSite, fail, json, notFound, perRequest, readJsonObject } from "../http";
-import { isFinished, isJobId, type JobKind, type JobRecord } from "./record";
+import { isFinished, isJobId } from "./record";
 import { getBuilds, type Builds } from "./system";
-import { parseBehind } from "./view";
+import { parseBehind, type JobKind, type JobRecord } from "./view";
 import { isVariantKey } from "../../pipelines";
 
 // The /api/builds routes, as functions of a Request. The route files are one line each. Every

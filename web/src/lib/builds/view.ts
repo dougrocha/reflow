@@ -1,8 +1,44 @@
-import type { JobRecord } from "./record";
-
 // What the pages show for the build record, and when they refresh: plain code over the API's data,
 // so the wording and the rules are tested and the components only lay them out. No Node or React
-// imports: the browser uses this file.
+// imports: the browser uses this file. The job record's types are here for the same reason; the
+// code that reads and writes the record is in record.ts.
+
+export const JOB_STATES = ["queued", "running", "done", "failed", "cancelled", "interrupted"] as const;
+export type JobState = (typeof JOB_STATES)[number];
+export type Who = "ui" | "cli";
+/** What a job does: a full build, or applying the recorded decisions to the saved model (`reflow rerender`). */
+export const JOB_KINDS = ["build", "rerender"] as const;
+export type JobKind = (typeof JOB_KINDS)[number];
+
+export type JobRecord = {
+  id: string;
+  slug: string;
+  who: Who;
+  /** A record written before kinds existed has none and is a build. */
+  kind: JobKind;
+  state: JobState;
+  /** The stage reflow is in ("Rendering page images"), or null. */
+  stage: string | null;
+  /** Units done in this stage (pages, chunks), or null. */
+  done: number | null;
+  /** Units in this stage; null when not known. */
+  total: number | null;
+  enqueuedAt: number;
+  startedAt: number | null;
+  finishedAt: number | null;
+  error: string | null;
+  /** The build process (scripts/build-docs.ts) and its start time from /proc, or null. */
+  pid: number | null;
+  pidStart: number | null;
+  /** The server process that dispatched a page job (set when the job is taken off the queue, before
+   *  the build process exists), so a job whose dispatcher died is not mistaken for a live one. */
+  runnerPid: number | null;
+  runnerStart: number | null;
+  /** The converter the build script started (`reflow convert-many`): when the script is killed alone
+   *  it can outlive it, and the slug stays taken while it runs. */
+  childPid: number | null;
+  childStart: number | null;
+};
 
 /** slug -> a publication generation (publications.json). 0, or no entry, is "none yet". */
 export type Generations = Record<string, number>;

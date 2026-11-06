@@ -1,6 +1,6 @@
 import { sampleDoc } from "@/docs";
 import { buildsEnabled } from "@/lib/builds/gate";
-import type { JobRecord } from "@/lib/builds/record";
+import type { JobRecord } from "@/lib/builds/view";
 import { getBuilds } from "@/lib/builds/system";
 import { crossSite, fail, json, notFound, perRequest } from "@/lib/http";
 import { docsRoot } from "@/lib/paths";

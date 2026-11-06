@@ -72,7 +72,8 @@ import { CANNOT_RERENDER, parseLine } from "../src/lib/builds/lines";
 import { processHelper } from "../src/lib/builds/lock";
 import { buildsDir, dataRoot, decisionsDir, docsRoot, pdfsRoot } from "../src/lib/paths";
 import { realProcs } from "../src/lib/builds/proc";
-import { writeAtomic, type JobKind, type JobRecord } from "../src/lib/builds/record";
+import { writeAtomic } from "../src/lib/builds/record";
+import type { JobKind, JobRecord } from "../src/lib/builds/view";
 import { BuildStore } from "../src/lib/builds/store";
 import {
   anthropicKey, buildDocOf, buildOptions, checkFreshness, convertArgs, docOptions, formatVerdicts, usesAnthropic, provenanceSpec, pythonCmd, reflowCmd, reflowEnv, repo,
