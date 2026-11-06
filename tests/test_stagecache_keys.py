@@ -1,4 +1,4 @@
-"""What a stage-cache key holds (#182): the whole import closure of the stage's code, its
+"""What a stage-cache key holds: the whole import closure of the stage's code, its
 resources, the OCR engine's data, and the artifacts the stage reads. Each hole has a test that a
 change to the missing input misses, and each stage's closure is pinned to an allow-list."""
 
@@ -301,7 +301,7 @@ ALLOWED = {
         "reflow/extract/tables/ruled.py", "reflow/extract/text.py", "reflow/extract/weights.py",
         "reflow/ingest/__init__.py", "reflow/ingest/classify.py", "reflow/ingest/ocr_trust.py",
     },
-    # The pdfplumber parse reads none of the text extractor (#139 emptied extract/__init__.py).
+    # The pdfplumber parse reads none of the text extractor (extract/__init__.py is empty).
     "pages": {
         "reflow/__init__.py", "reflow/model.py", "reflow/cachedir.py", "reflow/stagecache.py",
         "reflow/names.py", "reflow/identity.py", "reflow/geometry.py", "reflow/pool.py",
@@ -353,7 +353,7 @@ def test_an_analysis_or_rendering_edit_keeps_every_stage_s_key(tmp_path):
     assert edited["extract"] != after["extract"] and edited["pages"] == after["pages"]
 
 
-# The model stage (#184): the model's key holds every pass and none of the renderer.
+# The model stage: the model's key holds every pass and none of the renderer.
 
 RENDERER = ("reflow/output.py", "reflow/convert.py", "reflow/saved.py", "reflow/cli.py")
 

@@ -1,4 +1,4 @@
-"""The grading policy of reflow.ingest.ocr_trust, on words OCRmyPDF itself read (#83).
+"""The grading policy of reflow.ingest.ocr_trust, on words OCRmyPDF itself read.
 
 The naca and scan fixtures are committed; the DocAccess ones are captured from the gitignored
 samples into the main checkout (tests/ocr/capture.py) and are skipped where they are absent."""
@@ -135,7 +135,7 @@ def test_print_with_a_confident_neighbour_of_its_stroke_is_doubtful_not_unread()
     words = _fixture("scan-1")
     whats, new = _one(words, "What’s"), _one(words, "New")
     assert whats.tall >= SCRIPT_HEIGHT and new.grade is Grade.READ
-    assert whats.grade is Grade.DOUBT          # the bold heading: "New" is as bold (#148)
+    assert whats.grade is Grade.DOUBT          # the bold heading: "New" is as bold
     url = _one(words, "www.rs.gov/FormW9.")
     assert url.conf < 60 and url.grade is Grade.DOUBT   # the URL in a line of its print
 
@@ -166,7 +166,7 @@ def test_a_kept_layer_word_is_read_where_tesseract_reads_it_alike_confidently_an
 def test_a_tall_kept_layer_word_tesseract_reads_alike_is_print_not_writing():
     # docaccess-budget p5: "County of Jefferson", set larger than the body, which Tesseract reads
     # alike at 78 and 73. Two readings that agree on its letters are print, whatever its height;
-    # a reading that differs ("Secretaﬂr" under the signature read "UtaScore") is not (#147).
+    # a reading that differs ("Secretaﬂr" under the signature read "UtaScore") is not.
     from PIL import Image
 
     from reflow.ingest.ocr_trust import grade_layer
@@ -182,7 +182,7 @@ def test_a_tall_kept_layer_word_tesseract_reads_alike_is_print_not_writing():
         ("LEVY?", (230, 60, 290, 90)), ("UtaScore", (300, 60, 420, 90))]
     words = grade_layer(layer, read, image)
     assert [w.grade for w in words[4:]] == [Grade.DOUBT, Grade.DOUBT, Grade.DOUBT, Grade.UNREAD]
-    # Kept by agreement alone, a tall word is doubtful in its own right (Sol's re-check): it is
+    # Kept by agreement alone, a tall word is doubtful in its own right: it is
     # marked and reviewed, not left to the lexical gate, which a handwritten name would pass.
     assert [w.unconfirmed for w in words[4:7]] == [False, False, False]
 
@@ -204,7 +204,7 @@ def test_pen_colour_says_nothing_on_a_page_whose_type_is_tinted_too():
 
 
 def test_a_title_word_tesseract_missed_takes_the_line_of_the_word_after_it():
-    # Sol's review of #147: a title's first word, read by no Tesseract word, started a line of its
+    # A title's first word, read by no Tesseract word, started a line of its
     # own, so its height alone made it unread, though the confirmed word beside it is as tall.
     from PIL import Image
 
@@ -231,15 +231,29 @@ def test_a_run_of_kept_layer_words_tesseract_read_nothing_of_is_one_line():
     assert words[0].line == words[1].line != words[2].line == 4
 
 
-def test_readings_alike_but_for_one_letter_or_their_symbols():
-    from reflow.ingest.ocr_trust import _alike
-    assert _alike("LEVY?", "LEVY2") and _alike("body)}", "body)B")
-    assert _alike('Expenses"', "Expenses\u2122") and _alike("ﬂow", "flow")
-    assert not _alike("40", "4") and not _alike("UtaScore", "Secretafr") and not _alike("~", "~")
+@pytest.mark.parametrize("kept, read, alike", [
+    ("LEVY?", "LEVY2", True), ("body)}", "body)B", True), ('Expenses"', "Expenses\u2122", True),
+    ("\ufb02ow", "flow", True),
+    ("40", "4", False), ("UtaScore", "Secretafr", False)])
+def test_a_tall_layer_word_survives_only_when_tesseracts_unsure_reading_is_alike(kept, read, alike):
+    """Tesseract reads the word at 70, short of READ_CONF: readings alike but for one letter or
+    their symbols are print set large and stay doubtful; any other reading of a tall word is
+    writing, and unread."""
+    from PIL import Image
+
+    from reflow.ingest.ocr_trust import grade_layer
+    image = Image.new("RGB", (600, 200), "white")
+    body = [_raw(t, 92, (10 + 60 * i, 100, 60 + 60 * i, 120), 1)
+            for i, t in enumerate(("the", "body", "text", "here"))]
+    tall = (300, 70, 400, 130)
+    reading = grade_words([*body, _raw(read, 70, tall, 1)], image)
+    words = grade_layer([(w.text, w.box) for w in body] + [(kept, tall)], reading, image)
+    assert words[-1].tall >= SCRIPT_HEIGHT
+    assert words[-1].grade is (Grade.DOUBT if alike else Grade.UNREAD)
 
 
 def test_a_kept_layer_word_a_confident_reading_contradicts_is_doubtful_in_its_own_right():
-    # #154: naca's layer splits its bold head "APPARATUS AND PROCEDURE" as "APPARATU A D
+    # naca's layer splits its bold head "APPARATUS AND PROCEDURE" as "APPARATU A D
     # PROCEDUR E", which Tesseract reads right at 92 and 91. Two readings that differ, one of them
     # sure, make the word uncertain: marked and reviewed, never navigation. Where Tesseract is
     # unsure too, or read nothing, nothing contradicts the layer, and it stays unconfirmed.

@@ -1,4 +1,4 @@
-"""Rendering a saved model after a render-only change (#184, reflow.saved): a conversion with
+"""Rendering a saved model after a render-only change: a conversion with
 the stage cache renders the model it can prove, from the previous output or the stage root,
 and publishes what a full conversion publishes; anything it cannot prove is built again."""
 

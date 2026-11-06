@@ -1,4 +1,4 @@
-"""The page-vision checks on real conversions (#222): one test per #210 wrong case, which the check
+"""The page-vision checks on real conversions: one test per wrong case, which the check
 meant for it must reject, and one per heading and row header the specs require, which no check
 that is on may reject. tests/pages/vision_gates.py prints the scores behind vision_gates.ON."""
 

@@ -1,4 +1,4 @@
-"""Struck and underlined OCR words, their brackets and the tracked-change page gate (#86)."""
+"""Struck and underlined OCR words, their brackets and the tracked-change page gate."""
 import json
 import shutil
 import subprocess
@@ -296,7 +296,7 @@ def _passage(words, struck, confs, cut=None):
 
 
 def test_a_struck_line_whose_first_letters_ocr_lost_is_struck_to_its_full_stop():
-    """Legislation p24 (#150): Tesseract lost "ad" of a struck "additional", so the strike
+    """Legislation p24: Tesseract lost "ad" of a struck "additional", so the strike
     begins before the line's first box, and it ends at a full stop, with no letter above it.
     Each end passes on its own: under letters at the left, within the words at the right."""
     words, tracked = _passage(["additional", "legislative", "appropriations.", "]"],
@@ -310,7 +310,7 @@ def test_a_struck_line_whose_first_letters_ocr_lost_is_struck_to_its_full_stop()
 
 
 def test_a_word_read_of_a_struck_passage_ocr_could_not_read_is_not_printed():
-    """Legislation p24 (#150): of one strike's words OCR read "1," alone. The words one strike
+    """Legislation p24: of one strike's words OCR read "1," alone. The words one strike
     runs through are one deletion: "1," is unread with the rest."""
     words, tracked = _passage(["funding", "through", "appropriations.", "[The", "division", "1,",
                                "2026"], ["[The", "division", "1,", "2026"],
@@ -322,7 +322,7 @@ def test_a_word_read_of_a_struck_passage_ocr_could_not_read_is_not_printed():
 
 
 def test_a_readable_word_ending_in_a_bracket_beside_a_deletion_keeps_its_letters():
-    """Sol on #150: only a lone "]" a strike ends at is measured into the deletion. "law]",
+    """Only a lone "]" a strike ends at is measured into the deletion. "law]",
     set close after a struck "[former]", holds letters before its bracket: it is read and
     printed, not struck."""
     image, boxes, base, draw = page(["court", "[former]"], {"[former]": "strike", "court": "under"})

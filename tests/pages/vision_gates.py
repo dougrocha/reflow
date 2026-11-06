@@ -1,5 +1,5 @@
-"""Scores the page-vision checks (reflow.analyze.vision_gates, #222) on real conversions: how many
-of the #210 wrong cases each check rejects (fixtures/vision-gates.json), and how many of the
+"""Scores the page-vision checks (reflow.analyze.vision_gates) on real conversions: how many
+of the wrong cases each check rejects (fixtures/vision-gates.json), and how many of the
 headings and row headers the page specs require it rejects too (false rejections). A check may
 be on only with no false rejection.
 

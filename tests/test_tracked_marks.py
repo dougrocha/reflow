@@ -1,4 +1,4 @@
-"""Insertions and deletions on a tracked-change page (#86): text_evidence.flag_ocr_marks places
+"""Insertions and deletions on a tracked-change page: text_evidence.flag_ocr_marks places
 the struck and underlined OCR words on the final text by geometry, whatever layout did to the
 lines; and the review queue publishes every box it could not place."""
 
@@ -245,7 +245,7 @@ def test_every_deletion_box_is_a_target_of_its_node_also_once_collapsed():
 
 
 def test_a_passage_of_struck_lines_is_one_deletion_at_its_bracket():
-    """Legislation p24 (#150): a struck passage runs on over two lines no word of which is
+    """Legislation p24: a struck passage runs on over two lines no word of which is
     printed, to its lone "]". Every word of it sits at the point its "[" opens: no other mark,
     and nothing unplaced; each box OCR could not read stays a review target of the node."""
     gone = {"grade": Grade.UNREAD, "struck": True}
@@ -267,7 +267,7 @@ def test_a_passage_of_struck_lines_is_one_deletion_at_its_bracket():
                          ids=["same-row-other-column", "next-row-other-column",
                               "next-tesseract-line-other-column", "rows-below"])
 def test_a_struck_word_far_from_a_passage_is_not_part_of_it(x, top, line):
-    """Sol on #150: a struck passage runs on along its line, past a few lost words, and down to
+    """A struck passage runs on along its line, past a few lost words, and down to
     the next line in its column. An unread struck word across a gutter on its row, on the next
     row in another column (on Tesseract's next line too: its counter runs across the page), or
     rows below, belongs to no deletion and stays unplaced."""
@@ -283,7 +283,7 @@ def test_a_struck_word_far_from_a_passage_is_not_part_of_it(x, top, line):
 
 
 def test_a_deletion_after_a_closed_passage_is_not_part_of_it():
-    """Sol on #150: a passage ends at its "]". A struck word after it, with no point of its own,
+    """A passage ends at its "]". A struck word after it, with no point of its own,
     is not placed at that passage's point."""
     gone = {"grade": Grade.UNREAD, "struck": True}
     page, words = bill([("a", {}), ("[x]", {**gone, "layer": "[]"})],
@@ -297,10 +297,10 @@ def test_a_deletion_after_a_closed_passage_is_not_part_of_it():
 
 
 def test_a_second_reading_inside_a_struck_word_is_part_of_its_passage():
-    """Legislation p24 (#150): Tesseract read a struck line twice, once as one word across it
+    """Legislation p24: Tesseract read a struck line twice, once as one word across it
     whose "]" closes the passage, and again word by word inside that box. The words inside it
     are the same ink: they are placed with the passage, not left unplaced, and they leave it
-    closed (sol on #150)."""
+    closed."""
     gone = {"grade": Grade.UNREAD, "struck": True}
     page, words = bill([("a", {}), ("[x", {**gone, "layer": "["})],
                        [("fundedthrough]", {**gone, "layer": "]"})])
@@ -316,7 +316,7 @@ def test_a_second_reading_inside_a_struck_word_is_part_of_its_passage():
 
 
 def test_a_measured_closing_bracket_closes_its_passage():
-    """Sol on #150: the "]" a passage ends at keeps no text (OCR misreads it "R"); its measured
+    """The "]" a passage ends at keeps no text (OCR misreads it "R"); its measured
     flag closes the passage. It is placed with the passage, and a deletion on the row after it
     is its own."""
     gone = {"grade": Grade.UNREAD, "struck": True}
@@ -331,7 +331,7 @@ def test_a_measured_closing_bracket_closes_its_passage():
 
 
 def test_a_passage_wraps_to_the_start_of_its_next_line():
-    """Sol on #150: a passage opened at the end of a short line runs on at the left margin of
+    """A passage opened at the end of a short line runs on at the left margin of
     Tesseract's next line, left of its node's box: that line runs under the one above."""
     gone = {"grade": Grade.UNREAD, "struck": True}
     opener = [word("a", 200.0), word("[x", 220.0, **gone, layer="[")]
