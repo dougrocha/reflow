@@ -7,7 +7,7 @@ let reads: string[];
 // A manifest.json as reflow writes it (schema/manifest.schema.json), with `n` pages.
 const manifestJson = (n: number) => ({
   v: `v${n}`, title: "T", lang: "en", dir: "ltr", pageCount: n, pageSize: [612, 792], labelOffset: 0,
-  images: true, pages: {}, inlineChunks: 1, chunks: [{ href: "chunks/0001.html", first: 1, last: n, heading: null }],
+  pages: {}, chunks: [{ href: "chunks/0001.html", first: 1, last: n }],
   toc: [], textBase: 1.1, text: Array.from({ length: n }, () => [0, 0, 0]), tocComplete: true,
 });
 
