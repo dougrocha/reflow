@@ -49,7 +49,7 @@ POLICY_VERSION = 7
 SIDECAR_NAME = "ocr-words.json"
 
 # The grading policy (grade_words), set from the grade report over fixtures captured through
-# OCRmyPDF itself (tests/ocr/test_grade_report.py).
+# OCRmyPDF itself (tests/ocr/capture.py).
 READ_CONF = 80        # a word at or above this confidence is read, whatever its colour
 UNREAD_CONF = 40      # below this nothing is printed
 SHAPE_CONF = 60       # below this a token that is neither all letters nor all digits is unread

@@ -1,4 +1,4 @@
-"""One bounded, failure-safe tag read per conversion, shared by evidence and order (#43, #58)."""
+"""One bounded, failure-safe tag read per conversion, shared by evidence and order."""
 
 from types import SimpleNamespace
 

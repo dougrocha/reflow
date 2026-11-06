@@ -1,5 +1,5 @@
 """Checks that filter the page-vision model's confidently wrong heading and row-header answers
-before they are shown (#222). The wrong cases are the #210 report's ("Every confidently wrong
+before they are shown. The wrong cases are the page-vision report's ("Every confidently wrong
 case"), with their text as reflow converts it; the right cases are headings and row headers the
 page specs require, which no check may reject. Scored on real conversions by
 tests/pages/vision_gates.py."""
@@ -93,7 +93,7 @@ def test_a_heading_that_names_a_form_or_a_code_is_no_form_identifier(text):
 
 @pytest.mark.parametrize("text", [
     "SECTION 6. Section 30.015(a), Civil Practice and Remedies Code, is amended to read as "
-    "follows:",                                                          # legislation p5 (#223)
+    "follows:",                                                          # legislation p5
     "NOW, THEREFORE, BE IT RESOLVED BY THE BOARD OF DIRECTORS",          # budget p2
     "This page intentionally left blank.",                               # audit p19
     "DATE OF APPLICATION",                                               # permit p1

@@ -1,4 +1,4 @@
-"""The review queue read from the ledger (phase-next U3)."""
+"""The review queue read from the ledger."""
 
 from __future__ import annotations
 
@@ -311,7 +311,7 @@ def test_an_ocr_suggestion_on_image_text_is_its_own_item_with_its_own_label():
     assert [i["group"]["nodeIds"] for i in items if "group" in i] == [[n.id for n in nodes[1:]]]
 
 
-# Review targets (#82): every fact's boxes, tagged with its code.
+# Review targets: every fact's boxes, tagged with its code.
 
 A, B, C = [10.0, 20.0, 110.0, 40.0], [50.0, 300.0, 250.0, 330.0], [400.0, 600.0, 500.0, 620.0]
 
@@ -420,7 +420,7 @@ def test_each_signature_is_a_warning_of_its_own():
 
 
 
-# Anchors, finding ids and suggestion ids (#103): what a reviewer's decision copies.
+# Anchors, finding ids and suggestion ids: what a reviewer's decision copies.
 
 
 def test_a_node_item_lists_one_finding_per_severe_fact_with_a_stable_id():

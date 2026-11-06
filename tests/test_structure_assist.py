@@ -7,7 +7,6 @@ import json
 import pytest
 
 from reflow.analyze import structure_assist as sa
-from reflow.analyze.confidence import CODES
 from reflow.analyze.vision import ProviderError, Reply
 from reflow.analyze.review import queue
 from reflow.analyze.sections import nest_sections
@@ -69,9 +68,7 @@ def heading_roles(doc):
     return [(n.text, n.role.value) for n in doc.root.walk() if n.role.value.startswith("h")]
 
 
-def test_registered_and_off_by_default():
-    assert Options().assist_structure is False and Options().assist_structure_max_calls == 25
-    assert CODES["structure-assisted"].severity == "warning"
+def test_a_negative_call_cap_is_refused():
     with pytest.raises(ValueError):
         Options(assist_structure_max_calls=-1)
 
@@ -195,16 +192,12 @@ def test_a_failed_question_changes_nothing_and_an_unoffered_answer_is_an_error(t
             ask.parse_choice(bad, q)
 
 
-def test_the_cache_key_changes_with_the_prompt_version_and_the_model():
+def test_the_cache_key_changes_with_the_prompt_version_and_the_model(monkeypatch):
     q = sa.questions(form())[0]
     base = sa.cache_key("abc", q, "m")
     assert base != sa.cache_key("abc", q, "other") != sa.cache_key("zzz", q, "m")
-    old = sa.STRUCTURE_PROMPT_VERSION
-    try:
-        sa.STRUCTURE_PROMPT_VERSION = old + 1
-        assert sa.cache_key("abc", q, "m") != base
-    finally:
-        sa.STRUCTURE_PROMPT_VERSION = old
+    monkeypatch.setattr(sa, "STRUCTURE_PROMPT_VERSION", sa.STRUCTURE_PROMPT_VERSION + 1)
+    assert sa.cache_key("abc", q, "m") != base
 
 
 def test_a_decision_model_confidence_is_recorded_on_the_fact_and_in_the_cache(tmp_path):

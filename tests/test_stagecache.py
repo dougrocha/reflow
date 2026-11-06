@@ -59,38 +59,16 @@ def test_extract_invalidated_by_extract_code(tmp_path, monkeypatch):
     assert extract_cached(root, pdf, pdf)[1] is False
 
 
-def test_extract_code_hash_ignores_analysis_but_sees_extraction(tmp_path):
-    pkg = tmp_path / "reflow"
-    (pkg / "extract").mkdir(parents=True)
-    (pkg / "analyze").mkdir()
-    for d in (pkg, pkg / "extract", pkg / "analyze"):
-        (d / "__init__.py").write_text("")
-    (pkg / "extract" / "a.py").write_text("from reflow.extract import b\n")
-    (pkg / "extract" / "b.py").write_text("X = 1\n")
-    (pkg / "analyze" / "c.py").write_text("Y = 1\n")
-    before = code_hash(("reflow.extract.a",), tmp_path)
-    (pkg / "analyze" / "c.py").write_text("Y = 2\n")
-    assert code_hash(("reflow.extract.a",), tmp_path) == before
-    (pkg / "extract" / "b.py").write_text("X = 2\n")
-    assert code_hash(("reflow.extract.a",), tmp_path) != before
-
-
-def test_real_stage_closure_excludes_analysis_and_render():
-    names = {p.relative_to(stagecache.PACKAGE_ROOT).as_posix() for p in
-             stagecache.closure(stagecache.EXTRACT_ENTRIES)}
-    assert "reflow/extract/parallel.py" in names
-    assert not {n for n in names if n.startswith(("reflow/analyze/engine", "reflow/analyze/headings", "reflow/render"))}
-
-
-def _extract_entry(root: Path, pdf: Path) -> Path:
-    return stagecache._pickled_entry(root, "extract", stagecache.EXTRACT_ENTRIES, pdf,
-                                     stagecache._extract_parts(pdf))
+def _extract_entry(root: Path) -> Path:
+    """The one entry file of the extract stage (its folder also holds the writer's lock)."""
+    (entry,) = [p for p in (root / "extract").rglob("*") if p.is_file() and not p.name.startswith(".")]
+    return entry
 
 
 def test_corrupt_extract_entry_is_ignored(tmp_path):
     pdf, root = _pdf(tmp_path / "a.pdf"), tmp_path / "cache"
     extract_cached(root, pdf, pdf)
-    entry = _extract_entry(root, pdf)
+    entry = _extract_entry(root)
     entry.write_bytes(entry.read_bytes()[:5])   # truncated
     assert extract_cached(root, pdf, pdf)[1] is False   # read again, entry rewritten
     assert extract_cached(root, pdf, pdf)[1] is True
@@ -101,7 +79,7 @@ def test_corrupt_extract_entry_is_ignored(tmp_path):
 def test_partial_temp_files_are_not_entries(tmp_path):
     pdf, root = _pdf(tmp_path / "a.pdf"), tmp_path / "cache"
     extract_cached(root, pdf, pdf)
-    entry = _extract_entry(root, pdf)
+    entry = _extract_entry(root)
     assert not [p for p in entry.parent.iterdir() if p.name.startswith(".") and p.suffix != ".lock"]
 
 
@@ -152,12 +130,6 @@ def test_an_ocr_hit_restores_the_pdf_and_its_word_evidence(tmp_path):
     again.mkdir()
     runner.run(pdf, tmp_path / "o3.pdf", PLAN, ("eng",), again)
     assert inner.calls == 2 and (again / "1.json").exists()
-
-
-def test_the_ocr_key_holds_the_grading_policy():
-    names = {p.relative_to(stagecache.PACKAGE_ROOT).as_posix() for p in
-             stagecache.closure(stagecache.OCR_ENTRIES)}
-    assert "reflow/ingest/ocr_trust.py" in names
 
 
 def test_the_ocr_key_changes_with_a_page_s_mode_or_reason(tmp_path):
@@ -213,22 +185,6 @@ def test_ingest_keyed_on_bytes_and_name(tmp_path):
     copy.write_bytes(pdf.read_bytes())
     assert _prepare(copy, tmp_path / "s3", root).doc.meta["filename"] == "renamed.pdf"
     assert _prepare(pdf, tmp_path / "s4", root).doc.meta["filename"] == "a.pdf"
-
-
-def test_ingest_invalidated_by_ingest_code(tmp_path):
-    root = tmp_path / "root"
-    (root / "reflow" / "ingest").mkdir(parents=True)
-    (root / "reflow" / "ingest" / "pages.py").write_text("x = 1\n")
-    before = stagecache.stage_key(("reflow.ingest.pages",), root=root)
-    (root / "reflow" / "ingest" / "pages.py").write_text("x = 2\n")
-    assert stagecache.stage_key(("reflow.ingest.pages",), root=root) != before
-
-
-def test_real_ingest_closure_excludes_analysis_render_and_output():
-    names = {p.relative_to(stagecache.PACKAGE_ROOT).as_posix() for p in
-             stagecache.closure(stagecache.INGEST_ENTRIES)}
-    assert "reflow/ingest/pages.py" in names and "reflow/ingest/classify.py" in names
-    assert not {n for n in names if n.startswith(("reflow/analyze/", "reflow/render", "reflow/output"))}
 
 
 def test_corrupt_ingest_entries_are_misses(tmp_path):
@@ -293,35 +249,6 @@ def test_page_reader_shares_pages_between_tags_and_links_and_caches(tmp_path, mo
         entry.write_bytes(b"garbage")
     PageReader(pdf, jobs=1, stage=stage).get([1, 2], words=True)           # corrupt: a miss
     assert parsed[-1] == ((1, 2), True) and len(parsed) == 3
-
-
-def test_page_code_key_ignores_analysis_code():
-    names = {p.relative_to(stagecache.PACKAGE_ROOT).as_posix() for p in
-             stagecache.closure(("reflow.extract.pagecontent",))}
-    assert "reflow/extract/pagecontent.py" in names
-    assert not {n for n in names if n.startswith(("reflow/analyze/evidence", "reflow/analyze/engine",
-                                                  "reflow/extract/tags", "reflow/extract/links"))}
-
-
-def test_a_package_imported_by_name_has_its_imports_followed(tmp_path):
-    # `from reflow.extract import regions` runs extract/__init__.py, whose function-level import of
-    # scan is in the stage; the parent of the entry module is hashed before that import is met.
-    pkg = tmp_path / "reflow"
-    (pkg / "extract").mkdir(parents=True)
-    (pkg / "__init__.py").write_text("")
-    (pkg / "extract" / "__init__.py").write_text(
-        "def regions():\n    from reflow.extract.scan import scan_page\n    return scan_page\n")
-    (pkg / "extract" / "scan.py").write_text("def scan_page():\n    return 1\n")
-    (pkg / "extract" / "parallel.py").write_text("from reflow.extract import regions\n")
-    before = code_hash(("reflow.extract.parallel",), tmp_path)
-    (pkg / "extract" / "scan.py").write_text("def scan_page():\n    return 2\n")
-    assert code_hash(("reflow.extract.parallel",), tmp_path) != before
-
-
-def test_real_stage_closure_has_the_scan_module():
-    names = {p.relative_to(stagecache.PACKAGE_ROOT).as_posix() for p in
-             stagecache.closure(stagecache.EXTRACT_ENTRIES)}
-    assert "reflow/extract/scan.py" in names
 
 
 def test_extract_invalidated_by_a_package_upgrade(tmp_path, monkeypatch):

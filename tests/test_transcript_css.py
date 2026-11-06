@@ -1,5 +1,5 @@
 """The transcript's colour tokens hold WCAG AA contrast against the page and the callout tint,
-in the light theme and the dark one (#281)."""
+in the light theme and the dark one."""
 
 import re
 from pathlib import Path

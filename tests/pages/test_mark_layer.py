@@ -1,4 +1,4 @@
-"""Inline marks on the real sample documents (#90): the style marks sit on the words they cover,
+"""Inline marks on the real sample documents: the style marks sit on the words they cover,
 no heading carries one, and no text edit lost a mark.
 
 Reads the cached `document.json` of the DocAccess samples, fw9, resnet, p17 and arxiv, the
@@ -23,7 +23,7 @@ SLUGS = sorted(slug for slug in DOCUMENTS
                if slug.startswith("docaccess-") or slug in ("fw9", "resnet", "p17", "arxiv"))
 MARKED_ROLES = {Role.P, Role.LI, Role.NOTE, Role.CAPTION}
 # A heading's style is its level, so it carries no emphasis, but an added section's title is an
-# insertion like the rest of the section (#223). Struck text is never a heading (#86).
+# insertion like the rest of the section. Struck text is never a heading.
 HEADING_MARKS = {"ins"}
 # The documents test_the_marks_of_the_sample_documents_are_counted reads.
 COUNTED = ("docaccess-assessment-appeal", "docaccess-rfp", "p17")
@@ -71,8 +71,8 @@ def test_no_mark_is_lost_stale_or_on_a_heading(corpus: Corpus, slug: str) -> Non
             assert node.role in MARKED_ROLES or (
                 node.role in HEADING_ROLES and mark.kind in HEADING_MARKS), (
                 f"{slug}: {mark.kind} mark on a {node.role} node")
-            # A doubt (#99) and a tracked change (#86) are readings of OCR text only; emphasis,
-            # raised text and a printed colour (#281) are the page's own.
+            # A doubt and a tracked change are readings of OCR text only; emphasis,
+            # raised text and a printed colour are the page's own.
             assert mark.kind in ("strong", "em", "sup", *ACCENTS) or (
                 mark.kind in ("doubt", "ins", "del", "del-unread") and node.source == Source.OCR), (
                 f"{slug}: {mark.kind} mark on a {node.source} node")

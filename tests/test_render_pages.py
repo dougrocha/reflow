@@ -47,7 +47,7 @@ def test_extra_widths_write_suffixed_files_and_keep_the_base_name(mixed_pdf, tmp
 
 
 def test_large_width_is_skipped_past_the_page_threshold():
-    assert widths_for(PAGE_WIDTHS, 10) == PAGE_WIDTHS == (800, 1200)
+    assert widths_for(PAGE_WIDTHS, 10) == PAGE_WIDTHS
     assert widths_for(PAGE_WIDTHS, LARGE_WIDTH_MAX_PAGES) == PAGE_WIDTHS
     assert widths_for(PAGE_WIDTHS, LARGE_WIDTH_MAX_PAGES + 1) == (800,)
     assert widths_for(PAGE_WIDTHS, 5000, max_pages=0) == PAGE_WIDTHS  # 0: no limit

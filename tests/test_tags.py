@@ -1,4 +1,4 @@
-"""The tag tree and the bookmarks as plain records and as witnesses (phase-next U4)."""
+"""The tag tree and the bookmarks as plain records and as witnesses."""
 
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
