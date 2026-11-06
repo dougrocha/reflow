@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { CompareScreen, type CompareColumn } from "@/components/compare/compare-screen";
 import { WorkspaceSkeleton } from "@/components/app/workspace-skeleton";
 import { RenderedFrom } from "@/components/builds/rendered-from";
-import { SAMPLE_DOCS } from "@/docs";
+import { SAMPLE_DOCS, sampleDoc } from "@/docs";
 import { DEFAULT_PIPELINE, variantKey } from "@/pipelines";
 import { SIDECAR_TEXT_LIMIT, blocksOf, parseCols } from "@/lib/compare";
 import { readDocument, readFullTexts, readPage, shownTitle } from "@/lib/docs-data";
@@ -21,7 +21,7 @@ export function generateStaticParams() {
 
 export async function generateMetadata(props: PageProps<"/docs/[slug]/compare">) {
   const { slug } = await props.params;
-  const doc = SAMPLE_DOCS.find((d) => d.slug === slug);
+  const doc = sampleDoc(slug);
   if (!doc) return { title: "Document not found" };
   return { title: `${shownTitle(await readDocument(slug), doc)}: compare` };
 }
@@ -41,7 +41,7 @@ async function Compare({ params, searchParams }: {
 }) {
   const { slug } = await params;
   const query = await searchParams;
-  const doc = SAMPLE_DOCS.find((d) => d.slug === slug);
+  const doc = sampleDoc(slug);
   if (!doc) notFound();
 
   const built = await builtVariants(slug);

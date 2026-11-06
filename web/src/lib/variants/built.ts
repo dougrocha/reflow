@@ -1,7 +1,7 @@
 import { readdirSync } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { KEY_SEPARATOR, variantKeysIn } from "@/pipelines";
+import { isKeyOf, variantKeysIn } from "@/pipelines";
 import { docsRoot } from "@/lib/paths";
 import { variantViews, type VariantTab } from "./view";
 
@@ -20,7 +20,7 @@ export function variantFolders(root: string): string[] {
 /** The keys of the variants of `slug` published in `root`, the default's included when built. */
 export async function builtKeys(root: string, slug: string): Promise<Set<string>> {
   const names = await readdir(root).catch(() => [] as string[]);
-  const keys = [slug, ...variantKeysIn(names.filter((n) => n.startsWith(slug + KEY_SEPARATOR)))];
+  const keys = [slug, ...variantKeysIn(names).filter((n) => isKeyOf(slug, n))];
   const built = await Promise.all(keys.map((k) => stat(join(root, k, "manifest.json")).then(() => k, () => null)));
   return new Set(built.filter((k): k is string => k !== null));
 }

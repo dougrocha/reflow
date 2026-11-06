@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { SAMPLE_DOCS } from "@/docs";
+import { sampleDoc } from "@/docs";
 import { buildsEnabled } from "@/lib/builds/gate";
 import { isVariantKey } from "@/pipelines";
 
@@ -10,13 +10,12 @@ import { isVariantKey } from "@/pipelines";
 //
 //  - /builds exists only when builds are on (@/lib/builds/gate).
 //  - /docs/<slug>, /docs/<slug>/compare, /view/<slug> and /inspect/<slug> exist only for the sample documents. A lookup in
-//    SAMPLE_DOCS (a set built once): no file is read per request, and nothing else is matched, so
+//    sampleDoc (a map built once): no file is read per request, and nothing else is matched, so
 //    /docs/<slug>/<file> (the published files) never comes through here. /view and /inspect also
 //    take a variant's key (<slug>~<pipeline>, src/pipelines.ts), which is parsed, not read.
 //
 // The API routes check their own input (/api/builds the gate, /api/source and /api/ask the slug).
 
-const SLUGS = new Set(SAMPLE_DOCS.map((d) => d.slug));
 const DOCUMENT_PAGE = /^\/(docs|view|inspect)\/([^/]+)(\/compare)?\/?$/;
 const GATED = /^\/builds(?:\/|$)/;
 
@@ -31,7 +30,7 @@ function documentExists(pathname: string): boolean | null {
   } catch {
     return false;
   }
-  return SLUGS.has(slug) || (m[1] !== "docs" && isVariantKey(slug));
+  return sampleDoc(slug) !== undefined || (m[1] !== "docs" && isVariantKey(slug));
 }
 
 export function proxy(request: NextRequest) {

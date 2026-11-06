@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { ArrowRight, BookOpenText, CircleCheck, Download, ScanSearch } from "lucide-react";
 import Link from "next/link";
-import { SAMPLE_DOCS } from "@/docs";
+import { SAMPLE_DOCS, sampleDoc } from "@/docs";
 import { PageHeader } from "@/components/app/page-header";
 import { Section } from "@/components/app/section";
 import { StatusBadge } from "@/components/app/status-badge";
@@ -25,12 +25,12 @@ export function generateStaticParams() {
 
 export async function generateMetadata(props: PageProps<"/docs/[slug]">) {
   const { slug } = await props.params;
-  return { title: SAMPLE_DOCS.find((d) => d.slug === slug)?.title ?? "Document not found" };
+  return { title: sampleDoc(slug)?.title ?? "Document not found" };
 }
 
 export default async function DocumentPage(props: PageProps<"/docs/[slug]">) {
   const { slug } = await props.params;
-  if (!SAMPLE_DOCS.some((d) => d.slug === slug)) notFound();
+  if (!sampleDoc(slug)) notFound();
   // Everything below comes from this one read, so the page shows one publication of the document.
   const data = await readDocument(slug);
   const doc = summarize(data);
