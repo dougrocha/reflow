@@ -407,14 +407,14 @@ def shared_tags(run) -> dict[int, TagPage]:
 
     {} for an untagged PDF, a document over MAX_TAG_PAGES, or a read that failed; a failure
     leaves an "order-unchecked" fact on the root and a log line, and never aborts the
-    conversion. The result is kept in `run.cache` ("tags")."""
-    cache = run.cache
-    if "tags" not in cache:
+    conversion. The result is kept in `run.state.tags`."""
+    state = run.state
+    if state.tags is None:
         tags: dict[int, TagPage] = {}
         if len(run.doc.pages) <= MAX_TAG_PAGES:
+            walked, state.walked = state.walked, None
             try:
-                tags = read_tags(run.working, reader=reader_for(run),
-                                 walked=run.cache.pop("walked", None))
+                tags = read_tags(run.working, reader=reader_for(run), walked=walked)
             except Exception as error:  # optional evidence: any failure leaves the tags unread
                 detail = f"{type(error).__name__}: {error}"
                 _log.warning("tag tree unreadable, structure and reading-order checks "
@@ -422,8 +422,8 @@ def shared_tags(run) -> dict[int, TagPage]:
                 run.doc.root.facts.append(Fact(
                     "order-unchecked", Source.TAGS,
                     f"The tag tree could not be read ({detail})"))
-        cache["tags"] = tags
-    return cache["tags"]
+        state.tags = tags
+    return state.tags
 
 
 class TagWitness:

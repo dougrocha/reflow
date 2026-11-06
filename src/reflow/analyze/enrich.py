@@ -31,6 +31,7 @@ from typing import Protocol
 
 from reflow import geometry
 from reflow import budget
+from reflow.device import resolve_device
 from reflow.analyze.anchors import crop_sha
 from reflow.analyze.assist import TRANSCRIPTION_PROMPT, Transcription, parse_transcription
 from reflow.analyze.docling_layout import free_cuda
@@ -47,7 +48,7 @@ from reflow.extract.crops import render_figures
 from reflow.model import Document, HEADING_ROLES, Node, PageInfo, Role, Source, figure_role
 from reflow.names import ALT_CACHE, FIGURES_DIR
 from reflow.providers import ALT_TEXT_MODELS, ALT_TEXT_PROVIDERS
-from reflow.run import Run, resolve_device
+from reflow.run import Run
 
 # node id → (file name under names.FIGURES_DIR, width, height)
 type Figures = dict[str, tuple[str, int, int]]

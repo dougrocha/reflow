@@ -65,7 +65,7 @@ def _read_pages(run: Run) -> tuple[list[PageContent], dict[int, list[TableData]]
     # What each page weighs, to cut the chunks by. Read before `early` starts its thread: with the
     # thread running, the parent loop that reads them waits for the GIL on every call (0.7 s on p17).
     weights = page_weights(run.working, len(run.doc.pages)) if run.workers.pool is not None else None
-    run.cache["page_weights"] = weights   # the reader cuts its parse runs by them too
+    run.state.page_weights = weights   # the reader cuts its parse runs by them too
     prefetch.early(run)   # the tag tree and the links, read from the file while the pool extracts
     with run.step("extract", "Extracting text and tables", total=len(run.doc.pages)) as tick:
         # A partial, not a closure here: the stage cache keys extraction on the code of
@@ -96,7 +96,8 @@ def _hand_over_parse(run: Run, result: tuple[list[PageContent], dict[int, list[T
     return result
 
 
-def _heuristic(run: Run, provider: LabelProvider | None) -> tuple[list[Node], Backbone]:
+def _heuristic(run: Run, provider: LabelProvider | None, reader: DirectReader | None
+               ) -> tuple[list[Node], Backbone]:
     pages, tables = _extract(run, provider)
     trace: dict = {}  # what the layout saw, line by line (output.publish writes one file per page)
     with run.step("layout", "Analyzing layout"):
@@ -106,22 +107,24 @@ def _heuristic(run: Run, provider: LabelProvider | None) -> tuple[list[Node], Ba
     return nodes, Backbone(pages, tables, trace, None)
 
 
-def _docling(run: Run, provider: LabelProvider | None) -> tuple[list[Node], Backbone]:
+def _docling(run: Run, provider: LabelProvider | None, reader: DirectReader | None
+             ) -> tuple[list[Node], Backbone]:
     from reflow.analyze.docling_layout import analyze_docling
     with run.step("docling", f"Docling ({run.options.device})"):
         nodes = analyze_docling(run.working, device=run.options.device)
     return nodes, Backbone(None, {}, {}, None)
 
 
-def _direct(run: Run, provider: LabelProvider | None,
-            reader: DirectReader | None = None) -> tuple[list[Node], Backbone]:
+def _direct(run: Run, provider: LabelProvider | None, reader: DirectReader | None
+            ) -> tuple[list[Node], Backbone]:
     from reflow.analyze import direct
     nodes = direct.transcribe(run, reader or direct.make_reader(run.options.direct_model,
                                                                       run.options.direct_prompt))
     return nodes, Backbone(None, {}, {}, None)
 
 
-def _hybrid(run: Run, provider: LabelProvider | None) -> tuple[list[Node], Backbone]:
+def _hybrid(run: Run, provider: LabelProvider | None, reader: DirectReader | None
+            ) -> tuple[list[Node], Backbone]:
     from reflow.analyze.hybrid import analyze_hybrid
     pages, tables = _extract(run, provider)
     with run.step("layout", f"Layout + Docling on hard pages ({run.options.device})"):
@@ -130,7 +133,8 @@ def _hybrid(run: Run, provider: LabelProvider | None) -> tuple[list[Node], Backb
     return nodes, Backbone(pages, tables, {}, routing)
 
 
-_BUILDERS: dict[str, Callable[[Run, LabelProvider | None], tuple[list[Node], Backbone]]] = {
+_BUILDERS: dict[str, Callable[[Run, LabelProvider | None, DirectReader | None],
+                              tuple[list[Node], Backbone]]] = {
     "heuristic": _heuristic, "docling": _docling, "hybrid": _hybrid, "direct": _direct,
 }
 if set(_BUILDERS) != set(ENGINES):
@@ -143,10 +147,7 @@ def build(run: Run, provider: LabelProvider | None = None,
     invariant every engine must meet: no U+FFFD in the tree (its counts stay on the nodes as
     `unicode_errors`, which confidence.apply reads as unicode-errors facts). `provider` is the
     model the scan-field pass asks (--assist-scan-fields); None replays the cache only."""
-    if run.options.engine == "direct":
-        nodes, backbone = _direct(run, provider, reader)
-    else:
-        nodes, backbone = _BUILDERS[run.options.engine](run, provider)
+    nodes, backbone = _BUILDERS[run.options.engine](run, provider, reader)
     run.doc.root.children = nodes
     normalize_document(run.doc)
     return backbone

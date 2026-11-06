@@ -191,7 +191,7 @@ def finish(run: Run, backbone: Backbone, providers: Providers) -> Model:
     with run.step("prefetch"):
         prefetch.finish(run)                # the pages the evidence reads, parsed on the pool
     with run.step("evidence"):
-        evidence.witness(run, backbone)     # the title (U20: witnesses → facts and fills)
+        evidence.witness(run, backbone)     # the title; witnesses → facts and fills
     with run.step("order"):                 # tag-tree or Docling order disagrees (#58)
         order_evidence.apply(run, docling=backbone.routing.docling if backbone.routing else ())
     with run.step("structure"):

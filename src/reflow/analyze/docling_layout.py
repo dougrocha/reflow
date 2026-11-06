@@ -48,7 +48,7 @@ def analyze_docling(pdf: Path, *, device: str = "auto", ocr: bool = False,
 def on_gpu(device: str) -> Iterator[None]:
     """The GPU lease (reflow.budget.gpu) for a Docling stage on cuda, and the models' memory
     handed back to the card when it ends, so the next holder finds it free."""
-    from reflow.run import resolve_device
+    from reflow.device import resolve_device
     device = resolve_device(device)
     with budget.gpu(device):
         try:

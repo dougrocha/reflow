@@ -34,7 +34,7 @@ import pypdfium2 as pdfium
 from reflow import budget, cachedir
 from reflow.ingest.ocr import make_runner
 from reflow.provenance import source_identity
-from reflow.stagecache import tool_versions
+from reflow.identity import tool_key
 
 from checks import Assertion, Node, parse_html
 
@@ -400,7 +400,7 @@ class Corpus:
 
     def _key(self, slug: str) -> str:
         h = hashlib.sha256(code_hash().encode())
-        h.update(tool_versions().encode())
+        h.update(tool_key().encode())
         h.update(source(slug).read_bytes())
         h.update(b"ocr" if make_runner("auto") is not None else b"no-ocr")
         if pages := self._pages.get(slug):
@@ -525,7 +525,8 @@ class Corpus:
     def _convert(self, todo: list[str], *, jobs: int | None, max_docs: int | None,
                  fresh: bool) -> None:
         """Convert `todo`, whose cache keys this run holds, and publish each result."""
-        from reflow.convert import convert_many, default_jobs
+        from reflow import budget
+        from reflow.convert import convert_many
 
         # Biggest first, so the long documents don't start last and run alone at the end.
         todo.sort(key=lambda s: len(self._pages.get(s, ())) or source(s).stat().st_size,
@@ -544,7 +545,7 @@ class Corpus:
         # Within the machine's worker budget, shared with every other agent converting now.
         with budget.lease() as lease:
             results = convert_many([(sources[s], tmps[s]) for s in todo], isolate=True,
-                                   jobs=jobs or min(4, default_jobs()),
+                                   jobs=jobs or min(4, budget.cpu_slots()),
                                    max_docs=max_docs or max(2, (os.cpu_count() or 1) // 2),
                                    lease=lease, page_images=False, stage_cache=STAGE_ROOT,
                                    reuse_model=not fresh)   # fresh: real timings

@@ -7,13 +7,14 @@ from reflow.analyze import prefetch
 from reflow.extract import pagecontent, tags
 from reflow.extract.pagecontent import PageContent
 from reflow.extract.tags import Walked, _Raw
+from reflow.run import RunState
 
 BOX = (0.0, 0.0, 10.0, 10.0)
 
 
 def fake_run(pages: int) -> SimpleNamespace:
     return SimpleNamespace(
-        pdf=Path("doc.pdf"), working=Path("working.pdf"), cache={},
+        pdf=Path("doc.pdf"), working=Path("working.pdf"), state=RunState(),
         doc=SimpleNamespace(pages=[None] * pages),
         workers=SimpleNamespace(pool=object(), jobs=2),
         options=SimpleNamespace(stage_cache=None), ocr=SimpleNamespace(runner="", done=[]))

@@ -1,9 +1,12 @@
 import hashlib
 import json
+import threading
+import time
 
 import pytest
 
 from conftest import make_pdf
+from reflow import convert as convert_module
 from reflow import output
 from reflow.analyze import review
 from reflow.convert import Summary, convert, convert_many
@@ -181,6 +184,34 @@ def test_convert_many_on_one_pool_matches_serial_output(tmp_path):
     assert results[1].summary.title == "Bee"
     for name in ("a", "b"):
         assert _digests(tmp_path / name) == _digests(tmp_path / f"ref-{name}")
+
+
+@pytest.mark.parametrize("options, serial", [
+    ({"assist": "local", "device": "cpu"}, True),
+    ({"alt_text": "local", "device": "cpu"}, True),
+    ({"engine": "hybrid", "device": "cpu"}, True),
+    ({"engine": "bogus"}, False),
+    ({}, False),
+])
+def test_convert_many_runs_one_document_at_a_time_when_a_model_loads_here(
+        tmp_path, monkeypatch, options, serial):
+    """A model in this process (Options.uses_model) is not made for two documents at once; an
+    option that does not validate is `convert`'s to report, document by document."""
+    active, most, lock = 0, 0, threading.Lock()
+
+    def fake(pdf, out_dir, **_):
+        nonlocal active, most
+        with lock:
+            active += 1
+            most = max(most, active)
+        time.sleep(0.05)
+        with lock:
+            active -= 1
+
+    monkeypatch.setattr(convert_module, "convert", fake)
+    docs = [(tmp_path / f"{i}.pdf", tmp_path / f"{i}") for i in range(3)]
+    convert_many(docs, jobs=2, max_docs=3, **options)
+    assert (most == 1) is serial
 
 
 def _review(out):

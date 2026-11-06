@@ -5,11 +5,12 @@ from types import SimpleNamespace
 import reflow.extract.tags as tags
 from reflow.analyze import order_evidence
 from reflow.model import Document, Node, PageInfo, Role
+from reflow.run import RunState
 
 
 def fake_run(tmp_path, pages=1):
     doc = Document(root=Node(Role.DOC), pages=[PageInfo(i + 1, 100, 100) for i in range(pages)])
-    return SimpleNamespace(doc=doc, working=tmp_path / "w.pdf", cache={},
+    return SimpleNamespace(doc=doc, working=tmp_path / "w.pdf", state=RunState(),
                            workers=SimpleNamespace(jobs=1, pool=None),
                            options=SimpleNamespace(stage_cache=None))
 

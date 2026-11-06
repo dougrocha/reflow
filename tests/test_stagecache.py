@@ -7,7 +7,7 @@ from pathlib import Path
 import pikepdf
 from conftest import extract_cached
 
-from reflow import stagecache
+from reflow import identity, stagecache
 from reflow.ingest.ocr import OcrPage, OcrPlan
 from reflow.stagecache import CachedRunner, code_hash
 
@@ -318,21 +318,10 @@ def test_real_stage_closure_has_the_scan_module():
     assert "reflow/extract/scan.py" in names
 
 
-def test_tool_versions_cover_the_parsers_and_the_ocr_programs(monkeypatch):
-    versions = stagecache.tool_versions()
-    for name in ("pdfminer.six=", "pillow=", "pdfplumber=", "pypdfium2=", "python=",
-                 "ocrmypdf-program=", "tesseract-program="):
-        assert name in versions
-    stagecache._program_version.cache_clear()
-    monkeypatch.setattr(stagecache.shutil, "which", lambda name: None)
-    assert "tesseract-program=absent" in stagecache.tool_versions()
-    stagecache._program_version.cache_clear()
-
-
 def test_extract_invalidated_by_a_package_upgrade(tmp_path, monkeypatch):
     pdf, root = _pdf(tmp_path / "a.pdf"), tmp_path / "cache"
     extract_cached(root, pdf, pdf)
-    monkeypatch.setattr(stagecache, "tool_versions", lambda: "pdfminer.six=newer")
+    monkeypatch.setattr(identity, "tool_key", lambda: "pdfminer.six=newer")
     assert extract_cached(root, pdf, pdf)[1] is False
 
 

@@ -6,16 +6,16 @@ every later pass reads."""
 
 from __future__ import annotations
 
+import shutil
 import time
 from functools import partial
 from pathlib import Path
 
 import pypdfium2 as pdfium
 
-from reflow.ingest.classify import page_info
-from reflow.ingest.load import publish_original, restricted_action
+from reflow.ingest.load import restricted_action
 from reflow.ingest.ocr import OcrPlan, make_runner, needs_ocr, ocr_pages, record
-from reflow.ingest.pages import read_source
+from reflow.ingest.pages import page_infos, read_source
 from reflow import stagecache
 from reflow.model import Document, Fact, Source
 from reflow.names import ORIGINAL_PDF, WORKING_PDF
@@ -34,7 +34,7 @@ def prepare(pdf: Path, stage: Path, options: Options, workers: Workers, *,
     the Document with page info, the file's page labels and the source facts.
     Order, each step reading only the previous one's output:
       0. make_runner(options.ocr)                                  OcrUnavailable before any write
-      1. publish_original(pdf, stage/ORIGINAL_PDF)                 byte for byte (#44)
+      1. copy pdf to stage/ORIGINAL_PDF                            byte for byte (#44)
       2. normalize(pdf, working, options.password)                 qpdf repair, decrypt, linearize
          (with the stage cache on, steps 2 and 3 are one cached read: reflow.stagecache)
       3. with workers.pdfium: doc = ingest(working, options.password, original=pdf)
@@ -51,12 +51,12 @@ def prepare(pdf: Path, stage: Path, options: Options, workers: Workers, *,
     Invariant: after prepare returns, nothing writes `working` again."""
     report: Progress = progress or (lambda *_: None)
     # The direct engine's model reads every page's picture itself: no OCR, and no OCR facts.
-    direct = options.engine == "direct"
-    runner = None if direct else make_runner(options.ocr)
+    ocr = options.engine_info.needs_ocr
+    runner = make_runner(options.ocr) if ocr else None
     if runner is not None and options.stage_cache is not None:
         runner = stagecache.CachedRunner(runner, options.stage_cache, pdf)
     start = time.monotonic()
-    publish_original(pdf, stage / ORIGINAL_PDF)
+    shutil.copyfile(pdf, stage / ORIGINAL_PDF)   # byte for byte (#44)
     working = stage / WORKING_PDF
     # Opt-in (reflow.stagecache): the page-check harness reuses the reading of a PDF it has seen.
     # A password is never part of a key, so a locked PDF is always read.
@@ -87,7 +87,7 @@ def prepare(pdf: Path, stage: Path, options: Options, workers: Workers, *,
 
     start = time.monotonic()
     with workers.pdfium:
-        plan = OcrPlan() if direct else needs_ocr(doc, working)
+        plan = needs_ocr(doc, working) if ocr else OcrPlan()
     if (plan.pages or plan.keep) and runner is not None:
         report("Recognizing text", 0, None)
     result = ocr_pages(working, plan, runner)
@@ -107,16 +107,9 @@ def _reread_pages(doc: Document, working: Path, numbers: list[int]) -> None:
     by_number = {p.number: p for p in doc.pages}
     pdf = pdfium.PdfDocument(working)
     try:
-        for n in numbers:
-            page = by_number.get(n)
-            if page is None:
-                continue
-            raw = pdf[n - 1]
-            try:
-                fresh = page_info(raw, n)
-            finally:
-                raw.close()
-            page.kind, page.char_count = fresh.kind, fresh.char_count
-            page.image_coverage = fresh.image_coverage
+        fresh = page_infos(pdf, [n for n in numbers if n in by_number])
     finally:
         pdf.close()
+    for info in fresh:
+        page = by_number[info.number]
+        page.kind, page.char_count, page.image_coverage = info.kind, info.char_count, info.image_coverage

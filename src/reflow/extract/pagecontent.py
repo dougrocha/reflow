@@ -23,7 +23,7 @@ import pdfplumber
 from pdfminer.layout import LTContainer
 from pdfplumber.utils import extract_words, resolve_all
 
-from reflow import geometry
+from reflow import geometry, identity
 from reflow.extract.weights import weighted_chunks
 from reflow.model import BBox
 
@@ -307,7 +307,7 @@ class PageReader:
         from reflow import stagecache
         root, source = self.stage
         kind = "pages-words" if words else "pages"
-        parts = (stagecache.working_hash(self.pdf), tuple(numbers), words)
+        parts = (identity.file_sha256(self.pdf), tuple(numbers), words)
         found, _ = stagecache.cached(
             root, kind, stagecache.STAGES["pages"], source,
             lambda: dict(read_contents(self.pdf, numbers, self.jobs, self.executor, words,
@@ -316,12 +316,12 @@ class PageReader:
 
 
 def reader_for(run) -> PageReader:
-    """The conversion's one PageReader (kept in `run.cache`), so the tag tree and the links
+    """The conversion's one PageReader (kept in `run.state`), so the tag tree and the links
     share the pages they both need."""
-    if "pages" not in run.cache:
+    state = run.state
+    if state.reader is None:
         options = run.options
         stage = (options.stage_cache, run.pdf) if options.stage_cache is not None else None
-        run.cache["pages"] = PageReader(run.working, jobs=run.workers.jobs,
-                                        executor=run.workers.pool, stage=stage,
-                                        weights=run.cache.get("page_weights"))
-    return run.cache["pages"]
+        state.reader = PageReader(run.working, jobs=run.workers.jobs, executor=run.workers.pool,
+                                  stage=stage, weights=state.page_weights)
+    return state.reader
