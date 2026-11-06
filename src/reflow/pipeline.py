@@ -84,12 +84,8 @@ class Providers:
         """Unload the local models and give back their GPU lease (analyze.local_model.LocalModel.close).
         Idempotent: `finish` closes each once it is done with it, and convert again at the end."""
         for provider in (self.transcriber, self.alt):
-            _close(provider)
-
-
-def _close(provider) -> None:
-    if (close := getattr(provider, "close", None)) is not None:
-        close()
+            if provider is not None:
+                provider.close()
 
 
 @dataclass(frozen=True)
@@ -214,9 +210,9 @@ def finish(run: Run, backbone: Backbone, providers: Providers) -> Model:
     if providers.transcriber is not None:
         assist.transcribe(run, providers.transcriber)
         if providers.transcriber is not providers.alt:   # its model and GPU lease go before alt text
-            _close(providers.transcriber)
+            providers.transcriber.close()
     described = enrich.describe(run, providers.alt)   # figure crops + alt text
-    _close(providers.alt)
+    providers.alt.close()
     with run.step("empty_pages"), run.workers.pdfium:
         page_integrity.flag_empty(run.doc, run.working)
     items = decide(run)                     # a reviewer's decisions, then the review queue

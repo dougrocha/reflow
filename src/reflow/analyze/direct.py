@@ -44,7 +44,6 @@ from reflow.analyze import direct_html
 from reflow.analyze.vision import (OCR_PROMPT, AnthropicVision, OllamaVision, ProviderError,
                                    Reply, VisionImage)
 from reflow.model import Fact, Node, Role, Source
-from reflow.run import DIRECT_PROMPTS
 
 if TYPE_CHECKING:
     from reflow.run import Run
@@ -141,8 +140,6 @@ PROMPTS: dict[str, str] = {
     "example": f"{RULES}\n\n{EXAMPLE}\n\n{DATA_NOTE}",
 }
 DEFAULT_PROMPT = "base"
-if tuple(PROMPTS) != DIRECT_PROMPTS:
-    raise RuntimeError("run.DIRECT_PROMPTS and direct.PROMPTS disagree")
 
 
 def prompt_id(variant: str) -> str:

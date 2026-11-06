@@ -133,6 +133,8 @@ class Provider(Protocol):
 
     def describe(self, image: bytes, media_type: str, ctx: FigureContext) -> AltResult: ...
 
+    def close(self) -> None: ...
+
 
 MIN_CUT = 20  # a shortened alt keeps at least this many characters
 ABBREVIATIONS = {"vs", "etc", "e.g", "i.e", "approx", "fig", "no", "dr", "mr", "mrs", "ms", "st"}
@@ -259,6 +261,9 @@ class NoneProvider:
 
     def describe(self, image: bytes, media_type: str, ctx: FigureContext) -> AltResult:
         raise ProviderError("no provider")
+
+    def close(self) -> None:
+        pass
 
 
 class ModelProvider:

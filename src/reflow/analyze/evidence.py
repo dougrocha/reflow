@@ -12,9 +12,9 @@ and pages. It never rewrites the tree; it only:
     node has none: `alt` from a tag tree's /Alt, `scope` from /TH, link `spans` from link
     annotations, heading `level` from a bookmark that names the same text.
 
-Witnesses: the tag tree (reflow.extract.tags), the bookmarks (headings only) and the link
-annotations (reflow.extract.links). Adding a witness is one class with `claims()`; no consumer
-changes. Docling's reading order is compared in reflow.analyze.order_evidence.
+Witnesses: the tag tree (reflow.extract.tags) and the bookmarks (headings only). Adding a
+witness is one class with `claims()`; no consumer changes. Link annotations are not fused: they
+become spans (reflow.extract.links.attach_links). Docling's reading order is compared in reflow.analyze.order_evidence.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from reflow.analyze.marks import drop_emphasis
 from reflow.analyze.headings import fix_heading_levels, is_section_heading, is_sentence
 from reflow.text_quality import node_gate
 from reflow.extract.claims import Claim, PageClaims, Witness
-from reflow.extract.links import LinkWitness
+from reflow.extract.links import attach_links, read_links
 from reflow.extract.pagecontent import reader_for
 from reflow.extract.tags import BookmarkWitness, TagWitness, read_bookmarks, shared_tags
 from reflow.model import BBox, Document, Fact, HEADING_BY_LEVEL, HEADING_LEVEL, HEADING_ROLES, Node, Role, Source
@@ -85,9 +85,9 @@ def witness(run: Run, backbone: Backbone) -> FusionReport | None:
     doc.root.attrs["title"] = choice.text
     doc.root.attrs["title_evidence"] = choice.evidence()
     scanned, run.state.links_scan = run.state.links_scan, None
-    links = LinkWitness.open(run.working, reader=reader_for(run), scanned=scanned)   # annotations → inline spans
-    if links is not None:
-        links.attach(doc.root.children, {p.number for p in doc.pages})
+    links = read_links(run.working, reader=reader_for(run), scanned=scanned)   # annotations → inline spans
+    if links:
+        attach_links(doc.root.children, links, {p.number for p in doc.pages})
     doc.root.facts += choice.facts
     doc.root.facts.append(Fact("title", Source.HEURISTIC, f"from the {choice.origin}",
                                {"origin": choice.origin, "score": round(choice.score, 2),
