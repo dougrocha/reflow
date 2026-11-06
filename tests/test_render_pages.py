@@ -1,7 +1,7 @@
 from PIL import Image
 
-import reflow.render.pages as pages_module
 from reflow.extract.crops import render_figures
+from reflow.extract.parallel import make_pool
 from reflow.render.pages import page_filename, render_pages
 from reflow.pageimages import LARGE_WIDTH_MAX_PAGES, PAGE_WIDTHS, widths_for
 
@@ -9,26 +9,19 @@ from reflow.pageimages import LARGE_WIDTH_MAX_PAGES, PAGE_WIDTHS, widths_for
 def test_render_pages_writes_one_webp_per_page(mixed_pdf, tmp_path):
     out = tmp_path / "pages"
     done = []
-    render_pages(mixed_pdf, out, 4, width=200, workers=2, on_done=done.append)
+    render_pages(mixed_pdf, out, 4, width=200, on_done=done.append)
     assert sorted(p.name for p in out.iterdir()) == [page_filename(n) for n in range(1, 5)]
     assert sum(done) == 4
     with Image.open(out / "0001.webp") as im:
         assert im.width == 200
 
 
-def test_render_pages_pool_is_spawned_not_forked(mixed_pdf, tmp_path, monkeypatch):
-    # pdfium is not fork-safe once the parent has initialized it, so the pool must spawn.
-    started = []
-    real_make_pool = pages_module.make_pool
-
-    def spy(jobs):
-        pool = real_make_pool(jobs)
-        started.append(pool._mp_context.get_start_method())
-        return pool
-
-    monkeypatch.setattr(pages_module, "make_pool", spy)
-    render_pages(mixed_pdf, tmp_path / "pages", 4, width=200, workers=2)
-    assert started == ["spawn"]
+def test_render_pages_on_a_made_pool(mixed_pdf, tmp_path):
+    # pdfium is not fork-safe once the parent has initialized it, so make_pool must spawn.
+    with make_pool(2) as pool:
+        assert pool._mp_context.get_start_method() == "spawn"
+        render_pages(mixed_pdf, tmp_path / "pages", 4, width=200, workers=2, executor=pool)
+    assert len(list((tmp_path / "pages").iterdir())) == 4
 
 
 def test_default_page_image_is_800_px_wide(mixed_pdf, tmp_path):

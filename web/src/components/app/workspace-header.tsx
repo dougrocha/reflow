@@ -22,7 +22,7 @@ export function WorkspaceHeader({
   /** How the transcript was made (null: a build from before it was recorded); undefined for a
    *  document with no transcript, which gets no button. */
   build?: BuildInfo | null;
-  /** The document's built variants (#262): with them, the tab strip and the build dropdown show
+  /** The document's built variants: with them, the tab strip and the build dropdown show
    *  under the header. `page` is kept when switching tabs. */
   variants?: VariantTab[];
   page?: number | null;

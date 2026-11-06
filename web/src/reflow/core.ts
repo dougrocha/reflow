@@ -157,7 +157,6 @@ export async function loadChunkPages(base: string, href: string,
   return pages;
 }
 
-/** The chunk that holds `page`. */
 export function chunkFor(manifest: Manifest, page: number): ManifestChunk | undefined {
   return manifest.chunks.find((c) => c.first <= page && page <= c.last);
 }

@@ -17,9 +17,9 @@ export type ConvertOptions = {
   assist_model?: string;
   /** With engine "direct": the model that transcribes each page (docs/direct.md). */
   direct_model?: string;
-  /** With engine "direct": the prompt variant (base, complete, forms, example; #280). */
+  /** With engine "direct": the prompt variant (base, complete, forms, example). */
   direct_prompt?: string;
-  /** After the heuristics, a Claude model proposes structural edits (docs/polish.md, #280). */
+  /** After the heuristics, a Claude model proposes structural edits (docs/polish.md). */
   polish?: boolean;
   polish_model?: string;
 };
@@ -248,5 +248,4 @@ export const SAMPLE_DOCS: SampleDoc[] = ENTRIES.map((d) => ({ ...d, collection: 
 
 const BY_SLUG = new Map(SAMPLE_DOCS.map((d) => [d.slug, d]));
 
-/** The sample document with this slug, if there is one. */
 export const sampleDoc = (slug: string): SampleDoc | undefined => BY_SLUG.get(slug);

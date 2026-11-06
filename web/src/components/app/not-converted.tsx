@@ -12,7 +12,7 @@ import { WorkspaceHeader } from "./workspace-header";
 import type { WorkspaceView } from "./view-switch";
 
 export function NotConvertedNotice({ slug, pdfHref, title }: { slug: string; pdfHref: string; title: string }) {
-  // A variant (#262): its tab loads here while its build is queued or running.
+  // A variant: its tab loads here while its build is queued or running.
   const pipeline = variantOf(slug)?.pipeline;
   const variant = pipeline && pipeline.name !== DEFAULT_PIPELINE ? pipeline : null;
   return (

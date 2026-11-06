@@ -60,7 +60,7 @@ function PerPage({ run }: { run: DirectRun }) {
   );
 }
 
-/** A model run's headline cost: per 1,000 pages, the figure the eval table uses too (#280). */
+/** A model run's headline cost: per 1,000 pages, the figure the eval table uses too. */
 const PerThousand = ({ run }: { run: DirectRun }) => (
   <div className="font-medium" data-testid="per-thousand">{perThousandLabel(run)}</div>
 );

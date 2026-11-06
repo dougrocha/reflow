@@ -42,7 +42,6 @@ export function downloadFile(file: string, name: string) {
   downloadBlob(new Blob([file], { type: "text/html" }), name);
 }
 
-/** Offer any blob as a download. */
 export function downloadBlob(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
