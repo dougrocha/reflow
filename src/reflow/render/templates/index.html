@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ title }}</title>
-<link rel="stylesheet" href="assets/viewer.css{% if version %}?v={{ version }}{% endif %}">
-<script src="assets/viewer.js{% if version %}?v={{ version }}{% endif %}" defer></script>
+<link rel="stylesheet" href="{{ viewer_css }}{% if version %}?v={{ version }}{% endif %}">
+<script src="{{ viewer_js }}{% if version %}?v={{ version }}{% endif %}" defer></script>
 </head>
 <body>
 <a class="skip" href="#content">Skip to content</a>
@@ -29,7 +29,7 @@
   </ol>
   {% endmacro %}
   {{ entries(toc) }}
-  {% if not toc_complete %}<p class="toc-note">Only top-level sections are listed. All headings are in <a href="toc.json">toc.json</a>.</p>{% endif %}
+  {% if not toc_complete %}<p class="toc-note">Only top-level sections are listed. All headings are in <a href="{{ toc_json }}">{{ toc_json }}</a>.</p>{% endif %}
 </nav>
 {% endif %}
 <main id="content" class="reflow-transcript" tabindex="-1">

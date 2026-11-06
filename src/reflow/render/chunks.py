@@ -10,7 +10,7 @@ from markupsafe import escape
 
 from reflow.analyze.sections import heading_of
 from reflow.model import HEADING_LEVEL, Document, Node, Role
-from reflow.names import CHUNKS_DIR
+from reflow.names import CHUNKS_DIR, PAGES_DIR
 from reflow.render.html import (
     BLANK_FORM_NOTE,
     DRAWN_FORM_NOTE,
@@ -80,7 +80,7 @@ def _items_html(items: list[Node | Slice], r: NodeRenderer) -> str:
 def _page_html(number: int, label: str, items: list[Node | Slice], r: NodeRenderer,
                has_image: bool, note: str = "") -> str:
     name = page_text(number, label)
-    view = (f" <a {attribute('href', 'pages/', page_filename(number), r.version_query)}>View original page {escape(name)}</a>"
+    view = (f" <a {attribute('href', f'{PAGES_DIR}/', page_filename(number), r.version_query)}>View original page {escape(name)}</a>"
             if has_image else "")
     return (f'<div class="pg" {attribute("id", "p", number)} {attribute("data-page", number)}>'
             f'<p class="pg-label"><span>Page {escape(name)}</span>{view}</p>{note}'
