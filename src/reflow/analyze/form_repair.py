@@ -43,6 +43,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
@@ -50,10 +51,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from reflow.providers import FORM_REPAIR_MAX_CALLS, FORM_REPAIR_MODEL
+from reflow.analyze import ask
 from reflow.analyze import form_regions as fr
-from reflow.analyze import label_assist as la
 from reflow.analyze.form_regions import Region, Task
-from reflow.analyze.vision import OllamaVision, ProviderError, ProviderUnavailable, VisionImage
+from reflow.analyze.vision import OllamaVision, ProviderError, VisionImage, loads_unique
 from reflow.model import Document, Fact, Source
 
 if TYPE_CHECKING:
@@ -161,7 +162,7 @@ class Rejected(ValueError):
 def parse(task: Task, raw: str) -> Reading:
     """The reply's JSON as a Reading, or Rejected for any other key, type or widget."""
     try:
-        data = json.loads(raw, object_pairs_hook=_unique_keys)
+        data = loads_unique(raw)
     except ValueError as e:
         raise Rejected(f"not JSON: {e}") from None
     if not isinstance(data, dict):
@@ -187,13 +188,6 @@ def parse(task: Task, raw: str) -> Reading:
             not all(isinstance(line, str) for line in lines):
         raise Rejected("needs exactly {lines: [strings]}")
     return Reading(lines=tuple(" ".join(line.split()) for line in lines if line.strip()))
-
-
-def _unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    keys = [k for k, _ in pairs]
-    if len(set(keys)) != len(keys):
-        raise ValueError(f"a key given twice in {keys}")
-    return dict(pairs)
 
 
 # -- the checks -------------------------------------------------------------------------------
@@ -279,22 +273,12 @@ class OllamaRegionReader:
         self.vision = OllamaVision(model, host)
         self.cache_id = self.model = model
 
-    def payload(self, task: Task, prompt: str, image: bytes) -> dict:
-        payload = self.vision.chat_payload(SYSTEM, prompt, VisionImage(image, "image/png"),
-                                           SCHEMAS[task], MAX_TOKENS)
-        payload["options"]["num_ctx"] = NUM_CTX
-        return payload
-
     def read(self, task: Task, prompt: str, image: bytes) -> str:
-        data = self.vision.post(self.payload(task, prompt, image))
-        if not isinstance(data, dict):
-            raise ProviderError("reply is not a JSON object")
-        self.vision.last_stats = {k: v for k, v in data.items()
-                                  if k.endswith(("_count", "_duration"))}
-        if data.get("done_reason") == "length":
+        reply = self.vision.ask(SYSTEM, prompt, VisionImage(image, "image/png"), SCHEMAS[task],
+                                MAX_TOKENS, NUM_CTX)
+        if reply.truncated:
             raise ProviderError(f"reply reached the {MAX_TOKENS}-token limit")
-        message = data.get("message")
-        return str(message.get("content", "")) if isinstance(message, dict) else ""
+        return reply.text
 
 
 def prompt_for(region: Region, problems: list[Problem]) -> str:
@@ -349,71 +333,64 @@ class Outcome:
 
 def repair(regions: tuple[Region, ...] | list[Region], reader: RegionReader | None,
            cache_path: Path, *, sha: str, model: str,
-           image_for: Callable[[Region], bytes], max_calls: int = FORM_REPAIR_MAX_CALLS,
-           clock: Callable[[], float] | None = None) -> tuple[list[Outcome], dict[str, int]]:
+           image_for: Callable[[Region], bytes],
+           max_calls: int = FORM_REPAIR_MAX_CALLS) -> tuple[list[Outcome], dict[str, int]]:
     """Read each region (or replay the cache), check each reading, and return one Outcome per
     region with the counts. `reader` None replays only. `image_for` renders a region's crop
     and is called only before a real call. Nothing in the document changes."""
-    import time
-
-    clock = clock or time.monotonic
-    cache = la.load_cache(cache_path)
     stats = {"regions": len(regions), "calls": 0, "cached": 0, "failed": 0, "rejected": 0,
              "proposed": 0, "unresolved": 0, "skipped": 0, "unavailable": 0}
     outcomes: list[Outcome] = []
-    unavailable = False
-    try:
+    with ask.Store(cache_path).saving() as store:
+        asker = ask.Asker(store, reader, kind="form-repair", model=model,
+                          version=PROMPT_VERSION, max_calls=max_calls, stats=stats, degrade=True)
         for region in regions:
             problems: list[Problem] = []
             attempts: list[dict] = []
-            image: bytes | None = None
+            images: list[bytes] = []
             status, reading = Status.UNRESOLVED, None
             for attempt in range(MAX_ATTEMPTS):
-                key = cache_key(sha, region, model, attempt)
-                entry = cache.get(key)
                 record: dict = {"attempt": attempt}
-                if isinstance(entry, dict) and isinstance(entry.get("error"), str):
-                    stats["cached"] += 1   # a failed call, replayed as it failed
-                    problems = [Problem.PROVIDER]
-                    record.update(cached=True, problems=[Problem.PROVIDER.value],
-                                  error=entry["error"])
-                    attempts.append(record)
-                    continue
-                if isinstance(entry, dict) and isinstance(entry.get("reply"), str):
-                    raw, record["cached"] = entry["reply"], True
-                    stats["cached"] += 1
-                elif reader is None or unavailable or stats["calls"] >= max_calls:
+                took: list[float] = []
+
+                def read() -> dict:
+                    if not images:
+                        images.append(image_for(region))
+                    start = time.monotonic()
+                    try:
+                        return {"reply": reader.read(region.task, prompt_for(region, problems),
+                                                     images[0])}
+                    finally:
+                        took.append(round(time.monotonic() - start, 2))
+
+                got = asker.fetch(cache_key(sha, region, model, attempt), page=region.page,
+                                  valid=lambda e: isinstance(e.get("reply"), str), call=read,
+                                  record_errors=True)
+                if got.status is ask.Status.SKIPPED:
                     status = Status.SKIPPED
-                    record["skipped"] = "unavailable" if unavailable else (
-                        "replay only" if reader is None else "call budget")
+                    record["skipped"] = asker.why_not()
                     attempts.append(record)
                     break
+                if got.status is ask.Status.UNAVAILABLE:
+                    stats["unavailable"] += 1
+                    status = Status.SKIPPED
+                    record["skipped"] = f"unavailable: {got.error}"[:200]
+                    attempts.append(record)
+                    break
+                if got.error:
+                    problems = [Problem.PROVIDER]
+                    if got.status is ask.Status.CACHED:   # a failed call, replayed as it failed
+                        record["cached"] = True
+                    record.update(problems=[Problem.PROVIDER.value], error=got.error)
+                    if got.status is not ask.Status.CACHED:
+                        record["seconds"] = took[0]
+                    attempts.append(record)
+                    continue
+                raw = got.entry["reply"]
+                if got.status is ask.Status.CACHED:
+                    record["cached"] = True
                 else:
-                    stats["calls"] += 1
-                    image = image if image is not None else image_for(region)
-                    start = clock()
-                    try:
-                        raw = reader.read(region.task, prompt_for(region, problems), image)
-                    except ProviderUnavailable as e:
-                        unavailable = True
-                        stats["unavailable"] += 1
-                        status = Status.SKIPPED
-                        record["skipped"] = f"unavailable: {e}"[:200]
-                        attempts.append(record)
-                        break
-                    except ProviderError as e:
-                        stats["failed"] += 1
-                        problems = [Problem.PROVIDER]
-                        record.update(problems=[Problem.PROVIDER.value], error=str(e)[:200],
-                                      seconds=round(clock() - start, 2))
-                        attempts.append(record)
-                        cache[key] = {"kind": "form-repair", "error": record["error"],
-                                      "model": model, "prompt_version": PROMPT_VERSION,
-                                      "page": region.page}
-                        continue
-                    record["seconds"] = round(clock() - start, 2)
-                    cache[key] = {"kind": "form-repair", "reply": raw, "model": model,
-                                  "prompt_version": PROMPT_VERSION, "page": region.page}
+                    record["seconds"] = took[0]
                 try:
                     reading, problems = check(region, parse(region.task, raw))
                 except Rejected as e:
@@ -429,30 +406,10 @@ def repair(regions: tuple[Region, ...] | list[Region], reader: RegionReader | No
             stats[status.value] += 1
             outcomes.append(Outcome(region, status, reading if status is Status.PROPOSED
                                     else None, tuple(problems), attempts))
-    finally:
-        if stats["calls"]:
-            cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=1),
-                                  encoding="utf-8")
     return outcomes, stats
 
 
 # -- the pass ---------------------------------------------------------------------------------
-
-SCALE = 2.0   # crop pixels per point: the dental header pilot's resolution
-
-
-def _crop(pdf, region: Region) -> bytes:
-    import io
-
-    page = pdf[region.page - 1]
-    try:
-        image = page.render(scale=SCALE).to_pil()
-    finally:
-        page.close()
-    buf = io.BytesIO()
-    image.crop(tuple(round(v * SCALE) for v in region.bbox)).save(buf, "PNG")
-    return buf.getvalue()
-
 
 def _shown(outcome: Outcome) -> str:
     if outcome.reading is None:
@@ -492,35 +449,25 @@ def run_pass(run: Run, reader: RegionReader | None) -> dict[str, int]:
     """The pipeline pass (after structure and the other assists, before review): route, read,
     check, flag, and write PROPOSALS_JSON. Returns the counts. The document's text and
     structure are those of a run without the pass."""
-    import pypdfium2 as pdfium
-
     from reflow.names import ASSIST_CACHE, FORM_REPAIR_JSON
 
     opts = run.options
     model = opts.assist_form_repair_model
-    pdf = None
+    renderer = ask.CropRenderer(run.working, run.workers.pdfium)
 
     def read(number: int) -> fr.PageRead:
         with run.workers.pdfium:
             return fr.read_page(run.working, number)
-
-    def image_for(region: Region) -> bytes:
-        nonlocal pdf
-        with run.workers.pdfium:
-            pdf = pdf or pdfium.PdfDocument(run.working)
-            return _crop(pdf, region)
 
     with run.step("form_repair", "AI form repair"):
         routing = fr.route(run.doc, read)
         try:
             outcomes, stats = repair(routing.regions, reader, run.stage / ASSIST_CACHE,
                                      sha=str(run.doc.meta.get("sha256", "")), model=model,
-                                     image_for=image_for,
+                                     image_for=lambda r: renderer.crop(r)[0],
                                      max_calls=opts.assist_form_repair_max_calls)
         finally:
-            if pdf is not None:
-                with run.workers.pdfium:
-                    pdf.close()
+            renderer.close()
         flag(run.doc, outcomes, model)
     skipped: dict[str, int] = {}
     for skip in routing.skipped:
