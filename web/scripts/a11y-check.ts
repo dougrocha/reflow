@@ -33,11 +33,12 @@
 // Requires the dev or production server to be running at --base (default http://localhost:3000)
 // and a Chromium binary: $CHROME_PATH, else /usr/bin/chromium, else Playwright's own.
 
-import { existsSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import http from "node:http";
-import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
+import type { Browser, BrowserContext, Page } from "playwright";
 import AxeBuilder from "@axe-core/playwright";
 import { SAMPLE_DOCS, docBase, type SampleDoc } from "../src/docs";
+import { launchChromium } from "./lib/browser";
 
 const WCAG_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 const SEVERE = new Set(["serious", "critical"]);
@@ -288,9 +289,7 @@ async function main() {
     process.exit(2);
   }
 
-  const chromePath =
-    process.env.CHROME_PATH ?? (existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined);
-  const browser = await chromium.launch({ executablePath: chromePath });
+  const browser = await launchChromium();
 
   const docs = args.slugs.length
     ? SAMPLE_DOCS.filter((d) => args.slugs.includes(d.slug))

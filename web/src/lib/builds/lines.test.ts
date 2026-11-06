@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { pythonCmd, reflowEnv, repo } from "../../../scripts/freshness";
-import { CANNOT_RERENDER, parseLine } from "./lines";
+import { CANNOT_RERENDER, parseLine, type Line } from "./lines";
+
+type Status = Extract<Line, { kind: "status" }>["status"];
 
 /** What src/reflow/progress_lines.py defines and prints, read from the module itself. */
 function protocol() {
@@ -9,10 +11,10 @@ function protocol() {
     + "print(json.dumps({'start': p.START, 'ok': p.OK, 'failed': p.FAILED, 'cannot': p.CANNOT_RERENDER,\n"
     + "  'lines': [p.status_line(p.START, '/out/a', 'a.pdf'), p.status_line(p.OK, '/out/a', '3 pages, 1 figures'),\n"
     + "            p.status_line(p.FAILED, '/out/b', 'ValueError: bad'), p.progress_line('/out/a', 'Extracting', 2, 5),\n"
-    + "            p.progress_line('/out/a', 'Reading', 0, None)]}))");
+    + "            p.progress_line('/out/a', 'Reading', 0, None)]}))";
   const r = spawnSync(pythonCmd[0], [...pythonCmd.slice(1), "-c", script], { cwd: repo, env: reflowEnv(), encoding: "utf8" });
   if (r.status !== 0) throw new Error(r.stderr);
-  return JSON.parse(r.stdout) as { start: string; ok: string; failed: string; cannot: string; lines: string[] };
+  return JSON.parse(r.stdout) as { start: Status; ok: Status; failed: Status; cannot: string; lines: string[] };
 }
 
 test("the reader parses the lines the converter's protocol module prints", () => {
