@@ -15,7 +15,7 @@ from dataclasses import dataclass, field, fields
 from pathlib import Path
 
 from reflow import budget, output, pipeline, saved
-from reflow.analyze import direct, label_assist, page_vision, prefetch, review
+from reflow.analyze import ask, direct, page_vision, prefetch, review
 from reflow.extract.parallel import make_pool
 from reflow.ingest.ocr import OcrResult
 from reflow.pageimages import PAGE_WIDTH
@@ -29,7 +29,7 @@ __all__ = ["DocResult", "Summary", "convert", "convert_many"]
 
 def convert(pdf: Path, out_dir: Path, *, jobs: int = 1, executor: Executor | None = None,
             on_progress: Progress | None = None,
-            label_provider: label_assist.LabelProvider | None = None,
+            label_provider: ask.ChoiceProvider | None = None,
             page_vision_provider: page_vision.PageProvider | None = None,
             direct_reader: direct.Reader | None = None,
             polish_reader: direct.Reader | None = None,

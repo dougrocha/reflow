@@ -140,28 +140,31 @@ class Timed:
         self.calls, self.seconds, self.tokens = 0, 0.0, 0
 
     def ask(self, system: str, prompt: str, image: bytes, schema: dict, tokens: int) -> str:
-        payload = self.vision.chat_payload(system, prompt, VisionImage(image, "image/png"),
-                                           schema, tokens)
-        payload["options"]["num_ctx"] = NUM_CTX
         start = time.monotonic()
         self.calls += 1
         try:
-            data = self.vision.post(payload)
+            reply = self.vision.ask(system, prompt, VisionImage(image, "image/png"), schema,
+                                    tokens, NUM_CTX)
         finally:
             self.seconds += time.monotonic() - start
-        if not isinstance(data, dict):
-            raise ProviderError("not an object")
-        self.tokens += int(data.get("eval_count") or 0)
-        if data.get("done_reason") == "length":
+        self.tokens += reply.usage.tokens_out
+        if reply.truncated:
             raise ProviderError("token limit")
-        message = data.get("message") or {}
-        return str(message.get("content", ""))
+        return reply.text
 
 
 class CountingReader(rp.OllamaRegionReader):
     def __init__(self, model: str) -> None:
         super().__init__(model)
         self.calls, self.seconds, self.tokens = 0, 0.0, 0
+        ask = self.vision.ask
+
+        def counted(*args, **kwargs):
+            reply = ask(*args, **kwargs)
+            self.tokens += reply.usage.tokens_out
+            return reply
+
+        self.vision.ask = counted
 
     def read(self, task, prompt, image):
         self.calls += 1
@@ -170,7 +173,6 @@ class CountingReader(rp.OllamaRegionReader):
             raw = super().read(task, prompt, image)
         finally:
             self.seconds += time.monotonic() - start
-            self.tokens += int(self.vision.last_stats.get("eval_count") or 0)
         return raw
 
 

@@ -126,8 +126,23 @@ def gpu_processes() -> list[str]:
     return procs
 
 
+def track_usage(client) -> dict:
+    """Wrap `client.ask` so `stats["last"]` holds what the server reported for its latest reply."""
+    stats: dict = {"last": {}}
+    ask = client.ask
+
+    def asked(*args, **kwargs):
+        reply = ask(*args, **kwargs)
+        stats["last"] = dict(reply.usage.stats)
+        return reply
+
+    client.ask = asked
+    return stats
+
+
 def run(route: str, work: Path, rerun_cached: bool, only: list[str] | None = None) -> None:
     import reflow.convert as rc
+    import reflow.pipeline as rp
     from reflow.analyze import enrich, vision
 
     kind, _, tag = route.partition(":")
@@ -146,6 +161,7 @@ def run(route: str, work: Path, rerun_cached: bool, only: list[str] | None = Non
 
     def timed(provider):
         describe = provider.describe
+        usage = track_usage(provider.client)
 
         def wrapper(image, media_type, ctx):
             t0 = time.perf_counter()
@@ -160,21 +176,20 @@ def run(route: str, work: Path, rerun_cached: bool, only: list[str] | None = Non
                 raise
             finally:
                 entry["seconds"] = time.perf_counter() - t0
-                client = getattr(provider, "client", None)
-                entry["stats"] = dict(getattr(client, "last_stats", {}) or {})
+                entry["stats"] = usage["last"]
                 calls.append(entry)
 
         provider.describe = wrapper
         return provider
 
-    real = rc.make_provider
+    real = rp.make_provider
 
     def make_provider(name, *a, **kw):
         provider = real(name, *a, **kw)
         # convert also makes a "local" transcriber for --assist local; time only alt text
         return timed(provider) if name in ("local", "ollama") and current["doc"] else provider
 
-    rc.make_provider = make_provider
+    rp.make_provider = make_provider
     sampler = Sampler()
     try:
         time.sleep(1.0)
@@ -189,7 +204,7 @@ def run(route: str, work: Path, rerun_cached: bool, only: list[str] | None = Non
             reply = api("/api/generate", {"model": tag, "keep_alive": "30m"}, timeout=900)
             record["ollama_load_s"] = reply.get("load_duration", 0) / 1e9
         else:
-            enrich.LocalProvider()._load()
+            enrich.make_provider("local").client._load()
         record["first_load_s"] = time.time() - t_load
         print(f"{route}: first load {record['first_load_s']:.1f} s", flush=True)
 
@@ -235,7 +250,7 @@ def run(route: str, work: Path, rerun_cached: bool, only: list[str] | None = Non
                   flush=True)
     finally:
         sampler.close()
-        rc.make_provider = real
+        rp.make_provider = real
         if kind == "ollama":
             stop_model(tag)
         record["gpu_processes_after"] = gpu_processes()

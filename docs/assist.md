@@ -133,8 +133,8 @@ you use `anthropic`.
 
 ## How each provider sends a question
 
-The Ollama provider is `OllamaLabelProvider` in `analyze/label_assist.py`, and it uses only the
-Python standard library. For each question it calls
+The Ollama provider is `OllamaChoiceProvider` in `analyze/ask.py`, which sends through `OllamaVision`
+in `analyze/vision.py`, and it uses only the Python standard library. For each question it calls
 `POST {OLLAMA_HOST or http://localhost:11434}/api/chat` with these settings:
 
 - the crop as base64 in `images`
@@ -762,7 +762,7 @@ gets the names of the checks the last reading failed.
 ## Local models compared on the same 48 questions
 
 `scripts/bench_assist_models.py` asks every question of the label and structure evals directly
-through `OllamaLabelProvider.choose`. It uses the crops and candidates that the converter produces.
+through `OllamaChoiceProvider.choose`. It uses the crops and candidates that the converter produces.
 That makes 12 label questions and 36 structure questions, 48 in all, so the timings hold no
 conversion time and no cache hit.
 

@@ -302,7 +302,7 @@ class ScriptedVision:
     def __init__(self, text):
         self.text, self.sent = text, []
 
-    def ask_json(self, system, prompt, image, schema, max_tokens=None):
+    def ask(self, system, prompt, image, schema=None, max_tokens=None):
         from reflow.analyze.vision import Reply
         self.sent.append(image)
         return Reply(self.text, False)

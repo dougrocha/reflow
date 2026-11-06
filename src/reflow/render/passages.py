@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Literal
 
 from reflow.analyze.sections import heading_of
-from reflow.model import BBox, Document, HEADING_ROLES, Node, Role
+from reflow.model import BBox, Document, HEADING_ROLES, Node, Role, is_model_text
 from reflow.names import PASSAGES_JSONL
 from reflow.render.alt import figure_alt
 from reflow.render.annotations import annotated_text
@@ -105,7 +105,7 @@ def _walk(nodes: list[Node], headings: list[str], lead: str) -> Iterator[Passage
 
 def _text_passage(node: Node, kind: PassageKind, trail: str, lead: str) -> Iterator[Passage]:
     """A model's transcription (assist.py) is not the document's own words, so it is not quoted."""
-    if node.attrs.get("provenance") == "ai-drafted" or node.attrs.get("reviewed") is False:
+    if is_model_text(node):
         return
     full = annotated_text(node)
     text = full.strip()

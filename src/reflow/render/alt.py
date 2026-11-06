@@ -12,7 +12,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from reflow.model import Document, FigureRole, HEADING_ROLES, Node, Role, figure_role
+from reflow.model import (AI_DRAFTED, Document, FigureRole, HEADING_ROLES, Node, Role, figure_role,
+                          is_ai_draft)
 
 type AltSource = Literal["reviewer", "reflow", "ai-draft", "decorative", "caption-kind", "author",
                          "fallback"]
@@ -62,7 +63,7 @@ def figure_alt(node: Node, page_label: str, heading: str | None = None) -> Alt:
         return Alt(text, "reviewer", role)
     if a.get("unread"):
         return Alt(alt, "reflow", role)
-    if provenance == "ai-drafted":
+    if provenance == AI_DRAFTED:
         text = "" if a.get("decorative") else (kind() if repeats else alt)
         return Alt(text, "ai-draft", role)
     if a.get("decorative"):
@@ -80,7 +81,7 @@ def figure_headings(doc: Document) -> dict[str, str]:
     out: dict[str, str] = {}
     heading = ""
     for node in doc.flow():
-        if node.role in HEADING_ROLES and node.attrs.get("provenance") != "ai-drafted":
+        if node.role in HEADING_ROLES and not is_ai_draft(node):
             heading = node.text or ""
         elif node.role == Role.FIGURE and heading:
             out[node.id] = heading

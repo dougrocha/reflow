@@ -6,7 +6,7 @@ an empty review queue.
   2. `ocr_pages(working, pages, runner)` adds a text layer to those pages of the working
      copy, in place, through a Runner (OCRmyPDF by default; a FakeRunner in tests). Every
      later stage reads the working copy, so extraction sees the new text with no change.
-  3. Each page OCR'd gets PageInfo.facts += Fact("ocr-page", Source.OCR); nodes on such a
+  3. Each page OCR'd gets PageInfo.facts += Fact(FACT_OCR_PAGE, Source.OCR); nodes on such a
      page get source=Source.OCR in confidence.apply (page facts apply to the page's nodes).
   4. A SCANNED page that was not OCR'd (no runner, runner failed, --ocr none) gets
      Fact("ocr-missing", ...) with severity error, and the document Fact("ocr-doc").
@@ -36,7 +36,8 @@ import pypdfium2.raw as pdfium_c
 from reflow.identity import file_sha256, program_output
 from reflow.pdfobjects import INVISIBLE, iter_objects, layer_words, to_top_left
 import reflow.ingest.ocr_trust as ocr_trust
-from reflow.model import BBox, Document, Fact, PageKind, Source
+from reflow.model import (FACT_OCR_MISSING, FACT_OCR_PAGE, BBox, Document, Fact, PageKind,
+                          Source)
 
 OCR_MODES = ("auto", "none", "ocrmypdf")  # the --ocr values; reflow.run.Options validates against it
 MIN_LETTER_SHARE = 0.6  # a MIXED page's text layer with fewer letters than this is redone
@@ -131,7 +132,7 @@ class OcrResult:
         return sorted(self.plan.pages)
 
 
-def _letter_share(text: str) -> float:
+def letter_share(text: str) -> float:
     """Letters ÷ non-space characters; 0.0 when the text has no non-space character."""
     chars = [c for c in text if not c.isspace()]
     return sum(c.isalpha() for c in chars) / len(chars) if chars else 0.0
@@ -209,7 +210,7 @@ def _mixed(page: pdfium.PdfPage, *, bands: bool) -> OcrPage | str | None:
             boxes.append(textpage.get_charbox(i))
     finally:
         textpage.close()
-    if _letter_share(text) < MIN_LETTER_SHARE:
+    if letter_share(text) < MIN_LETTER_SHARE:
         return OcrPage("unreadable-text", "force" if visible >= FORCE_MIN_VISIBLE else "redo")
     if invisible:
         return KEPT
@@ -373,10 +374,10 @@ def record(doc: Document, result: OcrResult) -> None:
             data: dict = {"reason": planned.reason, "mode": planned.mode}
             if planned.region_boxes:   # redo read only the bands: the rest is the file's text
                 data["region_boxes"] = [v for box in planned.region_boxes for v in box]
-            page.facts.append(Fact("ocr-page", Source.OCR, f"text recognized by {result.runner}",
+            page.facts.append(Fact(FACT_OCR_PAGE, Source.OCR, f"text recognized by {result.runner}",
                                    data))
         elif planned.reason in TEXTLESS:
-            page.facts.append(Fact("ocr-missing", Source.HEURISTIC,
+            page.facts.append(Fact(FACT_OCR_MISSING, Source.HEURISTIC,
                                    "image-only page, no text layer"))
             missing += 1
         elif planned.reason == "textless-band":

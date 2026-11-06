@@ -1,6 +1,7 @@
 """Typed proposals for the regions the form repair pass reads (#253): the parse, the checks
 against the page's evidence, the bounded reread and the cache, with fake readers only."""
 
+import io
 import json
 
 import pytest
@@ -183,14 +184,23 @@ def test_a_replay_hits_the_cache_and_makes_no_call(tmp_path):
     assert outcome.status is rp.Status.SKIPPED
 
 
-def test_the_ollama_payload_is_local_typed_and_bounded():
+def test_the_ollama_request_is_local_typed_and_bounded(monkeypatch):
+    sent = []
+
+    def urlopen(request, timeout=None):
+        sent.append((request.full_url, json.loads(request.data)))
+        return io.BytesIO(json.dumps({"message": {"content": '{"lines": []}'}}).encode())
+
+    monkeypatch.setattr("urllib.request.urlopen", urlopen)
+    monkeypatch.delenv("OLLAMA_HOST", raising=False)
     reader = rp.OllamaRegionReader("qwen3-vl:8b")
-    payload = reader.payload(Task.FIELDS, rp.PROMPTS[Task.FIELDS], b"png")
+    assert reader.read(Task.FIELDS, rp.PROMPTS[Task.FIELDS], b"png") == '{"lines": []}'
+    url, payload = sent[0]
+    assert url.startswith("http://localhost:11434")
     assert payload["format"] == rp.SCHEMAS[Task.FIELDS]
     assert payload["options"] == {"temperature": 0, "seed": 0, "num_predict": rp.MAX_TOKENS,
                                   "num_ctx": rp.NUM_CTX}
     assert payload["messages"][-1]["role"] == "assistant"   # the empty think block for qwen3-vl
-    assert reader.vision.url().startswith("http://localhost:11434")
 
 
 # -- the pass, end to end ---------------------------------------------------------------------
