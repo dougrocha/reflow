@@ -22,6 +22,7 @@ def _pdf(path: Path, pages: int = 1) -> Path:
 
 class FakeRunner:
     name = "fake"
+    grades = False
 
     def __init__(self) -> None:
         self.calls = 0

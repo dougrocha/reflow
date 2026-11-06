@@ -100,9 +100,10 @@ class Runner(Protocol):
     `evidence` is an empty directory of this conversion that the engine writes word evidence
     into: a runner whose `grades` is True writes one `<page>.json` per plan page
     (ocr_trust.PageGrade), and a redo one per `plan.keep` page from a reading it does not write
-    to `dst`; `ocr_pages` holds it to that. A runner without the attribute grades nothing and
+    to `dst`; `ocr_pages` holds it to that. A runner whose `grades` is False grades nothing and
     reads no `plan.keep` page. Raises OcrUnavailable when it can't run at all."""
     name: str
+    grades: bool
 
     def run(self, src: Path, dst: Path, plan: OcrPlan, langs: tuple[str, ...],
             evidence: Path) -> None: ...
@@ -280,14 +281,14 @@ def ocr_pages(working: Path, plan: OcrPlan, runner: Runner | None,
     if runner is None:
         return result
     result.runner = runner.name
-    if not plan.pages and not (plan.keep and getattr(runner, "grades", False)):
+    if not plan.pages and not (plan.keep and runner.grades):
         return result
     tmp = working.with_suffix(".ocr.tmp")
     evidence = Path(tempfile.mkdtemp(prefix="reflow-ocr-"))
     start = time.monotonic()
     try:
         runner.run(working, tmp, plan, langs, evidence)
-        grades = _evidence(evidence, plan) if getattr(runner, "grades", False) else None
+        grades = _evidence(evidence, plan) if runner.grades else None
         if grades is not None and plan.keep:
             grades = [_kept(working, g) if g.page in plan.keep else g for g in grades]
         if plan.pages:

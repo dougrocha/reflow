@@ -413,11 +413,10 @@ class CachedRunner:
     def __init__(self, inner, root: Path, pdf: Path) -> None:
         self.inner, self.root, self.pdf = inner, root, pdf
         self.name = inner.name
-        self.grades = getattr(inner, "grades", False)
+        self.grades = inner.grades
 
     def run(self, src: Path, dst: Path, plan, langs: tuple[str, ...], evidence: Path) -> None:
-        environment = getattr(self.inner, "environment", None)
-        data = environment(tuple(langs)) if environment is not None else None
+        data = self.inner.environment(tuple(langs))
         if data is None:
             self.inner.run(src, dst, plan, langs, evidence)
             return

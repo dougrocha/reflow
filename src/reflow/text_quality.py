@@ -1,10 +1,16 @@
 """Conservative checks for OCR text used as navigation or a document title."""
 
+from __future__ import annotations
+
 import re
 from collections.abc import Iterable, Sequence
-from typing import Any
+from typing import TYPE_CHECKING
 
-from reflow.model import Source
+from reflow.model import Node, Source
+
+if TYPE_CHECKING:
+    from reflow.extract.lines import Line
+    from reflow.extract.ocrwords import GradedWord
 
 
 def ocr_noise_reason(text: str, unicode_errors: int = 0) -> str | None:
@@ -59,25 +65,24 @@ def doubt_reason(word: str) -> str:
     return f"OCR is unsure of the word ‘{word}’"
 
 
-def ungraded_reason(lines: Iterable[Any]) -> str | None:
+def ungraded_reason(lines: Iterable[Line]) -> str | None:
     """`ocr_text_reason` over the OCR lines whose words were not graded (`grades` None)."""
     for line in lines:
-        if getattr(line, "ocr", False) and getattr(line, "grades", None) is None:
-            if reason := ocr_text_reason(line.text, getattr(line, "unicode_errors", 0)):
+        if line.ocr and line.grades is None:
+            if reason := ocr_text_reason(line.text, line.unicode_errors):
                 return reason
     return None
 
 
-def struck_text(words: Sequence[Any]) -> bool:
+def struck_text(words: Sequence[GradedWord]) -> bool:
     """Whether at least half the words are struck through (GradedWord.struck): a deletion,
     never a heading or a Contents entry, whatever the page's tracked-change gate says."""
-    return sum(bool(getattr(w, "struck", False)) for w in words) * 2 >= len(words) > 0
+    return sum(w.struck for w in words) * 2 >= len(words) > 0
 
 
-def ocr_gate(lines: Iterable[Any], ranking: bool = False) -> str | None:
+def ocr_gate(lines: Iterable[Line], ranking: bool = False) -> str | None:
     """Why OCR text may not be navigation or a title, the first reason over the lines in order
-    (anything with `.ocr`, `.text`, `.unicode_errors` and `.grades`), None when every line
-    passes. The one rule for "may this OCR text be a heading":
+    None when every line passes. The one rule for "may this OCR text be a heading":
       * OCR text that starts in lowercase fails (`lowercase_start_reason`, on the first line);
       * a graded line (`grades` a tuple) fails when at least half its words are struck through
         (`struck_text`), on a word graded doubtful (but a kept layer's word that is doubtful
@@ -93,30 +98,29 @@ def ocr_gate(lines: Iterable[Any], ranking: bool = False) -> str | None:
     layer's word doubtful because a sure reading contradicts it (`contradicted`, #154) counts as
     unconfirmed: the contradiction keeps it out of navigation, not its style out of the ranking."""
     for i, line in enumerate(lines):
-        if not getattr(line, "ocr", False):
+        if not line.ocr:
             continue
         if i == 0 and (reason := lowercase_start_reason(line.text)):
             return reason
-        grades = getattr(line, "grades", None)
+        grades = line.grades
         if grades is None:
-            reason = ocr_text_reason(line.text, getattr(line, "unicode_errors", 0))
+            reason = ocr_text_reason(line.text, line.unicode_errors)
         else:
-            def unsure(w: Any) -> bool:
-                return getattr(w, "unconfirmed", False) or (
-                    ranking and getattr(w, "contradicted", False))
+            def unsure(w: GradedWord) -> bool:
+                return w.unconfirmed or (ranking and w.contradicted)
             word = next((w.text for w in grades if w.grade == "doubt" and not unsure(w)), None)
             unconfirmed = any(w.grade == "doubt" and unsure(w) for w in grades)
             reason = (STRUCK_REASON if grades and struck_text(grades)
                       else doubt_reason(word) if word is not None
-                      else REMNANT_REASON if any(getattr(w, "remnant", False) for w in grades)
-                      else ocr_text_reason(line.text, getattr(line, "unicode_errors", 0))
+                      else REMNANT_REASON if any(w.remnant for w in grades)
+                      else ocr_text_reason(line.text, line.unicode_errors)
                       if unconfirmed else None)
         if reason:
             return reason
     return None
 
 
-def node_gate(node: Any) -> str | None:
+def node_gate(node: Node) -> str | None:
     """`ocr_gate` for a tree node, for every engine (a heading, a paragraph a tag would promote,
     the nodes of a title): it reads only the node.
       1. a `doubt` mark: OCR is unsure of that word;
