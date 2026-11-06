@@ -21,7 +21,6 @@ from reflow.names import (
     CARRIED,
     DECISIONS_LEDGER,
     IMMUTABLE_DIRS,
-    ORIGINAL_PDF,
     OUTPUT_NAMES,
     PAGES_DIR,
     VERSIONED,
@@ -136,7 +135,7 @@ def publish(run: Run, model: Model) -> SiteStats:
                              extra_widths=widths[1:], on_done=page_done,
                              executor=run.workers.pool, workers=run.workers.jobs)
         write_page_layouts(doc, stage)
-        if (ledger := (doc.meta.get("decisions") or {}).get("ledger")) is not None:
+        if (ledger := doc.decisions_ledger) is not None:
             (stage / DECISIONS_LEDGER).write_text(
                 json.dumps(ledger, ensure_ascii=False, indent=1), encoding="utf-8")
         run.progress("Writing HTML", 0, None)

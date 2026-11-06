@@ -679,6 +679,12 @@ class Document:
     pages: list[PageInfo] = field(default_factory=list)
     meta: dict[str, Any] = field(default_factory=dict)  # title, lang, sha256, producer...
 
+    @property
+    def decisions_ledger(self) -> dict | None:
+        """What a reviewer's decisions did (applied, dismissed, orphaned), or None when the
+        conversion was given no decisions file (written by analyze.decisions_apply)."""
+        return (self.meta.get("decisions") or {}).get("ledger")
+
     def ensure_unique_ids(self) -> None:
         """Disambiguate the rare collision (same text, same rounded bbox, same page)."""
         seen: dict[str, int] = {}
