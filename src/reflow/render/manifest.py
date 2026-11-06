@@ -7,7 +7,7 @@ from collections import Counter
 
 from reflow.model import Document, Node, Role
 from reflow.render.chunks import Chunk
-from reflow.run import PAGE_WIDTH
+from reflow.pageimages import PAGE_WIDTH
 
 
 def _lines(node: Node) -> int:

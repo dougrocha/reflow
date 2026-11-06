@@ -15,7 +15,7 @@ from pathlib import Path
 import pypdfium2 as pdfium
 
 from reflow.extract.parallel import make_pool
-from reflow.run import LARGE_WIDTH_MAX_PAGES, PAGE_WIDTH
+from reflow.pageimages import LARGE_WIDTH_MAX_PAGES, PAGE_WIDTH
 
 QUALITY = 60
 BATCH = 16  # pages per task

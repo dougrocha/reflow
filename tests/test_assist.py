@@ -324,7 +324,8 @@ def no_gpu(monkeypatch):
 
 
 def test_auto_device_resolves_to_cpu_and_named_gpu_fails_without_one(tmp_path, monkeypatch):
-    from reflow.run import Options, resolve_device
+    from reflow.device import resolve_device
+    from reflow.run import Options
     no_gpu(monkeypatch)
     assert [resolve_device(d) for d in ("auto", "cpu")] == ["cpu"] * 2
     for named in ("cuda", "mps"):

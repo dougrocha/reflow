@@ -35,7 +35,7 @@ from reflow.render.html import NodeRenderer
 from reflow.render.manifest import make_manifest
 from reflow.render.pagenames import page_count_text
 from reflow.render.toc import drop_repeats, nest_toc, toc_entries
-from reflow.run import PAGE_WIDTH
+from reflow.pageimages import PAGE_WIDTH
 
 # Headings up to this level appear in the inline contents; toc.json has all of them.
 TOC_DEPTH = 3
