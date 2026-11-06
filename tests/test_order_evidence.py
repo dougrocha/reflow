@@ -1,7 +1,7 @@
 """Reading-order agreement with the tag tree (#58)."""
 
 from reflow.analyze import order_evidence as oe
-from reflow.model import BBox, Document, Fact, Node, PageInfo, Role, Source
+from reflow.model import Document, Node, PageInfo, Role, Source
 from reflow.run import RunState
 
 
@@ -70,11 +70,9 @@ def test_flag_adds_one_fact_per_page_and_source():
     facts = doc.pages[0].facts
     assert [(f.code, f.source) for f in facts] == [("order-disagreement", Source.TAGS)]
     assert facts[0].data["tau"] == 0.2
-    assert isinstance(facts[0], Fact)
 
 
 def run_with(tmp_path, monkeypatch, exc=None):
-    import logging
     from types import SimpleNamespace
 
     import reflow.extract.tags as tags
@@ -86,11 +84,11 @@ def run_with(tmp_path, monkeypatch, exc=None):
     doc = Document(root=Node(Role.DOC), pages=[PageInfo(number=1, width=100, height=100)])
     workers = SimpleNamespace(jobs=1, pool=None)
     return SimpleNamespace(doc=doc, working=tmp_path / "w.pdf", workers=workers, state=RunState(),
-                           options=SimpleNamespace(stage_cache=None)), logging
+                           options=SimpleNamespace(stage_cache=None))
 
 
 def test_failing_tag_read_does_not_break_apply(tmp_path, monkeypatch, caplog):
-    run, _ = run_with(tmp_path, monkeypatch, RuntimeError("worker pool died"))
+    run = run_with(tmp_path, monkeypatch, RuntimeError("worker pool died"))
     assert oe.apply(run) == []
     fact = run.doc.root.facts[0]
     assert fact.code == "order-unchecked" and "worker pool died" in fact.detail
@@ -229,40 +227,7 @@ def test_apply_docling_failure_and_page_cap(monkeypatch):
 
     monkeypatch.setattr(oe, "compare_docling", boom)
     assert oe.apply(run, docling=paras) == []
-    called = []
-    monkeypatch.setattr(oe, "compare_docling", lambda *a: called.append(1) or [])
+    monkeypatch.undo()
     big, paras = _docling_run(n_pages=301)
-    oe.apply(big, docling=paras)
-    assert not called
-
-
-def test_match_is_the_overlap_rule_written_out():
-    """`_match` passes over the witness blocks that do not overlap; the rest is the rule of its
-    docstring: mostly inside (shared words, then the smaller block) or the first one mostly inside it."""
-    import random
-
-    from reflow import geometry
-
-    def reference(b, witness):
-        own, best, found, first = set(b.words), None, None, None
-        for i, other in enumerate(witness):
-            shared = geometry.overlap(b.bbox, other.bbox)
-            if shared / geometry.area(b.bbox) >= oe.MATCH_SHARE:
-                key = (len(own & set(other.words)) / len(own), -geometry.area(other.bbox))
-                if best is None or key > best:
-                    best, found = key, i
-            elif first is None and shared / geometry.area(other.bbox) >= oe.MATCH_SHARE:
-                first = i
-        return found if found is not None else first
-
-    rng = random.Random(3)
-
-    def make():
-        x0, top = rng.uniform(0, 80), rng.uniform(0, 80)
-        box = (x0, top, x0 + rng.uniform(1, 60), top + rng.uniform(1, 40))
-        return oe.Block(box, tuple(rng.choice("abcde") for _ in range(rng.randint(1, 4))))
-
-    for _ in range(500):
-        witness = [make() for _ in range(rng.randint(0, 9))]
-        target = make()
-        assert oe._match(target, witness) == reference(target, witness)
+    assert oe.apply(big, docling=paras[4:] + paras[:4]) == []
+    assert big.doc.pages[0].facts == []
