@@ -20,7 +20,8 @@ from reflow.analyze.language import (
 from reflow.analyze.input_purpose import input_purpose
 from reflow.analyze.sections import heading_of
 from reflow.names import FIGURES_DIR
-from reflow.model import ACCENTS, HEADING_LEVEL, MARK_RANK, Mark, Node, PageInfo, Role, Source, Span, figure_role
+from reflow.model import (ACCENTS, HEADING_LEVEL, MARK_RANK, Mark, Node, PageInfo, Role,
+                          Source, Span, figure_role, is_ai_draft)
 from reflow.render.alt import figure_alt
 from reflow.render.annotations import SEPARATOR, annotations
 from reflow.render.casing import LABEL_MAX_WORDS, RUN_MAX_WORDS, Casing
@@ -297,7 +298,7 @@ class NodeRenderer:
 
     def render(self, node: Node) -> str:
         html = self._render(node)
-        if node.attrs.get("provenance") != "ai-drafted":
+        if not is_ai_draft(node):
             return html
         handwritten = node.attrs.get("handwritten") is True
         label = "Handwritten · AI-drafted, not reviewed" if handwritten else "AI-drafted, not reviewed"

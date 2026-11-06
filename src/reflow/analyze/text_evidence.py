@@ -30,7 +30,8 @@ from reflow import geometry
 from reflow.analyze.blocks import follows, marker_of
 from reflow.extract.ocrwords import GradedWord, PageWords
 from reflow.ingest.ocr_trust import Grade
-from reflow.model import BBox, Document, Fact, HEADING_ROLES, Mark, Node, Role, Source, mark_order
+from reflow.model import (FACT_OCR_PAGE, BBox, Document, Fact, HEADING_ROLES, Mark, Node, Role,
+                          Source, mark_order)
 
 BLOCKS = (Role.P, Role.LI)
 # Words that cannot end a sentence: articles, prepositions, conjunctions, auxiliaries.
@@ -267,7 +268,7 @@ def ocr_evidence(run, pages: Sequence | None) -> OcrEvidence:
                 pdf.close()
     missing = (missing_grades(read, done) if read is not None and run.ocr.graded else {})
     ocr_pages = frozenset(p.number for p in run.doc.pages
-                          if any(f.code == "ocr-page" for f in p.facts))
+                          if any(f.code == FACT_OCR_PAGE for f in p.facts))
     return OcrEvidence(words, invisible, ocr_pages, missing)
 
 
