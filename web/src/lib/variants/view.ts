@@ -80,7 +80,6 @@ const sendsOf = ({ options: o }: Pipeline): Pick<VariantView, "sends" | "asks"> 
   asks: Boolean(o.assist_labels || o.assist_structure || o.assist_scan_fields),
 });
 
-/** What a pipeline turns on, in words. */
 export function pipelineSteps(p: Pipeline): string[] {
   const o = p.options;
   if (o.engine === "direct") {

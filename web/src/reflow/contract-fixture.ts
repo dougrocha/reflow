@@ -8,7 +8,7 @@ import { loadChunkPages, type ManifestPage } from "./core";
 
 const SCHEMA_DIR = join(import.meta.dir, "../../../schema");
 
-export type Contract = { manifest: Record<string, unknown>; pages: ManifestPage[]; anchors: [string, string][] };
+type Contract = { manifest: Record<string, unknown>; pages: ManifestPage[]; anchors: [string, string][] };
 
 export const contract = JSON.parse(readFileSync(join(SCHEMA_DIR, "viewer-contract.json"), "utf8")) as Contract;
 

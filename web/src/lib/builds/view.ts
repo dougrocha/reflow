@@ -196,7 +196,6 @@ export function applyDecisionsView(data: BuildsData, slug: string, asking: boole
 
 const STOPPED: Record<string, string> = { cancelled: "cancelled", interrupted: "interrupted" };
 
-/** The status line of one document. */
 export function statusView(data: BuildsData, slug: string, now: number): StatusView {
   const builtAt = data.built[slug] ?? null;
   const job = latestJob(data, slug);

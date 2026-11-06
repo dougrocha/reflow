@@ -197,7 +197,6 @@ export function compareColsFrom(active: string, built: string[]): string[] {
   return [...new Set([...(built.includes(DEFAULT_PIPELINE) ? [DEFAULT_PIPELINE] : []), ...(other ? [other] : [])])];
 }
 
-/** `cols` with `name` moved to `index`. */
 export function moveCol(cols: string[], name: string, index: number): string[] {
   const rest = cols.filter((c) => c !== name);
   rest.splice(Math.max(0, Math.min(index, rest.length)), 0, name);

@@ -22,7 +22,7 @@ const SONNET = "claude-sonnet-5-5";
 const OPUS = "claude-opus-5-5";
 
 export const DEFAULT_PIPELINE = "default";
-export const KEY_SEPARATOR = "~";
+const KEY_SEPARATOR = "~";
 
 /** The shape of a storage key. The last guard before a key is used in a file name, so it can never
  *  hold a separator or a dot. Whether it names a document is variantOf's to say. */
