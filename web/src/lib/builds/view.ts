@@ -139,9 +139,9 @@ export class Freshness {
   }
 }
 
-export type ProgressView = { value: number | null; max: number | null; text: string };
+type ProgressView = { value: number | null; max: number | null; text: string };
 
-export type StatusView = {
+type StatusView = {
   tone: "unbuilt" | "built" | "queued" | "running" | "failed" | "stopped";
   /** The one-line status, e.g. "Building: Rendering page images". */
   text: string;

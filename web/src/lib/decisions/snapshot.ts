@@ -14,12 +14,12 @@ export type Conflict = { ok: false; status: 400 | 404 | 409; error: string; relo
 export const conflict = (status: Conflict["status"], error: string, reload = false): Conflict =>
   reload ? { ok: false, status, error, reload: true } : { ok: false, status, error };
 
-export const BEING_PUBLISHED = "The document is being published. Reload the page.";
+const BEING_PUBLISHED = "The document is being published. Reload the page.";
 export const NEEDS_REBUILD = "Rebuild this document once before recording decisions.";
 export const OLDER_BUILD = "This page shows an older build. Reload to decide on the current one.";
 
-export type PublishedFinding = { code: string; severity: "error" | "warning"; id: string };
-export type PublishedSuggestion = {
+type PublishedFinding = { code: string; severity: "error" | "warning"; id: string };
+type PublishedSuggestion = {
   was: string; now: string; rule: string; bbox: number[] | null; anchor: Anchor; before: string; after: string; id: string;
 };
 export type PublishedItem = {
@@ -43,7 +43,7 @@ export type Published = {
   ledger: Ledger | null;
 };
 
-export type PublishedEnv = {
+type PublishedEnv = {
   /** public/docs. */
   docsRoot: string;
   /** What each document last published (BuildStore.publications). */
@@ -87,7 +87,7 @@ function item(raw: unknown): PublishedItem | null {
 
 /** The ledger, or null when it is not a usable version-1 ledger of a known PDF. Entries that are
  *  not well-formed are dropped. */
-export function parseLedger(raw: unknown): Ledger | null {
+function parseLedger(raw: unknown): Ledger | null {
   if (!isObj(raw) || raw.v !== 1 || !isObj(raw.source) || typeof raw.source.sha256 !== "string" || !HEX64.test(raw.source.sha256)) return null;
   const rows = (key: string): Obj[] => {
     const v = raw[key];

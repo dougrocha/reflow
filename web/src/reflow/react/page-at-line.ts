@@ -1,5 +1,5 @@
 /** Where in the scroller's visible box the page being read is picked: 30% down from its top. */
-export const READING_LINE = 0.3;
+const READING_LINE = 0.3;
 
 /**
  * The page at the reading line. A gap between cards belongs to the card above it. At the very
@@ -16,7 +16,7 @@ export function pageAtLine(cards: readonly { page: number; top: number }[], line
   return page;
 }
 
-export interface ReadingPageDeps {
+interface ReadingPageDeps {
   /** The scroller. */
   root: HTMLElement;
   /** The [data-page] cards, read at each update. */

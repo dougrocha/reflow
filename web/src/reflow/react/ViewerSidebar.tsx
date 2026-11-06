@@ -91,7 +91,7 @@ type ActionsProps = {
   fillMessage: string;
   onFillPdf: (how: "download" | "print") => void;
 };
-export type SidebarContents = OutlineProps & ActionsProps;
+type SidebarContents = OutlineProps & ActionsProps;
 
 /** The table of contents: the page count and the outline, the body of its accordion item. */
 function Outline({ pageCount, outline, tocComplete, lang, dir, ltrLang, onPick }: OutlineProps & {

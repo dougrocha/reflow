@@ -33,7 +33,7 @@ function subscribeDesktop(onChange: () => void) {
 }
 const readDesktop = () => window.matchMedia(DESKTOP).matches;
 
-export type WorkspaceProps = {
+type WorkspaceProps = {
   slug: string;
   title: string;
   base: string;

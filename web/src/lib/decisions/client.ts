@@ -92,7 +92,7 @@ const sameAnchor = (a: Anchor, b: { page: number; bbox: number[]; text_sha: stri
 
 /** Whether a stored correction or keep is about this suggestion: its anchor and the words it was
  *  recorded against. (The suggestion's id also hashes the proposed `now`, which a keep does not hold.) */
-export function aboutSuggestion(d: DecisionView, s: OcrSuggestion): boolean {
+function aboutSuggestion(d: DecisionView, s: OcrSuggestion): boolean {
   if (d.kind !== "correct" && d.kind !== "keep") return false;
   return sameAnchor(d.anchor, s.anchor) && d.range.was === s.was && d.range.before === (s.before ?? "")
     && d.range.after === (s.after ?? "") && d.range.rule === s.rule;

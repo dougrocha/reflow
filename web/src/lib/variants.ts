@@ -40,7 +40,7 @@ export type VariantsAnswer = {
 /** The local Ollama server's models that can see images (`/api/tags`, then each one's capabilities
  *  from `/api/show`): the assist steps and the alt text send page crops. [] when it does not answer
  *  quickly. */
-export async function ollamaModels(env: NodeJS.ProcessEnv = process.env, timeoutMs = 1500): Promise<string[]> {
+async function ollamaModels(env: NodeJS.ProcessEnv = process.env, timeoutMs = 1500): Promise<string[]> {
   const host = ollamaHost(env.OLLAMA_HOST);
   try {
     const r = await fetch(`${host}/api/tags`, { signal: AbortSignal.timeout(timeoutMs) });

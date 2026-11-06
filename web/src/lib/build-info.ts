@@ -2,7 +2,7 @@
 // (public/docs/<slug>/build-info.json, reflow.provenance.build_info), and the lines the viewer and
 // the inspector show of it.
 
-export type BuildStep = {
+type BuildStep = {
   step: string;
   provider: string;
   /** The resolved model id, never "the default". */

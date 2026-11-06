@@ -20,9 +20,9 @@ import { docSlug } from "@/lib/docs-data";
 import { ollamaHost } from "./config";
 import type { Corpus, Hit, Passage } from "./corpus";
 
-export type RetrieverMode = "bm25" | "embed" | "hybrid";
+type RetrieverMode = "bm25" | "embed" | "hybrid";
 
-export type RetrieverConfig = {
+type RetrieverConfig = {
   mode: RetrieverMode;
   /** The Ollama embedding model, REFLOW_ASK_EMBED_MODEL (default qwen3-embedding:0.6b). */
   model: string;
@@ -35,7 +35,7 @@ export type RetrieverConfig = {
 /** Ranks a corpus for a question. Never throws: a failed embedding call falls back to BM25. */
 export type Retriever = (corpus: Corpus, question: string, k: number) => Promise<Hit[]>;
 
-export const DEFAULT_EMBED_MODEL = "qwen3-embedding:0.6b";
+const DEFAULT_EMBED_MODEL = "qwen3-embedding:0.6b";
 /** The model card's query format: a one-line task, no instruction on the document side. */
 const QUERY_TASK = "Given a question about a document, retrieve the passage of the document that answers it";
 /** Passages are cut to this many characters before embedding, to bound the cost of long tables. */
@@ -107,7 +107,7 @@ function unit(v: Float32Array): Float32Array {
 // ---------------------------------------------------------------------------------------------
 // The vector cache
 
-export type Vectors = { dim: number; count: number; data: Float32Array };
+type Vectors = { dim: number; count: number; data: Float32Array };
 
 type Meta = { recipe: number; model: string; v: string; count: number; dim: number };
 
@@ -206,7 +206,7 @@ export function fuse(lists: readonly (readonly Passage[])[], k: number): Hit[] {
     .slice(0, k);
 }
 
-export type EmbeddingRetrieverOptions = {
+type EmbeddingRetrieverOptions = {
   embed?: Embedder;
   log?: (line: string) => void;
 };

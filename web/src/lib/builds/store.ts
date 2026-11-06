@@ -8,7 +8,7 @@ import { transaction } from "./lock";
 import { realProcs, type Procs, type ProcRef } from "./proc";
 import type { Child, Spawn } from "./runner";
 
-export const HISTORY_LIMIT = 50;
+const HISTORY_LIMIT = 50;
 export type Snapshot = { active: JobRecord[]; recent: JobRecord[] };
 export type EnqueueResult = { job: JobRecord; created: boolean };
 type Options = { dir: string; procs?: Procs; now?: () => number; historyLimit?: number };

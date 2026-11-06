@@ -3,7 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { count } from "@/lib/review";
 import { cn } from "@/lib/utils";
 
-export type Severity = "error" | "warning" | "info";
+type Severity = "error" | "warning" | "info";
 
 const STYLE: Record<Severity, { icon: typeof Info; label: string; className: string }> = {
   error: { icon: CircleAlert, label: "Error", className: "border-severity-error/40 bg-severity-error-subtle text-severity-error" },

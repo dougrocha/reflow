@@ -17,7 +17,7 @@ export type FieldFill = {
   selected?: string[];
 };
 
-export type FillReport = {
+type FillReport = {
   bytes: Uint8Array<ArrayBuffer>;
   filled: number;
   /** Fields the PDF did not have, or whose value it would not take. */

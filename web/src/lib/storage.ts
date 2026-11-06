@@ -11,7 +11,7 @@ import { useCallback, useMemo, useSyncExternalStore } from "react";
 
 export const PERSIST_EVENT = "reflow:persist";
 
-export type StorageArea = "local" | "session";
+type StorageArea = "local" | "session";
 
 const unsaved = new Map<string, string>();
 const slot = (key: string, area: StorageArea) => (area === "session" ? `session:${key}` : key);

@@ -6,7 +6,7 @@ import { IDLE, publishedGeneration, storeFor, type DecisionsState } from "@/lib/
 import type { Body, DecisionsAnswer, Sent } from "@/lib/decisions/client";
 import type { DecisionView } from "@/lib/decisions/status";
 
-export type UseDecisions = {
+type UseDecisions = {
   /** False while builds are off (and while hydrating): render no decision control. */
   enabled: boolean;
   state: DecisionsState;
