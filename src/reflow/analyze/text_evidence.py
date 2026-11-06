@@ -596,10 +596,6 @@ def _kind(word: GradedWord) -> str:
     return "ins"
 
 
-def _box(box: BBox) -> list[float]:
-    return [round(v, 2) for v in box]
-
-
 MARKS_CODES = ("ocr-doubtful", "ocr-mark-lost", "struck-word-unread")
 PAGE_CODES = ("ocr-words-omitted", "ocr-grades-unmatched", "tracked-change-unplaced")
 TRACKED = ("ins", "del", "del-unread")
@@ -673,7 +669,7 @@ def flag_ocr_marks(doc: Document, evidence: OcrEvidence) -> dict[str, int]:
                 for w in unread:
                     node.fact("struck-word-unread", Source.OCR,
                               "A struck word OCR could not read is not transcribed; see the "
-                              "original page", box=_box(w.bbox))
+                              "original page", box=geometry.rounded(w.bbox))
                     counts["struck-word-unread"] += 1
             marks, lost = _doubt_marks(node, kept)
             if marks:
@@ -715,7 +711,7 @@ def flag_ocr_marks(doc: Document, evidence: OcrEvidence) -> dict[str, int]:
                 "tracked-change-unplaced", Source.OCR,
                 f"{len(unplaced)} struck or underlined word(s) could not be marked in the text; "
                 "see the original page",
-                {"region_boxes": [v for w in unplaced for v in _box(w.bbox)],
+                {"region_boxes": [v for w in unplaced for v in geometry.rounded(w.bbox)],
                  "kinds": [_kind(w) for w in unplaced]}))
             counts["tracked-change-unplaced"] += 1
         if page is not None and page.status != "graded":

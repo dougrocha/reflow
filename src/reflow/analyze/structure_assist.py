@@ -128,11 +128,11 @@ class StructureQuestion(ask.Question):
     def prompt(self, crop: BBox) -> str:
         return json.dumps({
             "line": {"text": clip(self.text), "font_size": round(self.size, 1),
-                     "box": [round(v, 1) for v in self.bbox]},
-            "image": {"page": self.page, "box_in_page_points": [round(v, 1) for v in crop],
+                     "box": geometry.rounded(self.bbox, 1)},
+            "image": {"page": self.page, "box_in_page_points": geometry.rounded(crop, 1),
                       "pixels_per_point": ask.SCALE},
             "around": [{"where": n.where, "kind": n.kind, "text": clip(n.text),
-                        "box": [round(v, 1) for v in n.bbox]} for n in self.neighbours],
+                        "box": geometry.rounded(n.bbox, 1)} for n in self.neighbours],
         }, ensure_ascii=False, indent=1)
 
 

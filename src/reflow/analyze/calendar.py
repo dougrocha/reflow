@@ -594,10 +594,6 @@ def read_dated_list(lines: Sequence[Line], fills: Sequence[Fill], key: Sequence[
     return DatedList(tuple(groups))
 
 
-def _box(box: BBox) -> list[float]:
-    return [round(v, 2) for v in box]
-
-
 def annotate(grids: Sequence[CalendarGrid], tables: Sequence[TableData], lines: Sequence[Line],
              fills: Sequence[Fill]) -> None:
     """Write what the page prints about each day into its month table (`tables[i]` is
@@ -621,8 +617,8 @@ def annotate(grids: Sequence[CalendarGrid], tables: Sequence[TableData], lines: 
         good = g.check() is None
         for (r, c), statuses in found.items():
             t.days[(r + 1, c)] = {"status": [
-                {"label": s.entry.label, "label_boxes": [_box(b) for b in s.entry.label_boxes],
-                 "swatch": _box(s.entry.swatch), "evidence": _box(s.evidence)} for s in statuses]}
+                {"label": s.entry.label, "label_boxes": [geometry.rounded(b) for b in s.entry.label_boxes],
+                 "swatch": geometry.rounded(s.entry.swatch), "evidence": geometry.rounded(s.evidence)} for s in statuses]}
         for r, week in enumerate(g.weeks):
             for c, line in enumerate(week):
                 text = g.cell_text(r, c)
@@ -638,7 +634,7 @@ def annotate(grids: Sequence[CalendarGrid], tables: Sequence[TableData], lines: 
                                    "colour key names: " + ", ".join(
                                        f"{d} ({c})" for d, c in list(zip(days, colours))[:5]),
                                    {"days": days, "colours": colours,
-                                    "boxes": [v for *_, box in unmapped for v in _box(box)]}))
+                                    "boxes": [v for *_, box in unmapped for v in geometry.rounded(box)]}))
     listed = read_dated_list(lines, fills, key, grids)
     for group in listed.groups:
         for e in group.entries:
@@ -651,7 +647,7 @@ def annotate(grids: Sequence[CalendarGrid], tables: Sequence[TableData], lines: 
                 if day in by_date:
                     gi, r, c = by_date[day]
                     cell = tables[gi].days.setdefault((r + 1, c), {})
-                    cell.setdefault("notes", []).append({"text": e.note, "box": _box(box)})
+                    cell.setdefault("notes", []).append({"text": e.note, "box": geometry.rounded(box)})
 
     def quote(day: date) -> str:
         gi, r, c = by_date[day]
@@ -694,7 +690,7 @@ def annotate(grids: Sequence[CalendarGrid], tables: Sequence[TableData], lines: 
                                    f"{', '.join(unvalidated)} could not be checked against the "
                                    "calendar: " + "; ".join(repr(text) for text, _ in unread[:4]),
                                    {"lines": [text for text, _ in unread],
-                                    "boxes": [v for _, box in unread for v in _box(box)],
+                                    "boxes": [v for _, box in unread for v in geometry.rounded(box)],
                                     "unvalidated": unvalidated}))
     if conflicts:
         first.facts.append(TableFact("calendar-list-mismatch",
@@ -702,4 +698,4 @@ def annotate(grids: Sequence[CalendarGrid], tables: Sequence[TableData], lines: 
                                    "calendar: " + "; ".join(c[2] for c in conflicts[:3]),
                                    {"entries": [c[0] for c in conflicts], "days": [c[1] for c in conflicts],
                                     "conflicts": [c[2] for c in conflicts],
-                                    "boxes": [v for c in conflicts for v in _box(c[3])]}))
+                                    "boxes": [v for c in conflicts for v in geometry.rounded(c[3])]}))

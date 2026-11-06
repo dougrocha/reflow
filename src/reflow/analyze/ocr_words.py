@@ -20,6 +20,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 from reflow.extract.pages import PageContent
+from reflow import geometry
 from reflow.model import Document, Mark, Role, Source, is_ai_draft, mark_order
 
 WORD = re.compile(r"[^\W\d_]+")
@@ -181,8 +182,8 @@ def _line_box(node, was: str, pages: Sequence[PageContent] | None) -> list[float
             for line in page.lines:
                 cx, cy = (line.bbox[0] + line.bbox[2]) / 2, (line.bbox[1] + line.bbox[3]) / 2
                 if x0 <= cx <= x1 and top <= cy <= bottom and was in line.text:
-                    return [round(v, 2) for v in line.bbox]
-    return [round(v, 2) for v in node.bbox] if node.bbox else []
+                    return geometry.rounded(line.bbox)
+    return geometry.rounded(node.bbox) if node.bbox else []
 
 
 def _place(node, s: Suggestion) -> None:
