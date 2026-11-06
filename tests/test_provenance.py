@@ -364,7 +364,7 @@ def test_build_info_lists_every_step_that_ran_in_registry_order_form_repair_incl
 
 
 def test_a_direct_build_records_what_its_transcript_cost(tmp_path):
-    """--engine direct (#276): the model, the pages read and left unread, and the tokens, dollars
+    """--engine direct: the model, the pages read and left unread, and the tokens, dollars
     and seconds per page and in all, in build_info and in the record docs:build writes."""
     data = tmp_path / "doc"
     data.mkdir()
