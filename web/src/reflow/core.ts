@@ -31,7 +31,7 @@ export type ManifestPage = {
 export type TocEntry = TocItem & { id: string };
 
 export type Manifest = Pick<PublishedManifest, "title" | "lang" | "dir" | "ltrLang" | "pageCount" |
-  "fillable" | "chunks" | "inlineChunks" | "tocComplete" | "imageWidths" | "titleFromFileName"> & {
+  "fillable" | "chunks" | "tocComplete" | "imageWidths" | "titleFromFileName"> & {
   /** The original PDF, relative to the document base. */
   original: string | null;
   pages: ManifestPage[];
@@ -103,7 +103,7 @@ export function normalizeManifest(raw: unknown): Manifest {
       label: override.label ?? String(n + m.labelOffset),
       width: override.w ?? m.pageSize[0],
       height: override.h ?? m.pageSize[1],
-      image: m.images ? `pages/${String(n).padStart(4, "0")}.webp` : null,
+      image: m.imageWidths ? `pages/${String(n).padStart(4, "0")}.webp` : null,
       chunk: chunkFor.get(n) ?? "",
       text: { chars: count(chars), blocks: count(blocks), lines: count(lines) },
     });
@@ -118,7 +118,6 @@ export function normalizeManifest(raw: unknown): Manifest {
     pages,
     chunks: m.chunks,
     imageWidths: m.imageWidths,
-    inlineChunks: m.inlineChunks,
     fillable: m.fillable,
     tocComplete: m.tocComplete,
     titleFromFileName: m.titleFromFileName,

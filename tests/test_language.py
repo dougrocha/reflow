@@ -81,7 +81,7 @@ def test_rtl_text_is_decided_by_its_letters():
 
 
 def write(tmp_path, doc):
-    render_html(doc, "Clinic", tmp_path)
+    render_html(doc, "Clinic", tmp_path, page_widths=(800,))
     return (tmp_path / "index.html").read_text()
 
 
@@ -103,7 +103,7 @@ def test_manifest_records_language_and_direction_of_the_document(tmp_path):
     arabic = doc_with([Node(Role.P, page=1, text="مرحبا بكم في العيادة الصحية")], lang="ar")
     korean = doc_with([Node(Role.P, page=1, text="안녕하세요")], lang="Korean")
     for name, doc in [("arabic", arabic), ("korean", korean)]:
-        render_html(doc, "Clinic", tmp_path / name)
+        render_html(doc, "Clinic", tmp_path / name, page_widths=(800,))
     ar = json.loads((tmp_path / "arabic" / "manifest.json").read_text())
     ko = json.loads((tmp_path / "korean" / "manifest.json").read_text())
     assert (ar["lang"], ar["dir"]) == ("ar", "rtl")
@@ -481,7 +481,7 @@ def test_a_block_with_nothing_to_say_takes_the_page_language():
 def test_every_block_of_a_spanish_page_is_tagged_and_the_english_page_is_not(tmp_path):
     doc = doc_with(ENGLISH_PAGE + SPANISH_PAGE)
     doc.pages.append(PageInfo(2, 612, 792))
-    render_html(doc, "Clinic", tmp_path)
+    render_html(doc, "Clinic", tmp_path, page_widths=(800,))
     html = (tmp_path / "index.html").read_text().split("<main", 1)[1]
     english, spanish = html.split('<div class="pg" id="p2"')
     assert "lang=" not in english

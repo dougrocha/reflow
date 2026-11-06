@@ -26,7 +26,7 @@ from reflow.analyze.language import (
     page_languages,
     second_block_language,
 )
-from reflow.model import Document, Role
+from reflow.model import Document
 from reflow.names import ASSETS_DIR, CHUNKS_DIR, INDEX_HTML, MANIFEST_JSON, ORIGINAL_PDF, TOC_JSON
 from reflow.render.alt import figure_headings
 from reflow.render.casing import Casing
@@ -35,7 +35,6 @@ from reflow.render.html import NodeRenderer
 from reflow.render.manifest import make_manifest
 from reflow.render.pagenames import page_count_text
 from reflow.render.toc import drop_repeats, nest_toc, toc_entries
-from reflow.run import PAGE_WIDTH
 
 VIEWER_CSS = f"{ASSETS_DIR}/viewer.css"
 VIEWER_JS = f"{ASSETS_DIR}/viewer.js"
@@ -49,12 +48,12 @@ TOC_MAX_INLINE = 400  # past this many entries, inline contents only lists h2
 
 def render_html(doc: Document, title: str, out_dir: Path, *,
                 figures: dict[str, tuple[str, int, int]] | None = None,
-                labels: dict[int, str] | None = None, has_page_images: bool = True,
-                original_pdf: str | None = ORIGINAL_PDF, version: str = "",
-                page_widths: tuple[int, ...] = (PAGE_WIDTH,)) -> dict:
+                labels: dict[int, str] | None = None, version: str = "",
+                page_widths: tuple[int, ...]) -> dict:
     """Write the HTML output. Returns what it measured: chunks, headings, index_bytes,
-    largest_chunk_bytes (reflow.output.SiteStats). `version` is the digest of the output the
-    manifest carries as "v" (see make_manifest)."""
+    largest_chunk_bytes (reflow.output.SiteStats). `page_widths` are the page image widths
+    written, `()` when there are none; `version` is the digest of the output the manifest
+    carries as "v" (see make_manifest)."""
     labels = labels or {}
     page_of_label: dict[str, int] = {}
     for page in doc.pages:
@@ -67,7 +66,7 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
                      page_langs=({} if rtl else page_languages(doc, lang)),
                      headings=figure_headings(doc),
                      casing=Casing(n.text or "" for n in doc.root.walk()))
-    chunks = make_chunks(doc, r, has_page_images)
+    chunks = make_chunks(doc, r, bool(page_widths))
     chunk_of_page = {number: chunk for chunk in chunks for number in chunk.pages}
     inlined = inline_count(chunks)
     toc = toc_entries(doc, chunks)
@@ -84,7 +83,7 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
     env.globals.update(viewer_css=VIEWER_CSS, viewer_js=VIEWER_JS, index_html=INDEX_HTML,
                        toc_json=TOC_JSON)
     common = dict(title=title, lang=lang, rtl=rtl, page_count=len(doc.pages),
-                  original_pdf=original_pdf, version=version)
+                  original_pdf=ORIGINAL_PDF, version=version)
 
     (out_dir / CHUNKS_DIR).mkdir(parents=True, exist_ok=True)
     for i, chunk in enumerate(chunks):
@@ -100,22 +99,14 @@ def render_html(doc: Document, title: str, out_dir: Path, *,
         toc=nest_toc(inline),
         toc_complete=shown)
     (out_dir / INDEX_HTML).write_text(index, encoding="utf-8")
-    (out_dir / TOC_JSON).write_text(json.dumps(toc, ensure_ascii=False), encoding="utf-8")
+    (out_dir / TOC_JSON).write_text(
+        json.dumps([{k: v for k, v in e.items() if k != "parent"} for e in toc],
+                   ensure_ascii=False), encoding="utf-8")
     # The manifest carries the same top-level contents as the inline list; the full
     # contents (every provider in a directory) stays in toc.json.
-    manifest = make_manifest(doc, title, lang, rtl, chunks, inline, labels or {}, has_page_images,
-                             version, page_widths, inlined)
-    manifest["tocComplete"] = shown
-    if any(n.role == Role.FIELD and n.attrs.get("name") for n in doc.root.walk()):
-        manifest["fillable"] = True  # the original PDF has named AcroForm fields to fill
-    if ltr_lang:
-        manifest["ltrLang"] = ltr_lang  # the language of the left-to-right blocks
-    if (ledger := (doc.meta.get("decisions") or {}).get("ledger")) is not None:
-        # a reviewer's decisions were read (analyze.decisions): how many changed this document
-        manifest["reviewed"] = {
-            "corrections": sum(e["kind"] == "correct" for e in ledger["applied"]),
-            "alts": sum(e["kind"] == "alt" for e in ledger["applied"]),
-            "dismissed": len(ledger["dismissed"]), "orphaned": len(ledger["orphaned"])}
+    manifest = make_manifest(doc, title=title, lang=lang, rtl=rtl, ltr_lang=ltr_lang,
+                             chunks=chunks, toc=inline, toc_complete=shown, labels=labels,
+                             page_widths=page_widths, version=version)
     (out_dir / MANIFEST_JSON).write_text(
         json.dumps(manifest, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     (out_dir / ASSETS_DIR).mkdir(exist_ok=True)

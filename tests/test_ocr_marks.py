@@ -177,7 +177,7 @@ def test_the_note_follows_the_page_label(tmp_path):
         node("Read by OCR", (72, 100, 300, 112), source=Source.OCR, ocr="graded")])),
         pages=[PageInfo(1, 612, 792, facts=[Fact("ocr-page", Source.OCR, "", {})])],
         meta={"lang": "en"})
-    render_html(doc, "T", tmp_path)
+    render_html(doc, "T", tmp_path, page_widths=(800,))
     chunk = (tmp_path / "chunks/0001.html").read_text()
     label = chunk.index('class="pg-label"')
     note = chunk.index('class="ocr-note"')
