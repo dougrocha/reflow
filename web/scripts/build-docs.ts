@@ -4,7 +4,7 @@
 // to public/pdfs/<slug>.pdf (what the test page links to).
 //
 //   bun scripts/build-docs.ts [--parallel N] [--out DIR] [--data DIR] [--pdfs DIR] [slug ...]
-//   bun scripts/build-docs.ts --check [--summary] [slug ...]   (bun run docs:check)
+//   bun scripts/build-docs.ts --check [--summary] [--present | slug ...]   (bun run docs:check)
 //   bun scripts/build-docs.ts --stale [slug ...]
 //   bun scripts/build-docs.ts --stage-cache [--stale] [slug ...]
 //   bun scripts/build-docs.ts --rerender <slug>
@@ -27,6 +27,8 @@
 //   --check        build nothing: say whether each document is current, stale, missing or
 //                  unverifiable against this checkout, and why. Exits 1 unless all are current.
 //                  It takes no claim and writes nothing. --summary prints counts, not every reason.
+//                  --present checks the documents of the corpus that have a conversion here, and
+//                  prints nothing when there are none.
 //   --stale        build only the documents that are not current (all of them, or the slugs).
 //                  It prints why, or the counts (--summary, or more than 12 documents).
 //   --stage-cache  reuse the reading of each PDF (working copy, OCR, extraction, page reads) from
@@ -83,6 +85,7 @@ const slugs: string[] = [];
 let checkOnly = false;
 let staleOnly = false;
 let summary = false;
+let present = false;
 let stageCache = false;
 let rerendering = false;
 let variant: string | undefined;
@@ -93,6 +96,7 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === "--check") checkOnly = true;
   else if (a === "--stale") staleOnly = true;
   else if (a === "--summary") summary = true;
+  else if (a === "--present") present = true;
   else if (a === "--stage-cache") stageCache = true;
   else if (a === "--rerender") rerendering = true;
   else if (a === "--variant") variant = argv[++i];
@@ -106,6 +110,10 @@ for (let i = 0; i < argv.length; i++) {
 }
 if (!Number.isInteger(parallel) || parallel < 1) {
   console.error("--parallel needs a whole number of at least 1");
+  process.exit(2);
+}
+if (present && (!checkOnly || slugs.length)) {
+  console.error("--present goes with --check and takes no slugs");
   process.exit(2);
 }
 if (rerendering && (slugs.length !== 1 || checkOnly || staleOnly)) {
@@ -180,6 +188,10 @@ if (unknown.length) {
   process.exit(2);
 }
 let wanted = (only.size ? [...only] : SAMPLE_DOCS.map((d) => d.slug)).map((k) => buildDocOf(k)!);
+if (present) {
+  wanted = wanted.filter((d) => existsSync(join(data, d.slug)));
+  if (wanted.length === 0) process.exit(0);
+}
 
 // --check and --stale: compare each document with what a rebuild here would use. Read only.
 const MANY = 12;
