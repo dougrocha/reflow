@@ -11,6 +11,7 @@ from pathlib import Path
 import pypdfium2 as pdfium
 
 from reflow.model import BBox
+from reflow.pool import submit_runs
 
 FIGURE_SCALE = 2.0  # px per point, so figures stay sharp when zoomed
 
@@ -53,15 +54,9 @@ def render_figures(pdf: Path, figures: list[tuple[int, BBox, str]], out_dir: Pat
             return _crop_figures(str(pdf), by_page, str(out_dir), quality)
     numbers = list(by_page)
     size = max(1, -(-len(numbers) // (jobs * 2)))
-    futures = [executor.submit(_crop_figures, str(pdf),
-                               {n: by_page[n] for n in numbers[i:i + size]}, str(out_dir), quality)
-               for i in range(0, len(numbers), size)]
+    calls = [(str(pdf), {n: by_page[n] for n in numbers[i:i + size]}, str(out_dir), quality)
+             for i in range(0, len(numbers), size)]
     sizes: dict[str, tuple[int, int]] = {}
-    try:
-        for future in futures:
-            sizes.update(future.result())
-    except BaseException:
-        for f in futures:
-            f.cancel()
-        raise
+    for part in submit_runs(executor, _crop_figures, calls):
+        sizes.update(part)
     return sizes

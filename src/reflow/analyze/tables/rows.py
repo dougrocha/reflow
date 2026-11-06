@@ -10,17 +10,9 @@ import re
 from dataclasses import replace
 from itertools import combinations
 
-from reflow.patterns import CAPTION_START
+from reflow.patterns import CAPTION_START, CODE_START, NUMBER, YEAR_HEADING_START
 from reflow.extract.lines import Line
-from reflow.extract.tables.cells import (
-    CELL_MARKS,
-    LABEL_GROUP,
-    NUMBER,
-    _Cell,
-    _cell,
-    _cluster,
-    _Row,
-)
+from reflow.analyze.tables.cells import CELL_MARKS, LABEL_GROUP, Cell, Row, cluster, read_cell
 
 CURRENCY_SIGNS = frozenset("$€£¥")
 
@@ -36,27 +28,23 @@ def _figure_width(text: str) -> float:
     return sum(0.26 if ch in ".,%" else 0.53 for ch in text)
 
 
-YEAR_HEADING = re.compile(r"^(actual|est\.?|enacted)\b", re.I)  # a column heading, "2024 est." over "est."
-
-
-CODE_START = re.compile(r"^(\d{3,6})\s+(?=\S)")  # budget line codes: "0799 Total direct …"
 
 
 CODE_COLUMN_TOL = 2.0  # codes this close to one left edge are one code column
 
 
-def _split_codes(lines: list[Line]) -> list[Line]:
+def split_codes(lines: list[Line]) -> list[Line]:
     """A line that starts with a row code ("0799 Total direct obligations") gets the code split
     off as its own segment, when several lines start with codes at the same left edge."""
     starts = [l for l in lines if CODE_START.match(" ".join(l.text.split()))]
-    edges = [e for group in _cluster((l.x0 for l in starts), CODE_COLUMN_TOL)
+    edges = [e for group in cluster((l.x0 for l in starts), CODE_COLUMN_TOL)
              if len(group) >= 3 for e in group]
     if not edges:
         return lines
     out: list[Line] = []
     for line in lines:
         m = CODE_START.match(" ".join(line.text.split()))
-        if m and YEAR_HEADING.match(" ".join(line.text.split())[m.end():]):
+        if m and YEAR_HEADING_START.match(" ".join(line.text.split())[m.end():]):
             m = None  # "2023 actual": a column heading, not a row code
         if m and not " ".join(line.text.split())[m.end():][:1].isupper():
             m = None  # "1992 and beyond …", "504 very low-income": running text, not a row
@@ -90,7 +78,7 @@ def _figures_of(words: list[str]) -> list[str]:
 SIGN_REACH = 5.0  # font sizes: a currency sign stands this far before its figure, at most
 
 
-def _join_signs(lines: list[Line]) -> list[Line]:
+def join_signs(lines: list[Line]) -> list[Line]:
     """A currency sign that is a line of its own joins the figure to its right on the same
     baseline ("$" ... "8,426,474"): a spreadsheet sets the sign at the left edge of the cell and
     the figure at its right, with a gap that grows with the cell's width. Another line between
@@ -111,7 +99,7 @@ def _join_signs(lines: list[Line]) -> list[Line]:
     return [taken[id(l)].joined(l) if id(l) in taken else l for l in lines if id(l) not in joined]
 
 
-def _split_merged(lines: list[Line], minimum: int = MIN_MERGED_FIGURES,
+def split_merged(lines: list[Line], minimum: int = MIN_MERGED_FIGURES,
                   flags: bool = False) -> list[Line]:
     """A line that holds a row's figures only ("5,131.6 6,126.9 5,362.2"), or a checklist's marks
     only ("● ● ●"): the extractor ran the columns of the row together. It is cut into one line per figure. Each figure is as wide as
@@ -145,14 +133,14 @@ def _widths(table: dict[int, str]) -> dict[str, int]:
     return {ch: w for w, chars in table.items() for ch in chars}
 
 
-_SERIF = _widths({
+SERIF_WIDTHS = _widths({
     250: " ,.", 278: "/:;ijlt\\", 333: "!'()-I[]`fr’‘", 389: "Js", 444: "?acez“”", 469: "^",
     480: "{}", 500: "#$*0123456789_bdghknopquvxy–†‡", 541: "~", 556: "FPST", 564: "+<=>×±",
     611: "ELTZ", 667: "BCR", 722: "ADGHKNOQUVXYw", 778: "&m", 833: "%", 889: "M", 921: "@",
     944: "W", 1000: "—…"})
 
 
-_SANS = _widths({
+SANS_WIDTHS = _widths({
     222: "'ijl`’‘", 260: "|", 278: " !,./:;I[]\\ft", 333: "()-r“”", 334: "{}", 355: '"',
     389: "*", 469: "^", 500: "Jcksvxyz", 556: "#$?0123456789_abdeghnopqu–", 584: "+<=>~×±",
     611: "FTZ", 667: "&ABEKPSVXY", 722: "CDHNRUw", 778: "GOQ", 833: "Mm", 889: "%",
@@ -177,8 +165,8 @@ def _word_widths(line: Line) -> tuple[list[str], list[float], float]:
     sans face at the line's size, and the width of a space (the extractor keeps no glyph
     positions). A face wider than the table (bold) can only make a line look more spaced
     than it is, so the widths are scaled down when they overrun the line's box."""
-    widths = _SANS if SANS_FONT.search(line.font or "") else _SERIF
-    default = 556 if widths is _SANS else 500
+    widths = SANS_WIDTHS if SANS_FONT.search(line.font or "") else SERIF_WIDTHS
+    default = 556 if widths is SANS_WIDTHS else 500
     words = line.text.split()
     scale = line.size / 1000
     ws = [sum(widths.get(ch, default) for ch in word) * scale for word in words]
@@ -196,7 +184,7 @@ MIN_COLUMN_GAP = 0.3  # em: the room a cut claims beyond a space between its wor
 MAX_GROUPINGS = 3000  # ways to group a line's words into pieces that are worth trying
 
 
-def _group_words(line: Line, cells: list[_Cell], tol: float
+def _group_words(line: Line, cells: list[Cell], tol: float
                  ) -> list[tuple[str, float, float]] | None:
     """The words of a line grouped into one piece per cell of `cells` (a neighbouring row's
     cells inside the line's span, left to right), each piece with the box it is placed in.
@@ -244,7 +232,7 @@ def _group_words(line: Line, cells: list[_Cell], tol: float
     return best[1] if best else None
 
 
-def _neighbours(rows: list[_Row], i: int) -> bool:
+def _neighbours(rows: list[Row], i: int) -> bool:
     """Whether a row of one cell sits between two rows of several cells, close enough above
     and below to be a line of their table (not a line of text under it)."""
     row = rows[i]
@@ -259,9 +247,9 @@ def _neighbours(rows: list[_Row], i: int) -> bool:
 MIN_STRICT_CELLS = 6  # cells a lone line must fall into when only one row of cells is near
 
 
-def _cut_cell(cell: _Cell, rows: list[_Row], i: int, strict: bool,
+def _cut_cell(cell: Cell, rows: list[Row], i: int, strict: bool,
               tops: list[float] | None = None, bottoms: list[float] | None = None
-              ) -> list[_Cell] | None:
+              ) -> list[Cell] | None:
     """A cell of several words cut into the columns of a neighbouring row: one piece per cell
     of that row inside this cell's span (see _group_words). The rows nearby are tried from
     the one with most cells inside the span, nearest first. With `strict` (a line on its own
@@ -269,7 +257,7 @@ def _cut_cell(cell: _Cell, rows: list[_Row], i: int, strict: bool,
     MIN_STRICT_CELLS cells inside the span and each piece must be of the kind of the cell it
     falls into (a figure under a figure, words under words). None when nothing cuts.
     `tops` and `bottoms` are the rows' own (a row's top and bottom are a min and a max over
-    its cells; _split_glued keeps them for the whole pass)."""
+    its cells; split_glued keeps them for the whole pass)."""
     if len(cell.text.split()) < 2 or CAPTION_START.match(cell.text):
         return None
     tol = CUT_TOL * cell.height
@@ -289,7 +277,7 @@ def _cut_cell(cell: _Cell, rows: list[_Row], i: int, strict: bool,
         grouped = _group_words(cell.line, inside, tol)
         if grouped is None:
             continue
-        pieces = [p for text, x0, x1 in grouped if (p := _cell(replace(
+        pieces = [p for text, x0, x1 in grouped if (p := read_cell(replace(
             cell.line, bbox=(round(x0, 2), cell.top, round(x1, 2), cell.bottom), text=text)))]
         if len(pieces) == len(grouped) and not (
                 strict and any(p.numeric != c.numeric for p, c in zip(pieces, inside))):
@@ -297,7 +285,7 @@ def _cut_cell(cell: _Cell, rows: list[_Row], i: int, strict: bool,
     return None
 
 
-def _split_glued(rows: list[_Row]) -> list[_Row]:
+def split_glued(rows: list[Row]) -> list[Row]:
     """Cells the extractor ran together across columns ("RPN+RCNN ResNet-101 dense", "# layers
     # params", "mAP areo bike" over three columns of figures), cut at the columns of the rows
     around them (see _cut_cell). A cell of a row with other cells is always a candidate; a
@@ -318,7 +306,7 @@ def _split_glued(rows: list[_Row]) -> list[_Row]:
                     continue
             else:
                 strict = False
-            cells: list[_Cell] = []
+            cells: list[Cell] = []
             for cell in row.cells:
                 pieces = _cut_cell(cell, rows, i, strict, tops, bottoms)
                 if pieces:
@@ -333,14 +321,14 @@ def _split_glued(rows: list[_Row]) -> list[_Row]:
     return rows
 
 
-def _merge_stacked(rows: list[_Row]) -> list[_Row]:
+def merge_stacked(rows: list[Row]) -> list[Row]:
     """Two-line column headings: a row of labels over a second row of labels, each label
     centred on the one above it ("LOC" over "method", "LOC error" over "on GT CLS"). The two
     rows are one header row, each label joined to the one under it; a label on its own
     centred between the two lines ("testing") belongs to it too. Only the first two such rows
     of a block merge: a third row that lines up the same way is a table of centred words,
     which stays as it is."""
-    out: list[_Row] = []
+    out: list[Row] = []
     i = 0
     while i < len(rows):
         a = rows[i]
@@ -354,15 +342,15 @@ def _merge_stacked(rows: list[_Row]) -> list[_Row]:
         cells = []
         for ca, cb in zip(a.cells, b.cells):
             box = (min(ca.x0, cb.x0), ca.top, max(ca.x1, cb.x1), cb.bottom)
-            joined = _cell(replace(ca.line, bbox=box, text=f"{ca.text} {cb.text}"))
+            joined = read_cell(replace(ca.line, bbox=box, text=f"{ca.text} {cb.text}"))
             cells.append(joined if joined is not None else ca)
         cells += [c for k in between for c in rows[k].cells]
-        out.append(_Row(sorted(cells, key=lambda c: c.x0)))
+        out.append(Row(sorted(cells, key=lambda c: c.x0)))
         i = j + 1
     return out
 
 
-def _stacked_pair(rows: list[_Row], i: int) -> tuple[int, list[int]] | None:
+def _stacked_pair(rows: list[Row], i: int) -> tuple[int, list[int]] | None:
     """The row under `rows[i]` that stacks on it label for label, with the indexes of the
     single-label rows between them that lie inside the band, or None."""
     a = rows[i]
@@ -391,7 +379,7 @@ def _stacked_pair(rows: list[_Row], i: int) -> tuple[int, list[int]] | None:
     return None
 
 
-def _stacks(a: _Row, b: _Row) -> bool:
+def _stacks(a: Row, b: Row) -> bool:
     """Whether every label of row b is centred under a label of row a, one for one, and
     continues it: a second line of a heading starts in lower case ("LOC" / "method"). Rows
     of centred labels in capitals ("32×32" over "1+2n") are rows of their own."""
@@ -401,20 +389,20 @@ def _stacks(a: _Row, b: _Row) -> bool:
                and cb.text[:1].islower() for ca, cb in zip(a.cells, b.cells))
 
 
-def _merge_centred_values(rows: list[_Row]) -> list[_Row]:
+def merge_centred_values(rows: list[Row]) -> list[Row]:
     """A label set on two lines with its values centred between them: "Aspirin for the
     Prevention of Cardiovascular Disease:" / "● ● ● ●" / "Preventive Medication". The three
     rows are one, its label the two lines joined. The value row has no label, the lines touch
     it above and below, and the second line starts on the first one's left edge."""
-    out: list[_Row] = []
+    out: list[Row] = []
     i = 0
     while i < len(rows):
         if i + 2 < len(rows) and _centred_between(rows[i], rows[i + 1], rows[i + 2]):
             a, values, b = rows[i], rows[i + 1], rows[i + 2]
             first, second = a.cells[0], b.cells[0]
             box = (min(first.x0, second.x0), first.top, max(first.x1, second.x1), second.bottom)
-            label = _cell(replace(first.line, bbox=box, text=f"{first.text} {second.text}"))
-            out.append(_Row([label or first, *values.cells]))
+            label = read_cell(replace(first.line, bbox=box, text=f"{first.text} {second.text}"))
+            out.append(Row([label or first, *values.cells]))
             i += 3
             continue
         out.append(rows[i])
@@ -422,7 +410,7 @@ def _merge_centred_values(rows: list[_Row]) -> list[_Row]:
     return out
 
 
-def _centred_between(a: _Row, values: _Row, b: _Row) -> bool:
+def _centred_between(a: Row, values: Row, b: Row) -> bool:
     if len(a.cells) != 1 or len(b.cells) != 1 or a.cells[0].numeric or b.cells[0].numeric:
         return False
     if not values.cells or not all(c.numeric for c in values.cells):

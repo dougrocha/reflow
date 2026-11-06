@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 from reflow.analyze import prefetch
 from reflow.extract import pagecontent, tags
-from reflow.extract.pagecontent import PageContent
+from reflow.extract.pagecontent import PlumberPage
 from reflow.extract.tags import Walked, _Raw
 from reflow.run import RunState
 
@@ -25,7 +25,7 @@ def prefetched(monkeypatch, *, pages, link_pages, tagged_pages):
 
     def read_contents(pdf, numbers, jobs, executor=None, words=False, weights=None):
         requests.append((list(numbers), words))
-        return [(n, PageContent(0, {}, {})) for n in numbers]
+        return [(n, PlumberPage(0, {}, {})) for n in numbers]
 
     top = _Raw("P", 0, by_page={p: [0] for p in tagged_pages})
     monkeypatch.setattr(pagecontent, "read_contents", read_contents)
