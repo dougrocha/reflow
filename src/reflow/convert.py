@@ -22,6 +22,7 @@ from reflow.ingest.ocr import OcrResult
 from reflow.prepare import prepare
 from reflow.model import Role
 from reflow.run import Options, Progress, Run, workers_for
+from reflow.steps import STEPS
 
 __all__ = ["DocResult", "Summary", "convert", "convert_many", "default_jobs"]
 
@@ -110,14 +111,16 @@ class Summary:
     docling_pages: dict[int, list[str]]
     alt_text: dict[str, int | str]  # provider, described, cached, decorative, failed
     alt_text_errors: list[str]
+    # The AI steps' stats (reflow.steps.STEPS: the Summary attribute is the step's key; {} when
+    # it did not run). `page_vision` comes from the model facts, the others from doc.meta.
     assist: dict[str, int | str] = field(default_factory=dict)
-    label_assist: dict[str, int | str] = field(default_factory=dict)   # meta["label_assist"]
-    structure_assist: dict[str, int | str] = field(default_factory=dict)   # meta["structure_assist"]
-    scan_fields: dict[str, int | str] = field(default_factory=dict)   # meta["scan_fields"]
-    page_vision: dict[str, int] = field(default_factory=dict)   # page_vision.run_pass's counts
-    form_repair: dict[str, int | str] = field(default_factory=dict)   # meta["form_repair"]
-    direct: dict = field(default_factory=dict)   # meta["direct"]: the direct engine's model, pages, tokens, dollars
-    polish: dict = field(default_factory=dict)   # meta["polish"]: the polish model, edits, tokens, dollars
+    label_assist: dict[str, int | str] = field(default_factory=dict)
+    structure_assist: dict[str, int | str] = field(default_factory=dict)
+    scan_fields: dict[str, int | str] = field(default_factory=dict)
+    page_vision: dict[str, int] = field(default_factory=dict)
+    form_repair: dict[str, int | str] = field(default_factory=dict)
+    direct: dict = field(default_factory=dict)   # the direct engine's model, pages, tokens, dollars
+    polish: dict = field(default_factory=dict)   # the polish model, edits, tokens, dollars
     decisions: dict[str, int] = field(default_factory=dict)   # applied, dismissed, orphaned; {} without a decisions file
     seconds: dict[str, float] = field(default_factory=dict)
     gpu_wait: dict[str, float] = field(default_factory=dict)   # of seconds, waiting for the GPU lease
@@ -153,13 +156,7 @@ class Summary:
             review=review.summary(items), facts=dict(facts), ocr=run.ocr,
             ocr_missing=facts["ocr-missing"], docling_pages=dict(known.docling_pages),
             alt_text=dict(known.alt_text), alt_text_errors=list(known.alt_text_errors),
-            assist=dict(doc.meta.get("ai_assist", {})),
-            label_assist=dict(doc.meta.get("label_assist", {})),
-            structure_assist=dict(doc.meta.get("structure_assist", {})),
-            scan_fields=dict(doc.meta.get("scan_fields", {})),
-            form_repair=dict(doc.meta.get("form_repair", {})),
-            direct=dict(doc.meta.get("direct", {})),
-            polish=dict(doc.meta.get("polish", {})),
+            **{step.key: dict(doc.meta.get(step.meta, {})) for step in STEPS if step.meta},
             page_vision=dict(known.page_vision), decisions=_decisions_counts(doc),
             seconds=dict(run.seconds), gpu_wait=dict(run.gpu_wait),
             srcset_cutoff=(run.options.srcset_max_pages

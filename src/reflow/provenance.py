@@ -57,6 +57,8 @@ from typing import TYPE_CHECKING, Any
 
 from reflow import identity
 from reflow.names import MANIFEST_JSON, WORKING_PDF
+from reflow.providers import ALT_TEXT_MODELS
+from reflow.steps import STEPS
 
 if TYPE_CHECKING:
     from reflow.run import Options
@@ -119,35 +121,21 @@ def options_record(options: Options) -> dict[str, Any]:
 def uncovered(options: Options) -> list[str]:
     """What a conversion with `options` reads that no record can pin down: a model's answers,
     and the caches of them carried over from the previous output."""
+    record = options_record(options)
     out = []
     if options.alt_text != "none":
         out.append(f"figure descriptions drafted by {options.alt_text} "
                    f"({options.alt_text_model or 'its default model'}), and the alt-text cache "
                    "carried over from the previous output")
-    if options.assist != "none":
-        out.append(f"transcriptions by the {options.assist} assist model")
-    asked = [what for what, on in (("form-field labels", options.assist_labels),
-                                   ("headings", options.assist_structure),
-                                   ("scanned-form fields", options.assist_scan_fields)) if on]
-    if asked:
-        out.append(f"{', '.join(asked)} chosen by {options.assist_provider} "
-                   f"({options.assist_model or 'its default model'}), and the assist cache "
-                   "carried over from the previous output")
-    if options.engine == "direct":
-        out.append(f"page transcripts written by {options.direct_model} (prompt "
-                   f"{options.direct_prompt}), and the shared cache of its answers")
-    if options.polish:
-        out.append(f"structural edits proposed by {options.polish_model}, and the shared cache "
-                   "of its answers")
-    if options.assist_page_vision:
-        what = ("heading changes and unread crops" if options.assist_page_vision_unread
-                else "heading changes")
-        out.append(f"{what} proposed by ollama ({options.assist_page_vision_model}) "
-                   "and accepted by a reviewer, with the assist cache and the decisions carried "
-                   "over from the previous output")
-    if options.assist_form_repair:
-        out.append(f"form text OCR left unread, read by ollama ({options.assist_form_repair_model})"
-                   " for review, with the assist cache carried over from the previous output")
+    asked = [step.asks for step in STEPS if step.asks and step.on(record)]
+    for step in STEPS:
+        if step.asks and asked:
+            out.append(f"{', '.join(asked)} chosen by {options.assist_provider} "
+                       f"({options.assist_model or 'its default model'}), and the assist cache "
+                       "carried over from the previous output")
+            asked = []
+        elif step.uncovered and step.on(record):
+            out.append(step.uncovered(record))
     return out
 
 
@@ -385,20 +373,10 @@ def _document_meta(path: Path) -> dict[str, Any]:
     return {}
 
 
-def _alt_text_model(provider: str, model: str | None) -> str:
-    from reflow.providers import ALT_TEXT_MODELS
-    return model or ALT_TEXT_MODELS[provider]
-
-
-# (document.json meta key, what the step decides, its option, its cap's option)
-ASSIST_STEPS = (("label_assist", "Form-field labels", "assist_labels", "assist_labels_max_calls"),
-                ("structure_assist", "Headings", "assist_structure", "assist_structure_max_calls"),
-                ("scan_fields", "Scanned-form fields", "assist_scan_fields", "assist_scan_fields_max_calls"))
-
-
 def model_run(data: Path, key: str = "direct") -> dict[str, Any] | None:
-    """What the page-by-page model run `key` of the conversion in `data` read and cost: "direct"
-    (--engine direct, analyze.direct) or "polish" (--polish, analyze.polish). Its model, provider
+    """What the page-by-page model run `key` (a steps.STEPS entry with `run`) of the conversion in
+    `data` read and cost: "direct" (--engine direct, analyze.direct) or "polish" (--polish,
+    analyze.polish). Its model, provider
     and prompt, the pages it read (from the cache too) and left unread, and the tokens, dollars
     and seconds per page and in all; a polish run adds the edits applied and rejected. None when
     the conversion has no such run. A cached page keeps the numbers of the request that made it,
@@ -431,33 +409,20 @@ def build_info(record: dict[str, Any], data: Path, *, built: datetime | None = N
     gave and the questions it was sent against the cap, the alt text, the reviewer's decisions
     applied, and the converter commit ("+edits" when its tree was dirty) and the build time."""
     from reflow.names import DECISIONS_LEDGER, DOCUMENT_JSON, MODEL_JSON
-    from reflow.providers import resolve_model
     opts = record["options"]
     model = read_json(data / MODEL_JSON) or {}
     meta = _document_meta(data / DOCUMENT_JSON)
     ocr = model.get("ocr") if isinstance(model.get("ocr"), dict) else {}
-    steps: list[dict[str, Any]] = []
-    if opts.get("assist") == "local":
-        steps.append({"step": "Transcription", "provider": "local",
-                      "model": _alt_text_model("local", None)})
-    for key, what, flag, cap in ASSIST_STEPS:
-        if not opts.get(flag):
-            continue
-        stats = meta.get(key) if isinstance(meta.get(key), dict) else {}
-        steps.append({"step": what, "provider": opts["assist_provider"],
-                      "model": stats.get("model") or resolve_model(opts["assist_provider"],
-                                                                   opts.get("assist_model")),
-                      "answers": stats.get("asked", 0), "sent": stats.get("calls", 0),
-                      "cap": opts[cap], "unasked": stats.get("skipped", 0)})
-    if opts.get("assist_page_vision"):
-        steps.append({"step": "Page vision", "provider": "ollama",
-                      "model": opts["assist_page_vision_model"],
-                      "cap": opts["assist_page_vision_max_pages"]})
+    steps = []
+    for step in STEPS:
+        if step.info is not None and step.on(opts):
+            stats = meta.get(step.meta) if step.meta else None
+            steps.append(step.info(opts, stats if isinstance(stats, dict) else {}))
     alt = None
     if opts.get("alt_text", "none") != "none":
         stats = model.get("alt_text") if isinstance(model.get("alt_text"), dict) else {}
         alt = {"provider": opts["alt_text"],
-               "model": _alt_text_model(opts["alt_text"], opts.get("alt_text_model")),
+               "model": opts.get("alt_text_model") or ALT_TEXT_MODELS[opts["alt_text"]],
                "described": stats.get("described", 0), "cached": stats.get("cached", 0)}
     ledger = read_json(data / DECISIONS_LEDGER)
     applied = ledger.get("applied") if isinstance(ledger, dict) else None
@@ -474,9 +439,9 @@ def build_info(record: dict[str, Any], data: Path, *, built: datetime | None = N
                       if git else None),
         "built": (built or datetime.now(UTC)).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
-    for key in ("direct", "polish"):
-        if (made := model_run(data, key)) is not None:
-            info[key] = made
+    for step in STEPS:
+        if step.run and (made := model_run(data, step.key)) is not None:
+            info[step.key] = made
     return info
 
 
@@ -533,9 +498,9 @@ def run(command: str, spec: dict) -> Any:
             cache = ({"working": _sha256_or_none(doc.data / WORKING_PDF)}
                      if spec.get("stageCache") else None)
             made = make_record(before, now(doc), version, stage_cache=cache)
-            for key in ("direct", "polish"):   # what the model run cost, per page and in all
-                if (ran := model_run(doc.data, key)) is not None:
-                    made[key] = ran
+            for step in STEPS:   # what a model run cost, per page and in all
+                if step.run and (ran := model_run(doc.data, step.key)) is not None:
+                    made[step.key] = ran
             write_record(doc.record, made)
             out[doc.slug] = {"written": True, "changed": made.get("changed_during_build", []),
                              "info": build_info(made, doc.data)}

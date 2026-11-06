@@ -17,7 +17,7 @@ LAYERS = (
     # The stages that read the PDF, and the cache that keys them.
     "ingest", "stagecache", "extract", "checks",
     # One conversion's options and workers, which every pass reads, and the pass that builds it.
-    "run", "prepare",
+    "run", "steps", "prepare",
     # The passes that build the tree and the order they run in (the model stage's key holds no
     # later unit), then the renderer and the published site.
     "analyze", "pipeline", "viewer", "render", "output",
