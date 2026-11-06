@@ -193,53 +193,53 @@ def draft(doc: Document, candidates: list[tuple[Region, bytes]], provider: Trans
           cache_path: Path,
           on_progress: Callable[[int, int], None] | None = None) -> dict[str, int]:
     """Apply successful drafts and review facts; failed/empty replies never replace OCR."""
-    store = ask.Store(cache_path)
-    stats = {"drafted": 0, "cached": 0, "failed": 0}
-    pages = {p.number: p for p in doc.pages}
-    for i, (region, image) in enumerate(candidates):
-        key = cache_key(image, provider)
-        try:
-            entry = store.get(key)
-            cached = entry is not None
-            if cached:
-                try:
-                    result = parse_transcription(json.dumps(entry))
-                except ProviderError:
-                    cached = False
-            if not cached:
-                result = provider.transcribe(image, "image/png")
-                store.put(key, "transcription", model=provider.cache_id, **asdict(result))
-            stats["cached" if cached else "drafted"] += 1
-            # Empty is a valid result for drawings without text and is cached as well.
-            after = region.node
-            for j, paragraph in enumerate(result.text.split("\n\n")):
-                if not paragraph.strip():
-                    continue
-                node = Node(Role.P, page=region.page, bbox=region.bbox, text=paragraph,
-                            id=f"{make_id(region.page, region.bbox, key)}:ai-{j}", source=Source.LLM,
-                            confidence=0.5,
-                            attrs={**ai_draft_attrs(),
-                                   "handwritten": result.handwritten or region.handwritten,
-                                   "format": "markdown", "lines": paragraph.splitlines(),
-                                   "assist_reason": region.reason})
-                if region.node is not None:
-                    node.attrs["assist_for"] = region.node
-                mark_ai_draft(node, "AI-drafted, not reviewed", model=provider.cache_id,
-                              image_sha256=hashlib.sha256(image).hexdigest())
-                if any(n.id == node.id for n in doc.root.walk()):
-                    continue
-                # Keep the engine's baseline intact: a draft of an unread figure goes right
-                # under that figure, any other on its source page.
-                if after is not None and _insert_after(doc.root, after, node):
-                    after = node.id
-                else:
-                    sections.insert_by_page(doc.root.children, node, region.page)
-        except ProviderError as error:
-            stats["failed"] += 1
-            pages[region.page].facts.append(Fact("ai-assist-failed", Source.LLM, str(error)))
-        if on_progress:
-            on_progress(i + 1, len(candidates))
-    store.save(force=True)
+    with ask.Store(cache_path).saving() as store:
+        stats = {"drafted": 0, "cached": 0, "failed": 0}
+        pages = {p.number: p for p in doc.pages}
+        for i, (region, image) in enumerate(candidates):
+            key = cache_key(image, provider)
+            try:
+                entry = store.get(key)
+                cached = entry is not None
+                if cached:
+                    try:
+                        result = parse_transcription(json.dumps(entry))
+                    except ProviderError:
+                        cached = False
+                if not cached:
+                    result = provider.transcribe(image, "image/png")
+                    store.put(key, "transcription", model=provider.cache_id, **asdict(result))
+                stats["cached" if cached else "drafted"] += 1
+                # Empty is a valid result for drawings without text and is cached as well.
+                after = region.node
+                for j, paragraph in enumerate(result.text.split("\n\n")):
+                    if not paragraph.strip():
+                        continue
+                    node = Node(Role.P, page=region.page, bbox=region.bbox, text=paragraph,
+                                id=f"{make_id(region.page, region.bbox, key)}:ai-{j}", source=Source.LLM,
+                                confidence=0.5,
+                                attrs={**ai_draft_attrs(),
+                                       "handwritten": result.handwritten or region.handwritten,
+                                       "format": "markdown", "lines": paragraph.splitlines(),
+                                       "assist_reason": region.reason})
+                    if region.node is not None:
+                        node.attrs["assist_for"] = region.node
+                    mark_ai_draft(node, "AI-drafted, not reviewed", model=provider.cache_id,
+                                  image_sha256=hashlib.sha256(image).hexdigest())
+                    if any(n.id == node.id for n in doc.root.walk()):
+                        continue
+                    # Keep the engine's baseline intact: a draft of an unread figure goes right
+                    # under that figure, any other on its source page.
+                    if after is not None and _insert_after(doc.root, after, node):
+                        after = node.id
+                    else:
+                        sections.insert_by_page(doc.root.children, node, region.page)
+            except ProviderError as error:
+                stats["failed"] += 1
+                pages[region.page].facts.append(Fact("ai-assist-failed", Source.LLM, str(error)))
+            if on_progress:
+                on_progress(i + 1, len(candidates))
+        store.save(force=True)
     return stats
 
 

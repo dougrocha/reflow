@@ -28,7 +28,8 @@ from reflow.analyze.decisions import (
     invalid_now,
     read,
 )
-from reflow.model import BBox, Document, Fact, Mark, Node, Role, Source, Span, mark_order
+from reflow.model import (AI_DRAFTED, BBox, Document, Fact, Mark, Node, Role, Source, Span, is_ai_draft,
+                          mark_order)
 
 
 class Reason(StrEnum):
@@ -505,7 +506,7 @@ def _title_after(doc: Document, old: str, new: str) -> str:
     return new if title == old else _norm(new)
 
 
-AI_FIGURE_FACTS = ("alt-missing", "ai-drafted", "decorative-guessed")
+AI_FIGURE_FACTS = ("alt-missing", AI_DRAFTED, "decorative-guessed")
 
 
 def _apply_alt(rec: AltText, node: Node, ledger: _Ledger) -> None:
@@ -514,6 +515,7 @@ def _apply_alt(rec: AltText, node: Node, ledger: _Ledger) -> None:
     remember(node)
     a = node.attrs
     was_by = str(a.get("provenance") or "")
+    was_draft = is_ai_draft(node)
     was, was_kind = str(a.get("alt") or ""), str(a.get("kind") or "")
     a["alt"] = "" if rec.decorative else rec.text
     a["decorative"] = rec.decorative
@@ -521,7 +523,7 @@ def _apply_alt(rec: AltText, node: Node, ledger: _Ledger) -> None:
     a["reviewed"] = True
     for key in ("needs", "warn", "description"):
         a.pop(key, None)
-    if was_by == "ai-drafted":
+    if was_draft:
         a.pop("kind", None)
     if "figure_role" in a:
         a["figure_role"] = "decorative" if rec.decorative else (

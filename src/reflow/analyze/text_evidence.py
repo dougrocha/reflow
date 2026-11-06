@@ -326,7 +326,7 @@ def _continues(before: GradedWord | None, word: GradedWord, spans: Spans) -> boo
         return True
     if before.closes or before.layer_text.endswith("]"):
         return False
-    (a0, a1, a2, a3), (b0, b1, b2, b3) = before.bbox, word.bbox
+    (_, a1, a2, a3), (b0, b1, _, b3) = before.bbox, word.bbox
     if word.ocr_line == before.ocr_line:
         return b1 < a3 and b3 > a1 and b0 >= a2 - 1
     above, below = spans.get(before.ocr_line), spans.get(word.ocr_line)

@@ -209,7 +209,6 @@ def _believe_tags(pairs: Sequence[tuple[Node, Claim]]) -> tuple[bool, str]:
     agree = sum(KIND.get(n.role) == KIND.get(c.role) for n, c in pairs)
     if agree < TAG_AGREE_SHARE * len(pairs):
         return False, f"the tag tree agrees with {agree} of {len(pairs)} blocks"
-    levels = {c.attrs.get("level") for c in heading_claims if not c.attrs.get("generic")}
     if _flat(heading_claims):
         return True, f"the tag tree agrees with {agree} of {len(pairs)} blocks, but gives every heading the same level"
     return True, f"the tag tree agrees with {agree} of {len(pairs)} blocks"

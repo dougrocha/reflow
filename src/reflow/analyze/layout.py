@@ -37,8 +37,7 @@ from reflow.analyze.constants import (
 from reflow.analyze.context import Document, PageContext
 from reflow.analyze.figures import FigureCandidate, covered, find_figures, find_legend, mark_icons
 from reflow.analyze import form_grid
-from reflow.analyze.forms import place_flow
-from reflow.analyze.forms import plan_page as plan_page_forms
+from reflow.analyze.forms import place_flow, plan_page_forms
 from reflow.analyze.headings import (
     body_size,
     fix_heading_levels,
