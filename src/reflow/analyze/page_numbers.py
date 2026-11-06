@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections import Counter
-from statistics import StatisticsError, mode
+from statistics import mode
 
 from reflow.analyze.artifacts import collect_page_number_candidates
 from reflow.extract.pages import PageContent
@@ -58,25 +57,13 @@ def infer_printed_labels(candidates: dict[int, list[str]], page_count: int) -> d
                     # For now, skip roman numerals in offset calculation.
                     # They'll be handled in a separate pass if needed.
                     continue
-                try:
-                    numeric = int(text)
-                    offset = numeric - page_num
-                    offsets.append(offset)
-                except ValueError:
-                    pass
+                offsets.append(int(text) - page_num)
 
     if not offsets:
         return {}
 
     # Find the most common offset.
-    try:
-        dominant_offset = mode(offsets)
-    except StatisticsError:
-        # No clear mode; fall back to the most frequent offset manually.
-        counts = Counter(offsets)
-        if not counts:
-            return {}
-        dominant_offset = counts.most_common(1)[0][0]
+    dominant_offset = mode(offsets)
 
     # Check if the dominant offset holds on at least 60% of pages with candidates
     # and on at least 5 pages.
@@ -95,13 +82,9 @@ def infer_printed_labels(candidates: dict[int, list[str]], page_count: int) -> d
                 text = match.group(1)
                 if _is_roman(text):
                     continue
-                try:
-                    numeric = int(text)
-                    if numeric - page_num == dominant_offset:
-                        result[page_num] = str(numeric)
-                        break
-                except ValueError:
-                    pass
+                if int(text) - page_num == dominant_offset:
+                    result[page_num] = str(int(text))
+                    break
 
     # Fill gaps: if neighbors on both sides of a gap agree on the offset,
     # fill the gap pages.

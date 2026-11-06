@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from reflow.analyze import confidence
-from reflow.analyze.confidence import CODES, apply, facts_of, legacy_facts, prior_fact, score
+from reflow.analyze.confidence import CODES, apply, legacy_facts, prior_fact, score
 from reflow.analyze.layout import UNHELD_WHY
 from reflow.model import Document, Fact, Node, PageInfo, Role, Source
 
@@ -104,14 +103,6 @@ def test_unknown_code_raises():
     node.facts.append(Fact("no-such-code", Source.HEURISTIC))
     with pytest.raises(KeyError):
         apply(doc_of(node))
-
-
-def test_facts_of_builds_one_fact_per_code_and_rejects_unknown_ones():
-    made = facts_of(Source.TAGS, "tag-alt", "tag-scope", detail="from /Alt")
-    assert [(f.code, f.source, f.detail) for f in made] == [
-        ("tag-alt", Source.TAGS, "from /Alt"), ("tag-scope", Source.TAGS, "from /Alt")]
-    with pytest.raises(KeyError):
-        facts_of(Source.TAGS, "nope")
 
 
 # --- legacy_facts: one case per bullet ---------------------------------------------------------

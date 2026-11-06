@@ -10,7 +10,7 @@ import pickle
 import threading
 from collections import Counter
 from collections.abc import Callable, Sequence
-from concurrent.futures import FIRST_COMPLETED, Executor, ThreadPoolExecutor, as_completed, wait
+from concurrent.futures import FIRST_COMPLETED, Executor, ThreadPoolExecutor, wait
 from concurrent.futures.process import BrokenProcessPool, ProcessPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -21,10 +21,9 @@ from reflow.extract.parallel import make_pool
 from reflow.ingest.ocr import OcrResult
 from reflow.prepare import prepare
 from reflow.model import Role
-from reflow.run import DEVICES, ENGINES, PDFIUM_LOCK, Options, Progress, Run, workers_for
+from reflow.run import Options, Progress, Run, workers_for
 
-__all__ = ["DEVICES", "ENGINES", "PDFIUM_LOCK", "DocResult", "Summary", "convert",
-           "convert_many", "default_jobs"]
+__all__ = ["DocResult", "Summary", "convert", "convert_many", "default_jobs"]
 
 
 def default_jobs() -> int:

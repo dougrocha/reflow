@@ -5,9 +5,8 @@ import pytest
 
 from conftest import make_pdf
 from reflow import output
-from reflow import run as run_module
 from reflow.analyze import review
-from reflow.convert import PDFIUM_LOCK, Summary, convert, convert_many
+from reflow.convert import Summary, convert, convert_many
 from reflow.model import Document
 from reflow.names import ALT_CACHE
 
@@ -78,10 +77,6 @@ def test_refuses_an_output_holding_other_files(tmp_path):
         convert(make_pdf(tmp_path / "one.pdf", ["text"]), out, page_images=False)
 
     assert [p.name for p in out.iterdir()] == ["notes.txt"]
-
-
-def test_pdfium_lock_is_the_one_in_run():
-    assert PDFIUM_LOCK is run_module.PDFIUM_LOCK
 
 
 def test_convert_returns_a_summary_derived_from_the_document(tmp_path):

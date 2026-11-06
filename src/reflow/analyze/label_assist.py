@@ -432,26 +432,21 @@ def assist(doc: Document, provider: LabelProvider | None, cache_path: Path, *,
     sha = str(doc.meta.get("sha256", ""))
     stats = {"asked": 0, "cached": 0, "accepted": 0, "confirmed": 0, "none": 0, "rejected": 0,
              "failed": 0, "skipped": 0, "calls": 0}
-    try:
-        _ask_all(doc, provider, cache, by_id, sha, model, image_for, max_calls, stats,
-                 only_detected)
-    finally:
-        if stats["calls"]:
-            cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=1),
-                                  encoding="utf-8")
-    return stats
 
-
-def _ask_all(doc, provider, cache, by_id, sha, model, image_for, max_calls, stats,
-             only_detected=False) -> None:
     def key(question):
         return cache_key(sha, question, model)
 
     def apply(question, answer, confidence=None):
         return apply_answer(by_id[question.node], question, answer, model, confidence)
 
-    ask_questions(questions(doc, only_detected), key, apply, provider, cache, image_for,
-                  max_calls, stats, kind="label", version=PROMPT_VERSION, model=model)
+    try:
+        ask_questions(questions(doc, only_detected), key, apply, provider, cache, image_for,
+                      max_calls, stats, kind="label", version=PROMPT_VERSION, model=model)
+    finally:
+        if stats["calls"]:
+            cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=1),
+                                  encoding="utf-8")
+    return stats
 
 
 def ask_questions(qs, key_of, apply, provider, cache, image_for, max_calls, stats, *,

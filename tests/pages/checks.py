@@ -195,11 +195,6 @@ def run_check(a: Assertion, pg: Node, pdf_text: Callable[[], str],
             raise ValueError(f"{a.check} needs the document shell")
         SHELL_CHECKS[a.check](a.value, shell())
         return
-    if a.check in DOC_CHECKS:
-        if doc is None or page is None:
-            raise ValueError(f"{a.check} needs the converted document and its page")
-        DOC_CHECKS[a.check](a.value, doc, page)
-        return
     fn = CHECKS.get(a.check)
     if fn is None:
         raise ValueError(f"unknown check {a.check!r}")

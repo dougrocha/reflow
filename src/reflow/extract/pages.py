@@ -14,7 +14,7 @@ from reflow.extract.forms import Widget
 from reflow.extract.images import Icon, page_images_and_icons
 from reflow.extract.lines import Line
 from reflow.extract.ocrwords import PageWords, bind_words, unreadable_layer
-from reflow.extract.scan import PageScan
+from reflow.extract.scan import PageScan, scan_page
 from reflow.extract.text import page_lines
 from reflow.ingest.ocr_trust import read_sidecar
 from reflow.model import BBox
@@ -53,8 +53,6 @@ def extract_pages(path: Path, first: int = 1, last: int | None = None) -> Iterat
     `first` and `last` (1-based, inclusive) select a run of pages; every page is extracted on
     its own, with no state carried from one to the next, so a page's content is the same
     whichever run it is extracted in."""
-    from reflow.extract.scan import scan_page
-
     grades = read_sidecar(path).pages   # the OCR word grades, read once per call
     doc = pdfium.PdfDocument(path)
     glyphs = _GlyphNames(path)

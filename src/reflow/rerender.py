@@ -20,7 +20,6 @@ from reflow.convert import Summary, convert
 from reflow.names import DOCUMENT_JSON, ORIGINAL_PDF
 from reflow.run import Options, Progress
 
-REASONS = ("pdf", "options", "code", "tools", "record", "model")
 # The options a caller can say a full conversion would run with (`reflow rerender --source`):
 # the ones docs:build sets (REFLOW_ENGINE, REFLOW_ALT_TEXT).
 EXPECTED = ("engine", "alt_text")
@@ -32,7 +31,7 @@ class NoConversion(Exception):
 
 class CannotRerender(Exception):
     """The saved model is not the one a full conversion would build (exit 4): `reason` is one of
-    REASONS, `detail` says what moved."""
+    pdf, options, code, tools, record or model, `detail` says what moved."""
 
     def __init__(self, reason: str, detail: str) -> None:
         super().__init__(f"{reason}: {detail}")

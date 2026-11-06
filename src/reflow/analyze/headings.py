@@ -528,12 +528,6 @@ def _is_centred_caps(block: Block, body: float, blocks: list[Block], ruled: Sequ
     return abs((block.bbox[0] + block.bbox[2]) - (x0 + x1)) / 2 <= CENTRE_TOL
 
 
-def ocr_noise(block: Block, ranking: bool = False) -> str | None:
-    """Why the block's OCR text may not be a heading (text_quality.ocr_gate), or with `ranking`,
-    why its style may not rank (ranked_style)."""
-    return ocr_gate(block.lines, ranking)
-
-
 @dataclass(frozen=True)
 class InkCue:
     """Why a scanned line looks like a heading on the page image when its text cannot say."""
@@ -681,7 +675,7 @@ def _heading_style(block: Block, body: float, blocks: list[Block], ruled: Sequen
     checks that need the blocks around the candidate are made here, so a candidate that a
     wrapped-heading join would complete is judged in the same context."""
     text = block.text
-    if reason := ocr_noise(block, ranking):
+    if reason := ocr_gate(block.lines, ranking):
         return None, reason
     if block.label is not None:
         return None, "a worksheet line number: a list item, not a heading"
@@ -768,12 +762,6 @@ def heading_decision(block: Block, body: float, blocks: list[Block], ruled: Sequ
     and the reason either way. `ruled` are the boxes of ruled form areas on the page, `fields`
     those of its form widgets."""
     return _heading_style(block, body, blocks, ruled, fragments=True, fields=fields)
-
-
-def heading_style(block: Block, body: float, blocks: list[Block],
-                  ruled: Sequence[BBox] = ()) -> tuple[float, bool] | None:
-    """(size, bold) if this block looks like a heading, else None."""
-    return heading_decision(block, body, blocks, ruled)[0]
 
 
 def nxt_word(block: Block) -> bool:

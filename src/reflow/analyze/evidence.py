@@ -1,4 +1,4 @@
-"""Evidence fusion: what other witnesses say about the heuristic tree (phase-next U20).
+"""Evidence fusion: what other witnesses say about the heuristic tree.
 
 The heuristic engine owns the text and the backbone of the tree (reading order, blocks,
 tables, figures). Other sources are *witnesses*: each one states, per page, what it saw,
@@ -12,18 +12,9 @@ and pages. It never rewrites the tree; it only:
     node has none: `alt` from a tag tree's /Alt, `scope` from /TH, link `spans` from link
     annotations, heading `level` from a bookmark that names the same text.
 
-Witnesses in this phase: the tag tree (reflow.extract.tags), Docling's nodes on hard pages
-(reflow.analyze.hybrid already has them), the bookmarks (headings only) and the link
-annotations (reflow.extract.links). Adding a witness is one class with `claims()`; no
-consumer changes.
-
-Usage (reflow.convert, after the engine produced `doc.root.children`):
-
-    witnesses = [w for w in (TagWitness.open(working), LinkWitness.open(working),
-                             DoclingWitness(docling_nodes)) if w is not None]
-    report = fuse(doc, witnesses)
-    confidence.apply(doc)                 # one writer of node.confidence
-    items = review.items(doc)             # one reader for review.json
+Witnesses: the tag tree (reflow.extract.tags), the bookmarks (headings only) and the link
+annotations (reflow.extract.links). Adding a witness is one class with `claims()`; no consumer
+changes. Docling's reading order is compared in reflow.analyze.order_evidence.
 """
 
 from __future__ import annotations
@@ -51,11 +42,6 @@ if TYPE_CHECKING:
 # Two claims (or a claim and a node) are the same region when this share of the smaller box
 # lies in the larger (the hybrid engine's REPLACE_SHARE, which covers IoU >= 0.5).
 MATCH_SHARE = 0.5
-# Below this Kendall tau between the heuristic order and a witness' order, the page gets an
-# "order-disagreement" fact (#58). Calibrated in U24 against the contains_in_order xfails.
-ORDER_TAU_MIN = 0.6
-# A page with fewer matched regions than this has no order to compare.
-ORDER_MIN_REGIONS = 4
 
 
 @dataclass
@@ -70,7 +56,6 @@ class Match:
 class FusionReport:
     """What `fuse` did, for the conversion summary and the inspector."""
     pages_compared: int = 0
-    tau: dict[int, float] = field(default_factory=dict)          # page → order agreement
     facts: dict[str, int] = field(default_factory=dict)          # code → count appended
     filled: dict[str, int] = field(default_factory=dict)         # attr → count filled
 
@@ -88,7 +73,7 @@ def witness(run: Run, backbone: Backbone) -> FusionReport | None:
 
     The tag tree and the bookmarks are then fused into the tree (`fuse`): facts on the nodes
     they confirm or dispute, and the alt text and header scopes they state. The link
-    annotations become inline spans. TODO(U20): the Docling witness."""
+    annotations become inline spans."""
     doc = run.doc
     bookmarks = read_bookmarks(run.working)   # pikepdf: no pdfium lock
     first = bookmarks[0].title if bookmarks and bookmarks[0].page == 1 else None
@@ -505,15 +490,6 @@ def match_claims(nodes: Sequence[Node], claims: Sequence[Claim]) -> list[Match]:
     return matches
 
 
-def order_agreement(nodes: Sequence[Node], matches: Sequence[Match],
-                    claims: Sequence[Claim]) -> float | None:
-    """Kendall tau between the heuristic order of the matched nodes and the witness' order
-    of their claims, or None with fewer than ORDER_MIN_REGIONS matched regions."""
-    # TODO(U20): rank nodes by position in `nodes`, claims by position in `claims`; count
-    # concordant and discordant pairs over the matched (node, claim) pairs; tau-b.
-    raise NotImplementedError("phase-next U20: evidence.order_agreement")
-
-
 # What a node is, for deciding whether a witness' role contradicts it. Roles in the same kind
 # agree: a heuristic paragraph under a tagged /Note, /Caption or /LI is not a disagreement.
 KIND = {**{r: "heading" for r in HEADING_ROLES}, Role.P: "text", Role.NOTE: "text",
@@ -567,7 +543,7 @@ def fuse(doc: Document, witnesses: Iterable[Witness], *,
         when that scope is "row" or "both" (Fact "tag-scope"); "col" is what the renderer
         assumes already.
     A node on a page where a trusted tag tree exists but that no claim covers gets "untagged".
-    The reading-order comparison (tau, "order-disagreement") belongs to #58 and is not run."""
+    The reading-order comparison is analyze.order_evidence's."""
     report = FusionReport()
     wanted = None if pages is None else set(pages)
     by_page: dict[int, list[Node]] = {}
@@ -770,23 +746,3 @@ def _fill_scopes(report: FusionReport, witness: Witness, nodes: list[Node],
                 report.filled["scope"] = report.filled.get("scope", 0) + 1
                 _note(report, cell, Fact("tag-scope", witness.source,
                                          f"scope {claim.attrs['scope']} from the tag tree"))
-
-
-class DoclingWitness:
-    """Docling's nodes for the hard pages, as the hybrid engine already produces them, read
-    as order and role claims. Replaces nothing (adoption of tables and figures stays in
-    reflow.analyze.hybrid._adopt); it only lets the review queue see where Docling's reading
-    order disagrees with the heuristics (#58)."""
-    source = Source.DOCLING
-    name = "Docling"
-
-    def __init__(self, nodes: Sequence[Node]):
-        self._nodes = nodes
-
-    def pages(self) -> set[int]:
-        raise NotImplementedError("phase-next U20: DoclingWitness.pages")
-
-    def claims(self, page: int) -> PageClaims | None:
-        # TODO(U20): one Claim per top-level Docling node on the page, role mapped 1:1,
-        # text key from node.text; trusted=True.
-        raise NotImplementedError("phase-next U20: DoclingWitness.claims")

@@ -41,10 +41,6 @@ def _image_key(obj: pdfium.PdfObject) -> str | None:
     return None
 
 
-def page_images(page: pdfium.PdfPage) -> list[BBox]:
-    return page_images_and_icons(page)[0]
-
-
 def page_images_and_icons(page: pdfium.PdfPage) -> tuple[list[BBox], list[Icon]]:
     """Every image's box, and the tiny ones (≤ ICON_MAX_SIDE) as keyed icons."""
     images: list[BBox] = []

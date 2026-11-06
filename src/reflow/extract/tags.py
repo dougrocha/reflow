@@ -479,8 +479,6 @@ class TagWitness:
                 attrs: dict = {} if level is None else {"level": level}
                 if element.tag == "/H":
                     attrs["generic"] = True   # the level is a guess from /Sect nesting
-                if element.tag == "/H":
-                    attrs["generic"] = True   # the level is a guess from /Sect nesting
                 for name in ("alt", "actual_text", "scope"):
                     if getattr(element, name) is not None:
                         attrs[name] = getattr(element, name)

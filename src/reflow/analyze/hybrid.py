@@ -42,7 +42,6 @@ from reflow.extract.tables.cells import TableData
 from reflow.model import HEADING_BY_LEVEL, HEADING_ROLES, Node, PageInfo, PageKind, Role, Source
 
 # Routing rules (see the module docstring).
-ROUTE_SOFT_SPLIT = True
 MIN_VECTOR_FIGURES = 1
 MIN_BLOCKS_FOR_FRAGMENTS = 12
 MAX_SHORT_SHARE = 0.5   # share of blocks with <= SHORT_BLOCK_WORDS words
@@ -82,7 +81,7 @@ def route(info: dict, page_infos: list[PageInfo]) -> Routing:
         if kinds.get(n) in (PageKind.SCANNED, PageKind.EMPTY) or n in fielded:
             continue
         reasons = []
-        if ROUTE_SOFT_SPLIT and s["split"] >= SPLIT_SOFT:
+        if s["split"] >= SPLIT_SOFT:
             reasons.append("soft-columns")
         if s["tables"]:
             reasons.append("tables")

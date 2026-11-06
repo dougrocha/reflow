@@ -623,7 +623,7 @@ def _block_node(block: Block, blocks: list[Block], page: int, body: float, level
         why.append(f"reading order: {SPLIT_NAMES[columns]}")
     source = Source.OCR if any(line.ocr for line in block.lines) else Source.HEURISTIC
     # OCR text the lexical gate refuses is a low-confidence paragraph; a word graded doubtful
-    # keeps the block's role, but text ocr_gate refuses is no heading (headings.ocr_noise) and no
+    # keeps the block's role, but text ocr_gate refuses is no heading (text_quality.ocr_gate) and no
     # contents entry.
     if reason := ungraded_reason(block.lines):
         return Node(Role.P, page=page, bbox=block.bbox, text=text,

@@ -1,4 +1,5 @@
 import struct
+from functools import partial
 
 import pikepdf
 from pikepdf import Dictionary, Name
@@ -10,7 +11,7 @@ from reflow.extract.pages import extract_pages
 from reflow.extract.rtl import _logical_rtl_runs
 from reflow.extract.text import (_make_line, _run_break_is_space, _settle_gap_spaces, _starts_new_line)
 from reflow.extract.parallel import extract_document
-from reflow.stagecache import load_extract, save_extract
+from reflow import stagecache
 
 
 def lines_of(tmp_path, items):
@@ -808,8 +809,9 @@ def test_stroke_weights_are_the_same_serial_pooled_and_from_the_stage_cache(tmp_
     strokes = [[line.stroke for line in p.lines] for p in serial]
     assert all(s is not None for page in strokes for s in page)
     assert [[line.stroke for line in p.lines] for p in pooled] == strokes
-    save_extract(tmp_path / "cache", pdf, pdf, (serial, tables))
-    cached, _ = load_extract(tmp_path / "cache", pdf, pdf)
+    build = partial(extract_document, pdf, 2, jobs=1)
+    assert stagecache.cached_extract(tmp_path / "cache", pdf, pdf, build)[1] is False
+    cached, _ = stagecache.cached_extract(tmp_path / "cache", pdf, pdf, build)[0]
     assert [[line.stroke for line in p.lines] for p in cached] == strokes
 
 

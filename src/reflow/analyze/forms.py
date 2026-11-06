@@ -65,7 +65,6 @@ OPTION_ROOM = 3.0  # an inline option label needs at least this much room (pt) b
 MAX_CELL_LABEL = 100  # a cell's text is a label up to this long; more is a paragraph
 MAX_LEFT_LABEL = 80  # a longer line to the left is a sentence about the row, not a label
 ROW_TOLERANCE = 3.0  # boxes whose tops differ by less than this (pt) are on one row
-SAME_LINE_GAP = 15.0  # text ending at most this far left of a field on its row is the rest of its line
 MAX_LEFT_QUESTION = 240  # but a question (or a "label:") on the group's own row may run this long
 BELOW_GAP = 14  # a caption printed under its field sits this close (pt)
 BELOW_SPAN = 60.0  # a caption under a field starts within it and runs at most this far past it (one caption over a row of boxes)

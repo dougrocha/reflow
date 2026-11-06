@@ -26,6 +26,8 @@ RULE_THICKNESS = 1.5
 # A drawing with this many rules (table grid, boxed table) is a ruled table: its text is read
 # row by row, never split into columns.
 MIN_RULED_RULES = 4
+# Pages with more paths than this are clustered from the first ones only, to bound the cost.
+MAX_PATHS = 5000
 
 
 @dataclass
@@ -310,18 +312,14 @@ def _light(obj: pdfium.PdfObject, fill_mode: int) -> bool:
     return True
 
 
-def page_drawings(page: pdfium.PdfPage, max_paths: int = 5000) -> list[Drawing]:
-    return page_drawings_and_fills(page, max_paths)[0]
-
-
-def page_drawings_and_fills(page: pdfium.PdfPage, max_paths: int = 5000,
+def page_drawings_and_fills(page: pdfium.PdfPage,
                             squares: list[BBox] | None = None,
                             ovals: list[BBox] | None = None
                             ) -> tuple[list[Drawing], list[Fill]]:
     """Cluster the page's vector drawing operations, and keep its coloured fills in paint order.
 
     Boxes within MERGE_GAP points of each other are merged. Pages with more than
-    `max_paths` paths are clustered from the first `max_paths` only, to bound the cost. With a
+    MAX_PATHS paths are clustered from the first MAX_PATHS only, to bound the cost. With a
     `squares` list, the boxes of the page's drawn squares (see is_square) are added to it, and with
     an `ovals` list those of its drawn ellipses (see is_oval), which
     the clusters hide: a form's check boxes sit inside the one cluster that its rules make.
@@ -338,7 +336,7 @@ def page_drawings_and_fills(page: pdfium.PdfPage, max_paths: int = 5000,
                          right - left, top_edge - bottom_edge, rotation)[:2]
 
     for k, (obj, box, matrix) in enumerate(iter_placed(page, {pdfium_c.FPDF_PAGEOBJ_PATH})):
-        if k >= max_paths:
+        if k >= MAX_PATHS:
             break
         x0, top, x1, bottom = to_top_left(page, box)
         fill_mode, stroke = ctypes.c_int(), ctypes.c_int()

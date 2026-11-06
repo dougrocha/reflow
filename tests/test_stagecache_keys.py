@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pikepdf
 import pytest
+from conftest import extract_cached
 
 from reflow import stagecache
 from reflow.ingest.ocr import OcrmypdfRunner, OcrPage, OcrPlan
@@ -230,13 +231,13 @@ def test_extraction_is_keyed_on_the_word_grades_beside_the_working_copy(tmp_path
     from reflow.ingest.ocr_trust import sidecar_path
     pdf, root = _pdf(tmp_path / "a.pdf"), tmp_path / "cache"
     working = _pdf(tmp_path / "working.pdf")
-    stagecache.save_extract(root, pdf, working, "with no grades")
-    assert stagecache.load_extract(root, pdf, working) == "with no grades"
+    assert extract_cached(root, pdf, working)[1] is False
+    assert extract_cached(root, pdf, working)[1] is True
     sidecar_path(working).write_text('{"pages": {}}')
-    assert stagecache.load_extract(root, pdf, working) is None
-    stagecache.save_extract(root, pdf, working, "with grades")
+    assert extract_cached(root, pdf, working)[1] is False
+    assert extract_cached(root, pdf, working)[1] is True
     sidecar_path(working).write_text('{"pages": {"1": []}}')
-    assert stagecache.load_extract(root, pdf, working) is None
+    assert extract_cached(root, pdf, working)[1] is False
 
 
 def test_the_working_copy_is_the_same_bytes_every_time_it_is_made(tmp_path):
