@@ -1,4 +1,4 @@
-"""The document title, chosen from evidence rather than font size alone (phase-next U7; #49, #97).
+"""The document title, chosen from evidence rather than font size alone.
 
 The one title chooser: it takes the largest-font heading on the first page with headings only as
 one candidate among several, so naca-ocr.pdf does not publish "6'17 #i 5". This module scores
@@ -14,7 +14,7 @@ is joined into one candidate, so the title is not just its larger half. Each is 
 share, OCR quality, unicode errors, word count, position and agreement with the others, and every
 line a joined title is made of must pass the OCR gate. A smaller line under a cover title joins it
 only when the text shows the title goes on (a line that runs on, a bare "Section 19"), so a
-subtitle stays out (#160). The page's spelling beats a metadata title it corrects, a first bookmark
+subtitle stays out. The page's spelling beats a metadata title it corrects, a first bookmark
 whose words it prints and more, and a metadata title naming a year the cover does not print; a
 section heading is penalised. The name of a part ("Cover", "Table of Contents") and a web address
 are never the title, and the display lines of a cover set out of reading order (a tall "2026"
@@ -258,14 +258,12 @@ def _gap_below(upper: Line, lower: Line) -> float:
 
 
 def _aligned(upper: Line, lower: Line) -> bool:
-    """The lower line shares the upper's left or right edge or centre, within ALIGN × its size."""
     tol = ALIGN * lower.size
     return (abs(upper.bbox[0] - lower.bbox[0]) <= tol or abs(upper.bbox[2] - lower.bbox[2]) <= tol
             or abs(upper.bbox[0] + upper.bbox[2] - lower.bbox[0] - lower.bbox[2]) <= 2 * tol)
 
 
 def _runs_on(text: str) -> bool:
-    """The line does not end the title: it ends in a colon or a word that runs on ("for", "of")."""
     words = text.split()
     return bool(words) and (text.endswith(":") or words[-1].casefold() in RUN_ON_WORDS)
 
@@ -482,9 +480,8 @@ def _text_reason(text: str, unicode_errors: int, ocr: bool) -> str | None:
 
 
 def score(c: Candidate, others: list[Candidate]) -> tuple[float, str | None]:
-    """(score 0..1, rejection reason or None). Letters < MIN_LETTER_SHARE, any unicode error or
-    a line that fails the OCR gate rejects outright; agreement with another candidate (same
-    words) adds, and a section heading is worth half."""
+    """(score 0..1, rejection reason or None). A rejection scores 0; agreement with another
+    candidate (same words) adds, and a section heading is worth half."""
     text = c.text.strip()
     if not text:
         return 0.0, "no text"

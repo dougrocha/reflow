@@ -102,7 +102,7 @@ HEADING_MAX_WORDS = 6  # a heading over a table's columns is a label, not a sent
 SENTENCE_BREAK = re.compile(r"[.!?](\s|$)")
 
 
-MIN_NUMBER_SHARE = 0.4  # ... and to fill this share of the table's rows
+MIN_NUMBER_SHARE = 0.4  # a number column is filled in at least this share of the table's rows
 
 
 # A table with no heading above its figures is kept when this many rows (and this share of its

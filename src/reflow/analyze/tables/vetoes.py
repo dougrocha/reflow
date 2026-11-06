@@ -29,7 +29,7 @@ MIN_CHART_CURVES = 3  # coloured data lines through a grid, however full its cel
 
 def chart_grid(table: TableData, drawings: Sequence[Drawing]) -> str | None:
     """Why a ruled table is a chart's gridlines rather than a table, or None. Two kinds of
-    evidence make it a chart's (EVIDENCE r4b1 section 4; each is checked on the corpus):
+    evidence make it a chart's (each is checked on the corpus):
     - a drawing with dots or wedges (chart marks, see CHART_GRID_MARKS) around it: a chart's
       own small table of values (census pp 23 and 27: their cells are not sparse). A grid of
       labels with no figure in it is a form's, its choice circles the dots (MIN_LABEL_CELLS);

@@ -1,4 +1,4 @@
-"""Form fields on a scanned form that has no AcroForm (issue #76, step 3).
+"""Form fields on a scanned form that has no AcroForm.
 
 A scanned page is an image with an invisible OCR text layer, so the PDF names no fields. The
 rules in analyze.scan_rules read the page image and propose `Candidate`s: underlines, blank
@@ -129,7 +129,6 @@ class ScanFieldQuestion(ask.Question):
 
     @property
     def criteria(self) -> dict[str, str]:
-        """What each option means (the definitions of SYSTEM_PROMPT)."""
         return dict(CRITERIA)
 
     def boxes(self) -> list[BBox]:
@@ -165,7 +164,6 @@ def eligible(info: PageInfo, page: PageContent) -> bool:
 
 
 def has_widgets(pages: Sequence[PageContent]) -> bool:
-    """Whether the PDF has a form of its own (then there is nothing to detect)."""
     return any(p.widgets for p in pages)
 
 
@@ -173,7 +171,6 @@ def has_widgets(pages: Sequence[PageContent]) -> bool:
 
 
 def nearby(candidate: Candidate, lines: Sequence[Line]) -> tuple[Near, ...]:
-    """The OCR lines within NEAR_RADIUS points of the candidate, nearest first."""
     found = []
     for line in lines:
         text = norm(line.text)
@@ -299,7 +296,6 @@ def _detect(run: Run, pages: Sequence[PageContent], stats: dict[str, int]
 def _ask(run: Run, doubtful: list[tuple[PageContent, Candidate]],
          provider: ChoiceProvider | None, model: str, stats: dict[str, int], cache_name: str
          ) -> list[tuple[PageContent, Candidate, Detection]]:
-    """Ask about the doubtful candidates; the ones the model accepted, with their provenance."""
     sha = str(run.doc.meta.get("sha256", ""))
     renderer = MarkedCropRenderer(run.working, run.workers.pdfium)
     by_node: dict[str, tuple[PageContent, Candidate]] = {}

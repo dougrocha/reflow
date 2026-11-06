@@ -57,7 +57,6 @@ def clip_ends(text: str, limit: int) -> str:
 
 
 class Cropped(Protocol):
-    """What a crop is made for: a page and the box to show on it."""
     page: int
 
     def crop_box(self, page_size: tuple[float, float]) -> BBox: ...

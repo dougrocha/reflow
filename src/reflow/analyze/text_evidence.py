@@ -1,4 +1,4 @@
-"""Text-level checks that a block's words were extracted whole (#42).
+"""Text-level checks that a block's words were extracted whole.
 
 Signals the layout engine cannot see from geometry, each recorded as a Fact on the node
 so confidence and the review queue treat it like any other doubt:
@@ -52,7 +52,6 @@ BULLET_ROLES = (Role.P, Role.LI, Role.TD, Role.TH)
 
 
 def literal_bullets(text: str) -> int:
-    """How many bullet glyphs in `text` open an item (a glyph followed by text)."""
     return len(BULLET.findall(text))
 
 
@@ -69,7 +68,6 @@ def empty_header_row(table: Node) -> bool:
 
 
 def _marker(item: Node):
-    """The list marker printed on `item`, or None."""
     printed = item.attrs.get("marker")
     return marker_of(printed + " ") if printed else None
 
@@ -223,7 +221,7 @@ def _follows_below(node: Node, nxt: Node) -> bool:
     return nxt.bbox[1] >= node.bbox[1] and overlap >= 0.5 * narrower
 
 
-# -- OCR word grades on the tree (#83) -----------------------------------------------------------
+# -- OCR word grades on the tree -----------------------------------------------------------
 
 @dataclass(frozen=True)
 class OcrEvidence:
@@ -373,7 +371,7 @@ def _doubt_marks(node: Node, words: list[GradedWord]) -> tuple[list[Mark], list[
     """Doubt marks for the node's graded words, aligned to its text in reading order: every
     word kept in the layer advances through the text, so a repeated word is marked where it
     stands. A word of the node's printed marker is not in its text and gets no mark, nor does a
-    kept layer's word that is doubtful only as `unconfirmed` (#147): OCR was not unsure of it,
+    kept layer's word that is doubtful only as `unconfirmed`: OCR was not unsure of it,
     and the lexical gate judges its line (text_quality.ocr_gate). A doubtful
     word the node does not print (an edit took it) is returned as lost, unless it has no letter
     or digit: extraction folds and drops stray quotes and bars, and nothing of it is shown."""
@@ -407,7 +405,7 @@ def _owners(nodes: list[Node], page: PageWords) -> dict[int, list[GradedWord]]:
     On a tracked-change page a struck word in no node's box (a struck line no word of which is
     printed, or its closing "]") belongs to the passage the struck words before it open, which
     runs on, along its line and down to the next (`_continues`), to the next printed word or
-    its "]": their node (#150)."""
+    its "]": their node."""
     owned: dict[int, list[GradedWord]] = {}
     spans = _spans(page)
     passage: Node | None = None   # the node of the struck words just before, in page order
@@ -455,7 +453,7 @@ def _omitted_boxes(words: PageWords, omitted: Sequence[GradedWord]) -> list[BBox
     return [tuple(round(v, 2) for v in b) for b in boxes]
 
 
-# -- tracked changes (#86) ----------------------------------------------------------------------
+# -- tracked changes ----------------------------------------------------------------------
 #
 # On a tracked-change page (PageWords.tracked) an underlined word is an insertion and a struck
 # word a deletion. Words reach nodes by geometry, then one monotone alignment of the node's
@@ -537,7 +535,7 @@ def _tracked_marks(node: Node, words: list[GradedWord], spans: Spans
     a point at its right-hand neighbour in its row (else after its left-hand one). A struck word
     with neither (a line of a struck passage no word of which is printed, or its lone "]") is
     the point of the struck word before it, when it goes on that word's passage (`_continues`):
-    a passage of struck lines is one deletion (#150)."""
+    a passage of struck lines is one deletion."""
     text = node.text or ""
     order = _reading(words)
     at = _align(text, order)
@@ -596,7 +594,6 @@ def _tracked_marks(node: Node, words: list[GradedWord], spans: Spans
 
 
 def _kind(word: GradedWord) -> str:
-    """The mark a struck or underlined word stands for."""
     if word.struck:
         return "del" if word.layer_text and word.grade is not Grade.UNREAD else "del-unread"
     return "ins"
@@ -619,11 +616,11 @@ def flag_ocr_marks(doc: Document, evidence: OcrEvidence) -> dict[str, int]:
         bound and none failed to match inside its box, else "ungraded"; and `attrs["ocr_remnant"]`
         when it holds a word left alone on a mostly unreadable OCR line (GradedWord.remnant), and
         `attrs["ocr_unconfirmed"]` when it holds a kept layer's doubtful word that no reading
-        confirms (GradedWord.unconfirmed, #147), which takes no mark: node_gate reads its text;
+        confirms (GradedWord.unconfirmed), which takes no mark: node_gate reads its text;
       * a `doubt` mark on each word graded doubtful inside the node's box, with one
         "ocr-doubtful" fact per node; a doubtful word the text does not hold is named in an
         "ocr-mark-lost" fact instead of being dropped;
-      * on a tracked-change page (PageWords.tracked, #86), an `ins` mark on each underlined run,
+      * on a tracked-change page (PageWords.tracked), an `ins` mark on each underlined run,
         a `del` mark on each struck word it prints, and a `del-unread` point for each struck
         word it does not, with a "struck-word-unread" fact holding the word's box; and
         `attrs["ocr_struck"]` on any node whose kept words are at least half struck;

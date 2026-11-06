@@ -1,6 +1,4 @@
-"""Headings: which blocks are headings, their levels, wrapped headings, and
-the document title.
-"""
+"""Headings: which blocks are headings, their levels, and wrapped headings."""
 
 from __future__ import annotations
 
@@ -38,7 +36,7 @@ HEADING_MAX_CHARS = 200
 BOLD_HEADING_MAX_CHARS = 120
 
 # A one-line OCR block whose stroke weight (Line.stroke) is at least this many times the page's
-# median is set in bold (ink_cue). Calibrated on the scanned samples (#93): bold headings read
+# median is set in bold (ink_cue). Calibrated on the scanned samples: bold headings read
 # 1.8 to 2.9, and no line of body text reaches 1.8 (the heaviest, 1.75 and 1.65, are a struck
 # line and a paragraph in larger type than the page's small print).
 STROKE_HEADING = 1.8
@@ -152,7 +150,7 @@ def _rows(block: Block) -> int:
 def section_title(text: str) -> str | None:
     """The title on a section number's line, when the line holds only the section's title in
     capitals ("Sec. 25A.021. ACTIONS COMMENCED BEFORE SEPTEMBER 1, 2024."); None when the number
-    opens a sentence ("SECTION 46. Chapter 25A, Government Code, is amended ...", #223)."""
+    opens a sentence ("SECTION 46. Chapter 25A, Government Code, is amended ...")."""
     match = SECTION_NUMBER_LINE.match(text.strip())
     if match is None:
         return None
@@ -200,7 +198,7 @@ def _has_row_twin(block: Block, blocks: list[Block]) -> bool:
 
 def _continues(block: Block, nxt: Block) -> bool:
     """Whether `nxt` is set directly under `block`, in the same column, close enough to go on
-    with it: a gap under half the font size and horizontal overlap."""
+    with it."""
     last = block.lines[-1]
     gap = nxt.first.top - last.bottom
     return (-last.height < gap <= 0.5 * last.size
@@ -309,7 +307,6 @@ ADDRESS_TAIL = re.compile(r"\b[A-Z]{2}\s+\d{5}(?:-\d{4})?$")
 
 
 def is_label_value(text: str) -> bool:
-    """A "LABEL: value" line of a form, an address ending in a state and ZIP code, or a fee."""
     text = text.strip()
     return bool(LABEL_VALUE.match(text) or (ADDRESS_TAIL.search(text) and text[:1].isdigit()))
 
@@ -376,7 +373,7 @@ def _is_row_label(block: Block, blocks: list[Block], fields: Sequence[BBox]) -> 
     """A label of up to ROW_LABEL_WORDS words that ends in a colon, one line, with other text or
     a form field (`fields`, the boxes of the page's widgets) on its row within ROW_LABEL_REACH
     font sizes: "Mail:" before an address, "Fax:" after "Phone:", "Other Agencies:" before its
-    boxes (#159). A heading has its text under it, not beside it."""
+    boxes. A heading has its text under it, not beside it."""
     text = block.text.strip()
     if not text.endswith(":") or len(block.lines) != 1 or len(text.split()) > ROW_LABEL_WORDS:
         return False
@@ -487,7 +484,7 @@ def _is_stacked_title(block: Block, body: float) -> bool:
 
 
 ADDRESS = re.compile(r"\S@\S|\bwww\.|https?://", re.I)  # an email or a web address
-REQUIRED_MARK = re.compile(r"\s\*$")  # "NAME *": a form marks its required fields so
+REQUIRED_MARK = re.compile(r"\s\*$")  # "NAME *": a form marks its required fields
 
 
 def _is_standalone_bold_sentence(block: Block, blocks: list[Block]) -> bool:
@@ -500,7 +497,7 @@ def _is_standalone_bold_sentence(block: Block, blocks: list[Block]) -> bool:
     if (not text.endswith(".") or block.item or block.marker is not None or block.entry
             or len(block.lines) > 2 or not text[:1].isupper() or len(text.split()) < 3
             or re.search(r"[.!?]\s", text) or ADDRESS.search(text) or _fills_line(block, blocks)):
-        return False  # an email or a web address: an instruction ("email this form to ...", #163)
+        return False  # an email or a web address: an instruction ("email this form to ...")
     idx = next((k for k, b in enumerate(blocks) if b is block), None)
     if idx is None or idx + 1 >= len(blocks):
         return False
@@ -546,8 +543,6 @@ NOTE_MARKS = " *†‡"  # a note mark after a sentence's full stop: "in Arizona
 
 
 def is_sentence(text: str) -> bool:
-    """Whether the text is a sentence, not a title: it ends with a full stop, a note mark
-    aside, and runs to SENTENCE_WORDS words, and is not a numbered title ("3. ...")."""
     text = text.strip().rstrip(NOTE_MARKS)
     return (text.endswith(".") and len(text.split()) >= SENTENCE_WORDS
             and not NUMBERED_TITLE.match(text))
@@ -567,7 +562,7 @@ def _size_heading(block: Block, body: float) -> bool:
 
 def underlined(line: Line) -> bool:
     """Whether an underline runs under the whole OCR line: it has graded words (Line.grades), at
-    least 2 of those with a letter, each of them underlined (GradedWord.underlined, #86), and
+    least 2 of those with a letter, each of them underlined (GradedWord.underlined), and
     together they span UNDERLINE_COVER of the line's width. Words without a letter (a dash, a
     bracket) are left out, and each word is judged by its own box, never matched by its text. The
     spaces between the words count as covered (WORD_SPACE), as the underline runs on under them."""
@@ -616,7 +611,7 @@ def from_ink(block: Block, body: float, why: str) -> InkCue | None:
 def refused_ink(block: Block, body: float) -> InkCue | None:
     """The ink cue of a line whose OCR text ocr_gate refuses as a heading: it looks like a heading
     on the page image, but its text may not be navigation, so it stays a paragraph and its cue
-    goes to review ("heading-from-ink"), which asks the reviewer to read the heading (#154)."""
+    goes to review ("heading-from-ink"), which asks the reviewer to read the heading."""
     if ocr_gate(block.lines) is None:
         return None
     cue = ink_cue(block, body, gate=False)
@@ -650,7 +645,7 @@ def ranks(block: Block, body: float, why: str) -> bool:
 def ranked_style(block: Block, body: float, blocks: list[Block], ruled: Sequence[BBox] = (),
                  fields: Sequence[BBox] = ()) -> tuple[float, bool] | None:
     """The style the block's type ranks in heading_levels, or None (see ranks). A word that a sure
-    reading contradicts (#154) keeps its text out of navigation, not its style out of the ranking:
+    reading contradicts keeps its text out of navigation, not its style out of the ranking:
     the gate judges it as the unconfirmed word it was before (ocr_gate's `ranking`), so naca's
     garbled running heads still rank and its levels stay where they were."""
     style, why = _heading_style(block, body, blocks, ruled, fragments=True, fields=fields,
@@ -785,7 +780,6 @@ def is_index_lines(lines: Sequence[Line]) -> bool:
 
 
 def _index_page(blocks: list[Block]) -> bool:
-    """Whether the blocks are an index: many of them end in page numbers (see _index_evidence)."""
     refs = sum(1 for b in blocks if PAGE_REFERENCE.search(b.text) or ENTRY_REFERENCE.search(b.text))
     return refs >= INDEX_PAGE_MIN and refs >= INDEX_PAGE_SHARE * len(blocks)
 
@@ -814,7 +808,8 @@ def _wrap_kind(top: Block, nxt: Block, body: float, blocks: list[Block],
     """How `nxt` completes the heading candidate `top`, so that the two are one unit: "index"
     for a wrapped index entry and its page number ("Telecommunications Relay Services Fund,
     Federal Communications" / "Commission 1163"), "style" for a name or title set on two lines
-    in the same style ("Felix Tacoronte, Carmen L, MD" / "(F)"), or None. A run-in lead in
+    in the same style ("Felix Tacoronte, Carmen L, MD" / "(F)"), "title" for the dashed second
+    line of a centred title (_is_title_line), or None. A run-in lead in
     another style is not joined: heading_decision demotes it."""
     if len(top.lines) + len(nxt.lines) > 3 or not _continues(top, nxt):
         return None
@@ -882,7 +877,7 @@ def _numeral_joins(top: Block, nxt: Block, body: float, blocks: list[Block],
 
 def join_wrapped_headings(blocks: list[Block], body: float,
                           ruled: Sequence[BBox] = ()) -> list[Block]:
-    """Join the blocks that one heading candidate runs into (see _is_wrap). A joined index
+    """Join the blocks that one heading candidate runs into (see _wrap_kind). A joined index
     entry is marked as one (Block.entry): its page number ends it, so it is never a heading."""
     blocks = list(blocks)
     indexy = _index_page(blocks)

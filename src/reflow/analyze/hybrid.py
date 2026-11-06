@@ -228,7 +228,7 @@ def _adopt(nodes: list[Node], d: Node, page: int, decisions: list[dict]) -> list
                      if fits else ""))
     else:
         d.children = [*caps, *labels]
-        if any(label.source == Source.OCR for label in labels):   # as layout._attach_figures
+        if any(label.source == Source.OCR for label in labels):   # as placement.attach_figures
             d.fact("ocr-in-picture", Source.OCR,
                    f"{len(labels)} lines read inside the picture are listed under it")
         reason = "docling figure" + (f", replaces {len(fits)} heuristic objects; "
@@ -295,7 +295,7 @@ def merge(heuristic: list[Node], docling: list[Node], hard: set[int],
 
 def _open_sentence(text: str) -> bool:
     """Whether a paragraph stops mid-sentence: a line-end hyphen, or no terminal punctuation
-    (layout.TERMINAL) at its end. A modal verb with no full stop ("…can register to use")
+    (constants.TERMINAL) at its end. A modal verb with no full stop ("…can register to use")
     needs no test of its own: the join also requires the next paragraph to go on in lower
     case, and that already tells the sentence goes on."""
     t = text.rstrip()

@@ -68,7 +68,7 @@ def transcribe_with(client, image: bytes, media_type: str,
 
 
 class OllamaTranscriber:
-    """Experimental (#209): transcription through a local Ollama server. By default it asks
+    """Transcription through a local Ollama server. By default it asks
     TRANSCRIPTION_PROMPT for the same JSON answer as the local model, so only the model changes.
     With `ocr_prompt`, it asks as an OCR model is asked (OCR_PROMPT, plain text back); such a
     model cannot report handwriting, so `handwritten` stays False and the region's flag
@@ -119,7 +119,7 @@ def _handwritten(facts: list[Fact]) -> bool:
 
 def regions(doc: Document, working: Path) -> list[tuple[Region, bytes]]:
     """Read OCR's text layer first; rasterize only scans, explicit handwriting regions and the
-    unread figures (#84), each a target of its own. A grainy scan, whose page scan looks for no
+    unread figures, each a target of its own. A grainy scan, whose page scan looks for no
     writing, is sent whole. Caller holds the pdfium lock. All returned coordinates use the
     model's top-left origin."""
     flagged: dict[int, list[Region]] = {}

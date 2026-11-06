@@ -8,7 +8,7 @@ with kana beside it, Japanese. Latin-script text is read by its function words, 
 can fill in a missing /Lang or override one the text clearly contradicts, pooled and block
 by block (recorded as a review item). So does a document that is mostly one of those
 scripts, under a /Lang for a language that is not written in it (a Chinese summary of
-benefits tagged en-US). Anything else keeps the old default, "en".
+benefits tagged en-US). Anything else keeps the default, "en".
 """
 
 from __future__ import annotations
@@ -170,7 +170,6 @@ def count_scripts(texts: Iterable[str]) -> Counter:
 
 
 def is_rtl_text(text: str) -> bool:
-    """True when the text's letters are mainly in a right-to-left script."""
     if text.isascii():
         return False
     counts = count_scripts([text])
@@ -216,7 +215,7 @@ STOPWORDS = {
 _LANG_OF_WORD = {word: lang for lang, words in STOPWORDS.items() for word in words}
 _WORD = re.compile(r"[^\W\d_]+")
 # A function word stands alone: the "com" of azblue.com or of an email address, and the "non" of
-# "Non-Participating", are pieces of another word, not Portuguese or Italian (#129).
+# "Non-Participating", are pieces of another word, not Portuguese or Italian.
 _FUNCTION_WORD = re.compile(r"(?<![\w@/.-])[^\W\d_]+(?![\w@/-]|\.\w)")
 
 # A detection needs this many function words, and the winner must have at least this many

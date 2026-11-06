@@ -107,7 +107,7 @@ CONF_COLUMNS = 0.7  # reading order on multi-column pages
 def _in_table(line: Line, table: TableData) -> bool:
     """Whether a line is one of the table's cells. A table's box can hold other text (a prose
     line beside a schedule), which stays text; a table with no cell boxes uses its box."""
-    if not table.cells:  # a ruled table's header line can overhang its top rule (#159)
+    if not table.cells:  # a ruled table's header line can overhang its top rule
         return geometry.inside(geometry.core(line.bbox), table.bbox, slack=2)
     # A line split into cells (a row code and its label, a row of figures) overlaps them: most of
     # its box is in cells.
@@ -479,7 +479,7 @@ def _apply_marks(blocks: list[Block], nodes: list[Node], marks: dict[int, str]) 
 
 def _leaves_flow(line: Line, page: PageContent, figures: Sequence[FigureCandidate]) -> bool:
     """Whether a line's text moves into a figure: exactly when it is one of a figure's labels,
-    which the figure keeps (see figure_boxes and _attach_figures). A line inside a chart that
+    which the figure keeps (see figure_boxes and placement.attach_figures). A line inside a chart that
     is not a label stays in the flow, and so do the words laid over a photo (a section title)."""
     return any(line is page.lines[i] for f in figures for i in f.labels or ())
 

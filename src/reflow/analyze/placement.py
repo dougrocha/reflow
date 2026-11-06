@@ -116,7 +116,7 @@ def caption_for(fig: BBox, nodes: list[Node], table: bool) -> Node | None:
         if bool(TABLE_CAPTION.match(n.text or "")) != table:
             continue
         if min(n.bbox[2], fig[2]) <= max(n.bbox[0], fig[0]):
-            continue  # no horizontal overlap
+            continue
         dist = max(n.bbox[1] - fig[3], fig[1] - n.bbox[3], 0)
         if dist < best_dist:
             best, best_dist = n, dist

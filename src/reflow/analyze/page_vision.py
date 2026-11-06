@@ -1,4 +1,4 @@
-"""Opt-in page vision (#210, #218, #219, #221): a local vision model reads each page, proposes
+"""Opt-in page vision: a local vision model reads each page, proposes
 heading changes and unread crops, which change the output only once a reviewer accepts them
 (analyze.proposals), and flags complex pages for review.
 
@@ -20,12 +20,12 @@ The contract:
   without the pass until a reviewer accepts a proposal (`reflow review OUT --accept ID`). The
   next conversion with the pass applies it, after checking the document's text is the text the
   reviewer saw (proposals.apply). There is no mode that changes first and warns after.
-- With `assist_page_vision_unread` (#221), an OCR paragraph the model calls handwriting, noise
+- With `assist_page_vision_unread`, an OCR paragraph the model calls handwriting, noise
   or a figure label, and that a rule already doubts (`unread_doubt`: OCR's grade, no word
   printed elsewhere in the document, or beside a figure), becomes a proposal to hide it in an
-  unread crop (#84). Accepted, it takes only that paragraph's text out of the transcript, into
+  unread crop. Accepted, it takes only that paragraph's text out of the transcript, into
   the crop's `ocr_guess`; the PDF's text layer is never touched.
-- Flags route pages to a reviewer and change nothing (`flag`, #219). A page the model calls
+- Flags route pages to a reviewer and change nothing (`flag`). A page the model calls
   complex gets one `vision-complexity` fact, so one review item: handwriting and poor scan count
   only on a scanned or mixed page, and dense tables found on more than a third of the
   document's pages become one `vision-dense-tables` item for the document instead. A block the
@@ -103,12 +103,12 @@ class Complexity(StrEnum):
     HANDWRITING = "handwriting"
 
 
-# Flags a born-digital page can't earn: #210 saw small print and small images called handwriting
+# Flags a born-digital page can't earn: the model called small print and small images handwriting
 # on born-digital pages (audit pp9, 15, 18, the NASA cover). Kept only on these kinds of page.
 SCAN_FLAGS = frozenset({Complexity.HANDWRITING, Complexity.POOR_SCAN})
 SCAN_KINDS = frozenset({PageKind.SCANNED, PageKind.MIXED})
 # Dense tables on more than this share of the pages are one document item, not one per page
-# (#210: 42 of the audit's 93 pages).
+# (42 of the audit's 93 pages).
 DENSE_SHARE = 1 / 3
 
 
@@ -164,7 +164,7 @@ class PageQuestion:
         return (0.0, 0.0, *page_size)
 
     def prompt(self) -> str:
-        """The text part of the request: exactly what the model is told besides the picture."""
+        """Exactly what the model is told besides the picture."""
         return json.dumps({"page": {"width": round(self.size[0], 1),
                                     "height": round(self.size[1], 1)},
                            "blocks": [{"id": b.id, "role": b.role.value,
@@ -257,7 +257,7 @@ def question_for(doc: Document, info: PageInfo) -> PageQuestion | None:
 
 @dataclass(frozen=True)
 class Gated:
-    """A promotion a check rejected before it was shown (vision_gates, #222)."""
+    """A promotion a check rejected before it was shown (vision_gates)."""
     node: str
     page: int
     text: str
@@ -268,14 +268,14 @@ class Gated:
                 "gates": [g.value for g in self.gates]}
 
 
-# What the model may call an OCR paragraph for it to be proposed as an unread crop (#221).
+# What the model may call an OCR paragraph for it to be proposed as an unread crop.
 JUNK = frozenset({Word.HANDWRITING, Word.NOISE, Word.FIGURE_LABEL})
 BESIDE = 12.0   # pt: a paragraph this close to a figure's box (or inside it) is beside it
 
 
 def unread_doubt(node: Node, figures: Iterable[BBox], lexicon: Lexicon) -> str | None:
     """Why a rule already doubts this paragraph's OCR, the second witness an unread crop needs
-    beside the model's word (#221); None for a born-digital paragraph or one no rule doubts:
+    beside the model's word; None for a born-digital paragraph or one no rule doubts:
       1. OCR's grade: text_quality.node_gate (an unsure word, a remnant of an unread line,
          struck words, or the lexical gate for ungraded OCR);
       2. no word of two letters or more is printed anywhere else in the document (reflow has no
@@ -473,7 +473,7 @@ def _kinds(kinds: Iterable[Complexity]) -> str:
 
 
 def flag(doc: Document, answered: list[tuple[PageQuestion, PageAnswer]], model: str) -> Flagged:
-    """Write the complexity flags and the block readings as facts (#219). Nothing else changes:
+    """Write the complexity flags and the block readings as facts. Nothing else changes:
     no role, no text, no order.
 
     - Handwriting and poor scan count only on a scanned or mixed page (SCAN_KINDS).
@@ -539,7 +539,7 @@ def settle(doc: Document, found: list[pr.Proposal], decisions: pr.Decisions
 
 
 def run_pass(run: Run, provider: PageProvider | None) -> dict[str, int]:
-    """The pipeline pass (after structure.finish and the other assists, before review): propose,
+    """The pipeline pass (after the other assists, before review): propose,
     apply what a reviewer accepted, flag complex pages for review, and write PROPOSALS_JSON.
     Returns the counts."""
     from reflow.names import ASSIST_CACHE
@@ -599,7 +599,7 @@ class Listed:
 
 
 def read_proposals(path: Path) -> list[Listed]:
-    """The proposals of PROPOSALS_JSON; ValueError when the file is missing or malformed."""
+    """ValueError when the file is missing or malformed."""
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:

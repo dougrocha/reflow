@@ -40,8 +40,7 @@ ON_ROW = 0.5         # of the box's height: a label must overlap the box's row t
 
 
 def _on_page(box: BBox, page: PageContent) -> bool:
-    """Whether the square is on the page: the slug a printer sets in the margin (and off the page)
-    has boxes too."""
+    """A printer's slug in the margin, or off the page, has squares too."""
     return box[0] >= 0 and box[1] >= 0 and box[2] <= page.width and box[3] <= page.height
 
 

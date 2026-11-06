@@ -137,7 +137,6 @@ def _title_of(line: Line) -> tuple[str, int, int] | None:
 
 
 def _headers(lines: list[Line]) -> list[tuple[Line, ...]]:
-    """Runs of seven letters that read S M T W T F S on one row, left to right."""
     letters = sorted((l for l in lines if len(l.text.strip()) == 1 and l.text.strip() in "SMTWF"),
                      key=lambda l: (l.top, l.x0))
     rows: list[list[Line]] = []
@@ -517,7 +516,6 @@ def _dates(m: re.Match, years: dict[int, int]) -> tuple[date, ...] | None:
 
 
 def _entry(text: str, years: dict[int, int]) -> tuple[tuple[date, ...], str | None] | None:
-    """The dates and the note of a line the grammar reads, else None."""
     plain = re.sub(r"\s*-\s*", "-", " ".join(text.translate(DASHES).split()))
     m = ENTRY.fullmatch(plain)
     if not m or (dates := _dates(m, years)) is None:

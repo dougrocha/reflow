@@ -117,7 +117,6 @@ if not (OPTION_MARKER.fullmatch(MARKER)):
 
 
 class Shape(StrEnum):
-    """What the rules saw."""
     UNDERLINE = "underline"   # a free horizontal rule with blank space above it
     CELL = "cell"             # the blank strip of a ruled cell under (or beside) its caption
     COMB = "comb"             # a run of equal adjacent boxes for single characters
@@ -387,7 +386,6 @@ class _Page:
         self.leaders = [l for l in lines if not l.rotated and LEADER.fullmatch(l.text)]
 
     def ink(self, box: BBox) -> float:
-        """The share of dark pixels in `box`."""
         x0, y0, x1, y1 = _px(box)
         if x1 <= x0 or y1 <= y0:
             return 0.0
@@ -1048,7 +1046,6 @@ _RANK = {Shape.SQUARE: 0, Shape.CIRCLE: 0, Shape.COMB: 1, Shape.CELL: 2, Shape.U
 
 
 def _inside(a: BBox, b: BBox, share: float = 0.8) -> bool:
-    """At least `share` of a's area lies in b."""
     w = min(a[2], b[2]) - max(a[0], b[0])
     h = min(a[3], b[3]) - max(a[1], b[1])
     return w > 0 and h > 0 and w * h >= share * (a[2] - a[0]) * (a[3] - a[1])
