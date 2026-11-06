@@ -35,12 +35,13 @@ the most unread glyphs first; the rest are `budget`.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from reflow import geometry
 from reflow.analyze import scan_rules
 from reflow.model import BBox, Document, PageInfo, Role, Source
 
@@ -135,11 +136,6 @@ def origin(info: PageInfo, ocr_nodes: bool) -> Origin | None:
 # -- geometry ---------------------------------------------------------------------------------
 
 
-def _union(boxes: Iterable[BBox]) -> BBox:
-    xs0, ys0, xs1, ys1 = zip(*boxes, strict=True)
-    return (min(xs0), min(ys0), max(xs1), max(ys1))
-
-
 def _covered(glyph: BBox, texts: Sequence[Text]) -> bool:
     cx, cy = (glyph[0] + glyph[2]) / 2, (glyph[1] + glyph[3]) / 2
     return any(t.bbox[0] - COVER_PAD <= cx <= t.bbox[2] + COVER_PAD and
@@ -212,7 +208,7 @@ def gaps(glyphs: Sequence[BBox], texts: Sequence[Text], pictures: Sequence[BBox]
     rows = {g: _band(g, rules) for g in unread}
     lines = [g for g in _groups(unread, lambda a, b: rows[a] == rows[b] and _same_line(a, b))
              if len(g) >= 2]
-    boxes = {_union(line): line for line in lines}
+    boxes = {geometry.union(line): line for line in lines}
     out = []
     bands = {b: _band(b, rules) for b in boxes}
     for group in _groups(list(boxes), lambda a, b: bands[a] == bands[b] and _same_gap(a, b)):
@@ -220,7 +216,7 @@ def gaps(glyphs: Sequence[BBox], texts: Sequence[Text], pictures: Sequence[BBox]
         if count < MIN_GLYPHS or max(len(boxes[b]) for b in group) < MIN_LINE:
             continue
         heights = sorted(b[3] - b[1] for b in group)
-        out.append(_Gap(_union(group), count, heights[len(heights) // 2]))
+        out.append(_Gap(geometry.union(group), count, heights[len(heights) // 2]))
     return out
 
 
@@ -262,7 +258,7 @@ def _cells(box: BBox, survey: scan_rules.Survey) -> list[BBox]:
 def _inked(cells: Sequence[BBox], glyphs: Sequence[BBox]) -> int:
     """How many of the cells hold a glyph, read or not."""
     letters = [g for g in glyphs if MIN_GLYPH <= g[3] - g[1] <= MAX_GLYPH]
-    return sum(any(_inside(g, c) for g in letters) for c in cells)
+    return sum(any(geometry.centre_in(g, c) for g in letters) for c in cells)
 
 
 def _whole_lines(box: BBox, texts: Sequence[Text]) -> BBox:
@@ -273,11 +269,6 @@ def _whole_lines(box: BBox, texts: Sequence[Text]) -> BBox:
         if a[0] < x1 and a[2] > x0 and a[1] < y1 and a[3] > y0:
             x0, y0, x1, y1 = min(x0, a[0]), min(y0, a[1]), max(x1, a[2]), max(y1, a[3])
     return (x0, y0, x1, y1)
-
-
-def _inside(inner: BBox, outer: BBox) -> bool:
-    cx, cy = (inner[0] + inner[2]) / 2, (inner[1] + inner[3]) / 2
-    return outer[0] <= cx <= outer[2] and outer[1] <= cy <= outer[3]
 
 
 def _lines(texts: Sequence[Text]) -> tuple[str, ...]:
@@ -348,7 +339,7 @@ def route_page(number: int, size: tuple[float, float], source: Origin,
             plain.append((gap.bbox, gap))
     found: list[tuple[BBox, Task, int, tuple[int, int], str]] = []
     for row in rows.values():
-        box = _union(cell for _, cell in row)
+        box = geometry.union(cell for _, cell in row)
         count = sum(g.glyphs for g, _ in row)
         cells = _cells(box, survey)
         columns = len(cells)
@@ -367,7 +358,7 @@ def route_page(number: int, size: tuple[float, float], source: Origin,
         box = _whole_lines(box, texts)
         box = (max(0.0, box[0] - PAD), max(0.0, box[1] - PAD),
                min(width, box[2] + PAD), min(height, box[3] + PAD))
-        if any(_inside(box, r.bbox) or _inside(r.bbox, box) for r in regions):
+        if any(geometry.centre_in(box, r.bbox) or geometry.centre_in(r.bbox, box) for r in regions):
             continue
         if box[3] - box[1] > MAX_SHARE * height:
             skips.append(Skip(number, "too-large", box))
@@ -376,9 +367,9 @@ def route_page(number: int, size: tuple[float, float], source: Origin,
                          if span[1] - 1 <= (box[1] + box[3]) / 2 <= span[3] + 1)
         if expected:
             why += f"; field numbers {expected[0]}–{expected[-1]} are missing from the page"
-        known = _lines([t for t in texts if _inside(t.bbox, box) and t.text.strip()])
+        known = _lines([t for t in texts if geometry.centre_in(t.bbox, box) and t.text.strip()])
         controls = tuple(Control(c.shape.value, c.bbox, c.cells) for c in survey.candidates
-                         if _inside(c.bbox, box))
+                         if geometry.centre_in(c.bbox, box))
         regions.append(Region(number, box, task, source, why, count, known, expected,
                               columns, inked, controls))
     for extra in regions[MAX_PER_PAGE:]:

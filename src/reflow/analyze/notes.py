@@ -106,16 +106,10 @@ def _candidates(on_page: list[Node], page: PageContent, body: float) -> list[tup
         match = MARKER.match(node.text)
         if match is None:
             continue
-        sizes = [l.size for l in page.lines if not l.rotated and _inside(l, node)]
+        sizes = [l.size for l in page.lines if not l.rotated and geometry.centre_in(l.bbox, node.bbox)]
         if sizes and median(sizes) <= NOTE_SIZE_MAX * body:
             out.append((node, match.group(1)))
     return out
-
-
-def _inside(line, node: Node) -> bool:
-    x0, top, x1, bottom = node.bbox
-    cx, cy = (line.x0 + line.x1) / 2, (line.top + line.bottom) / 2
-    return x0 <= cx <= x1 and top <= cy <= bottom
 
 
 def _letters_are_a_sequence(markers: set[str]) -> bool:
@@ -136,12 +130,12 @@ def _place(note: Node, marker: str, refs, page: PageContent,
         if found != marker:
             continue
         line = page.lines[index]
-        if _inside(line, note) or line.top >= note.bbox[1]:
+        if geometry.centre_in(line.bbox, note.bbox) or line.top >= note.bbox[1]:
             continue
         context = line.text[:offset].replace(SOFT_HYPHEN, "")[-CONTEXT:]
         if not context:
             continue
-        inside = [h for h in hosts if _inside(line, h)]
+        inside = [h for h in hosts if geometry.centre_in(line.bbox, h.bbox)]
         for host in sorted(inside, key=lambda n: geometry.area(n.bbox)):
             at = _find_free(host, context + marker, len(context), placed)
             if at is not None:

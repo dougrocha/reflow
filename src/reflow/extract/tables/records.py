@@ -7,11 +7,11 @@ for each label and a row for each repeat. The rows of the grid around the record
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import replace
 
+from reflow import geometry
 from reflow.extract.tables.cells import TableData, _looks_numeric
-from reflow.model import BBox
 
 MAX_LABEL_WORDS = 6   # a label of a record's field is this long at most
 MAX_RECORD_BANDS = 6  # a record is this many rows of the grid (labels over blanks) at most
@@ -52,16 +52,10 @@ def _find_record(rows: Sequence[Sequence[str | None]]) -> tuple[int, int, int] |
     return None
 
 
-def _box_of(boxes: Iterable[BBox | None]) -> BBox | None:
-    have = [b for b in boxes if b is not None]
-    return (min(b[0] for b in have), min(b[1] for b in have),
-            max(b[2] for b in have), max(b[3] for b in have)) if have else None
-
-
 def _part(table: TableData, first: int, last: int) -> TableData:
     """The rows `first` to `last` of the table, with the box of their cells."""
     grid = table.grid[first:last]
-    box = _box_of(b for row in grid for b in row) or table.bbox
+    box = geometry.union(b for row in grid for b in row if b is not None) or table.bbox
     return replace(table, rows=table.rows[first:last], grid=grid, header_rows=1,
                    bbox=tuple(round(v, 2) for v in box), cells=[],
                    why=f"{table.why}; rows {first + 1} to {last}")
@@ -74,7 +68,7 @@ def _record_table(table: TableData, start: int, bands: int, repeats: int) -> Tab
     end = start + bands * repeats
     labels = [text for i in range(start, start + bands) for text in table.rows[i]
               if text and text.strip()]
-    box = _box_of(b for row in table.grid[start:end] for b in row) or table.bbox
+    box = geometry.union(b for row in table.grid[start:end] for b in row if b is not None) or table.bbox
     return replace(table, rows=[labels] + [[""] * len(labels) for _ in range(repeats)],
                    grid=[], header_rows=1, bbox=tuple(round(v, 2) for v in box), cells=[],
                    why=f"{table.why}; a record of {len(labels)} labels printed {repeats} times, "

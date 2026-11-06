@@ -50,6 +50,7 @@ sys.path.insert(0, str(REPO / "src"))
 
 import pypdfium2 as pdfium  # noqa: E402
 
+from reflow import geometry  # noqa: E402
 from reflow.analyze import assist  # noqa: E402
 from reflow.analyze import form_regions as fr  # noqa: E402
 from reflow.analyze import form_repair as rp  # noqa: E402
@@ -111,7 +112,7 @@ def native_lines(pdf: Path, number: int, boxes: list) -> tuple[str, str]:
         texts = fr.page_texts(doc[number - 1])
     finally:
         doc.close()
-    inside = [t for t in texts if any(fr._inside(t.bbox, b) for b in boxes)]
+    inside = [t for t in texts if any(geometry.centre_in(t.bbox, b) for b in boxes)]
     return "\n".join(fr._lines(inside)), "\n".join(fr._lines(texts))
 
 

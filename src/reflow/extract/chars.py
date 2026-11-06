@@ -15,6 +15,7 @@ from typing import NamedTuple
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
+from reflow import geometry
 from reflow.extract.fonts import LIGATURE_CODEPOINTS, _FontCache, _GlyphNames
 from reflow.extract.lines import SOFT_HYPHEN
 from reflow.model import BBox
@@ -70,11 +71,6 @@ def _even_share(prev: BBox, box: BBox) -> bool:
     """Whether `box` starts where `prev` ends and is as wide: what pdfium gives the letters of
     a run whose glyphs it could not place one by one (see _Char.spread)."""
     return abs(box[0] - prev[2]) < 0.01 and abs((box[2] - box[0]) - (prev[2] - prev[0])) < 0.01
-
-
-def _centre_inside(box: BBox, outer: BBox) -> bool:
-    cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
-    return outer[0] < cx < outer[2] and outer[1] < cy < outer[3]
 
 
 class _Run(NamedTuple):
@@ -245,7 +241,7 @@ def _chars(page: pdfium.PdfPage, glyphs: _GlyphNames | None = None,
             if letters is None and (ch.isspace() or ch == "\x00"):
                 # pdfium reports the gap a ligature glyph leaves after its advance as a
                 # space drawn over that glyph. Inside a ligature it is not a word gap.
-                if lig_box is not None and _centre_inside(box_of(i), lig_box):
+                if lig_box is not None and geometry.centre_strictly_in(box_of(i), lig_box):
                     continue
                 space, space_at = True, i
                 continue

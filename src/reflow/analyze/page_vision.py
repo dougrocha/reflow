@@ -51,6 +51,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NewType, Protocol
 
+from reflow import geometry
 from reflow.analyze import decisions as dec
 from reflow.analyze import label_assist as la
 from reflow.analyze import proposals as pr
@@ -271,13 +272,6 @@ JUNK = frozenset({Word.HANDWRITING, Word.NOISE, Word.FIGURE_LABEL})
 BESIDE = 12.0   # pt: a paragraph this close to a figure's box (or inside it) is beside it
 
 
-def _gap(a: BBox, b: BBox) -> float:
-    """The distance between two boxes (0 when they touch or overlap)."""
-    dx = max(0.0, max(a[0], b[0]) - min(a[2], b[2]))
-    dy = max(0.0, max(a[1], b[1]) - min(a[3], b[3]))
-    return max(dx, dy)
-
-
 def unread_doubt(node: Node, figures: Iterable[BBox], lexicon: Lexicon) -> str | None:
     """Why a rule already doubts this paragraph's OCR, the second witness an unread crop needs
     beside the model's word (#221); None for a born-digital paragraph or one no rule doubts:
@@ -295,7 +289,7 @@ def unread_doubt(node: Node, figures: Iterable[BBox], lexicon: Lexicon) -> str |
     if (node.text or "") not in lexicon.repeated and not any(where != own for w in words
                for where, _ in lexicon.places.get(w.casefold(), ())):
         return "no word of it is printed elsewhere in the document"
-    if node.bbox is not None and any(_gap(node.bbox, f) <= BESIDE for f in figures):
+    if node.bbox is not None and any(geometry.axis_gap(node.bbox, f) <= BESIDE for f in figures):
         return "it is beside a figure"
     return None
 

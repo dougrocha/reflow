@@ -7,9 +7,10 @@ from dataclasses import replace
 import pytest
 from PIL import Image, ImageDraw
 
+from reflow import geometry
 from reflow.extract.lines import Line
 from reflow.extract.ocrwords import GradedWord, PageWords
-from reflow.extract.scan import (EMPTY_INK, InkRegion, PageScan, ScannedObject, holds, pen_share,
+from reflow.extract.scan import (EMPTY_INK, InkRegion, PageScan, ScannedObject, pen_share,
                                  scan_image, scan_page, stroke_ratios)
 from reflow.ingest.ocr_trust import Grade
 
@@ -180,12 +181,6 @@ def test_a_page_of_text_is_a_text_image():
     assert result.objects[0].text_image and result.text_images == (PAGE,)
 
 
-def test_holds_reads_the_line_centre():
-    box = (100, 100, 300, 300)
-    assert holds(box, line((220, 150, 360, 160)))       # crosses the right edge, centre inside
-    assert not holds(box, line((280, 150, 500, 160)))   # centre outside
-
-
 def smooth_photo():
     image = page()
     draw = ImageDraw.Draw(image)
@@ -254,7 +249,7 @@ def test_a_title_bar_under_a_photo_is_not_part_of_the_picture():
     result = scan_image(image, [title], None, [PAGE], [])
     [picture] = [r for r in result.regions if r.kind == "picture"]
     assert all(abs(a - b) <= 4 for a, b in zip(picture.bbox, (100, 200, 500, 400)))
-    assert not holds(picture.bbox, title)
+    assert not geometry.centre_in(title.bbox, picture.bbox)
 
 
 @pytest.mark.parametrize("photo", [False, True])

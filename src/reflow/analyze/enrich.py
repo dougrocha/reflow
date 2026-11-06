@@ -29,6 +29,7 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Protocol
 
+from reflow import geometry
 from reflow import budget
 from reflow.analyze.anchors import crop_sha
 from reflow.analyze.assist import TRANSCRIPTION_PROMPT, Transcription, parse_transcription
@@ -447,17 +448,11 @@ def printed(node: Node) -> bool:
 NEARBY_PT = 40.0   # printed text this close to a figure is part of its context
 
 
-def _gap(a: tuple[float, float, float, float], b: tuple[float, float, float, float]) -> float:
-    dx = max(0.0, max(a[0], b[0]) - min(a[2], b[2]))
-    dy = max(0.0, max(a[1], b[1]) - min(a[3], b[3]))
-    return max(dx, dy)
-
-
 def _printed_nearby(figure: Node, texts: list[Node]) -> str:
     labels = [c.text for c in figure.children if c.attrs.get("figure_label") and c.text]
     own = {id(n) for n in figure.walk()}
     near = [n.text for n in texts if n.page == figure.page and n.text and n.bbox
-            and id(n) not in own and _gap(n.bbox, figure.bbox) <= NEARBY_PT]
+            and id(n) not in own and geometry.axis_gap(n.bbox, figure.bbox) <= NEARBY_PT]
     return " ".join(" ".join(t.split()) for t in [*labels, *near])
 
 

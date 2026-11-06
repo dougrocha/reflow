@@ -40,6 +40,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import replace
 
+from reflow import geometry
 from reflow.extract.forms import FF_MULTILINE, Detection, Widget
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
@@ -137,9 +138,7 @@ def _owner(box: BBox, line: Line, widgets: Sequence[Widget]) -> Widget | None | 
 
 
 def _inside(line: Line, tables: Sequence[TableData]) -> bool:
-    cx, cy = (line.x0 + line.x1) / 2, (line.top + line.bottom) / 2
-    return any(t.bbox and t.bbox[0] <= cx <= t.bbox[2] and t.bbox[1] <= cy <= t.bbox[3]
-               for t in tables)
+    return any(t.bbox and geometry.centre_in(line.bbox, t.bbox) for t in tables)
 
 
 def _eligible(line: Line, tables: Sequence[TableData]) -> bool:

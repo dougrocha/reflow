@@ -352,11 +352,6 @@ def _beside(line: Line, box: BBox) -> bool:
     return shared >= 0.5 * min(line.height, box[3] - box[1])
 
 
-def _centre_in(box: BBox, region: BBox) -> bool:
-    x, y = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
-    return region[0] <= x <= region[2] and region[1] <= y <= region[3]
-
-
 def _wrapped(first: Line, lines: Sequence[Line], stop: frozenset[int] = frozenset()) -> list[Line]:
     """`first` and the lines wrapped under it: each starts at its x (within SAME_X), in its size
     (within SAME_SIZE), less than WRAP_GAP of that size below the line above, and is not in
@@ -402,12 +397,12 @@ def read_key(lines: Sequence[Line], fills: Sequence[Fill],
     end = min((l.top for l in lines if l.top > anchor.bottom and l.size >= anchor.size),
               default=float("inf"))
     region = (float("-inf"), anchor.top, float("inf"), end)
-    text = [l for l in lines if l is not anchor and _centre_in(l.bbox, region)]
+    text = [l for l in lines if l is not anchor and geometry.centre_in(l.bbox, region)]
     if not text:
         return []
     height = statistics.median(l.height for l in text)
-    in_grids = [f for f in fills if any(_centre_in(f.bbox, g.bbox) for g in grids)]
-    swatches = [f for f in fills if _centre_in(f.bbox, region)
+    in_grids = [f for f in fills if any(geometry.centre_in(f.bbox, g.bbox) for g in grids)]
+    swatches = [f for f in fills if geometry.centre_in(f.bbox, region)
                 and max(f.bbox[2] - f.bbox[0], f.bbox[3] - f.bbox[1]) <= MAX_SWATCH * height
                 and any(g.shape == f.shape and _close(g.rgb, f.rgb) for g in in_grids)]
     firsts: list[tuple[Fill, Line]] = []
@@ -479,7 +474,7 @@ def day_status(grid: CalendarGrid, fills: Sequence[Fill], key: Sequence[KeyEntry
             total = sum(shares.values())
             shown = [(f.rgb, f.bbox, "box") for f, _ in seen.most_common()
                      if shares[f.rgb] >= MIN_COLOUR_SHARE * total]
-            shown += [(m.rgb, m.bbox, "mark") for m in marks if _centre_in(m.bbox, grid.regions[r][c])]
+            shown += [(m.rgb, m.bbox, "mark") for m in marks if geometry.centre_in(m.bbox, grid.regions[r][c])]
             statuses: dict[KeyEntry, Status] = {}
             missed: dict[Rgb, BBox] = {}
             for rgb, box, shape in shown:
