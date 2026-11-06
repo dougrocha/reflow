@@ -342,11 +342,3 @@ def legacy_facts(node: Node) -> list[Fact]:
     if errors and errors > 0:
         add("unicode-errors", f"{errors} characters the font could not map", count=errors)
     return found
-
-
-def facts_of(source: Source, *codes: str, detail: str = "") -> list[Fact]:
-    """Convenience for engines: several facts with one source."""
-    for code in codes:
-        if code not in CODES:
-            raise KeyError(code)
-    return [Fact(code, source, detail) for code in codes]

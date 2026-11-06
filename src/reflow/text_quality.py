@@ -59,15 +59,6 @@ def doubt_reason(word: str) -> str:
     return f"OCR is unsure of the word ‘{word}’"
 
 
-def doubtful_word(lines: Iterable[Any]) -> str | None:
-    """The first word graded doubtful on the graded OCR lines (`Line.grades`), or None."""
-    for line in lines:
-        for word in getattr(line, "grades", None) or ():
-            if word.grade == "doubt":
-                return word.text
-    return None
-
-
 def ungraded_reason(lines: Iterable[Any]) -> str | None:
     """`ocr_text_reason` over the OCR lines whose words were not graded (`grades` None)."""
     for line in lines:

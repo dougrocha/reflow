@@ -1,15 +1,15 @@
 """The opt-in stage cache: hits, invalidation by stage code, and corrupt entries."""
 
 import json
-import os
 import shutil
 from pathlib import Path
 
 import pikepdf
+from conftest import extract_cached
 
 from reflow import stagecache
 from reflow.ingest.ocr import OcrPage, OcrPlan
-from reflow.stagecache import CachedRunner, code_hash, load_extract, save_extract
+from reflow.stagecache import CachedRunner, code_hash
 
 
 def _pdf(path: Path, pages: int = 1) -> Path:
@@ -39,24 +39,23 @@ class FakeRunner:
 def test_extract_is_keyed_by_the_working_copy_it_parsed(tmp_path):
     pdf, root = _pdf(tmp_path / "a.pdf"), tmp_path / "cache"
     working = _pdf(tmp_path / "working.pdf")
-    assert load_extract(root, pdf, working) is None
-    save_extract(root, pdf, working, ([1, 2], {0: []}))
-    assert load_extract(root, pdf, working) == ([1, 2], {0: []})
+    assert extract_cached(root, pdf, working)[1] is False
+    assert extract_cached(root, pdf, working)[1] is True
     restored = tmp_path / "restored.pdf"   # from the ingest or OCR entry: the same bytes
     shutil.copyfile(working, restored)
-    assert load_extract(root, pdf, restored) == ([1, 2], {0: []})
+    assert extract_cached(root, pdf, restored)[1] is True
     redone = tmp_path / "redone.pdf"       # OCR or qpdf run again: other bytes
     redone.write_bytes(working.read_bytes() + b"\n% another run\n")
-    assert load_extract(root, pdf, redone) is None
+    assert extract_cached(root, pdf, redone)[1] is False
     other = _pdf(tmp_path / "b.pdf", 2)
-    assert load_extract(root, other, working) is None   # other source PDF
+    assert extract_cached(root, other, working)[1] is False   # other source PDF
 
 
 def test_extract_invalidated_by_extract_code(tmp_path, monkeypatch):
     pdf, root = _pdf(tmp_path / "a.pdf"), tmp_path / "cache"
-    save_extract(root, pdf, pdf, "value")
+    extract_cached(root, pdf, pdf)
     monkeypatch.setattr(stagecache, "code_hash", lambda entries, root=None: "changed")
-    assert load_extract(root, pdf, pdf) is None
+    assert extract_cached(root, pdf, pdf)[1] is False
 
 
 def test_extract_code_hash_ignores_analysis_but_sees_extraction(tmp_path):
@@ -84,20 +83,20 @@ def test_real_stage_closure_excludes_analysis_and_render():
 
 def test_corrupt_extract_entry_is_ignored(tmp_path):
     pdf, root = _pdf(tmp_path / "a.pdf"), tmp_path / "cache"
-    save_extract(root, pdf, pdf, "value")
+    extract_cached(root, pdf, pdf)
     entry = stagecache._extract_entry(root, pdf, pdf)
     entry.write_bytes(entry.read_bytes()[:5])   # truncated
-    assert load_extract(root, pdf, pdf) is None
-    assert not entry.exists()
+    assert extract_cached(root, pdf, pdf)[1] is False   # read again, entry rewritten
+    assert extract_cached(root, pdf, pdf)[1] is True
     entry.write_bytes(b"not a pickle")
-    assert load_extract(root, pdf, pdf) is None
+    assert extract_cached(root, pdf, pdf)[1] is False
 
 
 def test_partial_temp_files_are_not_entries(tmp_path):
     pdf, root = _pdf(tmp_path / "a.pdf"), tmp_path / "cache"
-    save_extract(root, pdf, pdf, "value")
+    extract_cached(root, pdf, pdf)
     entry = stagecache._extract_entry(root, pdf, pdf)
-    assert not [p for p in entry.parent.iterdir() if p.name.startswith(".")]
+    assert not [p for p in entry.parent.iterdir() if p.name.startswith(".") and p.suffix != ".lock"]
 
 
 PLAN = OcrPlan({1: OcrPage("no-text", "redo")})
@@ -240,8 +239,8 @@ def test_corrupt_ingest_entries_are_misses(tmp_path):
         assert run.doc.meta["page_count"] == 1
         with pikepdf.open(tmp_path / "s2" / "working.pdf"):
             pass
-        assert (entry / "doc.pkl").exists() and stagecache.load_ingest(
-            root, pdf, tmp_path / "w.pdf") is not None
+        assert (entry / "doc.pkl").exists()
+        assert _prepare(pdf, tmp_path / "s3", root).doc.meta["page_count"] == 1
 
 
 def test_ingest_partial_temp_dirs_are_not_entries(tmp_path):
@@ -332,9 +331,9 @@ def test_tool_versions_cover_the_parsers_and_the_ocr_programs(monkeypatch):
 
 def test_extract_invalidated_by_a_package_upgrade(tmp_path, monkeypatch):
     pdf, root = _pdf(tmp_path / "a.pdf"), tmp_path / "cache"
-    save_extract(root, pdf, pdf, "value")
+    extract_cached(root, pdf, pdf)
     monkeypatch.setattr(stagecache, "tool_versions", lambda: "pdfminer.six=newer")
-    assert load_extract(root, pdf, pdf) is None
+    assert extract_cached(root, pdf, pdf)[1] is False
 
 
 def test_page_reads_are_keyed_by_the_working_copy_they_parse(tmp_path, monkeypatch):

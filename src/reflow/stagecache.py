@@ -441,19 +441,6 @@ def _write_ingest(working: Path):
     return write
 
 
-def load_ingest(root: Path, pdf: Path, working: Path):
-    """The Document saved for this source PDF (bytes and file name) and ingest code; its
-    working copy is written to `working`. None on a miss, including an entry that is
-    incomplete or corrupt (which is removed)."""
-    value = _read(_ingest_entry(root, pdf), _read_ingest(working))
-    return None if value is _MISS else value
-
-
-def save_ingest(root: Path, pdf: Path, working: Path, value) -> None:
-    """Keep `value` (the Document ingest built) and the working copy for `load_ingest`."""
-    _write(_ingest_entry(root, pdf), _write_ingest(working), value)
-
-
 def cached_ingest(root: Path, pdf: Path, working: Path, build):
     """(Document, hit): the saved one with its working copy written to `working`, or `build()`'s,
     which writes `working` itself, saved for the next run. `build` is read_source with its
@@ -560,16 +547,6 @@ def cached(root: Path, kind: str, entries: tuple[str, ...], pdf: Path, build, *p
     must run code in the closure of `entries` (`_check_build`)."""
     _check_build(entries, build)
     return _cached(_pickled_entry(root, kind, entries, pdf, parts), _unpickle, build, _pickle)
-
-
-def load_extract(root: Path, pdf: Path, working: Path):
-    """(pages, tables) saved for this source PDF's working copy (its bytes, after OCR, and its
-    word grades) and the extraction code, or None."""
-    return load(root, "extract", EXTRACT_ENTRIES, pdf, *_extract_parts(working))
-
-
-def save_extract(root: Path, pdf: Path, working: Path, value) -> None:
-    save(root, "extract", EXTRACT_ENTRIES, pdf, value, *_extract_parts(working))
 
 
 def cached_extract(root: Path, pdf: Path, working: Path, build):

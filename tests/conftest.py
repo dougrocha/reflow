@@ -278,3 +278,13 @@ def private_gpu_lease(request, monkeypatch):
     and take the real lease."""
     if request.node.get_closest_marker("pages") is None:
         monkeypatch.setenv("REFLOW_GPU_HOLDERS", "0")
+
+
+def extract_cached(root: Path, pdf: Path, working: Path):
+    """(pages and tables, hit): the extraction of `working` through the stage cache, as a
+    conversion asks for it. The first call for a working copy is a miss that saves it."""
+    from functools import partial
+
+    from reflow import stagecache
+    from reflow.extract.parallel import extract_document
+    return stagecache.cached_extract(root, pdf, working, partial(extract_document, working, 1))

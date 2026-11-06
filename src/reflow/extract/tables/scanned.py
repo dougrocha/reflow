@@ -13,6 +13,7 @@ from __future__ import annotations
 import bisect
 import math
 import re
+from statistics import median
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
 
@@ -147,12 +148,6 @@ def _stub_columns(cells: list[_Cell]) -> list[list[_Cell]]:
             for g in sorted(big[:MAX_GRID_STUBS], key=lambda g: g[0].x0)]
 
 
-def _median(values: Sequence[float]) -> float:
-    ordered = sorted(values)
-    mid = len(ordered) // 2
-    return ordered[mid] if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2
-
-
 def _joined(cells: Iterable[_Cell]) -> str:
     """The text of cells read top to bottom, a word cut at a line end ("Abbrevia-" over "tion")
     mended, leader fragments dropped."""
@@ -177,7 +172,7 @@ def _trim_stubs(stubs: list[_Cell]) -> list[_Cell]:
             rest = stubs[1:] if end == 0 else stubs[:-1]
             pitch = [b.cy - a.cy for a, b in zip(rest, rest[1:])]
             gap = abs(stubs[near].cy - stubs[end].cy)
-            if gap > GRID_FAR_ROWS * max(_median(pitch), stubs[end].height):
+            if gap > GRID_FAR_ROWS * max(median(pitch), stubs[end].height):
                 del stubs[end]
                 break
         else:
@@ -190,11 +185,11 @@ def _ocr_grid(page: int, stubs: list[_Cell], cells: list[_Cell], lines: Sequence
     stubs = _trim_stubs(stubs)
     if len(stubs) > MAX_GRID_ROWS:
         return None
-    height = _median([c.height for c in stubs])
+    height = median([c.height for c in stubs])
     pitch = [b.cy - a.cy for a, b in zip(stubs, stubs[1:])]
     if min(pitch) < 0.6 * height:
         return None  # labels that overlap vertically are not one per row
-    step = min(_median(pitch), 2.5 * height)
+    step = min(median(pitch), 2.5 * height)
     bounds = [(a.cy + b.cy) / 2 for a, b in zip(stubs, stubs[1:])]
     first, last = stubs[0].cy - 0.5 * step, stubs[-1].cy + 0.75 * step
     edge = max(s.x0 for s in stubs) + LEFT_TOL
@@ -216,8 +211,8 @@ def _ocr_grid(page: int, stubs: list[_Cell], cells: list[_Cell], lines: Sequence
                if len({bisect.bisect(bounds, c.cy) for c in g}) >= need]
     if len(columns) + 1 < MIN_GRID_COLS:
         return None
-    spans = [(min(s.x0 for s in stubs), _median([s.x1 for s in stubs]))] + [
-        (_median([c.x0 for c in g]), _median([c.x1 for c in g])) for g in columns]
+    spans = [(min(s.x0 for s in stubs), median([s.x1 for s in stubs]))] + [
+        (median([c.x0 for c in g]), median([c.x1 for c in g])) for g in columns]
     starts = [lo for lo, _ in spans]
 
     def column_of(x0: float) -> int:  # the last column that starts at or left of the cell

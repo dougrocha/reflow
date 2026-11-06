@@ -94,11 +94,6 @@ def _rotated_key(text: str) -> str:
     return re.sub(r"\d+", "#", " ".join(text.lower().split()))
 
 
-def find_artifacts(pages: list[PageContent], body: float | None = None) -> set[int]:
-    """ids of Line objects that are running headers/footers, page numbers or rotated."""
-    return set(artifact_reasons(pages, body))
-
-
 def _numeral(text: str) -> int:
     """The value of a printed page number: "12", or a roman numeral (PAGE_NUMBER lets only
     the letters i, v, x, l, c, d, m through)."""
@@ -417,7 +412,7 @@ def _margin_number_ids(page: PageContent) -> set[int]:
 
 def artifact_reasons(pages: list[PageContent], body: float | None = None) -> dict[int, str]:
     """id(Line) → why the line is dropped: running header/footer, page number, rotated or
-    no letters or digits (see find_artifacts for the rules).
+    no letters or digits (see artifact_reasons for the rules).
 
     A margin line (digits ignored) is running text when it repeats at the same height (see
     _repeats_in_place) and is not text of its own column (see _is_text_block). Its first

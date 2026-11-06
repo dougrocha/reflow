@@ -1,10 +1,10 @@
 """The reasons and trace that the heuristic layout records (attrs.why, trace/NNNN.json)."""
 
-from reflow.analyze.artifacts import artifact_reasons, find_artifacts
+from reflow.analyze.artifacts import artifact_reasons
 from reflow.analyze.blocks import Block
 from reflow.analyze.breaks import break_reason
 from reflow.analyze.constants import SPLIT_COLUMNS, SPLIT_NAMES
-from reflow.analyze.headings import heading_decision, heading_style
+from reflow.analyze.headings import heading_decision
 from reflow.analyze.layout import analyze
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
@@ -46,9 +46,9 @@ def test_a_bold_word_split_by_its_hyphen_does_not_end_the_paragraph_on_the_weigh
     assert break_reason(bold_split, line(112, "Tion amounts for 2025")) == "bold changes"
 
 
-# --- heading_decision: same styles as heading_style, plus a reason -------------------------
+# --- heading_decision: the style and the reason ---------------------------------------------
 
-def test_heading_decision_matches_heading_style_and_gives_reasons():
+def test_heading_decision_gives_the_style_and_the_reason():
     heading = Block([line(100, "Overview", size=14, bold=True)])
     paragraph = Block([line(200, "Plain sentence of body text.")])
     short_bold = Block([line(300, "Bold label", bold=True)])
@@ -56,20 +56,17 @@ def test_heading_decision_matches_heading_style_and_gives_reasons():
 
     style, why = heading_decision(heading, 10.0, blocks)
     assert style == (14.0, True) and why == "14 pt is 1.40× body text (10 pt)"
-    assert heading_style(heading, 10.0, blocks) == style
 
     style, why = heading_decision(paragraph, 10.0, blocks)
     assert style is None and why == "10 pt is body text (10 pt)"
-    assert heading_style(paragraph, 10.0, blocks) is None
 
     style, why = heading_decision(short_bold, 10.0, blocks)
     assert style == (10.0, True) and why == "bold, short, at body size (10 pt)"
-    assert heading_style(short_bold, 10.0, blocks) == style
 
 
-# --- artifact_reasons: same lines as find_artifacts, each with a reason --------------------
+# --- artifact_reasons: each running header, page number and rule with its reason -----------
 
-def test_artifact_reasons_cover_find_artifacts_exactly():
+def test_artifact_reasons_name_each_artifact():
     pages = []
     running, numbers, rule, body_lines = [], [], [], []
     for n in range(1, 5):
@@ -86,7 +83,6 @@ def test_artifact_reasons_cover_find_artifacts_exactly():
     rule.append(dash)
 
     reasons = artifact_reasons(pages, 10.0)
-    assert set(reasons) == find_artifacts(pages, 10.0)
     assert {id(l) for l in running} <= set(reasons)
     assert reasons[id(running[0])] == "running header or footer, repeats on 4 pages"
     assert reasons[id(numbers[0])] == "page number"
