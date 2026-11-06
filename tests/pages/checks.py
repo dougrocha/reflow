@@ -189,21 +189,18 @@ def _fail(msg: str) -> None:
     raise CheckFailed(msg)
 
 
-def run_check(a: Assertion, pg: Node, pdf_text: Callable[[], str],
-              shell: Callable[[], Node] | None = None, doc=None, page: int | None = None) -> None:
-    """Raise CheckFailed (an AssertionError) unless the assertion holds on the page, or on the
-    document shell (index.html, which holds the title header) for a shell check, or on the
-    document's ledger (document.json) for a doc check: `doc` is the DocOutput and `page` the
-    source page."""
-    if a.check in DOC_CHECKS:
+def run_check(a: Assertion, pg: Node, pdf_text: Callable[[], str], doc=None,
+              page: int | None = None) -> None:
+    """Raise CheckFailed (an AssertionError) unless the assertion holds on the page, on the
+    document's ledger (document.json) for a doc check, or on the document shell (index.html, which
+    holds the title header) for a shell check. `doc` is the DocOutput and `page` the source page."""
+    if a.check in DOC_CHECKS or a.check in SHELL_CHECKS:
         if doc is None or page is None:
             raise ValueError(f"{a.check} needs the converted document and the page")
-        DOC_CHECKS[a.check](a.value, doc, page)
-        return
-    if a.check in SHELL_CHECKS:
-        if shell is None:
-            raise ValueError(f"{a.check} needs the document shell")
-        SHELL_CHECKS[a.check](a.value, shell())
+        if a.check in DOC_CHECKS:
+            DOC_CHECKS[a.check](a.value, doc, page)
+        else:
+            SHELL_CHECKS[a.check](a.value, doc.shell())
         return
     fn = CHECKS.get(a.check)
     if fn is None:

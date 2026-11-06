@@ -76,4 +76,4 @@ def run_assertion(spec: PageSpec, a: Assertion, doc: DocOutput, pg: Node | None 
             return source_text(ref["doc"], ref["page"])
         return pdf if pdf is not None else doc.pdf_text(spec.page)
 
-    run_check(a, pg if pg is not None else doc.page(spec.page), pdf_text, doc.shell, doc, spec.page)
+    run_check(a, pg if pg is not None else doc.page(spec.page), pdf_text, doc, spec.page)
