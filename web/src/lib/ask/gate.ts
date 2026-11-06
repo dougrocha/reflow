@@ -1,6 +1,6 @@
 // Admission control for model calls: concurrency, queue depth, per-minute budget. Used by ask.ts alone.
 
-export type GateOptions = {
+type GateOptions = {
   concurrent: number;
   waiting: number;
   perMinute: number;

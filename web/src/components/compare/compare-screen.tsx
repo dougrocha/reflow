@@ -11,12 +11,11 @@ import {
   DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { BuildInfo } from "@/lib/build-info";
-import {
-  COLUMN_DRAG, compareUrl, diffColumn, moveCol, pdfWordsOf, sameBlock, roleTag, summarize, type Block, type BlockDiff, type PageSummary, type Word,
-} from "@/lib/compare";
+import { COLUMN_DRAG, diffColumn, moveCol, pdfWordsOf, sameBlock, roleTag, summarize, type Block, type BlockDiff, type PageSummary, type Word } from "@/lib/compare";
 import { pageText } from "@/lib/pages";
-import { overviewUrl } from "@/lib/review";
+
 import { cn } from "@/lib/utils";
+import { compareUrl, overviewUrl } from "@/lib/urls";
 
 export type CompareColumn = {
   name: string;

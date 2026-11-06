@@ -6,9 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverDescription, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import {
   altTextLine, answersLine, commitLabel, directCostLine, directPagesLine, dollarsLabel, engineLabel, ocrLine,
-  perThousandLabel, polishCostLine, polishLine, providerLabel, secondsLabel, usedAi, type BuildInfo, type DirectRun,
+  perThousandLabel, polishCostLine, polishLine, providerLabel, usedAi, type BuildInfo, type DirectRun,
   type PolishRun,
 } from "@/lib/build-info";
+import { secondsLabel } from "@/lib/format";
 import { variantOf } from "@/pipelines";
 
 /** "2026-11-04 20:14 UTC": the same on the server and in the browser. */

@@ -2,12 +2,14 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { ArrowLeft, FileText } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button-variants";
-import { overviewUrl } from "@/lib/review";
+
 import { variantOf } from "@/pipelines";
 import type { BuildInfo } from "@/lib/build-info";
 import { BuildInfoButton } from "./build-info";
-import { VariantTabs, type VariantTab } from "./variant-tabs";
+import type { VariantTab } from "@/lib/variants/view";
+import { VariantTabs } from "./variant-tabs";
 import { ViewSwitch, type WorkspaceView } from "./view-switch";
+import { overviewUrl } from "@/lib/urls";
 
 export function WorkspaceHeader({
   slug, title, current, viewHref, inspectHref, build, variants, page = null, children,

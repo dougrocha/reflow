@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { ArrowRight, BookOpenText, CircleCheck, Download, ScanSearch } from "lucide-react";
 import Link from "next/link";
-import { SAMPLE_DOCS } from "@/docs";
+import { SAMPLE_DOCS, sampleDoc } from "@/docs";
 import { PageHeader } from "@/components/app/page-header";
 import { Section } from "@/components/app/section";
 import { StatusBadge } from "@/components/app/status-badge";
@@ -15,8 +15,9 @@ import { DecisionsSection } from "@/components/builds/controls";
 import { RenderedFrom } from "@/components/builds/rendered-from";
 import { readDocument } from "@/lib/docs-data";
 import { summarize } from "@/lib/documents";
-import { count, inspectUrl, viewerUrl } from "@/lib/review";
+import { plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { inspectUrl, viewerUrl } from "@/lib/urls";
 
 export function generateStaticParams() {
   return SAMPLE_DOCS.map((d) => ({ slug: d.slug }));
@@ -24,12 +25,12 @@ export function generateStaticParams() {
 
 export async function generateMetadata(props: PageProps<"/docs/[slug]">) {
   const { slug } = await props.params;
-  return { title: SAMPLE_DOCS.find((d) => d.slug === slug)?.title ?? "Document not found" };
+  return { title: sampleDoc(slug)?.title ?? "Document not found" };
 }
 
 export default async function DocumentPage(props: PageProps<"/docs/[slug]">) {
   const { slug } = await props.params;
-  if (!SAMPLE_DOCS.some((d) => d.slug === slug)) notFound();
+  if (!sampleDoc(slug)) notFound();
   // Everything below comes from this one read, so the page shows one publication of the document.
   const data = await readDocument(slug);
   const doc = summarize(data);
@@ -47,7 +48,7 @@ export default async function DocumentPage(props: PageProps<"/docs/[slug]">) {
         meta={
           <>
             <StatusBadge converted={converted} />
-            {converted ? <span className="tabular-nums">{count(doc.pages!, "page")}</span> : null}
+            {converted ? <span className="tabular-nums">{plural(doc.pages!, "page")}</span> : null}
             {converted ? <IssueCounts errors={doc.errors} warnings={doc.warnings} /> : null}
           </>
         }
@@ -80,7 +81,7 @@ export default async function DocumentPage(props: PageProps<"/docs/[slug]">) {
               id="issues"
               title="Issues"
               description={
-                `${items.length ? `${count(items.length, "item")} to check. ` : ""}Automatic review checks figure alt text, document language, table shape, and heading fragments. Reading order is not checked.`
+                `${items.length ? `${plural(items.length, "item")} to check. ` : ""}Automatic review checks figure alt text, document language, table shape, and heading fragments. Reading order is not checked.`
               }
               actions={
                 doc.firstIssueHref ? (

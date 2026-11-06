@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { ASK_QUOTE_CHARS, type Evidence } from "@/lib/ask-contract";
 import { DATA_ROOT, docSlug } from "@/lib/docs-data";
 
-export type PassageKind = "p" | "li" | "cap" | "tbl" | "fig" | "h";
+type PassageKind = "p" | "li" | "cap" | "tbl" | "fig" | "h";
 
 export type Passage = {
   /** As in the file: the node id, plus "#r<k>" for a table row group. */

@@ -1,17 +1,16 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { ViewerWithInspect } from "@/components/ViewerWithInspect";
-import { WorkspaceHeader } from "@/components/app/workspace-header";
 import { WorkspaceSkeleton } from "@/components/app/workspace-skeleton";
-import { NotConvertedNotice } from "@/components/app/not-converted";
+import { NotConvertedWorkspace } from "@/components/app/not-converted";
 import { RenderedFrom } from "@/components/builds/rendered-from";
-import { SAMPLE_DOCS, pdfHref } from "@/docs";
-import { variantBase, variantOf } from "@/pipelines";
+import { SAMPLE_DOCS } from "@/docs";
+import { variantOf } from "@/pipelines";
 import { askReady } from "@/lib/ask";
 import { readDocument, shownTitle } from "@/lib/docs-data";
-import { builtVariants } from "@/lib/variants";
+import { builtVariants } from "@/lib/variants/built";
 import { parsePage } from "@/lib/pages";
-import { inspectUrl, viewerUrl } from "@/lib/review";
+import { docBase } from "@/lib/urls";
 
 export function generateStaticParams() {
   return SAMPLE_DOCS.map((d) => ({ slug: d.slug }));
@@ -42,26 +41,12 @@ async function Viewer({ params, searchParams }: {
   if (!doc) notFound();
 
   const [data, variants] = await Promise.all([readDocument(slug), builtVariants(doc.slug)]);
-  if (!data.pages) {
-    const asked = parsePage(page);
-    return (
-      <>
-        <RenderedFrom reads={[data]} />
-        <WorkspaceHeader slug={slug} title={doc.title} current="view" viewHref={viewerUrl({ slug, page: asked })} inspectHref={inspectUrl({ slug, page: asked })} variants={variants} page={asked} />
-        <main id="main" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto p-4 focus:outline-none sm:p-8">
-          <div className="mx-auto max-w-2xl">
-            <h2 className="sr-only">Not converted yet</h2>
-            <NotConvertedNotice slug={slug} pdfHref={pdfHref(doc)} title={doc.title} />
-          </div>
-        </main>
-      </>
-    );
-  }
+  if (!data.pages) return <NotConvertedWorkspace data={data} slug={slug} doc={doc} current="view" page={parsePage(page)} variants={variants} />;
 
   return (
     <>
       <RenderedFrom reads={[data]} />
-      <ViewerWithInspect key={data.images.version ?? "unversioned"} slug={slug} title={shownTitle(data, doc)} base={variantBase(slug)} initialPage={parsePage(page) ?? undefined}
+      <ViewerWithInspect key={data.images.version ?? "unversioned"} slug={slug} title={shownTitle(data, doc)} base={docBase(slug)} initialPage={parsePage(page) ?? undefined}
                         askReady={await askReady(slug)} build={data.build} variants={variants} />
     </>
   );

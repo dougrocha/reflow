@@ -139,9 +139,9 @@ export class Freshness {
   }
 }
 
-export type ProgressView = { value: number | null; max: number | null; text: string };
+type ProgressView = { value: number | null; max: number | null; text: string };
 
-export type StatusView = {
+type StatusView = {
   tone: "unbuilt" | "built" | "queued" | "running" | "failed" | "stopped";
   /** The one-line status, e.g. "Building: Rendering page images". */
   text: string;
@@ -180,11 +180,6 @@ export function formatAgo(then: number, now: number): string {
   if (h < 24) return `${h} h ago`;
   const d = Math.round(h / 24);
   return `${d} ${d === 1 ? "day" : "days"} ago`;
-}
-
-export function formatDuration(ms: number): string {
-  const s = Math.max(0, Math.round(ms / 1000));
-  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`;
 }
 
 /** What the job does, for the status line: "Building", or "Applying decisions" for a rerender. */

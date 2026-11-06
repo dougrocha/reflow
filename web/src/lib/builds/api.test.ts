@@ -5,7 +5,7 @@ import { GET as ENABLED } from "@/app/api/builds/enabled/route";
 import { POST as CANCEL } from "@/app/api/builds/[id]/cancel/route";
 import { POST as RETRY } from "@/app/api/builds/[id]/retry/route";
 import { buildsEnabled } from "./gate";
-import { crossSite } from "./http";
+import { crossSite } from "../http";
 import { Runner } from "./runner";
 import { BuildStore } from "./store";
 import { makeBuilds, RENEW_AFTER_MS, setBuildsForTests, type Builds } from "./system";

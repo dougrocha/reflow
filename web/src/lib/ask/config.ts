@@ -4,7 +4,7 @@ export type AskConfig =
   | { provider: "ollama"; model: string; host: string }
   | { provider: "anthropic"; model: string; apiKey: string };
 
-export type ConfigResult =
+type ConfigResult =
   | { ok: true; config: AskConfig }
   | { ok: false; why: "no-credentials"; operatorMessage: string };
 

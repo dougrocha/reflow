@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readJsonObject } from "../builds/http";
 import { loopbackHost, sameOriginWrite } from "./http";
 
 const req = (headers: Record<string, string>, method = "POST") =>
@@ -63,24 +62,5 @@ describe("sameOriginWrite", () => {
     const forged = req({ host: "localhost", origin: "http://localhost", "x-forwarded-for": "203.0.113.9" });
     expect(loopbackHost(forged)).toBe(true);
     expect(sameOriginWrite(forged)).toBeNull();
-  });
-});
-
-describe("readJsonObject", () => {
-  const post = (body: string, type = "application/json") =>
-    new Request("http://localhost/x", { method: "POST", headers: { "content-type": type }, body });
-
-  test("the cap is an argument; builds keep 1,000 bytes", async () => {
-    const big = JSON.stringify({ a: "x".repeat(2000) });
-    expect(await readJsonObject(post(big))).toEqual({ error: "The request is too big.", status: 413 });
-    const ok = await readJsonObject(post(big), 8192);
-    expect("body" in ok && ok.body.a).toBe("x".repeat(2000));
-    expect(await readJsonObject(post(JSON.stringify({ a: "x".repeat(9000) })), 8192)).toEqual({ error: "The request is too big.", status: 413 });
-  });
-
-  test("a wrong content type or body is a 400", async () => {
-    expect(await readJsonObject(post("{}", "text/plain"))).toEqual({ error: "Send application/json.", status: 400 });
-    expect(await readJsonObject(post("[]"))).toEqual({ error: "The body must be a JSON object.", status: 400 });
-    expect(await readJsonObject(post("nope"))).toEqual({ error: "The body must be a JSON object.", status: 400 });
   });
 });

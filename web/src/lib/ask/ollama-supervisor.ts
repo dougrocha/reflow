@@ -55,7 +55,7 @@ type Spawned = {
 /** What is told to every caller, here and in every bundle of the server: plain data, never an
  *  Error, because the instrumentation bundle and the route bundle each have their own copy of this
  *  module and of ProviderUnavailable, and `instanceof` fails across them. */
-export type StartResult = { ok: true; host: string } | StartFailure;
+type StartResult = { ok: true; host: string } | StartFailure;
 type StartFailure = { ok: false; reason: string; operatorMessage: string };
 
 /** What outlives a module reload: one per process, on globalThis. A child being stopped is not

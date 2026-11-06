@@ -1,7 +1,8 @@
 // Server only: what the lists show of each document, from its one cached read (docs-data.ts).
-import { SAMPLE_DOCS, docBase, pdfHref, type Collection } from "@/docs";
+import { SAMPLE_DOCS, sampleDoc, type Collection } from "@/docs";
 import { readDocument, type DocumentData } from "@/lib/docs-data";
-import { groupByType, itemUrl, orderedItems, type ReviewItem } from "@/lib/review";
+import { groupByType, type ReviewItem } from "@/lib/review";
+import { docBase, itemUrl, pdfHref } from "./urls";
 
 export type DocumentSummary = {
   slug: string;
@@ -29,8 +30,8 @@ export type DocumentSummary = {
 
 /** The summary of one read document. */
 export function summarize(data: DocumentData): DocumentSummary {
-  const doc = SAMPLE_DOCS.find((d) => d.slug === data.slug)!;
-  const items = data.pages && data.review ? orderedItems(data.review) : null;
+  const doc = sampleDoc(data.slug)!;
+  const items = data.pages && data.review ? data.review : null;
   const list = items ?? [];
   const errors = list.filter((i) => i.severity === "error").length;
   const first = list[0];
@@ -41,8 +42,8 @@ export function summarize(data: DocumentData): DocumentSummary {
     title: doc.title,
     description: doc.description,
     collection: doc.collection,
-    pdfHref: pdfHref(doc),
-    base: docBase(doc),
+    pdfHref: pdfHref(doc.slug),
+    base: docBase(doc.slug),
     pages: data.pages,
     items,
     errors,

@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 import { sortDocuments, type DocumentRow, type DocumentSort, type SortColumn } from "./documents-sort";
+import { overviewUrl } from "@/lib/urls";
 
 export type { DocumentRow } from "./documents-sort";
 
@@ -97,7 +98,7 @@ function BuildCommand({ slug, className }: { slug: string; className?: string })
 function RowActions({ row, size }: { row: DocumentRow; size?: "lg" }) {
   return (
     <>
-      <Link href={`/docs/${row.slug}`} className={buttonVariants({ variant: "outline", size })}>
+      <Link href={overviewUrl(row.slug)} className={buttonVariants({ variant: "outline", size })}>
         Overview<span className="sr-only">, {row.title}</span>
       </Link>
       {row.pages ? (
@@ -285,7 +286,7 @@ export function DocumentsTable({ sections }: { sections: DocumentSection[] }) {
                     </TableCell>
                     <TableCell className={cn(CELL_BASE, "whitespace-normal")}>
                       {row.pages ? (
-                        <IssueCounts errors={row.errors} warnings={row.warnings} href={`/docs/${row.slug}#issues`} />
+                        <IssueCounts errors={row.errors} warnings={row.warnings} href={`${overviewUrl(row.slug)}#issues`} />
                       ) : (
                         <span className="text-muted-foreground">—</span>
                       )}

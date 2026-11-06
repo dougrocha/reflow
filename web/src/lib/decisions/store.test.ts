@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { appendFile, mkdir, readFile, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fold, pending } from "./fold";
-import { storePath } from "./paths";
+import { storePath } from "../paths";
 import { append, readStore } from "./store";
 import { correct, keep, removeRoot, tempRoot } from "./testkit";
 

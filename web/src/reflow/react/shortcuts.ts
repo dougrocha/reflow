@@ -5,9 +5,9 @@
 // turned off or remapped, and a chord with modifiers is exempt. They match on KeyboardEvent.code
 // (the physical key), because Alt+Shift changes `key` on macOS (Option+V types a lozenge).
 
-export type ViewerShortcutId = "view" | "page" | "outline" | "next" | "prev" | "find" | "ask" | "answer" | "help";
+type ViewerShortcutId = "view" | "page" | "outline" | "next" | "prev" | "find" | "ask" | "answer" | "help";
 
-export type ViewerShortcut = {
+type ViewerShortcut = {
   id: ViewerShortcutId;
   /** KeyboardEvent.code. */
   code: string;

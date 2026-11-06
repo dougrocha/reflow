@@ -10,7 +10,8 @@ import { ChangeControls, type Handle } from "@/components/decisions/controls";
 import { useDecisions } from "@/components/decisions/use-decisions";
 import { actionsOf, changesNextBuild, decidedWords, describeDecision, pendingFor, pendingLine, statusWords } from "@/lib/decisions/client";
 import type { DecisionView } from "@/lib/decisions/status";
-import { inspectUrl, type ReviewItem } from "@/lib/review";
+import { type ReviewItem } from "@/lib/review";
+import { inspectUrl } from "@/lib/urls";
 
 // The decisions of one document, on its page beside the issue list: what each one says, whether the
 // published build applied it, and Undo or Change. An applied decision has no queue item any more,

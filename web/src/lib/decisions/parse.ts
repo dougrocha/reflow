@@ -74,7 +74,7 @@ export function parseHeader(o: Obj): Header | null {
 
 /** One JSON object of the store as a typed record. An unknown `v` or `kind` is unsupported, a
  *  known kind with a wrong field is invalid. */
-export function parseRecord(o: Obj): Parsed {
+function parseRecord(o: Obj): Parsed {
   const id = typeof o.id === "string" ? o.id : null;
   const { v, kind } = o;
   if (v !== VERSION || typeof kind !== "string" || !(KINDS as readonly string[]).includes(kind)) {

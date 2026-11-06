@@ -2,7 +2,9 @@
 // (public/docs/<slug>/build-info.json, reflow.provenance.build_info), and the lines the viewer and
 // the inspector show of it.
 
-export type BuildStep = {
+import { plural, secondsLabel } from "./format";
+
+type BuildStep = {
   step: string;
   provider: string;
   /** The resolved model id, never "the default". */
@@ -76,8 +78,6 @@ const PROVIDERS: Record<string, string> = {
 export const engineLabel = (engine: string) => ENGINES[engine] ?? engine;
 export const providerLabel = (provider: string) => PROVIDERS[provider] ?? provider;
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-
 /** "1, 3-5, 9" */
 export function pageRanges(pages: number[]): string {
   const out: string[] = [];
@@ -124,13 +124,6 @@ export function perThousandLabel(d: DirectRun): string {
   const n = perThousandPages(d);
   if (n === 0) return "$0 per 1,000 pages";
   return `about $${n >= 0.1 ? n.toFixed(2) : n.toPrecision(2)} per 1,000 pages`;
-}
-
-/** "16 s", "2 min 5 s" */
-export function secondsLabel(s: number): string {
-  if (s < 60) return `${Math.round(s * 10) / 10} s`;
-  const m = Math.floor(s / 60);
-  return `${m} min ${Math.round(s - m * 60)} s`;
 }
 
 /** "6 pages transcribed, 2 from the cache; 1 page left unread (4) at the spending cap" */

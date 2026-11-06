@@ -1,12 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
-import { SAMPLE_DOCS } from "../../docs";
+import { SAMPLE_DOCS } from "./docs";
 import {
-  HAIKU_CANDIDATES, PIPELINES, isVariantKey, ollamaPipeline, pipelineOf, variantKey, variantKeysIn, variantOf, variantOptions,
-} from "../../pipelines";
-import { buildDocOf, buildOptions, convertArgs, docOptions, provenanceSpec, reflowEnv, samplePdf, usesAnthropic } from "../../../scripts/freshness";
+  PIPELINES, isVariantKey, ollamaPipeline, pipelineOf, variantKey, variantKeysIn, variantOf, variantOptions,
+} from "./pipelines";
+import { buildDocOf, buildOptions, convertArgs, docOptions, provenanceSpec, reflowEnv, usesAnthropic } from "../scripts/freshness";
 
-describe("variants of a document (#262)", () => {
+describe("variants of a document", () => {
   test("a PDF is one document; its variants are keyed by its slug and a pipeline", () => {
     expect(new Set(SAMPLE_DOCS.map((d) => d.source)).size).toBe(SAMPLE_DOCS.length);
     expect(variantKey("az-pharmacy-claim")).toBe("az-pharmacy-claim");
@@ -16,14 +15,6 @@ describe("variants of a document (#262)", () => {
     expect(variantOf("az-pharmacy-claim")!.pipeline.name).toBe("default");
     for (const bad of ["az-pharmacy-claim~default", "az-pharmacy-claim~nope", "nope~haiku", "az-pharmacy-claim-haiku", "../fw9"]) {
       expect(isVariantKey(bad)).toBe(false);
-    }
-  });
-
-  test("the 10 candidates are documents with their PDFs here", () => {
-    expect(HAIKU_CANDIDATES).toHaveLength(10);
-    for (const slug of HAIKU_CANDIDATES) {
-      const doc = SAMPLE_DOCS.find((d) => d.slug === slug);
-      expect(doc && existsSync(samplePdf(doc.source))).toBe(true);
     }
   });
 
@@ -47,7 +38,7 @@ describe("variants of a document (#262)", () => {
   });
 });
 
-describe("per-variant convert options (#261)", () => {
+describe("per-variant convert options", () => {
   test("a variant's options go over the build's, and become convert-many flags", () => {
     const own = docOptions(buildDocOf("az-pharmacy-claim~haiku")!, buildOptions({ REFLOW_ENGINE: "hybrid", REFLOW_ALT_TEXT: "local" } as unknown as NodeJS.ProcessEnv));
     expect(own.engine).toBe("hybrid");
@@ -78,7 +69,7 @@ describe("per-variant convert options (#261)", () => {
     for (const name of ["direct-haiku", "direct-sonnet", "direct-opus"]) expect(pipelineOf(name)?.where).toBe("api");
   });
 
-  test("Haiku polish and each Haiku prompt variant are variants (#280)", () => {
+  test("Haiku polish and each Haiku prompt variant are variants", () => {
     const polish = variantOptions(variantOf("fw9~polish-haiku")!);
     expect(polish).toEqual({ polish: true, polish_model: "claude-haiku-5-5" });
     expect(convertArgs(polish)).toEqual(["--polish-model", "claude-haiku-5-5", "--polish"]);
