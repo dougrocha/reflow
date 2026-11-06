@@ -38,7 +38,7 @@ from reflow.analyze.headings import demote, is_numbered_heading, is_section_head
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
 from reflow.model import BBox, Fact, HEADING_BY_LEVEL, HEADING_ROLES, Node, Role, SUBHEADING_ROLES, Source
-from reflow.text_quality import node_gate, ocr_gate, ocr_noise_reason
+from reflow.text_quality import node_gate, ocr_gate, ocr_noise_reason, squash
 
 MIN_LETTER_SHARE = 0.6
 # Punctuation ordinary titles use ("Form W-9 (Rev. March 2024)"); left out of the letter share
@@ -217,7 +217,7 @@ def clean_meta(text: str) -> str | None:
     around it ("Microsoft Word - Kitsap 911 - Request for Proposal.docx"); None when what is left
     is a fragment (unbalanced brackets, a dash or closing bracket first); "" when it is one word
     that had a file extension, the file name itself ("Microsoft Word - memo.docx")."""
-    text = TOOL_PREFIX.sub("", " ".join(text.split()), count=1)
+    text = TOOL_PREFIX.sub("", squash(text), count=1)
     bare = FILE_EXTENSION.sub("", text).strip()
     if bare != text and " " not in bare:
         return ""
@@ -408,7 +408,7 @@ def candidates(nodes: list[Node], meta_title: str | None, bookmark_title: str | 
     out: list[Candidate] = []
     if meta_title and meta_title.strip():
         cleaned = clean_meta(meta_title)
-        raw = " ".join(meta_title.split())
+        raw = squash(meta_title)
         if cleaned is None:
             out.append(Candidate(raw, "meta", doubtful="the metadata title is a fragment "
                                  "(unbalanced brackets, or a leading dash or bracket)"))
@@ -554,10 +554,6 @@ def _same_line(a: TitleLine, b: TitleLine) -> bool:
     return w > 0 and h > 0 and smaller > 0 and w * h >= SAME_LINE * smaller
 
 
-def _norm(text: str) -> str:
-    return " ".join(text.split())
-
-
 TITLE_PAGE_WORDS = 12   # the longest text block a title page prints: names and dates, no prose
 
 
@@ -683,7 +679,7 @@ def choose_title(nodes: list[Node], meta_title: str | None, bookmark_title: str 
     holder = winner
     if winner.origin == "cover":
         twins = [c for c in cands if c.origin in ("heading", "docling") and c.nodes
-                 and _norm(c.text) == _norm(winner.text)]
+                 and squash(c.text) == squash(winner.text)]
         # The title's own words are printed again further in (a running head, a contents page):
         # the heading on the cover's page is the one.
         pages = {line.page for line in winner.lines}

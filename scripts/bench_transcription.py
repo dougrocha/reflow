@@ -199,7 +199,7 @@ def run(route: str, work: Path, host: str) -> None:
                                timeout=900)
             record["ollama_load_s"] = reply.get("load_duration", 0) / 1e9
         elif kind == "local":
-            transcriber.client._load()
+            transcriber.client.load()
         record["first_load_s"] = time.time() - t_load
         print(f"{route}: first load {record['first_load_s']:.1f} s", flush=True)
 

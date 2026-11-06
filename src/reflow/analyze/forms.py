@@ -34,22 +34,19 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 
 from reflow.analyze import form_grid
-from reflow.analyze.constants import BULLET_GLYPHS
+from reflow.analyze.constants import ABOVE_GAP, HANG, LEFT_GAP, OPTION_MARKER, RIGHT_GAP
 from reflow.analyze.drawn_lines import split_drawn_lines
 from reflow.extract.forms import DetectionSource, Widget
 from reflow.extract.lines import SOFT_HYPHEN, Line
 from reflow.extract.pages import PageContent
 from reflow.extract.tables.cells import TableData, TableMethod
 from reflow.model import BBox, HEADING_ROLES, LabelSource, Node, Role, Source
+from reflow.text_quality import squash
 
 
-ABOVE_GAP = 14.0  # a label above a field ends at most this far over it (points)
 DRAWN_LABEL_GAP = 4.0  # pt: text this near the right of a drawn box is its own label
-LEFT_GAP = 36.0  # a label left of a field ends at most this far from it
-RIGHT_GAP = 24.0  # a checkbox's label starts at most this far right of it
 CHECK_LEFT_REACH = 160.0  # a scan-detected checkbox's label ends at most this far left of it (leader dots between)
 STACK_GAP = 3.0  # lines this close, left-aligned, are one label
-HANG = 16.0  # in a form grid's box, the second line of a caption may be indented this far (pt)
 MAX_LABEL_LINES = 3
 HINT = re.compile(r"\(.*\)")  # a hint printed under a caption: "(N.º de Medicare)"
 CAPTION_REACH = 10.0  # the caption of a hint ends at most this far over it (pt)
@@ -82,7 +79,6 @@ LETTER_MARKER = re.compile(r"[a-z]\s+[A-Z0-9$(\u201c\"]")
 SENTENCE_END = (".", ":", "?", "!")
 CONNECTORS = ("or", "and", "and/or")  # a word between two fields, not a caption
 NUMERAL_ROW = re.compile(r"\d{1,3}(?:\s+\d{1,3}){2,}")  # a chart's numbers, one over each of its boxes (teeth 1 2 3 ...)
-OPTION_MARKER = re.compile(r"[\uf000-\uf8ff" + BULLET_GLYPHS + "]")
 # The printed boxes of a form: a symbol font draws each one as a character, under the widget.
 BOX_GLYPHS = re.compile(r"[■□▪▫☐☑☒]")
 BLANK_TAIL = re.compile(r"\s*_{3,}\s*$")  # the blank line a field is printed over ("DATE: ______")
@@ -96,7 +92,7 @@ LEADER_TAIL = re.compile(r"(?:\s*\.){3,}\s*$|(?:\s+\.){2,}\s*$")  # dots that le
 
 
 def norm(text: str) -> str:
-    return " ".join(text.replace(SOFT_HYPHEN, "").split())
+    return squash(text.replace(SOFT_HYPHEN, ""))
 
 
 @dataclass

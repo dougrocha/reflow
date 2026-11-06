@@ -20,6 +20,7 @@ from html.parser import HTMLParser
 from reflow.analyze.constants import DOCLING_TITLE_SIZE
 from reflow.model import (BBox, HEADING_BY_LEVEL, Mark, Node, Role, Source, Span, ai_draft_attrs,
                           make_id, mark_order)
+from reflow.text_quality import squash
 
 CONFIDENCE = 0.85   # one value for every node the model wrote, like Docling's
 HEADINGS = {role.value: role for role in HEADING_BY_LEVEL}
@@ -414,7 +415,7 @@ class Converter:
 
     def figure(self, e: Element) -> list[Node]:
         img = e if e.tag == "img" else next((x for x in _walk(e) if x.tag == "img"), None)
-        alt = " ".join((img.attrs.get("alt", "") if img else "").split())
+        alt = squash(img.attrs.get("alt", "") if img else "")
         attrs: dict = ai_draft_attrs()
         if img is not None and "alt" in img.attrs and not alt:
             attrs["decorative"] = True
@@ -474,7 +475,7 @@ class Converter:
         if kind in ("checkbox", "radio") and "checked" in control.attrs:
             attrs["checked"] = True
         if kind == "combo":
-            attrs["options"] = [" ".join(self.gather(o.children).result()[0].split())
+            attrs["options"] = [squash(self.gather(o.children).result()[0])
                                 for o in _walk(control) if o.tag == "option"]
         if group is not None and kind == "radio":
             attrs["group"] = group

@@ -84,12 +84,8 @@ class Providers:
         """Unload the local models and give back their GPU lease (analyze.local_model.LocalModel.close).
         Idempotent: `finish` closes each once it is done with it, and convert again at the end."""
         for provider in (self.transcriber, self.alt):
-            _close(provider)
-
-
-def _close(provider) -> None:
-    if (close := getattr(provider, "close", None)) is not None:
-        close()
+            if provider is not None:
+                provider.close()
 
 
 @dataclass(frozen=True)
@@ -174,10 +170,10 @@ def redecide(run: Run, model: Model) -> Model:
 
 def read_pages(run: Run, providers: Providers) -> Backbone:
     """The engine (root.children; lines, tables, trace, routing; the scan-field pass asks its
-    model), then the OCR word grades onto the tree, before the title (#83)."""
+    model), then the OCR word grades onto the tree, before the title."""
     backbone = engine.build(run, providers.ask() if run.options.assist_scan_fields else None,
                             providers.direct)
-    # Every pass runs in a timed step, so the stage seconds add up to the run (#183).
+    # Every pass runs in a timed step, so the stage seconds add up to the run.
     with run.step("ocr_marks"):
         text_evidence.flag_ocr_marks(run.doc, text_evidence.ocr_evidence(run, backbone.pages))
     return backbone
@@ -191,7 +187,7 @@ def finish(run: Run, backbone: Backbone, providers: Providers) -> Model:
         prefetch.finish(run)                # the pages the evidence reads, parsed on the pool
     with run.step("evidence"):
         evidence.witness(run, backbone)     # the title; witnesses → facts and fills
-    with run.step("order"):                 # tag-tree or Docling order disagrees (#58)
+    with run.step("order"):                 # tag-tree or Docling order disagrees
         order_evidence.apply(run, docling=backbone.routing.docling if backbone.routing else ())
     with run.step("structure"):
         structure.finish(run, backbone)     # structure facts, row headers, labels, ids
@@ -214,9 +210,9 @@ def finish(run: Run, backbone: Backbone, providers: Providers) -> Model:
     if providers.transcriber is not None:
         assist.transcribe(run, providers.transcriber)
         if providers.transcriber is not providers.alt:   # its model and GPU lease go before alt text
-            _close(providers.transcriber)
+            providers.transcriber.close()
     described = enrich.describe(run, providers.alt)   # figure crops + alt text
-    _close(providers.alt)
+    providers.alt.close()
     with run.step("empty_pages"), run.workers.pdfium:
         page_integrity.flag_empty(run.doc, run.working)
     items = decide(run)                     # a reviewer's decisions, then the review queue

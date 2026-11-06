@@ -8,6 +8,7 @@ from reflow.analyze.sections import heading_of
 from reflow.model import HEADING_LEVEL, Document, Node, Role
 from reflow.render.chunks import Chunk
 from reflow.render.links import anchor
+from reflow.text_quality import squash
 
 
 def drop_repeats(entries: list[dict]) -> list[dict]:
@@ -19,7 +20,7 @@ def drop_repeats(entries: list[dict]) -> list[dict]:
     merged: dict[str, str] = {}  # a dropped entry's id -> the entry it repeats
 
     def norm(entry: dict) -> str:
-        return " ".join(entry["text"].casefold().split())
+        return squash(entry["text"].casefold())
 
     for entry in entries:
         last = kept[-1] if kept else None

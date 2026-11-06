@@ -41,7 +41,6 @@ ScanFieldQuestion.prompt. Never the PDF, other pages or the file name.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 from collections.abc import Sequence
@@ -52,13 +51,14 @@ from PIL import Image, ImageDraw
 
 from reflow import geometry
 from reflow.analyze import ask, scan_rules
-from reflow.analyze.ask import ChoiceProvider, norm
+from reflow.analyze.ask import ChoiceProvider
 from reflow.analyze.scan_rules import DOUBT_TEXT, Candidate, Doubt, Shape
 from reflow.extract.forms import FF_COMB, FF_MULTILINE, Detection, DetectionSource, Widget
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
 from reflow.ingest.classify import OCR_LAYER_MIN_COVERAGE, SCANNED_MIN_COVERAGE
 from reflow.model import FACT_OCR_PAGE, FACT_SCAN_FIELDS, BBox, Fact, PageInfo, Source
+from reflow.text_quality import squash
 
 if TYPE_CHECKING:
     from reflow.run import Run
@@ -139,12 +139,12 @@ class ScanFieldQuestion(ask.Question):
         c = self.candidate
         return json.dumps({
             "candidate": {"shape": c.shape.value,
-                          "box": [round(v, 1) for v in c.bbox],
+                          "box": geometry.rounded(c.bbox, 1),
                           "doubts": [DOUBT_TEXT[d] for d in sorted(c.doubts)]},
-            "image": {"page": self.page, "box_in_page_points": [round(v, 1) for v in crop],
+            "image": {"page": self.page, "box_in_page_points": geometry.rounded(crop, 1),
                       "pixels_per_point": ask.SCALE},
             "nearby": [{"text": ask.clip_ends(n.text, NEAR_CHARS),
-                        "box": [round(v, 1) for v in n.bbox]} for n in self.near],
+                        "box": geometry.rounded(n.bbox, 1)} for n in self.near],
         }, ensure_ascii=False, indent=1)
 
 
@@ -173,7 +173,7 @@ def has_widgets(pages: Sequence[PageContent]) -> bool:
 def nearby(candidate: Candidate, lines: Sequence[Line]) -> tuple[Near, ...]:
     found = []
     for line in lines:
-        text = norm(line.text)
+        text = squash(line.text)
         gap = geometry.edge_distance(candidate.bbox, line.bbox)
         if text and gap <= NEAR_RADIUS:
             found.append((gap, line.bbox[1], line.bbox[0], text, line.bbox))
@@ -201,10 +201,8 @@ def cache_key(pdf_sha256: str, question: ScanFieldQuestion, model: str) -> str:
     asked_about = [c.shape.value, [round(v) for v in c.bbox], c.cells,
                    sorted(d.value for d in c.doubts),
                    [[n.text, [round(v) for v in n.bbox]] for n in question.near]]
-    digest = hashlib.sha256(json.dumps(
-        ["scan-field", pdf_sha256, question.page, asked_about, model, SCAN_PROMPT_VERSION],
-        ensure_ascii=False).encode())
-    return digest.hexdigest()
+    return ask.cache_digest("scan-field", pdf_sha256, question.page, asked_about, model,
+                            SCAN_PROMPT_VERSION)
 
 
 class MarkedCropRenderer(ask.CropRenderer):

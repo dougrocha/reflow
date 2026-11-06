@@ -1,4 +1,4 @@
-"""OCR word grades bound to the text layer they produced (#83).
+"""OCR word grades bound to the text layer they produced.
 
 The grading plugin (ingest.ocr_trust) leaves one `PageGrade` per page reflow OCR'd, in OCR image
 pixels. `bind_words` maps those boxes onto the displayed page and checks them against the working
@@ -65,7 +65,7 @@ class PageWords:
     words: tuple[GradedWord, ...]          # every graded word, dropped ones included
     read_height: float | None              # median READ height, points
     unmatched: tuple[BBox, ...] = ()       # kept words that matched no text-layer word
-    tracked: bool = False                  # PageGrade.tracked (#86's per-page gate)
+    tracked: bool = False                  # PageGrade.tracked
     matched: frozenset[int] = field(default=frozenset(), repr=False)   # indexes into words
 
     @property
@@ -179,7 +179,7 @@ def bind_words(grade: PageGrade, page: pdfium.PdfPage,
 
 def unreadable_layer(grade: PageGrade | None, page: pdfium.PdfPage) -> frozenset[int] | None:
     """The textpage indices of the characters of the words of the page's own OCR layer that its
-    grades leave out (a "keep" grade, ingest.ocr_trust.grade_layer, #147): extraction does not
+    grades leave out (a "keep" grade, ingest.ocr_trust.grade_layer): extraction does not
     read them, so the kept layer prints what reflow's own OCR would. The grades are of
     `layer_words` in order, so a word is its characters, never a box that a neighbour's letters
     may lie in. Empty for any other page. None for a layer that no longer reads as its grades

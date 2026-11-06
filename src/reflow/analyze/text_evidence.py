@@ -32,6 +32,7 @@ from reflow.extract.ocrwords import GradedWord, PageWords
 from reflow.ingest.ocr_trust import Grade
 from reflow.model import (FACT_OCR_PAGE, BBox, Document, Fact, HEADING_ROLES, Mark, Node, Role,
                           Source, mark_order)
+from reflow.text_quality import squash
 
 BLOCKS = (Role.P, Role.LI)
 # Words that cannot end a sentence: articles, prepositions, conjunctions, auxiliaries.
@@ -86,10 +87,6 @@ def split_list_item(above: Node, below: Node) -> Node | None:
     return None
 
 
-def _squash(text: str) -> str:
-    return " ".join(text.split())
-
-
 def table_like(text: str) -> bool:
     """Whether `text` reads as a ledger row or a leader line rather than prose."""
     chars = [c for c in text if c.isalnum()]
@@ -102,7 +99,7 @@ def table_like(text: str) -> bool:
 
 def unfinished_reason(text: str, following: str = "") -> str | None:
     """Why `text` reads as cut off where `following` (the next block) carries on, or None."""
-    text, following = _squash(text), _squash(following)
+    text, following = squash(text), squash(following)
     words = text.split()
     if len(words) < MIN_WORDS or not following or table_like(text) or table_like(following):
         return None
@@ -599,10 +596,6 @@ def _kind(word: GradedWord) -> str:
     return "ins"
 
 
-def _box(box: BBox) -> list[float]:
-    return [round(v, 2) for v in box]
-
-
 MARKS_CODES = ("ocr-doubtful", "ocr-mark-lost", "struck-word-unread")
 PAGE_CODES = ("ocr-words-omitted", "ocr-grades-unmatched", "tracked-change-unplaced")
 TRACKED = ("ins", "del", "del-unread")
@@ -676,7 +669,7 @@ def flag_ocr_marks(doc: Document, evidence: OcrEvidence) -> dict[str, int]:
                 for w in unread:
                     node.fact("struck-word-unread", Source.OCR,
                               "A struck word OCR could not read is not transcribed; see the "
-                              "original page", box=_box(w.bbox))
+                              "original page", box=geometry.rounded(w.bbox))
                     counts["struck-word-unread"] += 1
             marks, lost = _doubt_marks(node, kept)
             if marks:
@@ -718,7 +711,7 @@ def flag_ocr_marks(doc: Document, evidence: OcrEvidence) -> dict[str, int]:
                 "tracked-change-unplaced", Source.OCR,
                 f"{len(unplaced)} struck or underlined word(s) could not be marked in the text; "
                 "see the original page",
-                {"region_boxes": [v for w in unplaced for v in _box(w.bbox)],
+                {"region_boxes": [v for w in unplaced for v in geometry.rounded(w.bbox)],
                  "kinds": [_kind(w) for w in unplaced]}))
             counts["tracked-change-unplaced"] += 1
         if page is not None and page.status != "graded":

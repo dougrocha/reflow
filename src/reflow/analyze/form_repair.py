@@ -51,11 +51,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from reflow.providers import FORM_REPAIR_MAX_CALLS, FORM_REPAIR_MODEL
+from reflow import geometry
 from reflow.analyze import ask
 from reflow.analyze import form_regions as fr
 from reflow.analyze.form_regions import Region, Task
 from reflow.analyze.vision import OllamaVision, ProviderError, VisionImage, loads_unique
 from reflow.model import Document, Fact, Source
+from reflow.text_quality import squash
 
 if TYPE_CHECKING:
     from reflow.run import Run
@@ -180,14 +182,14 @@ def parse(task: Task, raw: str) -> Reading:
                 widget = Widget(item["widget"])
             except ValueError:
                 raise Rejected(f"no such widget: {item['widget']!r}") from None
-            out.append(Field(item["id"].strip().rstrip("."), " ".join(item["label"].split()),
+            out.append(Field(item["id"].strip().rstrip("."), squash(item["label"]),
                              widget))
         return Reading(fields=tuple(out))
     lines = data.get("lines")
     if set(data) != {"lines"} or not isinstance(lines, list) or \
             not all(isinstance(line, str) for line in lines):
         raise Rejected("needs exactly {lines: [strings]}")
-    return Reading(lines=tuple(" ".join(line.split()) for line in lines if line.strip()))
+    return Reading(lines=tuple(squash(line) for line in lines if line.strip()))
 
 
 # -- the checks -------------------------------------------------------------------------------
@@ -292,10 +294,8 @@ def prompt_for(region: Region, problems: list[Problem]) -> str:
 def cache_key(sha: str, region: Region, model: str, attempt: int) -> str:
     evidence = [region.known, region.expected, region.columns, region.unread,
                 [[c.shape, [round(v) for v in c.bbox], c.cells] for c in region.controls]]
-    return hashlib.sha256(json.dumps(
-        ["form-repair", sha, region.page, [round(v, 1) for v in region.bbox],
-         region.task.value, evidence, model, PROMPT_VERSION, attempt],
-        ensure_ascii=False).encode()).hexdigest()
+    return ask.cache_digest("form-repair", sha, region.page, geometry.rounded(region.bbox, 1),
+                            region.task.value, evidence, model, PROMPT_VERSION, attempt)
 
 
 class Status(StrEnum):
@@ -320,7 +320,7 @@ class Outcome:
 
     def to_dict(self) -> dict:
         r = self.region
-        out = {"id": self.id, "page": r.page, "bbox": [round(v, 1) for v in r.bbox],
+        out = {"id": self.id, "page": r.page, "bbox": geometry.rounded(r.bbox, 1),
                "task": r.task.value, "origin": r.origin.value, "reason": r.reason,
                "status": self.status.value, "known": list(r.known),
                "problems": [p.value for p in self.problems], "attempts": self.attempts}
@@ -477,7 +477,7 @@ def run_pass(run: Run, reader: RegionReader | None) -> dict[str, int]:
     record = {"model": model, "prompt_version": PROMPT_VERSION, "stats": stats,
               "regions": [o.to_dict() for o in outcomes],
               "skipped": [{"page": s.page, "reason": s.reason,
-                           "bbox": [round(v, 1) for v in s.bbox] if s.bbox else None}
+                           "bbox": geometry.rounded(s.bbox, 1) if s.bbox else None}
                           for s in routing.skipped]}
     run.doc.meta["form_repair"] = {"model": model, **stats}
     (run.stage / FORM_REPAIR_JSON).write_text(json.dumps(record, ensure_ascii=False, indent=1),

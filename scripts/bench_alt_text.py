@@ -136,7 +136,7 @@ def run(route: str, work: Path, rerun_cached: bool, only: list[str] | None = Non
                                timeout=900)
             record["ollama_load_s"] = reply.get("load_duration", 0) / 1e9
         else:
-            enrich.make_provider("local").client._load()
+            enrich.make_provider("local").client.load()
         record["first_load_s"] = time.time() - t_load
         print(f"{route}: first load {record['first_load_s']:.1f} s", flush=True)
 

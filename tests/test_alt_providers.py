@@ -55,6 +55,9 @@ def test_the_alt_text_and_transcription_providers_are_built_independently(monkey
     class Transcriber:
         name, cache_id, confidence, workers = "local", "fake", 0.5, 1
 
+        def close(self):
+            pass
+
     def make(name, **kw):
         built.append(name)
         return Transcriber() if name == "local" else enrich.make_provider(name, **kw)

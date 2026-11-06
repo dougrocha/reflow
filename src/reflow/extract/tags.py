@@ -34,6 +34,7 @@ from reflow.extract.claims import Claim, PageClaims
 from reflow.extract.pagecontent import PlumberPage, PageReader, reader_for
 from reflow.extract.pdfnav import Destinations, displayed_width, page_numbers
 from reflow.model import BBox, Fact, HEADING_BY_LEVEL, HEADING_LEVEL, Role, Source
+from reflow.text_quality import squash
 
 TRUSTED_SHARE = 0.8
 # Standard structure types → model roles. Anything else maps to None (order only).
@@ -308,7 +309,7 @@ def read_bookmarks(pdf: Path) -> list[Bookmark]:
             dests = Destinations(doc)
             result = []
             for item, level in _outline_items(first):
-                title = " ".join(str(item.get("/Title", "")).split())
+                title = squash(str(item.get("/Title", "")))
                 page = top = width = None
                 resolved = dests.resolve(_bookmark_destination(item))
                 if resolved is not None:
@@ -428,7 +429,7 @@ class TagWitness:
 
 
 def _fold(text: str) -> str:
-    return " ".join(text.split()).casefold()
+    return squash(text).casefold()
 
 
 class BookmarkWitness:

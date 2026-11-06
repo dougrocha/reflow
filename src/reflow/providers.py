@@ -1,5 +1,5 @@
 """The AI providers a conversion may ask, their default models and prices, and the default
-budgets of each AI step (#138).
+budgets of each AI step.
 
 Kept in the base layer, apart from the passes that call the providers (reflow.analyze.enrich,
 reflow.analyze.label_assist and the assists that share its model), so that reflow.run can
@@ -10,6 +10,7 @@ defaults the options do.
 ALT_TEXT_PROVIDERS = ("none", "local", "ollama", "anthropic")   # --alt-text
 ASSIST_PROVIDERS = ("ollama", "anthropic")   # --assist-provider: the form assists share one
 DEFAULT_ASSIST_PROVIDER = "ollama"
+DIRECT_PROMPTS = ("base", "complete", "forms", "example")   # --direct-prompt; analyze.direct.PROMPTS holds their texts
 
 CLAUDE_HAIKU = "claude-haiku-5-5"
 CLAUDE_SONNET = "claude-sonnet-5-5"

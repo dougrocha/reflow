@@ -1,4 +1,4 @@
-"""`reflow doctor`: what this machine can run (#64, SPEC §10 risk 5)."""
+"""`reflow doctor`: what this machine can run (SPEC §10 risk 5)."""
 
 from __future__ import annotations
 

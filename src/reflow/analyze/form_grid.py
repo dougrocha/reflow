@@ -35,10 +35,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 
 from reflow import geometry
-from reflow.analyze.constants import CONF_PARAGRAPH, CONF_TABLE
+from reflow.analyze.constants import CONF_PARAGRAPH, CONF_TABLE, HANG
 from reflow.extract.lines import SOFT_HYPHEN, Line
 from reflow.extract.tables.cells import TableData, TableMethod
 from reflow.model import BBox, Node, Role, Source
+from reflow.text_quality import squash
 
 # An item caption: a number of up to three digits and an optional letter, then a full stop
 # ("1.", "12.", "29a."), and not a decimal ("5.2").
@@ -58,7 +59,6 @@ EDGE_TOL = 1.5          # pt: column edges this close are one
 HEIGHT_TOL = 0.2        # the rows of a band are this alike in height
 MAX_HEADER_ROWS = 2     # rows over a band that may be its headers
 HEADER_SHARE = 0.6      # of the band's columns have text in a header row
-HANG = 16.0             # pt: a caption's next line starts at most this far right of its first
 HANG_BACK = 4.0         # and at most this far left
 ROW = 4.0               # pt: boxes whose tops are this close are on one row
 BAR_INDENT = 6.0        # pt: a bar's second line starts under the first
@@ -365,7 +365,7 @@ class _Item:
     def text(self) -> str:
         if self.node is not None:
             return (self.node.text or "").strip()
-        return " ".join(" ".join(l.text.replace(SOFT_HYPHEN, "").split()) for l in self.lines)
+        return " ".join(squash(l.text.replace(SOFT_HYPHEN, "")) for l in self.lines)
 
     @property
     def key(self) -> tuple[int, int] | None:

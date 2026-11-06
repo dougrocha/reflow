@@ -22,6 +22,7 @@ from reflow.extract.drawings import MIN_RULED_RULES, Drawing
 from reflow.extract.grid import find_ruled_tables, wider_rule_groups
 from reflow.extract.tables.cells import TableData, TableMethod, looks_numeric
 from reflow.model import BBox
+from reflow.text_quality import squash
 
 def ruled_header_rows(rows: list[list[str | None]]) -> int:
     """1, or 2 when the first row is a banner across the table ("BLUEVALUE RATES") over a row
@@ -234,4 +235,4 @@ def is_entry_box(rows: list[list[str | None]]) -> bool:
 def _clean(cell: str | None) -> str | None:
     if cell is None:
         return None
-    return " ".join(cell.split())
+    return squash(cell)

@@ -33,6 +33,7 @@ from reflow.providers import (
     DEFAULT_ASSIST_PROVIDER,
     DIRECT_MAX_DOLLARS,
     DIRECT_MODEL,
+    DIRECT_PROMPTS,
     FORM_REPAIR_MAX_CALLS,
     FORM_REPAIR_MODEL,
     LABEL_MAX_CALLS,
@@ -87,7 +88,6 @@ ENGINES = {
     # a model reads each page's picture itself
     "direct": Engine(has_lines=False, needs_ocr=False, loads_model=False, provable=True),
 }
-DIRECT_PROMPTS = ("base", "complete", "forms", "example")   # analyze.direct.PROMPTS asserts it matches
 
 FLAG = "flag"   # the metadata key of a field's Flag
 
@@ -224,7 +224,7 @@ class Options:
         help='Most uncached questions asked per document by --assist-scan-fields.',
         min=0,
     )
-    # Opt-in page vision (analyze.page_vision, #218): a local vision model (Ollama) reads each
+    # Opt-in page vision (analyze.page_vision): a local vision model (Ollama) reads each
     # page and proposes heading changes, applied only once a reviewer accepts them.
     assist_page_vision: bool = option(
         False,
@@ -243,7 +243,7 @@ class Options:
         PAGE_VISION_MODEL,
         help='The Ollama model --assist-page-vision asks.',
     )
-    # Also propose unread crops (#221): an OCR paragraph the model calls handwriting, noise or a
+    # Also propose unread crops: an OCR paragraph the model calls handwriting, noise or a
     # figure label, and that a rule already doubts. Each still waits for a reviewer's accept.
     assist_page_vision_unread: bool = option(
         False,
@@ -253,7 +253,7 @@ class Options:
             'the document, or beside a figure). Like every proposal it changes nothing until '
             "you accept it; the text stays in the PDF's layer."),
     )
-    # Opt-in form repair (analyze.form_repair, #253): where OCR left a form's text unread, a
+    # Opt-in form repair (analyze.form_repair): where OCR left a form's text unread, a
     # local vision model (Ollama) reads just that region; its checked reading waits for review
     # and never changes the text.
     assist_form_repair: bool = option(
@@ -275,7 +275,7 @@ class Options:
         FORM_REPAIR_MODEL,
         help='The Ollama model --assist-form-repair asks.',
     )
-    # The prompt-only pipeline (--engine direct, analyze.direct, #276): the model that reads each
+    # The prompt-only pipeline (--engine direct, analyze.direct): the model that reads each
     # page (a Claude model on the Anthropic API, else one on the local Ollama server), the most a
     # run may spend on uncached pages, the requests in flight, and the shared answer cache (None:
     # direct.default_cache). The cap and the jobs change no answer, so they are in no key.
@@ -302,7 +302,7 @@ class Options:
     )
     direct_jobs: int = field(default=4, compare=False)
     direct_cache: Path | None = field(default=None, compare=False, repr=False)
-    # Heuristics + AI polish (analyze.polish, #280): after the rules, a Claude model proposes
+    # Heuristics + AI polish (analyze.polish): after the rules, a Claude model proposes
     # structural edits to each page's nodes, checked against the page's text. Shares the direct
     # engine's answer cache and jobs; its cap is its own.
     polish: bool = option(

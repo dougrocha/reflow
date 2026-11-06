@@ -30,6 +30,7 @@ from reflow.analyze.decisions import (
 )
 from reflow.model import (AI_DRAFTED, BBox, Document, Fact, Mark, Node, Role, Source, Span, is_ai_draft,
                           mark_order)
+from reflow.text_quality import squash
 
 
 class Reason(StrEnum):
@@ -379,10 +380,6 @@ def apply(target: Any, snapshot: Snapshot) -> dict[str, int]:
             "orphaned": len(ledger.orphaned)}
 
 
-def _norm(text: str) -> str:
-    return " ".join(text.split())
-
-
 def _drop_doubt(node: Node, start: int, end: int) -> None:
     """Take the doubt over node.text[start:end] off the node: a doubt inside the range goes, one
     that runs past it keeps the pieces outside (as the OCR-words pass placed them)."""
@@ -501,9 +498,9 @@ def _title_after(doc: Document, old: str, new: str) -> str:
     title = root.attrs.get("title")
     origin = next((f.data.get("origin") for f in root.facts if f.code == "title"), None)
     if (not isinstance(title, str) or origin not in ("heading", "docling")
-            or _norm(title) != _norm(old) or UNDECIDED_TITLE in root.attrs):
+            or squash(title) != squash(old) or UNDECIDED_TITLE in root.attrs):
         return ""
-    return new if title == old else _norm(new)
+    return new if title == old else squash(new)
 
 
 AI_FIGURE_FACTS = ("alt-missing", AI_DRAFTED, "decorative-guessed")

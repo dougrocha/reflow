@@ -39,7 +39,6 @@ package is optional; it also needs ANTHROPIC_API_KEY.
 
 from __future__ import annotations
 
-import hashlib
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -48,10 +47,11 @@ from typing import TYPE_CHECKING
 
 from reflow import geometry
 from reflow.analyze import ask
-from reflow.analyze.ask import ChoiceProvider, norm
+from reflow.analyze.ask import ChoiceProvider
 from reflow.analyze.forms import starts_lower
 from reflow.model import BBox, Document, HEADING_ROLES, LabelSource, Node, Role, Source
-from reflow.providers import ASSIST_MODELS, DEFAULT_ASSIST_PROVIDER, LABEL_MAX_CALLS
+from reflow.providers import LABEL_MAX_CALLS
+from reflow.text_quality import squash
 
 if TYPE_CHECKING:
     from reflow.run import Run
@@ -120,11 +120,11 @@ class LabelQuestion(ask.Question):
     def prompt(self, crop: BBox) -> str:
         return json.dumps({
             "control": {"kind": self.kind, "pdf_name": self.name, "pdf_tooltip": self.tooltip,
-                        "box": [round(v, 1) for v in self.bbox]},
-            "image": {"page": self.page, "box_in_page_points": [round(v, 1) for v in crop],
+                        "box": geometry.rounded(self.bbox, 1)},
+            "image": {"page": self.page, "box_in_page_points": geometry.rounded(crop, 1),
                       "pixels_per_point": ask.SCALE},
             "candidates": [{"id": c.id, "text": ask.clip_ends(c.text, SENT_CANDIDATE_CHARS),
-                            "box": [round(v, 1) for v in c.bbox]} for c in self.candidates],
+                            "box": geometry.rounded(c.bbox, 1)} for c in self.candidates],
         }, ensure_ascii=False, indent=1)
 
 
@@ -136,7 +136,7 @@ def is_fragment(node: Node) -> bool:
     it starts in lower case ("code (if any)"; a list marker such as "a Qualified tips" does not
     count) or closes a bracket it never opened ("entity's name on line 2.)"). Option labels of
     checkboxes and radios are exempt."""
-    text = norm(node.text or "")
+    text = squash(node.text or "")
     if node.attrs.get("label") != LabelSource.PRINTED or not text or node.attrs.get("kind") in (
             "checkbox", "radio") or node.attrs.get("aria"):
         return False
@@ -144,7 +144,7 @@ def is_fragment(node: Node) -> bool:
 
 
 def _guess_text(node: Node) -> str:
-    return norm(str(node.attrs.get("aria") or node.text or ""))
+    return squash(str(node.attrs.get("aria") or node.text or ""))
 
 
 def _is_guess(node: Node) -> bool:
@@ -166,7 +166,7 @@ def candidates_for(node: Node, texts: list[Node]) -> tuple[Candidate, ...]:
     for t in texts:
         if t.page != node.page or t is node:
             continue
-        text = norm(t.text or "")
+        text = squash(t.text or "")
         gap = geometry.edge_distance(node.bbox, t.bbox)
         if text and len(text) <= MAX_CANDIDATE_CHARS and gap <= OFFER_RADIUS:
             near.append((gap, t.bbox[1], t.bbox[0], t.id, text, t.bbox))
@@ -222,10 +222,7 @@ def cache_key(pdf_sha256: str, question: LabelQuestion, model: str) -> str:
     asked_about = [question.node, question.kind, question.name, question.tooltip,
                    [round(v) for v in question.bbox],
                    [[c.node, c.text, [round(v) for v in c.bbox]] for c in question.candidates]]
-    digest = hashlib.sha256(json.dumps(
-        ["label", pdf_sha256, question.page, asked_about, model, PROMPT_VERSION],
-        ensure_ascii=False).encode())
-    return digest.hexdigest()
+    return ask.cache_digest("label", pdf_sha256, question.page, asked_about, model, PROMPT_VERSION)
 
 
 # -- the pass --------------------------------------------------------------------------------
@@ -261,21 +258,15 @@ def assist(doc: Document, provider: ChoiceProvider | None, cache_path: Path, *,
 
     `provider` None replays the cache only (no network, no credentials). `image_for` renders a
     question's crop and its box and is called only before a real call."""
-    model = model or (provider.cache_id if provider else ASSIST_MODELS[DEFAULT_ASSIST_PROVIDER])
+    model = model or ask.default_model(provider)
     by_id = {n.id: n for n in doc.root.walk()}
-    sha = str(doc.meta.get("sha256", ""))
-    stats = {"asked": 0, "cached": 0, "accepted": 0, "confirmed": 0, "none": 0, "rejected": 0,
-             "failed": 0, "skipped": 0, "calls": 0}
 
     def apply(question: LabelQuestion, answer: str, confidence: float | None) -> str:
         return apply_answer(by_id[question.node], question, answer, model, confidence)
 
-    with ask.Store(cache_path).saving() as store:
-        asker = ask.Asker(store, provider, kind="label", model=model, version=PROMPT_VERSION,
-                          max_calls=max_calls, stats=stats)
-        ask.ask_choices(questions(doc, only_detected), lambda q: cache_key(sha, q, model), apply,
-                        asker, image_for)
-    return stats
+    return ask.run_choices(doc, provider, cache_path, questions(doc, only_detected), cache_key,
+                           apply, image_for, kind="label", version=PROMPT_VERSION,
+                           max_calls=max_calls, model=model)
 
 
 def run_pass(run: Run, provider: ChoiceProvider | None, only_detected: bool = False) -> None:
