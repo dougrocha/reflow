@@ -430,7 +430,7 @@ def route(doc: Document, read: Callable[[int], PageRead],
     sizes = {p.number: p.width * p.height for p in doc.pages}
     pictures: dict[int, list[BBox]] = {}
     for n in doc.root.walk():
-        # An unread figure is text OCR doubted (layout._figure_node): its ink is what is sought.
+        # An unread figure is text OCR doubted (figures.figure_node): its ink is what is sought.
         if n.role in (Role.FIGURE, Role.ARTIFACT) and n.page and n.bbox and \
                 not n.attrs.get("unread") and \
                 (n.bbox[2] - n.bbox[0]) * (n.bbox[3] - n.bbox[1]) < MAX_PICTURE * sizes[n.page]:

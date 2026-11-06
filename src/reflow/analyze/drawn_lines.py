@@ -29,7 +29,7 @@ QUESTION = re.compile(r"^(?P<head>.*\w.*[?:])\s+(?P<tail>[^?:\s][^?:]*)$")
 
 
 def _drawn(page: PageContent) -> list[Widget]:
-    return [w for w in page.widgets if w.detected is not None and w.detected.source == "drawn"]
+    return [w for w in page.widgets if w.drawn]
 
 
 def _on_row(box: Widget, line: Line) -> bool:

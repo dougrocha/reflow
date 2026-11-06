@@ -33,12 +33,14 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 
+from reflow.analyze import form_grid
 from reflow.analyze.constants import BULLET_GLYPHS
-from reflow.extract.forms import Widget
+from reflow.analyze.drawn_lines import split_drawn_lines
+from reflow.extract.forms import DetectionSource, Widget
 from reflow.extract.lines import SOFT_HYPHEN, Line
 from reflow.extract.pages import PageContent
-from reflow.extract.tables.cells import TableData
-from reflow.model import BBox, HEADING_ROLES, Node, Role, Source
+from reflow.extract.tables.cells import TableData, TableMethod
+from reflow.model import BBox, HEADING_ROLES, LabelSource, Node, Role, Source
 
 
 ABOVE_GAP = 14.0  # a label above a field ends at most this far over it (points)
@@ -415,17 +417,12 @@ def _opposite(a: Node, b: Node) -> bool:
     return "not" in wa and "not" not in wb and [w for w in wa if w != "not"] == wb and len(wb) >= 2
 
 
-def _drawn(w: Widget) -> bool:
-    """A box or an oval drawn on a page that has no form (analyze.drawn_boxes)."""
-    return w.detected is not None and w.detected.source == "drawn"
-
-
 def _plain(g: _Group) -> bool:
     """A group of checkboxes (not a PDF's own radio group, nor one found on a scan). The text
     box of an option's blank ("OTHER: ____", see _inline_blanks) is part of its option."""
     return not g.node.attrs.get("radio") and all(
         k.attrs.get("kind") == "text"
-        or k.attrs.get("kind") == "checkbox" and k.attrs.get("detected") in (None, "drawn")
+        or k.attrs.get("kind") == "checkbox" and k.attrs.get("detected") in (None, DetectionSource.DRAWN)
         for k in g.node.children)
 
 
@@ -666,21 +663,21 @@ class _Planner:
 
     def _in_form_grid(self, w: Widget) -> bool:
         cell = self.place.get(w.index)
-        return cell is not None and self.tables[cell[0]].method == "form-grid"
+        return cell is not None and self.tables[cell[0]].method == TableMethod.FORM_GRID
 
     def _in_boxes_apart(self, a: Widget, b: Widget) -> bool:
         """Whether two controls are in different boxes of a form grid: their choices are not one
         group, however close they stand."""
         ca, cb = self.place.get(a.index), self.place.get(b.index)
         return (ca != cb and ca is not None and cb is not None
-                and self.tables[ca[0]].method == "form-grid" and self.tables[cb[0]].method == "form-grid")
+                and self.tables[ca[0]].method == TableMethod.FORM_GRID and self.tables[cb[0]].method == TableMethod.FORM_GRID)
 
     def _walled(self, w: Widget, line: Line) -> bool:
         """Whether the line is in the box of the form grid that the control is in (a form grid
         is ruled into boxes, each holding a caption and its choices, so a label is never in the
         next box). Anywhere else a line is on the control's row wherever it is."""
         cell = self.place.get(w.index)
-        if cell is None or self.tables[cell[0]].method != "form-grid":
+        if cell is None or self.tables[cell[0]].method != TableMethod.FORM_GRID:
             return True
         return _cell_at(self.tables, _centre(line.bbox)) == cell
 
@@ -782,7 +779,7 @@ class _Planner:
         left = self._left_candidates(w, free)
         if not left:
             return False
-        if w.detected is not None and w.detected.source == "drawn" \
+        if w.drawn \
                 and line.x0 - w.bbox[2] <= DRAWN_LABEL_GAP \
                 and w.bbox[0] - max(l.x1 for l in left) > line.x0 - w.bbox[2]:
             # A drawn box has its own label tight to its right, nearer than the words left of
@@ -812,7 +809,7 @@ class _Planner:
     def claim(self, w: Widget) -> Claim | None:
         if w.kind in ("checkbox", "radio"):
             found = self._right(w)
-        elif (w.detected is not None and w.detected.source == "text") or w.on_blank:
+        elif (w.detected is not None and w.detected.source == DetectionSource.TEXT) or w.on_blank:
             # A blank printed in underscores follows its caption on the row ("Name: ______"):
             # the line above is the previous row's caption, not this one's.
             found = self._left(w) or self._above(w)
@@ -875,7 +872,7 @@ class _Planner:
     def _hugs(self, w: Widget, line: Line) -> bool:
         """A caption printed right under the rule of a blank made from underscores, whatever
         else starts under it: each rule of a stack of blanks has its own caption."""
-        return (w.detected is not None and w.detected.source == "text"
+        return (w.detected is not None and w.detected.source == DetectionSource.TEXT
                 and line.top - w.bbox[3] <= BELOW_OVERLAP)
 
     def _run_label(self, w: Widget) -> Claim | None:
@@ -943,7 +940,7 @@ class _Planner:
                 used.update(m.index for m in members)
         # A PDF's radios with no name are not grouped, but the ovals drawn on a page are, as boxes are.
         boxes = [w for w in self.widgets if w.index not in used
-                 and (w.kind == "checkbox" or w.kind == "radio" and _drawn(w))]
+                 and (w.kind == "checkbox" or w.kind == "radio" and w.drawn)]
         while boxes:
             members = [boxes.pop(0)]
             for member in members:
@@ -971,7 +968,7 @@ class _Planner:
     def _title_between(self, upper: Widget, lower: Widget) -> bool:
         """A line of words in the gap between two stacked drawn boxes: a heading for the list
         below ("DENTAL COVERAGE" over its options), so the lists are two groups."""
-        return _drawn(upper) and _drawn(lower) and any(
+        return upper.drawn and lower.drawn and any(
             not l.rotated and upper.bbox[3] - 1 <= l.top and l.bottom <= lower.bbox[1] + 1
             and l.x0 < lower.bbox[2] + TITLE_REACH and l.x1 > lower.bbox[0] - TITLE_REACH
             and any(c.isalpha() for c in l.text) for l in self.lines)
@@ -980,7 +977,7 @@ class _Planner:
         """Two drawn boxes on a row are not one row of choices when each heads a column of them
         (an option list in one column, another beside it), or when the blank between the words
         after the left box and the right box is wider than a row leaves (DRAWN_ROW_BLANK)."""
-        if not (_drawn(left) and _drawn(right)):
+        if not (left.drawn and right.drawn):
             return False
         between = [l.x1 for l in self.lines if self._row(left, l) and l.x0 >= left.bbox[2] - 1
                    and l.x1 <= right.bbox[0] + 1]
@@ -990,7 +987,7 @@ class _Planner:
     def _in_column(self, w: Widget) -> bool:
         """Whether `w` is one of at least COLUMN_MIN drawn boxes of its kind stacked in one
         column, each starting at most GROUP_STEP below the one above."""
-        column = sorted((v for v in self.widgets if v.kind == w.kind and _drawn(v)
+        column = sorted((v for v in self.widgets if v.kind == w.kind and v.drawn
                          and abs(v.bbox[0] - w.bbox[0]) <= 3), key=lambda v: v.bbox[1])
         run: list[Widget] = []
         for v in column:
@@ -1103,7 +1100,7 @@ class _Planner:
         group ("PROPERTY TYPE": its boxes print in three columns), is one more part of that group:
         two fieldsets with one legend would read as two questions."""
         for g in list(entries):
-            if g.under is None or g.node.attrs.get("label") != "none" or not _plain(g):
+            if g.under is None or g.node.attrs.get("label") != LabelSource.NONE or not _plain(g):
                 continue
             host = next((h for h in entries if h is not g and id(g.under) in h.title and _plain(h)), None)
             if host is None:
@@ -1130,7 +1127,7 @@ class _Planner:
         names = [k.attrs.get("name") for k in kids]
         # Each radio fills its own PDF field, so the boxes need distinct names; a form with no
         # fields of its own has none, and its group is the only thing that binds the radios.
-        drawn = all(k.attrs.get("detected") == "drawn" for k in kids)
+        drawn = all(k.attrs.get("detected") == DetectionSource.DRAWN for k in kids)
         if (not _plain(g) or any(k.attrs.get("kind") == "text" for k in kids)
                 or len(kids) < 2 or not drawn and (not all(names) or len(set(names)) != len(names))
                 or sum(1 for k in kids if k.attrs.get("checked")) > 1):
@@ -1225,7 +1222,7 @@ class _Planner:
         if claim.how == "cell":
             ti, i, j = widget_cell
             self.tables[ti].rows[i][j] = ""
-            if self.tables[ti].method == "form-grid":   # the box's lines are in the flow: they are the label
+            if self.tables[ti].method == TableMethod.FORM_GRID:   # the box's lines are in the flow: they are the label
                 self.consumed_now.update(id(l) for l in self.lines if id(l) in self.flow_ids
                                          and _cell_at(self.tables, _centre(l.bbox)) == widget_cell)
             return True
@@ -1271,37 +1268,37 @@ class _Planner:
         caption = self.caption_above(w) if "_" in tooltip and not text else ""
         if text and w.kind in ("radio", "checkbox") and bound:
             # A group's members share one tooltip (the question); each is named by its option.
-            attrs["label"] = "printed"
+            attrs["label"] = LabelSource.PRINTED.value
         elif caption:
-            attrs["aria"], attrs["label"] = caption, "printed-nearby"
+            attrs["aria"], attrs["label"] = caption, LabelSource.PRINTED_NEARBY.value
         elif tooltip and self._generic_tooltip(w, tooltip, label):
-            attrs["aria"], attrs["label"] = label.text[:MAX_ARIA], "printed-nearby"
+            attrs["aria"], attrs["label"] = label.text[:MAX_ARIA], LabelSource.PRINTED_NEARBY.value
         elif tooltip:
-            attrs["aria"], attrs["label"] = tooltip[:MAX_ARIA], "tooltip"
+            attrs["aria"], attrs["label"] = tooltip[:MAX_ARIA], LabelSource.TOOLTIP.value
         elif text:
-            attrs["label"] = "printed"
+            attrs["label"] = LabelSource.PRINTED.value
         elif label is not None:
-            attrs["aria"], attrs["label"] = label.text[:MAX_ARIA], "printed-nearby"
+            attrs["aria"], attrs["label"] = label.text[:MAX_ARIA], LabelSource.PRINTED_NEARBY.value
         elif header := self.cell_header(w):
-            attrs["aria"], attrs["label"] = header[:MAX_ARIA], "cell-header"
+            attrs["aria"], attrs["label"] = header[:MAX_ARIA], LabelSource.CELL_HEADER.value
         else:
-            attrs["label"] = "none"
+            attrs["label"] = LabelSource.NONE.value
         if w.detected is not None:
-            attrs["detected"] = w.detected.source
+            attrs["detected"] = w.detected.source.value
         box = w.bbox
         if label is not None and bound and label.how == "left" and (w.on_blank or (
-                w.detected is not None and w.detected.source == "text")):
+                w.detected is not None and w.detected.source == DetectionSource.TEXT)):
             # A printed fill-in line ("Reason for C/Sect: ____") is its caption and its blank:
             # place_flow then finds the text printed above the caption as above the field.
             box = (min(box[0], *(l.x0 for l in label.lines)), box[1], box[2], box[3])
         node = Node(Role.FIELD, page=w.page, bbox=box, text=text, attrs=attrs)
-        if w.detected is not None and w.detected.source == "assist":
+        if w.detected is not None and w.detected.source == DetectionSource.ASSIST:
             d = w.detected
             extra = {} if d.confidence is None else {"confidence": round(d.confidence, 3)}
             node.fact("field-assisted", Source.ASSIST,
                       f"AI judged this {d.shape} of a scanned page to be a form field",
                       model=d.model, shape=d.shape, doubts=list(d.doubts), **extra)
-        if attrs["label"] == "none":
+        if attrs["label"] == LabelSource.NONE:
             node.fact("label-missing", Source.HEURISTIC, "no tooltip, printed label or cell header")
         return node
 
@@ -1355,7 +1352,7 @@ class _Planner:
             kids = kid_of[f"f{self.page.number}-{owner}"]
             at = next(n for n, k in enumerate(kids) if k.attrs.get("fid") == f"f{self.page.number}-{owner}")
             if node.text is None:
-                node.attrs["aria"], node.attrs["label"] = option_claims[owner].text[:MAX_ARIA], "printed-nearby"
+                node.attrs["aria"], node.attrs["label"] = option_claims[owner].text[:MAX_ARIA], LabelSource.PRINTED_NEARBY.value
             kids.insert(at + 1, node)
         return stay
 
@@ -1411,7 +1408,7 @@ class _Planner:
                 text = legend.text
             attrs = {"kind": "group", "radio": is_radio}
             if legend is None:
-                attrs["label"] = "none"
+                attrs["label"] = LabelSource.NONE.value
             elif text is None:
                 attrs["aria"] = legend.text.rstrip(" \u2610\u2611\u2612")[:MAX_ARIA]
             box = (min(m.bbox[0] for m in members), min(m.bbox[1] for m in members),
@@ -1453,6 +1450,77 @@ def plan_forms(page: PageContent, lines: Sequence[Line], flow: Sequence[Line],
     """The page's fields placed and labelled. `lines` are all its text lines (the geometry
     labels are found in), `flow` those left in the text flow, `tables` its tables."""
     return _Planner(page, lines, flow, tables).plan()
+
+
+@dataclass
+class PageForms:
+    """What the form stages leave of a page: its lines (`kept` for the text-loss guard, `lines`
+    for the flow), its tables, the field plan and the form grids read from the form regions."""
+    kept: list[Line]
+    lines: list[Line]
+    tables: list[TableData]
+    plan: FormPlan | None
+    grids: list[form_grid.FormGrid]
+
+
+def _read_grids(regions: list[form_grid.Region], kept: list[Line], plan: FormPlan | None,
+                first: int) -> list[form_grid.FormGrid]:
+    """Each form region as its nodes (see analyze.form_grid): its text lines, and the fields and
+    fieldsets the form planner placed in its boxes (the planner's tables from `first` on)."""
+    grids = []
+    for k, region in enumerate(regions, first):
+        mine = [n for (t, i, j), nodes in sorted(plan.cells.items()) if t == k for n in nodes] if plan else []
+        grids.append(form_grid.build(region, plan.consumed if plan else set(), mine))
+    if plan:
+        plan.cells = {at: nodes for at, nodes in plan.cells.items() if at[0] < first}
+    return grids
+
+
+def plan_page(page: PageContent, regions: list[form_grid.Region], region_lines: list[Line],
+              kept: list[Line], lines: list[Line], tables: list[TableData]) -> PageForms:
+    """Form fields and form grids of one page. `regions` are the form-layout grids found among the
+    page's ruled tables and `region_lines` the lines inside them; `kept` are the lines still in
+    play after the tables, `lines` those left in the flow. Region lines join both for the
+    planner and leave them again once their grid is read."""
+    plan = None
+    if regions:
+        in_play = {id(l) for l in kept} | {id(l) for l in region_lines}
+        in_flow = {id(l) for l in lines} | {id(l) for l in region_lines}
+        kept = [l for l in page.lines if id(l) in in_play]
+        lines = [l for l in page.lines if id(l) in in_flow]
+        # Two boxes' words that the text layer ran into one line are cut at the wall between them.
+        walls = form_grid.wall_cuts(regions, kept)
+        kept, lines = apply_cuts(kept, walls), apply_cuts(lines, walls)
+    grids: list[form_grid.FormGrid] = []
+    if page.widgets:
+        # The words a drawn box's text layer ran together around it, cut at the box.
+        drawn = split_drawn_lines(page, kept)
+        kept, lines = apply_cuts(kept, drawn), apply_cuts(lines, drawn)
+        cuts = split_captions(page, kept)  # captions joined across neighbouring cells
+        cuts |= split_option_rows(page, kept)  # a question run into its Yes / No boxes
+        # A question run into the last option's label, and a caption run into the blank line its box
+        # replaces; a line another rule already cut keeps that cut.
+        cuts = split_option_questions(page, kept) | split_blank_lines(page, kept) | cuts
+        kept, lines = apply_cuts(kept, cuts), apply_cuts(lines, cuts)
+        # A form region's boxes go to the planner as a grid of their own, and its section bars stay
+        # out of the labels it takes.
+        for region in regions:
+            region.lines = [l for l in kept if form_grid.in_region(l, region)]
+        bars = {id(l) for region in regions for l in form_grid.bars(region)}
+        walls = [form_grid.as_table(region) for region in regions]
+        plan = plan_forms(page, [l for l in kept if id(l) not in bars],
+                          [l for l in lines if id(l) not in bars], tables + walls)
+        tables = plan.tables[:len(tables)]
+        lines = [l for l in lines if id(l) not in plan.consumed]
+        grids = _read_grids(regions, kept, plan, len(tables))
+    elif regions:
+        for region in regions:
+            region.lines = [l for l in kept if form_grid.in_region(l, region)]
+        grids = _read_grids(regions, kept, None, len(tables))
+    if grids:
+        kept = [l for l in kept if not form_grid.in_any_region(l, regions)]
+        lines = [l for l in lines if not form_grid.in_any_region(l, regions)]
+    return PageForms(kept, lines, tables, plan, grids)
 
 
 def place_flow(nodes: list[Node], items: Sequence[Node], anchored: Sequence[Node] = ()) -> list[Node]:

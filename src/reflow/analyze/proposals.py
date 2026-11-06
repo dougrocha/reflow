@@ -36,6 +36,8 @@ from pathlib import Path
 from typing import NewType
 
 from reflow.analyze.constants import CONF_FIGURE_NO_ALT
+from reflow.analyze.decisions import Verdict
+from reflow.analyze.figures import UNREAD_KINDS
 from reflow.analyze.headings import fix_heading_levels
 from reflow.analyze.sections import nest_sections
 from reflow.model import Document, Node, Role, SUBHEADING_ROLES, Source
@@ -57,11 +59,6 @@ APPLIES_TO: dict[Change, frozenset[Role]] = {
     Change.PROMOTE_HEADING: frozenset({Role.P}),
     Change.UNREAD_CROP: frozenset({Role.P}),
 }
-
-
-class Verdict(StrEnum):
-    ACCEPT = "accept"
-    REJECT = "reject"
 
 
 class Status(StrEnum):
@@ -183,11 +180,9 @@ def _promoted_role(flat: list[Node], node: Node) -> Role:
 
 
 def _unread_crop(node: Node, p: Proposal) -> None:
-    """Turn the paragraph into an unread crop as #84 makes them (layout._figure_node): a figure
+    """Turn the paragraph into an unread crop as #84 makes them (figures.figure_node): a figure
     of its box, reflow's note as its alt and its review code, OCR's reading kept only as
     `ocr_guess`. The node keeps its id, page and box."""
-    from reflow.analyze.layout import UNREAD_KINDS
-
     pen = p.word == "handwriting"
     kind, alt, code = UNREAD_KINDS[pen]
     guess = node.text or ""
@@ -297,5 +292,5 @@ def save_decisions(path: Path, decisions: Decisions) -> None:
 
 
 __all__ = ["DECISIONS_JSON", "Accepted", "Change", "Decided", "Decisions", "Proposal",
-           "ProposalId", "Reviewed", "Status", "TextDigest", "Verdict", "apply", "load_decisions",
+           "ProposalId", "Reviewed", "Status", "TextDigest", "apply", "load_decisions",
            "review", "save_decisions", "text_digest"]

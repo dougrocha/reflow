@@ -8,6 +8,7 @@ from collections.abc import Sequence
 
 from reflow.analyze.blocks import (
     Block,
+    Break,
     Marker,
     at_text_x,
     follows,
@@ -240,7 +241,7 @@ def list_items(blocks: list[Block], counts: Counter[tuple[int, float]],
             break
     for i in cands:
         b = blocks[i]
-        if not b.item and b.why == "starts with a list marker":
+        if not b.item and b.why == Break.LIST_MARKER:
             b.why = "starts like a list marker, but no list context follows"
     out: list[Block] = []
     for b in blocks:

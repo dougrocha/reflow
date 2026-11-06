@@ -1,9 +1,9 @@
-"""Confidence from evidence: the one place that says what a Fact is worth (phase-next U3).
+"""Confidence from evidence: the one place that says what a Fact is worth.
 
-Today `node.confidence` is a constant chosen where the node is built (layout.py's CONF_*,
-docling_layout.CONF_DOCLING, enrich.CONF_MODEL) and no structural node ever falls under the
-review threshold (#42). Here that constant becomes the engine's *prior*, recorded as a Fact
-so the ledger is complete, and the published confidence is a function of the whole ledger:
+`node.confidence` is a constant chosen where the node is built (layout.py's CONF_*,
+docling_layout.CONF_DOCLING, enrich.CONF_MODEL). Here that constant becomes the engine's
+*prior*, recorded as a Fact so the ledger is complete, and the published confidence is a
+function of the whole ledger:
 
     confidence = clamp(prior + Σ CODES[f.code].weight for f in facts, 0, 1)
 
@@ -11,7 +11,7 @@ Per-role thresholds replace the single global review threshold. The registry bel
 one source of the review labels and severities, so web/src/lib/review.ts no longer keeps
 its own list: review.json carries `label`.
 
-Calibration (U24) is a test, not a formula: at least 80% of the page-check xfail pages must
+Calibration is a test, not a formula: at least 80% of the page-check xfail pages must
 carry a review item on that page, and the budget/p17/maricopa item counts must leave the
 single digits. Tune `weight` and `ROLE_THRESHOLD` against that test.
 """
@@ -23,7 +23,8 @@ from dataclasses import dataclass
 from typing import Literal
 
 from reflow import geometry
-from reflow.analyze.layout import UNHELD_WHY
+from reflow.analyze.constants import SPLIT_SOFT, UNHELD_WHY, reading_order_why
+from reflow.extract.tables.cells import TableMethod
 from reflow.model import Document, Fact, Node, Role, Source
 
 Severity = Literal["error", "warning"]
@@ -299,14 +300,13 @@ def apply(doc: Document) -> dict[str, int]:
     return below
 
 
-SOFT_COLUMNS_PREFIX = "reading order: columns (soft gutter"
 NEEDS_CODES = {"alt": "alt-missing", "label": "label-missing"}
 
 
 def legacy_facts(node: Node) -> list[Fact]:
     """Bridge for engines not yet migrated: read attrs["needs"], attrs["warn"] and the
-    known attrs["why"] markers (UNHELD_WHY, "reading order: columns ...") into Facts.
-    Removed when the last writer of needs/warn is gone (U40). Codes the node's ledger
+    known attrs["why"] markers (UNHELD_WHY, the soft reading order) into Facts.
+    Codes the node's ledger
     already holds are not repeated."""
     attrs, source = node.attrs, node.source
     have = {f.code for f in node.facts}
@@ -329,14 +329,13 @@ def legacy_facts(node: Node) -> list[Fact]:
             raise KeyError(f"unknown attrs['warn'] value: {warn!r}")
         add(warn)
     if node.role == Role.TABLE:
-        if attrs.get("method") == "aligned":
+        if attrs.get("method") == TableMethod.ALIGNED:
             add("aligned-table", why[0] if why else "")
         if source == Source.HEURISTIC and attrs.get("header_rows"):
             add("header-guess", f"{attrs['header_rows']} header row(s) guessed")
     if UNHELD_WHY in why:
         add("unheld-lines", UNHELD_WHY)
-    soft = next((w for w in why if w.startswith(SOFT_COLUMNS_PREFIX)), None)
-    if soft:
+    if (soft := reading_order_why(SPLIT_SOFT)) in why:
         add("soft-columns", soft)
     errors = attrs.get("unicode_errors", 0)
     if errors and errors > 0:

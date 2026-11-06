@@ -1,4 +1,4 @@
-"""The review queue, read from the ledger (phase-next U3). `queue` scores and reads it.
+"""The review queue, read from the ledger. `queue` scores and reads it.
 
 An item is produced for:
   * every node whose ledger holds a fact with a severity (CODES[code].severity);
@@ -44,8 +44,8 @@ A target is a place a reviewer must look, tagged with the code of the fact that 
 page item's bbox is the union of its targets (None without any) and `boxes` lists the same
 boxes for readers that do not know codes; a node item's bbox stays the node's own box.
 
-`needs`/`warn` stay for one phase so the existing web and tests keep working; the web
-switches to `label` in U31 and the two fields go in the phase after.
+`needs`/`warn` stay because the web still reads them (web/src/lib/review.ts); `label` is the
+registry's own.
 """
 
 from __future__ import annotations

@@ -9,6 +9,7 @@ import unicodedata
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
+from enum import StrEnum
 
 from reflow.analyze.constants import (
     ALIGN_TOL,
@@ -117,6 +118,13 @@ def follows(prev: Marker, cur: Marker) -> bool:
     if cur.kind in ("bullet", "dash"):
         return prev.text == cur.text
     return cur.value == prev.value + 1
+
+
+class Break(StrEnum):
+    """Why a block starts, for the reasons other stages test. Any other reason is free text."""
+    BOLD_CHANGES = "bold changes"
+    FIRST_LINE_INDENT = "first-line indent"
+    LIST_MARKER = "starts with a list marker"
 
 
 @dataclass

@@ -15,7 +15,7 @@ from pikepdf import Dictionary, Name
 from reflow.analyze import drawn_boxes, form_grid
 from reflow.analyze.forms import plan_forms
 from reflow.extract.drawings import page_drawings_and_fills
-from reflow.extract.forms import Detection, Widget
+from reflow.extract.forms import Detection, DetectionSource, Widget
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
 from reflow.extract.tables.cells import TableData
@@ -232,10 +232,10 @@ def test_a_document_with_a_form_of_its_own_gets_no_drawn_boxes():
 
 def test_injected_boxes_are_detected_checkboxes_and_leave_a_blank_widget_alone():
     page = _page([_line(25, 102, "M"), _line(65, 102, "F")], [_square(10, 100), _square(50, 100)])
-    page.widgets.append(Widget(1, 0, "text", (200, 100, 260, 112), detected=Detection("text", "underscores")))
+    page.widgets.append(Widget(1, 0, "text", (200, 100, 260, 112), detected=Detection(DetectionSource.TEXT, "underscores")))
     assert drawn_boxes.inject([page]) == 2
     made = [w for w in page.widgets if w.kind == "checkbox"]
-    assert [w.detected for w in made] == [Detection("drawn", "square")] * 2
+    assert [w.detected for w in made] == [Detection(DetectionSource.DRAWN, "square")] * 2
     assert [w.index for w in page.widgets if w.kind == "checkbox"] == [1, 2]
 
 
@@ -271,7 +271,7 @@ def test_the_page_keeps_its_stroked_squares_apart_from_its_other_paths(tmp_path)
 
 
 def _drawn(index: int, x: float, top: float) -> Widget:
-    return Widget(1, index, "checkbox", (x, top, x + 10, top + 10), detected=Detection("drawn", "square"))
+    return Widget(1, index, "checkbox", (x, top, x + 10, top + 10), detected=Detection(DetectionSource.DRAWN, "square"))
 
 
 def test_choices_in_two_boxes_of_a_form_grid_are_two_groups_not_one_stack():

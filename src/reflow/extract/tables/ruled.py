@@ -20,7 +20,7 @@ from reflow import geometry
 from reflow.extract import pagecontent
 from reflow.extract.drawings import MIN_RULED_RULES, Drawing
 from reflow.extract.grid import find_ruled_tables
-from reflow.extract.tables.cells import TableData, looks_numeric
+from reflow.extract.tables.cells import TableData, TableMethod, looks_numeric
 from reflow.model import BBox
 
 def ruled_header_rows(rows: list[list[str | None]]) -> int:
@@ -112,7 +112,7 @@ def find_tables(path: Path, pages: Iterable[int],
                     heads = ruled_header_rows(rows)
                     found.setdefault(n, []).append(TableData(
                         n, (round(x0, 2), round(top, 2), round(x1, 2), round(bottom, 2)), rows,
-                        method="ruled", header_rows=heads, grid=grid,
+                        method=TableMethod.RULED, header_rows=heads, grid=grid,
                         coloured=_coloured(page, table.bbox),
                         coloured_curves=_coloured_curves(page, table.bbox),
                         why=f"ruled lines: {len(rows)} rows × {cols} columns, "

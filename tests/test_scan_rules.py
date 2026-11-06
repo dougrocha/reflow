@@ -10,7 +10,7 @@ from prosepage import PROSE_EDGES, font, list_page, prose_page
 from reflow.analyze import scan_rules as sr
 from reflow.analyze.forms import plan_forms
 from reflow.analyze.scan_rules import Doubt, Shape
-from reflow.extract.forms import FF_COMB, Detection, Widget
+from reflow.extract.forms import FF_COMB, Detection, DetectionSource, Widget
 from reflow.extract.lines import Line
 from reflow.extract.pages import PageContent
 from reflow.model import Role
@@ -726,7 +726,7 @@ def test_a_candidate_comb_becomes_a_comb_widget_the_planner_names():
 
 
 def _planned(page, found):
-    widgets = [Widget(1, i, c.kind, c.bbox, detected=Detection("rules", c.shape.value))
+    widgets = [Widget(1, i, c.kind, c.bbox, detected=Detection(DetectionSource.RULES, c.shape.value))
                for i, c in enumerate(found)]
     lines = sr.scrub(page.lines, found)
     content = PageContent(1, 612, 792, lines, images=[], widgets=widgets)
@@ -772,7 +772,7 @@ def test_a_born_digital_form_is_labelled_as_before_the_scan_work():
 
 def test_the_same_lines_label_the_boxes_the_scan_rules_drew():
     yes_no = [_helv("Yes \u25a1 No \u25a1", 72, 190, 130)]
-    drawn = Detection("rules", "square")
+    drawn = Detection(DetectionSource.RULES, "square")
     boxes = [Widget(1, 0, "checkbox", (90, 188, 100, 198), detected=drawn),
              Widget(1, 1, "checkbox", (118, 188, 128, 198), detected=drawn)]
     assert _born_digital(yes_no, boxes) == ["Yes", "No"]

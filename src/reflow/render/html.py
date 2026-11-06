@@ -18,10 +18,10 @@ from reflow.analyze.language import (
 )
 from reflow.analyze.input_purpose import input_purpose
 from reflow.analyze.sections import heading_of
-from reflow.model import ACCENTS, HEADING_LEVEL, MARK_RANK, Mark, Node, Role, Source, Span, figure_role
 from reflow.names import FIGURES_DIR
-from reflow.model import (ACCENTS, HEADING_LEVEL, MARK_RANK, Mark, Node, Role, Source, Span, figure_role,
-                          is_ai_draft)
+from reflow.extract.forms import DetectionSource
+from reflow.model import (ACCENTS, HEADING_LEVEL, MARK_RANK, LabelSource, Mark, Node, Role, Source, Span,
+                          figure_role, is_ai_draft)
 from reflow.render.alt import figure_alt
 from reflow.render.annotations import SEPARATOR, annotations
 from reflow.render.casing import LABEL_MAX_WORDS, RUN_MAX_WORDS, Casing
@@ -244,7 +244,7 @@ def status(node: Node) -> str:
 def field_source(detected: str) -> str:
     """How a field that is not in the PDF was found (`data-field-source`): "blank" from the
     printed blank lines, "drawn" from a box drawn on the page, "scan" by reading a scanned page."""
-    return {"text": "blank", "drawn": "drawn"}.get(detected, "scan")
+    return {DetectionSource.TEXT: "blank", DetectionSource.DRAWN: "drawn"}.get(detected, "scan")
 
 
 FIELD_RUN_GAP = 36.0  # boxes this close on one row are one row of a date or a number (pt)
@@ -533,7 +533,7 @@ class NodeRenderer:
         """A field of a non-English document whose tooltip is English but whose printed caption
         is bound to it: the reader hears the caption, not a translation of the form's source."""
         a = node.attrs
-        if a.get("label") != "tooltip" or not node.text or not a.get("aria"):
+        if a.get("label") != LabelSource.TOOLTIP or not node.text or not a.get("aria"):
             return False
         if self.doc_lang.split("-", 1)[0].lower() == "en":
             return False
@@ -565,7 +565,7 @@ class NodeRenderer:
             name = ""   # the <label> names it; the English tooltip stays as its title
         if name:
             attrs.append(attribute('aria-label', name))
-        if a.get("label") == "assist":
+        if a.get("label") == LabelSource.ASSIST:
             attrs.append('data-label-source="assist"')   # an AI answer, not a rule's
         if a.get("detected"):   # not in the PDF: found on a scanned page, drawn on the page, or made from a printed blank
             attrs.append(attribute('data-field-source', field_source(a["detected"])))
