@@ -16,6 +16,7 @@ import pikepdf
 from reflow.analyze.local_model import LocalModel
 from reflow.convert import convert
 from reflow.model import Document
+from reflow.names import DOCUMENT_JSON
 
 CASES = [("01-chem-math", 1), ("09-scanned-budget-handwriting", 4),
          ("11-timelines-difficult-graphics", 4)]
@@ -45,7 +46,7 @@ def main():
             start = time.monotonic()
             summary = convert(selected, out, assist="local", page_images=False, jobs=1)
             wall = round(time.monotonic() - start, 3)
-            doc = Document.from_json((out / "document.json").read_text())
+            doc = Document.from_json((out / DOCUMENT_JSON).read_text())
             drafts = [n for n in doc.root.walk() if n.attrs.get("provenance") == "ai-drafted"]
             case = {"sample": name, "source_page": number, "output": str(out),
                     "wall_seconds": wall, "seconds": summary.seconds,
@@ -58,7 +59,7 @@ def main():
             print("\n".join(n.text or n.attrs.get("alt", "") for n in drafts), flush=True)
             start = time.monotonic()
             convert(selected, out, assist="local", page_images=False, jobs=1)
-            cached = Document.from_json((out / "document.json").read_text())
+            cached = Document.from_json((out / DOCUMENT_JSON).read_text())
             case["reconversion_wall_seconds"] = round(time.monotonic() - start, 3)
             case["reconversion_assist"] = cached.meta.get("ai_assist")
             print("Reconversion", case["reconversion_wall_seconds"],
