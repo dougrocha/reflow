@@ -2,7 +2,10 @@
 
 from reflow.analyze.blocks import Block
 from reflow.analyze.headings import heading_decision, join_wrapped_headings
+from reflow.analyze.layout import analyze
 from reflow.extract.lines import Line
+from reflow.extract.pages import PageContent
+from reflow.model import Role
 import pytest
 from dataclasses import replace
 
@@ -10,6 +13,12 @@ from dataclasses import replace
 def line(top, text, *, size=10.0, bold=False, x0=72.0, width=200.0):
     return Line(page=1, bbox=(x0, top, x0 + width, top + 10), text=text, size=size,
                 bold=bold, italic=False, font="Helvetica")
+
+
+def roles_on_a_page(*lines):
+    """The roles analyze gives the lines of one page, artifacts left out."""
+    page = PageContent(1, 612, 792, list(lines), [])
+    return [(n.role, n.text) for n in analyze([page]) if n.role != Role.ARTIFACT]
 
 
 def heading(blocks, index=0, body=10.0):
@@ -124,13 +133,9 @@ def test_a_heading_followed_by_a_sentence_is_still_a_heading():
     "Section 4: Evaluation",
 ])
 def test_numbered_section_heading_is_not_emitted_as_the_document_title(text):
-    from reflow.analyze.layout import _block_node
-    from reflow.model import Role
+    body = [line(130 + 12 * i, "Proposals are scored on the criteria in this section.") for i in range(6)]
 
-    block = Block([line(100, text, size=15.0)])
-    node = _block_node(block, [block], 1, 10.0, {(15.0, False): 1}, 0)
-
-    assert node.role == Role.H2
+    assert roles_on_a_page(line(100, text, size=15.0), *body)[0] == (Role.H2, text)
 
 
 def test_overlapping_small_brand_text_does_not_split_a_wrapped_display_title():
@@ -561,21 +566,18 @@ def test_a_capitals_line_at_the_margin_or_in_a_ruled_box_is_not_a_section_title(
     assert heading_decision(centred, 10.3, [centred, text], [box])[0] is None
 def test_a_callout_label_is_a_note_not_a_heading():
     # p17 p25 and p94: "TIP" set at 9.2 pt, 1.15x body text, over the paragraph it labels
-    from reflow.analyze.layout import _block_node
-    from reflow.model import Role
     tip = Block([line(100, "TIP", size=9.2, bold=True)])
     text = Block([line(112, "Use the worksheet to check your figures before you file.", size=8.0)])
-    blocks = [tip, text]
-    assert heading(blocks, body=8.0) is None
-    assert _block_node(tip, blocks, 1, 8.0, {}, 0).role == Role.NOTE
+    assert heading([tip, text], body=8.0) is None
+    assert roles_on_a_page(line(100, "TIP", size=9.2, bold=True),
+                           line(112, "Use the worksheet to check your figures before you file.", size=8.0))[0] \
+        == (Role.NOTE, "TIP")
 
 
 def test_a_callout_label_with_a_colon_is_a_note():
-    from reflow.analyze.layout import _block_node
-    from reflow.model import Role
-    caution = Block([line(100, "CAUTION:", size=9.2, bold=True)])
-    text = Block([line(112, "Keep a copy of every form you send to the IRS.", size=8.0)])
-    assert _block_node(caution, [caution, text], 1, 8.0, {}, 0).role == Role.NOTE
+    nodes = roles_on_a_page(line(100, "CAUTION:", size=9.2, bold=True),
+                            line(112, "Keep a copy of every form you send to the IRS.", size=8.0))
+    assert nodes[0] == (Role.NOTE, "CAUTION:")
 
 
 def test_a_title_case_word_is_not_a_callout_label():

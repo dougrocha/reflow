@@ -497,10 +497,9 @@ def test_sibling_headings_share_a_level():
     assert [n.role.value for n in nodes] == ["h2", "h3", "h4", "h4", "h3", "h4"]
 
 
-def test_continued_headings_are_artifacts(tmp_path):
+def test_a_continued_heading_becomes_a_context_paragraph(tmp_path):
     nodes = layout(tmp_path, [[(72, 100, 14, "CARDIOLOGY (continued)", "B"),
                                body(130, "Dr. Example, 1 Main St")]])
-    # Continued headings are emitted as a context paragraph, not as artifacts
     assert content(nodes) == [
         (Role.P, "Continued: Cardiology (continued from the previous page)"),
         (Role.P, "Dr. Example, 1 Main St")]

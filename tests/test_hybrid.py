@@ -1,5 +1,7 @@
 from types import SimpleNamespace
 
+from docling_core.types.doc import DocItemLabel
+
 from conftest import make_text_pdf
 from reflow.analyze import docling_layout, hybrid
 from reflow.analyze.hybrid import analyze_hybrid, join_across_pages, merge, route
@@ -286,13 +288,17 @@ def _prov(page, span, box=(10, 10, 90, 20)):
     return SimpleNamespace(page_no=page, charspan=span, bbox=_Box(*box))
 
 
-def _doc(pages=(2, 3, 4)):
+def _doc(*items, pages=(1, 2, 3, 4)):
     sizes = {p: SimpleNamespace(size=SimpleNamespace(height=100)) for p in pages}
-    return SimpleNamespace(pages=sizes)
+    return SimpleNamespace(pages=sizes, iterate_items=lambda: [(item, 0) for item in items])
+
+
+def _item(label, text, provs, **attrs):
+    return SimpleNamespace(self_ref="#/texts/0", label=label, text=text, prov=provs, **attrs)
 
 
 def _text_item(text, provs):
-    return SimpleNamespace(self_ref="#/texts/0", text=text, prov=provs)
+    return _item(DocItemLabel.TEXT, text, provs)
 
 
 TEXT = "the first part of the paragraph carries on the next page with the rest of it"
@@ -302,58 +308,46 @@ def test_text_merged_across_a_page_break_splits_at_the_second_provenance():
     # Docling's span for the page-3 run starts 2 chars before "next", inside "on the".
     start = TEXT.index("next") - 2
     item = _text_item(TEXT, [_prov(2, (0, start)), _prov(3, (start, len(TEXT)), (5, 30, 95, 80))])
-    doc = _doc()
-    parts = docling_layout._placed(doc, item, TEXT)
-    assert [(p, t) for p, _, t in parts] == [
+    nodes = docling_layout.to_nodes(_doc(item))
+    assert [(n.page, n.text) for n in nodes] == [
         (2, TEXT[:TEXT.index("next") - 1]), (3, TEXT[TEXT.index("next"):])]
-    assert parts[0][1] == (10, 10, 90, 20) and parts[1][1] == (5, 30, 95, 80)
+    assert nodes[0].bbox == (10, 10, 90, 20) and nodes[1].bbox == (5, 30, 95, 80)
 
 
 def test_split_boundary_snaps_to_the_space_when_the_span_overshoots():
     # Docling's span for the page-3 run starts 2 chars after "next", inside "next page".
     start = TEXT.index("next") + 2
     item = _text_item(TEXT, [_prov(2, (0, start)), _prov(3, (start, len(TEXT)))])
-    parts = docling_layout._placed(_doc(), item, TEXT)
-    assert [p for p, _, _ in parts] == [2, 3]
-    assert parts[0][2] + " " + parts[1][2] == TEXT
+    nodes = docling_layout.to_nodes(_doc(item))
+    assert [n.page for n in nodes] == [2, 3]
+    assert nodes[0].text + " " + nodes[1].text == TEXT
 
 
 def test_split_falls_back_to_the_whole_text_on_the_first_page_when_spans_do_not_fit():
     item = _text_item(TEXT, [_prov(2, (0, 40)), _prov(3, (500, len(TEXT)))])
-    parts = docling_layout._placed(_doc(), item, TEXT)
-    assert parts == [(2, (10, 10, 90, 20), TEXT)]
+    nodes = docling_layout.to_nodes(_doc(item))
+    assert [(n.page, n.bbox, n.text) for n in nodes] == [(2, (10, 10, 90, 20), TEXT)]
 
 
 def test_item_with_one_page_or_no_text_is_not_split():
     one = _text_item(TEXT, [_prov(2, (0, 10)), _prov(2, (10, len(TEXT)))])
-    assert docling_layout._placed(_doc(), one, TEXT) == [(2, (10, 10, 90, 20), TEXT)]
-    picture = SimpleNamespace(self_ref="#/pictures/0", prov=[_prov(2, (0, 0)), _prov(3, (0, 0))])
-    assert docling_layout._placed(_doc(), picture, "") == [(2, (10, 10, 90, 20), "")]
-
-
-def test_placed_items_yields_each_page_piece_of_a_merged_paragraph_in_order():
-    start = TEXT.index("next") - 2
-    item = _text_item(TEXT, [_prov(2, (0, start)), _prov(3, (start, len(TEXT)))])
-    doc = _doc()
-    doc.iterate_items = lambda: [(item, 0)]
-    pieces = [(page, text) for _, page, _, text in docling_layout._placed_items(doc)]
-    assert [p for p, _ in pieces] == [2, 3]
-    assert "".join(t for _, t in pieces).replace(" ", "") == TEXT.replace(" ", "")
+    assert [(n.page, n.text) for n in docling_layout.to_nodes(_doc(one))] == [(2, TEXT)]
+    picture = _item(DocItemLabel.PICTURE, "", [_prov(2, (0, 0)), _prov(3, (0, 0))])
+    figures = docling_layout.to_nodes(_doc(picture))
+    assert [(n.role, n.page) for n in figures] == [(Role.FIGURE, 2)]
 
 
 def test_list_items_split_into_a_new_list_at_a_page_break():
-    nodes = []
     parent = SimpleNamespace(cref="#/groups/0")
-    box = (10, 10, 90, 20)
-    for page, marker, text in [(1, "9.", "Ninth item"), (1, "9.", "Tenth item"),
-                               (2, "10.", "Eleventh item")]:
-        item = SimpleNamespace(enumerated=True, marker=marker, parent=parent)
-        docling_layout._add_list_item(nodes, item, page, box, text)
+    items = [_item(DocItemLabel.LIST_ITEM, text, [_prov(page, (0, len(text)))],
+                   enumerated=True, marker=marker, parent=parent)
+             for page, marker, text in [(1, "9.", "Ninth item"), (1, "9.", "Tenth item"),
+                                        (2, "10.", "Eleventh item")]]
+    nodes = docling_layout.to_nodes(_doc(*items))
     # One list per page; the continuation keeps its printed marker, so it still numbers 10.
     assert [(n.role, n.page, len(n.children)) for n in nodes] == [(Role.LIST, 1, 2),
                                                                   (Role.LIST, 2, 1)]
     assert nodes[1].children[0].page == 2 and nodes[1].children[0].attrs["marker"] == "10."
-
 
 
 def test_paragraph_continued_on_the_next_page_is_joined():

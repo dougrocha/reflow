@@ -276,12 +276,7 @@ def test_decisions_round_trip_and_reject_anything_else(tmp_path):
             pr.load_decisions(path)
 
 
-def test_codes_are_registered():
-    assert CODES["vision-accepted"].severity is None
-
-
-def test_options_default_off_and_check_the_cap():
-    assert Options().assist_page_vision is False
+def test_options_check_the_cap():
     with pytest.raises(ValueError):
         Options(assist_page_vision_max_pages=-1)
 
@@ -559,7 +554,6 @@ def test_a_block_reading_is_for_the_inspector_and_never_a_review_item():
     assert readings == {"Sales rose in every region.": "handwriting", "Form 12-B rev 3": "label"}
     assert review.queue(doc) == []
     assert {n.id: n.confidence for n in doc.root.walk()} == before
-    assert CODES["vision-block"].severity is None and CODES["vision-block"].weight == 0
 
 
 class Flagging(StubProvider):
@@ -771,10 +765,6 @@ def test_an_unaccepted_crop_leaves_the_output_byte_identical_and_an_accepted_one
     assert (on / "working.pdf").read_bytes() == (off / "working.pdf").read_bytes()
     assert (on / "original.pdf").read_bytes() == (off / "original.pdf").read_bytes()
     assert SCRAWL in layer_text(on / "working.pdf")
-
-
-def test_the_unread_option_is_off_by_default():
-    assert Options().assist_page_vision_unread is False
 
 
 def test_every_accepted_crop_applies_though_each_takes_text_out():

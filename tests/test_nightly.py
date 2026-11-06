@@ -154,9 +154,16 @@ def test_a_job_that_outlives_its_killed_runner_keeps_the_lock(repo, tmp_path):
     while fields(report / "slow" / "status")["state"] == "running":
         assert time.monotonic() < deadline
         time.sleep(0.1)
-    third = nightly(repo, env)
-    assert third.wait(30) == 0, third.stdout.read()
-    assert fields(report / "status")["state"] == "complete"
+    # long-run writes the job's result a moment before it exits and frees the lock, so a trigger
+    # in that moment still finds the run in progress.
+    deadline = time.monotonic() + 30
+    while True:
+        third = nightly(repo, env)
+        assert third.wait(30) == 0, third.stdout.read()
+        if fields(report / "status")["state"] == "complete":
+            break
+        assert time.monotonic() < deadline
+        time.sleep(0.2)
     assert (report / ".attempts" / "slow").read_text() == "1\n"   # its result was kept
 
 
