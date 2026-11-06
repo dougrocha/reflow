@@ -35,6 +35,7 @@ import pikepdf
 from reflow import geometry
 from reflow.extract.claims import Claim, PageClaims
 from reflow.extract.pagecontent import PageContent, PageReader, reader_for
+from reflow.extract.pdfnav import Destinations, displayed_width, page_numbers
 from reflow.model import BBox, Fact, HEADING_BY_LEVEL, HEADING_LEVEL, Role, Source
 
 TRUSTED_SHARE = 0.8
@@ -142,10 +143,6 @@ def _resolve_tag(tag: str, rolemap: dict[str, str]) -> str:
     return tag
 
 
-def _page_numbers(pdf: pikepdf.Pdf) -> dict[tuple[int, int], int]:
-    return {page.objgen: number for number, page in enumerate(pdf.pages, 1)}
-
-
 def _as_list(kids) -> list:
     if kids is None:
         return []
@@ -236,7 +233,7 @@ def walk_tags(pdf: Path) -> Walked:
             root = doc.Root.get("/StructTreeRoot")
             if root is None or root.get("/K") is None:
                 return Walked()
-            walker = _Walker(_rolemap(root), _page_numbers(doc))
+            walker = _Walker(_rolemap(root), page_numbers(doc))
             top = [raw for leaf in _as_list(root.get("/K"))
                    if isinstance(leaf, pikepdf.Dictionary) and "/S" in leaf
                    if (raw := walker.walk(leaf, None, 0, False)) is not None]
@@ -292,67 +289,14 @@ def _outline_items(first):
             item, level = child, level + 1
 
 
-class _Destinations:
-    """Named destinations: the /Names /Dests name tree, then the old /Dests dictionary."""
-
-    def __init__(self, pdf: pikepdf.Pdf):
-        names = pdf.Root.get("/Names")
-        tree = names.get("/Dests") if isinstance(names, pikepdf.Dictionary) else None
-        self._tree = pikepdf.NameTree(tree) if tree is not None else None
-        legacy = pdf.Root.get("/Dests")
-        self._legacy = legacy if isinstance(legacy, pikepdf.Dictionary) else None
-
-    def lookup(self, name):
-        key = str(name) if isinstance(name, pikepdf.String) else str(name)[1:]
-        if self._tree is not None:
-            try:
-                return self._tree[key]
-            except (KeyError, ValueError, TypeError, pikepdf.PdfError):
-                pass
-        if self._legacy is not None:
-            return self._legacy.get("/" + key)
-        return None
-
-
-def _dest_array(dest, names: _Destinations):
-    for _ in range(4):
-        if isinstance(dest, pikepdf.Array):
-            return dest
-        if isinstance(dest, pikepdf.Dictionary):
-            dest = dest.get("/D")
-        elif isinstance(dest, (pikepdf.Name, pikepdf.String)):
-            dest = names.lookup(dest)
-        else:
-            return None
-    return None
-
-
-def _bookmark_target(item, names: _Destinations):
+def _bookmark_destination(item):
+    """What a bookmark points at: its /Dest, or the target of a GoTo action."""
     dest = item.get("/Dest")
     if dest is None:
         action = item.get("/A")
         if isinstance(action, pikepdf.Dictionary) and str(action.get("/S")) == "/GoTo":
             dest = action.get("/D")
-    return _dest_array(dest, names)
-
-
-def _number(value) -> float | None:
-    try:
-        return float(value) if value is not None else None
-    except (TypeError, ValueError, pikepdf.PdfError):
-        return None
-
-
-def _destination_top(dest, mediabox_top: float) -> float | None:
-    """The destination's y converted to the top-left origin: /XYZ left top zoom, /FitH top."""
-    kind = str(dest[1]) if len(dest) > 1 else ""
-    if kind == "/XYZ" and len(dest) > 3:
-        y = _number(dest[3])
-    elif kind in ("/FitH", "/FitBH") and len(dest) > 2:
-        y = _number(dest[2])
-    else:
-        return None
-    return None if y is None else mediabox_top - y
+    return dest
 
 
 def read_bookmarks(pdf: Path) -> list[Bookmark]:
@@ -364,20 +308,15 @@ def read_bookmarks(pdf: Path) -> list[Bookmark]:
                 outlines, pikepdf.Dictionary) else None
             if first is None:
                 return []
-            names = _Destinations(doc)
-            page_of = _page_numbers(doc)
+            dests = Destinations(doc)
             result = []
             for item, level in _outline_items(first):
                 title = " ".join(str(item.get("/Title", "")).split())
                 page = top = width = None
-                dest = _bookmark_target(item, names)
-                if dest is not None and len(dest) > 0:
-                    page = page_of.get(dest[0].objgen) if isinstance(
-                        dest[0], pikepdf.Dictionary) else None
-                if page is not None:
-                    box = [float(v) for v in doc.pages[page - 1].mediabox]
-                    width = box[2] - box[0]
-                    top = _destination_top(dest, box[3])
+                resolved = dests.resolve(_bookmark_destination(item))
+                if resolved is not None:
+                    page, top = resolved
+                    width = displayed_width(dests.frame(page))
                 result.append(Bookmark(title, level, page, top, width))
             return result
     except pikepdf.PdfError:

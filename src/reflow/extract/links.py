@@ -13,7 +13,7 @@ in fuse because only the tree knows the anchors); /GoToR, /Launch, /JavaScript â
 from __future__ import annotations
 
 from bisect import bisect_left, bisect_right
-from collections.abc import Callable, Container, Sequence
+from collections.abc import Container, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,15 +23,11 @@ from pikepdf import Name
 from reflow.extract.lines import SOFT_HYPHEN
 from reflow import geometry
 from reflow.extract.claims import Claim, PageClaims
-from reflow.pdfobjects import displayed
 from reflow.extract.pagecontent import PageReader, Word
+from reflow.extract.pdfnav import Destinations, frame_of, rect_to_model
 from reflow.model import BBox, HEADING_ROLES, Node, Role, Source, Span
 
 ANCHOR_TOLERANCE = 24.0  # points
-
-# A page's crop box (left, bottom, right, top) and /Rotate, as displayed() reads them.
-type Frame = tuple[float, float, float, float, int]
-
 
 @dataclass(frozen=True)
 class Link:
@@ -52,22 +48,21 @@ def scan_links(pdf: Path, pages: list[int] | None = None) -> Pending:
     wanted = None if pages is None else set(pages)
     pending: Pending = {}
     with pikepdf.open(pdf) as doc:
-        index = {page.obj.objgen: number for number, page in enumerate(doc.pages, start=1)}
-        lookup = _named_destinations(doc)
+        dests = Destinations(doc)
         for number, page in enumerate(doc.pages, start=1):
             if wanted is not None and number not in wanted:
                 continue
-            frame = _frame(page.obj)
+            frame = frame_of(page.obj)
             for annot in page.obj.get(Name.Annots, []):
                 if not isinstance(annot, pikepdf.Dictionary):
                     continue
                 rect = annot.get(Name.Rect)
                 if annot.get(Name.Subtype) != Name.Link or rect is None or len(rect) != 4:
                     continue
-                target = _target(annot, doc, index, lookup)
+                target = _target(annot, dests)
                 if target is None:
                     continue
-                pending.setdefault(number, []).append((_to_model(frame, rect), *target))
+                pending.setdefault(number, []).append((rect_to_model(frame, rect), *target))
     return pending
 
 
@@ -95,41 +90,6 @@ def read_links(pdf: Path, pages: list[int] | None = None, *,
     return links
 
 
-def _frame(page: pikepdf.Dictionary) -> Frame:
-    box = _inherited(page, Name.CropBox)
-    if box is None:
-        box = _inherited(page, Name.MediaBox)
-    left, bottom, right, top = (float(v) for v in box)
-    rotate = _inherited(page, Name.Rotate)
-    return (left, bottom, right, top, int(rotate) if rotate is not None else 0)
-
-
-def _inherited(node: pikepdf.Dictionary, key: Name) -> pikepdf.Object | None:
-    """The page's own entry or the nearest one up the /Pages tree (CropBox, Rotate, ...)."""
-    while node is not None:
-        if key in node:
-            return node[key]
-        node = node.get(Name.Parent)
-    return None
-
-
-def _to_model(frame: Frame, rect: pikepdf.Array) -> BBox:
-    """A PDF user-space rectangle as the model's top-left box, turned as the page is shown."""
-    left, bottom, right, top_edge, rotation = frame
-    x0, y0, x1, y1 = (float(v) for v in rect)
-    box = (min(x0, x1) - left, top_edge - max(y0, y1), max(x0, x1) - left, top_edge - min(y0, y1))
-    turned = displayed(box, right - left, top_edge - bottom, rotation)
-    return tuple(round(v, 2) for v in turned)
-
-
-def _displayed_y(frame: Frame, x: float, y: float) -> float:
-    """The displayed height of a user-space point (x, y) on a page with this frame."""
-    left, bottom, right, top_edge, rotation = frame
-    point = displayed((x - left, top_edge - y, x - left, top_edge - y),
-                      right - left, top_edge - bottom, rotation)
-    return round(point[1], 2)
-
-
 class _Centres:
     """A page's words by the height of their centres, so the words whose centre lies in a
     link's box are found without testing every word: the same words, in content order."""
@@ -151,29 +111,8 @@ class _Centres:
                      if x0 <= (self._words[i][1] + self._words[i][2]) / 2 <= x1)
 
 
-def _named_destinations(doc: pikepdf.Pdf) -> Callable[[str], pikepdf.Object | None]:
-    """Named destinations from /Root/Names/Dests (a NameTree) or the older /Root/Dests."""
-    tree = None
-    names = doc.Root.get(Name.Names)
-    if names is not None and Name.Dests in names:
-        tree = pikepdf.NameTree(names[Name.Dests])
-    legacy = doc.Root.get(Name.Dests)
-
-    def lookup(key: str) -> pikepdf.Object | None:
-        if tree is not None:
-            try:
-                return tree[key]
-            except KeyError:
-                pass
-        if legacy is not None and Name("/" + key) in legacy:
-            return legacy[Name("/" + key)]
-        return None
-
-    return lookup
-
-
-def _target(annot: pikepdf.Dictionary, doc: pikepdf.Pdf, index: dict,
-            lookup: Callable[[str], pikepdf.Object | None]) -> tuple[str, str, float | None] | None:
+def _target(annot: pikepdf.Dictionary, dests: Destinations
+            ) -> tuple[str, str, float | None] | None:
     """(target, kind, dest_top) for a link annotation, or None when it is not usable."""
     action = annot.get(Name.A)
     if action is not None:
@@ -186,52 +125,11 @@ def _target(annot: pikepdf.Dictionary, doc: pikepdf.Pdf, index: dict,
         dest = action.get(Name.D)
     else:
         dest = annot.get(Name.Dest)
-    resolved = _destination(dest, doc, index, lookup)
+    resolved = dests.resolve(dest)
     if resolved is None:
         return None
     number, top = resolved
     return (f"#p{number}", "page", top)
-
-
-def _destination(dest, doc: pikepdf.Pdf, index: dict,
-                 lookup: Callable[[str], pikepdf.Object | None]) -> tuple[int, float | None] | None:
-    """The 1-based page a destination names, and its displayed top when it sets one."""
-    if isinstance(dest, pikepdf.Dictionary):
-        dest = dest.get(Name.D)
-    if isinstance(dest, pikepdf.Name):
-        dest = lookup(str(dest)[1:])
-    elif isinstance(dest, pikepdf.String):
-        dest = lookup(str(dest))
-    if isinstance(dest, pikepdf.Dictionary):
-        dest = dest.get(Name.D)
-    if not isinstance(dest, pikepdf.Array) or len(dest) < 2:
-        return None
-    number = index.get(getattr(dest[0], "objgen", None))
-    if number is None:
-        return None
-    frame = _frame(doc.pages[number - 1].obj)
-    style = str(dest[1])
-    if style == "/XYZ":
-        left, top = _number(dest, 2), _number(dest, 3)
-    elif style in ("/FitH", "/FitBH"):
-        left, top = None, _number(dest, 2)
-    elif style == "/FitR":
-        left, top = _number(dest, 2), _number(dest, 5)
-    else:
-        return number, None
-    if top is None:
-        return number, None
-    x = left if left is not None else frame[0]
-    return number, _displayed_y(frame, x, top)
-
-
-def _number(arr: pikepdf.Array, i: int) -> float | None:
-    if i >= len(arr):
-        return None
-    try:
-        return float(arr[i])
-    except (TypeError, ValueError):
-        return None
 
 
 class LinkWitness:
