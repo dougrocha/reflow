@@ -184,6 +184,7 @@ export function InspectorWorkspace(props: WorkspaceProps) {
     <TranscriptPanel
       title={title}
       base={base}
+      version={rev}
       page={page}
       pageText={pageText}
       nodes={nodes}
