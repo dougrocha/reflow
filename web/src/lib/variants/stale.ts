@@ -6,14 +6,17 @@ import { spawn } from "node:child_process";
 export function staleKeys(keys: string[], webDir = process.cwd(), bun = process.env.REFLOW_BUILDS_BUN || "bun"): Promise<Set<string>> {
   if (keys.length === 0) return Promise.resolve(new Set());
   return new Promise((resolve) => {
-    const proc = spawn(bun, ["scripts/build-docs.ts", "--check", ...keys], { cwd: webDir, stdio: ["ignore", "pipe", "ignore"] });
+    const proc = spawn(bun, ["scripts/build-docs.ts", "--check", "--json", ...keys], { cwd: webDir, stdio: ["ignore", "pipe", "ignore"] });
     let out = "";
     proc.stdout.on("data", (chunk) => (out += chunk));
     proc.on("error", () => resolve(new Set()));
     proc.on("close", () => {
-      const stale = new Set<string>();
-      for (const m of out.matchAll(/^(\S+)\s+stale$/gm)) if (keys.includes(m[1])) stale.add(m[1]);
-      resolve(stale);
+      try {
+        const verdicts = JSON.parse(out) as { slug: string; status: string }[];
+        resolve(new Set(verdicts.filter((v) => v.status === "stale" && keys.includes(v.slug)).map((v) => v.slug)));
+      } catch {
+        resolve(new Set());
+      }
     });
   });
 }

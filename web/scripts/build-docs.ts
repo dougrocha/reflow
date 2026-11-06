@@ -4,7 +4,7 @@
 // to public/pdfs/<slug>.pdf (what the test page links to).
 //
 //   bun scripts/build-docs.ts [--parallel N] [--out DIR] [--data DIR] [--pdfs DIR] [slug ...]
-//   bun scripts/build-docs.ts --check [--summary] [--present | slug ...]   (bun run docs:check)
+//   bun scripts/build-docs.ts --check [--summary | --json] [--present | slug ...]   (bun run docs:check)
 //   bun scripts/build-docs.ts --stale [slug ...]
 //   bun scripts/build-docs.ts --stage-cache [--stale] [slug ...]
 //   bun scripts/build-docs.ts --rerender <slug>
@@ -27,6 +27,8 @@
 //   --check        build nothing: say whether each document is current, stale, missing or
 //                  unverifiable against this checkout, and why. Exits 1 unless all are current.
 //                  It takes no claim and writes nothing. --summary prints counts, not every reason.
+//                  --json prints the verdicts as a JSON array of { slug, status, reasons }, which
+//                  the web app reads (src/lib/variants/stale.ts).
 //                  --present checks the documents of the corpus that have a conversion here, and
 //                  prints nothing when there are none.
 //   --stale        build only the documents that are not current (all of them, or the slugs).
@@ -85,6 +87,7 @@ const slugs: string[] = [];
 let checkOnly = false;
 let staleOnly = false;
 let summary = false;
+let json = false;
 let present = false;
 let stageCache = false;
 let rerendering = false;
@@ -96,6 +99,7 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === "--check") checkOnly = true;
   else if (a === "--stale") staleOnly = true;
   else if (a === "--summary") summary = true;
+  else if (a === "--json") json = true;
   else if (a === "--present") present = true;
   else if (a === "--stage-cache") stageCache = true;
   else if (a === "--rerender") rerendering = true;
@@ -110,6 +114,10 @@ for (let i = 0; i < argv.length; i++) {
 }
 if (!Number.isInteger(parallel) || parallel < 1) {
   console.error("--parallel needs a whole number of at least 1");
+  process.exit(2);
+}
+if (json && (!checkOnly || summary)) {
+  console.error("--json goes with --check, not --summary");
   process.exit(2);
 }
 if (present && (!checkOnly || slugs.length)) {
@@ -210,7 +218,7 @@ if (checkOnly || staleOnly) {
   }
   const behind = verdicts.filter((v) => v.status !== "current");
   if (checkOnly) {
-    console.log(summary ? summarizeVerdicts(verdicts) : formatVerdicts(verdicts));
+    console.log(json ? JSON.stringify(verdicts) : summary ? summarizeVerdicts(verdicts) : formatVerdicts(verdicts));
     process.exit(behind.length ? 1 : 0);
   }
   // Every reason for a few documents; the counts for many, such as the whole corpus.
