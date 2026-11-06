@@ -53,6 +53,9 @@ MAX_HEADER_LINES = 2
 # offset (printed value - page index).
 PAGE_CHAIN = 2
 PAGE_TOP_TOLERANCE = 1.0  # × the line's height: a folio sits at the same height from page to page
+
+# Why a line with no letter or digit is dropped; a table's placeholder dash is one (layout keeps it visible).
+NO_TEXT_WHY = "rule or icon, no letters or digits"
 MAX_DIGIT_SHARE = 0.3  # see _margin_key
 PAGE_NUMBER = re.compile(r"^(page\s*)?([0-9]+|[ivxlcdm]+)(\s*(of|/)\s*[0-9]+)?$", re.I)
 # "Page 12 of 142 · Fileid …": the folio leads a longer running line.
@@ -458,7 +461,7 @@ def artifact_reasons(pages: list[PageContent], body: float | None = None) -> dic
             elif id(line) in stamps:
                 reasons[id(line)] = "rotated text (margin stamp)"
             elif not any(ch.isalnum() for ch in line.text):
-                reasons[id(line)] = "rule or icon, no letters or digits"  # "____", "!"
+                reasons[id(line)] = NO_TEXT_WHY  # "____", "!"
             elif id(line) in numbers:
                 reasons[id(line)] = "page number"
             elif id(line) in running and not _is_text_block(page, line, repeated):

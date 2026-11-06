@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from reflow.analyze.confidence import CODES, apply, legacy_facts, prior_fact, score
-from reflow.analyze.layout import UNHELD_WHY
+from reflow.analyze.constants import UNHELD_WHY
 from reflow.model import Document, Fact, Node, PageInfo, Role, Source
 
 

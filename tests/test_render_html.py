@@ -259,7 +259,7 @@ def test_figure_captions_keep_their_marks(tmp_path):
 
 
 def test_tables_render_with_caption_header_scope_and_colspan(tmp_path):
-    from reflow.analyze.layout import table_node
+    from reflow.analyze.table_nodes import table_node
     from reflow.extract.tables.cells import TableData
     t = table_node(TableData(1, (0, 0, 10, 10), [["Year", "Revenue"], ["Total", None]]))
     t.children.insert(0, Node(Role.CAPTION, page=1, text="Table 1. Revenue"))

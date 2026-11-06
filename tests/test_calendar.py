@@ -7,7 +7,7 @@ from datetime import date
 
 from reflow.analyze.calendar import (KeyEntry, annotate, day_status, find_calendars,
                                      read_dated_list, read_key)
-from reflow.analyze.layout import table_node
+from reflow.analyze.table_nodes import table_node
 from reflow.extract.drawings import Fill
 from calendarpage import PITCH, ROW, _line, month_lines
 

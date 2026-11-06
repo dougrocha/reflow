@@ -721,7 +721,7 @@ def test_a_plain_tooltip_still_names_a_box_under_a_caption():
 
 
 def test_a_row_label_spans_the_rows_of_its_fields():
-    from reflow.analyze.layout import table_node
+    from reflow.analyze.table_nodes import table_node
 
     table = TableData(1, (0, 0, 400, 40), [["PERSON AUTHORIZED *", "Name and title"], [None, ""]],
                       method="ruled",
@@ -734,7 +734,7 @@ def test_a_row_label_spans_the_rows_of_its_fields():
 def test_a_row_label_reaching_down_from_the_header_rows_ends_them():
     # Group contract form p1: the table's first row was read as its header row, but its row
     # label spans the field rows under it; HTML lets no rowspan cross from the head to the body.
-    from reflow.analyze.layout import table_node
+    from reflow.analyze.table_nodes import table_node
 
     table = TableData(1, (0, 0, 400, 40), [["PERSON AUTHORIZED *", "Name and title"], [None, ""]],
                       method="ruled", header_rows=1,
@@ -747,7 +747,7 @@ def test_a_row_label_reaching_down_from_the_header_rows_ends_them():
 
 def test_header_rows_end_above_every_span_that_crosses_them():
     # Staggered spans: lowering the boundary to row 1 for C leaves A crossing it.
-    from reflow.analyze.layout import table_node
+    from reflow.analyze.table_nodes import table_node
 
     table = TableData(1, (0, 0, 200, 30), [["A", "B"], [None, "C"], ["D", None]],
                       method="ruled", header_rows=2,

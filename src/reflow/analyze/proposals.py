@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import NewType
 
 from reflow.analyze.constants import CONF_FIGURE_NO_ALT
+from reflow.analyze.figures import UNREAD_KINDS
 from reflow.analyze.headings import fix_heading_levels
 from reflow.analyze.sections import nest_sections
 from reflow.model import Document, Node, Role, SUBHEADING_ROLES, Source
@@ -194,11 +195,9 @@ def _promoted_role(flat: list[Node], node: Node) -> Role:
 
 
 def _unread_crop(node: Node, p: Proposal) -> None:
-    """Turn the paragraph into an unread crop as #84 makes them (layout._figure_node): a figure
+    """Turn the paragraph into an unread crop as #84 makes them (figures.figure_node): a figure
     of its box, reflow's note as its alt and its review code, OCR's reading kept only as
     `ocr_guess`. The node keeps its id, page and box."""
-    from reflow.analyze.layout import UNREAD_KINDS
-
     pen = p.word == "handwriting"
     kind, alt, code = UNREAD_KINDS[pen]
     guess = node.text or ""
