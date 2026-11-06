@@ -51,6 +51,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NewType, Protocol
 
+from reflow.providers import PAGE_VISION_MAX_PAGES, PAGE_VISION_MODEL
 from reflow.names import PROPOSALS_JSON
 from reflow import geometry
 from reflow.analyze import decisions as dec
@@ -66,8 +67,6 @@ if TYPE_CHECKING:
     from reflow.run import Run
 
 PROMPT_VERSION = 2          # part of the cache key: bump with any change to prompt or schema
-DEFAULT_MODEL = "qwen3-vl:8b"
-DEFAULT_MAX_PAGES = 100
 SCALE = 1.5                 # page pixels per point before the MAX_SIDE cap
 MAX_SIDE = 1400             # px: the longer side of the picture the model sees
 MAX_BLOCKS = 90             # a page with more blocks is skipped (cost), and counted
@@ -354,7 +353,7 @@ class OllamaPageProvider:
     """The page question through a local Ollama server (analyze.vision.OllamaVision), with the
     answer constrained to PageQuestion.schema."""
 
-    def __init__(self, model: str = DEFAULT_MODEL, host: str | None = None,
+    def __init__(self, model: str = PAGE_VISION_MODEL, host: str | None = None,
                  timeout: float = TIMEOUT) -> None:
         self.vision = OllamaVision(model, host, timeout)
         self.cache_id = self.model = model
@@ -389,7 +388,7 @@ def _unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
 
 
 def make_provider(model: str | None = None) -> PageProvider:
-    return OllamaPageProvider(model or DEFAULT_MODEL)
+    return OllamaPageProvider(model or PAGE_VISION_MODEL)
 
 
 class PageRenderer:
@@ -447,7 +446,7 @@ def cache_key(pdf_sha256: str, question: PageQuestion, model: str) -> str:
 
 def propose(doc: Document, provider: PageProvider | None, cache_path: Path, *,
             image_for: Callable[[PageQuestion], bytes], model: str,
-            max_pages: int = DEFAULT_MAX_PAGES, progress: Callable[[int], None] | None = None,
+            max_pages: int = PAGE_VISION_MAX_PAGES, progress: Callable[[int], None] | None = None,
             unread: bool = False
             ) -> tuple[list[pr.Proposal], dict[str, int], list[tuple[PageQuestion, PageAnswer]],
                        list[Gated]]:

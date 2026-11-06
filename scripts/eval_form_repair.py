@@ -50,7 +50,7 @@ sys.path.insert(0, str(REPO / "src"))
 
 import pypdfium2 as pdfium  # noqa: E402
 
-from reflow import geometry  # noqa: E402
+from reflow import geometry, providers  # noqa: E402
 from reflow.analyze import assist  # noqa: E402
 from reflow.analyze import form_regions as fr  # noqa: E402
 from reflow.analyze import form_repair as rp  # noqa: E402
@@ -208,7 +208,7 @@ def score(out: str, truth: str, page_text: str) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--model", default=rp.DEFAULT_MODEL)
+    ap.add_argument("--model", default=providers.FORM_REPAIR_MODEL)
     ap.add_argument("--out", type=Path, default=REPO / ".worktree/eval-form-repair")
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)

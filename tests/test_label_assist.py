@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from reflow.providers import ASSIST_MODELS
 from reflow import providers
 from reflow.analyze import label_assist as la
 from reflow.analyze import vision
@@ -232,7 +233,7 @@ def test_the_anthropic_provider_needs_the_sdk_only_when_it_asks():
         q = la.questions(document(para("A", (100, 180, 160, 192)), field()))[0]
         with pytest.raises(ProviderUnavailable, match="anthropic package"):
             provider.choose(q, b"png", (0, 0, 1, 1))
-    assert provider.cache_id == providers.ANTHROPIC_MODEL == "claude-haiku-5-5"
+    assert provider.cache_id == ASSIST_MODELS["anthropic"] == "claude-haiku-5-5"
 
 
 def test_options_reject_a_negative_cap():
@@ -252,7 +253,7 @@ def test_convert_is_off_by_default_and_replays_from_the_cache_when_on(tmp_path, 
     first = convert(pdf, tmp_path / "on", page_images=False, assist_labels=True,
                     label_provider=provider)
     assert first.label_assist["calls"] == len(provider.calls) > 0
-    assert first.label_assist["model"] == la.DEFAULT_MODEL
+    assert first.label_assist["model"] == ASSIST_MODELS["ollama"]
     saved = json.loads((tmp_path / "on/ai-assist-cache.json").read_text())
     assert len(saved) == first.label_assist["calls"]
 
@@ -275,7 +276,7 @@ def test_facts_roundtrip_with_the_assist_source():
 
 def test_ollama_is_the_default_provider_and_anthropic_the_only_other():
     assert Options().assist_provider == providers.DEFAULT_ASSIST_PROVIDER == "ollama"
-    assert Options().assist_model is None and Options().assist_model_id == providers.OLLAMA_MODEL
+    assert Options().assist_model is None and Options().assist_model_id == ASSIST_MODELS["ollama"]
     assert Options(assist_provider="anthropic").assist_model_id == "claude-haiku-5-5"
     assert Options(assist_model="m").assist_model_id == "m"
     provider = la.make_provider("anthropic", "some-model")

@@ -401,9 +401,8 @@ def _document_meta(path: Path) -> dict[str, Any]:
 
 
 def _alt_text_model(provider: str, model: str | None) -> str:
-    from reflow.analyze.enrich import ALT_OLLAMA_MODEL, LOCAL_MODEL
-    from reflow.providers import ANTHROPIC_MODEL
-    return model or {"local": LOCAL_MODEL, "ollama": ALT_OLLAMA_MODEL, "anthropic": ANTHROPIC_MODEL}[provider]
+    from reflow.providers import ALT_TEXT_MODELS
+    return model or ALT_TEXT_MODELS[provider]
 
 
 # (document.json meta key, what the step decides, its option, its cap's option)

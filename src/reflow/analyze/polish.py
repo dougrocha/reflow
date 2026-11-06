@@ -39,6 +39,7 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from reflow.providers import POLISH_MODEL
 from reflow import geometry
 from reflow.analyze import direct
 from reflow.analyze.vision import AnthropicVision, VisionImage
@@ -49,7 +50,6 @@ if TYPE_CHECKING:
 
 PROMPT_VERSION = 1          # part of the cache key: bump with any change to the prompt or schema
 PROMPT_ID = f"polish-{PROMPT_VERSION}"
-DEFAULT_MODEL = "claude-haiku-5-5"
 MAX_TOKENS = 4000
 CLIP = 300                  # characters of a block's text the model reads
 LIST_PREVIEW = 4            # items of a list the model reads
@@ -98,7 +98,7 @@ class PolishReader:
     provider = "anthropic"
     reads_text = True
 
-    def __init__(self, model: str = DEFAULT_MODEL, client: object | None = None) -> None:
+    def __init__(self, model: str = POLISH_MODEL, client: object | None = None) -> None:
         self.model = model
         self.prompt = PROMPT_ID
         self.vision = AnthropicVision(model, client, flag="--polish",

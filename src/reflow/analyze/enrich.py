@@ -4,7 +4,7 @@ reflow assumes nothing about alt text. By default (provider "none") every figure
 without alt text is reported in review.json for a person to write it.
 
 Optionally, `--alt-text` drafts suggestions with a vision model: `ollama` through a local
-Ollama server (ALT_OLLAMA_MODEL; documents never leave the machine), `anthropic` through the
+Ollama server (providers.ALT_TEXT_MODELS; documents never leave the machine), `anthropic` through the
 Anthropic API with the user's own key (the crops leave the machine), or `local` in this process
 (Qwen3-VL-8B through torch/transformers, the docling extra, ~17 GB of VRAM). Suggestions are a
 starting point for manual review, not a finished result: every suggested figure is still listed
@@ -46,17 +46,13 @@ from reflow.analyze.vision import (
 from reflow.extract.crops import render_figures
 from reflow.model import Document, HEADING_ROLES, Node, PageInfo, Role, Source, figure_role
 from reflow.names import ALT_CACHE, FIGURES_DIR
-from reflow.providers import ALT_TEXT_PROVIDERS, ANTHROPIC_MODEL
+from reflow.providers import ALT_TEXT_MODELS, ALT_TEXT_PROVIDERS
 from reflow.run import Run, resolve_device
 
 # node id → (file name under names.FIGURES_DIR, width, height)
 type Figures = dict[str, tuple[str, int, int]]
 
 PROMPT_VERSION = 3  # part of the cache key: bump with any change to the prompt or parsing
-LOCAL_MODEL = "Qwen/Qwen3-VL-8B-Instruct"  # Apache-2.0
-# Figure description needs a vision-language model; the form assists' default (gemma4:e4b) is
-# not this one and stays theirs.
-ALT_OLLAMA_MODEL = "qwen3-vl:8b"
 
 KINDS = ["photo", "logo", "chart", "diagram", "map", "table", "text", "other"]
 # Kinds whose suggested description especially needs checking (noted in review.json).
@@ -285,7 +281,7 @@ class LocalProvider:
     confidence = CONF_LOCAL
     workers = 1  # one GPU
 
-    def __init__(self, model: str = LOCAL_MODEL, device: str = "auto"):
+    def __init__(self, model: str = ALT_TEXT_MODELS["local"], device: str = "auto"):
         try:
             import torch  # noqa: F401
             import transformers  # noqa: F401
@@ -426,11 +422,11 @@ def make_provider(name: str, model: str | None = None, **kw) -> Provider:
     if name == "none":
         return NoneProvider()
     if name == "ollama":
-        return ModelProvider("ollama", OllamaVision(model or ALT_OLLAMA_MODEL))
+        return ModelProvider("ollama", OllamaVision(model or ALT_TEXT_MODELS["ollama"]))
     if name == "anthropic":
         # thinking tokens count against max_tokens: leave room for a 120-word description
         return ModelProvider("anthropic", AnthropicVision(
-            model or ANTHROPIC_MODEL, flag="--alt-text anthropic", off="rerun without --alt-text",
+            model or ALT_TEXT_MODELS["anthropic"], flag="--alt-text anthropic", off="rerun without --alt-text",
             fallback="--alt-text ollama"), max_tokens=4096)
     raise ValueError(f"unknown alt-text provider: {name!r} (use {', '.join(ALT_TEXT_PROVIDERS)})")
 

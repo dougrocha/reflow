@@ -54,18 +54,13 @@ from reflow.analyze.forms import starts_lower
 from reflow.analyze.vision import (OLLAMA_TIMEOUT, AnthropicVision, OllamaVision, ProviderError,
                                    VisionImage, first_json_object)
 from reflow.model import BBox, Document, HEADING_ROLES, Node, Role, Source
-from reflow.providers import (ANTHROPIC_MODEL, ASSIST_PROVIDERS, DEFAULT_ASSIST_PROVIDER, OLLAMA_MODEL,
-                              resolve_model)
+from reflow.providers import (ASSIST_MODELS, ASSIST_PROVIDERS, DEFAULT_ASSIST_PROVIDER,
+                              LABEL_MAX_CALLS, resolve_model)
 
 if TYPE_CHECKING:
     from reflow.run import Run
 
 PROMPT_VERSION = 2  # part of the cache key: bump with any change to the prompt or the schema
-DEFAULT_MODEL = OLLAMA_MODEL
-# The answers recorded once with Claude during development (with the owner's permission) and kept
-# in tests/label_assist/ as the reference the local model is compared with.
-REFERENCE_MODEL = ANTHROPIC_MODEL
-DEFAULT_MAX_CALLS = 25
 NONE = "none"
 RULES_GUESS = "rules"    # Candidate.node of the name the rules had already given the control
 SCALE = 2.0              # crop pixels per point
@@ -182,7 +177,7 @@ class OllamaLabelProvider:
     recorded with the answer. The reply is still validated against the enum. Nothing leaves the
     machine."""
 
-    def __init__(self, model: str = OLLAMA_MODEL, host: str | None = None,
+    def __init__(self, model: str = ASSIST_MODELS["ollama"], host: str | None = None,
                  timeout: float = OLLAMA_TIMEOUT, keep_alive: str = "10m") -> None:
         self.vision = OllamaVision(model, host, timeout, keep_alive)
         self.cache_id = self.model = model
@@ -221,7 +216,7 @@ class OllamaLabelProvider:
 class AnthropicLabelProvider:
     """The label question through the Anthropic Messages API (analyze.vision.AnthropicVision)."""
 
-    def __init__(self, model: str = ANTHROPIC_MODEL, client: object | None = None,
+    def __init__(self, model: str = ASSIST_MODELS["anthropic"], client: object | None = None,
                  max_tokens: int = 2048) -> None:
         self.vision = AnthropicVision(model, client)
         self.cache_id = self.model = model
@@ -425,13 +420,13 @@ class CropRenderer:
 
 
 def assist(doc: Document, provider: LabelProvider | None, cache_path: Path, *,
-           image_for: Callable[[Question], tuple[bytes, BBox]], max_calls: int = DEFAULT_MAX_CALLS,
+           image_for: Callable[[Question], tuple[bytes, BBox]], max_calls: int = LABEL_MAX_CALLS,
            model: str | None = None, only_detected: bool = False) -> dict[str, int]:
     """Ask the uncertain questions, apply the accepted answers, return the counts.
 
     `provider` None replays the cache only (no network, no credentials). `image_for` renders a
     question's crop and its box and is called only before a real call."""
-    model = model or (provider.cache_id if provider else DEFAULT_MODEL)
+    model = model or (provider.cache_id if provider else ASSIST_MODELS[DEFAULT_ASSIST_PROVIDER])
     cache = load_cache(cache_path)
     by_id = {n.id: n for n in doc.root.walk()}
     sha = str(doc.meta.get("sha256", ""))
