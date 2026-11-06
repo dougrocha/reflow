@@ -20,7 +20,7 @@ A proposal names one closed change to one block by its node id: demote a heading
 promote a paragraph to a heading, or hide an OCR paragraph in an unread crop. Node ids are made from the page, box and text
 (model.make_id), so a decision outlives a rebuild that lays the page out the same way.
 
-Decisions live in DECISIONS_JSON in the output directory, written by `reflow review` and carried
+Decisions live in PROPOSAL_DECISIONS_JSON in the output directory, written by `reflow review` and carried
 from one conversion to the next (names.CARRIED). The file is parsed at its boundary: anything
 but {proposal id: {"verdict": "accept" | "reject", "text": <digest>}} is refused.
 """
@@ -40,7 +40,6 @@ from reflow.analyze.figures import UNREAD_KINDS, make_unread
 from reflow.analyze.headings import fix_heading_levels
 from reflow.analyze.sections import nest_sections
 from reflow.model import Document, Node, Role, SUBHEADING_ROLES, Source
-from reflow.names import DECISIONS_JSON
 
 ProposalId = NewType("ProposalId", str)
 TextDigest = NewType("TextDigest", str)
@@ -283,6 +282,6 @@ def save_decisions(path: Path, decisions: Decisions) -> None:
     path.write_text(json.dumps(body, indent=1) + "\n", encoding="utf-8")
 
 
-__all__ = ["DECISIONS_JSON", "Accepted", "Change", "Decided", "Decisions", "Proposal",
+__all__ = ["Accepted", "Change", "Decided", "Decisions", "Proposal",
            "ProposalId", "Reviewed", "Status", "TextDigest", "apply", "load_decisions",
            "review", "save_decisions", "text_digest"]

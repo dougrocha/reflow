@@ -50,7 +50,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NewType, Protocol
 
 from reflow.providers import PAGE_VISION_MAX_PAGES, PAGE_VISION_MODEL
-from reflow.names import PROPOSALS_JSON
+from reflow.names import PROPOSAL_DECISIONS_JSON, PROPOSALS_JSON
 from reflow import geometry
 from reflow.analyze import decisions_apply as dec
 from reflow.analyze import ask
@@ -543,7 +543,7 @@ def run_pass(run: Run, provider: PageProvider | None) -> dict[str, int]:
 
     opts = run.options
     model = opts.assist_page_vision_model
-    decisions = pr.load_decisions(run.stage / pr.DECISIONS_JSON)
+    decisions = pr.load_decisions(run.stage / PROPOSAL_DECISIONS_JSON)
     if stored := dec.proposal_verdicts(run):    # the store's decision wins for the same proposal
         decisions = pr.Decisions({**decisions.by_id, **{
             pr.ProposalId(v.proposal): pr.Decided(pr.Verdict(v.verdict.value),

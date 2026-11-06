@@ -20,7 +20,7 @@ from reflow.analyze.sections import nest_sections
 from reflow.cli import app
 from reflow.convert import convert
 from reflow.model import Document, Fact, Mark, Node, PageInfo, PageKind, Role, Source
-from reflow.names import ASSIST_CACHE, PROPOSALS_JSON, WORKING_PDF
+from reflow.names import ASSIST_CACHE, PROPOSAL_DECISIONS_JSON, PROPOSALS_JSON, WORKING_PDF
 from reflow.run import Options
 
 
@@ -310,7 +310,7 @@ def make_pdf(path: Path) -> Path:
     ]])
 
 
-IGNORED = {WORKING_PDF, ASSIST_CACHE, PROPOSALS_JSON, pr.DECISIONS_JSON}
+IGNORED = {WORKING_PDF, ASSIST_CACHE, PROPOSALS_JSON, PROPOSAL_DECISIONS_JSON}
 
 
 VISION_FACTS = {"vision-block", "vision-complexity", "vision-dense-tables"}
@@ -408,7 +408,7 @@ def test_an_accept_given_on_other_text_is_not_applied(tmp_path):
             page_vision_provider=StubProvider())
     record = json.loads((on / PROPOSALS_JSON).read_text())
     first = record["proposals"][0]["id"]
-    pr.save_decisions(on / pr.DECISIONS_JSON, pr.Decisions(
+    pr.save_decisions(on / PROPOSAL_DECISIONS_JSON, pr.Decisions(
         {pr.ProposalId(first): pr.Decided(Verdict.ACCEPT, pr.TextDigest("0" * 64))}))
     convert(pdf, on, page_images=False, assist_page_vision=True)
     statuses = {p["id"]: p["status"]
@@ -441,7 +441,7 @@ def test_review_lists_proposals_and_refuses_an_unknown_id(tmp_path):
     assert listed.exit_code == 0 and "Findings" in listed.output and "pending" in listed.output
     bad = runner.invoke(app, ["review", str(on), "--accept", "pv-nope"])
     assert bad.exit_code != 0
-    assert not (on / pr.DECISIONS_JSON).exists()
+    assert not (on / PROPOSAL_DECISIONS_JSON).exists()
 
 
 # -- review round 1: the reply text itself, and blocks apply can't reach --------------------------

@@ -15,8 +15,8 @@ ALT_CACHE = "alt-text-cache.json"  # drafted alt text, carried to the next run
 ASSIST_CACHE = "ai-assist-cache.json"
 PROPOSALS_JSON = "page-vision-proposals.json"   # page vision's proposals (analyze.page_vision)
 FORM_REPAIR_JSON = "form-repair-proposals.json"   # form repair's readings (analyze.form_repair)
-DECISIONS_JSON = "proposal-decisions.json"      # a reviewer's decisions on them (analyze.proposals)
-DECISIONS_LEDGER = "decisions.json"             # what a reviewer's decisions file did (analyze.decisions)
+PROPOSAL_DECISIONS_JSON = "proposal-decisions.json"  # a reviewer's decisions on them (analyze.proposals)
+DECISIONS_LEDGER = "decisions.json"             # what a reviewer's decisions file did (analyze.decisions_apply)
 INDEX_HTML = "index.html"
 MANIFEST_JSON = "manifest.json"
 TOC_JSON = "toc.json"
@@ -37,7 +37,8 @@ PUBLIC_NAMES = frozenset({
 # Working files a conversion keeps beside the public ones. They are not for the reader.
 INTERNAL_NAMES = frozenset({
     WORKING_PDF, OCR_WORDS, DOCUMENT_JSON, MODEL_JSON, BUILD_JSON, ALT_CACHE, ASSIST_CACHE,
-    PROPOSALS_JSON, FORM_REPAIR_JSON, DECISIONS_JSON, TRACE_JSON, TRACE_DIR, LAYOUT_DIR, PASSAGES_JSONL,
+    PROPOSALS_JSON, FORM_REPAIR_JSON, PROPOSAL_DECISIONS_JSON, TRACE_JSON, TRACE_DIR, LAYOUT_DIR,
+    PASSAGES_JSONL,
 })
 # The files that carry the version, and the directories served immutable at a versioned URL
 # (web/next.config.ts): together, everything the version must change with (reflow.output).
@@ -47,7 +48,7 @@ IMMUTABLE_DIRS = (ASSETS_DIR, CHUNKS_DIR, FIGURES_DIR, PAGES_DIR)
 OUTPUT_NAMES = PUBLIC_NAMES | INTERNAL_NAMES
 # Kept from the previous output: drafted alt text, so a rerun only describes changed figures,
 # the assist answers, and a reviewer's decisions on page-vision proposals.
-CARRIED = (ALT_CACHE, ASSIST_CACHE, DECISIONS_JSON)
+CARRIED = (ALT_CACHE, ASSIST_CACHE, PROPOSAL_DECISIONS_JSON)
 # What the model passes write (reflow.pipeline), the saved model a render-only change renders
 # again (reflow.saved): the Document, the review queue, what else the passes knew, the engine's
 # trace, the figure crops, and the working copy with its OCR word grades.
