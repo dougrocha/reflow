@@ -8,7 +8,12 @@ describe("staleKeys", () => {
   test("only the keys docs:build --check calls stale are stale", async () => {
     const dir = mkdtempSync(join(tmpdir(), "stale-"));
     const fake = join(dir, "bun");
-    writeFileSync(fake, "#!/bin/sh\nprintf 'fw9  current\\nfw9~haiku  stale\\nfw9~docling  unverifiable\\nother  stale\\n'\n");
+    writeFileSync(fake, `#!/bin/sh\ncat <<'EOF'\n${JSON.stringify([
+      { slug: "fw9", status: "current", reasons: [] },
+      { slug: "fw9~haiku", status: "stale", reasons: ["the options changed"] },
+      { slug: "fw9~docling", status: "unverifiable", reasons: ["no record"] },
+      { slug: "other", status: "stale", reasons: [] },
+    ])}\nEOF\n`);
     chmodSync(fake, 0o755);
     expect([...await staleKeys(["fw9", "fw9~haiku", "fw9~docling"], dir, fake)]).toEqual(["fw9~haiku"]);
     expect([...await staleKeys(["fw9"], dir, join(dir, "missing"))]).toEqual([]);
