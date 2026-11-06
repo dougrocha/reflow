@@ -10,10 +10,9 @@ import re
 from dataclasses import replace
 from itertools import combinations
 
-from reflow.patterns import CAPTION_START
+from reflow.patterns import CAPTION_START, CODE_START, NUMBER, YEAR_HEADING_START
 from reflow.extract.lines import Line
 from reflow.analyze.tables.cells import CELL_MARKS, LABEL_GROUP, Cell, Row, cluster, read_cell
-from reflow.extract.tables.cells import NUMBER
 
 CURRENCY_SIGNS = frozenset("$€£¥")
 
@@ -29,10 +28,6 @@ def _figure_width(text: str) -> float:
     return sum(0.26 if ch in ".,%" else 0.53 for ch in text)
 
 
-YEAR_HEADING = re.compile(r"^(actual|est\.?|enacted)\b", re.I)  # a column heading, "2024 est." over "est."
-
-
-CODE_START = re.compile(r"^(\d{3,6})\s+(?=\S)")  # budget line codes: "0799 Total direct …"
 
 
 CODE_COLUMN_TOL = 2.0  # codes this close to one left edge are one code column
@@ -49,7 +44,7 @@ def split_codes(lines: list[Line]) -> list[Line]:
     out: list[Line] = []
     for line in lines:
         m = CODE_START.match(" ".join(line.text.split()))
-        if m and YEAR_HEADING.match(" ".join(line.text.split())[m.end():]):
+        if m and YEAR_HEADING_START.match(" ".join(line.text.split())[m.end():]):
             m = None  # "2023 actual": a column heading, not a row code
         if m and not " ".join(line.text.split())[m.end():][:1].isupper():
             m = None  # "1992 and beyond …", "504 very low-income": running text, not a row

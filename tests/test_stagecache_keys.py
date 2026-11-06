@@ -290,7 +290,7 @@ ALLOWED = {
     "extract": {
         "reflow/__init__.py", "reflow/model.py", "reflow/pdfobjects.py", "reflow/leaders.py",
         "reflow/cachedir.py", "reflow/stagecache.py", "reflow/names.py",
-        "reflow/geometry.py", "reflow/text_quality.py",
+        "reflow/geometry.py", "reflow/text_quality.py", "reflow/patterns.py",
         "reflow/extract/__init__.py", "reflow/extract/chars.py", "reflow/extract/drawings.py",
         "reflow/extract/fonts.py", "reflow/extract/forms.py", "reflow/extract/grid.py",
         "reflow/extract/images.py", "reflow/extract/lines.py", "reflow/extract/ocrwords.py",
