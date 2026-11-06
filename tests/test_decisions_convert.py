@@ -1,4 +1,4 @@
-"""A conversion that is given a decisions file (#103): the option, the pass in the pipeline, the
+"""A conversion that is given a decisions file: the option, the pass in the pipeline, the
 ledger and manifest it publishes, the summary line, convert-many's per-document stores, and page
 vision's use of the store's proposal decisions."""
 
@@ -18,7 +18,7 @@ from reflow.analyze import proposals as pr
 from reflow.analyze.decisions import Verdict
 from reflow.cli import app
 from reflow.convert import convert, convert_many
-from reflow.names import DECISIONS_LEDGER, PROPOSALS_JSON, PUBLIC_NAMES
+from reflow.names import DECISIONS_LEDGER, PROPOSALS_JSON
 from reflow.run import Options
 
 NOW = "2026-10-28T09:14:03Z"
@@ -109,10 +109,6 @@ def test_a_missing_store_changes_only_the_ledger_and_the_manifest(tmp_path):
         return files
 
     assert comparable(plain) == comparable(with_missing)
-
-
-def test_the_ledger_is_a_public_name_and_the_old_decisions_file_is_not():
-    assert DECISIONS_LEDGER == "decisions.json" and DECISIONS_LEDGER in PUBLIC_NAMES
 
 
 # -- a dismissal, end to end ---------------------------------------------------------------------

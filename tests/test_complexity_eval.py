@@ -1,4 +1,4 @@
-"""The complexity-routing scorer (scripts/eval_complexity.py, #220), its held-out labels and the
+"""The complexity-routing scorer (scripts/eval_complexity.py), its held-out labels and the
 committed cache of real page-vision answers. Nothing here calls a model."""
 
 import importlib.util

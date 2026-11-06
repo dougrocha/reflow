@@ -1,4 +1,4 @@
-"""The prompt-only pipeline (analyze.direct, analyze.direct_html, #276): the model's markup as
+"""The prompt-only pipeline (analyze.direct, analyze.direct_html): the model's markup as
 nodes of the allowed set only, the cache, the spending cap, retries, the join across page breaks,
 and a whole conversion with a fake model."""
 
@@ -143,7 +143,7 @@ def test_a_control_in_a_table_cell_is_its_child_not_its_text():
 
 
 def test_a_control_in_a_list_item_is_its_child_and_is_rendered():
-    """The W-4's "Enter the amount here 3(a) $ <input>" items lost their controls (#276 eval)."""
+    """The W-4's "Enter the amount here 3(a) $ <input>" items lost their controls."""
     from reflow.render.html import NodeRenderer
     (lst,), _ = nodes_of('<ol><li>Multiply by $2,200 <label>3(a) $ <input type="text"></label>'
                          '<ul><li>Sub</li></ul></li><li>Plain</li></ol>')
@@ -411,8 +411,6 @@ def test_a_conversion_transcribes_every_page_and_records_what_it_cost(tmp_path):
     assert again.direct["pages"]["1"] == {**meta["pages"]["1"], "cached": True}
 
 
-# ---------------------------------------------------------------------------- review round 1
-
 def test_the_cap_reserves_the_most_a_request_can_cost():
     spend = Spend("claude-opus-5-5", 5.0)
     dense = PageInput(1, 1, b"image", "漢" * 1000)   # 3 bytes, so at most 3 tokens, a character
@@ -464,10 +462,10 @@ def test_a_field_inside_emphasis_or_with_a_select_keeps_its_label():
         (Role.FIELD, "Name", "text"), (Role.FIELD, "State", "combo")]
 
 
-# ---------------------------------------------------------------------------- prompt variants (#280)
+# ---------------------------------------------------------------------------- prompt variants
 
-def test_each_prompt_variant_has_its_own_id_and_the_base_keeps_276s(monkeypatch):
-    assert direct.prompt_id("base") == "html-1"     # the answers #276 cached stay valid
+def test_each_prompt_variant_has_its_own_id_and_the_base_keeps_its_cached_answers(monkeypatch):
+    assert direct.prompt_id("base") == "html-1"     # the answers cached under it stay valid
     ids = {direct.prompt_id(v) for v in direct.PROMPTS}
     assert len(ids) == len(direct.PROMPTS)
     for variant, prompt in direct.PROMPTS.items():
