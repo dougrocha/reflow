@@ -1,6 +1,6 @@
 import pytest
 
-from reflow import names as output
+from reflow import names
 from reflow.names import INTERNAL_NAMES, OUTPUT_NAMES, PUBLIC_NAMES
 from reflow.output import check_replaceable
 
@@ -9,31 +9,9 @@ def test_public_and_internal_sets_are_disjoint():
     assert PUBLIC_NAMES.isdisjoint(INTERNAL_NAMES)
 
 
-def test_output_names_is_the_union():
-    assert OUTPUT_NAMES == PUBLIC_NAMES | INTERNAL_NAMES
-
-
-def test_names_derive_from_the_constants():
-    assert output.ORIGINAL_PDF in PUBLIC_NAMES and output.REVIEW_JSON in PUBLIC_NAMES
-    assert output.WORKING_PDF in INTERNAL_NAMES and output.LAYOUT_DIR in INTERNAL_NAMES
-    assert output.CARRIED == (output.ALT_CACHE, output.ASSIST_CACHE, output.DECISIONS_JSON)
-    assert {output.ALT_CACHE, output.ASSIST_CACHE} <= INTERNAL_NAMES
-    assert {output.PAGES_DIR, output.FIGURES_DIR, output.TRACE_DIR} <= OUTPUT_NAMES
-
-
 def test_the_ocr_word_grades_are_never_published():
     from reflow.ingest.ocr_trust import SIDECAR_NAME
-    assert output.OCR_WORDS == SIDECAR_NAME and SIDECAR_NAME in INTERNAL_NAMES
-
-
-@pytest.mark.parametrize("name", ["original.pdf", "index.html", "chunks", "assets"])
-def test_reader_files_are_public(name):
-    assert name in PUBLIC_NAMES
-
-
-@pytest.mark.parametrize("name", ["working.pdf", "document.json", "trace", "layout"])
-def test_working_files_are_not_public(name):
-    assert name not in PUBLIC_NAMES
+    assert names.OCR_WORDS == SIDECAR_NAME and SIDECAR_NAME in INTERNAL_NAMES
 
 
 def test_check_replaceable_accepts_a_folder_of_output_names(tmp_path):

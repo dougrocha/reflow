@@ -469,11 +469,22 @@ BOTH = OcrPlan({1: OcrPage("unreadable-text", "force"), 3: OcrPage("no-text", "r
                 4: OcrPage("unreadable-text", "redo"), 5: OcrPage("textless-band", "redo")})
 
 
-def test_ocrmypdf_runner_without_module_or_binary_is_unavailable(monkeypatch, tmp_path):
-    def no_module(name, *args, **kwargs):
-        raise ImportError(name)
+def ocrmypdf_module(monkeypatch, module):
+    """Install `module` as the importable ocrmypdf, or make it not importable when None."""
+    real = importlib.import_module
 
-    monkeypatch.setattr(importlib, "import_module", no_module)
+    def import_module(name, *args, **kwargs):
+        if name != "ocrmypdf":
+            return real(name, *args, **kwargs)
+        if module is None:
+            raise ImportError(name)
+        return module
+
+    monkeypatch.setattr(importlib, "import_module", import_module)
+
+
+def test_ocrmypdf_runner_without_module_or_binary_is_unavailable(monkeypatch, tmp_path):
+    ocrmypdf_module(monkeypatch, None)
     monkeypatch.setattr(shutil, "which", lambda name, *a, **k: None)
     with pytest.raises(OcrUnavailable):
         OcrmypdfRunner().run(tmp_path / "a.pdf", tmp_path / "b.pdf", scan_plan(1), ("eng",),
@@ -490,7 +501,7 @@ def test_ocrmypdf_runner_uses_the_module_force_first_then_redo(monkeypatch, tmp_
             calls.append((src, dst, kwargs))
             dst.write_bytes(b"%PDF")
 
-    monkeypatch.setattr(ocr_mod, "_import_ocrmypdf", lambda: FakeModule)
+    ocrmypdf_module(monkeypatch, FakeModule)
     src, dst = tmp_path / "a.pdf", tmp_path / "b.pdf"
     OcrmypdfRunner().run(src, dst, BOTH, ("eng", "por"), tmp_path)
     middle = tmp_path / "b.force.tmp"
@@ -510,7 +521,7 @@ def test_ocrmypdf_runner_with_one_mode_makes_one_pass(monkeypatch, tmp_path):
         def ocr(src, dst, **kwargs):
             calls.append((src, dst, kwargs))
 
-    monkeypatch.setattr(ocr_mod, "_import_ocrmypdf", lambda: FakeModule)
+    ocrmypdf_module(monkeypatch, FakeModule)
     OcrmypdfRunner().run(tmp_path / "a.pdf", tmp_path / "b.pdf", scan_plan(2, 4), ("eng",),
                          tmp_path)
     assert calls == [(tmp_path / "a.pdf", tmp_path / "b.pdf", {
@@ -521,7 +532,7 @@ def test_ocrmypdf_runner_with_one_mode_makes_one_pass(monkeypatch, tmp_path):
 
 def test_ocrmypdf_runner_falls_back_to_the_binary(monkeypatch, tmp_path):
     seen = []
-    monkeypatch.setattr(ocr_mod, "_import_ocrmypdf", lambda: None)
+    ocrmypdf_module(monkeypatch, None)
     monkeypatch.setattr(shutil, "which", lambda name, *a, **k: "/usr/bin/ocrmypdf")
     monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: seen.append((cmd, kw)))
     OcrmypdfRunner().run(tmp_path / "a.pdf", tmp_path / "b.pdf", BOTH, ("eng",), tmp_path)
@@ -546,7 +557,7 @@ def test_ocrmypdf_runner_removes_the_force_output_when_the_redo_pass_fails(monke
             if kwargs.get("redo_ocr"):
                 raise RuntimeError("redo crashed")
 
-    monkeypatch.setattr(ocr_mod, "_import_ocrmypdf", lambda: FakeModule)
+    ocrmypdf_module(monkeypatch, FakeModule)
     with pytest.raises(RuntimeError, match="redo crashed"):
         OcrmypdfRunner().run(tmp_path / "a.pdf", tmp_path / "b.pdf", BOTH, ("eng",), tmp_path)
     assert not (tmp_path / "b.force.tmp").exists()
@@ -636,7 +647,7 @@ def prepare_with(monkeypatch, tmp_path, pdf, module=None, ocr="auto"):
     from reflow import prepare as prepare_module
     from reflow.run import Options, Workers
 
-    monkeypatch.setattr(ocr_mod, "_import_ocrmypdf", lambda: module)
+    ocrmypdf_module(monkeypatch, module)
     monkeypatch.setattr(prepare_module, "make_runner",
                         lambda name: OcrmypdfRunner() if module is not None else None)
     before = {}

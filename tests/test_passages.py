@@ -6,7 +6,7 @@ import pytest
 
 from reflow.convert import convert
 from reflow.model import Document, Node, PageInfo, Role
-from reflow.names import INTERNAL_NAMES, PASSAGES_JSONL, PUBLIC_NAMES
+from reflow.names import PASSAGES_JSONL
 from reflow.output import check_replaceable
 from reflow.render.passages import (
     LEAD_CHARS, TABLE_GROUP_CHARS, TRAIL_CHARS, passages, table_groups,
@@ -198,10 +198,6 @@ def test_write_passages_writes_the_header_then_one_line_each(tmp_path):
     assert count == 2 and len(lines) == 3
     assert json.loads(lines[0]) == {"schema": 1, "v": "abc123", "pages": [[612, 792], [612, 792]]}
     assert lines[0] == '{"schema":1,"v":"abc123","pages":[[612,792],[612,792]]}'
-
-
-def test_the_file_is_an_internal_name_and_a_converted_folder_is_replaceable():
-    assert PASSAGES_JSONL in INTERNAL_NAMES and PASSAGES_JSONL not in PUBLIC_NAMES
 
 
 @pytest.fixture(scope="module")

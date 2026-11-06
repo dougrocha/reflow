@@ -169,8 +169,7 @@ def test_offsets_of_returns_none_when_absent_or_empty():
 
 
 def test_p17_page_three_links():
-    # The plan says "8 links, all /URI"; the sample has 5 /URI and 3 internal /GoTo
-    # annotations on page 3, and all 8 have words under them.
+    # Page 3 has 5 /URI and 3 internal /GoTo annotations, and all 8 have words under them.
     sample = SAMPLES / "p17.pdf"
     if not sample.exists():
         pytest.skip("samples/p17.pdf not present")
