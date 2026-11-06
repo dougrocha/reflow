@@ -1,4 +1,4 @@
-"""Box arithmetic, defined once for every analysis and extraction module (#56).
+"""Box arithmetic, defined once for every analysis and extraction module.
 
 Boxes are the model's BBox: PDF points, top-left origin, (x0, top, x1, bottom).
 """

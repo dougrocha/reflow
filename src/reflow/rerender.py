@@ -1,4 +1,4 @@
-"""Applying a reviewer's decisions to a conversion without converting it again (#105).
+"""Applying a reviewer's decisions to a conversion without converting it again.
 
 `rerender(out, store)` replays the store on the model the conversion in `out` saved, and
 publishes the result in its place, through the same `convert` a full build runs: the saved model

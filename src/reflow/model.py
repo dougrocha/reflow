@@ -258,7 +258,7 @@ def make_id(page: int | None, bbox: BBox | None, text: str | None) -> str:
 
 # What a figure is for, set on every figure by the figure pass (figure_role, below): a picture
 # that carries the page's meaning, art that carries none, a mark repeated as a letterhead, or a
-# glyph too small to describe. The transcript shows each kind its own way (#169).
+# glyph too small to describe. The transcript shows each kind its own way.
 type FigureRole = Literal["content", "decorative", "logo", "icon"]
 FIGURE_ROLES: tuple[FigureRole, ...] = ("content", "decorative", "logo", "icon")
 
@@ -266,7 +266,7 @@ FIGURE_ROLES: tuple[FigureRole, ...] = ("content", "decorative", "logo", "icon")
 def figure_role(node: Node) -> FigureRole:
     """What the figure is for: the role the figure pass stored, else what its alt says (a
     decorative figure is decorative, a figure whose kind is logo is a logo). An unread crop
-    (#84) is content: it stands for words a reader needs."""
+    is content: it stands for words a reader needs."""
     stored = node.attrs.get("figure_role")
     if stored in FIGURE_ROLES:
         return stored

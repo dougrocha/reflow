@@ -64,7 +64,7 @@ def open_pdf(path: Path, password: str = "") -> pikepdf.Pdf:
 
 
 def restricted_action(allows_extract: bool, allow_restricted: bool) -> str:
-    """What to do with a PDF whose owner may forbid text extraction (issue #44): "proceed"
+    """What to do with a PDF whose owner may forbid text extraction: "proceed"
     (extraction permitted), "flag" (convert and record an extract-forbidden fact; the caller
     passed --allow-restricted) or "refuse" (stop before extracting)."""
     if allows_extract:

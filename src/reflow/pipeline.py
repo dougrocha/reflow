@@ -170,10 +170,10 @@ def redecide(run: Run, model: Model) -> Model:
 
 def read_pages(run: Run, providers: Providers) -> Backbone:
     """The engine (root.children; lines, tables, trace, routing; the scan-field pass asks its
-    model), then the OCR word grades onto the tree, before the title (#83)."""
+    model), then the OCR word grades onto the tree, before the title."""
     backbone = engine.build(run, providers.ask() if run.options.assist_scan_fields else None,
                             providers.direct)
-    # Every pass runs in a timed step, so the stage seconds add up to the run (#183).
+    # Every pass runs in a timed step, so the stage seconds add up to the run.
     with run.step("ocr_marks"):
         text_evidence.flag_ocr_marks(run.doc, text_evidence.ocr_evidence(run, backbone.pages))
     return backbone
@@ -187,7 +187,7 @@ def finish(run: Run, backbone: Backbone, providers: Providers) -> Model:
         prefetch.finish(run)                # the pages the evidence reads, parsed on the pool
     with run.step("evidence"):
         evidence.witness(run, backbone)     # the title; witnesses → facts and fills
-    with run.step("order"):                 # tag-tree or Docling order disagrees (#58)
+    with run.step("order"):                 # tag-tree or Docling order disagrees
         order_evidence.apply(run, docling=backbone.routing.docling if backbone.routing else ())
     with run.step("structure"):
         structure.finish(run, backbone)     # structure facts, row headers, labels, ids

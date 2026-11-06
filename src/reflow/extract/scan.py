@@ -332,10 +332,10 @@ def _reliable(text: str) -> bool:
 def _mask(size: tuple[int, int], lines: Sequence[Line], rulings: Sequence[BBox],
           words: PageWords | None = None) -> Image.Image:
     """255 over the text and the vector rules, padded (see LINE_PAD). On a page whose OCR words
-    bound (#83: graded or partial), an OCR line they grade is masked by the boxes of the words
+    bound (graded or partial), an OCR line they grade is masked by the boxes of the words
     the text layer kept, so script beside print on one line stays ink, and a word OCR left out
-    (`words.omitted`) masks nothing: its ink is pen (#84). A word of a kept OCR layer that no
-    reading confirms (#147), like any other line, live text or OCR left ungraded, masks its box
+    (`words.omitted`) masks nothing: its ink is pen. A word of a kept OCR layer that no
+    reading confirms, like any other line, live text or OCR left ungraded, masks its box
     only when its text is reliable."""
     mask = Image.new("L", size, 0)
     draw = ImageDraw.Draw(mask)
@@ -568,7 +568,7 @@ def _dense_tiles(ink: Image.Image, box: BBox) -> float:
 
 
 def _dropped_lines(words: PageWords | None) -> list[tuple[str, BBox]]:
-    """The runs of OCR words left out of the text layer whole (#83), as (text, box): a line of
+    """The runs of OCR words left out of the text layer whole, as (text, box): a line of
     them, split where the gap between two words is wider than they are tall, as the text layer's
     lines split. They are no Line, but they are still OCR's reading of the ink."""
     if words is None:
@@ -698,7 +698,7 @@ def _closed(ink: Image.Image, ruling: BBox) -> bool:
 
 
 def _cut_at_rulings(ink: Image.Image, box: BBox) -> tuple[list[BBox], list[BBox]]:
-    """A pen cluster cut along its rulings (#152): the rulings, and the parts. A cluster with
+    """A pen cluster cut along its rulings: the rulings, and the parts. A cluster with
     fewer than SIGNED_RULINGS rulings is one part, and has none (a signature on its own line
     keeps the strokes that cross it), and so is a grid (see RULING_RUN). Else each 8 pt tile of
     its ink off the rulings goes to the nearest ruling at or below it in its column (rulings

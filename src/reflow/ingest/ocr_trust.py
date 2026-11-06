@@ -1,4 +1,4 @@
-"""How far each word OCR read can be trusted, graded inside OCRmyPDF before the text layer exists (#83).
+"""How far each word OCR read can be trusted, graded inside OCRmyPDF before the text layer exists.
 
 Tesseract scores every word it reads (hOCR's `x_wconf`, 0-100), and OCRmyPDF throws that away
 once the text layer is drawn. This module keeps it. Loaded as an OCRmyPDF plugin
@@ -13,7 +13,7 @@ the evidence, so the conversion can report it on its page.
   UNREAD  not printed; its box is a review item
 
 It also measures each word's pixels for a line through it or under it, and the brackets at its
-ends (`track_changes`, #86): a page with struck and underlined words is a tracked-change page,
+ends (`track_changes`): a page with struck and underlined words is a tracked-change page,
 on which a struck word below READ_CONF is never printed; only its brackets stay in the layer.
 
 `ingest.ocr.ocr_pages` checks the evidence and keeps it beside the working copy as the sidecar
@@ -70,7 +70,7 @@ CHROMA = 40
 STROKE_INK = 0.25
 
 # redo and force: reflow's own OCR of the page. keep: the page's own OCR layer, which reflow keeps
-# and grades by a redo reading it throws away (grade_layer, #147).
+# and grades by a redo reading it throws away (grade_layer).
 Mode = Literal["redo", "force", "keep"]
 
 
@@ -109,12 +109,12 @@ class Word:
     # The characters [i, j) of `text` a line runs under when it is not all of them (the comma
     # before an insertion); None otherwise.
     under: tuple[int, int] | None = None
-    closes: bool = False             # the measured "]" a struck passage ends at (#150)
+    closes: bool = False             # the measured "]" a struck passage ends at
     # A word of a page's own OCR layer that Tesseract did not read alike with confidence
     # (grade_layer): its doubt is that nothing confirms it, not that an OCR was unsure.
     unconfirmed: bool = False
     # A word of a page's own OCR layer that the one Tesseract word under it reads otherwise with
-    # confidence (grade_layer, #154): doubtful in its own right, but not a sign of a heading's type.
+    # confidence (grade_layer): doubtful in its own right, but not a sign of a heading's type.
     contradicted: bool = False
 
     def to_dict(self) -> dict:
@@ -304,7 +304,7 @@ _ADDRESS = re.compile(r"(?:https?://|www\.)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A
 def _plausible(text: str) -> bool:
     """Letters only or digits only, once the punctuation around it is set aside. An apostrophe
     or a hyphen between letters is part of a word ("owner's", "e-mail"). A web address, from
-    "www." or its scheme on, is plausible too (#148)."""
+    "www." or its scheme on, is plausible too."""
     core = _JOINERS.sub("", _core(text))
     return bool(core) and (core.isalpha() or core.isdigit() or bool(_ADDRESS.fullmatch(core)))
 
@@ -332,7 +332,7 @@ def grade_words(raw: Sequence[RawWord], image: Image.Image | None) -> list[Word]
       4. a READ word of at most STRAY_CHARS characters in a line whose words are at least
          STRAY_LINE UNREAD: UNREAD (stray confident letters of handwriting).
       5. a word rule 3 left UNREAD (conf >= UNREAD_CONF) is DOUBT when it is bold print
-         beside bold print OCR read well (the "What's" of the heading "What's New", #148): a
+         beside bold print OCR read well (the "What's" of the heading "What's New"): a
          word next to it in its line, no further off than the taller of the two, is READ, all
          letters and of its colour (both pen >= PEN_UNREAD or neither), and both stroke weights
          (stroke_weight) are at least BOLD_STROKE times the page's median READ word and within
@@ -341,7 +341,7 @@ def grade_words(raw: Sequence[RawWord], image: Image.Image | None) -> list[Word]
          does. Not figures: Tesseract reads handwritten ones confidently (a ledger's "000,").
 
     Rule 2's shape test lets a web address through ("www.irs.gov/FormW9"): it is print, never
-    the letters or digits alone that the test asks of a word (#148).
+    the letters or digits alone that the test asks of a word.
 
     `tall` is the word's height over the page's median READ height (1.0 when nothing is READ).
     No dictionary, no language list and no exception for capitals.
@@ -349,7 +349,7 @@ def grade_words(raw: Sequence[RawWord], image: Image.Image | None) -> list[Word]
     Pen colour tells ink from black type, so it counts only on a page whose type is black: where
     the median pen of the words rule 1 reads (longer than STRAY_CHARS) is PEN_UNREAD or more, the
     scan's colour cast tints the type as much as any ink (naca's covers, on brown paper), and
-    pen says nothing there, as on a grey scan (#147). Each word still records its pen."""
+    pen says nothing there, as on a grey scan. Each word still records its pen."""
     pens = pen_shares(image, [w.box for w in raw]) if image is not None else [None] * len(raw)
     typed = [pen for w, pen in zip(raw, pens) if pen is not None and w.conf >= READ_CONF
              and len(_core(w.text) or w.text) > STRAY_CHARS]
@@ -469,7 +469,7 @@ def _shared(a: Sequence[float], b: Sequence[float]) -> float:
 
 def grade_layer(layer: Sequence[tuple[str, tuple[int, int, int, int]]], read: Sequence[Word],
                 image: Image.Image) -> list[Word]:
-    """The grades of the words of a page's own OCR layer, which reflow keeps (#147), in layer
+    """The grades of the words of a page's own OCR layer, which reflow keeps, in layer
     order. `layer` is its words with their boxes in pixels of `image`; `read` is Tesseract's
     reading of that image, which is not printed. The layer holds no confidence. Where Tesseract
     read the same text in its place (one word sharing LAYER_SHARE of the smaller box) with
@@ -483,7 +483,7 @@ def grade_layer(layer: Sequence[tuple[str, tuple[int, int, int, int]]], read: Se
     But where the one Tesseract word under it reads otherwise with confidence, the two readings
     contradict each other and one is sure, so the word is doubtful in its own right, marked and
     reviewed, never navigation: naca's layer splits its bold head "APPARATUS AND PROCEDURE",
-    which Tesseract reads at 92 and 91, as "APPARATU A D PROCEDUR E" (#154).
+    which Tesseract reads at 92 and 91, as "APPARATU A D PROCEDUR E".
     grade_words then grades them like reflow's own OCR, so pen colour and height decide which
     doubtful words are writing; height not where Tesseract reads the word's letters alike with
     some confidence (SHAPE_CONF, `agreed`, `_alike`): two such readings are print set large (the
@@ -681,7 +681,7 @@ def _ends(ink: Image.Image, a: int, b: int, top: int, h: int,
     """Whether each end of a band [a, b) whose top is row `top` lies within the words of its
     line (`row`, give or take `slack`) or under letters: in the half word height inside the
     end, LETTERED of the columns hold ink above it. Each end on its own: Tesseract can lose the
-    first letters of a struck line (legislation p24's "additional", #150), and a struck passage
+    first letters of a struck line (legislation p24's "additional"), and a struck passage
     can end at a full stop, with nothing above it. A rule through a table row ends in blank
     space or at a thin border."""
     def lettered(x0: int, x1: int) -> bool:
@@ -931,7 +931,7 @@ def track_changes(words: Sequence[Word], raw: Sequence[RawWord], image: Image.Im
     if tracked:
         # The words one strike runs through (their strikes overlap on their line) are one
         # deletion: when OCR could not read most of them, the few it read (legislation p24's
-        # "1,") are no reading of it (#150).
+        # "1,") are no reading of it.
         group: dict[int, int] = {}
         last: tuple[int, int, int] | None = None   # line, group, and how far its strikes run
         for i in sorted(struck_words, key=lambda i: (out[i].line, runs[i][0])):
@@ -953,8 +953,7 @@ def track_changes(words: Sequence[Word], raw: Sequence[RawWord], image: Image.Im
         # The lone "]" that closes a struck passage, where a strike of its line ends, is measured,
         # not read (legislation p24 reads it "R" and "|"): it belongs to the deletion, as the
         # brackets of a struck "[$36]" do, and it closes the passage (`closes`). Alone on its line
-        # it keeps no text: the layer would set a lone "]" above its box, where no line binds it
-        # (#150).
+        # it keeps no text: the layer would set a lone "]" above its box, where no line binds it.
         for i, w in enumerate(out):
             h = _height(w.box)
             right = None if w.struck else bracket_ends(ink, w.box)[1]
