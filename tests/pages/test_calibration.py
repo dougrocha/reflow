@@ -33,6 +33,11 @@ LOST_TEXT = "unicode-errors"
 CAP_DOCS = {"docaccess-calendar", "docaccess-directory"}
 
 
+# A quick-mode excerpt's counts say nothing about the whole document, so only the queue cap (over
+# the documents quick mode converts whole) runs there.
+whole_documents_only = pytest.mark.skipif(quick_mode(), reason="quick mode: calibration counts whole documents")
+
+
 @pytest.fixture(scope="module")
 def corpus(request: pytest.FixtureRequest) -> Corpus:
     c = Corpus()
@@ -71,6 +76,7 @@ def _xfail_pages() -> list[tuple[str, int, str]]:
     return sorted(pages)
 
 
+@whole_documents_only
 def test_xfail_pages_carry_review_items(corpus: Corpus) -> None:
     pages = _xfail_pages()
     assert pages, "no xfail pages: the calibration has nothing to measure"
@@ -86,6 +92,7 @@ def test_xfail_pages_carry_review_items(corpus: Corpus) -> None:
                                  f"(floor {PAGE_FLOOR:.0%}); none on: {', '.join(missed)}")
 
 
+@whole_documents_only
 def test_order_xfail_pages_carry_a_reading_order_item(corpus: Corpus) -> None:
     """Every page with an xfail contains_in_order check (a known reading-order error) gets the
     "order-disagreement" review item (#58)."""
@@ -98,6 +105,7 @@ def test_order_xfail_pages_carry_a_reading_order_item(corpus: Corpus) -> None:
     assert not missed, f"no reading-order review item on: {', '.join(missed)}"
 
 
+@whole_documents_only
 @pytest.mark.parametrize("slug,minimum", sorted(MIN_ITEMS.items()))
 def test_big_documents_leave_the_single_digits(corpus: Corpus, slug: str, minimum: int) -> None:
     count = len(_review(corpus, slug))

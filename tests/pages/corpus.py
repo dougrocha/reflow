@@ -47,7 +47,7 @@ MAIN = checkout.main_checkout(REPO)
 def _shared_root() -> Path:
     """The main checkout's .pytest_cache, so one warm cache serves every worktree.
     REFLOW_PAGE_CHECKS_CACHE overrides the directory."""
-    if override := (os.environ.get("REFLOW_PAGE_CHECKS_CACHE") or os.environ.get("REFLOW_GOLDEN_CACHE")):
+    if override := os.environ.get("REFLOW_PAGE_CHECKS_CACHE"):
         return Path(override)
     return MAIN / ".pytest_cache"
 
@@ -77,7 +77,7 @@ QUICK_SPREAD = 40
 
 
 def quick_mode() -> bool:
-    return (os.environ.get("REFLOW_PAGE_CHECKS_QUICK") or os.environ.get("REFLOW_GOLDEN_QUICK") or "") not in ("", "0")
+    return os.environ.get("REFLOW_PAGE_CHECKS_QUICK", "") not in ("", "0")
 
 
 def converted_whole(slug: str) -> bool:
