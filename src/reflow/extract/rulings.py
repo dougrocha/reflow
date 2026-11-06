@@ -26,7 +26,7 @@ from pathlib import Path
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
 
-from reflow.extract.grid import RuledFinder
+from reflow.extract.grid import RuledFinder, wider_rule_groups
 from reflow.pdfobjects import iter_placed
 
 SLACK = 0.01   # points: coordinates this close are equal (pdfium rounds to float32)
@@ -136,30 +136,15 @@ def _near_y(a: Point, b: Point) -> bool:
     return abs(a[1] - b[1]) <= SLACK
 
 
-def _may_complete(edges: list[dict], bbox: tuple[float, float, float, float]) -> bool:
-    """True when tables._complete_open_sides could widen a table with this box: it looks for
-    three or more horizontal rules, spanning the table, that run further out than it does.
-    This is its first test, run on the same edges (a looser one: it only has to say 'maybe')."""
-    x0, top, x1, bottom = bbox
-    groups: dict[tuple[float, float], int] = {}
-    for e in edges:
-        if (e["orientation"] == "h" and top - 1 <= e["top"] <= bottom + 1
-                and e["x0"] <= x0 + 1 and e["x1"] >= x1 - 1):
-            key = (round(e["x0"], 1), round(e["x1"], 1))
-            groups[key] = groups.get(key, 0) + 1
-    return any(n >= 3 and not (left >= x0 - 1 and right <= x1 + 1)
-               for (left, right), n in groups.items())
-
-
 def worth_parsing(page: pdfium.PdfPage) -> bool:
     """True when pdfplumber could return a ruled table for this page: its table finder, run on
     the page's rulings, finds a table of at least two rows and two columns (the least
-    tables.find_tables keeps), or one that _complete_open_sides might widen."""
+    tables.find_tables keeps), or one that ruled._complete_open_sides might widen."""
     edges = page_edges(page)
     for table in RuledFinder(_Page(edges)).tables:
         rows = len({c[1] for c in table.cells})
         cols = len({c[0] for c in table.cells})
-        if (rows >= 2 and cols >= 2) or _may_complete(edges, table.bbox):
+        if (rows >= 2 and cols >= 2) or wider_rule_groups(edges, table.bbox):
             return True
     return False
 
