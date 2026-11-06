@@ -21,7 +21,7 @@ from rich.console import Console
 from rich.progress import Progress
 from rich.table import Table
 
-from reflow import budget
+from reflow import budget, progress_lines
 from reflow.analyze.vision import ProviderUnavailable
 from reflow.convert import DocResult, Summary, convert_many
 from reflow.convert import convert as run_convert
@@ -107,8 +107,7 @@ class JsonProgress:
             if prev and prev[0] == stage and (prev[1] == done or (not finished and now - prev[2] < 0.25)):
                 return
             self._last[out_dir] = (stage, done, now)
-            print(json.dumps({"event": "progress", "out": str(out_dir), "stage": stage,
-                              "done": done, "total": total}), flush=True)
+            print(progress_lines.progress_line(str(out_dir), stage, done, total), flush=True)
 
 
 def _ok_detail(summary: Summary) -> str:
@@ -407,15 +406,15 @@ def rerender(
     from reflow.rerender import CannotRerender, NoConversion, rerender as replay
     emit = JsonProgress()
 
-    def say(*parts: str) -> None:
+    def say(status: str, out: str, details: str) -> None:
         if progress_json:
-            print(*parts, sep="\t", flush=True)
+            print(progress_lines.status_line(status, out, details), flush=True)
 
     def on_progress(stage: str, done: int, total: int | None) -> None:
         if progress_json:
             emit(out_dir, stage, done, total)
 
-    say("start", str(out_dir), out_dir.name)
+    say(progress_lines.START, str(out_dir), out_dir.name)
     try:
         with budget.lease() as lease:
             expected = {k: v for k, v in (("engine", engine), ("alt_text", alt_text)) if v}
@@ -423,17 +422,17 @@ def rerender(
                              jobs=lease.pool(jobs), on_progress=on_progress,
                              source=source, options=expected)
     except (NoConversion, ValueError) as e:
-        say("FAILED", str(out_dir), f"{type(e).__name__}: {e}")
+        say(progress_lines.FAILED, str(out_dir), f"{type(e).__name__}: {e}")
         err.print(f"[red]{e}[/red]")
         raise typer.Exit(2)
     except CannotRerender as e:
-        say("FAILED", str(out_dir), f"CannotRerender: {e}")
+        say(progress_lines.FAILED, str(out_dir), f"{progress_lines.CANNOT_RERENDER}: {e}")
         err.print(f"[red]Cannot apply the decisions without a full conversion ({e}).[/red]")
         raise typer.Exit(4)
     except Exception as e:  # noqa: BLE001 - reported on the progress channel, then raised
-        say("FAILED", str(out_dir), f"{type(e).__name__}: {e}")
+        say(progress_lines.FAILED, str(out_dir), f"{type(e).__name__}: {e}")
         raise
-    say("ok", str(out_dir), _ok_detail(summary))
+    say(progress_lines.OK, str(out_dir), _ok_detail(summary))
     report(summary, out_dir, Console(), err)
 
 
@@ -527,9 +526,9 @@ def convert_many_cmd(
     stages: dict[int, str] = {}
     emit = JsonProgress()
 
-    def say(*parts: str) -> None:
+    def say(status: str, out: str, details: str) -> None:
         with lock:
-            print(*parts, sep="\t", flush=True)
+            print(progress_lines.status_line(status, out, details), flush=True)
 
     def on_progress(i: int, stage: str, done: int, total: int | None) -> None:
         if stages.get(i) != stage:  # one line per stage change, not per page
@@ -541,13 +540,13 @@ def convert_many_cmd(
 
     def on_done(i: int, r: DocResult) -> None:
         if r.ok:
-            say("ok", str(r.out_dir), _ok_detail(r.summary))
+            say(progress_lines.OK, str(r.out_dir), _ok_detail(r.summary))
         else:
-            say("FAILED", str(r.out_dir), f"{type(r.error).__name__}: {r.error}")
+            say(progress_lines.FAILED, str(r.out_dir), f"{type(r.error).__name__}: {r.error}")
 
     with budget.lease() as lease:   # the shared pool, within the machine's worker budget
         results = convert_many(docs, jobs=lease.pool(jobs), max_docs=max_docs,
-                               on_start=lambda i: say("start", str(docs[i][1]), docs[i][0].name),
+                               on_start=lambda i: say(progress_lines.START, str(docs[i][1]), docs[i][0].name),
                                on_done=on_done, on_progress=on_progress, password=password,
                                decisions_dir=decisions_dir, **_convert_options(options))
     failed = sum(not r.ok for r in results)

@@ -2,6 +2,7 @@
 
 import pytest
 
+from reflow import checkout
 from reflow.analyze.title import Candidate, candidates, choose_title, score
 from reflow.model import Node, Role, Source
 
@@ -664,13 +665,7 @@ def test_controls_keep_their_titles():
     from reflow.analyze.layout import analyze
     from reflow.extract.pages import extract_pages
 
-    pdf = Path(__file__).resolve().parents[1] / "samples/docaccess/03-assessment-appeal-application.pdf"
-    if not pdf.exists():   # a worktree: the main checkout holds the gitignored samples
-        import subprocess
-        common = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                                cwd=pdf.parent.parent, capture_output=True, text=True,
-                                check=True).stdout.strip()
-        pdf = Path(common).parent / "samples/docaccess" / pdf.name
+    pdf = checkout.sample(Path(__file__).resolve().parents[1], "samples/docaccess/03-assessment-appeal-application.pdf")
     pages = list(extract_pages(pdf, 1, 2))
     choice = choose_title(analyze(pages), None, None, pdf.stem, pages)
     assert choice.text == "ASSESSMENT APPEAL APPLICATION"

@@ -10,7 +10,8 @@ from types import SimpleNamespace
 import pytest
 
 from checks import CHECKS, SHELL_CHECKS, Assertion, CheckFailed, parse_html, recall, run_check
-from corpus import DOCUMENTS, PageSpec, load_specs, source_text
+from corpus import DOCUMENTS, source_text
+from specs import PageSpec, load_specs
 
 
 def test_every_corpus_document_has_a_page_spec():
@@ -108,7 +109,7 @@ def test_report_evaluates_reference_recall_on_a_scan(monkeypatch, capsys, tmp_pa
     ({"floor": "sixty", "reference": {"doc": "fw9", "page": 1}}, "floor must be a number"),
 ])
 def test_load_specs_rejects_an_invalid_reference(tmp_path, monkeypatch, value, message):
-    monkeypatch.setattr("corpus.SPEC_DIR", tmp_path)
+    monkeypatch.setattr("specs.SPEC_DIR", tmp_path)
     (tmp_path / "scan-1.json").write_text(json.dumps({
         "doc": "scan", "page": 1, "assertions": [{"min_recall": value}],
     }))
@@ -119,8 +120,8 @@ def test_load_specs_rejects_an_invalid_reference(tmp_path, monkeypatch, value, m
 @pytest.mark.parametrize("has_ocr", [False, True])
 def test_load_specs_only_expects_missing_ocr_failures_without_a_runner(tmp_path, monkeypatch,
                                                                      has_ocr):
-    monkeypatch.setattr("corpus.SPEC_DIR", tmp_path)
-    monkeypatch.setattr("corpus.make_runner", lambda mode: object() if has_ocr else None)
+    monkeypatch.setattr("specs.SPEC_DIR", tmp_path)
+    monkeypatch.setattr("specs.make_runner", lambda mode: object() if has_ocr else None)
     (tmp_path / "scan-1.json").write_text(json.dumps({
         "doc": "scan", "page": 1, "assertions": [
             {"xfail_without_ocr": "No OCR runner", "contains": ["Recovered text"]},
@@ -928,7 +929,7 @@ def test_alt_checks_read_the_page_images():
 
 
 def test_load_specs_rejects_alt_not_without_a_figure_count(tmp_path, monkeypatch):
-    monkeypatch.setattr("corpus.SPEC_DIR", tmp_path)
+    monkeypatch.setattr("specs.SPEC_DIR", tmp_path)
     (tmp_path / "scan-1.json").write_text(json.dumps({
         "doc": "scan", "page": 1, "assertions": [{"alt_not": ["^Figure on page"]}]}))
     with pytest.raises(ValueError, match="alt_not needs a figures or min_figures check"):

@@ -22,7 +22,8 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from corpus import Corpus, DocOutput, load_specs
+from corpus import Corpus, DocOutput
+from specs import load_specs
 
 from reflow.analyze import page_vision as pv
 from reflow.analyze import vision_gates as vg

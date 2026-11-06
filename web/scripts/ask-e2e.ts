@@ -20,9 +20,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { mkdirSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { join, resolve } from "node:path";
-import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
+import type { Browser, BrowserContext, Page } from "playwright";
 import AxeBuilder from "@axe-core/playwright";
 import { boxPercent } from "../src/lib/source-region";
+import { launchChromium } from "./lib/browser";
 import type { AskResult } from "../src/lib/ask-contract";
 
 const web = resolve(import.meta.dir, "..");
@@ -294,8 +295,7 @@ async function main(): Promise<void> {
   await waitFor(`http://127.0.0.1:${fakePort}/api/tags`);
   await waitFor(`${base}/view/resnet`);
 
-  const chromePath = process.env.CHROME_PATH ?? (existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined);
-  const browser: Browser = await chromium.launch({ executablePath: chromePath });
+  const browser: Browser = await launchChromium();
   const context: BrowserContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
 
