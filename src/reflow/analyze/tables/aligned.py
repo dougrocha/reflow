@@ -14,7 +14,15 @@ import math
 import re
 from collections.abc import Sequence
 
-from reflow.patterns import CAPTION_START
+from reflow.patterns import (
+    CAPTION_START,
+    CODE_CELL,
+    NUMBER,
+    SCHEDULE_HEAD,
+    YEAR_CELL,
+    YEAR_HEADING_ANY,
+    YEAR_LABEL,
+)
 from reflow import geometry
 from reflow.extract.lines import Line
 from reflow.analyze.tables.cells import (
@@ -42,7 +50,7 @@ from reflow.analyze.tables.rows import (
     split_merged,
 )
 from reflow.analyze.tables.scanned import MAX_CELL_WORDS, ocr_grid_tables
-from reflow.extract.tables.cells import MIN_FILL, NUMBER, TableData, looks_numeric
+from reflow.extract.tables.cells import MIN_FILL, TableData, looks_numeric
 from reflow.leaders import is_contents_entry
 from reflow.model import BBox
 
@@ -106,17 +114,6 @@ MIN_CODED_SHARE = 0.5
 
 
 MIN_HEADLESS_YEARS = 3  # a schedule's year columns: actual, then two estimates
-
-
-# A year heading inside a table's body ("2025 est.", "2023 actual") means two schedules' headings
-# have run together: a header-less table of figures is not kept then.
-YEAR_HEADING_ANY = re.compile(r"\b(est\.?|actual)(\s|$)", re.I)
-
-
-YEAR_LABEL = re.compile(r"^(19|20)\d{2}\s+(actual|est\.?|enacted)$", re.I)  # "2023 actual"
-
-
-CODE_CELL = re.compile(r"^(?!(?:19|20)\d{2}$)\d{4,6}$")  # a budget line code (not a year)
 
 
 def layout_gutter(lines: Sequence[Line], width: float,
@@ -296,9 +293,6 @@ def aligned_tables(page: int, lines: Sequence[Line], width: float = 0.0,
     return tables
 
 
-YEAR = re.compile(r"^(19|20)\d{2}$")
-
-
 def _region_tables(page: int, lines: list[Line], rules: Sequence[BBox], width: float = 0.0
                    ) -> list[TableData]:
     lines = [l for l in split_codes(split_merged(join_signs(lines)))
@@ -438,9 +432,6 @@ def _runs(page: int, units: list[Row], rules: Sequence[BBox], width: float = 0.0
     if current:
         runs.append(current)
     return [t for run in runs if (t := _table(page, run, rules, width)) is not None]
-
-
-SCHEDULE_HEAD = re.compile(r"(\bactual|\best\.?|\benacted)$|^identification code", re.I)
 
 
 def _is_schedule_header(row: Row) -> bool:
@@ -615,7 +606,7 @@ def _table(page: int, run: list[Row], rules: Sequence[BBox], width: float = 0.0)
     marked = any(t in CELL_MARKS for line in grid for t in line if t)
     for line in grid:  # year labels over the numbers: rows with no number, above the body
         if any(line[i] and cols[i].kind == "num" for i in range(len(cols))) \
-                and not any(looks_numeric(v) and not YEAR.match(v) or v in CELL_MARKS
+                and not any(looks_numeric(v) and not YEAR_CELL.match(v) or v in CELL_MARKS
                             for v in line):
             header_rows += 1
         elif marked and not line[0] and all(not v or looks_numeric(v) for v in line[1:]):

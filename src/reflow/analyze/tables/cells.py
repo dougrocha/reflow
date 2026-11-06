@@ -2,19 +2,12 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from itertools import combinations
 
 from reflow.extract.lines import SOFT_HYPHEN, Line
-from reflow.extract.tables.cells import NUMBER
-
-# Dot leaders ("Operating forces ............ 8,268"): the leader is cut from the cell text.
-LEADER_TAIL = re.compile(r"(?:\s*[.·…_�]){3,}\s*$")
-
-# A value with a note in brackets: "7.54 (7.72±0.16)". The value is what lines up.
-NUMBER_WITH_NOTE = re.compile(r"^([-–—−+]?\d[\d,]*(?:\.\d+)?%?)\s*\([^()]*\)$")
+from reflow.patterns import LEADER_TAIL, NUMBER, NUMBER_WITH_NOTE
 
 # Marks that fill a cell of a checklist grid on their own ("●" under each age it applies to).
 CELL_MARKS = frozenset("●○◆✓✔✗✘")  # not boxes: "■ I moved out …" is a form (see analyze.forms)

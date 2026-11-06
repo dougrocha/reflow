@@ -2,18 +2,10 @@
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 
-from reflow.extract.lines import SOFT_HYPHEN
 from reflow.model import BBox
-
-# A cell that is a number: 1,234 / –426 / (12) / 8.43† / 9% / $1,000 / $ (1,000), or a dash for
-# "none". A soft hyphen (U+00AD) is the minus sign of some exports. A currency sign may stand
-# apart from its figure ("$ 8,426,474").
-NUMBER = re.compile(rf"^(?:\$\s?)?[(\[]?[-–—−{SOFT_HYPHEN}+]?\$?\d[\d,]*(?:\.\d+)?%?[)\]]?[*†‡§]?\d?$"
-                    rf"|^(?:\$\s?)?[-–—−{SOFT_HYPHEN}]$")
-
+from reflow.patterns import NUMBER
 
 MIN_FILL = 0.4  # share of a table's cells that hold text or numbers (sparse schedules stay)
 
