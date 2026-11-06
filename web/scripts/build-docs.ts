@@ -64,6 +64,7 @@ import { copyFile, cp, mkdir, rename, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { SAMPLE_DOCS } from "../src/docs";
 import { variantKey } from "../src/pipelines";
+import { CANNOT_RERENDER, parseLine } from "../src/lib/builds/lines";
 import { processHelper } from "../src/lib/builds/lock";
 import { buildsDir } from "../src/lib/builds/paths";
 import { decisionsDir } from "../src/lib/decisions/paths";
@@ -504,41 +505,37 @@ async function runConverter(args: string[], rerender: boolean, set = jobs, extra
   const decoder = new TextDecoder();
   let buffer = "";
   const lastProgress = new Map<string, { stage: string; at: number }>();
-  function progress(line: string) {
-    let event: { event?: string; out?: string; stage?: string; done?: number; total?: number | null };
-    try {
-      event = JSON.parse(line);
-    } catch {
-      console.log(line);
+  function handle(text: string) {
+    if (stopping) return;
+    const line = parseLine(text);
+    if (line.kind === "other") {
+      console.log(text);
       return;
     }
-    const j = event.out ? byOut.get(event.out) : undefined;
-    if (!j || event.event !== "progress" || typeof event.stage !== "string" || settled.has(j.out)) return;
-    const now = Date.now();
-    const last = lastProgress.get(j.out);
-    const finishedStage = typeof event.total === "number" && event.done === event.total;
-    if (last && last.stage === event.stage && !finishedStage && now - last.at < 250) return;
-    lastProgress.set(j.out, { stage: event.stage, at: now });
-    void record(j.doc.slug, { state: "running", stage: event.stage, done: event.done ?? null, total: event.total ?? null });
-  }
-  function handle(line: string) {
-    if (stopping) return;
-    if (line.startsWith("{")) return progress(line);
-    console.log(line);
-    const [status, dir, details] = line.split("\t");
-    const j = byOut.get(dir);
+    if (line.kind === "progress") {
+      const j = byOut.get(line.out);
+      if (!j || settled.has(j.out)) return;
+      const now = Date.now();
+      const last = lastProgress.get(j.out);
+      const finishedStage = line.total !== null && line.done === line.total;
+      if (last && last.stage === line.stage && !finishedStage && now - last.at < 250) return;
+      lastProgress.set(j.out, { stage: line.stage, at: now });
+      void record(j.doc.slug, { state: "running", stage: line.stage, done: line.done, total: line.total });
+      return;
+    }
+    console.log(text);
+    const j = byOut.get(line.dir);
     if (!j || settled.has(j.out)) return;
-    if (status === "start") {
+    if (line.status === "start") {
       void record(j.doc.slug, { state: "running", startedAt: Date.now(), stage: "Starting", done: null, total: null });
       return;
     }
-    if (status !== "ok" && status !== "FAILED") return;
-    if (status === "FAILED" && rerender && details?.startsWith("CannotRerender:")) {
-      refusal = details.slice("CannotRerender:".length).trim() || "the saved model cannot be proved";
+    if (line.status === "FAILED" && rerender && line.details.startsWith(`${CANNOT_RERENDER}:`)) {
+      refusal = line.details.slice(CANNOT_RERENDER.length + 1).trim() || "the saved model cannot be proved";
       return;
     }
     settled.add(j.out);
-    if (status === "FAILED") fail(j, details || "The conversion failed.");
+    if (line.status === "FAILED") fail(j, line.details || "The conversion failed.");
     else {
       void record(j.doc.slug, { stage: "Publishing", done: null, total: null });
       publishing.push(
