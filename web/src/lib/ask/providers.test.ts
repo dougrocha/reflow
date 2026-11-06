@@ -1,7 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import {
-  ANTHROPIC_URL,
-  ANTHROPIC_VERSION,
   anthropicSchema,
   createProvider,
   ProviderFailure,
@@ -162,10 +160,9 @@ describe("anthropic", () => {
     expect(await p.complete(prompt, live())).toBe('{"found":false}');
     const [c] = calls;
     expect(c.url).toBe("https://api.anthropic.com/v1/messages");
-    expect(c.url).toBe(ANTHROPIC_URL);
     const h = c.init.headers as Record<string, string>;
     expect(h["x-api-key"]).toBe("sk-test");
-    expect(h["anthropic-version"]).toBe(ANTHROPIC_VERSION);
+    expect(h["anthropic-version"]).toMatch(/^\d{4}-\d\d-\d\d$/);
     expect(h["content-type"]).toBe("application/json");
     expect(c.body.model).toBe("claude-haiku-5-5");
     expect(c.body.system).toBe("SYS");

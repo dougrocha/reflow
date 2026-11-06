@@ -8,7 +8,7 @@ import { compareUrl } from "./urls";
 const node = (id: string, role: string, bbox: number[], text = "", attrs: Record<string, unknown> = {}) =>
   ({ id, role, bbox, text, attrs, source: "heuristic", confidence: 1, facts: [] }) as InspectNode;
 
-describe("the compare screen (#262)", () => {
+describe("the compare screen", () => {
   test("containers and artifacts are not blocks; labels and alt text are", () => {
     const blocks = blocksOf([
       node("l", "list", [0, 0, 10, 10]), node("a", "artifact", [0, 0, 1, 1]),
