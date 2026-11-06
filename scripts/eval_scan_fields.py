@@ -45,14 +45,14 @@ sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(REPO / "tests"))
 
-from eval_label_assist import norm, source_pdf  # noqa: E402
+from eval_label_assist import norm  # noqa: E402
 from prosepage import PROSE_EDGES, list_page, prose_page  # noqa: E402
 
 from reflow.analyze import label_assist, scan_rules  # noqa: E402
 from reflow.analyze.vision import ProviderError  # noqa: E402
 from reflow.convert import convert  # noqa: E402
 from reflow.model import BBox, Document, Role  # noqa: E402
-from reflow import providers  # noqa: E402
+from reflow import checkout, providers  # noqa: E402
 from reflow.names import ASSIST_CACHE  # noqa: E402
 
 LABELS = REPO / "tests/scan_fields/fields.json"
@@ -250,7 +250,7 @@ def evaluate(labels_path: Path = LABELS, cache_path: Path = CACHE, model: str = 
         for form, (entry, labels) in load_labels(labels_path).items():
             if forms and form not in forms:
                 continue
-            pdf = source_pdf(entry["pdf"])
+            pdf = checkout.sample(REPO, entry["pdf"])
             if not pdf.exists():
                 print(f"skip {form}: {pdf} is missing", file=sys.stderr)
                 continue
@@ -308,7 +308,7 @@ def record(labels_path: Path = LABELS, cache_path: Path = CACHE, calls_csv: Path
             if forms and form not in forms:
                 continue
             out = Path(tmp) / form
-            summary = convert(source_pdf(entry["pdf"]), out, page_images=False, jobs=1, assist_scan_fields=True,
+            summary = convert(checkout.sample(REPO, entry["pdf"]), out, page_images=False, jobs=1, assist_scan_fields=True,
                               assist_provider=provider, assist_model=model, assist_scan_fields_max_calls=max_calls,
                               label_provider=TimedProvider(label_assist.make_provider(provider, model), form, rows))
             stats[form] = getattr(summary, "scan_fields", {})

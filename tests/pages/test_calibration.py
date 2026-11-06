@@ -14,7 +14,8 @@ import json
 
 import pytest
 
-from corpus import Corpus, converted_whole, load_specs, quick_mode
+from corpus import Corpus, converted_whole, quick_mode
+from specs import load_specs
 
 pytestmark = pytest.mark.pages
 

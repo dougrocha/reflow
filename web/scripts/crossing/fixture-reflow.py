@@ -5,6 +5,8 @@
 # the check can tell that this converter ran and not a real one.
 import json, os, shutil, sys, time
 
+from reflow.progress_lines import OK, START, status_line   # PYTHONPATH is the checkout's src (childEnv)
+
 R = os.environ["CROSSING_FIXTURE"]
 
 
@@ -28,11 +30,11 @@ args = sys.argv[2:sys.argv.index("--max-docs")]
 outs = [args[i + 1] for i in range(0, len(args), 2)]
 bump("convert.count")
 for out in outs:
-    print("start\t" + out + "\t", flush=True)
+    print(status_line(START, out, ""), flush=True)
 for out in outs:
     tmp = out + ".crossingtmp"
     shutil.rmtree(tmp, ignore_errors=True)
     shutil.copytree(os.path.join(R, "template", os.path.basename(out)), tmp)
     shutil.rmtree(out, ignore_errors=True)
     os.rename(tmp, out)
-    print("ok\t" + out, flush=True)
+    print(status_line(OK, out, ""), flush=True)

@@ -26,12 +26,11 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from eval_label_assist import source_pdf  # noqa: E402
 
 from reflow.analyze import label_assist, structure_assist  # noqa: E402
 from reflow.convert import convert  # noqa: E402
 from reflow.model import HEADING_ROLES, Document, Node, Role  # noqa: E402
-from reflow import providers  # noqa: E402
+from reflow import checkout, providers  # noqa: E402
 from reflow.names import ASSIST_CACHE  # noqa: E402
 
 LABELS = REPO / "tests/label_assist/structure.json"
@@ -74,7 +73,7 @@ def evaluate(labels_path: Path = LABELS, cache_path: Path = CACHE,
         for form, entry in spec.items():
             if forms and form not in forms:
                 continue
-            pdf = source_pdf(entry["pdf"])
+            pdf = checkout.sample(REPO, entry["pdf"])
             if not pdf.exists():
                 print(f"skip {form}: {pdf} is missing", file=sys.stderr)
                 continue
@@ -110,7 +109,7 @@ def record(labels_path: Path = LABELS, cache_path: Path = CACHE, forms: set[str]
             if forms and form not in forms:
                 continue
             out = Path(tmp) / form
-            summary = convert(source_pdf(entry["pdf"]), out, page_images=False, jobs=1,
+            summary = convert(checkout.sample(REPO, entry["pdf"]), out, page_images=False, jobs=1,
                               assist_structure=True, **options)
             stats[form] = summary.structure_assist
             cache.update(label_assist.load_cache(out / ASSIST_CACHE))

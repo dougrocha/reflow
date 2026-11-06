@@ -7,8 +7,9 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import type { ConvertOptions } from "../src/docs";
+import { mainCheckout, samplePath } from "./lib/checkout";
 import { variantOf, variantOptions } from "../src/pipelines";
 
 export const web = resolve(import.meta.dir, "..");
@@ -16,8 +17,7 @@ export const repo = resolve(web, "..");
 
 // The venv lives in the main checkout, which every worktree shares. Use it when it is there;
 // `uv run --frozen` otherwise, because uv.lock can be stale and a plain `uv run` would sync.
-const commonGit = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: repo, encoding: "utf8" });
-export const mainRepo = commonGit.status === 0 ? dirname(commonGit.stdout.trim()) : repo;
+export const mainRepo = mainCheckout(repo);
 const venvBin = join(mainRepo, ".venv/bin");
 export const reflowCmd = existsSync(join(venvBin, "reflow"))
   ? [join(venvBin, "reflow")]
@@ -108,8 +108,7 @@ export function stageRoot(env: NodeJS.ProcessEnv = process.env): string {
 
 /** A sample's PDF: in this checkout, else in the main checkout (some samples are gitignored). */
 export function samplePdf(source: string): string {
-  const here = join(repo, "samples", source);
-  return existsSync(here) ? here : join(mainRepo, "samples", source);
+  return samplePath(repo, join("samples", source));
 }
 
 export type Status = "current" | "stale" | "missing" | "unverifiable";

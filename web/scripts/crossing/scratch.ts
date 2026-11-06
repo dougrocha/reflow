@@ -4,7 +4,7 @@
 // Every child gets an environment built from nothing (childEnv), so no inherited REFLOW_*, GIT_* or
 // NODE_OPTIONS can send a write elsewhere. Every child is owned: started in a group of its own,
 // identified by pid and start time, and stopped through realProcs.killTree, never by name.
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
@@ -12,6 +12,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { realProcs, type ProcRef } from "../../src/lib/builds/proc";
+import { gitCommonDir, mainCheckout } from "../lib/checkout";
 import { disableRemark, HarnessError } from "./verdict";
 
 export type Scratch = {
@@ -95,17 +96,12 @@ export function copyWeb(from: string, to: string, top = true): void {
   }
 }
 
-/** git's common dir as seen from `cwd`, with no GIT_* variable and no ceiling, or null outside git. */
-function gitCommonDir(cwd: string): string | null {
-  const env = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: process.env.HOME ?? "/" };
-  const r = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd, env: env as unknown as NodeJS.ProcessEnv, encoding: "utf8" });
-  return r.status === 0 ? r.stdout.trim() : null;
-}
+/** git as the harness sees it: no GIT_* variable, so no ceiling and no inherited repository. */
+const gitEnv = (): Record<string, string> => ({ PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: process.env.HOME ?? "/" });
 
 /** The main checkout's venv python (the converter's PUBLIC_NAMES read runs on it). */
 export function mainPython(checkout: string): string {
-  const common = gitCommonDir(checkout);
-  return join(common ? dirname(common) : checkout, ".venv/bin/python");
+  return join(mainCheckout(checkout, gitEnv()), ".venv/bin/python");
 }
 
 const audit = (n: number) => `${JSON.stringify({ filename: "fw9.pdf", passed: false, findings: [
@@ -116,7 +112,7 @@ const audit = (n: number) => `${JSON.stringify({ filename: "fw9.pdf", passed: fa
  *  in the copy of system.ts; it returns how often the text matched. */
 export function makeScratch(opts: { checkout: string; python: string; tmp?: string; control?: boolean }): { scratch: Scratch; mutations: number } {
   const tmp = realpathSync(opts.tmp ?? tmpdir());
-  if (gitCommonDir(tmp) !== null) throw new HarnessError(`the temp folder ${tmp} is inside a git checkout; set TMPDIR elsewhere`);
+  if (gitCommonDir(tmp, gitEnv()) !== null) throw new HarnessError(`the temp folder ${tmp} is inside a git checkout; set TMPDIR elsewhere`);
   const root = realpathSync(mkdtempSync(join(tmp, "reflow-crossing-")));
   const web = join(root, "web");
   const s: Scratch = {

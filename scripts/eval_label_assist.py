@@ -27,7 +27,7 @@ sys.path.insert(0, str(REPO / "src"))
 from reflow.analyze import label_assist  # noqa: E402
 from reflow.convert import convert  # noqa: E402
 from reflow.model import Document, Node, Role  # noqa: E402
-from reflow import providers  # noqa: E402
+from reflow import checkout, providers  # noqa: E402
 from reflow.names import ASSIST_CACHE  # noqa: E402
 
 LABELS = REPO / "tests/label_assist/labels.json"
@@ -74,16 +74,6 @@ class Row:
     cached: bool
 
 
-def source_pdf(rel: str) -> Path:
-    """Some samples are gitignored and live only in the main checkout (see tests/pages/corpus)."""
-    here = REPO / rel
-    if here.exists():
-        return here
-    common = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                            cwd=REPO, capture_output=True, text=True, check=True).stdout.strip()
-    return Path(common).parent / rel
-
-
 def evaluate(labels_path: Path = LABELS, cache_path: Path = CACHE,
              model: str = providers.ASSIST_MODELS[providers.DEFAULT_ASSIST_PROVIDER], work: Path | None = None,
              forms: set[str] | None = None) -> list[Row]:
@@ -94,7 +84,7 @@ def evaluate(labels_path: Path = LABELS, cache_path: Path = CACHE,
         for form, entry in spec.items():
             if forms and form not in forms:
                 continue
-            pdf = source_pdf(entry["pdf"])
+            pdf = checkout.sample(REPO, entry["pdf"])
             if not pdf.exists():
                 print(f"skip {form}: {pdf} is missing", file=sys.stderr)
                 continue
@@ -131,7 +121,7 @@ def record(labels_path: Path = LABELS, cache_path: Path = CACHE, forms: set[str]
         for form, entry in spec.items():
             if forms and form not in forms:
                 continue
-            pdf = source_pdf(entry["pdf"])
+            pdf = checkout.sample(REPO, entry["pdf"])
             out = Path(tmp) / form
             summary = convert(pdf, out, page_images=False, jobs=1, assist_labels=True, **assist_options)
             stats[form] = summary.label_assist

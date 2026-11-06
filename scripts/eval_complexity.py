@@ -34,9 +34,8 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from eval_label_assist import source_pdf  # noqa: E402
 
-from reflow import providers  # noqa: E402
+from reflow import checkout, providers  # noqa: E402
 from reflow.analyze import label_assist as la  # noqa: E402
 from reflow.analyze import page_vision as pv  # noqa: E402
 from reflow.analyze.vision import ProviderError  # noqa: E402
@@ -168,7 +167,7 @@ def evaluate(labels_path: Path = LABELS, cache_path: Path = CACHE, model: str = 
         for rel, entries in by_doc.items():
             if only and Path(rel).stem not in only:
                 continue
-            pdf = source_pdf("samples/" + rel)
+            pdf = checkout.sample(REPO, "samples/" + rel)
             if not pdf.exists():
                 print(f"skip {rel}: {pdf} is missing", file=sys.stderr)
                 continue
