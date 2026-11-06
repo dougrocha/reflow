@@ -1,4 +1,4 @@
-"""OCR word grades bound to the text layer they produced (extract.ocrwords, #83)."""
+"""OCR word grades bound to the text layer they produced (extract.ocrwords)."""
 import pikepdf
 import pypdfium2 as pdfium
 import pytest
@@ -186,9 +186,14 @@ def test_same_place_takes_a_short_word_above_its_font_box_and_refuses_a_shift():
     assert not same_place((440, 201, 459, 205), (480, 201, 499, 205))  # beside it
 
 
-def test_a_ligature_matches_its_letters():
-    from reflow.extract.ocrwords import _fold
-    assert _fold("Hﬂvéﬂ fmﬁ") == _fold("Hflvéfl fmfi") == "Hflvéflfmfi"
+def test_a_ligature_in_the_graded_word_matches_the_letters_in_the_layer(tmp_path):
+    # Tesseract writes "\ufb03" where the text layer reads "ffi".
+    pdf = invisible_pdf(tmp_path / "w.pdf", [[(72, 100, 12, "Official", Grade.READ)]])
+    [(line, _)] = _pair(pdf, [(72, 100, 12, "Official", Grade.READ)])
+    write_sidecar(pdf, [grade_for(1, [(line, (72, 100, 12, "O\ufb03cial", Grade.READ))])])
+    page = next(extract_pages(pdf, 1, 1))
+    assert page.words.status == "graded" and page.words.unmatched == ()
+    assert [w.text for w in page.lines[0].grades] == ["O\ufb03cial"]
 
 
 def test_a_word_left_on_a_mostly_dropped_line_is_a_remnant(tmp_path):
@@ -208,7 +213,7 @@ def test_a_word_left_on_a_mostly_dropped_line_is_a_remnant(tmp_path):
 
 
 def test_a_kept_layers_unread_word_is_not_read_and_a_layer_its_grades_miss_is_ungraded(tmp_path):
-    # #147: a kept OCR layer's grades are of its words in order; extraction leaves out the
+    # A kept OCR layer's grades are of its words in order; extraction leaves out the
     # characters of the ones graded unread. Grades that no longer read as the layer does (Sol's
     # review) are not its grades: the page is misaligned, which every engine's binding reports
     # (bind_words) and review warns of, not graded with none.

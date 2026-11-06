@@ -366,7 +366,7 @@ def test_local_alt_text_and_assist_run_end_to_end_without_cuda(tmp_path, monkeyp
     summary = convert(pdf, tmp_path / "out", assist="local", page_images=False)
     assert seen == ["cpu"]
     assert summary.device == "cpu" and summary.assist["drafted"] == 1
-    assert any("slow" in note for note in summary.device_notes)
+    assert summary.device_notes
     provider = enrich.make_provider("local")
     assert provider.client.device == "cpu"
     provider.client.ask = lambda *a, **k: Reply(

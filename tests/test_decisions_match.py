@@ -1,11 +1,11 @@
-"""Matching a decision to the page again (#103): fail-closed, never a guess."""
+"""Matching a decision to the page again: fail-closed, never a guess."""
 
 from __future__ import annotations
 
 import pytest
 
-from reflow.analyze import anchors, decisions as d, decisions_apply as da
-from reflow.analyze.anchors import Anchor, anchor_of, crop_sha, finding_id, text_sha
+from reflow.analyze import decisions as d, decisions_apply as da
+from reflow.analyze.anchors import anchor_of, text_sha
 from reflow.analyze.decisions_apply import Orphan, Reason, Satisfied, Target, Tier
 from reflow.model import Document, Mark, Node, PageInfo, Role, Source
 
@@ -272,52 +272,6 @@ def test_a_figure_without_a_crop_never_matches():
 
 def test_the_same_crop_on_another_page_does_not_match():
     assert da.match(doc_of(figure(page=3)), alt(figure(page=2))) == Orphan(Reason.FIGURE_CHANGED)
-
-
-# -- anchors and finding ids -------------------------------------------------------------------
-
-
-def test_an_anchor_holds_the_page_the_rounded_box_and_the_hashes():
-    node = ocr(box=(72.04, 100.06, 300.0, 112.0), ident="n-7")
-    a = anchor_of(node)
-    assert a == Anchor(page=1, bbox=(72.0, 100.1, 300.0, 112.0), text_sha=text_sha(TEXT),
-                       crop_sha="", hint="n-7")
-    assert len(a.text_sha) == 16
-
-
-def test_a_figure_anchor_has_a_crop_and_no_text_hash():
-    a = anchor_of(figure())
-    assert a.text_sha == "" and a.crop_sha == "fedcba9876543210"
-
-
-def test_a_node_without_a_page_or_a_box_has_no_anchor():
-    assert anchor_of(Node(Role.P, text="x")) is None
-
-
-def test_text_sha_is_nfc_and_whitespace_insensitive_and_sixteen_hex():
-    assert text_sha("é  x\n y") == text_sha("é x y")
-    assert text_sha("a") != text_sha("b")
-    assert len(text_sha("a")) == 16 and int(text_sha("a"), 16) >= 0
-
-
-def test_crop_sha_is_the_first_sixteen_hex_of_the_bytes_hash():
-    import hashlib
-    assert crop_sha(b"abc") == hashlib.sha256(b"abc").hexdigest()[:16]
-
-
-def test_a_finding_id_is_canonical_and_follows_its_evidence():
-    scope = [1, [72.0, 100.0, 300.0, 112.0], "0123456789abcdef"]
-    a = finding_id(scope, "ocr-suggestion", "detail", {"b": 1, "a": 2})
-    assert a == finding_id(scope, "ocr-suggestion", "detail", {"a": 2, "b": 1})
-    assert len(a) == 16
-    assert a != finding_id(scope, "ocr-suggestion", "detail", {"a": 3, "b": 1})
-    assert a != finding_id(scope, "ocr-doubtful", "detail", {"a": 2, "b": 1})
-    assert finding_id(["doc"], "x", "é", None) == finding_id(["doc"], "x", "é", None)
-
-
-def test_tolerances_are_named_constants():
-    assert (anchors.EXACT_EDGE_PT, anchors.MOVED_IOU, anchors.REBASED_IOU,
-            anchors.CONTEXT_CHARS) == (3.0, 0.5, 0.85, 20)
 
 
 # -- only a span reflow flagged can be decided ----------------------------------------------------

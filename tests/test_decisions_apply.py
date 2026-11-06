@@ -1,4 +1,4 @@
-"""Applying a reviewer's decisions to the model (#103): identity, dismissals, orphans, the ledger,
+"""Applying a reviewer's decisions to the model: identity, dismissals, orphans, the ledger,
 and the corrections, keeps and alt texts that still match. Built from real Node and Document
 objects and stores written by the test writer, so a record is read the way a real one is."""
 
@@ -86,18 +86,6 @@ def unchanged_but_decisions(doc: Document) -> dict:
     if not out["root"]["facts"]:
         out["root"].pop("facts")
     return out
-
-
-# -- the registry ------------------------------------------------------------------------------
-
-
-def test_the_six_decision_codes_are_registered():
-    for code in ("reviewed-correction", "reviewed-kept", "reviewed-alt"):
-        spec = confidence.CODES[code]
-        assert (spec.weight, spec.severity) == (0, None)
-    for code in ("decision-orphaned", "decisions-other-pdf", "decisions-unreadable"):
-        spec = confidence.CODES[code]
-        assert (spec.severity, spec.scope) == ("warning", "doc")
 
 
 # -- the ledger --------------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-"""Issue 77: field names in non-English documents, and text boxes printed in one row."""
+"""Field names in non-English documents, and text boxes printed in one row."""
 
 from reflow.model import Node, Role
 from reflow.render import html as render
