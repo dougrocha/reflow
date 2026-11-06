@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { fetchJson } from "@/lib/fetch-json";
 import { announcements, Freshness, lowest, pollPath, type BuildsData, type Generations } from "@/lib/builds/view";
 import { BuildsContext, BuildsStore, RenderedContext, type Builds } from "./context";
 
@@ -20,14 +21,9 @@ const FAST_MS = 1000;
 const IDLE_MS = 5000;
 
 async function post(path: string, body?: unknown): Promise<{ job?: { id: string } }> {
-  const res = await fetch(path, {
-    method: "POST",
-    headers: body === undefined ? undefined : { "content-type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(typeof json.error === "string" ? json.error : `The server answered ${res.status}.`);
-  return json;
+  const res = await fetchJson(path, { body });
+  if (!res.ok) throw new Error(typeof res.body.error === "string" ? res.body.error : `The server answered ${res.status}.`);
+  return res.body;
 }
 
 export function BuildsProvider({ children }: { children: ReactNode }) {

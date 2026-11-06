@@ -1,3 +1,4 @@
+import { fetchJson } from "../fetch-json";
 import { send, type Body, type DecisionsAnswer, type Sent } from "./client";
 
 /** A document's published generation as the builds poll reports it: undefined until the poll has
@@ -53,10 +54,9 @@ export class DecisionsStore {
     this.set({ status: "loading", data: this.state.data, error: null });
     this.inflight = (async () => {
       try {
-        const res = await this.doFetch(`/api/decisions/${this.slug}`, { cache: "no-store" });
-        const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-        if (res.ok) this.set({ status: "ready", data: body as unknown as DecisionsAnswer, error: null });
-        else this.set({ status: "error", data: this.state.data, error: typeof body.error === "string" ? body.error : `The decisions could not be read (${res.status}).` });
+        const { ok, status, body } = await fetchJson(`/api/decisions/${this.slug}`, undefined, this.doFetch);
+        if (ok) this.set({ status: "ready", data: body as unknown as DecisionsAnswer, error: null });
+        else this.set({ status: "error", data: this.state.data, error: typeof body.error === "string" ? body.error : `The decisions could not be read (${status}).` });
       } catch {
         this.set({ status: "error", data: this.state.data, error: "The decisions could not be read." });
       } finally {
