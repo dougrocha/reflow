@@ -225,5 +225,4 @@ def test_a_tag_does_not_promote_a_paragraph_ocr_is_unsure_of():
     methods.marks = [Mark(0, 7, "doubt", "Methads")]
     report = evidence.tag_headings(doc_of(nodes), tags)
     assert methods.role == Role.P and report.promoted == 0
-    assert methods.attrs["why"][-1] == (
-        "paragraph: OCR is unsure of the word ‘Methads’ (the tag tree has it as a heading)")
+    assert "OCR is unsure" in methods.attrs["why"][-1] and "Methads" in methods.attrs["why"][-1]

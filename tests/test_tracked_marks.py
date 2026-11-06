@@ -342,3 +342,17 @@ def test_a_passage_wraps_to_the_start_of_its_next_line():
     run(doc, page)
     assert not [f for f in doc.pages[0].facts if f.code == "tracked-change-unplaced"]
     assert [m.kind for m in para.marks] == ["del-unread"]
+
+
+def test_a_doubtful_word_that_ended_its_line_in_a_hyphen_is_marked_where_the_lines_joined():
+    page, _ = bill([("Soun", {}), ("C.14L-", {"grade": Grade.DOUBT})], [("61", {}), ("x", {})])
+    para = node("Soun C.14L-61 x", (0, 0, 400, 60))
+    run(doc_of(para), page)
+    assert [(m.kind, m.start, m.end) for m in para.marks] == [("doubt", 5, 11)]
+
+
+def test_a_doubtful_word_is_not_marked_inside_a_longer_word():
+    page, _ = bill([("Soun", {}), ("C.14L", {"grade": Grade.DOUBT}), ("x", {})])
+    para = node("Soun C.14L61 x", (0, 0, 400, 30))
+    run(doc_of(para), page)
+    assert not [m for m in para.marks if m.kind == "doubt"]
